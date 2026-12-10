@@ -268,6 +268,18 @@ fn sampled_autocovariance_equals_continuous_autocovariance_at_lags() {
     }
 }
 
+/// Note for integrators (report O2), reviewer's derivation. Body FRD axes, point r on the
+/// airframe, relative air velocity `v_air(r) − v_ac(r) = [v_g + (r·∇)v_g] − [v_cg + ω × r]`.
+/// * Nose, r = (l,0,0), pitch ω = (0,q,0): ω×r = (0,0,−ql), so the z-relative flow is
+///   `w_g + l ∂w_g/∂x − w + q l`. A gust gradient therefore acts like an airplane pitch rate
+///   `+∂w_g/∂x = +q_g`, whereas the uniform gust acts like an airplane velocity `−w_g`.
+/// * Right tip, r = (0,l,0), roll ω = (p,0,0): ω×r = (0,0,pl), relative flow
+///   `l ∂w_g/∂y − p l`, which equals airplane roll rate `−∂w_g/∂y = +p_g`.
+/// * Nose, yaw ω = (0,0,r): ω×r = (0,rl,0), relative flow `l ∂v_g/∂x − r l`, which equals airplane
+///   yaw rate `−∂v_g/∂x = +r_g`.
+///
+/// Hence, with MIL-F-8785C's definitions, the aerodynamic rates are ω + ω_g while the velocities
+/// are v − v_g ("equivalent in effect to airplane angular velocities", §3.7.5).
 #[test]
 fn angular_rate_signs_and_independence_follow_mil_f_8785c() {
     // q_g = +∂w_g/∂x and r_g = −∂v_g/∂x (§3.7.5). With x = V t, a positive q must go with w
