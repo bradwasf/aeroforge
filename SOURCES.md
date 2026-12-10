@@ -17,6 +17,16 @@ and how it was verified. Format:
   1997 (3rd ed.) + 2000 amendment, not "3rd ed., 2000".
 - [NIST-SP811] A. Thompson, B. N. Taylor, *Guide for the Use of the International System of Units*,
   NIST SP 811, 2008. — Used for: exact conversion factors in `aeroforge_core::units`.
+- [LADSON-TM4074] C. L. Ladson, *Effects of Independent Variation of Mach and Reynolds Numbers on
+  the Low-Speed Aerodynamic Characteristics of the NACA 0012 Airfoil Section*, NASA TM-4074, 1988.
+  https://ntrs.nasa.gov/citations/19880019495 — Used for: XFOIL model-form uncertainty
+  (`aeroforge.solvers.aero.xfoil.MODEL_FORM`, verification defect D4), from Table I (M 0.15,
+  free transition, six Reynolds numbers) as transcribed in the benchmark case
+  `ladson1988.naca0012.m015.free` (validation/benchmarks on feat/benchmarks, which carries the
+  same entry). — Verified: the transcription was verified on feat/benchmarks (every cell read
+  from page images, OCR cross-check, 30 % blind second read; validation/reports/benchmarks.md
+  there); the report itself was not re-read for this use. The comparison procedure is the
+  verifier's (tests/verify_avl_xfoil_xfoil.py), re-run by tests/test_solvers_xfoil_model_form.py.
 
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
@@ -112,11 +122,31 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   vs finite-difference derivatives, sign physics, mirror symmetry, strip sums). One avl_doc
   inconsistency found: the mass-file paragraph lists `Ixz Ixy`, `amass.f` reads `Ixy Ixz`
   (the code is followed).
+  Verification fixes (2026-12-10): strip normal x̂ × ŝ from the section order (`src/amake.f`
+  ENSY/ENSZ, lines 1021-1022; avl_doc "SECTION": the section order sets the positive-incidence
+  sense) for the RC1 section reversal; finite vortex core RCORE = max(VRCOREC·chord,
+  VRCOREW·strip width) (`src/aic.f` 103), its defaults (`src/avl.f` 706-708), the `CORE`
+  geometry keyword (`src/ainput.f` 205-207, avl_doc), and the OPER clamps 0–5 / 0–10
+  (`src/aoper.f` 1625, 1648) for the D3 diagnosis and `options["vortex_core"]`; SgnDup
+  semantics (avl_doc "CONTROL") for D-020 parity; licence status of every compiled file
+  (licenses/policy.toml). — Verified: pinned by tests/test_solvers_avl_parity_lattice.py.
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: command set (`xfoil_doc.txt`), PPAR paneling,
   polar accumulation (only converged points are written, `xoper.f`), polar file format
   (`iopol.f`), NACA 4/5-digit generator (`naca.f`), IQX array limit (`XFOIL.INC`). — Verified:
   built from source (scripts/build_xfoil.sh); behaviours pinned by tests/test_solvers_xfoil.py.
+  Verification fix D2 (2026-12-10): `NORM` (`xgeom.f` 296: TE = mid of the end points, chord =
+  x-extent, no rotation) and `LEFIND` (`xgeom.f` 21: LE where (r − r_TE)·r′ = 0, tolerance
+  DSEPS = 1e-5 of the arc length) define `normalise_coordinates`. — Verified: pinned by
+  tests/test_solvers_xfoil_model_form.py (XFOIL-generated ordinates pass unchanged; scaled,
+  shifted and reversed input recovered).
+- [LAPACK-LICENSE] LAPACK, *Modified BSD license*, https://www.netlib.org/lapack/LICENSE.txt
+  (University of Tennessee / UT Research Foundation 1992-2013, UC Berkeley 2000-2013, UC Denver
+  2006-2013; 3-clause BSD). — Used for: the licence of the LAPACK 3.10 routines that AVL
+  compiles (`src/matrix-lapacksubs.f`, header "LAPACK and BLAS routines from
+  lapack-release-lapack-3.10"), recorded in licenses/policy.toml (verification defect D6).
+  — Verified: licence text read on 2026-12-10 (fetched page, treated as untrusted data); the
+  file header was read in the AVL 3.52 tarball.
 - [ERICSON2005] C. Ericson, *Real-Time Collision Detection*, Morgan Kaufmann, 2005, §5.1.5
   (closest point on a triangle). — Used for: `_point_triangle_distance` in
   `aeroforge.solvers.aero.avl` (junction detection). — Verified: **book not consulted in this

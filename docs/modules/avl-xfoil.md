@@ -1,8 +1,11 @@
 # Module: `aeroforge.solvers.aero.avl` / `.xfoil` — AVL 3.52 and XFOIL 6.99 adapters
 
-Status: **implemented** (unit, physics-invariant and cross-validation tests pass; not yet
-independently verified). Framework: [solvers.md](solvers.md). Validation:
-[validation/reports/cross-validation-aero.md](../../validation/reports/cross-validation-aero.md).
+Status: **implemented, independently verified** (verification report
+[validation/reports/avl-xfoil-verification.md](../../validation/reports/avl-xfoil-verification.md);
+defects D1–D8 and geometry finding RC1 addressed in its "Implementer resolution"). Framework:
+[solvers.md](solvers.md). Code-to-code evidence:
+[validation/reports/cross-validation-aero.md](../../validation/reports/cross-validation-aero.md),
+which reports three failures (§1.2).
 
 | Adapter id | Program | Fidelity | Outputs |
 |---|---|---|---|
@@ -61,15 +64,26 @@ test that needs it is skipped with that reason.
 - `settings`:
   - `conditions`: `FlightCondition`s or dicts (as for the AeroSandbox adapters);
   - optional `mach` (otherwise V / a(h), ISA);
-  - `controls`: {role or surface id: δ [rad]};
+  - `controls`: {role, surface id, or `<id>:<channel>` for elevons/ruddervators: δ [rad]};
   - `derivatives`, `strips`, `hinge_moments`;
+  - `convergence`: `True` (default) runs the lattice-refinement study below; `False` skips it
+    (the output is then flagged `avl.lattice_not_assessed`); a dict overrides the study
+    tolerances `rel_tol` (0.01), `abs_floor` (1e-4), `xnp_tol_cbar` (0.01);
   - `options` (lattice): `nchord` 12, `cspace` 1 (cosine), `nspan` 24, `sspace` 1,
-    `nspan_by_surface`.
+    `nspan_by_surface`, `vortex_core` (`None` = AVL's defaults; or (VRCOREC, VRCOREW), written
+    as AVL's `CORE` keyword, range-checked against AVL's own clamps 0–5 and 0–10, aoper.f).
 
 **Translation** (`aircraft_to_avl`):
 - Every wing becomes a `SURFACE`; mirrored wings use `YDUPLICATE 0`.
 - Each section becomes `SECTION Xle Yle Zle Chord Ainc`, with geometry in the structural
   frame (x aft, y right, z up).
+- **Section order** (geometry-verification §9, RC1). AVL takes each strip's normal as
+  x̂ × ŝ, with ŝ from one section to the next (amake.f), and that normal sets the camber side
+  and the positive-incidence sense (avl_doc "SECTION"). The canonical up vector is
+  û₀ = σ (x̂ × ŝ), σ = sign(ŝ_y) of the first non-vertical panel, else sign(ŝ_z)
+  (docs/modules/geometry.md). Surfaces with σ = −1 (single surfaces defined toward −y,
+  ventral fins) are written tip → root, so AVL's normal is û₀. Before this, such surfaces
+  had their camber and twist inverted.
 - Extra sections are inserted at control-surface η boundaries (y–z arc length), linearly
   lofted.
 - 4-digit NACA sections use AVL's `NACA` keyword. 5-digit NACA sections and coordinate
@@ -93,7 +107,11 @@ test that needs it is skipped with that reason.
 - Errors that AVL prints but survives ("** Open error", "Configuration not defined",
   "File not processed", unrecognised command) raise `SolverError`.
 - Timeouts and cancellation kill the process tree (`SolverTimeoutError`,
-  `SolverCancelledError`).
+  `SolverCancelledError`). A run killed by the RSS watchdog raises `SolverError` naming
+  `RunLimits.max_rss_bytes`; a signal kill names the signal and, if set,
+  `RunLimits.cpu_seconds` (`raise_for_subprocess`, shared with XFOIL).
+- With the study enabled, the same keystroke script runs on the two coarser lattices in
+  `lattice_1/` and `lattice_2/` of the work directory.
 
 **Output** (SI/radians, provenance `solver_output`, version from AVL's banner):
 - Coefficients:
@@ -108,6 +126,16 @@ test that needs it is skipped with that reason.
 - `hinge_coeff_<id>` and `hinge_moment_<id>` [N·m], positive in the AeroForge
   positive-deflection sense.
 - Strip y, z, chord, area, width, cl, c·cn/c̄, cd and cm_c/4.
+- Numerical error (D-015 §3a): `<q>_num_err` and `<q>_num_order` for every scalar output,
+  and `lattice_converged` per condition. `settings["lattice_study"]` lists the lattices, the
+  tolerances and the unconverged quantities.
+- `flags` (`ResultFlag`, D-015):
+  - `avl.no_experimental_benchmark` (`unvalidated`): always. AVL has only code-to-code
+    evidence in AeroForge.
+  - `avl.lattice_unconverged` (`unconverged`): names the quantities whose error estimate
+    exceeds the tolerance or cannot be estimated.
+  - `avl.lattice_not_assessed` (`numerical_error_unknown`): study disabled, or lattice counts
+    not divisible by 4.
 
 ### Sign conventions (derived, then pinned by tests)
 - **Axes.**
@@ -126,7 +154,18 @@ test that needs it is skipped with that reason.
     - Right wing, hinge ≈ +ŷ: ŷ × x̂ = −ẑ, TE down → elevator, flap and aileron gain +1.
     - Fin defined root → tip, hinge ≈ +ẑ: ẑ × x̂ = +ŷ, TE right. A positive rudder is TE
       **left**, so the rudder gain is −1.
-    - `SgnDup` is −1 for ailerons (antisymmetric on the `YDUPLICATE` half) and +1 otherwise.
+    - Mirrored halves (`SgnDup`, D-020): the **channel** fixes the parity, not the stored
+      `mirror` field. Elevator and flap channels are symmetric (+1); aileron and rudder
+      channels are antisymmetric (−1), so twin rudders both move TE left. A mixed kind gives
+      one AVL control per channel: an elevon becomes `<id>_E` (elevator, +1) and `<id>_A`
+      (aileron, −1), a ruddervator `<id>_E` and `<id>_R` (rudder, −1). Role commands drive
+      every channel of that role; `<id>:<channel>` addresses one (as in the AeroSandbox
+      adapter), and its derivatives are `<C>_delta_<id>:<channel>`.
+    - A rudder stored with the schema-v1 default `mirror = "symmetric"` is translated
+      antisymmetric, with a warning. Explicit contradictions on single-channel kinds
+      (antisymmetric elevator/flap, symmetric aileron) raise `SolverInputError`.
+    - A channel whose TE moves within 15° of perpendicular to the direction it acts along
+      (|cos| < sin 15°) has no defined sign and raises (D-020).
 - **Checks.** Measured on the wing + tail fixture (16 × 48 lattice, α = 2°, Mach 0),
   consistent with conventions.md:
   - Cm_δe = −2.04, CL_δe = +0.62;
@@ -145,14 +184,41 @@ test that needs it is skipped with that reason.
 - The cross-validation found the need for this. Without it, the fin + tail side force
   changed ~6 % per lattice doubling; with it, the result is mesh-converged and matches
   AeroSandbox (report §1.4).
-- Wing and tail stay separate components. Their interaction still uses the core model, which
-  makes the wing + tail neutral point converge slowly with the wing lattice (report §1.3).
-  AVL's defaults are kept.
+- Wing and tail stay separate components. Their interaction still uses the core model, whose
+  radius scales with the strip width, so wing + tail x_np, CL_α and Cm_q move with the lattice
+  (below). AVL's defaults are kept; `options["vortex_core"]` lets the user check the
+  sensitivity, as avl_doc's COMPONENT section advises.
 
-### Lattice guidance (measured, report §3)
-- The default 12 × 24 cosine lattice is within 0.2 % of a 16 × 48 lattice for single wings.
-- On the wing + tail case it is within 0.5 % on CL_α and Cm_q, and 1.4 % c̄ on x_np.
-- Control derivatives converge at first order. Check them at ≥ 16 chordwise vortices when
+### Lattice convergence study (D-015 §3a; verification defect D3)
+- Every run is also solved with `nchord`, `nspan` and `nspan_by_surface` divided by 2 and by 4
+  (refinement ratio 2). The counts must be divisible by 4; otherwise the study is skipped and
+  flagged. The coarser lattices have N/4 and N/16 vortices, so with solve time ∝ N² to N³
+  they add at most ≈ 1/16 + 1/256 ≈ 7 % of the base solve, plus two process start-ups.
+- Error of the reported (finest) value, d1 = f₁ − f₂, d2 = f₂ − f₄ (`lattice_error`):
+  - Monotone: observed order p = log₂(d1/d2). For p ≥ 0.5, the Richardson estimate
+    |d2|/(2^min(p,4) − 1). For p < 0.5, NaN: not in the asymptotic range.
+  - Not monotone: if |d2| < |d1|, the error is bounded by |d2|. For a geometrically
+    alternating sequence, the true error is at most |d2|/2. If |d2| ≥ |d1|, NaN, unless both
+    changes are round-off (≤ 1e-10·(1 + |f₄|)).
+  - Converged when the error ≤ max(`rel_tol`·|f₄|, `abs_floor`), or ≤ `xnp_tol_cbar`·c̄ for
+    neutral points. The tolerances are half the tightest AVL ↔ AeroSandbox tolerances, fixed
+    before running.
+- Measured (wing + tail `conventional`, α = 2°, V = 30 m/s, x_np [m], c̄ = 1.323 m):
+
+  | lattice (nchord × nspan) | 3 × 6 | 6 × 12 | 12 × 24 (default) | 16 × 48 | 8 × 96 |
+  |---|---|---|---|---|---|
+  | AVL default core (2 × strip width) | 0.8086 | 0.7970 | 0.8170 | 0.8352 | 0.8453 |
+  | `vortex_core = (0, 1e-4)` | 0.8418 | 0.8489 | 0.8492 | 0.8492 | 0.8491 |
+
+  The default-lattice x_np is 0.032 m (2.4 % c̄) short of the core-free limit, and
+  CL_α and Cm_q are 0.9 % low. The gap is the lattice-scaled core regularisation, which
+  vanishes as the strips shrink: a discretisation effect, not a modelling difference. With
+  the default core, the default wing + tail run is flagged `avl.lattice_unconverged` (the
+  3 × 6 → 12 × 24 sequence is not monotone, so most errors are NaN). With a near-zero core,
+  x_np, CL_α and Cm_q converge (x_np error 2e-5 m); control derivatives and β-derivatives
+  remain flagged (first-order hinge-line convergence).
+- Single wings: the default 12 × 24 lattice is within 0.2 % of 16 × 48 (report §3).
+  Control derivatives converge at first order. Check them at ≥ 16 chordwise vortices when
   they matter.
 
 ## XFOIL adapter
@@ -160,6 +226,16 @@ test that needs it is skipped with that reason.
 - `execute(XfoilAdapter(), airfoil, settings)`. The airfoil is `{"naca": "2412" | "23012"}`
   (4-digit, or 5-digit 210–250), `{"coordinates": (N, 2) Selig order}`, or a canonical
   `Airfoil`.
+- Coordinates are normalised before the run (verification defect D2) with XFOIL's own `NORM`
+  definitions (xgeom.f):
+  - TE = midpoint of the first and last points;
+  - LE = spline point where (r − r_TE)·r′ = 0 (LEFIND);
+  - chord = x-extent;
+  - LE → origin, chord → 1, clockwise input reversed to Selig order.
+  As in XFOIL, the shape is not rotated: α stays referred to the given x axis, and an
+  inclined LE–TE line is reported. Input within 1e-5 chord of normalised (XFOIL's own LE
+  resolution) is passed unchanged, which includes all XFOIL-generated NACA ordinates. The
+  record is `settings["coordinate_normalisation"]`, with a warning when anything changed.
 - `settings`:
   - `alpha` [rad], rounded to 0.001°;
   - `reynolds` (required when viscous), `mach`, `n_crit` (9), `xtr_upper`/`xtr_lower` (1 =
@@ -185,6 +261,34 @@ test that needs it is skipped with that reason.
   reynolds, mach.
 - Polar-file precision: cl/cm 1e-4, cd 1e-5.
 
+### Model-form uncertainty (D-015 §2; verification defect D4)
+- `Manifest.model_form_uncertainty` holds XFOIL's measured error against Ladson, NASA TM-4074
+  Table I (NACA 0012, M 0.15, free transition, six Reynolds numbers 2.0e6–1.89e7;
+  [LADSON-TM4074]). Each entry gives a metric, a relative-error band
+  (XFOIL / experiment − 1), the regime (Re, M, α), the solver conditions and n cases:
+
+  | metric | regime | band | n |
+  |---|---|---|---|
+  | cl_α (fit over the tabulated α, \|α\| ≤ 4.3°) | Re 2.0e6–1.89e7 | +3.5 … +10.1 % | 6 |
+  | | Re 2.0e6–5.97e6 | +6.6 … +10.1 % | 3 |
+  | | Re 8.86e6–1.89e7 | +3.5 … +6.0 % | 3 |
+  | cd_min (\|α\| ≤ 4.3°) | Re 2.0e6–1.89e7 | −21.7 … −16.2 % | 6 |
+  | cl_max (α 0–24°) | Re 2.0e6–1.89e7 | +5.5 … +17.1 % | 5 |
+  | | Re 2.0e6–5.97e6 | +5.5 … +12.8 % | 3 |
+  | | Re 11.9e6–18.9e6 | +15.4 … +17.1 % | 2 |
+
+  The bands are envelopes of the compared blocks, not statistical intervals; with 2–6 cases
+  they say nothing about other airfoils.
+- Each polar's `settings["model_form_uncertainty"]` lists the entries whose regime contains
+  the run. `flags`:
+  - `xfoil.outside_benchmark_regime` (`unvalidated`, all outputs): another airfoil or
+    coordinate input, other paneling, Ncrit, forced transition, inviscid, or Re/M outside the
+    compared values. This includes M = 0, the default; the experiment is at M 0.15.
+  - `xfoil.quantity_not_benchmarked` (`unvalidated`): cm, cdp and transition locations are
+    never compared.
+  - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3°; only cl_max was compared
+    there.
+
 ## Resource estimates (D-018)
 - Both manifests carry a `CostModel`, and each adapter has `estimate(case)`.
 - The models are fitted to `benchmarks/avl_xfoil.py` (CPU time and peak RSS of one solver
@@ -203,6 +307,8 @@ test that needs it is skipped with that reason.
   - memory ≈ 5.6 MB + 40 B·n²;
   - example: 0.2 s for 31 points at 160 nodes.
 - Max fit errors are 22 % (AVL CPU) and 29 % (XFOIL CPU). Tables are in the report §4.
+- With the lattice study enabled, the AVL estimate sums CPU time and disk over the three
+  lattices and takes the largest memory.
 
 ## Tests
 - `tests/test_solvers_avl.py`:
@@ -218,15 +324,35 @@ test that needs it is skipped with that reason.
   - inviscid symmetry and lift slope band, α_L0 and cm vs thin-airfoil theory;
   - viscous polar sanity, unconverged → NaN, point order, compressibility trend;
   - coordinates path and NACA generator, timeout/cancel.
+- `tests/test_solvers_avl_parity_lattice.py` (verification defects D1, D3, D8; RC1):
+  - D-020 channel parity: elevon and ruddervator channels, the rudder warning, explicit
+    contradictions; ventral twin fins and a V-tail ruddervator run in AVL;
+  - RC1: σ, reversed sections, a left half-wing as the exact mirror image of the right, and
+    dorsal and ventral cambered fins pushing the same way. Both fail with the reversal
+    disabled;
+  - `lattice_error` on exact power laws and on oscillating, divergent and round-off
+    sequences; study flags on wing + tail; not-assessed flags; the `CORE` keyword; the
+    near-zero-core lattice independence of x_np;
+  - subprocess failures naming their cause.
+- `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
+  reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
+  the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the
+  re-measured Ladson errors lying inside every stated band.
+- Independent verification: `tests/verify_avl_xfoil_*.py` (the verifier's; remaining strict
+  xfails are D4 experiment bounds and the D5 cross-validation failures).
 - Cross-validation (`oracle`; the full studies are also `slow`):
-  - tests/test_cross_avl_asb.py;
+  - tests/test_cross_avl_asb.py (three known failures, strict xfail with analysis);
   - tests/test_cross_xfoil_neuralfoil.py.
 
 ## Limitations
 - AVL is inviscid and linear: no stall, induced drag only (no profile drag polars declared).
   Bodies are not modelled.
-- XFOIL is 2-D and steady. cl_max and post-stall values are uncertain. Isolated convergence
-  failures occur even in the attached range; they are reported, never filled in.
+- XFOIL is 2-D and steady. Its model-form uncertainty is known only for NACA 0012 at
+  M 0.15 (above); everything else is flagged `unvalidated`. Isolated convergence failures
+  occur even in the attached range; they are reported, never filled in.
+- The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
+  On configurations with separate components, the default core usually leaves the default
+  lattice flagged unconverged.
 - Windows support is written and documented but not run on Windows. No CPU or memory rlimits
   exist on Windows.
 - The AVL eigenmode and trim menus are not wrapped (the mass file is written for them).
