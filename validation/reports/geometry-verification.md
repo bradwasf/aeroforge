@@ -902,3 +902,159 @@ Other:
 | C1 | RC8 cost at the stated settings | Median of 15, isolated; within 2× of the documented figures (host load stated) |
 | X1 | RC1 ×4 xfails | Still strict xfail, failing on the σ orientation assertion; with `ee98a56` (#20) applied to a scratch copy of the adapter, all four pass |
 | G | Gate | `bash scripts/check.sh` passes |
+
+### 13.2 Method
+
+- **Environment.** Fresh `uv sync --locked --all-extras --all-groups` in this worktree. The
+  implementation at `666356c` is unchanged; `git diff 666356c -- python scripts licenses` is
+  empty. `91f0a4a`'s `loft.py` was loaded as a separate module for N1 and N3.
+- **Validity oracle** (`tests/verify_geometry_r4_oracle.py`, written for this round; it does
+  not call the loft's crossing or certificate code):
+  - exact topology;
+  - a brute-force edge–triangle self-intersection test with AABB filtering, strict sides
+    beyond 1e-9 of the model size, and barycentrics from signed heights;
+  - every trimmed generator mapped back onto the r3 oracle's exact panel (`_Panel`) and
+    checked against the joint plane;
+  - the r3 ring checks G2–G4.
+- **Step-face reference** (O1): the exact ruled-strip integral (inner integral in closed form,
+  outer Gauss–Legendre split at every root of α and α + β), the triangulated limit, and the
+  exposed area |D₁ △ D₂| of the joint plane.
+- **Search** (V2): 3 400 seeded wings in four families, seeds disjoint from the implementer's:
+  - extreme, seeds 100000–101499;
+  - realistic, 200000–200799;
+  - high camber (NACA 6–9 %), 300000–300599;
+  - sharp (kinks ≥ 150°, short panels), 400000–400499.
+
+  Each wing was meshed at the default settings, gated as `geometry.properties` does, and
+  judged by the oracle at 160/16.
+- **Gate sample** (R2): 76 further valid wings (realistic seeds 500000–500049; camber seeds
+  510000–510039, the valid ones), each at 17 settings. The settings include unbalanced and
+  odd ones (8/2 … 200/4, 32/32, 40/64, 160/32, 41/4, 40/3). Each wing has the full gated
+  estimate and the ungated library estimate; ρ is measured against the r3 oracle at nt = 96,
+  nu = 48 (self-convergence against 72/36 recorded per wing).
+- **Licence** (L1–L4):
+  - the 14 reviewed wheels were downloaded from the `uv.lock` URLs into an empty scratch
+    directory and read as zip only;
+  - attacks ran on APFS clones of the installed cadquery-ocp, never on the real venv, and on
+    synthetic distributions in the tests;
+  - L4 used a scratch `git merge-tree` of `origin/feat/control` (`0966ee5`).
+- **X1**: a scratch merge of #27 with #20 (`ee98a56`) in a temporary worktree, since removed.
+- **Changes to my own tests before commit** (disclosed):
+  - The O1 test's first tolerance (1e-9 of A* between the r3 oracle and my exact strip) was set
+    below the oracle's quadrature error, which I had already measured (7.3e-8 m²). I replaced it
+    with the §13.1 decision itself (1e-6 m², against the 8.3e-6 m² separation of the two
+    candidate values).
+  - The R2 test's area reference was first the documented surface, with the check skipped on
+    folded wings. Since the fold detector also fires on discretisation folds, that check never
+    ran. It now uses the triangulated reading, which is the mesh's limit (O1).
+  - No r3 file was changed.
+- **Host**: macOS arm64; load average 12–40 during the runs (other agents' jobs, not mine).
+  Timings are therefore upper bounds.
+
+### 13.3 Results against §13.1
+
+| ID | Result | Verdict |
+|---|---|---|
+| V1 | **Each step of the proof holds.** (a) and (b) re-derived: g'' = Re[N̄e^{−iθ}(Z'' − 2iθ'Z' − θ'²Z)] with Z'' = 2c'W' (c, W linear in u, so c'' = W'' = 0). (c) \|c(u)\| and \|W(u)\| are norms of affine maps, hence convex, so their maxima are at the ends. (d) Each of the three bounds is a valid upper bound on g: chord interpolant + MΔ²/8, and the two Taylor bounds g(a) + g'(a)Δ + MΔ²/2 from each end. `_certify` takes the minimum of the three, which is still an upper bound. (e) The certified interval is the whole trimmed range including the extension. (f) Twist is in radians; the round-off margin is relative 1e-9. Numerically, the exact analytic g'' (`_g2_exact`, independent code, checked against finite differences) gives max \|g''\|/M = 0.999999999 = 1/(1 + 1e-9) over 25 353 generator–plane pairs in 267 `_certify` calls. The bound is tight (attained on prismatic panels) and never exceeded | **pass** |
+| V2 | No shell my oracle finds invalid reports an estimate in the extreme (1 500 wings; 69 report), realistic (800; 774 report) or sharp (500; 2 report) families. In the **high-camber family, 2 of 334 reported shells are not embedded**: seeds 300133 (490 edge–triangle crossings) and 300359 (142). Both pass every per-joint check: the joints are valid and the certificate holds. The surface penetrates itself between **non-adjacent panels** (a panel folds back through an earlier one), which no check in the loft looks at. Both report Richardson errors and a volume. A minimal reproducer is three panels at dihedral 0°, 100° and 230° (`_u_turn`, 324 crossings). Conservatism (valid shells flagged invalid) was **not measured**: a flagged joint is not trimmed, so there is no trimmed shell to judge | **fail → R4-G1** (major by the brief's rule; pre-existing, not introduced by `666356c`) |
+| V3 | As expected from the code. `richardson_errors` and the node row: volume None, errors None, method `unquantified: invalid mitre …`; mesh row: watertight False plus a warning. Also: the **`geometry.properties` row says `watertight: True`, euler 2**. The invalid wing's self-overlapping 4.31 m² is in `total_wetted_area`; the total error is None but the result-level method stays `richardson`, and the properties result carries no warning. No downstream consumer of `geometry.properties` volume exists on `feat/analyses`, `feat/service` or `feat/web` (`git grep`) | **pass with a minor reporting defect → R4-G3** |
+| R1 | The algebra checks out: q = 3 gives ρ ∈ [0.966, 1.037] and q = 4 gives [0.984, 1.017] on R ∈ [3, 5]. With an O(h) term the same band allows ρ ∈ [0.80, 1.33]. The band is defensible because the loft's discretisation error is O(h²) under joint refinement with no O(h) term: piecewise-smooth surface, stations nested under halving, and checked on an untrimmed twisted panel (joint ratios 4.00/4.00). The band is post hoc, but this theory justifies it | **pass** |
+| R2 | **Volume:** 979 accepted estimates, ρ 0.9789–1.024, none out of [0.95, 1.05]; the gate does its job. The ungated library path gives ρ 0.4546–4.99, with 21 of 1 292 out of band. The tight band [3.79, 4.19] would reject 86 accepted volume estimates (all 86 in band) and 171 accepted area estimates (160 of them in band), so it would cost more than it saves. **Area:** 979 accepted, 34 out of band (ρ 0.0058–3.97) on 13 wings, all with folded or over-covering step faces. Against the triangulated step-face reading, the limit the mesh actually converges to (O1), see the **gate_tri2** line below. The out-of-band cases come from R4-G2, a reference-surface problem, not from the gate: ρ < 0.5 occurs only on camber 510021, where the strip folds by 1.42 rad. The pre-registered criterion is against the documented surface, so it **fails for area** | volume **pass**; area **fail → R4-G2** |
+| R3 | When the gate fails, the `richardson_errors` row, the node row and the node total are all null with the reason (test `test_v3_…` and the implementer's tests) | **pass** |
+| R4 | As expected: without `coarse`, the unchecked estimate comes back with `method = "richardson"`, the same as a gated one | **minor → R4-G4** |
+| O1 | My exact ruled strip on A4 is 0.343424751293 m², plus TE closure 0.000293931566, total **0.3437186829 m²**; self-convergence 1e-12. The r3 oracle gives 0.3437186 (quadrature error 7.3e-8 m², 7e-9 of A*). The **triangulated** limit, ∫(\|α\| + \|α + β\|)/2, is 0.3434330733 + TE = **0.3437270**, which is the implementer's dense-polygon value. The two differ only where α(α + β) < 0, that is where the strip folds over itself, which A4 does over 0.0348 rad of t. **The r3 oracle is right about the surface it documents** (the ruled strip), and the implementer's diagnosis (outer-integration error) is wrong: raising its order changes nothing because nothing is wrong with it. The mesh converges to the triangulated reading. **Neither is the physical area**: the exposed joint-plane area \|D₁ △ D₂\| is 0.28083 m², 0.063 m² below both (R4-G2). The oracle is not changed. The triangulated reading is added on my side (`step_face_areas`). By the §13.1 rule ("if it agrees with the oracle, A4 is a defect"), A4 is a defect, filed as R4-G2 | **oracle right; A4 → R4-G2** |
+| N1 | **Bit-identical** (hash, rings, lines) at 40/4, 12/3 and 64/8 for: rectangular, symmetric rectangular, trapezoid, swept tapered twisted single panel, symmetric root off the plane, with an aileron, a collinear crank without dihedral, and a symmetric crank on y = 0 without dihedral. **Not identical**: a collinear crank *with* dihedral (2.2e-16 m, hash differs), whose crossing falls at u = 1 ± round-off and takes the remap path, and the example aircraft (4.4e-16 m, disclosed in §12.5) | **pass**, nit: "without trimmed joints" should read "whose joints need no trim beyond round-off" |
+| N2 | E14 ("3" → "4"): outputs of both nodes changed (trim-following stations, open invalid shells, unquantified rows), and `graph/node.py:200` requires a version bump when helper modules change outputs. Nothing else in the test changed | **pass** |
+| N3 | The `tests/` diff from `91f0a4a` contains only: decorator → comment swaps on the 11 R3 xfails, E14, the joint-refinement change in `test_geometry_kinks.py`, and new files. No verifier assertion is weakened. Mutations (estimate gate off, certificate off, precondition off, crossing status ignored) each make at least one implementer test fail. The **joint-refinement** test: its stated reason is confirmed (untrimmed panel twisted 30°: spanwise-only volume ratios 2.08/2.04, first order; joint refinement 3.99/4.00), and its assertion fails on a first-order sequence. However, it **passes on `91f0a4a`'s loft too** (ratios 3.86–4.00), so it is not a regression test for the trim-following stations | **pass**, nit |
+| L1 | All 14 wheels' sha256 equal `uv.lock`. Every member of every wheel is listed in its RECORD and matches its hash and size. My own digest of the documented definition equals the policy `record` 14/14, and equals the installed cadquery-ocp (`092412f4…`, 420 files verified by the audit) and vtk digests (test `test_l1_installed_record_digest_…`) | **pass** |
+| L2 | A second override under a name variant (`CadQuery_OCP`, `cadquery.ocp`, `CADQUERY-OCP`) is a policy error, and the package becomes needs-review for every version. Together with the implementer's own tests (string, glob, blank, duplicate, complete second review), every bypass I tried fails the audit | **pass** |
+| L3 | **Caught:** a 1-byte tamper; a same-size tamper; another build with a consistent RECORD; an extra file; a symlinked file pointing outside; a listed file replaced by a symlink to a modified copy. **Not caught:** (1) a **symlinked directory** inside the package, which `rglob` does not descend; (2) any file planted under **`__pycache__`**, which is skipped wholesale, including a crafted `.pyc` that CPython would load in place of reviewed source. A `.pth` that shadows the package is out of scope, as documented. A listed file replaced by a symlink to an identical copy passes, which is harmless. A file owned by another distribution inside the package directory is reported as "not in RECORD": a false positive, on the safe side | (1), (2) **minor → R4-L1**; namespace: nit |
+| L4 | The merge with `origin/feat/control` conflicts in `policy.toml` (2 hunks), `pyproject.toml`, `uv.lock`, `SOURCES` and `THIRD_PARTY_NOTICES`. **Warning:** policy hunk 2's geometry side contains the *whole* cadquery-ocp and vtk overrides, so resolving it with "take control's side" silently drops the cad reviews. The combination below loads with no errors, and the audit then gives pass 150, accepted-with-conditions 2, accepted 1 (matplotlib), needs-review 1 (casadi, acknowledged), not-installed 2, failures none. "Exactly one override" does **not** break the merge: matplotlib has exactly one entry (control's), and duplicating it is correctly a policy error | **pass** (recipe below) |
+| C1 | Median of 15 on the example aircraft, load ~13. Default settings: 5 678 / 18 118 / 2 238 triangles (base / refined / coarse), base 11 ms, extra 34 ms (26 ms without the coarse mesh). 80/8 with body 64/2: 18 070 / 63 234 / 6 254 triangles, 28 ms, extra 95 ms (77 ms). The documentation's 11/32/25 and 28/92/81 ms are within 2× | **pass** |
+| X1 | The four RC1 xfails fail on the σ assertion (TE z off by 0.3473 m = 2c·sin 10°). **My expectation was wrong:** they test an *inline replica* of the old adapter translation, so they **do not flip** when #20 merges; on the scratch merge they are still XFAIL. #20 carries its own copy (`tests/verify_geometry_recheck_orientation_aero.py`), whose four σ = −1 tests pass on the merge. Also on the merge, **6 cases of #20's `test_te_and_hinge_agree_at_every_section` fail** (90° kink and folding winglet: TE off by 0.0509 / 0.0233 m). Geometry lines at kink joints carry the stretched mitre section M, and #20's expectation uses the model section. They fail with `91f0a4a`'s loft too, so this is pre-existing since RC3; #20's report tested against `3f2fc49` | expectation **not met** (no defect in #27); see §13.6 |
+| G | §13.7 | §13.7 |
+
+**gate_tri2** (area ρ against the triangulated reading, A_tri = A_spec + Σ(triangulated −
+ruled) per joint, for the accepted estimates on the 13 wings above): 162 estimates, ρ
+0.736–1.267, **8 out of band** (34 against A_spec). The re-referencing removes every ρ < 0.5
+(camber 510021: 0.006 → 0.736–1.209), so most of the area failure is the reference definition.
+The 8 that remain are all on wings with folded strips (camber 510000, 510014, 510021 ×3,
+510031, 510039; realistic 500049) at fine settings (64–160 intervals). Oracle
+self-convergence there is ≤ 8e-8 relative, so the misses are real: near a fold the step-face
+area does not converge cleanly at O(h²), and R ∈ [3, 5] can still pass. By §13.1 that is
+minor (ρ ≥ 0.5), and it is filed under R4-G2.
+
+**L4 combination recipe** (`licenses/policy.toml` when #27 and #22 meet):
+
+1. `[review].ids` and the other id lists: take the union of both branches.
+2. The `matplotlib` override: take control's entry as it is (`resolved`/accepted, one entry).
+   Do **not** also keep geometry's comment-only stub.
+3. The `cadquery-ocp` and `vtk` overrides (hunk 2): keep geometry's entries **in full**, with
+   `pinned`, `wheels` and `record`, `bundled` and `conditions`. Add control's one sentence on
+   the cad extra to their `notes`, not as a second entry.
+4. Regenerate `uv.lock` with `uv lock`. `SOURCES` and `THIRD_PARTY_NOTICES` are union plus
+   regenerate.
+5. Run `uv run python scripts/license_audit.py` and check for no policy errors and both cad
+   packages accepted-with-conditions with installed files verified.
+
+### 13.4 Defects
+
+| ID | Severity | Introduced | Finding | Test (strict xfail) |
+|---|---|---|---|---|
+| R4-G1 | **major** (brief: an invalid shell that reports an estimate) | pre-existing (no global check in any round) | A wing whose panels interpenetrate **non-adjacently** passes every per-joint check and reports a volume and Richardson errors (camber seeds 300133 and 300359; the `_u_turn` reproducer, 0°/100°/230°). Fix options: a global self-intersection test on the built mesh (a BVH over triangles; the cost is about one extra mesh pass), or a conservative check that non-adjacent panel boxes are separated. On a hit, the wing becomes unquantified with no volume, like `mitre_invalid` | `test_r4_g1_interpenetrating_panels_get_no_estimate` |
+| R4-G2 | **major** | pre-existing since the RC3 step face (`3ea0146`) | The planar step face is meshed as the ruled strip C₁(t) → C₂(t) at equal chordwise parameter. Wherever that strip covers part of the plane twice (rulings across D₁ ∩ D₂) or folds, its area exceeds the exposed area \|D₁ △ D₂\|. Over-count: A4 0.063 m² (0.6 % of A, **42×** the default-settings area error), A3 1.5e-2 (8.1×), A9 4.4e-3 (1.5×), A6 1.1e-3 (0.49×), P2 5.9e-4 (0.36×), camber 510021 0.22 + 0.50 m²; random realistic wings up to 3.4e-4 m². Richardson cannot see it because the error lives in the limit surface. Near a fold the area also converges irregularly: even against the mesh's own (triangulated) limit, 8 of 162 accepted estimates on folded wings have ρ 0.74–1.27. Volume is unaffected. The r3 oracle and the mesh use two different non-physical readings of the same strip (O1). Fix: mesh the step face as the polygon boolean D₁ △ D₂ (or C₁ and C₂ closed separately, oriented so that the overlap cancels); until then, scope the area estimate to joints without folds or over-cover | `test_r4_g2_step_face_area_is_the_exposed_area_within_the_reported_error` (slow) |
+| R4-G3 | minor | `666356c` | On an invalid joint the `geometry.properties` row reports `watertight: True` (euler 2) while the mesh row says False. `total_wetted_area` includes the self-overlapping invalid wing. The result-level `numerical_error_method` stays `richardson` while the total error is None. A caller reading only the structured fields of `geometry.properties` cannot tell that a wing is invalid | `test_r4_g3_invalid_wing_is_reported_consistently_by_both_nodes` |
+| R4-G4 | minor (API trap) | `666356c` | `richardson_errors(mesh, props, fine)` without the coarse mesh returns the unchecked estimate labelled `richardson`, the same label as a gated one. On the §13 sample the ungated ρ is 0.004–4.99, with 59 of 1 836 out of band. Fix: label it `richardson (unchecked)` or make `coarse` required | `test_r4_g4_ungated_estimate_is_labelled_as_such` |
+| R4-L1 | minor (licence evidence) | `3ace7c4` | `check_installed_record` does not descend into symlinked directories, and ignores everything under `__pycache__` (including a non-bytecode file, or a crafted `.pyc`), while the docs promise that unlisted files are noticed. Fix: walk with `os.walk(followlinks=False)` and report any symlinked directory, and accept under `__pycache__` only `*.pyc` named after a listed `.py` | `test_r4_l1_symlinked_directory_…`, `test_r4_l1_non_bytecode_file_in_pycache_…` |
+| nit | — | `666356c` | §12.5's "wings without trimmed joints are bit-identical" also needs "whose joints need no trim beyond round-off" (a collinear dihedral crank differs by 2.2e-16 m) | — |
+| nit | — | `666356c` | The rewritten joint-refinement test also passes on `91f0a4a`, so it does not protect the trim-following stations | — |
+| nit | — | `3ace7c4` | A namespace file shared with another distribution gives a false "not in RECORD" (safe side). `audit_environment` keeps the first distribution of a name (`setdefault`), so a second installed copy is not audited | — |
+| cross-module | — | pre-existing since RC3 | #20's `test_te_and_hinge_agree_at_every_section` fails in 6 kink-with-twist cases against #27's lines, which carry the mitre section at joints. #20's expectation must be updated on merge, or the line contract documented | (in #20) |
+
+### 13.5 Status per component
+
+| Component | Status (verifier's view) |
+|---|---|
+| Joint validity (R3-G1): per-joint certificate | **sound**: proof checked step by step; bound never exceeded |
+| Joint validity: whole wing | **open**: R4-G1, non-adjacent interpenetration not detected |
+| Error estimates (R3-G2): volume | **valid** on every accepted estimate measured (ρ 0.979–1.024) |
+| Error estimates: wetted area | **valid except at folded or over-covering step faces** (R4-G2); there the reported area itself is biased by more than its error bar |
+| Fallbacks and reporting | correct numbers; inconsistent flags (R4-G3, R4-G4) |
+| Node versions (E14), bit-identity | correct; wording nit |
+| Licence tooling (R3-L1–L3) | **fixed**; holes in the installed-file walk (R4-L1); merge with #22 works with the recipe in §13.3 |
+| RC1 | the geometry-side xfails are an inline replica and do not flip with #20 |
+
+### 13.6 Merge recommendation
+
+- **#27 merges after #18**, as planned, **if** the two majors are either fixed or explicitly
+  scoped before merge:
+  - **R4-G1:** a global self-intersection check (or a documented "wings with non-adjacent
+    interpenetration are not detected" limitation, plus the xfail kept).
+  - **R4-G2:** either mesh the exposed area, or report the area estimate as unquantified
+    where a step strip folds or over-covers. The volume is unaffected. The two minors
+    (R4-G3, R4-G4) and R4-L1 can follow in a later round.
+
+  Both majors are pre-existing: neither is a regression from `91f0a4a`, and `666356c` is an
+  improvement on it in every row measured here. If the orchestrator accepts the majors as
+  documented limitations, #27 can merge now with the six strict xfails as tracking.
+- **When #20 merges:**
+  - remove the four RC1 xfails from `tests/verify_geometry_recheck_numerics.py`. They test an
+    inline replica and do not flip; #20's own copy covers σ = −1 and passes;
+  - in the same change, update #20's `test_te_and_hinge_agree_at_every_section` for kink
+    joints (the line carries the mitre section M), or the merge will be red in 6 cases.
+- **When #22 merges with #27:** follow the policy recipe in §13.3. The pitfall is hunk 2.
+
+### 13.7 Gate
+
+`bash scripts/check.sh` (full) on this tree, waited to completion: **All checks passed**, exit 0
+(load average about 50 from other jobs during the run). The tree was identical to the
+commit except for this subsection's text.
+
+- **pytest:** 1 019 passed, 13 xfailed, 0 failed, 0 skipped (5 min 21 s). The xfails are R-1
+  and R-2 ×2 (airfoil), RC1 ×4, and the six round-4 strict xfails (R4-G1, R4-G2, R4-G3,
+  R4-G4, R4-L1 ×2). Each round-4 xfail was run with `--runxfail` and fails on its intended
+  assertion.
+- **Also passing:** cargo fmt, clippy, cargo test, cargo deny (advisories, bans, licences,
+  sources ok), ruff, the licence audit (156 packages: 150 pass, 2 accepted-with-conditions
+  with installed files verified against the reviewed wheels, 2 acknowledged needs-review,
+  2 not installed), the notices check, and pip-audit (no known vulnerabilities).
