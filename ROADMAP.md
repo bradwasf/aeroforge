@@ -1,27 +1,30 @@
 # Roadmap
 
-Priorities follow the project brief. A level is "done" only when its modules reach at least
-**numerically verified** (see AGENTS.md vocabulary).
+Revised 2026-12-10 per D-009. "Done" means at least **numerically verified** (AGENTS.md vocabulary).
 
-## P1 — validated foundation
-- [ ] Core math: rotations, frames, integrators, roots, interpolation, numdiff
-- [ ] Atmosphere (US 1976), gravity, wind, turbulence
-- [ ] Basic aerodynamics (airfoils, thin airfoil, lifting line, VLM, compressibility, drag)
-- [ ] 6-DOF EOM, aircraft config, actuators
-- [ ] Trim
-- [ ] Python API (bindings)
-- [ ] Automated numerical validation in CI
+## Milestone M1 — Foundation (in progress)
+- Canonical aircraft model + units + JSON Schema; project/revision store; analysis graph engine
+- Solver adapter framework; first adapters (AeroSandbox VLM/AeroBuildup, NeuralFoil, python-control)
+- Rust core math + atmosphere
+- Competitive landscape + capability matrix; reference aircraft data with verified sources
 
-## P2
-- [ ] Linearisation, modal analysis, stability workspaces
-- [ ] Control library (Python)
-- [ ] State estimation (KF/EKF/UKF, GNSS/INS)
-- [ ] Monte Carlo / batch infrastructure
-- [ ] Web workspace: configuration, 3-D view, playback, telemetry, stability, control
+## Milestone M2 — Vertical slice (the priority)
+On one publicly documented civilian reference aircraft, end-to-end and reproducible:
+1. mission requirements → 2. parametric configuration → 3. geometry + 3-D view →
+4. aerodynamics → 5. mass + propulsion → 6. performance (mission, constraints) → 7. stability
+(derivatives, trim, modes) → 8. 6-DOF flight simulation → 9. parameter change →
+10. automatic incremental recompute → 11. revision comparison → 12. exported report with provenance.
+Delivered through Python API, HTTP API, MCP tools and the web IDE.
 
-## P3
-- [ ] Propulsion: piston/prop, electric, gas-turbine cycle
-- [ ] Aircraft design: constraint analysis, mission, sizing, optimisation, UQ
-- [ ] 2-D panel method, additional aero
-- [ ] Rotating-Earth EOM variant
-- [ ] Performance optimisation (profiling-driven)
+## Milestone M3 — Breadth and fidelity
+- AVL / XFOIL subprocess adapters (if buildable locally), JSBSim cross-validation of the 6-DOF
+- Control design workspace (python-control), state estimation (KF/EKF/UKF, GNSS/INS)
+- Monte Carlo and parameter sweeps through the graph; optimisation workspace (SciPy / OpenMDAO)
+- Preliminary structures: wing-box beam sizing; OpenAeroStruct evaluation
+- Geometry export: STL/OBJ/glTF (native), STEP via CadQuery (optional adapter)
+- AI assistant panel (OpenAI-compatible endpoint, user-configured, off by default)
+
+## Later (extension points only for now)
+Higher-fidelity CFD (SU2/OpenFOAM), FEA (CalculiX), aeroelasticity, thermal, electrical, hydraulics,
+landing gear, manufacturing, cost, airworthiness requirements management, collaboration,
+distributed execution.
