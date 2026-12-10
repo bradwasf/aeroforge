@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import builtins
+import collections
 import copy
 import dataclasses
 import dis
 import enum
 import functools
 import hashlib
+import importlib.metadata
 import json
 import math
+import os
 import re
+import site
 import string
 import sys
+import sysconfig
 import threading
 import types
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Protocol
@@ -344,12 +349,283 @@ def _is_c_type(t: type) -> bool:
     return bool(t.__flags__ & _IMMUTABLETYPE)
 
 
+# --- where code comes from (key schema /4, re-check finding R4-1) -------------------------
+#: The platform package. Its classes and modules are identified by a digest of the whole
+#: package tree, not walked by value: its internals hold registries and caches whose run-time
+#: values would make keys non-deterministic (see :func:`_platform_identity`).
+_PLATFORM_PACKAGE = "aeroforge"
+_origin_cache: dict[str, tuple[Any, Any, Any]] = {}
+_origin_lock = threading.Lock()
+
+
+def _python_identity() -> str:
+    """Interpreter identity: the stdlib's code is fixed by it."""
+    vi = sys.version_info
+    return (
+        f"{sys.implementation.name}-{vi.major}.{vi.minor}.{vi.micro}-{vi.releaselevel}{vi.serial}"
+    )
+
+
+def _under(path: str, dirs: tuple[str, ...]) -> bool:
+    return any(path.startswith(d) for d in dirs)
+
+
+@functools.lru_cache(maxsize=1)
+def _site_dirs() -> tuple[str, ...]:
+    """Installation directories of third-party distributions (venv and user site-packages)."""
+    dirs: set[str] = set()
+    for get in (getattr(site, "getsitepackages", None), getattr(site, "getusersitepackages", None)):
+        if get is not None:
+            got = get()
+            dirs.update([got] if isinstance(got, str) else got)
+    paths = sysconfig.get_paths()
+    dirs.update(paths[k] for k in ("purelib", "platlib") if paths.get(k))
+    return tuple(sorted({os.path.join(os.path.realpath(d), "") for d in dirs if d}))
+
+
+@functools.lru_cache(maxsize=1)
+def _stdlib_dirs() -> tuple[str, ...]:
+    """Directories of the interpreter's standard library (checked after the site dirs, which
+    may lie inside them)."""
+    dirs = {sysconfig.get_paths()["stdlib"], os.path.dirname(os.__file__)}
+    base = sysconfig.get_paths(vars={"base": sys.base_prefix, "installed_base": sys.base_prefix})
+    dirs.add(base["stdlib"])
+    dirs.add(os.path.join(base["stdlib"], "lib-dynload"))
+    return tuple(sorted({os.path.join(os.path.realpath(d), "") for d in dirs if d}))
+
+
+@functools.lru_cache(maxsize=1)
+def _top_level_dists() -> Mapping[str, list[str]]:
+    return importlib.metadata.packages_distributions()
+
+
+@functools.lru_cache(maxsize=256)
+def _dist_identity(name: str) -> dict[str, Any] | None:
+    """Name, version and the SHA-256 of the ``RECORD`` file of an installed distribution.
+
+    ``RECORD`` lists every installed file with its own hash, so any upgrade, downgrade or
+    rebuild of the distribution changes this identity."""
+    try:
+        dist = importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    record = dist.read_text("RECORD")
+    return {
+        "dist": dist.metadata["Name"],
+        "version": dist.version,
+        "record": None if record is None else hashlib.sha256(record.encode()).hexdigest(),
+    }
+
+
+def _candidate_dists(top: str, full_scan: bool) -> Iterator[str]:
+    """Distribution names that may own top-level package ``top``: the same name first (the
+    common case, and cheap), then, if ``full_scan``, the ``packages_distributions()`` mapping
+    (one scan of all installed metadata per process)."""
+    yield top
+    if full_scan:
+        yield from (n for n in _top_level_dists().get(top, []) if n != top)
+
+
+def _dist_of_file(top: str, path: str, *, full_scan: bool = True) -> dict[str, Any] | None:
+    """The installed distribution that owns the file ``path`` of top-level package ``top``
+    (the file must be listed in the distribution's ``RECORD``)."""
+    for name in _candidate_dists(top, full_scan):
+        try:
+            dist = importlib.metadata.distribution(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+        base = os.path.join(os.path.realpath(dist.locate_file("")), "")
+        if not path.startswith(base):
+            continue
+        rel = Path(path[len(base) :]).as_posix()
+        if any(Path(f).as_posix() == rel for f in dist.files or ()):
+            return _dist_identity(name)
+    return None
+
+
+def _file_digest(path: str) -> str | None:
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if path.endswith(".py"):
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+@functools.lru_cache(maxsize=1)
+def _platform_identity() -> dict[str, Any]:
+    """Identity of the platform package: its version plus a SHA-256 over every file in its
+    package directory (relative path and content; ``__pycache__`` excluded), read once per
+    process. Any edit of AeroForge itself between two processes therefore re-runs every node
+    that reaches an AeroForge class or module; run-time patching of AeroForge internals inside
+    one process is not seen (documented in ``docs/modules/graph.md``)."""
+    pkg = sys.modules[_PLATFORM_PACKAGE]
+    root = Path(pkg.__file__ or "").parent
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
+            h.update(p.relative_to(root).as_posix().encode() + b"\0")
+            h.update((_file_digest(str(p)) or "unreadable").encode() + b"\n")
+    return {
+        "platform": _PLATFORM_PACKAGE,
+        "version": getattr(pkg, "__version__", None),
+        "tree": h.hexdigest(),
+    }
+
+
+def _module_origin(modname: str) -> dict[str, Any] | None:
+    """Where the code of module ``modname`` comes from, or None for *project code*.
+
+    * the standard library and builtin modules: ``{"python": <interpreter version>}``;
+    * the platform package (``aeroforge``): :func:`_platform_identity`;
+    * a file of an installed distribution in a site-packages directory: the distribution's
+      name, version and ``RECORD`` hash, plus the digest of the module's own file (so a hand
+      edit of that file is seen too);
+    * anything else (a project file, a notebook, ``python -c``, an ``exec`` namespace, an
+      editable install, a module shadowing a stdlib name): None. Project code is hashed by
+      content.
+
+    Cached per module object and spec, like :func:`_module_source_digest`.
+    """
+    mod = sys.modules.get(modname)
+    if mod is None:
+        return None
+    spec = getattr(mod, "__spec__", None)
+    with _origin_lock:
+        hit = _origin_cache.get(modname)
+        if hit is not None and hit[0] is mod and hit[1] is spec:
+            return hit[2]
+    origin = _compute_origin(modname, mod)
+    with _origin_lock:
+        _origin_cache[modname] = (mod, spec, origin)
+    return origin
+
+
+def _compute_origin(modname: str, mod: types.ModuleType) -> dict[str, Any] | None:
+    top = modname.partition(".")[0]
+    file = getattr(mod, "__file__", None)
+    path = os.path.realpath(file) if isinstance(file, str) else None
+    if top == _PLATFORM_PACKAGE and _PLATFORM_PACKAGE in sys.modules:
+        root = os.path.join(os.path.realpath(os.path.dirname(sys.modules[top].__file__ or "")), "")
+        if path is not None and path.startswith(root):
+            return _platform_identity()
+        return None
+    if path is None:
+        if modname in sys.builtin_module_names or (
+            top in sys.stdlib_module_names
+            and getattr(mod, "__spec__", None) is not None
+            and getattr(mod.__spec__, "origin", None) in ("built-in", "frozen")
+        ):
+            return {"python": _python_identity()}
+        return None
+    in_site = _under(path, _site_dirs())
+    if not in_site and top in sys.stdlib_module_names and _under(path, _stdlib_dirs()):
+        return {"python": _python_identity()}
+    # a file listed in an installed distribution's RECORD (site-packages, or a ``--target``
+    # directory on sys.path; editable installs list no source files and stay project code)
+    dist = _dist_of_file(top, path, full_scan=in_site)
+    if dist is None:
+        return None
+    return {**dist, "file": _file_digest(path)}
+
+
+def _defined_at(v: type) -> bool:
+    """True if ``v`` is what its module exposes under its qualified name (so the module's
+    origin describes it). Local classes, notebook redefinitions and classes made in ``exec``
+    namespaces (whose ``__module__`` may even read ``builtins``) are not."""
+    mod = sys.modules.get(v.__module__)
+    if mod is None or "<locals>" in v.__qualname__:
+        return False
+    obj: Any = mod
+    for part in v.__qualname__.split("."):
+        obj = getattr(obj, "__dict__", {}).get(part)
+        if obj is None:
+            return False
+    return obj is v
+
+
+def _class_origin(v: type) -> dict[str, Any] | None:
+    """Origin of class ``v`` (see :func:`_module_origin`), or None if it is project code
+    and therefore hashed by content."""
+    origin = _module_origin(v.__module__)
+    if origin is None:
+        return None
+    if _is_c_type(v) or _defined_at(v):
+        return origin
+    return None
+
+
+def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Origin of the module whose namespace is ``g`` (None for project code and for
+    namespaces that are not a registered module's, e.g. ``exec`` dictionaries)."""
+    name = g.get("__name__")
+    mod = sys.modules.get(name) if isinstance(name, str) else None
+    if mod is None or mod.__dict__ is not g:
+        return None
+    return _module_origin(name)
+
+
 @dataclass(frozen=True)
 class _Walk:
     """State of one identity computation."""
 
     runtime: frozenset[str] = frozenset()
     """Names declared in the node's ``runtime_state``: recorded by name only."""
+
+
+#: Builtin value types whose *subclasses* are hashed by their exact class, their base value
+#: and their instance state (R4-3), in this order (``bool`` cannot be subclassed).
+_VALUE_BASES: tuple[type, ...] = (
+    int,
+    float,
+    complex,
+    str,
+    bytes,
+    bytearray,
+    list,
+    tuple,
+    set,
+    frozenset,
+    dict,
+)
+
+
+def _base_view(v: Any, base: type) -> Any:
+    """The builtin value of ``v`` as ``base`` sees it, read through ``base``'s own C slots
+    (overridden ``__iter__``/``__int__``/... of the subclass are not called)."""
+    if base is int:
+        return {"int": int.__repr__(v)}
+    if base is float:
+        return {"float": float.hex(v)}
+    if base is complex:
+        return {"complex": complex.__repr__(v)}
+    if base is str:
+        return str.__str__(v)
+    if base in (bytes, bytearray):
+        return {base.__name__: base.hex(v)}
+    if base is dict:
+        return [list(kv) for kv in dict.items(v)]
+    if base is list:
+        return list(list.__iter__(v))
+    if base is tuple:
+        return {"tuple": list(tuple.__iter__(v))}
+    return {"set": list(base.__iter__(v))}  # set / frozenset: sorted when canonicalised
+
+
+def _instance_state(v: Any) -> dict[str, Any]:
+    """Instance ``__dict__`` plus ``__slots__`` values (and the C-level state of the stdlib
+    containers that have some: ``defaultdict.default_factory``)."""
+    state: dict[str, Any] = dict(getattr(v, "__dict__", None) or {})
+    for c in type(v).__mro__:
+        slots = c.__dict__.get("__slots__", ())
+        for s in (slots,) if isinstance(slots, str) else slots:
+            if s not in ("__dict__", "__weakref__") and hasattr(v, s):
+                state[s] = getattr(v, s)
+    if isinstance(v, collections.defaultdict):
+        state["<default_factory>"] = v.default_factory
+    return state
 
 
 def _canon(
@@ -362,42 +638,47 @@ def _canon(
 ) -> Any:
     """Canonical JSON-compatible form of a value that can influence a node's behaviour.
 
+    Values are tagged by their *exact* type: a subclass of a builtin value type or of
+    ``numpy.ndarray`` is hashed by its class, its base value and its instance state (R4-3).
     Plain data maps to tagged JSON (numpy arrays by dtype, shape and a digest of their
-    bytes). Functions map to their code digest plus defaults, closure values and, for
-    *member* functions and functions defined in the namespace ``ns`` being walked, the
-    current values of the globals their code references (recursively). Descriptors,
-    ``cached_property``/``lru_cache`` wrappers and Python-defined callable objects map to
-    their underlying functions (and instance state). Classes map to their qualified name
-    (pydantic models also to their JSON Schema; classes defined locally or in ``ns`` to all
-    their attributes). Anything else raises :class:`UncacheableNodeError`.
+    bytes; dicts in insertion order). Functions map to their code digest plus defaults,
+    closure values and, for *member* functions and functions defined in the namespace ``ns``
+    being walked, the current values of the globals their code references (recursively).
+    Descriptors, ``cached_property``/``lru_cache`` wrappers and Python-defined callable
+    objects map to their underlying functions (and instance state). Classes and modules map
+    to their origin (stdlib, platform, installed distribution) or, for project code, to their
+    content (:func:`_canon_class`, :func:`_canon_module`). Anything else raises
+    :class:`UncacheableNodeError`.
     """
-    if isinstance(v, bool) or v is None or isinstance(v, int | str):
+    t = type(v)
+    if v is None or t is bool or t is int or t is str:
         return v
-    if isinstance(v, float):
+    if t is float:
         return v if math.isfinite(v) and v != 0.0 else {"float": v.hex()}
     if isinstance(v, enum.Enum):
-        return {"enum": _qualname(type(v)), "value": _canon(v.value, stack, w, ns)}
-    if isinstance(v, complex | bytes | bytearray | range | slice):
-        return {type(v).__name__: repr(v)}
+        return {"enum": _qualname(t), "member": v.name, "class": _canon_class(t, stack, w, ns)}
+    if t in (complex, bytes, bytearray, range, slice):
+        return {t.__name__: repr(v)}
     if v is NotImplemented or v is Ellipsis:
         return {"singleton": repr(v)}
     if isinstance(v, type):
         return _canon_class(v, stack, w, ns)
     if id(v) in stack:
-        return {"recursive": type(v).__name__}
+        return {"recursive": t.__name__}
     stack = (*stack, id(v))
-    if isinstance(v, list):
+    if t is list:
         return {"list": [_canon(x, stack, w, ns) for x in v]}
-    if isinstance(v, tuple):
+    if t is tuple:
         return {"tuple": [_canon(x, stack, w, ns) for x in v]}
-    if isinstance(v, set | frozenset):
+    if t is set or t is frozenset:
         items = [_canon(x, stack, w, ns) for x in v]
         return {"set": sorted(items, key=lambda x: json.dumps(x, sort_keys=True))}
-    if isinstance(v, dict | types.MappingProxyType):
-        pairs = [[_canon(k, stack, w, ns), _canon(x, stack, w, ns)] for k, x in v.items()]
-        return {"dict": sorted(pairs, key=lambda kv: json.dumps(kv[0], sort_keys=True))}
+    if t is dict or t is types.MappingProxyType:
+        # insertion order is behaviour (iteration order, e.g. of a floating-point sum)
+        return {"dict": [[_canon(k, stack, w, ns), _canon(x, stack, w, ns)] for k, x in v.items()]}
     if isinstance(v, types.FunctionType):
-        return _canon_function(v, stack, w, with_globals=member or v.__globals__ is ns)
+        with_globals = (member or v.__globals__ is ns) and _globals_origin(v.__globals__) is None
+        return _canon_function(v, stack, w, with_globals=with_globals)
     if isinstance(v, staticmethod | classmethod):
         return {type(v).__name__: _canon(v.__func__, stack, w, ns, member=member)}
     if isinstance(v, property):
@@ -425,14 +706,16 @@ def _canon(
     if isinstance(v, types.BuiltinFunctionType | types.BuiltinMethodType):
         owner = getattr(v, "__self__", None)
         out: dict[str, Any] = {"builtin": f"{getattr(v, '__module__', None)}.{v.__qualname__}"}
-        if owner is not None and not isinstance(owner, types.ModuleType | type):
+        if isinstance(owner, type):
+            out["self"] = _canon_class(owner, stack, w, ns)
+        elif owner is not None and not isinstance(owner, types.ModuleType):
             out["self"] = _canon(owner, stack, w, ns)
         return out
     if isinstance(v, _C_DESCRIPTORS):
         owner_t = getattr(v, "__objclass__", None) or type(getattr(v, "__self__", None))
         return {"c_descriptor": f"{_qualname(owner_t)}.{v.__name__}"}
     if isinstance(v, types.ModuleType):
-        return {"module": v.__name__}
+        return _canon_module(v, stack, w)
     if v is dataclasses.MISSING:
         return {"dataclass": "MISSING"}
     if isinstance(v, dataclasses.Field):  # the annotation (``type``) is not behaviour
@@ -446,6 +729,10 @@ def _canon(
         return {"dataclass_params": repr(v)}
     if type(v).__module__ == "dataclasses" and type(v).__name__ == "_FIELD_BASE":
         return {"dataclass": v.name}  # field-kind sentinels
+    if type(v).__module__ == "collections" and type(v).__name__ == "_tuplegetter":
+        return {"tuplegetter": _canon(v.__reduce__()[1], stack, w, ns)}  # (index, doc)
+    if t is collections.deque:
+        return {"deque": [_canon(x, stack, w, ns) for x in v], "maxlen": v.maxlen}
     np = sys.modules.get("numpy")
     if np is not None:
         if isinstance(v, np.ufunc):
@@ -453,13 +740,28 @@ def _canon(
             # (``np.frompyfunc``) have no unique name and stay uncacheable
             if getattr(np, v.__name__, None) is v:
                 return {"ufunc": f"numpy.{v.__name__}"}
+        elif isinstance(v, np.dtype):
+            return {"dtype": _canon(v.descr if v.fields else v.str, stack, w, ns)}
         elif isinstance(v, np.ndarray | np.generic) and v.dtype.kind not in "OV":
-            a = np.ascontiguousarray(v)
-            return {
+            data = v.view(np.ndarray) if isinstance(v, np.ndarray) else v
+            a = np.ascontiguousarray(data)
+            arr: dict[str, Any] = {
                 "ndarray": a.dtype.str,
                 "shape": list(a.shape),
                 "sha256": hashlib.sha256(a.tobytes()).hexdigest(),
             }
+            exact = t is np.ndarray if isinstance(v, np.ndarray) else t is v.dtype.type
+            if not exact:  # numpy.matrix, masked arrays (mask, fill value), user subclasses
+                arr["subclass"] = _canon_class(t, stack, w, ns)
+                arr["state"] = _canon(_instance_state(v), stack, w, ns)
+            return arr
+    base = next((b for b in _VALUE_BASES if isinstance(v, b)), None)
+    if base is not None:
+        return {
+            "instance": _canon_class(t, stack, w, ns),
+            "base": _canon(_base_view(v, base), stack, w, ns),
+            "state": _canon(_instance_state(v), stack, w, ns),
+        }
     return _canon_object(v, stack, w, ns)
 
 
@@ -480,6 +782,9 @@ def _canon_function(
         "kwdefaults": _canon(f.__kwdefaults__, stack, w, f.__globals__),
         "closure": cells,
     }
+    origin = _globals_origin(f.__globals__)
+    if origin is not None:  # the helpers it calls are fixed by its distribution / stdlib
+        out["origin"] = origin
     wrapped = f.__dict__.get("__wrapped__")
     if wrapped is not None:  # functools.wraps: the wrapped function is behaviour too
         out["wrapped"] = _canon(wrapped, stack, w, f.__globals__, member=with_globals)
@@ -523,48 +828,144 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
     return [[k, out[k]] for k in sorted(out)]
 
 
+def _canon_module(m: types.ModuleType, stack: tuple[int, ...], w: _Walk) -> dict[str, Any]:
+    """A module used as a value (a class attribute, a global used without an attribute
+    chain): its origin, or for project code its source digest and every public global by
+    current value (functions and classes defined in it followed recursively)."""
+    name = getattr(m, "__name__", "?")
+    registered = sys.modules.get(name) is m
+    origin = _module_origin(name) if registered else None
+    if origin is not None:
+        return {"module": name, "origin": origin}
+    out: dict[str, Any] = {}
+    for k in sorted(m.__dict__):
+        if k.startswith("__") and k.endswith("__"):
+            continue  # interpreter bookkeeping (__name__, __loader__, __builtins__, ...)
+        out[k] = (
+            {"runtime_state": True}
+            if k in w.runtime
+            else _canon(m.__dict__[k], stack, w, m.__dict__)
+        )
+    return {
+        "module": name,
+        "file": _module_source_digest(name) if registered else None,
+        "globals": [[k, out[k]] for k in out],
+    }
+
+
+#: Enum bookkeeping derived from the members (hashed explicitly as ``members``).
+_ENUM_DERIVED = frozenset(
+    {
+        "_member_names_",
+        "_member_map_",
+        "_value2member_map_",
+        "_hashable_values_",
+        "_unhashable_values_",
+        "_unhashable_values_map_",
+    }
+)
+#: Per-member attributes that enum sets itself.
+_ENUM_MEMBER_SKIP = frozenset({"_name_", "_value_", "__objclass__", "_sort_order_"})
+
+
+def _pydantic_bookkeeping(k: str) -> bool:
+    """Class-dict entries pydantic generates from the class definition. What they encode
+    is hashed through the core schema (validators, serializers, defaults, nested models),
+    the JSON Schema and the user-written attributes instead."""
+    return k.startswith("__pydantic_") or k in ("__signature__", "__class_vars__")
+
+
+def _core_view(node: Any) -> Any:
+    """A pydantic core schema with what is not behaviour removed: ``metadata`` (JSON-Schema
+    hooks, hashed through the JSON Schema digest) and the ``:<id>`` suffix pydantic appends
+    to ``ref`` strings (an object address, different in every process)."""
+    if isinstance(node, dict):
+        out = {}
+        for k, x in node.items():
+            if k == "metadata":
+                continue
+            if k in ("ref", "schema_ref", "model_ref") and isinstance(x, str):
+                x = re.sub(r":\d+$", "", x)
+            out[k] = _core_view(x)
+        return out
+    if isinstance(node, list):
+        return [_core_view(x) for x in node]
+    return node
+
+
 def _canon_class(
     v: type, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None
 ) -> dict[str, Any]:
-    if issubclass(v, BaseModel):
-        return {"model": _qualname(v), "schema": _schema_digest(v)}
+    """A class: by origin (stdlib, platform, installed distribution: :func:`_class_origin`),
+    or, for project code, by content. Content is every attribute resolved across the MRO up
+    to the first base with an origin (:func:`_class_attrs`); for enum classes also the
+    members (values and per-member state); for pydantic models also the JSON Schema and the
+    core schema, which holds every validator, serializer, default factory and nested model
+    (R4-2)."""
     if issubclass(v, AnalysisNode) and v is not AnalysisNode:
         return {"node": _identity_doc(v, stack)}  # cycle-checked there
-    if issubclass(v, enum.Enum):
-        return {
-            "enum_class": _qualname(v),
-            "members": [[m.name, _canon(m.value, stack, w, ns)] for m in v],
-        }
-    # a class body records its namespace's ``__name__`` as ``__module__``; exec namespaces
-    # need not be registered in sys.modules
-    mod = sys.modules.get(v.__module__)
-    same_ns = ns is not None and (
-        v.__module__ == ns.get("__name__") or (mod is not None and mod.__dict__ is ns)
-    )
-    if _is_c_type(v) or ("<locals>" not in v.__qualname__ and not same_ns):
-        return {"class": _qualname(v)}
+    qn = _qualname(v)
+    origin = _class_origin(v)
+    if origin is not None:
+        return {"class": qn, "origin": origin}
+    if _is_c_type(v):
+        # a C type of project code (an extension module built from the project): its binary
+        digest = _module_source_digest(v.__module__)
+        if digest is None:
+            raise UncacheableNodeError(f"cannot identify the C type {qn}")
+        return {"class": qn, "binary": digest}
     if id(v) in stack:
-        return {"recursive": _qualname(v)}
-    return {"class": _qualname(v), "attrs": _class_attrs(v, (*stack, id(v)), w, base={object})}
+        return {"recursive": qn}
+    stack = (*stack, id(v))
+    if issubclass(v, BaseModel) and v is not BaseModel:
+        return {
+            "model": qn,
+            "schema": _schema_digest(v),
+            "core": _canon(_core_view(v.__pydantic_core_schema__), stack, w, ns),
+            "private": [
+                [
+                    k,
+                    _canon(getattr(p, "default", None), stack, w, ns),
+                    _canon(getattr(p, "default_factory", None), stack, w, ns),
+                ]
+                for k, p in (v.__dict__.get("__private_attributes__") or {}).items()
+            ],
+            "attrs": _class_attrs(
+                v,
+                stack,
+                w,
+                base={object},
+                skip=lambda k: _pydantic_bookkeeping(k) or k == "__private_attributes__",
+            ),
+        }
+    if issubclass(v, enum.Enum):
+        members = []
+        for name, m in v.__members__.items():
+            extra = {k: x for k, x in vars(m).items() if k not in _ENUM_MEMBER_SKIP}
+            members.append([name, _canon(m.value, stack, w, ns), _canon(extra, stack, w, ns)])
+        names = frozenset(v.__members__)
+        return {
+            "enum_class": qn,
+            "members": members,
+            "attrs": _class_attrs(
+                v, stack, w, base={object}, skip=lambda k: k in _ENUM_DERIVED or k in names
+            ),
+        }
+    return {"class": qn, "attrs": _class_attrs(v, stack, w, base={object})}
 
 
 def _canon_object(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None) -> Any:
     """Python-defined callable objects and descriptors: their class plus instance state."""
     t = type(v)
-    if id(t) in stack:
-        return {"recursive": _qualname(t)}
     hooks = ("__call__", "__get__", "__set__", "__delete__")
     if any(c is not object and _is_c_type(c) for c in t.__mro__) or not any(
         isinstance(getattr(t, h, None), types.FunctionType) for h in hooks
     ):
         raise UncacheableNodeError(f"cannot canonicalise a {t.__module__}.{t.__qualname__}")
-    state: dict[str, Any] = dict(getattr(v, "__dict__", {}))
-    for c in t.__mro__:
-        for s in c.__dict__.get("__slots__", ()):
-            if s not in ("__dict__", "__weakref__") and hasattr(v, s):
-                state[s] = getattr(v, s)
-    full = {"class": _qualname(t), "attrs": _class_attrs(t, (*stack, id(t)), w, base={object})}
-    return {"object": full, "state": _canon(state, stack, w, ns)}
+    return {
+        "object": _canon_class(t, stack, w, ns),
+        "state": _canon(_instance_state(v), stack, w, ns),
+    }
 
 
 def _qualname(t: type) -> str:
@@ -572,31 +973,42 @@ def _qualname(t: type) -> str:
 
 
 def _schema_digest(model: type[BaseModel]) -> str:
-    return hashlib.sha256(
-        json.dumps(model.model_json_schema(), sort_keys=True).encode("utf-8")
-    ).hexdigest()
+    try:
+        schema = model.model_json_schema()
+    except Exception as e:  # e.g. arbitrary types: the identity cannot be computed
+        raise UncacheableNodeError(f"no JSON Schema for {_qualname(model)}: {e}") from e
+    return hashlib.sha256(json.dumps(schema, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def _class_attrs(cls: type, stack: tuple[int, ...], w: _Walk, *, base: set[type]) -> dict[str, Any]:
+def _class_attrs(
+    cls: type,
+    stack: tuple[int, ...],
+    w: _Walk,
+    *,
+    base: set[type],
+    skip: Callable[[str], bool] | None = None,
+) -> dict[str, Any]:
     """Every attribute of ``cls`` resolved across its MRO, excluding the classes in ``base``.
 
     Each value is canonicalised by its current value (:func:`_canon`): methods and other
     functions by their code, closure values and referenced globals; descriptors and
     callable objects by their underlying functions and state; data by value. A value that
     cannot be canonicalised raises :class:`UncacheableNodeError`, except names declared in
-    ``runtime_state``, which are recorded by name only. Classes implemented in C are
-    recorded by name.
+    ``runtime_state``, which are recorded by name only. Bases (other than ``cls`` itself)
+    that come from the stdlib, the platform or an installed distribution, and C types, are
+    recorded by their identity (:func:`_canon_class`) in ``__bases_by_origin__`` instead of
+    being walked; ``skip`` names further class-dict entries to leave out.
     """
     resolved: dict[str, tuple[Any, type]] = {}
-    c_bases: list[str] = []
+    by_origin: list[Any] = []
     for c in reversed(cls.__mro__):
         if c in base:
             continue
-        if _is_c_type(c):
-            c_bases.append(_qualname(c))
+        if c is not cls and (_is_c_type(c) or _class_origin(c) is not None):
+            by_origin.append(_canon_class(c, stack, w, None))
             continue
         for k, v in c.__dict__.items():
-            if k not in _IDENTITY_SKIP:
+            if k not in _IDENTITY_SKIP and not (skip is not None and skip(k)):
                 resolved[k] = (v, c)
     out: dict[str, Any] = {}
     for k in sorted(resolved):
@@ -609,14 +1021,14 @@ def _class_attrs(cls: type, stack: tuple[int, ...], w: _Walk, *, base: set[type]
             out[k] = None if v is None else _canon(v, stack, w, ns)
         else:
             out[k] = _canon(v, stack, w, ns, member=True)
-    if c_bases:
-        out["__c_bases__"] = c_bases
+    if by_origin:
+        out["__bases_by_origin__"] = by_origin
     return out
 
 
 def _module_source_digest(modname: str) -> str | None:
-    """SHA-256 of the source file of module ``modname``, or None if it has no readable
-    ``.py`` file (``exec``-created or ``-c`` code, notebooks, extension modules).
+    """SHA-256 of the file of module ``modname`` (``.py`` source or a compiled extension),
+    or None if it has no readable file (``exec``-created or ``-c`` code, notebooks).
 
     This digest is supplementary: the code that runs is identified by the code objects,
     closure values and referenced globals hashed in :func:`implementation_identity`. The
@@ -628,7 +1040,7 @@ def _module_source_digest(modname: str) -> str | None:
     code still loaded. A module edited on disk *between* its import and its first use
     (e.g. a mixin imported long before a subclass is created) gets the edited file's digest;
     see ``docs/modules/graph.md`` for what that leaves uncovered. ``\r\n`` is normalised to
-    ``\n`` so checkouts on different platforms agree.
+    ``\n`` in ``.py`` files so checkouts on different platforms agree.
     """
     mod = sys.modules.get(modname)
     if mod is None:
@@ -639,13 +1051,7 @@ def _module_source_digest(modname: str) -> str | None:
         if hit is not None and hit[0] is mod and hit[1] is spec:
             return hit[2]
     path = getattr(mod, "__file__", None)
-    digest: str | None = None
-    if path and str(path).endswith(".py"):
-        try:
-            with open(path, "rb") as f:
-                digest = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
-        except OSError:
-            digest = None
+    digest = _file_digest(str(path)) if isinstance(path, str) and path else None
     with _module_digest_lock:
         _module_digest_cache[modname] = (mod, spec, digest)
     return digest
@@ -668,10 +1074,14 @@ def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
     }
     meta = type(cls)
     if meta is not type:
-        doc["metaclass"] = {
-            "class": _qualname(meta),
-            "attrs": _class_attrs(meta, stack, w, base={type, object}),
-        }
+        doc["metaclass"] = (
+            _canon_class(meta, stack, w, None)
+            if _is_c_type(meta) or _class_origin(meta) is not None
+            else {
+                "class": _qualname(meta),
+                "attrs": _class_attrs(meta, stack, w, base={type, object}),
+            }
+        )
     return doc
 
 
@@ -679,29 +1089,39 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
     """Implementation identity of a node class, computed from what will actually run.
 
     Returns ``{"class": module.qualname, "code": sha256 | None}`` and, for an uncacheable
-    node, ``"uncacheable": reason``. ``code`` hashes, at call time:
+    node, ``"uncacheable": reason``. ``code`` hashes, at call time (key schema ``/4``):
 
     * every attribute resolved across the MRO up to :class:`AnalysisNode` (mixins included)
       and across the metaclass's MRO up to ``type``, each by its current value: methods by
       a canonical digest of their code objects (bytecode, constants and nested code objects
       recursively, names, defaults, closure-cell values) plus the current values of the
       globals their code references (``LOAD_GLOBAL``, following ``module.attr`` chains,
-      recursively through functions and classes defined in the same namespace);
+      recursively through functions defined in the same namespace);
       ``staticmethod``/``classmethod``/``property``/``cached_property``/``lru_cache``/
       ``functools.wraps`` wrappers by the functions they wrap; Python-defined callable
-      objects and descriptors by their class and instance state; data by value (lists,
-      dicts and numpy arrays included);
-    * the JSON Schemas of ``produces`` and ``settings_model``;
+      objects and descriptors by their class and instance state; data by value and exact
+      type (subclasses of builtin types and of ``numpy.ndarray`` with their class and
+      instance state; dicts in insertion order);
+    * every class and module reached (through a global, a closure, a default or a class
+      attribute), from any module: project code by content (all attributes across the MRO,
+      methods with their referenced globals; enum members and their state; pydantic JSON
+      Schema and core schema, so validators, serializers, default factories and nested
+      models), the stdlib by the interpreter version, installed distributions by name,
+      version, ``RECORD`` hash and the module file's digest, AeroForge itself by the digest
+      of its package tree (see :func:`_module_origin`);
+    * the JSON Schemas and core schemas of ``produces`` and ``settings_model``;
     * the source file of every module defining a class in that MRO (supplementary, see
       :func:`_module_source_digest`).
 
     Names listed in the class's ``runtime_state`` (class attributes or globals holding
     counters, caches, locks or loggers that do not affect outputs) are recorded by name only.
 
-    Not covered (bump ``version``): globals read by functions defined in *other* modules
-    (their code is hashed, their globals are not), imports inside function bodies, code
-    reached only dynamically (``getattr(obj, name)``, ``globals()[...]``, ``eval``), and
-    solver internals (covered by the solver id/version).
+    Not covered (bump ``version``): globals read by *functions* defined in other project
+    modules and reached through an attribute chain (their code is hashed, their globals are
+    not), imports inside function bodies, code reached only dynamically
+    (``getattr(obj, name)`` on objects not otherwise hashed, ``globals()[...]``, ``eval``),
+    run-time patching of stdlib, AeroForge or installed-distribution code (identified by
+    origin), and solver internals (covered by the solver id/version).
 
     If any of these values cannot be canonicalised the node is *uncacheable*: ``code`` is
     None and the engine always runs it, under a unique key.

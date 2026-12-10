@@ -57,7 +57,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/3"
+KEY_SCHEMA = "aeroforge.graph.key/4"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -66,7 +66,14 @@ methods actually resolved across the MRO (code objects, defaults and closure val
 canonically) plus the defining modules' source, and gives *uncacheable* nodes a one-off
 nonce. ``/2`` keys could be shared by factory-made classes with different closure values,
 by ``type()``-built classes differing only in ``run``, and by a class whose ``run`` was
-replaced after creation, so no ``/2`` result may be reused.
+replaced after creation, so no ``/2`` result may be reused. ``/4`` (2026-12-10, round-4
+findings R4-1 to R4-3) changes what ``impl.code`` hashes: classes and modules reached from a
+node are hashed by content (project code) or by origin (stdlib: interpreter version;
+installed distributions: name, version and ``RECORD`` hash; AeroForge itself: a digest of
+its package tree) instead of by name; enum and pydantic classes include their methods,
+validators and core schema; values are tagged by exact type (subclasses of builtins and of
+``numpy.ndarray`` carry their class and state); dicts keep insertion order. ``/3`` keys could
+be shared by code that behaves differently, so no ``/3`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]

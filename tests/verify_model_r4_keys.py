@@ -286,18 +286,8 @@ def test_helper_function_in_another_module_edited_between_processes_reruns(tmp_p
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-1: a class reached in another module is hashed by "
-    "its qualified name only, so editing its methods serves the stale result",
-)
 def test_helper_class_in_another_module_edited_between_processes_reruns(tmp_path):
     assert _edit_helper_between_processes(tmp_path, "ViaClass") == ["executed 1.0", "executed 2.0"]
-
-
-def test_helper_class_in_another_module_pinned(tmp_path):
-    assert _edit_helper_between_processes(tmp_path, "ViaClass") == ["executed 1.0", "cached 1.0"]
 
 
 def _other_module_class_cases(importable: Path) -> dict[str, tuple[float, float, str]]:
@@ -347,22 +337,8 @@ def importable(tmp_path, monkeypatch):
         del sys.modules[m]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-1: other-module classes and modules held as values "
-    "are hashed by name only; run-time changes to them are served stale results",
-)
 def test_other_module_classes_changed_at_run_time_rerun(importable):
     assert all(v == (1.0, 2.0, "executed") for v in _other_module_class_cases(importable).values())
-
-
-def test_other_module_classes_changed_at_run_time_pinned(importable):
-    assert _other_module_class_cases(importable) == {
-        "method replaced": (1.0, 1.0, "cached"),
-        "class attribute rebound": (1.0, 1.0, "cached"),
-        "module as class attribute": (1.0, 1.0, "cached"),
-    }
 
 
 # =========================================================================================
@@ -404,21 +380,8 @@ def _enum_and_pydantic_cases() -> dict[str, tuple[float, float, str]]:
     return out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-2: enum classes are hashed by member values and "
-    "pydantic classes by JSON Schema only; their methods never enter the key",
-)
 def test_enum_and_pydantic_helper_methods_enter_the_key():
     assert all(v == (1.0, 2.0, "executed") for v in _enum_and_pydantic_cases().values())
-
-
-def test_enum_and_pydantic_helper_methods_pinned():
-    assert _enum_and_pydantic_cases() == {
-        "enum method replaced": (1.0, 1.0, "cached"),
-        "pydantic method replaced": (1.0, 1.0, "cached"),
-    }
 
 
 NOTEBOOK_R42 = r"""
@@ -466,20 +429,9 @@ def _notebook_validator() -> list[str]:
     ).stdout.split("\n")[:2]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-2: a produces model is hashed by its JSON Schema only; "
-    "a corrected validator in a notebook is served the stale stored output",
-)
 def test_notebook_output_validator_change_reruns():
     # 10 ft * 0.3048 = 3.048 m exactly in decimal; repr of the float product
     assert _notebook_validator() == ["executed 3.0", f"executed {10.0 * 0.3048!r}"]
-
-
-def test_notebook_output_validator_change_pinned():
-    # the second run is a cache hit on the record computed with the old factor
-    assert _notebook_validator() == ["executed 3.0", "cached 3.0"]
 
 
 SCHEMAS = """
@@ -538,21 +490,11 @@ def _schema_module_edited_between_processes(tmp_path: Path) -> list[str]:
     return [first, run()]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-2: an output model in another module is hashed by its JSON Schema only; a "
-    "corrected validator is served the stale stored output after a restart",
-)
 def test_output_model_validator_edited_in_its_own_module_reruns(tmp_path):
     assert _schema_module_edited_between_processes(tmp_path) == [
         "executed 3.0",
         f"executed {10.0 * 0.3048!r}",
     ]
-
-
-def test_output_model_validator_edited_in_its_own_module_pinned(tmp_path):
-    assert _schema_module_edited_between_processes(tmp_path) == ["executed 3.0", "cached 3.0"]
 
 
 # =========================================================================================
@@ -619,20 +561,8 @@ def _subclass_cases() -> dict[str, tuple[bool, float, float]]:
     return out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-3: subclasses of dict/int/ndarray are hashed as the "
-    "base type (default_factory, matrix semantics and masks are lost)",
-)
 def test_container_and_array_subclasses_are_hashed_by_behaviour():
     assert not any(same for same, _, _ in _subclass_cases().values())
-
-
-def test_container_and_array_subclasses_pinned():
-    got = _subclass_cases()
-    assert all(same for same, _, _ in got.values())  # every pair shares one key ...
-    assert all(x != y for _, x, y in got.values())  # ... although the outputs differ
 
 
 # =========================================================================================
@@ -685,14 +615,20 @@ def test_documented_hashed_items_change_the_key():
     }
 
 
-def test_documented_exclusions_really_are_not_covered(importable):
+def test_documented_exclusions_really_are_not_covered(importable, monkeypatch):
     """graph.md "Still not covered — bump version": the globals of functions defined in other
     modules (an ``exec`` namespace counts as another module), imports inside function bodies
-    and dynamic access leave the key unchanged. The list is honest for these routes."""
+    and dynamic access leave the key unchanged. The list is honest for these routes.
+
+    Fix round 4 (R4-1) hashes a *module held as a value* (here: captured in a closure) by its
+    content, so the two closure routes below now re-run; graph.md says so. The same routes
+    through a module *global* followed by an attribute chain stay excluded and are checked
+    as well (implementer's edit, see the report's "Implementer resolution of round 4")."""
     (importable / "r4help_doc.py").write_text("K = 1.0\n\ndef f():\n    return K\n")
     import importlib
 
     h = importlib.import_module("r4help_doc")
+    monkeypatch.setitem(globals(), "R4H_DOC", h)
     ns: dict[str, Any] = {"K": 1.0}
     exec("g = lambda: K", ns)
     g = ns["g"]
@@ -702,6 +638,12 @@ def test_documented_exclusions_really_are_not_covered(importable):
 
         def run(self, ctx):
             return V.Val(value=h.f())
+
+    class OtherGlobalsViaGlobal(AnalysisNode):
+        type_id, version, produces = "r4.doc_other_globals_g", "1", V.Val
+
+        def run(self, ctx):
+            return V.Val(value=R4H_DOC.f())  # noqa: F821 (module global set above)
 
     class ExecGlobal(AnalysisNode):
         type_id, version, produces = "r4.doc_exec_global", "1", V.Val
@@ -723,21 +665,37 @@ def test_documented_exclusions_really_are_not_covered(importable):
         def run(self, ctx):
             return V.Val(value=getattr(h, "K"))  # noqa: B009
 
+    class DynamicGlobals(AnalysisNode):
+        type_id, version, produces = "r4.doc_dynamic_g", "1", V.Val
+
+        def run(self, ctx):
+            return V.Val(value=globals()["R4H_DOC"].f())
+
     def bump_k():
         h.K = 2.0
 
     def bump_ns():
         ns["K"] = 2.0
 
-    got = {
-        "other-module function's global": _rerun_after(OtherGlobals, bump_k)[2],
-        "exec lambda's global": _rerun_after(ExecGlobal, bump_ns)[2],
+    got = {}
+    for name, node, change in [
+        ("other-module function's global (module in a closure)", OtherGlobals, bump_k),
+        ("other-module function's global (module global)", OtherGlobalsViaGlobal, bump_k),
+        ("exec lambda's global", ExecGlobal, bump_ns),
+        ("import inside run", InnerImport, bump_k),
+        ("getattr (module in a closure)", Dynamic, bump_k),
+        ("globals()[...]", DynamicGlobals, bump_k),
+    ]:
+        h.K = 1.0
+        got[name] = _rerun_after(node, change)[2]
+    assert got == {
+        "other-module function's global (module in a closure)": "executed",
+        "other-module function's global (module global)": "cached",
+        "exec lambda's global": "cached",
+        "import inside run": "cached",
+        "getattr (module in a closure)": "executed",
+        "globals()[...]": "cached",
     }
-    h.K = 1.0
-    got["import inside run"] = _rerun_after(InnerImport, bump_k)[2]
-    h.K = 1.0
-    got["getattr"] = _rerun_after(Dynamic, bump_k)[2]
-    assert got == dict.fromkeys(got, "cached")
 
 
 # =========================================================================================

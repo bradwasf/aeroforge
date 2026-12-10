@@ -687,7 +687,7 @@ def test_identity_and_keys_are_independent_of_hash_seed_and_process(tmp_path):
 # =========================================================================================
 def test_key_schema_enters_every_key(monkeypatch):
     ni = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
-    assert ni.doc["schema"] == KEY_SCHEMA == "aeroforge.graph.key/3"
+    assert ni.doc["schema"] == KEY_SCHEMA == "aeroforge.graph.key/4"  # fix round 4: /4
     assert ni.key == sha256_hex(ni.doc)
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/2")
     old = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]

@@ -33,8 +33,8 @@ def _key(node: type[AnalysisNode]) -> str:
     return Engine(AnalysisGraph([NodeSpec("n", node)])).compute_inputs(CANON)[0]["n"].key
 
 
-def test_key_schema_is_v3():
-    assert KEY_SCHEMA == "aeroforge.graph.key/3"
+def test_key_schema_is_v4():
+    assert KEY_SCHEMA == "aeroforge.graph.key/4"
     ni = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
     assert ni.doc["schema"] == KEY_SCHEMA
     assert set(ni.doc["impl"]) == {"class", "code"}
