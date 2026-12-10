@@ -637,12 +637,19 @@ export interface components {
             /** Approved By */
             approved_by: string;
             /**
+             * Approver Kind
+             * @constant
+             */
+            approver_kind: "human";
+            /**
              * Note
              * @default
              */
             note: string;
             /** Revision */
             revision: string;
+            /** Session */
+            session: string;
             /** Timestamp */
             timestamp: string;
         } & {
