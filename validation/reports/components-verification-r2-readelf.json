@@ -1,0 +1,16 @@
+{
+ "files": 1448,
+ "disagree_readelf": [],
+ "disagree_objdump": [],
+ "disagree_stripped": [],
+ "errors": [],
+ "with_needed": 1272,
+ "with_vneed": 1267,
+ "with_vdef": 115,
+ "with_interp": 465,
+ "with_rpath": 22,
+ "n_disagree_readelf": 0,
+ "n_disagree_objdump": 0,
+ "n_disagree_stripped": 0,
+ "n_errors": 0
+}

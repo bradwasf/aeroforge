@@ -99,7 +99,8 @@ def test_signature_relabelled_with_another_keys_id_does_not_count() -> None:
 # key rotation across sources
 # ---------------------------------------------------------------------------------------
 def test_rotation_from_one_source_marks_an_old_only_source_stale_and_keeps_the_rest(
-        tmp_path: Path, ca: ThrowawayCA) -> None:
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     a = Publisher(tmp_path / "a", source="source-a")
     a.add_solver("solver-a")
     a.publish(1)
@@ -136,11 +137,11 @@ def test_stored_old_keyset_index_counts_only_keys_still_trusted(tmp_path: Path) 
     a.add_solver("solver-a")
     b = _twin(a, tmp_path / "b", "source-b")
     b.add_dataset("data-b")
-    b.signing_keys = [a.keys[0]]                 # signed by key 0 only
+    b.signing_keys = [a.keys[0]]  # signed by key 0 only
     rawb = b.publish(1)
     c = _twin(a, tmp_path / "c", "source-c")
     c.add_dataset("data-c")
-    c.signing_keys = [a.keys[1]]                 # signed by key 1 only
+    c.signing_keys = [a.keys[1]]  # signed by key 1 only
     rawc = c.publish(1)
     m = a.manager(tmp_path / "s")
     _accept(m, rawb, _sig(b))
@@ -155,7 +156,7 @@ def test_stored_old_keyset_index_counts_only_keys_still_trusted(tmp_path: Path) 
     rawa = a.publish(1)
     _accept(m, rawa, _sig(a), a.local_bundle_source())
     ids = {x.id for _, x in m.available()}
-    assert ids == {"solver-a", "data-c"}, ids    # b (retired key only) is stale, c still counts
+    assert ids == {"solver-a", "data-c"}, ids  # b (retired key only) is stale, c still counts
     assert set(m.stale_sources) == {"source-b"}
 
 
@@ -164,7 +165,7 @@ def test_mixed_old_and_new_keyset_signatures_do_not_combine(tmp_path: Path) -> N
     a.add_solver()
     old = list(a.keys)
     new = a.rotate(n_new=2, threshold=2)
-    raw = a.publish(1, keys=[old[0], new[0]])    # one old + one new signature, v2 needs 2 new
+    raw = a.publish(1, keys=[old[0], new[0]])  # one old + one new signature, v2 needs 2 new
     m = a.manager(tmp_path / "s")
     with pytest.raises(SignatureError, match="1 valid signature"):
         m.verify_index(raw, _sig(a), a.local_bundle_source())
@@ -185,7 +186,9 @@ def test_transition_signed_by_new_keys_only_or_old_keys_only_is_refused(tmp_path
 # ---------------------------------------------------------------------------------------
 # rollback, equivocation, freeze, expiry
 # ---------------------------------------------------------------------------------------
-def test_replayed_older_index_is_refused_online_and_from_a_bundle(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_replayed_older_index_is_refused_online_and_from_a_bundle(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     from aeroforge.components.bundle import export_bundle, import_bundle
 
     pub = Publisher(tmp_path)
@@ -204,7 +207,7 @@ def test_replayed_older_index_is_refused_online_and_from_a_bundle(tmp_path: Path
         (pub.out / "index.json.minisig").write_bytes(old_sig)
         with pytest.raises(RollbackError):
             m.refresh()
-        m.remove_source(pub.source)              # forgetting the source keeps the state
+        m.remove_source(pub.source)  # forgetting the source keeps the state
         m.add_source(pub.source, srv.url + "index.json")
         with pytest.raises(RollbackError):
             m.refresh()
@@ -225,17 +228,18 @@ def test_equivocation_same_version_other_bytes_is_refused(tmp_path: Path, ca: Th
             m.refresh()
 
 
-def test_expired_index_refused_for_refresh_and_install_freeze_bounded(tmp_path: Path,
-                                                                     ca: ThrowawayCA) -> None:
+def test_expired_index_refused_for_refresh_and_install_freeze_bounded(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = Publisher(tmp_path)
     pub.add_solver()
     issued = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
-    pub.publish(1, issued=issued, expires_days=2)   # valid for one more day
+    pub.publish(1, issued=issued, expires_days=2)  # valid for one more day
     clock = {"t": dt.datetime.now(dt.UTC)}
     with HttpsServer(pub.out, ca) as srv:
         m = pub.manager(tmp_path / "s", srv, ca, now=lambda: clock["t"])
         m.refresh()
-        clock["t"] += dt.timedelta(days=2)          # the mirror freezes: same index, now expired
+        clock["t"] += dt.timedelta(days=2)  # the mirror freezes: same index, now expired
         with pytest.raises(ExpiredIndexError):
             m.refresh()
         with pytest.raises(ExpiredIndexError):
@@ -263,15 +267,20 @@ def test_artifact_signed_only_by_a_retired_key_is_refused(tmp_path: Path, ca: Th
 # ---------------------------------------------------------------------------------------
 # R2-T1: unbounded transition fetches before any verification
 # ---------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="R2-T1: refresh() fetches every keyset transition named by "
-                   "the unverified index (keyset_version) before verifying the first one; a hostile "
-                   "mirror controls the number of requests")
-def test_refresh_does_not_fetch_an_unbounded_transition_chain(tmp_path: Path, ca: ThrowawayCA) -> None:
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-T1: refresh() fetches every keyset transition named by "
+    "the unverified index (keyset_version) before verifying the first one; a hostile "
+    "mirror controls the number of requests",
+)
+def test_refresh_does_not_fetch_an_unbounded_transition_chain(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = Publisher(tmp_path)
     pub.add_solver()
-    pub.keyset_version = 200                       # claimed in the (unsigned-by-trusted) index
-    pub.publish(1, keys=[generate_keypair()])      # signed by a stranger
-    for v in range(2, 201):                        # the hostile mirror answers every request
+    pub.keyset_version = 200  # claimed in the (unsigned-by-trusted) index
+    pub.publish(1, keys=[generate_keypair()])  # signed by a stranger
+    for v in range(2, 201):  # the hostile mirror answers every request
         (pub.out / f"keyset-{v}.json").write_bytes(b"{}")
         (pub.out / f"keyset-{v}.json.minisig").write_bytes(b"x")
     with HttpsServer(pub.out, ca) as srv:
@@ -292,8 +301,10 @@ def _rsign() -> Path | None:
 
 
 @pytest.mark.oracle
-@pytest.mark.skipif(_rsign() is None, reason="rsign oracle not built (cargo install rsign2 --locked "
-                    "--root .tools/oracles)")
+@pytest.mark.skipif(
+    _rsign() is None,
+    reason="rsign oracle not built (cargo install rsign2 --locked --root .tools/oracles)",
+)
 def test_rsign_made_threshold_keyset_and_rotation(tmp_path: Path, ca: ThrowawayCA) -> None:
     """2-of-2 keyset of minisign key files generated by rsign2; index signed by rsign2 only."""
     rs = _rsign()
@@ -303,9 +314,22 @@ def test_rsign_made_threshold_keyset_and_rotation(tmp_path: Path, ca: ThrowawayC
     pubs = []
     try:
         for i in range(3):
-            subprocess.run([str(rs), "generate", "-E", "-W", "-p", str(kd / f"k{i}.pub"),
-                            "-s", str(kd / f"k{i}.key"), "-c", "AEROFORGE THROWAWAY TEST KEY"],
-                           check=True, capture_output=True)
+            subprocess.run(
+                [
+                    str(rs),
+                    "generate",
+                    "-E",
+                    "-W",
+                    "-p",
+                    str(kd / f"k{i}.pub"),
+                    "-s",
+                    str(kd / f"k{i}.key"),
+                    "-c",
+                    "AEROFORGE THROWAWAY TEST KEY",
+                ],
+                check=True,
+                capture_output=True,
+            )
             pubs.append(PublicKey.from_text((kd / f"k{i}.pub").read_text()))
         pub = Publisher(tmp_path / "pub")
         pub.keyset_raw = Keyset.build(pubs[:2], threshold=2)
@@ -316,13 +340,16 @@ def test_rsign_made_threshold_keyset_and_rotation(tmp_path: Path, ca: ThrowawayC
         sigs = b""
         for i in (0, 1):
             out = kd / f"s{i}"
-            subprocess.run([str(rs), "sign", "-W", "-s", str(kd / f"k{i}.key"), "-x", str(out),
-                            str(idx)], check=True, capture_output=True)
+            subprocess.run(
+                [str(rs), "sign", "-W", "-s", str(kd / f"k{i}.key"), "-x", str(out), str(idx)],
+                check=True,
+                capture_output=True,
+            )
             sigs += out.read_bytes()
         m = pub.manager(tmp_path / "s")
-        with pytest.raises(SignatureError):          # one rsign signature is below 2-of-2
+        with pytest.raises(SignatureError):  # one rsign signature is below 2-of-2
             m.verify_index(raw, (kd / "s0").read_bytes(), {})
-        with pytest.raises(SignatureError):          # the same rsign signature twice still 1
+        with pytest.raises(SignatureError):  # the same rsign signature twice still 1
             m.verify_index(raw, (kd / "s0").read_bytes() * 2, {})
         m.verify_index(raw, sigs, {})
         # rotation record signed with rsign: old 2-of-2 and new key 2
@@ -332,13 +359,28 @@ def test_rsign_made_threshold_keyset_and_rotation(tmp_path: Path, ca: ThrowawayC
         k2.write_bytes(raw2)
         tsig = b""
         for i in (0, 1, 2):
-            subprocess.run([str(rs), "sign", "-W", "-s", str(kd / f"k{i}.key"), "-x", str(kd / f"t{i}"),
-                            str(k2)], check=True, capture_output=True)
+            subprocess.run(
+                [
+                    str(rs),
+                    "sign",
+                    "-W",
+                    "-s",
+                    str(kd / f"k{i}.key"),
+                    "-x",
+                    str(kd / f"t{i}"),
+                    str(k2),
+                ],
+                check=True,
+                capture_output=True,
+            )
             tsig += (kd / f"t{i}").read_bytes()
         pub.keyset_version = 2
         raw_v2 = pub.publish(2, keys=[])
-        subprocess.run([str(rs), "sign", "-W", "-s", str(kd / "k2.key"), "-x", str(kd / "i2"),
-                        str(idx)], check=True, capture_output=True)
+        subprocess.run(
+            [str(rs), "sign", "-W", "-s", str(kd / "k2.key"), "-x", str(kd / "i2"), str(idx)],
+            check=True,
+            capture_output=True,
+        )
         _accept(m, raw_v2, (kd / "i2").read_bytes(), {2: (raw2, tsig)})
         assert m.trusted_keyset().version == 2
     finally:

@@ -44,32 +44,59 @@ def _artifact_requests(srv: HttpsServer) -> list[str]:
     return [r["path"] for r in srv.requests if ".tar" in r["path"]]
 
 
-def _chain(pub: Publisher, *, top: dict | None = None, mid: dict | None = None,
-           low: dict | None = None) -> None:
+def _chain(
+    pub: Publisher, *, top: dict | None = None, mid: dict | None = None, low: dict | None = None
+) -> None:
     """Three levels: app -> mid -> low (each a separate component)."""
     pub.add_solver("low", "1.0.0", banner="FAKESOLVER Version 1.0.0", **(low or {}))
-    pub.add_solver("mid", "2.0.0", banner="FAKESOLVER Version 2.0.0",
-                   dependencies=[{"id": "low", "versions": ">=1.0.0,<2.0.0"}], **(mid or {}))
-    pub.add_solver("app", "3.0.0", banner="FAKESOLVER Version 3.0.0",
-                   dependencies=[{"id": "mid", "versions": ">=2.0.0,<3.0.0"}], **(top or {}))
+    pub.add_solver(
+        "mid",
+        "2.0.0",
+        banner="FAKESOLVER Version 2.0.0",
+        dependencies=[{"id": "low", "versions": ">=1.0.0,<2.0.0"}],
+        **(mid or {}),
+    )
+    pub.add_solver(
+        "app",
+        "3.0.0",
+        banner="FAKESOLVER Version 3.0.0",
+        dependencies=[{"id": "mid", "versions": ">=2.0.0,<3.0.0"}],
+        **(top or {}),
+    )
 
 
 # ---------------------------------------------------------------------------------------
 # nothing is downloaded before the whole closure is checked (VC-09)
 # ---------------------------------------------------------------------------------------
-@pytest.mark.parametrize("where,why", [
-    ("low", "licence"), ("low", "platform"), ("low", "revoked"),
-    ("mid", "licence"), ("top", "licence"), ("top", "platform"), ("top", "revoked"),
-])
+@pytest.mark.parametrize(
+    "where,why",
+    [
+        ("low", "licence"),
+        ("low", "platform"),
+        ("low", "revoked"),
+        ("mid", "licence"),
+        ("top", "licence"),
+        ("top", "platform"),
+        ("top", "revoked"),
+    ],
+)
 def test_a_refusal_anywhere_in_a_three_level_closure_downloads_nothing(
-        tmp_path: Path, ca: ThrowawayCA, where: str, why: str) -> None:
+    tmp_path: Path, ca: ThrowawayCA, where: str, why: str
+) -> None:
     pub = Publisher(tmp_path)
-    bad: dict = {"licence": {"licence": {"verdict": "needs-review", "reasons": ["t"]}},
-                 "platform": {"platforms": [OTHER_PLATFORM]}, "revoked": {}}[why]
+    bad: dict = {
+        "licence": {"licence": {"verdict": "needs-review", "reasons": ["t"]}},
+        "platform": {"platforms": [OTHER_PLATFORM]},
+        "revoked": {},
+    }[why]
     _chain(pub, **{where: bad})
     name = {"low": "low", "mid": "mid", "top": "app"}[where]
     ver = {"low": "1.0.0", "mid": "2.0.0", "app": "3.0.0"}[name]
-    revoked = [{"id": name, "version": ver, "revision": 1, "reason": "test"}] if why == "revoked" else None
+    revoked = (
+        [{"id": name, "version": ver, "revision": 1, "reason": "test"}]
+        if why == "revoked"
+        else None
+    )
     pub.publish(1, revoked=revoked)
     with HttpsServer(pub.out, ca) as srv:
         m = pub.manager(tmp_path / "s", srv, ca)
@@ -80,8 +107,9 @@ def test_a_refusal_anywhere_in_a_three_level_closure_downloads_nothing(
     assert m.installed() == []
 
 
-def test_expired_index_and_total_disk_are_checked_for_the_closure_first(tmp_path: Path,
-                                                                        ca: ThrowawayCA) -> None:
+def test_expired_index_and_total_disk_are_checked_for_the_closure_first(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     from unittest import mock
 
     import aeroforge.components.manager as mgr
@@ -114,12 +142,16 @@ def test_expired_index_and_total_disk_are_checked_for_the_closure_first(tmp_path
 # acceptance is per component and only for displayed terms (VC-11)
 # ---------------------------------------------------------------------------------------
 def _terms_pub(pub: Publisher) -> None:
-    _chain(pub, low={"licence": {"requires_acceptance": True, "terms": "LOW TERMS"}},
-           top={"licence": {"requires_acceptance": True, "terms": "APP TERMS"}})
+    _chain(
+        pub,
+        low={"licence": {"requires_acceptance": True, "terms": "LOW TERMS"}},
+        top={"licence": {"requires_acceptance": True, "terms": "APP TERMS"}},
+    )
 
 
-def test_acceptance_mapping_must_cover_each_component_with_the_exact_terms(tmp_path: Path,
-                                                                          ca: ThrowawayCA) -> None:
+def test_acceptance_mapping_must_cover_each_component_with_the_exact_terms(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = Publisher(tmp_path)
     _terms_pub(pub)
     pub.publish(1)
@@ -130,22 +162,30 @@ def test_acceptance_mapping_must_cover_each_component_with_the_exact_terms(tmp_p
             m.install("app")
         shas = {a["id"]: a["terms_sha256"] for a in e.value.acceptances}  # type: ignore[attr-defined]
         assert set(shas) == {"low", "app"}
-        for partial in ({"app": shas["app"]}, {"low": shas["low"]},
-                        {"app": shas["app"], "low": "0" * 64}, {"app": shas["low"], "low": shas["low"]}):
+        for partial in (
+            {"app": shas["app"]},
+            {"low": shas["low"]},
+            {"app": shas["app"], "low": "0" * 64},
+            {"app": shas["low"], "low": shas["low"]},
+        ):
             with pytest.raises(LicenceBlockedError):
                 m.install("app", accept_licence=partial)
             assert m.installed() == [] and _artifact_requests(srv) == []
         with pytest.raises(UsageError, match="display"):
-            m.install("app", accept_licence=True)          # no display callback: refused
+            m.install("app", accept_licence=True)  # no display callback: refused
         assert _artifact_requests(srv) == []
         m.install("app", accept_licence=shas)
-    acc = {p.parent.name: json.loads(p.read_text()) for p in (tmp_path / "s" / "acceptances").rglob("*.json")}
+    acc = {
+        p.parent.name: json.loads(p.read_text())
+        for p in (tmp_path / "s" / "acceptances").rglob("*.json")
+    }
     assert set(acc) == {"low", "app"}
     assert {a["displayed"] for a in acc.values()} == {"caller-displayed"}
 
 
-def test_cli_prints_every_components_terms_before_recording_it(tmp_path: Path, ca: ThrowawayCA,
-                                                              capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_prints_every_components_terms_before_recording_it(
+    tmp_path: Path, ca: ThrowawayCA, capsys: pytest.CaptureFixture[str]
+) -> None:
     from unittest import mock
 
     pub = Publisher(tmp_path)
@@ -157,7 +197,11 @@ def test_cli_prints_every_components_terms_before_recording_it(tmp_path: Path, c
         with mock.patch("aeroforge.components.cli._mgr", return_value=m):
             rc = cli_main(["install", "app"])
             first = capsys.readouterr()
-            assert rc != 0 and "LOW TERMS" in first.err + first.out and "APP TERMS" in first.err + first.out
+            assert (
+                rc != 0
+                and "LOW TERMS" in first.err + first.out
+                and "APP TERMS" in first.err + first.out
+            )
             assert m.installed() == []
             rc = cli_main(["install", "app", "--accept-licence"])
         out = capsys.readouterr()
@@ -179,7 +223,9 @@ def _hand_bundle(pub: Publisher, path: Path, skip: tuple[str, ...] = ()) -> Path
 
 
 @pytest.mark.parametrize("case", ["low blocked", "low missing", "mid platform"])
-def test_bundle_import_never_installs_a_dependant_without_its_closure(tmp_path: Path, case: str) -> None:
+def test_bundle_import_never_installs_a_dependant_without_its_closure(
+    tmp_path: Path, case: str
+) -> None:
     pub = Publisher(tmp_path)
     if case == "low blocked":
         _chain(pub, low={"licence": {"verdict": "needs-review", "reasons": ["t"]}})
@@ -209,18 +255,24 @@ def _ccwrap_link(tmp_path: Path, link_args: list[str]) -> tuple[Path, str]:
     cc = _cc()
     assert cc
     (tmp_path / "foo.c").write_text("int aeroforge_r2_foo(void){return 42;}\n")
-    (tmp_path / "main.c").write_text("int aeroforge_r2_foo(void);\nint main(void){return "
-                                     "aeroforge_r2_foo()==42?0:1;}\n")
+    (tmp_path / "main.c").write_text(
+        "int aeroforge_r2_foo(void);\nint main(void){return aeroforge_r2_foo()==42?0:1;}\n"
+    )
     subprocess.run([cc, "-c", "foo.c", "-o", "foo.o"], cwd=tmp_path, check=True)
     subprocess.run(["ar", "rcs", "libfoo.a", "foo.o"], cwd=tmp_path, check=True)
     log = tmp_path / "arglog.txt"
     env = {**os.environ, "AEROFORGE_ARGLOG": str(log)}
     wrap = str(ROOT / "scripts" / "components" / "ccwrap")
-    subprocess.run(["sh", wrap, cc, "-c", "main.c", "-o", "main.o"], cwd=tmp_path, env=env, check=True)
-    subprocess.run(["sh", wrap, cc, "-o", "main", "main.o", *link_args], cwd=tmp_path, env=env,
-                   check=True)
+    subprocess.run(
+        ["sh", wrap, cc, "-c", "main.c", "-o", "main.o"], cwd=tmp_path, env=env, check=True
+    )
+    subprocess.run(
+        ["sh", wrap, cc, "-o", "main", "main.o", *link_args], cwd=tmp_path, env=env, check=True
+    )
     assert subprocess.run([str(tmp_path / "main")]).returncode == 0
-    nm = subprocess.run(["nm", str(tmp_path / "main")], capture_output=True, text=True, check=True).stdout
+    nm = subprocess.run(
+        ["nm", str(tmp_path / "main")], capture_output=True, text=True, check=True
+    ).stdout
     return log, nm
 
 
@@ -233,10 +285,13 @@ def test_static_archive_by_path_is_refused_unless_declared(tmp_path: Path) -> No
     assert check_static_links(log, [{"name": "foo", "archive": r"libfoo\.a$"}])["used"] == ["foo"]
 
 
-@pytest.mark.xfail(strict=True, reason="R2-L2: check_static_links recognises only -static* / "
-                   "-Bstatic flags and '*.a' arguments; '-L. -lfoo' resolving to libfoo.a (no "
-                   "shared library in the search path) links the archive statically and passes "
-                   "undeclared")
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-L2: check_static_links recognises only -static* / "
+    "-Bstatic flags and '*.a' arguments; '-L. -lfoo' resolving to libfoo.a (no "
+    "shared library in the search path) links the archive statically and passes "
+    "undeclared",
+)
 @pytest.mark.skipif(_cc() is None, reason="needs a C compiler")
 def test_static_archive_found_through_dash_l_is_refused_unless_declared(tmp_path: Path) -> None:
     log, nm = _ccwrap_link(tmp_path, ["-L.", "-lfoo"])
@@ -245,8 +300,11 @@ def test_static_archive_found_through_dash_l_is_refused_unless_declared(tmp_path
         check_static_links(log, [])
 
 
-@pytest.mark.xfail(strict=True, reason="R2-L2: GNU ld's '-l:libfoo.a' (static archive by file "
-                   "name) starts with '-' and is not recognised as an archive")
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-L2: GNU ld's '-l:libfoo.a' (static archive by file "
+    "name) starts with '-' and is not recognised as an archive",
+)
 def test_gnu_colon_archive_form_is_refused_unless_declared(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
     log.write_text("gcc -c main.c -o main.o\ngcc -o main main.o -L. -l:libfoo.a\n")
@@ -261,11 +319,14 @@ def _definition(cid: str) -> dict:
     return json.loads((ROOT / "packaging" / "components" / f"{cid}.json").read_text())
 
 
-@pytest.mark.xfail(strict=True, reason="R2-L1: AVL's binary contains LAPACK 3.10 routines "
-                   "(src/matrix-lapacksubs.f, BSD-3-Clause, compiled as an object file, not a static "
-                   "library); the definition, NOTICES.json and the payload carry no LAPACK notice or "
-                   "BSD-3-Clause text, although BSD-3-Clause requires binary redistributions to "
-                   "reproduce it")
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-L1: AVL's binary contains LAPACK 3.10 routines "
+    "(src/matrix-lapacksubs.f, BSD-3-Clause, compiled as an object file, not a static "
+    "library); the definition, NOTICES.json and the payload carry no LAPACK notice or "
+    "BSD-3-Clause text, although BSD-3-Clause requires binary redistributions to "
+    "reproduce it",
+)
 def test_every_licence_in_the_avl_expression_has_a_notice_entry_and_text() -> None:
     d = _definition("avl")
     override = (ROOT / "licenses" / "policy.toml").read_text()

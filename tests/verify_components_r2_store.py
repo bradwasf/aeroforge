@@ -37,7 +37,7 @@ def ca(tmp_path_factory: pytest.TempPathFactory) -> ThrowawayCA:
 # ---------------------------------------------------------------------------------------
 def _hdr(name: str, size: int, typeflag: bytes = b"0") -> bytes:
     h = bytearray(512)
-    h[0:len(name)] = name.encode()
+    h[0 : len(name)] = name.encode()
     h[100:108] = b"0000644\0"
     h[108:116] = b"0000000\0"
     h[116:124] = b"0000000\0"
@@ -73,9 +73,14 @@ def _desync_tar(hidden_pax_bytes: int) -> bytes:
     evil = _pax_record("comment", "A" * hidden_pax_bytes)
     hidden = _hdr("././@PaxHeader", len(evil), b"x") + _pad(evil)
     small = _pax_record("size", "0")
-    return (_hdr("././@PaxHeader", len(small), b"x") + _pad(small)
-            + _hdr("a", len(hidden)) + hidden
-            + _hdr("b", 0) + b"\0" * 1024)
+    return (
+        _hdr("././@PaxHeader", len(small), b"x")
+        + _pad(small)
+        + _hdr("a", len(hidden))
+        + hidden
+        + _hdr("b", 0)
+        + b"\0" * 1024
+    )
 
 
 def test_oversized_pax_header_is_refused_before_tarfile_reads_it(tmp_path: Path) -> None:
@@ -89,10 +94,15 @@ def test_oversized_pax_header_is_refused_before_tarfile_reads_it(tmp_path: Path)
         extract_tar(p, tmp_path / "x", max_bytes=10)
 
 
-@pytest.mark.xfail(strict=True, reason="R2-S1: the VC-15 precheck walks raw ustar sizes; a pax "
-                   "'size' record desynchronises it from tarfile, which then reads a hidden "
-                   "oversized pax header whole")
-def test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck(tmp_path: Path) -> None:
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-S1: the VC-15 precheck walks raw ustar sizes; a pax "
+    "'size' record desynchronises it from tarfile, which then reads a hidden "
+    "oversized pax header whole",
+)
+def test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck(
+    tmp_path: Path,
+) -> None:
     p = tmp_path / "desync.tar"
     p.write_bytes(_desync_tar(4 << 20))
     # tarfile really sees the hidden 4 MiB header (the oracle for "it was read whole")
@@ -120,13 +130,16 @@ def _tar(path: Path, names: list[tuple[str, bool]]) -> Path:
     return path
 
 
-@pytest.mark.parametrize("a,b", [
-    ("café", "café"),                 # NFC vs NFD
-    ("dir/café/x", "dir/café/x"),     # in a directory component
-    ("README", "readme"),                        # case
-    ("K", "k"),                             # noqa: RUF001 - KELVIN SIGN: NFC -> K, then case
-    ("Å", "Å"),                       # A-ring composed vs decomposed
-])
+@pytest.mark.parametrize(
+    "a,b",
+    [
+        ("café", "café"),  # NFC vs NFD
+        ("dir/café/x", "dir/café/x"),  # in a directory component
+        ("README", "readme"),  # case
+        ("K", "k"),  # noqa: RUF001 - KELVIN SIGN: NFC -> K, then case
+        ("Å", "Å"),  # A-ring composed vs decomposed
+    ],
+)
 def test_normalisation_and_case_collisions_are_refused(tmp_path: Path, a: str, b: str) -> None:
     p = _tar(tmp_path / "c.tar", [(a, False), (b, False)])
     (tmp_path / "x").mkdir()
@@ -134,11 +147,16 @@ def test_normalisation_and_case_collisions_are_refused(tmp_path: Path, a: str, b
         extract_tar(p, tmp_path / "x", max_bytes=100)
 
 
-@pytest.mark.xfail(strict=True, reason="R2-S2: a file member followed by a member below it "
-                   "('x', then 'x/y' or 'X/y') escapes extract_tar as a raw FileExistsError / "
-                   "NotADirectoryError instead of UnsafeArchiveError")
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-S2: a file member followed by a member below it "
+    "('x', then 'x/y' or 'X/y') escapes extract_tar as a raw FileExistsError / "
+    "NotADirectoryError instead of UnsafeArchiveError",
+)
 @pytest.mark.parametrize("names", [["x", "x/y"], ["x", "X/y"]])
-def test_file_then_member_below_it_is_an_unsafe_archive_error(tmp_path: Path, names: list[str]) -> None:
+def test_file_then_member_below_it_is_an_unsafe_archive_error(
+    tmp_path: Path, names: list[str]
+) -> None:
     p = _tar(tmp_path / "c.tar", [(n, False) for n in names])
     (tmp_path / "x").mkdir()
     with pytest.raises(UnsafeArchiveError):
@@ -148,7 +166,9 @@ def test_file_then_member_below_it_is_an_unsafe_archive_error(tmp_path: Path, na
 # ---------------------------------------------------------------------------------------
 # TOCTOU: decisions made outside the store lock
 # ---------------------------------------------------------------------------------------
-def _installed(tmp_path: Path, ca: ThrowawayCA, versions: tuple[str, ...] = ("1.2.0",)) -> Publisher:
+def _installed(
+    tmp_path: Path, ca: ThrowawayCA, versions: tuple[str, ...] = ("1.2.0",)
+) -> Publisher:
     pub = Publisher(tmp_path)
     for v in versions:
         pub.add_solver(version=v)
@@ -161,7 +181,9 @@ def _installed(tmp_path: Path, ca: ThrowawayCA, versions: tuple[str, ...] = ("1.
     return pub
 
 
-def test_remove_after_a_concurrent_remove_is_a_clean_not_found(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_remove_after_a_concurrent_remove_is_a_clean_not_found(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     from aeroforge.components.errors import NotFoundError
 
     pub = _installed(tmp_path, ca)
@@ -177,9 +199,12 @@ def test_remove_after_a_concurrent_remove_is_a_clean_not_found(tmp_path: Path, c
         m.remove("fakesolver")
 
 
-@pytest.mark.xfail(strict=True, reason="R2-S3: lock_component reads the install records before "
-                   "taking the store lock and does not re-check them; a concurrent remove leaves "
-                   "a project lock pinning a version that is no longer installed")
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-S3: lock_component reads the install records before "
+    "taking the store lock and does not re-check them; a concurrent remove leaves "
+    "a project lock pinning a version that is no longer installed",
+)
 def test_lock_component_rechecks_the_record_under_the_lock(tmp_path: Path, ca: ThrowawayCA) -> None:
     pub = _installed(tmp_path, ca)
     m, other = pub.manager(tmp_path / "s"), pub.manager(tmp_path / "s")
@@ -197,11 +222,15 @@ def test_lock_component_rechecks_the_record_under_the_lock(tmp_path: Path, ca: T
         lock_component(m, proj, "fakesolver")
     except Exception:  # a clean refusal is the correct outcome
         pass
-    pins = read_lock(proj / "components.lock.json")["components"] \
-        if (proj / "components.lock.json").exists() else {}
+    pins = (
+        read_lock(proj / "components.lock.json")["components"]
+        if (proj / "components.lock.json").exists()
+        else {}
+    )
     installed = {(r["id"], r["version"]) for r in m.installed()}
-    assert all((cid, e["version"]) in installed for cid, e in pins.items()), \
+    assert all((cid, e["version"]) in installed for cid, e in pins.items()), (
         f"project lock pins {pins} but installed is {installed}"
+    )
 
 
 # ---------------------------------------------------------------------------------------
@@ -246,8 +275,11 @@ def _store_invariants(pub: Publisher, store: Path) -> dict[str, object]:
     m = pub.manager(store)
     with m.store.locked():
         pass  # crash recovery runs here
-    objs = {p.name for p in (store / "objects" / "sha256").iterdir()} \
-        if (store / "objects" / "sha256").is_dir() else set()
+    objs = (
+        {p.name for p in (store / "objects" / "sha256").iterdir()}
+        if (store / "objects" / "sha256").is_dir()
+        else set()
+    )
     refs = {r["object"].split("/")[-1] for r in m.installed() if r.get("object")}
     return {
         "txn_left": sorted(p.name for p in (store / "txn").iterdir()),
@@ -260,7 +292,9 @@ def _store_invariants(pub: Publisher, store: Path) -> dict[str, object]:
 
 
 @pytest.mark.slow
-def test_crash_at_every_mutating_step_leaves_a_consistent_store(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_crash_at_every_mutating_step_leaves_a_consistent_store(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     """install / remove / import-bundle / verify / lock / gc, killed before each mutating step."""
     pub = Publisher(tmp_path)
     pub.add_solver(version="1.2.0")
@@ -284,8 +318,14 @@ def test_crash_at_every_mutating_step_leaves_a_consistent_store(tmp_path: Path, 
                 m.install("fakesolver", "1.3.0")
             return s
 
-        plan = [("install", "fakesolver"), ("remove", "fakesolver"), ("import", str(tmp_path / "b.afbundle")),
-                ("verify", ""), ("lock", "proj"), ("gc", "")]
+        plan = [
+            ("install", "fakesolver"),
+            ("remove", "fakesolver"),
+            ("import", str(tmp_path / "b.afbundle")),
+            ("verify", ""),
+            ("lock", "proj"),
+            ("gc", ""),
+        ]
         for op, arg in plan:
             n = 1
             while True:
@@ -293,14 +333,30 @@ def test_crash_at_every_mutating_step_leaves_a_consistent_store(tmp_path: Path, 
                 a = str(tmp_path / f"{op}-{n}-proj") if op == "lock" else arg
                 if op == "lock":
                     Path(a).mkdir()
-                p = subprocess.run([sys.executable, "-c", _CHILD, str(s), str(pub.trust_file),
-                                    str(ca.ca_pem), op, a, str(n)],
-                                   capture_output=True, text=True, timeout=120)
+                p = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        _CHILD,
+                        str(s),
+                        str(pub.trust_file),
+                        str(ca.ca_pem),
+                        op,
+                        a,
+                        str(n),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
                 if p.returncode not in (0, 77):
                     problems.append(f"{op}#{n}: child failed rc={p.returncode}: {p.stderr[-400:]}")
                 inv = _store_invariants(pub, s)
-                bad = {k: v for k, v in inv.items()
-                       if k in ("txn_left", "trash_left", "orphan_objects", "missing_objects") and v}
+                bad = {
+                    k: v
+                    for k, v in inv.items()
+                    if k in ("txn_left", "trash_left", "orphan_objects", "missing_objects") and v
+                }
                 if inv["verify"] not in ([], ["ok"]):
                     bad["verify"] = inv["verify"]
                 if bad:
@@ -382,7 +438,8 @@ _WORKER = textwrap.dedent(r"""
 
 
 def test_concurrent_processes_raise_only_component_errors_and_keep_the_store_consistent(
-        tmp_path: Path, ca: ThrowawayCA) -> None:
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = Publisher(tmp_path)
     pub.add_solver(version="1.2.0")
     pub.add_solver(version="1.3.0")
@@ -395,9 +452,24 @@ def test_concurrent_processes_raise_only_component_errors_and_keep_the_store_con
         for i in range(6):
             proj = tmp_path / f"proj{i % 2}"
             proj.mkdir(exist_ok=True)
-            procs.append(subprocess.Popen(
-                [sys.executable, "-c", _WORKER, str(s), str(pub.trust_file), str(ca.ca_pem), str(i),
-                 str(proj), str(until)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            procs.append(
+                subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        _WORKER,
+                        str(s),
+                        str(pub.trust_file),
+                        str(ca.ca_pem),
+                        str(i),
+                        str(proj),
+                        str(until),
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            )
         results = []
         for p in procs:
             out, err = p.communicate(timeout=300)
@@ -407,8 +479,10 @@ def test_concurrent_processes_raise_only_component_errors_and_keep_the_store_con
     inv = _store_invariants(pub, s)
     assert sum(r["ok"] for r in results) > 20, results
     assert not other, other[:5]
-    print("verify results that raced a concurrent remove:",
-          sum(r.get("verify_raced_remove", 0) for r in results))
+    print(
+        "verify results that raced a concurrent remove:",
+        sum(r.get("verify_raced_remove", 0) for r in results),
+    )
     assert not inv["txn_left"] and not inv["orphan_objects"] and not inv["missing_objects"], inv
     assert inv["verify"] in ([], ["ok"]), inv
 
@@ -423,14 +497,17 @@ def test_umask_is_not_relaxed_for_the_store(tmp_path: Path, ca: ThrowawayCA) -> 
     assert pub.manager(tmp_path / "s").installed()
 
 
-_R2_S4 = ("R2-S4: verify() reads the install records, then hashes trees and runs smoke tests "
-          "without the lock; a component removed meanwhile by another process is reported as "
-          "'failed', or a raw FileNotFoundError escapes verify()")
+_R2_S4 = (
+    "R2-S4: verify() reads the install records, then hashes trees and runs smoke tests "
+    "without the lock; a component removed meanwhile by another process is reported as "
+    "'failed', or a raw FileNotFoundError escapes verify()"
+)
 
 
 @pytest.mark.xfail(strict=True, reason=_R2_S4)
 def test_verify_does_not_report_a_concurrently_removed_component_as_failed(
-        tmp_path: Path, ca: ThrowawayCA) -> None:
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     from unittest import mock
 
     import aeroforge.components.manager as mgr
@@ -449,11 +526,15 @@ def test_verify_does_not_report_a_concurrently_removed_component_as_failed(
     assert all(r.status == "ok" for r in res), [(r.id, r.status, r.details) for r in res]
 
 
-@pytest.mark.xfail(strict=True, reason="R2-S5: install() re-reads the install record after "
-                   "releasing the store lock; a concurrent remove makes a successful install raise "
-                   "a raw FileNotFoundError")
+@pytest.mark.xfail(
+    strict=True,
+    reason="R2-S5: install() re-reads the install record after "
+    "releasing the store lock; a concurrent remove makes a successful install raise "
+    "a raw FileNotFoundError",
+)
 def test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove(
-        tmp_path: Path, ca: ThrowawayCA) -> None:
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = Publisher(tmp_path)
     pub.add_solver()
     pub.publish(1)
@@ -480,8 +561,9 @@ def test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove(
 
 
 @pytest.mark.xfail(strict=True, reason=_R2_S4)
-def test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears(tmp_path: Path,
-                                                                    ca: ThrowawayCA) -> None:
+def test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     """The remove lands while verify is hashing the tree (between os.walk and opening a file)."""
     from unittest import mock
 
