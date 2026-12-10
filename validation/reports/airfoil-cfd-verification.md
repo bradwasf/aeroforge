@@ -490,3 +490,142 @@ SU2 build matches TMR's 897×257 SA data within the registered band. Conditions:
 2. Correct the D1 wording wherever the 113×33 values are called TMR reference data. The branch's
    own files are already honest.
 3. Carry D4–D9 into T23 as release blockers before any binary is distributed.
+
+---
+
+# Round 2 — re-check of the fix round (feat/airfoil-cfd d29f69a)
+
+Verifier: independent review agent, worktree `.worktrees/recheck-cfd2`, branch
+`verify/airfoil-cfd-r2` created at `d29f69a`. Its `.venv`, `.tools/` and every run directory were
+created here, from scratch; nothing was copied from another worktree. Part C was committed
+**before** any build, download or run. Part D holds the results. Part C is not edited after
+its commit; corrections go in Part D.
+
+## Part C — expectations and tolerances (fixed before running)
+
+### C1. D1 wording
+- Every statement on the branch about the 113×33 cl 1.0051 / cd 0.03609 calls them the probe
+  (self-consistency, build-regression) reference, never TMR data or TMR validation. Searched:
+  all tracked `*.md`, `*.py`, `*.toml`, `*.json`, plus the PR body. **Pass** = no such wording;
+  each hit is listed.
+- The 897×257 figures are described as a code-to-code indication (SA-noft2 vs SA, no PV
+  correction), not as `benchmark validated`.
+
+### C2. TMR reference numbers (from TMR itself, not from the branch)
+Fetched from the TMBWG mirror (repository files at a recorded commit, and the SA validation
+page). **Pass** = exact equality with the quoted digits: CFL3D 897×257 α 10° cl 1.0909146672,
+cd 0.012310544747 (`n0012clcd_cfl3d_sa.dat`); FUN3D cl 1.0983, cd 0.01242; the "1 % lift,
+4 % drag" statement. Percentages recomputed from the quoted SU2 values must equal the branch's
+to the printed digit: (1.09670135/1.0909146672 − 1) = +0.53 %, (0.0125693075/0.012310544747 − 1)
+= +2.10 %, (1.09670135/1.0983 − 1) = −0.15 %, (0.0125693075/0.01242 − 1) = +1.20 %.
+
+### C3. 897×257 run to stationarity (own MPI build, 8 ranks, same configuration)
+- **Reproduction.** Same binary recipe, same rank count, same platform ⇒ the history is
+  deterministic. At iteration 8 860 (history row 8 860): |Δcl| ≤ 1×10⁻⁶ and |Δcd| ≤ 1×10⁻⁷
+  against 1.09670135 / 0.0125693075; window values 9.18×10⁻⁶ and 4.42×10⁻⁵ reproduced to two
+  significant digits.
+- **Truly converged?** The run continues past 8 860 (cap 14 000, or earlier if rms[ρ] stops
+  falling for 1 000 iterations). **Pass** = |cl(8 860) − cl(end)| ≤ 1×10⁻⁴·cl and
+  |cd(8 860) − cd(end)| ≤ 1×10⁻³·cd. Rationale: the smallest claimed difference against TMR is
+  0.15 % (cl vs FUN3D) and 1.20 % (cd vs FUN3D); iteration error must be at least ~10× smaller
+  than the claimed differences for the percentages to be meaningful to their printed digit.
+  I also fit a geometric tail to the force history after 8 860 and report the extrapolated
+  remaining iteration error.
+- Residual history: report log₁₀ rms[ρ] and rms[ν̃] at 8 860 and at the end; expect rms[ρ]
+  ≈ −12.05 at 8 860 and rms[ν̃] flat near −9.73 (the implementer's figures).
+
+### C4. Grid convergence (TMR nested family, same configuration, own runs)
+- Grids: SU2 TestCases `n0012_{113-33,225-65,449-129,897-257}.su2` at commit 4d2b372, hashes
+  equal to design A.4 (prefixes `9a872a3d`, `20dfc968`, `2e7d2fee`, `2588fe11`). Nesting
+  checked: every 2nd point of the 225×65 grid equals TMR's own 113×33 file and the 225×65
+  points equal TMR's `n0012_225-65.p2dfmt` (≤ 1×10⁻⁸ c, format precision).
+- Each level run to the design §7.1 window **and** at least 1 000 further iterations with the
+  window still met (so a level's iteration error is ≤ 1×10⁻⁵·cl, 1×10⁻⁴·cd, ≥ 10× below the
+  grid differences expected from the design probe: cl ≥ 2×10⁻⁴, cd ≥ 9×10⁻⁴).
+- Richardson / GCI (Roache; Celik et al. 2008 procedure) on the three finest levels,
+  refinement ratio r = 2: observed order p = ln(ε₃₂/ε₂₁)/ln 2, extrapolated value
+  f_RE = f₁ + (f₁ − f₂)/(r^p − 1), GCI_fine = 1.25·|f₁ − f₂|/(r^p − 1)/|f₁|. If the
+  differences change sign (oscillatory) or p is outside 0.5–4, the GCI is reported as not
+  reliable and only the bracket is given.
+- **Decision rule for "consistent with discretisation error"** (fixed now): the 897×257
+  difference SU2 − TMR_code is consistent with discretisation error if
+  |SU2₈₉₇ − TMR₈₉₇| ≤ GCI_fine·|SU2₈₉₇| + (TMR code's own 897×257 discretisation error where TMR
+  publishes it, else 0). Additionally, f_RE must lie within TMR's code spread band (cl ±1 %,
+  cd ±4 % of the CFL3D and FUN3D values) for SU2's grid-converged result to be called
+  consistent with TMR.
+- Budget: 113×33 and 225×65 serial; 449×129 on 4 ranks; 897×257 on 8 ranks (C3). Abandon a
+  level that exceeds 2× its design-probe wall time at similar load; report what was done.
+
+### C5. D2 stopping rule
+- **Clip claim.** Serial 113×33 run to 5 000 iterations, then per-point residuals
+  (`VOLUME_OUTPUT` RESIDUAL). Expect exactly 133 points at ν̃ = SU2's lower limit (checked in
+  `CTurbSASolver.cpp`), those points carrying 99.81 % ± 0.05 % of Σr²[ν̃], and
+  log₁₀ rms[ν̃] without them = −9.85 ± 0.05.
+- **Causal test of the clip explanation (independent).** Same run with
+  `SA_OPTIONS= NEGATIVE` (SA-neg, which removes the clip). If the clip explanation is right:
+  log₁₀ rms[ν̃] at 5 000 iterations ≤ −9.5 (no stall at −8.49), and cl, cd within 1×10⁻⁴ /
+  1×10⁻⁵ of the SA run (the clipped points are in the far wake / outer field with ν̃ ≈ 0, so
+  forces barely change). If SA-neg also stalls near −8.5, the explanation is refuted.
+- **Is −8.0 justified?** Judgement, recorded with reasons: −8.0 is floor + 0.5 decade, set with
+  the floor known. It is a divergence guard, not a convergence measure. Check whether it
+  transfers to other grids: the floor on 897×257 (−9.73 per the implementer) and on my
+  225/449 runs.
+- **Can the rule stop early?**
+  (a) Synthetic: a history cl(n) = c∞ + A·exp(−n/τ) passes the 500-iteration window when
+  500·A·exp(−n/τ)/τ ≤ 1×10⁻⁵·c∞, with remaining error A·exp(−n/τ) = 1×10⁻⁵·c∞·τ/500.
+  Expectation: for τ ≥ 5 000 the rule accepts a state whose remaining cl error is ≥ 10× its own
+  window bound. Recorded as a strict xfail if the rule is meant as a stopping criterion.
+  (b) Measured: scan every iteration of my 897×257, 449×129 and 225×65 histories for the first
+  iteration at which the full rule (window + rms[ρ] ≤ −9.5 + rms[ν̃] ≤ −8.0) holds. **Pass** =
+  at that first iteration |cl − cl_end| ≤ 1×10⁻⁴·cl and |cd − cd_end| ≤ 1×10⁻³·cd. A failure
+  on a real history is a defect.
+
+### C6. Licence and notice files (D3, D4, D8, D12) against upstream
+- GPL-3.0 text installed for SU2 = byte-identical to `https://www.gnu.org/licenses/gpl-3.0.txt`.
+- libquadmath `COPYING.LIB`: commit `78d4ac73…` is the GCC 16.2.0 release (tag
+  `releases/gcc-16.2.0` via `git ls-remote`), and the pinned sha256 equals the file there.
+- `COPYING_LBNL_HDF5`: commit `820695a7…` is tag `hdf5-1_12_1`; sha256 equal; and SU2's bundled
+  HDF5 version is checked (H5public.h). If the bundled HDF5 is not 1.12.x, the text is still
+  acceptable only if identical in the bundled version's upstream tag.
+- D3: both patches carry a dated header; the patched files carry a dated notice; the mpi
+  install has `AeroForge-MODIFICATIONS.txt`. D8: the macOS construct2d install has the LGPL-2.1
+  text and the source note exactly when `nm` finds quadmath symbols.
+
+### C7. D11 bit-reproducibility (own rebuilds)
+- My macOS builds of the Construct2D, SU2 serial and SU2 mpi source tars have sha256 values
+  matching the implementer's reported prefixes/suffixes (`2a63ba28…ff54`, `d3ede19d…0628`,
+  `9171517b…2a1c`). A second build of the Construct2D and SU2 serial tars in a fresh tools
+  directory gives identical bytes. A Linux build (own container from the branch Dockerfile, or
+  gcc:14 offline as a fallback) of at least the Construct2D tar gives identical bytes.
+- The Linux OpenMP build: rebuilt from d29f69a in my own container if the budget allows; its
+  2-thread smoke result must equal the implementer's §3.2 Linux omp row to every printed digit
+  (cl 1.005133587, cd 0.03608811903). If not rebuilt, recorded as an open gap.
+
+### C8. D10 Construct2D
+- Source reading: `wall_distance` formula, default `radi = 15`, `lenscale` 1.2 as quoted.
+- 0.75·RADI lower bound: measured ratio realised/requested radius for RADI = 10, 15, 25 c.
+  **Reasonable** if the ratio for all three lies in [0.75, 1.2] and its minimum is ≥ 0.78
+  (≥ 0.03 margin); otherwise the band is a tuned single-point guard (finding, minor).
+
+### C9. D13, D14
+- D13: uv Python pinned (3.12.14 in the build record); apt documented as unpinned with resolved
+  versions written into the image; the claim "snapshot.ubuntu.com does not serve ubuntu-ports
+  (HTTP 401)" re-checked with one HEAD request.
+- D14: with 8 ranks, the notice line appears exactly once in the log.
+
+### C10. Deferred D5, D6, D7, D9 and D-045
+- Each is shown as open / T23 release blocker everywhere it is mentioned, never as done.
+- D-045 consistency: D-045 makes the OS floor the measured maximum over shipped payloads and
+  makes `packaging/components/platform-policy.json` the single source of truth that build
+  scripts' `MIN_MACOS` must equal. Expectation: the CFD scripts set no deployment target, the
+  D5 xfail asserts minos ≤ 14.0 (older than any policy value), and the module doc still calls
+  the glibc 2.38 floor (D7) a blocker although D-045 accepts it. Any such mismatch is a minor
+  consistency finding, not a merge blocker.
+
+### C11. Status classes
+Recommended per component from the evidence, using AGENTS.md vocabulary; `benchmark validated`
+requires agreement with published data within stated tolerances *including* an error estimate
+(D-015 §3), so a single-grid code-to-code comparison cannot reach it alone.
+
+### Severity scale (as round 1)
+merge-blocking / release-blocking / minor / claims.
