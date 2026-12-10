@@ -24,6 +24,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | fastapi, uvicorn, pydantic | `server` extra | local API for the web UI |
 | pyarrow | `io` extra | Parquet export |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
+| jsonschema (MIT) | dev | validates benchmark case files against `validation/benchmarks/schema/` |
 | cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
 | control (python-control) | oracle | independent cross-check of control results |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |

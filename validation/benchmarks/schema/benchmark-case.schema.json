@@ -1,0 +1,920 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aeroforge.dev/schemas/benchmark-case/1.json",
+  "title": "AeroForge experimental benchmark case",
+  "description": "One published experiment (wind-tunnel or flight test) transcribed for solver scoring. Values are stored as printed in the source (source units, source sign conventions); conversions happen in the scorer and are documented in docs/modules/benchmarks.md. See validation/benchmarks/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "title",
+    "category",
+    "status",
+    "source",
+    "test",
+    "geometry",
+    "conventions",
+    "measurements",
+    "transcription"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aeroforge.benchmark-case/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,80}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5
+    },
+    "category": {
+      "enum": [
+        "airfoil_2d",
+        "wing_3d",
+        "aircraft"
+      ]
+    },
+    "status": {
+      "description": "active: scored. reference_only: kept for provenance/cross-checks but not scored (reason in status_note).",
+      "enum": [
+        "active",
+        "reference_only"
+      ]
+    },
+    "status_note": {
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "related_sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "test": {
+      "$ref": "#/$defs/test"
+    },
+    "geometry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/geometry_airfoil"
+        },
+        {
+          "$ref": "#/$defs/geometry_wing"
+        },
+        {
+          "$ref": "#/$defs/geometry_aircraft"
+        }
+      ]
+    },
+    "conventions": {
+      "$ref": "#/$defs/conventions"
+    },
+    "measurements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/dataset"
+      }
+    },
+    "transcription": {
+      "$ref": "#/$defs/transcription"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pdf_page"
+      ],
+      "properties": {
+        "table": {
+          "type": "string"
+        },
+        "figure": {
+          "type": "string"
+        },
+        "pdf_page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based page index in the PDF whose sha256 is recorded in source.pdf_sha256"
+        },
+        "printed_page": {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "licence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "evidence",
+        "verified_on"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "e.g. 'US Government work, public use permitted'"
+        },
+        "evidence": {
+          "type": "string",
+          "description": "What was checked (e.g. NTRS API copyright.determinationType and distribution fields)"
+        },
+        "verified_on": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "citation",
+        "url",
+        "pdf_sha256",
+        "accessed",
+        "licence"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Key in SOURCES.md"
+        },
+        "citation": {
+          "type": "string"
+        },
+        "report_number": {
+          "type": "string"
+        },
+        "ntrs_id": {
+          "type": "string",
+          "pattern": "^[0-9]{11}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "pdf_url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "pdf_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "pdf_pages": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "accessed": {
+          "type": "string",
+          "format": "date"
+        },
+        "licence": {
+          "$ref": "#/$defs/licence"
+        }
+      }
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "facility",
+        "corrections"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "wind_tunnel_2d",
+            "wind_tunnel_3d",
+            "flight_test"
+          ]
+        },
+        "facility": {
+          "type": "string"
+        },
+        "test_section": {
+          "type": "string"
+        },
+        "flow_quality": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "measurement_methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "corrections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Corrections the source states were applied (empty list = source states none; say so in a note)."
+        },
+        "test_period": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        }
+      }
+    },
+    "naca_definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "naca"
+      ],
+      "properties": {
+        "naca": {
+          "type": "string",
+          "pattern": "^[0-9]{4,5}(\\.[0-9]+)?$",
+          "description": "NACA designation digits; a fractional thickness (e.g. 4414.7) is allowed for 4-digit sections as printed in some reports"
+        }
+      }
+    },
+    "geometry_airfoil": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "designation",
+        "definition"
+      ],
+      "properties": {
+        "kind": {
+          "const": "airfoil"
+        },
+        "designation": {
+          "type": "string"
+        },
+        "definition": {
+          "$ref": "#/$defs/naca_definition"
+        },
+        "chord_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "span_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "as_built": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "wing_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "y_m",
+        "x_le_m",
+        "z_le_m",
+        "chord_m",
+        "twist_deg",
+        "airfoil"
+      ],
+      "properties": {
+        "y_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "x_le_m": {
+          "type": "number"
+        },
+        "z_le_m": {
+          "type": "number"
+        },
+        "chord_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "twist_deg": {
+          "type": "number"
+        },
+        "airfoil": {
+          "$ref": "#/$defs/naca_definition"
+        }
+      }
+    },
+    "geometry_wing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "frame",
+        "symmetric",
+        "sections",
+        "reference"
+      ],
+      "properties": {
+        "kind": {
+          "const": "wing"
+        },
+        "frame": {
+          "const": "structural: x aft, y right, z up (docs/conventions.md); origin at root-chord leading edge"
+        },
+        "symmetric": {
+          "type": "boolean"
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/wing_section"
+          }
+        },
+        "reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "area_m2",
+            "span_m",
+            "chord_m",
+            "moment_ref_m"
+          ],
+          "properties": {
+            "area_m2": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "span_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "chord_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "moment_ref_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "moment_ref_description": {
+              "type": "string"
+            }
+          }
+        },
+        "as_printed": {
+          "type": "object",
+          "description": "Geometry values exactly as printed (source units), from which the SI fields were computed with exact factors"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "interpolation": {
+          "type": "string",
+          "description": "How the scorer builds intermediate sections between the listed ones (state whether the source specifies it)"
+        },
+        "planform_derivation": {
+          "type": "string"
+        }
+      }
+    },
+    "geometry_aircraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "reference_data"
+      ],
+      "properties": {
+        "kind": {
+          "const": "aircraft"
+        },
+        "reference_data": {
+          "type": "string",
+          "description": "Repository path of the transcribed reference data file (not duplicated here)"
+        },
+        "canonical_model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Repository path of a canonical AeroForge aircraft model of this configuration, if one exists"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "angle_of_attack",
+        "moment_reference",
+        "axes",
+        "signs"
+      ],
+      "properties": {
+        "angle_of_attack": {
+          "type": "string"
+        },
+        "moment_reference": {
+          "type": "string"
+        },
+        "axes": {
+          "type": "string"
+        },
+        "signs": {
+          "type": "string"
+        },
+        "coefficient_reference": {
+          "type": "string"
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "free",
+            "fixed",
+            "roughness",
+            "unknown"
+          ]
+        },
+        "x_over_c_upper": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "x_over_c_lower": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "device": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reynolds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reynolds_type": {
+          "enum": [
+            "test",
+            "effective"
+          ],
+          "description": "effective = test Reynolds number times a stated turbulence factor"
+        },
+        "reynolds_basis": {
+          "type": "string"
+        },
+        "turbulence_factor": {
+          "type": "number"
+        },
+        "mach": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mach_note": {
+          "type": "string"
+        },
+        "transition": {
+          "$ref": "#/$defs/transition"
+        },
+        "altitude_m": {
+          "type": "number"
+        },
+        "true_airspeed_m_s": {
+          "type": "number"
+        },
+        "flap_deg": {
+          "type": "number"
+        },
+        "configuration": {
+          "type": "string"
+        }
+      }
+    },
+    "uncertainty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "basis"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "stated",
+            "stated_repeatability",
+            "estimated",
+            "print_resolution",
+            "not_stated"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Half-width, same unit as the quantity"
+        },
+        "relative": {
+          "type": "number",
+          "minimum": 0
+        },
+        "basis": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "quantity",
+        "unit"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Column label as printed"
+        },
+        "quantity": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "derived": {
+          "type": "string",
+          "description": "If the source prints a derived column, its definition in terms of other quantities (used as a transcription checksum), e.g. 'cl/cd'"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/uncertainty"
+        }
+      }
+    },
+    "scalar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "quantity",
+        "unit",
+        "value",
+        "as_printed"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        },
+        "as_printed": {
+          "type": "string"
+        },
+        "annotation": {
+          "type": "string"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/uncertainty"
+        },
+        "note": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "Column heading as printed in the source (used in reader locators)"
+        }
+      }
+    },
+    "reference_value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "quantity",
+        "ref"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[^#]+#.+$",
+          "description": "<repo path>#<entry id> into an already-transcribed reference data file"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "location",
+        "conditions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._=+-]*$"
+        },
+        "kind": {
+          "enum": [
+            "polar",
+            "scalars",
+            "references"
+          ]
+        },
+        "block_label": {
+          "type": "string",
+          "description": "Heading or row label of this block as printed in the source (used in reader locators)"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "conditions": {
+          "$ref": "#/$defs/conditions"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "as_printed_rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scalar"
+          }
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reference_value"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "polar"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "columns",
+              "rows",
+              "as_printed_rows"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "scalars"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "values"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "references"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "refs"
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "transcription": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transcriber",
+        "date",
+        "method",
+        "digitised"
+      ],
+      "properties": {
+        "transcriber": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "method": {
+          "type": "string"
+        },
+        "digitised": {
+          "type": "boolean",
+          "description": "true if any value was read off a plot rather than a printed number"
+        },
+        "digitisation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "calibration_points",
+            "uncertainty"
+          ],
+          "properties": {
+            "method": {
+              "type": "string"
+            },
+            "calibration_points": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object"
+              }
+            },
+            "uncertainty": {
+              "type": "string"
+            }
+          }
+        },
+        "first_read_file": {
+          "type": "string"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "result"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "second_read_file": {
+          "type": "string"
+        },
+        "resolutions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entry",
+              "resolution"
+            ],
+            "properties": {
+              "entry": {
+                "type": "string"
+              },
+              "resolution": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "digitised": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "digitisation"
+        ]
+      }
+    }
+  }
+}
