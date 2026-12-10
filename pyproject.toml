@@ -16,7 +16,15 @@ dependencies = [
 
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
+ai = ["httpx>=0.28"]
+mcp = ["mcp>=2.3"]
+report = ["matplotlib>=3.9"]
 io = ["pyarrow>=18"]
+
+[project.scripts]
+aeroforge = "aeroforge.cli:main"
+aeroforge-server = "aeroforge.server.cli:main"
+aeroforge-mcp = "aeroforge.mcp.server:main"
 
 [dependency-groups]
 dev = [
@@ -28,6 +36,7 @@ dev = [
   "mypy>=1.13",
   "httpx>=0.28",
   "pip-audit>=2.7",
+  "cyclonedx-bom>=7",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
@@ -48,6 +57,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
+pythonpath = ["scripts"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",

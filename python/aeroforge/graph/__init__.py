@@ -19,6 +19,7 @@ from aeroforge.graph.engine import (
 )
 from aeroforge.graph.node import (
     RUN_PROVENANCE,
+    Accuracy,
     AnalysisNode,
     ErrorInfo,
     Fidelity,
@@ -40,6 +41,7 @@ from aeroforge.graph.store import GraphStore, MemoryStore
 __all__ = [
     "KEY_SCHEMA",
     "RUN_PROVENANCE",
+    "Accuracy",
     "AnalysisGraph",
     "AnalysisNode",
     "Engine",

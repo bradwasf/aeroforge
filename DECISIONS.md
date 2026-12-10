@@ -79,3 +79,36 @@ sum of force elements (aero table, rotor/propeller, buoyancy, gear) on a general
 Engineering analysis of military airframes (aerodynamics, performance, handling) is in scope; weapon
 guidance, targeting, interception, fire control and engagement remain excluded (AGENTS.md rule 4).
 Vertical slice still uses one fixed-wing reference aircraft first; rotorcraft/multirotor follow.
+
+### D-013 — 2026-12-10 — Canonical model schema choices (from T04, PR #18)
+- Named collections are maps keyed by id, so JSON-pointer paths (`/geometry/wings/<id>/…`) stay stable
+  for invalidation and diffs; all lifting surfaces live in `geometry.wings` with a `role`.
+- `meta.vehicle_class` is required. Propellers are rotors with role `propeller`. Fuselages and nacelles
+  are generic `bodies`. Shaft engines (piston, turboshaft, electric) drive rotors and carry no thrust axis.
+- Rotor `spin_axis` is the positive-thrust direction; `rotation = right_hand` means rotation is
+  right-handed about `+spin_axis`.
+- Plane angle is its own dimension in the unit system, so radians cannot silently substitute for
+  dimensionless ratios. °C/°F are rejected as inputs (affine units).
+
+### D-014 — 2026-12-10 — Reference vehicle for the vertical slice: Navion
+Chosen in docs/research/reference-aircraft.md (PR #16). It is the only candidate with public NASA
+geometry, mass/inertia, flight-test stability derivatives with standard deviations (TN D-6643),
+estimated derivatives and modes (CR-96008), and a full-scale wind-tunnel test (TN D-5857).
+Missing inputs (engine/propeller curves, fuselage stations, performance figures) are documented assumptions,
+labelled in model provenance. Next-phase multirotor reference: NASA GAMMA octocopter.
+
+### D-015 — 2026-12-10 — Accuracy policy: cross-validated, benchmarked, error-bounded results
+Owner directive: accuracy is the top priority. Consequences:
+1. Cross-validation by independent codes: every physics capability is checked against at least one
+   independent established implementation where one exists (AVL vs AeroSandbox VLM; XFOIL vs NeuralFoil;
+   JSBSim vs the Rust 6-DOF; python-control vs independent checks). Disagreements are reported, not hidden.
+2. Experimental benchmarks: a versioned benchmark database (`validation/benchmarks/`) of published
+   wind-tunnel and flight-test data. Every value is transcribed twice by independent agents, with
+   page/table references. Each solver is scored per benchmark case, and those errors define its validated
+   domain and model-form uncertainty in the adapter manifest.
+3. Error bars everywhere: analysis results carry (a) a numerical error estimate where computable
+   (refinement / Richardson extrapolation, integrator tolerance, finite-difference step study) and
+   (b) model-form uncertainty from the benchmark statistics for the solver × regime. A result outside any
+   validated domain is flagged `unvalidated`.
+4. Fidelity escalation: the platform recommends a higher-fidelity solver when a result is outside a
+   lower-fidelity solver's validated domain. CFD (SU2) is evaluated next for regimes no panel method covers.

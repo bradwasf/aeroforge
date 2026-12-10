@@ -1,0 +1,127 @@
+"""``aeroforge-mcp``: Model Context Protocol server over stdio (official ``mcp`` SDK, MIT).
+
+Tools come from :func:`aeroforge.service.tools.tool_catalog`, filtered by the agent's
+permission tier; each has a typed JSON input schema. Every call runs through an
+:class:`~aeroforge.service.tools.AgentGateway` acting as an ``ai_agent`` principal, so
+proposals are always drafts and no approval capability is reachable. Results are returned
+both as JSON text and as ``structured_content``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from typing import Any
+
+import anyio
+import mcp_types as types
+from mcp.server.lowlevel import Server
+
+from aeroforge.service import AeroForgeService
+from aeroforge.service.errors import ServiceError
+from aeroforge.service.tools import (
+    PREAMBLE,
+    TIERS,
+    AgentGateway,
+    AgentPermissions,
+    load_agent_permissions,
+)
+
+__all__ = ["INSTRUCTIONS", "build_server", "main"]
+
+log = logging.getLogger("aeroforge.mcp")
+
+INSTRUCTIONS = (
+    "AeroForge is an air-vehicle engineering environment. Use the tools to read projects, "
+    "models, analysis results and compliance, to preview the impact of changes and to "
+    "propose changes as drafts for human review. You cannot approve revisions. " + PREAMBLE
+)
+
+
+def _result(payload: Any, *, error: bool = False) -> types.CallToolResult:
+    structured = payload if isinstance(payload, dict) else {"result": payload}
+    text = json.dumps(structured, indent=1, default=str)
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=text)],
+        structured_content=structured,
+        is_error=error,
+    )
+
+
+def build_server(gateway: AgentGateway) -> Server[Any]:
+    """Lowlevel MCP server bound to ``gateway`` (its tier decides the listed tools)."""
+    import aeroforge
+
+    async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(
+            tools=[
+                types.Tool(
+                    name=t.name,
+                    description=t.full_description(),
+                    input_schema=t.input_schema(),
+                    annotations=types.ToolAnnotations(
+                        read_only_hint=t.read_only,
+                        destructive_hint=False,
+                        idempotent_hint=t.read_only,
+                        open_world_hint=False,
+                    ),
+                )
+                for t in gateway.tools()
+            ]
+        )
+
+    async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        args = dict(params.arguments or {})
+        try:
+            out = await anyio.to_thread.run_sync(gateway.call, params.name, args)
+        except ServiceError as e:
+            return _result({"error": e.to_dict()}, error=True)
+        except Exception as e:  # a tool bug must not end the session
+            log.exception("tool %s failed", params.name)
+            msg = f"{type(e).__name__}: {e}"
+            return _result({"error": {"code": "internal", "message": msg}}, error=True)
+        return _result(out)
+
+    return Server(
+        "aeroforge",
+        version=getattr(aeroforge, "__version__", "0"),
+        title="AeroForge",
+        instructions=INSTRUCTIONS,
+        on_list_tools=list_tools,
+        on_call_tool=call_tool,
+    )
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="aeroforge-mcp", description="AeroForge MCP server (stdio)")
+    ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
+    ap.add_argument("--tier", choices=sorted(TIERS, key=TIERS.__getitem__),
+                    help="override the permission tier from config.json")
+    ap.add_argument("--allow-run", action="append", default=None, metavar="PATTERN",
+                    help="node name/type pattern run_analyses may execute (repeatable)")
+    ap.add_argument("--agent-name", default="mcp-agent", help="author name recorded on drafts")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)  # stdout carries the protocol
+    svc = AeroForgeService(args.home)
+    perms = load_agent_permissions(svc.home)
+    update: dict[str, Any] = {}
+    if args.tier:
+        update["tier"] = args.tier
+    if args.allow_run is not None:
+        update["run_allowlist"] = args.allow_run
+    perms = AgentPermissions.model_validate({**perms.model_dump(), **update})
+    server = build_server(AgentGateway(svc, svc.agent(args.agent_name), perms))
+
+    async def run() -> None:
+        from mcp.server.stdio import stdio_server
+
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
+
+    anyio.run(run)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()
