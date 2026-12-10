@@ -91,9 +91,10 @@ def validate_propulsion_table(table: Mapping[str, Any]) -> None:
         raise ValueError("engines must be a non-empty list")
     for e in engines:
         axes = e["axes"]
-        if list(axes) != ["throttle", "airspeed", "altitude"]:
-            raise ValueError("axes must be throttle, airspeed, altitude (in that order)")
-        n = math.prod(len(axes[k]) for k in axes)
+        # JSON object order is not semantic: the flattening order is fixed by the contract
+        if set(axes) != {"throttle", "airspeed", "altitude"}:
+            raise ValueError("axes must be exactly throttle, airspeed, altitude")
+        n = math.prod(len(axes[k]) for k in ("throttle", "airspeed", "altitude"))
         for k in _ARRAYS:
             arr = e[k]
             if len(arr) != n:
