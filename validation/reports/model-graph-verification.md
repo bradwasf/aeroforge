@@ -537,3 +537,73 @@ passed.". K5: `compute_inputs` on the 32-node graph now takes 5.3 ms (bound 50 m
 | `test_write_sequences_are_what_the_docs_describe` | expected sequences now include the announce step; the reseal check names the file written at each step | The write protocol changed (R5, R6). The test still checks write-ahead order. |
 | `_verify_recheck2_crash.py` | `_append_chained` writes the project id and, for crash states, the `log.head` announcement the store writes before every append. `setup_extended` uses `announce=False`, so it stays a non-crash state. `truncate_file` is dropped from `PRIMITIVES` (the store no longer imports it). | The harness "plays the store" and must follow its protocol; without these changes, its crash states would not be crash states. |
 | `verify_graph_engine.py::test_failure_record_is_retried_not_cached` | the counter is a module-level `itertools.count` declared in `runtime_state`; assertions unchanged | It relied on class-level lists being ignored (the R1 mechanism). It now uses the documented route. |
+
+## Round-4 re-check (fix round 3)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-graph-r4`,
+based on `feat/model-graph` at `de99880` (fix round 3: `02fba75`, `7b6748a`, `de99880`).
+Date 2026-12-10. No implementation file is changed in this round. New suites:
+`tests/verify_model_r4_keys.py`, `tests/verify_model_r4_recovery.py`,
+`tests/verify_model_r4_crash.py` (helper `tests/_verify_model_r4_crash.py`).
+
+### Expectations (written before any check was run)
+
+All checks are exact (key equality, set equality of log lines, exceptions raised or not), so
+no numerical tolerance applies. The one timing figure re-used from earlier rounds (K5 < 50 ms)
+is not re-derived here.
+
+**Keys (contract: graph.md "Cache key", key schema `aeroforge.graph.key/3`).**
+* **Q1 — no shared keys.** Two node classes whose outputs differ for the same model, settings
+  and seed never share a key, and a change made after a result was stored is never served that
+  result, unless graph.md lists the route under "Still not covered — bump `version`". Routes
+  tried (each with 1.0 vs 2.0 carried by the route): the round-3 R1/R2 routes re-run by the
+  existing suites, plus nested classes in factories, closures over closures, `functools.partial`
+  over a closure, module globals mutated after keying, descriptors and properties reaching
+  globals, dataclass `default` / `default_factory` on helper dataclasses, lambdas made by
+  `exec` (as class attributes and as module globals), notebooks without `__file__`, enum and
+  pydantic helper classes defined in the same namespace (methods and validators changed),
+  subclasses of builtin containers and of `numpy.ndarray` (`defaultdict` factory,
+  `numpy.matrix`, masked arrays), and helper classes imported from another module.
+* **Q2 — contract matches what is hashed.** Each item graph.md says `impl.code` hashes changes
+  the key when (only) that item changes; each item graph.md lists as *not covered* indeed does
+  not (so the list is honest in both directions).
+
+**Recovery (contract: D-019, owner-accepted "announced hash" design).**
+* **A — in-scope attacks** (file edits, copies, renames, symlinks, lines copied from other
+  projects; never computing a hash). Every attack either makes reads raise
+  (`LogIntegrityError` / `ApprovalIntegrityError`) and writes fail closed, and never reports
+  an approval no human gave in *this* project, **or** it is one of the cases in D-019 "Known
+  limits (m3)". Anything else is a defect. Attacks: transplanting lines between two projects
+  that share an id because one directory was copied from the other; making an empty project
+  carry another project's log by editing `project.json` `id`; editing `project.json` `head`;
+  a case-variant revision file name; symlinking `log.jsonl`/`log.head` to another project;
+  rewinding `log.head` and re-announcing lines with hashes read from `prev` fields;
+  re-splicing lines from a reseal archive; blank lines; truncation disguised as a torn tail.
+* **C — crash consistency at every write step**, with faults injected at the system-call
+  level inside `fsutil` (each `os.write` (none, partial, all but the newline, all), between
+  `fsync` and `os.replace` (temporary file left behind), after `os.replace` before the
+  directory `fsync`, and a power-loss variant in which that last rename is lost), for
+  `create`, `commit`, `commit(approve=)`, `approve`, `set_head`, `log_event`, the three
+  recovery repairs and both reseal cases. After each crash:
+  * **C1** recovery adopts nothing outside the crash window: the reopened log is the pre-crash
+    log plus a prefix of the lines the interrupted operation was writing, plus
+    `log_recovered` records, and nothing else;
+  * **C2** no effect without its event: every revision file has its `revision_created`,
+    `project.json` `head` is the target of a logged `head_moved` (or still the old head), and
+    no approval is reported without its `revision_approved`;
+  * **C3** no unrecorded repair: if the bytes of `log.jsonl` differ from the crash state by
+    more than appended lines, a `log_recovered` (or `log_resealed`) event records it;
+  * **C4** after an ordinary write or a recovery the project opens and is writable with no
+    human step; after a crash inside `reseal-log`, one more `reseal-log` completes it.
+* **L — Known limits (m3) are complete and honest**: every undetected attack in **A** is on the
+  list, and every listed limit really is undetected (and nothing more is possible than the
+  list says).
+
+**Kept xfail.** `verify_recheck2_keys.py::test_foreign_model_instances_go_through_the_model_loader`
+stays a strict xfail (`raises=ValueError`) by design. The rationale holds if (i) the loose
+payload is rejected with `ValueError` *before any node runs*, (ii) a complete aircraft document
+wrapped in a foreign model reaches nodes as canonical SI, and (iii) no other exception type
+or a node-level error is what makes it fail.
+
+**Docs.** Every behavioural claim in graph.md (cache key, store, recovery), D-019 and the
+"Resolution of re-check round 3" table is checked against the behaviour observed above.
