@@ -173,7 +173,7 @@ or removed, and no container of others was touched.
 Throwaway keys and CAs lived only in temporary directories and memory.
 
 Artifacts of this verification:
-- tests: `tests/verify_components_{trust,binscan,licence,store,service}.py` (62 tests; strict
+- tests: `tests/verify_components_{trust,binscan,licence,store,service}.py` (63 tests; strict
   `xfail`s name the defect ID; each xfail was checked with `--runxfail` to fail for the stated
   reason). The slow crash-injection test is `-m slow`.
 - `validation/scripts/verify_components_e2e.py` → `validation/reports/components-verification-e2e.json`
@@ -207,7 +207,7 @@ passes on the rebuilt release. The rebuilt fragments were not committed (impleme
 | 2. Unicode NFC/NFD collision | **FAIL — VC-13** | raw `FileExistsError` on APFS, not `UnsafeArchiveError` |
 | 2. Huge pax header in an (unsigned) bundle | **FAIL — VC-15** | 400 MiB pax header → 2 042 MiB peak RSS before any signature check |
 | 3. Kill at every filesystem step (install 59 points, remove 35) | PASS | every point ends absent-or-installed after the next locked op, `verify` clean |
-| 3. Concurrency (6 processes install/remove) | PASS | |
+| 3. Concurrency (6 processes install/remove) | PASS (store) / **FAIL — VC-16** | store always consistent afterwards; but an intermittent raw `FileNotFoundError` from `remove()` (found by the second gate run) |
 | 3. Smoke test vs concurrent recovery | **FAIL — VC-12** | |
 | 3. Permissions / symlinked root | PASS (observation) | store follows the umask (0755); symlinked root followed; other local users can read, not write |
 | 3. Absolute paths, no PATH; locks pin version+revision+sha256 | PASS | all runs used `PATH=""` |
@@ -260,6 +260,7 @@ rsign interop test, before rsign was built; it passes once built). Verifier test
 | VC-12 | Low | `verify` / `register-external` smoke tests run in `txn/detect-*` without the lock; `Store.recover()` in any other process deletes them mid-run | `verify_components_store.py::test_recovery_by_another_process_does_not_break_a_running_verify` |
 | VC-13 | Low | Unicode NFC/NFD name collisions are not detected (`casefold` only): raw `FileExistsError` on APFS, two files on Linux | `…store.py::test_unicode_normalisation_collision_is_refused` |
 | VC-14 | Medium | Validation evidence: `components_e2e.py:137` takes the *first* `CL =` line, which is XFOIL's first Newton iteration. The reported XFOIL CL 0.7606 (macOS and Linux; `components.md:66`, `component-manager.md:626`, both e2e JSONs) is unconverged; the converged value is 0.7146 (6 iterations, rms 1.56e-6; unchanged with `ITER 100`) | `verify_components_e2e.py` step "XFOIL: implementer's 0.7606 is the converged CL" (FAIL) |
+| VC-16 | Low | `remove()` reads the install records before taking the store lock (`manager.py:867`) and does not re-read them under it: a concurrent remove of the same component makes it fail with a raw `FileNotFoundError` at the commit point (`manager.py:894`) instead of a clean "not installed". The store stays consistent (the journal is recovered by the next locked operation). Seen once in a full gate run, then reproduced deterministically | `verify_components_store.py::test_remove_rechecks_the_record_under_the_lock` (the 6-process test now tolerates and reports this race so it checks store consistency only) |
 | VC-15 | Low | Bundle import extracts before verifying; Python's `tarfile` reads a pax header whole: 400 MiB header → 2 042 MiB peak RSS (≈5×). A multi-GB unsigned file can exhaust memory before the signature check (local, human-chosen file) | `validation/scripts/verify_components_pax.py` (measured, no test: needs GBs of RAM) |
 
 Observations (not defects): `allow_expired` stored in `origin.json` persists to later installs
@@ -343,4 +344,5 @@ threshold-1 root compromise unrecoverable in-band (documented). Delegation attac
 - A.4 item 1: the EPL libraries are not merely present; AeroSandbox `Opti` loads them.
 - A.10: additionally, `[project.scripts]` duplicates *without* a git conflict, and a
   `DECISIONS.md` conflict with `feat/desktop`.
-- E-DL-5 measured (VC-15). VC-14 and VC-15 are new IDs beyond Part A.
+- E-DL-5 measured (VC-15). VC-14, VC-15 and VC-16 are new IDs beyond Part A; VC-16 contradicts
+  E-ST-2 ("serialise on `flock`"): the operations serialise, but `remove` decides outside the lock.

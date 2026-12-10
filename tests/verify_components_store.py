@@ -165,6 +165,11 @@ def test_concurrent_installs_and_removes(tmp_path: Path, ca: ThrowawayCA) -> Non
                     m.remove(cid)
                 except NotFoundError:
                     pass
+                except FileNotFoundError:
+                    # VC-16: remove() reads the record before taking the lock; a concurrent
+                    # remove makes it fail with a raw error. Covered deterministically by
+                    # test_remove_rechecks_the_record_under_the_lock; this test checks the store.
+                    print("vc16-race")
         print("done")
     """)
     pub = Publisher(tmp_path)
@@ -190,6 +195,33 @@ def test_concurrent_installs_and_removes(tmp_path: Path, ca: ThrowawayCA) -> Non
     assert objs == {r["object"].split("/")[-1] for r in recs}
     assert all(r.status == "ok" for r in m.verify())
     assert not any((store / "txn").iterdir())
+
+
+@pytest.mark.xfail(strict=True, reason="VC-16: remove() reads the install records before taking "
+                   "the store lock and does not re-read them under it; a concurrent remove of the "
+                   "same component makes it fail with a raw FileNotFoundError")
+def test_remove_rechecks_the_record_under_the_lock(tmp_path: Path, ca: ThrowawayCA) -> None:
+    from aeroforge.components.errors import NotFoundError
+
+    pub = Publisher(tmp_path)
+    pub.add_solver()
+    pub.publish(1)
+    with HttpsServer(pub.out, ca) as srv:
+        m = pub.manager(tmp_path / "s", srv, ca)
+        m.refresh()
+        m.install("fakesolver")
+    other = pub.manager(tmp_path / "s")  # "another process" removing it first
+    real_locked = m.store.locked
+
+    def locked_after_concurrent_remove(*a: object, **k: object) -> object:
+        other.remove("fakesolver")
+        return real_locked(*a, **k)
+
+    m.store.locked = locked_after_concurrent_remove  # type: ignore[method-assign]
+    try:
+        m.remove("fakesolver")
+    except NotFoundError:
+        pass  # a clean "not installed" is the correct outcome
 
 
 @pytest.mark.xfail(strict=True, reason="VC-12: smoke tests run in txn/detect-* without the store "
