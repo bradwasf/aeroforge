@@ -41,12 +41,12 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/7", node_type, version,
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/8", node_type, version,
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
 
-* **Implementation identity (policy, key schemas /4 to /7).** `impl` is recomputed by
+* **Implementation identity (policy, key schemas /4 to /8).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will
   actually run, not frozen at class creation. `impl.code` hashes, each **by its current
   value**:
@@ -67,9 +67,10 @@ needs: {role: upstream key}, seed}))`.
     value is tagged by its exact type: `set` and `frozenset` differ (a frozenset is
     hashable), so do `dict` and `types.MappingProxyType` (read-only), `0.0` and `-0.0`, and
     NaNs with different bits: a NaN is keyed by its exact 64-bit pattern (`nan:7ff8…`), sign
-    and payload included (R6-3). Node code can read those bits (`math.copysign`, `struct`)
-    and return a *finite* output that depends on them, so NaNs that differ in any bit are
-    different values here, although no node output can itself be a NaN. Dicts are hashed **in
+    and payload included (R6-3), and a complex number by the bit patterns of its two parts
+    (R7-5). Node code can read those bits (`math.copysign`, `struct`) and return a *finite*
+    output that depends on them, so NaNs that differ in any bit are different values here,
+    although no node output can itself be a NaN. Dicts are hashed **in
     insertion order**, because iteration order is behaviour (e.g. the order of a
     floating-point sum). pydantic's `PydanticUndefined` ("no default") and
     `operator.itemgetter`/`attrgetter`/`methodcaller` (by their arguments) are hashed too,
@@ -123,42 +124,82 @@ needs: {role: upstream key}, seed}))`.
       non-deterministic if hashed by value. Any edit of AeroForge between two processes
       re-runs every node that reaches an AeroForge class or module.
 
-    **Compiled code (R5-2, R6-1).** C functions, numpy ufuncs, C types (static types and
-    the heap types PyO3, nanobind and pybind11 make with `PyType_FromSpec`), Cython
-    functions and pybind11 functions are keyed by the **binaries that hold their code**,
-    found from the object itself. The module an object names (`__module__`) is **never
-    trusted on its own**: PyO3 names a `#[pyclass]` without `module = ...` `builtins.X`, a
-    static type whose `tp_name` has no dot reads `builtins`, `__module__` can be reassigned,
-    a type may name the module that re-exports it, and a heap type with an undotted name has
-    no `__module__` at all (R6-1, R6-4). In order:
+    **Compiled code (R5-2, R6-1, R7-1 to R7-4).** C functions, numpy ufuncs, C types
+    (static types and the heap types PyO3, nanobind and pybind11 make with
+    `PyType_FromSpec`), Cython functions, Cython-compiled Python classes and pybind11
+    functions are keyed by the **binaries that hold their code**, found from the object
+    itself. The module an object names (`__module__`) is **never trusted on its own**: PyO3
+    names a `#[pyclass]` without `module = ...` `builtins.X`, a static type whose `tp_name`
+    has no dot reads `builtins`, `__module__` can be reassigned, a type may name the module
+    that re-exports it, and a heap type with an undotted name has no `__module__` at all
+    (R6-1, R6-4). In order:
     * **code pointers** (CPython, `aeroforge/graph/_native.py`): a C function's or method's
       `PyMethodDef` function, a slot wrapper's slot function and a getset descriptor's
-      getter and setter point into the binary that implements them; a static type object
-      lies in its binary's data segment. `dladdr` (macOS, Linux; `GetModuleHandleExW` on
-      Windows) maps each address to the loaded image's file. A C type is keyed by every
-      binary holding the code of its own C methods, slots and getsets (and, if static, the
-      type object): `numpy.float64` lists numpy's binary and the interpreter, whose float
-      slots it reuses. Pointers are read only from objects whose exact CPython type fixes
-      the layout (`builtin_function_or_method`, `method_descriptor`,
-      `classmethod_descriptor`, `wrapper_descriptor`, `getset_descriptor`, modules), and
-      each read is checked against the object's own name first. Code outside every loaded
-      image (generated at run time) is unattributable;
+      getter and setter point into the binary that implements them; a type object holds its
+      slot functions (`tp_new`, `tp_dealloc`, `tp_init`, `tp_call`, ...); a member
+      descriptor's `PyMemberDef` name lies in the binary that defined the member; a static
+      type object lies in its binary's data segment. `dladdr` (macOS, Linux;
+      `GetModuleHandleExW` on Windows) maps each address to the loaded image's file.
+      Pointers are read only from objects whose exact CPython type fixes the layout
+      (`builtin_function_or_method`, `method_descriptor`, `classmethod_descriptor`,
+      `wrapper_descriptor`, `getset_descriptor`, `member_descriptor`, modules, type
+      objects), and each read is checked first: against the object's own name, or for a
+      type object against its size, item size, flags, base and dict/weakref offsets. Code
+      outside every loaded image (generated at run time) is unattributable;
+    * **a static type or a C function** is keyed by every binary holding that code (and, if
+      static, the type object): `numpy.float64` lists numpy's binary and the interpreter,
+      whose float slots it reuses;
+    * **a heap type** (R7-1) is never keyed by the interpreter's code in it. Every
+      `type()`-made class owns `__dict__`/`__weakref__` getsets whose functions are the
+      interpreter's, `__new__` is the interpreter's `tp_new_wrapper`, and a generic
+      `tp_getattro` is `PyObject_GenericGetAttr`: generic machinery that says nothing about
+      what defines the type (fix round 6 keyed such types, among them every
+      Cython-compiled Python class, by the Python version alone). Its definers are the
+      other binaries holding its *own* slot functions (those no type in its MRO has),
+      methods, getsets and members, and the compiled functions in its own namespace: C
+      functions by their `PyMethodDef`, Cython functions by the module whose namespace is
+      their `__globals__` (a Cython-compiled Python class is a `type()`-made class whose
+      methods are Cython functions). A heap type with none of these is keyed by the module
+      it names if that module exposes it (the interpreter for a builtin or stdlib module:
+      `functools.partial`), else by every loaded extension module that exposes it, else it
+      is unattributable;
+    * **a C type's bases** (R7-3) are keyed with it, each by its own identity: a type
+      subclassing a C type of another extension inherits that extension's code (methods,
+      `tp_new`), and a rebuild of the base's binary re-runs the node;
     * **Cython functions**: the module whose namespace is the function's read-only
       `__globals__` (its `__module__` is writable);
-    * **otherwise** (a ufunc, a C type with no C method, slot or getset of its own, or not
-      CPython): the interpreter if the named module is a builtin or stdlib module that
-      exposes the object under its name, plus every loaded extension module that exposes
-      the object (the same object, under any name; for a ufunc, those of the named top-level
-      package first: `numpy.add` names `numpy`). A named module that does not expose the
-      object counts for nothing;
+    * **otherwise** (a ufunc, or not CPython): the interpreter if the named module is a
+      builtin or stdlib module that exposes the object under its name, plus every loaded
+      extension module that exposes the object (the same object, under any name; for a
+      ufunc, those of the named top-level package first: `numpy.add` names `numpy`). A
+      named module that does not expose the object counts for nothing;
     * each binary's identity: the interpreter (its executable or `libpython`, recognised by
       image base) by version and implementation; a stdlib extension module likewise;
       AeroForge's package tree, which contains its PyO3 binary; for an installed
       distribution its name, version and `RECORD` hash plus the digest of the binary, which
       must match `RECORD`; for project code the SHA-256 of the extension binary; for another
-      shared library loaded into the process, the SHA-256 of its file. A rebuild of a
-      project extension, an upgrade of an installed one and a Python patch release (stdlib)
-      therefore re-run the node;
+      shared library loaded into the process, the SHA-256 of its file. Code is attributed
+      to the extension module registered for its file only if it lies in that module's own
+      loaded image (same image base, R7-2; below). A rebuild of a project extension, an
+      upgrade of an installed one and a Python patch release (stdlib) therefore re-run the
+      node;
+    * **the shared libraries a binary links** (R7-4): every non-system library an extension
+      (or such a library) links, directly or through another, enters the key with the
+      SHA-256 of its file: Mach-O `LC_LOAD_DYLIB` (and its weak, lazy, re-export and upward
+      forms), ELF `DT_NEEDED`, PE imports. Each name is matched to the loaded image the
+      loader bound it to, as the loader matches: dyld by install name or by the path the
+      name resolves to (`@rpath` through the binary's `LC_RPATH` entries, `@loader_path`,
+      `@executable_path`), glibc by file name or `DT_SONAME`, Windows by base name. A copy
+      with the same install name loaded earlier is the one dyld binds (tested: the
+      extension calls it), and it is the one keyed. If several loaded images match, which
+      one the code calls depends on load order and cannot be read back: the node is
+      uncacheable; so is a required library that matches no loaded image. Each matched
+      library must be the file that was hashed (the loaded-image check, below). Libraries
+      of the operating system (macOS `/usr/lib`, `/System`; Linux `/lib*`, `/usr/lib*`;
+      Windows `%SystemRoot%`) and the interpreter's are not keyed; a library listed with a
+      hash in the `RECORD` of the extension's own distribution (casadi's bundled
+      `libcasadi` and `libc++`, pyarrow's `libarrow`) is covered by that `RECORD` hash,
+      and one inside AeroForge's package by its tree digest;
     * a heap type counts as compiled when its own namespace holds a C method, slot wrapper
       or member/getset descriptor bound to it (Python code cannot create those, except a
       Python class's `__slots__`, `__dict__` and `__weakref__` descriptors), a `__new__`
@@ -169,35 +210,63 @@ needs: {role: upstream key}, seed}))`.
     * a method bound to an object (`arr.sum`, `rng.random`) is hashed with that object and
       its type; a Cython function also with its default values.
 
-    **The loaded binary must be the file that was hashed (R6-5).** A binary's digest is
-    read the first time a key computation reaches it, but its code was loaded at import. An
-    extension rebuilt or reinstalled in between (in a notebook: `import myext`, then
-    `maturin develop` or `pip install -U`, then define the node) would otherwise put the new
-    binary's digest in the key while the old code runs, and store the old code's result
-    where every later process would find it. So when a binary's digest is taken, the loaded
-    image is compared with the very file version that was hashed (same `(inode, device,
-    size, mtime_ns, ctime_ns)`): by its Mach-O `LC_UUID` (current macOS loads no binary
-    without one), its ELF GNU build-id, or, for an ELF file without one, a SHA-256 of its
-    executable segment in memory and on disk; on Windows by the PE header's time stamp,
-    image size and checksum (not exercised by the test suite). The module's own
-    `PyModuleDef`, which lies in its binary, locates the loaded image. If they differ, every
-    node reaching that binary is **uncacheable in that process** (one `CacheWarning`:
-    "the loaded binary … is not the file on disk"); the next process loads and keys the new
-    binary. AeroForge's own extension modules are compared with the versions hashed into
-    its package-tree digest, including one first imported after that digest was taken. A
-    rebuild *after* the first key computation is consistent without a check: the digest
-    is kept per module object, and the loaded code does not change.
+    **The loaded binary must be the file that was hashed (R6-5, R7-2, R7-6).** A binary's
+    digest is read the first time a key computation reaches it, but its code was loaded at
+    import. An extension rebuilt or reinstalled in between (in a notebook: `import myext`,
+    then `maturin develop` or `pip install -U`, then define the node) would otherwise put
+    the new binary's digest in the key while the old code runs, and store the old code's
+    result where every later process would find it. So when a binary's digest is taken, the
+    loaded image is compared with the very file version that was hashed (same `(inode,
+    device, size, mtime_ns, ctime_ns)`):
+    * Mach-O: by its `LC_UUID`, which the linker derives from the content, writable data
+      included (current macOS loads no binary without one);
+    * ELF with a GNU build-id: by the build-id (the linker's default hash covers the whole
+      output; a fixed `--build-id=0x…` is the author's promise);
+    * ELF without a build-id (the default of GCC on Debian, among others): writable segments
+      cannot be compared in memory (relocations and the running code change them), so the
+      image is identified by the file it was mapped from. The device and inode of its
+      mapping (`/proc/self/maps`) must be those of the file now at the mapping's path, and
+      that file's read-only segments must equal the bytes in memory; the identity is then a
+      SHA-256 of every loaded segment of that file (code, read-only data and the initial
+      content of writable data), computed the same way for the file that was hashed. A
+      rebuild that changes only `.data` and replaces the file (a new inode, as compilers
+      and installers do) is therefore seen (checked in Docker, `gcc:14`, linux/arm64).
+      Without `/proc/self/maps` (another ELF platform) only the read-only segments are
+      compared;
+    * PE (Windows): by the header's time stamp, image size and checksum (not exercised by
+      the test suite).
+
+    The module's own `PyModuleDef`, which lies in its binary, locates the loaded image of an
+    extension module. Code reached through an object (a function, a type) is attributed to
+    the module registered for its file only if it lies in that module's image (same image
+    base): an extension rebuilt and imported again in the same process (`del
+    sys.modules[...]`, `importlib.reload`) may be loaded as a second image of the same path
+    (on macOS through any symlinked directory, on Linux through another path string; a
+    multi-phase module, Cython's default, then runs again), while functions and classes of
+    the first image stay reachable from globals (R7-2). If any of these checks fails, every
+    node reaching that code is **uncacheable in that process** (one `CacheWarning`: "the
+    loaded binary … is not the file on disk", or "… was loaded from another image"); the
+    next process loads and keys the new binary. AeroForge's own extension modules are
+    compared with the versions hashed into its package-tree digest, including one first
+    imported after that digest was taken, and linked libraries are checked like the
+    binaries that link them. A rebuild *after* the first key computation is consistent
+    without a check: the digest is kept per module object, and the loaded code does not
+    change.
 
     **Compiled code that cannot be attributed to a file makes the node uncacheable**, with
     a one-time `CacheWarning` (`aeroforge.graph.CacheWarning`) naming the node and the
     object. The alternative, keying such code by a fingerprint of the whole interpreter and
-    environment, was rejected on evidence: in an environment with numpy, SciPy, pydantic,
-    AeroSandbox, NeuralFoil, CasADi, matplotlib and AeroForge loaded (1457 modules), 5153
-    compiled objects reachable from module namespaces are attributed to a file (2747 C
-    functions, 984 C types, 481 ufuncs, 941 Cython functions) and 25 are not: the
-    `numpy.dtypes.*DType` classes numpy creates at run time with no C code of their own,
-    exposed only by a Python module (round 5: 58; reading code pointers attributes the codec
-    error handlers, SciPy's `_uarray` functions and 21 of the DType classes). These are
+    environment, was rejected on evidence. Census of round 7: with numpy, SciPy, pandas,
+    pyarrow, pydantic, matplotlib, CasADi, AeroSandbox, NeuralFoil and AeroForge loaded (1459
+    modules), every compiled object in a non-stdlib module's namespace was keyed: 4260 are
+    attributed to a file (2031 C functions, 807 C types, 481 ufuncs, 941 Cython functions),
+    24 are not (the `numpy.dtypes.*DType` classes numpy creates at run time with no C code
+    of their own, exposed only by a Python module), and exactly one is keyed by the
+    interpreter alone: `dill`'s `PyCapsuleType`, which is the interpreter's static capsule
+    type. Before the round-7 fix 91 objects were keyed by the interpreter alone although only
+    a third-party module exposes them (Cython-compiled Python classes such as numpy's
+    `ISeedSequence`, pandas offsets, 60 `pyarrow._compute.*Options` classes, extension
+    exception classes); each is now keyed by its distribution (R7-1). The DType classes are
     rarely reached by node code, so making them uncacheable costs little and keeps every
     key exact, whereas an environment fingerprint would re-run every such node after any
     unrelated install. A ufunc made at run time (`np.frompyfunc`), a C type that no loaded
@@ -219,9 +288,22 @@ needs: {role: upstream key}, seed}))`.
     in-memory id takes 15–29 µs); then 3.5 / 3.9 µs per call. `numpy.ndarray` (162 code
     pointers): 1.8 / 2.0 ms the first time, 1.9 / 2.2 µs cached. Interleaved with the round-5
     code in 8 process pairs (load average 21–82), the first `np.add` took 26–31 ms against
-    9–16 ms. `compute_inputs` on the 32-node test graph is unchanged: minimum of 30 calls
-    9.78–10.76 ms against 9.67–10.77 ms, median 10.64–12.76 ms against 10.39–14.06 ms
-    (8 interleaved process pairs, load average 17–33).
+    9–16 ms. Round 6 said `compute_inputs` was unchanged; that was measured on a graph
+    whose nodes never reached compiled code and is withdrawn: with nodes that reference
+    compiled code (`np.add`, `np.multiply`, `math.sin`, `len`) the round-6 code costs
+    1.14–1.18× per call in steady state (verifier, round 7), because each call re-derived
+    every C object's identity. Round 7 caches the identity per object (keyed by `id`,
+    dropped when the object dies, and re-derived when the module it depends on is
+    re-registered or replaced in `sys.modules`, or, for a heap type, when its bases or
+    namespace change). Round 7, interleaved fresh processes, min of 9 per variant per round
+    (32 nodes, each class holding those four objects; load average 108–118, so treat
+    ±10 % as noise): steady `compute_inputs` 11.1–13.0 ms against 11.5–13.0 ms for the
+    round-5 code (ratio 0.93–1.07 over 4 rounds) and 12.0–15.0 ms for round 6
+    (1.01–1.23 against round 5); the control graph with no compiled references
+    10.7–11.3 ms against 10.2 ms (1.05–1.11). The first key in a process (class creation
+    plus the first `compute_inputs`) costs 44–97 ms against 42–47 ms for round 5 and
+    49–91 ms for round 6: the one-off `RECORD` index of site-packages, the loaded-image
+    enumeration and the library-link check, paid once per process.
   * the **globals each function's code references** (`LOAD_GLOBAL` in the bytecode,
     including nested functions and comprehensions), resolved in that function's
     `__globals__` (then the builtins), by current value. A global that is a module is
@@ -307,6 +389,22 @@ needs: {role: upstream key}, seed}))`.
     the loaded image, above; project Python code is keyed by its code objects, so its
     edits in this window are seen.) The loaded-image check itself does not run where the
     image cannot be read: not CPython, or an image that is not Mach-O, ELF or PE;
+  * **a loaded binary overwritten in place** (the same inode: `cp` onto an existing file,
+    `open(path, "r+b")`), instead of being replaced by a new file. On Linux the read-only
+    pages in memory then show the new bytes while the writable pages already copied keep
+    the old ones, so the loaded-image check compares equal (with or without a build-id;
+    checked in Docker) although the process keeps the old `.data`. Overwriting a loaded
+    library in place is undefined behaviour for the running process; compilers and
+    installers replace the file. (On macOS, code signing kills a process that pages in a
+    modified signed page.);
+  * libraries an extension **opens at run time** (`dlopen`, `LoadLibrary`, ctypes) rather
+    than links, weak dependencies that are not loaded, and libraries of the operating
+    system (`/usr/lib`, `/System`, `/lib*`, `/usr/lib*`, `%SystemRoot%`, which on Linux
+    includes distribution-packaged Python modules under `/usr/lib/python3`) are not keyed:
+    an operating-system update is not seen. A library bundled in a distribution and listed
+    in its `RECORD` is covered by the `RECORD` hash, so a hand edit of it is not seen (as for
+    any installed file). Where the loaded images cannot be listed (not CPython), linked
+    libraries are not keyed;
   * file digests are cached per process by `(path, inode, device, size, mtime_ns,
     ctime_ns)`: a rewrite that keeps all six (same size, a file system whose timestamps
     are coarser than the two writes) is not seen until the next process. APFS, ext4 and
@@ -350,10 +448,18 @@ needs: {role: upstream key}, seed}))`.
   naming another extension module by that module's binary, so rebuilding a PyO3 extension
   whose classes omit `module = ...` served the old result (R6-1); it keyed an installed file
   by the first distribution whose `RECORD` listed it (R6-2); and it gave NaNs that differ
-  only in payload one key (R6-3). No `/6` result may be reused
-  (`test_graph_fix4d.py::test_key_schema_is_v7_and_older_records_are_never_served` runs a
-  `/5` and a `/6` engine against a persistent store and checks that the `/7` engine executes
-  every node again).
+  only in payload one key (R6-3). No `/6` result may be reused. Why `/7` → `/8` (fix round
+  7, R7-1 to R7-5): `/7` keyed every heap type whose own code pointers lie in the
+  interpreter (every `type()`-made class of an extension, hence every Cython-compiled
+  Python class, and a C type with a generic `tp_getattro`) by the Python version alone, so
+  a rebuilt project Cython module or an upgraded pandas or pyarrow served the old result
+  (R7-1); it keyed a function of an old image by the module now registered for its file
+  (R7-2); it left a C type's bases out of its key (R7-3) and the shared libraries an
+  extension links (R7-4); and it keyed a complex number by `repr`, which prints every NaN as
+  `nan` (R7-5). No `/7` result may be reused
+  (`test_graph_fix4d.py::test_key_schema_is_v8_and_older_records_are_never_served` runs a
+  `/5`, a `/6` and a `/7` engine against a persistent store and checks that the `/8` engine
+  executes every node again).
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -473,9 +579,9 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
 5. Topological order and seeds are deterministic and independent of `max_workers`.
 6. Independent nodes really run concurrently (barrier test).
 7. Distinct node implementations never share cached results (within the identity rules of
-   key schema /7; uncacheable nodes never share a key at all); nodes cannot corrupt their
+   key schema /8; uncacheable nodes never share a key at all); nodes cannot corrupt their
    recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`,
-   `test_graph_fix4.py`, `test_graph_fix5.py`, `test_graph_fix6.py`).
+   `test_graph_fix4.py`, `test_graph_fix5.py`, `test_graph_fix6.py`, `test_graph_fix7.py`).
 8. A node's output validators run exactly once, when the output is produced. This holds on
    the fresh-run (thread and process), cache-hit, restart and notebook paths. Consumers,
    cache hits and `result()` all see the instance the node produced, dict key order and
@@ -502,7 +608,11 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
   record edited without updating its content hash, and a record copied over another key's
   file with only the envelope key edited (R5-4), raise `CorruptResultError`, and so does a
   `NaN`, `Infinity` or `-Infinity` token in a stored file, which no stored record can
-  contain (R6-6). A record edited *and* re-hashed
+  contain (R6-6). Nesting is bounded explicitly: a record nested deeper than
+  `results.MAX_DEPTH` (200 levels of arrays and objects, envelope included) is refused when
+  stored (`ValueError`) and raises `CorruptResultError` when read, before it is parsed
+  (R7-7; the parser would otherwise exhaust the interpreter's recursion limit and raise
+  `RecursionError`). A record edited *and* re-hashed
   is still validated against `produces` (types, constraints, `extra`, exact round-trip),
   and a failure raises `CorruptResultError`. A re-hashed value that passes those checks is
   served, though, because user validators are not re-run on stored outputs (that would

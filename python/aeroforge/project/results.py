@@ -19,6 +19,10 @@ field when the record has one (graph records always do; it lies inside the hashe
 and ``content_sha256``. A record copied over another key's file with only the envelope
 ``key`` edited is therefore rejected (R5-4). Keys must be 64 lowercase hex characters
 (SHA-256), which also rules out path traversal.
+
+Nesting is bounded explicitly: an envelope nested deeper than :data:`MAX_DEPTH` arrays and
+objects is refused when stored and reported as :class:`CorruptResultError` when read, before
+it is parsed (R7-7: the parser would otherwise exhaust the interpreter's recursion limit).
 """
 
 from __future__ import annotations
@@ -36,11 +40,37 @@ from aeroforge.project.fsutil import ProjectLock, atomic_write, write_once
 __all__ = ["CorruptResultError", "ResultStore"]
 
 _KEY = re.compile(r"^[0-9a-f]{64}$")
+#: Deepest nesting of arrays and objects a stored envelope may have (the record sits one
+#: level below the envelope). Far above any analysis output, and far enough below the
+#: interpreter's default recursion limit (1000) for parsing and hashing.
+MAX_DEPTH = 200
+_STRING = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL)
+_NOT_BRACKETS = bytes(range(256)).translate(None, b"[]{}")
+_AS_SQUARE = bytes.maketrans(b"{}", b"[]")
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
 
 
 def _refuse_constant(token: str) -> Any:
     raise ValueError(f"non-finite number {token} in a stored record")
+
+
+def _too_deep(raw: bytes, limit: int = MAX_DEPTH) -> bool:
+    """True if the JSON text ``raw`` nests arrays and objects deeper than ``limit``. Strings
+    and everything but brackets are removed, then each pass deletes every empty pair
+    ``[]``/``{}`` (the innermost level: one level per pass, so the number of passes is the
+    depth). Text whose brackets do not balance stops early and is left to the parser, which
+    rejects it."""
+    if raw.count(b"[") + raw.count(b"{") <= limit:
+        return False
+    rest = _STRING.sub(b"", raw).translate(_AS_SQUARE, _NOT_BRACKETS)
+    for _ in range(limit):
+        if not rest:
+            return False
+        nxt = rest.replace(b"[]", b"")
+        if nxt == rest:
+            return False  # unbalanced: not valid JSON (json.loads reports it)
+        rest = nxt
+    return bool(rest)
 
 
 def _content_sha256(record: Any) -> str:
@@ -71,23 +101,28 @@ class ResultStore:
 
     def _envelope(self, key: str, record: dict[str, Any]) -> bytes:
         env = {"key": key, "content_sha256": _content_sha256(record), "record": record}
-        return exact_json(env).encode("utf-8")
+        raw = exact_json(env).encode("utf-8")
+        if _too_deep(raw):
+            raise ValueError(f"record nests deeper than {MAX_DEPTH - 1} levels; not stored")
+        return raw
 
     def _read(self, path: Path, key: str) -> dict[str, Any] | None:
         try:
             raw = path.read_bytes()
         except FileNotFoundError:
             return None
+        if _too_deep(raw):  # R7-7: never stored (``_envelope``), so the file was altered
+            raise CorruptResultError(f"result {path} nests deeper than {MAX_DEPTH} levels")
         try:
             # a stored record never holds NaN or infinity (exact_json refuses them), so the
             # tokens ``NaN``, ``Infinity`` and ``-Infinity`` mean the file was altered (R6-6)
             env = json.loads(raw, parse_constant=_refuse_constant)
-        except ValueError as e:
+        except (ValueError, RecursionError) as e:
             raise CorruptResultError(f"result {path} is not valid JSON: {e}") from e
         rec = env.get("record") if isinstance(env, dict) else None
         try:
             digest = _content_sha256(rec) if isinstance(rec, dict) else None
-        except (TypeError, ValueError) as e:  # not representable in the stored form
+        except (TypeError, ValueError, RecursionError) as e:  # not in the stored form
             raise CorruptResultError(f"result {path} failed its integrity check: {e}") from e
         if (
             digest is None
@@ -104,8 +139,9 @@ class ResultStore:
         path = self._path(key)
         if path.exists():
             return False
+        data = self._envelope(key, record)  # ValueError: not storable (too deep, NaN, ...)
         try:
-            return write_once(path, self._envelope(key, record))
+            return write_once(path, data)
         except ValueError:  # a concurrent writer stored a (differently timed) record first
             return False
 

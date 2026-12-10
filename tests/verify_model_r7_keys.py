@@ -116,12 +116,6 @@ def test_a2_control_base_type_rebuilt_reruns(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-3: a C type subclassing a C type of another extension is keyed by its own "
-    "binary only; the base's binary (inherited code) never enters the key",
-)
 @pytest.mark.parametrize("sub", ["Sub", "Bare"])
 def test_a2_subclass_in_another_extension_base_rebuilt_reruns(tmp_path, sub):
     """``r7sub.Sub`` (a C method of its own) and ``r7sub.Bare`` (none) subclass
@@ -141,13 +135,6 @@ def test_a2_subclass_in_another_extension_base_rebuilt_reruns(tmp_path, sub):
 # A3: types whose only readable code pointers lie in the interpreter (R7-1, regression)
 # =========================================================================================
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-1 (regression of fix round 6): a heap type whose own slot wrappers/getsets all "
-    "point into the interpreter is keyed by the interpreter alone; its tp_new, members and "
-    "methods in its own binary drop out",
-)
 @pytest.mark.parametrize(
     "case",
     [
@@ -176,12 +163,6 @@ print(json.dumps(N._canon(bg.ISeedSequence, (), w, None)["c"]))
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-1: an installed Cython-compiled Python class (numpy.random.bit_generator."
-    "ISeedSequence) is keyed by the interpreter, not by numpy (round 5: numpy's RECORD)",
-)
 def test_a3_installed_cython_class_is_keyed_by_its_distribution():
     """In this environment 95 compiled objects exposed only by third-party extension modules
     are keyed by the interpreter alone at ``/7`` (4 at ``b7d178a``): numpy's
@@ -198,13 +179,6 @@ def test_a3_installed_cython_class_is_keyed_by_its_distribution():
 # A4: two images of one path in one process (R7-2)
 # =========================================================================================
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-2: a function of the old image (kept in a global across a re-import of a "
-    "rebuilt multi-phase extension) is keyed by the new file's digest; the old code's result "
-    "is stored under the new key and served to every later process",
-)
 def test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file(tmp_path):
     """``hold4.f = r7mp.f`` (image 1.0); ``r7mp`` rebuilt (2.0) and re-imported
     (``del sys.modules``; ``import``; a PEP 489 module (Cython's default) is loaded from the new
@@ -241,12 +215,6 @@ def test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file(tmp_p
 # A5: a project extension calling a separately built project shared library (R7-4)
 # =========================================================================================
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-4 (pre-existing, not listed in graph.md): a shared library that a project "
-    "extension links to is not in the key; rebuilding only the library serves stale results",
-)
 def test_a5_dependent_project_library_rebuilt_reruns(tmp_path):
     def b1(e: Path) -> None:
         H.build_a5_core(e, 1.0)
@@ -387,12 +355,6 @@ def test_c1_nan_payload_in_a_code_constant():
     assert _key_of(staticmethod(make(a))) != _key_of(staticmethod(make(b)))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-5: a complex number is keyed by repr(), which prints every NaN as 'nan': the "
-    "sign and payload of a complex's NaN parts share a key (R6-3 covers float only)",
-)
 @pytest.mark.parametrize("part", ["real", "imag"])
 def test_c1_complex_nan_sign_and_payload_get_distinct_keys(part):
     """A node can read the bits (``math.copysign(1, K.real)``, ``struct``) and return a finite

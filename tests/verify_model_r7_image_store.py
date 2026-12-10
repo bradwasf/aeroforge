@@ -183,13 +183,6 @@ def _tiny_elf(data_value: bytes) -> bytes:
     return img + b"\0" * (0x100 - len(img)) + data_value
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-6: an ELF image without a GNU build-id is identified by its first executable "
-    "segment only; two builds differing in .data (or .rodata under -z separate-code) get the "
-    "same identity, so the R6-5 check passes a stale loaded image",
-)
 def test_d4_elf_without_build_id_two_builds_differing_in_data_collide():
     a, b = _tiny_elf(struct.pack("<d", 1.5)), _tiny_elf(struct.pack("<d", 2.5))
     assert a != b
@@ -227,12 +220,6 @@ def test_c2_corrupt_record_raises_corrupt_result_error(tmp_path, edit):
         st.get(key)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R7-7: a deeply nested stored record raises RecursionError from json.loads, not "
-    "CorruptResultError (loud; wrong exception type, as R6-6 was)",
-)
 def test_c2_deeply_nested_record_raises_corrupt_result_error(tmp_path):
     st, key, p = _stored(tmp_path)
     p.write_bytes(p.read_bytes().replace(b"1.5", b"[" * 100_000 + b"]" * 100_000, 1))

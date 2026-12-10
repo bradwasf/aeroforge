@@ -317,6 +317,12 @@ def _float_hex(v: float) -> str:
     return float.hex(v)
 
 
+def _complex_hex(v: complex) -> list[str]:
+    """A complex number as the exact bits of its two parts (:func:`_float_hex`): ``repr``
+    prints every NaN part as ``nan`` whatever its sign and payload (R7-5)."""
+    return [_float_hex(v.real), _float_hex(v.imag)]
+
+
 def _const_repr(c: Any) -> Any:
     """Deterministic form of a code-object constant (nested code objects are digested)."""
     if isinstance(c, types.CodeType):
@@ -328,6 +334,8 @@ def _const_repr(c: Any) -> Any:
         return {"frozenset": sorted(items, key=lambda x: json.dumps(x, sort_keys=True))}
     if isinstance(c, float):
         return {"float": _float_hex(c)}  # distinguishes -0.0, keeps nan/inf representable
+    if isinstance(c, complex):
+        return {"complex": _complex_hex(c)}
     return {type(c).__name__: repr(c)}
 
 
@@ -733,10 +741,9 @@ def _file_image_id(path: str, sig: tuple[int, ...], like: str) -> str | None:
             st = os.fstat(f.fileno())
             if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns) != sig:
                 return None  # changed since it was hashed: not the hashed version
-            data = f.read()
+            got = _native.image_id_of_file(_native.file_reader(f), like)
     except OSError:
         return None
-    got = _native.image_id_of_bytes(data, like)
     with _file_lock:
         _file_image_ids[key] = got
     return got
@@ -745,8 +752,9 @@ def _file_image_id(path: str, sig: tuple[int, ...], like: str) -> str | None:
 def _check_image(path: str, base: int, sig: tuple[int, ...] | None, what: str) -> None:
     """Raise :class:`UnattributableCodeError` unless the image loaded at ``base`` is the
     version of ``path`` with signature ``sig`` (the version whose digest enters the key).
-    Compared by Mach-O ``LC_UUID``, ELF build-id (or the executable segment's bytes) and the
-    PE header; a format that cannot be read is not checked (graph.md, 'Still not covered')."""
+    Compared by Mach-O ``LC_UUID``, ELF build-id (without one: the mapping's device and inode
+    plus every read-only segment's bytes, R7-6) and the PE header; a format that cannot be
+    read is not checked (graph.md, 'Still not covered')."""
     with _file_lock:
         known = base in _memory_image_ids
         mem = _memory_image_ids.get(base)
@@ -775,13 +783,14 @@ def _same_file(a: str, b: str) -> bool:
         return False
 
 
-def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> None:
+def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> int | None:
     """Check that extension module ``mod`` was loaded from ``path`` and that the loaded image
-    is the version of ``path`` that was hashed last (:func:`_check_image`)."""
+    is the version of ``path`` that was hashed last (:func:`_check_image`); returns the
+    image base (None if it cannot be told)."""
     md = _native.module_def_address(mod)
     info = _native.address_info(md) if md else None
     if info is None:
-        return  # cannot tell (not CPython, no dladdr): graph.md, 'Still not covered'
+        return None  # cannot tell (not CPython, no dladdr): graph.md, 'Still not covered'
     loaded, base = info
     if not _same_file(loaded, path):
         raise UnattributableCodeError(
@@ -789,6 +798,7 @@ def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> None:
             f"{loaded}, not from its __file__ {path}"
         )
     _check_image(path, base, _hashed_signature(path), what)
+    return base
 
 
 def _b64(digest: bytes) -> str:
@@ -840,6 +850,8 @@ def _platform_identity() -> dict[str, Any]:
     binary's key)."""
     ident, binaries = _platform_tree()
     prefix = f"{_PLATFORM_PACKAGE}."
+    pkg_file = sys.modules[_PLATFORM_PACKAGE].__file__ or ""
+    root = os.path.join(os.path.realpath(os.path.dirname(pkg_file)), "")
     for n, m in _loaded_extension_modules():
         if (n == _PLATFORM_PACKAGE or n.startswith(prefix)) and m not in _platform_checked:
             path = os.path.realpath(m.__dict__["__file__"])
@@ -853,8 +865,18 @@ def _platform_identity() -> dict[str, Any]:
                         "the process is restarted (graph.md, 'Compiled code')"
                     )
                 _check_image(path, info[1], binaries[path], n)
+                # libraries outside the package tree that it links (R7-4)
+                links = _linked_identities(path, info[1], binaries[path], n, frozenset([root]))
+                if links:
+                    _platform_links[n] = links
             _platform_checked.add(m)
+    if _platform_links:
+        return {**ident, "links": sorted(x for v in _platform_links.values() for x in v)}
     return ident
+
+
+#: ``AeroForge extension module name -> libraries outside the package tree it links``.
+_platform_links: dict[str, list[list[str]]] = {}
 
 
 def _module_origin(modname: str) -> dict[str, Any] | None:
@@ -910,7 +932,13 @@ def _compute_origin(modname: str, mod: types.ModuleType) -> dict[str, Any] | Non
     # or a ``--target`` directory on sys.path); anything else is project code (R5-1)
     origin = _dist_of_file(top, path)
     if origin is not None and _is_extension_file(path):
-        _check_loaded_module(mod, path, modname)  # R6-5
+        base = _check_loaded_module(mod, path, modname)  # R6-5
+        if base is not None:
+            # libraries it links that its distribution does not list (R7-4)
+            records = frozenset([origin["record"], *(o[2] for o in origin.get("owners", ()))])
+            links = _linked_identities(path, base, _hashed_signature(path), modname, records)
+            if links:
+                origin = {**origin, "links": links}
     return origin
 
 
@@ -1010,20 +1038,27 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
     extension binary; for an installed distribution its name, version, ``RECORD`` hash and
     the digest of the binary, which must match ``RECORD``), or, for project code, the digest
     of the extension binary. Either way the loaded image must be the file that was hashed
-    (:func:`_check_loaded_module`). Raises :class:`UnattributableCodeError` if none
+    (:func:`_check_loaded_module`), and the non-system libraries it links enter the key
+    (:func:`_linked_identities`, R7-4). Raises :class:`UnattributableCodeError` if none
     applies."""
     name = getattr(mod, "__name__", None)
     if not isinstance(name, str) or sys.modules.get(name) is not mod:
         # registered under another name (scipy's ``_uarray`` calls itself ``uarray._uarray``)
         name = next((n for n, m in list(sys.modules.items()) if m is mod), name)
     if isinstance(name, str) and sys.modules.get(name) is mod:
+        _note_dependency(name, mod)
         origin = _module_origin(name)
         if origin is not None:
             return origin
-        if _is_extension_file(getattr(mod, "__file__", None)):
+        file = getattr(mod, "__file__", None)
+        if _is_extension_file(file):
             digest = _module_source_digest(name)
             if digest is not None:
-                return {"binary": digest}
+                out: dict[str, Any] = {"binary": digest}
+                links = _module_links(mod, str(file), what, frozenset())
+                if links:  # project libraries it links (R7-4)
+                    out["links"] = links
+                return out
     raise UnattributableCodeError(
         f"{what}: compiled code whose module {name!r} is not an extension binary, the "
         "interpreter or an installed distribution; a rebuild of it could not be seen, so the "
@@ -1083,21 +1118,51 @@ def _extension_module_at(path: str) -> types.ModuleType | None:
     return hit[1] if valid(hit) else None  # type: ignore[index]
 
 
+def _is_interpreter_image(path: str, base: int) -> bool:
+    return path in _interpreter_files() or base in _native.interpreter_bases()
+
+
+def _check_module_image(mod: types.ModuleType, path: str, base: int, what: str) -> None:
+    """Raise :class:`UnattributableCodeError` unless the code at image base ``base`` lies in
+    the image extension module ``mod`` was loaded from (R7-2). A rebuilt extension that is
+    imported again (``importlib.reload``, or ``del sys.modules[...]`` and ``import``) may be
+    loaded as a second image of the same path, while functions of the first image are still
+    referenced: they must not be keyed by the module now registered for that path, whose
+    file is the rebuilt one."""
+    md = _native.module_def_address(mod)
+    info = _native.address_info(md) if md else None
+    if info is not None and info[1] != base:
+        raise UnattributableCodeError(
+            f"{what}: its code lies in an image of {path} loaded at {base:#x}, but the module "
+            f"{getattr(mod, '__name__', '?')!r} registered for that file was loaded from "
+            f"another image ({info[1]:#x}): the binary was rebuilt and imported again in this "
+            "process, so the code that runs is not the file on disk; the node is uncacheable "
+            "until the process is restarted (graph.md, 'Compiled code')"
+        )
+
+
 def _binary_identity(path: str, base: int, what: str) -> Any:
     """Identity of the loaded binary ``path`` (image base ``base``) that holds code of
-    ``what``: the interpreter; the extension module whose file it is
-    (:func:`_module_code_identity`); or, for another shared library loaded into the process,
-    the digest of its file, which must be the image that is loaded."""
-    if path in _interpreter_files() or base in _native.interpreter_bases():
+    ``what``: the interpreter; the extension module whose file it is, if the code lies in
+    that module's own image (:func:`_check_module_image`, R7-2;
+    :func:`_module_code_identity`); or, for another shared library loaded into the process,
+    the digest of its file, which must be the image that is loaded, plus the libraries it
+    links (:func:`_linked_identities`)."""
+    if _is_interpreter_image(path, base):
         return {"python": _python_identity()}
     mod = _extension_module_at(path)
     if mod is not None:
+        _check_module_image(mod, path, base, what)
         return _module_code_identity(mod, what)
     info = _file_info(path)
     if info is None:
         raise UnattributableCodeError(f"{what}: its binary {path} cannot be read")
     _check_image(path, base, info[0], what)
-    return {"library": info[2]}
+    out: dict[str, Any] = {"library": info[2]}
+    links = _linked_identities(path, base, info[0], what)
+    if links:
+        out["links"] = links
+    return out
 
 
 #: C descriptor types whose code :func:`aeroforge.graph._native.code_addresses` can read.
@@ -1109,47 +1174,122 @@ _CODE_DESCRIPTORS = (
 )
 
 
-def _code_files(obj: Any, what: str) -> dict[str, int]:
-    """``{real path: image base}`` of the loaded binaries that hold the code of ``obj`` (R6-1),
-    found from the object itself, never from the module it names: a C function's
-    ``PyMethodDef``; for a type, the type object itself if it is static (it lies in its
-    binary's data segment) and the C methods, slot wrappers and getset functions in its own
-    namespace. Empty if none can be read (a ufunc, a C type without C code of its own, a
-    Cython function, or not CPython). Raises :class:`UnattributableCodeError` if code lies
-    outside every loaded binary (generated at run time)."""
-    if _native.resolver() is None:  # not CPython, or no dladdr: fall back to exposure
-        return {}
-    if isinstance(obj, type):
-        with _c_type_lock:
-            hit = _type_files_cache.get(obj)
-        if hit is not None:
-            return dict(hit)
-        addrs = [] if obj.__flags__ & _HEAPTYPE else [id(obj)]
-        for x in list(obj.__dict__.values()):
-            if type(x) in _CODE_DESCRIPTORS and getattr(x, "__objclass__", None) is obj:
-                addrs.extend(_native.code_addresses(x) or ())
-    else:
-        addrs = _native.code_addresses(obj) or []
+def _resolve_addresses(addrs: list[int], what: str, *, strict: bool = True) -> dict[str, int]:
+    """``{real path: image base}`` of the loaded binaries holding the addresses ``addrs``.
+    An address outside every loaded binary (code generated at run time) raises
+    :class:`UnattributableCodeError` if ``strict``, and is skipped otherwise (the name string
+    of a ``__slots__`` member, which lies on the heap)."""
     files: dict[str, int] = {}
     for a in addrs:
         info = _native.address_info(a)
         if info is None:
+            if not strict:
+                continue
             raise UnattributableCodeError(
                 f"{what}: its code lies outside every loaded binary (generated at run time); "
                 "a change of it could not be seen, so the node is uncacheable "
                 "(graph.md, 'Compiled code')"
             )
         files[info[0]] = info[1]
-    if isinstance(obj, type):
-        with _c_type_lock:
-            _type_files_cache[obj] = tuple(files.items())
     return files
 
 
-#: ``type -> ((binary path, image base), ...)`` found by :func:`_code_files`. A C descriptor
-#: bound to a type cannot be created by Python code, so only removing one could change the
-#: answer, which leaves a binary in the key that no longer holds code of the type (harmless).
-_type_files_cache: weakref.WeakKeyDictionary[type, tuple[tuple[str, int], ...]] = (
+def _code_files(obj: Any, what: str) -> dict[str, int]:
+    """``{real path: image base}`` of the loaded binaries that hold the code of the C
+    function ``obj`` (its ``PyMethodDef``, R6-1), found from the object itself, never from
+    the module it names. Empty if none can be read (a ufunc, a Cython function, or not
+    CPython). Raises :class:`UnattributableCodeError` if code lies outside every loaded
+    binary (generated at run time). Types: :func:`_type_code`."""
+    if _native.resolver() is None:  # not CPython, or no dladdr: fall back to exposure
+        return {}
+    return _resolve_addresses(_native.code_addresses(obj) or [], what)
+
+
+def _is_cython_function(f: Any) -> bool:
+    t = type(f)
+    return t.__name__ in _CYTHON_FUNCTIONS and (_modname(t) or "").startswith("_cython_")
+
+
+def _type_code(t: type, what: str) -> tuple[dict[str, int], tuple[Any, ...]]:
+    """What holds the code of type ``t`` (R6-1, R7-1): ``({real path: image base}, Cython
+    functions)``. Read from the type object itself, never from the module it names:
+
+    * a static type object (it lies in its binary's data segment);
+    * its slot functions (``tp_new``, ``tp_dealloc``, ``tp_init``, ...;
+      :func:`aeroforge.graph._native.type_slot_addresses`); for a heap type only those that no
+      type in its MRO has (an inherited slot is its base's code, keyed with the base, R7-3);
+    * the C methods, slot wrappers and getset functions bound to it in its own namespace,
+      and the ``PyMemberDef`` name strings of its own member descriptors;
+    * the compiled functions in its own namespace (plain, ``staticmethod``,
+      ``classmethod`` or instance-method wrapped): C functions by their ``PyMethodDef``,
+      Cython functions returned as such (keyed by the module whose namespace is their
+      ``__globals__``, :func:`_cython_identity`): a Cython-compiled Python class is a
+      ``type()``-made class whose methods are Cython functions.
+
+    Cached per type: a static or immutable type cannot change; a mutable heap type is
+    re-read when its namespace (values compared by identity, held by the cache) or its bases
+    change."""
+    if _native.resolver() is None:
+        return {}, ()
+    own = t.__dict__
+    frozen = bool(t.__flags__ & _IMMUTABLETYPE) or not t.__flags__ & _HEAPTYPE
+    with _c_type_lock:
+        hit = _type_code_cache.get(t)
+    if hit is not None and (frozen or _same_snapshot(hit[0], t)):
+        return dict(hit[1]), hit[2]
+    snapshot = None if frozen else _snapshot(t)
+    heap = bool(t.__flags__ & _HEAPTYPE)
+    addrs: list[int] = [] if heap else [id(t)]
+    slots = _native.type_slot_addresses(t) or []
+    if heap:  # its own slot functions: those no type in its MRO has (others are inherited)
+        inherited = {a for b in t.__mro__[1:] for a in _native.type_slot_addresses(b) or ()}
+        slots = [a for a in slots if a not in inherited]
+    addrs.extend(slots)
+    names: list[int] = []
+    cython: list[Any] = []
+    for x in list(own.values()):
+        tx = type(x)
+        if tx in _CODE_DESCRIPTORS:
+            if getattr(x, "__objclass__", None) is t:
+                addrs.extend(_native.code_addresses(x) or ())
+            continue
+        if tx is types.MemberDescriptorType:
+            if getattr(x, "__objclass__", None) is t:
+                a = _native.member_name_address(x)
+                if a:
+                    names.append(a)
+            continue
+        f = x.__func__ if isinstance(x, staticmethod | classmethod) else x
+        f = getattr(f, "__func__", f) if type(f).__name__ == "instancemethod" else f
+        if type(f) is types.BuiltinFunctionType:
+            addrs.extend(_native.code_addresses(f) or ())
+        elif _is_cython_function(f):
+            cython.append(f)
+    files = _resolve_addresses(addrs, what)
+    files.update(_resolve_addresses(names, what, strict=False))
+    with _c_type_lock:
+        _type_code_cache[t] = (snapshot, tuple(files.items()), tuple(cython))
+    return files, tuple(cython)
+
+
+def _snapshot(t: type) -> tuple[Any, ...]:
+    return (t.__bases__, *t.__dict__.values())
+
+
+def _same_snapshot(snap: tuple[Any, ...] | None, t: type) -> bool:
+    if snap is None:
+        return False
+    vals = t.__dict__.values()
+    return (
+        len(snap) == len(vals) + 1
+        and snap[0] is t.__bases__
+        and all(a is b for a, b in zip(snap[1:], vals, strict=False))
+    )
+
+
+#: ``type -> (namespace snapshot or None, ((binary path, image base), ...), Cython
+#: functions)`` found by :func:`_type_code`.
+_type_code_cache: weakref.WeakKeyDictionary[type, tuple[Any, tuple[tuple[str, int], ...], Any]] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -1170,34 +1310,72 @@ def _one(ids: list[Any]) -> Any:
 
 def _c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> Any:
     """Identity of the compiled code that defines ``obj`` (a C type, a C function, a
-    ufunc). The module ``obj`` names (``claimed``, its ``__module__``) is never trusted on
-    its own (R6-1): PyO3 names a ``#[pyclass]`` without ``module = ...`` ``builtins.X``, a
-    static type whose ``tp_name`` has no dot reads ``builtins``, ``__module__`` can be
-    reassigned, and a type may name the module that re-exports it.
+    ufunc); cached per object (:func:`_cached_identity`). The module ``obj`` names
+    (``claimed``, its ``__module__``) is never trusted on its own (R6-1): PyO3 names a
+    ``#[pyclass]`` without ``module = ...`` ``builtins.X``, a static type whose ``tp_name``
+    has no dot reads ``builtins``, ``__module__`` can be reassigned, and a type may name the
+    module that re-exports it. It counts only if it exposes ``obj`` as ``name``.
 
-    1. The binaries holding its code, read from the object (:func:`_code_files`), each keyed
-       by :func:`_binary_identity`. This covers C functions and methods, static types and
-       every C type with a C method, slot or getset of its own.
-    2. Otherwise (a ufunc, a C type without C code of its own, not CPython): the interpreter
-       if ``claimed`` is a builtin or stdlib module that exposes ``obj`` as ``name``, plus
-       every loaded extension module that exposes ``obj`` (for a ufunc, those of the
-       claimed top-level package first: ``numpy.add`` names ``numpy``). A claimed extension
-       module that does not expose ``obj`` is ignored.
+    * A C function or a static type: the binaries holding its code, read from the object
+      (:func:`_code_files`, :func:`_type_code`), each keyed by :func:`_binary_identity`.
+    * A heap type (R7-1): the interpreter's code in it (``subtype_dealloc``,
+      ``PyObject_GenericGetAttr``, the ``__dict__`` getset of every ``type()``-made class,
+      the ``tp_new_wrapper`` of ``__new__``) is generic machinery, which never says what
+      defines the type. Its definers are the other binaries holding its own slots, methods
+      and members, and the modules of its Cython methods (:func:`_cython_identity`); without
+      any, the module it names if that module exposes it (the interpreter for a builtin or
+      stdlib module: ``functools.partial``), else every loaded extension module that exposes
+      it. Inherited code is keyed with the bases (:func:`_canon_class`, R7-3).
+    * Otherwise (a ufunc, not CPython): the interpreter if ``claimed`` is a builtin or
+      stdlib module that exposes ``obj`` as ``name``, plus every loaded extension module
+      that exposes ``obj`` (for a ufunc, those of the claimed top-level package first:
+      ``numpy.add`` names ``numpy``).
 
     Raises :class:`UnattributableCodeError` when nothing defines it (a ufunc made at run
-    time by ``numpy.frompyfunc``, a C object of a module that is not loaded)."""
-    files = _code_files(obj, what)
-    if files:
-        return _one([_binary_identity(p, b, what) for p, b in sorted(files.items())])
+    time by ``numpy.frompyfunc``, a type of a module that is not loaded)."""
+    return _cached_identity(obj, lambda: _compute_c_code_identity(obj, name, claimed, what))
+
+
+def _compute_c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> Any:
+    is_type = isinstance(obj, type)
+    heap = is_type and bool(obj.__flags__ & _HEAPTYPE)
+    files, cython = _type_code(obj, what) if is_type else (_code_files(obj, what), ())
     ids: list[Any] = []
+    interp = False
+    for p, b in sorted(files.items()):
+        if _is_interpreter_image(p, b):
+            interp = True
+        else:
+            ids.append(_binary_identity(p, b, what))
+    seen_globals: set[int] = set()
+    for f in cython:
+        if id(f.__globals__) not in seen_globals:
+            seen_globals.add(id(f.__globals__))
+            ids.append(_cython_identity(f, what))
+    if not heap and files:  # a C function or a static type: the binaries holding its code
+        if interp:
+            ids.append({"python": _python_identity()})
+        return _one(ids)
     mod = sys.modules.get(claimed) if isinstance(claimed, str) and claimed else None
     honest = mod is not None and getattr(mod, "__dict__", {}).get(name) is obj
     if honest:
-        origin = _module_origin(claimed)
+        _note_dependency(claimed, mod)
+    origin = _module_origin(claimed) if honest else None
+    if heap:
+        # the interpreter's generic code in a heap type never defines it (R7-1): without code
+        # of its own, the module it names if that exposes it (the interpreter for a builtin
+        # or stdlib module), else every loaded extension module that exposes it
+        if not ids and origin is not None and "python" in origin:
+            ids.append(origin)
+        elif not ids and honest and _is_extension_file(getattr(mod, "__file__", None)):
+            ids.append(_module_code_identity(mod, what))
+        if not ids:
+            ids.extend(_module_code_identity(m, what) for m in _exposing_modules(obj, name, None))
+    else:  # a ufunc, or not CPython: the honest builtin/stdlib module and the exposers
         if origin is not None and "python" in origin:
             ids.append(origin)
-    top = claimed.partition(".")[0] if honest and not isinstance(obj, type) else None
-    ids.extend(_module_code_identity(m, what) for m in _exposing_modules(obj, name, top))
+        top = claimed.partition(".")[0] if honest and not is_type else None
+        ids.extend(_module_code_identity(m, what) for m in _exposing_modules(obj, name, top))
     if not ids:
         raise UnattributableCodeError(
             f"{what}: no loaded extension module defines it; a rebuild of it could not be "
@@ -1232,6 +1410,309 @@ def _cython_identity(f: Any, what: str) -> Any:
     return _module_code_identity(hit[1], what)
 
 
+# --- per-object cache of compiled-code identities (cost of /8) ----------------------------
+#: ``id(obj) -> (weak reference to obj, identity, dependencies, namespace snapshot of a
+#: mutable heap type)``. ``dependencies`` are the
+#: ``(module name, module, spec)`` triples the identity was derived from (the modules whose
+#: origin or binary it names, the module a type claims); an entry is used only while its
+#: object is alive (the weak reference returns it, so a reused ``id`` never matches) and
+#: every one of those modules is still the one registered under its name with the same
+#: spec (a reload or re-import recomputes it), and, for a mutable heap type, while its
+#: namespace and bases are the ones it was computed from. Within that, the identity is a
+#: function of
+#: the object, as the per-module caches it is built from already make it
+#: (:func:`_module_origin`, :func:`_module_source_digest`).
+_identity_cache: dict[int, tuple[Any, Any, tuple[tuple[str, Any, Any], ...], Any]] = {}
+_identity_local = threading.local()
+
+
+def _note_dependency(name: str, mod: Any) -> None:
+    """Record that the identity being computed depends on module ``mod`` being registered as
+    ``name`` (for every :func:`_cached_identity` computation in progress on this thread)."""
+    for deps in getattr(_identity_local, "stack", ()):
+        deps[(name, id(mod))] = (name, mod, getattr(mod, "__spec__", None))
+
+
+def _cached_identity(obj: Any, compute: Callable[[], Any]) -> Any:
+    try:
+        ref = weakref.ref(obj)
+    except TypeError:  # not weakly referenceable: not cached
+        return compute()
+    key = id(obj)
+    mutable = (
+        isinstance(obj, type)
+        and bool(obj.__flags__ & _HEAPTYPE)
+        and not obj.__flags__ & _IMMUTABLETYPE
+    )
+    with _origin_lock:
+        hit = _identity_cache.get(key)
+    if (
+        hit is not None
+        and hit[0]() is obj
+        and (not mutable or _same_snapshot(hit[3], obj))
+        and all(
+            sys.modules.get(n) is m and getattr(m, "__spec__", None) is spec
+            for n, m, spec in hit[2]
+        )
+    ):
+        for n, m, _spec in hit[2]:
+            _note_dependency(n, m)
+        return hit[1]
+    stack = getattr(_identity_local, "stack", None)
+    if stack is None:
+        stack = _identity_local.stack = []
+    deps: dict[tuple[str, int], tuple[str, Any, Any]] = {}
+    stack.append(deps)
+    try:
+        out = compute()
+    finally:
+        stack.pop()
+    for n, m, _spec in deps.values():
+        _note_dependency(n, m)
+    with _origin_lock:
+        _identity_cache[key] = (
+            ref,
+            out,
+            tuple(deps.values()),
+            _snapshot(obj) if mutable else None,
+        )
+    return out
+
+
+# --- shared libraries linked by a binary (R7-4) -------------------------------------------
+#: ``(path, signature, record hashes) -> [[file name, digest], ...]``.
+_links_cache: dict[tuple[str, tuple[int, ...], frozenset[str]], list[list[str]]] = {}
+#: ``image base -> install name`` (Mach-O ``LC_ID_DYLIB`` of a loaded image).
+_install_names: dict[int, str | None] = {}
+#: ``(path, signature) -> linked_libraries() of that file version``.
+_lib_info_cache: dict[tuple[str, tuple[int, ...]], dict[str, Any] | None] = {}
+_real_cache: dict[str, str] = {}
+
+#: Directories of the operating system's own libraries, which are not keyed (they change
+#: only with the operating system; graph.md, "Still not covered").
+_SYSTEM_DIRS = (
+    ("/usr/lib/", "/System/", "/Library/Apple/")
+    if sys.platform == "darwin"
+    else ("/lib/", "/lib32/", "/lib64/", "/usr/lib/", "/usr/lib32/", "/usr/lib64/", "/usr/libx32/")
+)
+
+
+def _real(name: str) -> str:
+    hit = _real_cache.get(name)
+    if hit is None:
+        hit = _real_cache[name] = os.path.realpath(name) if os.path.isabs(name) else name
+    return hit
+
+
+def _is_system_library(path: str) -> bool:
+    if os.name == "nt":  # pragma: no cover - Windows only
+        root = os.path.join(os.path.realpath(os.environ.get("SystemRoot", r"C:\Windows")), "")
+        return os.path.normcase(path).startswith(os.path.normcase(root))
+    return path.startswith(_SYSTEM_DIRS)
+
+
+def _lib_info(path: str, sig: tuple[int, ...], like: str) -> dict[str, Any] | None:
+    key = (path, sig)
+    with _file_lock:
+        if key in _lib_info_cache:
+            return _lib_info_cache[key]
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns) != sig:
+                return None
+            got = _native.linked_libraries(_native.file_reader(f), like)
+    except OSError:
+        return None
+    with _file_lock:
+        _lib_info_cache[key] = got
+    return got
+
+
+def _memory_image_id(base: int) -> str | None:
+    with _file_lock:
+        if base in _memory_image_ids:
+            return _memory_image_ids[base]
+    mem = _native.image_id_in_memory(base)
+    with _file_lock:
+        _memory_image_ids[base] = mem
+    return mem
+
+
+def _expand_macho(name: str, loader: str, rpaths: list[str]) -> list[str]:
+    """The paths dyld tries for the load-command ``name`` of the image file ``loader``
+    (``@loader_path``, ``@executable_path``, ``@rpath`` through the loader's ``LC_RPATH``
+    entries, then the main executable's), real paths of those that exist, in order."""
+    exe_dir = os.path.dirname(os.path.realpath(sys.executable))
+
+    def expand(p: str) -> str:
+        for token, where in (
+            ("@loader_path", os.path.dirname(loader)),
+            ("@executable_path", exe_dir),
+        ):
+            if p == token or p.startswith(token + "/"):
+                return os.path.normpath(where + p[len(token) :])
+        return p
+
+    if name.startswith("@rpath/"):
+        rest = name[len("@rpath/") :]
+        cands = [os.path.join(expand(r), rest) for r in rpaths]
+    else:
+        cands = [expand(name)]
+    return [os.path.realpath(c) for c in cands if os.path.isabs(c) and os.path.exists(c)]
+
+
+def _soname(path: str) -> str | None:
+    info = _file_info(path)
+    if info is None:
+        return None
+    lib = _lib_info(path, info[0], "elf-uuid:")
+    return None if lib is None else lib.get("id")
+
+
+def _resolve_linked(
+    name: str, loader: str, lib: dict[str, Any], images: list[tuple[str, int]], what: str
+) -> tuple[str, int] | None:
+    """The loaded image the loader bound the dependency ``name`` of ``loader`` to, as
+    ``(real path, base)``; None if no loaded image matches.
+
+    A loader reuses an image it has already loaded when the name matches it: dyld by install
+    name (``LC_ID_DYLIB``) or by the path the name resolves to (``@loader_path``,
+    ``@executable_path``, ``@rpath`` through the loader's ``LC_RPATH`` entries; checked: a
+    second copy with the same install name loaded first is the one an extension calls),
+    glibc by file name or ``DT_SONAME``, Windows by base name. Exactly one loaded image must
+    match. If several do, which one was bound depends on the order they were loaded in, which
+    cannot be read back: :class:`UnattributableCodeError` (R7-4: ambiguous)."""
+    if os.name == "nt":  # pragma: no cover - Windows: the loader reuses a module by base name
+        got = _native.module_by_name_nt(name)
+        return None if got is None else (_real(got[0]), got[1])
+    by_base: dict[int, str] = {}
+    if lib.get("format") == "macho":
+        order = _expand_macho(name, loader, list(lib.get("rpaths", ())))
+        for n, b in images:
+            if b not in _install_names:
+                _install_names[b] = _native.install_name_in_memory(b)
+            if _install_names[b] == name or _real(n) in order:
+                by_base[b] = _real(n)
+    else:
+        leaf = name.rpartition("/")[2]
+        for n, b in images:
+            if os.path.isabs(n) and leaf in (os.path.basename(n), os.path.basename(_real(n))):
+                by_base[b] = _real(n)
+        if not by_base:  # matched by DT_SONAME (a file named differently)
+            for n, b in images:
+                real = _real(n)
+                if os.path.isabs(n) and not _is_system_library(real) and _soname(real) == leaf:
+                    by_base[b] = real
+    if not by_base:
+        return None
+    if len(by_base) == 1:
+        b, p = next(iter(by_base.items()))
+        return p, b
+    raise UnattributableCodeError(
+        f"{what}: the library {name!r} that {loader} links matches several loaded images "
+        f"({', '.join(sorted(set(by_base.values())))}); which one the code calls cannot be "
+        "told, so the node is uncacheable (graph.md, 'Compiled code')"
+    )
+
+
+def _linked_identities(
+    path: str,
+    base: int,
+    sig: tuple[int, ...] | None,
+    what: str,
+    covered: frozenset[str] = frozenset(),
+) -> list[list[str]]:
+    """``[[file name, digest], ...]`` of the non-system shared libraries that the image of
+    ``path`` loaded at ``base`` links, directly or through each other (R7-4): Mach-O
+    ``LC_LOAD_DYLIB`` (``@rpath``, ``@loader_path``), ELF ``DT_NEEDED``, PE imports, each
+    matched to the loaded image the loader bound it to (:func:`_resolve_linked`), which must
+    be the file that is hashed (:func:`_check_image`). Libraries of the operating system
+    and of the interpreter are not keyed; nor are libraries listed in a ``RECORD`` whose
+    hash is in ``covered`` (the distribution the binary belongs to: its ``RECORD`` hash is
+    already in the key, as for every installed file). A required library that matches no
+    loaded image, or several, makes the node uncacheable. Cached per file version."""
+    if sig is None:
+        return []
+    key = (path, sig, covered)
+    with _file_lock:
+        hit = _links_cache.get(key)
+    if hit is not None:
+        return hit
+    images = _native.loaded_images()
+    out: dict[str, list[str]] = {}
+    if images is not None:
+        todo = [(path, base, sig)]
+        seen = {path}
+        while todo:
+            p, b, s = todo.pop()
+            like = _memory_image_id(b)
+            needed: list[tuple[str, bool]]
+            if os.name == "nt":  # pragma: no cover - Windows only
+                needed = _native.pe_imports(b) or []
+                lib: dict[str, Any] | None = {"format": "pe", "rpaths": []}
+            else:
+                lib = _lib_info(p, s, like) if like is not None else None
+                needed = [] if lib is None else list(lib["needed"])
+            for name, weak in needed:
+                if _is_system_library(name) or (
+                    os.name == "nt" and name.lower().startswith(("api-ms-win-", "ext-ms-"))
+                ):
+                    continue
+                got = _resolve_linked(name, p, lib or {}, images, what)
+                if got is None:
+                    if weak:
+                        continue
+                    raise UnattributableCodeError(
+                        f"{what}: the library {name!r} that {p} links matches no loaded image; "
+                        "which file the code calls cannot be told, so the node is uncacheable "
+                        "(graph.md, 'Compiled code')"
+                    )
+                rp, rb = got
+                if rp in seen or _is_system_library(rp) or _is_interpreter_image(rp, rb):
+                    continue
+                seen.add(rp)
+                finfo = _file_info(rp)
+                if finfo is None:
+                    raise UnattributableCodeError(f"{what}: the linked library {rp} cannot be read")
+                _check_image(rp, rb, finfo[0], what)
+                if not _listed_in(rp, covered):
+                    out[rp] = [os.path.basename(rp), finfo[2]]
+                todo.append((rp, rb, finfo[0]))
+    result = sorted(out.values())
+    with _file_lock:
+        _links_cache[key] = result
+    return result
+
+
+def _listed_in(path: str, records: frozenset[str]) -> bool:
+    """True if ``path`` lies under a directory in ``records`` (entries ending with a path
+    separator: the platform package, whose tree digest covers it) or is listed with a hash in
+    a ``RECORD`` whose SHA-256 is in ``records``."""
+    if not records:
+        return False
+    if any(path.startswith(r) for r in records if r.endswith(os.sep)):
+        return True
+    for base in _path_bases(path):
+        rel = os.path.normpath(path[len(base) :]).replace(os.sep, "/")
+        top = rel.partition("/")[0]
+        for _d, record in _dist_records(base, top):
+            if hashlib.sha256(record.encode()).hexdigest() in records:
+                algo, want = _record_index(record).get(rel, ("", ""))
+                if algo and want:
+                    return True
+    return False
+
+
+def _module_links(mod: types.ModuleType, path: str, what: str, covered: frozenset[str]) -> Any:
+    """:func:`_linked_identities` of the loaded image of extension module ``mod``."""
+    md = _native.module_def_address(mod)
+    info = _native.address_info(md) if md else None
+    if info is None:
+        return []
+    return _linked_identities(path, info[1], _hashed_signature(path), what, covered)
+
+
 @dataclass(frozen=True)
 class _Walk:
     """State of one identity computation."""
@@ -1257,6 +1738,10 @@ _VALUE_BASES: tuple[type, ...] = (
 )
 
 
+_COMPLEX_REAL = complex.__dict__["real"].__get__
+_COMPLEX_IMAG = complex.__dict__["imag"].__get__
+
+
 def _base_view(v: Any, base: type) -> Any:
     """The builtin value of ``v`` as ``base`` sees it, read through ``base``'s own C slots
     (overridden ``__iter__``/``__int__``/... of the subclass are not called)."""
@@ -1265,7 +1750,8 @@ def _base_view(v: Any, base: type) -> Any:
     if base is float:
         return {"float": _float_hex(v)}
     if base is complex:
-        return {"complex": complex.__repr__(v)}
+        # read through complex's own descriptors (a subclass may override ``real``)
+        return {"complex": _complex_hex(complex(_COMPLEX_REAL(v), _COMPLEX_IMAG(v)))}
     if base is str:
         return str.__str__(v)
     if base in (bytes, bytearray):
@@ -1322,7 +1808,9 @@ def _canon(
         return v if math.isfinite(v) and v != 0.0 else {"float": _float_hex(v)}
     if isinstance(v, enum.Enum):
         return {"enum": _qualname(t), "member": v.name, "class": _canon_class(t, stack, w, ns)}
-    if t in (complex, bytes, bytearray, range, slice):
+    if t is complex:
+        return {"complex": _complex_hex(v)}
+    if t in (bytes, bytearray, range, slice):
         return {t.__name__: repr(v)}
     if v is NotImplemented or v is Ellipsis:
         return {"singleton": repr(v)}
@@ -1382,14 +1870,8 @@ def _canon(
         elif owner is None or isinstance(owner, types.ModuleType) or _is_pybind11_record(owner):
             # a module-level function (or a pybind11 function, bound to its own C record):
             # the binary its PyMethodDef points into; the module it is bound to only if that
-            # cannot be read (not CPython)
-            files = _code_files(v, qn)
-            if files:
-                out["code"] = _one([_binary_identity(p, b, qn) for p, b in sorted(files.items())])
-            elif isinstance(owner, types.ModuleType):
-                out["code"] = _module_code_identity(owner, qn)
-            else:
-                out["code"] = _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
+            # cannot be read (not CPython); cached per function object
+            out["code"] = _cached_identity(v, lambda: _c_function_identity(v, owner, qn))
         else:  # a method bound to an object: the object and its type
             out["self"] = _canon(owner, stack, w, ns)
             out["type"] = _canon_class(type(owner), stack, w, ns)
@@ -1456,7 +1938,7 @@ def _canon(
             "base": _canon(_base_view(v, base), stack, w, ns),
             "state": _canon(_instance_state(v), stack, w, ns),
         }
-    if t.__name__ in _CYTHON_FUNCTIONS and (_modname(t) or "").startswith("_cython_"):
+    if _is_cython_function(v):
         # a function compiled by Cython: its extension binary plus its default values; a
         # Cython closure keeps its captured values in C, where they cannot be read
         qn = f"{getattr(v, '__module__', None)}.{v.__qualname__}"
@@ -1464,7 +1946,7 @@ def _canon(
             raise UnattributableCodeError(f"{qn}: a Cython closure (captured values unreadable)")
         return {
             "cython": qn,
-            "code": _cython_identity(v, qn),
+            "code": _cached_identity(v, lambda: _cython_identity(v, qn)),
             "defaults": _canon(getattr(v, "__defaults__", None), stack, w, ns),
             "kwdefaults": _canon(getattr(v, "__kwdefaults__", None), stack, w, ns),
         }
@@ -1474,6 +1956,16 @@ def _canon(
             "state": _canon(_instance_state(v), stack, w, ns),
         }
     return _canon_object(v, stack, w, ns)
+
+
+def _c_function_identity(v: Any, owner: Any, qn: str) -> Any:
+    """Identity of the C function ``v`` bound to nothing, a module or a pybind11 record."""
+    files = _code_files(v, qn)
+    if files:
+        return _one([_binary_identity(p, b, qn) for p, b in sorted(files.items())])
+    if isinstance(owner, types.ModuleType):
+        return _module_code_identity(owner, qn)
+    return _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
 
 
 def _canon_function(
@@ -1618,8 +2110,13 @@ def _canon_class(
     qn = _qualname(v)
     if _is_c_type(v):
         # a C type (static or heap, R5-2): keyed by the code that defines it (the
-        # interpreter, or the extension binary with its distribution's identity)
-        return {"class": qn, "c": _c_code_identity(v, v.__name__, _modname(v), qn)}
+        # interpreter, or the extension binary with its distribution's identity), and by
+        # its bases, whose code it inherits and which may lie in other binaries (R7-3)
+        out = {"class": qn, "c": _c_code_identity(v, v.__name__, _modname(v), qn)}
+        bases = [b for b in v.__bases__ if b is not object]
+        if bases:
+            out["bases"] = [_canon_class(b, stack, w, ns) for b in bases]
+        return out
     origin = _class_origin(v)
     if origin is not None:
         return {"class": qn, "origin": origin}

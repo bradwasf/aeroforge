@@ -1,22 +1,33 @@
-"""Where compiled code lives, read from the running process (key schema ``/7``; R6-1, R6-5).
+"""Where compiled code lives, read from the running process (key schema ``/8``; R6-1, R6-5,
+R7-1 to R7-4, R7-6).
 
-Two questions are answered here, using only the standard library (``ctypes``):
+Three questions are answered here, using only the standard library (``ctypes``):
 
 * **Which binary holds the code of a C object?** A C function, method, slot wrapper or
   getset descriptor points at its implementation through a ``PyMethodDef``, a slot
-  function pointer or a ``PyGetSetDef`` (:func:`code_addresses`); a static type object
-  lies in the data segment of its binary; ``dladdr`` (``GetModuleHandleExW`` on Windows)
-  maps such an address to the file of the loaded image (:func:`address_info`). Pointers
-  are read only from objects whose exact type fixes the layout (CPython's own
+  function pointer or a ``PyGetSetDef`` (:func:`code_addresses`); a member descriptor at
+  its ``PyMemberDef``, whose name string lies in the binary that defined it
+  (:func:`member_name_address`); a type object holds its slot functions (``tp_new``,
+  ``tp_dealloc``, ``tp_init``, ...; :func:`type_slot_addresses`); a static type object lies
+  in the data segment of its binary; ``dladdr`` (``GetModuleHandleExW`` on Windows) maps
+  such an address to the file of the loaded image (:func:`address_info`). Pointers are read
+  only from objects whose exact type fixes the layout (CPython's own
   ``builtin_function_or_method``, ``method_descriptor``, ``classmethod_descriptor``,
-  ``wrapper_descriptor``, ``getset_descriptor`` and module objects; these layouts have been
-  stable since CPython 3.3, and the header size is taken from ``object.__basicsize__``, so
-  free-threaded builds are covered), and every read is checked against the object's own
-  name before it is used.
+  ``wrapper_descriptor``, ``getset_descriptor``, ``member_descriptor``, module and type
+  objects; these layouts have been stable since CPython 3.3 (``PyTypeObject`` since 3.8),
+  and the header size is taken from ``object.__basicsize__``, so free-threaded builds are
+  covered), and every read is checked against the object before it is used (its name, or
+  for a type object its size, flags, base and offsets).
 * **Is the loaded image the file now on disk?** (:func:`image_id_in_memory`,
-  :func:`image_id_of_bytes`) Mach-O: ``LC_UUID``; ELF: the GNU build-id note; both fall back
-  to the bytes of the executable segment when the id is missing. PE (Windows, not exercised
-  by the test suite): the header's time stamp, image size and checksum.
+  :func:`image_id_of_bytes`) Mach-O: ``LC_UUID``. ELF: the GNU build-id note; without one,
+  the bytes of every loaded segment of the file the image was mapped from (found by device
+  and inode in ``/proc/self/maps``), after checking that its read-only segments are the
+  ones in memory (R7-6). PE (Windows, not exercised by the test suite): the header's time
+  stamp, image size and checksum.
+* **Which shared libraries does a binary link, and which loaded images are they?**
+  (:func:`linked_libraries`, :func:`loaded_images`, :func:`install_name_in_memory`):
+  Mach-O ``LC_LOAD_DYLIB`` (and its weak, re-export, lazy and upward forms) with ``LC_RPATH``,
+  ELF ``DT_NEEDED`` with ``DT_RUNPATH``/``DT_RPATH`` and ``DT_SONAME``, PE imports (R7-4).
 
 Everything returns None where it does not apply (not CPython, no ``ctypes``, an unknown
 image format); callers treat None as "cannot tell" (see ``graph/node.py``).
@@ -85,6 +96,63 @@ def code_addresses(obj: Any) -> list[int] | None:
     except Exception:  # pragma: no cover - defensive: an unexpected attribute error
         return None
     return None
+
+
+_MEMBER_DESCRIPTOR = types.MemberDescriptorType
+
+
+def member_name_address(obj: Any) -> int | None:
+    """Address of the name string of the ``PyMemberDef`` behind member descriptor ``obj``
+    (it lies in the binary that defined the member; for ``__slots__`` of a Python class it
+    lies on the heap), checked against the descriptor's name; None otherwise."""
+    if not _CPYTHON or type(obj) is not _MEMBER_DESCRIPTOR:
+        return None
+    md = _ptr(id(obj) + _HEAD + 3 * _P)  # PyMemberDescrObject: PyDescr_COMMON, d_member
+    if not md:
+        return None
+    name = _ptr(md)  # PyMemberDef.name
+    return name if name and _named(name, getattr(obj, "__name__", None)) else None
+
+
+#: ``PyTypeObject`` function slots, by index after ``ob_size`` (CPython 3.8 to 3.14):
+#: tp_dealloc, tp_getattr, tp_setattr, tp_repr, tp_hash, tp_call, tp_str, tp_getattro,
+#: tp_setattro, tp_traverse, tp_clear, tp_richcompare, tp_iter, tp_iternext, tp_descr_get,
+#: tp_descr_set, tp_init, tp_alloc, tp_new, tp_free, tp_is_gc, tp_del, tp_finalize,
+#: tp_vectorcall. (The number, sequence, mapping, async and buffer tables are reached
+#: through the slot wrappers in the type's namespace.)
+_TYPE_FUNCTION_SLOTS: tuple[int, ...] = (
+    *(3, 5, 6, 8, 12, 13, 14, 15, 16, 20, 21, 22),
+    *(24, 25, 31, 32, 34, 35, 36, 37, 38, 44, 46, 47),
+)
+
+
+def type_slot_addresses(t: type) -> list[int] | None:
+    """Addresses of the slot functions of type object ``t`` (``tp_new``, ``tp_dealloc``,
+    ``tp_init``, ... as the interpreter calls them, inherited ones included), or None if
+    the layout cannot be confirmed: before anything is read, the type object's
+    ``tp_basicsize``, ``tp_itemsize``, ``tp_flags``, ``tp_base``, ``tp_weaklistoffset`` and
+    ``tp_dictoffset`` must equal what the type reports."""
+    if not _CPYTHON or not isinstance(t, type):
+        return None
+    head = id(t) + _HEAD + _P  # PyObject_VAR_HEAD: the object header, then ob_size
+
+    def at(i: int) -> int:
+        return head + i * _P
+
+    try:
+        base = t.__base__
+        if (
+            ctypes.c_ssize_t.from_address(at(1)).value != t.__basicsize__
+            or ctypes.c_ssize_t.from_address(at(2)).value != t.__itemsize__
+            or ctypes.c_ulong.from_address(at(18)).value != t.__flags__
+            or _ptr(at(29)) != (id(base) if base is not None else 0)
+            or ctypes.c_ssize_t.from_address(at(23)).value != t.__weakrefoffset__
+            or ctypes.c_ssize_t.from_address(at(33)).value != t.__dictoffset__
+        ):
+            return None
+        return [a for a in (_ptr(at(i)) for i in _TYPE_FUNCTION_SLOTS) if a]
+    except Exception:  # pragma: no cover - defensive: an unexpected attribute error
+        return None
 
 
 def module_def_address(mod: types.ModuleType) -> int | None:
@@ -202,16 +270,23 @@ def interpreter_bases() -> frozenset[int]:
 _realpaths: dict[str, str] = {}
 
 
-# --- image identity: loaded image vs file on disk (R6-5) --------------------------------
+# --- image identity: loaded image vs file on disk (R6-5, R7-6) ---------------------------
 _MH_MAGIC_64 = 0xFEEDFACF
 _FAT_MAGIC = 0xCAFEBABE
 _FAT_MAGIC_64 = 0xCAFEBABF
 _LC_UUID = 0x1B
 _LC_SEGMENT_64 = 0x19
+_LC_ID_DYLIB = 0xD
+_LC_RPATH = 0x8000001C
+#: Mach-O load commands naming a library to load: ``LC_LOAD_DYLIB``, ``LC_LAZY_LOAD_DYLIB``,
+#: ``LC_LOAD_WEAK_DYLIB`` (weak: may be missing), ``LC_REEXPORT_DYLIB``,
+#: ``LC_LOAD_UPWARD_DYLIB``.
+_LC_DYLIBS = {0xC: False, 0x20: False, 0x80000018: True, 0x8000001F: False, 0x80000023: False}
 _ELF_MAGIC = b"\x7fELF"
-_PT_LOAD, _PT_NOTE = 1, 4
-_PF_X = 1
+_PT_LOAD, _PT_DYNAMIC, _PT_NOTE = 1, 2, 4
+_PF_X, _PF_W = 1, 2
 _NT_GNU_BUILD_ID = 3
+_DT_NEEDED, _DT_STRTAB, _DT_STRSZ, _DT_SONAME, _DT_RPATH, _DT_RUNPATH = 1, 5, 10, 14, 15, 29
 
 
 class _Mem:
@@ -224,9 +299,20 @@ class _Mem:
         return ctypes.string_at(self.base + off, n)
 
 
+def _lc_str(cmds: bytes, pos: int, size: int) -> str | None:
+    """The ``lc_str`` of the load command at ``pos`` (its offset is the word after
+    ``cmd``/``cmdsize``)."""
+    off = struct.unpack_from("<I", cmds, pos + 8)[0]
+    if off < 12 or off >= size:
+        return None
+    raw = cmds[pos + off : pos + size].split(b"\0", 1)[0]
+    return os.fsdecode(raw)
+
+
 def _macho(read: Callable[[int, int], bytes], off: int) -> dict[str, Any] | None:
-    """Parse a 64-bit little-endian Mach-O header at ``off``: cpu type, ``LC_UUID`` and the
-    file extent of ``__TEXT``."""
+    """Parse a 64-bit little-endian Mach-O header at ``off``: cpu type, ``LC_UUID``, the file
+    extent of ``__TEXT``, the install name (``LC_ID_DYLIB``), the libraries it loads and its
+    ``LC_RPATH`` entries."""
     hdr = read(off, 32)
     if len(hdr) < 32:
         return None
@@ -234,13 +320,20 @@ def _macho(read: Callable[[int, int], bytes], off: int) -> dict[str, Any] | None
     if magic != _MH_MAGIC_64 or sizeofcmds > 1 << 24:
         return None
     cmds = read(off + 32, sizeofcmds)
-    out: dict[str, Any] = {"arch": (cputype, cpusub & 0x00FFFFFF), "uuid": None, "text": None}
+    out: dict[str, Any] = {
+        "arch": (cputype, cpusub & 0x00FFFFFF),
+        "uuid": None,
+        "text": None,
+        "id": None,
+        "needed": [],
+        "rpaths": [],
+    }
     pos = 0
     for _ in range(ncmds):
         if pos + 8 > len(cmds):
             return None
         cmd, size = struct.unpack_from("<II", cmds, pos)
-        if size < 8:
+        if size < 8 or pos + size > len(cmds):
             return None
         if cmd == _LC_UUID and size >= 24:
             out["uuid"] = cmds[pos + 8 : pos + 24]
@@ -249,14 +342,24 @@ def _macho(read: Callable[[int, int], bytes], off: int) -> dict[str, Any] | None
             fileoff, filesize = struct.unpack_from("<QQ", cmds, pos + 40)
             if name == b"__TEXT" and fileoff == 0:
                 out["text"] = filesize
+        elif cmd == _LC_ID_DYLIB and size >= 24:
+            out["id"] = _lc_str(cmds, pos, size)
+        elif cmd in _LC_DYLIBS and size >= 24:
+            name_s = _lc_str(cmds, pos, size)
+            if name_s:
+                out["needed"].append((name_s, _LC_DYLIBS[cmd]))
+        elif cmd == _LC_RPATH and size >= 12:
+            rp = _lc_str(cmds, pos, size)
+            if rp:
+                out["rpaths"].append(rp)
         pos += size
     return out
 
 
 def _elf(read: Callable[[int, int], bytes], in_memory: bool) -> dict[str, Any] | None:
-    """Parse a 64-bit little-endian ELF image: GNU build-id and the executable segment.
-    Offsets are file offsets for a file and load addresses (relative to the image base) in
-    memory."""
+    """Parse a 64-bit little-endian ELF image: GNU build-id, its loadable segments and its
+    dynamic section. Offsets are file offsets for a file and load addresses (relative to the
+    image base) in memory."""
     eh = read(0, 64)
     if len(eh) < 64 or eh[:4] != _ELF_MAGIC or eh[4] != 2 or eh[5] != 1:
         return None
@@ -265,6 +368,8 @@ def _elf(read: Callable[[int, int], bytes], in_memory: bool) -> dict[str, Any] |
     if phentsize < 56 or phnum > 4096:
         return None
     ph = read(phoff, phentsize * phnum)
+    if len(ph) < phentsize * phnum:
+        return None
     segs = []
     for i in range(phnum):
         p_type, p_flags, p_off, p_vaddr, _pa, p_filesz = struct.unpack_from(
@@ -297,10 +402,48 @@ def _elf(read: Callable[[int, int], bytes], in_memory: bool) -> dict[str, Any] |
             pos = name_end + ((descsz + 3) & ~3)
         if out["uuid"] is not None:
             break
-    text = [s for s in loads if s[1] & _PF_X]
-    if text:
-        _t, _f, p_off, p_vaddr, p_filesz = text[0]
-        out["text"] = (where(p_off, p_vaddr), p_filesz)
+    #: ``(where, size, writable, file offset)`` of every loadable segment, in header order
+    out["loads"] = [(where(o, v), n, bool(f & _PF_W), o) for _t, f, o, v, n in loads]
+    dyn = next((s for s in segs if s[0] == _PT_DYNAMIC), None)
+    out["dynamic"] = None if dyn is None else (where(dyn[2], dyn[3]), dyn[4])
+    out["to_file"] = [(v, o, n) for _t, _f, o, v, n in loads]  # vaddr -> file offset
+    return out
+
+
+def _elf_dynamic(read: Callable[[int, int], bytes], info: dict[str, Any]) -> dict[str, Any]:
+    """``DT_NEEDED``, ``DT_SONAME`` and ``DT_RUNPATH``/``DT_RPATH`` of an ELF *file*."""
+    out: dict[str, Any] = {"id": None, "needed": [], "rpaths": [], "runpath": None}
+    if info.get("dynamic") is None:
+        return out
+    off, size = info["dynamic"]
+    raw = read(off, min(size, 1 << 20))
+    tags: list[tuple[int, int]] = []
+    for i in range(len(raw) // 16):
+        tag, val = struct.unpack_from("<qQ", raw, 16 * i)
+        if tag == 0:
+            break
+        tags.append((tag, val))
+    strtab = next((v for t, v in tags if t == _DT_STRTAB), None)
+    strsz = next((v for t, v in tags if t == _DT_STRSZ), 0)
+    if strtab is None:
+        return out
+    seg = next(((v, o) for v, o, n in info["to_file"] if v <= strtab < v + n), None)
+    if seg is None:
+        return out
+    table = read(strtab - seg[0] + seg[1], min(strsz, 1 << 24))
+
+    def string(i: int) -> str:
+        return os.fsdecode(table[i:].split(b"\0", 1)[0])
+
+    for t, v in tags:
+        if t == _DT_NEEDED:
+            out["needed"].append((string(v), False))
+        elif t == _DT_SONAME:
+            out["id"] = string(v)
+        elif t == _DT_RUNPATH:
+            out["runpath"] = string(v).split(":")
+        elif t == _DT_RPATH:
+            out["rpaths"] = string(v).split(":")
     return out
 
 
@@ -318,11 +461,118 @@ def _pe(read: Callable[[int, int], bytes]) -> str | None:  # pragma: no cover - 
     return f"pe:{machine:x}-{stamp:08x}-{size_of_image:x}-{checksum:08x}"
 
 
+def _pe_imports_in_memory(base: int) -> list[tuple[str, bool]]:  # pragma: no cover - Windows
+    """Names of the DLLs a loaded PE32+ image imports (delay-loaded ones are weak)."""
+    read = _Mem(base)
+    lfanew = struct.unpack_from("<I", read(0x3C, 4))[0]
+    opt = lfanew + 24
+    if struct.unpack_from("<H", read(opt, 2))[0] != 0x20B:  # PE32+ only
+        return []
+    dirs = opt + 112
+    out: list[tuple[str, bool]] = []
+    for index, size, name_at, weak in ((1, 20, 12, False), (13, 32, 4, True)):
+        rva, _n = struct.unpack_from("<II", read(dirs + 8 * index, 8))
+        if not rva:
+            continue
+        for i in range(4096):
+            desc = read(rva + size * i, size)
+            if not any(desc):
+                break
+            name_rva = struct.unpack_from("<I", desc, name_at)[0]
+            if name_rva:
+                out.append((os.fsdecode(ctypes.string_at(base + name_rva)), weak))
+    return out
+
+
+def mapped_file(base: int) -> tuple[int, int, int, str] | None:
+    """``(device major, device minor, inode, path)`` of the file mapped at ``base`` (the image's
+    first segment), from ``/proc/self/maps`` (Linux); None where that cannot be read. A path
+    ending in `` (deleted)`` means the file was removed or replaced since it was mapped."""
+    try:
+        with open("/proc/self/maps", "rb") as f:
+            for line in f:
+                parts = line.split(None, 5)
+                if len(parts) < 6 or int(parts[0].split(b"-", 1)[0], 16) != base:
+                    continue
+                if int(parts[2], 16) != 0:
+                    return None
+                major, minor = (int(x, 16) for x in parts[3].split(b":"))
+                return major, minor, int(parts[4]), os.fsdecode(parts[5].rstrip(b"\n"))
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _elf_segments_digest(read: Callable[[int, int], bytes], info: dict[str, Any]) -> str:
+    """SHA-256 of the file bytes of every loadable segment of an ELF file, in header order
+    (code, read-only data and the initial content of writable data)."""
+    h = hashlib.sha256()
+    for _where, n, _w, off in info["loads"]:
+        if n > 1 << 30:
+            raise ValueError("segment too large")
+        h.update(struct.pack("<QQ", off, n))
+        h.update(read(off, n))
+    return h.hexdigest()
+
+
+def _elf_id_in_memory(base: int, info: dict[str, Any]) -> str | None:
+    """Identity of a loaded ELF image without a build-id (R7-6).
+
+    Writable segments cannot be compared in memory (relocations and the running code change
+    them), so the image is identified by the *file it was mapped from*: the device and inode
+    of its mapping (``/proc/self/maps``) must be those of the file now at the mapping's path,
+    and that file's read-only segments must be the bytes in memory. Its identity is then
+    :func:`_elf_segments_digest` of that file, which :func:`image_id_of_bytes` computes for
+    the file that was hashed: a rebuild that changes only ``.data`` and replaces the file
+    (a new inode, as compilers and installers do) is told apart. Not seen: an in-place
+    overwrite that keeps the inode, which changes the read-only pages in memory along with
+    the file but not the writable pages already copied (graph.md, "Still not covered").
+
+    Without ``/proc/self/maps`` (another ELF platform) the read-only segments in memory are
+    hashed (``elf-ro:``), so a change of code or read-only data is still seen."""
+    mem = _Mem(base)
+    mapped = mapped_file(base)
+    if mapped is None:
+        h = hashlib.sha256()
+        for where, n, writable, _off in info["loads"]:
+            if not writable and n <= 1 << 30:
+                h.update(struct.pack("<Q", n))
+                h.update(mem(where, n))
+        return "elf-ro:" + h.hexdigest()
+    major, minor, ino, path = mapped
+    stale = f"elf-stale:{major}.{minor}.{ino}"  # equals no file's identity
+    if path.endswith(" (deleted)") or not os.path.isabs(path):
+        return stale
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            if (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino) != (major, minor, ino):
+                return stale
+            data = f.read()
+    except OSError:
+        return stale
+
+    def read(off: int, n: int) -> bytes:
+        return data[off : off + n]
+
+    finfo = _elf(read, in_memory=False)
+    if finfo is None or len(finfo["loads"]) != len(info["loads"]):
+        return stale
+    for (where, n, writable, _o), (_w, fn, fwritable, foff) in zip(
+        info["loads"], finfo["loads"], strict=True
+    ):
+        if n != fn or writable != fwritable:
+            return stale
+        if not writable and mem(where, n) != read(foff, n):
+            return stale  # the mapped file was changed in place since it was loaded
+    return "elf-text:" + _elf_segments_digest(read, finfo)
+
+
 def image_id_in_memory(base: int) -> str | None:
     """Identity of the loaded image whose header is at ``base``: ``macho-uuid:…`` (its
-    ``LC_UUID``), ``elf-uuid:…`` (its GNU build-id), ``macho-text:…`` / ``elf-text:…`` (SHA-256
-    of ``__TEXT`` / the executable segment) when it has no id, ``pe:…`` on Windows; None for
-    an unknown format."""
+    ``LC_UUID``), ``elf-uuid:…`` (its GNU build-id), ``elf-text:…`` (an ELF image without
+    one: :func:`_elf_id_in_memory`), ``macho-text:…`` (SHA-256 of ``__TEXT``; current macOS
+    loads no image without ``LC_UUID``), ``pe:…`` on Windows; None for an unknown format."""
     if not _CPYTHON or not base:
         return None
     read = _Mem(base)
@@ -332,6 +582,8 @@ def image_id_in_memory(base: int) -> str | None:
             return _pe(read)
         if head == _ELF_MAGIC:
             info = _elf(read, in_memory=True)
+            if info is not None and not info["uuid"]:
+                return _elf_id_in_memory(base, info)
             kind = "elf"
         elif struct.unpack("<I", head)[0] == _MH_MAGIC_64:
             info = _macho(read, 0)
@@ -361,49 +613,254 @@ def _id_string(
     return None
 
 
+def _macho_slice(read: Callable[[int, int], bytes], like: str) -> int | None:
+    """Offset of the Mach-O slice whose architecture is the one in ``like`` (a
+    ``macho-…:<cpu>.<sub>:…`` identity), in a thin or universal (fat) file."""
+    arch_s = like.split(":", 2)[1]
+    cpu, sub = (int(x, 16) for x in arch_s.split("."))
+    offsets = [0]
+    head = read(0, 8)
+    magic = struct.unpack_from(">I", head, 0)[0] if len(head) >= 8 else 0
+    if magic in (_FAT_MAGIC, _FAT_MAGIC_64):
+        n = min(struct.unpack_from(">I", head, 4)[0], 64)
+        table = read(8, 32 * n)
+        offsets = []
+        for i in range(n):
+            if magic == _FAT_MAGIC:
+                c, s, off = struct.unpack_from(">iiI", table, 20 * i)
+            else:
+                c, s, off = struct.unpack_from(">iiQ", table, 32 * i)
+            if c == cpu and (s & 0x00FFFFFF) == sub:
+                offsets.append(off)
+    for off in offsets:
+        info = _macho(read, off)
+        if info is not None and info["arch"] == (cpu, sub):
+            return off
+    return None
+
+
+def file_reader(f: Any) -> Callable[[int, int], bytes]:
+    """``read(offset, n)`` on an open binary file (``os.pread`` where available), so headers
+    are parsed without reading a whole library."""
+    if hasattr(os, "pread"):
+
+        def pread(off: int, n: int) -> bytes:  # holds ``f``, so its descriptor stays open
+            return os.pread(f.fileno(), n, off) if off >= 0 and n >= 0 else b""
+
+        return pread
+
+    def read(off: int, n: int) -> bytes:  # pragma: no cover - Windows only
+        if off < 0 or n < 0:
+            return b""
+        f.seek(off)
+        return f.read(n)
+
+    return read
+
+
 def image_id_of_bytes(data: bytes, like: str | None) -> str | None:
     """The identity (as :func:`image_id_in_memory` computes it) of the image file ``data``.
     ``like`` is the in-memory identity it is compared with: it selects the slice of a
-    universal (fat) Mach-O file and the kind of identity (id or executable segment)."""
+    universal (fat) Mach-O file and the kind of identity (id, segments)."""
+    return image_id_of_file(lambda off, n: data[off : off + n] if off >= 0 else b"", like)
+
+
+def image_id_of_file(read: Callable[[int, int], bytes], like: str | None) -> str | None:
+    """:func:`image_id_of_bytes` for a file read through ``read(offset, n)``."""
     if like is None:
         return None
-
-    def read(off: int, n: int) -> bytes:
-        return data[off : off + n]
-
     try:
         if like.startswith("pe:"):  # pragma: no cover - Windows only
             return _pe(read)
         if like.startswith("elf-"):
             info = _elf(read, in_memory=False)
-            if info is not None and like.startswith("elf-text:"):
-                info["uuid"] = None
-            return _id_string("elf", info, read, None)
+            if info is None:
+                return None
+            if like.startswith("elf-uuid:"):
+                return _id_string("elf", {**info, "text": None}, read, None)
+            if like.startswith("elf-text:"):
+                return "elf-text:" + _elf_segments_digest(read, info)
+            if like.startswith("elf-ro:"):
+                h = hashlib.sha256()
+                for _w, n, writable, off in info["loads"]:
+                    if not writable and n <= 1 << 30:
+                        h.update(struct.pack("<Q", n))
+                        h.update(read(off, n))
+                return "elf-ro:" + h.hexdigest()
+            return None
         if not like.startswith("macho-"):
             return None
-        arch_s = like.split(":", 2)[1]
-        cpu, sub = (int(x, 16) for x in arch_s.split("."))
-        offsets = [0]
-        magic = struct.unpack_from(">I", data, 0)[0] if len(data) >= 8 else 0
-        if magic in (_FAT_MAGIC, _FAT_MAGIC_64):
-            n = struct.unpack_from(">I", data, 4)[0]
-            offsets = []
-            for i in range(min(n, 64)):
-                if magic == _FAT_MAGIC:
-                    c, s, off = struct.unpack_from(">iiI", data, 8 + 20 * i)
-                else:
-                    c, s, off = struct.unpack_from(">iiQ", data, 8 + 32 * i)
-                if c == cpu and (s & 0x00FFFFFF) == sub:
-                    offsets.append(off)
-        for off in offsets:
-            info = _macho(read, off)
-            if info is None or info["arch"] != (cpu, sub):
-                continue
-            if like.startswith("macho-text:"):
-                info["uuid"] = None
-            if info["text"] is not None:
-                info["text"] = (off, info["text"])
-            return _id_string("macho", info, read, info["arch"])
-    except (struct.error, ValueError, IndexError):
+        off = _macho_slice(read, like)
+        if off is None:
+            return None
+        info = _macho(read, off)
+        if info is None:
+            return None
+        if like.startswith("macho-text:"):
+            info["uuid"] = None
+        if info["text"] is not None:
+            info["text"] = (off, info["text"])
+        return _id_string("macho", info, read, info["arch"])
+    except (struct.error, ValueError, IndexError, OSError):
+        return None
+
+
+# --- linked libraries (R7-4) --------------------------------------------------------------
+def linked_libraries(read: Callable[[int, int], bytes], like: str | None) -> dict[str, Any] | None:
+    """What the image file read through ``read(offset, n)`` (whose loaded image has identity
+    ``like``) asks the loader for: ``{"format", "id", "needed": [(name, weak)], "rpaths",
+    "runpath"}``. Mach-O: install name, ``LC_*_DYLIB`` and ``LC_RPATH``; ELF: ``DT_SONAME``,
+    ``DT_NEEDED``, ``DT_RPATH`` and ``DT_RUNPATH``. None for another format (PE imports are
+    read from memory, :func:`pe_imports`)."""
+    if like is None:
+        return None
+    try:
+        if like.startswith("elf-"):
+            info = _elf(read, in_memory=False)
+            if info is None:
+                return None
+            return {"format": "elf", **_elf_dynamic(read, info)}
+        if like.startswith("macho-"):
+            off = _macho_slice(read, like)
+            info = None if off is None else _macho(read, off)
+            if info is None:
+                return None
+            return {
+                "format": "macho",
+                "id": info["id"],
+                "needed": info["needed"],
+                "rpaths": info["rpaths"],
+                "runpath": None,
+            }
+    except (struct.error, ValueError, IndexError, OSError):
         return None
     return None
+
+
+def pe_imports(base: int) -> list[tuple[str, bool]] | None:  # pragma: no cover - Windows
+    """DLL names imported by the loaded PE image at ``base`` (delay-loaded ones weak)."""
+    if not _CPYTHON or os.name != "nt":
+        return None
+    try:
+        return _pe_imports_in_memory(base)
+    except Exception:
+        return None
+
+
+def install_name_in_memory(base: int) -> str | None:
+    """``LC_ID_DYLIB`` of the loaded Mach-O image at ``base`` (None for another format)."""
+    if not _CPYTHON or not base:
+        return None
+    try:
+        read = _Mem(base)
+        if struct.unpack("<I", read(0, 4))[0] != _MH_MAGIC_64:
+            return None
+        info = _macho(read, 0)
+    except Exception:  # pragma: no cover - defensive
+        return None
+    return None if info is None else info["id"]
+
+
+def loaded_images() -> list[tuple[str, int]] | None:
+    """``(file name as the loader reports it, image base)`` of every image loaded in the
+    process (macOS: ``_dyld_get_image_*``; Linux: ``dl_iterate_phdr``; Windows:
+    ``EnumProcessModules``), or None where they cannot be listed. Names are reported as the
+    loader resolved them; the main program's may be empty or relative."""
+    if not _CPYTHON:
+        return None
+    try:
+        if os.name == "nt":  # pragma: no cover - Windows only
+            return _loaded_images_nt()
+        libc = ctypes.CDLL(None)
+        if sys.platform == "darwin":
+            count = libc._dyld_image_count
+            count.restype = ctypes.c_uint32
+            header = libc._dyld_get_image_header
+            header.argtypes = [ctypes.c_uint32]
+            header.restype = ctypes.c_void_p
+            name = libc._dyld_get_image_name
+            name.argtypes = [ctypes.c_uint32]
+            name.restype = ctypes.c_char_p
+            out = []
+            for i in range(count()):
+                h, n = header(i), name(i)
+                if h and n:
+                    out.append((os.fsdecode(n), h))
+            return out
+        return _loaded_images_phdr(libc)
+    except Exception:  # pragma: no cover - no usable loader interface
+        return None
+
+
+def _loaded_images_phdr(libc: Any) -> list[tuple[str, int]] | None:
+    class _Info(ctypes.Structure):
+        _fields_ = [
+            ("dlpi_addr", ctypes.c_void_p),
+            ("dlpi_name", ctypes.c_char_p),
+            ("dlpi_phdr", ctypes.c_void_p),
+            ("dlpi_phnum", ctypes.c_uint16),
+        ]
+
+    callback_t = ctypes.CFUNCTYPE(
+        ctypes.c_int, ctypes.POINTER(_Info), ctypes.c_size_t, ctypes.c_void_p
+    )
+    out: list[tuple[str, int]] = []
+
+    def visit(info: Any, _size: int, _data: Any) -> int:
+        i = info.contents
+        bias = i.dlpi_addr or 0
+        lows = []
+        for k in range(i.dlpi_phnum):
+            p_type, _f, _o, p_vaddr = struct.unpack_from(
+                "<IIQQ", ctypes.string_at(i.dlpi_phdr + 56 * k, 24)
+            )
+            if p_type == _PT_LOAD:
+                lows.append(p_vaddr)
+        if lows:
+            page = os.sysconf("SC_PAGE_SIZE")
+            out.append((os.fsdecode(i.dlpi_name or b""), bias + (min(lows) & ~(page - 1))))
+        return 0
+
+    iterate = libc.dl_iterate_phdr
+    iterate.argtypes = [callback_t, ctypes.c_void_p]
+    iterate.restype = ctypes.c_int
+    iterate(callback_t(visit), None)
+    return out
+
+
+def _loaded_images_nt() -> list[tuple[str, int]]:  # pragma: no cover - Windows only
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    enum = k32.K32EnumProcessModules
+    enum.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    enum.restype = ctypes.c_int
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    get_name = k32.GetModuleFileNameW
+    get_name.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    get_name.restype = ctypes.c_uint32
+    handles = (ctypes.c_void_p * 4096)()
+    needed = ctypes.c_uint32()
+    if not enum(k32.GetCurrentProcess(), handles, ctypes.sizeof(handles), ctypes.byref(needed)):
+        return []
+    out = []
+    for h in handles[: needed.value // ctypes.sizeof(ctypes.c_void_p)]:
+        buf = ctypes.create_unicode_buffer(32768)
+        if h and get_name(h, buf, len(buf)):
+            out.append((buf.value, h))
+    return out
+
+
+def module_by_name_nt(name: str) -> tuple[str, int] | None:  # pragma: no cover - Windows only
+    """The loaded DLL the Windows loader binds the import ``name`` to (it reuses a loaded
+    module of that base name): ``(file name, base)``, or None."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    get = k32.GetModuleHandleW
+    get.argtypes = [ctypes.c_wchar_p]
+    get.restype = ctypes.c_void_p
+    h = get(name)
+    if not h:
+        return None
+    get_name = k32.GetModuleFileNameW
+    get_name.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    get_name.restype = ctypes.c_uint32
+    buf = ctypes.create_unicode_buffer(32768)
+    return (buf.value, h) if get_name(h, buf, len(buf)) else None

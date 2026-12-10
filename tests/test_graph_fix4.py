@@ -149,6 +149,9 @@ def _clear_origin_caches() -> None:
     node_mod._file_cache.clear()
     node_mod._record_index_cache.clear()
     node_mod._definer_cache.clear()
+    node_mod._identity_cache.clear()
+    node_mod._links_cache.clear()
+    node_mod._lib_info_cache.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -237,6 +240,7 @@ def test_stdlib_and_platform_identities_enter_the_key(monkeypatch):
     k1, k2 = _key(UsesStdlib), _key(UsesPlatform)
     monkeypatch.setattr(node_mod, "_python_identity", lambda: "cpython-9.9.9-final0")
     node_mod._origin_cache.clear()
+    node_mod._identity_cache.clear()  # per-object compiled-code identities (round 7)
     assert _key(UsesStdlib) != k1
     plat = dict(node_mod._platform_identity())
     monkeypatch.setattr(node_mod, "_platform_identity", lambda: {**plat, "tree": "0" * 64})
@@ -469,7 +473,7 @@ def test_v3_records_are_explained_and_not_reused(tmp_path):
 
     canon = Aircraft.model_validate(example_aircraft_dict()).model_dump(mode="json")
     cur = eng.compute_inputs(canon)[0]["n"].doc
-    assert cur["schema"] == "aeroforge.graph.key/7"  # O-R4-d: /5; round 5: /6; round 6: /7
+    assert cur["schema"] == "aeroforge.graph.key/8"  # O-R4-d: /5; round 5: /6; round 6: /7; round 7: /8
     # a /3 record: older schema and an implementation identity computed the /3 way
     prev = {**cur, "schema": "aeroforge.graph.key/3", "impl": {**cur["impl"], "code": "0" * 64}}
     assert "implementation" in [r.kind for r in explain(prev, cur)]

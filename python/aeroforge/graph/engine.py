@@ -65,7 +65,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/7"
+KEY_SCHEMA = "aeroforge.graph.key/8"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -101,7 +101,15 @@ code, read from the object (its ``PyMethodDef``, slot and getset functions, or t
 a static type), never by the module it names (``/6`` keyed a type named ``builtins.X``, which
 is PyO3's default, by the interpreter version); every distribution whose ``RECORD`` lists a
 file enters the key; a NaN is keyed by its exact bit pattern. ``/6`` keys could be shared by
-code that behaves differently, so no ``/6`` result may be reused.
+code that behaves differently, so no ``/6`` result may be reused. ``/8`` (2026-12-10,
+round-7 findings R7-1 to R7-5) changes what ``impl.code`` hashes: a heap type is never keyed
+by the interpreter's generic code in it (``/7`` keyed every ``type()``-made class of an
+extension, hence every Cython-compiled Python class, by the Python version alone) but by the
+binaries holding its slots, methods and members, the modules of its Cython methods and the
+extension module that exposes it; a C type's bases enter its key; the non-system shared
+libraries an extension links enter its key; a complex number is keyed by the bits of its two
+parts. ``/7`` keys could be shared by code that behaves differently, so no ``/7`` result may
+be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]

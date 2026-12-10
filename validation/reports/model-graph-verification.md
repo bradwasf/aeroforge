@@ -2407,3 +2407,83 @@ commit changes only this report), macOS arm64, exit code 0. Copied from its outp
 
 A first gate run failed at ruff on the new suites (12 lint errors, no test run affected);
 fixed in `20693fc` before this run.
+
+## Implementer resolution of round 7 (fix round 7)
+
+Implementer: fix agent. Base: `verify/model-r7` at `648e738` merged into `feat/model-graph`.
+All seven defects are fixed (none moved to "Still not covered"); the key schema is
+`aeroforge.graph.key/8`. Each of the eight strict xfails of `verify_model_r7_*.py` now passes
+with only its marker removed (bodies unchanged). New tests: `tests/test_graph_fix7.py`
+(19 tests).
+
+| Defect | Fix | Tests |
+|---|---|---|
+| R7-1 heap types keyed by the interpreter | A heap type is keyed by the images of its *own* code: the type slots it does not inherit (24 function slots read from the type object, each slot address validated against `tp_basicsize`/`tp_itemsize`/`tp_flags`/`tp_base`/`tp_weaklistoffset`/`tp_dictoffset`), its own C descriptors, its `PyMemberDef` names (the `d_member` name pointer is located in an image), and the compiled functions in its own namespace (C functions by their `PyMethodDef`, Cython functions by their `__globals__` module). If none: the module it honestly claims (stdlib → `python`; an extension module → that module), else the extension modules that expose it, else uncacheable. The interpreter is never added to a heap type's key. Static types and C functions keep their code-pointer images plus `python` when interpreter code is present. | `verify_model_r7_keys.py::test_a3_…[generic_getattr, cython_shape]`, `::test_a3_installed_cython_class_is_keyed_by_its_distribution`; `test_graph_fix7.py::test_r7_1_*` (5) |
+| R7-2 old image after a re-import | `_check_module_image`: the code address's image base must equal the image base of the registered module's `PyModuleDef` (the module is found by the realpath of the image's file); the loaded image must then match the hashed file (`LC_UUID`/build-id; on Linux without build-id the mapping's device and inode, R7-6). Otherwise uncacheable ("code of another image of …"). | `::test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file`; `test_r7_2_type_of_the_old_image_after_reimport_is_uncacheable` |
+| R7-3 C bases | `_canon_class` of a C type adds `"bases": [_canon_class(b) for b in __bases__ if b is not object]` (recursive, so the whole C MRO). | `::test_a2_subclass_in_another_extension_base_rebuilt_reruns[Sub, Bare]`; `test_r7_3_c_type_key_includes_its_bases` |
+| R7-4 linked project libraries | Each keyed binary's load commands are parsed from the hashed file (`LC_LOAD_DYLIB`/`LC_LOAD_WEAK_DYLIB`/`LC_REEXPORT_DYLIB`/`LC_LOAD_UPWARD_DYLIB` + `LC_RPATH`; `DT_NEEDED`; PE imports) and resolved among the **loaded** images (macOS `_dyld_*` with the in-memory `LC_ID_DYLIB` or `@rpath`/`@loader_path`/`@executable_path` expansion; Linux `dl_iterate_phdr` by path, then by `DT_SONAME`; Windows `GetModuleHandleW`). Exactly one match is keyed (its file identity, with the same loaded-image check), transitively; two or more is ambiguous → uncacheable (no search-order tie-break: dyld reuses a copy already loaded under the same install name, checked); a non-weak dependency with no loaded match → uncacheable. Skipped: OS libraries; libraries covered by the extension's distribution `RECORD` (sha in the set) or under the platform package root. | `::test_a5_dependent_project_library_rebuilt_reruns`; `test_r7_4_*` (6) |
+| R7-5 `complex` | Keyed by the bits of both parts (`float.hex` of each, NaN sign and payload included) in `_canon`, `_const_repr` and the base view of a `complex` subclass. | `::test_c1_…[real, imag]`; `test_r7_5_complex_is_keyed_by_the_bits_of_both_parts` |
+| R7-6 ELF without build-id | The in-memory id comes from `/proc/self/maps` (device, inode, path of the mapping at the image base). It is `elf-text:<sha256 of every PT_LOAD's file bytes>` only when that device and inode are the hashed file's and every read-only segment in memory equals the file's bytes; otherwise `elf-stale:…` (never equal to a file id) → uncacheable. Without `/proc/self/maps`: `elf-ro:` over read-only segments. The file id hashes every `PT_LOAD`. | `verify_model_r7_image_store.py::test_d4_elf_without_build_id_two_builds_differing_in_data_collide`; `test_r7_6_elf_identity_covers_every_loaded_segment`; Docker below |
+| R7-7 deep nesting | `results.MAX_DEPTH = 200`. A linear-time scan (strings stripped, brackets only) bounds nesting: `put` refuses a deeper result (`ValueError`), `_read` raises `CorruptResultError`; `RecursionError` is also mapped to `CorruptResultError`. A 4 MB record scans in 46 ms, the 100 000-deep attack input in 95 ms. | `::test_c2_deeply_nested_record_raises_corrupt_result_error`; `test_r7_7_*` (2) |
+
+**Census** (`census7.py`: every non-stdlib module namespace after importing numpy, scipy,
+pandas, pyarrow, pydantic, matplotlib, casadi, AeroSandbox, NeuralFoil and aeroforge;
+1459 modules; each compiled object's identity classified):
+
+| | attributed to a distribution/project image | interpreter only | unattributable (uncacheable) | other |
+|---|---|---|---|---|
+| fix round 6 (`9614990`) | 4169 | 91 | 25 | 9 |
+| fix round 7 | 4260 (2031 C functions, 807 C types, 481 ufuncs, 941 Cython functions) | 1 (`dill`'s `PyCapsuleType`, which is `type(capsule)`, the interpreter's own) | 24 (numpy's run-time DType classes) | 9 |
+
+Spot checks: `ISeedSequence` → numpy, `YearEnd` → pandas, `CastOptions` → pyarrow,
+`scipy…_vode.error` → scipy, `functools.partial` → python; casadi's 1551 C functions were
+unattributable until `@loader_path` without a trailing path was expanded.
+
+**Linux (Docker `gcc:14`, linux/arm64, `--network none`, offline).** R7-6: upstream gcc
+links without build-id, giving `elf-text`; the loaded image equals its file; after a
+`.data`-only rebuild (new inode) the check gives `elf-stale` → uncacheable. An in-place
+overwrite (same inode) passes the check with or without build-id (documented below).
+`loaded_images` bases equal `dladdr` bases. R7-1/R7-3: P, K, M, `Sub`, `Bare` keyed by
+their own binaries. R7-2: old function and old type uncacheable, the new ones keyed.
+R7-4: plain → keyed by the library; other copy first → ambiguous (glibc loads its own copy
+when the library has no `SONAME`); both loaded → ambiguous; rebuilt → "not the file on
+disk"; `SONAME` match keyed.
+
+**Cost** (verifier round 7: round-6 steady state 1.14–1.18× with compiled references; the
+round-6 "unchanged" statement is withdrawn in graph.md). Round 7 caches each compiled
+object's identity (by `id`, weakly; invalidated when the module it depends on is
+re-registered or replaced, or a heap type's bases or namespace change). Interleaved
+fresh processes, 32 nodes each holding `np.add`, `np.multiply`, `math.sin`, `len`, min of
+9 per variant per round, load average 108–118 (noise about ±10 %):
+
+| round | steady r5 (`b7d178a`) | r6 (`9614990`) | r7 | r7/r5 | r6/r5 | first key r5 / r6 / r7 |
+|---|---|---|---|---|---|---|
+| 1 | 12.53 ms | 14.04 | 13.02 | 1.040 | 1.121 | 47.0 / 58.0 / 96.9 ms |
+| 2 | 12.98 | 14.99 | 12.33 | 0.950 | 1.155 | 41.7 / 90.6 / 76.1 |
+| 3 | 11.54 | 14.24 | 12.33 | 1.068 | 1.234 | 42.2 / 86.3 / 45.0 |
+| 4 | 11.89 | 12.01 | 11.08 | 0.932 | 1.010 | 42.5 / 48.9 / 43.8 |
+| control 1 (no compiled refs) | 10.24 | 10.93 | 10.70 | 1.045 | 1.067 | 33.0 / 35.3 / 33.4 |
+| control 2 | 10.15 | 10.88 | 11.31 | 1.114 | 1.071 | 33.2 / 32.1 / 35.2 |
+
+Steady state: r7 is within noise of round 5 (0.93–1.07). The first key in a process pays
+the one-off `RECORD` index (152 distributions), loaded-image enumeration and link checks:
+first `np.add` identity 70–92 ms in fresh processes (r6 and r7 alike, against 9–34 ms in
+round 5), then cached.
+
+**Test edits.** Markers removed: the six in `verify_model_r7_keys.py` and the two in
+`verify_model_r7_image_store.py` (bodies unchanged). Schema literal `/7` → `/8`:
+`test_graph_key3.py`, `verify_model_r5_outputs.py:659`, `test_graph_fix4.py:472`,
+`verify_model_r6_keys.py:605`, `verify_recheck2_keys.py:690` (precedent of rounds 4–6).
+`test_graph_fix4d.py`: the schema test renamed and parametrised over `/5`, `/6`, `/7`.
+`test_graph_fix4.py`: `_clear_origin_caches` also clears the new identity, link and
+library caches; the stdlib test clears the identity cache after monkeypatching
+`_python_identity` (the cached identity would otherwise hide the patch).
+
+**Still not covered (additions to graph.md this round):** a loaded binary overwritten in
+place (same inode); libraries opened at run time (`dlopen`, ctypes), weak dependencies not
+loaded, and operating-system libraries; a `RECORD`-listed bundled library hand-edited;
+linked libraries where the loaded images cannot be listed (not CPython).
+
+**Decision notes (for the orchestrator; the local-only files were not edited).** D-019
+scope unchanged. Key schema `/8` (every `/7` record re-runs once). `MAX_DEPTH = 200` for
+stored results. Ambiguous library resolution is uncacheable rather than tie-broken.
