@@ -15,7 +15,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: re-check found C1/M5 gaps + log-chain crash defect; fix round 2 running | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
 | T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20: verified (D1 major twin-fin rudder, D2–D8); fix round running | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | merged (#16), data independently re-transcribed | feat/research | verified citations only |
-| T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | in progress | feat/dynamics | invariants; trim residual; linear≈nonlinear |
+| T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | implemented (a87aff3); in verification (verify/dynamics); PR blocked by GitHub 500; needs #19 first; core gaps → #26 | feat/dynamics | invariants; trim residual; linear≈nonlinear |
 | T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | implemented (a1ba1d4); in verification (verify/analyses); PR blocked by GitHub HTTP 500 | feat/analyses | vertical-slice steps 1–7 |
 | T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | in progress | feat/service | every tool backed by real computation |
 | T10 | Web IDE | worker | T09 | in progress | feat/web | e2e test against live API |
@@ -38,3 +38,4 @@ Owned by the orchestrator. Last updated: 2026-12-10.
   does this when merging branches that predate #17. npm licence checks are still to be added (with web/).
 - Licence: GPL-3.0-or-later adopted (D-016), evidence-based; LICENSE/NOTICE on main.
 - Open defect tests marked ignore/xfail: core D1,D3,D5–D9 → issue #23 (fix in progress, fix/core-edge-cases).
+- 2026-12-10 17:10 UTC onward: GitHub returns HTTP 500 on every pull-request create in this repo (CLI and REST, any branch, minimal body); pushes, compare, issues work; githubstatus shows no incident. Branches awaiting PRs: feat/analyses, feat/dynamics. Retry periodically. If it persists when a branch has passed verification and the local gate, merge locally with `--no-ff`; the merge commit cites the verification report, which stands as the independent review record.
