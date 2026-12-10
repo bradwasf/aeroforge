@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aeroforge.local/schemas/airfoil_project-1.schema.json",
+  "title": "aeroforge.airfoil_project/1 (draft)",
+  "description": "Standalone airfoil project document (DECISIONS D-024; design section 8.1 item 3). Studies hold inputs only; results live in the result store. DRAFT: wired into the project/revision store in T22-11.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "meta",
+    "airfoils",
+    "conditions",
+    "studies",
+    "experiments"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aeroforge.airfoil_project/1"
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "SOURCES.md keys or URLs"
+        }
+      }
+    },
+    "airfoils": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "airfoil_definition-1.schema.json"
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/conditionSet"
+      }
+    },
+    "studies": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/study"
+      }
+    },
+    "experiments": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/experimentRef"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+    },
+    "conditionSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reynolds",
+        "mach",
+        "alpha"
+      ],
+      "properties": {
+        "reynolds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "mach": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "alpha": {
+          "description": "rad: explicit list or an inclusive range",
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start",
+                "stop",
+                "step"
+              ],
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "stop": {
+                  "type": "number"
+                },
+                "step": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "n_crit": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "xtr_upper": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "xtr_lower": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "study": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "airfoils",
+        "conditions"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "polar",
+            "sweep",
+            "comparison",
+            "pressure",
+            "boundary_layer",
+            "optimisation"
+          ]
+        },
+        "airfoils": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "conditions": {
+          "$ref": "#/$defs/id"
+        },
+        "solver": {
+          "enum": [
+            "xfoil",
+            "neuralfoil",
+            "su2"
+          ]
+        },
+        "settings": {
+          "type": "object"
+        },
+        "experiments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "problem": {
+          "type": "object",
+          "description": "optimisation problem (design section 6); schema in T22-13"
+        }
+      }
+    },
+    "experimentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset",
+        "case"
+      ],
+      "properties": {
+        "dataset": {
+          "type": "string",
+          "description": "dataset id, e.g. a SOURCES.md key"
+        },
+        "case": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

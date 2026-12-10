@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aeroforge.local/schemas/section_polar-1.schema.json",
+  "title": "aeroforge.section_polar/1",
+  "description": "Section (2-D airfoil) polar with per-point state and accuracy. Contract: docs/contracts/section-polar.md. Arrays over the axes are row-major in the order alpha, reynolds, mach (last axis fastest); their lengths equal the product of the axis lengths (checked by the contract's semantic rules, not expressible in JSON Schema). A failed point is null (NaN in memory), never interpolated.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "airfoil",
+    "axes",
+    "transition",
+    "cl",
+    "cd",
+    "cm",
+    "state",
+    "accuracy",
+    "validity",
+    "provenance"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aeroforge.section_polar/1"
+    },
+    "airfoil": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "definition_hash",
+        "name"
+      ],
+      "properties": {
+        "definition_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the canonical JSON of the AirfoilDefinition"
+        },
+        "name": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      }
+    },
+    "axes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alpha",
+        "reynolds",
+        "mach"
+      ],
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/axis",
+          "description": "angle of attack, rad"
+        },
+        "reynolds": {
+          "$ref": "#/$defs/positiveAxis",
+          "description": "chord Reynolds number, 1"
+        },
+        "mach": {
+          "$ref": "#/$defs/nonNegativeAxis",
+          "description": "free-stream Mach number, 1"
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "n_crit",
+        "xtr_upper",
+        "xtr_lower"
+      ],
+      "properties": {
+        "n_crit": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "xtr_upper": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "forced transition x/c, 1 = free"
+        },
+        "xtr_lower": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "cl": {
+      "$ref": "#/$defs/values"
+    },
+    "cd": {
+      "$ref": "#/$defs/values"
+    },
+    "cm": {
+      "$ref": "#/$defs/values",
+      "description": "about the quarter chord, nose-up positive"
+    },
+    "state": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "converged",
+          "converged_with_warnings",
+          "hysteresis",
+          "retried",
+          "failed",
+          "not_run"
+        ]
+      }
+    },
+    "regime": {
+      "type": "array",
+      "description": "optional per-point regime tags (design section 9.2); null where not classified",
+      "items": {
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "enum": [
+              "attached",
+              "trailing-edge separation",
+              "post-stall",
+              "laminar-bubble dominated",
+              "low-Re",
+              "supercritical-weak",
+              "transonic",
+              "outside training domain"
+            ]
+          }
+        ]
+      }
+    },
+    "accuracy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cl",
+        "cd",
+        "cm"
+      ],
+      "properties": {
+        "cl": {
+          "$ref": "#/$defs/accuracy"
+        },
+        "cd": {
+          "$ref": "#/$defs/accuracy"
+        },
+        "cm": {
+          "$ref": "#/$defs/accuracy"
+        }
+      }
+    },
+    "validity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alpha",
+        "reynolds",
+        "mach"
+      ],
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/range"
+        },
+        "reynolds": {
+          "$ref": "#/$defs/range"
+        },
+        "mach": {
+          "$ref": "#/$defs/range"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "solver",
+        "solver_version",
+        "inputs_hash"
+      ],
+      "properties": {
+        "solver": {
+          "type": "string",
+          "minLength": 1
+        },
+        "solver_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputs_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "settings": {
+          "type": "object"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "axis": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      }
+    },
+    "positiveAxis": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      }
+    },
+    "nonNegativeAxis": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "values": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "range": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false,
+      "minItems": 2
+    },
+    "accuracy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "numerical_error",
+        "model_uncertainty",
+        "validity"
+      ],
+      "properties": {
+        "numerical_error": {
+          "$ref": "#/$defs/values",
+          "description": "D-015 numerical error estimate per point (same unit as the coefficient); null = not estimated"
+        },
+        "model_uncertainty": {
+          "$ref": "#/$defs/values",
+          "description": "D-028 model-form uncertainty U_mf of the validation cell; null = unquantified"
+        },
+        "validity": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "validated",
+              "unvalidated",
+              "not_applicable"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
