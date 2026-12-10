@@ -23,8 +23,18 @@
 #   * MPI variant only: Open MPI 5.0.11 source tarball (open-mpi.org; SHA-256 as published on
 #     https://www.open-mpi.org/software/ompi/v5.0/), built into <tools>/opt/openmpi-5.0.11.
 #     No system MPI is used.
+#   * HDF5's COPYING_LBNL_HDF5 licence text at the HDF5 1.12.1 release commit (SU2's bundled
+#     HDF5 1.12.1 COPYING refers to it but does not contain it); installed with the licences.
 #   * Meson 1.9.1 + Ninja 1.13.0 from PyPI into an isolated virtual environment
 #     <tools>/buildenv (scripts/lib/build-tools-requirements.txt, --require-hashes).
+#
+# Build-environment inputs that are NOT pinned by this script (they are the host toolchain):
+# the C/C++ compiler, make, patch, zlib, curl and tar; uv itself; and, without uv, the host
+# python3. With uv the venv interpreter is pinned to CPython 3.12.14 (BUILDENV_PYTHON; uv-managed and
+# hash-checked by uv if it has to download it). The ninja wheel ships a prebuilt ninja binary
+# that is executed; it is pinned by wheel SHA-256 in build-tools-requirements.txt. The Linux
+# container recipe (scripts/docker/cfd-build.Dockerfile) pins its apt packages to an Ubuntu
+# archive snapshot. Every tool version used is recorded in build-info.json.
 #
 # Upstream code that runs during the build: SU2's meson.build files (including the small helper
 # meson_scripts/check_dir.py; extract_file.py only runs for TecIO, which is disabled) and, for the
@@ -82,6 +92,12 @@ MEL_SHA256="e0f7f95ab80d098a2c2bafceefb52e958378302c2150ef7cb9fe2bf4aa81177b"
 OMPI_VERSION="5.0.11"
 OMPI_URL="https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-${OMPI_VERSION}.tar.bz2"
 OMPI_SHA256="e668a3c4acd50c41dc204c8a6dd98a611e0f26af89cf677577fa9be8a2698003"
+HDF5_LBNL_COMMIT="820695a78e3a277daea1bdcbb8ad54b8ee6650a5"   # tag hdf5-1_12_1 (lightweight)
+HDF5_LBNL_URL="https://raw.githubusercontent.com/HDFGroup/hdf5/${HDF5_LBNL_COMMIT}/COPYING_LBNL_HDF5"
+HDF5_LBNL_SHA256="d4137959869a84cba20c78fc0cd5b3f42a0cd22bb637b129e9a2d426c4b315d9"
+BUILDENV_PYTHON="3.12.14"
+# Date of AeroForge's modifications to SU2 source (patches/su2/), for the LGPL-2.1 §2(b) notice.
+AF_MODIFIED_DATE="2026-12-10"
 
 VARIANT="serial"
 while [[ $# -gt 0 ]]; do
@@ -113,6 +129,7 @@ DL="$TOOLS/dl/su2"
 af_fetch "$SU2_URL"   "$SU2_SHA256"   "$DL/SU2-v${VERSION}.tar.gz"
 af_fetch "$EIGEN_URL" "$EIGEN_SHA256" "$DL/eigen-${EIGEN_COMMIT}.tar.gz"
 af_fetch "$MEL_URL"   "$MEL_SHA256"   "$DL/MEL-${MEL_COMMIT}.tar.gz"
+af_fetch "$HDF5_LBNL_URL" "$HDF5_LBNL_SHA256" "$DL/COPYING_LBNL_HDF5-hdf5-1_12_1"
 
 # ---------------------------------------------------------------- build tools (isolated)
 BENV="$TOOLS/buildenv"
@@ -122,7 +139,7 @@ bin_dir="bin"; [[ -n "$EXE" ]] && bin_dir="Scripts"
 if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$(af_sha256 "$REQ")" ]]; then
   rm -rf "$BENV"
   if command -v uv >/dev/null 2>&1; then
-    uv venv --quiet --python 3.12 "$BENV"
+    uv venv --quiet --python "$BUILDENV_PYTHON" "$BENV"
     uv pip install --quiet --python "$BENV/$bin_dir/python$EXE" --require-hashes -r "$REQ"
   else
     python3 -m venv "$BENV"
@@ -239,14 +256,27 @@ mkdir -p "$L"
 cp "$src/LICENSE.md" "$L/SU2-LICENSE.md"
 cp "$src/externals/cgns/LICENSE" "$L/CGNS-LICENSE"
 cp "$src/externals/cgns/hdf5/COPYING" "$L/HDF5-COPYING"
-if [[ -f "$src/externals/cgns/hdf5/COPYING_LBNL_HDF5" ]]; then
-  cp "$src/externals/cgns/hdf5/COPYING_LBNL_HDF5" "$L/HDF5-COPYING_LBNL_HDF5"
-fi
+# HDF5's COPYING says the LBNL terms are "in COPYING_LBNL_HDF5"; SU2's bundled copy lacks it.
+cp "$DL/COPYING_LBNL_HDF5-hdf5-1_12_1" "$L/HDF5-COPYING_LBNL_HDF5"
 cp "$src/externals/CLI11/LICENSE" "$L/CLI11-LICENSE"
 for f in COPYING.MPL2 COPYING.README COPYING.BSD COPYING.LGPL COPYING.APACHE COPYING.MINPACK; do
   if [[ -f "$src/externals/eigen/$f" ]]; then cp "$src/externals/eigen/$f" "$L/Eigen-$f"; fi
 done
 cp "$src/externals/mel/LICENSE" "$L/MEL-LICENSE"
+# MEL is LGPL-3.0-or-later; LGPL-3.0 §4(b) requires the GNU GPL text with the object code too.
+# Eigen's COPYING.GPL is the verbatim GPL-3.0 text (from the pinned Eigen archive).
+cp "$src/externals/eigen/COPYING.GPL" "$L/GPL-3.0.txt"
+if [[ ${#patches[@]} -gt 0 ]]; then
+  # LGPL-2.1 §2(b): the work contains files AeroForge changed; say which, how and when.
+  { echo "This SU2 $VERSION binary was built from source files modified by AeroForge."
+    echo "SU2 is LGPL-2.1-or-later; the modifications are under the same licence."
+    echo "Each change is a patch in the corresponding-source artifact (recipe/patches/), and"
+    echo "the patched files carry a dated notice."
+    for pp in "${patches[@]}"; do
+      echo "  $pp  (modified $AF_MODIFIED_DATE)  changes: $(grep -m1 '^--- a/' "$ROOT/$pp" | cut -c7-)"
+    done
+  } > "$L/AeroForge-MODIFICATIONS.txt"
+fi
 licfiles=()
 for f in "$L"/*; do licfiles+=("share/licenses/su2/$(basename "$f")"); done
 
@@ -254,13 +284,16 @@ for f in "$L"/*; do licfiles+=("share/licenses/su2/$(basename "$f")"); done
 dist="$TOOLS/dist"; mkdir -p "$dist"
 srcart="$dist/su2-$VERSION-$VARIANT-source.tar"
 stage="$BUILD/source-artifact/su2-$VERSION-$VARIANT-source"
+rm -rf "$stage"
 mkdir -p "$stage/upstream" "$stage/recipe/scripts/lib"
-cp "$DL/SU2-v${VERSION}.tar.gz" "$DL/eigen-${EIGEN_COMMIT}.tar.gz" "$DL/MEL-${MEL_COMMIT}.tar.gz" "$stage/upstream/"
+cp "$DL/SU2-v${VERSION}.tar.gz" "$DL/eigen-${EIGEN_COMMIT}.tar.gz" "$DL/MEL-${MEL_COMMIT}.tar.gz" \
+   "$DL/COPYING_LBNL_HDF5-hdf5-1_12_1" "$stage/upstream/"
 OWN_MPI=0
 if [[ "$VARIANT" == mpi && -z "${MPI_HOME:-}" ]]; then OWN_MPI=1; fi
 if (( OWN_MPI )); then cp "$TOOLS/dl/openmpi/openmpi-${OMPI_VERSION}.tar.bz2" "$stage/upstream/"; fi
 cp "$ROOT/scripts/build_su2.sh" "$stage/recipe/scripts/"
 cp "$ROOT"/scripts/lib/build_common.sh "$ROOT"/scripts/lib/build_info.py \
+   "$ROOT"/scripts/lib/repro_tar.py \
    "$ROOT"/scripts/lib/build-tools-requirements.txt "$stage/recipe/scripts/lib/"
 if [[ ${#patches[@]} -gt 0 ]]; then
   mkdir -p "$stage/recipe/patches/su2/$VARIANT"
@@ -273,12 +306,38 @@ SU2 is LGPL-2.1-or-later; licences of every compiled-in component are in the bin
 upstream/SU2-v${VERSION}.tar.gz      sha256 $SU2_SHA256  ($SU2_URL, commit $SU2_COMMIT)
 upstream/eigen-${EIGEN_COMMIT}.tar.gz  sha256 $EIGEN_SHA256  (externals/eigen submodule commit)
 upstream/MEL-${MEL_COMMIT}.tar.gz    sha256 $MEL_SHA256  (externals/mel submodule commit)
+upstream/COPYING_LBNL_HDF5-hdf5-1_12_1  sha256 $HDF5_LBNL_SHA256  (licence text, $HDF5_LBNL_URL)
 recipe/  build script, helper library, build-tool requirements and local patches (if any).
 EOF
 if (( OWN_MPI )); then
   echo "upstream/openmpi-${OMPI_VERSION}.tar.bz2  sha256 $OMPI_SHA256 ($OMPI_URL)" >> "$stage/README"
 fi
-tar -cf "$srcart" -C "$BUILD/source-artifact" "su2-$VERSION-$VARIANT-source"
+if [[ ${#patches[@]} -gt 0 ]]; then
+  echo "recipe/patches/: AeroForge modifications of SU2 (LGPL-2.1-or-later), dated $AF_MODIFIED_DATE." >> "$stage/README"
+fi
+cat >> "$stage/README" <<EOF
+
+How to rebuild from this archive (no source download; the recipe re-verifies every SHA-256):
+  1. tar -xf su2-$VERSION-$VARIANT-source.tar && cd su2-$VERSION-$VARIANT-source
+  2. T=\$PWD/tools; mkdir -p "\$T/dl/su2"
+     cp upstream/SU2-v${VERSION}.tar.gz upstream/eigen-*.tar.gz upstream/MEL-*.tar.gz \\
+        upstream/COPYING_LBNL_HDF5-* "\$T/dl/su2/"
+EOF
+if (( OWN_MPI )); then
+  # shellcheck disable=SC2016  # literal text for the README
+  echo '     mkdir -p "$T/dl/openmpi" && cp upstream/openmpi-*.tar.bz2 "$T/dl/openmpi/"' >> "$stage/README"
+fi
+cat >> "$stage/README" <<EOF
+  3. AEROFORGE_TOOLS_DIR="\$T" bash recipe/scripts/build_su2.sh --variant $VARIANT
+     The binary is installed in \$T/opt/su2-$VERSION-$VARIANT/. Requirements: those listed in
+     the header of recipe/scripts/build_su2.sh (C/C++17 compiler, zlib, patch, tar; make for
+     mpi; an OpenMP-capable GCC for omp). Meson and Ninja are installed from PyPI by
+     hash (recipe/scripts/lib/build-tools-requirements.txt): that is the only download.
+This archive is bit-reproducible: sorted entries, fixed owner and modes, and
+mtime = SOURCE_DATE_EPOCH (default 0) (recipe/scripts/lib/repro_tar.py).
+EOF
+# shellcheck disable=SC2046
+$(af_python) -I "$ROOT/scripts/lib/repro_tar.py" "$srcart" "$BUILD/source-artifact" "su2-$VERSION-$VARIANT-source"
 
 # ---------------------------------------------------------------- build record
 ccver="$("${CXX:-c++}" --version 2>/dev/null | head -n1 || true)"
@@ -292,6 +351,7 @@ spec="$BUILD/build-info.spec"
   printf 'input\tsource|SU2-v%s.tar.gz|%s|%s|%s|LGPL-2.1-or-later\n' "$VERSION" "$SU2_URL" "$SU2_SHA256" "SU2-v$VERSION.tar.gz"
   printf 'input\tsource|eigen@%s|%s|%s|%s|MPL-2.0\n' "$EIGEN_COMMIT" "$EIGEN_URL" "$EIGEN_SHA256" "eigen-$EIGEN_COMMIT.tar.gz"
   printf 'input\tsource|MEL@%s|%s|%s|%s|LGPL-3.0-or-later\n' "$MEL_COMMIT" "$MEL_URL" "$MEL_SHA256" "MEL-$MEL_COMMIT.tar.gz"
+  printf 'input\tlicence-text|COPYING_LBNL_HDF5@hdf5-1_12_1|%s|%s|%s|BSD-3-Clause-LBNL\n' "$HDF5_LBNL_URL" "$HDF5_LBNL_SHA256" "COPYING_LBNL_HDF5-hdf5-1_12_1"
   if [[ "$VARIANT" == mpi ]]; then
     if [[ -n "${MPI_HOME:-}" ]]; then printf 'note\tMPI from MPI_HOME=%s (not built by this script)\n' "$MPI_HOME"
     else
@@ -311,6 +371,7 @@ spec="$BUILD/build-info.spec"
   printf 'tool\tmeson|%s\ntool\tninja|%s\n' "$("$MESON" --version)" "$("$NINJA" --version)"
   printf 'recipe\tscripts/build_su2.sh\nrecipe\tscripts/lib/build_common.sh\n'
   printf 'recipe\tscripts/lib/build_info.py\nrecipe\tscripts/lib/build-tools-requirements.txt\n'
+  printf 'recipe\tscripts/lib/repro_tar.py\n'
   for p in "${patches[@]+"${patches[@]}"}"; do printf 'recipe\t%s\n' "$p"; done
   for b in SU2_CFD SU2_DEF SU2_DOT SU2_GEO SU2_SOL; do
     if [[ -f "$PREFIX/bin/$b$EXE" ]]; then printf 'payload\tbin/%s%s\n' "$b" "$EXE"; fi
