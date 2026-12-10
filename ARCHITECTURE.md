@@ -1,7 +1,8 @@
 # AeroForge architecture
 
-AeroForge is an integrated, AI-native, multidisciplinary civilian aircraft engineering
-environment. Its value is **cohesion**, not new solvers. It provides:
+AeroForge is an integrated, AI-native, multidisciplinary air-vehicle engineering environment
+(fixed-wing, rotorcraft, multirotor/eVTOL, UAV, glider, lighter-than-air; weapon guidance/targeting
+excluded). Its value is **cohesion**, not new solvers. It provides:
 
 - one canonical aircraft model
 - adapters to established solvers
@@ -51,6 +52,12 @@ exported JSON Schema (`schemas/aircraft.schema.json`) and `schema_version` + mig
   declared datum). Lifting surfaces are defined by ordered cross-sections. Each cross-section
   has a leading-edge point, chord, twist and airfoil reference. Fuselages are defined by stations
   with cross-section dimensions. This maps directly to AVL, OpenVSP and AeroSandbox.
+- **Vehicle-agnostic**: `meta.vehicle_class` (fixed_wing | rotorcraft | multirotor | lift_cruise_evtol |
+  tiltrotor | glider | lighter_than_air | other). Components are optional and composable: lifting
+  surfaces, fuselages/bodies, **rotors/propellers** (first-class: hub position, spin axis, rotation sense,
+  radius, blade count, chord/twist distribution or solidity, airfoil), envelopes/hulls for LTA, landing
+  gear. The 6-DOF sums forces/moments from force elements (aero table, rotors/props, buoyancy,
+  gear), so a new vehicle class adds elements, not a new simulator.
 - **Top-level sections**:
   - `meta`: name, description, `source`/provenance
   - `requirements`: mission, payload, range, cruise speed and altitude, takeoff and landing
