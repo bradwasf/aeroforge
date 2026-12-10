@@ -36,6 +36,9 @@ import numpy as np
 
 MODELS = ("constant", "linear", "loglinear", "power")
 
+#: Fits with R^2 below this (transformed space) are flagged as poor in every estimate.
+POOR_FIT_R2 = 0.9
+
 #: Default coefficient file shipped with the package (generated from benchmarks/results).
 DEFAULT_PATH = Path(__file__).with_name("costmodels.json")
 
@@ -241,6 +244,11 @@ class CostModels:
             targets[name] = pr
             if pr["extrapolated"]:
                 warnings.append(f"{name}: size {size} outside calibrated range {f.x_range}")
+            if f.r2 is not None and f.r2 < POOR_FIT_R2:
+                warnings.append(
+                    f"{name}: poor fit (R^2 = {f.r2:.3f} < {POOR_FIT_R2}); the {f.model} form does "
+                    "not describe the data well"
+                )
         if self.calibration.get("host_loaded", True):
             warnings.append(
                 "calibrated on a loaded host (host_loaded=true): indicative only, "

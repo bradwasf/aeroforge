@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from aeroforge.resources.costmodels import POOR_FIT_R2
+
 from aeroforge_bench.analysis import SUMMARY_PATH
 from aeroforge_bench.machine import REPO_ROOT
 from aeroforge_bench.tiers import TIERS
@@ -139,6 +141,23 @@ def _tier_outcome(mid: str, m: dict[str, Any]) -> list[str]:
         "to slower real hardware; this bounds memory behaviour better than speed.",
         "",
     ]
+    cont = run["container"] or {}
+    vm = (cont.get("host") or {}).get("docker") or {}
+    limit, vm_mem = cont.get("memory_limit_bytes"), vm.get("vm_memory_bytes")
+    if limit and vm_mem:
+        others = vm.get("containers_running") or 0  # sampled before the tier container started
+        lines += [
+            f"Docker VM: {vm.get('vm_cpus')} CPUs, {fmt_bytes(vm_mem)} RAM, {others} other "
+            "container(s) running at start."
+            + (
+                f" **The {fmt_bytes(limit)} container limit is not below the VM's RAM, so memory "
+                "failure points in this tier reflect the VM (minus other containers), not the "
+                "tier limit; the tier's memory ceiling is not faithfully emulated.**"
+                if limit >= 0.95 * vm_mem
+                else ""
+            ),
+            "",
+        ]
     statuses = []
     for name, w in sorted(m["workloads"].items()):
         bad = [c for c in w["cases"] if c["status"] != "ok"]
@@ -297,6 +316,8 @@ def render(summary: dict[str, Any]) -> str:
         for key, targets in sorted(cm["models"].items()):
             for t, f in sorted(targets.items()):
                 r2 = "-" if f["r2"] is None else f"{f['r2']:.4f}"
+                if f["r2"] is not None and f["r2"] < POOR_FIT_R2:
+                    r2 += " **poor fit**"
                 mar = f["residuals"].get("max_abs_rel")
                 out.append(
                     f"| `{key}` | {t} [{f['y_unit']}] | {f['model']} | "

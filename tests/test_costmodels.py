@@ -130,3 +130,11 @@ def test_quiet_calibration_has_no_loaded_warning():
     f = fit("constant", [1, 1, 1], [1.0, 1.1, 0.9])
     cm = CostModels(calibration={"machine_id": "q", "host_loaded": False}, models={"w": {"t": f}})
     assert cm.estimate("w")["warnings"] == []
+
+
+def test_poor_fit_is_warned():
+    # Data that a straight line does not describe (a step): R^2 well below 0.9.
+    f = fit("linear", [1, 2, 3, 4, 5, 6], [1, 1, 1, 5, 1, 1])
+    assert f.r2 is not None and f.r2 < 0.9
+    cm = CostModels(calibration={"host_loaded": False}, models={"w": {"t": f}})
+    assert any("poor fit" in w for w in cm.estimate("w", 3.0)["warnings"])

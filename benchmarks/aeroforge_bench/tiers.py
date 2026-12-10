@@ -107,7 +107,7 @@ def patch_host_load(
         "source": "host-orchestrator",
         "note": (
             f"container-visible (Docker VM) load before {vm_load['before']} after {vm_load['after']}; "
-            f"other containers running in the VM at start: {max(0, (vm.get('containers_running') or 1) - 1)}"
+            f"other containers running in the VM at start: {vm.get('containers_running')} (sampled before this container started)"
         ),
     }
     doc["machine"]["container"]["host"] = {**host, "docker": vm}
