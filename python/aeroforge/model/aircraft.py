@@ -197,7 +197,7 @@ class ControlSurface(AFModel):
     (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
     a symmetric surface moves for a positive command.
 
-    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-019): the
+    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the
     port half is the x–z reflection of the defined half; ``"symmetric"`` means its deflected
     shape is the mirror image, ``"antisymmetric"`` the negated mirror image. By reflection a
     symmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the

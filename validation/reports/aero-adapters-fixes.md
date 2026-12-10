@@ -20,7 +20,7 @@ implementer's report: the fixes need independent re-verification before any stat
 | D8 | **fixed** (POSIX); Windows path written, untested | group killed on every exit path before reaping; Job Object on Windows |
 
 ## D1 — rudder parity on mirrored surfaces
-Semantics (docs/conventions.md "Mirrored control surfaces", DECISIONS D-019): the port half is
+Semantics (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the port half is
 the x–z reflection R of the defined half; reflection maps F → RF and M → −RM, so a mirror-image
 pair adds CL/CD/Cm and cancels CY/Cl/Cn, a negated-mirror-image pair the reverse — for any
 surface orientation. The channel fixes the parity (elevator/flap symmetric, aileron/rudder

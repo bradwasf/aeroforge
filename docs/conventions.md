@@ -43,7 +43,7 @@ Every module, binding, data file and UI must follow these. A change requires a D
   Data imported from a source using another convention is sign-converted at load time and the
   conversion is recorded in the aircraft file's `source` block.
 
-### Mirrored control surfaces (DECISIONS D-019)
+### Mirrored control surfaces (DECISIONS D-020)
 Defined with the surface geometry only, never with "horizontal" or "vertical":
 - Each panel's deflection is a rotation about its **hinge axis** `h` (local spanwise direction);
   the trailing edge moves along ± the local **surface normal** `n = ĉ × h` (ĉ: chord direction).

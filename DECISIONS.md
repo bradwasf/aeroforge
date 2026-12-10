@@ -171,7 +171,7 @@ Consequences for existing code:
 - Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
   loaded by parallel builds are labelled as such and never used for requirements.
 
-### D-019 — 2026-12-10 — Control-surface parity on mirrored surfaces follows the control channel
+### D-020 — 2026-12-10 — Control-surface parity on mirrored surfaces follows the control channel
 Context: independent verification of PR #20 (defect D1) found that a rudder on mirrored twin fins
 took the canonical default `mirror="symmetric"`, so the two rudders splayed and +δr produced
 ΔCn = 0 with no warning. Decision (docs/conventions.md "Mirrored control surfaces"): the parity
