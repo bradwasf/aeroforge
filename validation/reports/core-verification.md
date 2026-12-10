@@ -25,7 +25,7 @@ macOS arm64, debug profile).
 **Result.** 48 verification tests in `crates/aeroforge-core/tests/verify_*.rs`:
 - **41 pass.**
 - **7 are `#[ignore = "defect Dn …"]`.** Each one fails and demonstrates an open defect.
-  *Update (fix round, branch `fix/core-edge-cases`, issue #23):* all 7 were fixed by the implementer, the `#[ignore]` attributes removed and the tests pass unchanged. Independent re-verification of the fixes is pending.
+  *Update (fix round, branch `fix/core-edge-cases`, issue #23):* all 7 were fixed by the implementer, the `#[ignore]` attributes removed and the tests pass unchanged. Independently re-checked: see "Re-check of #24" at the end of this report (all 7 confirmed fixed; new D10 open, D11 fixed).
 - **2 further defects (D2, D4) were fixed** in commit `1961b75`, and their tests now pass.
 
 The implementer's 51 unit tests still pass. `cargo fmt --check` and
@@ -217,3 +217,74 @@ bugs. The corrected allowance is `6δ(|Δ| + max|d|)`, derived from the Hermite 
 
 No module qualifies as *benchmark validated*. That status needs comparison with published data
 or an established implementation, and this review did not do that.
+
+---
+
+## Re-check of #24 (independent reviewer, 2026-12-10)
+
+Scope: PR #24 (`fix/core-edge-cases`, head `9643c42`) after merging `origin/main`. main's
+`aeroforge-core` tree equals the PR base, so the merge took the PR side for the core code.
+Platform: rustc 1.100.1, macOS arm64. Oracle: mpmath 50–60 digits
+(`uv run --with mpmath python`). The scratch harness linked the PR crate and the `origin/main`
+crate into identical release binaries and compared their outputs.
+
+### Tests unchanged
+`git diff origin/main -- crates/aeroforge-core/tests` shows only the removal of the 7
+`#[ignore = "defect …"]` lines. No assertion, input or tolerance changed. All 7 tests pass.
+`scripts/check.sh --fast` passes: fmt, clippy, cargo test, ruff and pytest (51 passed).
+
+### Per defect
+| ID | Verdict | Evidence |
+|---|---|---|
+| D1 | fixed | `[1e200,0,0,0]` → `Ok(1e200)`, normalised to `[1,0,0,0]`. `[MAX,MAX,0,0]` → `InvalidInput("… norm = inf")`. For ordinary magnitudes, see D11. |
+| D3 | fixed | `[1e200,1e200,0]` → `V = 1.414213562373095e200`. `[MAX,MAX,0]` → `OutOfDomain("airspeed magnitude … exceeds f64::MAX")`. |
+| D5 | fixed, no accuracy change | NaN RHS at t0 = 0 → `StepSizeUnderflow{t:0}` after 272 RHS evaluations (was 600 002). Dopri5 ran 25 times on the main and PR builds: harmonic oscillator on [0,20] and on [−3,7]; Van der Pol with μ = 10 and μ = 100 (stiff-ish); Prothero–Robinson with λ = 1e3. Each problem ran at rtol 1e-4…1e-12. Final states and accepted/rejected/RHS counts are **bit-identical** to main. Example errors: oscillator 7.4e-13 and Prothero–Robinson 1.6e-13 at rtol 1e-12. The convergence tests are unchanged: DP5 orders 5.10–5.80 (end) and 4.89–5.10 (dense); RK4 4.03. The ε²·span floor only acts below 5e-32·span. |
+| D6 | fixed | `h_max = 1e-300` → `InvalidInput("integrate_fixed would need 9.99e299 steps (> 2^53); increase h_max")`. On main the same call never returns. |
+| D7 | fixed as specified | See the table below. Nodes are correctly rounded, and the arithmetic of every weight is within ½ ulp. The residual node-conditioning error near ±1 is D10. |
+| D8 | fixed | `Interp1` (Linear, NaturalCubic, Pchip) with Linear extrapolation: ±inf query → `OutOfDomain`. Overflowing finite extrapolation → `OutOfDomain`. Clamp with an inf query → `Ok(end value)`. `GridInterp`: inf coordinate → `OutOfDomain`; overflowing result → `OutOfDomain`. |
+| D9 | fixed | `[-1e308, 1e308]` → `InvalidInput("… axis span inf overflows f64")` for both `Interp1` and `GridInterp`. `[-8e307, 8e307]` is still accepted: midpoint 0.5 (exact), and Linear extrapolation to f64::MAX gives 1.62356 (exact 1 + (MAX − 8e307)/1.6e308). |
+
+### D7: double-double Gauss–Legendre
+Error-free transformations, reviewed line by line:
+- `two_sum` is Knuth's 6-flop TwoSum.
+- `quick` is Dekker's FastTwoSum and needs |a| ≥ |b|. That precondition holds at every call site, because it is applied to (sum, error) pairs.
+- `two_prod` is `p = a·b`, `e = fma(a, b, −p)`, which is exact barring over/underflow. Arguments are bounded by |x| ≤ 1 and k ≤ 1000.
+- `add` is the accurate (IEEE-style) double-double sum. `mul`, `mul_f` and `div` (three-quotient) are the standard QD-library forms.
+
+All of these are correct.
+
+Comparison with an independent 50-digit mpmath computation (Newton on Bonnet's recurrence to
+1e-45; n = 5 also checked against the closed form). ulp = ulp of the exact value. Relative
+weight error is max |w − w*|/w*.
+
+| n | node err PR / main (ulp) | weight err PR / main (ulp) | PR weight vs formula at its own f64 node (ulp) | max rel weight err PR / main | \|Σw − 2\| PR |
+|---|---|---|---|---|---|
+| 2 | 0.30 / 0.30 | 0 / 1 | 0.26 | 3e-51 / 2.2e-16 | 0 |
+| 5 | 0.26 / 0.26 | 2.91 / 3.09 | 0.39 | 3.4e-16 / 3.6e-16 | 0 |
+| 20 | 0.37 / 0.64 | 29.9 / 41.9 | 0.49 | 5.9e-15 / 8.3e-15 | 0 |
+| 100 | 0.47 / 0.59 | 1.1e3 / 791 | 0.50 | 1.6e-13 / 1.2e-13 | 2.2e-16 |
+| 500 | 0.50 / 1.50 | 2.1e4 / 4.0e4 | 0.50 | 2.4e-12 / 4.5e-12 | 0 |
+| 1000 | 0.50 / 3.95 | 1.45e5 / 7.2e4 | 0.50 | 1.65e-11 / 8.2e-12 | 2.2e-16 |
+
+The double-double arithmetic does what it claims: nodes are correctly rounded (≤ 0.50 ulp, max
+|Δx| 5.5e-17), and each weight is within 0.50 ulp of the exact formula evaluated at the
+returned node. The interior error that D7 reported is gone.
+
+### New defects
+| ID | Severity | Location | Defect | Test | Status |
+|---|---|---|---|---|---|
+| D10 | minor (accuracy) | `src/quadrature.rs` (weight after Newton) | Weights are evaluated at the **rounded** f64 node. At a root, d ln w/dx = −2x/(1−x²), so the ½-ulp node rounding is amplified next to ±1. The result is up to **1.65e-11 relative (1.45e5 ulp) at n = 1000**, twice main's 8.2e-12, because main's node errors partly cancelled. The rustdoc claim "correctly rounded to within a few ulp" was false. It is now corrected in rustdoc and core.md. No effect on integrals (∫eˣ ≤ 7.6e-16), and the existing conditioning-aware test passes (ratio 0.028). | `v_quad_gauss_legendre_weights_correctly_rounded` (ignored, rel ≤ 2ε vs 40-digit ref; measured 1.65e-11) | **open.** Suggested fix, prototyped and measured: `δ = (p/dp).hi`, then `w = w0·(1 + 2xδ/(1−x²))`, where w0 is the double-double weight. Second-order term ≈ 1e-22. With it, weights are ≤ 0.50 ulp vs mpmath for n ∈ {2,5,20,100,500,1000}, every reference weight in tests/data is reproduced exactly (rel err 0), all 7 quadrature tests pass, and the D10 test passes. |
+| D11 | minor (regression) | `src/rotation.rs` `normalize_quat`, `src/frames.rs` `aero_angles` | The D1/D3 fixes used chained `hypot` for **all** inputs. Over 20 000 ordinary-magnitude samples (components 1e-3…1e6) against a 60-digit oracle: \|q\| differs from main by up to 2 ulp (5 202 samples differ) and normalised components by up to 3 ulp (18 536 differ); V by up to 2 ulp (4 463 differ). Accuracy is also worse: max 1.77 vs 1.29 ulp for \|q\|, 2.61 vs 2.04 for q̂, and 2.0 vs 1.32 for V. Angles α and β are unchanged. This fails the "≤ 1 ulp change for ordinary magnitudes" criterion. | `v_norms_ordinary_magnitudes_use_plain_euclidean_norm` (bit-identical to √Σx²; fails at `9643c42`) | **fixed** (`98114d0`): the plain √(Σx²) is used when Σx² is a finite normal number, and `hypot` only on overflow/underflow. The harness output for these 20 000 samples and all 25 ODE runs is now bit-identical to main. D1/D3 tests still pass. |
+
+### Error paths and panics
+Every new error is a typed `CoreError` whose message names the offending value. No panic is
+reachable through the changed code. `validate_axis` indexes `x[len−1]` only after the
+`len ≥ 2` check. Infinite and NaN steps are handled by `h.is_nan() || h < h_min`.
+
+Observations (no test, not blocking):
+1. A Dopri5 span that overflows (e.g. `[-1e308, 1e308]`) makes the ε²·span floor infinite, so the call returns `StepSizeUnderflow{t:t0}` immediately. An `InvalidInput("span overflows")` would be clearer.
+2. A NaN right-hand side is still reported as `StepSizeUnderflow` rather than as a non-finite derivative. This behaviour predates the PR.
+3. `MAX_FIXED_STEPS` = 2^53 still admits ~1e15-step calls. That is a usability limit, not a correctness issue.
+
+### Recommendation
+Merge-ready after D11's fix (`98114d0`, included in this branch). D10 is a minor accuracy defect and does not block. With D10 fixed, `quadrature` weights would be correctly rounded for every n.
