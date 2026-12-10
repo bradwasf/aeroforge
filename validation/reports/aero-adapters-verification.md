@@ -915,9 +915,11 @@ The merge was the fix commit plus `origin/feat/geometry` 3ea0146. pyproject/uv.l
 | Test | Before the fix | After the fix |
 |---|---|---|
 | `tests/verify_geometry_recheck_orientation_aero.py` | 6 of 38 failed (kink TE 0.027–0.072 m) | **42 passed**. The original 38, with the hinge test extended to kinks (analytic residual c·y_c·sin θ·(s² − 1)), plus 4 new solver-station tests |
-| `tests/verify_aero_r3_orientation.py` | — | 92 passed, 2 xfailed (`_N5_REF_LEAK`). All 36 geometry comparisons pass at 1e-12 m |
+| `tests/verify_aero_r3_orientation.py` | — | N1–N6 fix: 92 passed, 2 xfailed (`_N5_REF_LEAK`). After D12 (277facb merged in): 93 passed, 1 xfailed (the N5 VLM param passes through the camber flag). All 36 geometry comparisons pass at 1e-12 m |
 
-Full pytest on the merge: MERGE_FULL_RESULT.
+Full pytest on the merge:
+* with the N1–N6 fix (382d353): 1318 passed, 6 skipped, 13 xfailed;
+* with D12 (277facb merged in): **1327 passed, 6 skipped, 12 xfailed**, 0 failed.
 
 ### Regression runs
 * Aero tests on the branch (`tests/*aero*`, `tests/test_solvers_*`):
@@ -925,4 +927,7 @@ Full pytest on the merge: MERGE_FULL_RESULT.
   * after D12, 504 passed, 37 skipped, 5 xfailed (`pytest -k "aero or solvers"`).
 
   The skips are the geometry-gated module and the 36 comparisons, which run on the merge.
-* Gate: GATE_RESULT.
+* Gate (`bash scripts/check.sh`) on 277facb: exit 0, "All checks passed".
+  * pytest: 646 passed, 37 skipped, 5 xfailed.
+  * ruff, cargo, cargo deny, licences, notices and pip-audit are clean.
+  * Earlier, on 70c70e7 (N1–N6): 637 passed, 37 skipped, 6 xfailed.
