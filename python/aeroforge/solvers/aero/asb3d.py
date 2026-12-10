@@ -492,8 +492,8 @@ FLAG_SECTION_MOMENT = "asb.control_section_moment_missing"
 #: 0.4–1.6 m, leg under or inside the tail) and the round-3 reviewer's independent tapered,
 #: cambered, twisted wing K and L (α 2°/6°, flap 5°/10°) — with the agreed criterion: the error
 #: of flap ΔCm against resolution 128 at every unflagged offset is ≤ 2× the error at one chord,
-#: at resolutions 8, 16 and 32. Every geometry meets it from 0.5 c except K, which needs
-#: 0.80–0.85 c_e, i.e. 0.67–0.71 of the inboard leg's own chord (validation/scripts/
+#: at resolutions 8, 16 and 32. The seven meet it from 0.5 c; L needs 0.75 c_e and K
+#: 0.80–0.85 c_e, i.e. 0.63 and 0.67–0.71 of the inboard leg's own chord (validation/scripts/
 #: aero_r3_band_study.py; data in validation/reports/aero-r3-band-study.json); 0.75 leaves the
 #: first unflagged offset of K at 0.89 c_e, ratio ≤ 1.48. Round 2 had 0.5 from the seven
 #: geometries alone. The decision does not follow the strip spacing.
@@ -1412,11 +1412,12 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
 FLAG_LL_SWEPT = "asb.liftingline_swept_unconverged"
 #: N4. Largest quarter-chord sweep [deg] of any panel (|Δx| over the y–z length of the panel's
 #: quarter-chord line, i.e. relative to the y–z plane, for any dihedral or cant) for which a
-#: LiftingLine result is not flagged. From the convergence study in
-#: docs/modules/aero-adapters.md ("LiftingLine on swept surfaces"): the sweep-induced excess of
-#: the CL change from spanwise resolution 8 to 128 over the unswept wing's own change is ≤ 0.86 %
-#: of CL at 1.5° for every wing studied (aspect ratio 3–12, taper 0.3–1), and 1.23 % at 2°
-#: (aspect ratio 3); it grows without bound with resolution (∝ sin Λ · ln N) and with sweep.
+#: LiftingLine result is not flagged. From the convergence study
+#: validation/scripts/aero_r3_ll_sweep_study.py (docs/modules/aero-adapters.md, "Round-3
+#: fixes", N4): the sweep-induced excess of the CL change from spanwise resolution 8 to 128
+#: over the unswept wing's own change is ≤ 0.86 % of CL at 1.5° on the wings sampled there
+#: (aspect ratio 3–10, taper 0.4–1), and up to 1.23 % at 2° (aspect ratio 3); it grows without
+#: bound with resolution (∝ sin Λ · ln N) and with sweep.
 LL_SWEEP_LIMIT_DEG = 1.5
 
 
@@ -1499,7 +1500,7 @@ class AsbLiftingLineAdapter(_VortexSolverInput, _AsbAdapterBase):
             "legs induce a downwash growing like sin Λ · ln(resolution) (30° sweep, AR 10: CL "
             "0.2785 / 0.2613 / 0.2460 / 0.2394 at resolution 8 / 32 / 128 / 256 vs VLM 0.304). "
             f"Validity: quarter-chord sweep ≤ {LL_SWEEP_LIMIT_DEG}° on every panel (sweep-induced "
-            "resolution drift 8 → 128 ≤ 0.86 % of CL, AR 3–12); beyond, results are flagged "
+            "resolution drift 8 → 128 ≤ 0.86 % of CL, AR 3–10); beyond, results are flagged "
             f"unvalidated ({FLAG_LL_SWEPT}). Upstream behaviour, not changed by the adapter",
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",

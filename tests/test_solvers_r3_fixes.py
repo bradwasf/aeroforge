@@ -70,11 +70,21 @@ def test_n1_near_plane_mirrored_surface_is_rejected(y_over_c):
 def test_n1_rejection_boundary_and_in_plane_case():
     """Just beyond 5 % c the surface is mirrored as entered, with no warning; on the plane
     (|y| ≤ 1e-6 c, both ends) the mirror flag is ignored with a warning flag (R1, unchanged)."""
+    from pydantic import ValidationError
+
     from aeroforge.solvers.aero.translate import FLAG_IN_PLANE_MIRROR, aircraft_to_asb
 
     tr = aircraft_to_asb(_fin(0.051))
     assert tr.airplane.wings[1].symmetric and tr.warnings == []
-    for y in (0.0, 1e-6):
+    # y = 0 exactly is rejected by the newer canonical model (feat/model-graph 934b878: "set
+    # symmetric=false for a single fin") before it reaches the translation.
+    try:
+        _fin(0.0)
+        in_plane = (0.0, 0.5e-6, 1e-6)
+    except ValidationError as e:
+        assert "symmetry plane" in str(e)
+        in_plane = (0.5e-6, 1e-6)
+    for y in in_plane:
         tr = aircraft_to_asb(_fin(y))
         assert not tr.airplane.wings[1].symmetric
         assert FLAG_IN_PLANE_MIRROR in {f.code for f in tr.flags}

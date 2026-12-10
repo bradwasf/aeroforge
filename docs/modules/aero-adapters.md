@@ -188,25 +188,37 @@ mean line, x/c = 0.5) ≤ 8.9e-16 m at every loft station of the 28 surfaces wit
 such a root. Three differences remain; none is orientation and each is the same for σ = +1
 and σ = −1:
 
-1. *Kinks.* AeroSandbox stretches the section normal by 1/cos(κ/2) at a kink of angle κ;
-   geometry does not ("as in AVL"). LE and TE are unaffected; the camber point moves by
-   `c y_c (1/cos(κ/2) − 1)` along û (1.6 cm at a 90° kink for NACA 4412 at x/c = 0.5).
-2. *Panels next to a kink, with twist.* AeroSandbox interpolates the surface linearly between
-   its xsecs; geometry uses the panel frame inside the panel and the bisector frame at the
-   kink (geometry re-check RC3). Interior TE points differ by up to 0.092 m (90° kink, θ = 10°,
-   c = 1 m) and agree again at the sections.
-3. *Root of a mirrored surface on y = 0 with dihedral Γ.* Geometry rotates the root section
-   about ŷ (so both halves close), AeroSandbox about the panel direction: the root TE differs
-   by `2 c sin θ sin(Γ/2)` (0.104 m for the 35° V-tail at θ = 10°; 7 mm for c = 1.6 m,
-   θ = 3°, Γ = 5°). With zero root twist the difference vanishes.
+1. *Kinks* (updated in the round-3 fix N5, against geometry 3ea0146, whose joint is the
+   mitre section `M`: in-panel offsets along û stretched by s = 1/cos(κ/2) and laid along
+   the bisector's û). The translation writes the equivalent xsec twist and chord,
+   `tan θ' = s tan θ`, `c' = c √(cos²θ + s² sin²θ)` (`_asb.mitre_section`), so LE and TE
+   equal `M` exactly. One residual remains: AeroSandbox stretches the whole section normal by
+   s, the mitre only its in-panel part, so a cambered section's mean-line point is off by
+   `c y_c sin θ (s² − 1)` along x̂ (zero without twist).
+2. *Panels next to a kink, with twist.* The geometry module lofts each panel in its own frame
+   (chord, twist linear in the panel parameter) and trims it at the mitre plane.
+   AeroSandbox's own spanwise subdivision interpolates the *xsec* twist, so with the mitre
+   twist θ' at the kink it would over-twist the adjacent panels (winglet κ 75°, θ −2°: TE up
+   to 7.1 mm off the loft). VortexLatticeMethod and LiftingLine therefore get stations made
+   by the adapter (`asb3d.presubdivided_wing`): AeroSandbox's own count and cosine spacing,
+   each station interpolated from the panel-frame sections, the mitre section at the kink and
+   no station inside the trim length; on the merge every station's TE equals the geometry
+   loft to 1e-15 m. AeroBuildup reads the xsecs themselves (one strip per xsec pair).
+3. *Root of a mirrored surface on y = 0 with dihedral Γ.* Geometry joins the halves in the
+   plane y = 0 (mitre with κ = 2Γ); AeroSandbox keeps each half's root section normal to the
+   panel: the root TE differs by `2 c sin θ sin(Γ/2)` and a cambered root crosses into the
+   other half. The translation keeps AeroSandbox's form; VortexLatticeMethod and LiftingLine
+   unfold such a wing tip to tip with the geometry joint (round-3 N3, below); AeroBuildup
+   flags the root area difference.
 
-AeroSandbox cannot represent 1 and 3 (its sections are always normal to the local span
-direction, stretched at kinks); 2 is a geometry-side choice. They are listed in
-validation/reports/aero-adapters-fixes.md ("RC1") for the geometry owners.
+Items 1 and 3 are AeroSandbox representation limits; the vortex solvers' stations follow the
+geometry exactly apart from the camber residual of 1. See "Round-3 fixes" below and
+validation/reports/aero-adapters-verification.md ("Implementer resolution of the round-3
+re-check").
 
-**Translation version.** `translate.TRANSLATION_VERSION` (now 2; 1 before RC1) is part of the
-canonical-model key of the aero-table `inputs_hash`, is named in the table notes
-("canonical model translated by aeroforge translate/2") and is reported as
+**Translation version.** `translate.TRANSLATION_VERSION` (now 3: kink mitre sections, round-3
+N5; 2: RC1; 1 before RC1) is part of the canonical-model key of the aero-table `inputs_hash`,
+is named in the table notes ("canonical model translated by aeroforge translate/3") and is reported as
 `settings["translation_version"]` of every 3-D result computed from a canonical model (None for
 native AeroSandbox input), so results of the old mapping are never mistaken for new ones.
 
@@ -220,8 +232,11 @@ AeroBuildup, ×1.31 in LiftingLine). `translate.mirroring` translates such a sur
 (status `"warning"`: the result is not invalidated). A mirrored surface with some panels in
 the plane and some out of it, or with a leading edge at y < 0, is rejected
 (`SolverInputError`): which part was meant to be mirrored cannot be inferred. A mirrored
-surface whose whole trace is within 5 % of its largest chord of the plane is translated as
-entered, with a warning that it nearly coincides with its image. Trailing edges are not
+surface whose whole trace is within 5 % of its largest chord of the plane (but outside the
+in-plane tolerance) is rejected as well (round-3 N1; before: translated with a warning and
+analysed twice, CY ×2.00 in AeroBuildup): it would be mirrored into two nearly coincident
+copies, and whether one centre-line surface or a twin pair is meant cannot be inferred; the
+message names both remedies (`symmetric: false`, or move the copy). Trailing edges are not
 tested (twist can move a root trailing edge across y = 0 on a dihedral surface). The canonical
 model is unchanged (PR #18 owns it); a model-level validation warning for in-plane mirrored
 surfaces is a recommended follow-up there. Rotors are reported as warnings. Reference values:
@@ -313,8 +328,8 @@ entries (VLM ignores deflections).
    R4). Trailing legs run along +x from every strip edge with a 1e-8 m core; a downstream
    lifting line near the edge legs of a deflected surface sees a steep (on the leg: singular)
    downwash, and the control cross-coupling then depends on the discretisation. Runs with a
-   deflection whose edge legs pass (y–z distance) within **0.5 × the deflected surface's local
-   chord** at the leg's origin of another surface's quarter-chord line downstream carry the
+   deflection whose edge legs pass (y–z distance) within **0.75 × the deflected surface's local
+   chord** (0.5 before the round-3 fix N6; see "Round-3 fixes") at the leg's origin of another surface's quarter-chord line downstream carry the
    `unvalidated` flag `asb.liftingline_coplanar_control_wake` on all six coefficients
    (`asb3d.COPLANAR_WAKE_BAND_CHORD`). The upstream behaviour itself is not changed.
 
@@ -398,6 +413,89 @@ entries (VLM ignores deflections).
    any mirrored wing.
 7. All three 3-D methods are quasi-steady: no α̇ derivatives; no propeller slipstream; no
    ground effect; Mach > 0.3 not verified by AeroForge.
+
+## Round-3 fixes (N1–N6, implementer, 2026-12-10)
+Defects from the round-3 re-check (validation/reports/aero-adapters-verification.md, "Round-3
+re-check"). Measured numbers are in the report, "Implementer resolution of the round-3
+re-check"; regression tests in `tests/test_solvers_r3_fixes.py`.
+
+**N1 — mirrored surface near y = 0.** Rejected with `SolverInputError` when the whole
+leading-edge trace is within 5 % of the largest chord of y = 0 and outside the in-plane
+tolerance (1e-6 c). See "Surfaces in the plane of symmetry" above. Consistent with the model
+layer of `feat/model-graph` (934b878), which rejects the exactly-in-plane case at validation.
+
+**N2 — result identity.** `_asb.ADAPTER_VERSION` (2) and `_asb.implementation_fingerprint`
+are reported in every 3-D result's `settings` and enter the aero-table `inputs_hash` (also
+for native AeroSandbox input, whose hash had no adapter component). The fingerprint is a
+sha256 over the bytecode, names and constants of the adapter class hierarchy and of the
+modules `_asb`, `asb3d`, `translate`, `database`, computed at call time, so any change of
+adapter behaviour (including a monkeypatch) changes the hash; the version is bumped by hand
+for changes that bytecode does not show.
+
+**N3 — mirrored root on y = 0 with dihedral.** For a canonical model, VortexLatticeMethod and
+LiftingLine solve such a wing tip to tip (`asb3d.unfold_mirrored_root`): port xsecs are the
+x–z reflections (equal chord, twist, airfoil; port control deflections: symmetric controls
+keep the value, others change sign — AeroSandbox's own port-half rule), and the root becomes
+an interior xsec whose section is the geometry module's joint (mitre with κ = 2Γ). The
+mirrored and the tip-to-tip model then give identical coefficients (1e-9, tested at two
+resolutions, both solvers), and VLM converges monotonically (cambered AR-10 wing, 4°: CL
+0.42802 / 0.42328 / 0.42090 / 0.41996 at 10 / 20 / 40 / 80 strips; before: +0.40 / +1.09 /
++7.77 / −6.23 % against the tip-to-tip form). Native AeroSandbox input is solved as given
+and flagged unvalidated (`asb.mirrored_root_overlap`, all six coefficients) when the root is
+cambered or twisted. AeroBuildup analyses every wing as mirrored, so the exact form is not
+available there; its residual is the root wedge (¼ c_r² |sin θ_r| tan Γ, relative to the
+half area), flagged unvalidated above 0.1 % (`asb.aerobuildup_mirrored_root_area`; −2°
+V-tail at 35°: 0.51 %). Camber alone gives no AeroBuildup error (it reads sections, not a
+mesh).
+
+**N4 — LiftingLine on swept surfaces (upstream).** AeroSandbox's LiftingLine (4.2.10,
+`lifting_line.py`) puts the collocation points on the bound vortex and runs the trailing legs
+along +x from the bound-vortex nodes. On a swept bound vortex the neighbouring legs pass at a
+distance ∝ |d| sin Λ from each collocation point; their induced downwash sums like
+sin Λ · ln N, so refinement does not converge. No adapter-side fix keeps LiftingLine's model
+(moving the collocation points off the bound vortex makes it a different method, which is what
+VLM is), so the limitation is declared and flagged: quarter-chord sweep above
+`LL_SWEEP_LIMIT_DEG` = 1.5° on any panel → `asb.liftingline_swept_unconverged`, unvalidated,
+all six coefficients. Study (`validation/scripts/aero_r3_ll_sweep_study.py`, result
+`validation/reports/aero-r3-ll-sweep-study.json`; NACA 0012, α 4°): CL drift between
+resolution 8 and 128:
+
+| quarter-chord sweep | AR 3 | AR 4 | AR 6, λ 0.4 | AR 10 |
+|---|---|---|---|---|
+| 0° | 3.68 % | 3.27 % | 1.70 % | 2.12 % |
+| 1.5° | 4.54 % | 3.95 % | 2.34 % | 2.40 % |
+| 2° | 4.91 % | 4.24 % | 2.61 % | 2.52 % |
+| 5° | — | 6.54 % | 4.67 % | 3.44 % |
+| 30° | — | — | 23.69 % | 13.20 % |
+| −10° | 8.22 % | 6.71 % | 4.18 % | 3.28 % |
+
+Unswept, the drift is ordinary discretisation error (128 → 256 changes CL by ≤ 0.13 %);
+with sweep it keeps growing (30°, AR 10: 0.2785 / 0.2613 / 0.2460 / 0.2394 at 8 / 32 / 128 /
+256 against VLM 0.304 at 40 × 12). The sweep-induced part (drift minus the unswept drift of the
+same planform) is ≤ 0.86 % of CL at 1.5° on the four planforms sampled there (AR 3–10) and up
+to 1.23 % at 2° (AR 3; AR 8 and 12, sampled at 1° and 2° only: ≤ 0.63 % at 2°), so 1.5° is
+the limit. Use `asb.vlm` for swept surfaces. Nothing was reported upstream.
+
+**N5 — twisted kinks.** The translation writes the geometry module's mitre section at kinks
+(item 1 of the geometry agreement above), and VortexLatticeMethod / LiftingLine re-mesh the
+panels from the panel-frame sections (item 2). Winglet (κ 75°, θ −2°, α 4°): AeroBuildup CL
+0.55704 → 0.54127 (−2.8 %, the mitre section's larger incidence); VLM at the default
+resolution 0.46465 → 0.46417, and it now converges monotonically (0.46033 / 0.45779 /
+0.45664 / 0.45626 at 8 / 16 / 32 / 64 strips; before 0.46063 / 0.45759 / 0.45746 / 0.44606).
+The re-check's reference for this case (the mitre xsecs solved by AeroSandbox's own
+subdivision, VLM CL 0.44133) carries the subdivision leak of item 2 (−4.9 %). A kink station
+closer to its neighbour than the mitre's trim length `c |−X sin θ + y_c cos θ| tan(κ/2)` is
+dropped (the geometry module trims those panel ends to the mitre plane).
+
+**N6 — coplanar-wake band.** Re-derived with the round-2 criterion (error at every unflagged
+offset ≤ 2 × the error at one chord, resolutions 8, 16, 32 against 128) on nine unswept
+geometries: the implementer's A–G and the re-check's K and L
+(`validation/scripts/aero_r3_band_study.py`, `validation/reports/aero-r3-band-study.json`).
+A–G need no more than 0.5 local chords; L needs 0.63, K 0.714 (resolution 32: the error ratio
+at 0.85 c_e is 1.77, at 0.8 c_e 2.09). The band is now 0.75 local chords. On K the first
+unflagged offset is 0.9 c_e (inboard leg chord 1.41 m): error 0.342 % against 0.271 % at
+1 c_e (resolution 16 vs 64, ratio 1.26); the old first unflagged offset 0.6 c_e (ratio 2.44)
+is now flagged. The swept re-check geometries H–J are covered by the N4 flag.
 
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |

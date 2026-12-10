@@ -40,25 +40,44 @@ def _flag(out, code):
 
 
 # ---- R1 ---------------------------------------------------------------------------------------
-def _centre_fin(symmetric: bool):
+def _centre_fin(symmetric: bool, y: float = 0.0):
     fin = {"role": "vertical_tail", "symmetric": symmetric,
-           "sections": [sec((4, 0, 0), 0.9), sec((4.2, 0, 1.2), 0.7)],
+           "sections": [sec((4, y, 0), 0.9), sec((4.2, y, 1.2), 0.7)],
            "control_surfaces": {"r": ctrl("rudder", 0.3, 0.0, 1.0)}}
     return aircraft({"wing": WING, "fin": fin}, REF)
 
 
+def _model_rejects(make) -> bool:
+    """The canonical model on feat/model-graph (934b878 onward) rejects a mirrored surface
+    whose leading edges are all exactly on y = 0 at validation ("set symmetric=false for a
+    single fin"); the model on this branch does not. Either way the fin is never doubled."""
+    from pydantic import ValidationError
+
+    try:
+        make()
+    except ValidationError as e:
+        assert "symmetry plane" in str(e)
+        return True
+    return False
+
+
+# y = 0 exactly (rejected by the newer model layer, else handled by the translation) and a fin
+# inside the translation's in-plane tolerance (0.5e-6 × chord: always reaches the translation).
+@pytest.mark.parametrize("y", [0.0, 0.45e-6])
 @pytest.mark.parametrize("method", METHODS)
-def test_centre_line_fin_same_with_symmetric_true_or_false(method):
+def test_centre_line_fin_same_with_symmetric_true_or_false(method, y):
     """A single centre-line fin is one fin whatever its ``symmetric`` flag: with the flag
     ignored for an in-plane surface both models translate to the same AeroSandbox airplane, so
     base forces under sideslip and rudder increments agree to round-off (1e-12 relative)."""
     from aeroforge.solvers.aero.asb3d import FLAG_LL_SWEPT
     from aeroforge.solvers.aero.translate import FLAG_IN_PLANE_MIRROR
 
+    if _model_rejects(lambda: _centre_fin(True, y)):
+        return
     c = [fc(alpha_deg=2, beta_deg=2)]
     out = {}
     for sym in (True, False):
-        ac = _centre_fin(sym)
+        ac = _centre_fin(sym, y)
         b, d = run(method, ac, c), run(method, ac, c, controls={"rudder": 5 * DEG})
         out[sym] = ({k: scalar(b, k) for k in KEYS}, {k: scalar(d, k) - scalar(b, k) for k in KEYS},
                     b)

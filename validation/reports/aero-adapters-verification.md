@@ -729,3 +729,151 @@ N1, N2 and N6 can be tracked as issues. Merge order: #18 first (model; #20 depen
 If the orchestrator needs #20 merged now to unblock other work, merging is acceptable only
 with N3, N4 and N5 recorded as blocking issues for any VLM/LL result used in the Navion
 vertical slice.
+
+## Implementer resolution of the round-3 re-check
+By the implementer, 2026-12-10, on `feat/adapters-aero` after merging `verify/aero-r3`
+(717f4bf). AeroSandbox 4.2.10. "Before" values were measured on 717f4bf and "after" values on
+the fix commit, with the same scripts and models. Regression tests are in
+`tests/test_solvers_r3_fixes.py`, and the method is described in docs/modules/aero-adapters.md
+under "Round-3 fixes".
+
+### Summary
+| # | Resolution | Before | After |
+|---|---|---|---|
+| N1 | **Fixed (rejected).** `SolverInputError` when the whole LE trace is within 5 % c of y = 0 and outside the in-plane tolerance of 1e-6 c. The message names `symmetric: false` or moving the copy | Fin at 1.1e-6 c and 1.1 % c: CY ×1.999 (AB), ×1.309 / ×1.323 (LL), with a warning only | Rejected at 1.01e-6 c to 4.9 % c. Mirrored without a warning at 5.1 % c. In-plane (≤ 1e-6 c): unchanged R1 path |
+| N2 | **Fixed.** `ADAPTER_VERSION` 2 and an implementation fingerprint (sha256 of the adapter and module bytecode) go in the result settings and `inputs_hash`. `TRANSLATION_VERSION` 3 | The verifier's AB oracle: CL(α 0.05) 0.7724 → 0.7554 with an equal hash | Hashes differ (verifier test passes unchanged). A behaviour-neutral monkeypatch of a VLM method also changes the hash |
+| N3 | **Fixed for VLM/LL** (canonical input: tip-to-tip with the geometry joint). **Flagged** for native input (`asb.mirrored_root_overlap`) and for AB's root wedge (`asb.aerobuildup_mirrored_root_area`, > 0.1 %) | Cambered AR-10 at 4°, VLM mirrored vs tip-to-tip at 10/20/40/80 strips: +0.40 / +1.09 / +7.77 / −6.23 %. −2° V-tail, default resolution: VLM −0.16 %, LL +8.92 % (against the tip-to-tip model as then translated, whose root had the N5 error; the re-check's +19 % / +26 % were against the mitre form). All unflagged | Identical to 1e-9 at every resolution. VLM CL 0.42802 / 0.42328 / 0.42090 / 0.41996 (monotone). V-tail: VLM and LL equal to the tip-to-tip form; VLM 0.10961 / 0.10832 / 0.10799 / 0.10795 at 8/16/32/64. LL is flagged (N4). AB is flagged (wedge 0.51 %) |
+| N4 | **Flagged** (upstream, no adapter fix). LL is unvalidated above 1.5° quarter-chord sweep, and the limit is stated in the manifest | 30° sweep: no flag | Flagged. Study: below, and docs §"Round-3 fixes" |
+| N5 | **Fixed.** Mitre section at kinks (translation). VLM/LL stations interpolated from panel-frame sections (adapter). See the note below on the verifier's reference | Winglet (κ 75°, θ −2°), α 4°: AB 0.55704; VLM 0.46465, and at 8/16/32/64 strips 0.46063 / 0.45759 / 0.45746 / 0.44606 (erratic); LL 0.50438 | AB 0.54127 (equal to the verifier's reference to round-off); VLM 0.46417, and 0.46033 / 0.45779 / 0.45664 / 0.45626 (monotone); LL 0.50390 (flagged, N4) |
+| N6 | **Fixed (band widened)** to 0.75 local chords, from a 9-geometry study (A–G, K, L), criterion unchanged | K: first unflagged offset 0.6 c_e, error ratio 2.44 (res 16 vs 64) | K: 0.6 c_e flagged. First unflagged offset 0.9 c_e, ratio 1.26 (res 16 vs 64), and 1.19 / 1.26 / 1.48 at res 8/16/32 vs 128 |
+
+### N3: method
+AeroSandbox keeps each mirrored half's root section normal to its own panel, so it cannot
+represent the geometry module's y = 0 joint while the wing stays mirrored. The vortex solvers
+re-mesh the wing anyway (they subdivide every panel), so for a canonical model the adapter
+hands them the wing entered tip to tip. The port xsecs are x–z reflections with equal
+chord, twist and airfoil, and the port control deflections follow AeroSandbox's own port-half
+rule (symmetric controls keep their value, others change sign). The root xsec is set to the
+mitre section with κ = 2Γ. In that form the root lies in the plane y = 0 and its LE/TE are
+the geometry's.
+
+Tip-to-tip is not exact for AeroBuildup: AB re-mirrors such wings, and an unmirrored AB wing
+takes its planform parameters tip to tip (R3). Camber does not matter there, because AB is
+strip-based. The residual is the root wedge, estimated as ¼ c_r² |sin θ_r| tan Γ / A_half
+and flagged above 0.1 %.
+
+### N4: investigation
+The source is `aerosandbox/aerodynamics/aero_3D/lifting_line.py`, 4.2.10:
+* The collocation points are the bound-leg midpoints.
+* The trailing legs start at the bound-vortex nodes and run along +x (or the wind).
+* The velocity at collocation point i comes from the horseshoes of every strip, its own
+  included.
+
+On a swept bound vortex, strip j's trailing leg passes collocation point i at a perpendicular
+distance of about |y_i − y_j| sin Λ / cos Λ, not |y_i − y_j|. The near-neighbour sum
+Σ 1/|i − j| grows like ln N, so CL keeps falling under refinement. Unswept, the legs are
+parallel to the line of collocation points, and the classical Weissinger-type convergence
+holds. Moving the collocation points off the bound vortex (to ¾ c) turns the method into a
+one-panel VLM, which `asb.vlm` already provides. No adapter-side fix keeps the method, so the
+limitation is flagged.
+
+The data are in `validation/scripts/aero_r3_ll_sweep_study.py` and
+`validation/reports/aero-r3-ll-sweep-study.json` (381 runs), tabulated in the docs. Unswept,
+the CL drift from resolution 8 to 128 is 0.8–3.7 %, and 128 → 256 changes CL by ≤ 0.13 %.
+The sweep-induced part is ≤ 0.86 % at 1.5° on every sampled planform and 1.23 % at 2°. At
+30° it is 11–22 %, and CL is still falling at 256. Forward sweep behaves the same way
+(−10°: +1.1 to +4.5 %).
+
+Nothing was filed upstream; external actions were not authorised.
+
+### N5: the verifier's VLM reference leaks
+The re-check's reference for N5, and for the twisted-V-tail N3 test, emulates the mitre at the
+kink xsec and lets AeroSandbox subdivide. AeroSandbox interpolates the *xsec* twist linearly,
+so the mitre twist θ′ (−2.52° for θ = −2°) is spread over both adjacent panels. The geometry
+module instead lofts each panel with its own twist, linear between the panel-frame end values.
+
+On the local merge with feat/geometry 3ea0146, compared at the same spanwise stations against
+the geometry's panel loft (`loft._PanelGeometry` formula):
+* AeroSandbox's subdivision of the mitre xsecs puts the TE up to **7.1 mm** off (0.87 % of
+  the local chord; 4.5 mm at mid-panel).
+* The adapter's stations agree to **9e-16 m**.
+
+This is the source of the reference's −4.9 % VLM CL (0.44133 against 0.46417). The old
+adapter result (0.46465) was only 0.1 % above the new one at the default resolution; its
+defect showed under refinement (−2.5 % jump from 32 to 64 strips).
+
+For AB, which reads xsecs and does not subdivide, the reference is exact and equals the new
+result to round-off. The strict xfail is therefore kept, with a new reason, for the two VLM
+parametrisations (`_N5_REF_LEAK` in `verify_aero_r3_orientation.py`). The new cross-module
+test `test_vortex_solver_stations_follow_the_geometry_loft` checks the stations directly.
+
+### N6: band study
+`validation/scripts/aero_r3_band_study.py`, 432 runs, `validation/reports/aero-r3-band-study.json`.
+This is the band each geometry needs so that every unflagged sampled offset meets the round-2
+criterion at resolutions 8, 16 and 32 against 128, in local chords at the leg origin:
+
+| Geometries | Band needed |
+|---|---|
+| A–G | 0.50 |
+| L | 0.63 |
+| K | 0.714 |
+
+The band is set to 0.75. The verifier's N6 test measures LiftingLine at a fixed 0.6 c_e,
+which is now inside the band (flagged). That test still fails its 2× criterion (2.44×), so it
+stays a strict xfail with an updated reason. The criterion at the new edge is tested in
+`test_solvers_r3_fixes.py::test_n6_first_unflagged_offset_meets_the_criterion`.
+
+### Verifier tests touched (none weakened)
+**Strict xfails removed** (they pass unchanged):
+* N1 ×3
+* N2
+* N3 VLM: both dihedral params, and the R3 tip-to-tip VLM params
+* N4
+* N5 LL and AB
+* N3-twisted LL
+
+N5 LL and N3-twisted LL pass because the N4 flag applies. Each removal has a comment.
+
+**Expectations updated for intended behaviour changes**, each with a comment in the test:
+* R1.1 "not unvalidated" now ignores the unrelated N4 flag on the 8.5°-swept fin.
+* The R1.2 near-plane characterisation now expects the rejection; the old behaviour is still
+  recorded through a monkeypatch.
+* The R1 near-plane boundary test now expects a raise at 0.049 and no warning at 0.051.
+* R4 band edges now sit at 0.70, 0.89 and 0.90 c_e.
+* The N3 characterisation now asserts equality and monotone convergence.
+* `_twist_at_kink_emulated` takes θ and c from the canonical sections, so the translation's
+  mitre is not applied twice.
+* The `_predicted_offsets` kink TE term is now zero (N5). With it, all 36 geometry
+  comparisons pass on the merge.
+
+**Integration with feat/model-graph 934b878** (carried by feat/geometry): the model now
+rejects a mirrored surface whose leading edges are all exactly on y = 0. The three R1 tests
+that build such a fin at y = 0.0 now assert that rejection where the model raises. The
+0.9e-6 c variant still exercises the translation's R1 path.
+
+**Implementer's own tests updated:**
+* `test_solvers_orientation`: kink TE is now the mitre; hinge has the analytic residual;
+  TRANSLATION_VERSION is 3.
+* `test_solvers_translate`: the native counterpart of the canonical VLM wing is the
+  tip-to-tip one.
+* Band edges in `test_solvers_recheck_fixes`, `test_solvers_control_channels` and
+  `verify_aero_recheck_table`.
+* `test_solvers_recheck_fixes`: the near-plane test is now a rejection, and the in-plane
+  centre fin is tested at y = 0 and at 0.45e-6 c.
+
+### Cross-module check (throwaway local merge, not pushed)
+The merge was the fix commit plus `origin/feat/geometry` 3ea0146. pyproject/uv.lock conflicts
+(the aero and cad extras) were resolved locally only.
+
+| Test | Before the fix | After the fix |
+|---|---|---|
+| `tests/verify_geometry_recheck_orientation_aero.py` | 6 of 38 failed (kink TE 0.027–0.072 m) | **42 passed**. The original 38, with the hinge test extended to kinks (analytic residual c·y_c·sin θ·(s² − 1)), plus 4 new solver-station tests |
+| `tests/verify_aero_r3_orientation.py` | — | 92 passed, 2 xfailed (`_N5_REF_LEAK`). All 36 geometry comparisons pass at 1e-12 m |
+
+Full pytest on the merge: MERGE_FULL_RESULT.
+
+### Regression runs
+* Aero tests on the branch (`tests/*aero*`, `tests/test_solvers_*`): 491 passed, 37 skipped,
+  6 xfailed before the cross-module additions. The skips are the geometry-gated module and
+  the 36 comparisons.
+* Gate: GATE_RESULT.

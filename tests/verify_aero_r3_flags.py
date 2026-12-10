@@ -77,7 +77,20 @@ def _r1_flags(out):
 @pytest.mark.parametrize("y_tip", [0.0, 0.9e-6])
 def test_r1_in_plane_fin_is_unmirrored_with_warning_flag(method, y_tip):
     """E-R1.1/E-R1.2: |y_LE| ≤ 1e-6 c_max → equal to symmetric=false (exact), one
-    "warning"-status flag, result not unvalidated."""
+    "warning"-status flag, result not unvalidated.
+
+    Implementer update (round-3 fix, integration with feat/geometry 3ea0146, which carries the
+    model of feat/model-graph 934b878): that model rejects a mirrored surface whose leading
+    edges are all exactly on y = 0 at validation ("set symmetric=false for a single fin"), so
+    for y_tip = 0.0 the fin never reaches the translation there; the rejection is asserted
+    instead (the fin is not doubled either way). y_tip = 0.9e-6 keeps exercising R1."""
+    from pydantic import ValidationError
+
+    try:
+        _fin(y_tip, True)
+    except ValidationError as e:
+        assert y_tip == 0.0 and "symmetry plane" in str(e)
+        return
     a = run(method, _fin(y_tip, True), [fc(alpha_deg=2.0, beta_deg=2.0)])
     b = run(method, _fin(y_tip, False), [fc(alpha_deg=2.0, beta_deg=2.0)])
     ca, cb = _coeffs(a), _coeffs(b)
@@ -198,10 +211,21 @@ def test_r1_partly_in_plane_or_crossing_raises(sections):
 
 def test_r1_table_provenance_keeps_warning_not_unvalidated():
     """E-R1.1: a table from an in-plane mirrored fin lists the flag with status "warning" and
-    provenance.unvalidated is false."""
+    provenance.unvalidated is false.
+
+    Implementer update (round-3 fix): where the canonical model rejects an exactly-in-plane
+    mirrored fin (feat/model-graph 934b878, see test_r1_in_plane_fin_is_unmirrored_with_warning_
+    flag), the fin is placed 0.9e-6 c off the plane, inside the translation's in-plane
+    tolerance, which takes the same R1 path."""
+    from pydantic import ValidationError
+
     from aeroforge.solvers.aero.database import build_aero_table
 
-    t = build_aero_table("asb.aerobuildup", _fin(0.0, True), alpha=[0.0, 0.05], beta=[0.0],
+    try:
+        fin = _fin(0.0, True)
+    except ValidationError:
+        fin = _fin(0.9e-6, True)
+    t = build_aero_table("asb.aerobuildup", fin, alpha=[0.0, 0.05], beta=[0.0],
                          mach=[0.1])
     p = t["provenance"]
     codes = {f["code"]: f["status"] for f in p["flags"]}

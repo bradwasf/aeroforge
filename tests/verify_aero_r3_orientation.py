@@ -121,18 +121,21 @@ def _predicted_offsets(root, panels, symmetric):
     geo − asb, from the module-docstring formulas."""
     les = _les(root, panels)
     d = _dirs(les)
-    sig = _sigma(d)
     out = []
     for k in range(len(les)):
         te = np.zeros(3)
         cam = np.zeros(3)
         if 0 < k < len(les) - 1:
-            b = d[k - 1] + d[k]
-            b /= np.linalg.norm(b)
-            cosk = float(np.dot(d[k - 1], d[k]))
-            s = math.sqrt(2.0 / (1.0 + cosk))  # 1/cos(κ/2)
-            u0 = sig * np.cross(X, b)
-            te = -(s - 1.0) * u0
+            # Implementer update (round-3 fix, N5): before the fix the kink TE differed by
+            # −(s − 1) û₀(b̂) c sin θ (s = 1/cos(κ/2)). The translation now writes the geometry
+            # module's mitre section at kinks (tan θ' = s tan θ, c' = c √(cos²θ + s² sin²θ)),
+            # so that difference is zero; the camber-point residual c y_c sin θ (s² − 1) x̂
+            # vanishes on the cambered model, which is untwisted. On the local merge with
+            # feat/geometry 3ea0146 all cases then pass at 1e-12 m (report, "Implementer
+            # resolution of the round-3 re-check"). The y = 0 root prediction below is
+            # unchanged: the translation keeps AeroSandbox's mirrored root; the vortex solvers
+            # unfold it (N3).
+            pass
         elif k == 0 and symmetric and abs(les[0][1]) < 1e-12 and d[0][1] > 0:
             tan_g = d[0][2] / d[0][1]
             te = -tan_g * d[0]
