@@ -1,0 +1,151 @@
+"""Runs inside a throw-away python:3.13-slim container as root; the checks run as uid 1000.
+Real POSIX ACLs are written with setxattr (no setfacl in the image); the kernel validates the
+blob and enforces it, which is checked by writing as the named uid in a forked child."""
+import json, os, struct, sys
+from pathlib import Path
+sys.path.insert(0, "/src")
+import uitree  # python/aeroforge/server/uitree.py, stdlib only
+
+UO, U, GO, G, M, O = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
+UNDEF = 0xFFFFFFFF
+def blob(owner=6, group=4, other=4, users=(), groups=(), mask=None):
+    ents = [(UO, owner, UNDEF)] + [(U, p, i) for i, p in users] + [(GO, group, UNDEF)] \
+        + [(G, p, i) for i, p in groups]
+    if mask is not None:
+        ents.append((M, mask, UNDEF))
+    ents.append((O, other, UNDEF))
+    return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in ents)
+
+def as_uid(uid, gid, fn, groups=()):
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        try:
+            os.setgroups(list(groups)); os.setgid(gid); os.setuid(uid)
+            out = fn()
+        except BaseException as e:  # report, never raise across fork
+            out = f"EXC {type(e).__name__}: {e}"
+        os.write(w, json.dumps(out, default=str).encode()); os._exit(0)
+    os.close(w)
+    data = b""
+    while chunk := os.read(r, 65536):
+        data += chunk
+    os.waitpid(pid, 0)
+    return json.loads(data)
+
+def can_append(path):
+    try:
+        with open(path, "ab") as f:
+            f.write(b"")
+        return True
+    except PermissionError:
+        return False
+
+def pin(ui, code):
+    try:
+        uitree.pin_ui_dir(ui, code_dir=code, full_tree=True); return "pass"
+    except uitree.UnsafeUiDirError as e:
+        return f"refused: {e}"
+
+def check_req(ui, code, rel, setup=None):
+    p = uitree.pin_ui_dir(ui, code_dir=code)
+    if setup: setup()
+    try:
+        p.check(Path(p.path) / rel); return "served"
+    except uitree.UiDirReplacedError as e: return f"503 {e}"
+    except uitree.UnsafeUiDirError as e: return f"403 {e}"
+    except OSError as e: return f"503(oserror) {e}"
+
+W = Path(sys.argv[1]); results = {}
+def fresh(name):
+    base = W / name
+    (base / "ui" / "assets").mkdir(parents=True)
+    (W / "codes" / name / "code").mkdir(parents=True)
+    os.symlink(W / "codes" / name / "code", base / "code")
+    (base / "ui" / "index.html").write_text("<html>")
+    (base / "ui" / "assets" / "app.js").write_text("x")
+    for p in [base, W / "codes" / name / "code", base / "ui", base / "ui" / "assets", base / "ui" / "index.html", base / "ui" / "assets" / "app.js"]:
+        os.chown(p, 1000, 1000)
+        os.chmod(p, 0o755 if p.is_dir() else 0o644)
+    return base
+
+def rec(k, v): results[k] = v; print(k, "=>", v, flush=True)
+os.chmod(W, 0o755)
+# 0 baseline
+b = fresh("base"); rec("baseline", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 1 named user rw, mask rw  -> refused; enforced
+b = fresh("u_rw"); app = b/"ui/assets/app.js"
+os.setxattr(app, "system.posix_acl_access", blob(users=[(2000, 6)], mask=6))
+rec("u_rw.mode", oct(os.stat(app).st_mode & 0o777))
+rec("u_rw.kernel_lets_2000_write", as_uid(2000, 2000, lambda: can_append(app)))
+rec("u_rw.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 2 named user rw, mask r -> accepted; enforced not writable
+b = fresh("u_rw_mask_r"); app = b/"ui/assets/app.js"
+os.setxattr(app, "system.posix_acl_access", blob(users=[(2000, 6)], mask=4))
+rec("u_mask_r.kernel_lets_2000_write", as_uid(2000, 2000, lambda: can_append(app)))
+rec("u_mask_r.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 3 named group rw -> refused
+b = fresh("g_rw"); app = b/"ui/assets/app.js"
+os.setxattr(app, "system.posix_acl_access", blob(groups=[(3000, 6)], mask=6))
+rec("g_rw.kernel_lets_gid3000_write", as_uid(2001, 3000, lambda: can_append(app), groups=[3000]))
+rec("g_rw.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 4 named group that already writes the code (code dir 0775 group 3000) -> accepted (consistent)
+b = fresh("g_codewriter"); app = b/"ui/assets/app.js"
+os.chown(b/"code", 1000, 3000); os.chmod(b/"code", 0o775)
+for q in (b/"ui", b/"ui/assets", b/"ui/index.html", app): os.chown(q, 1000, 3000)
+os.setxattr(app, "system.posix_acl_access", blob(groups=[(3000, 6)], mask=6))
+rec("g_codewriter.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 5 trusted group (code-writer gid 3000 owns the file, g+w) hides untrusted named user 2000
+b = fresh("hide"); app = b/"ui/assets/app.js"
+os.chown(b/"code", 1000, 3000); os.chmod(b/"code", 0o775); os.chown(app, 1000, 3000)
+os.setxattr(app, "system.posix_acl_access", blob(group=6, users=[(2000, 6)], mask=6))
+rec("hide.mode", oct(os.stat(app).st_mode & 0o777))
+rec("hide.kernel_lets_2000_write", as_uid(2000, 2000, lambda: can_append(app)))
+rec("hide.mode_writers", as_uid(1000, 1000, lambda: sorted(map(str, uitree._mode_writers(app, os.stat(app), sticky_protects=False)))))
+rec("hide.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 6 ancestor ACL (named user rwx on a directory above ui)
+b = fresh("anc")
+os.setxattr(b, "system.posix_acl_access", blob(owner=7, group=5, other=5, users=[(2000, 7)], mask=7))
+rec("anc.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 7 ancestor ACL on a sticky directory: still refused (no sticky exemption for ACL writers)
+b = fresh("anc_sticky"); os.chmod(b, 0o1755)
+os.setxattr(b, "system.posix_acl_access", blob(owner=7, group=5, other=5, users=[(2000, 7)], mask=7))
+os.chmod(b, 0o1775)  # chmod after setxattr: mask follows the group bits (rwx)
+rec("anc_sticky.mode", oct(os.stat(b).st_mode & 0o7777))
+rec("anc_sticky.pin", as_uid(1000, 1000, lambda: pin(b/"ui", b/"code")))
+# 8 default ACL on the ui dir: start-up and dry run pass; a file created afterwards inherits it
+b = fresh("dflt"); ui = b/"ui"
+os.setxattr(ui, "system.posix_acl_default", blob(owner=7, group=5, other=5, users=[(2000, 7)], mask=7))
+rec("dflt.pin", as_uid(1000, 1000, lambda: pin(ui, b/"code")))
+rec("dflt.dry_run", as_uid(1000, 1000, lambda: uitree.dry_run_ui_dir(ui, code_dir=b/"code")))
+def rebuild():
+    p = ui / "assets" / "new.js"; p.write_text("y")
+rec("dflt.after_rebuild", as_uid(1000, 1000, lambda: check_req(ui, b/"code", "index.html", setup=lambda: (ui/"index.html").unlink() or (ui/"index.html").write_text("<new>"))))
+rec("dflt.rebuilt_file_mode", oct(os.stat(ui/"index.html").st_mode & 0o777))
+rec("dflt.kernel_lets_2000_write_rebuilt", as_uid(2000, 2000, lambda: can_append(ui/"index.html")))
+# 9 ACL added after start-up -> 403 per request; removed -> served
+b = fresh("late"); app = b/"ui/assets/app.js"
+def late():
+    p = uitree.pin_ui_dir(b/"ui", code_dir=b/"code")
+    r = []
+    def chk():
+        try: p.check(Path(p.path)/"assets/app.js"); return "served"
+        except uitree.UnsafeUiDirError as e: return f"403 {e}"
+    r.append(chk())
+    os.setxattr(app, "system.posix_acl_access", blob(users=[(2000, 6)], mask=6)); r.append(chk())
+    os.removexattr(app, "system.posix_acl_access"); r.append(chk())
+    os.chmod(app, 0o644); r.append(chk())
+    return r
+rec("late", as_uid(1000, 1000, late))
+# 11 per-request check of the 'hide' file (mode passes for the trusted group, ACL names uid 2000)
+b = W/"hide"; rec("hide.request", as_uid(1000, 1000, lambda: check_req(b/"ui", b/"code", "assets/app.js")))
+rec("hide.message_is_acl", as_uid(1000, 1000, lambda: "access control list" in pin(b/"ui", b/"code")))
+# 12 trusted named group via ACL hides nothing: group 3000 is a code writer -> accepted, enforced
+# 10 the parser on what the kernel stores (round trip)
+rec("kernel_blob_roundtrip", sorted(map(str, uitree.linux_acl_writers(os.getxattr(W/"u_rw/ui/assets/app.js", "system.posix_acl_access")))))
+for n in ("u_rw/ui/assets/app.js", "hide/ui/assets/app.js", "g_rw/ui/assets/app.js", "u_rw_mask_r/ui/assets/app.js", "anc"):
+    rec("blob " + n, os.getxattr(W/n, "system.posix_acl_access").hex())
+rec("blob dflt/ui default", os.getxattr(W/"dflt/ui", "system.posix_acl_default").hex())
+rec("blob dflt/ui/index.html", os.getxattr(W/"dflt/ui/index.html", "system.posix_acl_access").hex())
+print("RESULTS", json.dumps(results))
