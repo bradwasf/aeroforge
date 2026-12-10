@@ -21,7 +21,6 @@ their JSON Schema, so the graph records units for every leaf.
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping, Sequence
 from functools import cache
 from typing import Annotated, Any, Literal
@@ -96,6 +95,15 @@ def estimate(
     )
 
 
+def _thaw(x: Any) -> Any:
+    """Mutable deep copy of a JSON-like tree; accepts read-only mappings/sequences."""
+    if isinstance(x, Mapping):
+        return {k: _thaw(v) for k, v in x.items()}
+    if isinstance(x, Sequence) and not isinstance(x, (str, bytes)):
+        return [_thaw(v) for v in x]
+    return x
+
+
 def sample_uncertain(
     uncertainty: Mapping[str, Any], docs: Mapping[str, Any], rng: np.random.Generator, n: int
 ) -> list[dict[str, Any]]:
@@ -114,7 +122,7 @@ def sample_uncertain(
                 params.append((uid, root, jp.join(segs[len(rs) :]), p["distribution"]))
     out = []
     for _ in range(n):
-        d = {k: copy.deepcopy(v) for k, v in docs.items()}
+        d = {k: _thaw(v) for k, v in docs.items()}
         for _uid, root, rest, dist in params:
             nominal = jp.resolve_pointer(d[root], rest)
             k = dist["kind"]

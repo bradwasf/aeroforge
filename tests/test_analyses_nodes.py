@@ -213,3 +213,22 @@ def test_accuracy_fields_and_mass_monte_carlo() -> None:
     assert pol["numerical_error"] < 1e-12  # noise-free stub data ⇒ zero regression error
     np_ = rep.records["stability"].outputs["neutral_point"]
     assert np_["numerical_error"] < 1e-12
+
+
+def test_nodes_do_not_mutate_model_or_inputs() -> None:
+    """Nodes treat reads and upstream outputs as read-only (MC sampling works on copies)."""
+    d = model().model_dump(mode="json")
+    d["uncertainty"]["pilot_mass"] = {
+        "pointer": "/mass/items/pilot/mass",
+        "distribution": {"kind": "normal", "std": "5 kg"},
+    }
+    m = Aircraft.model_validate(d)
+    before = m.model_dump(mode="json")
+    rep = Engine(graph(), base_seed=3).run(m)
+    assert rep.ok
+    assert m.model_dump(mode="json") == before
+    snap = {k: json.dumps(v.inputs, sort_keys=True, default=str) for k, v in rep.records.items()}
+    rep2 = Engine(graph(), base_seed=3).run(m)
+    assert {
+        k: json.dumps(v.inputs, sort_keys=True, default=str) for k, v in rep2.records.items()
+    } == snap
