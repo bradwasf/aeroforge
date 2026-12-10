@@ -1540,3 +1540,108 @@ cargo fmt clean; clippy clean with `-D warnings`; cargo test 92 passed, 0 failed
 ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 notices up to date (69 crates, 17 Python packages); pip-audit "No known vulnerabilities
 found"; final line "All checks passed." This commit changes only this report.
+
+## Round-6 re-check (fix round 5)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-graph-r6`,
+based on `feat/model-graph` at `8d9a1f4` (fix round 5: `6fda45c`; gate record `8d9a1f4`),
+compared against `7f84d08`. Date 2026-12-10. No implementation file is changed in this round.
+New suites: `tests/verify_model_r6_*.py` (helpers `tests/_verify_model_r6_*.py`).
+
+### Expectations (written and committed before any check was run)
+
+All checks are exact: outcome strings, key equality, exception types, `type()`, `repr()`,
+`float.hex` and dict key order. No numerical tolerance applies. A route that serves a result
+the current code would not produce, without an error, is a defect unless graph.md lists it
+under "Still not covered". A route that makes a node uncacheable is safe.
+
+**A: R5-1, installed vs project (contract: graph.md "installed third-party distributions").**
+* **A1 documented residual.** A `--target` distribution whose `RECORD` lists `mod.py` and
+  `helper.py` with matching hashes; `helper.py` is hand-edited between processes; the node
+  reaches only `mod.py`. Expected: `cached` (stale), exactly as "Still not covered" says. The
+  same edit when the node reaches `helper` itself: re-run.
+* **A2 path tricks.** `RECORD` entries `pkg/./mod.py` and `pkg/sub/../mod.py` naming the real
+  file with its real hash: installed (same file, acceptable). An entry with `..` that leaves
+  the distribution's base: never makes the file installed. A case-changed entry on APFS
+  (case-insensitive): project code. A symlinked package directory (a `flit install
+  --symlink`-style development install) whose `RECORD` lists the files with their hashes at
+  install time: graph.md calls development installs project code, so editing a sibling
+  module of the linked tree must re-run. `.pyc` vs `.py`: a sourceless module listed by its
+  `.pyc` with a matching hash is installed; an edited `.pyc` (hash mismatch) is project code.
+* **A3 two distributions claiming the same files.** Both `RECORD`s list `mod.py` and
+  `helper.py`; one distribution is upgraded (its `helper.py` and `RECORD` change, the other's
+  `RECORD` is left stale, as pip does when two distributions overlap). graph.md: "upgrading
+  an installed package that a node reaches re-runs it". Expected: re-run.
+* **A4 namespace package split** across a `RECORD`-installed portion and a project portion:
+  the project portion is hashed by content (edit re-runs); the installed portion by origin.
+* **A5 `.pth`-injected path** whose directory holds a stale `*.dist-info` with `RECORD`:
+  follows the same rules as A1/A2 (no new hole).
+* **A6 `__file__` spoofing.** A project module whose `__file__` is set to an installed file
+  with a matching hash. Expected: project code. If it is keyed as installed, it is judged as
+  deliberate in-process misreporting (observation), unless a common tool does it.
+
+**B: R5-2, compiled code keyed by the defining binary (graph.md "Compiled code").**
+Each case is a project extension rebuilt (value 1.0 → 2.0) between two processes sharing a
+`ResultStore`. Expected: `executed 1.0`, `executed 2.0`, or uncacheable (always executed).
+`cached` is a defect.
+* **B1 lying `__module__`:** (a) a heap type whose `PyType_FromSpec` name has no dot, so
+  `__module__` reads `builtins` (PyO3's default when `#[pyclass(module=...)]` is omitted);
+  (b) the same for a static type; (c) a heap type whose `__module__` is reassigned to a
+  stdlib module at run time.
+* **B2** a type defined in binary A and re-exported from binary B; A rebuilt.
+* **B3** `np.frompyfunc` ufunc: uncacheable, exactly one `CacheWarning` per process, never
+  `cached`, also across processes.
+* **B4** ctypes function from a project shared library, and a cffi ABI-mode function;
+  library rebuilt. numba: run if installed, otherwise reported as not installed.
+* **B5** a C function bound as a method (`types.MethodType`, class attribute) and
+  `functools.partial` of a C function and of `np.add`.
+* **B6 surfacing.** The uncacheable reason is visible without Python warnings: in
+  `ResultRecord.uncacheable`, in `status()` (`StaleReason(kind="uncacheable")`), and on
+  `origin/feat/service` in what the API returns. Absent from the API: a defect of #31 (not
+  #18), reported as such.
+* **B7 cost.** `np.add` identity re-measured in fresh processes (min of N; the host is
+  loaded, so only ranges are reported). The per-process digest cache: count, over many
+  same-size in-place rewrites on APFS, how often `(inode, device, size, mtime_ns,
+  ctime_ns)` is unchanged (expected 0). Quantify the notebook scenario: extension imported,
+  rebuilt on disk, then first used in a key. Expected per graph.md ("edited between its
+  import and its first use"): the new digest is keyed with the old code, so the next process
+  is served the old code's result. This is documented; the report states how easy it is.
+
+**C: R5-3a, output order.** Fresh run, consumer, cache hit, restart in a new process and
+`result()` give bit-identical outputs (`exact_json` text, `type()` at every level, sums by
+`float.hex`) for nested dicts, `OrderedDict` fields and a dict-subclass field, or the node
+fails at the boundary. The integrity hash covers the exact text: a stored file with keys
+reordered, a zero's sign flipped, or a non-finite token inserted, without re-hashing,
+raises `CorruptResultError`.
+
+**D: R5-4, key binding.** A record moved to another key's file with the envelope key edited
+is rejected on every path: `ResultStore.get`, `get_failure`, engine `run`, `result`,
+`status`, with `MemoryStore` and `ResultStore`. #18 has no bulk export, import or migration
+of `results/` (to be confirmed by search). On `origin/feat/service` every read of the store
+goes through `ResultStore.get`/`get_failure` with the key asked for (read only, not merged).
+
+**E: R5-3b.** `-0.0` is restored on every path. `ZoneInfo`, `timezone.utc` and fixed-offset
+`timezone` datetimes fail with `OutputRoundTripError` on the thread and process executors,
+leave no file under `results/<kk>/`, and are reported as failed by `status()` (and by the
+service's status on `origin/feat/service`, read from its code).
+
+**F: R5-5.** Distinct keys for `set`/`frozenset`, `dict`/`mappingproxy`, `nan`/`-nan` (class
+attribute, inside containers, as a code constant source, in a float subclass). NaN payload:
+a node whose *finite* output depends on a NaN payload (read with `struct`) shares a key with
+the other payload. If so, judged on soundness: graph.md's reason ("only `struct` can observe
+a payload") does not by itself make it unreachable.
+
+**G: R5-6.** Frozen models and `PrivateAttr(default_factory)` producers are executed, then
+cached, and restored identical (`repr`, private state), with validators run exactly once, for:
+private attributes derived from other private attributes; a `model_post_init` with a side
+effect (counted: once per instance built, documented); nested frozen models; a
+discriminated union of frozen models with private state.
+
+**H: removed tests.** Each of the 7 removed evidence tests (in `git diff 7f84d08..8d9a1f4`)
+asserted only the defect's behaviour, and a passing positive test covers the same route.
+
+**I: key schema `/6`.** A `/5` record is never served: neither under its own key nor copied
+to the `/6` key's file.
+
+**J: "Still not covered".** Every hole found above that is not on the list, or a listed item
+that is wrongly described, is a docs defect.
