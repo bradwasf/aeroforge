@@ -6,7 +6,9 @@ Archives ``BASE_DIR/NAME`` as ``NAME/...`` with:
 - entries sorted by path;
 - mtime = ``SOURCE_DATE_EPOCH`` (default 0);
 - uid/gid 0 and empty owner names;
-- modes normalised to 0755 for directories and executables, 0644 otherwise;
+- modes 0755 for directories and 0644 for every file. The filesystem's executable bit is not
+  portable (a Docker Desktop bind mount reports every file executable), and the README runs
+  the scripts with `bash`;
 - GNU format, no compression.
 
 The same input tree therefore always gives the same bytes, whatever the checkout's file
@@ -43,7 +45,7 @@ def build(out: Path, base: Path, name: str, mtime: int) -> None:
                 tar.addfile(info)
             else:
                 info.size = p.stat().st_size
-                info.mode = 0o755 if os.access(p, os.X_OK) else 0o644
+                info.mode = 0o644
                 with p.open("rb") as fh:
                     tar.addfile(info, fh)
     os.replace(tmp, out)

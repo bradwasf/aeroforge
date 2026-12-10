@@ -272,7 +272,9 @@ def test_source_tar_is_bit_reproducible(tmp_path):
                                          "pkg-1-source/b/x.txt", "pkg-1-source/run.sh"]
     assert {(m.uid, m.gid, m.uname, m.gname, m.mtime) for m in members} == {
         (0, 0, "", "", 1765324800)}
-    assert {m.name: m.mode for m in members}["pkg-1-source/run.sh"] == 0o755
+    # File modes are fixed (0644), not copied: the executable bit differs between hosts (a Docker
+    # Desktop bind mount reports every file executable; first seen as a macOS/Linux tar mismatch).
+    assert {m.name: m.mode for m in members}["pkg-1-source/run.sh"] == 0o644
 
 
 # ----------------------------------------------------------------------------- build records
