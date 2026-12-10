@@ -184,7 +184,10 @@ f64 recurrence accumulates rounding ≈ n·ε: the independent verification meas
 relative weight error at n = 500 (defect D7). With double-double the weights agree with a
 40-digit reference to within 0.028 of the verification tolerance
 `1e-14 + 2e-15·2|x|/(1−x²)` for every n ≤ 1000. The nodes are the nearest double obtained by
-f64 Newton steps on the accurate `P_n`.
+f64 Newton steps on the accurate `P_n`. The weights are evaluated at that rounded node, so they
+are not correctly rounded next to ±1: a node error δ ≤ ½ ulp changes the weight by the relative
+amount `2|x|δ/(1−x²)`, measured up to 1.65e-11 (1.45e5 ulp) at n = 1000 (open defect D10; a
+first-order correction removes it, see the verification report).
 
 ### 4.2 Adaptive Gauss–Kronrod 7/15
 The constants are copied from QUADPACK `qk15.f` [QUADPACK-QK15] (16 significant digits) and

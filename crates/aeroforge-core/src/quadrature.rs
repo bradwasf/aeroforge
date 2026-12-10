@@ -107,9 +107,12 @@ impl GaussLegendre {
     /// Nodes are the roots of `P_n`, found by Newton's method from the initial guess
     /// `x_i = cos(π(i − ¼)/(n + ½))`, using `P_n'(x) = n(x P_n − P_{n−1})/(x² − 1)`.
     /// Weights `w_i = 2 / ((1 − x_i²) P_n'(x_i)²)`. Nodes are returned in increasing order.
-    /// `P_n`, `P_{n−1}` and the weight expression are evaluated in double-double arithmetic,
-    /// so the weights are correctly rounded to within a few ulp for every supported n
-    /// (plain f64 recurrence error grows ≈ n·ε: 3.2e-14 relative at n = 500).
+    /// `P_n`, `P_{n−1}` and the weight expression are evaluated in double-double arithmetic
+    /// (plain f64 recurrence error grows ≈ n·ε: 3.2e-14 relative at n = 500), so the nodes are
+    /// correctly rounded and each weight is within ½ ulp of the weight formula evaluated at
+    /// the rounded node. Relative to the exact weight, the node rounding δ (≤ ½ ulp) adds
+    /// `2|x|δ/(1 − x²)`, which matters only next to ±1 for large n (measured max 1.65e-11
+    /// relative at n = 1000; open defect D10, validation/reports/core-verification.md).
     ///
     /// Errors: `InvalidInput` if `n` is out of range; `NoConvergence` if Newton fails.
     pub fn new(n: usize) -> Result<Self> {

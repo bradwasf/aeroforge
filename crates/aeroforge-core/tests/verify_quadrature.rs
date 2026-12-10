@@ -63,6 +63,39 @@ fn v_quad_gauss_legendre_vs_40_digit_reference() {
 }
 
 #[test]
+#[ignore = "defect D10 (minor, accuracy): GL weights are evaluated at the rounded f64 node, so near ±1 they inherit the node rounding amplified by 2|x|/(1−x²): up to 1.65e-11 relative (1.45e5 ulp) at n = 1000 (see validation/reports/core-verification.md, re-check of #24)"]
+fn v_quad_gauss_legendre_weights_correctly_rounded() {
+    // Re-check of #24. The D7 fix documents weights "correctly rounded to within a few ulp".
+    // Reference: the same 40-digit weights as above (tests/data). Tolerance (set before
+    // running): relative ≤ 2ε, i.e. ½ ulp for a correctly rounded result plus ½ ulp for parsing
+    // the 40-digit reference to f64, doubled (ulp(w)/w ≤ ε). No node-conditioning allowance:
+    // the target is the exact weight w* at the exact root, not w at the rounded node. Achievable:
+    // the first-order correction w* ≈ w(x)·(1 + 2x·δ/(1−x²)), δ = P_n(x)/P_n′(x), measured
+    // ≤ 0.50 ulp for n ∈ {2, 5, 20, 100, 500, 1000} against a 50-digit mpmath oracle.
+    let gl = reference()["gauss_legendre"].as_object().unwrap();
+    let mut worst = (0usize, 0.0_f64);
+    for (n_str, v) in gl {
+        let n: usize = n_str.parse().unwrap();
+        let rw = nums(&v["w"]); // positive half descending (+0 if odd)
+        let rule = GaussLegendre::new(n).unwrap();
+        let w = rule.weights();
+        for (k, &wr) in rw.iter().enumerate() {
+            for wi in [w[n - 1 - k], w[k]] {
+                let rel = (wi - wr).abs() / wr;
+                if rel > worst.1 {
+                    worst = (n, rel);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[verify] quadrature GL max rel weight error vs exact = {:e} (n = {})",
+        worst.1, worst.0
+    );
+    assert!(worst.1 <= 2.0 * EPS, "n={}: rel {:e}", worst.0, worst.1);
+}
+
+#[test]
 fn v_quad_gauss_legendre_integrates_exp_to_rounding() {
     // Functional check for every reference n ≥ 8 (rule error < 1e-16 for e^x then):
     // ∫_{−1}^{1} eˣ dx = e − 1/e. Summation rounding bound n·ε relative (all terms positive).
