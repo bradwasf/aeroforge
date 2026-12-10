@@ -1131,3 +1131,304 @@ web.md, and the SDK headers (`MacOSX.sdk/usr/include/sys/acl.h`, `membership.h`)
 | F10 | O5–O7 dry run | **PASS:** read-only; `code_writers` resolves `code_dir`; a missing path below a symlinked ancestor is judged by its target; an existing tree is walked and agrees with `pin_ui_dir(full_tree=True)` on a set of differential trees. **Expected Info:** unreachable code after the final `return problems` in `dry_run_ui_dir` (dead leftover). **Expected Info:** a dangling symlink as the last existing component is skipped by `exists()`, so the dry run judges its parent and can say `[]` for a location the server would then refuse (false negative; the server's own check still refuses). |
 | F11 | Retargets | Six tests carry "retarget (implementer, web-verification.md §11)" (the brief says five; §11.2 lists six). Expect all legitimate: the directory-ACL test is stronger (403, then 200 after `chmod -N`); the RW10 fact asserts the opposite of the defect and is non-vacuous only if `events`/`events_after` are present (I will check); the RW11 docs fact records the new sentence; O5/O6/O7 facts assert the fixed behaviour with unchanged setup. The 5 strict-xfail removals change no test body (to be checked by AST comparison, not only by reading the diff). |
 | F12 | e2e, gate | e2e as in §11.4: 26 passed, 1 failed (`workflow.spec.ts`, C22), 1 skipped (B7 `dev`). Gate: `bash scripts/check.sh` passes apart from my strict xfails. |
+
+### 12.2 Results
+
+New tests (commit `e58000c`):
+
+| File | Tests | What |
+|---|---|---|
+| `tests/verify_web_r5_acl.py` | 32 passed, 1 skipped (opt-in) | RW9: SDK constants, a 64-bit kernel sweep, unknown UUIDs, `acl_free` accounting with fault injection, memory growth, real `chmod +a` attacks, a real unreadable ACL, an ACL toggled during requests, Linux parser on kernel-stored bytes, and an opt-in container run (`AEROFORGE_VERIFY_DOCKER=1`, passes) |
+| `tests/verify_web_r5_store.py` | 27 passed, 6 xfailed (RW12 ×3, RW13, RW14, RW15) | RW10: every byte offset, forged/invalid lines, padding, >64 KiB, quarantine names, symlink/FIFO, processes with and without `flock` |
+| `tests/verify_web_r5_live.py` | 1 passed, 1 opt-in (passes with `AEROFORGE_VERIFY_BROWSER=1`) | RW10 surfacing on a live server (port 47880–47899, checked free) and in Chromium |
+| `tests/verify_web_r5_reports.py` | 19 passed, 1 xfailed (RW16) | RW11 docs, O4 crash points, concurrent regeneration, report path confinement |
+| `tests/verify_web_r5_dryrun.py` | 83 passed | O5–O7: 80 random trees, dry run vs `pin_ui_dir(full_tree=True)`; symlinks |
+
+All 7 strict xfails were run with `--runxfail`: each fails on its stated assertion
+(`ValueError: canonical JSON cannot contain NaN or infinity` ×2, `RecursionError`, the padded log
+gaining `log.head`, the outside file truncated plus a JSON line appended, `log_head_recovered`
+written by the reader, and the SECURITY.md sentence).
+
+**macOS facts (real ACLs, macOS 27.2.1, APFS):**
+- **Kernel sweep.** The kernel accepts exactly bits 1–13 and 20. A grant to `everyone` makes
+  `everyone` a writer if and only if the bit is in {2, 4, 5, 6, 8, 10, 12, 13}, which is
+  `DARWIN_WRITE_BITS`. The constants equal the SDK's `sys/acl.h` and `membership.h`, parsed in
+  the test.
+- **Unknown UUID.** `mbr_uuid_to_id` returns `ENOENT` and leaves its out-parameters untouched,
+  despite the header's "a UID will always be returned". Because `uitree` zero-initialises them,
+  ignoring the return code would read the principal as uid 0 (root). It does check the code, and
+  the entry is refused as "an unresolved principal" (mutation M2 is caught).
+- **Synthesised principals.** Synthesised root and my uid are accepted, and uid 4242 is refused.
+- **Allocation accounting.** `acl_free` is called once per ACL and once per qualifier on every
+  path, including injected failures of `acl_get_tag_type`, `acl_get_permset_mask_np`,
+  `acl_get_qualifier` and `mbr_uuid_to_id`.
+- **Memory.** 10 000 reads of a 3-entry ACL: RSS growth stays under the 8 MiB bound (dropping
+  `acl_free` breaks it: M1).
+- **Groups I belong to.** `staff` (gid 20) and `admin` (gid 80) are refused. Each is accepted
+  only once the code directory is made group-writable by that group, which puts the group in
+  `code_writers`.
+- **Named users and `everyone`.** `user:nobody` is refused; my user and root are accepted. On
+  the default checkout, `everyone allow writeattr` on `index.html` is refused at start-up, and
+  `everyone allow chown` added after start-up gives 403.
+- **Deny and read-only entries.** These are ignored. An `allow` placed after a `deny` still
+  counts, which is conservative.
+- **Inheritance.** An `only_inherit` entry on the tree is counted, although it grants nothing on
+  the directory itself (conservative). A file that inherits `allow write` in a rebuild gets 403.
+- **Ancestors.** `add_file`, `add_subdirectory`, `delete_child` and `delete` for `staff` on an
+  ancestor are refused, with or without the sticky bit.
+- **A real unreadable ACL.** `everyone deny readsecurity` also denies the owner. On this macOS
+  it makes `lstat`/`stat` fail with EACCES too, not only `acl_get_link_np`. Start-up says
+  "cannot be checked". Per request, Starlette's own `stat` answers **401** before
+  `PinnedUiDir.check` runs (EACCES injected into the ACL read alone gives 503). It is never
+  served. In `code_writers` the component is skipped, which narrows the set.
+- **Race.** With `everyone allow write` toggled during 300 requests, the answers are only 200
+  and 403, never a 500.
+
+**Linux facts (real kernel ACLs, `python:3.13-slim`, overlayfs; container tmpfs has no ACL
+support, EOPNOTSUPP → treated as no ACL):**
+- **Named user or group with `w`.** The kernel let uid 2000 / gid 3000 write, and full-tree
+  start-up refused the file. The mask shows in the group bits, so the refusal comes from the
+  mode check.
+- **Named user `rw` under mask `r--`.** The kernel refused the write, and start-up accepted the
+  file.
+- **"Hide" case.** The owning group is a code writer (mode 0664 shows only that group) and a
+  named uid 2000 has `rw`. The kernel let uid 2000 write. The mode writers are
+  {uid 1000, gid 3000}, so the mode check alone would accept the file. The ACL parse refuses it:
+  "has an access control list that lets uid 2000 write it", at start-up and with 403 per request.
+  **This is the case RW9's Linux half exists for, and it works.**
+- **Ancestors.** A named grant on an ancestor is refused, and on a sticky ancestor too (by the
+  ACL check, since there is no sticky exemption).
+- **Default ACL on the tree.** It passes start-up and the dry run (`[]`). A file the rebuild
+  creates inherits `user:2000:rwx` (mask `rw-`), the kernel lets uid 2000 write it, and the
+  server answers **403** (O9).
+- **ACL added after start-up.** It gives 403. After `removexattr` the mode stays 0664 (the mask
+  remains in the group bits), so the answer stays 403 until `chmod 644`; then it is served.
+- **Parser.** It agrees with the kernel's stored bytes. Five blobs are captured in the unit test.
+
+**RW10 facts:**
+- **Crash at every byte offset** of an append, for a small record (every k) and a record over
+  64 KiB (k around 0, 64 KiB and the end): k = 0 is untouched; 0 < k < len quarantines exactly
+  the written bytes; k = len advances. The original records are intact and the chain verifies,
+  also after a later event.
+- **A stop inside the repair's own event append** is quarantined at the next open.
+- **Never advanced over**, left byte-for-byte and reported:
+  - a valid JSON line with a wrong `prev`;
+  - duplicate keys, spaces or trailing whitespace;
+  - a numeric `ts` or `event`;
+  - an array;
+  - a lone surrogate;
+  - a 5000-digit integer;
+  - a BOM;
+  - `\r`.
+- **RW12, RW13 and RW14**: see §12.4.
+- **Concurrency:**
+  - **Processes with `flock`.** 4 writer processes × 60 events and 4 reader processes (45 263
+    opens): no spurious repair, all 240 events present, and the final chain verifies. The
+    readers saw `log_integrity` "broken" transiently in **131 of 45 263** checks (0.29 %; O10).
+  - **A reader during an append.** A reader process opening the project while another process
+    is between its append and its head update waits (with `flock`). Without a cross-process lock
+    it writes a spurious repair (RW15).
+- **Large records.** A previous record of 300 KB and a torn tail of 200 KB are handled.
+- **Quarantine names.** The same torn bytes twice give one file. A planted symlink at the
+  quarantine name is replaced, not followed (the target is unchanged). A planted *directory*
+  there makes `open` log "recovery skipped", and every later append raises (O12).
+- **Surfacing (live server).** At start-up stderr has `WARNING: project 'tampered': event log
+  integrity check failed: log.jsonl line 2: broken hash chain`. There is no warning for the
+  healthy project, nor for the crashed one, whose stale head is repaired at start-up
+  (`report_generated`, `log_head_recovered`). `/api/projects` and `/api/projects/tampered` carry
+  `log_integrity: "broken"` and `log_problem`. The crafted project is listed with `error`, and
+  its warning line reaches the terminal with raw `ESC ]0;…BEL` and `ESC [2J` (O15). In Chromium
+  the Explorer shows the `log` tag (`data-testid=log-broken-tampered`), titled with the problem,
+  only on that project.
+
+**RW11 and O4:**
+- **RW11.** The three documents agree that jobs die with the process. A toy-graph run killed
+  after its first node finished leaves that node's result in the `ResultStore`, so SECURITY.md's
+  "its results are not stored" is not accurate (RW16, Info).
+- **O4, single writer.** A regeneration stopped at each step (unlink html, unlink md, evidence,
+  md, html) is never listed as a complete mixed set. When stopped, it is either the old complete
+  set or `complete: false` with `missing` ⊆ {report.md, report.html}, and those files answer 404
+  "incomplete". There are no plots without an analyses plugin (C22), so the plot step was not
+  exercised.
+- **O4, two concurrent regenerations.** A is paused before `report.md` while B regenerates; then
+  A finishes. The report is listed `complete: true` with evidence from B and md/html from A
+  (O13).
+- **Listing.** `missing` echoes evidence-supplied paths tested with `is_file()` (an outside file
+  and `/etc/hosts` are not listed, a non-existent path is), and a non-dict `plots` entry makes
+  the listing raise `TypeError` (O14).
+- **Reading.** `read_file` stayed confined for `../`, absolute paths, encoded and doubled
+  slashes, `x.svg/../..`, and a symlinked plot; `../<id>` is refused by `validate_id`.
+
+**O5–O7:**
+- **Differential check.** On 80 random trees (21 accepted; 59 refused, for mode 56, special
+  files 17, ACLs 13 and symlinks 14 problems), the dry run is `[]` exactly when the full-tree pin
+  accepts. Its first problem starts with the pin's error, and nothing on disk changes.
+- **Symlinks.** A missing path under a symlinked ancestor is judged by the real path, and a
+  symlinked `code_dir` equals the real one.
+- **Dangling symlink.** A dangling symlink at the install location gives `[]`, while the pin
+  after installing through it refuses the world-writable target's parent (O16).
+- **Dead code.** `dry_run_ui_dir` has dead statements after its final `return` (O8).
+
+**Mutation checks.** Each mutation was applied alone to the implementation and reverted with
+`git checkout`; afterwards `git diff --quiet -- python` was clean. All 14 were caught:
+
+| Mutation | Caught by |
+|---|---|
+| M1 `acl_free(acl)` dropped | 6 (accounting, memory) |
+| M2 `mbr_uuid_to_id` return code ignored | 2 (unknown UUID → root) |
+| M3 writeattr bit dropped | 3 (SDK, sweep, default checkout) |
+| M4 deny entries counted | 1 |
+| M5 Linux mask ignored | 1 (kernel blobs) |
+| M6 no ACL check in `_check` | 14 (incl. the retargeted r4 directory-ACL test) |
+| M7 unreadable ACL treated as none | 5 |
+| M8 `_is_record` without the canonical check | 6 |
+| M9 no recovery on open | 19 (incl. the retargeted r4 RW10 fact and the live test) |
+| M10 open repairs without taking the lock | 2 (concurrency) |
+| M11 O4 old documents not removed | 2 |
+| M12 O5 `code_dir` not resolved | 1 (r4 retarget; on macOS symlinks are 0755, so mine cannot see it) |
+| M13 O6 prefix not resolved | 2 |
+| M14 O7 tree not walked | 46 |
+
+**e2e:** `AEROFORGE_E2E_API_PORT=47890 AEROFORGE_E2E_UI_PORT=47891 npm run e2e`, both ports
+checked free first: **26 passed, 1 failed, 1 skipped** (1.7 min). The failure is
+`workflow.spec.ts:37`, C22 (no analyses plugin), as in every round. The skip is B7 in `dev`, by
+design.
+
+### 12.3 Pass/fail against the expectations
+
+| # | Verdict | Evidence / deviation from §12.1 |
+|---|---|---|
+| F1 bindings | **PASS** | Signatures, constants and bits equal the SDK. `acl_free` is called on every path. No memory growth. *Deviation:* the "unresolved principal" branch is live on this macOS (ENOENT), not dead as the header suggested. Info stands: `acl_get_entry` -1 ends the scan without checking errno (by reading; not reachable). |
+| F2 macOS attacks | **PASS** | All attacks refused, or accepted only for code writers. *Deviation:* a real unreadable ACL exists (`deny readsecurity`); it also breaks `stat`, so the per-request answer is 401 from Starlette, not 503 (fail closed either way, O17). |
+| F3 Linux | **PASS**; O9 Info as expected | The "hide" case is the decisive one and is refused. Default ACLs are not read (O9). `EINVAL` → "no ACL" (read, not exercised; O18). |
+| F4 repair rules | **PASS for the two repairs; 3 new defects** | Every byte offset is correct. (a) confirmed → **RW12**. (b) by design, Info. (c) confirmed → **RW14**. (d) FIFO confirmed → O11. *Not expected:* **RW13** (blank padding). |
+| F5 concurrency | **PASS with `flock`**; **RW15** without; O10 Info | 0.29 % transient "broken" in the summaries. |
+| F6 sizes, quarantine | **PASS**; O12 Info | |
+| F7 surfacing | **PASS**; O15 Info | Live and in a browser. |
+| F8 RW11 docs | **PASS**; **RW16** Info | |
+| F9 O4 | **PASS** single-writer; O13, O14 Info | |
+| F10 O5–O7 | **PASS**; O8, O16 Info | |
+| F11 retargets | **All legitimate** | §12.5. |
+| F12 e2e / gate | e2e **PASS** (26/1/1); gate §12.6 | |
+
+### 12.4 Defects (this round)
+
+No Critical, High or Medium defect is open in #28 at 876f21e. RW9, RW10 (the crash states) and
+RW11 are fixed. RW12 to RW15 arise because `Project.open` now reads and writes the log: they are
+new in 876f21e, and they are hardening gaps in the repair rather than regressions of the fix.
+
+| ID | Sev. | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|
+| RW12 | **Low** | `project/store.py` `_is_record` (and `verify_log`) | `json.loads` is guarded only for `ValueError`, and `canonical_json(rec)` (`allow_nan=False`) runs outside the `try`. A last line chained onto the head that holds `NaN`/`Infinity`, or is nested deeply enough for `RecursionError`, makes `Project.open` raise. The project then cannot be opened at all: it is listed with `error`, every route fails, and the start-up warning shows the exception. It should instead be reported `log_integrity: broken`. It needs write access to the project folder, or a crafted folder. **Fix:** catch `(ValueError, RecursionError)` around both, treat any failure as "not a record", and catch `RecursionError` in `verify_log` too. | `verify_web_r5_store.py::test_f4_rw12_a_malformed_last_line_is_reported_not_fatal` [NaN, Infinity, deeply-nested] |
+| RW13 | **Low** | `store.py` `_log_tail`/`_log_repair` | Blank lines in the 64 KiB window are dropped, and `before` defaults to zeros when only one non-blank line remains. With the head missing, a log padded with ≥ 64 KiB of blank lines and a first-record-shaped last line is "advanced over": `log.head` is written and an event appended. The state is not "exactly one record behind", so the rule "anything else is reported, never altered" is broken. The log stays reported. **Fix:** keep growing the window until 2 *non-blank* complete lines or the start of the file. | `::test_f4_rw13_a_padded_log_with_a_missing_head_is_not_altered` |
+| RW14 | **Low** | `store.py` `_recover_log` (`open(…, "r+b")` + `truncate`; `append_line`) | The repair follows a symlinked `log.jsonl`. If a crafted project folder's `log.jsonl` points to a user file and `log.head` holds the SHA-256 of that file's last complete line (the file not ending in a newline), then merely *listing* projects, as `aeroforge-server` does at start-up, truncates that file and appends a JSON event to it. The cut bytes are copied into the project. Before 876f21e, opening never wrote. Explicit event appends already followed the symlink (pre-existing). **Fix:** open the log with `O_NOFOLLOW` and refuse anything but a regular file in both the repair and `append_line` (report it as broken). | `::test_f4_rw14_opening_a_project_never_writes_outside_it` |
+| RW15 | **Low** (Windows; NFS) | `store.py` `_recover_log_if_needed`; `fsutil.ProjectLock` | Without a cross-process lock (`fcntl` is None on Windows; `flock` is ignored on some NFS), a process that only opens or lists a project while another process is between its append and its head update "recovers" the live record. It writes a spurious `log_head_recovered`, and the writer's head update then lands behind it, so the log reads broken until the next open. A torn read could quarantine part of a live record. Before 876f21e a read-only open never wrote, so this is new exposure for the desktop server plus CLI/MCP processes on Windows. Simulated on macOS with `fsutil.fcntl = None`. **Fix:** on platforms without `fcntl`, do not repair on open (report only), or add a Windows lock (`msvcrt.locking`/`LockFileEx`). | `::test_f5_rw15_without_flock_a_reader_process_never_repairs_a_live_append` |
+| RW16 | Info (docs) | `SECURITY.md` | "an in-flight job is abandoned, its results are not stored": the engine stores each node's result as it finishes, so the finished part of an abandoned run is stored and reused. **Fix:** "results of nodes that had not finished are not stored". | `verify_web_r5_reports.py::test_f8_rw16_security_md_says_what_an_abandoned_job_leaves` |
+
+Observations (recorded facts, no xfail):
+- **By design (F4 b):** a canonical record chained onto the head is advanced over (the chain is
+  an unkeyed SHA-256; the repair is logged).
+- **O8:** dead code after `return problems` in `dry_run_ui_dir` (`uitree.py`, end of the
+  function).
+- **O9:** Linux default ACLs are not read. Start-up and the dry run pass, and the rebuilt files
+  get 403 (fails closed; availability only).
+- **O10:** `log_integrity` runs `verify_log` without the lock, so it is transiently "broken"
+  during appends (0.29 % of checks under load). A start-up warning can fire spuriously if
+  another process writes during start-up.
+- **O11:** a FIFO at `log.jsonl` blocks `Project.open`, the listing and start-up (crafted folder
+  or same user).
+- **O12:** a directory at the quarantine name blocks every later write to that project.
+- **O13:** concurrent regenerations of one report are not serialised and can end `complete:
+  true` but mixed. For one revision only the volatile part differs, unless results changed in
+  between.
+- **O14:** `missing` probes evidence-supplied paths (an existence oracle for whoever can write
+  `evidence.json`), and a malformed `plots` entry breaks the whole listing (as a missing key did
+  before).
+- **O15:** the start-up warning prints problem text from project files without escaping control
+  characters (terminal escape injection from a crafted `project.json`).
+- **O16:** `dry_run_ui_dir` skips a dangling symlink at the install path (a false negative; the
+  server still refuses).
+- **O17:** with `deny readsecurity`, `stat` fails and Starlette answers 401 rather than the
+  documented 503. It is never served.
+- **O18:** Linux `getxattr` `EINVAL` is treated as "no ACL". `acl_get_entry` errors end the scan
+  silently (both found by reading).
+
+### 12.5 Review of the §11.2 test changes (`git diff 305a87b 876f21e -- tests/`)
+
+Only `verify_web_r4_{unit,store,codewriters}.py` changed, plus the new
+`test_server_web_r4_fixes.py`. An AST comparison of every function between the two commits
+shows the following.
+
+| Change | Verdict |
+|---|---|
+| 5 strict-xfail markers removed (RW9 ×3, RW10, RW11) | **Legitimate:** the bodies are AST-identical and only the decorator changed. They pass. |
+| `test_e5_directory_acls_alone_only_deny_service`: 200 → 403, then `chmod -N` → 200 | **Legitimate and stronger** (mutation M6 → fails). |
+| `test_e4_fact_the_broken_chain_is_permanent_and_invisible_to_the_service` | **Legitimate, not vacuous:** the child sets either `events` or `log_error` (and either `events_after` or `log_error_after`), or exits non-zero, which fails `_reopen`. So "no `log_error`" means the log verified. Mutation M9 → fails. The name and docstring are now stale (cosmetic). |
+| `test_e4_docs_say_whether_in_flight_jobs_survive_shutdown` | **Legitimate:** it records the new sentence; the api.md and service.md assertions are unchanged. The docstring is stale (cosmetic). |
+| O5, O6, O7 facts (`verify_web_r4_codewriters.py`) | **Legitimate:** the setup is unchanged and they assert the fixed behaviour. Each is caught by its mutation (M12, M13, M14). |
+
+The brief counted five retargets; there are **six** marked "retarget (implementer,
+web-verification.md §11)", and §11.2 lists all six.
+
+### 12.6 Gate
+
+I ran `bash scripts/check.sh` (full) with `web/dist` built, at `e58000c` (876f21e plus my
+tests; only this report changed afterwards). It ran in the background and I waited for it to
+finish: **All checks passed, exit 0.**
+
+It covered:
+- cargo fmt, clippy and test;
+- `uv sync` and ruff;
+- web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**);
+- pytest: **1737 passed, 2 skipped, 7 xfailed** in 206.74 s. That is §11.4's 1575, plus my 162
+  passing tests. The 2 skips are my opt-in container and browser tests, both run and passed
+  separately (§12.2). The 7 xfails are my strict xfails: RW12 ×3, RW13, RW14, RW15 and RW16;
+- cargo-deny, Python licences, notices and pip-audit ("No known vulnerabilities found");
+- API types, npm licences and the web build.
+
+### 12.7 Merge recommendation
+
+**Merge #31, then #28 back to back, right after #18, with 876f21e included in #28.**
+- No Critical, High or Medium defect is open.
+- **RW9 is fixed and verified** on real ACLs on both platforms:
+  - macOS: a kernel bit sweep, named and unknown principals, groups, inheritance, ancestors, an
+    unreadable ACL and a race;
+  - Linux: real kernel xattrs, including the "named user hidden behind a trusted group" case
+    that the mode bits cannot see.
+- **RW10's two crash states are repaired correctly at every byte offset** and surfaced at
+  start-up, in the API and in the UI.
+- **RW11 is fixed**, and O4–O7 are fixed: the dry run agrees with the full-tree pin on 80 random
+  trees.
+- **RW12 to RW15 (Low) need no merge block.** They come from the new "open repairs the log"
+  behaviour and need a crafted or same-user project folder, or a second process on Windows.
+  Fix them in a follow-up before projects are shared between users, or before the Windows
+  desktop app runs alongside CLI/MCP processes. RW14 (`O_NOFOLLOW`, regular files only) and
+  RW12 (catch the decode errors) are small, and could land with #28 if convenient.
+- RW16 is a one-line documentation fix.
+- The order constraint from §6.6 stands: #31 without #28 leaves the IDE unable to sign in.
+
+### 12.8 Process hygiene
+
+- **What I started:**
+  - `aeroforge-server` subprocesses on 47880–47899 (my live tests; checked free by binding;
+    stopped with SIGTERM in a `finally`);
+  - Playwright's API and Vite for e2e on 47890/47891 (checked free with `lsof` first);
+  - the gate's own suites;
+  - throw-away `python:3.13-slim` containers (`--rm --network none`, names `af-r5-*`).
+- **Afterwards:**
+  - `lsof -iTCP:47880-47899 -sTCP:LISTEN` was empty;
+  - no `vite` process was left;
+  - `docker ps -a` shows no `af-r5-*` container.
+  - One `aeroforge.server` on 47610 belongs to another session; I did not touch it. 47610 and
+    47611 were never bound by me.
+- **Environment:**
+  - a fresh `uv sync --locked --all-extras --all-groups`, `npm ci` and `npm run build` in this
+    worktree; nothing was copied;
+  - no sudo, no global configuration, and no other container or image touched;
+  - ACLs were set only inside pytest's `tmp_path` and my scratch directory, and stripped
+    afterwards (an autouse fixture, and `chmod -R -N` for scratch).
+- **Implementation unchanged.** Mutations were applied one at a time and reverted with
+  `git checkout`; `git diff --quiet -- python` was clean afterwards.
+- **What changed:** this report, five new `tests/verify_web_r5_*.py` files and the container
+  script `tests/verify_web_r5_linux_acl.txt`. `AGENTS.md` and the other local-state files were
+  not modified.
