@@ -166,6 +166,14 @@ def test_margins_discrete_integrator_loop():
 @pytest.mark.parametrize("L", [ct.tf([2.0], [1, 1, 0]), ct.tf([4.0], [1, 3, 3, 1]),
                                ct.tf([3.0, 3.0], [1, 4, 2, 0])])
 def test_margins_agree_with_python_control_stability_margins(L):
+    """Cross-check against a KNOWN-FAULTY reference.
+
+    python-control 0.10.2 ``stability_margins`` returns spurious crossovers on lightly
+    damped high-order discrete loops (docs/modules/control.md, reproducer in
+    tests/test_control_margins_robust.py). It is used here only on low-order, well
+    conditioned continuous loops where its polynomial roots are accurate; AeroForge never
+    uses it for reported margins.
+    """
     m = lti.loop_margins(L)
     gm, pm, _, wpc, wgc, _ = ct.stability_margins(L)
     # Both locate the same crossings; python-control's polynomial roots are accurate on

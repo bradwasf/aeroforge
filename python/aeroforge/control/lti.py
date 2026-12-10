@@ -13,13 +13,14 @@ rad/s. Phase margins are reported in degrees (an I/O boundary, suffixed ``_deg``
 
 from __future__ import annotations
 
-import warnings
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import control as ct
 import numpy as np
-import scipy.optimize as sopt
+
+from aeroforge.control import frequency as fr
 
 #: Telemetry channel names of the 6-DOF simulator (docs/contracts/controller.md).
 LONGITUDINAL_STATES: tuple[str, ...] = ("V", "alpha", "q", "theta", "h")
@@ -63,9 +64,19 @@ def modes_from_poles(poles: Sequence[complex], dt: float | None = None) -> list[
     For a discrete system (``dt > 0``) poles ``z`` are mapped to the continuous equivalent
     ``s = ln(z)/dt`` (principal branch), the exact inverse of the ``z = exp(s dt)`` relation
     that zero-order-hold sampling imposes on the state-transition eigenvalues.
+
+    A discrete pole exactly at ``z = 0`` (deadbeat: the mode vanishes after one sample, e.g.
+    the ``x[k-1]`` state of an unfiltered PID derivative) has no finite continuous
+    equivalent. It is reported as ``eigenvalue = -inf``, ``wn = inf``, ``zeta = 1`` and
+    ``time_constant = 0``: the limits of ``ln(z)/dt`` as ``z -> 0`` from any direction
+    (``ln|z| -> -inf`` dominates the bounded ``arg z``, so ``zeta -> 1``).
     """
     out: list[Mode] = []
     for p in np.asarray(poles, dtype=complex):
+        if dt and p == 0:
+            out.append(Mode(eigenvalue=complex(-math.inf, 0.0), wn=math.inf, zeta=1.0,
+                            time_constant=0.0))
+            continue
         s = complex(np.log(p) / dt) if dt else complex(p)
         wn = abs(s)
         zeta = -s.real / wn if wn > 0 else 1.0
@@ -285,53 +296,21 @@ def step_metrics(sys: ct.LTI, t: np.ndarray | None = None,
 # ---------------------------------------------------------------------------------------
 # margins
 # ---------------------------------------------------------------------------------------
-def _default_omega(sys: ct.LTI) -> tuple[float, float]:
-    poles = np.atleast_1d(sys.poles())
-    zeros = np.atleast_1d(sys.zeros()) if sys.ninputs == 1 else np.array([])
-    dt = sys.dt if sys.dt not in (0, None, True) else None
-    pz = np.concatenate([poles, zeros])
-    if dt:
-        pz = np.array([np.log(z) / dt for z in pz if z != 0], dtype=complex)
-    mags = np.abs(pz[np.abs(pz) > 0])
-    lo = 1e-3 if mags.size == 0 else max(mags.min() / 100.0, 1e-6)
-    hi = 1e3 if mags.size == 0 else mags.max() * 100.0
-    if dt:
-        hi = np.pi / dt
-    return lo, hi
+# Margins never use python-control's ``stability_margins`` (see docs/modules/control.md,
+# "python-control 0.10.2 stability_margins defect"): crossovers come from
+# :mod:`aeroforge.control.frequency` (grid bracketing seeded by pencil eigenvalues and
+# polished with Brent's method on re-evaluated L), and Ms / Mt / disk margins from its
+# Bruinsma-Steinbuch H-infinity iteration.
+def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
+    """Peak ``sup_w |G|`` of a SISO system with no pole on the stability boundary.
 
-
-def peak_gain(sys: ct.LTI, omega_range: tuple[float, float] | None = None,
-              n_grid: int = 4000) -> tuple[float, float]:
-    """Peak ``sup_w |G(jw)|`` of a stable SISO system and its frequency (rad/s).
-
-    The frequency response is evaluated by python-control on a log grid; the largest grid
-    value is refined by bounded scalar minimisation of ``-|G|`` between its neighbours.
-    The value at ``w -> inf`` (``|D|``) and at ``w = 0`` are included.
+    Returns ``(peak, omega)`` with ``omega`` in rad/s (``inf`` when the peak is ``|D|`` at
+    infinite frequency of a continuous system). Computed by the Bruinsma-Steinbuch level-set
+    iteration (:func:`aeroforge.control.frequency.hinf_norm`); ``peak`` is a value of
+    ``|G|`` actually attained, within relative ``2 rtol`` below the true supremum.
     """
-    lo, hi = omega_range or _default_omega(sys)
-    dt = sys.dt if sys.dt not in (0, None, True) else None
-    w = np.geomspace(lo, hi, n_grid)
-
-    def mag(x: np.ndarray | float) -> np.ndarray:
-        return np.abs(np.asarray(sys(_eval_points(np.atleast_1d(x), dt))))
-
-    m = mag(w)
-    k = int(np.argmax(m))
-    a, b = w[max(k - 1, 0)], w[min(k + 1, n_grid - 1)]
-    best_w, best = w[k], m[k]
-    if b > a:
-        res = sopt.minimize_scalar(lambda x: -mag(x)[0], bounds=(a, b), method="bounded",
-                                   options={"xatol": 1e-10 * b})
-        if -res.fun > best:
-            best_w, best = float(res.x), float(-res.fun)
-    dc = float(mag(0.0)[0]) if dt else float(abs(np.asarray(sys(0.0 + 0j))))
-    if dc > best:
-        best_w, best = 0.0, dc
-    if not dt:
-        hf = float(np.abs(np.asarray(sys.D)).ravel()[0]) if hasattr(sys, "D") else 0.0
-        if hf > best:
-            best_w, best = float("inf"), hf
-    return float(best), float(best_w)
+    pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
+    return pk.value, pk.omega
 
 
 @dataclass(frozen=True)
@@ -339,8 +318,10 @@ class DiskMargin:
     """Disk margin for skew ``sigma`` (Seiler, Packard & Gahinet, 2020).
 
     ``alpha = 1 / sup_w |S + (sigma - 1)/2|``; the loop tolerates simultaneous gain/phase
-    variations ``f`` in the disk ``D(alpha, sigma)``. ``gain_margin_db`` is the smaller of the
-    two real-axis intercept factors in dB; ``phase_margin_deg`` the corresponding phase.
+    variations ``f`` in the disk ``D(alpha, sigma)``. ``gain_margin_db`` is
+    ``20 log10(min(1/gamma_min, gamma_max))`` of the disk's real-axis intercepts (``inf`` when
+    the disk contains every positive gain); ``phase_margin_deg`` is the largest phase
+    variation the disk contains (``arccos((1 + gamma_min gamma_max)/(gamma_min + gamma_max))``).
     """
 
     alpha: float
@@ -350,27 +331,69 @@ class DiskMargin:
     omega: float
 
 
-def disk_margin(L: ct.LTI, skew: float = 0.0, n_grid: int = 4000) -> DiskMargin:
+def disk_gain_phase(alpha: float, skew: float = 0.0) -> tuple[float, float]:
+    """Gain (dB) and phase (deg) margins of the disk ``D(alpha, skew)`` (Seiler et al. 2020).
+
+    Real-axis intercepts ``gamma_min = (2 - alpha(1 - skew))/(2 + alpha(1 + skew))`` and
+    ``gamma_max = (2 + alpha(1 - skew))/(2 - alpha(1 + skew))``. When ``alpha(1 + skew) >= 2``
+    the disk is a half-plane or the exterior of a circle on the negative real axis and
+    contains every positive gain (``gamma_max = inf``).
+    """
+    if not alpha >= 0:
+        raise ValueError("alpha must be >= 0")
+    gmin = (2.0 - alpha * (1.0 - skew)) / (2.0 + alpha * (1.0 + skew))
+    den = 2.0 - alpha * (1.0 + skew)
+    gmax = (2.0 + alpha * (1.0 - skew)) / den if den > 0 else math.inf
+    lo = max(gmin, 0.0)
+    gm = min(1.0 / lo if lo > 0 else math.inf, gmax)
+    gm_db = 20.0 * math.log10(gm) if math.isfinite(gm) else math.inf
+    if den == 0:
+        c = gmin  # limit gamma_max -> inf
+    elif den < 0:
+        gmax_raw = (2.0 + alpha * (1.0 - skew)) / den
+        c = (1.0 + gmin * gmax_raw) / (gmin + gmax_raw) if gmin + gmax_raw != 0 else -1.0
+    else:
+        c = (1.0 + gmin * gmax) / (gmin + gmax)
+    pm = math.degrees(math.acos(min(max(c, -1.0), 1.0)))
+    return gm_db, pm
+
+
+def _sensitivity(r: fr.Realisation, shift: float = 0.0) -> fr.Realisation:
+    """``S + shift`` with ``S = 1/(1 + L)`` (requires ``1 + D != 0``)."""
+    k = 1.0 + r.D
+    if k == 0:
+        raise ValueError("1 + L(inf) = 0: sensitivity is improper")
+    return fr.Realisation(r.A - r.B @ r.C / k, r.B / k, -r.C / k, 1.0 / k + shift, r.dt)
+
+
+def _complementary(r: fr.Realisation) -> fr.Realisation:
+    """``T = L/(1 + L) = 1 - S``."""
+    s = _sensitivity(r)
+    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt)
+
+
+def _rstable(r: fr.Realisation) -> bool:
+    if r.n == 0:
+        return True
+    p = np.linalg.eigvals(r.A)
+    return bool(np.all(np.abs(p) < 1.0)) if r.dt else bool(np.all(p.real < 0.0))
+
+
+def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin:
     """SISO disk margin of loop ``L`` (negative-feedback convention).
 
-    Worst-case frequency is located with python-control ``disk_margins`` on a log grid and
-    refined with bounded minimisation of the same python-control function; the gain/phase
-    conversion is python-control's.
+    ``alpha = 1/||S + (skew - 1)/2||_inf`` with the H-infinity norm computed by the
+    Bruinsma-Steinbuch iteration (no frequency range or grid to choose). Requires a stable
+    closed loop; an unstable one has ``alpha = 0``.
     """
-    lo, hi = _default_omega(L)
-    w = np.geomspace(lo, hi, n_grid)
-    dm, _, _ = ct.disk_margins(L, w, skew=skew, returnall=True)
-    k = int(np.argmin(dm))
-    a, b = w[max(k - 1, 0)], w[min(k + 1, n_grid - 1)]
-    best_w = w[k]
-    if b > a:
-        res = sopt.minimize_scalar(
-            lambda x: ct.disk_margins(L, np.array([x]), skew=skew, returnall=True)[0][0],
-            bounds=(a, b), method="bounded", options={"xatol": 1e-10 * b})
-        if res.fun < dm[k]:
-            best_w = float(res.x)
-    a_, g_, p_ = ct.disk_margins(L, np.array([best_w]), skew=skew, returnall=True)
-    return DiskMargin(float(a_[0]), float(skew), float(g_[0]), float(p_[0]), float(best_w))
+    r = fr.realisation(L)
+    s = _sensitivity(r, 0.5 * (skew - 1.0))
+    if not _rstable(s):
+        return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"))
+    pk = fr.hinf_norm(s, rtol=rtol)
+    alpha = 1.0 / pk.value if pk.value > 0 else math.inf
+    gm_db, pm = disk_gain_phase(alpha, skew)
+    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega)
 
 
 @dataclass(frozen=True)
@@ -408,58 +431,36 @@ class Margins:
 
 @dataclass(frozen=True)
 class Crossovers:
-    """Gain and phase crossovers of a SISO loop (rad/s), with ``L`` evaluated there."""
+    """Gain and phase crossovers of a SISO loop (rad/s), with ``L`` evaluated there.
+
+    ``axis_poles`` are the frequencies of poles of ``L`` on the stability boundary that were
+    excluded from bracketing (Nyquist-contour indentation).
+    """
 
     omega_gc: np.ndarray
     L_gc: np.ndarray
     omega_pc: np.ndarray
     L_pc: np.ndarray
+    axis_poles: np.ndarray = field(default_factory=lambda: np.array([]))
 
 
-def crossovers(L: ct.LTI, n_grid: int = 20000,
-               omega_range: tuple[float, float] | None = None) -> Crossovers:
-    """Locate ``|L| = 1`` and ``Im L = 0, Re L < 0`` crossings.
+def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
+    """Locate ``|L| = 1`` and ``Im L = 0, Re L < 0`` crossings (rad/s).
 
-    ``L`` is evaluated by python-control (state-space resolvent, numerically reliable) on a
-    log grid of ``n_grid`` points; each sign change is refined with Brent's method to
-    ``xtol = 1e-12 w``. ``w = 0`` and (discrete) the Nyquist frequency are checked
-    explicitly for real negative ``L``. A resonance narrower than the grid spacing
-    (relative spacing ``(hi/lo)^(1/n_grid) - 1``) can hide a pair of crossings.
-
-    python-control's own ``stability_margins`` (default ``method='best'``) was observed to
-    return spurious crossovers on lightly damped high-order discrete loops (see
-    docs/modules/control.md), hence this grid-and-refine locator; tests cross-check it
-    against ``stability_margins`` on well-conditioned loops.
+    Algorithm in :mod:`aeroforge.control.frequency`: a log grid whose upper end is bounded
+    by the loop gain (``||A|| + ||B|| ||C|| / |1 - |D||``), refined around every lightly
+    damped pole and zero in proportion to its bandwidth and around every grid-free pencil
+    candidate (Boyd-Balakrishnan-Kabamba Hamiltonian test, Cayley-mapped for discrete
+    loops); each sign change is polished with Brent's method on re-evaluated ``L``.
+    ``w = 0`` and (discrete) the Nyquist frequency are checked exactly for real negative
+    ``L``. Poles of ``L`` on the stability boundary are excluded (contour indentation).
+    ``n_grid`` is the size of the base log grid.
     """
-    dt = L.dt if L.dt not in (0, None, True) else None
-    lo, hi = omega_range or _default_omega(L)
-    w = np.geomspace(lo, hi, n_grid)
-
-    def ev(x: np.ndarray | float) -> np.ndarray:
-        return np.asarray(L(_eval_points(np.atleast_1d(x), dt)), dtype=complex).ravel()
-
-    Lw = ev(w)
-    gc: list[float] = []
-    pc: list[float] = []
-    g = np.abs(Lw) - 1.0
-    for i in np.nonzero(np.sign(g[:-1]) * np.sign(g[1:]) < 0)[0]:
-        gc.append(sopt.brentq(lambda x: abs(ev(x)[0]) - 1.0, w[i], w[i + 1],
-                              xtol=1e-12 * w[i], rtol=1e-14))
-    im = Lw.imag
-    for i in np.nonzero(np.sign(im[:-1]) * np.sign(im[1:]) < 0)[0]:
-        x = sopt.brentq(lambda x: ev(x)[0].imag, w[i], w[i + 1], xtol=1e-12 * w[i], rtol=1e-14)
-        if ev(x)[0].real < 0:
-            pc.append(x)
-    ends = [0.0] + ([np.pi / dt] if dt else [])
-    for x in ends:
-        with np.errstate(all="ignore"), warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # singular resolvent at an integrator pole
-            v = ev(x)[0] if (dt or x > 0) else complex(np.asarray(L(0j)).ravel()[0])
-        if np.isfinite(v) and abs(v.imag) <= 1e-12 * max(abs(v), 1.0) and v.real < 0:
-            pc.append(x)
-    gc_a, pc_a = np.array(gc), np.array(pc)
-    return Crossovers(gc_a, ev(gc_a) if gc else np.array([], complex), pc_a,
-                      ev(pc_a) if pc else np.array([], complex))
+    r = fr.realisation(L)
+    cs = fr.crossings(r, n_grid)
+    return Crossovers(cs.gain, r(cs.gain) if cs.gain.size else np.array([], complex),
+                      cs.phase, r(cs.phase) if cs.phase.size else np.array([], complex),
+                      cs.axis_poles)
 
 
 def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
@@ -471,8 +472,8 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
       the smallest ``|PM|`` is reported (negative = destabilising rotation is a lead).
     * Delay margin: ``min_i lag_i / w_gc,i`` with ``lag_i = PM_i mod 360`` (rad) — the pure
       delay that rotates some crossover onto -1; ``0`` if the closed loop is unstable.
-    * Ms, Mt: peaks of ``|1/(1+L)|`` and ``|L/(1+L)|``; disk margin (skew 0) via
-      python-control ``disk_margins``. These need a stable closed loop (``inf``/0 otherwise).
+    * Ms, Mt: H-infinity norms of ``1/(1+L)`` and ``L/(1+L)``; disk margin (skew 0). These
+      need a stable closed loop (``inf``/0 otherwise).
     """
     if L.ninputs != 1 or L.noutputs != 1:
         raise ValueError("loop_margins requires a SISO loop")
@@ -483,10 +484,9 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
         gain_margin, omega_pc = float(gms[i]), float(cr.omega_pc[i])
     else:
         gain_margin, omega_pc = float("inf"), float("nan")
-    Lss = ct.ss(L)
-    one = ct.ss([], [], [], [[1.0]], dt=Lss.dt)
-    S = ct.feedback(one, Lss)
-    stable = _is_stable(S)
+    r = fr.realisation(L)
+    S = _sensitivity(r)
+    stable = _rstable(S)
     if cr.omega_gc.size:
         pms = np.degrees(np.angle(cr.L_gc)) + 180.0
         pms = (pms + 180.0) % 360.0 - 180.0
@@ -498,9 +498,8 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
     else:
         phase_margin, omega_gc, delay = float("inf"), float("nan"), float("inf")
     if stable:
-        T = ct.feedback(Lss, one)
-        ms, _ = peak_gain(S)
-        mt, _ = peak_gain(T)
+        ms = fr.hinf_norm(S).value
+        mt = fr.hinf_norm(_complementary(r)).value
         disk = disk_margin(L)
     else:
         ms = mt = float("inf")
@@ -570,21 +569,110 @@ def place_poles(model: LinearModel, poles: Sequence[complex]) -> np.ndarray:
 
 @dataclass(frozen=True)
 class LQRResult:
-    """``u = -K x``; ``P`` solves the (continuous or discrete) algebraic Riccati equation."""
+    """``u = -K x``; ``P`` solves the (continuous or discrete) algebraic Riccati equation.
+
+    ``backward_error`` is :func:`are_residual` of the returned ``P`` (normwise backward
+    error); ``backward_error_initial`` is that of the solver's Schur-method solution before
+    Newton refinement; ``refinement_steps`` is the number of accepted Newton corrections.
+    """
 
     K: np.ndarray
     P: np.ndarray
     poles: np.ndarray
+    backward_error: float = float("nan")
+    backward_error_initial: float = float("nan")
+    refinement_steps: int = 0
+
+
+def _are_terms(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
+               N: np.ndarray, discrete: bool) -> tuple[list[np.ndarray], np.ndarray]:
+    """Terms of the Riccati residual (their sum is the residual) and the gain ``K``."""
+    if discrete:
+        G = R + B.T @ P @ B
+        K = np.linalg.solve(G, B.T @ P @ A + N.T)
+        terms = [A.T @ P @ A, -P, -(A.T @ P @ B + N) @ K, Q]
+    else:
+        K = np.linalg.solve(R, B.T @ P + N.T)
+        terms = [A.T @ P, P @ A, -(P @ B + N) @ K, Q]
+    return terms, K
+
+
+def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
+                 N: np.ndarray | None = None) -> float:
+    """Normwise backward error of ``P`` for the CARE/DARE (independent of python-control).
+
+    ``||res||_F / sum_i ||T_i||_F`` where ``res = sum_i T_i`` and the terms are
+    ``A'P, PA, -(PB + N) R^-1 (B'P + N'), Q`` (continuous) or
+    ``A'PA, -P, -(A'PB + N)(R + B'PB)^-1 (B'PA + N'), Q`` (discrete). A value of order
+    ``n eps`` means ``P`` is the exact solution of a nearby equation; unlike ``||res||/||Q||``
+    it is not inflated by ``||P|| >> ||Q||`` on ill-conditioned problems.
+    """
+    A, B = model.A, model.B
+    Q, R = np.atleast_2d(Q), np.atleast_2d(R)
+    N = np.zeros_like(B) if N is None else np.atleast_2d(N)
+    terms, _ = _are_terms(A, B, Q, R, np.asarray(P, float), N, model.is_discrete)
+    den = sum(float(np.linalg.norm(t)) for t in terms)
+    return float(np.linalg.norm(sum(terms)) / max(den, np.finfo(float).tiny))
+
+
+def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
+                N: np.ndarray, discrete: bool, max_steps: int = 4) -> tuple[np.ndarray, int]:
+    """Newton refinement in defect-correction form (Kleinman 1968 / Hewer 1971).
+
+    With ``K`` from the current ``P`` and ``Ac = A - B K``, the correction ``Delta`` solves
+    ``Ac' Delta + Delta Ac = -res`` (continuous) or ``Ac' Delta Ac - Delta = -res``
+    (discrete), where ``res`` is the Riccati residual at ``P``; this is one Newton step on
+    the Riccati map, whose Frechet derivative is that Lyapunov/Stein operator. A step is
+    accepted only if it lowers the backward error; iteration stops otherwise.
+    """
+    import scipy.linalg as sla
+
+    def be(X: np.ndarray) -> float:
+        t, _ = _are_terms(A, B, Q, R, X, N, discrete)
+        return float(np.linalg.norm(sum(t)) / max(sum(np.linalg.norm(x) for x in t), 1e-300))
+
+    best, best_be, steps = P, be(P), 0
+    for _ in range(max_steps):
+        terms, K = _are_terms(A, B, Q, R, best, N, discrete)
+        res = sum(terms)
+        Ac = A - B @ K
+        try:
+            if discrete:
+                delta = sla.solve_discrete_lyapunov(Ac.T, res)
+            else:
+                delta = sla.solve_continuous_lyapunov(Ac.T, -res)
+        except (np.linalg.LinAlgError, ValueError):
+            break
+        cand = best + delta
+        cand = 0.5 * (cand + cand.T)
+        e = be(cand)
+        if not e < best_be:
+            break
+        best, best_be, steps = cand, e, steps + 1
+    return best, steps
 
 
 def lqr(model: LinearModel, Q: np.ndarray, R: np.ndarray,
         N: np.ndarray | None = None) -> LQRResult:
-    """LQR via python-control ``lqr`` (continuous) or ``dlqr`` (discrete models)."""
+    """LQR via python-control ``lqr`` (continuous) or ``dlqr`` (discrete), Newton-refined.
+
+    python-control's Schur-method solution is refined by Newton steps in defect-correction
+    form (:func:`_refine_are`) while the normwise backward error decreases; ``K`` and the
+    closed-loop poles are recomputed from the refined ``P``. On the ill-conditioned
+    altitude-weighted CARE of the verification report (cond P ~ 1e8) this lowers the
+    backward error from 1.7e-7 to ~1e-12 (validation/reports/control.md).
+    """
     Q, R = np.atleast_2d(Q), np.atleast_2d(R)
     fn = ct.dlqr if model.is_discrete else ct.lqr
     args = (model.A, model.B, Q, R) if N is None else (model.A, model.B, Q, R, N)
-    K, P, E = fn(*args)
-    return LQRResult(np.asarray(K), np.asarray(P), np.asarray(E))
+    _, P0, _ = fn(*args)
+    Nm = np.zeros_like(model.B) if N is None else np.atleast_2d(np.asarray(N, float))
+    P0 = np.asarray(P0, float)
+    be0 = are_residual(model, Q, R, P0, Nm)
+    P, steps = _refine_are(model.A, model.B, Q, R, P0, Nm, model.is_discrete)
+    _, K = _are_terms(model.A, model.B, Q, R, P, Nm, model.is_discrete)
+    poles = np.linalg.eigvals(model.A - model.B @ K)
+    return LQRResult(K, P, poles, are_residual(model, Q, R, P, Nm), be0, steps)
 
 
 @dataclass(frozen=True)
@@ -624,16 +712,3 @@ def lqi(model: LinearModel, Q: np.ndarray, R: np.ndarray, tracked: Sequence[str]
                                   inputs=model.inputs, dt=model.dt, name=f"{model.name}[lqi]")
     res = lqr(aug, Q, R)
     return LQIResult(res.K[:, :n], res.K[:, n:], res.P, res.poles, aug, tuple(tracked))
-
-
-def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray) -> float:
-    """Relative Frobenius residual of the CARE/DARE for ``P`` (independent of python-control)."""
-    A, B = model.A, model.B
-    Q, R = np.atleast_2d(Q), np.atleast_2d(R)
-    if model.is_discrete:
-        G = R + B.T @ P @ B
-        res = A.T @ P @ A - P - A.T @ P @ B @ np.linalg.solve(G, B.T @ P @ A) + Q
-    else:
-        res = A.T @ P + P @ A - P @ B @ np.linalg.solve(R, B.T @ P) + Q
-    return float(np.linalg.norm(res) / max(np.linalg.norm(Q), np.finfo(float).tiny))
-

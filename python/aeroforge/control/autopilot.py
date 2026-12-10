@@ -154,6 +154,8 @@ def _solve_gain(poles_of: Callable[[float], np.ndarray], s0: complex,
 
 
 def _zeta(s: complex) -> float:
+    if math.isinf(s.real):  # deadbeat pole z = 0 (see lti.modes_from_poles)
+        return 1.0
     return -s.real / abs(s) if abs(s) > 0 else 1.0
 
 

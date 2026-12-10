@@ -45,6 +45,8 @@ m = lti.loop_margins(ct.tf([Kd * h], [1, -1], h))
 w = 2 / h * math.asin(Kd * h / 2)
 print(f"Kh/(z-1): PM err={rel(m.phase_margin_deg, 90 - math.degrees(w * h / 2)):.2e}; "
       f"GM err={rel(m.gain_margin, 2 / (Kd * h)):.2e}")
+# Cross-check against python-control stability_margins: KNOWN-FAULTY on lightly damped
+# high-order discrete loops (docs/modules/control.md); used only on these low-order loops.
 for L in (ct.tf([2.0], [1, 1, 0]), ct.tf([4.0], [1, 3, 3, 1]), ct.tf([3.0, 3.0], [1, 4, 2, 0])):
     mm = lti.loop_margins(L)
     gm, pmc, *_ = ct.stability_margins(L)
@@ -81,7 +83,7 @@ Q, R = np.diag([0.1, 10.0, 1.0, 10.0]), np.diag([1.0, 5.0])
 for disc in (False, True):
     s = sub.discretize(0.02) if disc else sub
     r = lti.lqr(s, Q, R)
-    print(f"{'DARE' if disc else 'CARE'} relative residual = {lti.are_residual(s, Q, R, r.P):.2e}")
+    print(f"{'DARE' if disc else 'CARE'} normwise backward error (are_residual) = {lti.are_residual(s, Q, R, r.P):.2e}")
 
 print("== PID ==")
 pid = DiscretePID(PIDGains(kp=2, ki=1, kd=0.5, tf=0.1, ts=0.1, anti_windup="none"))

@@ -198,9 +198,8 @@ def test_hidden_unstable_mode_is_reported_unstable():
 # --------------------------------------------------------------------------------------
 # defects
 # --------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="defect: crossovers() search range comes from pole/"
-                   "zero magnitudes only (lti.py:_default_omega); a high-gain loop whose "
-                   "crossover lies above 100*max|p| is missed and PM/DM are reported as inf")
+# Was defect D1 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_high_gain_crossover_outside_default_range():
     # L = K/(s(s+1)), K = 2e4: w_gc^2 = (-1 + sqrt(1 + 4K^2))/2 -> w_gc = 141.42 rad/s,
     # PM = 90 - atan(w_gc) = 0.405 deg (nearly unstable). Default range is [0.01, 100].
@@ -210,17 +209,15 @@ def test_high_gain_crossover_outside_default_range():
     assert m.phase_margin_deg == pytest.approx(90 - math.degrees(math.atan(w)), abs=1e-7)
 
 
-@pytest.mark.xfail(strict=True, reason="defect: pure integrator loops k/s with k outside "
-                   "[1e-3, 1e3] (no non-zero poles -> fixed default range) lose their "
-                   "crossover; PM reported inf instead of 90 deg")
+# Was defect D3 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_low_gain_integrator_crossover():
     m = loop_margins(ct.ss(1e-4 / s))
     assert m.phase_margin_deg == pytest.approx(90.0, abs=1e-7)
 
 
-@pytest.mark.xfail(strict=True, reason="defect: disk_margin() searches the same pole-based "
-                   "range as crossovers(), so it misses the near-instability at 141 rad/s "
-                   "and reports a large disk margin while Ms ~ 140")
+# Was defect D2 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_disk_margin_consistent_with_ms_for_high_gain_loop():
     # For skew 0, alpha = 1/sup|S - 1/2| and |S - 1/2| >= |S| - 1/2, so
     # alpha <= 1/(Ms - 1/2) (triangle inequality; independent of any range choice).
@@ -228,9 +225,8 @@ def test_disk_margin_consistent_with_ms_for_high_gain_loop():
     assert m.disk.alpha <= 1.0 / (m.ms - 0.5) * (1 + 1e-9)
 
 
-@pytest.mark.xfail(strict=True, reason="defect (documented limitation, no warning): a |L|>1 "
-                   "band narrower than the 20000-point grid spacing (zeta=1e-5 resonance) "
-                   "is missed silently; PM/DM reported inf")
+# Was defect D8 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_resonance_narrower_than_grid():
     # L = a wr^2/(s^2 + 2 zeta wr s + wr^2), a = 1e-4, zeta = 1e-5: |L| > 1 only for
     # |1 - x^2| < sqrt(a^2 - 4 zeta^2), i.e. a band of relative width ~1e-4 around wr,
@@ -239,9 +235,8 @@ def test_resonance_narrower_than_grid():
     _assert_same_crossings(L)
 
 
-@pytest.mark.xfail(strict=True, reason="defect: an imaginary-axis pole of L makes Im L change "
-                   "sign through infinity; Brent converges onto the pole and a spurious phase "
-                   "crossover with GM ~ 1e-12 is reported")
+# Was defect D9 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_imaginary_axis_pole_not_a_phase_crossover():
     L = ct.ss((s + 2) / ((s**2 + 1) * (s + 3)))
     with warnings.catch_warnings():
@@ -308,9 +303,8 @@ def test_stability_verdict_matches_nyquist_count(name):
     assert module_stable == (Z == 0), (Z, mg)
 
 
-@pytest.mark.xfail(strict=True, reason="defect: a pole at z = 0 (e.g. the x_prev state of a "
-                   "PID with tf = 0) maps to s = ln(0)/dt = -inf, giving zeta = NaN; "
-                   "analyse().summary()['min_damping'] and robustness min_damping become NaN")
+# Was defect D5 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_deadbeat_pole_has_finite_damping():
     from aeroforge.control.analysis import analyse
     spec = {"schema": "aeroforge.controller/1", "name": "x", "base_ts": TS, "blocks": [
@@ -323,9 +317,8 @@ def test_deadbeat_pole_has_finite_damping():
     assert math.isfinite(an.summary()["min_damping"])
 
 
-@pytest.mark.xfail(strict=True, reason="defect: analyse() silently treats a controller input "
-                   "the plant does not output (typo / missing channel) as an external input, "
-                   "i.e. the loop is left open; no error is raised")
+# Was defect D4 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_analyse_rejects_unknown_measured_channel():
     from aeroforge.control.analysis import analyse
     spec = {"schema": "aeroforge.controller/1", "name": "x", "base_ts": TS, "blocks": [
