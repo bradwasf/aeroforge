@@ -53,8 +53,10 @@ A field may be omitted, or (for objects) set to `null`; both mean the default.
 |---|---|
 | `gains.kp`, `gains.ki`, `gains.kd` | 0 (`gains` object itself is required) |
 | `derivative` | `{"source": "error", "tf": 0}` |
+| `derivative.source` (object given without it) | `"error"` |
 | `derivative.tf` | 0 (unfiltered backward difference) |
 | `anti_windup` | `{"method": "none"}`; `kt` default 0 (`back_calculation` with `kt = 0` equals `none`) |
+| `anti_windup.method` (object given without it) | `"none"` |
 | `output_bias` | 0 |
 | `limits` | unbounded; `limits.min` / `limits.max` individually `null` or absent = −∞ / +∞ |
 | `wrap_error` | `false` |
@@ -97,13 +99,20 @@ D  = (ad * D_prev) + (bd * (x - x_prev))     ad = tf / (tf + h), bd = kd / (tf +
                                              first update after construction/engagement: x_prev = x
 D  = (-kd) * m                               source "rate", m = rate_channel; tf is ignored (A10)
 v  = ((output_bias + P) + I) + D
-u  = min(max(v, min), max)                   -> written to "output"
+u  = min(max(v, min), max)                   -> written to "output"  (clamp semantics below)
 di = (ki * h) * e
 I <- I + (di + ((kt * h) * (u - v)))         back_calculation
 I <- I + di   unless (v > max and di > 0) or (v < min and di < 0)     conditional
 I <- I + di                                  none
 then D_prev <- D, x_prev <- x                (error / measurement sources)
 ```
+**Clamp semantics (A5).** `max(a, b)` means `b if b > a else a` and `min(a, b)` means
+`b if b < a else a`, i.e. `u = (max if max < w else w)` with `w = (min if min > v else v)`.
+On a tie the first argument is kept, so `min(max(-0.0, 0.0), 1.0)` is `-0.0`. IEEE 754-2019
+`maximum`/`minimum` and Rust `f64::max`/`f64::min` may treat signed zeros and NaN differently;
+an implementation must use these comparisons for bitwise parity. (NaN cannot reach a clamp: see
+Faults.) The same rule applies to state-space output limits and to the engagement start value.
+
 Conditional integration uses **strict** comparisons (A11): at `v == max` the integrator
 still integrates. `wrap(e)` is the IEEE-754 `remainder(e, 2π)`, with `2π` the binary64 value
 `6.283185307179586` (`2 * math.pi`, exact doubling). It returns a value in `[-π, π]`, and an
@@ -178,9 +187,14 @@ telemetry channel that reports it.
 ### Engagement (bumpless transfer)
 `engage(signals)` may be called before any step or at any later step `k`. It does not change
 `k` or the multi-rate phase. Each PID block whose start source is present in `signals`
-initialises its integrator so that its first output equals the start value. The source is
-`engage_from` if given (e.g. an altitude loop writing `sig_theta_cmd` starts from the current
-`theta`), else the block's own output channel (an actuator starts from its current command).
+(the argument of `engage`; a value set by a block engaged earlier in the same call does **not**
+count) initialises its integrator so that its first output equals the start value
+`signals[source]`. The source is `engage_from` if given (e.g. an altitude loop writing
+`sig_theta_cmd` starts from the current `theta`), else the block's own output channel (an
+actuator starts from its current command). Every other read at engagement (reference,
+measurement, rate) follows the read rule (A3): a value set earlier in this call, then the
+controller's own last value, then `signals`. An inner loop engaged at `k > 0` while its outer
+loop is not engaged therefore reads the outer loop's last `sig_*` output.
 
 The start value is first clamped to `[min, max]`, giving `u0` (A8). Then `D_prev = 0`, `x_prev`
 is unset, `D` is evaluated at the current inputs (0 for error/measurement sources), and
@@ -188,13 +202,22 @@ is unset, `D` is evaluated at the current inputs (0 for error/measurement source
 see. Blocks are engaged in list order, so inner loops see the engaged value of outer `sig_*`
 outputs. Blocks whose start source is absent are not engaged and keep their state.
 
-### Faults: non-finite or missing input (A9)
+### Faults: non-finite or missing input, internal overflow (A9)
 Before step `k` (and before engagement), every channel the controller reads is checked. That
 means measured, reference, rate and `engage_from` channels, and state-space inputs. A value that
-is NaN or ±∞ makes the call fail: Python raises `ValueError`, Rust returns `Err`. The executor
-state is left **unchanged**, including `k`, integrators, filter states and held outputs. The
-simulator must treat this as a fault: stop the run, or retry the same step with finite
-telemetry. Channels the controller does not read are not checked.
+is NaN or ±∞ makes the call fail: Python raises `ValueError`, Rust returns `Err`. Channels the
+controller does not read are not checked.
+
+A value produced **inside** the controller is checked too. After each block update (and each
+PID engagement), every value the block writes and every state it keeps must be finite: PID `I`,
+`D_prev`, `x_prev` (if set), `v` and `u`; state-space `x`. An overflow (for example
+`kp * e` beyond 1.8e308, or an integrator driven to −∞ by back-calculation while `u` is
+clamped) makes the call fail in the same way. A missing channel found part-way through a step is
+also a fault.
+
+On every fault the executor state is left **unchanged**, including `k`, integrators, filter
+states and held outputs of blocks that ran earlier in the same call. The simulator must treat
+this as a fault: stop the run, or retry the same step with finite telemetry.
 
 ## Linear equivalent
 `controller_statespace(spec)` (single-rate specs only) returns the discrete linear map from the

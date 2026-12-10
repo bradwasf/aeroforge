@@ -466,12 +466,6 @@ _OVERFLOW_PID = {"schema": "aeroforge.controller/1", "name": "o", "base_ts": 0.0
      "gains": {"kp": 1.0}, "ts": 0.02, "output": "elevator"}]}
 
 
-@pytest.mark.xfail(strict=True, reason="defect R6: contract 'Faults' says a non-finite value "
-                   "in any channel the controller reads fails the call with the state "
-                   "unchanged. An internal sig_* that overflows to inf mid-step makes "
-                   "DiscretePID.update raise ValueError (contract.py:365 restores the snapshot "
-                   "only on KeyError), so earlier blocks' integrators and held outputs stay "
-                   "mutated, while the message says 'state unchanged'")
 def test_r6_internal_nonfinite_mid_step_rolls_back():
     ex = ControllerExecutor(_OVERFLOW_PID)
     ex.step({"h": 0.0, "cmd_h": 1.0, "theta": 0.0})
@@ -481,10 +475,6 @@ def test_r6_internal_nonfinite_mid_step_rolls_back():
     assert (ex.k, ex.blocks[0][1].pid.integral, ex.held) == before
 
 
-@pytest.mark.xfail(strict=True, reason="defect R7: a state-space block reading an internal "
-                   "sig_* that is inf (overflow) writes NaN to an actuator (rudder = nan; the "
-                   "clamp min(max(nan, lo), hi) passes NaN in Python) and keeps x = inf "
-                   "forever; no error is raised, contrary to contract 'Faults'")
 def test_r7_state_space_block_rejects_nonfinite_internal_input():
     spec = {"schema": "aeroforge.controller/1", "name": "o", "base_ts": 0.02, "blocks": [
         {"type": "pid", "id": "outer", "measured": "h", "reference": {"channel": "cmd_h"},
@@ -515,13 +505,6 @@ _ENGAGE_READBACK = {"schema": "aeroforge.controller/1", "name": "e", "base_ts": 
      "gains": {"kp": -2.0, "ki": -0.5}, "ts": 0.02, "output": "elevator"}]}
 
 
-@pytest.mark.xfail(strict=True, reason="defect R8: contract 'Reading a channel' (A3) applies "
-                   "to every read, but ControllerExecutor.engage (contract.py:340-348) reads "
-                   "only the engage() argument plus outputs engaged earlier in the call, never "
-                   "the controller's own last values. An inner loop engaged at k > 0 while its "
-                   "outer loop is not engaged raises 'missing channel sig_theta_cmd' (contract: "
-                   "uses the last sig_theta_cmd); an actuator read-back uses the simulator's "
-                   "value instead of the controller's last command")
 @pytest.mark.parametrize("case", ["outer_not_engaged", "actuator_readback"])
 def test_r8_engagement_follows_read_rule(case):
     spec = _ENGAGE if case == "outer_not_engaged" else _ENGAGE_READBACK

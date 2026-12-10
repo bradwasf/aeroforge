@@ -18,7 +18,7 @@ from typing import Any
 import control as ct
 import numpy as np
 
-from aeroforge.control.pid import DiscretePID, PIDGains, pid_statespace
+from aeroforge.control.pid import DiscretePID, PIDGains, clamp, pid_statespace
 
 SCHEMA = "aeroforge.controller/1"
 
@@ -206,13 +206,23 @@ class _PIDBlock:
         r, y, rate = self._inputs(sig, t)
         return {self.out: self.pid.update(r, y, rate)}
 
-    def engage(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
+    def engage(self, signals: Mapping[str, float], read: Mapping[str, float],
+               t: float) -> dict[str, float]:
+        """Engage if the start source is in ``signals`` (the ``engage`` argument).
+
+        The start value comes from ``signals`` only; every other read (reference,
+        measurement, rate) follows the read rule A3 through ``read``.
+        """
         src = self.b.get("engage_from", self.out)
-        if src in sig:  # contract: only blocks whose start source is present engage
-            r, y, rate = self._inputs(sig, t)
-            u0 = self.pid.engage(float(sig[src]), r, y, rate)
-            return {self.out: u0}
-        return {}
+        if src not in signals:
+            return {}
+        r, y, rate = self._inputs(read, t)
+        return {self.out: self.pid.engage(float(signals[src]), r, y, rate)}
+
+    def state_values(self) -> list[float]:
+        p = self.pid
+        vals = [p.integral, p.d_state, p.last_v, p.last_u]
+        return vals if p.x_prev is None else [*vals, p.x_prev]
 
 
 def _dot2(a: np.ndarray, x: list[float], b: np.ndarray, w: list[float]) -> float:
@@ -248,11 +258,15 @@ class _SSBlock:
         x = [float(v) for v in self.x]
         y = [_dot2(self.C[i], x, self.D[i], w) for i in range(len(self.outs))]
         self.x = np.array([_dot2(self.A[j], x, self.B[j], w) for j in range(len(x))], float)
-        return {c: min(max(yk + off, lo), hi)
+        return {c: clamp(yk + off, lo, hi)
                 for (c, off, lo, hi), yk in zip(self.outs, y, strict=True)}
 
-    def engage(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
+    def engage(self, signals: Mapping[str, float], read: Mapping[str, float],
+               t: float) -> dict[str, float]:
         return {}
+
+    def state_values(self) -> list[float]:
+        return [float(v) for v in self.x]
 
 
 def _channels_read(spec: Mapping[str, Any]) -> set[str]:
@@ -281,6 +295,17 @@ def _check_finite(signals: Mapping[str, float], reads: frozenset[str], t: float)
             if not math.isfinite(v):
                 raise ValueError(f"channel {ch!r} is not finite ({v}) at t={t}; sample "
                                  "rejected, controller state unchanged")
+
+
+def _check_internal(block_id: str, blk: _PIDBlock | _SSBlock, out: Mapping[str, float]
+                    ) -> None:
+    """Contract "Faults": a non-finite value produced inside the controller is a fault."""
+    for ch, v in out.items():
+        if not math.isfinite(v):
+            raise ValueError(f"block {block_id!r} produced a non-finite value ({v}) for "
+                             f"channel {ch!r} (overflow)")
+    if not all(math.isfinite(v) for v in blk.state_values()):
+        raise ValueError(f"block {block_id!r} state became non-finite (overflow)")
 
 
 class ControllerExecutor:
@@ -331,42 +356,57 @@ class ControllerExecutor:
         """Bumpless engagement: PID blocks start from their current output value.
 
         A PID block starts from ``signals[engage_from]`` (default: its own output channel,
-        i.e. the current actuator command) when that channel is present; the start value is
-        clamped to the block's limits first. May be called at any step ``k``; it does not
-        change ``k``. Non-finite read channels raise ``ValueError`` before any change.
+        i.e. the current actuator command) when that channel is present in ``signals`` (the
+        argument; a value engaged earlier in the same call does not count); the start value
+        is clamped to the block's limits first. Every other read follows the read rule (A3):
+        a value set earlier in this call, then the controller's own last value, then
+        ``signals``. May be called at any step ``k``; it does not change ``k``. Non-finite
+        read channels, a missing channel or a non-finite result (overflow) raise
+        ``ValueError`` with the state unchanged.
         """
         _check_finite(signals, self.reads, self.time)
         snapshot = self._snapshot()
-        sig = dict(signals)
-        for _, blk in self.blocks:
-            try:
-                init = blk.engage(sig, self.time)
-            except KeyError as exc:
-                self._restore(snapshot)
-                raise ValueError(f"missing channel {exc.args[0]!r} at engagement") from None
-            sig.update(init)
-            self.held.update(init)
+        t = self.time
+        try:
+            for (_, blk), b in zip(self.blocks, self.spec["blocks"], strict=True):
+                init = blk.engage(signals, {**signals, **self.held}, t)
+                _check_internal(b["id"], blk, init)
+                self.held.update(init)
+        except KeyError as exc:
+            self._restore(snapshot)
+            raise ValueError(f"missing channel {exc.args[0]!r} at engagement") from None
+        except ValueError as exc:
+            self._restore(snapshot)
+            raise ValueError(f"{exc} at engagement (t={t}); engagement rejected, controller "
+                             "state unchanged") from None
 
     def step(self, signals: Mapping[str, float]) -> dict[str, float]:
         """Run step ``k`` with telemetry sampled at ``t = k base_ts``; returns held outputs.
 
         Raises ``ValueError`` (and leaves the executor state, including ``k``, unchanged) if
-        a channel the controller reads is missing or not finite (contract "Faults"):
-        non-finite values are checked before any block runs, and a missing channel found
-        part-way through the step restores the snapshot taken before it.
+        a channel the controller reads is missing or not finite, or if a block produces a
+        non-finite output or state (overflow) (contract "Faults"): non-finite inputs are
+        checked before any block runs, and any fault found part-way through the step
+        restores the snapshot taken before it.
         """
         _check_finite(signals, self.reads, self.time)
         snapshot = self._snapshot()
         sig = dict(signals)
         t = self.time
-        for n, blk in self.blocks:
-            if self.k % n == 0:
-                try:
-                    self.held.update(blk.step({**sig, **self.held}, t))
-                except KeyError as exc:
-                    self._restore(snapshot)
-                    raise ValueError(f"missing channel {exc.args[0]!r} at t={t}") from None
-            sig.update(self.held)
+        try:
+            for (n, blk), b in zip(self.blocks, self.spec["blocks"], strict=True):
+                if self.k % n == 0:
+                    out = blk.step({**sig, **self.held}, t)
+                    _check_internal(b["id"], blk, out)
+                    self.held.update(out)
+                sig.update(self.held)
+        except KeyError as exc:
+            self._restore(snapshot)
+            raise ValueError(f"missing channel {exc.args[0]!r} at t={t}") from None
+        except ValueError as exc:
+            self._restore(snapshot)
+            raise ValueError(f"{exc} at t={t}; step rejected, controller state unchanged"
+                             ) from None
         self.k += 1
         return dict(self.held)
 

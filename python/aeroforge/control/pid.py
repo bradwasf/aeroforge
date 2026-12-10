@@ -31,6 +31,18 @@ DERIVATIVE_SOURCES = ("error", "measurement", "rate")
 ANTI_WINDUP = ("none", "back_calculation", "conditional")
 
 
+def clamp(v: float, lo: float, hi: float) -> float:
+    """``min(max(v, lo), hi)`` with the contract's comparison semantics (A5, N3).
+
+    ``max(a, b)`` is ``b if b > a else a`` and ``min(a, b)`` is ``b if b < a else a`` (Python's
+    built-ins on two floats): on a tie the first argument is kept, so ``clamp(-0.0, 0.0, 1)``
+    is ``-0.0``. IEEE 754-2019 ``maximum`` and Rust ``f64::max`` may differ on signed zeros
+    and NaN; ports must use these comparisons. NaN cannot reach it from the executor (faults).
+    """
+    a = lo if lo > v else v
+    return hi if hi < a else a
+
+
 def wrap_pi(x: float) -> float:
     """Wrap an angle to ``(-pi, pi]`` rad."""
     y = math.remainder(x, 2.0 * math.pi)
@@ -109,7 +121,7 @@ class DiscretePID:
         self.d_state = 0.0
         self.x_prev: float | None = None
         self.last_v = gains.bias
-        self.last_u = float(np.clip(gains.bias, gains.u_min, gains.u_max))
+        self.last_u = clamp(gains.bias, gains.u_min, gains.u_max)
 
     # -- helpers ------------------------------------------------------------------------
     def _error(self, r: float, y: float) -> float:
@@ -149,7 +161,7 @@ class DiscretePID:
         p = g.kp * e
         d = self._derivative(e, y, rate, commit=True)
         v = g.bias + p + self.integral + d
-        u = min(max(v, g.u_min), g.u_max)
+        u = clamp(v, g.u_min, g.u_max)
         di = g.ki * g.ts * e
         if g.anti_windup == "back_calculation":
             self.integral += di + g.kt * g.ts * (u - v)
@@ -172,7 +184,7 @@ class DiscretePID:
         vals = (u_current, r, y) if rate is None else (u_current, r, y, rate)
         if not all(math.isfinite(v) for v in vals):
             raise ValueError("engage needs finite u_current, r, y and rate")
-        u0 = min(max(float(u_current), self.g.u_min), self.g.u_max)
+        u0 = clamp(float(u_current), self.g.u_min, self.g.u_max)
         self.d_state, self.x_prev = 0.0, None
         e = self._error(r, y)
         d = self._derivative(e, y, rate, commit=False)
