@@ -1692,3 +1692,136 @@ full ESKF step with each rule. Expected: decision ratio 1.5–2.5× (claimed 1.8
 
 **Gate.** `bash scripts/check.sh` (full) passes; pytest = 846 + my new passing tests;
 xfails = 6 by-design + my new strict xfails (R3-D5's xfail is retargeted, item 5).
+
+### 17.2 Proof review (items 1a, 2a)
+
+**`van_loan_bounded`, `e_round` (R3-D1).** Each step of the docstring proof checks out.
+* *Model.* Round to nearest on the binary64 grid; below 2⁻¹⁰²² the grid spacing is η = 2⁻¹⁰⁷⁴.
+  A result in the normal range therefore has relative error ≤ u, and a subnormal result has
+  absolute error ≤ η/2. A sum or difference of two floats is a multiple of η, so a subnormal
+  exact sum is representable and exact. An FMA rounds once, with the same two cases. This is
+  the stated model (`δ·ε = 0`); it is derived here from the grid alone, with no textbook.
+* *(1) Inner product of length n, any order, with or without FMA.* The k-th product (or FMA)
+  adds `ε_k` (|ε_k| ≤ η/2). The later relative roundings multiply it by at most `(1 + u)ⁿ ≤ 1 + γ_n`.
+  So the absolute part is ≤ `n(1 + γ_n)η/2 ≤ 0.51nη`, and the relative part is the usual
+  `γ_n Σ|xₖyₖ|`. Correct.
+* *(2) Symmetrisation.* `Q̂ = fl(0.5·fl(Ĉᵢⱼ + Ĉⱼᵢ))`.
+  - The sum carries one relative rounding (exact if subnormal). The halving is exact unless its
+    result is subnormal (then ≤ η/2).
+  - So `|Q̂ − (Ĉᵢⱼ + Ĉⱼᵢ)/2| ≤ u(|Q̂| + η/2)(1 + 2u) + η/2`.
+  - Averaging the two inner-product bounds gives `½γ_n(B*ᵢⱼ + B*ⱼᵢ) + 0.51nη ≤ γ_n max(B*, B*ᵀ)ᵢⱼ + 0.51nη`.
+  - The total is within the stated `(0.51n + 1)η`. Correct. The transposed term is the reason
+    for `max(B, Bᵀ)`.
+* *(3) Evaluating the bound.* `B = fl(|Φ̂||Ê₁₂|)` has non-negative terms, so
+  `B* ≤ (B + 0.51nη)/(1 − γ_n)`.
+  - In the normal range, each of the ≤ 5 operations of `e_round` loses at most a factor
+    `(1 − u)`. A scaling by u is exact unless it underflows, and then loses ≤ η/2. Correct
+    rounding of a positive normal sum gives `fl(x) ≥ x(1 − u)`.
+  - The factor 2 on the relative terms therefore covers `(1 + 2γ_n)` and `(1 + 2u)`.
+    `2(n + 2)η − 2·η/2 ≥ (0.51n + 1)η + 0.51nγ_nη` covers the absolute terms.
+  - The docstring's "absorption" argument is not needed: `fl(d + K) ≥ (d + K)(1 − u)` already
+    covers it. It is harmless.
+* *Scope.* Overflow is not covered. An overflowing product gives a non-finite `Q̂_d`, which
+  `check_noise_covariance` rejects. The bound is relative to the computed blocks `Φ̂`, `Ê₁₂`,
+  as stated.
+* **Verdict: correct.** `2(n + 2)η` is sufficient for the operations that actually run.
+
+**`first_order_bounded` (R3-D2).** `Q̂ = fl(Ŵ Δt)` gives
+`|Q̂ − W*Δt| ≤ Δt·e_W + u(|Q̂| + η/2)(1 + 2u) + η/2`.
+* The returned `((1 + 4γ₃)Δt)e_W + 2u|Q̂| + 4η` is evaluated left to right in 5 operations.
+  It loses at most `(1 − u)⁴` relatively and `3·η/2` absolutely, so it dominates the bound with
+  ≥ 2.5η to spare.
+* `e_W = 0` for an exactly symmetric `Qc` is right: `½(a + a) = a` exactly, including for
+  subnormals, because `2a` is a multiple of 2η. For an asymmetric `Qc`, `2(u|W| + η)` covers
+  one rounded sum and one halving. With `G`, `congruence_bound` was verified in earlier rounds.
+* **Verdict: correct for finite `Δt > 0`.** `4η` is sufficient. `Δt` itself is not validated
+  (R4-D3).
+
+### 17.3 Results
+
+* Environment: fresh `.venv` (`uv sync --all-extras --all-groups`; NumPy linked to Apple
+  Accelerate). Host load average 27–122 during the run.
+* New tests: `tests/verify_estimation_r4_{discretize,eskf,noise_cov}.py`.
+* New scripts (JSON results committed next to them):
+  - `validation/scripts/r4_declared_verdict.py`;
+  - `r4_vanloan_total_mp.py`, run with an ephemeral `uv run --with mpmath`; mpmath is not a
+    project dependency;
+  - `r4_cost.py`.
+* Oracles: exact integer arithmetic (every float is an integer multiple of η), exact rational
+  LDLᵀ, and 60-digit `mpmath.expm`.
+
+| # | Check (pre-registered in §17.1) | Result | Verdict |
+|---|---|---|---|
+| 1a | `e_round` proof, line by line | Correct (§17.2) | **pass** |
+| 1b | `atol_rigorous` vs exact `sym(Φ̂Ê₁₂)`, adversarial families | **0 violations** in 1,323 cases (seed 2026_4; 2,629 of 3,000 in a longer run). Families: ill-conditioned, stiff, nilpotent, lopsided, entries spanning 2^±800, `G` rows 2^±300, subnormal / near-underflow / asymmetric `Qc`, n = 1…15. 546 cases have `Bⱼᵢ > 3Bᵢⱼ`; 258 have a subnormal `Q̂_d` entry. Also 0 in 60 ESKF 15-state Jacobians (Δt up to 1 s, zero and non-zero bias densities). Skipped: 177 cases where `van_loan_bounded` itself refuses (`‖FΔt‖ > 700` or the estimate overflows). Harness corrections after the first run: the dynamic-range family first scaled a full `F` and overflowed `expm` (160 s for one case); the ill-conditioned family now caps `‖FΔt‖_F ≤ 500` | **pass** |
+| 1c | Total `atol` vs 60-digit `mpmath` truth (observation) | 150 cases (random and ESKF): `|Q̂_d − Q_d| ≤ atol` in **150/150**, max error/atol = 0.40. `atol_rigorous` alone is exceeded in 36/150. That is expected: the expm error is only in the labelled estimate | observation |
+| 2a | Underflow model | Derived from the binary64 grid (§17.2): correct | **pass** |
+| 2b | 4η and 2(n+2)η enough | First order: 0 exact violations over 7 values of Δt (1/3, 0.3, 0.01, 2⁻⁷, 3, 1e5, 0.5) × 120 cases. Cases cover subnormal, 2⁻¹⁰²⁰-scale, asymmetric-by-one-ulp and tiny `Qc`, with and without `G`. Also the round-3 example and sums landing on 2⁻¹⁰²². Van Loan: see 1b (258 subnormal cases) | **pass** |
+| 2c | `Δt` validation (predicted defect) | `first_order_bounded` accepts Δt < 0, NaN and inf. With an asymmetric `Qc` or a `G`, Δt = −1 returns a **negative** "rigorous" `atol` (e.g. −9.5e-16). Δt = NaN returns NaN. `is_rigorous` is True in both cases. With a symmetric `Qc` and no `G`, the `atol` stays positive (my prediction was too broad there). The ESKF is not affected: `propagate` validates Δt | **fail** (R4-D3, low, pre-existing since `455d797`) |
+| 3 | Transactional steps | 146 injected failures over 56 (path, stage, discretisation) combinations, every k-th call. Stages: `error_dynamics`, `_disc`, `check_noise_covariance`, `strapdown_step`, `kalman_gain`, `joseph_update`, `linearize` of stored and new measurements. Paths: `propagate`, update now, delayed update at epochs 1 and 2 (5 replay steps, 4 stored measurements re-applied). **0 differences** in state, P, t, all epochs (prior, P, IMU, measurement ids), rejections, dropped count or `last_process_noise` (identity). The injected exception propagates every time. Positive control: a successful replay does replace `last_process_noise`. (Harness arithmetic: 5 replay steps, not 6.) Mutant (d), which sets it inside the loop, is killed | **pass** |
+| 4a | Soundness: no false rejection | Normal range: **0 of 20,000** exactly feasible matrices rejected (random and boundary-tight, n ≤ 7, scalings up to 2^±300). The null-vector family puts `zᵀMz + |z|ᵀatol|z| = 0` exactly and sent 1,721 matrices to the exact `Fraction` path. The vector `z` itself is never a certificate (200/200). **Edges (predicted):** (a) `[[1e-200, 1e200], [1e200, 1e-200]]` with off-diagonal `atol` 1e200 is exactly within atol of `diag(1e-200)`. It is rejected by `_candidate_search` before any certificate, with the message "not positive semi-definite: a scaled entry … overflows". (b) The same integer families scaled into the subnormal range: **257 of 1,500** are rejected by the uncertified path "no PSD candidate could be formed (overflow)". Nothing overflows there: the Gram candidates underflow. No certificate ever fired on a feasible matrix (1,500/1,500). My specific subnormal example `[[4η,4η],[4η,3η]]` was in fact accepted | **pass** in normal range; **fail** at the edges (R4-D1) |
+| 4b | Monotone | 600 indefinite matrices (30 % asymmetric) × 8 scalar factors, plus 6 random entrywise increases each: **0** accepted→rejected transitions; 404 matrices change verdict. **Edge (predicted):** `diag(1e308, 1)` is accepted at `atol = 1` and rejected at `atol = 1.7e308` ("|variance| + atol overflows"). That is non-monotone, and it rejects a PSD matrix without a certificate | **pass** in normal range; **fail** at the edge (R4-D2) |
+| 4c | Slip-through | 800 matrices (n = 2–5, scalar and entrywise `atol`, λ_min = −c·mean(atol) with c ∈ [0.8, 1.5n], variances scaled 2^±6). Each was classified exactly by my own certificates: a Gram `GGᵀ` within atol, or `Z = VVᵀ` with `⟨M,Z⟩ + ⟨atol,|Z|⟩ < 0`. **Certified feasible: 98, of which 0 were rejected** (86 within_atol, 12 not_excluded). **Certified infeasible: 587, of which 528 were rejected and 59 (10.1 %) slipped through as `not_excluded`** (scalar 24/274, entrywise 35/313; up to c = 5.7). All 59 slips are labelled `not_excluded` with ratio > 1; none was labelled `within_atol`. Undecided by my searches: 115. The 22 of those that the library rejects are infeasible by the library's own valid certificate. In the exact spectral test (4d), the slip includes 8 matrices **more than n·atol** from PSD (R4-D4) | **pass** (flagged); R4-D4 |
+| 4d | Exact nearest-PSD thresholds (scalar atol, exact LDLᵀ of `S + aI`, `S + naI`) | Spectral distance ≤ a: all accepted (pass). λ_min(S) < −n·a: **8 of 392 accepted** as not_excluded, up to −9.2a at n = 5. The min-eigenvector of S certifies each of them exactly, because `vᵀMv + a‖v‖₁² ≤ (λ_min + na)‖v‖² < 0`. But `_test_vectors` adds S's own eigenvectors only when a zero-variance component is coupled. Among the 59 gray-zone slips of 4c, S's min-eigenvector catches only 1 | **fail** of the pre-registered "0 far slips" (R4-D4) |
+| 4e | `within_atol` in exact arithmetic (observation) | 127 `within_atol` results: **0** outside atol exactly. **79** are not exactly PSD, because the Gram product's rounding leaves a tiny negative eigenvalue. The docs disclose this ("PSD up to the rounding of one product") | observation |
+| 4f | Cheap exact decision for small n? | **No, not by clipping.** For 49 of the 98 certified-feasible matrices, the Frobenius-nearest PSD matrix (eigenvalue clip) is **outside** atol: entrywise feasibility is an SDP. An exact rational LDLᵀ at n = 15 costs 4–12 ms. That makes it a cheap *one-sided* proof (it could upgrade `within_atol` to "proven" by checking the returned matrix). It is not a decision. An exact decision needs primal (Gram) and dual (`Z = VVᵀ`) certificates found by optimisation and verified exactly, as in `r4_declared_verdict.py`, and that still left 115/800 undecided near the boundary | finding |
+| 5 | R3-D5 disposition | **Retargeted** (decided in §17.1 before any run). `verify_estimation_r3_noise_cov.py::test_slack_rule_was_committed_before_its_results` keeps its node ID. It now asserts the fact that the corrected wording states: the rule and its results first appear in the same commit, `ba3866f`, so neither is a strict ancestor of the other. It passes. `verify_estimation_r4_noise_cov.py::test_r3_d5_no_tracked_text_claims_preregistration_uncorrected` passes. The only tracked texts with the phrase are `DECISIONS.md` (the round-2 sentence, followed in the same file by the round-3 correction) and this report | **pass** |
+| 6 | N1 | Negative σ (including −1e-300) raises `ValueError` for GNSS position, GNSS velocity, altitude and heading. `−0.0` is accepted with variance 0. A grep finds no other σ-squaring site in `aeroforge.estimation` | **pass** |
+| 6 | N2 | The boundary is exactly `√max = 1.3407807929942596e154` (accepted). The next double is rejected, for both Python and NumPy floats. Densities at the boundary with Δt ∈ {0.01, 10}, Van Loan and first order: `propagate` either raises with no state change or commits only finite values (4/4) | **pass** |
+| 6 | N3 | JSON: 60 = 29 + 29 + 2 (+0 other, +0 zero-variance), all at Δt = 1 s | **pass** |
+| 6 | Four adapted tests | No tolerance was changed. R3-D1 `…total_atol_still_covers…` now asserts `viol == []`. It is a duplicate of the de-xfailed test; the dropped `ratio < 1e-12` was vacuous once there are no violations. N1 ×2: correct. N2: correct, but it dropped the only check that `propagate` surfaces an overflowing `Qc` without a state change. The 4 cases above restore that check | **pass** |
+| 6 | Mutation check | (a) `B` instead of `max(B, Bᵀ)`, (b) no η in Van Loan, (c) no 4η in first order, (d) `last_process_noise` set in the replay loop, (e) no N1 check, (f) no N2 check: each is killed by the round-3 tests **and** by mine. (g) exact certificate `≤ 0` and (h) no exact fallback (reject when `f < 0`): **both survive** the implementer's tests and are killed only by mine (the boundary-tight family). Predicted: (b) and (g) survive; (b) was in fact killed | **pass** (gap in the implementer's tests closed) |
+| 7 | Cost | Interleaved, min of 9, 6 rounds, load 116–122. Round-3 decision vs round-2 on tactical `Q_d` (Δt = 0.01): **1.66×** median (1.27–1.72), **+0.048 ms** median. VRW-only at Δt = 1 s: 1.64× (1.50–2.35), +0.051 ms. Full ESKF step: **1.20×** median (0.84–1.31), **+0.053 ms** median. Claimed: 1.80×, ≈ +0.06 ms | **pass** |
+
+**Observations.**
+* Of 20,000 exactly feasible matrices, 76 % are accepted as `not_excluded`, not
+  `within_atol`.
+  - So `not_excluded` mostly means "feasible but unproven", and in the gray zone sometimes
+    "infeasible but uncertified" (4c).
+  - The returned matrix then differs from `M` by more than `atol`.
+  - The ESKF records `decision` in `last_process_noise` but does not report it. On ESKF `Q_d`,
+    all 300 decisions in the implementer's measurement are `within_atol`.
+* Pre-registered expectations that missed:
+  - 2c: the negative `atol` needs an asymmetric `Qc` or a `G`.
+  - 4a: the specific subnormal example was accepted.
+  - 4c/4d: "0 far slips" (R4-D4).
+  - Mutant (b) was killed.
+  - The non-vacuity guess for the exact path was count/4; measured 656 of 4,000, so the
+    threshold is count/10 and the miss is recorded in the test.
+  - The ESKF replay count was 5, not 6.
+* Seeds: the first run of the soundness test seeded with `hash()` of a string, which Python
+  salts per process. All runs now use `zlib.crc32`. The 0-rejection result held in both runs.
+
+### 17.4 Defects of this re-check
+
+| ID | Severity | Defect | Reproducer (strict xfail) | New / pre-existing | Suggested fix |
+|---|---|---|---|---|---|
+| R4-D1 | low (extreme scaling only; contradicts the documented claim "rejected only on an exact certificate" / "complete") | Uncertified rejections at the edges of the range. (a) `_candidate_search` computes `Dₐ⁻¹SDₐ⁻¹` before the certificate stage and raises on overflow. (b) When every Gram candidate underflows, `_declared_decide` rejects with "no PSD candidate could be formed (overflow)" | `verify_estimation_r4_noise_cov.py::test_overflowing_scaled_form_is_not_rejected_without_certificate` (`[[1e-200,1e200],[1e200,1e-200]]`, `atol` off-diagonal 1e200); `::test_subnormal_scale_feasible_matrices` (257/1,500) | new (the round-3 claim) | Rescale `M` and `atol` by an exact power of two into mid-range before deciding, and scale the result back. Where no candidate can be formed and no certificate exists, accept as `not_excluded` (or return the rescaled projection). Or scope the claim to "entries and products in the normal range" in D-035, the docstring and the module doc |
+| R4-D2 | low | Non-monotone in `atol` at the overflow edge: `|Sᵢᵢ| + atolᵢᵢ` overflows only for the larger `atol`, so a PSD matrix accepted at `atol = 1` is rejected at `atol = 1.7e308` | `::test_monotone_at_overflow_edge` | new (the round-3 claim) | Same rescaling as R4-D1, or clamp `atol` at a finite cap that keeps the scaled forms finite (this changes no verdict) |
+| R4-D3 | low | `first_order_bounded` (and `first_order`) accept Δt < 0, NaN and inf. The "rigorous" `atol` can be negative or NaN while `is_rigorous` is True | `verify_estimation_r4_discretize.py::test_first_order_bounded_rejects_invalid_dt` | pre-existing (since `455d797`) | Validate `dt > 0` and finite, as `van_loan` does |
+| R4-D4 | low–medium (documented incompleteness, but cheap to narrow) | `_test_vectors` omits S's own eigenvectors unless a zero-variance component is coupled. Matrices more than n·atol from PSD (exactly decided) are accepted as `not_excluded`: 8 of 392 | `::test_spectral_distance_beyond_n_atol_is_rejected` (diagnosis: `::test_r4_d4_the_s_eigenvector_certifies_every_slip`) | new (round-3 design) | Always add S's eigenvectors with negative eigenvalues. They depend on `M` only, so the verdict stays monotone. They catch the far cases, but only 1 of the 59 gray-zone slips. Document the measured gray-zone slip rate (≈ 10 % of certified-infeasible in §17.3, 4c) next to "not exact" |
+
+### 17.5 Recommended status
+
+| Component | Recommended status |
+|---|---|
+| `van_loan_bounded` | **numerically verified**. The rigorous part is proven (§17.2), with 0 exact violations over 1,383 adversarial and ESKF cases in the gate test (2,629 in a longer run). The estimate is labelled, and the total covers a 60-digit reference in 150/150 cases |
+| `first_order_bounded` | **numerically verified for finite Δt > 0**. R4-D3 (input validation) should be fixed before the label applies to the public function |
+| ESKF transactional steps (R3-D3) | **numerically verified**: 146 injections, 0 differences |
+| declared-error check (R3-D4) | **implemented**. It is sound: every rejection is a proof, with 0 false certificates in 21,500 feasible matrices, and the exact path is mutation-tested. It is complete and monotone in the normal range. It fails both claims at the edges of the range (R4-D1, R4-D2), and the gray-zone slip rate is about 10 %, flagged (R4-D4). It becomes **numerically verified** once R4-D1/R4-D2 are fixed, or once the claims are scoped to the normal range |
+| N1, N2, N3 | verified |
+| UKF α (no default), `_frechet_norm_bound` | unchanged: **numerically verified** (§15.5) |
+
+### 17.6 Merge recommendation for PR #21
+
+**Merge after small fixes**, which need no new study:
+- R4-D1/R4-D2: either rescale by powers of two (a few lines), or scope the
+  "complete / monotone / no false rejection" wording to the normal range in D-035, the
+  `check_noise_covariance` docstring and module doc §1;
+- R4-D3: validate Δt (one line).
+
+R4-D4 is recommended (add S's eigenvectors and document the measured slip rate), not
+blocking: the behaviour is flagged `not_excluded` and documented as "not exact".
+
+None of the defects produces a false certificate, a `within_atol` label on an infeasible
+matrix, a wrong rigorous bound for valid inputs, or a state change after a failed step.
