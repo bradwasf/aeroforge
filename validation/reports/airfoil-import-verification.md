@@ -105,3 +105,130 @@ Judged on evidence, not on the narrative:
 ### Gate
 `bash scripts/check.sh` on this branch with the verifier's tests (strict xfails for defects)
 must pass.
+
+## Part 2 — Results
+
+Everything below was measured on 2026-12-10, macOS arm64, CPython 3.13, in this worktree's own
+`.venv` (`uv sync --all-extras --all-groups`). The tests are in `tests/verify_airfoil_import.py`,
+and the oracles in `tests/_verify_airfoil_import_oracle.py`. XFOIL tests ran with
+`AEROFORGE_XFOIL` set to a scratch copy of the #34 binary. The UIUC check is opt-in
+(`AEROFORGE_NETWORK_TESTS=1`); it was run once by hand and no file was committed.
+
+**Deviation from Part 1.** mpmath is not in the locked environment, so the analytic LE
+(V4.3) uses complex-step derivatives in float64, which are exact to round-off. A one-off
+cross-check against a 30-digit mpmath solution (`uv run --with mpmath`, scratch only) agreed
+to ≤ 2e-18 on NACA 2412, 4415, 23012, 6409, 9412 and 43012. The oracle's NACA generator
+agrees with `aeroforge.geometry` to 2.2e-16. It was written separately from the equations.
+The oracle's NACA 0012 LE radius r/t² = 1.10186 equals ½(5·0.2969)², and its area 0.08221
+equals the closed-form integral.
+
+### Summary table
+| ID | Check | Result |
+|---|---|---|
+| V1.1 | 38 own corpus cases (one per quirk; MSES elements 1–3 separately), bitwise raw points and format | PASS 38/38 bitwise. Two first-run corrections, both disclosed: NUL padding after a DOS EOF was split out as defect VA-17; the format label of the mixed tab/space file was corrected (note N-1) |
+| V1.2 | normalisation vs own spline LE ≤ 1e-10 c | PASS (worst 2.2e-16 on unrotated input; ≤ 1e-10 everywhere) |
+| V1.3 | round trips (4 writable formats × 3 transforms, JSON definition) | raw points bit-identical in every case: PASS. Re-normalisation ≤ 1e-12 c: PASS for \|offset\|/scale ≤ 11; **FAIL vs the verifier's bound** at \|offset\|/scale = 1e5 (E-5: 3.8e-11 c) |
+| V1.4 | 18 public UIUC files (10 seligFmt, 8 coord) | PASS: all import; Selig and Lednicer copies of 7 sections give identical normalised coordinates (max \|Δ\| = 0) |
+| V2 | silent-misread probes | **FAIL**: VA-1, VA-2, VA-3, VA-4 (14 other probes pass; rotations 0–75° correct, 90–150° refused) |
+| V3.1 | own fuzzers (token lines, mutated airfoils, JSON, service requests) | PASS within the float range; **FAIL** at extreme magnitudes: VA-5, VA-6, VA-7 |
+| V3.2 | time and memory at the limits (7 cases) | PASS: worst 2.9 s and 194 MiB (9 999-vertex star polygon through the O(n²) sweep) |
+| V3.3 | symlinks, devices, FIFO, directory, sparse 10 GB file | PASS; **FAIL**: an unreadable file and a NUL in the path (VA-10) |
+| V3.4 | service maps every failure to `AirfoilServiceError` | **FAIL**: VA-5, VA-6, VA-8 |
+| V4.1 | LE vs XFOIL 6.99 NORM (240 cases) | PASS: LE worst 1.4e-8 c (tol 1e-6); ordinates worst 5.0e-7 c (tol 2e-6; XFOIL writes 6 decimals) |
+| V4.2 | LE vs the verifier's B-spline LE | PASS: worst 4.7e-14 c (tol 1e-12) |
+| V4.3 | spline LE vs exact-curve LE | **FAIL vs the verifier's own bound** (E-1): 2.35e-6 c at 100 intervals, 3.3e-7 c at 200. No PR claim depends on it |
+| V4.4 | normalisation vs analytic NACA | own-normalisation part PASS (2.2e-15); analytic part **FAIL vs the verifier's bound** (E-2, same cause as E-1: 2.36e-6 > 2e-6) |
+| V4.5a | repanel claims, cambered sections (8 × 3 inputs × 8 n × 2 spacings = 384 cases) | PASS: thickness 7.9e-8, camber 6.5e-6, area 1.4e-7, x(t) 1.1e-5, x(camber) < 2e-3, TE gap Δ = 0 exactly |
+| V4.5a | repanel claims, symmetric sections | **FAIL**: x of max camber (VA-12) |
+| V4.5a | LE-radius claim inside its h/r ≤ 0.2 domain | **FAIL** (VA-11): 14 resolved cases exceed 2 %, worst 2.57 % |
+| V4.5b | after-repanel vs exact NACA values | thickness 5.2e-7, area 4.8e-7, x(t) 1.5e-5: PASS. Camber **FAIL vs the verifier's bound** from 60-interval input (E-3: 1.27e-5 c; the input's own error, not the repanel claim) |
+| V4.6 | unresolved radius never claimed; resolved radius vs exact | PASS: never `ok` when unresolved; resolved radii within 1.4 % of the exact osculating radius |
+| V5 | changed-after-first-run items | see §V5: four sound, one with a wrong derivation (VA-14) |
+| V6 | unimplemented edits refused; §2.6 not claimed | PASS |
+| V6 | extreme NACA refusals | PASS within t ≤ 24 % (set equals the documented list exactly, always `non_monotonic_surface`, no crash); doc incomplete above 24 % (VA-15) |
+| V6 | legacy `parse_dat` differential | PASS for every input the old code accepted (identical output); **not unchanged** (VA-16: 14 of the 54 legacy test inputs that the old code refused are now accepted) |
+
+### Defects
+Each defect is a strict `xfail` in `tests/verify_airfoil_import.py` (`test_va<n>_…`).
+
+| ID | Severity | Defect | Minimal reproducer |
+|---|---|---|---|
+| VA-1 | **high** | A Selig file whose rows carry ≥ 2 extra numeric columns is sniffed as ISES. The first coordinate row is silently consumed as the grid-domain line: 80 of 81 points, TE gap 0.00314 instead of 0.00252, with only an `extra_columns_ignored` warning. | `"NACA 2412\n" + rows each suffixed " 0.0 0.0"` |
+| VA-2 | **high** | Header `x yu x yl` (separate upper and lower x columns) is parsed as a 3-column table, and the first x column is used for the lower surface. Lower-surface x is silently wrong by up to the local yt·sin θ. Only info `table_upper_lower_columns` is raised. | `"x yu x yl\n" + f"{xu} {yu} {xl} {yl}"` rows of NACA 2412 |
+| VA-3 | **medium** | A section with its LE at +x (mirrored in x, or rotated 165–180°) imports with ok=True as a backwards airfoil: LE radius 0.0025 instead of 0.0157, max thickness at x = 0.70 instead of 0.30. Only `order_le_start_loop`/`order_reversed` warnings are raised. The doc says larger rotations are "not auto-detected", but the refusal policy requires a refusal. | NACA 2412 Selig rows with x → 1 − x |
+| VA-4 | low | A first line of two numbers (`1 2`, `1.0 0.5`) is read as a point (XFOIL's rule). The resulting spike contour (TE gap ≈ 2 c, area 0.42 instead of 0.082) passes every check; there is no plausibility check on the TE gap. | `"1 2\n" + rows` |
+| VA-5 | **medium** | Untyped `OverflowError` from `import_airfoil` and from the service use-case, for JSON integers beyond the float range and for NACA params such as `m: 1e308` (`round(inf)`). Remote-reachable: HTTP 500 once wired. | `'{"coordinates": [[1' + '0'*400 + ', 0], [0,0], [1,1]]}'` |
+| VA-6 | **medium** | Untyped `OverflowError` for a two-number line of integer-valued values ≥ 1e309, from `int(inf)` in `_looks_like_counts`. Remote-reachable. | `"N\n1e999 1e999\n" + rows` |
+| VA-7 | low | Untyped exceptions from finite but extreme coordinates (≳ 1e154: `CubicSpline` "dydx must contain only finite values"; `ext**2` OverflowError in `_upper_first`), and from a text token before a Fortran-D number on an ISES domain line (`float('1.0D-3')`). | rows × 1e200; `"N\n-2 3 a 1.0D-3 5\n" + rows` |
+| VA-8 | **medium** | The service raises an untyped `UnicodeEncodeError` for a lone surrogate in `text` (`.encode("utf-8")` sits outside the try). | `import_airfoil_use_case({"text": "N\ud800\n…"})` |
+| VA-9 | low | Edit and constraint values are not fully validated, so huge integer factors, `set_thickness` 1e300, string or huge constraint values, and `edits=None` raise untyped exceptions. | `apply_edit(p, {"op": "scale", "factor": 10**400})` |
+| VA-10 | low | Local paths: an unreadable file raises `PermissionError` (open is outside the try), and a NUL in the path raises `ValueError`. | `chmod 000 f.dat; import_airfoil(path)` |
+| VA-11 | **medium** | The D-044 / doc claim "LE radius to 2 % when h/r ≤ 0.2 for input and output" is false inside its own domain: 14 cases, e.g. NACA 4406 (180 intervals → 122 cosine, h/r 0.198/0.167) 2.57 %; NACA 0006 (200 → 121) 2.04 %. The (h/r)²/12 model underestimates the spline's LE curvature error about 4–6× (each radius is ~1 % off the exact one, in opposite directions). The run-time `ok` flag is honest: it is False. | `repanel(normalise(naca 0006 at 200 intervals), 121)` |
+| VA-12 | low | x of max camber of a symmetric section is round-off noise (\|camber\| ~1e-6 is above the 1e-12 zero threshold). The 2e-3 claim fails by up to 0.055 c in 17 cases, mostly even node counts, and the import's `repaneled` diagnostic reports a spurious tolerance failure. The implementer's 30 cases used only odd n. | `repanel(naca0012 at 100 intervals, 122)` |
+| VA-13 | low | Decimal commas followed by an inline comment or a third column are refused as `zero_chord` instead of `comma_decimal_suspected`. With `decimal_comma=True`, the 3-column table parser ignores the flag and refuses a valid file (`too_few_points`). | `"0,5 0,1 # c"` rows; `x;yu;yl` with decimal commas |
+| VA-14 | low (doc) | The report's TGAP error estimate \|Δgap\|·(½gφ)²/blend has the wrong blend dependence. The measured error equals ½\|Δg\|[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] (δ = ½g sin φ, k = 1/blend − 1) to 3 digits, and reaches 4.7e-6 c at blend 0.01 (NACA 9412), ~50× the stated formula. The behaviour itself matches XFOIL 6.99 TGAP. | `set_te_gap(gap=0.01, blend=0.01)` on NACA 9412 |
+| VA-15 | low (doc) | The extreme-section limitation "m ≥ 7, p = 1, t ≥ 18 %" is incomplete above t = 24 %: 5130 and 6125–6130 are refused too. | import NACA 6125 |
+| VA-16 | low (disclosure) | The legacy `parse_dat` is described as unchanged, but it now accepts `#`/`!` comment lines, inline comments, a single-number name line and a leading blank line that the pre-PR function refused. No previously accepted input changes its result. | `"NACA 2412\n# c\n" + rows` |
+| VA-17 | low | NUL padding after a DOS EOF byte makes a text file be refused as `binary_file`. The NUL test runs before the EOF strip, although text after 0x1A is documented as ignored. | `rows + "\x1a" + "\x00"*64` |
+
+Verifier-expectation failures (E-1 to E-4) are *not* PR defects. They are kept as strict xfails
+with the pre-registered assertion, so the record cannot drift.
+
+| ID | What failed | Why it is not a PR defect |
+|---|---|---|
+| E-1 | spline LE vs exact-curve LE: 2.35e-6 c at 100 intervals (bound 1e-6), 3.3e-7 c at 200 (bound 2e-7); single-doubling orders 1.55 to 7 | interpolation error of the spline at the nose; the importer solves its definition to 1e-14 (V4.2) and matches XFOIL to 1.4e-8 (V4.1). No claim about exact-curve accuracy is made. Measured envelope (≤ 3e-6 at 100, ≤ 4e-7 at 200) is asserted in `test_v43_…` |
+| E-2 | normalisation vs analytic 2.36e-6 > 2e-6 | same cause as E-1 |
+| E-3 | after-repanel camber vs exact 1.27e-5 c from 60-interval input | the 60-interval input spline's own error; the repanel claim is about preservation of the input |
+| E-4 | refining the input does not restore order ≥ 2 at x = p | see V5 |
+| E-5 | re-normalising an already normalised import moves points by 3.8e-11 c when the raw map has \|offset\|/scale = 1e5 (bound 1e-12) | the bound ignored the conditioning of the raw map (round-off ~1e5·ε). The implementer's stated "≤ 1e-11 for \|offset\|/scale ≤ 1e5" is also exceeded (3.8×); their test tolerance (1e-10) holds. Informational |
+
+**Note N-1 (corrected verifier expectation, disclosed).** On the first run the corpus case `mixed_ws` (spaces and tabs) expected format `selig`. The importer reported `table`, which is the documented sniff rule ("comma/semicolon/tab-delimited data → table"), and its coordinates were bitwise correct. The expected label was changed to `table`. No tolerance was changed.
+
+### V5: the tests changed after their first run
+1. **TGAP 1e-14 → 1e-10 (item 6). Sound change, wrong derivation.** `set_te_gap` agrees with
+   XFOIL 6.99 GDES `TGAP` (EXEC, SAVE) to ≤ 4.9e-7 c (XFOIL output precision) at blends 0.8,
+   0.1 and 0.01. XFOIL misses the target gap by the same amount (4.82e-6 vs ours 4.69e-6 at
+   blend 0.01, NACA 9412). So the residual is a property of the TGAP algorithm, not a defect
+   hidden by the loosened tolerance. The implementer's error formula scales wrongly with blend
+   (VA-14). The verifier's derivation matches the measurement at every blend. The doc should
+   state the gap error for small blends.
+2. **Normal-distance metric (item 8). Sound.** The verifier's own closest-point measurement
+   (dense B-spline plus segment projection) reproduces the implementer's numbers: 2412 cosine
+   2.48e-8 at 321 away from p; 4.04e-7 within ±0.05 c of p. Away from singular stations the
+   order is ≥ 2 at every doubling for 0012, 2412 and 23012, both spacings (3.43–4.97, lowest
+   2.37).
+3. **±0.05 c exclusions (item 8). Justified, but the explanation needs correcting.** The
+   singularities are real:
+   - the NACA 4-digit mean line has y″ = −2m/p² before p and −2m/(1−p)² after it;
+   - the 5-digit mean line has y‴ = k₁ before m and 0 after it.
+
+   The verifier's hypothesis was that the low order is a pre-asymptotic effect of the
+   200-interval input spline. It was **refuted** (E-4): with 800-interval input the order at p
+   for 161 → 321 is still 0.97 (cosine) and 1.40 (curvature). The low order is the error of
+   interpolating across a curvature jump. That error is O(h²), with a constant that depends on
+   where the jump falls between nodes, so single-doubling ratios scatter below 2. That is a
+   property of the reference curve, as the implementer said. The global bound (≤ 1e-6 c at
+   321 nodes) is not excluded and holds. No defect is hidden.
+4. **LE-radius resolution domain (item 9). Not sound as stated.** The domain was added after
+   a failure, and the derivation ("(h/r)²/12, 6× margin") is wrong by about 4–6×. Cases inside
+   the domain still fail (VA-11). The tolerance itself was not loosened, and the runtime flag
+   reports the failures honestly. The claim in D-044 and the module doc must be narrowed
+   (for example h/r ≤ 0.12, to be verified) or restated.
+5. **Exploratory XFOIL comparison (disclosed). Honest.** The 5e-5 c tolerance is 3 500× the
+   measured worst LE difference (1.4e-8 c). It is loose, but it hides nothing.
+
+### V6: honesty of the unimplemented parts
+- `deflect_flap`, `move_highpoints` and `smooth` raise `edit_not_implemented` for every valid
+  parameter set tested. No code path returns coordinates for them.
+- The §2.6 section moments, thickness table and error estimate are listed as not implemented
+  in the module doc, the report and the PR. `GeometryProperties` has no such fields.
+- The extreme-section refusals match the documented list exactly for t ≤ 24 %.
+- The legacy `parse_dat`: see VA-16. `normalize_coordinates` keeps `le="sample"` as its
+  default. The diff only adds the `le` keyword.
+
+### Reproducing
+```
+uv sync --all-extras --all-groups
+AEROFORGE_XFOIL=<XFOIL 6.99 binary> uv run pytest tests/verify_airfoil_import.py
+AEROFORGE_NETWORK_TESTS=1 uv run pytest tests/verify_airfoil_import.py -k uiuc
+```
