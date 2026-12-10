@@ -74,7 +74,9 @@ def parse_unit_expression(expr: str) -> tuple[float, Dimension]:
 
     Exact table symbols (including ones containing ``/`` such as ``"km/h"``) are looked up
     first; otherwise the expression is parsed as products/quotients of table atoms with
-    integer powers and parentheses, e.g. ``"lbf*s^2/ft"`` or ``"m^-1*rad"``.
+    integer powers and parentheses, e.g. ``"lbf*s^2/ft"`` or ``"m^-1*rad"``. At most one
+    ``/`` per parenthesis level, and only as the last operator (``kg/m*s`` and ``m/s/s`` are
+    rejected as ambiguous).
     """
     s = expr.strip()
     if s in U.UNITS:
@@ -123,8 +125,15 @@ def parse_unit_expression(expr: str) -> tuple[float, Dimension]:
 
     def expression() -> tuple[float, Dimension]:
         f, d = term()
+        divided = False
         while cur[0][0] == "op":
             op = cur[0][1]
+            if divided:  # "kg/m*s", "m/s/s": precedence is ambiguous to a human reader
+                raise UnitError(
+                    f"ambiguous unit {expr!r}: nothing may follow a '/' term without "
+                    "parentheses, write e.g. 'kg/(m*s)' or 'm/s^2'"
+                )
+            divided = op == "/"
             advance()
             f2, d2 = term()
             if op == "*":

@@ -6,7 +6,11 @@ AeroSandbox use: chord and leading-edge position vary linearly between adjacent 
 * ``s`` — arc length of the leading-edge trace projected onto the structural y–z plane
   (sweep does not count, dihedral does). For a planar (zero-dihedral) wing ``s`` is the y
   coordinate; for a vertical tail it is the z coordinate.
-* span ``b = k·s_tip`` with ``k = 2`` for symmetric surfaces, else 1.
+* span ``b = k·s_tip`` with ``k = 2`` for symmetric surfaces, else 1. ``s`` starts at the
+  *first section*, so the distance from the centreline to a root section at y > 0 (e.g. a
+  tail mounted on a fuselage, or a wing defined from the fuselage side) is **not** included
+  in ``b`` or ``S`` (no carry-through; same as AeroSandbox's default
+  ``include_centerline_distance=False``). Define a section at y = 0 to include it.
 * planform area ``S = k·∫ c ds``.
 * mean aerodynamic chord ``c̄ = ∫ c² ds / ∫ c ds``.
 * MAC leading-edge point ``r̄_LE = ∫ c·r_LE ds / ∫ c ds`` over the defined (starboard) half.

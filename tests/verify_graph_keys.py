@@ -403,11 +403,6 @@ def test_rfc6901_examples():
             jp.resolve_pointer(doc, bad)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (minor): array index accepts non-ASCII digits ('\\u0661' resolves to index 1, "
-    "'\\u00b2' raises ValueError not KeyError); RFC 6901 allows only %x30-39 (pointer.py:50)",
-)
 def test_array_index_ascii_digits_only():
     for seg in ("\u0661", "\u00b2"):
         with pytest.raises(KeyError):
