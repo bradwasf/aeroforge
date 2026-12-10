@@ -39,6 +39,11 @@ Conventions (docs/conventions.md):
   gets ``−gain·SgnDup`` about the mirrored hinge vector). AVL hinge moments are the
   generalised forces of the control variable (``aero.f``: Σ moment about the hinge vector ×
   gain), so with these gains they are positive in the AeroForge-positive deflection direction.
+* **Components**: surfaces that join (a root or tip chord lying on another surface: T- or
+  cruciform tail, winglet, fin on a wing) share one AVL ``COMPONENT`` index
+  (:func:`junction_components`), as avl_doc prescribes; otherwise AVL's finite vortex core acts
+  across the junction and the result depends on the lattice (validation/reports/
+  cross-validation-aero.md §1.4).
 """
 
 from __future__ import annotations
@@ -96,9 +101,11 @@ EXECUTABLE = "avl"
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
 DERIV_VARS = (("alpha", "1/rad"), ("beta", "1/rad"), ("p", "1"), ("q", "1"), ("r", "1"))
 
-#: Default lattice. Nchord=12 cosine, 24 spanwise strips per surface half with cosine spacing
-#: (Sspace=1). Chosen from the convergence study in validation/reports/cross-validation-aero.md
-#: (CL_alpha changes < 0.2 % from this lattice to the finest one tested).
+#: Default lattice: 12 chordwise and 24 spanwise vortices per surface half, cosine spacing both
+#: ways (Cspace = Sspace = 1). Measured against the finest lattice of the convergence study
+#: (16 × 48, validation/reports/cross-validation-aero.md): single wings within 0.2 % on CL_α,
+#: x_np, Cl_p, Cm_q; wing + tail CL_α −0.5 %, Cm_q −0.5 %, x_np −0.018 m (1.4 % c̄), because
+#: AVL's finite vortex core between the wing and tail components shrinks with the strip width.
 DEFAULT_OPTIONS: dict[str, Any] = {
     "nchord": 12,
     "cspace": 1.0,

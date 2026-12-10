@@ -337,3 +337,20 @@ def test_joined_surfaces_share_a_component():
     text = aircraft_to_avl(conventional()).to_avl_text().splitlines()
     idx = [text[i + 1] for i, ln in enumerate(text) if ln == "COMPONENT"]
     assert idx == ["1", "2", "2"]
+
+
+def test_point_triangle_distance_matches_brute_force():
+    from aeroforge.solvers.aero.avl import _point_triangle_distance
+
+    rng = np.random.default_rng(7)
+    u, v = np.meshgrid(np.linspace(0, 1, 301), np.linspace(0, 1, 301))
+    m = u + v <= 1.0
+    u, v = u[m], v[m]
+    for _ in range(20):
+        a, b, c, p = rng.normal(size=(4, 3))
+        pts = a + np.outer(u, b - a) + np.outer(v, c - a)
+        brute = np.min(np.linalg.norm(pts - p, axis=1))
+        # sampling step 1/300 of the edges → brute force over-estimates by ≲ |edge|/300
+        tol = 2 * max(np.linalg.norm(b - a), np.linalg.norm(c - a)) / 300
+        d = _point_triangle_distance(p, a, b, c)
+        assert d <= brute + 1e-12 and d == pytest.approx(brute, abs=tol)
