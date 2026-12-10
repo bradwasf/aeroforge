@@ -746,3 +746,62 @@ call. T4, T6 and F6 can follow the merge.
 
 **Gate** (`bash scripts/check.sh`, full, on this branch): all checks passed; pytest **639 passed, 13 xfailed**
 (baseline at b2b8e59: 287 passed, 2 xfailed). The 11 new strict xfails are T1 (3), T2 (3), T3 (2), T4 (2) and T5 (1).
+
+## 14. Implementer resolution of §13
+
+Scope: the orchestrator's decisions on T1–T6 and F6 (noise-covariance rule, decision D-035 in
+`DECISIONS.md`; stable UT form; α default chosen on data). Sub-sections 14.1–14.3 and 14.5–14.7
+are filled in after the work; **14.4 (the α protocol) was written and committed before the α
+study was first run**.
+
+### 14.4 Pre-registered protocol for the UKF α default (written before any run)
+
+Script: `validation/scripts/ukf_alpha_study3.py` (new; own truth and measurement generation,
+own RNG streams `np.random.default_rng([2027, benchmark, run, stream])`; the package UKF with
+the stable UT form of §14.3). Raw output: `validation/scripts/ukf_alpha_study3_results.json`.
+
+**Design.** Bayesian only: x̂₀ fixed, truth x₀ ~ N(x̂₀, P₀), process and measurement noise drawn
+from the model (under this design E[NEES] = n is exact for the exact posterior mean, §13.4).
+Common random numbers: every α sees the same truth and measurements in a given run.
+
+**Candidates.** α ∈ {1e-3, 1e-2, 0.1, 0.5, 1}, β = 2, κ = 0 (κ = 3 − n is out of scope).
+
+**Benchmarks** (all additive Gaussian noise):
+
+| id | problem | n | runs N | epochs |
+|---|---|---|---|---|
+| RB-S4 | range–bearing, strong (σ_pos/σ_vel = 50/5) — §11.4 / §13.1 spec: NCV, Δt = 1 s, q = 0.05 m²/s³, R = diag(1 m², (0.01 rad)²), x̂₀ = (200, 0, 0, 10), first update at t₀ | 4 | 2000 | 30 |
+| RB-M4 | range–bearing, mild (15/1.5) | 4 | 2000 | 30 |
+| LIN4 | same NCV, linear position measurement, R = I | 4 | 2000 | 30 |
+| RB-S12, RB-M12 | K = 3 independent targets stacked into one filter (verifier's §13.4 large-n construction) | 12 | 500 | 30 |
+| RB-S40, RB-M40 | K = 10 stacked targets | 40 | 500 | 30 |
+| UNGM | univariate nonstationary growth model, Arulampalam et al. (2002) §VI eqs. (79)–(83): x_k = x_{k−1}/2 + 25x_{k−1}/(1 + x²_{k−1}) + 8cos(1.2k) + v_{k−1}, z_k = x_k²/20 + n_k, Q = 10, R = 1, k = 1…100. **Prior not given in that paper; my choice:** x̂₀ = 0, P₀ = 10 | 1 | 2000 | 100 |
+
+**Metrics** (per benchmark and α). Position error for range–bearing (both coordinates, averaged
+over targets), the state for UNGM and LIN4 position.
+* RMSE at the first update, RMSE₁ = √(mean over runs of ‖e₁‖²/d) (d = number of error
+  coordinates), and the time-averaged RMSE_T = √(mean over runs and epochs of ‖e_k‖²/d).
+* ANEES/n, time-averaged: mean over runs and epochs of NEES_k/n; its 95 % CI from the per-run
+  time means (normal approximation across N independent runs). ANEES/n at k = 1 is reported,
+  not judged.
+* Uncertainty of every comparison: paired bootstrap over runs (B = 2000 resamples, same run
+  indices for all α within a benchmark, independent across benchmarks; seed 2027).
+
+**Decision rule.**
+1. *Numerical failure:* an α with any `CovarianceError` on any benchmark is inadmissible.
+2. *Consistency admissibility:* with L_b(α) = |ln(ANEES_b(α)/n)| (time-averaged), and α*_b the
+   α with the smallest L_b, α is admissible on b iff the paired-bootstrap 95 % CI of
+   L_b(α) − L_b(α*_b) contains a value ≤ 0 ("no worse than the best by more than its CI").
+   α is admissible iff admissible on all eight benchmarks.
+3. *Accuracy score:* S(α) = max over the 16 pairs (b, r), r ∈ {RMSE₁, RMSE_T}, of
+   RMSE_{b,r}(α) / min_{α′} RMSE_{b,r}(α′) (worst-case ratio to the per-problem best; all five
+   candidates enter the minimum).
+4. Among admissible α, the one with the smallest S is **clearly better** iff there is no other
+   admissible α, or the paired-bootstrap 95 % CI of S(second)/S(best) lies entirely above 1.
+   It then becomes the default.
+5. Otherwise (no admissible α, or no clear winner): the default is the literature value
+   α = 1e-3 of Wan & van der Merwe (2000, §3: "usually set to a small positive value (e.g.,
+   1e-3)"; [WAN2000] in `SOURCES.md`, read), and the documentation states the measured trade-off.
+
+Nothing in this protocol is changed after the first run; any additional analysis is labelled
+"added after the run".
