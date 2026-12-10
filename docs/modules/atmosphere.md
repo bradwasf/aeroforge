@@ -1,0 +1,258 @@
+# Atmosphere and environment (`aeroforge-atmos`)
+
+Status: **implemented**, with numerical checks against primary-source tables and analytic results
+(`validation/reports/atmosphere.md`). An independent review is still needed before it can be
+called *numerically verified*.
+
+Units are SI. Altitude is **geometric** altitude above mean sea level unless a name says
+otherwise. Every function that can leave its validity domain returns `Result<_, AtmosError>`.
+
+| Module | Contents | Primary source |
+|---|---|---|
+| `isa` | U.S. Standard Atmosphere 1976, −5 km … 86 km, ISA+ΔT | [US76] |
+| `gravity` | constant g0, inverse-square, WGS 84 normal gravity | [US76], [NIMA-TR8350.2] |
+| `wind` | `WindField` trait; constant, power-law, logarithmic profiles | [MIL-F-8785C] (log profile) |
+| `turbulence` | Dryden u, v, w, p, q, r; seeded; exact discretisation | [MIL-F-8785C] |
+| `uncertainty` | seeded ΔT and density-factor sampling | (user-specified distributions) |
+
+---
+
+## 1. U.S. Standard Atmosphere 1976 (`isa`)
+
+API: `us1976(h_geometric) -> Result<AtmosphereState>`, `us1976_delta_t(h_geometric, delta_t)`,
+`geopotential_from_geometric`, `geometric_from_geopotential`, `molecular_weight_ratio`,
+`sutherland_viscosity`. `AtmosphereState` holds Z, H, the layer index, ΔT, T, TM, P, ρ, Cs, μ, ν
+and M.
+
+### Constants
+All constants were read from the scanned NTRS copy of [US76] (Part 1, Tables 2 and 4, §1.2.4,
+§1.3.11):
+
+| Symbol | Value | Where |
+|---|---|---|
+| r0 | 6 356 766 m | Table 2B |
+| g0 = g0′ | 9.80665 m/s² (m²/(s²·m′)) | Table 2B |
+| R* | 8 314.32 J/(kmol·K) | Table 2A |
+| M0 | 28.9644 kg/kmol | §1.2.4 |
+| P0, T0 | 101 325 Pa, 288.15 K | Table 2B |
+| γ | 1.40 | Table 2B |
+| β, S | 1.458×10⁻⁶ kg/(s·m·K^½), 110.4 K | Table 2B, §1.3.11 (see note) |
+| Hb (km′) | 0, 11, 20, 32, 47, 51, 71, 84.8520 | Table 4 |
+| LM,b (K/km′) | −6.5, 0, +1.0, +2.8, 0, −2.8, −2.0 | Table 4 |
+
+Note on S: Table 2B prints "S = 110 K", but the text under eq. 51 (§1.3.11) gives 110.4 K. The
+implementation uses 110.4 K. Table III is reproduced within 0.40 ulp for μ and 0.65 ulp for ν.
+With S = 110 K, μ at sea level would be (288.15 + 110.4)/(288.15 + 110) − 1 = 0.10 % higher,
+about 18 units in the last printed digit of μ0 = 1.7894×10⁻⁵ Pa·s.
+
+### Equations (Part 1 equation numbers)
+* Geopotential altitude: `H = r0 Z / (r0 + Z)` (eq. 18, Γ = 1), with inverse `Z = r0 H/(r0 − H)`
+  (eq. 19).
+* Molecular-scale temperature: `TM = TM,b + LM,b (H − Hb)` (eq. 23). Layer 0 is extended
+  below H = 0. The source says pressures "from 0 to −5 km′ may also be computed" with the same
+  equations.
+* Pressure: for gradient layers, `P = Pb [TM,b / (TM,b + LM,b (H − Hb))]^(g0′M0/(R* LM,b))`
+  (eq. 33a). For isothermal layers, `P = Pb exp(−g0′M0 (H − Hb)/(R* TM,b))` (eq. 33b). The base
+  pressures Pb come from applying eq. 33a/33b recursively from P0 (as stated in §1.3.1).
+* Kinetic temperature: `T = TM · M/M0` (eq. 22). M/M0 = 1 up to 80 km. From 80 to 86 km it is
+  interpolated linearly in Z between the 0.5 km nodes of **Table 8**, using the geometric-altitude
+  columns from 1.000000 at 80 km to 0.999579 at 86 km. The standard tabulates only the nodes,
+  so linear interpolation is our choice.
+* Density: `ρ = P M0/(R* TM) = P M/(R* T)` (eq. 42).
+* Speed of sound: `Cs = (γ R* TM / M0)^½ = (γ R* T / M)^½` (eq. 50).
+* Dynamic viscosity (Sutherland): `μ = β T^{3/2}/(T + S)` (eq. 51). Kinematic viscosity:
+  `ν = μ/ρ` (eq. 52).
+
+### The 80–86 km molecular-weight issue
+§1.2.4 (p. 9) states that the M/M0 values "were not included in the program used for computing
+the tables of this Standard below 86 km". Tabulated T, M, L must be multiplied by M/M0 and N, ν
+divided by it. The tabulated μ, ν and thermal conductivity would have to be recomputed. This
+implementation applies M/M0 correctly. P and ρ depend only on TM and are unaffected; Cs is
+unaffected because `γR*T/M = γR*TM/M0`; T, μ and ν include the correction. The tests compare T
+between 80 and 86 km with *tabulated T × M/M0*. Without that factor the 83 km and 85 km rows
+would differ by 0.025 K and 0.058 K (25 and 58 printed units). The 86 km row comes from the
+upper-atmosphere tabulation and already includes the factor (T7 = 186.8673 K, p. 10).
+
+### ISA+ΔT convention
+`us1976_delta_t(Z, ΔT)` sets `T = T_std(Z) + ΔT` and keeps **pressure at the given geopotential
+altitude equal to the standard-day value**. It then recomputes ρ, Cs, μ and ν from T. This is the
+"pressure altitude + temperature deviation" convention used in aircraft performance work. A
+standard altimeter maps to the same static pressure as on a standard day, so a ΔT study isolates
+the effect of temperature on density, Mach number and Reynolds number. It is **not**
+hydrostatically re-integrated: in reality, a uniformly warmer column has a higher pressure aloft
+at a given geometric altitude. Callers who need that effect must integrate the hydrostatic
+equation with their own temperature profile.
+
+### Validity and limitations
+* Domain Z ∈ [−5 000 m, 86 000 m]. Anything outside returns `OutOfDomain`. Above 86 km the
+  standard uses geometric altitude, diffusion and number densities by species, none of which is
+  implemented.
+* Dry air, hydrostatic equilibrium, perfect gas and a homogeneously mixed composition, as in the
+  standard's own assumptions (§1.2.2). Humidity is not modelled.
+* H(86 km) = 84 852.05 m′ is 0.05 m′ above the rounded H7 = 84 852.0 m′. Layer 6 is used for that
+  sliver, which changes T by 1×10⁻⁴ K.
+* Thermal conductivity, number density, mean free path and collision frequency are not provided.
+
+---
+
+## 2. Gravity (`gravity`)
+
+* `constant()`: g0 = 9.80665 m/s².
+* `inverse_square(Z)`: `g = g0 (r0/(r0 + Z))²` ([US76] eq. 17, r0 = 6 356 766 m). It reproduces
+  Table II to ≤ 0.5 ulp.
+* `wgs84_normal_gravity_ellipsoid(φ)`: Somigliana closed form
+  `γ = γe (1 + k sin²φ)/√(1 − e² sin²φ)` ([NIMA-TR8350.2] eq. 4-1). Constants: γe and k from
+  Table 3.4, and e² = f(2 − f), derived from Table 3.1 and matching the Table 3.3 value.
+* `wgs84_normal_gravity(φ, h)`: `γh = γ [1 − (2/a)(1 + f + m − 2f sin²φ) h + (3/a²) h²]`
+  ([NIMA-TR8350.2] eq. 4-3), with `m = ω²a²b/GM`. The computed m = 0.00344978650684 matches
+  Table 3.4.
+  - φ is geodetic latitude in rad and h is ellipsoidal height in m. The accepted range is
+    h ∈ [−5 km, 86 km].
+  - The source introduces eq. 4-3 for "near-surface" heights "when sub-microgal precision is not
+    necessary". The neglected third-order term is of relative order (h/a)³ ≈ 2.4×10⁻⁶ at 86 km.
+    This is an order-of-magnitude estimate, not a bound given by the source.
+  - The ellipsoidal-coordinate formulas (eqs. 4-4 and 4-16) and the small northward component
+    γφ are **not** implemented.
+
+---
+
+## 3. Wind (`wind`)
+
+```rust
+pub trait WindField: Send + Sync { fn wind_ned(&self, t: f64, pos_ned: Vec3) -> Vec3; }
+```
+Wind is the **velocity of the air mass in NED** (m/s), consistent with
+`v_rel = v_body − C_bn·w_ned` in `docs/conventions.md`. Direction parameters are meteorological
+"from" directions in rad, measured clockwise from north. A wind from 270° therefore has
+`wind_ned = (0, +U, 0)`. The height above ground is `h_agl = ground_down − pos_ned.z`.
+
+* `ConstantWind`: a uniform, steady wind.
+* `PowerLawWind`: `U = U_ref (h/h_ref)^α` for h > 0 and 0 otherwise. α ∈ [0, 1) is a **user
+  parameter**: it depends on terrain and atmospheric stability, and no default is asserted.
+* `LogWind`: `U = U_ref ln(h/z0)/ln(h_ref/z0)` for h > z0, and 0 for h ≤ z0, where the log law
+  would turn negative. `LogWind::mil_f_8785c(u20, category_c, …)` is the mean-wind profile of
+  [MIL-F-8785C] §3.7.3.2, `u_w = u20 ln(h/z0)/ln(20/z0)` with h in ft. It uses
+  z0 = 0.15 ft for Category C flight phases and 2.0 ft otherwise.
+
+Not implemented: the vector shear of §3.7.3.3 (heading change with height), the discrete-gust
+models, carrier air-wake (§3.7.4), and the Figure 9 wind-speed probabilities, which are given as
+a graph only.
+
+---
+
+## 4. Dryden turbulence (`turbulence`)
+
+### Spectra ([MIL-F-8785C] §3.7.1.2, §3.7.5)
+These are one-sided spatial PSDs. Ω is in rad/m, and the normalisation is `∫₀^∞ Φ dΩ = σ²`
+(checked analytically and by quadrature in the tests).
+
+```
+Φu(Ω) = σu² (2Lu/π) / (1 + (LuΩ)²)
+Φv(Ω) = σv² (Lv/π) (1 + 3(LvΩ)²) / (1 + (LvΩ)²)²        (Φw: same form with w)
+Φp(Ω) = (σw²/Lw) · 0.8 (πLw/(4b))^{1/3} / (1 + (4bΩ/π)²)
+Φq(Ω) = Ω² / (1 + (4bΩ/π)²) · Φw(Ω),   q_g =  ∂w_g/∂x
+Φr(Ω) = Ω² / (1 + (3bΩ/π)²) · Φv(Ω),   r_g = −∂v_g/∂x
+```
+u, v, w and p are mutually independent. q is correlated with w, and r with v. The specification
+calls the rate spectra approximations valid "precisely at very low frequencies only".
+
+### Parameters
+* `DrydenParams::mil_f_8785c_low_altitude(h_agl, u20, b)` implements §3.7.3.4 with Figures 10
+  and 11, for 10 ft ≤ h ≤ 1000 ft (h and L in ft in these formulas):
+  - `σw = 0.1 u20` and `σu = σv = σw/(0.177 + 0.000823h)^0.4`;
+  - `Lu = Lv = h/(0.177 + 0.000823h)^1.2`;
+  - `Lw = h`, read from Figure 10: it is the straight line labelled Lw, and the figure gives no
+    formula for it.
+
+  At h = 1000 ft the formulas give `L = 1000 ft` and `σu = σw`, which matches the vertical segments
+  of the figures. Outside 10–1000 ft the constructor returns `OutOfDomain`.
+* `DrydenParams::isotropic(σ, L, b)` covers medium and high altitude (§3.7.2: isotropic above
+  about 2000 ft). `MIL_F_8785C_DRYDEN_SCALE_LENGTH_HIGH_ALTITUDE` = 1750 ft (§3.7.2.1, Dryden
+  form).
+  - **σ must be supplied by the user.** The intensity versus probability-of-exceedance data
+    (Figure 7) is published only as a graph, so it is not encoded.
+  - MIL-F-8785C does not specify the 1000–2000 ft transition. Users must choose σ and L there.
+* `DrydenParams::new` accepts explicit σ and L for each axis.
+
+### Time-domain realisation (derivation)
+Taylor's frozen-turbulence hypothesis is used at constant true airspeed V:
+
+* `Ω = ω/V`, `Φ_t(ω) = Φ(ω/V)/V` (one-sided per rad/s), and `∂/∂x = (1/V) d/dt`.
+
+For white noise ξ with `E[ξ(t)ξ(t+τ)] = δ(τ)` driving a filter H(s), the output has a two-sided
+PSD `|H(iω)|²`, which equals `π Φ_t(ω)` in the one-sided convention above.
+
+* **u** (and p): this is an Ornstein–Uhlenbeck process with time constant `T = L/V`:
+  `dx = −x/T dt + √(2σ²/T) dW`. Its PSD is `2σ²T/(1+T²ω²) = πΦ_t`. Its autocovariance is
+  `R(τ) = σ² e^{−|τ|/T}`.
+* **v, w**: `H(s) = K (1 + √3 T s)/(1 + T s)²` with `K² = σ² T`, so that `|H|² = πΦ_t`. It is
+  realised with a Jordan pair `dx1 = (−a x1 + x2)dt`, `dx2 = −a x2 dt + dW` (a = 1/T) and output
+  `y = (K/T²)[(1 − √3)x1 + √3 T x2]`. The partial-fraction form is
+  `1 + √3Ts = √3T(s + a) + (1 − √3)`.
+  - Stationary covariance: `P∞ = [[T³/4, T²/4], [T²/4, T/2]]`.
+  - It gives `Var y = (K²/T⁴)·T³ = σ²` and the autocovariance
+    `R(τ) = σ² (1 − |τ|/(2T)) e^{−|τ|/T}`.
+* **p**: an OU process with `T_p = 4b/(πV)` and
+  `σp² = ∫Φ_p,t dω = 0.8 (σw²/Lw)(πLw/(4b))^{1/3} · π²/(8b)`. The closed form is checked against
+  quadrature to 1×10⁻⁶.
+* **q, r**: `q = (1/V)·s/(1 + T_q s)·w` with `T_q = 4b/(πV)`, and `r = −(1/V)·s/(1 + T_r s)·v` with
+  `T_r = 3b/(πV)`. Each is realised with one extra state `dz = (y − z)/T dt` and output
+  `±(y − z)/(V T)`. The w (v) channel is therefore three states, so q (r) is correctly correlated
+  with w (v).
+
+### Exact discretisation
+Each channel is a linear SDE `dx = A x dt + B dW`. For the sample interval dt the code computes:
+
+* `Φ = e^{A dt}` (nalgebra Padé matrix exponential);
+* `P∞` from `A P + P Aᵀ + B Bᵀ = 0` (Kronecker form, LU);
+* `Qd = P∞ − Φ P∞ Φᵀ`, the exact discrete noise covariance.
+
+Each step is `x ← Φ x + Qd^{1/2} z` with `z ~ N(0, I)`. The initial state is drawn from `N(0, P∞)`.
+The sampled sequence therefore has **exactly** the continuous-process autocovariance at lags k·dt,
+for any dt and V, with no Euler or Tustin error. Its PSD is the aliased continuous PSD. The
+implementation is checked against closed forms for the OU case and for the Jordan block
+(`Qd = ∫₀^dt e^{Aτ}BBᵀe^{Aᵀτ}dτ`, integrated analytically).
+
+### Seeding and reproducibility
+The generator uses `ChaCha8Rng::seed_from_u64(seed)` and `set_stream(stream)`, where stream is,
+for example, a Monte Carlo run index. Draw order per step is: u, p, the w channel, the v channel.
+For the same `(seed, stream)` the output is bitwise identical.
+
+### Assumptions and limitations
+* σ, L, V and b are constant for the lifetime of a generator. When they change (altitude or
+  airspeed), build a new generator. Its state is not carried over, so the output is discontinuous
+  in distribution.
+* Components are in **turbulence axes**: x along the mean flight path, or along the relative mean
+  wind for the low-altitude model; z is down. Rotating them into body or NED axes is the caller's
+  job.
+* Only the Dryden form is implemented. MIL-F-8785C §3.7.1 prefers the von Kármán form "where
+  feasible", so the von Kármán spectra are **not** implemented. Discrete (1 − cos) gusts are not
+  implemented either.
+* The p, q, r spectra are the specification's low-frequency approximations. §3.7.5 notes that w_g
+  is in fact two-dimensional over the span; this is not modelled.
+* **MIL-HDBK-1797 was not consulted.** No officially distributed full-text copy was found; only
+  change notices were downloadable. All turbulence content is from MIL-F-8785C, which was read
+  directly.
+* `DrydenTurbulence` is stateful and does not implement `WindField`. The simulation adds its
+  samples to the mean wind.
+
+---
+
+## 5. Environmental uncertainty (`uncertainty`)
+
+`EnvironmentUncertainty { delta_t_mean, delta_t_sigma, density_log_sigma }` has
+`sample(seed, run_index) -> EnvironmentSample`, which uses ChaCha8 seeded with `seed`, stream
+`run_index`, drawing ΔT first and then the density normal.
+
+* `ΔT ~ N(μ_T, σ_T²)` (K), applied through ISA+ΔT.
+* Density factor `f_ρ = exp(sZ − s²/2)` with `Z ~ N(0,1)`. This is log-normal with E[f_ρ] = 1 and
+  is always positive. `perturbed_atmosphere(Z, sample)` multiplies ρ by f_ρ and recomputes ν. P,
+  T and Cs are unchanged, so the perturbed state deliberately does **not** satisfy the perfect-gas
+  law: f_ρ represents density uncertainty that ΔT does not explain.
+
+No climatological values are asserted. The distribution parameters are user inputs.
+
+---
+
+## Sources
+See `SOURCES.md`: [US76], [NIMA-TR8350.2], [MIL-F-8785C].
