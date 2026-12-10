@@ -253,6 +253,15 @@ class Wing(AFModel):
                 "symmetric surface lies entirely in the symmetry plane (all y = 0); "
                 "set symmetric=false for a single fin"
             )
+        if self.symmetric and any(
+            a.leading_edge[1] == 0.0 and b.leading_edge[1] == 0.0
+            for a, b in zip(self.sections, self.sections[1:], strict=False)
+        ):
+            # a panel between two sections at y = 0 would also be mirrored onto itself
+            raise ValueError(
+                "symmetric surface has a panel in the symmetry plane (two consecutive "
+                "sections at y = 0); it would be counted twice"
+            )
         for i in range(len(self.sections) - 1):
             a, b = self.sections[i].leading_edge, self.sections[i + 1].leading_edge
             if math.hypot(b[1] - a[1], b[2] - a[2]) <= 0.0:

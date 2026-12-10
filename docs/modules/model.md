@@ -51,8 +51,8 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
   like `/geometry/wings/main_wing/sections/0/chord` stay stable when other items are added and
   need no escaping. All lifting surfaces (including tails) live in `geometry.wings` with a `role`.
 - `Wing.symmetric` mirrors the starboard definition; a symmetric surface whose sections all
-  lie at y = 0 is rejected (it would mirror onto itself and double span/area — set
-  `symmetric: false` for a fin).
+  lie at y = 0, or that has any panel between two consecutive sections at y = 0, is rejected
+  (it would mirror onto itself and double span/area — set `symmetric: false` for a fin).
 - Twist: chord-line incidence about the section's local spanwise axis through the LE, positive
   LE up. Lofting between sections is linear in chord and LE position.
 
