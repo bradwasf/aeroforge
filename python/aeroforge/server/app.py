@@ -90,6 +90,16 @@ def create_app(
     def templates() -> Any:
         return svc.list_templates()
 
+    @app.get("/api/settings", response_model=S.SettingsResponse, tags=["meta"])
+    def settings() -> Any:
+        """Execution settings (worker count, memory budget) and this machine's resources."""
+        return svc.get_settings()
+
+    @app.put("/api/settings", response_model=S.SettingsResponse, responses=ERR, tags=["meta"])
+    def update_settings(body: S.SettingsUpdate) -> Any:
+        """Change execution settings (persisted in ``<home>/config.json``)."""
+        return svc.update_settings(body.execution.model_dump(exclude_unset=True), by=me)
+
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:
         return {"user": me.user, "kind": "human"}
@@ -204,8 +214,20 @@ def create_app(
     @app.post("/api/projects/{project}/runs", response_model=S.RunInfo, status_code=202,
               responses=ERR, tags=["runs"])
     def start_run(project: str, body: S.RunRequest) -> Any:
-        """Start bringing analyses up to date; progress streams on ``/api/events``."""
-        return svc.run_analyses(project, body.revision, targets=body.targets, by=me)
+        """Start bringing analyses up to date; progress streams on ``/api/events``.
+        409 ``over_budget`` if the pre-run estimate exceeds the memory budget (see
+        ``/estimate``) unless ``override_budget``."""
+        return svc.run_analyses(
+            project, body.revision, targets=body.targets, by=me,
+            override_budget=body.override_budget,
+        )
+
+    @app.post("/api/projects/{project}/estimate", response_model=S.EstimateResponse,
+              responses=ERR, tags=["runs"])
+    def estimate(project: str, body: S.EstimateRequest) -> Any:
+        """Pre-run resource estimate (CPU time, peak memory, disk) and budget check.
+        Nodes without a cost model report ``no estimate available``."""
+        return svc.estimate_run(project, body.revision, targets=body.targets)
 
     @app.get("/api/projects/{project}/runs", response_model=list[S.RunInfo], responses=ERR,
              tags=["runs"])
@@ -254,8 +276,15 @@ def create_app(
 
     @app.post("/api/projects/{project}/experiments/{experiment}/runs", response_model=S.RunInfo,
               status_code=202, responses=ERR, tags=["experiments"])
-    def run_experiment(project: str, experiment: str) -> Any:
-        return svc.run_experiment(project, experiment, by=me)
+    def run_experiment(
+        project: str,
+        experiment: str,
+        override_budget: Annotated[
+            bool, Query(description="Start even if the estimate exceeds the memory budget")
+        ] = False,
+    ) -> Any:
+        """Run every case in the background (cancel via ``/api/runs/{id}/cancel``)."""
+        return svc.run_experiment(project, experiment, by=me, override_budget=override_budget)
 
     # --- export -------------------------------------------------------------------------------
     def _file(data: tuple[bytes, str, str]) -> Response:
@@ -284,10 +313,15 @@ def create_app(
         return _file(svc.export_experiment(project, experiment, format))
 
     # --- reports ------------------------------------------------------------------------------
-    @app.post("/api/projects/{project}/reports", response_model=S.ReportInfo, status_code=201,
+    @app.post("/api/projects/{project}/reports", response_model=S.RunInfo, status_code=202,
               responses=ERR, tags=["reports"])
     def make_report(project: str, body: S.ReportRequest) -> Any:
-        return svc.generate_report(project, body.revision, compare_to=body.compare_to, by=me)
+        """Start generating a report in the background (job kind ``report``, events
+        ``report.*``, cancel via ``/api/runs/{id}/cancel``); the job's ``result`` is the
+        report summary (id, files, content hash)."""
+        return svc.generate_report(
+            project, body.revision, compare_to=body.compare_to, by=me, background=True
+        )
 
     @app.get("/api/projects/{project}/reports", response_model=list[S.ReportSummary],
              responses=ERR, tags=["reports"])

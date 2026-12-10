@@ -92,6 +92,16 @@ class AgentPrincipal:
 Principal = HumanSession | AgentPrincipal
 
 
+def _os_user() -> str:
+    """Login name of the OS user (Windows: USERNAME; POSIX: env or the password database)."""
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError, ImportError):  # no env var and no pwd entry (e.g. containers)
+        raise PermissionDeniedError(
+            "cannot determine the OS user for the local session; pass a user name"
+        ) from None
+
+
 class SessionAuthority:
     """Mints and verifies :class:`HumanSession` objects (one secret per service)."""
 
@@ -105,7 +115,7 @@ class SessionAuthority:
     def mint(self, user: str | None = None) -> HumanSession:
         if in_agent_scope():
             raise PermissionDeniedError("human sessions cannot be created in agent context")
-        name = user or getpass.getuser()
+        name = user or _os_user()
         if not name or len(name) > 200 or "\0" in name:
             raise ValueError("invalid user name")
         sid = secrets.token_hex(8)

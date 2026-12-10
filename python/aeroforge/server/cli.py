@@ -26,7 +26,9 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="aeroforge-server", description=__doc__)
     ap.add_argument("--port", type=int, default=PORT, help=f"TCP port on {HOST} (default {PORT})")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
-    ap.add_argument("--workers", type=int, default=4, help="concurrent analysis nodes per run")
+    ap.add_argument("--workers", type=int, default=None,
+                    help="concurrent analysis nodes per run for this process (default: the "
+                    "execution settings, see GET/PUT /api/settings)")
     args = ap.parse_args(argv)
     if not port_is_free(args.port):
         sys.exit(f"aeroforge-server: {HOST}:{args.port} is already in use")

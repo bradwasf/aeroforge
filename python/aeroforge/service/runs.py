@@ -1,4 +1,5 @@
-"""Background jobs (analysis runs, experiments): start, progress events, cancel, wait."""
+"""Background jobs (analysis runs, experiments, reports): start, progress events, cancel,
+wait. Every job runs on its own thread so no request thread ever waits on computation."""
 
 from __future__ import annotations
 
@@ -13,7 +14,11 @@ from typing import Any, Literal
 from aeroforge.service.errors import NotFoundError
 from aeroforge.service.events import EventBus
 
-__all__ = ["Job", "JobManager"]
+__all__ = ["Job", "JobCancelled", "JobManager"]
+
+class JobCancelled(Exception):
+    """Raised by job code that stops early because its cancel event is set."""
+
 
 JobState = Literal["running", "completed", "failed", "cancelled"]
 
@@ -87,6 +92,8 @@ class JobManager:
             try:
                 job.result = fn(job, emit)
                 job.state = "cancelled" if job.cancel.is_set() else "completed"
+            except JobCancelled:
+                job.state = "cancelled"
             except Exception as e:
                 job.state = "failed"
                 job.error = f"{type(e).__name__}: {e}"

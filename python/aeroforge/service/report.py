@@ -25,6 +25,8 @@ import platform
 import re
 import subprocess
 import sys
+import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -41,6 +43,7 @@ from aeroforge.project import Actor
 from aeroforge.project.fsutil import atomic_write
 from aeroforge.service.errors import NotFoundError
 from aeroforge.service.paths import repo_root, validate_id
+from aeroforge.service.runs import JobCancelled
 
 if TYPE_CHECKING:
     from aeroforge.service.service import AeroForgeService
@@ -690,7 +693,16 @@ def generate(
     revision: str | None,
     compare_to: str | None,
     actor: Actor,
+    cancel: threading.Event | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
+    def stage(name: str) -> None:
+        if cancel is not None and cancel.is_set():
+            raise JobCancelled(f"report cancelled before {name}")
+        if progress is not None:
+            progress(name)
+
+    stage("collect")
     p = svc._open(project_id)
     rid = svc._resolve(p, revision)
     cmp_id = None if compare_to is None else svc._resolve(p, compare_to)
@@ -706,6 +718,7 @@ def generate(
         analyses.append(entry)
         if timing is not None:
             timings[name] = timing
+    stage("compliance")
     compliance = svc._constraints_for(aircraft, recs)
 
     comparison = None
@@ -761,7 +774,9 @@ def generate(
         },
         "plots": [],
     }
+    stage("validation_evidence")
     evidence["validation_evidence"] = _validation_evidence(svc, analyses)
+    stage("plots")
     plot_meta, svgs = _plots(evidence)
     evidence["plots"] = plot_meta
     evidence["content_sha256"] = sha256_hex(json.loads(canonical_json(strip_volatile(evidence))))
@@ -771,6 +786,7 @@ def generate(
         "timings": timings,
     }
 
+    stage("write")
     report_id = short if cmp_id is None else f"{short}-vs-{cmp_id[:12]}"
     out = p.root / "reports" / report_id
     (out / "plots").mkdir(parents=True, exist_ok=True)

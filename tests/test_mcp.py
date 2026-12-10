@@ -14,7 +14,7 @@ from aeroforge.service.tools import TIERS, AgentGateway, AgentPermissions, tool_
 READ = {
     "list_projects", "get_project", "get_model", "get_requirements", "get_history",
     "list_solvers", "list_node_types", "graph_status", "get_results", "compare_revisions",
-    "check_constraints", "impact_preview", "get_run",
+    "check_constraints", "impact_preview", "estimate_run", "get_run",
 }
 
 

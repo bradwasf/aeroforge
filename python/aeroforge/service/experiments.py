@@ -46,7 +46,7 @@ from aeroforge.project.fsutil import atomic_write
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.paths import validate_id
-from aeroforge.service.quantities import scalar_outputs
+from aeroforge.service.quantities import error_bars, scalar_outputs
 
 if TYPE_CHECKING:
     from aeroforge.service.service import AeroForgeService
@@ -267,6 +267,7 @@ def run(
     actor: Actor,
     wait: bool,
     timeout: float | None,
+    override_budget: bool = False,
 ) -> dict[str, Any]:
     d, path = _load(svc, project_id, exp_id)
     p = svc._open(project_id)
@@ -279,6 +280,9 @@ def run(
             raise InvalidRequestError(f"analysis node {t!r} is not runnable")
     paths, rows = cases(d, base)
     units = {pth: unit_at(pth, base) for pth in paths}
+    budget = svc._check_budget(
+        svc._estimate(p, d.revision, built, targets, assume_stale=True), override_budget
+    )
 
     def fn(job: Any, emit: Any) -> dict[str, Any]:
         table = []
@@ -323,6 +327,10 @@ def run(
                     "value": v,
                     "unit": u,
                     "provenance": rec.provenance,
+                    **error_bars(
+                        (rec.accuracy.get(f"/{out}").model_dump() if f"/{out}" in rec.accuracy else None),
+                        [f.model_dump() for f in rec.validity],
+                    ),
                     "key": rec.key,
                 }
             table.append(row)
@@ -342,7 +350,9 @@ def run(
         p.log_event("experiment_run", experiment=exp_id, actor=actor.name, cases=len(table))
         return {"experiment": exp_id, "cases": len(table), "complete": result["complete"]}
 
-    job = svc.jobs.start("experiment", project_id, actor.name, {"experiment": exp_id}, fn)
+    job = svc.jobs.start(
+        "experiment", project_id, actor.name, {"experiment": exp_id, **budget}, fn
+    )
     if wait:
         svc.jobs.wait(job.id, timeout)
     return job.to_dict()

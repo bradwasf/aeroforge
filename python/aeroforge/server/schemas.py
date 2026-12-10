@@ -426,6 +426,90 @@ class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: str | None = None
     targets: list[str] | None = Field(default=None, description="Node names; default all")
+    override_budget: bool = Field(
+        default=False,
+        description="Start even if the pre-run estimate exceeds the memory budget",
+    )
+
+
+class EstimateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str | None = None
+    targets: list[str] | None = Field(default=None, description="Node names; default all")
+
+
+class EstimateQuantity(_M):
+    value: float
+    unit: Literal["s", "B", "1"]
+    provenance: str
+    basis: str
+
+
+class NodeEstimate(_M):
+    source: str
+    basis: str
+    cpu_seconds: EstimateQuantity | None
+    peak_memory_bytes: EstimateQuantity | None
+    disk_bytes: EstimateQuantity | None
+    parallel_efficiency: EstimateQuantity | None
+
+
+class NodeEstimateEntry(_M):
+    node: str
+    state: str
+    will_run: bool
+    estimate: NodeEstimate | None
+    reason: str = Field(description="Why there is no estimate ('no estimate available: …')")
+
+
+class EstimateTotals(_M):
+    nodes_to_run: int
+    nodes_without_estimate: list[str]
+    complete: bool
+    cpu_seconds: EstimateQuantity | None
+    disk_bytes: EstimateQuantity | None
+    peak_memory_bound_bytes: EstimateQuantity | None
+    known_peak_memory_bound_bytes: EstimateQuantity | None
+    max_workers: int
+    memory_budget_bytes: EstimateQuantity | None
+    budget_status: Literal["no_budget", "within", "incomplete", "exceeds"]
+
+
+class EstimateResponse(_M):
+    revision: str
+    nodes: list[NodeEstimateEntry]
+    totals: EstimateTotals
+
+
+class ExecutionSettingsOut(_M):
+    max_workers: int
+    memory_budget_bytes: int | None
+
+
+class Hardware(_M):
+    platform: str
+    cpu_count: int | None
+    cpu_count_source: str
+    total_memory_bytes: int | None
+    total_memory_source: str
+
+
+class SettingsResponse(_M):
+    execution: ExecutionSettingsOut
+    hardware: Hardware
+
+
+class ExecutionSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_workers: int | None = Field(default=None, ge=1, le=256)
+    memory_budget_bytes: int | None = Field(
+        default=None, ge=64 * 1024**2, description="Peak-memory budget per run; null clears it"
+    )
+
+
+class SettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    execution: ExecutionSettingsUpdate
 
 
 class RunInfo(_M):

@@ -8,6 +8,7 @@ __all__ = [
     "ConflictError",
     "InvalidRequestError",
     "NotFoundError",
+    "OverBudgetError",
     "PermissionDeniedError",
     "ServiceError",
     "UnavailableError",
@@ -47,6 +48,12 @@ class PermissionDeniedError(ServiceError):
 class ConflictError(ServiceError):
     code = "conflict"
     status = 409
+
+
+class OverBudgetError(ConflictError):
+    """The pre-run resource estimate exceeds the configured budget (D-018)."""
+
+    code = "over_budget"
 
 
 class UnavailableError(ServiceError):
