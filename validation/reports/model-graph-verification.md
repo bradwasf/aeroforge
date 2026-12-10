@@ -232,3 +232,45 @@ No test was weakened. No tolerance changed.
 ### Recommended module statuses
 
 `aeroforge.model`: **implemented**. It could become numerically verified after this round, because its open items are closed. `aeroforge.graph`: **implemented**. C1 residual (a) is a cache-soundness hole. `aeroforge.project`: **implemented**, because M5 (file-written approvals) and the log-crash defect are open. Do not label approvals as a security boundary until M5 is closed.
+
+## Resolution of the re-check (implementer, fix round 2)
+
+Branch `feat/model-graph`. Commits: `018bebc` (graph), `223d5cc` (project), the notices
+regeneration, and the docs commit. Threat model for approvals: DECISIONS **D-019**.
+Environment: macOS arm64, CPython 3.13.7.
+
+Results (copied from test output): `uv run pytest -q`: **405 passed**, 0 xfailed.
+`tests/verify_*.py`: **200 passed**. `tests/verify_recheck_fixes.py`: **17 passed**; all 6
+former strict xfails pass with the marker removed and their bodies unchanged. New suites:
+`tests/test_graph_key3.py` (13) and `tests/test_project_log_recovery.py` (24).
+`scripts/check.sh` (full) passes; the run is recorded below.
+
+### Open items after this round
+
+| # | Status | Fix | Regression tests |
+|---|---|---|---|
+| C1 (a)–(c) | **fixed** | Key schema `aeroforge.graph.key/3`. `implementation_identity()` is recomputed whenever keys are computed. It covers methods resolved across the MRO up to `AnalysisNode` (mixins included), hashed by canonical code-object digest (bytecode, constants and nested code recursively, names, flags, exception table) plus defaults, kw-defaults and closure-cell values. It also covers framework attributes, immutable class data, the `produces`/`settings_model` schemas, and the source of each defining module as loaded. A value that cannot be canonicalised makes the node **uncacheable**: it always runs under a one-off nonce key, and its record carries `uncacheable`. | the 3 former xfails; `test_graph_key3.py` (defaults, nested-code constants, closure functions, mixins, monkeypatch explanation, `super()`, hash-seed independence in fresh interpreters, module digest, uncacheable closure and default) |
+| C1 (d) | **narrowed, documented** | Mixins and same-module helpers and constants are now covered (module digest). Still requires a `version` bump: code in *other* modules reached by attribute access, mutable class-level state, and solver internals. | `test_module_level_constants_and_helpers_are_covered_by_the_module_digest`, `test_mixin_methods_outside_the_framework_hierarchy_enter_the_key` |
+| C1 (e) | **fixed** | A spawned process node recomputes its identity after re-importing and refuses to run if it differs from the key's. The module digest describes the source as loaded, not the current file. | `test_spawned_child_refuses_code_that_differs_from_the_key` |
+| Log crash (major) | **fixed** | Write-ahead order (event fsynced before `log.head` and before the effect). Recovery on open, read and write under the lock: roll `head` forward for a complete chained tail; truncate an unterminated, unparsable tail (verified first); both recorded as `log_recovered`. All other damage makes writes fail closed, with `recover_log()`/`reseal_log()` and `python -m aeroforge.project {verify-log,recover-log,reseal-log}` for recovery. | former xfail; `test_project_log_recovery.py`: a crash before the append, a torn append (3 cut points), an unterminated complete line, a crash between append and head (via open and via the next writer), between event and revision file, between `head_moved` and `project.json`, and between the approval event and the approval file; fail-closed checks; non-chaining tails not truncated; reseal; CLI; read-only verification |
+| M5 | **fixed within D-019** | Approvals are valid only with a matching `revision_approved` entry (carrying the full record) in the verified log; hand-written, copied or edited files raise `ApprovalIntegrityError`. `log_event()` refuses store-reserved events. Agent context is latched (env clearing, module flag and reload no longer leave it). Refusals are logged. Out of scope and documented: code running as the owner (can reset the private latch, rebuild the unkeyed chain). Deployment with a separate OS user is documented in `docs/modules/graph.md`. | former xfail; `test_hand_written_approval_…`, `test_edited_approval_record_…`, `test_pre_d019_approval_entries_still_verify`, `test_refused_approvals_are_recorded`, `test_reserved_events_cannot_be_forged_…`; `test_agent_context_is_not_irreversible_in_process` (updated, see below) |
+| M3 residual | **fixed** | `BaseModel` inputs are dumped and re-validated through their own class (`"80 kg"` → 80.0; invalid values are rejected). | former xfail; `test_model_construct_instance_is_revalidated_or_rejected` |
+| m3 | **mitigated, documented** | Every revision file needs a `revision_created` event (or adoption by a reseal), so truncation with a `log.head` rewrite, or deleting both files, is detected whenever it removes such an event. Still undetected: dropping trailing non-revision events with a head rewrite; deleting the log of a project without revisions; any rebuild of the unkeyed chain by code running as the owner (out of scope, D-019). | `test_log_tail_truncation_detected_unless_head_also_rewritten` (updated) |
+
+### Edits to the reviewer's tests in this round
+
+| Test | Edit | Why |
+|---|---|---|
+| 6 strict xfails in `verify_recheck_fixes.py` | marker removed, body unchanged | fixed |
+| `verify_recheck_fixes.py::test_agent_context_is_not_irreversible_in_process` | It pinned that clearing the env variable and the module flag re-enables minting. It now asserts refusal, asserts that reload keeps the latch (separate interpreter: reload replaces the capability class), and pins the remaining bypass (`object.__setattr__` on the private latch). | The pinned weakness was closed. Strengthened. |
+| `verify_recheck_fixes.py::test_log_tail_truncation_detected_unless_head_also_rewritten` | Two cases it pinned as undetected are now asserted detected; it pins what remains undetected. | m3 mitigation. Strengthened. |
+| `verify_graph_engine.py::test_failure_record_is_retried_not_cached` | The call counter moved from a closure list to a class attribute; assertions unchanged. | A closure over mutable state now enters the key (by design: closure values are hashed), so the old form got a new key on every run. Class-level mutable state is runtime state, not identity. |
+
+### Recommended statuses after this round
+
+`aeroforge.graph`: C1 is closed for the reported cases. The remaining limits are documented
+and need a `version` bump. Ready for an independent re-check towards **numerically
+verified**. `aeroforge.project`: M5 is closed within the D-019 threat model, and the log is
+crash-consistent and fails closed. Approvals may be described as a boundary against
+API, MCP and file-level actors, **not** against code running as the owner. The Windows
+`msvcrt` lock path has not been tested (no Windows runner).

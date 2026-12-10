@@ -41,23 +41,58 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/2", node_type, version,
-impl: {class: module.qualname, code: sha256}, solver: {id, version} | null, settings,
-reads: {pattern: {concrete pointer: value}}, needs: {role: upstream key}, seed}))`.
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/3", node_type, version,
+impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
+solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
+needs: {role: upstream key}, seed}))`.
 
-* **Implementation identity (policy).** `impl.class` is the node class's `module.qualname`;
-  `impl.code` hashes the source of the class and of its AnalysisNode-derived bases plus the
-  JSON Schemas of `produces` and `settings_model`. Any edit to a node class body (even a
-  comment) therefore invalidates its results and its descendants. Code outside the class
-  (helper modules, mixins that do not derive from `AnalysisNode`) is *not* hashed: changing it
-  still requires bumping `version`; solver changes are covered by the solver id/version.
-  Classes without retrievable source (built with `type()`) hash their qualified name and own
-  simple attributes.
-  **Not covered (open, see `validation/reports/model-graph-verification.md`):** classes made
-  by a factory function share qualname and source, so differing closure values collide;
-  `type()`-built classes that differ only in their methods collide; methods replaced after
-  class creation (monkeypatching) keep the old hash. Use `settings` for parameters, not
-  closures.
+* **Implementation identity (policy, key schema /3).** `impl` is recomputed by
+  `implementation_identity(cls)` every time keys are computed, from the code that will
+  actually run, not frozen at class creation. `impl.code` hashes:
+  * every attribute resolved across the MRO up to `AnalysisNode` (mixins that do not derive
+    from `AnalysisNode` included). Methods, static/class methods, properties and nested
+    classes are hashed by a canonical digest of their code objects: bytecode, constants
+    (nested code objects recursively), referenced names, variable names, argument counts,
+    flags and exception table — not file names or line numbers — plus default values,
+    keyword defaults and closure-cell values;
+  * framework attributes (`type_id`, `version`, `reads`, `needs`, `solver`, …), immutable
+    class-level data, and the JSON Schemas of `produces` and `settings_model`;
+  * the source of every module that defines a class in that MRO, **as loaded**. The digest
+    is taken when the module is (re)loaded (in practice at node-class creation) and cached
+    for that module object, so it covers module-level constants and same-module helpers
+    (`\r\n` is normalised, so checkouts on different platforms agree).
+
+  Closure and default values are canonicalised as tagged JSON (plain data, including the
+  *current* value of mutable containers), functions by their code digest (recursively),
+  classes by qualified name (pydantic models also by schema; local classes by their own
+  identity), modules by name. **Uncacheable nodes:** if any such value cannot be
+  canonicalised (a lock, an arbitrary object), `impl.code` is `null`, `impl.uncacheable`
+  says why, and a one-off random `impl.nonce` makes the key unique. The node then always
+  runs, is never served from the cache, its `ResultRecord.uncacheable` carries the reason,
+  and `status()` reports `StaleReason(kind="uncacheable")`. Because its key is unique, its
+  descendants re-run too.
+
+  Consequences: factory-made classes with different closure values, `type()`-built classes
+  that differ only in `run`, and a `run` replaced after class creation (monkeypatching) all
+  get different keys (`StaleReason(kind="implementation")`). Bytecode is specific to the
+  Python minor version, so a Python upgrade re-runs nodes (deliberately: results are never
+  reused across bytecode versions). A spawned process node re-imports its class from disk.
+  If that code's identity differs from the key's (the source was edited after the engine
+  imported it), the child refuses to run and the node fails.
+
+  **Still not covered — bump `version`:** code in *other* modules reached through attribute
+  access (`helpers.f()`; a function imported by name *into a closure* is hashed, a module
+  global is covered only through its own module's source), mutable class-level state (lists,
+  dicts and arbitrary objects in the class body are treated as runtime state and recorded by
+  type only; their *definition* is still covered by the module digest), and solver
+  internals (covered by the solver id/version). The digest of the node's own module was
+  chosen over hashing referenced globals: it is cheap (one read per module load),
+  deterministic, and conservative. Editing any line of a module, even an unrelated node,
+  re-runs every node defined there.
+
+  Why the schema went from `/2` to `/3`: `/2` hashed class source once at class creation
+  and let the three cases above share keys (re-check finding C1), so no `/2` result may be
+  reused.
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -66,6 +101,9 @@ reads: {pattern: {concrete pointer: value}}, needs: {role: upstream key}, seed})
   validated and migrated through `model_loader` (default `load_aircraft`), so a dict and the
   equivalent `Aircraft` give identical keys and nodes only see canonical SI values.
   `model_loader=None` declares mappings already canonical (generic documents, tests).
+  Pydantic model instances are dumped and **re-validated through their own class**, so an
+  unvalidated instance (`Aircraft.model_construct(...)`) cannot inject raw values such as
+  `"80 kg"`: they are converted, or rejected with a validation error.
 
 * Read patterns are expanded against the model's canonical JSON; each matched subtree is
   included verbatim, so a change anywhere inside a read subtree, or a new match (e.g. a new
@@ -81,7 +119,8 @@ reads: {pattern: {concrete pointer: value}}, needs: {role: upstream key}, seed})
 one stored in the node's previous record (`results/refs/graph.<graph_id>.heads.json` remembers
 the last key per node name, so explanations survive restarts): `never_run`, `model_changed`
 (exact changed JSON-pointer paths, found by structurally diffing each read slice),
-`upstream_changed` (roles), `node_version`, `settings` (paths), `solver`, `seed`, `other`.
+`upstream_changed` (roles), `node_version`, `implementation` (same type and version, different
+code), `uncacheable` (always runs), `settings` (paths), `solver`, `seed`, `other`.
 `impact(old, new)` gives the same explanation between two models without touching the store.
 
 ## Execution
@@ -113,7 +152,7 @@ the last key per node name, so explanations survive restarts): `never_run`, `mod
 `ResultRecord`: key, node name/type/version, status, outputs (SI JSON), units per output
 pointer, provenance class, fidelity, solver identity, input hash (sha256 of the read slices),
 full key document (`inputs`, for reproducibility), seed, start time, wall time, warnings,
-validity-domain flags (`ctx.flag_domain`), error info.
+validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason, or null).
 
 ## Invariants (tested)
 1. Same model + graph + node code + solver versions ⇒ same keys ⇒ zero executions on re-run, also across
@@ -124,8 +163,9 @@ validity-domain flags (`ctx.flag_domain`), error info.
 4. A failed, timed-out or unavailable node blocks all descendants.
 5. Topological order and seeds are deterministic and independent of `max_workers`.
 6. Independent nodes really run concurrently (barrier test).
-7. Distinct node implementations never share cached results; nodes cannot corrupt their
-   recorded inputs or other nodes' upstream values (verify_* suites).
+7. Distinct node implementations never share cached results (within the identity rules of
+   key schema /3; uncacheable nodes never share a key at all); nodes cannot corrupt their
+   recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`).
 
 ## Limits
 * Thread nodes that ignore `check_cancelled()` keep their pool thread until they return; the
@@ -143,25 +183,82 @@ validity-domain flags (`ctx.flag_domain`), error info.
   engine provides `ctx.deadline` and cancellation.
 
 ## Companion: project store trust and integrity (`aeroforge.project`)
+Threat model: DECISIONS **D-019**.
+
 * **Approval boundary.** `Project.approve(rev, capability)` requires a
   `HumanApprovalCapability` (`aeroforge.project.authority`). It cannot be constructed directly,
-  pickled to another process, or minted after `enter_agent_context()`. The HTTP API/CLI mints
-  it from the authenticated local user session (identity is never a request parameter); the
-  MCP server calls `enter_agent_context()` at start-up, so AI tools can never obtain one.
-  Records store `approved_by`, `approver_kind`, `session`; the approval event (with the
-  record's SHA-256) is part of the hash-chained log. This is a capability discipline enforced
-  by process separation, not cryptography: hostile code inside a human-facing process is out
-  of scope, agent context can be cleared by code running in the agent process (it is a flag,
-  not a sandbox), and an agent with write access to the project directory can still create
-  an approval file directly. The boundary therefore also requires that agent tools cannot run
-  arbitrary Python in the MCP process and cannot write inside `approvals/`.
-* **Tamper-evident log.** Each `log.jsonl` line carries `prev` = SHA-256 of the previous line;
-  `log.head` holds the hash of the last line. `verify_log()` (run by `events()`) detects
-  edited, removed, inserted or reordered events; a crash between appending and updating
-  `log.head` is also reported. Limits: the hashes are unkeyed and not anchored outside the
-  project, so anyone with write access can recompute the chain; truncating the tail *and*
-  rewriting `log.head`, or deleting both files, is not detected. It detects accidental
-  corruption and naive edits, not a deliberate forger. Approval records are not yet
-  cross-checked against the log (a hand-written `approvals/<rev>.json` is honoured).
+  pickled to another process, or minted in agent context. The HTTP API/CLI mints it from the
+  authenticated local user session (identity is never a request parameter). The MCP server
+  calls `enter_agent_context()` at start-up; agent context is latched for the life of the
+  process (clearing the environment variable or reloading the module does not leave it, and
+  no API leaves it). Refused attempts are logged as `approval_refused`.
+* **Approvals are bound to the log.** `approve()` first appends a `revision_approved` event
+  that carries the full record and its SHA-256 (write-ahead), then writes the readable copy
+  `approvals/<rev>.json`. `approval()`/`status()` accept an approval only with a matching
+  entry in the verified log. A hand-written, copied or edited approval file raises
+  `ApprovalIntegrityError` (a `RuntimeError`) and the revision is never reported as approved.
+  A crash after the log entry leaves the revision approved (the log is authoritative), and
+  the next `approve()` restores the copy. A human re-approving replaces an unconfirmed file
+  (`replaced_unverified_record` in the event). `log_event()` refuses the store's own event
+  names, so the API cannot forge approval entries. Entries written before D-019 (hash only)
+  still verify against their file.
+* **In and out of scope (D-019).** Approval integrity holds against any actor using
+  AeroForge's APIs, MCP tools or project files through normal operations. It does **not**
+  hold against code executing under the same OS account: such code can mint a capability,
+  reset the agent-context latch (`object.__setattr__` on the private state, which cannot be
+  prevented or reliably recorded from inside the process), recompute the unkeyed log chain
+  and write a matching entry, or rewrite any file.
+* **Tamper-evident, crash-consistent log.** Each `log.jsonl` line carries `prev` = SHA-256
+  of the previous line; `log.head` holds the hash of the last line. Every write appends and
+  fsyncs the event before advancing `log.head`, and before writing the effect it describes,
+  so a crash can leave an event without its effect, never the reverse. On open, read and
+  write, recovery runs under the project lock. A complete last line that chains from
+  `log.head` rolls the head forward; an unterminated, unparsable last line is truncated,
+  only after that check. Both are recorded as `log_recovered` events. Everything else is
+  damage: `verify_log()`, `events()` and `status()` raise `LogIntegrityError`, and **every
+  write fails closed** with a hint naming the recovery commands. Readers without write access
+  (no project lock) verify read-only and tolerate the two crash states without repairing.
+* **Recovery commands.** `python -m aeroforge.project verify-log <project>`, `recover-log`
+  (explicit crash recovery) and `reseal-log --yes [--note]`. Resealing is human-only and
+  refused in agent context. It archives the log as `log.jsonl.broken-<UTC>` and keeps the
+  trustworthy prefix: up to the line `log.head` names, minus the line before a chain break,
+  or minus an unanchored last line. It then appends a `log_resealed` event that records the
+  archive and adopts revision files that lack events. Approvals whose entries were dropped
+  are rejected until a human re-approves them.
+* **Truncation (m3).** Every revision file must have a `revision_created` event (or be
+  adopted by a reseal), so truncating the log, even with a consistent `log.head` rewrite,
+  or deleting both files is detected as long as it removes a revision's event. Still
+  undetected: dropping trailing events that are not `revision_created` (e.g. the last
+  `head_moved`, or a `revision_approved`, which only makes the approval invalid, the safe
+  direction) together with a `log.head` rewrite, and deleting the log of a project that
+  has no revisions. The hashes are unkeyed and not anchored outside the project, so
+  anyone who can run code as the owner can rebuild a consistent chain. That case is out of
+  scope (D-019).
+* **Durability.** `append_line` fsyncs the file (and the directory entry when it creates
+  the file), truncation fsyncs, and `atomic_write` fsyncs the temporary file and the
+  directory (POSIX). `os.fsync` maps to `_commit` on Windows; Windows has no directory fsync.
+  Cross-process locking uses `fcntl.flock` (POSIX) or `msvcrt.locking` (Windows; not
+  exercised by the test suite).
 * **Stray files** in `revisions/` (backups, sync-conflict copies) are skipped by `revisions()`
   and listed by `stray_revision_files()`.
+
+## Deployment: separating AI agents from approval power (D-019)
+Library checks cannot stop code that runs as the project owner. For real separation, use the
+OS:
+
+1. Run the AI agent's own tools (its shell, file editing, code execution) under a dedicated
+   OS user, e.g. `aeroforge-agent`. That user gets **read** access to the project directory
+   (or none) and **no write access** to `approvals/`, `log.jsonl`, `log.head`, `.lock`,
+   `project.json` and `revisions/`.
+2. Agents change projects only through the AeroForge MCP server. It runs as the project
+   owner, calls `enter_agent_context()` at start-up, and exposes no tool that runs arbitrary
+   code or takes an actor identity.
+3. Humans approve through the HTTP UI or CLI, running as the project owner outside agent
+   context.
+
+Example (POSIX; run by the owner, adapt to your system — AeroForge installs nothing
+system-level): `chmod -R go-w <project>` and, if the agent user must read the project,
+`chgrp -R <group> <project> && chmod -R g+rX <project>` with `aeroforge-agent` in that
+group only. On Windows, `icacls <project> /grant aeroforge-agent:(OI)(CI)RX` and no
+`W`/`M` rights. A read-only agent user can still run `verify-log`: without the project lock
+it verifies read-only and repairs nothing.

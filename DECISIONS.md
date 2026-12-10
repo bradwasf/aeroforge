@@ -142,3 +142,38 @@ locally via `scripts/check.sh`: fmt, clippy -D warnings, cargo test, ruff, pytes
 (advisories, bans, sources, licences), Python licence audit, notices staleness, pip-audit, and web
 checks when present. The orchestrator runs it on every branch before merging to main. Dependabot
 alerts (a repository setting) stay on. Reinstate hosted CI before any public release.
+
+### D-019 — 2026-12-10 — Approval integrity threat model; approvals bound to the project log
+Owner decision (re-check finding M5 of PR #18).
+
+**In scope.** Approval integrity holds against any actor using AeroForge's APIs, MCP tools or
+project files through normal operations, including writing, copying or editing files in the
+project directory.
+
+**Out of scope.** An adversary executing arbitrary code under the same OS account as the
+human-facing process. Such code can always mint a capability, forge objects, reset in-process
+state, recompute the unkeyed log hash chain, or rewrite any file. AeroForge does not claim
+otherwise.
+
+**Implementation.** An approval is valid only if the hash-chained `log.jsonl` holds a matching
+`revision_approved` entry. `Project.approve()` writes that entry, with the full record,
+first (write-ahead, fsynced), then the readable copy `approvals/<rev>.json`. A file without a
+matching, chain-verified entry is rejected with `ApprovalIntegrityError` and the revision is
+never reported as approved. `log_event()` cannot write the store's own event names. Agent
+context is latched for the life of the process and no API leaves it, so there is no
+"disable" call to audit. In-process code can still reset it deliberately, which cannot be
+prevented or reliably recorded from inside that process. Refused approval attempts are
+logged. The log is crash-consistent: crash leftovers are repaired and recorded, any other
+damage makes every write fail closed until a human reseals the log.
+
+**Deployment for real separation.** Run the AI agent's own tools under a separate OS user with
+no write access to the project's `approvals/`, `log.jsonl`, `log.head` (and the other
+project files). Agents change projects only through the AeroForge MCP server, which runs as
+the owner in agent context and exposes no arbitrary-code tool. AeroForge documents this
+(`docs/modules/graph.md`, "Deployment") but installs nothing system-level.
+
+**Known limits (m3).** The chain is unkeyed and not anchored outside the project. Truncation is
+detected when it removes a `revision_created` event, because every revision file must have
+one. Dropping other trailing events together with a `log.head` rewrite, or deleting the log
+of a project without revisions, is not detected. Within this threat model, that requires
+deliberate file manipulation by the owner account.
