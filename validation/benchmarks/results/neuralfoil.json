@@ -2,8 +2,8 @@
  "solver": "neuralfoil",
  "solver_version": "0.3.3",
  "run": {
-  "date_utc": "2026-12-10T17:56:32Z",
-  "git_sha": "582a6fc2c3f4ca00c5fa9bc5e2caf2ef673880b1",
+  "date_utc": "2026-12-10T18:57:15Z",
+  "git_sha": "f785d052a58ee889bffe8b43c5442e4f2d3e0551",
   "python": "3.13.7",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
@@ -1291,7 +1291,7 @@
    "predicted": -9.992007221626409e-16,
    "error": -9.992007221626409e-16,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1306,8 +1306,8 @@
    "measured": 0.0,
    "predicted": 2.2546381267188545e-17,
    "error": 2.2546381267188545e-17,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1323,7 +1323,7 @@
    "predicted": 6.873115904661717e-15,
    "error": 6.873115904661717e-15,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1338,8 +1338,8 @@
    "measured": 0.0,
    "predicted": 4.1119208011865486e-17,
    "error": 4.1119208011865486e-17,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1355,7 +1355,7 @@
    "predicted": 3.89191159684012e-15,
    "error": 3.89191159684012e-15,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1370,8 +1370,8 @@
    "measured": 0.0,
    "predicted": 6.533376245239406e-17,
    "error": 6.533376245239406e-17,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1387,7 +1387,7 @@
    "predicted": -9.992007221626409e-16,
    "error": -9.992007221626409e-16,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1402,8 +1402,8 @@
    "measured": 0.0,
    "predicted": 6.635724143009078e-17,
    "error": 6.635724143009078e-17,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1419,7 +1419,7 @@
    "predicted": 2.539998248825933e-15,
    "error": 2.539998248825933e-15,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "1e6<=Re<3e6",
     "regime": "linear"
@@ -1434,8 +1434,8 @@
    "measured": 0.0,
    "predicted": 4.642584265633011e-17,
    "error": 4.642584265633011e-17,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "1e6<=Re<3e6",
     "regime": "linear"
@@ -1451,7 +1451,7 @@
    "predicted": -1.247969417525389,
    "error": -0.04796941752538908,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1466,8 +1466,8 @@
    "measured": -0.008,
    "predicted": -0.010172040853039691,
    "error": -0.002172040853039691,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1483,7 +1483,7 @@
    "predicted": -1.254413016711716,
    "error": -0.054413016711716056,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1498,8 +1498,8 @@
    "measured": -0.007,
    "predicted": -0.010142200109904602,
    "error": -0.0031422001099046014,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1515,7 +1515,7 @@
    "predicted": -1.268940791397119,
    "error": -0.06894079139711895,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1530,8 +1530,8 @@
    "measured": -0.007,
    "predicted": -0.010434903010299765,
    "error": -0.003434903010299765,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1547,7 +1547,7 @@
    "predicted": -1.2847872448776785,
    "error": -0.08478724487767852,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "1e6<=Re<3e6",
     "regime": "linear"
@@ -1562,8 +1562,8 @@
    "measured": -0.012,
    "predicted": -0.010832959605268458,
    "error": 0.001167040394731542,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "1e6<=Re<3e6",
     "regime": "linear"
@@ -1579,7 +1579,7 @@
    "predicted": -2.176587565451029,
    "error": -0.17658756545102916,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1594,8 +1594,8 @@
    "measured": -0.043,
    "predicted": -0.05168430899008834,
    "error": -0.008684308990088346,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1611,7 +1611,7 @@
    "predicted": -2.181758978559815,
    "error": -0.08175897855981473,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1626,8 +1626,8 @@
    "measured": -0.043,
    "predicted": -0.05181702571522282,
    "error": -0.008817025715222825,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1643,7 +1643,7 @@
    "predicted": -2.1929434342130194,
    "error": -0.1929434342130194,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1658,8 +1658,8 @@
    "measured": -0.045,
    "predicted": -0.05224016232336635,
    "error": -0.007240162323366349,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1675,7 +1675,7 @@
    "predicted": -2.2153245926762963,
    "error": -0.11532459267629624,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "1e6<=Re<3e6",
     "regime": "linear"
@@ -1690,8 +1690,8 @@
    "measured": -0.045,
    "predicted": -0.052803118270647716,
    "error": -0.007803118270647717,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "1e6<=Re<3e6",
     "regime": "linear"
@@ -1707,7 +1707,7 @@
    "predicted": -4.275982984384725,
    "error": -0.2759829843847248,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1722,8 +1722,8 @@
    "measured": -0.088,
    "predicted": -0.10232055254629521,
    "error": -0.014320552546295218,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1739,7 +1739,7 @@
    "predicted": -4.278731288789583,
    "error": -0.17873128878958333,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1754,8 +1754,8 @@
    "measured": -0.088,
    "predicted": -0.10237937341780803,
    "error": -0.014379373417808039,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1771,7 +1771,7 @@
    "predicted": -4.290901944251828,
    "error": -0.19090194425182805,
    "u_measured": 0.2,
-   "u_kind": "estimated",
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"
@@ -1786,8 +1786,8 @@
    "measured": -0.091,
    "predicted": -0.1024815237950991,
    "error": -0.011481523795099105,
-   "u_measured": 0.005,
-   "u_kind": "estimated",
+   "u_measured": 0.004,
+   "u_kind": "stated",
    "tags": {
     "re_band": "3e6<=Re<1e7",
     "regime": "linear"

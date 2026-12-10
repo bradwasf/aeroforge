@@ -7,7 +7,9 @@ needed before these scores set adapter validated domains (D-015 §2).
 Environment: macOS arm64, CPython 3.13.7, aerosandbox 4.2.10, neuralfoil 0.3.3. Scores are
 copied from `validation/benchmarks/results/summary.md` and the per-solver JSON files, which
 `uv run --extra aero python validation/benchmarks/score.py` generated on 2026-12-10 at git
-`582a6fc` (clean tree; recorded in `results/run.json`). Tests: `tests/test_benchmarks_validator.py`,
+`f785d05` (clean tree; recorded in `results/run.json`). That run follows the re-check fixes
+(R-D1–R-D5, §7); its predictions are bit-identical to the `582a6fc` run, and only the Report 586
+measurement uncertainties changed. Tests: `tests/test_benchmarks_validator.py`,
 `tests/test_benchmarks_score.py` and the verifier's `tests/test_verify_benchmarks_*.py`.
 
 **Revision (after independent verification).** `validation/reports/benchmarks-verification.md`
@@ -111,9 +113,13 @@ Two known source issues are recorded in the cases and are not "fixed":
   column) separately from `uncertainty`, the measurement uncertainty. "Within u" uses only the
   latter:
   - TM-4074: stated repeatability, c_l ±0.004, c_d ±0.0002, c_m ±0.0002 (p.2);
-  - Report 586 α_L0 ±0.2° and c_m,ac ±0.005 (scored values only): **the verifier's estimates**
-    from the spread of Table I across R_e ≥ 1.7 M (plus the Report 669 support increment for
-    c_m,ac), not values stated by the report;
+  - Report 586 α_L0 ±0.20° and c_m,ac ±0.004 (scored values only): **stated by NACA Report 460**,
+    the reference 2 to which Report 586 p.4 refers its accuracy. They are the worst-case linear
+    sum of Report 460's accidental-error limits (α ±0.15°, C_m,c/4 ±0.003; printed p.45, PDF
+    p.47) and support-interference limits (α ±0.05°, C_m,c/4 ±0.001; printed p.46, PDF p.48);
+    c_m,ac takes the C_m,c/4 limits. The limits are for Report 460's VDT tests and exclude
+    systematic errors such as the turbulence / effective-Re correction. They replace the
+    verifier's earlier estimates (±0.2°, ±0.005; re-check defect R-D1);
   - TN 1270 and the Report 586 reference-only values: **unknown** (no accuracy is stated), so
     "within u" is reported as *indeterminate*.
 - Non-finite predictions are counted as failures (`failed` column). None occurred in this run.
@@ -147,8 +153,8 @@ Error = predicted − measured. Statistics come from `results/summary.md` and `r
 | c_d | post-stall | 11 | −0.20 | 0.20 | 0.23 | 0.00 |
 | c_m,c/4 | \|α\| ≤ 4° | 31 | −0.0004 | 0.0010 | 0.0027 | 0.29 |
 | c_m,c/4 | pre-stall | 130 | −0.012 | 0.022 | 0.11 | 0.08 |
-| α_L0 [deg] | R586, R_e ≥ 1.7 M | 16 | −0.092 | 0.125 | 0.28 | 0.94 (u ±0.2°, estimated) |
-| c_m,ac | R586, R_e ≥ 1.7 M | 16 | −0.0050 | 0.0072 | 0.014 | 0.56 (u ±0.005, estimated) |
+| α_L0 [deg] | R586, R_e ≥ 1.7 M | 16 | −0.092 | 0.125 | 0.28 | 0.94 (u ±0.20°, stated: Report 460) |
+| c_m,ac | R586, R_e ≥ 1.7 M | 16 | −0.0050 | 0.0072 | 0.014 | 0.56 (u ±0.004, stated: Report 460) |
 
 Pre-stall breakdown by Ladson run:
 
@@ -290,8 +296,10 @@ Reading the 3-D results:
      and its effect is reported (§4.3); digitising Fig. 3 would remove it.
    - The VDT test Mach number is in pages not read; M 0 is used.
 6. **Measurement uncertainty.** TN 1270 states none, so every wing "within u" is indeterminate.
-   The Report 586 α_L0 and c_m,ac uncertainties are the verifier's estimates. Report 669 Table
-   III (same VDT models, later corrections) would be a better 2-D source for c_lα and c_dmin.
+   The Report 586 α_L0 and c_m,ac uncertainties are Report 460's stated VDT limits, which Report
+   586 p.4 cites; applying them to Report 586 Table I rests on that citation, and they exclude
+   systematic errors (turbulence / effective-Re correction). Report 669 Table III (same VDT
+   models, later corrections) would be a better 2-D source for c_lα and c_dmin.
 7. A human should review the scores before they become `valid_domain` and model-form
    uncertainty entries in the adapter manifests. Only the **scored** tables (§4.1, §4.3) are
    candidates; the reference-only table (§4.2) is not.
@@ -303,8 +311,22 @@ Reading the 3-D results:
 | D1 | Wings scored at 0.37–0.55 × test Re | Geometry scaled to the test Re at M 0.15; the solver-reported Re and Mach are stored next to the test values; test Mach recorded as unknown with bounds 0.06–0.25 and a sensitivity run at both bounds | `test_d1_*` (verifier), `test_wing_is_scored_at_the_test_reynolds_number` |
 | D2 | Printed "0" given ±0.5 | `resolution` uses the column's printed decimals (`column_digits`), checked across cases | `test_d2_*`, `test_printed_zero_takes_the_column_resolution_not_half_a_unit`, `test_column_decimals_are_checked_across_cases` |
 | D3 | Print resolution used as measurement uncertainty | Schema /2: separate `resolution` and `uncertainty`; `print_resolution` is no longer an uncertainty kind; unknown → `not_stated`, reported as indeterminate | `test_d3_*`, `test_measurement_uncertainty_kinds`, `test_unknown_measurement_uncertainty_is_indeterminate` |
-| D4 | R586 slope/drag used as active benchmarks | Per-value `use`: reference_only / scored (α_L0, c_m,ac at R_e ≥ 1.7 M with ±0.2°, ±0.005 verifier estimates) / excluded (R_e < 0.8 M) | `test_d4_*`, `test_report586_usage_policy_is_encoded_in_the_data`, `test_section_scalars_follow_value_use` |
+| D4 | R586 slope/drag used as active benchmarks | Per-value `use`: reference_only / scored (α_L0, c_m,ac at R_e ≥ 1.7 M, now with ±0.20°, ±0.004 stated by Report 460; §7) / excluded (R_e < 0.8 M) | `test_d4_*`, `test_report586_usage_policy_is_encoded_in_the_data`, `test_section_scalars_follow_value_use` |
 | D5 | Validator gaps | Enforces digitised for figure data, a first-read file, uncertainty on compared values, Re = printed Re, resolution consistency | `test_d5_*` (4), `test_d5_specific_messages` |
 | D6 | Slope excess understated ("~4 %") | Replaced by the scorer's measured 5.6–8.7 % (Re 2–6 M) and 2.4–4.9 % (8.9–18.9 M) | `test_d6_report_quotes_the_measured_slope_excess`. The verifier's original test stays a strict xfail: it asserts the old claim, which is false |
 | D7 | Non-finite predictions dropped silently | Counted (`n_non_finite`), printed as `failed`, and counted as outside u | `test_d7_*`, `test_failed_predictions_are_reported_in_the_summary` |
 | D8 | c_lopt score and wing caveats missing | c_lopt row in §4.2; y_ac listed as not scored; `summary.md` states the tip replacement, the twist/thickness assumptions, and the Re and Mach used | `test_d8_*` |
+
+## 7. Response to the re-check (R-D1–R-D5)
+
+The independent re-check (benchmarks-verification.md, "Re-check of fixes") found five more
+defects. All are fixed; the details and evidence are in that file's "Implementer resolution of
+the re-check" section.
+
+| ID | Defect | Fix | Test |
+|---|---|---|---|
+| R-D1 | Scored R586 α_L0 / c_m,ac used unsourced estimates (±0.2°, ±0.005) | Kind `stated`: the Report 460 accidental + support-interference limits (printed pp.45–46), summed: ±0.20°, ±0.004. Report 460 added to SOURCES.md and to the cases' `related_sources` (NTRS id, PDF sha256, licence). Re-scored from a clean tree (`f785d05`). Within u: α_L0 0.9375 (15/16), c_m,ac 0.5625 (9/16) | `test_report586_scored_uncertainties_equal_the_report460_sums`, `test_rd1_*` |
+| R-D2 | TN 1270 printed "0" kept resolution 0.5 | Resolution 0.0005 (3 decimals, `column_digits`). The validator now requires `column_digits` for every printed zero | `test_every_printed_zero_must_use_the_column_rule`, `test_rd2_*` |
+| R-D3 | Verifier tests `test_d2` / `test_d4` vacuous under schema /2 | Ported to schema /2 with the same intent; each asserts it examined at least one value (19, 61) | `test_rd3_*` |
+| R-D4 | c_m,ac basis did not sum to its value | Resolved by R-D1: 0.003 + 0.001 = 0.004 | `test_rd4_*` |
+| R-D5 | Three cells rounded twice | §4.1 c_l \|α\| ≤ 4° max 0.024; AeroBuildup C_Dmin bias −0.00157 (§4.3 and the first-run table), each rounded once from the full-precision JSON value | `test_rd5_*` (reads the cells from this report) |

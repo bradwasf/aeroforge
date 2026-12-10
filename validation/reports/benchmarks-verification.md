@@ -485,3 +485,109 @@ the defect, and is not vacuous. I counted the assertions each test executes on t
   rendered here. A numerical statement on an unrendered page would have been missed only if the
   text layer garbled every keyword.
 - The Navion case (`reference_only`) was checked only for hash and licence.
+
+---
+
+# Implementer resolution of the re-check (R-D1–R-D5)
+
+Implementer (Claude Opus 5.5), branch `feat/benchmarks` after merging `verify/benchmarks-fixes`
+(29666cb). The data change was committed first (`f785d05`). `score.py` then ran on that clean
+tree (5 min 18 s): `run.json` records `f785d052a58ee889bffe8b43c5442e4f2d3e0551` without
+`-dirty`. No tolerance was loosened. The only remaining strict xfail is the D6 constant, which
+is left unchanged as instructed.
+
+## Fixes
+
+| ID | Fix | Evidence |
+|---|---|---|
+| R-D1 | The 32 scored Report 586 values (16 α_L0, 16 c_m,ac at R_e ≥ 1.7 M) now carry kind `stated`, the worst-case linear sum of the two Report 460 limits: α_L0 **±0.20°** (0.15 + 0.05) and c_m,ac **±0.004** (0.003 + 0.001). See "Source reading" below. Each `basis`: <br>• cites Report 460 (NTRS 19930091108) with printed and PDF pages; <br>• lists the components in order (0.15 then 0.05; 0.003 then 0.001); <br>• says the limits are for Report 460's VDT tests, which Report 586 p.4 cites for its accuracy; <br>• says c_m,ac takes the C_m,c/4 limits and that the linear sum is a worst-case bound; <br>• says systematic errors beyond the limits are **not** included: the turbulence / effective-Re correction (R586 p.20) and the tunnel-wall corrections (R460 p.46). <br>Report 460 is in SOURCES.md `[JACOBS-WARD-PINKERTON-R460]`. It is also recorded the same way the repo records hashes, as `related_sources` of the four `jacobs1937.*` cases: NTRS id, PDF SHA-256 `ed7f7a0c24f95bf62c3a66868765f6f6a2b6430c4bd79299724fb001201c7d41` (61 pages) and licence (NTRS API: `GOV_PUBLIC_USE_PERMITTED`, `PUBLIC`, `containsThirdPartyMaterial: false`; checked 2026-12-10). Reference-only α_L0 / c_m,ac (0.8 ≤ R_e < 1.7 M) stay `not_stated`, because Report 586 p.4 claims the comparable accuracy only above 1.7 M | `test_report586_scored_uncertainties_equal_the_report460_sums`, `test_rd1_scored_uncertainty_uses_the_source_the_report_cites`, `test_r4c_uncertainty_basis_reproduces_from_its_source` |
+| R-D2 | TN 1270 wing 2.5-10-44,20 dC_m/dC_L "0": resolution 0.0005, decimals 3, rule `column_digits`. `benchlib.is_printed_zero` matches `0`, `.0`, `0.0`, `-0`, `+.00` and annotated zeros. `_honesty_errors` now rejects a printed zero under any rule other than `column_digits`, and `column_decimals_errors` checks every such zero against its column. The validator therefore also moved the R586 2412 y_ac "0" (an integer column) to `column_digits`; its ±0.5 is unchanged. Validator: 14/14 cases valid, 1038 entries | `test_every_printed_zero_must_use_the_column_rule` (the mutation back to the pre-fix state is rejected), `test_rd2_*` |
+| R-D3 | `test_d2` / `test_d4` are ported to schema /2 through the helper `_r586_values`. <br>• **D2:** each Report 586 printed zero has rule `column_digits`, resolution ≤ 0.05, and an uncertainty that is not 0.5. <br>• **D4:** each Report 586 c_lα / c_dmin value is either restricted by use class or, if scored, carries ≥ 0.004 / ≥ 0.0009. <br>Each test asserts `n >= 1`. They examine **19** and **61** values | `test_rd3_*` counts both through the ported helper and checks that neither test selects `print_resolution` |
+| R-D4 | Resolved by R-D1: the c_m,ac basis reads ±0.003 then ±0.001, which sum to the stored 0.004 | `test_rd4_*` (xfail removed) |
+| R-D5 | Report text fixed, each cell rounded once from the full-precision JSON value: §4.1 c_l \|α\| ≤ 4° max \|e\| **0.024** (0.024499), and AeroBuildup C_Dmin bias **−0.00157** (−0.0015748) in §4.3 and in the first-run table. The cause was rounding the 4-significant-figure `summary.md` value again; `summary.md` itself is correct | `test_rd5_report_cells_rounded_once` now reads the three cells from the report |
+
+## Source reading (Report 460)
+
+The copy at the path the orchestrator gave was hashed and read only. Its SHA-256 equals the
+re-checker's value. I rendered PDF pp.47–48 with PyMuPDF at 200–250 dpi and compared them with
+the text layer.
+
+- **Printed p.45 (PDF p.47).** The page header is "… VARIABLE-DENSITY WIND TUNNEL 45". The text
+  reads: "The accidental errors in the results presented in this report are believed to be
+  within the limits indicated in the following table". The table gives α ±0.15°, C_Lmax
+  +0.01/−0.03, C_m,c/4 ±0.003, C_D0(C_L = 0) +0.0006/−0.0002 and C_D0(C_L = 1) +0.0015/−0.0008.
+- **Printed p.46 (PDF p.48).** On support interference: "tests of airfoils with different
+  support arrangements lead to the belief that they are within the limits indicated in the
+  following table". The table gives α ±0.05°, C_Lmax 0.00/−0.02, C_m,c/4 ±0.001, C_D0(C_L = 0)
+  +0.0002/0.0000 and C_D0(C_L = 1) ±0.0010.
+- The same page says that tunnel-wall corrections and air-stream turbulence must also be
+  considered when results are compared with other tunnels or with flight. Neither is in the
+  limits.
+
+## Results after the re-run
+
+- All 587 scored and 113 reference-only predictions are **bit-identical** to the `582a6fc` run
+  (max |Δ| = 0). The only changed point fields are `u_measured` and `u_kind` on the 32 scored
+  Report 586 points.
+- `statistics` and `reference_statistics` are unchanged in every key for all four solvers.
+- `summary.md` differs only in its run line.
+
+**New "within u" fractions**, as computed by the scorer (`statistics.<q>.all.frac_within_meas_uncertainty`):
+
+| Quantity | u (stated, Report 460 sum) | n | Within u | Accidental limit only (for comparison) |
+|---|---|---|---|---|
+| α_L0 | ±0.20° | 16 | **0.9375** (15/16) | 0.6875 (11/16) |
+| c_m,ac | ±0.004 | 16 | **0.5625** (9/16) | 0.4375 (7/16) |
+
+The fractions equal those under the former estimates. The α sum equals the old estimate, and
+every c_m,ac error lies outside the band from 0.004 to 0.005. The sorted |e| are 0.00343 and
+then 0.00724.
+
+## Tests changed, and why
+
+- `tests/test_benchmarks_validator.py`:
+  - The usage-policy test now pins `("stated", 0.2 / 0.004)` and "Report 460" in the basis.
+  - `test_report586_estimated_uncertainties_cover_the_tabulated_spread` is **replaced** by
+    `test_report586_scored_uncertainties_equal_the_report460_sums`. The uncertainty is now a
+    sourced measurement accuracy. The Re-to-Re spread partly reflects real Re effects, so
+    covering that spread is no longer the requirement. The new test checks:
+    - that the value equals accidental + support;
+    - the cited pages, in the order of the components;
+    - the worst-case and not-included wording;
+    - that there are 32 values.
+  - The zero-resolution test now also covers y_ac and the TN 1270 zero.
+  - The resolution-rule message changed from "integer zero" to "printed zero".
+- `tests/test_benchmarks_score.py`:
+  - `meas_u` is also checked for `stated`;
+  - the section-scalar test expects (0.2, `stated`) and (0.004, `stated`).
+- `tests/test_verify_benchmarks_scorer.py`: `test_d2` and `test_d4` are ported (R-D3). The
+  schema /1 helper `_print_res_u` is replaced by `_r586_values`. The D6 xfail is unchanged.
+- `tests/verify_benchmarks_recheck_data.py`:
+  - Strict xfails removed: both `test_rd1_*`, `test_rd2_tn1270_*` and `test_rd4_*`.
+  - `test_r4c_estimate_basis_reproduces_from_table_i` is renamed
+    `test_r4c_uncertainty_basis_reproduces_from_its_source`. It checks that the basis numbers are
+    the Report 460 limits and sum to the value. The Table I spread check is kept as a recorded
+    fact.
+  - `test_rd1_size_of_the_estimate_effect` now expects `u_kind` stated and u = the sum. Its
+    fractions are unchanged (15/16 and 9/16 stored; 11/16 and 7/16 with the accidental limit
+    only).
+  - `test_rd1_estimate_based_within_u_is_flagged…` additionally asserts that all 32 points are
+    `stated`. The flag is unnecessary because no estimate remains; the guard stays for future
+    estimates.
+  - `test_rd2_validator_misses_…` became `test_rd2_validator_rejects_…`: a mutation back to the
+    pre-fix state is rejected.
+- `tests/verify_benchmarks_recheck_scores.py`:
+  - Strict xfails removed for `test_rd3_*` and `test_rd5_*`.
+  - `REPORT_2D` and `REPORT_3D` now include the corrected cells (18 cells in 3-D).
+  - `test_rd5` reads the cells from the report.
+  - `test_r7c_results_were_generated_at_582a6fc_clean` is replaced by
+    `…_at_a_clean_commit_with_the_current_inputs`. The recorded SHA must have no `-dirty`
+    suffix and be an ancestor of HEAD, and the scoring inputs must be unchanged since that SHA.
+    The old test pinned a run that this fix legitimately superseded.
+
+## Not covered
+
+- Applying Report 460's 1933 VDT limits to Report 586 Table I still rests on Report 586 p.4's
+  "comparable" statement. The data say so explicitly.
+- The turbulence / effective-Re correction is a systematic error that no stated figure covers.
+  The stated u is therefore a lower bound on the total measurement error of these values.
