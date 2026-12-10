@@ -1223,3 +1223,203 @@ method with it (see §18.2).
 
 LQR/LQI and system identification: I expect no change since round 4 (`git diff 5583c1c 159ee4c`
 on their code), so their status carries over; any change is re-checked.
+
+### 18.2 Method and files
+- `tests/control_r5_oracle.py` (standard library only; `aeroforge.control.exact` is not
+  imported). Transfer function by integer Faddeev–LeVerrier on the binary64 entries as handed
+  in (no balancing), reduced by its own polynomial gcd for crossings, unreduced for closed-loop
+  stability. Crossings: continuous in `x = ω²`, discrete in `c = cos θ` via Chebyshev series of
+  the numerator and denominator autocorrelations (no bilinear map). Real roots isolated by Sturm
+  sequences, end-point roots divided out, and refined to a relative width 2^−200 (geometric
+  bisection while the bracket spans more than a binade). GM, PM and peaks are enclosed by exact
+  rational interval Horner evaluation with certified rational bounds of `sqrt` (integer square
+  root), `atan` (series with an explicit remainder and Machin's π), `acos`. Peaks: critical
+  points of `|N|²/|D|²` (roots of `U′V − UV′`) plus the end points. Stability: Hurwitz by the
+  Cauchy index (continuous) and integer Schur–Cohn (discrete), exact, no undecided cases.
+- **Deviation from §18.1.** §18.1 named `mpmath.iv` (≥ 300 bits) for the enclosures and
+  `mpmath.polyroots` for stability. `mpmath` is not in `uv.lock` and I installed nothing, so
+  the oracle uses exact rational intervals and exact stability tests instead. Both are at least
+  as strong (no rounding at all; stability is decided in every case). The pass rules are
+  unchanged.
+- Oracle validation: analytic cases in `test_oracle_*` (`2/(s+1)`: PM 120°; `4/(s+1)³`: GM 2;
+  a Nyquist end-point crossing with GM 3; the all-pass and `1/s²` degeneracies; Ms of
+  `0.2/(z²−1)` = 10/9; the resonance peak `1/(2ζ√(1−ζ²))`; π and atan(1)); Schur–Cohn against
+  `numpy.roots` on 600 random polynomials (600/600); peak values against dense grids where the
+  oracle and the module disagreed.
+- Oracle errors I found and fixed (none was a module error): a hidden z = ±1 cancellation
+  (fixed by reducing the TF); Schur–Cohn with Fractions grew exponentially (integer `prim`
+  normalisation); an end-point root of the critical-point polynomial displaced an interior root
+  in isolation (7 Tustin-PID "Ms above sup" cases; the module's 1.17244793452 was confirmed by a
+  grid); a refinement tolerance relative to the upper end of a multi-binade bracket (6
+  balance_uf "bracket" cases). The main fuzz was rerun after the first fix; after the last one
+  the margin and peak verdicts were unaffected (they were already tight), and a 220-loop spot
+  rerun with the final oracle (seeds 6 300 000+) found 0 issues.
+- `tests/control_r5_families.py`: 12 loop families (below), `compare` (TF equality, counts,
+  brackets, enclosures, degeneracy flags, stability, peaks and tightness).
+- `tests/verify_control_r5_margins.py` (gate): oracle self-checks, a 33-loop gate subset of
+  the fuzz, R4-D2/D3/D4 property tests, and the six strict xfails R5-D1…D6.
+- Scratch drivers (not committed): the parallel fuzz, the adversarial constructions, the
+  timing script, the mutation script.
+
+### 18.3 Results against the expectations
+| # | Result | Evidence |
+|---|---|---|
+| F1 | **Pass.** 0 violations, 0 loose bounds. | 320 Tustin-PID loops (181 closed-loop stable) and 120 continuous PID loops (79 stable) inside the 1340-loop fuzz; every stable loop × (Ms, Mt, disk α): `value ≤ sup ≤ upper`, both gaps ≤ 3e-10 relative, every `upper > 0`. The R4-D1 reproducer `0.2/(z²−1)` gives Ms = 10/9 enclosed. R4-D1 is fixed. |
+| F2 | **Pass, with one finding.** | `loop_margins`, `.disk`, `disk_margin` (n = 21, 22, 24), `analyse` and `monte_carlo` (18-lag altitude-hold plant, n = 23) carry `order_above_20`; `monte_carlo.flags` has every sample's flags (count = the per-sample sum). The one public path left without a marker is `lti.peak_gain`: R5-D2. |
+| F3 | **Fail (R5-D1, R5-D4, R5-D5, R5-D6).** | (a) 120 loops (all 12 families, seeds 6 400 000+) × 2 guards (time budget 0 s; size guard 8 bits). `loop_margins` and `crossovers`: 119/120 flagged `unverified`/`exact_budget` (or `float_failed`) under each guard. **1 loop raises `RuntimeError` under both guards: R5-D6.** `disk_margin`: the 57 closed-loop-stable loops are flagged, and the 63 unstable loops return α = 0, `exact`, unflagged. That is correct: my oracle confirms all 63 unstable, and instability is decided by the exact stability test, which needs no peak search. The slowest forced fallback took 113 s (`crossovers`, balance_uf 6400035, load ≈ 70): R5-D5. (b) 11 constructions, below. (c) Pass: Mahler (1964), Theorem 2, read in the paper: Δ(f) > √3·m^−(m+2)/2·\|D\|^½·M(f)^−(m−1) (m ≥ 2). For a square-free integer f, \|D\| ≥ 1 and M(f) ≤ ‖f‖₂ ≤ ∏‖pᵢ‖₁, so −log₂ sep < (m+2)/2·log₂ m + (m−1)·log₂ ∏‖pᵢ‖₁. `_sep_bits` uses (d+1)·Σ bitlen‖pᵢ‖₁ + (d+2)·bitlen(d) + 256 ≥ that, and the square-free part has degree ≤ d and Mahler measure ≤ M(f): the cap is conservative. The docstring's statement matches the paper. |
+| F4 | **Pass.** 0 rounding violations. | 3018 rationals (2^±1100, DBL_MAX ± ½ ulp, subnormals, 0, negatives): `f_down/f_up/sqrt_down/sqrt_up` exact. GM 8e310 → `[DBL_MAX, inf]`; Ms ≈ 1e320 → value DBL_MAX, upper inf; a gain crossover near 1e600 rad/s → bracket `[DBL_MAX, inf]`. Nits N2, N3. |
+| F5 | **Pass.** | 130 loops whose balancing is inexact (`balance_uf`, own check) and 200 `balance_edge` loops (entries near 2^±1022, subnormals): exact TF equal to the oracle's in every case; 0 spurious, 0 missed crossings. Exact balancing was applied in 544 state-space loops of the main fuzz, with 0 TF mismatches. |
+| F6 | **Pass.** | 1340 loops (569 continuous, 771 discrete, n ≤ 20, seeds 6 000 000+), 3732 crossings (1473 gain, 2259 phase): 0 TF mismatches, 0 missed or spurious crossings, 0 brackets without the oracle root, 0 GM/PM enclosures without the oracle value, 0 degeneracy-flag or stability mismatches. 3 loops (balance_edge) fell back on a peak, flagged: R5-D3. Spot rerun: 220 loops, 0 issues. |
+| F7 | **Pass on the 12-loop set; fail on "none of my constructions > 60 s" (R5-D5).** | 12-loop total 0.095–0.115 s against 0.143–0.197 s for `5583c1c` (ratio of minima 0.66), at host load 62–78. The dense ±600 case uses 8.1 s CPU and 130 MB (§17.3: 8.0 s, 147 MB). At this load the wall-time budget trips first (57 s wall, flagged fallback). Two constructions run for > 400 s: R5-D5. |
+| F8 | **Pass, with a test-gap nit.** | AST identical apart from the five removed xfail decorators. 11 mutants: 9 killed, 1 equivalent (M4), 1 (M7) survives the implementer's tests and is killed by mine (§18.6, N5, N6). |
+| F9 | **Pass on substance; 3 low-severity wording nits (N4).** | `licenses/policy.toml` keeps `accepted = true` for pip installation and states redistribution is needs-review; the evidence file agrees. |
+| F10 | **Pass.** | `bash scripts/check.sh` exit 0 on `2b4149e` (§18.8). |
+
+Families (F6): tustin_pid 320, cont_pid 120, modal 120, companion_tf 100, boundary_poles 100
+(s = 0, z = ±1), d_near_one 80 (\|D\| → 1), near_cancel 80, clustered 80, spread 80 (2^±60),
+high_order 60 (n = 15–20), balance_edge 200.
+
+F3(b), adversarial constructions at n ≤ 20 (`/usr/bin/time -l`, host load 70–110 on 18 cores):
+
+| Construction | Result | Wall / CPU / RSS |
+|---|---|---|
+| n = 6, entries 2.6e188 and 7.5e-189 (balance_uf 6400119), forced budget | exact path instant without forcing; after the fallback **`crossovers`/`loop_margins` raise `RuntimeError`** (scipy brentq) | R5-D6 |
+| dense, entries 2^±600 / ±700 / ±740 | budget → flagged float (`exact_budget`, `float_failed`); no raise | 57–59 s / 7.8–8.1 s / 130–139 MB |
+| dense + hidden uncontrollable block, 2^±700 | as above | 51 s / 11 s / 137 MB |
+| dense + hidden block, 2^±300 | **killed at 400 s**; forced budget: `crossovers` 442 s + `loop_margins` 366 s, flagged; total 811 s wall, 421 s CPU, 144 MB | R5-D5 |
+| subnormal-to-2^1000 entries | **killed at 400 s** (158 s CPU) | R5-D5 |
+| huge-coefficient stable closed loop (Routh) | flagged float | 43 s / 37 s / 144 MB |
+| closed-loop poles within 1e-10 of z = ±1, forced fallback | `loop_margins` flags `peak_failed`; **`disk_margin` raises** | R5-D4 |
+| `D = −1` closed loop | `closed_loop_ill_posed`, no raise | 5 s / 0.7 s |
+| `1e300/(1e-300 s + 1)` | **raises** `ValueError` | R5-D1 |
+| forced time budget / size guard | flagged | (a) |
+
+The wall-time budget makes the results depend on the host load (documented in §17.3): at load
+≈ 70–110 the dense ±600 case falls back after 20 s wall, with 8 s CPU. The 8.0 s / 147 MB of
+§17.3 is reproduced in CPU time and memory, not in wall time.
+
+### 18.4 Defects
+| ID | Severity | New or pre-existing | Location | Defect | Reproducer (strict xfail) |
+|---|---|---|---|---|---|
+| R5-D5 | **medium** | new in `0d762a8` | `frequency._float_crossings` → `evaluate_with_error` → `_exact_errors` | The fallback after an exhausted budget evaluates the error of every grid point (> 20 000) *exactly*, with no budget. The "cheap flagged float path" then runs for minutes: 442 s for `crossovers` and 366 s for `loop_margins` on one n = 20 loop (421 s CPU in total). So the runtime is not bounded by the 20 s budget plus a float path, as §17.3 and the D-041 amendment state. | `test_r5_d5_fallback_after_budget_is_bounded` (`_dense_spread(300)`, forced budget, 30 s alarm) |
+| R5-D6 | **medium** | the catch list is new in `0d762a8`; the brentq cap is pre-existing | `frequency._brent` (`brentq(maxiter=200)`), `frequency.crossings` | The fallback catches `ValueError`, `LinAlgError`, `OverflowError` and `FloatingPointError`, but not scipy's `RuntimeError('Failed to converge after 200 iterations')`. A valid n = 6 loop that the exact path handles instantly raises out of `crossovers` and `loop_margins` once the budget trips. Under load that happens to any loop whose exact computation exceeds 20 s wall, and the float path is the default above 20 states. | `test_r5_d6_float_fallback_root_finder_failure_is_flagged` |
+| R5-D4 | **medium** | pre-existing guard gap, reachable through the new fallback | `lti.disk_margin` | No guard around the float peak search: with the exact path fallen back (budget) and closed-loop poles within 1e-8 of z = 1 and z = −1, `ValueError('no Cayley centre')` escapes, while `loop_margins` flags the same loop `peak_failed`. | `test_r5_d4_disk_margin_never_raises_after_fallback` |
+| R5-D2 | low | the fallback part is new | `lti.peak_gain` | Returns a bare `(value, omega)`. After a budget fallback, or above 20 states, the value is an unproven float, with no flag or warning, and the docstring says "for at most 20 states a proven lower bound". | `test_r5_d2_peak_gain_fallback_is_signalled` |
+| R5-D3 | low | new (in the round-5 peak search) | `exact.exact_peak` / `_between` | On a level set spanning many binades (x ∈ [10^−0.3, 10^606], `balance_edge` entries 1.15e307 and 8.9e-308) arithmetic midpoints halve only the upper end; the 200-iteration cap is hit, and the flagged float fallback reports Mt = 1.4e-140 against the true 0.00358. Flagged, so not silent, but the value is useless. 3 of 1340 fuzz loops. | `test_r5_d3_exact_peak_converges_on_wide_level_sets` |
+| R5-D1 | low | pre-existing | `frequency.realisation` | A TF with finite coefficients whose float realisation overflows (`ct.ss` makes the denominator monic: `1e300/(1e-300 s + 1)`) raises `ValueError('system matrices must be finite')`, although the exact path needs only the coefficients. | `test_r5_d1_tf_with_overflowing_realisation_does_not_raise` |
+
+Nits (no test):
+- N1. SOURCES.md, [MAHLER1964]: "paper not re-read". I have now read Theorem 2 in the paper (§18.3 F3c); the statement in `_sep_bits` matches.
+- N2. Above DBL_MAX, `omega_gc` is reported as DBL_MAX (bracket `[DBL_MAX, inf]`), while docs/modules/control.md says such values are reported as `inf`.
+- N3. A GM above DBL_MAX is reported as `inf`, the same value as "no phase crossing"; only `gain_margin_bounds` tells them apart.
+- N4. Licence wording: THIRD_PARTY_NOTICES.md:581 says matplotlib is "accepted" without the pip-only scope; `license_audit.py --strict` does not block a bundled matplotlib; licenses/data-and-models.md:39 still describes the pre-amendment state.
+- N5. The implementer's own new tests (`test_control_exact_r4.py`) do not kill the directed-rounding mutants M2 and M3. The un-xfailed round-4 verifier tests do (§18.6).
+- N6. `test_monte_carlo_keeps_every_sample_flag` does not detect `monte_carlo` dropping `unverified` flags (mutant M7). My R4-D2 test does.
+
+### 18.5 Performance
+Interleaved per the timing-under-load method. Each process takes the min of 9 per loop,
+with `_SS_CACHE`/`_TF_CACHE` cleared before every call. 4 rounds alternate the order of the
+versions. The trees are copies of `159ee4c` and `5583c1c` (`cmp` against `git show`), loaded by
+`PYTHONPATH`, and the loaded module path is checked in the output. Host load was 62–78 on 18
+cores (other users' work), against 17–33 in §17.4.
+
+| Case | this branch (`159ee4c`) | `5583c1c` |
+|---|---|---|
+| 12-loop set, total (4 rounds) | 0.115, 0.102, 0.104, 0.095 s | 0.178, 0.197, 0.149, 0.143 s |
+| ratio of the minima | **0.66** | — |
+| slowest of the 12 | 13.2–16.0 ms (heading_hold, altitude_hold:elevator) | 30.1–55.4 ms (altitude_hold:elevator) |
+| largest per-loop ratio | 1.35× (`2e4/(s(s+1))`); then 1.19× (pitch_damper, ζ = 1e-3 resonance) | — |
+
+The set is the 10 actuator loops of the 7 autopilot workflows, plus `2e4/(s(s+1))` and the
+ζ = 1e-3 resonance (docs/modules/control.md, Cost). The totals are 1.1–1.3× the implementer's
+0.083–0.088 s, consistent with roughly twice the host load. The ratio of 0.66 agrees with §17.4
+(0.083/0.13 ≈ 0.65).
+
+Worst cases (`/usr/bin/time -l`; table in §18.3, F3(b)):
+- dense n = 20, ±600: 8.1 s CPU, 130 MB. That reproduces §17.3 (8.0 s, 147 MB) in CPU time
+  and memory. At load 70–110 the wall clock reaches the 20 s budget first: the result is the
+  flagged float fallback, after 57 s wall in total. The exact-or-fallback outcome therefore
+  depends on the host load, as §17.3 states.
+- The forced fallback on the hidden-block ±300 loop took 811 s wall, 421 s CPU and 144 MB for
+  `crossovers` plus `loop_margins` (R5-D5). Memory stayed ≤ 148 MB in every construction.
+
+### 18.6 Test integrity
+- **AST.** Between `5583c1c` and `159ee4c`, the only changed verifier file is
+  `tests/verify_control_r4_margins.py`. Its module AST with all decorators stripped is
+  identical; the diff removes exactly the five strict-xfail decorators of R4-D1…D5 (28 lines).
+  `control_verify_oracle.py` and every other `verify_control_*` file are unchanged. The 80 tests
+  of `test_control_exact_r4.py`, `verify_control_r4_margins.py` and
+  `test_control_exact_margins.py` pass unmutated.
+- **Mutation check** (11 mutants of the round-5 fixes; each run against those three files, then
+  the source was restored and `git status` checked clean):
+
+| Mutant | Result | Killed by |
+|---|---|---|
+| M1 peak seeds removed (R4-D1) | killed | `test_proven_peak_upper_bounds_dominate_exact_samples[tustin_pid-7]` |
+| M2 `f_down` not directed | killed | `verify_control_r4_margins::test_e2_…` (not by `test_control_exact_r4.py`); also my `test_module_matches_oracle` |
+| M3 `f_down` returns inf above DBL_MAX | killed | `verify_control_r4_margins::test_r4_d4_overflow_in_directed_rounding` (not by `test_control_exact_r4.py`); also my `test_r4_d4_directed_rounding_property` |
+| M4 `sqrt_down` first correction loop removed | survived: **equivalent** | `x = f_down(lo)` with `lo ≤ √q` already gives `x² ≤ q`, so the loop never runs (pre-existing defensive code) |
+| M5 balancing always applied (R4-D5) | killed | `test_balancing_is_skipped_when_it_would_underflow` |
+| M6 `DiskMargin` flags dropped (R4-D2) | killed | `test_disk_margin_flags` |
+| M7 `monte_carlo` drops `unverified` flags (R4-D2) | **survived** the implementer's tests | killed only by my `test_r4_d2_order_above_20_flags_reach_analyse_and_monte_carlo`. `test_monte_carlo_keeps_every_sample_flag` checks a trim-limit flag only (N6) |
+| M8 crossings budget re-raised (R4-D3) | killed | `test_size_guard_falls_back_to_flagged_float_path` |
+| M9 peak fallback reason dropped | killed | `test_size_guard_falls_back_to_flagged_float_path` |
+| M10 upper bound taken from `best`, not the level | killed | `test_proven_peak_upper_bounds_dominate_exact_samples[tustin_pid-7]` |
+| M11 failed float fallback raises | killed | `test_failed_float_fallback_is_flagged_not_raised` |
+
+  Every non-equivalent mutant is killed by the suite as it will be merged (with this branch's
+  tests). The implementer's own file alone misses M2, M3 and M7 (N5, N6).
+- **My strict xfails** fail for their stated reasons under `--runxfail` (R5-D1: `ValueError
+  system matrices must be finite`; R5-D2: no warning or flag; R5-D3: the peak fallback flag is
+  present; R5-D4: `ValueError … no Cayley centre`; R5-D5: still running after 30 s; R5-D6:
+  `RuntimeError` from brentq, pinned with `raises=RuntimeError`).
+
+### 18.7 Status and merge recommendation
+Round-4 defects:
+
+| ID | Verdict |
+|---|---|
+| R4-D1 | **fixed**: 0 violations, 0 loose bounds, on 674 stable loops × 3 peaks, including 181 Tustin-PID and 79 continuous PID loops |
+| R4-D2 | **fixed** for `disk_margin`, `loop_margins`, `analyse` and `monte_carlo`. `peak_gain` is still unmarked (R5-D2) |
+| R4-D3 | **partly fixed**. The caps no longer raise, and forced budgets are flagged in 119/120 loops. But the fallback is unbounded (R5-D5), it can raise (R5-D6: `crossovers`/`loop_margins`; R5-D4: `disk_margin`), and a TF can raise before the exact path is entered (R5-D1) |
+| R4-D4 | **fixed**: 0 rounding violations; values above DBL_MAX are bracketed `[DBL_MAX, inf]` |
+| R4-D5 | **fixed**: balancing is applied only when exact; the TF equals the oracle's in every fuzz loop (544 state-space loops balanced exactly, 330 with inexact or edge balancing) |
+
+Per component:
+- **Crossovers, GM, PM** (`crossovers`, `loop_margins`, n ≤ 20): **numerically verified**. 0 errors on 1340 + 220
+  independent loops (3732 crossings). Results above DBL_MAX are bracketed. Open: R5-D6 (medium; a raise after a fallback), R5-D5
+  (medium; an unbounded fallback), R5-D1 (low).
+- **Ms, Mt** (`ms`, `ms_upper`, `mt`, `mt_upper`): **numerically verified on the exact path** (R4-D1
+  fixed; tight to 3e-10). Conditions: R5-D3 (a flagged but useless fallback value on 3/1340
+  extreme-scaling loops) and R5-D2 (`peak_gain` unmarked) are tracked.
+- **Disk margin** (`disk_margin`, `loop_margins(...).disk`): **numerically verified on the exact path**
+  (α bounds enclosed and tight on every stable loop), with flags above order 20. Open: R5-D4
+  (medium; raises after a fallback with closed-loop poles near z = ±1).
+- **LQR/LQI, system identification**: unchanged since round 4 (`git diff 5583c1c 159ee4c`
+  touches only `exact.py`, `frequency.py`, `lti.py` margins and peaks, and `robustness.py`).
+  Status carries over: numerically verified.
+
+**Merge recommendation: one short fix round before merge.**
+- R5-D5 (medium, introduced by `0d762a8`) breaks the bound that the D-041 amendment states
+  ("bounded by 20 s plus the float fallback"). The fix: give `_exact_errors` the same budget,
+  or fall back to the float error estimate when the exact path has already run out.
+- R5-D6 (medium) needs `RuntimeError` in the fallback's catch list (or a `brentq` wrapper that
+  returns the bracket when it does not converge).
+- R5-D4 (medium) needs the same `try/except` in `disk_margin` that `loop_margins` already has.
+- R5-D1…D3 (low) may merge as tracked strict xfails.
+- If the owner accepts R5-D4/D5/D6 as tracked strict xfails instead, #22 can merge now: no result
+  is silently wrong. Every wrong or unproven value found is flagged, raises, or (R5-D2) comes
+  from a function whose result is not part of `Margins`.
+
+### 18.8 Gate
+`bash scripts/check.sh` (full) on `2b4149e` (the test tree of this branch; this section changes
+only report text): **exit 0**, 7 min 20 s. Every stage passed: cargo fmt, clippy and test; uv sync;
+ruff; pytest; cargo deny; Python licences; notices; pip-audit.
+- pytest: **584 passed, 6 xfailed** (R5-D1…D6, all strict), 0 failed.
+- Python licence audit: 153 packages `{accepted: 1, needs-review: 1, not-installed: 2, pass: 149}`.
+- Notices: up to date (60 crates, 28 Python packages). pip-audit: no known vulnerabilities.
+
+An earlier full run on `678bc61` (before R5-D6 was added) also exited 0: 584 passed, 5 xfailed.
+The forced-budget sweep, the 12-loop timing and the mutation runs ran on the same host
+concurrently with other users' work (load 60–110). No source file was left modified: `git
+status` was clean after each mutation run.
