@@ -1,0 +1,895 @@
+"""Canonical aircraft model (pydantic v2), schema version 1.
+
+Single source of truth for an aircraft design (ARCHITECTURE.md §1). Conventions:
+
+* **Units**: SI storage. Each numeric field's JSON Schema carries ``"unit"``; inputs may use
+  other units (``"36 ft"``, ``{"value": 36, "unit": "ft"}``), converted exactly on validation.
+* **Positions**: every ``Vec3`` position (``leading_edge``, ``center``, ``cg``, ``position``…)
+  is in the **structural frame**: x aft, y right (starboard), z up, origin at the datum
+  declared in ``geometry.datum`` (default: nose). Transform to body FRD about the CG with
+  ``r_body = diag(-1, 1, -1)·(r_struct − r_cg_struct)`` (docs/conventions.md).
+* **Angles**: radians. Control deflection signs follow docs/conventions.md.
+* **Named collections** are JSON objects keyed by an identifier, so JSON-pointer paths such as
+  ``/geometry/wings/main_wing/sections/0/chord`` are stable under insertion of other items.
+* **Analysis results are not part of the model** — they live in the project result store.
+"""
+
+from __future__ import annotations
+
+import ast
+import itertools
+import math
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from aeroforge.model.quantity import (
+    Angle,
+    AngularRate,
+    Bsfc,
+    Density,
+    Energy,
+    Force,
+    Fraction,
+    Length,
+    MomentOfInertia,
+    NonNegLength,
+    NonNegMass,
+    PosLength,
+    PosMass,
+    Power,
+    Q,
+    Quantity,
+    Ratio,
+    TemperatureDelta,
+    Time,
+    Tsfc,
+    Vec3,
+    Voltage,
+    Volume,
+)
+from aeroforge.model.units import LENGTH, MASS, SPEED, TIME, dimension_name
+
+SCHEMA_VERSION = 1
+"""Current canonical-model schema version (see :mod:`aeroforge.model.migrations`)."""
+
+Id = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")]
+"""Identifier usable as a JSON-pointer segment without escaping."""
+
+UnitVec3 = tuple[Annotated[float, Q("1")], Annotated[float, Q("1")], Annotated[float, Q("1")]]
+
+
+class AFModel(BaseModel):
+    """Base for all canonical-model sections: strict keys, docstrings as descriptions."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        use_attribute_docstrings=True,
+        validate_assignment=True,
+        validate_default=True,
+    )
+
+
+# =========================================================================================
+# meta
+# =========================================================================================
+class SourceRef(AFModel):
+    """A source of data used in this model (provenance)."""
+
+    citation: str
+    """Bibliographic citation or document title."""
+    url: str | None = None
+    accessed: str | None = None
+    """ISO date the source was accessed."""
+    notes: str = ""
+    """What was taken from the source and how it was verified."""
+    sign_conversions: list[str] = Field(default_factory=list)
+    """Sign/axis conversions applied at import (conventions.md requires recording them)."""
+
+
+class Meta(AFModel):
+    """Identification and provenance of the aircraft definition."""
+
+    name: str = Field(min_length=1)
+    description: str = ""
+    data_status: Literal["public_reference", "user_design", "test_fixture"] = "user_design"
+    """``test_fixture`` marks made-up numbers that must never be presented as real data."""
+    sources: list[SourceRef] = Field(default_factory=list)
+
+
+# =========================================================================================
+# requirements
+# =========================================================================================
+RequirementKind = Literal[
+    "payload",
+    "range",
+    "endurance",
+    "cruise_speed",
+    "cruise_altitude",
+    "takeoff_field_length",
+    "landing_field_length",
+    "climb_rate",
+    "stall_speed",
+    "service_ceiling",
+    "certification_basis",
+    "mission",
+    "other",
+]
+_REQ_DIM = {
+    "payload": MASS,
+    "range": LENGTH,
+    "endurance": TIME,
+    "cruise_speed": SPEED,
+    "cruise_altitude": LENGTH,
+    "takeoff_field_length": LENGTH,
+    "landing_field_length": LENGTH,
+    "climb_rate": SPEED,
+    "stall_speed": SPEED,
+    "service_ceiling": LENGTH,
+}
+
+
+class Requirement(AFModel):
+    """A design requirement; its key in ``requirements`` is its traceability id."""
+
+    kind: RequirementKind
+    title: str
+    text: str = ""
+    comparator: Literal[">=", "<=", "=="] | None = None
+    target: Quantity | None = None
+    """Target value (SI). Its dimension must match ``kind`` (e.g. range → length)."""
+    rationale: str = ""
+    source: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        expected = _REQ_DIM.get(self.kind)
+        if self.target is not None:
+            if expected is not None and self.target.dim != expected:
+                raise ValueError(
+                    f"requirement kind {self.kind!r} needs a {dimension_name(expected)} target, "
+                    f"got {self.target.unit!r}"
+                )
+            if self.comparator is None:
+                raise ValueError("a requirement with a target needs a comparator")
+        return self
+
+
+# =========================================================================================
+# geometry
+# =========================================================================================
+class WingSection(AFModel):
+    """One cross-section of a lifting surface."""
+
+    leading_edge: Vec3
+    """Leading-edge point, structural frame (x aft, y right, z up), m from the datum."""
+    chord: PosLength
+    """Chord length, m."""
+    twist: Angle = 0.0
+    """Incidence of the chord line relative to the structural x axis, rad, positive leading
+    edge up, rotation about the section's local spanwise axis through the leading edge."""
+    airfoil: Id
+    """Key into ``airfoils``."""
+
+
+ControlKind = Literal["elevator", "aileron", "rudder", "flap", "elevon", "ruddervator"]
+
+
+class ControlSurface(AFModel):
+    """A trailing-edge control surface on a lifting surface.
+
+    Sign convention (docs/conventions.md, Stevens & Lewis): a positive deflection produces a
+    negative moment about the corresponding body axis — elevator TE down, right aileron TE down
+    (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
+    a symmetric surface moves for a positive command.
+    """
+
+    kind: ControlKind
+    chord_fraction: Annotated[float, Q("1", gt=0.0, le=1.0)]
+    """Control chord as a fraction of the local chord, measured forward from the trailing edge
+    (hinge line at x/c = 1 − chord_fraction)."""
+    eta_start: Fraction
+    """Inboard end as a fraction of the surface's y–z arc length from the first section."""
+    eta_end: Fraction
+    """Outboard end, same measure as ``eta_start``."""
+    deflection_min: Angle
+    """Most negative allowed deflection, rad."""
+    deflection_max: Angle
+    """Most positive allowed deflection, rad."""
+    mirror: Literal["symmetric", "antisymmetric"] | None = None
+    """Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and
+    symmetric otherwise (filled at validation)."""
+    sign_convention: Literal["aeroforge-1"] = "aeroforge-1"
+    """docs/conventions.md control sign convention, version 1."""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if not self.eta_start < self.eta_end:
+            raise ValueError("eta_start must be < eta_end")
+        if not self.deflection_min < self.deflection_max:
+            raise ValueError("deflection_min must be < deflection_max")
+        if self.kind == "flap" and self.deflection_min < 0.0:
+            raise ValueError("flap deflections are >= 0 (TE down) per conventions.md")
+        if self.mirror is None:
+            object.__setattr__(
+                self, "mirror", "antisymmetric" if self.kind == "aileron" else "symmetric"
+            )
+        return self
+
+
+class Wing(AFModel):
+    """A lifting surface (main wing, tail, canard…) defined by ordered cross-sections."""
+
+    role: Literal["main_wing", "horizontal_tail", "vertical_tail", "canard", "v_tail", "other"]
+    symmetric: bool = True
+    """If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored
+    about the structural x–z plane."""
+    sections: list[WingSection] = Field(min_length=2)
+    """Root to tip."""
+    control_surfaces: dict[Id, ControlSurface] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.symmetric and any(s.leading_edge[1] < 0.0 for s in self.sections):
+            raise ValueError("symmetric surface: section leading edges must have y >= 0")
+        for i in range(len(self.sections) - 1):
+            a, b = self.sections[i].leading_edge, self.sections[i + 1].leading_edge
+            if math.hypot(b[1] - a[1], b[2] - a[2]) <= 0.0:
+                raise ValueError(f"sections {i} and {i + 1} have zero y–z separation")
+        return self
+
+
+class FuselageStation(AFModel):
+    """A fuselage cross-section."""
+
+    center: Vec3
+    """Section centre, structural frame, m. ``center[0]`` is the station (x aft)."""
+    width: NonNegLength
+    """Maximum width (y extent), m."""
+    height: NonNegLength
+    """Maximum height (z extent), m."""
+    shape: Literal["ellipse", "rectangle", "superellipse"] = "ellipse"
+    exponent: Annotated[float, Q("1", ge=1.0)] | None = None
+    """Superellipse exponent n in |2y/w|^n + |2z/h|^n = 1 (required iff shape=superellipse)."""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.shape == "superellipse") != (self.exponent is not None):
+            raise ValueError("exponent is required for, and only for, shape='superellipse'")
+        return self
+
+
+class Fuselage(AFModel):
+    """A fuselage (or pod/boom) defined by stations ordered nose to tail."""
+
+    stations: list[FuselageStation] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        xs = [s.center[0] for s in self.stations]
+        if any(b <= a for a, b in itertools.pairwise(xs)):
+            raise ValueError("fuselage stations must have strictly increasing x (nose to tail)")
+        return self
+
+
+class Nacelle(AFModel):
+    """An axisymmetric nacelle."""
+
+    front_center: Vec3
+    """Centre of the inlet face, structural frame, m."""
+    length: PosLength
+    diameter: PosLength
+    """Maximum diameter, m."""
+    engine: Id | None = None
+    """Key into ``propulsion.engines`` housed by this nacelle."""
+
+
+class ReferenceValues(AFModel):
+    """Declared aerodynamic reference quantities (when not derived from the main wing)."""
+
+    area: Annotated[float, Q("m^2", gt=0.0)]
+    span: PosLength
+    chord: PosLength
+    """Reference (mean aerodynamic) chord, m."""
+    moment_reference: Vec3
+    """Moment reference point, structural frame, m."""
+
+
+class Geometry(AFModel):
+    """External geometry."""
+
+    datum: str = "nose"
+    """Description of the structural-frame origin."""
+    reference: ReferenceValues | None = None
+    wings: dict[Id, Wing] = Field(default_factory=dict)
+    """All lifting surfaces, including tails (``role`` distinguishes them)."""
+    fuselages: dict[Id, Fuselage] = Field(default_factory=dict)
+    nacelles: dict[Id, Nacelle] = Field(default_factory=dict)
+
+
+# =========================================================================================
+# airfoils
+# =========================================================================================
+class Airfoil(AFModel):
+    """An airfoil: exactly one of a NACA designation or normalised coordinates."""
+
+    naca: Annotated[str, StringConstraints(pattern=r"^\d{4}$|^\d{5}$")] | None = None
+    """NACA 4- or 5-digit designation, e.g. ``"2412"``."""
+    coordinates: list[tuple[Annotated[float, Q("1")], Annotated[float, Q("1")]]] | None = Field(
+        default=None, min_length=5
+    )
+    """(x/c, y/c) points in Selig order: TE → upper surface → LE → lower surface → TE."""
+    source: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.naca is None) == (self.coordinates is None):
+            raise ValueError("give exactly one of 'naca' or 'coordinates'")
+        return self
+
+
+# =========================================================================================
+# propulsion
+# =========================================================================================
+class _EngineBase(AFModel):
+    position: Vec3
+    """Thrust application point, structural frame, m."""
+    thrust_axis: UnitVec3 = (-1.0, 0.0, 0.0)
+    """Unit vector of thrust direction in the structural frame (forward thrust is −x)."""
+    propeller: Id | None = None
+    """Key into ``propulsion.propellers`` (shaft engines only)."""
+
+    @model_validator(mode="after")
+    def _unit_axis(self) -> Self:
+        n = math.sqrt(sum(c * c for c in self.thrust_axis))
+        if abs(n - 1.0) > 1e-9:  # unit vector to round-off; renormalising would hide typos
+            raise ValueError(f"thrust_axis must be a unit vector (|u| = {n!r})")
+        return self
+
+
+class PistonEngine(_EngineBase):
+    type: Literal["piston"] = "piston"
+    max_power: Power
+    """Rated sea-level shaft power, W."""
+    max_rotation_speed: AngularRate
+    """Rated crankshaft speed, rad/s."""
+    bsfc: Bsfc | None = None
+    """Brake-specific fuel consumption at rated power, kg/J."""
+    fuel_tanks: list[Id] = Field(default_factory=list)
+
+
+class ElectricMotor(_EngineBase):
+    type: Literal["electric"] = "electric"
+    max_power: Power
+    """Rated continuous shaft power, W."""
+    max_rotation_speed: AngularRate
+    efficiency: Annotated[float, Q("1", gt=0.0, le=1.0)]
+    """Battery-to-shaft efficiency (motor and controller), −."""
+    batteries: list[Id] = Field(default_factory=list)
+
+
+class Turboprop(_EngineBase):
+    type: Literal["turboprop"] = "turboprop"
+    max_power: Power
+    """Rated sea-level shaft power, W."""
+    psfc: Bsfc | None = None
+    """Power-specific fuel consumption at rated power, kg/J."""
+    fuel_tanks: list[Id] = Field(default_factory=list)
+
+
+class Turbofan(_EngineBase):
+    type: Literal["turbofan"] = "turbofan"
+    max_thrust: Force
+    """Sea-level static thrust, N."""
+    tsfc: Tsfc | None = None
+    """Thrust-specific fuel consumption, kg/(N·s)."""
+    bypass_ratio: Annotated[float, Q("1", ge=0.0)] | None = None
+    fuel_tanks: list[Id] = Field(default_factory=list)
+
+
+Engine = Annotated[PistonEngine | ElectricMotor | Turboprop | Turbofan, Field(discriminator="type")]
+
+
+class Propeller(AFModel):
+    diameter: PosLength
+    blade_count: Annotated[int, Field(ge=1, json_schema_extra={"unit": "1"})]
+    pitch: Literal["fixed", "ground_adjustable", "constant_speed"] = "fixed"
+
+
+class FuelTank(AFModel):
+    fuel: Literal["avgas_100ll", "mogas", "jet_a", "jet_a1", "other"]
+    usable_volume: Volume
+    """Usable fuel volume, m³."""
+    density: Density
+    """Fuel density used for mass, kg/m³."""
+    centroid: Vec3
+    """Tank centroid, structural frame, m."""
+
+
+class Battery(AFModel):
+    energy: Energy
+    """Nominal stored energy, J."""
+    usable_fraction: Annotated[float, Q("1", gt=0.0, le=1.0)] = 1.0
+    nominal_voltage: Voltage | None = None
+    max_power: Power | None = None
+    """Maximum continuous discharge power, W."""
+
+
+class EnergySystem(AFModel):
+    fuel_tanks: dict[Id, FuelTank] = Field(default_factory=dict)
+    batteries: dict[Id, Battery] = Field(default_factory=dict)
+
+
+class Propulsion(AFModel):
+    engines: dict[Id, Engine] = Field(default_factory=dict)
+    propellers: dict[Id, Propeller] = Field(default_factory=dict)
+    energy: EnergySystem = Field(default_factory=EnergySystem)
+
+
+# =========================================================================================
+# mass
+# =========================================================================================
+class InertiaTensor(AFModel):
+    """Inertia about the item's own CG, structural-frame axes, kg·m².
+
+    Products use the integral definition ``ixy = ∫ x y dm`` (tensor entries are ``−ixy``…).
+    In body FRD axes ``ixz`` keeps its sign and ``ixy``, ``iyz`` change sign.
+    """
+
+    ixx: Annotated[float, Q("kg*m^2", ge=0.0)]
+    iyy: Annotated[float, Q("kg*m^2", ge=0.0)]
+    izz: Annotated[float, Q("kg*m^2", ge=0.0)]
+    ixy: MomentOfInertia = 0.0
+    ixz: MomentOfInertia = 0.0
+    iyz: MomentOfInertia = 0.0
+
+
+class MassItem(AFModel):
+    category: Literal[
+        "structure",
+        "propulsion",
+        "systems",
+        "equipment",
+        "payload",
+        "crew",
+        "fuel",
+        "battery",
+        "ballast",
+        "other",
+    ]
+    mass: NonNegMass
+    cg: Vec3
+    """Item CG, structural frame, m."""
+    inertia: InertiaTensor | None = None
+    basis: Literal["given", "estimated"]
+    """``given``: from a source or measurement; ``estimated``: from a method (say which in
+    ``source``)."""
+    source: str = ""
+
+
+class MassProperties(AFModel):
+    items: dict[Id, MassItem] = Field(default_factory=dict)
+    max_takeoff_mass: PosMass | None = None
+    max_landing_mass: PosMass | None = None
+
+
+# =========================================================================================
+# structures
+# =========================================================================================
+class Material(AFModel):
+    density: Density
+    youngs_modulus: Annotated[float, Q("Pa", gt=0.0)]
+    shear_modulus: Annotated[float, Q("Pa", gt=0.0)] | None = None
+    yield_strength: Annotated[float, Q("Pa", gt=0.0)] | None = None
+    ultimate_strength: Annotated[float, Q("Pa", gt=0.0)] | None = None
+    source: str = ""
+
+
+class WingBox(AFModel):
+    wing: Id
+    """Key into ``geometry.wings``."""
+    front_spar: Fraction
+    """Front spar position, x/c."""
+    rear_spar: Fraction
+    """Rear spar position, x/c (> front_spar)."""
+    material: Id
+    skin_thickness: PosLength
+    spar_web_thickness: PosLength
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if not self.front_spar < self.rear_spar:
+            raise ValueError("front_spar must be < rear_spar")
+        return self
+
+
+class Structures(AFModel):
+    materials: dict[Id, Material] = Field(default_factory=dict)
+    wing_boxes: dict[Id, WingBox] = Field(default_factory=dict)
+
+
+# =========================================================================================
+# operating conditions
+# =========================================================================================
+class OperatingCondition(AFModel):
+    """A named flight condition. Give exactly one of ``true_airspeed`` or ``mach``."""
+
+    altitude: Length
+    """Geometric altitude above mean sea level, m."""
+    true_airspeed: Annotated[float, Q("m/s", ge=0.0)] | None = None
+    mach: Annotated[float, Q("1", ge=0.0)] | None = None
+    delta_isa: TemperatureDelta = 0.0
+    """Temperature offset from the standard atmosphere, K."""
+    load_factor: Ratio = 1.0
+    mass: PosMass | None = None
+    """Aircraft mass for this condition, kg (None: analysis decides, e.g. MTOW)."""
+    configuration: Literal["clean", "takeoff", "landing", "approach", "other"] = "clean"
+    deflections: dict[Id, Angle] = Field(default_factory=dict)
+    """Fixed control deflections keyed by control-surface id, rad."""
+    throttle: Fraction | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.true_airspeed is None) == (self.mach is None):
+            raise ValueError("give exactly one of 'true_airspeed' or 'mach'")
+        return self
+
+
+# =========================================================================================
+# control
+# =========================================================================================
+class Actuator(AFModel):
+    rate_limit: AngularRate
+    """Maximum deflection rate, rad/s."""
+    time_constant: Time | None = None
+    """First-order lag time constant, s."""
+
+
+class ChannelMember(AFModel):
+    surface: Id
+    """Control-surface id."""
+    gain: Annotated[float, Q("rad")]
+    """Deflection per unit normalised pilot command (command ∈ [−1, 1]), rad."""
+
+
+class Autopilot(AFModel):
+    mode: Literal[
+        "pitch_attitude_hold",
+        "altitude_hold",
+        "airspeed_hold",
+        "heading_hold",
+        "roll_attitude_hold",
+        "yaw_damper",
+        "other",
+    ]
+    gains: dict[Id, Quantity] = Field(default_factory=dict)
+    """Named gains, each with its own SI unit (e.g. rad/rad, rad/(rad/s))."""
+    target: Quantity | None = None
+    description: str = ""
+
+
+class Control(AFModel):
+    actuators: dict[Id, Actuator] = Field(default_factory=dict)
+    """Keyed by control-surface id; position limits come from the control surface."""
+    channels: dict[Literal["pitch", "roll", "yaw", "flap"], list[ChannelMember]] = Field(
+        default_factory=dict
+    )
+    autopilots: dict[Id, Autopilot] = Field(default_factory=dict)
+
+
+# =========================================================================================
+# constraints
+# =========================================================================================
+_ALLOWED_EXPR_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.Name,
+    ast.Attribute,
+    ast.Constant,
+    ast.Load,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.Pow,
+    ast.USub,
+    ast.UAdd,
+    ast.Call,
+)
+_ALLOWED_FUNCS = {"abs": abs, "min": min, "max": max, "sqrt": math.sqrt}
+
+
+def output_names(expression: str) -> list[str]:
+    """Names ``"<analysis>.<output>"`` referenced by a constraint expression (sorted).
+
+    Raises ``ValueError`` for disallowed syntax. Allowed: numbers, ``+ - * / **``, unary
+    minus, ``abs/min/max/sqrt`` calls and dotted names ``analysis.output``.
+    """
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError as e:
+        raise ValueError(f"invalid constraint expression: {e.msg}") from None
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED_EXPR_NODES):
+            raise ValueError(f"disallowed syntax in constraint expression: {type(node).__name__}")
+        if isinstance(node, ast.Call):
+            if not (isinstance(node.func, ast.Name) and node.func.id in _ALLOWED_FUNCS):
+                raise ValueError("only abs/min/max/sqrt may be called in constraint expressions")
+            if node.keywords:
+                raise ValueError("keyword arguments are not allowed in constraint expressions")
+        if isinstance(node, ast.Constant) and not isinstance(node.value, int | float):
+            raise ValueError("only numeric constants are allowed in constraint expressions")
+        if isinstance(node, ast.Attribute):
+            if not isinstance(node.value, ast.Name):
+                raise ValueError("names must have the form analysis.output")
+            names.add(f"{node.value.id}.{node.attr}")
+    allowed_names = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)} | {
+        id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and id(node) not in allowed_names:
+            raise ValueError(f"bare name {node.id!r}: use analysis.output")
+    return sorted(names)
+
+
+def evaluate_expression(expression: str, outputs: dict[str, float]) -> float:
+    """Evaluate a constraint expression with SI values for ``analysis.output`` names."""
+    names = output_names(expression)
+    missing = [n for n in names if n not in outputs]
+    if missing:
+        raise KeyError(f"missing analysis outputs: {missing}")
+    tree = ast.parse(expression, mode="eval")
+
+    def ev(n: ast.AST) -> float:
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant):
+            return float(n.value)
+        if isinstance(n, ast.Attribute):
+            assert isinstance(n.value, ast.Name)
+            return float(outputs[f"{n.value.id}.{n.attr}"])
+        if isinstance(n, ast.UnaryOp):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, ast.USub) else v
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            match n.op:
+                case ast.Add():
+                    return a + b
+                case ast.Sub():
+                    return a - b
+                case ast.Mult():
+                    return a * b
+                case ast.Div():
+                    return a / b
+                case ast.Pow():
+                    return a**b
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+            return float(_ALLOWED_FUNCS[n.func.id](*(ev(a) for a in n.args)))
+        raise ValueError(f"cannot evaluate {type(n).__name__}")
+
+    return ev(tree)
+
+
+class Constraint(AFModel):
+    """An inequality constraint ``expression <comparator> bound`` on analysis outputs.
+
+    The expression is evaluated with SI output values; ``bound`` fixes the expected unit.
+    """
+
+    expression: str
+    """E.g. ``"stability.static_margin"`` or ``"performance.range - 1.2e6"``."""
+    comparator: Literal["<=", ">="]
+    bound: Quantity
+    requirements: list[Id] = Field(default_factory=list)
+    """Requirement ids this constraint verifies (traceability)."""
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if not output_names(self.expression):
+            raise ValueError("constraint expression references no analysis output")
+        return self
+
+    def margin(self, outputs: dict[str, float]) -> float:
+        """Signed margin, ≥ 0 when satisfied (in the bound's SI unit)."""
+        v = evaluate_expression(self.expression, outputs)
+        return self.bound.value - v if self.comparator == "<=" else v - self.bound.value
+
+
+# =========================================================================================
+# uncertainty
+# =========================================================================================
+class NormalDist(AFModel):
+    kind: Literal["normal"] = "normal"
+    mean: Quantity | None = None
+    """Mean; None means the nominal model value."""
+    std: Quantity
+
+    def quantities(self) -> list[Quantity]:
+        return [q for q in (self.mean, self.std) if q is not None]
+
+
+class UniformDist(AFModel):
+    kind: Literal["uniform"] = "uniform"
+    low: Quantity
+    high: Quantity
+
+    def quantities(self) -> list[Quantity]:
+        return [self.low, self.high]
+
+
+class TriangularDist(AFModel):
+    kind: Literal["triangular"] = "triangular"
+    low: Quantity
+    mode: Quantity
+    high: Quantity
+
+    def quantities(self) -> list[Quantity]:
+        return [self.low, self.mode, self.high]
+
+
+Distribution = Annotated[NormalDist | UniformDist | TriangularDist, Field(discriminator="kind")]
+
+
+class UncertainParameter(AFModel):
+    pointer: Annotated[str, StringConstraints(pattern=r"^(/[^/]+)+$")]
+    """JSON pointer to a numeric model field, e.g. ``/geometry/wings/main_wing/sections/1/chord``."""
+    distribution: Distribution
+    description: str = ""
+
+
+# =========================================================================================
+# aircraft
+# =========================================================================================
+class Aircraft(AFModel):
+    """The canonical aircraft model."""
+
+    schema_version: Literal[1] = SCHEMA_VERSION
+    meta: Meta
+    requirements: dict[Id, Requirement] = Field(default_factory=dict)
+    geometry: Geometry = Field(default_factory=Geometry)
+    airfoils: dict[Id, Airfoil] = Field(default_factory=dict)
+    propulsion: Propulsion = Field(default_factory=Propulsion)
+    mass: MassProperties = Field(default_factory=MassProperties)
+    structures: Structures = Field(default_factory=Structures)
+    operating_conditions: dict[Id, OperatingCondition] = Field(default_factory=dict)
+    control: Control = Field(default_factory=Control)
+    constraints: dict[Id, Constraint] = Field(default_factory=dict)
+    uncertainty: dict[Id, UncertainParameter] = Field(default_factory=dict)
+
+    # --- cross-reference validation ---------------------------------------------------
+    @model_validator(mode="after")
+    def _references(self) -> Self:
+        errs: list[str] = []
+        controls: dict[str, str] = {}
+        for wid, w in self.geometry.wings.items():
+            for i, s in enumerate(w.sections):
+                if s.airfoil not in self.airfoils:
+                    errs.append(
+                        f"/geometry/wings/{wid}/sections/{i}/airfoil: unknown {s.airfoil!r}"
+                    )
+            for cid in w.control_surfaces:
+                if cid in controls:
+                    errs.append(f"control surface id {cid!r} used on {controls[cid]!r} and {wid!r}")
+                controls[cid] = wid
+        p = self.propulsion
+        for eid, e in p.engines.items():
+            if e.propeller is not None and e.propeller not in p.propellers:
+                errs.append(f"/propulsion/engines/{eid}/propeller: unknown {e.propeller!r}")
+            for t in getattr(e, "fuel_tanks", []):
+                if t not in p.energy.fuel_tanks:
+                    errs.append(f"/propulsion/engines/{eid}/fuel_tanks: unknown {t!r}")
+            for b in getattr(e, "batteries", []):
+                if b not in p.energy.batteries:
+                    errs.append(f"/propulsion/engines/{eid}/batteries: unknown {b!r}")
+        for nid, n in self.geometry.nacelles.items():
+            if n.engine is not None and n.engine not in p.engines:
+                errs.append(f"/geometry/nacelles/{nid}/engine: unknown {n.engine!r}")
+        for bid, b in self.structures.wing_boxes.items():
+            if b.wing not in self.geometry.wings:
+                errs.append(f"/structures/wing_boxes/{bid}/wing: unknown {b.wing!r}")
+            if b.material not in self.structures.materials:
+                errs.append(f"/structures/wing_boxes/{bid}/material: unknown {b.material!r}")
+        for oid, oc in self.operating_conditions.items():
+            for cid in oc.deflections:
+                if cid not in controls:
+                    errs.append(f"/operating_conditions/{oid}/deflections: unknown control {cid!r}")
+        for cid in self.control.actuators:
+            if cid not in controls:
+                errs.append(f"/control/actuators/{cid}: unknown control surface")
+        for ch, members in self.control.channels.items():
+            for m in members:
+                if m.surface not in controls:
+                    errs.append(f"/control/channels/{ch}: unknown control surface {m.surface!r}")
+        for kid, c in self.constraints.items():
+            for r in c.requirements:
+                if r not in self.requirements:
+                    errs.append(f"/constraints/{kid}/requirements: unknown requirement {r!r}")
+        if self.uncertainty:
+            errs.extend(self._check_uncertainty())
+        if errs:
+            raise ValueError("invalid references:\n  " + "\n  ".join(errs))
+        return self
+
+    def _check_uncertainty(self) -> list[str]:
+        from aeroforge.model.introspect import resolve_pointer, unit_at
+
+        data = self.model_dump(mode="json")
+        errs: list[str] = []
+        for uid, u in self.uncertainty.items():
+            try:
+                value = resolve_pointer(data, u.pointer)
+            except KeyError:
+                errs.append(f"/uncertainty/{uid}/pointer: {u.pointer!r} does not resolve")
+                continue
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                errs.append(f"/uncertainty/{uid}/pointer: {u.pointer!r} is not numeric")
+                continue
+            unit = unit_at(u.pointer, data)
+            if unit is None:
+                errs.append(f"/uncertainty/{uid}/pointer: no unit metadata at {u.pointer!r}")
+                continue
+            from aeroforge.model.quantity import parse_unit_expression
+
+            dim = parse_unit_expression(unit)[1]
+            for q in u.distribution.quantities():
+                if q.dim != dim:
+                    errs.append(
+                        f"/uncertainty/{uid}: distribution unit {q.unit!r} does not match "
+                        f"field unit {unit!r}"
+                    )
+        return errs
+
+    # --- serialisation -------------------------------------------------------------
+    def to_canonical_dict(self) -> dict[str, Any]:
+        """JSON-compatible dict in SI (input of :func:`aeroforge.model.canonical_json`)."""
+        return self.model_dump(mode="json")
+
+
+__all__ = [
+    "SCHEMA_VERSION",
+    "Actuator",
+    "Aircraft",
+    "Airfoil",
+    "Autopilot",
+    "Battery",
+    "ChannelMember",
+    "Constraint",
+    "Control",
+    "ControlSurface",
+    "ElectricMotor",
+    "EnergySystem",
+    "FuelTank",
+    "Fuselage",
+    "FuselageStation",
+    "Geometry",
+    "Id",
+    "InertiaTensor",
+    "MassItem",
+    "MassProperties",
+    "Material",
+    "Meta",
+    "Nacelle",
+    "NormalDist",
+    "OperatingCondition",
+    "PistonEngine",
+    "Propeller",
+    "Propulsion",
+    "ReferenceValues",
+    "Requirement",
+    "SourceRef",
+    "Structures",
+    "TriangularDist",
+    "Turbofan",
+    "Turboprop",
+    "UncertainParameter",
+    "UniformDist",
+    "Wing",
+    "WingBox",
+    "WingSection",
+    "evaluate_expression",
+    "output_names",
+]
