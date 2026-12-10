@@ -279,29 +279,28 @@ def _declared(a: FloatArray, atol: FloatArray, name: str) -> tuple[FloatArray, b
         c = _scaled_form(s[np.ix_(pos, pos)], da[pos], name)
         min_eig = float(_eigh_checked(c, name)[0][0])
     best: tuple[float, int, int, float] | None = None
-    # candidate 0: the matrix itself (symmetrised), if the strict rule accepts it unchanged
-    try:
-        out, projected, _ = _strict(s, name)
-    except CovarianceError:
-        out, projected = None, True
-    candidates: list[tuple[FloatArray | None, bool]] = [(out, projected)]
-    for theta, scaling in _DECLARED_CANDIDATES:
-        candidates.append((None, True))
+
+    def candidates():  # lazily, in order: the first acceptable one is returned
+        # candidate 0: the matrix itself (symmetrised), if the strict rule accepts it unchanged
         try:
-            cand = _declared_candidate(s, atol, theta, scaling, name)
-            _strict(cand, name)  # post-condition: every returned matrix passes the strict rule
+            yield _strict(s, name)[:2]
         except CovarianceError:
-            continue
-        candidates[-1] = (cand, True)
-    for k, (cand, projected) in enumerate(candidates):
-        if cand is None:
-            continue
+            pass
+        for theta, scaling in _DECLARED_CANDIDATES:
+            try:
+                cand = _declared_candidate(s, atol, theta, scaling, name)
+                _strict(cand, name)  # post-condition: every returned matrix passes the strict rule
+            except CovarianceError:
+                continue
+            yield cand, True
+
+    for cand, projected in candidates():
         with np.errstate(over="ignore", invalid="ignore"):
             change = np.abs(cand - a)
         if not np.all(np.isfinite(change)):
             continue
         if np.all(change <= atol):
-            return cand, projected or k > 0, min_eig
+            return cand, projected, min_eig
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = np.where(change > atol, change / atol, 0.0)
         worst = int(np.argmax(ratio))
@@ -356,8 +355,27 @@ def check_noise_covariance(
        ``(θ, A) = (0, I)``, ``(0, diag(√atolᵢᵢ))``, ``(¼, diag(√|S′ᵢᵢ|))`` and
        ``(0, diag(√(|Sᵢᵢ| + atolᵢᵢ)))``; components with ``Aᵢᵢ = 0`` are set to zero.
 
-    This is a *sufficient* test: a rejection does not prove that no PSD matrix lies within
-    ``atol``. Exact symmetry is not required: the asymmetric part counts against ``atol``.
+    **Limitation: the test is sufficient, not necessary.** A rejection does not prove that no
+    PSD matrix lies within ``atol``: the candidates are a few projections, not the solution of
+    the feasibility problem. Measured (report §14.2 and §14.8,
+    ``validation/scripts/noise_cov_candidates.py``): on ``V diag(1, 0.3, −1e-13) Vᵀ`` with the
+    exact, zero-slack ``atol`` of its construction, 12 of 100 matrices are rejected although
+    the exact PSD matrix lies within ``atol`` (the best candidate needs up to 1.053·atol); on
+    the other families (cancelling ``Φ P Φᵀ``, general congruences, user-declared scalars and
+    the ESKF's Van Loan ``Q_d``; 1,400 matrices) every matrix is accepted and no case needs
+    more than 0.58·atol. **Recommended slack: declare ``2 × atol``** when ``atol`` is a tight
+    bound with no margin (e.g. computed exactly from a known construction). The factor is the
+    smallest power of two above the largest slack needed in any measured case (1.053; all 100
+    are accepted from 1.25×). The bounds of :func:`congruence_bound`, :func:`congruence`,
+    :func:`~aeroforge.estimation.discretize.first_order_bounded` and
+    :func:`~aeroforge.estimation.discretize.van_loan_bounded` are worst-case bounds whose
+    rounding terms already carry a factor ≥ 2 over the first-order rounding error; with them
+    no rejection was measured (1,200 matrices), so no extra slack is recommended there. Their
+    propagated-input term (``b_atol``) and the expm estimate carry no such factor: add the
+    slack to an input error you declare yourself. A slack of ``k`` weakens the guarantee
+    accordingly: a matrix up to ``k·atol`` from PSD is accepted.
+
+    Exact symmetry is not required: the asymmetric part counts against ``atol``.
 
     Under both rules the returned matrix is exactly symmetric, has a non-negative diagonal,
     exactly zero rows/columns where its variance is zero, and passes the strict rule. If its
@@ -420,7 +438,9 @@ def as_noise_covariance(
     """Return a process/measurement noise covariance as a symmetric PSD ``(n, n)`` array.
 
     Same rules as :func:`check_noise_covariance` (strict by default; ``atol`` declares the
-    absolute round-off of a computed matrix), returning only the matrix.
+    absolute round-off of a computed matrix), returning only the matrix. The ``atol`` test is
+    sufficient, not necessary; see :func:`check_noise_covariance` for the measured limitation
+    and the recommended slack factor (2× for a tight, margin-free ``atol``).
     """
     return check_noise_covariance(m, n, name, atol)[0]
 

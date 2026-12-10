@@ -172,7 +172,7 @@ def test_non_positive_definite_covariance_is_reported():
     with pytest.raises(CovarianceError, match="smallest eigenvalue"):
         KalmanFilter(np.zeros(2), [[1.0, 2.0], [2.0, 1.0]])
     with pytest.raises(CovarianceError, match="non-finite"):
-        UnscentedKalmanFilter(np.zeros(2), [[np.nan, 0.0], [0.0, 1.0]])
+        UnscentedKalmanFilter(np.zeros(2), [[np.nan, 0.0], [0.0, 1.0]], alpha=1e-3)
     kf = KalmanFilter(np.zeros(1), [[1.0]])
     # An indefinite R is rejected on input (verification defect D2) ...
     with pytest.raises(CovarianceError, match="R is not positive semi-definite"):
@@ -304,3 +304,20 @@ def test_beta_two_is_exact_for_square_of_gaussian(alpha):
     tol = 100 * EPS / alpha**2
     np.testing.assert_allclose(mean[0], mu**2 + sig**2, rtol=tol)
     np.testing.assert_allclose(cov[0, 0], 4 * mu**2 * sig**2 + 2 * sig**4, rtol=tol)
+
+
+def test_ukf_alpha_has_no_default():
+    """alpha is required (DECISIONS D-035 addendum): omission raises an error that points to the
+    published evidence and selection guidance, never a silent default."""
+    for build in (
+        lambda: MerweScaledSigmaPoints(2),
+        lambda: UnscentedKalmanFilter(np.zeros(2), np.eye(2)),
+    ):
+        with pytest.raises(TypeError, match=r"alpha is required.*docs/modules/estimation\.md §1\.4"):
+            build()
+    with pytest.raises(ValueError, match="either points or alpha"):
+        UnscentedKalmanFilter(np.zeros(2), np.eye(2), MerweScaledSigmaPoints(2, 0.5), alpha=0.5)
+    a = UnscentedKalmanFilter(np.zeros(2), np.eye(2), alpha=0.5)
+    assert a.points == MerweScaledSigmaPoints(2, 0.5)
+    with pytest.raises(ValueError, match="alpha must be in"):
+        UnscentedKalmanFilter(np.zeros(2), np.eye(2), alpha=0.0)

@@ -16,7 +16,7 @@ verified*.
 |---|---|
 | `_linalg.py` | symmetrisation, `checked_cholesky` (raises `CovarianceError` with smallest eigenvalue / asymmetry), SPD solves |
 | `quaternion.py` | Hamilton product, DCM, 3-2-1 Euler, `Exp`/`Log` of rotation vectors |
-| `discretize.py` | `van_loan` (exact Φ, Q_d), `first_order` |
+| `discretize.py` | `van_loan` (exact Φ, Q_d), `first_order`, and their `_bounded` variants (`BoundedDiscretization`: Q_d with a labelled error declaration) |
 | `kf.py`, `ekf.py`, `ukf.py` | `KalmanFilter`, `ExtendedKalmanFilter`, `UnscentedKalmanFilter` + `MerweScaledSigmaPoints` |
 | `sensors.py` | `ImuModel`, `GnssModel`, `BarometricAltimeter`, `MagneticHeading`, `PitotAirspeed`, illustrative presets |
 | `trajectory.py` | `AnalyticTrajectory`, `coordinated_turn`, `manoeuvring_turn`, `TruthSamples.from_arrays` |
@@ -75,9 +75,26 @@ and reject the other (verification §13.2, T2 vs T3). The caller declares the er
 entrywise: `S` itself, then the eigenvalue-clip projections `fl(G Gᵀ)` of
 `S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`, `(0, diag(√eᵢᵢ))`,
 `(¼, diag(√|S′ᵢᵢ|))` and `(0, diag(√(|Sᵢᵢ| + eᵢᵢ)))`, in this order (§14.1 of the report shows
-why). This is sufficient, not necessary. `check_noise_covariance` returns the same matrix
-together with a `NoiseCovarianceInfo` (projected or not, the tested λ_min, `change = returned −
-M`, its maximum and its maximum ratio to `atol`).
+why). `check_noise_covariance` returns the same matrix together with a `NoiseCovarianceInfo`
+(projected or not, the tested λ_min, `change = returned − M`, its maximum and its maximum ratio
+to `atol`).
+
+*Limitation of the declared test, and the recommended slack.* The test is **sufficient, not
+necessary**: a rejection does not prove that no PSD matrix lies within `atol`, because the
+candidates are a few projections, not a solution of the feasibility problem. Measured
+(`validation/scripts/noise_cov_candidates.py`, report §14.2 and §14.8): for
+`V diag(1, 0.3, −1e-13) Vᵀ` with the exact, zero-slack `atol` of its construction, 12 of 100
+matrices are rejected although the exact PSD matrix lies within `atol`; the best candidate needs
+up to 1.053·`atol`, and all 100 are accepted from 1.25·`atol`. On the other families (cancelling
+`Φ P Φᵀ`, general congruences, user-declared scalars, the ESKF's Van Loan `Q_d`; 1,400 matrices)
+nothing is rejected and no case needs more than 0.58·`atol`. **Recommended slack: declare
+2 × `atol`** when `atol` is tight with no margin (for example derived exactly from a known
+construction). This is the smallest power of two above the largest slack any measured case
+needed; the rule was fixed before the measurement. The bounds below (`congruence_bound`,
+`first_order_bounded`, `van_loan_bounded`) are worst-case bounds whose rounding terms already
+carry a factor ≥ 2 over the first-order rounding error, and no rejection was measured with them
+(1,200 matrices), so they need no extra slack; an input error you declare yourself (`b_atol`, a
+scalar) does. A slack of k accepts matrices up to k·`atol` from PSD.
 
 *Error bounds for computed matrices.* `congruence(A, B)` returns `sym(fl(fl(A B) Aᵀ))` and
 `congruence_bound(A, B, b_atol=None)` a rigorous entrywise bound
@@ -108,17 +125,40 @@ let `M = [[−F, W], [0, Fᵀ]]`. Then `e^{Mt} = [[e^{−Ft}, X(t)], [0, e^{Fᵀ
 `Φ = (e^{MΔt})₂₂ᵀ` and `Q_d = Φ (e^{MΔt})₁₂`. Verified against the double-integrator closed
 form and adaptive quadrature (`scipy.integrate.quad_vec`).
 
-`van_loan_bounded` and `first_order_bounded` return the same `(Φ, Q_d)` plus an entrywise
-error `e` for `atol`. For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) it is the rigorous
+`van_loan_bounded` and `first_order_bounded` return a `BoundedDiscretization`: the same `(Φ, Q_d)`
+plus an entrywise error declaration `atol = atol_rigorous + atol_estimated`, labelled in the
+result metadata (`estimate` says what is estimated and how, `is_rigorous` is false whenever
+there is an estimated part, `excludes` names error sources not covered at all). For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) it is the rigorous
 congruence bound, scaled and widened for the product with Δt; the O(Δt²) truncation error is
 not included. For `van_loan_bounded` it is rigorous for the final product `sym(Φ·E₁₂)`
 (`2(γ_n|Φ||E₁₂| + u|Q_d|)`), plus a **first-order estimate, not a bound**, of the error
 inherited from `scipy.linalg.expm`. No a-priori rounding bound is available for that
 scaling-and-squaring algorithm (Al-Mohy & Higham 2009, as cited by SciPy; not consulted).
-The estimate is `‖ΔE‖_F ≈ κ·δ·‖E‖_F`, with κ the Frobenius relative condition number
-(`scipy.linalg.expm_cond`) and δ = u + Δt‖e_W‖_F/‖MΔt‖_F. It enters as
-`‖ΔE‖_F(Σₗ|E₁₂|ₗⱼ + Σₗ|Φ|ᵢₗ)`. `expm_cond` costs O((2n)⁵), so use the bounded variant for
-set-up and validation, not inside a per-step loop of a large model.
+The estimate assumes a relative backward perturbation δ = u + Δt‖e_W‖_F/‖MΔt‖_F of `MΔt` and
+propagates it through the Fréchet derivative `L` of the exponential:
+`‖ΔE‖_F ≈ ‖L‖·δ·‖MΔt‖_F`, entering as `‖ΔE‖_F(Σₗ|E₁₂|ₗⱼ + Σₗ|Φ|ᵢₗ)`. `‖L‖` is taken either
+from `scipy.linalg.expm_cond` (`expm_conditioning="exact"`, `‖L‖ = κ‖E‖_F/‖MΔt‖_F`, cost
+O((2n)⁵): set-up and validation only) or, by default, from an upper bound derived here
+(`expm_conditioning="bound"`, a few norms). From `L(A, E) = ∫₀¹ e^{A(1−s)} E e^{As} ds`
+(differentiate `Ẋ = (A + εE)X` in ε), `‖L‖ ≤ ∫₀¹ ‖e^{A(1−s)}‖₂‖e^{As}‖₂ ds`. For the
+block-triangular `A = MΔt`, `e^{As} = [[e^{−FΔt s}, X(s)], [0, e^{FᵀΔt s}]]` with
+`‖X(s)‖₂ ≤ s ω e^{φ s}` (φ ≥ ‖FΔt‖₂, ω ≥ ‖WΔt‖₂), so `‖e^{As}‖₂ ≤ e^{φ s}(1 + sω)` and
+`‖L‖ ≤ e^{φ}(1 + ω + ω²/6)`. It is tight for `‖MΔt‖ ≪ 1` (the ESKF regime) and pessimistic
+otherwise; it raises for φ > 700 rather than overflow.
+
+**Internal computed covariances.** The ESKF's discretised process noise is computed, so it goes
+through the declared path: each step calls `van_loan_bounded` (or `first_order_bounded`) and
+`check_noise_covariance(Q_d, 15, …, atol=result.atol)`, and keeps both in
+`GnssInsEskf.last_process_noise`. This matters in practice. With zero bias-noise densities the
+exact Q_d has zero bias rows, but `van_loan` returns variances like −1.4e-38 there. The strict
+rule rejected 60 of 300 random states (all at Δt = 1 s); the declared path accepts all 300,
+changing entries by at most 1.4e-11·`atol` (`validation/scripts/eskf_qd_declared.py`; nine
+other configuration/discretisation pairs: no rejection either way). A Q_d outside its declared error raises
+`CovarianceError` and leaves the filter unchanged. The other internally formed covariances are
+exact by construction and stay on the strict rule: `Qc = diag(σ²)` in `error_dynamics` and
+`R = diag(σ²)` in `gnss_ins` are diagonal with non-negative entries, so they are PSD whatever
+the rounding of σ². The UKF's predicted covariances are state covariances, not noise inputs;
+they are checked by Cholesky at the next draw.
 
 ### 1.3 EKF
 Jacobians are user-supplied or computed by central differences with step
@@ -166,29 +206,77 @@ are stored with `u‖x‖` absolute error, a relative `u‖x‖/(ασ)`. Against
 floor of 7.3e-6 at α = 1e-3 and σ = 1e-6 m (r = 200 m), and 5.0e-9 at α = 1. The stable form
 does not change it, and no rearrangement of the sum can.
 
-*The α default* (decision process: report §14.4, pre-registered before the run; results §14.5).
-The default is **α = 1e-3, β = 2, κ = 0**, the literature value: Wan & van der Merwe (2000, §3)
-say α "is usually set to a small positive value (e.g., 1e-3)". It is the protocol's *fallback*,
-not a measured optimum. The study used the Bayesian design and α ∈ {1e-3, 1e-2, 0.1, 0.5, 1}
-on eight benchmarks: range–bearing strong/mild/linear at n = 4, strong/mild at n = 12 and
-n = 40 (stacked independent targets), and the univariate nonstationary growth model (UNGM) of
-[ARULAMPALAM2002] §VI with a prior of our choice, N(0, 10). It found no α whose time-averaged
-consistency is within its bootstrap CI of the best on every benchmark, so the pre-registered
-rule fell back to the literature default. The measured trade-off is large, so **set α for the
-problem and check NEES by Monte Carlo**:
+*α has no default* (decision D-035, addendum; evidence: report §14.4, pre-registered before the
+run, results §14.5 and §14.8). `MerweScaledSigmaPoints(n, alpha, beta=2, kappa=0)` and
+`UnscentedKalmanFilter(x0, p0, points)` / `UnscentedKalmanFilter(x0, p0, alpha=…)` require α;
+omitting it raises `TypeError` pointing here. The reason is the evidence below. The study
+compared α ∈ {1e-3, 1e-2, 0.1, 0.5, 1} (β = 2, κ = 0, Bayesian design: x̂₀ fixed, truth
+x₀ ~ N(x̂₀, P₀), common random numbers across α) on eight benchmarks:
+* range–bearing strong (RB-S), mild (RB-M) and linear (LIN) at n = 4;
+* strong and mild at n = 12 and n = 40 (stacked independent targets);
+* the univariate nonstationary growth model (UNGM) of [ARULAMPALAM2002] §VI, with a prior of our
+  choice, N(0, 10).
 
-| benchmark | best RMSE (time-avg / first update) | consistency (time-avg ANEES/n) |
-|---|---|---|
-| UNGM, n = 1 | α = 1: 7.8 / 9.1. α = 1e-3 **diverges** (1.1e6); 1e-2: 1.4e4; 0.1: 99; 0.5: 10.5 | α = 0.1: 1.03; α = 1: 1.19; 1e-3: 0.019 |
-| strong range–bearing, n = 40 | α = 0.1: 2.94 m / α ≤ 0.1: 12.3 m. α = 1: 6.43 / 32.4 m (2.6×) | α = 1: 0.95 (only consistent one); 1e-3: 6.9 |
-| strong range–bearing, n = 12 | α = 0.1: 2.72 m / α ≤ 0.1: 11.9 m. α = 1: 3.34 / 15.9 m | α = 0.5: 2.8 (best, still overconfident); 1e-3: 4.5 |
-| strong range–bearing, n = 4 | α ≤ 0.1: 2.65 / 11.5 m. α = 1: 2.80 / 12.6 m | all ≈ 2.76; α = 1: 2.85 (significantly worse) |
-| mild range–bearing, linear | all α within 1–2 % (α = 1: up to 11 % at n = 40, first update) | all within a few % of 1 |
+No α was consistent within its bootstrap CI of the best on every benchmark, and the
+trade-offs are large, so no value is safe to apply silently.
 
-This replaces the earlier α = 1 default (b2b8e59), which rested on the §11.4 replica-design
-study. Under the Bayesian design that advantage did not survive (§13.4, T5). The §11.4
-mild-case figure "4.06 [3.92, 4.20]" is the 95 % CI of the α = 1 value; the Bonferroni band of
-that study is [3.850, 4.153] (T6).
+RMSE relative to the best α on that benchmark: time-averaged (top line) and first update
+(bottom line), each with the 95 % paired-bootstrap percentile CI (2000 resamples). The best α
+of a metric has ratio exactly 1.
+
+| benchmark (runs) | α = 1e-3 | α = 1e-2 | α = 0.1 | α = 0.5 | α = 1 |
+|---|---|---|---|---|---|
+| RB-S4 (2000) | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.001]<br>1.001 [1.000, 1.001] | 1.010 [1.006, 1.014]<br>1.018 [1.014, 1.022] | 1.055 [1.041, 1.067]<br>1.091 [1.077, 1.103] |
+| RB-M4 (2000) | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.001 [1.000, 1.001] | 1.000 [1.000, 1.001]<br>1.004 [1.002, 1.006] |
+| LIN4 (2000) | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] |
+| RB-S12 (500) | 1.022 [1.016, 1.029]<br>1.000 [1.000, 1.000] | 1.022 [1.016, 1.028]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.002 [1.001, 1.002] | 1.024 [1.011, 1.037]<br>1.058 [1.044, 1.072] | 1.228 [1.190, 1.264]<br>1.341 [1.301, 1.380] |
+| RB-M12 (500) | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.002 [1.000, 1.004] | 1.002 [1.001, 1.003]<br>1.016 [1.008, 1.023] |
+| RB-S40 (500) | 1.044 [1.034, 1.054]<br>1.000 [1.000, 1.000] | 1.040 [1.030, 1.049]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.006 [1.005, 1.007] | 1.176 [1.158, 1.195]<br>1.274 [1.255, 1.292] | 2.186 [1.991, 2.368]<br>2.647 [2.541, 2.759] |
+| RB-M40 (500) | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] | 1.001 [1.000, 1.001]<br>1.010 [1.006, 1.013] | 1.011 [1.009, 1.012]<br>1.109 [1.096, 1.122] |
+| UNGM (2000) | 1.44e5 [1.43e5, 1.45e5]<br>1.176 [1.148, 1.204] | 1835 [1827, 1844]<br>1.176 [1.148, 1.204] | 12.7 [12.6, 12.7]<br>1.175 [1.148, 1.203] | 1.346 [1.341, 1.351]<br>1.137 [1.114, 1.160] | 1.000 [1.000, 1.000]<br>1.000 [1.000, 1.000] |
+
+Time-averaged ANEES/n (top line) and ANEES/n at the first update (bottom line), mean with a
+95 % normal CI (1 is consistent). ✗ marks an α that is not consistency-admissible on that
+benchmark: its time-averaged |ln(ANEES/n)| exceeds the best α's by more than the paired
+bootstrap allows (§14.4 rule).
+
+| benchmark | α = 1e-3 | α = 1e-2 | α = 0.1 | α = 0.5 | α = 1 |
+|---|---|---|---|---|---|
+| RB-S4 | 2.759 [2.256, 3.263]<br>12.1 [10.1, 14.1] | 2.759 [2.256, 3.263]<br>12.1 [10.1, 14.1] | 2.759 [2.255, 3.263]<br>12.1 [10.1, 14.1] | 2.759 [2.232, 3.286]<br>12.0 [9.998, 14.1] | 2.853 [2.275, 3.431] ✗<br>12.6 [10.4, 14.8] |
+| RB-M4 | 1.003 [0.992, 1.015]<br>1.046 [1.011, 1.082] | 1.003 [0.992, 1.015]<br>1.046 [1.011, 1.082] | 1.003 [0.992, 1.014]<br>1.045 [1.009, 1.080] | 1.001 [0.989, 1.012]<br>1.016 [0.982, 1.050] | 0.996 [0.985, 1.007]<br>0.960 [0.928, 0.992] |
+| LIN4 | 0.988 [0.978, 0.997]<br>0.990 [0.959, 1.022] | 0.988 [0.978, 0.997]<br>0.990 [0.959, 1.022] | 0.988 [0.978, 0.997]<br>0.990 [0.959, 1.022] | 0.988 [0.978, 0.997]<br>0.990 [0.959, 1.022] | 0.988 [0.978, 0.997]<br>0.990 [0.959, 1.022] |
+| RB-S12 | 4.517 [4.031, 5.003] ✗<br>26.6 [23.2, 29.9] | 4.441 [3.965, 4.917] ✗<br>26.0 [22.7, 29.2] | 3.036 [2.706, 3.367] ✗<br>15.0 [13.2, 16.9] | 2.809 [2.471, 3.148]<br>13.0 [11.1, 14.8] | 3.344 [2.971, 3.716] ✗<br>16.8 [14.4, 19.2] |
+| RB-M12 | 1.013 [0.999, 1.027]<br>1.113 [1.065, 1.161] | 1.013 [0.999, 1.027]<br>1.113 [1.064, 1.161] | 1.012 [0.998, 1.026]<br>1.102 [1.055, 1.150] | 0.999 [0.985, 1.012]<br>0.970 [0.931, 1.009] | 0.993 [0.979, 1.006]<br>0.876 [0.841, 0.910] |
+| RB-S40 | 6.888 [4.532, 9.244] ✗<br>32.0 [29.1, 35.0] | 6.559 [4.234, 8.884] ✗<br>29.5 [26.8, 32.2] | 4.136 [2.501, 5.772] ✗<br>14.1 [12.6, 15.7] | 4.107 [2.833, 5.382] ✗<br>16.7 [14.9, 18.6] | 0.945 [0.939, 0.952]<br>0.951 [0.927, 0.974] |
+| RB-M40 | 1.020 [1.013, 1.028] ✗<br>1.231 [1.200, 1.261] | 1.020 [1.013, 1.028] ✗<br>1.230 [1.199, 1.261] | 1.016 [1.008, 1.023]<br>1.188 [1.159, 1.217] | 0.993 [0.986, 1.000]<br>0.941 [0.919, 0.963] | 0.994 [0.988, 1.001]<br>0.910 [0.888, 0.933] |
+| UNGM | 0.019 [0.019, 0.019] ✗<br>0.017 [0.017, 0.018] | 0.021 [0.021, 0.021] ✗<br>0.018 [0.017, 0.018] | 1.029 [0.821, 1.236]<br>0.021 [0.020, 0.022] | 0.098 [0.077, 0.119] ✗<br>0.184 [0.177, 0.190] | 1.185 [1.001, 1.369]<br>1.123 [1.072, 1.174] |
+
+*Selection guidance (evidence for these eight benchmarks, not a default).*
+* **Small α (≤ 1e-2) failed on UNGM.** The time-averaged RMSE is 1,835× to 1.4·10⁵× the best,
+  and ANEES/n is 0.02. On the strong cases at n = 12 and 40 it is also the most overconfident
+  choice (ANEES/n 4.4–6.9).
+* **Strong nonlinearity in larger dimension: α = 1.** On strong range–bearing at n = 40, α = 1
+  was the only consistent choice (ANEES/n 0.945 [0.939, 0.952]; every other α is 4.1–6.9). Its
+  price is accuracy at the first update: RMSE 2.65× [2.54, 2.76] the best, and 2.19× time-averaged.
+* **Strong nonlinearity at n = 12: α = 0.5** was the only admissible value (ANEES/n 2.81, still
+  overconfident), with RMSE within 1.06× of the best.
+* **Strong nonlinearity at n = 4:** every α is overconfident (time-averaged ANEES/n ≈ 2.76,
+  first update ≈ 12). α = 1 is slightly but significantly worse (2.85; RMSE 1.06×/1.09×).
+* **Mild and linear cases:** α hardly matters. Every α is within 1–2 % of the best in
+  time-averaged RMSE. The largest first-update gap is α = 1 at n = 40 (1.11×), and every α is
+  close to consistent (ANEES/n 0.99–1.02 time-averaged).
+* **What to do:** choose α from the kind of problem (how nonlinear the models are over the
+  prior spread, and the dimension). Then confirm it with a Monte-Carlo NEES/NIS check on your
+  own model (`consistency.py`), as for any UKF. If you cannot run that check, these benchmarks
+  favour a large α (0.5–1) for strongly nonlinear models and are indifferent for mild ones.
+  The internal tests pass α explicitly, mostly the value 1e-3 they ran with before; that
+  records history and is not a recommendation.
+
+Earlier states: α = 1e-3 was the implicit default until b2b8e59. α = 1 was the default from
+b2b8e59 to 4ec988e, based on the §11.4 replica-design study, whose advantage did not survive the
+Bayesian design (§13.4, T5). α = 1e-3 was the protocol's fallback from 4ec988e to 57c18e6. The
+§11.4 mild-case figure "4.06 [3.92, 4.20]" is the 95 % CI of the α = 1 value; the Bonferroni
+band of that study is [3.850, 4.153] (T6).
 
 The update is `P⁺ = P⁻ − K S Kᵀ` (no `H` → no Joseph form), followed by symmetrisation; loss of
 definiteness is reported at the next sigma-point draw.
@@ -196,7 +284,7 @@ definiteness is reported at the next sigma-point draw.
 **Method limitation: the UKF is not consistent under strong nonlinearity.** The scaled UT gets
 the mean and covariance of a nonlinear map right only to second order; for a general quadratic in
 n > 1 dimensions it misses the off-diagonal Hessian contributions to the variance (derived in the
-verification report §1). With α = 1e-3 (the default) the sigma points sit at
+verification report §1). With α = 1e-3 the sigma points sit at
 ±α√n·σ ≈ ±2e-3σ, so the UT degenerates to a second-order Taylor expansion at the mean. The independent verification
 (§4 of `estimation-verification.md`, `tests/verify_estimation_nonlinear.py`) measured this on a
 2-D range–bearing tracking benchmark (target at 200 m, σ_pos,prior = 50 m, R = diag(1 m²,
@@ -205,7 +293,7 @@ verification report §1). With α = 1e-3 (the default) the sigma points sit at
 | Filter | ANEES k = 1 | k = 5 | k = 30 | time-mean |
 |---|---|---|---|---|
 | EKF (analytic Jacobian) | 208.8 | 58.2 | 3.783 | 29.7 |
-| UKF α = 1e-3 (default), β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
+| UKF α = 1e-3, β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
 | UKF α = 1, β = 2, κ = 0 | 5.807 | 4.476 | 3.779 | 4.25 |
 | Oracle: LMMSE update with exact moments, k = 1 | 4.088 | — | — | — |
 
@@ -412,11 +500,14 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
 * Additive Gaussian noise only (no augmented-state UKF); EKF/UKF accuracy is limited to mildly
   nonlinear problems — check NEES for each application. The UKF is measurably overconfident on a
   strongly nonlinear range–bearing benchmark (§1.4: ANEES 104 at α = 1e-3, 5.8 at α = 1, vs ≤ 4.50).
-* The UKF default α = 1e-3 is the literature value, not a measured optimum. It diverges on the
-  UNGM benchmark, where α = 1 is best, and α = 1 costs 2.6× first-update RMSE on strong
-  range–bearing at n = 40 (§1.4). Set α for the problem.
+* The UKF has no default α (D-035): no value was consistent on all eight benchmarks. α ≤ 1e-2
+  diverges on UNGM, and α = 1, the only consistent choice on strong range–bearing at n = 40,
+  costs 2.6× first-update RMSE there (§1.4). The caller must choose α and check NEES.
 * Noise covariances formed by arithmetic with cancellation are rejected unless their round-off
-  is declared with `atol` (§1, D-035). `van_loan_bounded`'s expm term is an estimate, not a bound.
+  is declared with `atol` (§1, D-035). The declared test is sufficient, not necessary (12/100
+  rejections at zero slack on one measured family); declare 2 × a tight `atol` (§1).
+  `van_loan_bounded`'s expm term is an estimate, not a bound, and is labelled so in its result;
+  the ESKF's Q_d therefore rests partly on that estimate.
 * GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
   disabled with `gate_probability=None`.
 * GNSS/INS: flat Earth, constant gravity, short horizons (§3.1); loosely coupled (no
@@ -424,8 +515,10 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   aiding epochs on the IMU grid; |pitch| < 90° for the heading measurement.
 * Initial alignment is not provided — the filter needs an initial attitude within its
   linearisation range (the tests use 1°/1°/3° 1σ).
-* Performance: ~0.14 ms per IMU step (Van Loan with a 30×30 `expm`) in CPython — fine for
-  studies, not a real-time implementation.
+* Performance: ~0.24 ms per IMU step in CPython (Van Loan with a 30×30 `expm`), of which
+  ≈ 0.14 ms is the declared-error validation of Q_d (`validation/scripts/eskf_qd_declared.py`,
+  timed interleaved with the bare discretisation) — fine for studies, not a real-time
+  implementation.
 
 ## References
 See SOURCES.md: [SOLA2017], [WOODMAN2007], [WAN2000], [HIGHAMMARY2019], [ARULAMPALAM2002],

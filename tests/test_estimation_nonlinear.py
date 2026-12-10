@@ -28,6 +28,12 @@ from aeroforge.estimation import (
     nees,
 )
 
+
+def _ukf(x0, p0):
+    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
+
+
 G_OVER_L, DAMP, LEN, DT = 9.81, 0.3, 1.0, 0.05
 QS = 0.05
 Q = QS * np.array([[DT**3 / 3, DT**2 / 2], [DT**2 / 2, DT]])
@@ -57,7 +63,7 @@ def h_pend(x):
 def _run(kind):
     def run(rng, _j):
         x = X0_MEAN + np.linalg.cholesky(P0) @ rng.standard_normal(2)
-        filt = (ExtendedKalmanFilter if kind == "ekf" else UnscentedKalmanFilter)(X0_MEAN, P0)
+        filt = (ExtendedKalmanFilter if kind == "ekf" else _ukf)(X0_MEAN, P0)
         lq = np.linalg.cholesky(Q)
         ne = np.empty(N_STEPS + 1)
         ni = np.full(N_STEPS + 1, np.nan)
@@ -98,7 +104,7 @@ def test_nonlinear_filters_track_single_run():
     for kind in ("ekf", "ukf"):
         rng = np.random.default_rng(5)
         x = X0_MEAN.copy()
-        filt = (ExtendedKalmanFilter if kind == "ekf" else UnscentedKalmanFilter)(X0_MEAN, P0)
+        filt = (ExtendedKalmanFilter if kind == "ekf" else _ukf)(X0_MEAN, P0)
         for _ in range(60):
             x = f_pend(x) + np.linalg.cholesky(Q) @ rng.standard_normal(2)
             filt.predict(f_pend, Q)

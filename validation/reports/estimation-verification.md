@@ -1050,3 +1050,129 @@ correction, and the gate was re-run on it before the push.
 2. The ESKF does not re-validate its internally computed `Q_d`. Doing so through the declared
    path would cost an `expm_cond` per step if `van_loan_bounded` were used, so the cheaper
    rigorous part alone would need its own decision.
+
+### 14.8 Round 2: α without a default, declared Q_d in the ESKF, the slack factor
+
+The orchestrator decided the two open points of §14.7 and asked for a third item. All
+measurements in this section were added after the §14.5 run. None of them changes a §14.5 number
+or the §14.4 rule.
+
+**1. α has no default (D-035 addendum).**
+- `MerweScaledSigmaPoints(n, alpha, …)` and `UnscentedKalmanFilter(x0, p0, points)` require α.
+  The filter also accepts the shorthand `alpha=`; passing both `points` and `alpha` is a
+  `ValueError`.
+- Omitting α raises `TypeError`. The message says that α is required, cites D-035, and points to
+  `docs/modules/estimation.md` §1.4.
+- Tested in `test_ukf_alpha_has_no_default`.
+- Internal callers that relied on the default now pass α explicitly, with the value they ran with
+  at the last gated state, 57c18e6 (α = 1e-3):
+  - `verify_estimation_equations.py` (UKF ≡ KF);
+  - `verify_estimation_adversarial.py` (NaN measurement; the `ctor`-parametrised test);
+  - `test_estimation_filters.py` (NaN P₀);
+  - `test_estimation_nonlinear.py` (two tests);
+  - the `ctor`-parametrised tests in `test_estimation_robustness.py` and
+    `verify_estimation_recheck_noise_cov.py`, through a local `_ukf` helper.
+- No tolerance changed. Every other caller already passed α.
+- §1.4 of the module doc now publishes the full 8 × 5 evidence table. It gives RMSE ratios
+  (time-averaged and first update) with 95 % paired-bootstrap percentile CIs, and ANEES/n
+  (time-averaged and first update) with 95 % CIs. Selection guidance follows, explicitly not a
+  default.
+- The RMSE-ratio CIs were not stored by the §14.5 run. `ukf_alpha_study3.py` now also reports
+  them (`rmse_*_ratio_ci`). They are taken from the same bootstrap replicates as the decision,
+  with no new random draws.
+- The re-run reproduced every earlier field of `ukf_alpha_study3_results.json` exactly (checked
+  by comparing the JSON field by field), so §14.5 stands unchanged.
+
+**2. Internal computed covariances through the declared path.**
+- `van_loan_bounded` / `first_order_bounded` now return a `BoundedDiscretization` with these
+  fields:
+  - `phi`, `qd`;
+  - `atol = atol_rigorous + atol_estimated`;
+  - `method`;
+  - `estimate`, a label, empty if nothing is estimated;
+  - `excludes`, the error sources not covered;
+  - the property `is_rigorous`.
+- For Van Loan, the expm term is labelled "first-order estimate (…), not a bound".
+- `first_order_bounded` is rigorous for rounding. Its `excludes` names the O(Δt²) truncation.
+- `GnssInsEskf._propagate` validates every step's `Q_d` with
+  `check_noise_covariance(Q_d, 15, "ESKF discretised process noise Q_d", atol=…)`. It uses the
+  returned matrix and stores `(BoundedDiscretization, NoiseCovarianceInfo)` in
+  `last_process_noise`.
+- `propagate` now commits nothing (state, P, IMU history) if that check raises.
+- The private hook `GnssInsEskf._disc` now returns the `BoundedDiscretization`. Two verifier
+  tests patch it to capture the Φ the filter uses: `verify_estimation_ins.py` and
+  `verify_estimation_recheck_ins.py`. They were adapted to read `.phi`. They capture the same
+  matrix, and no assertion or tolerance changed.
+- Cost: the §14.7 open point was the `expm_cond` cost per step. `van_loan_bounded` now takes
+  `expm_conditioning="bound"` by default, which replaces κ by an upper bound on the Fréchet
+  derivative norm, `‖L‖ ≤ e^{φ}(1 + ω + ω²/6)`. Here φ ≥ ‖FΔt‖₂ and ω ≥ ‖WΔt‖₂ (derivation in
+  module doc §1.2).
+- `"exact"` keeps `expm_cond`. The double-integrator coverage test runs with both. A first
+  version used `e^{‖MΔt‖₂}`, which overflowed for `q = 1e8, Δt = 10`. The test caught that, and
+  the block-triangular bound replaced it.
+- The check of each candidate is now lazy: it stops at the first acceptable one. The result is
+  identical, because the same candidate is returned. The change is cheaper when `M` itself
+  passes.
+
+Measured with `validation/scripts/eskf_qd_declared.py` (300 random nominal states per row,
+Δt ∈ {0.0025, 0.01, 0.1, 1} s):
+
+| configuration | discretisation | strict rejects | declared rejects | max change / atol |
+|---|---|---|---|---|
+| VRW + ARW only (bias densities 0) | Van Loan | **60** (all at Δt = 1 s) | 0 | 1.4e-11 |
+| VRW + ARW only | first order | 0 | 0 | 0 |
+| random-walk, Gauss–Markov, tactical, all-zero noise | both | 0 | 0 | 0 |
+
+- The 60 strict rejections are real spurious rejections that the ESKF would have hit had it
+  validated `Q_d` strictly. The exact `Q_d` has zero bias rows, and `van_loan` returns
+  variances ≈ −1.4e-38 there.
+- Cost, measured interleaved with the bare discretisation:
+
+  | discretisation | bare | `*_bounded` + check | added per IMU step |
+  |---|---|---|---|
+  | Van Loan | 0.024 ms | 0.168 ms | 0.145 ms |
+  | first order | 0.007 ms | 0.114 ms | 0.106 ms |
+
+  An ESKF step now takes 0.24 ms (Van Loan).
+- New tests:
+  - `test_eskf_van_loan_qd_round_off_is_declared_not_rejected` (300 states; requires ≥ 30
+    strict rejections so that the case is exercised; 60 measured);
+  - `test_eskf_validates_its_qd_and_labels_the_estimate` (both discretisations; ≥ 20 of 40
+    steps repaired within `atol`; 37 measured);
+  - `test_eskf_rejects_qd_outside_its_declared_error_without_state_change`.
+- Other internal covariances: `Qc = diag(σ²)` (`error_dynamics`) and the GNSS
+  `R = diag(σ²)` are diagonal and non-negative, so they are exactly PSD and stay on the strict
+  rule. UKF covariances are state covariances, Cholesky-checked at the next draw.
+
+**3. Sufficiency limitation and slack factor.** `noise_cov_candidates.py` now reports two more
+things per family:
+- the *required slack* of each case: the smallest `max |cand − M|/atol` over the
+  strict-accepted candidates, with `M` itself counting 0;
+- the declared rule's acceptances at `k·atol`, k ∈ {1, 1.25, 1.5, 2, 4}.
+
+It also adds an `eskf-qd` family. The rule was fixed before running: *recommend the smallest
+power of two ≥ the largest required slack of any case*. All round-1 fields of the JSON were
+reproduced exactly.
+
+| family | cases | largest required slack | rejected at k = 1 | at 1.25 | at 2 |
+|---|---|---|---|---|---|
+| t3-0 / t3-1e-6 / t3-1e-3 | 200 each | 0.52 / 0.46 / 0.58 | 0 | 0 | 0 |
+| general | 300 | 0.25 | 0 | 0 | 0 |
+| user | 200 | 0.072 | 0 | 0 | 0 |
+| eig-1e-13 (exact, zero-slack atol) | 100 | **1.053** | **12** | 0 | 0 |
+| eskf-qd | 300 | 5.0e-12 | 0 | 0 | 0 |
+
+- The recommended slack is **2 × a tight, margin-free `atol`**.
+- The library's own bounds (`congruence_bound`, `*_bounded`) need none: their rounding terms
+  already carry a factor ≥ 2, and they had 0 rejections in 1,200 matrices.
+- Both points are documented in the docstrings of `check_noise_covariance` and
+  `as_noise_covariance`, in module doc §1 and §5, and in D-035.
+
+**Status update to §14.7.** The UKF row now reads: *α required (no default); evidence and
+guidance in doc §1.4*. `van_loan_bounded`: *implemented; the expm term is an estimate, labelled
+as such in its result*. ESKF `Q_d`: *validated each step through the declared path*. The two
+§14.7 open points are closed by these decisions.
+
+**Gate** (`bash scripts/check.sh`, full, on the round-2 tree): all checks passed. pytest:
+**669 passed, 6 xfailed**, up from 664 with 5 new tests. The six strict xfails are the same as in
+§14.7. After the gate, only this paragraph was added.

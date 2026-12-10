@@ -48,13 +48,19 @@ from scipy.stats import chi2
 from aeroforge.estimation._linalg import (
     CovarianceError,
     FloatArray,
+    NoiseCovarianceInfo,
     as_noise_covariance,
     as_square,
     as_vector,
+    check_noise_covariance,
     checked_cholesky,
     symmetrize,
 )
-from aeroforge.estimation.discretize import first_order, van_loan
+from aeroforge.estimation.discretize import (
+    BoundedDiscretization,
+    first_order_bounded,
+    van_loan_bounded,
+)
 from aeroforge.estimation.kf import UpdateResult, joseph_update, kalman_gain, nis_from_factor
 from aeroforge.estimation.quaternion import (
     euler_from_quat,
@@ -500,7 +506,11 @@ class GnssInsEskf:
     g : float
         Gravity (m/s²).
     discretization : {"van_loan", "first_order"}
-        Process-noise discretisation per IMU step.
+        Process-noise discretisation per IMU step. The computed ``Q_d`` goes through the
+        declared-error path of :func:`~aeroforge.estimation.check_noise_covariance` with
+        ``atol`` from :func:`~aeroforge.estimation.van_loan_bounded` (whose expm term is an
+        estimate, labelled in the result) or
+        :func:`~aeroforge.estimation.first_order_bounded` (rigorous rounding bound).
     history : float
         Length (s) of the state/IMU history kept to process delayed measurements.
     gate_probability : float or None
@@ -516,6 +526,9 @@ class GnssInsEskf:
         Every measurement that was gated out or dropped, in decision order.
     dropped_measurements : int
         Number of measurements older than the history window.
+    last_process_noise : (BoundedDiscretization, NoiseCovarianceInfo) or None
+        The discretisation (with its labelled error declaration) and the acceptance record of
+        the most recent ``Q_d``.
     """
 
     def __init__(
@@ -550,7 +563,8 @@ class GnssInsEskf:
         self.noise = noise
         self.g = g
         self.t = float(t0)
-        self._disc = van_loan if discretization == "van_loan" else first_order
+        self._disc = van_loan_bounded if discretization == "van_loan" else first_order_bounded
+        self.last_process_noise: tuple[BoundedDiscretization, NoiseCovarianceInfo] | None = None
         self.history = float(history)
         self.gate_probability = gate_probability
         self._epochs: deque[_Epoch] = deque([_Epoch(self.t, self.state, self.P.copy(), [])])
@@ -578,7 +592,14 @@ class GnssInsEskf:
         )
         q_mid = quat_normalize(quat_mul(s.q, quat_exp((gyro_mid - s_mid.bg) * (0.5 * dt))))
         f, gm, qc = error_dynamics(replace(s_mid, q=q_mid), gyro_mid, accel_mid, self.noise)
-        phi, qd = self._disc(f, qc, dt, gm)
+        # Q_d is computed, so its round-off is declared (D-035): accepted iff a PSD matrix
+        # within the declared error passes the strict rule; never accepted unvalidated.
+        disc = self._disc(f, qc, dt, gm)
+        phi = disc.phi
+        qd, qd_info = check_noise_covariance(
+            disc.qd, N_ERR, "ESKF discretised process noise Q_d", atol=disc.atol
+        )
+        self.last_process_noise = (disc, qd_info)
         s1 = strapdown_step(
             s,
             g0,
@@ -668,8 +689,9 @@ class GnssInsEskf:
             as_vector(accel1, "accel1"),
             float(dt),
         )
+        state, p = self._propagate(self.state, self.P, imu)  # may raise: commit nothing before
         self._epochs[-1].imu = imu
-        self.state, self.P = self._propagate(self.state, self.P, imu)
+        self.state, self.P = state, p
         self.t += dt
         self._epochs.append(_Epoch(self.t, self.state, self.P.copy(), []))
         while self._epochs and self._epochs[0].t < self.t - self.history - 1e-9:

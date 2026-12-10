@@ -238,9 +238,9 @@ def _phi_and_nonlinear(dx0, dt, t_end, noise, t0=4.0):
     disc = filt._disc
 
     def capture(f, qc, h, gm):
-        phi, qd = disc(f, qc, h, gm)
-        phis.append(phi)
-        return phi, qd
+        res = disc(f, qc, h, gm)  # a BoundedDiscretization since D-035 round 2
+        phis.append(res.phi)
+        return res
 
     filt._disc = capture
     true = nom.inject(dx0)

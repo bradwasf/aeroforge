@@ -37,6 +37,12 @@ from aeroforge.estimation.quaternion import quat_exp, quat_mul, quat_normalize, 
 from aeroforge.estimation.sensors import ImuOutput
 from aeroforge.estimation.trajectory import coordinated_turn
 
+
+def _ukf(x0, p0):
+    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
+
+
 Z3 = np.zeros(3)
 F_REST = np.array([0.0, 0.0, -9.80665])  # specific force of a level body at rest (FRD)
 
@@ -207,7 +213,7 @@ def test_declared_error_path_edges():
         as_noise_covariance(np.array([[4.0, 1e-12], [0.0, 1.0]]), 2, "R", atol=0.0)
 
 
-@pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, UnscentedKalmanFilter])
+@pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, _ukf])
 @pytest.mark.parametrize(
     "bad", [-0.5 * np.eye(2), np.array([[1.0, 2.0], [2.0, 1.0]]), np.array([[1.0, 0.5], [0, 1]])]
 )

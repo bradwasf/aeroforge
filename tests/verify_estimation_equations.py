@@ -338,7 +338,7 @@ def test_ekf_linearises_at_prior_for_predict_and_at_predicted_for_update():
 
 
 def test_ukf_linear_gaussian_equals_kf_over_many_steps():
-    """Linear model ⇒ UKF ≡ KF (exactness of the UT for affine maps). Default α = 1e-3 suffers
+    """Linear model ⇒ UKF ≡ KF (exactness of the UT for affine maps). α = 1e-3 suffers
     ≈ ε/α² = 2e-10 relative round-off per step; accept 1e-7 after 50 steps."""
     rng = np.random.default_rng(8)
     f = np.array([[1.0, 0.1, 0.0], [0.0, 1.0, 0.1], [0.0, 0.0, 0.98]])
@@ -347,7 +347,7 @@ def test_ukf_linear_gaussian_equals_kf_over_many_steps():
     r = np.diag([0.1, 0.05])
     x0 = np.zeros(3)
     p0 = np.eye(3)
-    kf, ukf = KalmanFilter(x0, p0), UnscentedKalmanFilter(x0, p0)
+    kf, ukf = KalmanFilter(x0, p0), UnscentedKalmanFilter(x0, p0, alpha=1e-3)
     for _ in range(50):
         z = rng.standard_normal(2)
         kf.predict(f, q)

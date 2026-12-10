@@ -22,7 +22,7 @@ second-order covariance (see verify_estimation_equations.py::test_ut_quadratic_m
 Acceptance (fixed before running): N = 200 seeded runs; run-averaged NEES (4 dof) at epochs
 k ∈ {1, 5, 30} tested two-sided at per-epoch confidence 1 − 0.05/3 (Bonferroni ⇒ family-wise
 false alarm ≤ 5 % for a consistent filter). Hypotheses: H1 the EKF fails at k = 1;
-H2 the UKF (default α = 1e-3 and α = 1) passes at all three epochs.
+H2 the UKF (α = 1e-3, the default when this was written, and α = 1) passes at all three epochs.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def test_ekf_is_inconsistent_on_strongly_nonlinear_first_update():
 
 H2_REFUTED = (
     "finding, not a code defect: H2 refuted - the scaled UT's moments are only second-order "
-    "accurate (default α = 1e-3 reduces it to a second-order Taylor expansion at the mean), so "
+    "accurate (α = 1e-3 reduces it to a second-order Taylor expansion at the mean), so "
     "the UKF is overconfident at k = 1 on this benchmark (ANEES 104 for α = 1e-3, 5.8 for α = 1; "
     "bounds [3.54, 4.50]); the exact-moment oracle below is consistent, locating the cause"
 )

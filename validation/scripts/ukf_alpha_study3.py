@@ -179,6 +179,11 @@ def _ci(per_run):
     return [m, m - h, m + h]
 
 
+def _ratio_ci(b_r, best):
+    q = b_r / b_r[best]
+    return np.percentile(q, [2.5, 97.5], axis=1).T.tolist()
+
+
 def decide(data):
     """The §14.4 decision rule, verbatim."""
     rng = np.random.default_rng(SEED)
@@ -216,6 +221,11 @@ def decide(data):
             "admissible": adm_b.tolist(),
             "failures": fail.tolist(),
             "runs": n_runs,
+            # Added in round 2, after the decision (report §14.8); no new random draws, so the
+            # fields above are unchanged: 95 % paired-bootstrap percentile CI of RMSE(α)/RMSE(α*)
+            # with α* the point-best α of that metric (its own ratio is exactly 1).
+            "rmse_first_ratio_ci": _ratio_ci(b_rmse1, int(np.argmin(rmse1))),
+            "rmse_time_ratio_ci": _ratio_ci(b_rmset, int(np.argmin(rmset))),
         }
     point = []
     for name in data:

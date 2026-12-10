@@ -31,6 +31,7 @@ from aeroforge.estimation.consistency import (
     white_noise_density_from_allan,
 )
 from aeroforge.estimation.discretize import (
+    BoundedDiscretization,
     first_order,
     first_order_bounded,
     van_loan,
@@ -84,6 +85,7 @@ __all__ = [
     "AltitudeMeasurement",
     "AnalyticTrajectory",
     "BarometricAltimeter",
+    "BoundedDiscretization",
     "ConsistencyResult",
     "CovarianceError",
     "ExtendedKalmanFilter",

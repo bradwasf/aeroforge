@@ -44,6 +44,12 @@ from aeroforge.estimation import (
 from aeroforge.estimation.ins import error_dynamics
 from aeroforge.estimation.sensors import ILLUSTRATIVE_ACCEL, ILLUSTRATIVE_GYRO
 
+
+def _ukf(x0, p0):
+    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
+
+
 RNG_SEED = 20261210
 SCALINGS = [np.array([1.0, 1.0, 1.0]), np.array([1e-6, 1.0, 1e6]), np.array([1e3, 1e-3, 1.0])]
 
@@ -144,7 +150,7 @@ def test_eskf_measurement_rejects_rescaled_indefinite_r():
 
 
 @pytest.mark.parametrize("which", ["predict-Q", "update-R"])
-@pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, UnscentedKalmanFilter])
+@pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, _ukf])
 def test_rejected_noise_covariance_leaves_state_bit_identical(ctor, which):
     f = ctor(np.array([1.0, -2.0]), np.array([[2.0, 0.3], [0.3, 1.0]]))
     x, p = f.x.copy(), f.P.copy()

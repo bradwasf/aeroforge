@@ -11,13 +11,18 @@
 
 from __future__ import annotations
 
+import itertools
 from fractions import Fraction
 
 import numpy as np
 import pytest
 from aeroforge.estimation import (
+    BoundedDiscretization,
     CovarianceError,
+    GnssInsEskf,
+    InsNoise,
     KalmanFilter,
+    NavState,
     as_noise_covariance,
     check_noise_covariance,
     congruence,
@@ -29,6 +34,8 @@ from aeroforge.estimation import (
     van_loan_bounded,
 )
 from aeroforge.estimation._linalg import gamma
+from aeroforge.estimation.ins import error_dynamics
+from aeroforge.estimation.quaternion import quat_from_euler
 
 
 def _exact_congruence(a: np.ndarray, b: np.ndarray) -> list[list[Fraction]]:
@@ -206,17 +213,22 @@ def test_accepted_matrices_are_psd_and_harmless_in_the_kf():
 def test_van_loan_bounded_matches_van_loan_and_covers_closed_form():
     """Same (Φ, Q_d) as van_loan, bit for bit; for the double integrator driven on velocity
     (closed form Q_d = q [[Δt³/3, Δt²/2], [Δt²/2, Δt]], derived in docs §2) the error is within
-    e plus the rounding of the closed form itself (≤ 4u|Q|), and atol = e is accepted."""
+    e plus the rounding of the closed form itself (≤ 4u|Q|), and atol = e is accepted. Holds
+    for both ways of obtaining ‖L‖; the result is labelled as containing an estimate."""
     f, g = np.array([[0.0, 1.0], [0.0, 0.0]]), np.array([[0.0], [1.0]])
-    for qpsd in (1e-8, 1.0, 1e8):
-        for dt in (1e-4, 0.1, 1.0, 10.0):
-            phi, qd, e = van_loan_bounded(f, [[qpsd]], dt, g=g)
-            phi0, qd0 = van_loan(f, [[qpsd]], dt, g=g)
-            assert np.array_equal(phi, phi0) and np.array_equal(qd, qd0)
-            exact = qpsd * np.array([[dt**3 / 3, dt**2 / 2], [dt**2 / 2, dt]])
-            assert np.all(np.abs(qd - exact) <= e + 4 * 2.0**-53 * np.abs(exact))
-            _out, info = check_noise_covariance(qd, 2, "Qd", atol=e)
-            assert info.max_change_ratio <= 1.0
+    for qpsd, dt, how in itertools.product(
+        (1e-8, 1.0, 1e8), (1e-4, 0.1, 1.0, 10.0), ("bound", "exact")
+    ):
+        res = van_loan_bounded(f, [[qpsd]], dt, g=g, expm_conditioning=how)
+        phi, qd, e = res.phi, res.qd, res.atol
+        assert not res.is_rigorous and "estimate" in res.estimate
+        np.testing.assert_array_equal(e, res.atol_rigorous + res.atol_estimated)
+        phi0, qd0 = van_loan(f, [[qpsd]], dt, g=g)
+        assert np.array_equal(phi, phi0) and np.array_equal(qd, qd0)
+        exact = qpsd * np.array([[dt**3 / 3, dt**2 / 2], [dt**2 / 2, dt]])
+        assert np.all(np.abs(qd - exact) <= e + 4 * 2.0**-53 * np.abs(exact))
+        _out, info = check_noise_covariance(qd, 2, "Qd", atol=e)
+        assert info.max_change_ratio <= 1.0
 
 
 def test_first_order_bounded_is_rigorous():
@@ -230,10 +242,105 @@ def test_first_order_bounded_is_rigorous():
         h = rng.standard_normal((mm, mm))
         qc = h @ h.T
         dt = float(10.0 ** rng.uniform(-3, 0))
-        phi, qd, e = first_order_bounded(f, qc, dt, g=g)
+        res = first_order_bounded(f, qc, dt, g=g)
+        phi, qd, e = res.phi, res.qd, res.atol
+        assert res.is_rigorous and not np.any(res.atol_estimated) and "truncation" in res.excludes
         phi0, qd0 = first_order(f, qc, dt, g=g)
         np.testing.assert_array_equal(phi, phi0)
         exact = _exact_congruence(g, qc)
         exact_dt = [[x * Fraction(dt) for x in row] for row in exact]
         assert np.all(_abs_err(qd, exact_dt) <= e)
         assert np.all(np.abs(qd - qd0) <= e)  # first_order forms the same product
+
+
+# --- internally computed covariances: the ESKF's discretised process noise ----------------------
+
+
+def _random_nav(rng):
+    e = rng.uniform(-np.pi, np.pi, 3)
+    e[1] /= 2.0
+    return NavState(
+        p=rng.normal(size=3) * 1e3,
+        v=rng.normal(size=3) * 50.0,
+        q=quat_from_euler(*e),
+        bg=rng.normal(size=3) * 1e-3,
+        ba=rng.normal(size=3) * 1e-2,
+    )
+
+
+def test_eskf_van_loan_qd_round_off_is_declared_not_rejected():
+    """With zero bias-noise densities the exact Q_d has zero bias rows, but van_loan returns
+    variances like -1.4e-38 there: the strict rule rejects them (measured 60 of 300 random
+    states, all at Δt = 1 s, 60 of 75 there). Through the declared path (atol from van_loan_bounded) every one is accepted,
+    changed by at most the declared error, and the result passes the strict rule."""
+    rng = np.random.default_rng(1)
+    noise = InsNoise(1e-3, 1e-4)
+    n_strict_rejected = 0
+    for k in range(300):
+        f, g, qc = error_dynamics(
+            _random_nav(rng),
+            rng.normal(size=3) * 0.5,
+            rng.normal(size=3) * 3 + [0, 0, -9.8],
+            noise,
+        )
+        res = van_loan_bounded(f, qc, (0.0025, 0.01, 0.1, 1.0)[k % 4], g)
+        try:
+            as_noise_covariance(res.qd, 15, "Qd")
+        except CovarianceError:
+            n_strict_rejected += 1
+        out, info = check_noise_covariance(res.qd, 15, "Qd", atol=res.atol)
+        assert info.max_change_ratio <= 1.0
+        as_noise_covariance(out, 15, "accepted Qd")  # post-condition
+    assert n_strict_rejected >= 30, n_strict_rejected  # the case is exercised (60 measured)
+
+
+@pytest.mark.parametrize("disc", ["van_loan", "first_order"])
+def test_eskf_validates_its_qd_and_labels_the_estimate(disc):
+    """Every ESKF step validates its computed Q_d through the declared path and records the
+    discretisation with its labelled error declaration; the Van Loan expm term is marked as an
+    estimate, the first-order rounding bound as rigorous."""
+    rng = np.random.default_rng(7)
+    n_projected = 0
+    for _ in range(40):
+        kf = GnssInsEskf(
+            _random_nav(rng), np.eye(15) * 1e-2, InsNoise(1e-3, 1e-4), discretization=disc
+        )
+        gy, ac = rng.normal(size=3) * 0.5, rng.normal(size=3) * 3 + [0, 0, -9.8]
+        kf.propagate(gy, ac, gy, ac, 1.0)  # Δt = 1 s: where van_loan's round-off shows
+        res, info = kf.last_process_noise
+        assert isinstance(res, BoundedDiscretization) and res.method == disc
+        assert info.max_change_ratio <= 1.0
+        n_projected += info.projected
+        if disc == "van_loan":
+            assert not res.is_rigorous and "estimate" in res.estimate
+            assert "not a bound" in res.estimate
+        else:
+            assert res.is_rigorous and res.estimate == ""
+    if disc == "van_loan":
+        assert n_projected >= 20  # round-off repaired within atol (37 of 40 measured)
+
+
+def test_eskf_rejects_qd_outside_its_declared_error_without_state_change():
+    """A Q_d that is not within its declared error of a PSD matrix is rejected (not silently
+    used), and the filter is left untouched."""
+    kf = GnssInsEskf(
+        NavState(np.zeros(3), np.array([20.0, 0, 0]), np.array([1.0, 0, 0, 0])),
+        np.eye(15) * 1e-2,
+        InsNoise(1e-3, 1e-3),
+    )
+    good = kf._disc
+
+    def corrupted(f, qc, dt, g):
+        r = good(f, qc, dt, g)
+        bad = r.qd.copy()
+        bad[0, 0] = -1e-6  # negative variance far beyond atol
+        return BoundedDiscretization(
+            bad, bad, r.atol, r.atol_rigorous, r.atol_estimated, r.method, r.estimate, r.excludes
+        )
+
+    kf._disc = corrupted
+    x, p, t, n_ep = kf.state, kf.P.copy(), kf.t, len(kf._epochs)
+    with pytest.raises(CovarianceError, match="ESKF discretised process noise Q_d"):
+        kf.propagate(np.zeros(3), [0, 0, -9.80665], np.zeros(3), [0, 0, -9.80665], 0.01)
+    assert kf.state is x and np.array_equal(kf.P, p) and kf.t == t
+    assert len(kf._epochs) == n_ep and kf._epochs[-1].imu is None

@@ -212,3 +212,44 @@ how `M` was computed, not on `M`. Decision:
 Consequences: callers who form `Q`/`R` by arithmetic with cancellation must pass `atol` or
 symmetrise and clean the matrix themselves. The previous 1e-9 tolerance (b2b8e59 and earlier)
 is gone.
+
+**Addendum (2026-12-10, round 2; decided by the orchestrator, recorded here).**
+
+- **The UKF's α has no default.** It is a required argument of `MerweScaledSigmaPoints` and
+  `UnscentedKalmanFilter` (`points=` or the `alpha=` shorthand). Omitting it raises `TypeError`
+  pointing to `docs/modules/estimation.md` §1.4.
+  - *Rationale:* the pre-registered study (report §14.4–14.5) found no α consistency-admissible
+    on all eight benchmarks, and the trade-offs are large:
+    - α ≤ 1e-2 diverges on UNGM (time-averaged RMSE 1.8·10³–1.4·10⁵ × the best);
+    - α = 1 is the only consistent choice on strong range–bearing at n = 40, but costs 2.65×
+      first-update RMSE there;
+    - on mild and linear cases all α are within 1–2 %.
+  - The protocol's fallback (α = 1e-3) was a literature value, not evidence. A silent default
+    would apply it where it fails.
+  - The full 8 × 5 evidence table, with RMSE ratios and ANEES/n and their CIs, and the selection
+    guidance are in §1.4.
+  - Internal tests pass α explicitly, each with the value it relied on (the previous default
+    1e-3 where it relied on one). No test tolerance changed.
+- **Internal computed covariances use the declared path.** This replaces "Today no internal path
+  does" above.
+  - Every ESKF step validates its discretised `Q_d` with
+    `check_noise_covariance(Q_d, 15, …, atol=…)`. The `atol` comes from `van_loan_bounded` or
+    `first_order_bounded`.
+  - These now return a `BoundedDiscretization` whose metadata separates `atol_rigorous` from
+    `atol_estimated`. It labels the Van Loan expm term as an estimate, not a bound
+    (`estimate`, `is_rigorous`).
+  - The expm estimate uses, by default, a derived upper bound on the norm of the Fréchet
+    derivative, `e^{‖FΔt‖₂}(1 + ω + ω²/6)`, instead of `expm_cond`, so that it is cheap enough
+    for every step. `expm_cond` remains available as `expm_conditioning="exact"`.
+  - Measured on 300 random states: with zero bias-noise densities, the strict rule rejected 60 of
+    300 Van Loan `Q_d` (variances ≈ −1e-38, all at Δt = 1 s). The declared path accepts all 300.
+  - Cost: ≈ 0.14 ms per IMU step (`validation/scripts/eskf_qd_declared.py`).
+  - The other internally formed covariances (`Qc = diag(σ²)`, the GNSS `R = diag(σ²)`) are
+    diagonal with non-negative entries. They are exactly PSD and stay on the strict rule.
+- **Limitation and slack.**
+  - The declared test is sufficient, not necessary. With an exact, zero-slack `atol`, 12 of 100
+    matrices of one measured family were rejected; they needed up to 1.053 × `atol`.
+  - Recommended slack: 2 × a tight, margin-free `atol`. This is the smallest power of two above
+    the largest slack measured, a rule fixed before the measurement (report §14.8).
+  - The library's own bounds carry a factor ≥ 2 in their rounding terms. No rejection was
+    measured with them.

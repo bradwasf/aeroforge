@@ -14,6 +14,16 @@
    "0.0/white": 0.8878457168169344,
    "0.25/corr": 1.1503709198651735,
    "0.0/mixed": 298024.02216239437
+  },
+  "required_slack_max": 0.5179100014765451,
+  "required_slack_p99": 0.4249820676447814,
+  "required_slack_over_1": 0,
+  "declared_accepted_at_slack": {
+   "1": 200,
+   "1.25": 200,
+   "1.5": 200,
+   "2": 200,
+   "4": 200
   }
  },
  "t3-1e-6": {
@@ -31,6 +41,16 @@
    "0.0/white": 0.77134436962844,
    "0.25/corr": 1.0013898252293811,
    "0.0/mixed": 394566605274.71893
+  },
+  "required_slack_max": 0.4568181665902018,
+  "required_slack_p99": 0.3648299636112672,
+  "required_slack_over_1": 0,
+  "declared_accepted_at_slack": {
+   "1": 200,
+   "1.25": 200,
+   "1.5": 200,
+   "2": 200,
+   "4": 200
   }
  },
  "t3-1e-3": {
@@ -48,6 +68,16 @@
    "0.0/white": 0.9696647601595165,
    "0.25/corr": 0.9418865766055415,
    "0.0/mixed": 2141818.3163142246
+  },
+  "required_slack_max": 0.5800110689806351,
+  "required_slack_p99": 0.4533984174663086,
+  "required_slack_over_1": 0,
+  "declared_accepted_at_slack": {
+   "1": 200,
+   "1.25": 200,
+   "1.5": 200,
+   "2": 200,
+   "4": 200
   }
  },
  "general": {
@@ -65,6 +95,16 @@
    "0.0/white": 1.4008306543825029,
    "0.25/corr": 1.3580495239081496,
    "0.0/mixed": 2.1185377477627076
+  },
+  "required_slack_max": 0.24982146398829022,
+  "required_slack_p99": 0.0,
+  "required_slack_over_1": 0,
+  "declared_accepted_at_slack": {
+   "1": 300,
+   "1.25": 300,
+   "1.5": 300,
+   "2": 300,
+   "4": 300
   }
  },
  "user": {
@@ -82,6 +122,16 @@
    "0.0/white": 0.07166662455149186,
    "0.25/corr": 0.2507003955543041,
    "0.0/mixed": 17.93590382703769
+  },
+  "required_slack_max": 0.07166662455149186,
+  "required_slack_p99": 0.05948848230984122,
+  "required_slack_over_1": 0,
+  "declared_accepted_at_slack": {
+   "1": 200,
+   "1.25": 200,
+   "1.5": 200,
+   "2": 200,
+   "4": 200
   }
  },
  "eig-1e-13": {
@@ -99,6 +149,48 @@
    "0.0/white": 1.7931834866117748,
    "0.25/corr": 2060.937659900553,
    "0.0/mixed": 2739.240865060262
+  },
+  "required_slack_max": 1.052855423296645,
+  "required_slack_p99": 1.0268563916406233,
+  "required_slack_over_1": 12,
+  "declared_accepted_at_slack": {
+   "1": 88,
+   "1.25": 100,
+   "1.5": 100,
+   "2": 100,
+   "4": 100
   }
+ },
+ "eskf-qd": {
+  "cases": 300,
+  "strict_rejected": 60,
+  "declared_accepted": 300,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 300,
+   "0.0/white": 300,
+   "0.25/corr": 300,
+   "0.0/mixed": 300
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 1.4027332288802423e-06,
+   "0.0/white": 1.2948103975679997e-06,
+   "0.25/corr": 0.250000796005184,
+   "0.0/mixed": 2.1648091232505627e-06
+  },
+  "required_slack_max": 5.004377014200136e-12,
+  "required_slack_p99": 4.530706608731811e-12,
+  "required_slack_over_1": 0,
+  "declared_accepted_at_slack": {
+   "1": 300,
+   "1.25": 300,
+   "1.5": 300,
+   "2": 300,
+   "4": 300
+  }
+ },
+ "slack_recommendation": {
+  "rule": "smallest power of two >= the largest required slack of any case",
+  "largest_required_slack": 1.052855423296645,
+  "recommended": 2.0
  }
 }

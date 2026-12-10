@@ -16,6 +16,15 @@ Families
   eigenvalue −10^[-9, -7] (within the declared error).
 * ``eig-1e-13``: V diag(1, 0.3, −1e-13) Vᵀ with the error declared as a congruence of the
   rank-one deviation (the companion of the earlier 1e-13 test).
+* ``eskf-qd`` (added in round 2): the ESKF's Van Loan ``Q_d`` (15 states, zero bias-noise
+  densities, random states, Δt ∈ {0.0025, 0.01, 0.1, 1} s) with ``atol`` from
+  ``van_loan_bounded``.
+
+Slack factor (added in round 2, after the round-1 run; report §14.8). For every case the
+*required slack* is the smallest ratio ``max |cand − M|/atol`` over the strict-accepted
+candidates (the matrix itself counts with ratio 0), and the declared rule is re-run with
+``k·atol`` for ``k`` in ``SLACKS``. Rule fixed before running: recommend the smallest power of
+two that is ≥ the largest required slack of any case in any family.
 
 Usage::
 
@@ -27,7 +36,14 @@ from __future__ import annotations
 import json
 
 import numpy as np
-from aeroforge.estimation import CovarianceError, as_noise_covariance, congruence_bound
+from aeroforge.estimation import (
+    CovarianceError,
+    InsNoise,
+    NavState,
+    as_noise_covariance,
+    congruence_bound,
+    van_loan_bounded,
+)
 from aeroforge.estimation._linalg import (
     _DECLARED_CANDIDATES,
     _declared_candidate,
@@ -35,6 +51,10 @@ from aeroforge.estimation._linalg import (
     _sym_safe,
     gamma,
 )
+from aeroforge.estimation.ins import error_dynamics
+from aeroforge.estimation.quaternion import quat_from_euler
+
+SLACKS = (1.0, 1.25, 1.5, 2.0, 4.0)
 
 
 def fam_t3(delta, n_cases=200):
@@ -84,16 +104,54 @@ def fam_eig(n_cases=100):
         )
 
 
+def fam_eskf(n_cases=300):
+    rng = np.random.default_rng(1)
+    noise = InsNoise(1e-3, 1e-4)
+    for k in range(n_cases):
+        e = rng.uniform(-np.pi, np.pi, 3)
+        e[1] /= 2.0
+        s = NavState(
+            p=rng.normal(size=3) * 1e3,
+            v=rng.normal(size=3) * 50.0,
+            q=quat_from_euler(*e),
+            bg=rng.normal(size=3) * 1e-3,
+            ba=rng.normal(size=3) * 1e-2,
+        )
+        f, g, qc = error_dynamics(
+            s, rng.normal(size=3) * 0.5, rng.normal(size=3) * 3 + [0, 0, -9.8], noise
+        )
+        res = van_loan_bounded(f, qc, (0.0025, 0.01, 0.1, 1.0)[k % 4], g)
+        yield res.qd, res.atol
+
+
+def _ratio(cand, m, atol):
+    """``max |cand − m|/atol`` (an entry with ``atol = 0`` counts 0 if unchanged, else ∞)."""
+    change = np.abs(cand - m)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = np.where(atol > 0, change / atol, np.where(change > 0, np.inf, 0.0))
+    return float(np.max(r))
+
+
 def evaluate(family):
     n = strict_rej = declared_acc = 0
     alone = [0] * len(_DECLARED_CANDIDATES)
     worst_alone = [0.0] * len(_DECLARED_CANDIDATES)
+    slack_acc = [0] * len(SLACKS)
+    required: list[float] = []
     for m, atol in family:
         n += 1
+        best = np.inf
         try:
             as_noise_covariance(m, m.shape[0], "M")
+            best = 0.0
         except CovarianceError:
             strict_rej += 1
+        for i_k, k in enumerate(SLACKS):
+            try:
+                as_noise_covariance(m, m.shape[0], "M", atol=k * atol)
+                slack_acc[i_k] += 1
+            except CovarianceError:
+                pass
         try:
             as_noise_covariance(m, m.shape[0], "M", atol=atol)
             declared_acc += 1
@@ -106,9 +164,11 @@ def evaluate(family):
                 _strict(cand, "M")
             except CovarianceError:
                 continue
-            ratio = float(np.max(np.where(atol > 0, np.abs(cand - m) / atol, np.inf * (cand != m))))
+            ratio = _ratio(cand, m, atol)
             worst_alone[c_i] = max(worst_alone[c_i], ratio)
             alone[c_i] += ratio <= 1.0
+            best = min(best, ratio)
+        required.append(best)
     return {
         "cases": n,
         "strict_rejected": strict_rej,
@@ -119,6 +179,10 @@ def evaluate(family):
         "candidate_alone_worst_ratio": dict(
             zip([f"{t}/{s}" for t, s in _DECLARED_CANDIDATES], worst_alone, strict=True)
         ),
+        "required_slack_max": max(required),
+        "required_slack_p99": float(np.quantile(required, 0.99)),
+        "required_slack_over_1": int(sum(r > 1.0 for r in required)),
+        "declared_accepted_at_slack": {f"{k:g}": a for k, a in zip(SLACKS, slack_acc, strict=True)},
     }
 
 
@@ -130,5 +194,12 @@ if __name__ == "__main__":
         "general": evaluate(fam_general()),
         "user": evaluate(fam_user()),
         "eig-1e-13": evaluate(fam_eig()),
+        "eskf-qd": evaluate(fam_eskf()),
+    }
+    worst = max(v["required_slack_max"] for v in out.values())
+    out["slack_recommendation"] = {
+        "rule": "smallest power of two >= the largest required slack of any case",
+        "largest_required_slack": worst,
+        "recommended": float(2.0 ** np.ceil(np.log2(worst))) if worst > 1.0 else 1.0,
     }
     print(json.dumps(out, indent=1))

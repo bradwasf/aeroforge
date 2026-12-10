@@ -10,10 +10,11 @@ Sigma points and weights (scaled unscented transform as parameterised by Wan & v
     W₀^(c)   = λ / (n + λ) + (1 − α² + β)
     Wᵢ^(m,c) = 1 / (2 (n + λ))
 
-where ``(√A)ᵢ`` is the i-th column of the lower Cholesky factor of ``A``. Defaults
-``α = 1e-3, β = 2, κ = 0``. The weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and
-covariance of the prior exactly; ``β = 2`` makes the fourth-order term exact for a Gaussian
-prior (shown analytically for ``y = x²`` in the tests).
+where ``(√A)ᵢ`` is the i-th column of the lower Cholesky factor of ``A``. ``β = 2, κ = 0`` by
+default; **α has no default** (DECISIONS D-035 addendum) and must be passed by the caller. The
+weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and covariance of the prior exactly;
+``β = 2`` makes the fourth-order term exact for a Gaussian prior (shown analytically for
+``y = x²`` in the tests).
 
 Numerics (stable form; equal to the formulas above in exact arithmetic): with
 ``Aᵢ = 𝒴ᵢ − 𝒴₀`` and ``m = ȳ − 𝒴₀ = Σ_{i≥1} Wᵢ Aᵢ``,
@@ -28,12 +29,12 @@ from 2.4e-14 to 2.3e-15 (range–bearing, σ = 10 m). What remains is inherent: 
 ``α√(n+κ)σ`` from a mean of size ``‖x‖`` carry ``u‖x‖`` absolute rounding, a relative
 ``u‖x‖/(ασ)`` (7.3e-6 against J P Jᵀ at α = 1e-3, σ = 1e-6 m, r = 200 m; 5e-9 at α = 1).
 
-Default α = 1e-3 is the literature value (Wan & van der Merwe 2000, §3: α "is usually set to a
-small positive value (e.g., 1e-3)"). It was **not** shown to be best: the pre-registered study
-(report §14.4–14.5, validation/scripts/ukf_alpha_study3.py; Bayesian design; α ∈ {1e-3, 1e-2,
-0.1, 0.5, 1}; range–bearing at n = 4, 12, 40 and the UNGM benchmark of Arulampalam et al. 2002)
-found no α that is consistent within its CI of the best on every benchmark, so its fallback rule
-selected the literature default. The measured trade-off is large; **choose α for the problem**:
+**α is required** (no default). The pre-registered study (report §14.4–14.5,
+validation/scripts/ukf_alpha_study3.py; Bayesian design; α ∈ {1e-3, 1e-2, 0.1, 0.5, 1};
+range–bearing at n = 4, 12, 40 and the UNGM benchmark of Arulampalam et al. 2002) found no α
+that is consistent within its CI of the best on every benchmark, and the trade-off is large, so
+no value is safe as a default. The evidence table and selection guidance are in
+``docs/modules/estimation.md`` §1.4. In short:
 
 * UNGM (n = 1): α = 1e-3 and 1e-2 diverge (time-averaged RMSE 1.1e6 and 1.4e4 against 7.8 at
   α = 1), and α = 0.1 reaches 99.
@@ -42,6 +43,7 @@ selected the literature default. The measured trade-off is large; **choose α fo
 * Strong range–bearing at n = 4: every α is overconfident (time-averaged ANEES/n ≈ 2.8, first
   update ≈ 12), and α = 1 is slightly worse (2.85, 12.6).
 * Mild and linear cases: all α within 1–2 % in RMSE.
+
 The measurement update uses ``P⁺ = P⁻ − K S Kᵀ`` (there is no Joseph form for the UKF, since no
 ``H`` exists); the result is symmetrised and Cholesky-checked at the next sigma-point draw.
 """
@@ -65,6 +67,15 @@ from aeroforge.estimation._linalg import (
 )
 from aeroforge.estimation.kf import UpdateResult, kalman_gain, nis_from_factor
 
+ALPHA_GUIDANCE = "docs/modules/estimation.md §1.4"
+"""Where the evidence for choosing the UKF spread alpha is published (alpha has no default)."""
+
+_ALPHA_REQUIRED = (
+    "the UKF sigma-point spread alpha is required and has no default (DECISIONS D-035): no "
+    "value was consistent on every benchmark, and the trade-off is large. Choose it for the "
+    f"problem using the evidence table and selection guidance in {ALPHA_GUIDANCE}"
+)
+
 Residual = Callable[[FloatArray, FloatArray], FloatArray]
 MeanFn = Callable[[FloatArray, FloatArray], FloatArray]
 
@@ -78,8 +89,9 @@ class MerweScaledSigmaPoints:
     n : int
         State dimension.
     alpha : float
-        Spread of the points about the mean, ``0 < α ≤ 1``. Default 1e-3, the literature value;
-        no α was best on every benchmark (module docstring): choose it for the problem.
+        Spread of the points about the mean, ``0 < α ≤ 1``. **Required, no default**: omitting
+        it raises ``TypeError`` pointing to ``docs/modules/estimation.md`` §1.4, where the
+        evidence table and selection guidance are published.
     beta : float
         Prior-distribution parameter; 2 is optimal for a Gaussian prior.
     kappa : float
@@ -87,22 +99,31 @@ class MerweScaledSigmaPoints:
     """
 
     n: int
-    alpha: float = 1e-3
+    alpha: float | None = None  # required; None only so that omission gets a helpful error
     beta: float = 2.0
     kappa: float = 0.0
 
     def __post_init__(self) -> None:
         if self.n < 1:
             raise ValueError(f"n must be >= 1, got {self.n}")
+        if self.alpha is None:
+            raise TypeError(_ALPHA_REQUIRED)
         if not (0.0 < self.alpha <= 1.0):
             raise ValueError(f"alpha must be in (0, 1], got {self.alpha}")
         if self.n + self.lam <= 0.0:
             raise ValueError(f"n + lambda must be positive (n={self.n}, lambda={self.lam})")
 
     @property
+    def _a(self) -> float:
+        a = self.alpha
+        if a is None:  # unreachable after __post_init__; keeps the type narrow
+            raise TypeError(_ALPHA_REQUIRED)
+        return a
+
+    @property
     def lam(self) -> float:
         """``λ = α²(n + κ) − n``."""
-        return self.alpha**2 * (self.n + self.kappa) - self.n
+        return self._a**2 * (self.n + self.kappa) - self.n
 
     @property
     def num_points(self) -> int:
@@ -111,23 +132,23 @@ class MerweScaledSigmaPoints:
 
     def weights(self) -> tuple[FloatArray, FloatArray]:
         """Mean and covariance weights ``(W^(m), W^(c))``, each of length ``2n + 1``."""
-        c = self.alpha**2 * (self.n + self.kappa)  # = n + λ, formed directly (no cancellation)
+        c = self._a**2 * (self.n + self.kappa)  # = n + λ, formed directly (no cancellation)
         wm = np.full(self.num_points, 0.5 / c)
         wc = wm.copy()
         wm[0] = self.lam / c
-        wc[0] = self.lam / c + (1.0 - self.alpha**2 + self.beta)
+        wc[0] = self.lam / c + (1.0 - self._a**2 + self.beta)
         return wm, wc
 
     @property
     def wc_sum(self) -> float:
         """``Σ W^(c) = 2 − α² + β`` in closed form (``W₀^(c)`` itself is only accurate to
         ``u·|W₀^(c)| ≈ u/α²`` absolute, so summing the array would reintroduce that error)."""
-        return (1.0 - self.alpha**2) + 1.0 + self.beta
+        return (1.0 - self._a**2) + 1.0 + self.beta
 
     def sigma_points(self, x: FloatArray, p: FloatArray) -> FloatArray:
         """Sigma points as rows, shape ``(2n + 1, n)``."""
         lower = checked_cholesky(
-            self.alpha**2 * (self.n + self.kappa) * p, "(n+λ)P in sigma-point generation"
+            self._a**2 * (self.n + self.kappa) * p, "(n+λ)P in sigma-point generation"
         )
         pts = np.empty((self.num_points, self.n))
         pts[0] = x
@@ -213,16 +234,32 @@ class UnscentedKalmanFilter:
     p0 : (n, n) array_like
         Initial covariance (positive definite).
     points : MerweScaledSigmaPoints, optional
-        Sigma-point parameters; defaults to ``α=1e-3, β=2, κ=0``.
+        Sigma-point parameters. Give exactly one of ``points`` and ``alpha``.
+    alpha : float, optional (keyword)
+        Shorthand for ``points=MerweScaledSigmaPoints(n, alpha)`` (``β = 2, κ = 0``).
+
+    α is required: there is no default (DECISIONS D-035). Passing neither ``points`` nor
+    ``alpha`` raises ``TypeError`` pointing to ``docs/modules/estimation.md`` §1.4.
     """
 
     def __init__(
-        self, x0: ArrayLike, p0: ArrayLike, points: MerweScaledSigmaPoints | None = None
+        self,
+        x0: ArrayLike,
+        p0: ArrayLike,
+        points: MerweScaledSigmaPoints | None = None,
+        *,
+        alpha: float | None = None,
     ) -> None:
+        if points is None and alpha is None:
+            raise TypeError(_ALPHA_REQUIRED)
+        if points is not None and alpha is not None:
+            raise ValueError("give either points or alpha, not both")
         self.x = as_vector(x0, "x0")
         self.P = symmetrize(as_square(p0, self.x.size, "P0"))
         checked_cholesky(self.P, "P0")
-        self.points = points if points is not None else MerweScaledSigmaPoints(self.x.size)
+        self.points = (
+            points if points is not None else MerweScaledSigmaPoints(self.x.size, alpha=alpha)
+        )
         if self.points.n != self.x.size:
             raise ValueError(f"sigma points built for n={self.points.n}, state has {self.x.size}")
         self._wm, self._wc = self.points.weights()

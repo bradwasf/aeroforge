@@ -60,6 +60,7 @@ from aeroforge.estimation import (
     VelocityMeasurement,
     strapdown_step,
     van_loan,
+    van_loan_bounded,
 )
 from aeroforge.estimation import ins as ins_mod
 from aeroforge.estimation._linalg import symmetrize
@@ -166,8 +167,9 @@ def _phi_and_fd_jacobian(dt, tau):
     captured = {}
 
     def disc(f, qc, h, g):
-        captured["phi"] = van_loan(f, qc, h, g)[0]
-        return van_loan(f, qc, h, g)
+        res = van_loan_bounded(f, qc, h, g)  # the filter's hook returns this since D-035 round 2
+        captured["phi"] = res.phi
+        return res
 
     filt._disc = disc
     filt.propagate(g0, a0, g1, a1, dt)

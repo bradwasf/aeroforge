@@ -1,0 +1,139 @@
+{
+ "machine": "arm64 Darwin 3.13.7",
+ "acceptance": {
+  "vrw_arw_only/van_loan": {
+   "cases": 300,
+   "strict_rejected": 60,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 60
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 1.4280338814411827e-11
+  },
+  "vrw_arw_only/first_order": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "random_walk_bias/van_loan": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "random_walk_bias/first_order": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "gauss_markov_bias/van_loan": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "gauss_markov_bias/first_order": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "tactical/van_loan": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "tactical/first_order": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "zero_noise/van_loan": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  },
+  "zero_noise/first_order": {
+   "cases": 300,
+   "strict_rejected": 0,
+   "strict_rejected_by_dt": {
+    "0.0025": 0,
+    "0.01": 0,
+    "0.1": 0,
+    "1.0": 0
+   },
+   "declared_rejected": 0,
+   "max_change_over_atol": 0.0
+  }
+ },
+ "cost": {
+  "van_loan": {
+   "bare_discretisation_ms": 0.023728334927000105,
+   "bounded_plus_check_ms": 0.1684537500841543,
+   "added_per_step_ms": 0.1447254151571542,
+   "eskf_step_ms": 0.2402533302665688
+  },
+  "first_order": {
+   "bare_discretisation_ms": 0.00741083495086059,
+   "bounded_plus_check_ms": 0.11354854010278359,
+   "added_per_step_ms": 0.106137705151923,
+   "eskf_step_ms": 0.19297833001473919
+  }
+ }
+}

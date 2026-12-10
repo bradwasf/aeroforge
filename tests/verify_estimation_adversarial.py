@@ -19,6 +19,12 @@ from aeroforge.estimation import (
     van_loan,
 )
 
+
+def _ukf(x0, p0):
+    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
+
+
 G = np.array([0.0, 0.0, -9.80665])
 Z3 = np.zeros(3)
 
@@ -33,7 +39,7 @@ def _eskf(p0=None, history=2.0):
 # --- handled correctly (regression guards) -----------------------------------------------------
 
 
-@pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, UnscentedKalmanFilter])
+@pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, _ukf])
 def test_non_pd_initial_covariance_raises_with_eigenvalue(ctor):
     with pytest.raises(CovarianceError, match="smallest eigenvalue"):
         ctor(np.zeros(2), np.array([[1.0, 2.0], [2.0, 1.0]]))
@@ -45,7 +51,7 @@ def test_nan_measurement_rejected_by_generic_filters_without_state_change():
     for f in (
         KalmanFilter(np.zeros(2), np.eye(2)),
         ExtendedKalmanFilter(np.zeros(2), np.eye(2)),
-        UnscentedKalmanFilter(np.zeros(2), np.eye(2)),
+        UnscentedKalmanFilter(np.zeros(2), np.eye(2), alpha=1e-3),
     ):
         x, p = f.x.copy(), f.P.copy()
         with pytest.raises(ValueError, match="non-finite"):
