@@ -146,3 +146,246 @@ every later station, which keeps the straight line to the TE. Expectation for A2
 "to the trailing edge" behaviour reproduces the listing. The ordinate jump also exists in the
 listing, which applies the switch at the first discrete station where the slope is ≤ −0.24521.
 Whether the jump is acceptable is decided by A10.1 against R903 Figure 3.
+
+---
+
+## Part B — Results
+
+Environment: Python 3.13.18, NumPy 2.5.5, SciPy 1.18.1, jsonschema 4.26.0, macOS 27.2.1 arm64.
+Verifier test files: `tests/verify_airfoil_families_oracle.py` (84 passed),
+`tests/verify_airfoil_families_properties.py` (64 passed, 9 strict xfail) and
+`tests/verify_airfoil_families_contracts.py` (46 passed, 13 strict xfail). Each strict xfail names
+its defect ID. When a defect is fixed, its xfail turns into an XPASS failure, and the marker must
+then be removed. Every number below comes from these tests or from the scripts quoted with
+them. naca456 was **not** rebuilt or run. The verification uses its own oracle instead (Part A
+preamble).
+
+### Deviations from the pre-registered plan
+
+* **A2.3 and A3.5 without sympy.** sympy is not installed in the locked environment, and adding
+  a dependency was out of scope. Both are solved numerically instead:
+  * A2.3: k₂/k₁ from the condition y′(p) = 0, found by `brentq` to `xtol` 1×10⁻¹⁵.
+  * A3.5: a 5×5 float solve of the defining conditions.
+
+  The tolerances were not changed: 1×10⁻¹² for both, plus 1×10⁻¹³ for the A3.2 ordinates.
+* **A1.4 oracle data.** The oracle uses its own Fourier interpolation and its own iteration, but
+  it reads the code's ψ/ε arrays (`_naca6_data`). For the 63 family those arrays are checked
+  against the TM X-3069 PHEP63 listing, 25 values transcribed again here. A1.4 therefore rules
+  out the code's interpolation and iteration as the cause of the exceedances. It does **not**
+  rule out the 1995 ψ/ε data, which no primary listing in this verification covers for the 64–67
+  families.
+* **Hypotheses that proved false.** These are reported here and were not tuned away:
+  1. A2.5 / A5.6: the 6A ordinate step was expected to be a defect. It is in the listing, and the
+     published constants force it.
+  2. The scaled a = 0.8 curve was expected to cross the straight line below x = 0.85. It never
+     crosses it.
+  3. TM-4741's printed k₂/k₁ was expected to give |c_m| > 2×10⁻³. That holds only for line 251
+     (−0.0067). Lines 221–241 stay within 2×10⁻³.
+  4. Extreme camber on thick sections was expected to self-intersect. It does not, in any case
+     tried.
+  5. A.4 evidence 2 (the printed column is locally rougher than the computed one) was not found.
+
+### B.1 From-source checks (A.1)
+
+| ID | Result | Evidence |
+|---|---|---|
+| A1.0 | **pass** | All 7 downloaded NTRS PDFs (R824, R903, R537, R492, TM-4741, TM X-3284, TM X-3069) have the SHA-256 recorded in SOURCES.md, and in every fixture that cites them. The PDFs are kept outside the repository and are not committed. |
+| A1.1 | **pass** | `tests/fixtures/airfoil/verify_second_transcription.json` holds 486 numbers read again from the page images. This includes 5 R824 thickness tables (63₄-021, 65-008, 65-010, 66-010, 66₁-012), the a = 0.5 and a = 1.0 tables, R903 64A010 with the TE (0.021 %) and the TE radius (0.023 %), R537 Table I and 25 PHEP63 values. Every value that also appears in a PR fixture is identical (`test_A1_4_*`, `test_A1_1_*`). |
+| A1.2 | **pass** | R824 printed p. 97 (PDF p. 101), a = 1.0, x = 50 %: reads **5.515**. The formula gives 5.51589 %, which is 5.515 at the table's 0.005 % step. The a = 1.0 table equals the rounded formula at every station (`test_A1_1_*`). |
+| A1.3 | **pass** | At every hand-checked station the code is within the §7.1 tolerance or equal to the pinned deviation within ±1×10⁻⁷ (`test_A1_3_*`). |
+| A1.4 | **pass** | The oracle reproduces all 19 pinned stations of the 5 re-read tables within 1.1×10⁻⁶ c (tolerance 2×10⁻⁶). See the table in B.4. |
+
+Observation (Note): R824 PDF p. 77 has a third table labelled "NACA 64,2-015" with LE radius
+1.65. Its ordinates differ from the p. 79 64₂-015 table that the fixture uses. The verifier
+transcribed it (`r824_p77_third_table`) but did not interpret it. It does not affect any test.
+
+### B.2 Errata (A.2)
+
+| ID | Result | Measured |
+|---|---|---|
+| A2.1 ln vs log₂ | **pass** | The loading quadrature equals the code for a ∈ {0, 0.1, 0.3, 0.5, 0.8, 0.9, 1}: ≤ 8×10⁻¹⁷ in y and ≤ 3.3×10⁻¹⁶ in slope (tolerance 1×10⁻⁸ / 1×10⁻⁷). The printed log₂ form misses by 6.5×10⁻³ to 3.4×10⁻². TM X-3284 listing A3110 uses the natural log. |
+| A2.2 a = 1 form | **pass** | Quadrature equals the code. At a = 1 − 10⁻⁶ the general formula differs from the a = 1 form by 4.7×10⁻⁷ (tolerance 1×10⁻⁵). The TM-4741 p. 8 printed form misses by 0.0692 and has a minimum of −0.0146, so its camber has the wrong sign. |
+| A2.3 reflexed k₂/k₁ | **pass** | The root of y′(p) = 0 equals R537's [3(m−p)² − m³]/(1−m)³ for all four rows. TM-4741's printed form gives y′(p) ≠ 0 (> 1×10⁻⁴), so its maximum camber is not at p. TM-4741's own *tabulated* k₂/k₁ follows R537. |
+| A2.4 TM-4741 a₀, d₁ | **pass** | With I = 9 the radius is 3.000× the I = 6 radius, and with I = 3 it is 0.250× (a₀ = 0.2969·√3 and 0.2969/2). The d₁ table read again (0.200, 0.234, 0.315, 0.465, 0.700) equals the code. |
+| A2.5 6A switch | **pass (expectation refuted)** | The code equals the TM X-3284 rule *including* the `IF6XA` latch on 20 001 points. On [0.5, 1) the scaled a = 0.8 curve lies entirely below the line y = 0.24521(1−x), and the two meet only at x = 1. Every switch point inside R903's window (0.85, 0.90] therefore produces a step. The smallest step is at the code's switch, x = 0.874411, where it is −5.908×10⁻⁴ c_li. The step is a consequence of the published constants, not of the code. |
+
+### B.3 Independent oracle (A.3)
+
+| ID | Result | Measured (tolerance) |
+|---|---|---|
+| A3.1 4-digit thickness | **pass** | ≤ 1×10⁻¹⁴ |
+| A3.2 reflexed lines | **pass** | y ≤ 1×10⁻¹³, slope ≤ 1×10⁻¹² |
+| A3.3 a-series and 6A line | **pass** | see A2.1. The 6A line equals the listing rule. |
+| A3.4 6-series mapping | **pass** | 63-012: 7.0×10⁻⁷; 63-018: 1.07×10⁻⁶; 64-010: 4.7×10⁻⁷ c (2×10⁻⁶). Scale factor for 64-010: k = 0.475177 (code), 0.475179 (oracle). |
+| A3.5 4-digit-modified | **pass** | 5×5 solve, 30 cases (m ∈ {0.2, …, 0.6} × I ∈ {0, 3, 4, 6, 8, 9}), ≤ 1×10⁻¹² |
+| A3.6 normal combination | **pass** | ≤ 1×10⁻¹⁵ |
+
+### B.4 Exceedances (A.4)
+
+Deviation = value − printed, in chord units. "Recorded" is the PR's pinned |Δ|.
+
+| Section | x | printed % | code − printed | oracle − printed | recorded |
+|---|---|---|---|---|---|
+| 65-008 | 0.005 | 0.627 | −6.547e-5 | −6.560e-5 | 6.550e-5 |
+| 65-008 | 0.0075 | 0.756 | −8.304e-5 | −8.314e-5 | 8.300e-5 |
+| 65-008 | 0.0125 | 0.945 | −9.517e-5 | −9.514e-5 | 9.520e-5 |
+| 65-008 | 0.95 | 0.252 | −5.688e-5 | −5.689e-5 | 5.690e-5 |
+| 65-010 | 0.0125 | 1.169 | −7.490e-5 | −7.486e-5 | 7.490e-5 |
+| 66-010 | 0.65 | 4.302 | +9.972e-5 | +9.916e-5 | 9.970e-5 |
+| 66-010 | 0.70 | 3.787 | +5.742e-5 | +5.717e-5 | 5.740e-5 |
+| 66₁-012 | 0.65 | 5.139 | +9.587e-5 | +9.556e-5 | 9.590e-5 |
+| 63₄-021 (11 stations) | 0.0075–0.70 | | −2.402e-4 … +6.23e-5 | within 1.1e-6 of code | equal |
+
+The evidence for each hypothesis:
+
+1. **Independent oracle (supports H-fair, rejects H-code).** The oracle uses a different
+   interpolation and a different iteration. It misses the same stations, with the same sign, to
+   ≤ 1.1×10⁻⁶ c.
+2. **Roughness (not found; inconclusive).** `test_A4_2_*` compares the median residual from a
+   local cubic over the interior stations. Printed and computed columns agree within a factor of
+   1.5 for all four sections:
+   * 65-008: 1.78e-5 printed vs 2.24e-5 computed
+   * 65-010: 2.17e-5 vs 2.95e-5
+   * 66-010: 5.00e-5 vs 4.17e-5
+   * 66₁-012: 3.67e-5 vs 5.08e-5
+
+   On the 5 % mid-chord grid the measure cannot resolve roughness below about 2×10⁻⁵ c.
+3. **Pattern (systematic, not isolated).** The deviations are smooth and clustered:
+   * 65-008 and 65-010: the printed nose is thicker for x ≤ 0.0125. This matches the published
+     LE radii (0.434 and 0.687 % c), which are larger than the mapped ones (0.410 and 0.627); the
+     PR report §4.5 and TM-4741 p. 5 state that the published radii were hand-faired.
+   * 66-series: the computed section is thicker at x = 0.65–0.70, just aft of the 66-series
+     minimum-pressure station.
+
+**Conclusion.** H-code is rejected. The deviations come from the method and the ψ/ε data, not
+from the code. H-fair is consistent with the evidence but not proven, because the 64–67 data are
+not checked against a primary listing (see Deviations). The pinning is acceptable:
+`test_published_table` requires exactly the recorded stations, with |Δ| within ±1×10⁻⁷, so a code
+change towards or away from the table fails. It pins |Δ|, not Δ, so a sign flip of exactly the
+same size would pass. That is negligible (Note).
+
+### B.5 Properties (A.5)
+
+| ID | Result | Measured |
+|---|---|---|
+| A5.1 TE closure | **pass**, except VD-01 | 6-series: closed. 4-digit-modified and 16-series: gap 2·0.002·t/0.2 to ≤ 1×10⁻¹⁵. 4-digit: 2·y_t(1). 6A: closed by the mapping, whereas R903 prints 0.021 % (documented, with a warning; A10.4). **Cambered 16-series: the TE points are (1 ± y_t(1), 0)**, e.g. x = 1.0012 and 0.9988 for t = 0.12, so the TE base lies along the chord (VD-01). |
+| A5.2 monotone x | **pass** for the 8 standard sections, **fail**: VD-01 (all 1331 cambered 16-series fuzz cases), VD-06 (36 of 2000 reflexed fuzz cases, e.g. 82137; 65A t 0.39, c_li 1.5 overshoots x = 1 by 1.66×10⁻⁴) | |
+| A5.3 self-intersection | **pass** | 0 crossings in 10 000 fuzzed sections, in the 6/6A extremes (t 0.39, c_li 1.5, a 0–1) and in VD-01's geometry |
+| A5.4 symmetry | **pass** | lower = −upper exactly (0.0) |
+| A5.5 scaling | **pass** | linear in t and in c_li to rtol 1×10⁻¹⁴ to 1×10⁻¹⁵ |
+| A5.6 6A continuity | **pass by source** | the step is in the listing and is forced by the constants (A2.5). It is not in the section warnings (VD-05, Note). |
+| A5.7 LE radius | **pass** | Richardson limit of y²/2x: within 1 % for 4-digit-modified (I 3, 6, 9) and for the mapped 6/6A radius (64-010, 63-018, 65-008, 64A010) |
+| A5.8 degenerate inputs | **fail** (VD-02, VD-03, VD-04) | 24 invalid inputs raise `ValueError` as documented. Not rejected: NaN/inf c_li (6/6A: NaN coordinates; 16-series rejects only by accident, when formatting the label), mean lines with opposite-sign c_li (NaN at LE/TE), reflexed TT outside (0, 0.4) |
+| A5.9 fuzzing | **fail** (VD-01, VD-02) | Seed 20261210, 2000 sets per family, counts pinned:<br>naca6: 1708 ok / 292 non-finite<br>naca6a: 2000 ok<br>naca16: 669 ok / 1331 non-monotone<br>naca4_modified: 1791 ok / 209 `ValueError`<br>naca5_reflexed: 1964 ok / 36 non-monotone<br>No exception types other than `ValueError`. |
+
+### B.6 Contracts (A.6)
+
+| ID | Result | Measured |
+|---|---|---|
+| A6.1 | **pass** | 3 schemas valid under Draft 2020-12; `$id`s resolve; the project → definition `$ref` is enforced |
+| A6.2 | **fail** (VD-02, VD-04, VD-08, VD-09) | 21 schema-valid boundary points generate finite sections. Mismatches: `le_index` in (8, 9); `x_max` not exactly in {0.2, …, 0.6} without `d1` (e.g. 0.35); B-spline `degree ≥ len(control)`; `naca4_modified_section` cannot take `a0` or `d1`. Random schema-valid draws (300 per family): naca4_modified 162 `ValueError` (149 x_max, 13 le_index), bspline 173 `ValueError`, naca6 60 non-finite (all opposite-sign lines), and the other 5 families 300 ok |
+| A6.3 | **pass** | Round-trip is exact. The canonical hash is invariant under key shuffling and four indent styles, changes when any value changes, and differs for all 12 fixture airfoils |
+| A6.4 | **pass** | An unknown key is rejected in 75 of 77 project objects and 10 of 11 polar objects. The 3 that accept it are the documented free-form objects `studies.polar1.settings`, `params.normalisation` and the polar `provenance.settings`. Invalid ids are rejected |
+| A6.5 | **fail** (VD-03) | The schemas accept NaN or ±Infinity in 284 of 342 numeric substitutions (project) and 169 of 177 (polar). Python's `json` writes and reads NaN by default |
+| A6.6 | **pass** | `alpha` is documented in rad, and fixture \|α\| ≤ π/2. The flap delta (0.0873 rad) and `te_angle` (0.1) are plausible in rad. `te_angle` relies on the schema-wide "radians" statement and has no field-level unit (Note) |
+| A6.7 | **pass** | No write calls in `python/aeroforge/airfoil`. A subprocess that builds 6, 6A, 4-digit-modified, 16-series and reflexed sections in an empty directory leaves it empty, and `git status` is unchanged. After the full gate, `git status --porcelain` is unchanged (B.9). |
+
+### B.7 Licence and data hygiene (A.7)
+
+| ID | Result | Evidence |
+|---|---|---|
+| A7.1 | **pass** | The 9 PR commits (`origin/main..origin/feat/airfoil-families`) touch 40 paths. No path has a pdf, zip, f90, f, for, dat, exe, so, dylib, dll, image or archive extension, and no blob is binary (`git diff-tree --numstat`, every commit). `git log --all` has no such path and no UIUC file. Nothing was added and later deleted, because the paths touched equal the 40 files changed. |
+| A7.2 | **pass** | 88 866 inserted lines. `naca456_oracle.json` is 78 364 of them (88 %): program output with a `provenance` block (archive URL and SHA-256, build script, compiler, run command), and no Fortran source (0 hits for subroutine, implicit none, program, contains). The six other airfoil fixtures each carry a source key, NTRS id and PDF SHA-256, or `generated_by`. The two TM X-3069 text fixtures carry the same in a header line. |
+| A7.3 | **pass (licence), VD-10 (wording)** | `_naca6_data.py` documents that its 201-point ψ/ε arrays were machine-extracted from naca456 `epspsi.f90` (PDAS states public domain; NASA data). The licence is fine. D-031, however, says naca456 is "used only as an independent test oracle", and the PR report §3 calls it "an independent implementation". naca456 is also the carrier of the data the code uses, so the §3 agreement shows a shared algorithm *and* shared data. |
+
+### B.8 Docs vs evidence (A.8)
+
+Reproduced as stated:
+
+* The switch at 0.874411 and the 5.908×10⁻⁴ step.
+* The ln and a = 1 errata (the printed-form misses of 6.48×10⁻³ and 0.0691).
+* R537 vs TM-4741 k₂/k₁.
+* The a = 1.0 table equals the rounded formula, including 5.515.
+* The 4-digit-modified conditions.
+* All 36 + 63 pinned stations, checked at the 19 stations of the 5 re-read tables.
+* 64-010 k = 0.475177.
+* PARSEC per-surface only.
+
+No unsupported accuracy claim was found. The naca456 numbers (≤ 7.2×10⁻⁷ thickness,
+≤ 5.2×10⁻⁹ mean lines) were not re-run. They rest on the PR's recorded oracle output and on its
+`oracle`-marked rebuild test, and the verifier's own oracle agrees with the code to ≤ 1.07×10⁻⁶.
+
+Inaccuracies and omissions:
+
+* VD-07: the `mean_line_6a_modified` docstring.
+* VD-10: the D-031 and report §3 wording.
+* The module doc §8 does not list VD-01, VD-02 or VD-09.
+
+### B.9 Source observations (not code defects)
+
+| ID | Observation |
+|---|---|
+| S-1 (A10.1) | Against R903 Fig. 3 (6A mean line, c_li = 1), the code misses the ½-unit tolerance at 5 y and 8 slope stations. Every miss is below 1 unit: max 1.0×10⁻⁵ (y) and 1.25×10⁻⁵ (slope). Cause, tested: Fig. 3 equals round(0.97948 × the *printed* R824 a = 0.8 table) more often than it equals the rounded exact line. It does so at 4 of the 5 y misses and 22 of 23 curved y stations; counts (4, 0, 22, 18, 23) are in `DOUBLE_ROUNDING_COUNTS`. |
+| S-2 (A10.2) | The a-series constants pass: a = 0.4 gives 3.4592° and −0.12143; a = 0.5 gives 3.0396° and −0.13889; a = 1 gives 0 and −0.25. The 6A line gives c_l 1.00039, α_i 1.3170° and c_m −0.20811, against R903's printed 1.40° and \|0.219\| (fail). R903's own Fig. 3 slopes integrate to the code's values within 0.002° and 0.001, so the printed constants disagree with the printed table. |
+| S-3 (A10.3) | Reflexed lines with R537's printed k₁: c_m,c/4 = −0.00134, +0.00112, +0.00007, +0.00011 for 221, 231, 241, 251 (pass, 2×10⁻³). c_l,i = 0.30499, 0.30189, 0.30058, 0.30143: 3 of 4 miss 0.3 ± 1×10⁻³. Calibration: R537 Table I's simple lines 230/240/250 give 0.3 within 1×10⁻⁴ with the same integrator, but 210 gives 0.30840 and 220 gives 0.30188. So R537's k₁ for forward-camber lines are approximate. The code uses the printed k₁ verbatim, which is correct for reproducing the published geometry. |
+| S-4 (A10.4) | 6A TE: the code is closed; R903 is open, 0.021 % c with straight sides from 80 %. This is documented, with a warning that cites TM-4741 p. 11. |
+
+### B.10 Defects
+
+Severities follow A.9 as fixed before testing.
+
+| ID | Severity | Defect | Reproducer (strict xfail) |
+|---|---|---|---|
+| VD-01 | **Major** | Cambered 16-series: the a = 1 slope is −∞ at x = 1 and the TE is open, so normal combination puts the TE points at (1 ± y_t(1), 0). That is 1.2×10⁻³ c along the chord for t = 0.12, and the lower-surface x reverses, against design §2.5. This affects every cambered 16-series section (1331 of 2000 fuzz cases). There is no warning. The TM X-3284 listing behaves the same way (label 330, Z1 = −1e10), so this is faithful to the source but unusable for panel solvers. | `test_A5_1_A5_2_cambered_sixteen_series_te_is_well_formed` |
+| VD-02 | **Major** | `naca6_section` with mean lines of opposite-sign c_li, e.g. [(0.5, 0.4), (1.0, −0.1)], sums +∞ and −∞ end slopes. The result is NaN LE coordinates, and NaN TE coordinates for two a = 1 lines, with only a NumPy RuntimeWarning. The input is schema-valid: 60 of 300 random naca6 documents. The correct limit is ±∞ with the sign of Σ c_li/(a+1). | `test_A5_8_multiple_mean_lines_of_opposite_sign_are_finite`, `test_A6_2_*[naca6…]` |
+| VD-03 | **Major** | Non-finite numbers are accepted: the schemas take NaN or ±Infinity (284/342 and 169/177 substitutions), and `naca6_section` and `naca6a_section` take NaN or inf c_li and return NaN/inf coordinates. Every other generator parameter is range-checked. | `test_A6_5_nonfinite_numbers_rejected`, `test_A5_8_non_finite_design_lift_rejected` |
+| VD-09 | **Major** | 4-digit-modified with an explicit `d1`, which the schema allows with any x_max in (0, 1), silently returns negative half-thickness. Minimum y_t at t = 0.12, I = 6: −0.0162 at (x_max 0.65, d1 0.2), −0.0217 at (0.7, 0.465), −0.0415 at (0.75, 0.7) and −0.0795 at (0.8, 1.0). | `test_A6_2_four_digit_modified_explicit_d1_never_negative` |
+| VD-04 | Minor | Reflexed 5-digit TT is not range-checked by the code or the schema: "92199" generates t/c = 0.99 and "02100" generates t/c = 0, with no error. The geometry is finite. | `test_A5_8_reflexed_thickness_range_checked`, `test_A6_2_reflexed_thickness_outside_family_range_rejected` |
+| VD-08 | Minor | The schema does not match the generators, and the code rejects the extra values loudly (`ValueError`). The schema allows `le_index` in (8, 9), `x_max` not in the d₁ table without `d1` (149 of 300 random draws), and B-spline `degree ≥ len(control)` (173 of 300). Also, `a0`/`d1` cannot be passed to `naca4_modified_section`. | `test_A6_2_schema_valid_params_that_the_code_rejects` (6 cases) |
+| VD-07 | Minor | The `mean_line_6a_modified` docstring says that a point-by-point application of the listing would return to the curve aft of 0.95, and justifies "to the TE" from TM-4741 and R903. The listing itself latches (`IF6XA`, A3150–A3170), so it also keeps the line to the TE. The behaviour is right; the stated reason is incomplete. | report only |
+| VD-10 | Minor | D-031 ("used only as an independent test oracle") and PR report §3 ("independent implementation") overstate independence. The ψ/ε arrays were extracted from naca456 `epspsi.f90`, and only the 63/63A arrays are checked against a primary NASA listing. | report only |
+| VD-05 | Note | The 6A step of 5.908×10⁻⁴·c_li is forced by the published constants and is in the listing. It is documented in module doc §8.4, but not in the section's `warnings`. | `test_A2_5_*` (pass) |
+| VD-06 | Note | Extreme parameters give non-monotone surfaces with no warning: 36 of 2000 reflexed fuzz cases (e.g. 82137), and 65A t 0.39 c_li 1.5 overshoots x = 1 by 1.66×10⁻⁴. There is no self-intersection. TM-4741 p. 9 acknowledges such profiles, and design §2.5 geometry checks do not exist yet. | `test_A5_3_*` (pass, pinned) |
+
+No Critical defects. No licence violation.
+
+### B.11 Status and merge recommendation
+
+**Status recommendation.**
+
+* **T22-01 (NACA 6/6A): verified, with VD-02, VD-03 and VD-05 open.** The thickness forms, the
+  a-series and 6A mean lines, the errata and the switch rule are independently confirmed. The
+  pinned table exceedances are confirmed to come from the method and data.
+* **T22-03 (families): verified, with VD-01, VD-04, VD-06 and VD-09 open.** The 4-digit-modified,
+  reflexed, CST, PARSEC and B-spline generators are confirmed.
+* **T22-02 (contracts, drafts): accepted as drafts, with VD-03 and VD-08 assigned to T22-11.**
+  The pydantic model must reject non-finite numbers and encode the generator constraints.
+
+**Merge recommendation for #35: merge after fixing VD-01, VD-02, VD-03 and VD-09.** Each fix is
+local input validation or limit handling:
+
+* VD-01: handle the infinite TE slope, or warn and restrict.
+* VD-02: sum the end-point slope limits by sign.
+* VD-03: `math.isfinite` checks in the generators, and `allow_nan=False` / a finite-number rule at
+  the contract boundary.
+* VD-09: reject or warn when y_t < 0.
+
+The core geometry needs no change. The Minor items can be follow-up issues. When a defect is
+fixed, its strict xfail in `tests/verify_airfoil_families_*.py` turns into an XPASS failure, and
+the marker must then be removed in the same change. Merging as-is is acceptable only if the owner
+accepts the four Majors as known limitations and adds them to module doc §8.
+
+### B.12 Gate
+
+`bash scripts/check.sh` (full) at commit `1c1b541` plus this report: **all checks passed** (exit 0).
+
+* Steps: cargo fmt, clippy, test, uv sync, ruff, pytest, cargo deny, licences, notices and
+  pip-audit.
+* pytest: 462 passed, 1 skipped, 22 xfailed. The skip is the PR's live naca456 test, skipped
+  because the binary is not built; the verifier did not build naca456.
+* SciPy emits one `IntegrationWarning` ("roundoff error is detected"). It comes from the Glauert
+  integrals of log-singular slopes at `QUAD` `epsabs` 1×10⁻¹⁴. Those integrals are cross-checked
+  in two ways:
+  * the a-series constants (S-2) agree with R824;
+  * the integrator calibration on R537's simple lines 230/240/250 gives 0.3 within 1×10⁻⁴.
+* `git status --porcelain` was identical before and after the gate (A6.7).
