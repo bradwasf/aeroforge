@@ -395,3 +395,71 @@ Observations (not defects, no test):
   `web/.cache/ms-playwright`. Nothing was installed globally and no global config was changed.
 - No implementation file changed: `git diff 7dedf16 -- python web/src web/csp.ts
   web/vite.config.ts web/index.html` is empty.
+
+## 7. Implementer resolution of the combined re-check (RW1–RW6)
+
+- Implementer, not the verifier. Branch `feat/web` (PR #28), worktree `.worktrees/fix-web`, after
+  merging `verify/web-recheck` at `5bf15f4`. 2026-12-10, macOS arm64, this worktree's own `.venv`
+  and `node_modules` (the `.venv/bin/pytest` shebang points into this worktree).
+- New regression tests: `tests/test_server_web_recheck_fixes.py` (43 tests).
+
+### 7.1 Per item
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW1 | `LaunchCodes` (`security.py`) keeps `nonce → (expiry, monotonic time of use)` and a floor. A used nonce is retired only when it is dead on **both** clocks: its wall-clock expiry has passed **and** `ttl_s + 5` s have passed on `time.monotonic()` since its use. A retired code's expiry raises the floor, and every code with `expiry ≤ floor` is refused. Invariant: a used code is in the set or under the floor, so it is refused whatever either clock does. The upper bound `expiry ≤ now + ttl + 5` is kept. Cost (documented in docs/api.md): after a wall-clock step back by `D > 300 s`, codes minted in the next `D − 300 s` are refused (fail closed). | `test_c6_used_code_stays_used_across_a_forward_then_backward_clock_jump`: strict xfail removed, **passes unchanged**. | `test_rw1_*` (9). These include the two cases a weaker fix gets wrong: a monotonic-only purge followed by a 200 s step back, and a both-clocks purge with no floor followed by a later step back. A 2000-step random walk of both clocks found no nonce accepted twice. Mutation check: with the floor check removed, `test_rw1_retired_code_stays_refused_after_any_later_backward_step` and `test_rw1_documented_cost_of_a_large_backward_step` fail. The random walk alone did not catch that mutation. |
+| RW2 | `aeroforge-server` prints the launch link only when `sys.stdout.isatty()`. Otherwise it writes the link to `<state dir>/server/launch-url-<port>` and prints only that path plus `aeroforge ui --port P`. The file is written by `write_launch_link`, i.e. `write_token_file`: 0600, `O_CREAT \| O_EXCL \| O_NOFOLLOW` after unlinking what was there, in the 0700 directory. It is removed at shutdown with the token file. Residual risks updated in docs/modules/web.md and SECURITY.md (other OS users and logs; a recorded terminal session). | `test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential`: strict xfail removed. It does **not** pass literally unchanged; see §7.2. | `test_rw2_launch_link_file_is_owner_only_and_replaces_a_planted_symlink`; live `test_rw2_live_log_holds_no_code_and_file_link_works_once` (stdout to a file: no `#launch=` in the log, the file is 0600, its code works once, and the file is gone after shutdown); live `test_rw2_live_terminal_gets_the_link_and_no_file_is_written` (stdout on a pty: the link is printed and no file is written). |
+| RW3 | Mitigated in code for the default path. Without `--ui-dir` **and** without `--ui-origin`, `aeroforge-server` serves the source checkout's built UI (`<repo>/web/dist`, `cli.default_ui_dir`) same-origin. On POSIX that UI is used only if the directory and `index.html` are owned by the user and not group- or world-writable. The launch link then targets the API's own port. The new `--no-serve-ui` (excludes `--ui-dir`), or `--ui-origin` without `--ui-dir`, selects dev mode. In dev mode the server prints that the link targets a separate UI server. The remaining dev-mode squatting risk is documented precisely: who can squat, the `--strictPort` sign, and why the API cannot detect it. An installed wheel has no `web/dist`, so it starts in dev mode. | `test_c11_ui_port_squatting_is_a_documented_residual`: strict xfail removed, **passes unchanged**. | `test_rw3_*` (10): `default_ui_dir` with built, unbuilt, non-checkout and group- or world-writable trees, `choose_ui_dir` precedence, `--no-serve-ui` with `--ui-dir` → exit 2 before any state is written, and a live served launch origin. |
+| RW4 | `_UiFiles` catches StaticFiles' `HTTPException` (404 and 405; StaticFiles raises them in `get_response`, before any response starts). It answers through the same header wrapper, so error responses carry the CSP with `frame-ancestors 'none'`, nosniff, `no-referrer`, COOP and CORP. Error responses are `Cache-Control: no-cache`, no longer `public, max-age=3600`. | `test_c17_static_404s_carry_the_ui_headers` (×3): strict xfail removed, **pass unchanged**. | `test_rw4_*` (6): 404s, a 405 with the token, and unchanged 200 caching. |
+| RW5 | `validate_ui_origin` requires the port text after the last `:` to equal `str(port)`, so there are no leading zeros and no signs. | `test_c15_leading_zero_port_is_refused` (×2): strict xfail removed, **pass unchanged**. | `test_rw5_*` (11), including `[::1]:05173`, `:00443`, `:+5173`, and the accepted `:1`/`:65535`. |
+| RW6 | docs/api.md's CLI section says `aeroforge ui` mints the code **offline** from the token file. The docstring of `test_cli_ui_opens_an_owner_only_redirect_page` is corrected. | `test_rw6_docs_describe_how_aeroforge_ui_gets_its_code`: strict xfail removed, **passes unchanged**. | none |
+| (found while fixing RW3) | With a served UI, `LocalApiGuard._is_public` treated an absolute-form request target (`GET http://host/api/projects`, which uvicorn passes as `scope["path"]`) as a public static path. It then hit no route (404, no data), but it skipped the token check. Only origin-form paths (`/…`) are public now. The verifier's `test_live_r1_host_forms_at_the_socket` caught this once the default server served the UI. | covered by `verify_service_recheck_http.py` R1 (pinned to dev mode, see §7.2) | `test_served_ui_absolute_form_targets_need_the_token` (×4) |
+
+### 7.2 Verifier tests I changed, and why
+
+The RW2 fix asked for (no live code in a non-terminal stdout) removes the premise of several
+verifier tests that read the code from the redirected log. RW3's default served UI removes the
+premise of tests that assume a no-argument server has a separate UI. Every change is marked
+`RW2 retarget` or `RW3 retarget (implementer, …§7)` in the source. No assertion was dropped or
+loosened. **The verifier should re-check these changes.**
+
+- `verify_web_recheck_live.py`:
+  - **`Server.printed_code`**: now reads the code from `launch_link()`. That is the link in
+    the log if one is printed there, otherwise the file whose path the log names; the helper
+    asserts the file is 0600. New `log_code()`: the code in the log itself, or None.
+  - **RW2 test**: computes `redeemable` from `log_code()`, not `printed_code()`. The original
+    asserted that the log holds a code, which after the fix it does not, so the unchanged
+    test would still have failed, now for the wrong reason (a vacuous strict xfail).
+  - **`test_c10_fact_…`**: all original assertions kept. Added `log_code() is None`, and the
+    docstring notes that the forged-Origin redemption now needs the 0600 file.
+  - **`test_c11_fact_…`, `test_c17_launch_origin_…`**: the `…/#launch=` prefix is checked on
+    `launch_link()` instead of the raw log text. The "no warning / in use" checks on the log
+    are unchanged.
+- `verify_service_recheck_http.py`:
+  - **`Live`**: adds `--no-serve-ui`. R1/R2 assert dev-mode facts (the API's own origin is
+    403, everything is token-gated), which stop holding once a built `web/dist` is served by
+    default. The pin also makes those tests independent of whether the gate's build step has
+    already produced `web/dist`.
+  - **`test_live_r6_launch_link_is_one_time`**: reads the code from the `launch-url-<port>`
+    file. It now also asserts that the log has no `#launch=` and names that file. The
+    one-time assertions are unchanged.
+- `verify_web_recheck_bootstrap.py`: only the RW1, RW5 and RW6 strict-xfail markers are
+  removed.
+- Implementer-owned tests: `test_server_security.py` (`_start_server` pins `--no-serve-ui`; the
+  start-up link test reads the file and checks that the log holds no code; the RW6
+  docstring) and `web/e2e/security.spec.ts` B9 (the log holds neither the token nor `#launch=`;
+  the link file is 0600 and holds a 75-character code).
+
+### 7.3 Results
+
+- **Full gate** `bash scripts/check.sh` (full): **All checks passed** (exit 0). That covers cargo fmt, clippy and test; ruff; web typecheck, lint and unit tests (**22 files, 209 passed**); pytest **1206 passed, 0 xfailed** (§6.2 had 1154 passed + 9 xfailed; the 9 now pass, plus 43 new); cargo-deny; licences; notices; pip-audit; API types; npm licences; build. `web/dist` was already built (by the e2e run) when pytest ran, so the default-served-UI path was live for the unpinned verifier servers in `verify_web_recheck_live.py`, and they passed in that mode.
+- **Server and verifier files on their own** (`tests/test_server_*.py tests/verify_web_recheck_*.py tests/verify_service_*.py` plus the new file): 717 passed, before the gate.
+- **e2e** `npm run e2e` on 127.0.0.1:47750/47751: 28 tests, **26 passed, 1 failed, 1 skipped**, the same as §6.2. The failure is `workflow.spec.ts:57` (`[data-testid^="node-"]` not found; C22, no analyses plugin). The skip is B7 in `dev`, by design (it passes in `served`). B9 passes in both projects with the new assertions, and `verify_recheck_browser.spec.ts` RC1–RC5 pass. Both the `dev` project (Vite + API with `--ui-dir` and `--ui-origin`) and the `served` project ran.
+
+### 7.4 Process hygiene
+
+- I started: the e2e run on 127.0.0.1:47750/47751 (ports checked free first; Playwright
+  started and stopped its API and Vite), the live tests' servers (47660–47699, 47720–47739,
+  each stopped in a `finally`), and one throwaway uvicorn probe on 47725 (stopped). 47610 and
+  47611 were not used. Afterwards no listener of mine was left on those ports.
+- Nothing installed globally, no global config changed, no sudo.

@@ -43,7 +43,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 uv run pytest                              # Python tests (rebuilds extension if Rust changed)
 uv run pytest -m oracle                    # cross-checks against python-control / AeroSandbox
 cd web && npm ci && npm run dev            # UI on 127.0.0.1:47611 (needs API on 47610)
-uv run aeroforge-server                    # API on 127.0.0.1:47610
+uv run aeroforge-server                    # API on 127.0.0.1:47610 (serves web/dist if built;
+                                           #   --no-serve-ui for the Vite dev UI on 47611)
 ```
 
 ## Module status vocabulary (used in VALIDATION.md and PROGRESS.md)

@@ -6,13 +6,15 @@
 ```
 uv sync --extra server
 uv run aeroforge-server [--home DIR] [--port 47610] [--workers N] [--max-body-bytes N] [--state-dir DIR]
-                        [--ui-origin ORIGIN ...] [--ui-dir web/dist]
+                        [--ui-origin ORIGIN ...] [--ui-dir web/dist | --no-serve-ui]
 curl http://127.0.0.1:47610/api/health                                   # public
 curl -H "Authorization: Bearer $(cat "<state dir>/server/api-token-47610")" \
      http://127.0.0.1:47610/api/projects                                # everything else
 ```
 
-- At start-up the server prints a **launch URL** for the web IDE and the path of the **token file** (see [Authentication](#authentication)). The URL holds a single-use launch code that expires after 5 minutes. It never holds the token. Nothing the server prints or logs contains the token.
+- At start-up the server publishes a **launch URL** for the web IDE and prints the path of the **token file** (see [Authentication](#authentication)). The URL holds a single-use launch code that expires after 5 minutes. It never holds the token. Nothing the server prints or logs contains the token.
+  - When stdout is a **terminal**, the URL is printed.
+  - Otherwise (a log file, a pipe, a supervisor) the URL is **not printed**: a log gets the launcher's umask, often 0644, so other users could read a live code from it. The server writes the URL to the owner-only file `<state dir>/server/launch-url-<port>` (0600 in the 0700 state directory, created with `O_EXCL | O_NOFOLLOW` after removing whatever was there, deleted at shutdown) and prints only that path. `aeroforge ui` works in both cases.
 - **Port in use.** The server binds the port itself before anything else and exits with `aeroforge-server: 127.0.0.1:<port> is already in use by another listener` (exit code 1) only if another socket is really listening there. On macOS and Linux it sets `SO_REUSEADDR` (as uvicorn does), so connections left in `TIME_WAIT` by a previous server never block a restart; `SO_REUSEPORT` is never used, so two servers can never share the port. On **Windows** the socket uses `SO_EXCLUSIVEADDRUSE` instead (there `SO_REUSEADDR` would let another process take over the port); Windows may then refuse a restart until the previous server's connections have left `TIME_WAIT` (up to a few minutes). The Windows path is not tested yet.
 - The machine-readable contract is [`schemas/openapi.json`](../schemas/openapi.json), including the `apiToken` bearer security scheme. Regenerate it with `uv run python -m aeroforge.server.openapi`; a test fails if it is stale. The live server also serves `/openapi.json`. FastAPI's Swagger UI and ReDoc pages (`/docs`, `/redoc`) are **disabled**, because their defaults load unpinned JavaScript from a CDN, without SRI, onto the API origin, where a user would paste the token. To browse the API, open `schemas/openapi.json` in any OpenAPI viewer you trust, and call it with `curl` and the token file (above).
 - CORS allows only the web IDE origins, with the `Authorization` and `Content-Type` request headers and no credentials (cookies are never used). The UI origins default to `http://127.0.0.1:47611` and `http://localhost:47611`.
@@ -21,11 +23,13 @@ curl -H "Authorization: Bearer $(cat "<state dir>/server/api-token-47610")" \
   - the Origin check of HTTP requests and of the `/api/events` WebSocket;
   - the `Host` allow-list.
 
-  Each must be an exact loopback origin: `http(s)://`, host `127.0.0.1` (any `127.0.0.0/8` literal), `localhost` or `[::1]`, an explicit port, and nothing else. Wildcards, paths, userinfo and non-loopback hosts are refused at start-up (`aeroforge.server.security.validate_ui_origin`), because a UI origin's host joins the `Host` allow-list and a non-loopback name would reopen DNS rebinding.
+  Each must be an exact loopback origin: `http(s)://`, host `127.0.0.1` (any `127.0.0.0/8` literal), `localhost` or `[::1]`, an explicit port written the way browsers serialise it (decimal, no leading zero: `:05173` is refused), and nothing else. Wildcards, paths, userinfo and non-loopback hosts are refused at start-up (`aeroforge.server.security.validate_ui_origin`), because a UI origin's host joins the `Host` allow-list and a non-loopback name would reopen DNS rebinding.
 - **Served UI (`--ui-dir web/dist`).** The server serves the built web IDE from its own origin, `http://127.0.0.1:<port>` and `http://localhost:<port>`. Those origins become UI origins, and the first one becomes the launch origin.
-  - Static files are public (`GET`/`HEAD` outside `/api`, still Host-checked). They hold no secrets.
+  - **Default.** Without `--ui-dir` and without `--ui-origin`, the server serves the source checkout's built UI (`<repo>/web/dist`, after `cd web && npm run build`) this way, if it exists and, on POSIX, the directory and its `index.html` belong to the user and are not group- or world-writable (`aeroforge.server.cli.default_ui_dir`). The launch link then targets a port the server itself holds. An installed wheel has no `web/dist`, so it starts in dev mode.
+  - **Dev mode.** `--ui-origin` without `--ui-dir`, or `--no-serve-ui`, serves no UI: the launch link targets the first UI origin, a separate UI server such as Vite (see the residual risk in [web.md](modules/web.md#token-bootstrap)).
+  - Static files are public (`GET`/`HEAD` of an origin-form path outside `/api`, still Host-checked). They hold no secrets. An absolute-form request target (`GET http://host/…`) is never public.
   - Everything under `/api` keeps every check.
-  - Each file is sent with the headers below. `aeroforge.server.app.ui_csp` holds the CSP: the `web/csp.ts` build policy plus `frame-ancestors`, which a unit test keeps in step with that file.
+  - Each file, and each static error response (404 for a missing file or a refused path), is sent with the headers below. `aeroforge.server.app.ui_csp` holds the CSP: the `web/csp.ts` build policy plus `frame-ancestors`, which a unit test keeps in step with that file.
 
     ```
     Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
@@ -71,9 +75,10 @@ Both responses carry `Cache-Control: no-store`.
   - A code is `base64url(expiry ‖ nonce ‖ HMAC-SHA256(K, context ‖ expiry ‖ nonce))`, with `K = HMAC-SHA256(token, "aeroforge-launch-code-v1")` and a 128-bit random nonce. It is 75 characters long.
   - Only a holder of the token can mint one, and a code does not reveal the token.
   - The server accepts each nonce **once**, and only while `now < expiry ≤ now + 300 s + 5 s`. A code expires after **300 s**, and a code minted for a longer life is refused.
+  - *Once* holds across wall-clock steps. A used nonce is forgotten only when it is dead on **both** clocks: its wall-clock expiry has passed and 305 s have passed on the monotonic clock since its use. It is then put under a floor: every code whose expiry is at or below the floor is refused. A forward jump alone forgets nothing, and a later backward step cannot revive a forgotten code. Cost: if the wall clock is stepped back by `D > 300 s`, codes minted in the next `D − 300 s` are refused (run `aeroforge ui` again later, or restart the server).
   - A refused exchange (foreign Origin, no Origin) does not use up the code.
-- **Who mints them.** The server mints one at start-up and prints its URL. `aeroforge ui` mints one per call, **offline** from the token file, with no network client. It writes the redirect page from the launch origin the server records in `<state dir>/server/ui-origin-<port>` (owner-only, validated, removed at shutdown).
-- **The launch origin.** It is the served UI (`--ui-dir`) if there is one, else the first UI origin.
+- **Who mints them.** The server mints one at start-up and publishes its URL (printed to a terminal, otherwise written to the owner-only `launch-url-<port>` file, see above). `aeroforge ui` mints one per call, **offline** from the token file, with no network client. It writes the redirect page from the launch origin the server records in `<state dir>/server/ui-origin-<port>` (owner-only, validated, removed at shutdown).
+- **The launch origin.** It is the served UI (`--ui-dir`, or the default `web/dist`) if there is one, else the first UI origin.
 
 The UI (`web/src/api/auth.ts`):
 1. **At start-up, before any API call**, it reads `location.hash`, and on `hashchange` when a launch link is opened in a tab that is already loaded. It removes the fragment from the address bar and the history entry with `history.replaceState(null, "", location.pathname + location.search)`, before any request leaves the page. A legacy `#token=` fragment is stripped and ignored.
@@ -196,6 +201,6 @@ The server needs a WebSocket implementation: the `server` extra includes `websoc
 - `estimate`, and `run [--override-budget]` (Ctrl-C cancels the run);
 - `report`;
 - `settings [--max-workers N] [--memory-budget 8GiB|none]`;
-- `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, asks the server for a new launch code and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown.
+- `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown.
 
 It exits with 0 on success, 1 for a failed or incomplete run, and 2 for a service error or a usage error (for example a malformed `--memory-budget`).
