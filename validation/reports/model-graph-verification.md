@@ -933,3 +933,13 @@ All three are version bumps only. The comment in
 `verify_recheck2_keys.py::test_foreign_model_instances_are_validated_as_the_engine_model_type`
 ("models still re-validate through their own class") is now out of date. I left the
 verifier's test unchanged; its assertions pass.
+
+**Gate (O-R4-d).** `bash scripts/check.sh` (full, this branch, at `cfc6dd6`) passed. Copied
+from its output:
+* cargo fmt, clippy and test ok;
+* ruff "All checks passed!";
+* pytest "647 passed, 1 xfailed in 51.34s";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
