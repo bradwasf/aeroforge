@@ -876,3 +876,129 @@ anything on it:
 | X6 | Per-request ancestor checks | Each ancestor is re-checked with its start-up rule. An ancestor or file that becomes writable by a principal outside the set gets 403; expect PASS. |
 | X7 | Influencing `code_writers` | `PYTHONPATH`, a `.pth` file or the start directory (`python -m` puts it first on `sys.path`) can place a fake `aeroforge` where an attacker can write, which widens the set. Anyone who can do that already runs code in the server, so no new attacker is admitted. Expect no defect. The set covers only `aeroforge`'s own location, not the interpreter or the dependencies, which is narrower and therefore safe. RW9 (ACLs) applies to the code side too: an ACL that lets others write the code is not counted. |
 | X8 | e2e, gate | Same as at 8fd881f (26/1/1). The gate passes apart from my strict xfails. |
+
+### 10.2 Results
+
+Tests: `tests/verify_web_r4_unit.py` (58), `verify_web_r4_live.py` (7, live on 47800–47819),
+`verify_web_r4_store.py` (6, child processes), and `verify_web_r4_codewriters.py` (16, c6160f8
+only). Strict xfails name their defect. With `--runxfail`, each fails on its stated assertion;
+I checked the RW9 messages explicitly, and fixed one RW9 test whose precondition was wrong
+before committing.
+
+| State | My suites | Full pytest | e2e (`npm run e2e`, API 47818, UI 47819, both checked free) |
+|---|---|---|---|
+| 8fd881f (+ my tests, `66bced6`) | unit 55 passed, 3 xfailed (RW9); live 7 passed; store 4 passed, 2 xfailed (RW10, RW11) | **1495 passed, 5 xfailed**, exit 0 (1429 + 66 new) | **26 passed, 1 failed, 1 skipped**: `workflow.spec.ts` (C22, no analyses plugin; as in §6.2–§9.3); B7 `dev` skipped by design; B7/B9 `served` and RC1–RC5 pass |
+| c6160f8 merged (`9fa7e01`, + `3d707f4`) | unit 55 passed, 3 xfailed; live 7 passed; store 4 passed, 2 xfailed; codewriters 16 passed | **1517 passed, 5 xfailed** in the full gate, exit 0 (§10.6) | **26 passed, 1 failed, 1 skipped**: identical to 8fd881f |
+
+e2e caveat: its `served` project passes `--ui-origin` for the Vite port, so it never runs the
+new default (served UI, no `--ui-origin`, own origin only). `verify_web_r4_live.py` covers that
+default live: C10, C4 and C13 in served mode, the RW7 chain, and the desktop argv.
+
+**Mutation checks** (each applied alone to the implementation, then `git checkout`; afterwards
+`git diff --quiet -- python` was clean):
+
+| Mutation | At | Tests that fail |
+|---|---|---|
+| no per-request `PinnedUiDir.check` | 8fd881f | 5 (inverted `test_f9_fact_…` and 4 of mine) |
+| `aeroforge ui` falls back to 47611 again | 8fd881f | C14 ×7; my E2 tests (13); the live RW7 chain |
+| `_unlink_if` ignores stamp and content | 8fd881f | 9 of my E1 tests |
+| no per-request symlink check | 8fd881f | 4 of my E5 tests |
+| served mode keeps the dev origins (`ui_origins = args.ui_origin`) | 8fd881f | 4 of 7 live tests (served C10 ×2, C13, RW7 chain) |
+| sticky bit never protects | c6160f8 | 3 codewriters tests |
+| ancestors not re-checked per request | c6160f8 | 1 (X6) |
+| `_code_dir()` not resolved | c6160f8 | 1 (X2) |
+
+### 10.3 Pass/fail against the expectations
+
+| # | Verdict | Evidence |
+|---|---|---|
+| E1 RW7 (a) cleanup | **PASS**, as expected | These are all spared: a replacement with identical content on a new inode, a rewrite in place with the same length, a symlink replacement, and a rewrite with the mtime restored. The documented `lstat`→`unlink` race, played deterministically, loses B's origin file. Its only effect is that `aeroforge ui` exits 2 with no page (no code goes to a guessed origin). Redirect page, 7 cases: removed only for a code MAC'd under this server's token (an expired one of ours too); kept for another token, junk, truncated, other-then-own, or empty; a symlinked page is neither followed nor removed. I found no same-user abuse beyond availability: a same-user process can read the token file anyway. **O1** (below) widens the window slightly for the unstamped link file. |
+| E2 RW7 (b) `aeroforge ui` | **PASS**, as expected | Exit 2, no page and no browser for every case: empty, newline, garbage, non-loopback, no port, `:0`, path, two lines, non-UTF-8, `javascript:`, userinfo, 16 MiB oversize junk, and a directory at the path. Live: with the origin file removed from a running served server, exit 2 with the message, and a code minted from its token is refused with `Origin: …47611` (403). **O2:** a symlink to a valid origin is followed, and a FIFO blocks the command (same user only). |
+| E3 RW7 (c) served origins | **PASS** | Production `create_app` calls: `server/cli.py` only (passes `[]` when serving without `--ui-origin`) and `openapi.py` (`create_app(svc)`, no `ui_dir`). The MCP package never imports `aeroforge.server`. The desktop sidecar (feat/desktop `service.rs`) passes `--ui-dir` plus `--ui-origin http://127.0.0.1:<port>`, its own origin. The library default with `ui_dir` still contains 47611 (recorded test; code only, documented in the docstring). Live: in the served default, 47611 and localhost:47611 get 401/403 on exchange, 403 on the API and on the WebSocket, and no CORS grant. |
+| E4 RW7 (d) shutdown | **PASS for the bound; two findings as expected** | Live: with the §8 hold the server exits **10.23 s** after SIGTERM and removes its files. Killed mid-write of `report.html`: the earlier files are complete, `report.html` is missing (never truncated), and an orphan `.tmp` is left. Killed after `evidence.json`: the report is listed, but its HTML and Markdown return 404 (**O4**). Exit (the main thread returns) while the job thread sits between `append_line` and the `log.head` update: `verify_log` → "log.head does not match the last log line", and after a fresh process logs one more event → "line 5: broken hash chain", for good (**RW10**). The abandoned job is not left "running": after a restart `get_run` → NotFoundError and `list_runs` → `[]`, as docs/modules/service.md documents. SECURITY.md still says jobs "are not affected" (**RW11**). |
+| E5 RW8 tree rules | **PASS except (v) → RW9** | (i) check→open is not atomic (no `O_NOFOLLOW`, no `openat`): shown by a swap inside the check hook. Documented residual; only the user and root can do it, or others where RW9 applies. (ii) Hardlinks: judged per inode. A link to a safe file outside is served; a link to a 0666 file is refused at start-up (default) and gets 403 (explicit). `st_nlink` is not needed. (iii) Case variants (APFS, case-insensitive) of a symlink → 404; of an unsafe file → 403. (iv) NFC and NFD names → 404/403, never 200. (iv) 12 `..` and `//` shapes via raw ASGI scopes → 404 and never the outside file. (An HTTP client rewrites `//lnk` to `/`; that artefact misled my first run.) (v) **RW9:** an ACL `everyone allow write,append` on `app.js` (mode still 0644) passes the start-up walk and is served (200). An ACL added after start-up is served too, and so is a file that inherits an ACL in a rebuild. ACLs on directories that only add or delete entries are caught by the owner check and the pin. (vi) Sticky world-writable ancestors are allowed above the tree only; refused inside the checkout and on the served directory. (vii) An explicit tree with symlinks (to a file or directory, inside or outside) → 404 for every path shape, and a symlinked `index.html` fails closed (404). That is consistent with the default's start-up refusal. (viii) Owner seam: referenced only in `uitree.py`; no environment variable, CLI option or configuration reaches it. Re-checked after c6160f8 (`_meta`, `code_dir`). Bind mounts and `mount` (reasoning, no sudo): macOS lets a non-root user mount only on a directory they own, so another user cannot cover the user's tree. A same-user mount over `dist` or an ancestor changes `st_dev`/`st_ino` → 503. Linux unprivileged mounts live in the attacker's own namespace and are not seen by the server. |
+| E6 Desktop | **Hazards confirmed; MH-1 to MH-3 known** | At 8fd881f, `/Applications` (root:admin 0775) fails the ancestor rule (MH-1, found by the desktop verifier; not re-derived). c6160f8 admits it when the code is in the same bundle: 3 implementer tests, plus my X3/X7 reasoning. The live test of the desktop argv passes: it serves, accepts its own origin only, writes a 0600 link file, and SIGTERM cleans up. **O3:** the shell's SIGKILL grace (10 s) equals the server's own; with a held request the server needs 10.23 s, so the SIGKILL lands first and the cleanup is skipped (stale files; the shell removes the token file before the next spawn). |
+| E7 §9.2 retargets | **All legitimate** | See §10.4. |
+| E8 e2e | **PASS** (26/1/1, unchanged) at both 8fd881f and c6160f8 | §10.2 |
+| X1 | As expected | 3 verifier-owned tests retargeted to `_meta` and `tree_writers` (marked `c6160f8 retarget (verifier, §10)`). RW9 is still open at c6160f8: `writers()` reads only mode bits. |
+| X2 symlinked code dir | **PASS** | `_code_dir()` resolves. The writers of a symlink's directory are not counted, which is narrower and safe. Mutation "not resolved" → 1 failure. **O5:** `code_writers(code_dir)` does not resolve an explicit `code_dir`. On Linux (symlink mode 0777) a symlinked `code_dir` given to `dry_run_ui_dir` adds "everyone", and the dry run passes anything (shown with `_meta`). It affects the dry run only. |
+| X3 writable parent of the code | **PASS (sound)** | The group of a 0775 parent joins `code_writers` and a UI it can write is accepted. The test shows that the same group can rename the code away. Without that group write, the UI is refused. |
+| X4 sticky cancels group | **Sound** | In a sticky ancestor only the entry's owner, the directory's owner (already a writer) and root can rename or remove. Group members can only add names, and a case variant gets EEXIST on APFS. 1775 passes, 0775 is refused; sticky inside the tree is refused (start-up walk) or gets 403 per request. In `code_writers` the sticky bit only removes principals, so it is conservative. Note: group members of a sticky *package* directory could still add files (such as a missing `__pycache__`), so they could arguably modify the code. Leaving them out makes the set narrower, so it is still safe. |
+| X5 `dry_run_ui_dir` | **PASS (read-only); 2 Info** | Modes and mtimes are unchanged after dry runs on existing and missing paths. **O6:** a missing path below a symlinked ancestor (macOS `/tmp`, `/var`) is reported as "is a symlink", although `pin_ui_dir` passes (a false positive). **O7:** an existing tree is not walked, so a world-writable file inside gives `[]`, while the server answers that file with 403. The dry run under-reports and never causes an unsafe file to be served. |
+| X6 per-request ancestors | **PASS** | An ancestor at 0775 (a gid outside the set) → 403; at 1775 → 200; at 0757 → 403; restored → 200. Writer sets are frozen at start-up: loosening the code directory later does not widen the UI rule. |
+| X7 influencing `code_writers` | **No defect** | `PYTHONPATH` pointing at a copy of the package in a world-writable directory → "everyone" ∈ `code_writers`. That same "everyone" can rewrite the module being run, so no new attacker is admitted. `-I` ignores `PYTHONPATH`, and the desktop runs `python -I -B` and removes `PYTHONPATH`/`PYTHONHOME`. In production the rule uses the imported package (`tree_writers == code_writers(pkg) ∪ {user, root}`). Not counted: the interpreter, the dependencies, and ACLs on the code (RW9). Each of these makes the set narrower, never wider. |
+| X8 / E9 gate | §10.6 | |
+
+### 10.4 Review of the §9.2 test changes (`git diff 4f667cd 8fd881f -- tests/`)
+
+| Change | Verdict |
+|---|---|
+| Five strict-xfail markers removed (`test_f8_rw7_…` ×2, `test_f9_rw8_…` ×3) | Legitimate: the bodies are unchanged and they pass. |
+| `test_f9_fact_a_writable_parent_lets_dist_be_swapped_after_the_check`, inverted | **Legitimate and stronger.** It keeps the same steps and now asserts that the 0777 `web/` is refused and that the swap gets 503, not the planted UI. Mutation (no per-request check) → it fails. |
+| C14 ×7 (`tampered_origin_file_is_ignored_and_ui_falls_back`) → exit 2, no page, no browser | Legitimate: the property "a tampered origin is never used" holds more strongly, and it is mutation-sensitive (the restored fallback → 7 failures). The test name is now stale ("falls back"); cosmetic. |
+| C14 symlink test writes a valid origin file first | Legitimate: needed to reach the symlink logic; the symlink assertions are unchanged. |
+| C16 `hits == [cli.py]` → `set(hits) <= {cli.py}` | Legitimate, **not vacuous**: the scan covers `cli.py`, `mcp/server.py` and `service/tools.py` (all non-server modules), and the regex still matches the removed `ALLOWED_ORIGINS` import (`test_e7_c16_scan_is_not_vacuous`). |
+| `server` fixture → `--no-serve-ui` (C10 ×3, C4, C13) | Justified for the 47611 dev flow, but served-mode coverage was lost. **Restored** in `verify_web_r4_live.py` against the default served UI with no `--ui-origin` (own origin only; dev origins refused). Mutation (served keeps the dev origins) → 4 failures. |
+
+### 10.5 Defects (this round)
+
+No Critical, High or Medium defect is open in #28 at 8fd881f or at c6160f8.
+
+| ID | Sev. | At | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|---|
+| RW9 | **Low** | 8fd881f and c6160f8 | `python/aeroforge/server/uitree.py` (`_problem` at 8fd881f, `writers` at c6160f8) | On macOS the tree rule reads only `st_mode`. An extended ACL (`chmod +a "everyone allow write,append" app.js`, mode still 0644) lets every local user rewrite the script the page runs. The page receives the launch code, so that user can take the token. Start-up accepts it, the per-request check serves it (200), and an inheritable ACL on `dist` carries over to rebuilt files. It is the same class as RW8: it needs a mis-set permission, which is exactly what the check exists to catch. On Linux the ACL mask shows in the group bits, so it is caught. **Fix:** on macOS, refuse any entry that has an ACL with an `allow` entry granting write, append, add_file, add_subdirectory or delete_child to anyone other than the owner (read it via `acl_get_link_np` with ctypes, or `ls -led` at start-up only), or refuse any extended ACL on tree entries. | `verify_web_r4_unit.py::test_e5_rw9_an_acl_writable_script_is_refused_at_start_up`, `::test_e5_rw9_an_acl_added_after_start_up_gets_403`, `::test_e5_rw9_an_inherited_acl_is_refused` |
+| RW10 | **Low**, pre-existing (service store, not #28's diff) | both | `python/aeroforge/project/store.py:389-394` (`_log`); `service/runs.py` (daemon job threads) | A job writes its final event with `append_line(log.jsonl)` (which calls `fsync`) and then `atomic_write(log.head)`. If the process exits between the two (the main thread returns after shutdown while the job thread is in the window, a SIGKILL, or the desktop's SIGKILL after its grace), `log.head` lags one line behind. `verify_log` then reports tampering, and every later event chains from the stale head, so the chain stays broken for good. No production code calls `verify_log`/`events()` today, so nobody is told and the API keeps working. **Fix:** on open (or in `_log`), treat a head that is exactly one line behind, where that line's `prev` equals the head, as crash recovery and advance the head; or write the head before the line and accept a head one line ahead. | `verify_web_r4_store.py::test_e4_rw10_exit_during_a_job_leaves_a_verifiable_log` |
+| RW11 | Info (docs) | both | `SECURITY.md:39` | "analysis jobs are not requests and are not affected" suggests that jobs survive the shutdown. They are abandoned when the process exits right after it. api.md ("does not cut them short") is accurate only about the 10 s limit. **Fix:** say that in-flight jobs stop when the server exits and must be re-run, as service.md says. | `verify_web_r4_store.py::test_e4_rw11_security_md_does_not_claim_jobs_survive_shutdown` |
+
+Observations (recorded facts, no xfail):
+- **O1:** a server on a terminal has no stamp for `launch-url-<port>`. It removes that file if its token file was still its own when the cleanup started, so a same-user B that starts within that microsecond-to-millisecond window loses its link file (B's token and origin survive).
+- **O2:** `read_launch_origin` follows symlinks and reads without bound or `O_NONBLOCK`: a FIFO hangs `aeroforge ui`. Same user only.
+- **O3 (hazard for #36):** see E6. Recommend a shell grace above `SHUTDOWN_GRACE_S`, for example 15 s.
+- **O4:** a report is listed from `evidence.json` alone, so a job killed before `report.html` leaves a listed report whose HTML answers 404.
+- **O5, O6, O7:** `dry_run_ui_dir` limits (see X2 and X5).
+- **MH-1 to MH-3** (desktop verifier): known and in progress. MH-1 and MH-2 are addressed by c6160f8 and verified here (X2–X7). MH-3 (a umask-002 bundle) is still refused unless the code is equally group-writable. On Ubuntu (umask 002 by default) a source checkout's default `web/dist` is also refused and falls back to dev mode (availability only).
+
+### 10.6 Gate
+
+`bash scripts/check.sh` (full), with `web/dist` built, at `3d707f4` (c6160f8 merged plus all my
+tests; before §10.2–§10.8 were appended, and only this report changed after it). It ran in the
+foreground of my session to completion: **All checks passed, exit 0.** That covers cargo fmt,
+clippy and test; `uv sync`; ruff; web `npm ci`, typecheck, lint and unit tests (**22 files, 209
+passed**); pytest **1517 passed, 5 xfailed** (§9.7's 1435 + 82 new passing + the 5 strict
+xfails RW9 ×3, RW10, RW11); cargo-deny, Python licences, notices, pip-audit ("No known
+vulnerabilities found"), API types, npm licences and the web build. At 8fd881f the full pytest
+run (outside the gate) was 1495 passed, 5 xfailed (§10.2).
+
+### 10.7 Merge recommendation
+
+**Merge #31, then #28 back to back, right after #18, with c6160f8 included in #28.**
+- RW7 (a–d) and RW8 are **fixed and verified**: tests from §8 pass unchanged, and the
+  mutations are caught. No Critical, High or Medium defect is open.
+- At 8fd881f alone, #28 would break the packaged macOS app in `/Applications` (MH-1) once #36
+  lands. c6160f8 fixes that, and its rule is sound (X2–X7; the sticky deviation holds). Merge
+  c6160f8 as part of #28.
+- RW9 (macOS ACLs, Low): fix in a follow-up before a public macOS release. RW10 (store, Low,
+  pre-existing): a separate issue for the service. RW11: a one-line doc fix, which can land
+  with #28.
+- For #36 (do not merge from here): raise `service::stop`'s grace above 10 s (O3). Keep
+  `--ui-origin` set to the service's own origin, `-I -B`, and the explicit `--ui-dir`.
+- The order constraint from §6.6 stands: #31 without #28 leaves the IDE unable to sign in.
+
+### 10.8 Process hygiene
+
+- I started:
+  - `aeroforge-server` subprocesses on 47800–47819 (my live tests), each stopped by SIGTERM
+    or SIGKILL in a `finally`;
+  - one-off `aeroforge ui` and Python children (FIFO test killed after 5 s);
+  - Playwright's API and Vite on 47818/47819 (twice; free before each run);
+  - the gate's own suites in their own ranges.
+- 47610 and 47611 were never bound. After each run, `lsof -iTCP:47800-47819 -sTCP:LISTEN` and
+  `pgrep -f "vite|aeroforge.server"` were empty.
+- Environment: fresh `uv sync --locked --all-extras --all-groups`, `npm ci` and `npm run build`
+  in this worktree. Nothing copied. No sudo, no global install or config. Nothing was written
+  outside this worktree, my scratch directory and pytest's `tmp_path`. `/Applications` was not
+  touched.
+- The implementation was not changed. Mutations were applied one at a time and reverted with
+  `git checkout`; `git diff --quiet -- python` was clean afterwards. c6160f8 was merged as
+  instructed. Changed: this report, four new `tests/verify_web_r4_*.py`, and three of my own
+  tests retargeted to c6160f8's seam names (marked in the source).
