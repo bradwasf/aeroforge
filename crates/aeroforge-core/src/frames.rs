@@ -167,8 +167,16 @@ pub fn aero_angles(v_rel_body: &Vec3) -> Result<(f64, f64, f64)> {
             "non-finite relative velocity".into(),
         ));
     }
-    // Overflow-safe magnitude (an unscaled √(u²+v²+w²) is inf for components ≳ 1.3e154).
-    let vt = u.hypot(v).hypot(w);
+    // √(u²+v²+w²) is inf for components ≳ 1.3e154 (and loses accuracy below ~1e-154), so
+    // fall back to the overflow-safe hypot there. Ordinary magnitudes keep the plain norm:
+    // bit-identical to the original formula and more accurate than chained hypot (≤ 1.3 vs
+    // ≤ 2.0 ulp measured; validation/reports/core-verification.md, re-check of #24).
+    let s = v_rel_body.norm_squared();
+    let vt = if s.is_finite() && s >= f64::MIN_POSITIVE {
+        s.sqrt()
+    } else {
+        u.hypot(v).hypot(w)
+    };
     if !vt.is_finite() {
         return Err(CoreError::OutOfDomain(format!(
             "airspeed magnitude of [{u:e}, {v:e}, {w:e}] exceeds f64::MAX"

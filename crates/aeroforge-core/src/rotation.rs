@@ -155,13 +155,21 @@ pub fn quat_from_array(q: [f64; 4]) -> Result<Quat> {
 /// Normalise a scalar-first quaternion array in place; returns the norm before normalisation.
 ///
 /// Used after each integrator step as a projection back onto the unit sphere
-/// (conventions.md, "Attitude"). The norm is computed with `hypot`, so large finite inputs
-/// such as `[1e200, 0, 0, 0]` are accepted. Errors: `InvalidInput` if non-finite (including a
+/// (conventions.md, "Attitude"). If `Σq²` overflows (or underflows) the norm is recomputed
+/// with `hypot`, so large finite inputs such as `[1e200, 0, 0, 0]` are accepted. Errors: `InvalidInput` if non-finite (including a
 /// norm that exceeds f64::MAX) or norm < 1e-12.
 pub fn normalize_quat(q: &mut [f64; 4]) -> Result<f64> {
-    // hypot avoids intermediate overflow/underflow: the result is infinite only if the true
-    // norm exceeds f64::MAX (components near f64::MAX), which is then rejected below.
-    let n = q[0].hypot(q[1]).hypot(q[2].hypot(q[3]));
+    // Plain √(Σq²) whenever the sum of squares is a finite normal number (the common case:
+    // bit-identical to the original formula, measured ≤ 1.3 ulp vs a 60-digit oracle, whereas
+    // chained hypot drifts up to 3 ulp; validation/reports/core-verification.md, re-check of
+    // #24). Otherwise fall back to hypot, which avoids intermediate overflow/underflow: its
+    // result is infinite only if the true norm exceeds f64::MAX, which is rejected below.
+    let s = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    let n = if s.is_finite() && s >= f64::MIN_POSITIVE {
+        s.sqrt()
+    } else {
+        q[0].hypot(q[1]).hypot(q[2].hypot(q[3]))
+    };
     if !n.is_finite() || n < 1e-12 {
         return Err(CoreError::InvalidInput(format!(
             "quaternion cannot be normalised (norm = {n:e})"
