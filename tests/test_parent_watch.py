@@ -196,3 +196,173 @@ def test_without_the_flag_stdin_eof_is_ignored(tmp_path):
     finally:
         p.terminate()
         p.wait(20)
+
+
+# ---------------------------------------------------------------------------------------
+# DV-13: armed before the server exists; a parent gone during start-up
+# ---------------------------------------------------------------------------------------
+class _FakeServer:
+    should_exit = False
+    force_exit = False
+
+
+def test_a_parent_gone_before_the_server_exists_stops_it_when_attached():
+    from aeroforge.server.parent_watch import ParentWatch
+
+    watch = ParentWatch(grace_s=0.3, pipe_fd=None, poll_s=0.02, probe=lambda s: False)
+    assert watch.fired.wait(5)
+    srv = _FakeServer()
+    time.sleep(0.1)
+    assert not srv.should_exit
+    watch.attach(srv)
+    assert srv.should_exit and not srv.force_exit
+    time.sleep(0.6)
+    assert srv.force_exit
+
+
+def test_attach_before_the_parent_goes_stops_it_once_then():
+    from aeroforge.server.parent_watch import ParentWatch
+
+    state = {"alive": True}
+    watch = ParentWatch(grace_s=5, pipe_fd=None, poll_s=0.02,
+                        probe=lambda s: (time.sleep(s), state["alive"])[1])
+    srv = _FakeServer()
+    watch.attach(srv)
+    time.sleep(0.1)
+    assert not srv.should_exit
+    state["alive"] = False
+    assert watch.fired.wait(5)
+    end = time.monotonic() + 5  # `fired` is set just before the handler runs
+    while not srv.should_exit and time.monotonic() < end:
+        time.sleep(0.01)
+    assert srv.should_exit
+    assert watch.reason == "the parent process is gone"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX parent check")
+def test_the_probe_with_a_stated_parent_pid():
+    from aeroforge.server.parent_watch import parent_alive_probe
+
+    assert parent_alive_probe(os.getppid())(0.01) is True
+    # the stated parent is not our parent (it died, or was never ours): gone
+    assert parent_alive_probe(os.getppid() + 1)(0.01) is False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX re-parenting")
+def test_a_process_reparented_to_pid_1_before_arming_sees_its_parent_gone(monkeypatch):
+    from aeroforge.server import parent_watch
+
+    monkeypatch.setattr(parent_watch.os, "getppid", lambda: 1)
+    assert parent_watch.parent_alive_probe()(0.01) is False
+
+
+def test_parent_pid_needs_the_flag(capsys):
+    from aeroforge.server.cli import main
+
+    with pytest.raises(SystemExit) as e:
+        main(["--parent-pid", "123"])
+    assert e.value.code == 2
+    assert "--parent-pid needs --exit-with-parent-pipe" in capsys.readouterr().err
+
+
+def test_the_parent_gone_bound_is_the_server_shutdown_bound():
+    from aeroforge.server.cli import SHUTDOWN_GRACE_S
+    from aeroforge.server.parent_watch import PARENT_GONE_GRACE_S
+
+    assert PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S
+
+
+def test_a_parent_killed_during_startup_is_noticed_through_the_stated_pid(tmp_path):
+    """DV-13 with ``--parent-pid``: the middle process dies before the server has even
+    started Python; another process holds the pipe, so only the parent check can notice."""
+    if sys.platform == "win32":
+        pytest.skip("POSIX signals")
+    port = _free_port()
+    r, w = os.pipe()
+    middle = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys\n"
+         f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
+         "p = subprocess.Popen([*sys.argv[1:], '--parent-pid', str(os.getpid())], stdin=0, "
+         "stdout=log, stderr=subprocess.STDOUT)\n"
+         "print(p.pid, flush=True)\n"
+         "os._exit(0)\n",  # gone at once: the server is still starting
+         *_server_args(tmp_path, port)],
+        stdin=r, stdout=subprocess.PIPE, env=_env(tmp_path), cwd=tmp_path, text=True)
+    os.close(r)
+    server_pid = int(middle.stdout.readline())
+    middle.wait(10)
+    try:
+        end = time.monotonic() + 30
+        while _pid_alive(server_pid) and time.monotonic() < end:
+            time.sleep(0.1)
+        assert not _pid_alive(server_pid), (tmp_path / "server.log").read_text(errors="replace")
+        assert _state_files(tmp_path) == []
+        assert "the parent process is gone" in (tmp_path / "server.log").read_text()
+    finally:
+        os.close(w)
+        if _pid_alive(server_pid):
+            os.kill(server_pid, 9)
+
+
+# ---------------------------------------------------------------------------------------
+# DV-14: the cleanup removes only what this server wrote
+# ---------------------------------------------------------------------------------------
+def _write_set(d: Path, port: int, token: str, origin: str, url: str):
+    from aeroforge.server.security import (
+        launch_link_file,
+        launch_origin_file,
+        token_file,
+        write_launch_link,
+        write_launch_origin,
+        write_token_file,
+    )
+
+    t = token_file(port, d)
+    write_token_file(t, token)
+    write_launch_origin(t, origin)
+    write_launch_link(t, url)
+    # (st_dev, st_ino, st_mtime_ns): the stamp format of this branch and of feat/web (#28)
+    written = {p: ((st := p.lstat()).st_dev, st.st_ino, st.st_mtime_ns) for p in
+               (t, launch_origin_file(t), launch_link_file(t))}
+    written = {p: (written[p], text) for p, text in
+               ((t, token), (launch_origin_file(t), origin), (launch_link_file(t), url))}
+    return t, written
+
+
+def test_cleanup_keeps_a_newer_servers_files(tmp_path):
+    from aeroforge.server.security import remove_token_file
+
+    origin = "http://127.0.0.1:47641"
+    t, a_written = _write_set(tmp_path, 47641, "a" * 43, origin, "http://127.0.0.1:47641/#a")
+    time.sleep(0.01)
+    _, b_written = _write_set(tmp_path, 47641, "b" * 43, origin, "http://127.0.0.1:47641/#b")
+    page = t.with_name("open-ui-47641.html")
+    page.write_text("b's page")
+    before = sorted(p.name for p in t.parent.iterdir())
+    remove_token_file(t, "a" * 43, a_written)  # A's late cleanup
+    assert sorted(p.name for p in t.parent.iterdir()) == before
+    assert t.read_text().strip() == "b" * 43
+    remove_token_file(t, "b" * 43, b_written)
+    # B's own files go (the redirect page's rule differs after #28: a launch code under the
+    # token; this dummy page has none, so it is not asserted here)
+    assert sorted(p.name for p in t.parent.iterdir() if p != page) == []
+
+
+def test_cleanup_removes_its_own_files_even_without_the_token_file(tmp_path):
+    from aeroforge.server.security import remove_token_file
+
+    t, written = _write_set(tmp_path, 47642, "a" * 43, "http://127.0.0.1:47642", "http://x/#a")
+    t.unlink()  # someone removed the token file
+    remove_token_file(t, "a" * 43, written)
+    assert list(t.parent.iterdir()) == []
+
+
+def test_cleanup_without_a_record_still_needs_the_port(tmp_path):
+    from aeroforge.server.security import launch_origin_file, remove_token_file
+
+    t, _ = _write_set(tmp_path, 47643, "a" * 43, "http://127.0.0.1:47643", "http://x/#a")
+    remove_token_file(t, "b" * 43)  # not this server's port: nothing goes
+    assert len(list(t.parent.iterdir())) == 3
+    remove_token_file(t, "a" * 43)
+    assert not launch_origin_file(t).exists() and list(t.parent.iterdir()) == []

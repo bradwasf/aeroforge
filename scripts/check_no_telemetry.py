@@ -84,37 +84,92 @@ def lock_packages(root: Path) -> dict[str, list[str]]:
 _TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*([{;])")
 
 
+_CHAR_LIT = re.compile(r"""'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|[nrt\\0'"])|[^\\'\n\r])'""")
+
+
+def _is_ident(c: str) -> bool:
+    return c == "_" or c.isalnum()
+
+
+def _quoted_end(text: str, i: int) -> int:
+    """Index just past the ``"`` closing the (escaped) string whose ``"`` is at ``i``."""
+    n = len(text)
+    i += 1
+    while i < n and text[i] != '"':
+        i += 2 if text[i] == "\\" else 1
+    return min(i + 1, n)
+
+
+def _skip_rust_token(text: str, i: int) -> int:
+    """Index just past the comment, literal or identifier at ``i``; ``i + 1`` for any other
+    character. Rust's lexical rules (DV-16): nested block comments; ``"…"``, ``b"…"`` and
+    ``c"…"`` with escapes; raw ``r"…"``, ``br"…"``, ``cr"…"`` with any number of ``#``; char and
+    byte literals as opposed to lifetimes and labels; raw identifiers."""
+    n = len(text)
+    if text.startswith("//", i):
+        j = text.find("\n", i)
+        return n if j < 0 else j
+    if text.startswith("/*", i):
+        depth, j = 1, i + 2
+        while j < n and depth:
+            if text.startswith("/*", j):
+                depth, j = depth + 1, j + 2
+            elif text.startswith("*/", j):
+                depth, j = depth - 1, j + 2
+            else:
+                j += 1
+        return j
+    c = text[i]
+    if c == '"':
+        return _quoted_end(text, i)
+    if c == "'":
+        m = _CHAR_LIT.match(text, i)
+        return m.end() if m else i + 1  # a lifetime or label: just the quote
+    if _is_ident(c) and not c.isdigit():
+        j = i
+        while j < n and _is_ident(text[j]):
+            j += 1
+        word = text[i:j]
+        if word in ("r", "br", "cr"):
+            k = j
+            while k < n and text[k] == "#":
+                k += 1
+            if k < n and text[k] == '"':  # raw string: ends at " and the same number of #
+                close = '"' + "#" * (k - j)
+                e = text.find(close, k + 1)
+                return n if e < 0 else e + len(close)
+            if word == "r" and k == j + 1:  # raw identifier r#name
+                return k
+        if word in ("b", "c") and j < n and text[j] == '"':
+            return _quoted_end(text, j)
+        if word == "b" and j < n and text[j] == "'":
+            m = _CHAR_LIT.match(text, j)
+            return m.end() if m else j
+        return j
+    if c.isdigit():  # a number with its suffix (`1u8`, `0x7d`): never a literal prefix
+        j = i
+        while j < n and _is_ident(text[j]):
+            j += 1
+        return j
+    return i + 1
+
+
 def _block_end(text: str, open_at: int) -> int:
-    """Index just past the ``}`` matching the ``{`` at ``open_at``; strings, chars and
-    comments are skipped. Returns ``len(text)`` if it never closes."""
+    """Index just past the ``}`` matching the ``{`` at ``open_at``; comments and literals are
+    skipped by Rust's lexical rules (:func:`_skip_rust_token`). Returns ``len(text)`` if it
+    never closes."""
     depth, i, n = 0, open_at, len(text)
     while i < n:
         c = text[i]
-        if text.startswith("//", i):
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            continue
-        elif m := re.match(r'r(#*)"', text[i:i + 260]) if c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) else None:
-            close = '"' + m.group(1)
-            j = text.find(close, i + len(m.group(0)))
-            i = n if j < 0 else j + len(close)
-            continue
-        elif c == '"':
-            i += 1
-            while i < n and text[i] != '"':
-                i += 2 if text[i] == "\\" else 1
-        elif c == "'" and (m := re.match(r"'(?:\\.|[^\\'])'", text[i:i + 12])):
-            i += len(m.group(0))
-            continue
-        elif c == "{":
+        if c == "{":
             depth += 1
         elif c == "}":
             depth -= 1
             if depth == 0:
                 return i + 1
+        else:
+            i = _skip_rust_token(text, i)
+            continue
         i += 1
     return n
 

@@ -215,6 +215,27 @@ fn assistant_key_var(home: &Path) -> Option<String> {
     valid.then(|| name.to_string())
 }
 
+/// `CREATE_NO_WINDOW`: the child gets a console without a window (DV-18).
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Every child process of the shell starts here. On Windows the release shell is a GUI
+/// program without a console (`main.rs`: `windows_subsystem = "windows"`), so a console
+/// program it starts (`python.exe`: migration, the service, component import) would get a
+/// new, visible console window, and closing that window would end the service without its
+/// cleanup and without the shell's drain. `CREATE_NO_WINDOW` gives the child a console with
+/// no window; the solvers the service starts inherit that hidden console, so they open none
+/// either. No effect elsewhere.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
 /// Locate the interpreter inside the bundled runtime directory.
 pub fn bundled_python(runtime: &Path) -> PathBuf {
     if cfg!(windows) {
@@ -226,7 +247,7 @@ pub fn bundled_python(runtime: &Path) -> PathBuf {
 
 impl Sidecar {
     fn python_cmd(&self) -> Command {
-        let mut c = Command::new(&self.python);
+        let mut c = command(&self.python);
         // -I: isolated (ignore PYTHON* variables and the user site); the runtime is complete.
         // -B: never write bytecode: the installed bundle stays byte-identical (its signature,
         // read-only install locations, update integrity); the runtime ships precompiled .pyc.
@@ -366,8 +387,11 @@ impl Sidecar {
             .arg(self.origin())
             // The service exits with the shell even when the shell cannot stop it (SIGKILL,
             // crash): it watches this pipe, whose write end only the shell holds (in the
-            // `Child`, never written), for end-of-file, plus its parent process as a fallback.
+            // `Child`, never written), for end-of-file, plus its parent process as a fallback;
+            // the shell states its PID so a shell that dies during start-up is noticed (DV-13).
             .arg("--exit-with-parent-pipe")
+            .arg("--parent-pid")
+            .arg(std::process::id().to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(logf.try_clone()?)
@@ -463,7 +487,7 @@ pub fn stop(child: &mut Child, grace: Duration) {
         return;
     }
     #[cfg(unix)]
-    let _ = Command::new("kill")
+    let _ = command("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
     let deadline = Instant::now() + grace;
@@ -733,6 +757,59 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// DV-18: no child process of the shell is started other than through [`command`]
+    /// (non-test code of every source file).
+    #[test]
+    fn every_child_process_starts_without_a_console_window() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+            for (i, line) in code.lines().enumerate() {
+                let spawns =
+                    line.contains("Command::new(") || line.contains("process::Command::new");
+                if spawns && !line.contains("let mut c = Command::new(program);") {
+                    offenders.push(format!("{}:{}: {}", path.display(), i + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "use service::command(): {offenders:#?}"
+        );
+        assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+    }
+
+    /// DV-18 on Windows: a child started through [`command`] has no console window. Not run
+    /// on macOS/Linux (cfg(windows)); written for the Windows CI/lifecycle.
+    #[cfg(windows)]
+    #[test]
+    fn a_child_on_windows_has_no_console_window() {
+        let ps = "$t = Add-Type -Name W -Namespace N -PassThru -MemberDefinition \
+                  '[DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow();'; \
+                  [Console]::Out.Write([int64]$t::GetConsoleWindow())";
+        let out = command("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "0",
+            "the child has a console window"
+        );
+    }
 
     /// `SHUTDOWN_GRACE_S = <n>` in the server CLI, if the server defines a bound.
     fn server_shutdown_grace_s(cli: &str) -> Option<u64> {

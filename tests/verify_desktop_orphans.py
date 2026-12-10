@@ -240,12 +240,6 @@ def test_o5_watchdog_fires_when_a_grandchild_keeps_the_pipe_open(tmp_path):
         holder.wait(10)
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-13 (Low): on POSIX the watchdog binds to the parent PID "
-                   "seen when stop_server_with_parent() runs, i.e. after the app import and create_app "
-                   "(seconds after spawn). If the parent is already gone by then, getppid() is the "
-                   "reaper's PID from the start and never changes, so the watchdog never fires; with the "
-                   "pipe's write end held elsewhere the server then runs forever. (Windows treats a "
-                   "parent gone at start-up as gone.)")
 def test_o5b_parent_killed_during_startup_with_the_pipe_held_elsewhere(tmp_path):
     port = _free_port()
     state = tmp_path / "state"
@@ -280,7 +274,6 @@ DV15 = ("defect DV-15 (Medium on this branch; feat/web's timeout_graceful_shutdo
         "closes")
 
 
-@pytest.mark.xfail(strict=True, reason=DV15)
 def test_o6_held_request_shutdown_is_forced_within_the_grace(tmp_path):
     port = _free_port()
     state = tmp_path / "state"
@@ -314,11 +307,6 @@ def test_o6_held_request_shutdown_is_forced_within_the_grace(tmp_path):
 # ---------------------------------------------------------------------------------------------
 # O-8 (service level): two servers on the same port and state dir, one after the other
 # ---------------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="defect DV-14 (Low, this branch only; feat/web's stamp-checked "
-                   "cleanup removes only files the server itself wrote): remove_token_file() deletes the "
-                   "port's ui-origin-, launch-url- and open-ui- files unconditionally. An orphaned server "
-                   "still in its graceful shutdown (listener already closed) when the next app instance's "
-                   "server starts deletes the NEW server's files when its own cleanup finally runs")
 def test_o8_a_late_cleanup_never_deletes_the_next_servers_files(tmp_path):
     port = _free_port()
     state = tmp_path / "state"
@@ -403,9 +391,6 @@ def test_o10_without_the_flag_neither_eof_nor_a_dead_parent_stops_the_server(tmp
 STOP_GRACE_S = 15.0  # desktop service::STOP_GRACE (SERVER_SHUTDOWN_GRACE 10 s + STOP_MARGIN 5 s)
 
 
-@pytest.mark.xfail(strict=True, reason=DV15 + "; with the shell alive, stop() then kills the service "
-                   "at STOP_GRACE (bounded), but its cleanup never ran: token, launch-url and ui-origin "
-                   "files are left behind")
 def test_o9_stop_sequence_with_a_held_request_cleans_up_before_the_kill(tmp_path):
     port = _free_port()
     state = tmp_path / "state"

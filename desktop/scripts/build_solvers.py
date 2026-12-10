@@ -182,7 +182,7 @@ def main() -> int:
             tail = "\n".join(text.splitlines()[-20:])
             shutil.rmtree(tools_out, ignore_errors=True)  # never leave a half-filled tools dir
             raise SystemExit(f"building {name} failed (exit {rc}); last lines of {log}:\n{tail}")
-        newer = sorted(set(re.findall(r"built for newer '?macOS'? version \(([\d.]+)\)", text)))
+        newer = sorted(set(re.findall(r"built for newer '?macOS'? version \(([0-9.]+)\)", text)))
         if newer:
             problems.append(f"{name}: linked objects target macOS {', '.join(newer)} > "
                             f"{env.get('MACOSX_DEPLOYMENT_TARGET')} (use a toolchain built for it)")

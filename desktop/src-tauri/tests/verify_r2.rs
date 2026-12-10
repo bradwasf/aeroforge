@@ -130,9 +130,6 @@ fn verify_o3_stop_grace_exceeds_the_server_bound_by_at_least_five_seconds() {
 /// with `CREATE_NO_WINDOW` (0x0800_0000) on Windows. Minimal reproducer: the source sets no
 /// creation flags anywhere.
 #[test]
-#[ignore = "defect DV-18 (Medium, Windows, pre-existing, code review): python.exe is started \
-            without CREATE_NO_WINDOW, so a GUI-subsystem shell opens a visible console window \
-            per Python process; closing it kills the service ungracefully"]
 fn verify_dv18_windows_sidecar_is_started_without_a_console_window() {
     let src = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/service.rs"),

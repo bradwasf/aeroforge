@@ -53,8 +53,11 @@ desktop/
 8. The service never outlives the shell. On SIGTERM, SIGINT or SIGHUP (Windows: console
    Ctrl-C, close, logoff, shutdown) the shell drains and stops the service, then exits. If
    the shell cannot (SIGKILL, a crash), the service, started with `--exit-with-parent-pipe`,
-   sees end-of-file on the stdin pipe only the shell held, or its parent watchdog fires, and
-   shuts down gracefully by itself. Lifecycle L13a/b/c check all three.
+   sees end-of-file on the stdin pipe only the shell held, or its parent watchdog fires (the
+   shell states its PID with `--parent-pid`), and shuts down by itself within 10 s, open
+   connections included, removing its token, launch-link and origin files. On Windows all
+   child processes start with `CREATE_NO_WINDOW` (no console window to close). Lifecycle
+   L13a/b/c check all three; `--only l13a --repeat 20` repeats L13a.
 
 ## Building locally
 

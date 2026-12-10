@@ -13,6 +13,13 @@ the token. With ``--exit-with-parent-pipe`` the server watches its parent in two
   parent process opened at start-up becomes signalled when it exits (an open handle also
   keeps the process ID from being reused).
 
+The watch is armed first thing in ``main()`` (:class:`ParentWatch`), before the slow imports
+and before any file is written, and the server is attached once it exists (DV-13). The parent
+may already be gone by then: the spawner passes its own PID (``--parent-pid``, the desktop
+shell does) and a different ``getppid()`` means gone; without it, a parent PID of 1 (re-parented
+to launchd/init) at arming means gone. A parent that died before the server exists stops the
+server as soon as it is attached, with the same cleanup.
+
 Either one calls ``on_gone`` once, with a reason; the server then shuts down gracefully,
 including its cleanup of the token, launch-link and origin files.
 
@@ -27,15 +34,22 @@ import sys
 import threading
 from collections.abc import Callable
 
-__all__ = ["PARENT_GONE_GRACE_S", "parent_alive_probe", "stop_server_with_parent", "watch_parent"]
+__all__ = ["PARENT_GONE_GRACE_S", "ParentWatch", "parent_alive_probe", "stop_server_with_parent",
+           "watch_parent"]
 
 _SYNCHRONIZE = 0x00100000
 _WAIT_OBJECT_0 = 0
+_WAIT_FAILED = 0xFFFFFFFF
 
 
-def parent_alive_probe() -> Callable[[float], bool]:
+def parent_alive_probe(parent_pid: int | None = None) -> Callable[[float], bool]:
     """A function ``alive(wait_s)`` that waits up to ``wait_s`` and returns whether the
-    parent of this process still exists. Bound to the parent at the time of the call."""
+    parent of this process still exists.
+
+    ``parent_pid`` is the parent's PID as the parent itself stated it (``--parent-pid``);
+    without it, the parent at the time of the call. On POSIX the parent is gone when
+    ``getppid()`` differs from it; without ``parent_pid``, a ``getppid()`` of 1 at the call
+    means the parent had already died (the process was re-parented to launchd/init)."""
     if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
@@ -45,16 +59,22 @@ def parent_alive_probe() -> Callable[[float], bool]:
         k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         k32.WaitForSingleObject.restype = wintypes.DWORD
         k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-        handle = k32.OpenProcess(_SYNCHRONIZE, False, os.getppid())
+        handle = k32.OpenProcess(_SYNCHRONIZE, False, parent_pid or os.getppid())
         if not handle:  # the parent has already exited
             return lambda wait_s: False
 
         def alive_win(wait_s: float) -> bool:
-            return k32.WaitForSingleObject(handle, int(wait_s * 1000)) != _WAIT_OBJECT_0
+            r = k32.WaitForSingleObject(handle, int(wait_s * 1000))
+            if r == _WAIT_FAILED:  # never with a valid handle; wait anyway rather than spin
+                threading.Event().wait(wait_s)
+                return True
+            return r != _WAIT_OBJECT_0
 
         return alive_win
 
-    ppid = os.getppid()
+    ppid = parent_pid if parent_pid is not None else os.getppid()
+    if parent_pid is None and ppid == 1:
+        return lambda wait_s: False
 
     def alive_posix(wait_s: float) -> bool:
         if os.getppid() != ppid:
@@ -112,21 +132,56 @@ def watch_parent(on_gone: Callable[[str], None], *, pipe_fd: int | None = 0,
 
 #: After the parent is gone, the longest wait for open connections before the shutdown is
 #: forced (the cleanup still runs). The same value as the server's own shutdown bound
-#: (``SHUTDOWN_GRACE_S``), and below the desktop shell's ``STOP_GRACE``.
+#: (``aeroforge.server.cli.SHUTDOWN_GRACE_S``, uvicorn's ``timeout_graceful_shutdown``), and
+#: below the desktop shell's ``STOP_GRACE``.
 PARENT_GONE_GRACE_S = 10.0
+
+
+class ParentWatch:
+    """``--exit-with-parent-pipe``: watch the parent from start-up on (DV-13) and, once the
+    parent is gone, ask the attached uvicorn server for a graceful shutdown (the same path as
+    SIGTERM, cleanup included), forced after ``grace_s``. If the parent is gone before a
+    server is attached, the server is stopped as soon as it is attached. Logs to stderr only:
+    stdout may be a pipe to the dead parent."""
+
+    def __init__(self, *, grace_s: float = PARENT_GONE_GRACE_S, parent_pid: int | None = None,
+                 pipe_fd: int | None = 0, poll_s: float = 1.0,
+                 probe: Callable[[float], bool] | None = None) -> None:
+        self._grace_s = grace_s
+        self._lock = threading.Lock()
+        self._server: object | None = None
+        self._stopped = False
+        self.reason: str | None = None
+        self.fired = watch_parent(self._gone, pipe_fd=pipe_fd, poll_s=poll_s,
+                                  probe=probe or parent_alive_probe(parent_pid))
+
+    def _gone(self, reason: str) -> None:
+        print(f"aeroforge-server: {reason}; shutting down", file=sys.stderr, flush=True)
+        with self._lock:
+            self.reason = reason
+        self._stop()
+
+    def attach(self, server: object) -> threading.Event:
+        """Stop ``server`` when the parent is gone (now, if it already is)."""
+        with self._lock:
+            self._server = server
+        self._stop()
+        return self.fired
+
+    def _stop(self) -> None:
+        with self._lock:
+            server = self._server
+            if server is None or self.reason is None or self._stopped:
+                return
+            self._stopped = True
+        server.should_exit = True  # type: ignore[attr-defined]
+        force = threading.Timer(self._grace_s, setattr, (server, "force_exit", True))
+        force.daemon = True
+        force.start()
 
 
 def stop_server_with_parent(server: object, *, grace_s: float = PARENT_GONE_GRACE_S,
                             **watch: object) -> threading.Event:
-    """``--exit-with-parent-pipe``: ask the uvicorn ``server`` for a graceful shutdown (the
-    same path as SIGTERM, cleanup included) once its parent is gone, forced after
-    ``grace_s``. Logs to stderr only: stdout may be a pipe to the dead parent."""
-
-    def gone(reason: str) -> None:
-        print(f"aeroforge-server: {reason}; shutting down", file=sys.stderr, flush=True)
-        server.should_exit = True  # type: ignore[attr-defined]
-        force = threading.Timer(grace_s, setattr, (server, "force_exit", True))
-        force.daemon = True
-        force.start()
-
-    return watch_parent(gone, **watch)  # type: ignore[arg-type]
+    """Watch the parent from now on and stop ``server`` once it is gone (a
+    :class:`ParentWatch` attached at once). ``aeroforge-server`` arms its watch earlier."""
+    return ParentWatch(grace_s=grace_s, **watch).attach(server)  # type: ignore[arg-type]

@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import check_no_telemetry as T
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -60,6 +61,38 @@ def test_only_the_test_module_block_is_cut_out_braces_in_strings_included():
            "#[cfg(test)] mod other;\nfn z() {}\n")
     out = T.non_test_rust(src)
     assert "hidden.example" not in out and "after.example" in out and "fn z() {}" in out
+
+
+# DV-16: Rust's lexical forms inside a test module never hide the code after it, and the
+# module itself is still cut out (each case is a whole statement or item).
+RUST_FORMS = {
+    "byte-raw": 'const B: &[u8] = br"\\";',
+    "c-raw": 'const C: &core::ffi::CStr = cr"\\";',
+    "byte-raw-hash": 'const B: &[u8] = br##"a "# } \\"##;',
+    "raw-hashes-quote": 'const R: &str = r###"}"## "#"###;',
+    "byte-str": 'const B: &[u8] = b"\\"}";',
+    "c-str": 'const C: &core::ffi::CStr = c"\\"}";',
+    "byte-char": "const B: u8 = b'}';",
+    "byte-char-escape": "const B: u8 = b'\\'';",
+    "char-quote": "const Q: char = '\\'';",
+    "char-unicode": "const U: char = '\\u{7d}';",
+    "lifetimes": "fn f<'a>(x: &'a str) -> &'a str { 'outer: loop { break 'outer x; } }",
+    "nested-comment": "/* outer /* inner } */ still a comment } */",
+    "doc-comment": "/// }\n//! {\n",
+    "raw-ident": "fn r#type() -> u8 { 1u8 }",
+    "number-suffix": "const N: u32 = 0x7d_u32 + 1e3 as u32;",
+    "non-ascii-ident": "const É: char = '}';",
+}
+
+
+@pytest.mark.parametrize("form", list(RUST_FORMS.values()), ids=list(RUST_FORMS))
+def test_rust_lexical_forms_in_a_test_module_do_not_hide_later_code(form):
+    src = ("fn a() {}\n#[cfg(test)]\nmod tests {\n    " + form + "\n"
+           '    fn h() -> &\'static str { "https://hidden.example/x" }\n}\n'
+           'pub fn after() -> &\'static str { "https://after.example/collect" }\n')
+    out = T.non_test_rust(src)
+    assert "after.example" in out, form
+    assert "hidden.example" not in out, form
 
 
 def test_python_docstrings_and_schema_ids_are_not_endpoints(tmp_path):

@@ -215,11 +215,7 @@ def test_check_draft_refuses(tmp_path, damage):
         sign_release.check_draft(d, V)
 
 
-@pytest.mark.parametrize("tag", ["v0.2.0\n", "0.2.0", "v0.2", "v0.2.0+b1", "v0.2.0 ", pytest.param(
-    "v\u0660.2.0", marks=pytest.mark.xfail(strict=True, reason="defect DV-17 (Nit): TAG_RE uses \\d, which "
-                                         "in Python matches any Unicode digit, so 'v\u0660.2.0' (ARABIC-INDIC "
-                                         "DIGIT ZERO) is accepted as a release tag; use [0-9] or re.ASCII. "
-                                         "Every later comparison is exact, so it fails later, not silently"))])
+@pytest.mark.parametrize("tag", ["v0.2.0\n", "0.2.0", "v0.2", "v0.2.0+b1", "v0.2.0 ", "v\u0660.2.0"])
 def test_sign_release_refuses_a_malformed_tag(tag):
     assert not sign_release.TAG_RE.match(tag)
 
@@ -263,11 +259,6 @@ def test_dv7_braces_inside_a_test_module_do_not_hide_later_code(tmp_path, inner)
     assert any("telemetry.example" in p for p in T.check(root))
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-16 (Low): the brace matcher recognises raw strings only "
-                   "when `r` is not preceded by a letter, so a raw BYTE string `br\"\\\"` (or C string "
-                   "`cr\"\\\"`) inside a test module is read as an ordinary string whose `\\\"` escapes the "
-                   "closing quote; the block then never closes and every line after the test module, "
-                   "non-test code included, is cut from the scan")
 @pytest.mark.parametrize("lit", ['br"\\"', 'cr"\\"', 'br#"\\"#'], ids=["br", "cr", "br-hash"])
 def test_dv16_raw_byte_or_c_string_in_a_test_module_hides_later_code(tmp_path, lit):
     rs = f"fn a() {{}}\n#[cfg(test)]\nmod tests {{\n    const B: &[u8] = {lit};\n}}\n{BEACON}"

@@ -469,6 +469,16 @@ class WinDriver:
         return self.install_dir() / "runtime" / "python.exe"
 
 
+def launch_args(platform: str = sys.platform) -> list[str]:
+    """Arguments for every app launch. macOS: never restore windows. After a crash (L13c, or
+    any earlier one of this bundle ID) AppKit otherwise shows a modal "reopen windows?" alert
+    at the next launch, before the app runs at all, and every later scenario (and every live
+    test that starts the app through :class:`Env`) would hang on it. ``-Key value`` arguments
+    are AppKit's argument domain: they apply to this launch only and write nothing to the
+    user's defaults."""
+    return ["-ApplePersistenceIgnoreState", "YES"] if platform == "darwin" else []
+
+
 class Env:
     """One test installation: the app (via the platform driver), a data directory and a log."""
 
@@ -512,11 +522,7 @@ class Env:
         })
         env.update(extra)
         out = open(self.dir / f"stdout-{len(list(self.dir.glob('stdout-*')))}.txt", "w")
-        # macOS: never restore windows. After a crash (L13c, or any earlier one of this bundle
-        # ID) AppKit otherwise shows a modal "reopen windows?" alert at the next launch, before
-        # the app runs at all, and every later scenario would hang on it.
-        args = [] if IS_WIN else ["-ApplePersistenceIgnoreState", "YES"]
-        return subprocess.Popen([str(self.drv.exe()), *args], env=env, stdout=out, stderr=out,
+        return subprocess.Popen([str(self.drv.exe()), *launch_args()], env=env, stdout=out, stderr=out,
                                 stdin=subprocess.DEVNULL)
 
     def reap_strays(self) -> None:
@@ -808,20 +814,26 @@ def server_state_files(env: Env) -> list[str]:
     return sorted(f.name for f in d.iterdir() if f.name.startswith(SERVER_STATE_FILES)) if d.is_dir() else []
 
 
-def scenario_orphans(work: Path, b: dict[str, Path], ca: Path) -> None:
+def scenario_orphans(work: Path, b: dict[str, Path], ca: Path, ids: set[str] | None = None,
+                     repeat: int = 1) -> None:
     """L13: the service never outlives the app. The app is ended three ways while its
     service runs: (a) SIGTERM (the shell catches it, drains and stops the service), (b)
     SIGKILL and (c) a crash (``abort``; test-build mode ``crash``), where the shell can do
     nothing and the service must notice on its own (``--exit-with-parent-pipe``: end-of-file
     on the pipe the shell held, or its parent watchdog). Pass: the service process is gone and
     the port free within STOP_GRACE + margin, and none of its token, launch-link, origin or
-    redirect files is left behind."""
+    redirect files is left behind. The shell states its PID to the service (``--parent-pid``,
+    DV-13). ``ids`` limits the cases (e.g. ``{"L13a"}``); ``repeat`` runs each that often
+    (``--repeat``; results ``L13a#1`` …)."""
     env = Env(work, "orphans", b["n"], ca)
     limit = STOP_GRACE_S + ORPHAN_MARGIN_S
     cases = [("L13a", "SIGTERM to the app: it stops its service and exits", "term"),
              ("L13b", "SIGKILL to the app: the service notices and shuts down on its own", "kill"),
              ("L13c", "app crash (abort): the service notices and shuts down on its own", "crash")]
-    for sid, name, how in cases:
+    cases = [c for c in cases if ids is None or c[0] in ids]
+    runs = [(f"{sid}#{k + 1}" if repeat > 1 else sid, name, how)
+            for sid, name, how in cases for k in range(repeat)]
+    for sid, name, how in runs:
         if IS_WIN and how == "term":
             record(sid, name + " [not applicable on Windows: a GUI process gets no SIGTERM; "
                    "console events are handled, ending the process is L13b]", True, {"skipped": "windows"})
@@ -839,6 +851,8 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path) -> None:
                 break
             time.sleep(0.1)
         pids = [] if IS_WIN else service_pids(env)
+        cmdlines = [subprocess.run(["ps", "-o", "command=", "-p", str(x)], capture_output=True,
+                                   text=True).stdout for x in pids]
         t0 = time.time()
         if how == "term":
             p.send_signal(signal.SIGTERM)
@@ -862,8 +876,10 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path) -> None:
         evidence: dict[str, Any] = {
             "service_ready": ready is not None, "service_pids": pids,
             "files_while_running": files_before, "app_returncode": p.returncode,
-            "service_gone_after_s": gone_after, "limit_s": limit, "files_left": left}
+            "service_gone_after_s": gone_after, "limit_s": limit, "files_left": left,
+            "parent_pid_stated": all(f"--parent-pid {p.pid}" in c for c in cmdlines)}
         ok = (ready is not None and bool(pids or IS_WIN) and gone_after is not None
+              and (IS_WIN or evidence["parent_pid_stated"])
               and gone_after <= limit and left == []
               and any(f.startswith("launch-url-") for f in files_before))
         if how == "term":
@@ -1069,7 +1085,7 @@ def stage_prepare(work: Path, port: int) -> None:
     }, indent=2) + "\n")
 
 
-def stage_run(work: Path, only: set[str]) -> dict[str, Any]:
+def stage_run(work: Path, only: set[str], repeat: int = 1) -> dict[str, Any]:
     prep = work / "prepared"
     meta = json.loads((prep / "prepared.json").read_text())
     if meta["platform"] != ("windows" if IS_WIN else "macos"):
@@ -1092,7 +1108,9 @@ def stage_run(work: Path, only: set[str]) -> dict[str, Any]:
         if not only or "location" in only:
             scenario_install_location(work, b, ca)
         if not only or "orphans" in only:
-            scenario_orphans(work, b, ca)
+            scenario_orphans(work, b, ca, repeat=repeat)
+        elif "l13a" in only:
+            scenario_orphans(work, b, ca, {"L13a"}, repeat=repeat)
         if not only or "floor" in only:
             scenario_os_floor(b)
     finally:
@@ -1111,7 +1129,9 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="local HTTPS port for the manifests")
     ap.add_argument("--keep", action="store_true", help="keep the work directory (holds THROWAWAY keys)")
     ap.add_argument("--report", type=Path, help="write the results as JSON here")
-    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline,location,orphans,floor")
+    ap.add_argument("--only", default="",
+                    help="comma list: update,failmig,refusals,offline,location,orphans,l13a,floor")
+    ap.add_argument("--repeat", type=int, default=1, help="run each orphan case (L13) this often")
     args = ap.parse_args()
     stages = set(args.stages.split(","))
     if sys.platform not in ("darwin", "win32"):
@@ -1135,7 +1155,7 @@ def main() -> int:
         if "prepare" in stages:
             stage_prepare(work, args.port)
         if "run" in stages:
-            report["sizes"] = stage_run(work, set(filter(None, args.only.split(","))))
+            report["sizes"] = stage_run(work, set(filter(None, args.only.split(","))), args.repeat)
     finally:
         if args.keep:
             say(f"kept {work} (contains THROWAWAY test keys: delete it when done)")

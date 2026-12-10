@@ -50,7 +50,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterable, MutableMapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -65,6 +65,9 @@ __all__ = [
     "LaunchCodes",
     "LocalApiGuard",
     "allowed_hosts",
+    "file_stamp",
+    "launch_link_file",
+    "launch_origin_file",
     "launch_url",
     "mint_launch_code",
     "new_token",
@@ -155,30 +158,75 @@ def write_token_file(path: Path, token: str) -> None:
         os.close(fd)
 
 
-def remove_token_file(path: Path, token: str) -> None:
-    """Delete ``path`` if it still holds ``token`` (best effort, at shutdown), and the
-    ``aeroforge ui`` redirect page for the same port."""
+#: (st_dev, st_ino, st_mtime_ns) of a file this server wrote; see :func:`file_stamp`.
+FileStamp = tuple[int, int, int]
+
+
+def file_stamp(path: Path) -> FileStamp | None:
+    """Identity of the file at ``path`` (not following a symlink), or None if there is none."""
     try:
-        if path.read_text(encoding="ascii").strip() == token:
-            path.unlink()
+        st = path.lstat()
     except OSError:
-        pass
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
+
+
+def _unlink_if(path: Path, keep: Callable[[], bool]) -> None:
+    with contextlib.suppress(OSError):
+        if not keep():
+            path.unlink()
+
+
+def remove_token_file(path: Path, token: str,
+                      written: Mapping[Path, tuple[FileStamp | None, str]] | None = None) -> None:
+    """At shutdown, remove the files this server wrote for its port, and only those (DV-14).
+
+    A newer server can bind the same port while this one is still shutting down (uvicorn
+    closes the listener first) and replaces these files with its own; they must survive this
+    server's cleanup. Each removal is a compare-then-unlink:
+
+    * a file in ``written`` (path → the stamp and text this server wrote) only while it is
+      still that file (same device, inode and modification time) with that text;
+    * the launch-origin and launch-link files without a ``written`` entry, and the
+      ``aeroforge ui`` redirect page, only while the token file holds ``token`` (a newer
+      server replaces the token file before writing the others);
+    * the token file last, if it still holds ``token``.
+
+    Best effort: errors are ignored. ``aeroforge-server`` passes ``written``.
+    """
+    written = dict(written or {})
+
+    def holds(p: Path, text: str) -> bool:
+        try:
+            return p.read_text(encoding="ascii").strip() == text
+        except (OSError, UnicodeDecodeError):
+            return False
+
+    def still_ours(p: Path) -> bool:
+        stamp, text = written[p]
+        return stamp is not None and file_stamp(p) == stamp and holds(p, text)
+
+    port_is_ours = holds(path, token)
     # The ``aeroforge ui`` redirect page of this port and the start-up launch-link file (each
     # holds only a launch code, which dies with this server anyway) and the launch-origin note.
     page = path.with_name(path.name.replace("api-token-", "open-ui-") + ".html")
-    for extra in (page, _launch_origin_file(path), launch_link_file(path)):
-        with contextlib.suppress(OSError):
-            extra.unlink()
+    for extra in (page, launch_origin_file(path), launch_link_file(path)):
+        if extra in written:
+            _unlink_if(extra, lambda e=extra: not still_ours(e))
+        elif port_is_ours:
+            _unlink_if(extra, lambda: False)
+    _unlink_if(path, lambda: not holds(path, token))
 
 
-def _launch_origin_file(token_path: Path) -> Path:
+def launch_origin_file(token_path: Path) -> Path:
+    """``<state dir>/server/ui-origin-<port>``: the running server's launch origin."""
     return token_path.with_name(token_path.name.replace("api-token-", "ui-origin-"))
 
 
 def write_launch_origin(token_path: Path, origin: str) -> None:
     """Record the running server's launch origin next to its token file (owner-only), so
     ``aeroforge ui`` opens the right UI (the served one with ``--ui-dir``)."""
-    write_token_file(_launch_origin_file(token_path), validate_ui_origin(origin))
+    write_token_file(launch_origin_file(token_path), validate_ui_origin(origin))
 
 
 def launch_link_file(token_path: Path) -> Path:
@@ -203,7 +251,7 @@ def read_launch_origin(port: int, base: Path | None = None) -> str | None:
     """The launch origin recorded by the server on ``port``, or None if there is none."""
     try:
         return validate_ui_origin(
-            _launch_origin_file(token_file(port, base)).read_text(encoding="ascii").strip())
+            launch_origin_file(token_file(port, base)).read_text(encoding="ascii").strip())
     except (OSError, ValueError):
         return None
 

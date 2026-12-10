@@ -246,7 +246,13 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
 - The service never outlives the shell: the shell catches SIGTERM/SIGINT/SIGHUP (Windows
   console events) and drains and stops the service; for SIGKILL or a crash the service,
   started with `--exit-with-parent-pipe`, notices end-of-file on the stdin pipe only the shell
-  holds (or its parent watchdog fires) and shuts down gracefully. Lifecycle L13a/b/c.
+  holds (or its parent watchdog fires, armed at start-up with the shell's PID from
+  `--parent-pid`) and shuts down gracefully. Every service shutdown is bounded: at most
+  `SHUTDOWN_GRACE_S` = 10 s for open connections (uvicorn `timeout_graceful_shutdown`), then
+  they are cancelled; the cleanup always runs and removes only the files this service wrote.
+  On Windows every child process starts with `CREATE_NO_WINDOW` (`service::command`): no
+  console window exists that could be closed to end the service without its cleanup.
+  Lifecycle L13a/b/c.
 
 ### 3.9 User control and offline operation (R4, R10)
 - `auto_check: "ask" | "on" | "off"`. The default `ask` makes **no network request**. On first run,

@@ -47,7 +47,7 @@ class Floor:
 
 
 def vkey(v: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in re.findall(r"\d+", v))
+    return tuple(int(x) for x in re.findall(r"[0-9]+", v))
 
 
 def _macos_version(n: int) -> str:
@@ -195,10 +195,10 @@ def pe_versions(data: bytes) -> list[tuple[str, str]]:
 def wheel_tag_floors(tag: str) -> list[tuple[str, str]]:
     out = []
     for plat in tag.split("-")[-1].split("."):
-        m = re.match(r"macosx_(\d+)_(\d+)_", plat)
+        m = re.match(r"macosx_([0-9]+)_([0-9]+)_", plat)
         if m:
             out.append(("macos", f"{m.group(1)}.{m.group(2)}"))
-        m = re.match(r"manylinux_(\d+)_(\d+)_", plat)
+        m = re.match(r"manylinux_([0-9]+)_([0-9]+)_", plat)
         if m:
             out.append(("glibc", f"{m.group(1)}.{m.group(2)}"))
         for legacy, v in MANYLINUX_LEGACY.items():
@@ -214,7 +214,7 @@ def measure_bytes(data: bytes, name: str) -> list[Floor]:
         out.append(Floor("macos", v, name, how))
     needs = elf_version_needs(data)
     for n in needs:
-        m = re.fullmatch(r"(GLIBC|GLIBCXX|CXXABI)_([\d.]+)", n)
+        m = re.fullmatch(r"(GLIBC|GLIBCXX|CXXABI)_([0-9.]+)", n)
         if m:
             os_ = {"GLIBC": "glibc", "GLIBCXX": "glibcxx", "CXXABI": "cxxabi"}[m.group(1)]
             out.append(Floor(os_, m.group(2), name, n))

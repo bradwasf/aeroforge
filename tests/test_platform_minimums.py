@@ -204,3 +204,15 @@ def test_nothing_built_needs_more_than_the_minimums():
     floors = os_floor.measure(present)
     over = os_floor.exceeding(floors, {k: M[k] for k in ("macos", "glibc", "windows")})
     assert not over, [(f.os, f.version, f.how, f.file) for f in over[:20]]
+
+
+def test_app_launches_never_restore_windows_on_macos_only():
+    """Every lifecycle and live-test launch goes through Env.start with launch_args(): after
+    L13c's crash AppKit's "reopen windows?" alert would otherwise block the next launch."""
+    import lifecycle_test as LT
+
+    assert LT.launch_args("darwin") == ["-ApplePersistenceIgnoreState", "YES"]
+    assert LT.launch_args("linux") == [] and LT.launch_args("win32") == []
+    src = (DESKTOP / "scripts" / "lifecycle_test.py").read_text()
+    assert src.count("subprocess.Popen([str(self.drv.exe())") == 1
+    assert "subprocess.Popen([str(self.drv.exe()), *launch_args()]" in src

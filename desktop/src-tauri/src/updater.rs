@@ -193,6 +193,12 @@ pub fn offered(current: &semver::Version, remote: &semver::Version, channel: Cha
     remote.cmp_precedence(current).is_gt() && (channel == Channel::Beta || remote.pre.is_empty())
 }
 
+/// Whether a download that has `received` bytes and announces `total` exceeds
+/// [`MAX_ARTIFACT_BYTES`] (DV-11): it is then abandoned.
+fn over_artifact_cap(received: u64, total: Option<u64>) -> bool {
+    received > MAX_ARTIFACT_BYTES || total.is_some_and(|t| t > MAX_ARTIFACT_BYTES)
+}
+
 /// Read a response body, refusing it as soon as it exceeds `max` bytes.
 async fn read_capped(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     if res.content_length().is_some_and(|n| n > max as u64) {
@@ -392,7 +398,7 @@ pub async fn download<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let download = update.download(
         move |chunk, total| {
             received += chunk as u64;
-            if received > MAX_ARTIFACT_BYTES || total.is_some_and(|t| t > MAX_ARTIFACT_BYTES) {
+            if over_artifact_cap(received, total) {
                 too_big2.notify_one();
             }
             if received - last_emit >= 256 * 1024 || Some(received) == total {
@@ -623,6 +629,90 @@ pub fn last_check_ok<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// DV-11 in the gate (no live test needed): the caps' values, and the artifact cap's
+    /// boundary.
+    #[test]
+    fn the_size_caps_are_one_mib_and_one_gib_and_hold_at_the_boundary() {
+        assert_eq!(MAX_MANIFEST_BYTES, 1 << 20);
+        assert_eq!(MAX_ARTIFACT_BYTES, 1 << 30);
+        assert!(!over_artifact_cap(MAX_ARTIFACT_BYTES, None));
+        assert!(!over_artifact_cap(0, Some(MAX_ARTIFACT_BYTES)));
+        assert!(over_artifact_cap(MAX_ARTIFACT_BYTES + 1, None));
+        assert!(over_artifact_cap(0, Some(MAX_ARTIFACT_BYTES + 1)));
+        assert!(over_artifact_cap(MAX_ARTIFACT_BYTES + 1, Some(10))); // a lying Content-Length
+    }
+
+    /// Serve one canned HTTP/1.1 response on a loopback port; returns its URL.
+    async fn serve_once(head: String, body: Vec<u8>) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(head.as_bytes()).await;
+            let _ = sock.write_all(&body).await;
+            let _ = sock.shutdown().await;
+        });
+        format!("http://{addr}/latest.json")
+    }
+
+    fn chunked(body: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for c in body.chunks(100) {
+            out.extend_from_slice(format!("{:x}\r\n", c.len()).as_bytes());
+            out.extend_from_slice(c);
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(b"0\r\n\r\n");
+        out
+    }
+
+    async fn read_from(head: &str, body: Vec<u8>, max: usize) -> Result<Vec<u8>, String> {
+        let url = serve_once(head.to_string(), body).await;
+        // plain http on loopback (the policy client is https-only). Its own TLS config with an
+        // explicit provider: installing the process-wide default here would hide a missing
+        // install in manifest_client() from the_manifest_client_builds_with_a_tls_provider.
+        // rustls deprecates ring only for lacking post-quantum key exchange (manifest_client)
+        #[allow(deprecated)]
+        let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(rustls::RootCertStore::empty())
+        .with_no_client_auth();
+        let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(tls)
+            .build()
+            .unwrap();
+        let res = client.get(url).send().await.unwrap();
+        read_capped(res, max).await
+    }
+
+    /// DV-11 in the gate: the manifest reader refuses a body over the cap whether or not it
+    /// announces its length, and accepts one exactly at the cap.
+    #[tokio::test]
+    async fn the_manifest_reader_refuses_a_body_over_the_cap() {
+        let max = 1000;
+        let ok = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+        // announced too large: refused before the body is read
+        let announced = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", max + 1);
+        let e = read_from(&announced, vec![b'x'; max + 1], max)
+            .await
+            .unwrap_err();
+        assert!(e.contains("larger than 1000 bytes"), "{e}");
+        // no length announced (chunked): refused once the stream passes the cap
+        let e = read_from(ok, chunked(&vec![b'x'; max + 1]), max)
+            .await
+            .unwrap_err();
+        assert!(e.contains("larger than 1000 bytes"), "{e}");
+        // exactly at the cap: accepted
+        let body = read_from(ok, chunked(&vec![b'x'; max]), max).await.unwrap();
+        assert_eq!(body.len(), max);
+    }
 
     #[test]
     fn the_manifest_client_builds_with_a_tls_provider() {

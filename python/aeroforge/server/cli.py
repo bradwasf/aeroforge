@@ -22,6 +22,11 @@ that is really listening still makes ``bind`` fail. ``SO_REUSEPORT`` is never us
 ``SO_REUSEADDR`` would let another process steal the port, so the socket gets
 ``SO_EXCLUSIVEADDRUSE`` instead; Windows may then refuse a restart until the previous
 server's connections have left TIME_WAIT (documented in docs/api.md; not tested on Windows).
+
+Shutdown is bounded: uvicorn waits at most :data:`SHUTDOWN_GRACE_S` seconds for open
+connections and tasks (``timeout_graceful_shutdown``), then cancels them; the cleanup of the
+token, launch-link and launch-origin files runs either way, and removes only the files this
+server wrote (a newer server may already have replaced them, DV-14).
 """
 
 from __future__ import annotations
@@ -38,7 +43,13 @@ from typing import Any
 
 from aeroforge.server import HOST, PORT
 
-__all__ = ["PortInUseError", "bind_listener", "choose_ui_dir", "default_ui_dir", "main"]
+__all__ = ["SHUTDOWN_GRACE_S", "PortInUseError", "bind_listener", "choose_ui_dir", "default_ui_dir",
+           "main"]
+
+#: The longest wait for open connections and tasks at shutdown before they are cancelled
+#: (uvicorn's ``timeout_graceful_shutdown``), in seconds; also the bound after the parent is
+#: gone (``--exit-with-parent-pipe``). The desktop shell's ``STOP_GRACE`` is this + 5 s.
+SHUTDOWN_GRACE_S = 10
 
 _ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
 
@@ -165,7 +176,18 @@ def main(argv: list[str] | None = None) -> None:
                     help="shut down gracefully when stdin reaches end-of-file or the parent "
                     "process exits (for a supervising parent such as the desktop app, which "
                     "holds stdin open; aeroforge.server.parent_watch)")
+    ap.add_argument("--parent-pid", type=int, default=None, metavar="PID",
+                    help="with --exit-with-parent-pipe: the supervising parent's process ID, as "
+                    "the parent states it, so a parent that dies while this server is still "
+                    "starting is noticed (default: the parent seen at start-up)")
     args = ap.parse_args(argv)
+    if args.parent_pid is not None and not args.exit_with_parent_pipe:
+        ap.error("--parent-pid needs --exit-with-parent-pipe")
+    parent_watch = None
+    if args.exit_with_parent_pipe:  # armed before anything slow (DV-13)
+        from aeroforge.server.parent_watch import ParentWatch
+
+        parent_watch = ParentWatch(grace_s=SHUTDOWN_GRACE_S, parent_pid=args.parent_pid)
     if args.no_serve_ui and args.ui_dir is not None:
         ap.error("--no-serve-ui and --ui-dir exclude each other")
     if not 1 <= args.port <= 65535:
@@ -205,6 +227,9 @@ def main(argv: list[str] | None = None) -> None:
     from aeroforge.server.app import create_app
     from aeroforge.server.security import (
         LaunchCodes,
+        file_stamp,
+        launch_link_file,
+        launch_origin_file,
         launch_url,
         new_token,
         remove_token_file,
@@ -218,6 +243,9 @@ def main(argv: list[str] | None = None) -> None:
     token = new_token()
     tfile = token_file(args.port, args.state_dir)
     codes = LaunchCodes(token)
+    # What this server wrote (path -> stamp, text): the cleanup removes a file only while it
+    # is still that file (DV-14); a newer server on the same port may have replaced it.
+    written: dict[Path, tuple[tuple[int, int, int] | None, str]] = {}
     try:
         app = create_app(
             AeroForgeService(args.home, max_workers=args.workers),
@@ -225,8 +253,10 @@ def main(argv: list[str] | None = None) -> None:
             ui_origins=args.ui_origin, ui_dir=ui_dir, launch_codes=codes,
         )
         write_token_file(tfile, token)
+        written[tfile] = (file_stamp(tfile), token)
         origin = app.state.launch_origin
         write_launch_origin(tfile, origin)
+        written[launch_origin_file(tfile)] = (file_stamp(launch_origin_file(tfile)), origin)
         url = launch_url(origin, codes.mint())
         own = origin in (f"http://{HOST}:{args.port}", f"http://localhost:{args.port}")
         lines = [f"AeroForge API on http://{HOST}:{args.port}"]
@@ -238,6 +268,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             # Never a live code in a log: it may be readable by other users (RW2).
             lfile = write_launch_link(tfile, url)
+            written[launch_link_file(tfile)] = (file_stamp(lfile), url)
             lines += ["Output is not a terminal, so the launch link is not printed. It is in "
                       f"this owner-only file ({life}):", f"  {lfile}"]
         if not own:
@@ -246,16 +277,15 @@ def main(argv: list[str] | None = None) -> None:
         lines += [f"Later or in another tab: run `aeroforge ui --port {args.port}`.",
                   f"Token file for scripts (owner-only): {tfile}"]
         print("\n".join(lines), flush=True)
-        config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info")
-        server = _Server(config, cleanup=lambda: remove_token_file(tfile, token))
-        if args.exit_with_parent_pipe:
-            from aeroforge.server.parent_watch import stop_server_with_parent
-
-            stop_server_with_parent(server)
+        config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info",
+                                timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
+        server = _Server(config, cleanup=lambda: remove_token_file(tfile, token, written))
+        if parent_watch is not None:
+            parent_watch.attach(server)  # stops it at once if the parent is already gone
         server.run(sockets=[sock])
     finally:
         sock.close()
-        remove_token_file(tfile, token)
+        remove_token_file(tfile, token, written)
 
 
 if __name__ == "__main__":  # pragma: no cover

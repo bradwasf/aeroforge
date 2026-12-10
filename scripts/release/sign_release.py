@@ -54,7 +54,7 @@ import make_release  # noqa: E402
 import verify_release  # noqa: E402
 
 GH_REPO = "bradwasf/aeroforge"
-TAG_RE = re.compile(r"\Av(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\Z")
+TAG_RE = re.compile(r"\Av([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\Z")  # ASCII digits only (DV-17)
 
 
 class ReleaseError(RuntimeError):
