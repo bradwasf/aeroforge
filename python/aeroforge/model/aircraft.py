@@ -405,6 +405,83 @@ class GearContact(AFModel):
     steerable: bool = False
 
 
+ReferenceFormat = Literal["stl", "obj", "gltf", "glb", "step", "iges"]
+
+
+class ReferenceTransform(AFModel):
+    """Placement of imported reference geometry: ``r_struct = R · r_src + t``.
+
+    ``r_src`` is a source point already converted to metres (``ReferenceGeometry.length_unit``);
+    ``R`` (rows given here) is a proper rotation (orthonormal, det = +1) from the source axes
+    to the structural frame (x aft, y right, z up); ``t`` is in metres.
+    """
+
+    rotation: tuple[UnitVec3, UnitVec3, UnitVec3] = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    )
+    """Rows of R (source axes → structural frame)."""
+    translation: Vec3 = (0.0, 0.0, 0.0)
+    """Translation t, structural frame, m."""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        r = self.rotation
+        for i in range(3):
+            for j in range(3):
+                dot = sum(r[i][k] * r[j][k] for k in range(3))
+                if abs(dot - (1.0 if i == j else 0.0)) > 1e-9:
+                    raise ValueError("rotation must be orthonormal (to 1e-9)")
+        det = (
+            r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+            - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+            + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0])
+        )
+        if det < 0.0:
+            raise ValueError(
+                "rotation has det = -1 (a reflection); mirrored geometry would turn inside out"
+            )
+        return self
+
+
+class ReferenceGeometry(AFModel):
+    """Imported CAD or mesh geometry attached as a **reference component** (D-043, Tier 2).
+
+    It is shown in the 3-D view, gives wetted area, volume and (closed solids, uniform density)
+    inertia, and can be compared with the parametric model. It is never converted into
+    aerodynamic surfaces and no aerodynamic analysis reads it.
+    """
+
+    file: str = Field(min_length=1)
+    """Stored copy of the source file: a project-relative POSIX path
+    (``imports/<sha256>/<file name>``, next to the files it references) inside a project,
+    otherwise the path the file was imported from."""
+    format: ReferenceFormat
+    sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    """SHA-256 of the file's bytes; a stored copy that does not match is rejected."""
+    length_unit: str
+    """Length unit of the source coordinates (a length unit of ``aeroforge.model.units``)."""
+    units_basis: Literal["declared", "user"]
+    """``declared``: the file states its unit (STEP, glTF); ``user``: given explicitly at import."""
+    transform: ReferenceTransform = Field(default_factory=ReferenceTransform)
+    mass: PosMass | None = None
+    """Total mass for inertia of a closed solid under the uniform-density assumption, kg."""
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        from aeroforge.model.units import UnitError, unit_def
+
+        try:
+            dim = unit_def(self.length_unit).dim
+        except UnitError as e:
+            raise ValueError(str(e)) from None
+        if dim != LENGTH:
+            raise ValueError(f"length_unit {self.length_unit!r} is not a length unit")
+        return self
+
+
 class ReferenceValues(AFModel):
     """Declared aerodynamic reference quantities (when not derived from the main wing)."""
 
@@ -427,6 +504,8 @@ class Geometry(AFModel):
     bodies: dict[Id, Body] = Field(default_factory=dict)
     rotors: dict[Id, Rotor] = Field(default_factory=dict)
     landing_gear: dict[Id, GearContact] = Field(default_factory=dict)
+    reference_geometry: dict[Id, ReferenceGeometry] = Field(default_factory=dict)
+    """Imported CAD/mesh reference components (display, properties, comparison only)."""
 
 
 # =========================================================================================
@@ -1043,6 +1122,9 @@ __all__ = [
     "OperatingCondition",
     "PistonEngine",
     "Propulsion",
+    "ReferenceFormat",
+    "ReferenceGeometry",
+    "ReferenceTransform",
     "ReferenceValues",
     "Requirement",
     "Rotor",

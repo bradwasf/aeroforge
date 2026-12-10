@@ -1873,6 +1873,16 @@
           ],
           "default": null
         },
+        "reference_geometry": {
+          "description": "Imported CAD/mesh reference components (display, properties, comparison only).",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/ReferenceGeometry"
+            }
+          },
+          "title": "Reference Geometry",
+          "type": "object"
+        },
         "rotors": {
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
@@ -3322,6 +3332,524 @@
         }
       },
       "title": "Propulsion",
+      "type": "object"
+    },
+    "ReferenceGeometry": {
+      "additionalProperties": false,
+      "description": "Imported CAD or mesh geometry attached as a **reference component** (D-043, Tier 2).\n\nIt is shown in the 3-D view, gives wetted area, volume and (closed solids, uniform density)\ninertia, and can be compared with the parametric model. It is never converted into\naerodynamic surfaces and no aerodynamic analysis reads it.",
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "file": {
+          "description": "Stored copy of the source file: a project-relative POSIX path\n(``imports/<sha256>/<file name>``, next to the files it references) inside a project,\notherwise the path the file was imported from.",
+          "minLength": 1,
+          "title": "File",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "stl",
+            "obj",
+            "gltf",
+            "glb",
+            "step",
+            "iges"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "length_unit": {
+          "description": "Length unit of the source coordinates (a length unit of ``aeroforge.model.units``).",
+          "title": "Length Unit",
+          "type": "string"
+        },
+        "mass": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg",
+              "x-dimension": "mass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Total mass for inertia of a closed solid under the uniform-density assumption, kg.",
+          "title": "Mass"
+        },
+        "sha256": {
+          "description": "SHA-256 of the file's bytes; a stored copy that does not match is rejected.",
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/ReferenceTransform"
+        },
+        "units_basis": {
+          "description": "``declared``: the file states its unit (STEP, glTF); ``user``: given explicitly at import.",
+          "enum": [
+            "declared",
+            "user"
+          ],
+          "title": "Units Basis",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "format",
+        "sha256",
+        "length_unit",
+        "units_basis"
+      ],
+      "title": "ReferenceGeometry",
+      "type": "object"
+    },
+    "ReferenceTransform": {
+      "additionalProperties": false,
+      "description": "Placement of imported reference geometry: ``r_struct = R · r_src + t``.\n\n``r_src`` is a source point already converted to metres (``ReferenceGeometry.length_unit``);\n``R`` (rows given here) is a proper rotation (orthonormal, det = +1) from the source axes\nto the structural frame (x aft, y right, z up); ``t`` is in metres.",
+      "properties": {
+        "rotation": {
+          "default": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "description": "Rows of R (source axes → structural frame).",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "1",
+                  "x-dimension": "dimensionless"
+                }
+              ],
+              "type": "array"
+            }
+          ],
+          "title": "Rotation",
+          "type": "array"
+        },
+        "translation": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "description": "Translation t, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Translation",
+          "type": "array"
+        }
+      },
+      "title": "ReferenceTransform",
       "type": "object"
     },
     "ReferenceValues": {

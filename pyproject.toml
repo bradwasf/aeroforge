@@ -16,6 +16,11 @@ dependencies = [
   "pydantic>=2.9",
 ]
 
+[project.scripts]
+# feat/service (PR #31) provides aeroforge.cli with more sub-commands; on merge, keep its
+# entry and mount aeroforge.io.cli.add_import_parser there (docs/modules/geometry-import.md).
+aeroforge = "aeroforge.io.cli:main"
+
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
 io = ["pyarrow>=18"]

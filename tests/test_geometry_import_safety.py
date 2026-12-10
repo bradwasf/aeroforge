@@ -1,0 +1,299 @@
+"""Geometry import (D-043): untrusted input. Entity expansion, XXE, external DTDs, depth and
+size limits, path traversal, URLs, malformed binary headers, and seeded fuzzing of every
+fixture (truncation and byte corruption): an import either succeeds or raises
+``GeometryImportError``, never another exception, a crash or a hang.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import random
+import shutil
+import struct
+import time
+import zlib
+from pathlib import Path
+
+import pytest
+
+from aeroforge.geometry.cad import cad_available
+from aeroforge.io import (
+    GeometryImportError,
+    LimitExceededError,
+    Limits,
+    UnsafeInputError,
+    import_geometry,
+)
+from aeroforge.io.safety import parse_xml, resolve_reference
+
+D = Path(__file__).parent / "data" / "geometry_import"
+R = D / "reference"
+
+
+# ----------------------------------------------------------------------------------------
+# XML
+# ----------------------------------------------------------------------------------------
+BILLION_LAUGHS = b"""<?xml version="1.0"?>
+<!DOCTYPE explane [
+ <!ENTITY a "aaaaaaaaaa">
+ <!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">
+ <!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">
+ <!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">
+]>
+<explane version="1.0"><Plane><Name>&d;</Name></Plane></explane>
+"""
+
+
+@pytest.mark.parametrize("root", ["explane", "cpacs", "Vsp_Geometry"])
+def test_entity_expansion_is_refused(tmp_path, root):
+    p = tmp_path / "bomb.xml"
+    p.write_bytes(BILLION_LAUGHS.replace(b"explane", root.encode()))
+    t = time.perf_counter()
+    with pytest.raises(UnsafeInputError, match=r"(?i)entit"):
+        import_geometry(p, units="m")
+    assert time.perf_counter() - t < 5.0
+
+
+def test_external_entity_is_never_read(tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP-SECRET")
+    p = tmp_path / "xxe.xml"
+    p.write_text(
+        f'<?xml version="1.0"?><!DOCTYPE cpacs [<!ENTITY x SYSTEM "file://{secret}">]>'
+        "<cpacs><header><name>&x;</name></header></cpacs>"
+    )
+    with pytest.raises(UnsafeInputError) as e:
+        import_geometry(p)
+    assert "TOP-SECRET" not in str(e.value)
+
+
+def test_external_dtd_is_refused(tmp_path):
+    p = tmp_path / "dtd.xml"
+    p.write_text(
+        '<?xml version="1.0"?><!DOCTYPE explane SYSTEM "http://example.invalid/x.dtd"><explane version="1.0"/>'
+    )
+    with pytest.raises(UnsafeInputError):
+        import_geometry(p)
+
+
+def test_plain_internal_doctype_is_accepted():
+    """XFLR5 writes ``<!DOCTYPE explane>`` (no entities, no external subset)."""
+    assert b"<!DOCTYPE explane>" in (D / "xflr5" / "glider.xml").read_bytes()
+    import_geometry(D / "xflr5" / "glider.xml")
+
+
+def test_xml_depth_and_element_limits():
+    deep = b"<cpacs>" + b"<a>" * 300 + b"</a>" * 300 + b"</cpacs>"
+    with pytest.raises(LimitExceededError, match="deeper"):
+        parse_xml(deep, "deep.xml")
+    many = b"<cpacs>" + b"<a/>" * 1000 + b"</cpacs>"
+    with pytest.raises(LimitExceededError, match="elements"):
+        parse_xml(many, "many.xml", Limits(max_xml_elements=100))
+
+
+def test_file_size_limit(tmp_path):
+    with pytest.raises(LimitExceededError):
+        import_geometry(
+            D / "vsp3" / "trainer.vsp3", units="m", limits=Limits(max_file_bytes=10_000)
+        )
+
+
+# ----------------------------------------------------------------------------------------
+# referenced files
+# ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "../outside.dat",
+        "sub/../../outside.dat",
+        "/etc/passwd",
+        "http://example.invalid/a.dat",
+        "file:///etc/passwd",
+        "a\x00b",
+    ],
+)
+def test_resolve_reference_confines_to_the_import_directory(tmp_path, ref):
+    base = tmp_path / "in"
+    base.mkdir()
+    with pytest.raises(UnsafeInputError):
+        resolve_reference(base, ref)
+
+
+def test_symlink_escape_is_refused(tmp_path):
+    base = tmp_path / "in"
+    base.mkdir()
+    (tmp_path / "outside.dat").write_text("x")
+    (base / "link.dat").symlink_to(tmp_path / "outside.dat")
+    with pytest.raises(UnsafeInputError):
+        resolve_reference(base, "link.dat")
+    assert (
+        resolve_reference(base, "link.dat", allow_outside=True)
+        == (tmp_path / "outside.dat").resolve()
+    )
+
+
+def test_avl_afile_traversal(tmp_path):
+    (tmp_path / "in").mkdir()
+    shutil.copy(D / "avl" / "af4415.dat", tmp_path / "af4415.dat")  # outside the import dir
+    text = (
+        (D / "avl" / "trainer.avl").read_text().replace("AFILE\naf4415.dat", "AFILE\n../af4415.dat")
+    )
+    (tmp_path / "in" / "t.avl").write_text(text)
+    with pytest.raises(UnsafeInputError, match=r"outside|inside"):
+        import_geometry(tmp_path / "in" / "t.avl", units="m")
+    r = import_geometry(tmp_path / "in" / "t.avl", units="m", allow_outside_paths=True)
+    assert any(Path(f.path).name == "af4415.dat" for f in r.report.provenance.referenced_files)
+
+
+@pytest.mark.parametrize(
+    "uri", ["../box.bin", "http://example.invalid/box.bin", "file:///etc/passwd", "/etc/passwd"]
+)
+def test_gltf_buffer_uri_is_confined(tmp_path, uri):
+    (tmp_path / "in").mkdir()
+    shutil.copy(R / "box.bin", tmp_path / "box.bin")
+    doc = json.loads((R / "box.gltf").read_text())
+    doc["buffers"][0]["uri"] = uri
+    (tmp_path / "in" / "m.gltf").write_text(json.dumps(doc))
+    with pytest.raises(UnsafeInputError):
+        import_geometry(tmp_path / "in" / "m.gltf")
+
+
+# ----------------------------------------------------------------------------------------
+# binary headers and indices
+# ----------------------------------------------------------------------------------------
+def test_stl_triangle_count_lie(tmp_path):
+    data = bytearray((R / "box_mm_binary.stl").read_bytes())
+    data[80:84] = struct.pack("<I", 2**31)  # claims two billion triangles
+    (tmp_path / "lie.stl").write_bytes(bytes(data))
+    with pytest.raises(GeometryImportError):
+        import_geometry(tmp_path / "lie.stl", units="mm")
+
+
+def test_stl_vertex_limit(tmp_path):
+    with pytest.raises(LimitExceededError):
+        import_geometry(R / "box_mm_binary.stl", units="mm", limits=Limits(max_triangles=5))
+
+
+def test_obj_index_out_of_range(tmp_path):
+    (tmp_path / "bad.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n")
+    with pytest.raises(GeometryImportError, match="index"):
+        import_geometry(tmp_path / "bad.obj", units="m")
+
+
+def test_obj_relative_indices_and_line_continuation(tmp_path):
+    """[OBJ-SPEC]: negative indices count back from the face's position in the file; a
+    trailing backslash continues a line. Two unit right triangles → area 1 m²."""
+    (tmp_path / "t.obj").write_text(
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\nv 1 1 0\nf 2 \\\n 4 3\n"
+    )
+    r = import_geometry(tmp_path / "t.obj", units="m")
+    (p,) = r.solver_hints["reference_properties"].values()
+    assert p.area == pytest.approx(1.0, rel=1e-15) and p.boundary_edges == 4
+
+
+def test_gltf_accessor_out_of_bounds(tmp_path):
+    doc = json.loads((R / "box.gltf").read_text())
+    doc["accessors"][0]["count"] = 10**6
+    doc["buffers"][0]["uri"] = (
+        "data:application/octet-stream;base64,"
+        + base64.b64encode((R / "box.bin").read_bytes()).decode()
+    )
+    (tmp_path / "m.gltf").write_text(json.dumps(doc))
+    with pytest.raises(GeometryImportError):
+        import_geometry(tmp_path / "m.gltf")
+
+
+def test_gltf_node_cycle(tmp_path):
+    doc = json.loads((R / "box.gltf").read_text())
+    doc["nodes"][1]["children"] = [0]  # 0 → 1 → 0
+    shutil.copy(R / "box.bin", tmp_path / "box.bin")
+    (tmp_path / "m.gltf").write_text(json.dumps(doc))
+    with pytest.raises(GeometryImportError, match=r"(?i)cycle|depth"):
+        import_geometry(tmp_path / "m.gltf")
+
+
+def test_gltf_required_extension_refused(tmp_path):
+    doc = json.loads((R / "box.gltf").read_text())
+    doc["extensionsRequired"] = ["KHR_draco_mesh_compression"]
+    shutil.copy(R / "box.bin", tmp_path / "box.bin")
+    (tmp_path / "m.gltf").write_text(json.dumps(doc))
+    with pytest.raises(GeometryImportError, match="KHR_draco"):
+        import_geometry(tmp_path / "m.gltf")
+
+
+# ----------------------------------------------------------------------------------------
+# fuzzing (seeded, deterministic)
+# ----------------------------------------------------------------------------------------
+FUZZ_CASES = [
+    (D / "avl" / "trainer.avl", {"units": "m"}, ["af4415.dat"]),
+    (D / "vsp3" / "trainer.vsp3", {"units": "m"}, []),
+    (D / "xflr5" / "glider.xml", {}, ["af4415.dat"]),
+    (D / "cpacs" / "simple_aircraft.xml", {}, []),
+    (R / "box_mm_binary.stl", {"units": "mm"}, []),
+    (R / "box_mm_ascii.stl", {"units": "mm"}, []),
+    (R / "box_mm.obj", {"units": "mm"}, []),
+    (R / "box.gltf", {}, ["box.bin"]),
+    (R / "box.glb", {}, []),
+]
+
+
+def _mutants(data: bytes, seed: int, n: int) -> list[bytes]:
+    rng = random.Random(seed)
+    out = [b"", data[:1], data[: len(data) // 2]]
+    for i in range(n):
+        if i % 3 == 0:
+            out.append(data[: rng.randrange(1, len(data))])
+        elif i % 3 == 1:
+            b = bytearray(data)
+            for _ in range(rng.randrange(1, 32)):
+                b[rng.randrange(len(b))] = rng.randrange(256)
+            out.append(bytes(b))
+        else:  # splice: drop a random chunk
+            a = rng.randrange(len(data))
+            out.append(data[:a] + data[a + rng.randrange(1, 4096) :])
+    return out
+
+
+@pytest.mark.parametrize(
+    ("src", "kwargs", "companions"), FUZZ_CASES, ids=lambda x: x.name if isinstance(x, Path) else ""
+)
+def test_fuzz_malformed_inputs(tmp_path, src, kwargs, companions):
+    for c in companions:
+        shutil.copy(src.parent / c, tmp_path / c)
+    data = src.read_bytes()
+    n = 24 if len(data) > 100_000 else 60
+    for i, m in enumerate(_mutants(data, seed=zlib.crc32(src.name.encode()), n=n)):
+        p = tmp_path / f"m{i}{src.suffix}"
+        p.write_bytes(m)
+        t = time.perf_counter()
+        try:
+            import_geometry(p, **kwargs)
+        except GeometryImportError:
+            pass
+        assert time.perf_counter() - t < 20.0, f"mutant {i} of {src.name} took too long"
+
+
+@pytest.mark.skipif(not cad_available(), reason="optional 'cad' extra (OCP) not installed")
+@pytest.mark.parametrize("name", ["box_mm.step", "cylinder_m.igs"])
+def test_fuzz_cad_inputs_never_crash_the_caller(tmp_path, name):
+    """OCP's readers can crash on malformed files: during development a byte-corrupted STEP
+    file killed the process with SIGSEGV, and with the committed fixtures one seed-1 mutant of
+    cylinder_m.igs kills the reader with a signal (macOS arm64, cadquery-ocp 8.0.1.1). The import
+    runs them in an isolated process, so the caller only ever sees ``GeometryImportError``."""
+    data = (R / name).read_bytes()
+    rng = random.Random(1)
+    for i in range(8):
+        if i % 2 == 0:
+            m = data[: rng.randrange(1, len(data))]
+        else:
+            b = bytearray(data)
+            for _ in range(rng.randrange(1, 20)):
+                b[rng.randrange(len(b))] = rng.randrange(256)
+            m = bytes(b)
+        p = tmp_path / f"m{i}{Path(name).suffix}"
+        p.write_bytes(m)
+        try:
+            import_geometry(p)
+        except GeometryImportError:
+            pass
