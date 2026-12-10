@@ -81,10 +81,12 @@ class PIDGains:
     wrap_error: bool = False
 
     def __post_init__(self) -> None:
-        if not self.ts > 0:
-            raise ValueError("ts must be > 0")
-        if self.tf < 0:
-            raise ValueError("tf must be >= 0")
+        if not (math.isfinite(self.ts) and self.ts > 0):
+            raise ValueError("ts must be finite and > 0")
+        if not (math.isfinite(self.tf) and self.tf >= 0):
+            raise ValueError("tf must be finite and >= 0")
+        if math.isnan(self.u_min) or math.isnan(self.u_max):
+            raise ValueError("u_min/u_max must not be NaN (use -inf/inf for no limit)")
         if self.u_min > self.u_max:
             raise ValueError("u_min > u_max")
         if self.derivative not in DERIVATIVE_SOURCES:

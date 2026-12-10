@@ -307,9 +307,9 @@ def test_back_calculation_steady_state_and_conditional_freeze():
 # --------------------------------------------------------------------------------------
 # defects / adversarial inputs
 # --------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="defect: PIDGains accepts tf=NaN and NaN limits "
-                   "(pid.py:__post_init__ checks tf < 0 and u_min > u_max, both False for NaN)")
 def test_pid_rejects_nan_settings():
+    # Was a defect (PIDGains accepted tf=NaN and NaN limits); fixed in the reviewer's
+    # separate commit "control: reject NaN/inf PID settings".
     with pytest.raises(ValueError):
         PIDGains(kp=1.0, tf=float("nan"))
     with pytest.raises(ValueError):
