@@ -71,3 +71,11 @@ Hard exclusions for essential functionality: proprietary, noncommercial-only, re
 GPL-2.0-only components may only be used as separate programs (aggregation) and are flagged
 individually. Compliance is automated: cargo-deny licence policy, Python licence audit, CycloneDX
 SBOMs, generated third-party notices; dataset/model-weight/documentation licences tracked separately.
+
+### D-012 — 2026-12-10 — All air-vehicle classes in scope
+Owner directive: support all air vehicles, not only civil fixed-wing aircraft. The canonical model gains
+`vehicle_class` and first-class rotor/propeller, body/hull and buoyancy components; the 6-DOF becomes a
+sum of force elements (aero table, rotor/propeller, buoyancy, gear) on a general rigid body.
+Engineering analysis of military airframes (aerodynamics, performance, handling) is in scope; weapon
+guidance, targeting, interception, fire control and engagement remain excluded (AGENTS.md rule 4).
+Vertical slice still uses one fixed-wing reference aircraft first; rotorcraft/multirotor follow.
