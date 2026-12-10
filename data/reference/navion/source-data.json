@@ -6,7 +6,7 @@
  "conventions": {
   "as_printed": "Values are transcribed exactly as printed (source units). Conversion to SI and to AeroForge sign conventions (docs/conventions.md) must happen in the importer and be recorded.",
   "Teper_controls": "delta_a > 0 gives positive rolling moment (opposite to AeroForge); delta_e > 0 nose-down; delta_r > 0 gives negative N (Teper App. A p.A-4, PDF p.124).",
-  "Suit_controls": "Not stated explicitly in TN D-6643; signs consistent with Teper (inferred).",
+  "Suit_controls": "Not stated explicitly in TN D-6643; signs consistent with Teper (inferred). Verifier evidence: Suit Table XIII column 'Reference 8' is Teper CR-96008 (Suit ref. list printed p.19) and lists Teper's control derivatives with Teper's signs (Cl_da 0.134, Cn_dr -0.07) beside Suit's own values without comment, which supports, but does not prove, a shared convention.",
   "Suit_units": "Suit p.2: measurements and calculations were made in U.S. Customary Units. The printed SI values differ from exact NIST SP 811 conversion of the printed US values by -0.11% to +0.30% (checked for all 17 dual-unit entries; largest: propeller diameter 2.14 m vs 84 in = 2.1336 m). Importer should use the US value ('as_printed_alt') with exact factors.",
   "derivative_units": "Nondimensional derivatives are per radian; rate derivatives normalised by 2V/c (longitudinal) and 2V/b (lateral): verified in Teper App. A pp.A-6/A-7 (PDF p.126-127); Suit symbols p.4-5 show the same form for CZq."
  },
@@ -38,7 +38,7 @@
     "184 ft^2 (Suit Table I; Teper Fig. X-1)",
     "180 ft^2 (Teper Table X-A; Shivers TN D-5857)"
    ],
-   "resolution": "unresolved; affects coefficient normalisation (2.2%). Use the area paired with each derivative set: Suit -> 184 ft^2; Teper tables -> 180 ft^2 is printed beside them but Fig. X-1 says 184 (ambiguous)."
+   "resolution": "Resolved for Teper (verifier, 2026-12-10): all 14 nonzero dimensional derivatives in Teper Tables X-D/X-E are reproduced within 0.03 % from Tables X-A/X-B/X-C only with S = 184 ft^2 (Fig. X-1); with the 180 ft^2 printed in Table X-A every one is 2.16-2.20 % low (validation/navion_independent_check.py; validation/reports/navion-data-verification.md). Teper's nondimensional derivatives are therefore normalised by S = 184 ft^2; the Table X-A entry is the outlier. Suit -> 184 ft^2 (Table I). Shivers tunnel coefficients -> 180 ft^2 (its own symbols list p.3)."
   },
   {
    "quantity": "aircraft configuration",
@@ -55,6 +55,24 @@
     "Teper: Ix 1048, Iy 3000, Iz 3530 slug ft^2"
    ],
    "resolution": "configuration-specific; neither source states measurement method."
+  },
+  {
+   "quantity": "Suit flap-20 lateral derivatives: Table XI vs Table XIII 'Present study'",
+   "values": [
+    "II.Cl_dr: XIII 0.007 vs XI 0.0007",
+    "II.Cn_beta: XIII 0.08 vs XI 0.083",
+    "II.Cn_r: XIII -0.12 vs XI -0.108",
+    "II.Cn_dr: XIII -0.075 vs XI -0.067"
+   ],
+   "resolution": "unresolved (source-internal; found by verifier 2026-12-10, image and text layer agree for both tables). Suit printed p.15 says the best-fit lateral set 'are given in table XI'; Table XIII repeats it for comparison but differs in these four entries (Cl_dr by a factor of 10). Flap-0 entries agree. Values in this file stay as transcribed from Table XIII; do not use the four flap-20 entries as validation targets without recording which table was chosen. See validation/reports/navion-data-verification.md."
+  },
+  {
+   "quantity": "Suit test CG vs Table I CG",
+   "values": [
+    "Table I (printed p.20): CG 25 % c for data of this report",
+    "Table VII (printed p.26): Cm_alpha -0.63 (I) / -0.70 (II) with '-0.77 / -0.84 corrected to 25% c.g.'; Table XII 'Present study' lists the corrected -0.77 / -0.84"
+   ],
+   "resolution": "unresolved (source-internal; found by verifier 2026-12-10). The correction implies the flight-test CG was not 25 % c; the actual test CG is not printed. Pair -0.63/-0.70 with an unknown CG, -0.77/-0.84 with 25 % c."
   }
  ],
  "not_obtained": [
@@ -809,7 +827,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.078. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.CY_dr",
@@ -819,7 +837,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.05. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cl_beta",
@@ -829,7 +847,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0016. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cl_p",
@@ -839,7 +857,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.003. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cl_r",
@@ -849,7 +867,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.008. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cl_da",
@@ -859,7 +877,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0004. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cl_dr",
@@ -869,7 +887,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0018. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cn_beta",
@@ -879,7 +897,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0004. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cn_p",
@@ -889,7 +907,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0005. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cn_r",
@@ -899,7 +917,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.005. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cn_da",
@@ -909,7 +927,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 8e-6. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cn_dr",
@@ -919,7 +937,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0007. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.CY_beta",
@@ -929,7 +947,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.059. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.CY_dr",
@@ -939,7 +957,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.03. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cl_beta",
@@ -949,7 +967,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0012. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cl_p",
@@ -959,7 +977,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0037. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cl_r",
@@ -969,7 +987,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0068. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cl_da",
@@ -979,7 +997,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0004. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cl_dr",
@@ -989,7 +1007,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. SOURCE CONFLICT: Table XI (printed p.30, PDF p.32), which Suit's text (printed p.15) names as the result table, prints 0.0007 (std dev 0.0013); see conflicts. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cn_beta",
@@ -999,7 +1017,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. SOURCE CONFLICT: Table XI (printed p.30, PDF p.32), which Suit's text (printed p.15) names as the result table, prints 0.083 (std dev 0.0005); see conflicts. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cn_p",
@@ -1009,7 +1027,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0016. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cn_r",
@@ -1019,7 +1037,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. SOURCE CONFLICT: Table XI (printed p.30, PDF p.32), which Suit's text (printed p.15) names as the result table, prints -0.108 (std dev 0.0044); see conflicts. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cn_da",
@@ -1029,7 +1047,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. Table XI (printed p.30, PDF p.32) gives the same value with standard deviation 0.0001. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.II.Cn_dr",
@@ -1039,7 +1057,7 @@
    "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
    "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in Table XIII. SOURCE CONFLICT: Table XI (printed p.30, PDF p.32), which Suit's text (printed p.15) names as the result table, prints -0.067 (std dev 0.0005); see conflicts. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
   },
   {
    "id": "deriv.suit.I.Cm_q_plus_Cm_alphadot",
@@ -1123,7 +1141,7 @@
    "location": "Table X-A, printed p.101 (PDF p.107)",
    "nature": "specification",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Figure X-1 on the facing page states S = 184 ft^2: internal inconsistency in source."
+   "note": "Figure X-1 on the facing page states S = 184 ft^2: internal inconsistency in source. Verifier: Teper's own dimensional derivatives (Tables X-D/X-E) are consistent only with S = 184 ft^2; use 184 to normalise Teper coefficients (see conflicts, validation/reports/navion-data-verification.md)."
   },
   {
    "id": "teper.S_fig",
@@ -1588,132 +1606,132 @@
   {
    "id": "dimderiv.teper.Yv",
    "value": -0.2543,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Yda_star",
    "value": 0,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Ydr_star",
    "value": 0.0708,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Lbeta_p",
    "value": -15.982,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s^2",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Lp_p",
    "value": -8.402,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Lr_p",
    "value": 2.193,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Lda_p",
    "value": 28.984,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s^2",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Ldr_p",
    "value": 2.548,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s^2",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Nbeta_p",
    "value": 4.495,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s^2",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Np_p",
    "value": -0.3498,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Nr_p",
    "value": -0.7605,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Nda_p",
    "value": -0.2218,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s^2",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "dimderiv.teper.Ndr_p",
    "value": -4.597,
-   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "unit": "1/s^2",
    "source": "TEPER-CR96008",
    "location": "Table X-E, printed p.102 (PDF p.108)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in the table; unit taken from Teper App. A pp. A-9/A-10 (PDF pp. 129-130) definitions (per rad for control derivatives). Ixz = 0 (Table X-A) so primed == unprimed here."
   },
   {
    "id": "modes.teper.short_period.zeta",
@@ -1722,7 +1740,8 @@
    "source": "TEPER-CR96008",
    "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-F",
    "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
-   "transcription_confidence": "medium: 4th digit legible as 7 and 3rd as 5 in a 220-dpi crop; text layer garbled"
+   "transcription_confidence": "medium: 4th digit legible as 7 and 3rd as 5 in a 220-dpi crop; text layer garbled",
+   "note": "Verifier: eigenvalues of the Table X-D derivatives give 0.69574 (validation/reports/navion-data-verification.md), supporting 0.6957."
   },
   {
    "id": "modes.teper.short_period.omega_n",
@@ -1758,7 +1777,7 @@
    "source": "TEPER-CR96008",
    "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-G",
    "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
-   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "transcription_confidence": "high: image reads 0.00876 in Tables X-G and X-H; text layer partially garbled ('0.0087(6', '0.008'(6'); reproduced as 0.00875 from Table X-E derivatives by the verifier",
    "note": "Positive 1/Ts => stable spiral root at s=-0.00876 under Teper's factor convention (App. C, assumed)."
   },
   {

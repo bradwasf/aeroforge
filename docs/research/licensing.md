@@ -124,3 +124,40 @@ The rule for any GPL-2.0-only component that turns up later:
   with GPLv2.
 - OSI, https://opensource.org/license/nasa1-3-php: NASA-1.3 shown as OSI-approved.
 - Licence files and headers for each dependency: see landscape.md.
+
+## Addendum (orchestrator, 2026-12-10): CasADi's bundled components and a GPLv3 §7 additional permission
+
+**Evidence.** The compliance audit (PR #17; `licenses/policy.toml`, casadi marked needs-review) found:
+- CasADi's wheels are LGPL-3.0-or-later.
+- They bundle solver plugins and libraries under EPL-1.0 and EPL-2.0.
+- AeroSandbox imports CasADi unconditionally, so using the AeroSandbox adapters loads those components
+  into the AeroForge process.
+
+**Compatibility.**
+- The FSF lists EPL-1.0 as GPL-incompatible.
+- EPL-2.0 is GPL-compatible only when the contributor designates a Secondary License. This must be
+  checked for each bundled component.
+- If AeroForge were plain GPL-3.0-or-later, a combined work containing AeroForge and EPL-1.0 code could
+  not be *conveyed*. This matters for installers, container images, wheelhouses and app bundles.
+- Source-only distribution of AeroForge, with users installing CasADi from PyPI themselves, is lower
+  risk but not risk-free: the program is designed to be combined with these libraries.
+
+**Options.**
+
+| Option | Effect |
+|---|---|
+| A. GPL-3.0-or-later **plus a §7 additional permission** naming specific GPL-incompatible open-source libraries or licences (EPL-1.0, EPL-2.0, NASA-1.3) that AeroForge may be combined with. This is the mechanism described in the FSF GPL FAQ "What legal issues come up if I use GPL-incompatible libraries with GPL software?" (https://www.gnu.org/licenses/gpl-faq.html#GPLIncompatibleLibs). | Keeps strong copyleft. Allows in-process AeroSandbox/CasADi now and in-process OpenVSP later. The permission can only be granted by AeroForge's copyright holders: it does not cover third-party GPL code copied into AeroForge, and it must be kept on every file and by every contributor (contribution terms must say so). |
+| B. Plain GPL-3.0-or-later, with CasADi-dependent adapters strictly optional and never bundled. | Simplest licence text. Bundled distributions with AeroSandbox are blocked, and in-process OpenVSP is blocked permanently. |
+| C. LGPL-3.0-or-later or MPL-2.0 for AeroForge. | No conflict. Weaker copyleft than the owner's stated intent. |
+
+**Recommendation (owner decides):** option A, GPL-3.0-or-later with a narrowly worded §7 additional
+permission that lists the specific libraries or licences. Before adoption:
+1. Verify each bundled CasADi component's licence and EPL-2.0 Secondary License designation from the
+   wheel's own licence files.
+2. Have the exact permission wording reviewed. A licence text is legal language; this analysis is not
+   legal advice.
+
+**Outcome (2026-12-10):** the owner delegated the choice. GPL-3.0-or-later **without** an additional
+permission was adopted (DECISIONS.md D-016) on measured evidence. AeroForge's adapter paths load only
+casadi's own LGPL libraries; the EPL components load only for CasADi NLP solves, which AeroForge does
+not use. So option B is sufficient, and that is enforced by a regression test.
