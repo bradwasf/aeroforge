@@ -20,8 +20,26 @@ package. Their review is ``pinned`` to exact versions; any other installed versi
 unacknowledged needs-review and fails the audit until re-reviewed. An override may also pin
 the review to specific wheels (``wheels``: ``{tag, sha256}``; bundled native libraries differ
 per platform): an installed wheel whose ``WHEEL`` tags are not listed is likewise an
-unacknowledged needs-review. Malformed or bypassing overrides (blank conditions, a second
-override for a pinned package) are policy errors and fail the audit.
+unacknowledged needs-review. Malformed or bypassing overrides (blank conditions, ``versions``
+that is not a list of exact version strings, more than one override for a pinned package,
+a ``wheels`` hash that is not the locked wheel of that tag) are policy errors: they fail the
+audit, and every version of the package concerned is an unacknowledged needs-review (no
+override of it is applied, so no condition is silently dropped).
+
+What the platform pin verifies (geometry-verification.md §11, R3-L1), see :func:`judge`:
+
+* at load: each ``{tag, sha256}`` is a wheel of the pinned version in ``uv.lock`` whose file
+  name carries that tag (when ``uv.lock`` locks that version);
+* installed: a ``WHEEL`` ``Tag:`` is listed, and, when the entry has a ``record`` digest
+  (:func:`record_digest` of the reviewed wheel's own ``RECORD``), the installed ``RECORD``
+  (installer-written entries removed) has that digest, every file it lists exists with the
+  recorded size and sha256, and the package's directories hold no file it does not list.
+
+Not verified: the sha256 of the wheel *file* itself, which an installed environment no
+longer has (the zip is unpacked; uv checks it against ``uv.lock`` at install time). The
+``record`` digest binds the installed files to the reviewed wheel's content instead; files
+outside the package's own directories (for example shared libraries planted elsewhere on the
+loader path) are out of scope.
 
 This module is also imported by ``scripts/generate_notices.py``; keep it standard
 library only (Python >= 3.11 for :mod:`tomllib`).
@@ -30,7 +48,11 @@ library only (Python >= 3.11 for :mod:`tomllib`).
 from __future__ import annotations
 
 import argparse
+import base64
+import csv
 import fnmatch
+import hashlib
+import io
 import json
 import re
 import subprocess
@@ -45,6 +67,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_POLICY = REPO_ROOT / "licenses" / "policy.toml"
 DEFAULT_OUTPUT = REPO_ROOT / "licenses" / "python-licenses.json"
+DEFAULT_LOCK = REPO_ROOT / "uv.lock"
 
 # ======================================================================================
 # SPDX expression parsing
@@ -248,52 +271,140 @@ class Override:
     needs-review (not acknowledged) so the gate fails until it is re-reviewed."""
     wheels: list[dict[str, str]] = field(default_factory=list)
     """Platform pin: the wheel files the review actually covers, each ``{tag, sha256}`` (the
-    dist-info ``WHEEL`` ``Tag:`` and the file hash in uv.lock). When non-empty, an installed
-    distribution whose wheel tags are not listed (another platform or interpreter, or no
-    ``WHEEL`` file) is needs-review, not acknowledged: bundled native libraries differ per
-    wheel, so a review of one wheel says nothing about another."""
+    dist-info ``WHEEL`` ``Tag:`` and the file hash in uv.lock), optionally with ``record``
+    (:func:`record_digest` of that wheel's ``RECORD``, checked against the installed files).
+    When non-empty, an installed distribution whose wheel tags are not listed (another
+    platform or interpreter, or no ``WHEEL`` file) is needs-review, not acknowledged:
+    bundled native libraries differ per wheel, so a review of one wheel says nothing about
+    another."""
 
     @property
     def wheel_tags(self) -> set[str]:
         return {w["tag"] for w in self.wheels}
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
+        # ``versions`` is a list of exact strings (type-checked at load): list membership is
+        # string equality, never a substring test
         return (
             self.ecosystem == ecosystem
             and normalize_name(self.name) == normalize_name(name)
             and ("*" in self.versions or version in self.versions)
         )
 
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.ecosystem, normalize_name(self.name))
 
-def _check_pins(overrides: list[Override]) -> tuple[list[Override], list[str]]:
-    """Reject overrides that would bypass a pin. Returns (kept overrides, errors).
 
-    If any override of a package is pinned, every override of that package must be pinned to
-    exact versions, and no version may be reviewed twice; otherwise a second entry (e.g.
-    ``versions = ["*"]``) would accept versions the pinned review never saw. Rejected entries
-    are dropped (so the pin applies) and reported as policy errors, which fail the audit.
+def _versions_error(o: dict[str, Any]) -> str | None:
+    """Why ``o["versions"]`` is not a non-empty list of exact version strings (None: valid).
+
+    A TOML string would make ``version in versions`` a substring test (R3-L3), so the type is
+    checked; versions are compared by string equality only.
     """
-    pinned_pkgs = {(o.ecosystem, normalize_name(o.name)) for o in overrides if o.pinned}
+    v = o["versions"]
+    if not isinstance(v, list) or not v:
+        return f"`versions` must be a non-empty list of exact version strings, got {v!r}"
+    for x in v:
+        if not isinstance(x, str) or not x or x != x.strip() or any(c.isspace() for c in x):
+            return f"`versions` entries must be non-blank strings without whitespace, got {x!r}"
+    return None
+
+
+def _check_pins(
+    overrides: list[Override],
+) -> tuple[list[Override], list[str], set[tuple[str, str]]]:
+    """Reject overrides that would bypass a pin. Returns (kept, errors, conflicted packages).
+
+    A pinned package must have exactly one override (as the policy header says: "other
+    overrides for the package are policy errors"), pinned to exact versions. Several reviewed
+    versions go into that one entry's ``versions`` (and their wheels into its ``wheels``).
+    Any second override, pinned or not, for another version or the same one (R3-L2), would
+    otherwise apply to some version without the pin's ``wheels`` or ``conditions``; so all
+    overrides of such a package are dropped, the package is reported as conflicted (every
+    installed version is an unacknowledged needs-review, see :func:`judge`) and each entry is
+    a policy error, which fails the audit.
+    """
+    by_key: dict[tuple[str, str], list[Override]] = {}
+    for o in overrides:
+        by_key.setdefault(o.key, []).append(o)
     kept: list[Override] = []
     errors: list[str] = []
-    seen: dict[tuple[str, str], set[str]] = {}
+    conflicted: set[tuple[str, str]] = set()
     for o in overrides:
-        key = (o.ecosystem, normalize_name(o.name))
-        if key in pinned_pkgs:
-            if not o.pinned or "*" in o.versions:
+        group = by_key[o.key]
+        if any(g.pinned for g in group):
+            if len(group) > 1:
+                conflicted.add(o.key)
                 errors.append(
                     f"override {o.name!r} versions {o.versions}: rejected, the package has a "
-                    "pinned review, so every override of it must be pinned to exact versions "
-                    "(this entry would bypass the pin)"
+                    f"pinned review and {len(group)} overrides; a pinned package must have "
+                    "exactly one override (list every reviewed version in its `versions` and "
+                    "every reviewed wheel in its `wheels`), otherwise one entry could apply "
+                    "to a version or wheel without the pin's wheels or conditions"
                 )
                 continue
-            dup = seen.setdefault(key, set()) & set(o.versions)
-            if dup:
-                errors.append(f"override {o.name!r}: version(s) {sorted(dup)} reviewed twice")
+            if "*" in o.versions:
+                conflicted.add(o.key)
+                errors.append(
+                    f"override {o.name!r}: rejected, a pinned review needs exact `versions`"
+                )
                 continue
-            seen[key] |= set(o.versions)
         kept.append(o)
-    return kept, errors
+    return kept, errors, conflicted
+
+
+def _wheel_file_tags(filename: str) -> set[str]:
+    """Compatibility tags of a wheel file name (PEP 425 compressed tag sets expanded)."""
+    py, abi, plats = filename.removesuffix(".whl").split("-")[-3:]
+    return {f"{p}-{a}-{q}" for p in py.split(".") for a in abi.split(".") for q in plats.split(".")}
+
+
+def locked_wheels(lock_path: Path) -> dict[tuple[str, str], dict[str, set[str]]]:
+    """``(normalised name, version) -> {sha256: tags of that wheel file}`` from ``uv.lock``."""
+    with lock_path.open("rb") as fh:
+        lock = tomllib.load(fh)
+    out: dict[tuple[str, str], dict[str, set[str]]] = {}
+    for pkg in lock.get("package", []):
+        for w in pkg.get("wheels", []):
+            sha = str(w.get("hash", "")).removeprefix("sha256:")
+            fname = str(w.get("url") or w.get("path") or w.get("filename", "")).rsplit("/", 1)[-1]
+            key = (normalize_name(pkg["name"]), str(pkg["version"]))
+            out.setdefault(key, {})[sha] = _wheel_file_tags(fname)
+    return out
+
+
+def _check_locked_wheels(
+    overrides: list[Override], locked: dict[tuple[str, str], dict[str, set[str]]]
+) -> tuple[list[Override], list[str], set[tuple[str, str]]]:
+    """Each ``wheels`` entry must be a locked wheel (sha256) of a pinned version, with that tag.
+
+    Checked whenever ``uv.lock`` locks one of the entry's versions (R3-L1): a review pinned to
+    a hash that is not the locked file of that tag does not cover what ``uv sync`` installs.
+    """
+    kept: list[Override] = []
+    errors: list[str] = []
+    conflicted: set[tuple[str, str]] = set()
+    for o in overrides:
+        files: dict[str, set[str]] = {}
+        locked_any = False
+        for v in o.versions:
+            if (normalize_name(o.name), v) in locked:
+                locked_any = True
+                files.update(locked[(normalize_name(o.name), v)])
+        bad = [
+            w for w in o.wheels if w["sha256"] not in files or w["tag"] not in files[w["sha256"]]
+        ]
+        if o.wheels and locked_any and bad:
+            conflicted.add(o.key)
+            errors.append(
+                f"override {o.name!r}: rejected, wheel(s) {bad} are not wheels of "
+                f"{o.name} {', '.join(o.versions)} in uv.lock with that tag (sha256 and tag "
+                "must name the locked wheel file that was reviewed)"
+            )
+            continue
+        kept.append(o)
+    return kept, errors, conflicted
 
 
 @dataclass
@@ -309,6 +420,9 @@ class Policy:
     errors: list[str] = field(default_factory=list)
     """Policy entries rejected at load time (see :func:`_check_pins`). They are not applied,
     and the audit fails while any is present."""
+    conflicted: set[tuple[str, str]] = field(default_factory=set)
+    """``(ecosystem, normalised name)`` of packages with a rejected override: no override of
+    them is applied and every version is an unacknowledged needs-review."""
 
     @classmethod
     def load(cls, path: Path = DEFAULT_POLICY) -> Policy:
@@ -317,15 +431,32 @@ class Policy:
         return cls.from_dict(data)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Policy:
+    def from_dict(cls, data: dict[str, Any], lock_path: Path | None = DEFAULT_LOCK) -> Policy:
+        """Build the policy from parsed TOML. ``wheels`` pins are checked against
+        ``lock_path`` (default: the repository's ``uv.lock``; None or a missing file skips
+        that check)."""
         allowed = dict(data.get("allowed", {}))
         exceptions = set(allowed.pop("exceptions", {}).get("ids", []))
         categories = {k: set(v.get("ids", [])) for k, v in allowed.items()}
         overrides = []
+        errors: list[str] = []
+        conflicted: set[tuple[str, str]] = set()
         for o in data.get("override", []):
             for required in ("ecosystem", "name", "versions", "expression", "evidence"):
                 if required not in o:
                     raise ValueError(f"override {o.get('name')!r} lacks {required!r}")
+            if not isinstance(o["name"], str) or not isinstance(o["ecosystem"], str):
+                raise ValueError(
+                    f"override {o.get('name')!r}: `name` and `ecosystem` must be strings"
+                )
+            verr = _versions_error(o)
+            if verr is not None:
+                conflicted.add((o["ecosystem"], normalize_name(o["name"])))
+                errors.append(f"override {o['name']!r}: rejected, {verr}")
+                continue
+            for flag in ("pinned", "accepted", "aggregate"):
+                if not isinstance(o.get(flag, False), bool):
+                    raise ValueError(f"override {o['name']!r}: `{flag}` must be true or false")
             if not str(o["evidence"]).strip():
                 raise ValueError(f"override {o['name']!r} has empty evidence")
             parse_spdx(o["expression"])  # validate early
@@ -348,20 +479,38 @@ class Policy:
                 raise ValueError(
                     f"override {o['name']!r}: every condition must be a non-blank string"
                 )
-            for w in o.get("wheels", []):
+            wheels = o.get("wheels", [])
+            if not isinstance(wheels, list):
+                raise ValueError(f"override {o['name']!r}: `wheels` must be a list")
+            for w in wheels:
                 if (
-                    set(w) != {"tag", "sha256"}
-                    or not str(w["tag"]).strip()
+                    not isinstance(w, dict)
+                    or set(w) - {"record"} != {"tag", "sha256"}
+                    or not isinstance(w["tag"], str)
+                    or not w["tag"].strip()
                     or not re.fullmatch(r"[0-9a-f]{64}", str(w["sha256"]))
+                    or ("record" in w and not re.fullmatch(r"[0-9a-f]{64}", str(w["record"])))
                 ):
                     raise ValueError(
                         f"override {o['name']!r}: each wheel needs exactly a `tag` and a "
-                        f"64-hex `sha256`, got {w!r}"
+                        f"64-hex `sha256` (and optionally a 64-hex `record`), got {w!r}"
                     )
             if o.get("wheels") and not o.get("pinned"):
                 raise ValueError(f"override {o['name']!r}: `wheels` requires `pinned = true`")
             overrides.append(Override(**o))
-        overrides, errors = _check_pins(overrides)
+        # a package with a malformed entry gets no override at all (no entry of it may apply
+        # without the others' conditions)
+        overrides = [o for o in overrides if o.key not in conflicted]
+        overrides, pin_errors, pin_conflicted = _check_pins(overrides)
+        errors += pin_errors
+        conflicted |= pin_conflicted
+        if lock_path is not None and lock_path.is_file():
+            overrides, lock_errors, lock_conflicted = _check_locked_wheels(
+                overrides, locked_wheels(lock_path)
+            )
+            errors += lock_errors
+            conflicted |= lock_conflicted
+        overrides = [o for o in overrides if o.key not in conflicted]
         return cls(
             categories=categories,
             exceptions=exceptions,
@@ -372,6 +521,7 @@ class Policy:
             rust_targets=list(data.get("rust", {}).get("release_targets", [])),
             raw=data,
             errors=errors,
+            conflicted=conflicted,
         )
 
     # -- identifier helpers ----------------------------------------------------------
@@ -1014,11 +1164,16 @@ def judge(
     policy: Policy,
     distributed: bool,
     wheel_tags: Iterable[str] | None = None,
+    record: RecordCheck | None = None,
 ) -> Verdict:
     """Combine detection, overrides and policy into a verdict for one package.
 
     ``wheel_tags`` are the installed distribution's ``WHEEL`` ``Tag:`` values (None: unknown).
-    An override with a platform pin (``wheels``) covers only the listed tags.
+    An override with a platform pin (``wheels``) covers only the listed tags; where the
+    listed wheels of those tags carry a ``record`` digest, ``record`` (the installed files,
+    :func:`check_installed_record`) must match one of them with no file problems, otherwise
+    the verdict is an unacknowledged needs-review. A package with a rejected override
+    (``policy.conflicted``) is an unacknowledged needs-review whatever its version.
 
     ``distributed`` is False for packages that only appear in development, oracle or
     notebook groups. Such packages are never shipped, so GPL-linking restrictions and
@@ -1026,6 +1181,12 @@ def judge(
     and unknown licences still fail (D-011: all tooling must be open source).
     """
     reasons: list[str] = []
+    if (ecosystem, normalize_name(name)) in policy.conflicted:
+        reasons.append(
+            "licence policy error: an override of this package was rejected (see the policy "
+            "errors); no override of it is applied until licenses/policy.toml is fixed"
+        )
+        return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
     pinned = policy.find_pinned_elsewhere(ecosystem, name, version)
     if pinned is not None:
         reasons.append(
@@ -1046,6 +1207,36 @@ def judge(
             )
             if ov.notes:
                 reasons.append(" ".join(ov.notes.split()))
+            return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
+        listed = [w for w in ov.wheels if w["tag"] in tags]
+        records = {w["record"] for w in listed if "record" in w}
+        problem = None
+        if not records:
+            reasons.append(
+                "installed wheel matched by tag only: the policy lists no `record` digest for "
+                f"{', '.join(sorted({w['tag'] for w in listed}))}, so the installed files were "
+                "not compared with the reviewed wheel"
+            )
+        elif record is None:
+            problem = "installed RECORD not available, so the files cannot be compared"
+        elif record.problems:
+            problem = "installed files differ from their RECORD: " + "; ".join(record.problems)
+        elif record.digest not in records:
+            problem = (
+                f"installed RECORD digest {record.digest} matches no reviewed wheel of tag(s) "
+                f"{', '.join(sorted({w['tag'] for w in listed}))} (another build of the same "
+                "version and platform)"
+            )
+        else:
+            reasons.append(
+                f"installed files verified against the reviewed wheel (RECORD digest "
+                f"{record.digest}, {record.n_files} files, sha256 and size each)"
+            )
+        if problem is not None:
+            reasons.append(
+                "licence review pinned to specific wheel files; " + problem + ": review "
+                "this wheel's bundled libraries and add it to `wheels` in licenses/policy.toml"
+            )
             return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
     expression = detection.expression
     if ov is not None:
@@ -1164,6 +1355,140 @@ def _categories(policy: Policy, ev: Evaluation) -> list[str]:
 # ======================================================================================
 
 
+_INSTALLER_FILES = frozenset({"INSTALLER", "REQUESTED", "direct_url.json", "uv_cache.json"})
+_RECORD_FILES = frozenset({"RECORD", "RECORD.jws", "RECORD.p7s"})
+
+
+def record_rows(text: str) -> list[tuple[str, str, str]]:
+    """``(path, hash, size)`` rows of a wheel ``RECORD`` (CSV, any line ending)."""
+    rows: list[tuple[str, str, str]] = []
+    for row in csv.reader(io.StringIO(text)):
+        if not row:
+            continue
+        if len(row) != 3:
+            raise ValueError(f"malformed RECORD row {row!r}")
+        rows.append((row[0], row[1], row[2]))
+    return rows
+
+
+def _wheel_owned(path: str) -> bool:
+    """False for RECORD entries an installer adds or rewrites (not part of the wheel)."""
+    parts = path.split("/")
+    if "__pycache__" in parts:
+        return False
+    return not (
+        len(parts) == 2
+        and parts[0].endswith(".dist-info")
+        and (parts[1] in _RECORD_FILES or parts[1] in _INSTALLER_FILES)
+    )
+
+
+def record_digest(rows: Iterable[tuple[str, str, str]]) -> str:
+    """SHA-256 of the sorted wheel-owned ``RECORD`` rows (JSON-encoded, so unambiguous).
+
+    The same for the reviewed wheel file and for its installed copy: installers add
+    ``INSTALLER``/``REQUESTED``/``direct_url.json``, byte-compile into ``__pycache__`` and
+    rewrite ``RECORD`` itself (line endings), and those entries are left out. Each remaining
+    row carries the sha256 and size of one file of the wheel.
+    """
+    owned = sorted(r for r in rows if _wheel_owned(r[0]))
+    return hashlib.sha256(json.dumps(owned, separators=(",", ":")).encode()).hexdigest()
+
+
+def _file_hash(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return "sha256=" + base64.urlsafe_b64encode(h.digest()).rstrip(b"=").decode()
+
+
+def wheel_record_digest(wheel: Path) -> str:
+    """:func:`record_digest` of a wheel file, read as a zip archive only (never installed).
+
+    Every member listed in ``RECORD`` is checked against its recorded sha256 and size, and
+    every member must be listed; a mismatch raises ``ValueError``. For reviewers adding a
+    wheel to ``wheels`` (``license_audit.py --wheel-record FILE``).
+    """
+    import zipfile
+
+    with zipfile.ZipFile(wheel) as zf:
+        names = [n for n in zf.namelist() if not n.endswith("/")]
+        recs = [n for n in names if n.count("/") == 1 and n.endswith(".dist-info/RECORD")]
+        if len(recs) != 1:
+            raise ValueError(f"{wheel.name}: expected one top-level *.dist-info/RECORD, got {recs}")
+        rows = record_rows(zf.read(recs[0]).decode("utf-8"))
+        listed = {r[0]: r for r in rows}
+        for n in names:
+            if n not in listed:
+                raise ValueError(f"{wheel.name}: member {n} is not in RECORD")
+            _, hsh, size = listed[n]
+            if not hsh:
+                continue
+            data = zf.read(n)
+            got = (
+                "sha256="
+                + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+            )
+            if got != hsh or str(len(data)) != size:
+                raise ValueError(f"{wheel.name}: member {n} does not match RECORD")
+    return record_digest(rows)
+
+
+@dataclass(frozen=True)
+class RecordCheck:
+    """Installed files of one distribution against its ``RECORD`` (:func:`check_installed_record`)."""
+
+    digest: str
+    """:func:`record_digest` of the installed ``RECORD``."""
+    n_files: int
+    problems: list[str]
+    """Missing or changed files, and files in the package's directories that ``RECORD`` does
+    not list (empty: every listed file matches)."""
+
+
+def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordCheck | None:
+    """Hash every file listed in the installed ``RECORD`` of ``dist_info`` (None: no RECORD).
+
+    Paths are resolved relative to the directory holding the ``.dist-info`` (site-packages).
+    Also lists files under the distribution's own top-level directories (first path
+    component of its ``RECORD`` entries; ``__pycache__`` ignored) that ``RECORD`` omits, so an
+    added shared library is noticed. Files elsewhere are not examined.
+    """
+    rec = dist_info / "RECORD"
+    if not rec.is_file():
+        return None
+    rows = record_rows(rec.read_text(encoding="utf-8"))
+    site = dist_info.parent
+    problems: list[str] = []
+    listed: set[Path] = set()
+    tops: set[str] = set()
+    n = 0
+    for path, hsh, size in rows:
+        f = (site / path).resolve()
+        listed.add(f)
+        parts = path.split("/")
+        if len(parts) > 1 and parts[0] != ".." and not parts[0].endswith(".dist-info"):
+            tops.add(parts[0])
+        if not _wheel_owned(path) or not hsh:
+            continue
+        n += 1
+        if not f.is_file():
+            problems.append(f"{path}: missing")
+        elif str(f.stat().st_size) != size or _file_hash(f) != hsh:
+            problems.append(f"{path}: content differs from RECORD")
+    for top in sorted(tops):
+        d = site / top
+        if not d.is_dir():
+            continue
+        for f in sorted(d.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts and f.resolve() not in listed:
+                problems.append(f"{f.relative_to(site).as_posix()}: not in RECORD")
+    if len(problems) > max_problems:
+        problems = [*problems[:max_problems], f"… {len(problems) - max_problems} more"]
+    return RecordCheck(record_digest(rows), n, problems)
+
+
 def read_dist_info(dist: Any) -> DistInfo:
     """Build a :class:`DistInfo` from an ``importlib.metadata.Distribution``."""
     md = dist.metadata
@@ -1280,7 +1605,15 @@ def audit_environment(
         if not pkg_scopes:
             pkg_scopes = ["environment-only"]
         det = detect(info, policy)
-        v = judge("python", info.name, info.version, det, policy, distributed, info.wheel_tags)
+        ov = policy.find_override("python", info.name, info.version)
+        record = None
+        if ov is not None and ov.wheels:
+            base = getattr(dist, "_path", None)
+            if base is not None and Path(base).is_dir():
+                record = check_installed_record(Path(base))
+        v = judge(
+            "python", info.name, info.version, det, policy, distributed, info.wheel_tags, record
+        )
         packages.append(
             {
                 "name": info.name,
@@ -1298,6 +1631,7 @@ def audit_environment(
                 "conditions": v.conditions,
                 "license_files": sorted(info.license_files),
                 "wheel_tags": info.wheel_tags,
+                "record_digest": record.digest if record else None,
                 "reasons": v.reasons,
             }
         )
@@ -1355,7 +1689,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fail on acknowledged needs-review items in distributed scopes",
     )
     ap.add_argument("-q", "--quiet", action="store_true")
+    ap.add_argument(
+        "--wheel-record",
+        type=Path,
+        metavar="WHEEL",
+        help="print the `record` digest of a wheel file for `wheels` in policy.toml (reads the "
+        "zip only; checks every member against RECORD) and exit",
+    )
     args = ap.parse_args(argv)
+    if args.wheel_record is not None:
+        try:
+            print(wheel_record_digest(args.wheel_record))
+        except (OSError, ValueError) as exc:
+            print(f"license_audit: error: {exc}", file=sys.stderr)
+            return 2
+        return 0
 
     try:
         policy = Policy.load(args.policy)

@@ -245,8 +245,15 @@ release_targets = [
 #   pinned      true: the review covers only `versions`; other overrides for the package are policy
 #               errors, other installed versions are needs-review
 #   conditions  non-blank obligations (status = "accepted-with-conditions" only)
-#   wheels      platform pin, list of { tag, sha256 } (requires pinned): the review covers only
-#               these wheels; another installed wheel tag is needs-review (unacknowledged)
+#   wheels      platform pin, list of { tag, sha256, record } (requires pinned): the review covers
+#               only these wheels; another installed wheel tag is needs-review (unacknowledged).
+#               sha256 must be the uv.lock hash of the wheel file with that tag (policy error
+#               otherwise); record is the digest of the wheel's own RECORD
+#               (`python scripts/license_audit.py --wheel-record FILE`), and the audit requires
+#               the installed files to match it (sha256 and size of every file, no extra files)
+# A pinned package has exactly one [[override]] (list several reviewed versions in `versions`);
+# `versions` is always a TOML list of exact strings. Violations are policy errors, and every
+# version of the package concerned is then needs-review (unacknowledged).
 # If automated detection yields a definite expression that differs from the override, the
 # package is reported as needs-review (metadata changed — re-verify).
 # --------------------------------------------------------------------------------------------
@@ -357,13 +364,13 @@ their own review before acceptance.
 """
 wheels = [
   # Reviewed wheel (verifier, 2026-12-10):
-  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "244d5a60b79a3df5104e898b73ce0e9624844c6c73ebef037fe1b514926e4754" },
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "244d5a60b79a3df5104e898b73ce0e9624844c6c73ebef037fe1b514926e4754", record = "092412f4942a221f49dfc7b89a02a36b981adcade0376af9a829c23b59501f3b" },
   # Same bundled third-party set, see `platforms` in the evidence (implementer, 2026-12-10):
-  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "e2ba6c29cc4a67736f5fe5386cc3b82891ad84a668386a22409ff8990689617b" },
-  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "706a57dd2f6504189b0c25b388aa213b184ea1793b2d33301a7d999480e42465" },
-  { tag = "cp312-cp312-macosx_11_0_x86_64", sha256 = "24d2beabb3ad0fa9366a3532a08beecf210280c5f39fe1ef80a9e0f4f3e5b800" },
-  { tag = "cp313-cp313-macosx_11_0_x86_64", sha256 = "a77284e442c34cc7e25292e481b42d9aa0c348376d67a9b18c5bc07db47a2168" },
-  { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58" },
+  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "e2ba6c29cc4a67736f5fe5386cc3b82891ad84a668386a22409ff8990689617b", record = "980d582b5a7b513767f00ca08ec068d48461a3a53b9b3708fe44d9cc365d989a" },
+  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "706a57dd2f6504189b0c25b388aa213b184ea1793b2d33301a7d999480e42465", record = "63c3cca4935efd9a434574e883390dc05694a5ba081b87f139f3573f377e701a" },
+  { tag = "cp312-cp312-macosx_11_0_x86_64", sha256 = "24d2beabb3ad0fa9366a3532a08beecf210280c5f39fe1ef80a9e0f4f3e5b800", record = "06e477166f1ef9b34440e56f6559bfce56f55dab8d3cfc6a02285bcaf163cf6f" },
+  { tag = "cp313-cp313-macosx_11_0_x86_64", sha256 = "a77284e442c34cc7e25292e481b42d9aa0c348376d67a9b18c5bc07db47a2168", record = "4867e26548550f54e5e6b868d4116e287b39c0c5a8e833892577930e2a0d5ccb" },
+  { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58", record = "98cd5bc2cd134f1c0a942655720212dbbfcc6c653abe2a6fcb956ee3abdac01b" },
 ]
 conditions = [
   "Keep `cad` an optional extra that users install from PyPI themselves (uv sync --extra cad); AeroForge artefacts do not redistribute these binaries, and GPL/LGPL obligations attach only to distribution.",
@@ -419,15 +426,15 @@ openxr_loader.dll) and Linux wheels for other interpreters (not inspected).
 """
 wheels = [
   # Reviewed wheel (verifier, 2026-12-10):
-  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "f7055447d36914ed8b39c5738defe467566ef2d7a75ca92a3023aefc269e1f06" },
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "f7055447d36914ed8b39c5738defe467566ef2d7a75ca92a3023aefc269e1f06", record = "a86618a89fc5f3afc4230baedca5ea5096ce8c1c5a0911f3e1617f0879710e7f" },
   # Same bundled third-party set, see `platforms` in the evidence (implementer, 2026-12-10):
-  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "d1eb5368039dd6a88e8102bee1db50e6f1e5a12945887ea1025069a99fb8088e" },
-  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "da01ec70cdfef3fddf659fd35a0258e820065d5331b3c43d5f7e3548351118ea" },
-  { tag = "cp312-cp312-macosx_10_10_x86_64", sha256 = "2adcaed1cc4d3411a6b19834d6ed7d480f9ad9252e56546ea9930e66beae84e8" },
-  { tag = "cp313-cp313-macosx_10_10_x86_64", sha256 = "155a09485a9efcbb0afb0214159bb920cf437fe4d897a6f945f6d66a533d863c" },
-  { tag = "cp314-cp314-macosx_10_10_x86_64", sha256 = "8a3edd56b63d1ab4ff022e70dac50dd54a66019462c37734e288c9e222809624" },
-  { tag = "cp313-cp313-manylinux_2_17_x86_64", sha256 = "fb85c7fbad59209a08e428479defbdf96f974a9f39d4212960fb1a24a919613c" },
-  { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c" },
+  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "d1eb5368039dd6a88e8102bee1db50e6f1e5a12945887ea1025069a99fb8088e", record = "b37ba59cc8062c333ccc4d4b82a3444d2c8bbd6034220461e9182c8341eb9bba" },
+  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "da01ec70cdfef3fddf659fd35a0258e820065d5331b3c43d5f7e3548351118ea", record = "a8deb6fa053973097c55846d974c9dedf03efe58e7397b06d488faa23bafa857" },
+  { tag = "cp312-cp312-macosx_10_10_x86_64", sha256 = "2adcaed1cc4d3411a6b19834d6ed7d480f9ad9252e56546ea9930e66beae84e8", record = "1d839603e1dd3811164177225c27cc3ef67c2d55f05eb2611a0c4b7664a9dc44" },
+  { tag = "cp313-cp313-macosx_10_10_x86_64", sha256 = "155a09485a9efcbb0afb0214159bb920cf437fe4d897a6f945f6d66a533d863c", record = "77648408403b44da3326cfe80d00dcc68ba4b165c7e799caa286f9c82d66361d" },
+  { tag = "cp314-cp314-macosx_10_10_x86_64", sha256 = "8a3edd56b63d1ab4ff022e70dac50dd54a66019462c37734e288c9e222809624", record = "4d7ef5d2224f1bbe30ef6f1e0bd1892d85332f197824dac4aa88256a3092b8c5" },
+  { tag = "cp313-cp313-manylinux_2_17_x86_64", sha256 = "fb85c7fbad59209a08e428479defbdf96f974a9f39d4212960fb1a24a919613c", record = "864f2e4a8932163cfb94353fc4534c00bfd988dfa40a3f871103b8357f275730" },
+  { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c", record = "769f3ff9f25c387425f0251099cc5803ed4315c22f8cefe84180710a5b382184" },
 ]
 conditions = [
   "Keep vtk reachable only through the optional `cad` extra installed by the user from PyPI; AeroForge artefacts do not redistribute it.",

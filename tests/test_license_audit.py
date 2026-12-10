@@ -599,3 +599,161 @@ def test_second_override_for_pinned_package_is_a_policy_error(
 
 def test_real_policy_has_no_errors(policy: la.Policy) -> None:
     assert policy.errors == []
+
+
+# --- round-3 re-check (geometry-verification.md §11, R3-L1–L3): implementer regressions -------
+
+
+def _conflict_outcome(policy: la.Policy, entries: list[dict], version: str) -> tuple[str, list]:
+    raw = dict(policy.raw)
+    raw["override"] = entries
+    p = la.Policy.from_dict(raw)
+    v = la.judge("python", "some-pkg", version, la.Detection("Apache-2.0", "metadata", []), p,
+                 True, ["cp313-cp313-macosx_11_0_arm64"])  # fmt: skip
+    report = {"packages": [{"name": "some-pkg", "status": v.status, "acknowledged":
+                            v.acknowledged, "distributed": True}], "policy_errors": p.errors}  # fmt: skip
+    return v.status, la.failures(report, strict=False)
+
+
+_PIN = {"ecosystem": "python", "name": "Some_Pkg", "evidence": "read LICENSE", **_WHEELED,
+        "versions": ["1.0"]}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "versions",
+    ["1.0", "1", ["1.0 "], [""], [1.0], [], ["1.0", None]],
+    ids=["string", "substring", "space", "empty", "float", "empty-list", "none"],
+)
+def test_versions_must_be_a_list_of_exact_strings(policy: la.Policy, versions: object) -> None:
+    # R3-L3: never a substring test; the package gets no override and is needs-review
+    for version in ("1.0", "1"):
+        status, fails = _conflict_outcome(policy, [{**_PIN, "versions": versions}], version)
+        assert status == la.NEEDS_REVIEW and fails, (versions, version, status)
+
+
+@pytest.mark.parametrize("second", [
+    {"versions": ["2.0"], "pinned": True},  # R3-L2: no wheels, no conditions
+    {"versions": ["2.0"], "pinned": True, "status": la.ACCEPTED_WITH_CONDITIONS,
+     "bundled": "MIT", "conditions": ["x"]},  # even a complete second review
+    {"versions": ["1.0"], "pinned": True},
+], ids=["bare", "complete", "same-version"])  # fmt: skip
+@pytest.mark.parametrize("first", [True, False], ids=["pin-first", "pin-second"])
+def test_any_second_override_of_a_pinned_package_is_rejected(
+    policy: la.Policy, second: dict, first: bool
+) -> None:
+    if "status" in second:
+        other = {**_PIN, **second}
+    else:  # a bare second pin: no wheels, no bundled, no conditions (status "resolved")
+        other = {"ecosystem": "python", "name": "some-pkg", "expression": "Apache-2.0",
+                 "evidence": "bypass attempt", **second}  # fmt: skip
+    entries = [_PIN, other] if first else [other, _PIN]
+    for version in ("1.0", "2.0"):
+        status, fails = _conflict_outcome(policy, entries, version)
+        assert status == la.NEEDS_REVIEW and fails, (version, status)
+
+
+def test_wheel_hash_must_be_the_locked_wheel_of_that_tag(policy: la.Policy) -> None:
+    # R3-L1: a pinned {tag, sha256} that is not the uv.lock file of that tag is a policy error
+    raw = dict(policy.raw)
+    raw["override"] = [dict(o) for o in policy.raw["override"]]
+    cq = next(o for o in raw["override"] if o["name"] == "cadquery-ocp")
+    good = dict(cq["wheels"][0])
+    for bad in ({**good, "sha256": "0" * 64},
+                {**good, "tag": "cp313-cp313-macosx_11_0_x86_64"}):  # fmt: skip
+        cq["wheels"] = [bad]
+        p = la.Policy.from_dict(raw)
+        assert p.errors and ("python", "cadquery-ocp") in p.conflicted
+    cq["wheels"] = [good]
+    assert la.Policy.from_dict(raw).errors == []
+    # without a lock (or for a version uv.lock does not lock) the hash cannot be checked
+    cq["wheels"] = [{**good, "sha256": "0" * 64}]
+    assert la.Policy.from_dict(raw, lock_path=None).errors == []
+
+
+def test_every_real_wheel_pin_carries_a_record_digest(policy: la.Policy) -> None:
+    for o in policy.overrides:
+        for w in o.wheels:
+            assert "record" in w, (o.name, w["tag"])
+
+
+def _make_wheel(tmp: Path, files: dict[str, bytes]) -> Path:
+    import base64
+    import hashlib
+    import zipfile
+
+    rows = []
+    for name, data in files.items():
+        h = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        rows.append(f"{name},sha256={h},{len(data)}")
+    rows.append("some_pkg-1.0.dist-info/RECORD,,")
+    whl = tmp / "some_pkg-1.0-cp313-cp313-macosx_11_0_arm64.whl"
+    with zipfile.ZipFile(whl, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+        zf.writestr("some_pkg-1.0.dist-info/RECORD", "\r\n".join(rows) + "\r\n")
+    return whl
+
+
+def _install(whl: Path, site: Path) -> Path:
+    """Unpack like an installer: rewrite RECORD (LF) and add INSTALLER / REQUESTED."""
+    import zipfile
+
+    with zipfile.ZipFile(whl) as zf:
+        zf.extractall(site)
+    di = site / "some_pkg-1.0.dist-info"
+    rec = (di / "RECORD").read_text().replace("\r\n", "\n")
+    (di / "INSTALLER").write_text("uv\n")
+    (di / "REQUESTED").write_text("")
+    rec += (
+        "some_pkg-1.0.dist-info/INSTALLER,sha256=x,3\nsome_pkg-1.0.dist-info/REQUESTED,sha256=y,0\n"
+    )
+    (di / "RECORD").write_text(rec)
+    return di
+
+
+def test_installed_files_are_compared_with_the_reviewed_wheel(
+    policy: la.Policy, tmp_path: Path
+) -> None:
+    import importlib.metadata as im
+    import shutil
+
+    files = {
+        "some_pkg/__init__.py": b"",
+        "some_pkg/.dylibs/libfoo.1.dylib": b"\x00native",
+        "some_pkg-1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: Some_Pkg\n"
+        b"Version: 1.0\nLicense-Expression: Apache-2.0\n",
+        "some_pkg-1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n"
+        b"Tag: cp313-cp313-macosx_11_0_arm64\n",
+    }
+    whl = _make_wheel(tmp_path, files)
+    digest = la.wheel_record_digest(whl)
+    pin = {**_WHEELED, "wheels": [{**_WHEELED["wheels"][0], "record": digest}]}
+    p = _policy_with(policy, **pin)
+
+    def audit(site: Path) -> dict:
+        di = site / "some_pkg-1.0.dist-info"
+        rep = la.audit_environment(p, ROOT, distributions=[im.PathDistribution(di)])
+        return next(x for x in rep["packages"] if x["name"] == "Some_Pkg")
+
+    ok = audit(_install(whl, tmp_path / "ok").parent)
+    assert ok["record_digest"] == digest
+    assert (ok["status"], ok["acknowledged"]) == (la.ACCEPTED_WITH_CONDITIONS, True)
+    # changed native library (same size), an added library, a different build
+    for case in ("changed", "extra", "other-build"):
+        site = tmp_path / case
+        di = _install(whl, site)
+        if case == "changed":
+            (site / "some_pkg/.dylibs/libfoo.1.dylib").write_bytes(b"\x01native")
+        elif case == "extra":
+            (site / "some_pkg/.dylibs/libbar.dylib").write_bytes(b"x")
+        else:  # same name, version and tag, one file rebuilt
+            (tmp_path / "rebuilt").mkdir()
+            other = _make_wheel(tmp_path / "rebuilt", {**files, "some_pkg/__init__.py": b"#\n"})
+            shutil.rmtree(site)
+            di = _install(other, site)
+        got = audit(di.parent)
+        assert got["status"] == la.NEEDS_REVIEW and not got["acknowledged"], case
+    # no RECORD evidence at all (judge called with tags only) is not accepted for a `record` pin
+    v = la.judge("python", "some-pkg", "1.0", la.Detection("Apache-2.0", "metadata", []), p, True,
+                 ["cp313-cp313-macosx_11_0_arm64"])  # fmt: skip
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
