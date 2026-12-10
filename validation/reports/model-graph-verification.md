@@ -1094,3 +1094,309 @@ record as stale.
 the O-R4-d "Edits to tests" matches `git diff 993f52e..7f84d08 -- tests`. No other verifier
 test changed. Each change follows from a fixed defect or a documented protocol change, and
 no assertion of a still-open limit was weakened.
+
+### Results
+
+Environment: macOS 27.2 arm64 (APFS, case-insensitive), CPython 3.13.18 (uv-managed),
+pydantic 2.14.4, numpy 2.5.5, Apple clang 21.0.0 (for the C-extension routes). Suite result
+(copied from `uv run pytest -q tests/verify_model_r5_*.py`): **76 passed, 13 xfailed in
+9.62 s**. Every xfail is `strict=True, raises=AssertionError` and names its defect. For each
+one, the value its assertion fails on was read from a `--runxfail` run and is quoted below.
+Where useful, a passing `…_evidence` test pins the current behaviour.
+
+#### K: cache keys (R4-1)
+
+| Route | Expected | Result | Test (`verify_model_r5_keys.py`) |
+|---|---|---|---|
+| K1 PEP 660 editable install (`.pth` path; `RECORD` lists only the `.pth`); K6 `.pth`-added path | re-run | **pass** `executed 1.0`, `executed 2.0` | `test_k1_pep660_editable_install_is_project_code` |
+| K2 legacy `setup.py develop` / `egg_info` layout: `legpkg.egg-info/SOURCES.txt` beside the package, no `RECORD`; sibling module edited between processes | re-run | **hole → R5-1**: `executed 1.0`, `cached 1.0`. Origin `{"dist": "legpkg", "record": null, "file": …}` | `test_k2_legacy_develop_install_edited_between_processes_reruns`, `test_k2_origin_of_a_legacy_develop_install_evidence` |
+| K2, a method replaced at run time | re-run | **hole → R5-1**: `(1.0, 1.0, 'cached')` | `test_k2_legacy_develop_install_patched_at_run_time_reruns` |
+| K3 namespace package (class in it; the package held as a value) | re-run | **pass** | `test_k3_namespace_package_is_project_code` |
+| K4 project C extension, static type, rebuilt | re-run | **pass** (binary digest) | `test_k4_project_c_extension_static_type_rebuilt_reruns` |
+| K4 project C extension, heap type (`PyType_FromSpec`), rebuilt | re-run | **hole → R5-2**: `executed 1.0`, `cached 1.0` | `test_k4_project_c_extension_heap_type_rebuilt_reruns` |
+| K4 project C extension, module-level C function, rebuilt | re-run | **hole → R5-2**: `executed 1.0`, `cached 1.0` | `test_k4_project_c_extension_function_rebuilt_reruns` |
+| K5 installed distribution (`--target` directory, `RECORD`), static type, upgraded 1.0 → 2.0 | re-run | **pass** | `test_k5_installed_c_extension_static_type_upgraded_reruns` |
+| K5, C function, upgraded | re-run | **hole → R5-2**: `executed 1.0`, `cached 1.0` | `test_k5_installed_c_extension_function_upgraded_reruns` |
+| K7 a method patched from a third module; an `__init_subclass__` hook value; a metaclass-injected attribute; a `type()`-built class | re-run | **pass** (all four) | `test_k7_run_time_changes_in_other_project_modules_rerun` |
+| K8 `importlib.reload` after an on-disk edit | re-run | **pass** | `test_k8_reload_after_an_edit_reruns` |
+| K9 `functools.cache` helper whose module constant changes | re-run | **pass** | `test_k9_functools_cache_helper_constant_changes_rerun` |
+| K10 validator module constant (0.3 → 0.3048), at run time and between processes | re-run | **pass**: `executed 3.0`, `executed 3.048` | `test_k10_*` (2 tests) |
+
+Probes (key documents printed with `node._canon`): `math.fsum` → `{"builtin": "math.fsum"}`
+and `pydantic_core.to_json` → `{"builtin": "pydantic_core._pydantic_core.to_json"}`. Neither
+carries an origin, whereas a Python stdlib function carries
+`{"python": "cpython-3.13.18-final0"}`. `pydantic_core.SchemaValidator.__flags__` lacks
+`Py_TPFLAGS_IMMUTABLETYPE`: PyO3 classes are mutable heap types. `aeroforge` reads no file
+outside its package directory at run time (`model/schema.py` only *writes*
+`schemas/aircraft.schema.json`), so the package-tree digest is complete.
+
+**Is "packages whose install lists no files are hashed as project code" sound?** Only when
+there is no file metadata at all. `importlib.metadata.Distribution.files` falls back from
+`RECORD` to `installed-files.txt` and then to `SOURCES.txt`. A distribution without `RECORD`
+can therefore still "list" files, and those files are keyed by origin with `record: null`
+(R5-1). The case needs no installation: a stale `<pkg>.egg-info` beside a flat-layout
+package suffices, with the project root on `sys.path` (the current directory for notebooks
+and `python -c`).
+
+#### P: pydantic and enum (R4-2): all pass
+
+Each of these 13 items changes the key:
+* `field_validator`, `model_validator` and `field_serializer` bodies;
+* `default_factory`;
+* `computed_field` body;
+* `model_config` entries `str_strip_whitespace`, `ser_json_inf_nan`, `frozen` and
+  `validate_assignment`;
+* a generic parameter;
+* a validator of a generic's type parameter;
+* an enum method and `_missing_`.
+
+Test: `test_p_pydantic_and_enum_items_change_the_key`.
+
+#### T: exact-type tagging (R4-3)
+
+| Pair | Result |
+|---|---|
+| subclasses of `int`, `float`, `str`, `tuple`, `list`, `dict`, `numpy.float64` and `ndarray` vs their bases; dict insertion order; `0.0` vs `-0.0` (alone and in a list); `1` vs `1.0` | **different keys** (`test_t_exact_type_pairs_get_different_keys`) |
+| `set` vs `frozenset`; `dict` vs `MappingProxyType`; `nan` vs `-nan` | **shared key → R5-5**. Behaviour differs: a frozenset is hashable and a set is not; `math.copysign(1, -nan) = -1` |
+| NaN payloads `0x7FF8000000000001` vs `…02` | shared key. Observation only: `struct.pack` differs, but no node output can carry a NaN (outputs must be finite) |
+
+#### S: store integrity (R4-4 to R4-7, D-019)
+
+| Check | Result |
+|---|---|
+| S1: the harness sees the real protocol | `create` = `.lock` created, then `replace log.creating`, `replace project.json`, `replace log.head` (announce), `replace log.jsonl`, `replace log.head` (move), `unlink log.creating`; `set_head` = announce, `write log.jsonl`, `replace project.json`, move (R4-5 window) |
+| S1: crash at every os-level fault point | **C1–C4 hold** for `create` (13 states), `set_head` (11), `approve` (11) and `reseal_log` (8). Every `reseal_log` state completes with one more reseal, keeps the uninterrupted prefix, and its archive equals the damaged log |
+| S1: a second crash at every fault point of the recovery of each first crash | **C1–C4 hold**: `create` 58 states, `set_head` 60 states |
+| S1: the oracle is not vacuous with this injector | planted states (staged record removed by hand; announced `head_moved` line cut while `project.json` already moved) are reported |
+| S2: crafted `log.creating` in a project with a log | events, head and approvals unchanged; the file is removed on open without a record (O-R5-e) |
+| S2: crafted stage with another name | `LogIntegrityError`, writes fail closed |
+| S2: log and `log.head` deleted, crafted stage, project with a revision | detected |
+| S2: the same in a revision-less project | rebuilt as `project_created` + `log_recovered`, head `null`: the existing Known limit (deleted log of a project with no revisions and no head) |
+| S3: `project.json` head set to the last `head_moved`'s `previous`; `log.head` re-announces that line (0 or 2 trailing events, hashes read from `prev` fields) | restored to the logged head, with one `log_recovered` (`complete_head_move`) and no other change (noise, as O-R4-a) |
+| S3: head edit without re-announcing | detected |
+| S4: Known limits | No new undetectable attack was found. The listed limits are still undetected: the round-4 suites, re-run by the gate, still pass, and so does the implementer's twin-copy pin. Nothing listed is detected. |
+
+In total: 161 os-level crash states, with no violation.
+
+#### O: O-R4-d
+
+**O1: call counts (all pass, exact).**
+* Fresh run: `instance`, `mapping` and `executor="process"` returns.
+* Cache hit with the consumer re-run, and `result()`: stored 3.048, consumer 3.048,
+  validator calls `1` on every path. For the process run, the call is in the child.
+* Restart across 3 processes: `executed executed 3.048 1`, `cached executed 3.048 1`,
+  `cached cached 3.048 1`.
+* Notebook (`python -c`): `executed executed 3.048 3.048 2`, then
+  `cached executed 3.048 3.048 3`. That is one producer call plus one call per consumer run;
+  the consumer validates its own mapping.
+* `model_loader=None` input instance: the node reads 3.048, with 1 call in total, also after
+  `status()`.
+
+**O2: rebuild.** Outcome per variant, copied from `test_o2_outcomes_table`:
+
+| Variant | Outcome |
+|---|---|
+| nested model, list, `Optional`; discriminated union (string, callable); aliases; `serialize_by_alias`; `validate_assignment`; `extra="allow"`; `computed_field`; `model_serializer` adding a key; `str`/`Path`/`bytes`/naive `datetime`/float extremes (`0.1+0.2`, `5e-324`, `1.7976931348623157e308`); generic | **identical**: consumer, cache hit and `result()` match the produced instance exactly (type, order, bits, `repr`) |
+| smart union of same-shape models; private `threading.Lock`; non-invertible `field_serializer`; scaling `model_serializer`; `Field(exclude=True)` set by the node | **boundary error** `OutputRoundTripError` (loud, no record) |
+| `extra="forbid"` + `computed_field` | **boundary error** `ValidationError` (loud; the computed key is "extra" on restore) |
+| `dict[str, float]` output `{"z": 1e16, "y": -1e16, "a": 1.0}` | **wrong order served → R5-3a**. The fresh consumer sees `z, y, a`; the cache-hit consumer and `result()` see `a, y, z`. A left-to-right sum gives 1.0 fresh and ≠ 1.0 on the hit. No error. |
+| `-0.0` | **R5-3b**: served as `0.0` on every path (`/x: float -0.0 != 0.0`) |
+| `ZoneInfo("Europe/Paris")` datetime | **R5-3b**: served as `TzInfo(3600)`. A UTC offset taken 180 days later differs |
+| fixed-offset datetime (+05:30) | **R5-3b**: served as `TzInfo(19800)`; `tzname()` changes from `UTC+05:30` to `+05:30` |
+
+Two ordinary models also make a node uncacheable (R5-6), so they never reach a cache hit.
+`implementation_identity` reports:
+* `frozen=True`: "cannot canonicalise a operator.itemgetter" (pydantic's generated `__hash__`);
+* `PrivateAttr(default_factory=dict)` with derived state in `model_post_init`, the pattern
+  graph.md recommends: "cannot canonicalise a pydantic_core._pydantic_core.PydanticUndefinedType".
+
+**Can a wrong value be served without `OutputRoundTripError`?** Yes (R5-3). The boundary
+check `_same` compares with `==`, so `-0.0 == 0.0` and two datetimes at the same instant pass,
+and canonical JSON itself normalises `-0.0`. The cache-hit path checks only that the dump
+round-trips, and the persistent store writes sorted keys, so dict order changes after a hit.
+Every other variant is either identical or fails loudly at the boundary.
+
+**O3: tampering.**
+* An edit without re-hashing raises `CorruptResultError` (pass).
+* A re-hashed schema-valid value (5.0) is served: the documented limit, pinned (pass).
+* **Not the only gap → R5-4.** Copy record A's file over record B's, and change only the
+  envelope's `"key"` text from A's key to B's. No hash is computed: both keys are readable
+  from the file names, `refs/` and the records. Model B is then served A's output
+  (`('cached', 1.0)` for input 2.0). `content_sha256` covers `record` but not the envelope
+  `key`, and neither `ResultStore._read` nor the engine compares `record.key` (which *is*
+  hashed) with the key requested.
+
+**V: `/4` → `/5`.** A record written by a `/4` engine into a persistent store is not served
+to the `/5` engine: `status()` is `stale` with a different key, `run()` executes it, and
+`result()` returns the `/5` record (`test_v_schema_4_records_are_not_reused`, pass).
+
+#### M: model (all pass, `verify_model_r5_model.py`, 11 tests)
+
+* A `vertical_tail` without `symmetric` at y = 0 and at 0.5e-6 chord is loaded as
+  `symmetric=False`, with no warning and the single-fin area.
+* Twin fins at y = 0.3 chord stay symmetric, with exactly twice the half area.
+* Explicit `symmetric: true`:
+  * at 0.5e-6 chord: exactly 1 `ModelWarning`;
+  * at 2e-6 chord: 0;
+  * at y = 0: rejected.
+* The tolerance uses the largest chord (0.8e-6 × root chord: single).
+* `v_tail` and `other` on the centre line are rejected, not silently made single.
+* The canonical dump is a fixed point (`symmetric: false` written).
+* `docs/modules/model.md` has the D-012 amendment paragraph with the four schema-only classes.
+
+#### E: test edits
+
+`git diff 993f52e..7f84d08 -- tests` touches five verifier files:
+`verify_model_r4_keys.py`, `verify_model_r4_recovery.py`, `verify_model_r4_crash.py`,
+`verify_recheck2_keys.py` and `verify_recheck_fixes.py`. No `_verify_*` helper changed.
+* **11 xfail markers removed** (keys 6, recovery 4, crash 1), with bodies unchanged. Each test
+  now passes in the gate. **Legitimate.**
+* **10 `…_pinned` tests removed** (keys 6, recovery 3, crash 1). They asserted the defect
+  behaviour; the former xfails assert the fix. **Legitimate.**
+* **`test_documented_exclusions_really_are_not_covered`:**
+  * The two module-in-closure routes now expect `executed`, because a module held as a value
+    is hashed by content, as graph.md says.
+  * The exclusions are still checked through a module *global* chain and through
+    `globals()[...]`, and both are `cached`, as documented.
+  * **Legitimate.** One residual: `getattr` on an object the walk does not otherwise reach
+    is no longer exercised (O-R5-f).
+* **`test_crash_points_cover_every_write`:** the head move's file order now follows the
+  documented R4-5 window. **Legitimate.**
+* **`test_oracle_detects_planted_violations`:** the store now detects the planted head move
+  itself. The oracle's C2 branch is still shown non-vacuous, through a pre-head the project
+  never had. **Legitimate**; my S1 oracle check plants an independent head violation as well.
+* **`test_key_schema_enters_every_key`** (`/5`), **`test_graph_key3.py::test_key_schema_is_v5`**
+  and **`test_graph_fix4.py::test_v3_records_are_explained_and_not_reused`**: version bumps
+  only. **Legitimate.** The last one uses an empty store, so it shows the explanation, not
+  non-reuse. V above checks non-reuse.
+* **`test_log_tail_truncation_detected_unless_head_also_rewritten`:**
+  * the former limit case is now expected to raise;
+  * the remaining limit is still characterised, with a trailing service event;
+  * matches D-019's revised wording. **Legitimate.**
+* **`test_project_log_recovery.py::test_crash_after_head_event_before_project_json`:**
+  recovery now completes the move and records it. **Legitimate** (protocol change).
+* **Stale comment (O-R5-c):** `verify_recheck2_keys.py` lines 831–832 say "models still
+  re-validate through their own class". Since O-R4-d they are checked by `restore_outputs`
+  instead; the assertions are unaffected.
+
+### Defects
+
+| ID | Severity | Location | Defect | Recommended fix | Test (strict xfail) / evidence |
+|---|---|---|---|---|---|
+| R5-1 | **major** (C1 residual; stale results in an ordinary layout) | `graph/node.py:528-531` (`_compute_origin` → `_dist_of_file`, which trusts `Distribution.files`; that falls back to `SOURCES.txt` / `installed-files.txt`) | Project code beside an `*.egg-info` without `RECORD` (a flat layout after `setup.py develop`, `egg_info` or an old `pip install -e`) is keyed by origin. The key covers only the class's own file digest, and `record` is `null`. A sibling module edited between processes, or a method replaced at run time, serves the stale result. graph.md says editable installs and "distributions whose metadata lists no files" are project code. | Key a module by origin only when its distribution has a `RECORD` and the file lies in a site or `--target` directory; anything else is project code. Also list "hand edits of *other* files of an installed distribution" under "Still not covered" (`RECORD` does not change on a hand edit). | `verify_model_r5_keys.py::test_k2_legacy_develop_install_edited_between_processes_reruns`, `::test_k2_legacy_develop_install_patched_at_run_time_reruns` / `::test_k2_origin_of_a_legacy_develop_install_evidence` |
+| R5-2 | **major** for project extensions, minor for installed and stdlib ones (C1 residual; docs contradict) | `graph/node.py:706-713` (`BuiltinFunctionType` → qualified name only; ufuncs likewise, `:738-742`), `:348-349` and `:911-916` (C-ness decided by `Py_TPFLAGS_IMMUTABLETYPE`) | C functions and numpy ufuncs are identified by name with no origin. Rebuilding a project extension, upgrading an installed distribution (version and `RECORD` change) or a Python patch release leaves the key unchanged. Heap types from `PyType_FromSpec` (PyO3, nanobind, pybind11) in a project extension are walked like Python classes: their C methods are hashed by name, and the binary digest graph.md promises for "a C type of project code" is never taken. graph.md says "Upgrading an installed package that a node reaches re-runs it". | Add the origin of `fn.__module__` (project code: the module's binary digest) to builtin functions and ufuncs. Treat classes whose methods are all C descriptors, or whose module file is an extension, as C types. Or list these routes under "Still not covered". | `::test_k4_project_c_extension_heap_type_rebuilt_reruns`, `::test_k4_project_c_extension_function_rebuilt_reruns`, `::test_k5_installed_c_extension_function_upgraded_reruns` |
+| R5-3a | **major** (O-R4-d invariant; reproducibility, D-015) | `project/results.py:51-53` (envelope is canonical JSON, keys sorted) vs `graph/engine.py:1142` (fresh: insertion order); `restore_outputs` compares normalised dumps order-insensitively (`engine.py:556-557`) | Dict-valued outputs reach consumers in the produced order on a fresh run, but in sorted key order after a persistent-store hit and from `result()`, with no error. graph.md (R4-3) itself says iteration order is behaviour. Downstream results therefore differ between a fresh and a cached run (left-to-right sum 1.0 vs ≠ 1.0). Invariant 8 ("consumers, cache hits and `result()` all see the instance the node produced") fails. `MemoryStore` keeps the order, so only projects are affected. | Make the stored outputs order-preserving: hash a canonical copy but store `outputs` unsorted, or store dicts as pair lists. Alternatively require and check sorted keys at the boundary, so that an unsorted dict output fails with `OutputRoundTripError`. | `verify_model_r5_outputs.py::test_o2_wrong_value_is_never_served[dict key order]` / `::test_o2_served_value_differs_from_the_produced_one_evidence[dict key order]` |
+| R5-3b | minor | `graph/engine.py:566-586` (`_same` uses `==` for floats and datetimes); `model/canonical.py` (`-0.0` → `0.0`) | `-0.0` is served as `0.0`. A `ZoneInfo` datetime is served with a fixed offset (different UTC offset 180 days later). Fixed-offset and `timezone.utc` tzinfo become pydantic `TzInfo`, whose `tzname()` differs. No error on any path. | Compare floats by bit pattern and datetimes by tzinfo type and offset in `_same`, so these fail loudly; or document them under "Limits". | `::test_o2_wrong_value_is_never_served[-0.0 / ZoneInfo datetime / fixed-offset datetime (tzname)]` |
+| R5-4 | minor (integrity claim; in scope by D-019's own criterion, since no hash is computed) | `project/results.py:57-63` (`content_sha256` covers `record` only); `engine.run` / `result` never compare `record.key` | A record copied over another key's file, with only the envelope `"key"` text edited, is served for that key: the result of different inputs. graph.md "Limits" says an edit without re-hashing is detected, and Invariant 3 says `result()` never returns a value computed for different inputs. | Check `rec["key"] == key` in `ResultStore._read`: the record's key is inside the hashed content. A one-line fix. | `::test_o3_record_moved_to_another_key_is_rejected` / `::test_o3_record_moved_to_another_key_evidence` |
+| R5-5 | minor | `graph/node.py:656-678` | `set`/`frozenset` share the tag `set`, `dict`/`MappingProxyType` share `dict`, and `nan`/`-nan` share `nan` (`float.hex` drops a NaN's sign). graph.md says data is hashed "by value and exact type". | Tag `frozenset` and `mappingproxy` separately, and hash NaN by its bit pattern. | `verify_model_r5_keys.py::test_t_set_frozenset_mappingproxy_and_nan_sign_are_tagged_exactly` |
+| R5-6 | minor (never a wrong value; always re-runs) | `graph/node.py:925-932` (private-attribute defaults: `PydanticUndefined`); `_class_attrs` reaching a frozen model's generated `__hash__` (`operator.itemgetter`) | A `produces` or reached model with `frozen=True`, or with a `PrivateAttr(default_factory=…)` (graph.md's recommended home for derived state), makes every node that reaches it uncacheable, together with its descendants. | Canonicalise `PydanticUndefined` as a sentinel, and `operator.itemgetter`/`attrgetter` by their arguments, or skip pydantic-generated `__hash__`. | `verify_model_r5_outputs.py::test_r5_6_ordinary_produces_models_are_cacheable[2]` / `::test_r5_6_uncacheable_reasons_evidence` |
+
+Observations (not defects):
+* **O-R5-a.** A dataclass instance used as a class attribute or global (a frozen config
+  object, for example) makes the node uncacheable ("cannot canonicalise a `…Cfg`"). It is
+  covered by graph.md's "an arbitrary object", so it is safe. Hashing dataclass instances by
+  class and fields would make a common pattern cacheable.
+* **O-R5-b.** Some models cannot be produced at all; they fail loudly at the boundary, which
+  is safe:
+  * `extra="forbid"` plus a `computed_field` (`ValidationError`);
+  * a private `threading.Lock` (`OutputRoundTripError`: `_same` compares locks by identity).
+* **O-R5-c.** Stale comment in `verify_recheck2_keys.py:831-832`; see E.
+* **O-R5-d.** NaN payloads share a key; no output can carry a NaN.
+* **O-R5-e.** A crafted `log.creating` in a project that has a log is deleted on open without
+  a record. No event, head or approval changes.
+* **O-R5-f.** `test_documented_exclusions_really_are_not_covered` no longer exercises
+  `getattr` on an unreached object. The `globals()[...]` case still covers dynamic access.
+* **O-R5-g (environment).** This worktree's `.venv` was built by `uv sync` with a uv-managed
+  CPython 3.13.18 found under another worktree's cache
+  (`.worktrees/desktop/desktop/.cache/python/`). Deleting that worktree would break this
+  venv. This does not affect the code.
+
+### Docs
+
+| Claim | Verdict |
+|---|---|
+| graph.md: other modules' classes hashed by content; stdlib, platform and distributions by origin; editable installs are project code | **True** for PEP 660 editable installs, namespace packages, `.pth` paths, reloads, run-time patches, metaclasses, hooks and `type()` classes. **Not true** for egg-info layouts without `RECORD` (R5-1) |
+| graph.md: a distribution whose metadata lists no files is hashed as project code (sound) | **Sound only without any file metadata**; `SOURCES.txt` / `installed-files.txt` count as file lists (R5-1) |
+| graph.md: a C type of project code is keyed by its binary; upgrading an installed package re-runs | **True for static types**; **not true** for heap types and C functions or ufuncs (R5-2) |
+| graph.md: pydantic core schema (validators, serializers, default factories, computed fields, config, generics) and enum hooks enter the key | **True** (P, K10) |
+| graph.md: data by value and exact type | **True** for builtin and numpy subclasses, `-0.0` and dict order; **not** for `set`/`frozenset`, `dict`/`mappingproxy` or the NaN sign (R5-5) |
+| graph.md: outputs validated exactly once; Invariant 8 | **Call counts true** on every path (O1); "consumers, cache hits and `result()` all see the instance the node produced" **not true** for dict order after a persistent hit, `-0.0` or tzinfo (R5-3) |
+| graph.md "Limits": a re-hashed value is served; edits without re-hashing are detected | **Re-hashed: true**. **Not the only gap**: a record moved to another key with an edited envelope key is served (R5-4) |
+| graph.md: `/4` records are not reused | **True** (V) |
+| D-019: announce, append, move; create write-ahead via `log.creating`; head move inside the window; recovery adopts only crash leftovers | **True**: 161 os-level crash states (S1); S2; S3 |
+| D-019 Known limits | **Complete and honest** for every attack tried this round (S2 and S3 add none). Each listed item is still undetected (round-4 suites pass in the gate) and nothing listed is detected |
+| model.md: centre-line fin, `ModelWarning` band, D-012 "schema only" | **True** (M) |
+
+### Recommendation
+
+**Statuses.**
+* **`model`:** no open defect. The centre-line-fin follow-up and the `ModelWarning` band are
+  verified independently (M). `model.aircraft` can move to **numerically verified**, since M4
+  and its follow-up are closed.
+* **`project` (revision store and log):** across rounds 3–5, independent harnesses checked:
+  * 663 crash states with re-implemented primitives;
+  * 161 crash states at the real `os` calls;
+  * the D-019 attack set.
+
+  The Known limits are complete and honest. **Numerically verified** for the revision store
+  and log within D-019. Two conditions:
+  * the Windows `msvcrt` lock path is still untested;
+  * R5-4 (minor) is open in the result store (`project/results.py`).
+* **`graph`:** stays **implemented** until R5-1, R5-2 and R5-3a are resolved. Then it is
+  eligible for numerically verified, with R5-3b, R5-5 and R5-6 listed as minor.
+
+**PR #18: do not merge as is.** Fix round 4 and O-R4-d are real:
+* R4-1 to R4-7 are fixed for every route tried in round 4;
+* validators run exactly once on every path;
+* `/4` records are not reused;
+* the store held at every injected crash and against every file-edit attack.
+
+Three new holes do the thing round 4 blocked on: they serve a result that differs from what
+the current code would produce, silently, in ordinary situations (D-015). Each needs the fix
+named in the table, or, where stated, documentation instead:
+1. **R5-1** (fix; about five lines). A stale `*.egg-info` beside a flat-layout package makes
+   project code "installed", so sibling edits and run-time patches are served stale results.
+   graph.md promises the opposite, so documentation is not an option here.
+2. **R5-2** (fix, or list under "Still not covered — bump `version`", the option round 4
+   accepted). This covers rebuilt project extensions (PyO3/nanobind heap types, C functions)
+   and C functions or ufuncs of upgraded distributions. It also corrects graph.md's "a C type
+   of project code is keyed by its binary" and "upgrading an installed package re-runs it".
+3. **R5-3a** (fix, or at least make it loud). Dict-valued outputs change iteration order after
+   a persistent cache hit, so cached and fresh runs give different downstream results. A
+   minimum acceptable change is a boundary check that fails dict outputs the store cannot
+   reproduce in order, with `OutputRoundTripError`, plus a graph.md note.
+
+R5-4 is a one-line fix and should go in the same round, but it does not block: it needs a
+deliberate edit of `results/`. R5-3b, R5-5 and R5-6 are minor and can follow the merge. A fix
+for R5-1, R5-2 or R5-5 changes `impl.code` and should bump the key schema to `/6`. `/5`
+results are then recomputed once.
+
+**What #18 gates (#20, #27, #29, #31, #28, #32, #34).** No open defect changes a public API:
+`AnalysisNode`, `NodeSpec`, `Engine`, `Project` and the model schema stay as they are. The
+fixes are internal to `graph/node.py`, `graph/engine.py` and `project/results.py`.
+* **Can proceed now:** review of all seven PRs against #18's current API, and rebases onto
+  #18 after its fix round, with no code changes expected.
+* **Must not merge before #18:** all seven, which build on #18.
+* **Additional condition for #29 (analyses) and #31 (service):** if their nodes emit
+  dict-valued outputs that other nodes iterate (component breakdowns keyed by id, as the
+  D-013 maps suggest), they must not rely on cached results until R5-3a is fixed. Otherwise
+  fresh and cached runs disagree.
+* **#20 and #34 (solver adapters):** they reach AeroSandbox and NeuralFoil as Python code,
+  which is keyed by distribution version, and external solvers through the solver id and
+  version, so R5-2 touches them only where a node calls a numpy ufunc or a C function
+  directly.
+* **#27, #28 and #32:** affected only by the merge order.
+
+The critical path is one small fix round on #18, then a targeted re-check of R5-1, R5-2 and
+R5-3a: the existing strict xfails become passing tests.
+
+**Gate.** `bash scripts/check.sh` (full, this branch, at `6c714b3`, the commit that completes
+the round-5 test suites) passed. Copied from its output:
+* cargo fmt, clippy and test ok;
+* ruff "All checks passed!";
+* pytest "723 passed, 14 xfailed in 50.79s": 647 + 76 new passed; the 13 new strict xfails
+  plus the kept round-3 xfail;
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
