@@ -34,6 +34,8 @@ class LongitudinalSlopes:
     moment_ref_x: float  # m, structural x
     alpha_range: tuple[float, float]  # rad
     max_residual: float
+    cl_alpha_se: float | None = None  # regression standard errors (None: exact 2-point fit)
+    cm_alpha_se: float | None = None
 
 
 def fit_longitudinal_slopes(
@@ -58,13 +60,30 @@ def fit_longitudinal_slopes(
     cl_c, *_ = np.linalg.lstsq(x, lift[sel], rcond=None)
     cm_c, *_ = np.linalg.lstsq(x, m[sel], rcond=None)
     res = max(float(np.max(np.abs(x @ cl_c - lift[sel]))), float(np.max(np.abs(x @ cm_c - m[sel]))))
+    dof = int(sel.sum()) - 2
+    se_l = se_m = None
+    if dof > 0:
+        inv = np.linalg.inv(x.T @ x)
+        rl, rm = x @ cl_c - lift[sel], x @ cm_c - m[sel]
+        se_l = float(np.sqrt(float(rl @ rl) / dof * inv[1, 1]))
+        se_m = float(np.sqrt(float(rm @ rm) / dof * inv[1, 1]))
     return LongitudinalSlopes(
         float(cl_c[1]),
         float(cm_c[1]),
         moment_ref_x,
         (float(a[sel].min()), float(a[sel].max())),
         res,
+        se_l,
+        se_m,
     )
+
+
+def neutral_point_standard_error(slopes: LongitudinalSlopes, mac: float) -> float | None:
+    """Delta-method standard error of ``x_np`` from the slope standard errors, m."""
+    if slopes.cl_alpha_se is None or slopes.cm_alpha_se is None:
+        return None
+    a, m = slopes.cl_alpha, slopes.cm_alpha
+    return mac * float(np.hypot(slopes.cm_alpha_se / a, m * slopes.cl_alpha_se / a**2))
 
 
 def neutral_point(slopes: LongitudinalSlopes, mac: float) -> float:

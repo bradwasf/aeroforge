@@ -123,9 +123,9 @@ def test_graph_end_to_end_and_incremental() -> None:
     items = m.mass.items
     direct = combine([MassItemData(k, v.mass, v.cg) for k, v in sorted(items.items())])
     case = out["mass"]["cases"][0]
-    assert case["mass"] == pytest.approx(direct.mass, rel=1e-14)
-    assert case["cg_x"] == pytest.approx(direct.cg[0], rel=1e-14)
-    assert out["mass"]["cases"][1]["mass"] == pytest.approx(
+    assert case["mass"]["value"] == pytest.approx(direct.mass, rel=1e-14)
+    assert case["cg_x"]["value"] == pytest.approx(direct.cg[0], rel=1e-14)
+    assert out["mass"]["cases"][1]["mass"]["value"] == pytest.approx(
         direct.mass - items["fuel"].mass, rel=1e-14
     )
 
@@ -140,7 +140,7 @@ def test_graph_end_to_end_and_incremental() -> None:
     x_np = x_ref - stub.CM_ALPHA / stub.CL_ALPHA * mac
     assert out["stability"]["neutral_point_x"] == pytest.approx(x_np, rel=1e-12)
     assert out["stability"]["cases"][0]["static_margin"] == pytest.approx(
-        (x_np - case["cg_x"]) / mac, rel=1e-10
+        (x_np - case["cg_x"]["value"]) / mac, rel=1e-10
     )
 
     # propulsion table is contract-valid
@@ -183,3 +183,33 @@ def test_engine_change_only_hits_propulsion_consumers() -> None:
     rep = eng.run(Aircraft.model_validate(d))
     assert sorted(rep.executed) == ["envelope", "mission", "prop_table", "sizing"]
     assert not math.isnan(rep.records["envelope"].outputs["rows"][0]["v_max"])
+
+
+def test_accuracy_fields_and_mass_monte_carlo() -> None:
+    d = model().model_dump(mode="json")
+    d["uncertainty"]["pilot_mass"] = {
+        "pointer": "/mass/items/pilot/mass",
+        "distribution": {"kind": "normal", "std": "5 kg"},
+    }
+    m = Aircraft.model_validate(d)
+    rep = Engine(graph(), base_seed=7).run(m)
+    assert rep.ok
+    case = rep.records["mass"].outputs["cases"][0]["mass"]
+    # 500 samples of N(nominal, 5 kg): sample std has relative standard error
+    # 1/sqrt(2·499) ≈ 3.2 %; mean has standard error 5/sqrt(500) ≈ 0.22 kg. 4σ bounds:
+    assert case["mc_samples"] == 500
+    assert case["mc_std"] == pytest.approx(5.0, rel=4 * 0.032)
+    assert case["mc_mean"] == pytest.approx(case["value"], abs=4 * 0.224)
+    assert case["validity"] == "unvalidated"
+    # same seed ⇒ identical result in a fresh engine (deterministic sampling)
+    rep2 = Engine(graph(), base_seed=7).run(m)
+    assert rep2.records["mass"].outputs == rep.records["mass"].outputs
+
+    mi = rep.records["mission"].outputs["range_estimate"]
+    # bound: root xtol (1 m) + integration difference, which at rtol 1e-10 should be ≪ 1e-6 R
+    assert 1.0 <= mi["numerical_error"] <= 1.0 + 1e-6 * mi["value"]
+    assert mi["model_uncertainty"] is None and "unquantified" in mi["model_uncertainty_basis"]
+    pol = rep.records["polar"].outputs["cd0_estimate"]
+    assert pol["numerical_error"] < 1e-12  # noise-free stub data ⇒ zero regression error
+    np_ = rep.records["stability"].outputs["neutral_point"]
+    assert np_["numerical_error"] < 1e-12

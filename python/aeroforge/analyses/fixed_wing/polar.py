@@ -27,6 +27,9 @@ class ParabolicPolar:
     cl_range: tuple[float, float] = (-math.inf, math.inf)
     rms_residual: float = 0.0
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    cd0_se: float | None = None
+    """Least-squares standard error of ``cd0`` (delta method); None for an exact fit."""
+    k_se: float | None = None
 
     def __post_init__(self) -> None:
         if not (self.cd0 > 0 and self.k > 0):
@@ -75,6 +78,7 @@ def fit_parabolic_polar(
         a_mat = np.column_stack([np.ones_like(x), x**2])
         coef, *_ = np.linalg.lstsq(a_mat, y, rcond=None)
         cd0, k, clm = float(coef[0]), float(coef[1]), 0.0
+        grads = (np.array([1.0, 0.0]), np.array([0.0, 1.0]))
     else:
         a_mat = np.column_stack([np.ones_like(x), x, x**2])
         coef, *_ = np.linalg.lstsq(a_mat, y, rcond=None)
@@ -83,6 +87,14 @@ def fit_parabolic_polar(
             raise ValueError("fitted K ≤ 0: data are not a drag bucket (check stall / range)")
         k, clm = c, -b / (2 * c)
         cd0 = a - b * b / (4 * c)
+        grads = (np.array([1.0, -b / (2 * c), b * b / (4 * c * c)]), np.array([0.0, 0.0, 1.0]))
+    # coefficient covariance σ²(AᵀA)⁻¹, σ² = SSR/(n − p); delta method for cd0 and k
+    dof = x.size - a_mat.shape[1]
+    se: list[float | None] = [None, None]
+    if dof > 0:
+        r = y - a_mat @ coef
+        cov = float(r @ r) / dof * np.linalg.inv(a_mat.T @ a_mat)
+        se = [float(np.sqrt(max(g @ cov @ g, 0.0))) for g in grads]
     resid = y - (cd0 + k * (x - clm) ** 2)
     rms = float(np.sqrt(np.mean(resid**2)))
     warnings: list[str] = []
@@ -92,4 +104,6 @@ def fit_parabolic_polar(
             f"parabolic fit RMS residual is {100 * rel:.1f}% of mean C_D: polar is not parabolic "
             "over the sampled range (narrow the C_L range or use the tabulated data)"
         )
-    return ParabolicPolar(cd0, k, clm, (float(x.min()), float(x.max())), rms, tuple(warnings))
+    return ParabolicPolar(
+        cd0, k, clm, (float(x.min()), float(x.max())), rms, tuple(warnings), se[0], se[1]
+    )

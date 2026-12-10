@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from aeroforge.analyses._atmosphere import G0, isa
+from aeroforge.analyses.accuracy import estimate, estimate_type
 from aeroforge.analyses.fixed_wing import mission as ms
 from aeroforge.analyses.fixed_wing.performance import PerformanceAircraft, flight_envelope
 from aeroforge.analyses.fixed_wing.polar import ParabolicPolar
@@ -59,17 +60,31 @@ class EnvelopeRow(Frozen):
     v_max_lift_to_drag: MPS
 
 
+EstM = estimate_type("m")
+EstMps = estimate_type("m/s")
+EstKg = estimate_type("kg")
+EstS = estimate_type("s")
+EstJ = estimate_type("J")
+
+_BASIS = (
+    "unquantified: polar from the aero solver, momentum-theory propeller with an assumed loss "
+    "factor, Gagg–Ferrar lapse with unverified data range; no benchmark yet"
+)
+
+
 class EnvelopeOutput(Frozen):
     mass: KG
     rows: list[EnvelopeRow]
     absolute_ceiling: M | None
     service_ceiling: M | None
+    v_max_sea_level: EstMps | None  # type: ignore[valid-type]
+    service_ceiling_estimate: EstM | None  # type: ignore[valid-type]
     notes: list[str]
 
 
 class EnvelopeNode(AnalysisNode):
     type_id = "performance.envelope"
-    version = "1"
+    version = "2"
     needs = ("polar",)
     reads = ("/mass/max_takeoff_mass", *REFERENCE_READS, *PROPULSION_READS)
     produces = EnvelopeOutput
@@ -119,7 +134,33 @@ class EnvelopeNode(AnalysisNode):
         for k, v in ceil.items():
             if v is not None and math.isinf(v):  # type: ignore[arg-type]
                 ctx.warn(f"{k} above the 20 km search limit")
+        r0 = rows[0] if rows else None
+        outside = bool(ctx.validity)
+        vmax_est = None
+        if r0 is not None and r0.v_max is not None:
+            vmax_est = estimate(
+                "m/s",
+                r0.v_max,
+                numerical_error=1e-10,
+                method="Brent root bracket xtol (T_avail = D)",
+                basis=_BASIS,
+                validity="outside_domain" if outside else "unvalidated",
+                notes=[f"at altitude {r0.altitude:.0f} m (first envelope altitude)"],
+            )
+        sc = ceil["service_ceiling"]
+        sc_est = None
+        if sc is not None and math.isfinite(sc):  # type: ignore[arg-type]
+            sc_est = estimate(
+                "m",
+                sc,
+                numerical_error=0.1,  # type: ignore[arg-type]
+                method="Brent bisection xtol on altitude",
+                basis=_BASIS,
+                validity="outside_domain" if outside else "unvalidated",
+            )
         return EnvelopeOutput(
+            v_max_sea_level=vmax_est,
+            service_ceiling_estimate=sc_est,
             mass=mass,
             rows=rows,
             absolute_ceiling=None
@@ -236,6 +277,10 @@ class PayloadRangePoint(Frozen):
 
 
 class MissionOutput(Frozen):
+    range_estimate: EstM  # type: ignore[valid-type]
+    fuel_used_estimate: EstKg  # type: ignore[valid-type]
+    time_estimate: EstS  # type: ignore[valid-type]
+    energy_used_estimate: EstJ  # type: ignore[valid-type]
     segments: list[SegmentOut]
     takeoff_mass: KG
     fuel_used: KG
@@ -264,7 +309,7 @@ def _to_segment(s: Seg) -> ms.Segment:
 
 class MissionNode(AnalysisNode):
     type_id = "performance.mission"
-    version = "1"
+    version = "2"
     needs = ("polar",)
     reads = ("/mass/max_takeoff_mass", "/requirements", *REFERENCE_READS, *PROPULSION_READS)
     produces = MissionOutput
@@ -287,12 +332,24 @@ class MissionNode(AnalysisNode):
             else (st.fuel_mass if st.fuel_mass is not None else total_fuel_mass(ctx))
         )
         energy = usable_battery_energy(ctx) if electric else None
-        if st.mode == "fixed":
-            r = ms.fly_mission(ac, segs, tom, fuel_available=fuel, energy_available=energy)
-        else:
-            r = ms.solve_cruise_distance(
-                ac, segs, tom, fuel_available=fuel, energy_available=energy
+
+        # numerical error: repeat with the integrator tolerance tightened 100× (same root
+        # tolerance for the range solve); |difference| + root xtol bounds the error
+        def solve(rtol: float) -> ms.MissionResult:
+            if st.mode == "fixed":
+                return ms.fly_mission(
+                    ac, segs, tom, fuel_available=fuel, energy_available=energy, rtol=rtol
+                )
+            return ms.solve_cruise_distance(
+                ac, segs, tom, fuel_available=fuel, energy_available=energy, rtol=rtol, xtol=1.0
             )
+
+        r = solve(1e-10)
+        r_fine = solve(1e-12)
+        xtol = 0.0 if st.mode == "fixed" else 1.0
+        err_method = "|Δ| between DOP853 rtol 1e-10 and 1e-12 runs" + (
+            " + cruise-distance root xtol 1 m" if xtol else ""
+        )
         pr: list[PayloadRangePoint] = []
         if st.payload_range is not None:
             if electric:
@@ -327,7 +384,40 @@ class MissionNode(AnalysisNode):
         for s in r.segments:
             for w in s.warnings:
                 ctx.warn(w)
+        vflag = "outside_domain" if ctx.validity else "unvalidated"
         return MissionOutput(
+            range_estimate=estimate(
+                "m",
+                r.range,
+                numerical_error=abs(r.range - r_fine.range) + xtol,
+                method=err_method,
+                basis=_BASIS,
+                validity=vflag,
+            ),
+            fuel_used_estimate=estimate(
+                "kg",
+                r.fuel_used,
+                numerical_error=abs(r.fuel_used - r_fine.fuel_used),
+                method=err_method,
+                basis=_BASIS,
+                validity=vflag,
+            ),
+            time_estimate=estimate(
+                "s",
+                r.time,
+                numerical_error=abs(r.time - r_fine.time),
+                method=err_method,
+                basis=_BASIS,
+                validity=vflag,
+            ),
+            energy_used_estimate=estimate(
+                "J",
+                r.energy_used,
+                numerical_error=abs(r.energy_used - r_fine.energy_used),
+                method=err_method,
+                basis=_BASIS,
+                validity=vflag,
+            ),
             segments=[
                 SegmentOut(
                     name=s.name,

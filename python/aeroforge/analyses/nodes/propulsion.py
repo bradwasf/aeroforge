@@ -32,6 +32,14 @@ class PropTableOutput(Frozen):
     """The table document (canonical JSON text; numeric content is SI per the contract)."""
     n_engines: Annotated[int, Field(json_schema_extra={"unit": "1"})]
     notes: list[str]
+    validity: str = "unvalidated"
+    model_uncertainty_basis: str = (
+        "unquantified: momentum theory with an assumed loss factor; Gagg–Ferrar lapse (data range "
+        "not verified); constant BSFC"
+    )
+    numerical_error_method: str = (
+        "thrust from power by Brent root (xtol 1e-12·T_static): negligible"
+    )
 
 
 class PropulsionTableNode(AnalysisNode):

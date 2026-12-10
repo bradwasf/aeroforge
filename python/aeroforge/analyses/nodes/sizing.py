@@ -9,6 +9,7 @@ import numpy as np
 from pydantic import Field
 
 from aeroforge.analyses._atmosphere import G0, isa
+from aeroforge.analyses.accuracy import estimate, estimate_type
 from aeroforge.analyses.fixed_wing import sizing as sz
 from aeroforge.analyses.fixed_wing.polar import ParabolicPolar
 from aeroforge.analyses.nodes._common import (
@@ -66,7 +67,13 @@ class FeasibilityRow(Frozen):
     note: str = ""
 
 
+EstPa = estimate_type("Pa")
+EstWN = estimate_type("W/N")
+
+
 class SizingOutput(Frozen):
+    design_wing_loading_estimate: EstPa | None  # type: ignore[valid-type]
+    design_power_loading_estimate: EstWN | None  # type: ignore[valid-type]
     wing_loading: list[PA]
     curves: list[CurveOut]
     limits: list[LimitOut]
@@ -91,7 +98,7 @@ class ConstraintAnalysisNode(AnalysisNode):
     """Propeller-aircraft constraint diagram (P_SL/W_TO vs W_TO/S) from requirements."""
 
     type_id = "sizing.constraints"
-    version = "1"
+    version = "2"
     reads = ("/requirements", "/mass/max_takeoff_mass", *REFERENCE_READS, *PROPULSION_READS)
     produces = SizingOutput
     fidelity = "empirical"
@@ -261,7 +268,30 @@ class ConstraintAnalysisNode(AnalysisNode):
         ]
         dp = res.design_point
         unmapped = sorted(set(reqs) - mapped)
+        basis = (
+            "unquantified: sizing-stage polar, C_Lmax and propeller-efficiency assumptions "
+            "(settings); Torenbeek field-length approximations; no benchmark yet"
+        )
+        dpw = dpl = None
+        if dp is not None:
+            dpw = estimate(
+                "Pa",
+                dp["wing_loading"],
+                numerical_error=1e-10 * st.wing_loading_max,
+                method="bounded scalar minimisation xatol (or exact limit value)",
+                basis=basis,
+            )
+            dpl = estimate(
+                "W/N",
+                dp["loading"],
+                numerical_error=0.0,
+                method="evaluated at the design wing loading (constraint roots: Brent "
+                "xtol 1e-12 on log loading)",
+                basis=basis,
+            )
         return SizingOutput(
+            design_wing_loading_estimate=dpw,
+            design_power_loading_estimate=dpl,
             wing_loading=[float(x) for x in ws],
             curves=curves,
             limits=limits,

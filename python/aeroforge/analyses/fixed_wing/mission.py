@@ -151,15 +151,15 @@ NOTES = [
 ]
 
 
-def _ivp(fun, t0: float, t1: float, y0: Sequence[float]) -> np.ndarray:
-    sol = solve_ivp(fun, (t0, t1), list(y0), method="DOP853", rtol=_RTOL, atol=[1e-9] * len(y0))
+def _ivp(fun, t0: float, t1: float, y0: Sequence[float], rtol: float = _RTOL) -> np.ndarray:
+    sol = solve_ivp(fun, (t0, t1), list(y0), method="DOP853", rtol=rtol, atol=[1e-9] * len(y0))
     if not sol.success:
         raise ValueError(f"mission integration failed: {sol.message}")
     return sol.y[:, -1]
 
 
 def _seg_takeoff(
-    ac: PerformanceAircraft, seg: TakeoffRoll, m: float
+    ac: PerformanceAircraft, seg: TakeoffRoll, m: float, rtol: float = _RTOL
 ) -> tuple[SegmentResult, float]:
     rho = isa(seg.altitude, ac.delta_isa).density
     cl_max = seg.cl_max or ac.cl_max
@@ -177,7 +177,7 @@ def _seg_takeoff(
         r = ac.propulsion.rates_for_thrust(t, v, seg.altitude)
         return [v / a, 1 / a, r.power_draw / a, -r.fuel_flow / a]
 
-    y = _ivp(rhs, 0.0, v_lof, [0.0, 0.0, 0.0, m])
+    y = _ivp(rhs, 0.0, v_lof, [0.0, 0.0, 0.0, m], rtol=rtol)
     return SegmentResult(
         seg.name,
         "takeoff",
@@ -194,7 +194,7 @@ def _seg_takeoff(
 
 
 def _seg_climb(
-    ac: PerformanceAircraft, seg: Climb, m: float, h0: float
+    ac: PerformanceAircraft, seg: Climb, m: float, h0: float, rtol: float = _RTOL
 ) -> tuple[SegmentResult, float]:
     if seg.altitude_end <= h0:
         raise ValueError(f"{seg.name}: climb end altitude must exceed start {h0:.1f} m")
@@ -211,7 +211,7 @@ def _seg_climb(
         sin_g = min(rc / v, 1.0)
         return [v * math.sqrt(1 - sin_g**2) / rc, 1 / rc, r.power_draw / rc, -r.fuel_flow / rc]
 
-    y = _ivp(rhs, h0, seg.altitude_end, [0.0, 0.0, 0.0, m])
+    y = _ivp(rhs, h0, seg.altitude_end, [0.0, 0.0, 0.0, m], rtol=rtol)
     warn = []
     if v < ac.v_stall(m, seg.altitude_end) * 1.1:
         warn.append(f"{seg.name}: airspeed within 10 % of stall at top of climb")
@@ -246,7 +246,7 @@ def _steady_rates(
 
 
 def _seg_cruise(
-    ac: PerformanceAircraft, seg: Cruise, m: float, h0: float
+    ac: PerformanceAircraft, seg: Cruise, m: float, h0: float, rtol: float = _RTOL
 ) -> tuple[SegmentResult, float]:
     warn = []
     if abs(seg.altitude - h0) > 1e-6:
@@ -271,7 +271,7 @@ def _seg_cruise(
     if seg.distance < 0:
         raise ValueError("cruise distance must be ≥ 0")
     y = (
-        _ivp(rhs, 0.0, seg.distance, [0.0, 0.0, 0.0, m])
+        _ivp(rhs, 0.0, seg.distance, [0.0, 0.0, 0.0, m], rtol=rtol)
         if seg.distance > 0
         else np.array([0, 0, 0, m])
     )
@@ -291,7 +291,9 @@ def _seg_cruise(
     ), y[3]
 
 
-def _seg_loiter(ac: PerformanceAircraft, seg: Loiter, m: float) -> tuple[SegmentResult, float]:
+def _seg_loiter(
+    ac: PerformanceAircraft, seg: Loiter, m: float, rtol: float = _RTOL
+) -> tuple[SegmentResult, float]:
     rho = isa(seg.altitude, ac.delta_isa).density
     cl0 = m * G0 / (0.5 * rho * seg.airspeed**2 * ac.wing_area)
 
@@ -308,7 +310,7 @@ def _seg_loiter(ac: PerformanceAircraft, seg: Loiter, m: float) -> tuple[Segment
     if seg.duration < 0:
         raise ValueError("loiter duration must be ≥ 0")
     y = (
-        _ivp(rhs, 0.0, seg.duration, [0.0, 0.0, 0.0, m])
+        _ivp(rhs, 0.0, seg.duration, [0.0, 0.0, 0.0, m], rtol=rtol)
         if seg.duration > 0
         else np.array([0, 0, 0, m])
     )
@@ -328,7 +330,7 @@ def _seg_loiter(ac: PerformanceAircraft, seg: Loiter, m: float) -> tuple[Segment
 
 
 def _seg_descent(
-    ac: PerformanceAircraft, seg: Descent, m: float, h0: float
+    ac: PerformanceAircraft, seg: Descent, m: float, h0: float, rtol: float = _RTOL
 ) -> tuple[SegmentResult, float]:
     if not (seg.flight_path_angle < 0 and seg.altitude_end < h0):
         raise ValueError(f"{seg.name}: needs flight_path_angle < 0 and altitude_end below start")
@@ -346,7 +348,7 @@ def _seg_descent(
     def rhs_s(s: float, y: np.ndarray) -> list[float]:
         return rhs(h0 - s, y)
 
-    y = _ivp(rhs_s, 0.0, h0 - seg.altitude_end, [0.0, 0.0, 0.0, m])
+    y = _ivp(rhs_s, 0.0, h0 - seg.altitude_end, [0.0, 0.0, 0.0, m], rtol=rtol)
     t_end = ac.drag(y[3], v, seg.altitude_end) + y[3] * G0 * math.sin(g)
     if t_end < 0:
         warn.append(f"{seg.name}: glide steeper than γ needs drag devices (thrust floored at 0)")
@@ -374,25 +376,26 @@ def fly_mission(
     start_altitude: float = 0.0,
     fuel_available: float | None = None,
     energy_available: float | None = None,
+    rtol: float = _RTOL,
 ) -> MissionResult:
     """Fly segments in order from ``takeoff_mass`` (kg). Feasible if fuel/energy suffice."""
     m, h = takeoff_mass, start_altitude
     out: list[SegmentResult] = []
     for seg in segments:
         if isinstance(seg, TakeoffRoll):
-            r, m = _seg_takeoff(ac, seg, m)
+            r, m = _seg_takeoff(ac, seg, m, rtol=rtol)
             h = seg.altitude
         elif isinstance(seg, Climb):
-            r, m = _seg_climb(ac, seg, m, h)
+            r, m = _seg_climb(ac, seg, m, h, rtol=rtol)
             h = seg.altitude_end
         elif isinstance(seg, Cruise):
-            r, m = _seg_cruise(ac, seg, m, h)
+            r, m = _seg_cruise(ac, seg, m, h, rtol=rtol)
             h = seg.altitude
         elif isinstance(seg, Loiter):
-            r, m = _seg_loiter(ac, seg, m)
+            r, m = _seg_loiter(ac, seg, m, rtol=rtol)
             h = seg.altitude
         elif isinstance(seg, Descent):
-            r, m = _seg_descent(ac, seg, m, h)
+            r, m = _seg_descent(ac, seg, m, h, rtol=rtol)
             h = seg.altitude_end
         elif isinstance(seg, Landing):
             r = SegmentResult(seg.name, "landing", seg.reserve, m, m, 0.0, 0.0, 0.0, 0.0, h, h)
@@ -434,6 +437,8 @@ def solve_cruise_distance(
     energy_available: float | None = None,
     start_altitude: float = 0.0,
     max_distance: float = 2.0e7,
+    rtol: float = _RTOL,
+    xtol: float = 1.0,
 ) -> MissionResult:
     """Longest ``cruise_name`` distance for which fuel (or battery energy) is exactly used up.
 
@@ -474,7 +479,7 @@ def solve_cruise_distance(
         hi *= 2
         if hi > max_distance:
             raise ValueError("cruise distance exceeds max_distance (check fuel/energy inputs)")
-    return run(brentq(surplus, 0.0, hi, xtol=1.0))
+    return run(brentq(surplus, 0.0, hi, xtol=xtol))
 
 
 def payload_range(

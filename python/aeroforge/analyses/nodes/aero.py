@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from aeroforge.analyses.accuracy import estimate, estimate_type
 from aeroforge.analyses.fixed_wing.polar import fit_parabolic_polar
 from aeroforge.analyses.nodes._common import ONE, Frozen, M
 from aeroforge.graph import AnalysisNode, NodeContext
@@ -43,7 +44,12 @@ class PolarSettings(Frozen):
     symmetric: bool = False
 
 
+EstOne = estimate_type("1")
+
+
 class PolarOutput(Frozen):
+    cd0_estimate: EstOne  # type: ignore[valid-type]
+    k_estimate: EstOne  # type: ignore[valid-type]
     cd0: ONE
     k: ONE
     cl_min_drag: ONE
@@ -59,7 +65,7 @@ class DragPolarNode(AnalysisNode):
     """Least-squares parabolic polar ``C_D = C_D0 + K (C_L − C_L,minD)²`` of an aero sweep."""
 
     type_id = "performance.drag_polar"
-    version = "1"
+    version = "2"
     needs = ("aero_sweep",)
     produces = PolarOutput
     fidelity = "low"
@@ -79,7 +85,18 @@ class DragPolarNode(AnalysisNode):
         p = fit_parabolic_polar([x for x, _ in pts], [y for _, y in pts], symmetric=st.symmetric)
         for w in p.warnings:
             ctx.warn(w)
+        method = "least-squares standard error of the fit (delta method)"
+        basis = "inherits the aero solver's model-form uncertainty (unquantified until benchmarked)"
         return PolarOutput(
+            cd0_estimate=estimate(
+                "1",
+                p.cd0,
+                numerical_error=p.cd0_se,
+                method=method,
+                basis=basis,
+                notes=list(p.warnings),
+            ),
+            k_estimate=estimate("1", p.k, numerical_error=p.k_se, method=method, basis=basis),
             cd0=p.cd0,
             k=p.k,
             cl_min_drag=p.cl_min_drag,
