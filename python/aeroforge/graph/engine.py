@@ -587,19 +587,26 @@ class Engine:
         """Canonical SI document of ``model``.
 
         Pydantic models are dumped and re-validated through their own class, so an
-        unvalidated instance (``model_construct``) cannot inject raw values such as
-        ``"80 kg"``; mappings are validated (and migrated) through ``model_loader`` so that
-        nodes only ever see canonical SI values. With ``model_loader=None`` the caller
-        asserts that mappings are already canonical (generic documents, tests).
+        unvalidated instance (``model_construct``, ``model_copy(update=...)``, attribute
+        assignment) cannot inject raw values such as ``"80 kg"``. When ``model_loader`` is
+        set, the result then goes through the loader like any mapping, so a model of any
+        other class (a loose or foreign pydantic model) is validated as the engine's model
+        type (default :class:`~aeroforge.model.Aircraft`) or rejected; nodes only ever see
+        canonical SI values. With ``model_loader=None`` the caller asserts that mappings are
+        already canonical (generic documents, tests).
         """
         if isinstance(model, BaseModel):
             raw = model.model_dump(mode="json", warnings=False)
-            return type(model).model_validate(raw).model_dump(mode="json")
-        if not isinstance(model, Mapping):
+            data = type(model).model_validate(raw).model_dump(mode="json")
+            if self.model_loader is None:
+                return data
+        elif isinstance(model, Mapping):
+            data = dict(model)
+            if self.model_loader is None:
+                return normalize(data)
+        else:
             raise TypeError(f"expected a model or a mapping, got {type(model).__name__}")
-        if self.model_loader is None:
-            return normalize(dict(model))
-        return self.model_loader(dict(model)).model_dump(mode="json")
+        return self.model_loader(data).model_dump(mode="json")
 
     def compute_inputs(
         self, model: BaseModel | Mapping[str, Any]

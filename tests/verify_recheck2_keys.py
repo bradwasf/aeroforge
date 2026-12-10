@@ -382,19 +382,11 @@ HOLES = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason=R1)
+# R1 fixed (fix round 3): every class-level value is canonicalised by its current value.
 @pytest.mark.parametrize("factory", HOLES, ids=lambda f: f.__name__[2:])
 def test_factory_classes_differing_in_class_level_objects_never_share_results(factory):
     a, b = factory(1.0), factory(2.0)
     assert _served(a, b) == (1.0, 2.0, "executed")
-
-
-@pytest.mark.parametrize("factory", HOLES, ids=lambda f: f.__name__[2:])
-def test_class_level_object_holes_pinned(factory):
-    """Characterisation of R1 (passes while the defect exists): one key, stale value."""
-    a, b = factory(1.0), factory(2.0)
-    assert _key(a) == _key(b)
-    assert _served(a, b) == (1.0, 1.0, "cached")
 
 
 class _CachedProp(AnalysisNode):
@@ -408,11 +400,13 @@ class _CachedProp(AnalysisNode):
         return V.Val(value=self.factor)
 
 
-@pytest.mark.xfail(strict=True, reason=R1)
 def test_replacing_a_cached_property_is_not_served_the_old_result(monkeypatch):
     """K2: C1 (c) was fixed for ``run``; a cached_property's code is not hashed at all."""
     st = MemoryStore()
-    assert Engine(AnalysisGraph([NodeSpec("n", _CachedProp)]), st).run(CANON).outcomes["n"] == "executed"
+    assert (
+        Engine(AnalysisGraph([NodeSpec("n", _CachedProp)]), st).run(CANON).outcomes["n"]
+        == "executed"
+    )
     patched = functools.cached_property(lambda self: 2.0)
     patched.__set_name__(_CachedProp, "factor")
     monkeypatch.setattr(_CachedProp, "factor", patched)
@@ -436,11 +430,15 @@ def test_rebinding_an_immutable_class_attribute_changes_the_key(monkeypatch):
     assert _key(_Dyn) != k
 
 
-def test_mutable_class_state_is_documented_as_not_covered(monkeypatch):
-    """(b) documented: 'mutable class-level state … recorded by type only'."""
+def test_mutable_class_state_changes_the_key(monkeypatch):
+    """Fix round 3 (R1): mutable class-level state is hashed by value, so rebinding or
+    mutating it changes the key (it was documented as not covered before)."""
     k = _key(_Dyn)
     monkeypatch.setattr(_Dyn, "L", [3.0])
-    assert _key(_Dyn) == k
+    k2 = _key(_Dyn)
+    assert k2 != k
+    _Dyn.L[0] = 4.0
+    assert _key(_Dyn) not in (k, k2)
 
 
 def test_mutating_a_closed_over_container_changes_the_key():
@@ -453,7 +451,9 @@ def test_mutating_a_closed_over_container_changes_the_key():
             return V.Val(value=box[0])
 
     st = MemoryStore()
-    assert Engine(AnalysisGraph([NodeSpec("n", N)]), st).run(CANON).records["n"].outputs == {"value": 1.0}
+    assert Engine(AnalysisGraph([NodeSpec("n", N)]), st).run(CANON).records["n"].outputs == {
+        "value": 1.0
+    }
     box[0] = 2.0
     rep = Engine(AnalysisGraph([NodeSpec("n", N)]), st).run(CANON)
     assert (rep.outcomes["n"], rep.records["n"].outputs) == ("executed", {"value": 2.0})
@@ -482,28 +482,33 @@ def importable(tmp_path, monkeypatch):
         del sys.modules[m]
 
 
-def test_runtime_changes_to_module_globals_are_not_seen(importable):
-    """(b) documented, imprecisely: graph.md says module globals are covered 'only through
-    their module's source', and also that the digest 'covers module-level constants'. A
-    global rebound or mutated at run time (configuration) keeps the key and is served the
-    stale result. Pinned; the report asks for an explicit sentence in graph.md."""
+def test_runtime_changes_to_module_globals_are_seen(importable):
+    """Fix round 3 (R2): the globals a method references are hashed by their current value,
+    so a global rebound or mutated at run time (configuration) changes the key. (Before,
+    this was pinned as served stale and documented imprecisely.)"""
     (importable / "r2mod_g.py").write_text(textwrap.dedent(GLOBAL_SRC.format(tag="g")))
     mod = importlib.import_module("r2mod_g")
     st = MemoryStore()
     run = lambda: Engine(AnalysisGraph([NodeSpec("n", mod.N)]), st).run(CANON)  # noqa: E731
     assert run().outcomes["n"] == "executed"
     mod.CONFIG["k"] = 2.0
-    assert (run().outcomes["n"], run().records["n"].outputs) == ("cached", {"value": 1.0})
+    r = run()
+    assert (r.outcomes["n"], r.records["n"].outputs) == ("executed", {"value": 2.0})
     mod.CONFIG["k"] = 1.0
     mod.SCALE = 5.0
-    assert (run().outcomes["n"], run().records["n"].outputs) == ("cached", {"value": 1.0})
+    r = run()
+    assert (r.outcomes["n"], r.records["n"].outputs) == ("executed", {"value": 5.0})
+    mod.SCALE = 1.0  # back to the first state: its stored result is served again
+    assert run().outcomes["n"] == "cached"
 
 
 def test_reload_after_editing_the_source_reruns(importable):
     (importable / "r2mod_r.py").write_text(textwrap.dedent(GLOBAL_SRC.format(tag="r")))
     mod = importlib.import_module("r2mod_r")
     st = MemoryStore()
-    assert Engine(AnalysisGraph([NodeSpec("n", mod.N)]), st).run(CANON).records["n"].outputs == {"value": 1.0}
+    assert Engine(AnalysisGraph([NodeSpec("n", mod.N)]), st).run(CANON).records["n"].outputs == {
+        "value": 1.0
+    }
     (importable / "r2mod_r.py").write_text(
         textwrap.dedent(GLOBAL_SRC.format(tag="r")).replace("SCALE = 1.0", "SCALE = 3.0")
     )
@@ -556,20 +561,9 @@ def _notebook() -> list[str]:
     return out.stdout.split("\n")[:3]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R2 (major, C1 residual, undocumented): in a module without a readable "
-    ".py file (__main__ of a notebook, python -c, exec) _module_source_digest is None, so "
-    "same-module helpers and constants - which graph.md says the module digest covers - are "
-    "not covered at all: redefining a helper or a constant in a later cell is served the "
-    "stale cached result (node.py:434-463)",
-)
+# R2 fixed (fix round 3): referenced globals are hashed by value in every namespace.
 def test_notebook_helpers_and_constants_enter_the_key():
     assert _notebook() == ["executed 1.0", "executed 2.0", "executed 6.0"]
-
-
-def test_notebook_hole_pinned():
-    assert _notebook() == ["executed 1.0", "cached 1.0", "cached 1.0"]
 
 
 # the edit changes a module constant: method code is hashed directly, constants only
@@ -603,38 +597,33 @@ def _mixin_case(d: Path) -> tuple[tuple[str, float], tuple[str, float]]:
     (d / "r2mod_mix.py").write_text(MIXIN_NEW)  # the user edits it on disk (no reload)
     (d / "r2mod_sub.py").write_text(textwrap.dedent(SUB))
     sub = importlib.import_module("r2mod_sub")  # a node module imported later
-    here = (_key(sub.S), Engine(AnalysisGraph([NodeSpec("n", sub.S)])).run(CANON).records["n"].outputs["value"])
+    here = (
+        _key(sub.S),
+        Engine(AnalysisGraph([NodeSpec("n", sub.S)])).run(CANON).records["n"].outputs["value"],
+    )
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     out = subprocess.run(
-        [sys.executable, "-c", FRESH, str(d), str(HERE)], capture_output=True, text=True, check=True, env=env
+        [sys.executable, "-c", FRESH, str(d), str(HERE)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
     ).stdout.split()
     return here, (out[0], float(out[1]))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R3 (minor, C1 residual): a module's digest is taken the first time a "
-    "node class needs it, not when the module was loaded. A mixin (or base) module edited "
-    "on disk between its import and the creation of a subclass gets the digest of the "
-    "edited file while the old code runs; a fresh process running the new code computes "
-    "the same key and is served the old process's result (node.py:434-463; graph.md says "
-    "'as loaded')",
-)
+# R3 fixed (fix round 3) for code reached through names: the mixin's constant enters the
+# key through the globals its method references, whatever the module digest says.
 def test_mixin_digest_describes_the_code_that_ran(importable):
     (k_old, v_old), (k_new, v_new) = _mixin_case(importable)
     assert v_old != v_new  # the two processes really ran different code
     assert k_old != k_new
 
 
-def test_mixin_digest_hole_pinned(importable):
-    (k_old, v_old), (k_new, v_new) = _mixin_case(importable)
-    assert (v_old, v_new) == (1.0, 2.0) and k_old == k_new
-
-
 # =========================================================================================
 # K3: determinism across interpreters and hash seeds
 # =========================================================================================
-DET_SRC = '''
+DET_SRC = """
 import _verify_graph_nodes as V
 from aeroforge.graph import AnalysisNode
 
@@ -661,7 +650,7 @@ class Plain(AnalysisNode):
 
     def run(self, ctx):
         return V.Val(value=float(sum(1 for k in self.kinds if k in {"wing", "fin", "x"})))
-'''
+"""
 
 DET_MAIN = """
 import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]
@@ -710,7 +699,11 @@ def test_old_schema_records_are_explained_not_reused(tmp_path):
     st = ResultStore(tmp_path / "results")
     eng = Engine(AnalysisGraph([NodeSpec("n", V.Const)]), st)
     cur = eng.compute_inputs(CANON)[0]["n"].doc
-    prev = {**cur, "schema": "aeroforge.graph.key/2", "impl": {"class": cur["impl"]["class"], "source": "x"}}
+    prev = {
+        **cur,
+        "schema": "aeroforge.graph.key/2",
+        "impl": {"class": cur["impl"]["class"], "source": "x"},
+    }
     assert [r.kind for r in explain(prev, cur)] == ["implementation"]
     assert eng.run(CANON).outcomes["n"] == "executed"
 
@@ -805,10 +798,13 @@ def test_mappings_and_json_are_validated():
 
 @pytest.mark.xfail(
     strict=True,
-    reason="defect R4 (minor, M3 residual): a BaseModel that is not the engine's model type "
-    "is re-validated through its own class only, bypassing model_loader (default "
-    "load_aircraft), so any pydantic object delivers raw unit strings to nodes "
-    "(engine.py:595-597)",
+    raises=ValueError,
+    reason="R4 fixed in fix round 3, but this expectation is kept xfail on purpose: the "
+    "foreign model now goes through model_loader (load_aircraft), as the test's name asks. "
+    "Its payload is not an aircraft document (no schema_version, no geometry), so the "
+    "loader rejects it with ValueError before any node runs, instead of the {'value': 80.0} "
+    "asserted below. Rejection is the required behaviour (only canonical SI reaches "
+    "nodes); see test_foreign_model_instances_are_validated_as_the_engine_model_type",
 )
 def test_foreign_model_instances_go_through_the_model_loader():
     class Loose(BaseModel):
@@ -818,9 +814,21 @@ def test_foreign_model_instances_go_through_the_model_loader():
     assert err is None and out == {"value": 80.0}
 
 
-def test_foreign_model_instance_hole_pinned():
+def test_foreign_model_instances_are_validated_as_the_engine_model_type():
+    """R4 regression (replaces the pin of the hole): a pydantic model of any other class is
+    passed through model_loader. A complete aircraft document in a loose model is
+    canonicalised (``"80 kg"`` -> 80.0); an incomplete one is rejected before any node
+    runs, so no node ever receives the raw string."""
+
     class Loose(BaseModel):
         model_config = ConfigDict(extra="allow")
 
-    out, err = _pilot(Loose(mass={"items": {"pilot": {"mass": "80 kg"}}}))
-    assert out is None and "input_value='80 kg'" in err.message  # the node saw the raw string
+    raw = example_aircraft_dict()
+    raw["mass"]["items"]["pilot"]["mass"] = "80 kg"
+    assert _pilot(Loose(**raw)) == ({"value": 80.0}, None)
+    with pytest.raises(ValueError, match="schema_version"):
+        _pilot(Loose(mass={"items": {"pilot": {"mass": "80 kg"}}}))
+    # without a loader the caller vouches for the documents; models still re-validate
+    # through their own class
+    eng = Engine(AnalysisGraph([NodeSpec("m", V.ReadPilotMass)]), model_loader=None)
+    assert eng.run(Aircraft.model_validate(example_aircraft_dict())).ok
