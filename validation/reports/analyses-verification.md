@@ -416,3 +416,91 @@ checking |coarse − fine|, remains a possible hardening.
   upstream propagation, the mission error formula, and the node versions;
 - validation/reports/analyses.md: §7 rows and the tolerance-study table (fuel and time added),
   and §8.
+
+## Round-3 re-check (independent verifier, branch `verify/analyses-r3`, 2026-12-10)
+
+Verifier: an agent independent of the implementer, working from `feat/analyses` at 782e0a3
+(PR #29), scope R1–R6, the D5 σ, the node versions and the implementer's test edits. The
+implementation was not modified. New tests: `tests/verify_analyses/test_recheck3_*.py`;
+confirmed defects are `xfail(strict=True, reason="defect Tn: …")`.
+
+### Expectations and tolerances (written and committed before any new check was run)
+
+**R3 — envelope domain.** A stub polar node returns the graph test aircraft's fitted
+(C_D0, K, C_L,minD) with a fit range, Mach range and Re range set per probe. The envelope's
+speeds do not depend on those ranges (`ParabolicPolar.cd` ignores `cl_range`); the test
+asserts that the speeds are bit-identical across probes. The verifier computes C_L, Mach and
+Re at every reported speed of every row (V_min, V_max, V_y, V_x, V_min-power, V_max-L/D,
+V_stall) and at V_y of both ceilings with its own 40-digit US1976 atmosphere and Sutherland
+law. V_y at a ceiling is not an output, so its location comes from the library's
+`best_climb_speed` (the speed the node uses); its C_L, Mach and Re are the verifier's.
+- Probes: each of the six bounds (fit max, fit min, Mach hi, Mach lo, Re hi, Re lo) is put
+  at each value × (1 ± 1e-9). Expected, in every probe and for every quantity at once: a
+  row's `outside_domain` lists a quantity (with max RC under V_y and max gradient under V_x)
+  exactly when the verifier's value is outside; `ceilings_outside_domain` likewise; V_stall
+  is never listed for a C_L bound and is listed for Mach/Re. No tolerance beyond the ± 1e-9.
+- C_Lmax cannot be probed at ± 1e-9 without moving the speeds. Expected instead: no reported
+  speed lies below V_stall·(1 − 1e-12), so C_L ≤ C_Lmax can only fail by rounding; and
+  `check_flight_condition` itself flags C_L/C_Lmax at 1e-9 outside and not at 1e-9 inside.
+- Flagged, not replaced: the reported V_md, V_mp (own drag, own ISA, own golden-section in
+  40 digits) and V_x (library thrust, own drag) equal the verifier's unconstrained optima to
+  1e-6 relative (the optimum is flat: argument accuracy ≈ √ε·V); where C_L there exceeds the
+  fit max the value is not clipped to it. The docs must state "flagged, not constrained".
+- Every output field is either covered by a check or named as unchecked in the results.
+
+**R1 — root term.** Expected:
+- SciPy 1.18.1 `brentq` (the installed library): on 10 000 random monotone test functions
+  with exactly known roots (rational, evaluated exactly then rounded) and xtol ∈ {1e-4, 1e-2,
+  1}, `|x − root| ≤ xtol + 4ε|x|` with 0 violations. Instrumenting the node's own surplus
+  calls at each study level of M1–M4: an evaluated point with the opposite sign of the
+  surplus lies within `xtol + 4ε|R|` of the returned root. `maxiter` exhaustion raises (no
+  silent unconverged root).
+- The node's one-sided slope agrees with central differences at h = 1e-2 R, 1e-3 R, 1e-4 R
+  (fine rtol) to 1e-3 relative, so the factor 2 is not consumed; x(R) is monotone across
+  R ± 100 δR.
+- True errors against the previous re-check's 40-digit reference (`_recheck_mission_ref.py`),
+  as in that re-check: `|x_node − x_ref| ≤ numerical_error + e_ref + 1e-14·|x|` for M1–M5 and
+  all four quantities (25 cases).
+- M4 robustness: five variants (top of climb 10.5, 11.5 and 13 km; climb speed 60 and
+  80 m/s). Prediction: the estimate bounds the error in every variant, but only because the
+  fine level is accurate; the ratio estimate / true error will stay close to 1 wherever the
+  middle level is the worst, and the convergence check ("|mid − fine| ≤ |coarse − mid|") does
+  not detect a middle level that is less accurate than the coarse one. Per-level errors are
+  recorded.
+
+**R2 — floor.** Expected: on M1–M5 and the M4 variants, every rounding-level study difference
+is ≤ 64ε|x|; a long fixed-mode ferry (≈ 4000 km cruise) raises no spurious warning; with
+synthetic study values `_mission_error` warns when |mid − fine| exceeds max(|coarse − mid|,
+64ε|x|) by one ulp-scale step, and the error is never below |mid − fine|.
+
+**R4/R5.** Expected: an over-MTOM case marks exactly that case's ten mass estimates and its
+static margin `outside_domain` (`upstream:mass/<case>`), and no other case; an outside-domain
+polar marks every envelope and mission estimate `outside_domain` with `upstream:polar`; an
+in-domain polar raises no upstream flag. The docs state that the graph engine does not
+propagate validity.
+
+**R6.** Expected: §8 names `C_X cos α`; "power on" is gone; the cited T_c′ values and flap
+settings equal the JSON. Recomputing the bound from the JSON (α = 0.1 rad, |C_X| = 0.1,
+C_Z ≈ −C_L): 3.5 % / 6.4 % of C_Lα, 0.5 / 0.9 %MAC (half a unit of the printed digit).
+Predicted finding: the approximation also replaces `cos α` by 1 in `−C_Zα cos α`, a fourth
+neglected term of up to `|C_Zα|(1 − cos 0.1)` ≈ 0.5 % of C_Lα, which the report does not
+list (bounds become ≈ 4.0 % / 6.9 %, ≈ 0.6 / 1.0 %MAC; the conclusion would stand).
+The earlier R6 test asserts that "power on" appears in source-data.json. Removing the
+unsupported claim is a valid fix, so that assertion is expected to be judged wrong and the
+test re-targeted.
+
+**D5.** σ(x_np) = 0.141 / 0.350 %MAC with the test-CG C_mα in the C_Lα term; gap / σ =
+14.9 / 7.4; the report prints 0.14 / 0.35 and "14.9σ / 7.4σ". Algebra at 1e-12.
+
+**Versions.** Run the 23f65cf and 782e0a3 node code on identical inputs in four scenarios
+(the previous re-check's fixed-mode spec; a `max_range` mission; an over-MTOM model; a
+non-parabolic polar). Expected changed: `mass.buildup` and `stability.static` (over-MTOM
+only), `performance.envelope` and `performance.mission` (all); unchanged:
+`performance.drag_polar`, `sizing.constraints`, `propulsion.table`. Bumped ⇔ changed in at
+least one scenario.
+
+**Implementer test edits.** Mutation tests: the edited range-error assertion in
+`tests/test_analyses_nodes.py` must fail if the root term or the floor is removed, or if the
+slope factor is 1. `analyses_measure.py` must still reproduce the §7 numbers.
+
+**Regressions.** The full `scripts/check.sh` must pass.
