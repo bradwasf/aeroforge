@@ -504,3 +504,191 @@ least one scenario.
 slope factor is 1. `analyses_measure.py` must still reproduce the §7 numbers.
 
 **Regressions.** The full `scripts/check.sh` must pass.
+
+### Results
+
+New test files in `tests/verify_analyses/` (`slow` marks the 40-digit reference runs):
+- `test_recheck3_envelope.py`: R3;
+- `test_recheck3_mission.py`: R1 and R2, plus the M4 variants (slow);
+- `test_recheck3_propagation.py`: R4 and R5;
+- `test_recheck3_navion.py`: R6 and D5;
+- `test_recheck3_versions.py`: the version bumps (slow) and mutation tests of the
+  implementer's edited test.
+
+`test_recheck_d5_navion.py::test_report_wording_on_approximation_and_power_state` is
+re-targeted (see R6 below). The implementation was not modified.
+
+| Item | Evidence (test) | Result |
+|---|---|---|
+| R3: every row speed (V_min, V_max, V_y, V_x, V_min-power, V_max-L/D, V_stall) and V_y at both ceilings, against fit max, fit min, Mach hi/lo and Re hi/lo at the verifier's own value × (1 ± 1e-9): 28 conditions, 336 probes. The flagged set equals the predicted set exactly in every probe, every node estimate's validity follows the flags, and the speeds are bit-identical across probes. | `test_envelope_every_quantity_flagged_exactly_at_each_bound` | pass (0 mismatches) |
+| R3: C_L ≤ C_Lmax. No reported speed lies below V_stall; the check itself flags at 1e-9 outside and not at 1e-9 inside. | `test_no_reported_speed_below_stall_and_cl_max_check_is_exact` | pass |
+| R3: flagged, not replaced. V_md and V_mp match the verifier's closed forms to 1e-6, and V_x matches its golden section. Optima beyond the fit range are reported unclipped (C_L > 1.01 × fit max) and flagged. The docs say so. | `test_optima_are_unconstrained_and_flagged_not_replaced`, `test_docs_state_flagged_not_constrained` | pass |
+| R3: output inventory. Every row and top-level field is either checked or metadata. | `test_every_envelope_output_field_is_accounted_for` | pass (see O9) |
+| R1: SciPy 1.18.1 `brentq`, 10 000 random functions with an exact sign change: \|x − root\| ≤ xtol + 4ε\|x\| | `test_brentq_bracket_guarantee_on_functions_with_exact_sign` | pass (0 violations) |
+| R1: maxiter exhaustion raises (no silent unconverged root) | `test_brentq_maxiter_exhaustion_raises` | pass |
+| R1: every `brentq` call of the node (all levels, payload–range corners) on M1–M4 has an evaluated opposite-sign point within xtol + 4ε\|R\| of the root | `test_node_cruise_roots_are_bracketed_within_xtol` | pass |
+| R1: the node's slope against central differences at h = 1e-2, 1e-3 and 1e-4 R, to 1e-3; monotone over R ± 100 δR (M1–M4) | `test_root_term_slope_matches_central_differences_and_is_monotone` | pass |
+| R1: true error ≤ estimate, M1–M5 × four quantities, 40-digit reference | `test_recheck_d2_mission.py` (unchanged) | pass (25/25; table below) |
+| R1: M4 tropopause variants (top 10.5, 11.5 and 13 km; climb at 60 and 65 m/s) | `test_m4_variants_estimate_bounds_true_error` | pass (5/5; see O10) |
+| R2: the floor never lowers the error below \|mid − fine\|; it warns exactly above max(\|coarse − mid\|, 64ε\|x\|); a real divergence warns | `test_floor_never_hides_a_difference_and_warns_above_it` (8 cases) | pass |
+| R2: no spurious warning on M1–M5 or on a 4000 km fixed-mode ferry; study differences recorded in ulps | `test_study_differences_in_ulps_recorded`, `test_long_ferry_raises_no_spurious_rounding_warning` | pass |
+| R4: over-MTOM (974 kg case against an MTOM of 900 kg; 830 kg case under). Exactly that case's 10 mass estimates and its static margin are `outside_domain`, with flag `upstream:mass/<case>`. The other case and the neutral point are unaffected. | `test_over_mtom_case_marks_exactly_that_case_through_mass_and_stability` | pass |
+| R5: an outside-domain polar marks all four mission estimates and both envelope estimates, with `upstream:polar`; an in-domain polar raises no upstream flag; the graph limitation is documented | `test_recheck3_propagation.py` | pass |
+| R6: §8 names `C_X cos α`; "power on" is gone; T_c′ 0.02255 / 0.05716 and the flap labels equal the JSON | `test_section_8_states_the_terms_and_sources_the_power_state` | pass |
+| R6: 3.5 % / 6.4 % and 0.5 / 0.9 %MAC reproduce from the three terms the report lists | `test_report_bound_reproduces_from_its_stated_terms` | pass |
+| R6: the report's bound covers every neglected term | `test_report_bound_covers_every_neglected_term` | **fail: T1 (nit)** |
+| R6: the conclusion holds with all four terms, and even at α = C_L/C_Lα (0.063 / 0.155 rad): ≤ 0.59 / 1.44 %MAC against the 2.1 / 2.6 gap | `test_conclusion_holds_with_every_neglected_term_and_a_larger_alpha` | pass |
+| D5: σ(x_np) = 0.141 / 0.350 %MAC (test-CG C_mα); gap 14.9σ / 7.4σ; the report prints 0.14 / 0.35 and "(14.9σ / 7.4σ)" | `test_d5_sigma_uses_test_cg_c_m_alpha_and_the_report_says_so` | pass |
+| Versions: 23f65cf and 782e0a3 node code in 4 scenarios. Changed: mass and stability (over-MTOM only), envelope and mission (all four). Unchanged: polar, sizing and `propulsion.table`. Bumped ⇔ changed. | `test_versions_bumped_exactly_where_outputs_changed` | pass |
+| Implementer's edit of `tests/test_analyses_nodes.py`: the range-error assertion fails when the root term is removed, when the slope factor is 1, or when the floor is 0 | `test_edited_range_error_test_still_catches_mutations` (3) | pass (not weakened) |
+| `validation/scripts/analyses_measure.py` reproduces the §7 tolerance-study tables digit for digit (0.1754 m, then 1.141e-08 m; estimates 2.000e-04 m, 1.820e-08 kg, 3.637e-06 s) | re-run by the verifier | pass (not weakened: same reference run, only the error columns were added) |
+
+**R1 measurements** (true error \|x_node − x_ref\| / node estimate; reference = 40-digit
+`_recheck_mission_ref`):
+
+| mission | range (m) | fuel_used (kg) | time (s) | energy_used (J) |
+|---|---|---|---|---|
+| M1 node mission | 9.4e-7 / 2.0e-4 | 9.35e-11 / 1.97e-8 | 1.65e-8 / 3.33e-6 | 1.23e-3 / 0.259 |
+| M2 near ceiling | 4.3e-7 / 2.0e-4 | 2.59e-11 / 1.64e-8 | 8.99e-9 / 4.26e-6 | 3.29e-4 / 0.216 |
+| M3 near stall | 6.61e-7 / 2.0e-4 | 7.52e-11 / 2.29e-8 | 2.53e-8 / 7.64e-6 | 9.88e-4 / 0.301 |
+| M4 electric, tropopause | 0.478 / 0.479 | 0 / 0 (no fuel) | 3.36e-3 / 3.36e-3 | 2.38e-7 / 0.269 |
+| M5 fixed mode | 1.08e-7 / 1.12e-7 | 1.20e-11 / 1.26e-11 | 2.68e-9 / 2.76e-9 | 1.64e-4 / 1.68e-4 |
+
+**M4 variants** (range; per-level \|error\| coarse / mid / fine against the reference):
+
+| variant | coarse / mid / fine error (m) | estimate (m) | true (m) | convergence warning |
+|---|---|---|---|---|
+| M4 (12 km, 70 m/s) | 5.0e-3 / 0.478 / 1.5e-8 | 0.4786 | 0.4784 | none (0.483 → 0.478) |
+| M4a top 10.5 km | 7.5e-5 / 1.4e-6 / 2.1e-8 | 2.0e-4 | 1.4e-6 | none |
+| M4b top 11.5 km | 3.2e-3 / 8.3e-6 / **5.0e-5** | 2.6e-4 | 8.3e-6 | none |
+| M4c top 13 km | 0.362 / 0.506 / 1.6e-8 | 0.5067 | 0.5065 | yes, range and time (0.144 → 0.506) |
+| M4d climb 60 m/s | 1.4e-3 / 2.1e-4 / 7.4e-7 | 4.1e-4 | 2.1e-4 | none |
+| M4e climb 65 m/s | 3.3e-3 / 4.9e-5 / 8.4e-8 | 2.5e-4 | 4.9e-5 | none |
+
+Time behaves the same way: the estimate is ≥ the true error in all variants, with ratios 1.001 to 244.
+
+**R2 study differences** (\|coarse − mid\| / \|mid − fine\| in ulps of max\|x\|): M1 energy
+1.13 / 4.54 is the rounding-level case that the floor resolves. M4 energy is 0.72 / 0.72. In
+every other case \|coarse − mid\| is ≥ 7e3 ulps, so the floor does not decide anything: M2
+range 3.3e8 / 352, M5 range 2.6e5 / 1.3e3, ferry fuel 3.1e4 / 629.
+
+**Assessment of R1.**
+- The bracket is real: it is SciPy's documented termination criterion
+  (`|x − x0| ≤ xtol + rtol|x0|`). It held with no violations on 10 000 adversarial cases,
+  and it held on every root the node solves.
+- The slope is safe. It agrees with central differences over two decades of step size to
+  1e-3, so the factor 2 is not consumed. Each total is monotone in R_cruise around the root,
+  and the slope is positive in every quantity measured.
+- What the root term bounds is the distance to the sign change of the *computed* fine-level
+  surplus. The integrator error of the fine level itself is not bounded by anything; the
+  estimate assumes it is small. See O10.
+
+**Assessment of R2.** The 64ε floor is empirical: measured 4–9ε, applied with a factor of 7.
+It cannot hide an error, because it is added to the estimate, which is therefore always
+≥ |mid − fine| + floor. It only suppresses the warning for differences below
+1.4e-14 relative, which are indistinguishable from rounding. No spurious warning occurred in
+the 11 missions run. Where |mid − fine| exceeds 64 ulps (up to 1.3e3), |coarse − mid| is
+larger still, so no warning is due.
+
+**R6 test decision.** The earlier verifier's test asserted that source-data.json contains
+"power on". R6 asked that the label be *removed or sourced*. That assertion accepted only
+"sourced", and only through a wording that the transcription of Suit does not contain, so it
+could never pass without adding unread data. The test was wrong. It is re-targeted, and its
+strict xfail is retired: it now asserts that no power-state label appears anywhere in the
+report unless the JSON supports it, and that the power claim which remains (T_c′ > 0 for both
+FTCs) quotes the JSON values. Its first assertion, the `C_X cos α` term, is unchanged. The
+comment in `test_sigma_and_n_sigma_statements` ("Report prints σ 0.14 / 0.39") describes
+the superseded report. That test checks the algebra of the first propagation and is still
+true; the new D5 test checks the current report (0.14 / 0.35).
+
+**Recorded deviations from the written expectations.**
+- The R3 predictor first compared C_L > C_Lmax strictly. At V_min = V_stall, the verifier's
+  own C_L is 1 ulp above 1.5 on two rows, which gave 196 false mismatches. It now uses a
+  1e-12 slack, 1000× inside the ± 1e-9 probes; the node uses 16ε.
+- `brentq`'s maxiter probe first used a linear function, which the first secant step
+  solves exactly. A step function now forces bisection.
+- Variant "climb 80 m/s" is infeasible: the node raises "no climb capability". It was
+  replaced by 65 m/s.
+- The variant test first also asserted that no convergence warning is raised. On M4c the node
+  raises its documented fallback warning, so that assertion was dropped. The warning is
+  recorded, and the bound is still asserted.
+- The over-MTOM scenario's precondition first assumed both test cases exceed 900 kg. They
+  are 974 and 830 kg, which leaves one case over and one under, the more informative case.
+
+### Defects (round 3)
+
+| ID | Severity | Location | Expected vs actual | Test |
+|---|---|---|---|---|
+| T1 | nit (report) | `validation/reports/analyses.md` §8 ("the last three terms are neglected"; the bound list) | C_Lα ≈ −C_Zα also replaces cos α by 1 in `−C_Zα cos α`. That fourth neglected term, \|C_Zα\|(1 − cos α), is 0.50 % of C_Lα at α = 0.1. With it (and \|C_Z\| ≤ C_L + \|C_X\| sin α), the bound is 4.0 % / 6.9 % of C_Lα and 0.59 / 1.00 %MAC, not 3.5 % / 6.4 % and 0.5 / 0.9. The conclusion is unchanged: 1.0 < 2.6. | `test_recheck3_navion.py::test_report_bound_covers_every_neglected_term` (strict xfail) |
+
+No defect was found in R1–R5, the D5 σ, the version bumps or the implementer's test edits.
+
+### Observations (no defect)
+
+- **O9 (R3).** The rows' `outside_domain` lists record per-speed flight-condition flags only.
+  An `upstream:polar` flag marks the node's estimates `outside_domain`, but leaves every
+  row's list empty, although all row values then use an out-of-domain polar. The row field's
+  docstring limits it to flight conditions, so this is consistent with its definition, but a
+  user reading only the rows would miss it.
+- **O10 (R1, the M4 question).** On M4 the range estimate (0.4786 m) only just exceeds the
+  true error (0.4784 m). This is neither luck nor a guarantee:
+  - When the middle level is the worst, the estimate tracks the true error by construction.
+    It is ≈ \|mid − fine\| + root term, and the fine level happens to be accurate (1.5e-8 m).
+    The margin is therefore the 2e-4 m root term, which was not designed to cover
+    integrator error.
+  - The convergence check does not test the premise that the fine level is accurate.
+    Across the tropopause, the error is not monotone in rtol:
+    - M4 and M4c: the middle level is worse than the coarse one;
+    - M4b: the fine level (5.0e-5 m) is 6× worse than the middle level.
+  - The bound held in all 10 missions measured. In `max_range` mode the fine-level errors
+    were at most ¼ of the root-term margin.
+  - In fixed mode (M5) the margin comes from the 64ε floor alone, and it is 3–5 %.
+
+  Recommended hardening, as for O1:
+  - estimate the fine level's own error from one extra, tighter run, or use
+    max(|mid − fine|, |coarse − fine|);
+  - limit the DOP853 step across the tropopause.
+
+  This does not block a "numerically verified" status, because every measured case is
+  bounded.
+- **O11.** `fuel_used` on an electric mission is exactly 0 with error 0. This is correct: no
+  fuel is modelled.
+- **O12 (R5).** Propagation is implemented for the `polar` input (envelope, mission) and per
+  mass case (stability). `aero_sweep` producers raise no domain flags today, so the absence of
+  inheritance from `aero_sweep` (in the polar and stability nodes) loses nothing now. A future
+  aero adapter that flags its domain would need the same `inherit_upstream_validity` call.
+
+### Recommended status per node
+
+| Node | Recommended status | Reason |
+|---|---|---|
+| `performance.envelope` | numerically verified | R3 fixed. Every reported speed and both ceilings are flagged exactly at ± 1e-9 against all six bounds, and the optima match closed forms or an independent search to 1e-6. |
+| `performance.mission` | numerically verified | R1 and R2 fixed. The estimate bounds the true error in every case: 25 cases of M1–M5 and 10 of the variants, against a 40-digit reference. O10 hardening is recommended. |
+| `mass.buildup` | numerically verified | R4 fixed per case, exact at ± 1e-9. |
+| `stability.static` | numerically verified | R5 per case, exact. Navion §8 is a cross-source consistency check (T1 is wording only). |
+| `performance.drag_polar`, `sizing.constraints` | numerically verified | Unchanged; output bit-identical to 23f65cf. |
+| `propulsion.table` | unchanged | Output bit-identical. |
+
+No node is benchmark validated.
+
+### Merge recommendation
+
+**Approve PR #29 for merge.**
+- R1–R5 and the D5 σ are confirmed fixed with independent evidence.
+- The version bumps are exactly where outputs change.
+- The implementer's test edits do not weaken anything.
+- T1 is a one-sentence report correction. It can go in before the merge, or immediately
+  after, without blocking.
+- O10's hardening is a follow-up item, not a merge blocker.
+
+### Regression gate
+
+The verifier ran `scripts/check.sh` (the full gate) on this branch with the round-3 tests
+in place, in a fresh `uv sync --all-extras --all-groups` environment. It exited 0.
+- pytest: **733 passed, 1 xfailed**. The one strict xfail is T1.
+- The 47 new round-3 tests: 46 pass, 1 is the T1 xfail.
+- The re-targeted R6 test now passes; its strict xfail is retired.
+- The other stages also passed: cargo fmt, clippy and test, ruff, cargo deny, the licence
+  audit, the notices check and pip-audit.
+
+The pytest count before the round-3 tests was not run separately.

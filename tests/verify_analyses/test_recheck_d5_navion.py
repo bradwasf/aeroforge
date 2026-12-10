@@ -110,16 +110,21 @@ def test_sigma_propagation_uses_the_correct_c_m_alpha_is_conservative() -> None:
     assert round(100 * _sig("II", SUIT["II"]["cm_test"]), 2) == 0.35
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R6 (nit, report wording): §8 lists the terms neglected by C_Lα ≈ −C_Zα as "
-    "'of order C_Z sin α and C_Xα sin α' but omits the first-order C_X cos α term of "
-    "dC_L/dα = −C_Zα cos α + C_Z sin α + C_Xα sin α + C_X cos α; and FTC I is labelled "
-    "'power on', which no transcribed source value supports",
-)
+# Round-3 re-check (verify/analyses-r3): the strict xfail for R6 is retired and its second
+# assertion re-targeted. R6 asked that the unsupported "power on" label be removed or sourced.
+# The old assertion demanded the string "power on" in source-data.json, i.e. accepted only the
+# "source it" branch, and only by a wording the transcription of Suit does not contain; it
+# could never pass without inventing data. The implementer took the "remove" branch and now
+# cites the transcribed thrust coefficients (ftc.I/II.Tc_prime). The re-targeted assertion
+# checks exactly that: no unsourced power-state label anywhere in the report, and the power
+# claim that remains matches the JSON. The first assertion is unchanged.
 def test_report_wording_on_approximation_and_power_state() -> None:
     sec = REPORT[REPORT.index("Not the C_Lα ≈ −C_Zα approximation") :]
     sec = sec[: sec.index("Plausible causes")]
     assert "C_X cos α" in sec
     blob = json.dumps(DATA).lower()
-    assert "power on" in blob or "power-on" in blob or "power_on" in blob
+    sourced = "power on" in blob or "power-on" in blob or "power_on" in blob
+    assert sourced or not re.search(r"power[ -]on", REPORT, re.IGNORECASE)
+    for case in ("I", "II"):
+        tc = VAL[f"ftc.{case}.Tc_prime"]["value"]
+        assert tc > 0 and f"{tc:.5f} (FTC {case})" in REPORT
