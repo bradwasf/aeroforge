@@ -22,6 +22,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
 | T12 | Control (python-control) + estimation | — | T07 | todo | feat/control | — |
 | T13 | JSBSim cross-check, AVL/XFOIL adapters | — | T07,T05 | todo | feat/adapters-2 | — |
+| T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | in progress | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
 
 ## Blockers / notes
 - GitHub secret scanning is unavailable for this private repository on the current plan (API 422);

@@ -61,3 +61,13 @@ The orchestrating T3 thread runs outside the repository, so T3's automatic workt
 unavailable. Workers use `git worktree add .worktrees/<task> -b <branch>` inside the project
 root (git-ignored), one per task, each with its own `target/` and `.venv`. Each worktree is
 removed after its branch is merged.
+
+### D-011 — 2026-12-10 — Fully open-source project; copyleft dependencies permitted
+Owner directive: AeroForge will be completely open source. GPL/LGPL dependencies are acceptable when
+their terms are met; superior copyleft solvers are not excluded for being copyleft. GPL-3.0-or-later
+is evaluated as the primary project licence (recommendation in docs/research/licensing.md; owner
+approval required — manifests stay `UNLICENSED`, repository stays private until then).
+Hard exclusions for essential functionality: proprietary, noncommercial-only, research-only.
+GPL-2.0-only components may only be used as separate programs (aggregation) and are flagged
+individually. Compliance is automated: cargo-deny licence policy, Python licence audit, CycloneDX
+SBOMs, generated third-party notices; dataset/model-weight/documentation licences tracked separately.
