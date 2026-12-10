@@ -8,7 +8,7 @@
   "Teper_controls": "delta_a > 0 gives positive rolling moment (opposite to AeroForge); delta_e > 0 nose-down; delta_r > 0 gives negative N (Teper App. A p.A-4, PDF p.124).",
   "Suit_controls": "Not stated explicitly in TN D-6643; signs consistent with Teper (inferred).",
   "Suit_units": "Suit p.2: measurements and calculations were made in U.S. Customary Units. The printed SI values differ from exact NIST SP 811 conversion of the printed US values by -0.11% to +0.30% (checked for all 17 dual-unit entries; largest: propeller diameter 2.14 m vs 84 in = 2.1336 m). Importer should use the US value ('as_printed_alt') with exact factors.",
-  "derivative_units": "Nondimensional derivatives are per radian; rate derivatives use p*b/(2V), q*c/(2V), r*b/(2V) (Suit symbols p.4-5, standard form; Teper App. A assumed, not re-read)."
+  "derivative_units": "Nondimensional derivatives are per radian; rate derivatives normalised by 2V/c (longitudinal) and 2V/b (lateral): verified in Teper App. A pp.A-6/A-7 (PDF p.126-127); Suit symbols p.4-5 show the same form for CZq."
  },
  "sources": {
   "SUIT-TND6643": {
@@ -1223,7 +1223,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CD",
@@ -1233,7 +1233,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CL_alpha",
@@ -1243,7 +1243,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CL_alphadot",
@@ -1253,7 +1253,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CL_M",
@@ -1263,7 +1263,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CL_de",
@@ -1273,7 +1273,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CD_alpha",
@@ -1283,7 +1283,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CD_M",
@@ -1293,7 +1293,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CD_de",
@@ -1303,7 +1303,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.Cm_alpha",
@@ -1313,7 +1313,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.Cm_alphadot",
@@ -1323,7 +1323,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.Cm_M",
@@ -1333,7 +1333,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.Cm_q",
@@ -1343,7 +1343,7 @@
    "location": "Table X-B, printed p.101 (PDF p.107)",
    "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Stability axes per table note; rate derivatives w.r.t. q*c/(2V) per Appendix A (assumed, not re-read)."
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
   },
   {
    "id": "deriv.teper.CY_beta",
