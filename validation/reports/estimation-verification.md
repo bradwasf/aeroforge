@@ -1176,3 +1176,136 @@ as such in its result*. ESKF `Q_d`: *validated each step through the declared pa
 **Gate** (`bash scripts/check.sh`, full, on the round-2 tree): all checks passed. pytest:
 **669 passed, 6 xfailed**, up from 664 with 5 new tests. The six strict xfails are the same as in
 §14.7. After the gate, only this paragraph was added.
+
+## 15. Round-3 re-check (independent re-check 3 of `ba3866f`)
+
+Scope: the commit after `57c18e6`, `ba3866f` (α required, the ESKF's `Q_d` through the declared
+path, `BoundedDiscretization`, the cheap Fréchet bound, the slack factor, the changed verifier
+tests). Worktree `.worktrees/recheck-est3`, branch `verify/estimation-r3`, from
+`origin/feat/estimation` at `ba3866f`. Fresh `.venv` built in this worktree (`uv sync --locked
+--all-extras --all-groups`). The implementation is not changed. New tests:
+`tests/verify_estimation_r3_*.py`. Defects get strict xfails that name the defect ID (`R3-Dk`).
+
+### 15.1 Expectations and tolerances (written and committed before any check was run)
+
+Before writing this, I only **read** code, docs and git history; nothing was executed. Two
+facts were seen while reading and are recorded here as observations, not results:
+(i) `git log -S"smallest power of two" --all` shows the slack rule first appearing in
+`ba3866f`, the same commit as its results; (ii) `van_loan_bounded`'s `atol_rigorous` has no
+underflow term (unlike `congruence_bound`), and it is not symmetrised although `Q_d` is.
+
+**1. α required.**
+* 1a *No silent default.* `MerweScaledSigmaPoints(n)`, `MerweScaledSigmaPoints(n, None)`,
+  `UnscentedKalmanFilter(x0, P0)`, `(x0, P0, None)`, `(x0, P0, alpha=None)` all raise `TypeError`
+  citing §1.4. `dataclasses.replace`, `copy.copy`, `copy.deepcopy` and a pickle round trip keep the
+  caller's α (no path re-creates the object with a default). A grep of the branch for a
+  service, MCP or CLI surface that builds a UKF finds none (expected: none exists on this branch).
+  Every validation script passes α. Pass: 0 silent defaults.
+* 1b *Tables.* Every number in the two §1.4 tables (8 × 5, RMSE ratios with CIs; ANEES/n with CIs;
+  ✗ marks) equals `ukf_alpha_study3_results.json` at the printed precision. Pass: 0 mismatches.
+* 1c *CI method.* ANEES/n CIs must be computed across the N independent runs (per-run time means),
+  not across correlated epochs; RMSE-ratio CIs must resample runs (paired, same indices for all α).
+  Expected from reading `decide`/`_ci`/`_ratio_ci`: correct on both counts.
+* 1d *Independent reproduction.* My own UKF (textbook scaled UT written from the doc §1.4 formulas,
+  not the package), my own truth/measurement generator and seeds (`[3_2026, benchmark, run,
+  stream]`), the same benchmark specs (§14.4). Rows: **RB-S40** (500 runs) and **UNGM** (2000 runs),
+  all five α, plus RB-S4 if time allows. Tolerance per metric (RMSE₁, RMSE_T, ANEES/n time-avg,
+  ANEES/n first): `z = |mine − published| / √(se_mine² + se_pub²) ≤ 3`, where se_pub is the
+  published 95 % half-width / 1.96 (ANEES) or, where only point values are published (RMSE),
+  se_pub := se_mine (same N and design). Exception, fixed now: UNGM time-averaged RMSE for
+  α ≤ 1e-2 is a divergence with heavy tails; there I require the same order of magnitude (ratio of
+  mine to published in [0.5, 2]) and a ratio to the best α > 100. The qualitative conclusions must
+  hold: on RB-S40 only α = 1 has ANEES/n within [0.9, 1.1] and its RMSE₁ ratio is > 2; on UNGM
+  α ≤ 1e-2 diverge.
+* 1e *"No new random draws, reproduced exactly".* (i) `_ratio_ci` consumes no RNG and runs after
+  every `rng.integers` call of its benchmark, so the bootstrap stream is unchanged; (ii) every field
+  of `ukf_alpha_study3_results.json` present at `57c18e6` is bit-identical at `ba3866f`; (iii) my own
+  re-run of the script at `ba3866f` reproduces the committed JSON exactly. Pass: 0 differing fields.
+  If (iii) differs only in the last bits (threading/BLAS), I report "reproduced to ≤ 1e-12 relative",
+  not "exactly".
+
+**2. ESKF `Q_d` declared path.**
+* 2a *Proven vs estimated.* Every term in `atol_rigorous` must be a proven bound relative to the
+  stated exact quantity; every first-order quantity must sit in `atol_estimated` and be labelled.
+  Oracle: exact rational arithmetic (`fractions.Fraction`) of `sym(Φ̂·Ê₁₂)` from the computed
+  float blocks (Van Loan) and of `Ŵ·Δt` (first order). Expected: (i) with subnormal products the
+  Van Loan and first-order `atol_rigorous` **can be violated** (no η term), e.g.
+  `first_order_bounded([[0]], [[3η]], 0.5)`; (ii) the Van Loan rounding term bounds the
+  *unsymmetrised* product; for `sym` the error at (i, j) is ≤ ½γ_n(Bᵢⱼ + Bⱼᵢ), B = |Φ||E₁₂|, which
+  the doubled `γ_n Bᵢⱼ` covers only if Bⱼᵢ ≤ 3Bᵢⱼ — I expect to find reachable inputs with
+  Bⱼᵢ > 3Bᵢⱼ (a proof gap) but no measured violation on normal-range inputs. A measured violation
+  of `atol_rigorous`, or a reachable input outside its proof, is a defect (D-015: no unsupported
+  "rigorous" claims). The labels (`estimate`, `is_rigorous`, `excludes`) must agree with the
+  module doc, D-035 and the report.
+* 2b *Fréchet bound* `‖L‖ ≤ e^φ(1 + ω + ω²/6)`, φ = `_norm2_upper(FΔt)` ≥ ‖FΔt‖₂,
+  ω = `_norm2_upper(WΔt)` ≥ ‖WΔt‖₂, ‖L‖ the operator norm of `E ↦ L(A, E)` induced by the
+  Frobenius norm (the norm in which `expm_cond`'s κ is defined: ‖L‖ = κ‖e^A‖_F/‖A‖_F). I derive
+  it independently in §15.2. Expected: the bound is **correct**. Numerical test: ‖L‖ computed
+  exactly as the 2-norm of the 4n² × 4n² Kronecker matrix of L (columns from
+  `scipy.linalg.expm_frechet` on the basis), cross-checked with `expm_cond`; families: random
+  Gaussian F at ‖FΔt‖ ∈ [1e-3, 30], nilpotent Jordan blocks with superdiagonal up to 1e3,
+  highly non-normal triangular F, F = cI (where the bound is attained), skew-symmetric F,
+  W from 0 to ω = 1e3, and ESKF Jacobians. Pass: `bound ≥ ‖L‖·(1 − 1e-10)` in every case; a
+  counterexample is a defect.
+* 2c *Failure changes nothing.* With `_disc` patched to return a `Q_d` indefinite beyond its
+  `atol`: `propagate` raises `CovarianceError`; `state`, `P`, `t`, the epoch history (length, every
+  prior, covariance, IMU record and measurement list) and `last_process_noise` are bit-identical.
+  Same for a failure inside a delayed-measurement replay (`update` with a past `t_valid`).
+  Prediction: everything is unchanged **except** `last_process_noise`, which the replay's earlier
+  successful `_propagate` calls overwrite before a later step fails — if so, a low-severity defect
+  (the docstring promises the replay is transactional). A natural failure (InsNoise density
+  1e160, so σ² = inf) must also surface as an exception with no state change.
+* 2d *60/300.* Re-implemented loop (my code, the script's state generator semantics): with the
+  script's seed (1) I expect exactly 60 strict rejections, all at Δt = 1 s, 0 declared rejections,
+  max change/atol = 1.428e-11 (relative 1e-6). With my own seed (2026_3, 300 states) I expect
+  strict rejections only at Δt = 1 s, 0 declared rejections, max change/atol ≤ 1e-9, and the
+  most negative variance of a rejected `Q_d` of order −1e-38.
+* 2e *Cost.* My own interleaved timing (min of 7 repetitions, 200 tactical-grade states, Δt =
+  0.01 s): published added cost 0.145 ms per step, ESKF step 0.24 ms. Pass: within ±50 % (shared
+  machine). I also time the VRW-only Δt = 1 s states, where projections run, and report it.
+
+**3. Slack factor.**
+* 3a *History.* Pre-registration of the slack rule is verifiable only if a commit before the
+  results contains the rule. Observation (i) above says it is not; if confirmed, the claim "the
+  rule was fixed before the measurement" is unsupported by evidence (finding, D-015), unlike §14.4,
+  which was committed separately in `36a5169`.
+* 3b *Is 2× enough for its own family?* The eig-1e-13 family re-run with 10,000 matrices (my seed).
+  Expected: maximum required slack < 2 (the excess is reconstruction rounding). If any case needs
+  > 2, the recommendation does not cover the family that motivated it (defect).
+* 3c *Wrongful acceptance.* Construct matrices whose negative eigenvalue is real beyond the
+  declared error, certified exactly: a rational vector v with `vᵀSv + |v|ᵀ·atol·|v| < 0` (then no
+  PSD X with |S − X| ≤ atol exists). Expected: 2·atol **accepts** such matrices (by construction a
+  slack of k accepts up to k·atol from PSD). This is the documented price of slack (module doc §1,
+  `check_noise_covariance` docstring), so it is a finding, not a defect, unless a document claims
+  2× is safe against real indefiniteness. I also expect to construct a family needing slack > 2
+  (the test is only sufficient), again a finding.
+
+**4. Changed verifier tests.**
+* 4a The diff of `tests/` between `57c18e6` and `ba3866f` changes no assertion and no tolerance
+  (read; confirmed by a mechanical scan of the diff for changed `assert`, `tol`, `rtol`, `atol`,
+  `approx`, `allclose` lines).
+* 4b The Φ captured by `verify_estimation_ins.py::_phi_and_nonlinear` and
+  `verify_estimation_recheck_ins.py::_phi_and_fd_jacobian` is **bit-identical** between the
+  `57c18e6` tree (old tests, old package) and `ba3866f`. Pass: `np.array_equal` on every captured
+  matrix.
+* 4c *Lazy candidates.* `_declared` at `57c18e6` vs `ba3866f` on ≥ 2,000 matrices (PSD, slightly
+  and strongly indefinite, zero rows, ties where `M` and the projections coincide, scalar and array
+  `atol`, `atol = 0`, rejections). Pass: identical returned matrix (bitwise), flags, `min_eig`, and
+  identical exception type and message on rejection. Ties cannot matter (first in order wins, not
+  the smallest change); the only conceivable difference is an exception raised by a later
+  candidate that the old eager code evaluated.
+
+**5. Diagonal `Qc`/`R`.** `InsNoise` rejects NaN and negative densities, so `Qc = diag(σ²)` is
+non-negative; an overflowing σ² = inf must surface as an exception. `GnssModel` does not validate σ:
+NaN σ must be rejected by the strict rule in `PositionMeasurement` (`CovarianceError` at
+`gnss_events`); a negative σ yields σ² > 0 and is accepted silently (PSD holds; the sign is
+irrelevant to a Gaussian model, but it is inconsistent with `InsNoise`: nit). Same for
+`altitude_events`/`heading_events`. Pass: every constructed `Qc`/`R` passes the strict rule
+unchanged (no projection) or is rejected with an exception; none is indefinite.
+
+**6. The six xfails.** The strict xfails collected at `57c18e6` and at `ba3866f` are the same six
+node IDs (T3 ×2, the −1e-13 round-off test, T5, H2 ×2), and each still fails with its stated
+cause (the assertion or exception it was written for). Pass: same set, same causes.
+
+**Gate.** `bash scripts/check.sh` (full) passes; pytest = 669 + my new passing tests, 6 + my new
+strict xfails.
