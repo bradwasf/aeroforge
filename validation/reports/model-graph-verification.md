@@ -274,3 +274,226 @@ verified**. `aeroforge.project`: M5 is closed within the D-019 threat model, and
 crash-consistent and fails closed. Approvals may be described as a boundary against
 API, MCP and file-level actors, **not** against code running as the owner. The Windows
 `msvcrt` lock path has not been tested (no Windows runner).
+
+## Re-check round 3 (fix round 2)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-fixes2`,
+based on `feat/model-graph` at `eee930b` (PR #18). Date 2026-12-10. Environment: macOS 27.2
+arm64, CPython 3.13.7, pydantic 2.14.4, numpy 2.5.5. New suites:
+`tests/verify_recheck2_keys.py` (C1, M3), `tests/verify_recheck2_crash.py` and the helper
+`tests/_verify_recheck2_crash.py` (crash consistency), `tests/verify_recheck2_approvals.py`
+(M5 under D-019). No implementation file was changed in this round.
+
+Result (copied from `uv run pytest -q tests/verify_recheck2_*.py`): **86 passed, 18 xfailed**.
+Every xfail is `strict=True` and stands for a defect below. Each defect also has a passing
+"pinned" characterisation test that asserts the current wrong behaviour exactly, so that a fix,
+or a new failure mode hiding behind the xfail, shows up. Full gate: see the end of this section.
+
+### Expectations (fixed in writing before each check)
+
+The expectations are stated in each suite's module docstring (K1–K5 and M1 in `…_keys.py`,
+E1–E7 in `…_crash.py`, A1–A7 in `…_approvals.py`). They are paraphrased here.
+* **C1.** Two classes that behave differently never share a key, unless `graph.md` lists the
+  route under "still not covered — bump `version`" (K1). A change made after a result was
+  stored is never served that result, with the same proviso (K2). Keys do not depend on
+  process or `PYTHONHASHSEED` (K3). `KEY_SCHEMA` enters every key (K4).
+  `compute_inputs` for a 32-node graph takes less than 50 ms (K5). Measured 3.4 ms; the bound
+  is about 15 times that, a regression guard and not a benchmark.
+* **Crash consistency.** These hold after a crash at any write step: the project opens (E1).
+  A crash never causes damage that needs a human (E2). No effect is visible without its
+  event (E3). No fully written event is lost (E4). No valid line is truncated, and reseal
+  keeps what its documented rule keeps (E5). Removed bytes are recorded (E6). The store is
+  writable again (E7). All checks are exact.
+* **M5.** No `log_event` name or payload approves (A1). Approval files that are written,
+  copied or symlinked are rejected (A2). Copied or replayed log entries are not adopted and
+  do not approve (A3), per D-019: "any other damage makes every write fail closed".
+  Reordering is detected (A4). Reseal is refused in agent context (A5). Capabilities cannot
+  be pickled or copied (A6). Every refused approval attempt is logged (A7).
+* **M3.** Whatever route built the input, nodes see only canonical SI values (M1).
+
+### C1 bypass table
+
+Method: two factory-made classes with identical source and the same `module.qualname`,
+differing only in the value the route carries (1.0 vs 2.0), run on one store. "Handled" means
+the keys differ and the second class ran. A route that changes after storing was also tried.
+
+| Route | Verdict | Evidence |
+|---|---|---|
+| `functools.partial` (class attribute) | **handled** | `test_handled_routes_never_share_results[partial]` |
+| `staticmethod` / `classmethod` | **handled** | `[static]`, `[classmethod]` |
+| `property` | **handled** | `[property]` |
+| `__call__` (method) | **handled** | `[dunder_call]` |
+| lambda in class body | **handled** | `[lambda]` |
+| instance attributes set in `__init__` | **handled** (the engine calls `node()` with no arguments; `__init__` is hashed) | `[instance_attr]` |
+| generator methods | **handled** | `[generator]` |
+| C builtins (`math.sin` vs `math.cos`) | **handled** (qualified name) | `[builtin]` |
+| nested classes in the class body | **handled** | `[nested_class]` |
+| closures over mutable objects mutated after definition | **handled** (current value hashed) | `test_mutating_a_closed_over_container_changes_the_key` |
+| frozensets/sets/dicts in closures, defaults and constants | **handled**, deterministic | `[frozenset]`, K3 |
+| immutable class attribute rebound after definition | **handled** | `test_rebinding_an_immutable_class_attribute_changes_the_key` |
+| `importlib.reload` after editing the source | **handled** | `test_reload_after_editing_the_source_reruns` |
+| source edited on disk, not reloaded | **handled** in process (key keeps the loaded identity). In a spawned child: refused, which the existing `test_spawned_child_refuses_…` shows. | `test_editing_the_source_without_reload_keeps_the_loaded_identity` |
+| global read by `run`, other module | **documented** (bump `version`) | — |
+| mutable class attribute (list/dict) *mutated or rebound after definition* | **documented** ("mutable class-level state") | `test_mutable_class_state_is_documented_as_not_covered` |
+| global read by `run`, same module, **rebound or mutated at run time** | **documented, imprecisely**: graph.md says the digest "covers module-level constants" and that a global is covered "only through its own module's source". A configuration dict mutated at run time is served stale results. Docs fix requested (O4). | `test_runtime_changes_to_module_globals_are_not_seen` |
+| list / dict class attribute in a **factory** | **hole → R1** | `test_factory_classes_differing_in_class_level_objects_never_share_results[list_attr, dict_attr]` |
+| callable object (`__call__` instance) as class attribute | **hole → R1** | `[callable_object]` |
+| custom descriptor | **hole → R1** | `[descriptor]` |
+| `functools.cached_property` / `lru_cache` methods | **hole → R1**. The method's code is never hashed, so replacing a `cached_property` after a run is also served the old result. | `[cached_property]`, `[lru_cache]`, `test_replacing_a_cached_property_is_not_served_the_old_result` |
+| metaclass attributes | **hole → R1**. The metaclass is outside `cls.__mro__`. | `[metaclass]` |
+| numpy ufunc (C-extension callable that is not a builtin function) | **hole → R1** | `[ufunc]` |
+| nodes defined in `__main__` of a notebook, `python -c` or `exec` | **hole → R2**. No `.py` file means no module digest, so redefining a helper or a constant is served the stale result. | `test_notebook_helpers_and_constants_enter_the_key` |
+| mixin/base module edited on disk between its import and a subclass's creation | **hole → R3** | `test_mixin_digest_describes_the_code_that_ran` |
+
+**Determinism (K3): pass.** A module with frozensets in code constants, sets and dicts in
+closure values and defaults, and mixed-type set elements was run in fresh interpreters with
+`PYTHONHASHSEED` = 0, 1, 2, 12345 and `random`. All five gave identical identities and keys,
+and both nodes stayed cacheable.
+
+**False-invalidation cost (K5): acceptable.** `compute_inputs` on 32 nodes took 3.4 ms, and
+`implementation_identity` takes 0.08 ms per class. Module sources are read once per module
+load. Costs that are accepted and documented: editing any line of a module (comments and
+docstrings included) re-runs every node defined there, and a Python minor upgrade re-runs
+everything. A closure or default holding any non-plain object makes the node uncacheable,
+even a frozen pydantic instance, a frozen dataclass or a numpy array, so it always runs
+(`test_false_invalidation_values_that_make_a_node_uncacheable`). Observation O3: every run of
+an uncacheable node persists one record under a one-off key that is never read again, so a
+project's `results/` grows without bound (`test_uncacheable_results_accumulate_in_a_persistent_store`).
+
+**KEY_SCHEMA (K4): pass.** The schema string is in the key document and the key is its
+SHA-256. Patching `KEY_SCHEMA` to `/2` changes the key. A `/2`-shaped previous record is
+explained as `implementation` and the node re-runs.
+
+### Crash-injection results
+
+The harness wraps the four write primitives the store calls (`append_line`, `atomic_write`,
+`write_once`, `truncate_file`). At step *i* it crashes in one of four ways: *before* the step;
+*after* it (completed and fsynced); with a *torn* line (half the bytes, `append_line` only); or
+with a complete line missing only its newline (*nonl*). Every combination was run twice:
+in-process (an exception) and in a spawned interpreter that calls `os._exit(0)` at the step.
+The two modes flagged exactly the same crash points
+(`test_repair_crash_windows_with_os_exit_match_in_process`). Total: 102 crash points × 2 modes = 204 runs.
+
+| Operation (precondition) | Crash points | Result |
+|---|---|---|
+| `commit` (ai_agent, head update) | 16 | **E1–E7 hold** |
+| `commit(approve=capability)` | 24 | **E1–E7 hold** |
+| `approve` | 8 | **E1–E7 hold** |
+| `log_event` | 6 | **E1–E7 hold** |
+| `recover_log` (line appended, head not moved) | 8 | **E1–E7 hold** |
+| `recover_log` (complete line without newline) | 8 | **E1–E7 hold** (the raw `b"\n"` write inside `_recover_log` is not injectable; untested) |
+| `recover_log` (torn tail) | 8 | **E6 violated at 3 points → R6.** Crash after `truncate_file`, or before or during the `log_recovered` append: the torn bytes are gone and nothing records them. |
+| `reseal_log` (edited middle line) | 12 | **E5 violated at 5 points → R6.** The log is rewritten before `log_resealed` is appended. After a crash, the dropped events are referenced by no event (the archive file exists but is orphaned). If the crash comes after the log rewrite but before the `log.head` rewrite, the human's retry drops one more, **valid** line (`head_moved`), after which `project.json` names a head that no event moved to. |
+| `reseal_log` (two lines beyond `log.head`) | 12 | **E5 violated at 5 points → R6.** After the crash the log verifies clean and the two dropped events have vanished without a record. |
+
+Every expectation in the docs held for ordinary operations: write-ahead order, roll-forward,
+torn-tail truncation, fail-closed on damage, the read-only fallback, and E4 (no fully written
+event was ever lost). Recovery never truncated a chained line (E5) outside reseal.
+
+**Concurrency: pass.** For each of three crash states (head behind, torn tail,
+unterminated line), 6 spawned processes opened the project behind a barrier and each committed
+once. Exactly one `log_recovered` event appeared, all pre-crash lines and all 6 commits were
+present, and the log verified.
+
+**fsync: pass.** `append_line` fsyncs the file, and the directory when it creates the file;
+`atomic_write` fsyncs the temporary file and the directory; `truncate_file` fsyncs
+(`test_durability_calls`). Not checked: the parent directory of a newly created project root
+(a crash there loses the whole new project, which is consistent). `atomic_write` leaves
+`.<name>.*.tmp` files behind after an `os._exit` between `mkstemp` and `replace`. They are
+harmless, and those in `revisions/` are listed by `stray_revision_files()`. Windows
+`msvcrt` locking: not exercised, as stated.
+
+### M5 attack results (D-019 scope)
+
+| Attack | Result |
+|---|---|
+| `log_event` with 11 name variants: case, leading/trailing space, `\n`, NUL, zero-width space, Cyrillic `а`, fullwidth `ｒ`, U+2010 hyphen, combining accent. Each carried a correct `approval` record and `approval_sha256`. | **Refused as approvals.** Each is stored verbatim, never normalised, and the revision stays draft. O1: names are not restricted, so a log viewer can be shown a look-alike `revision_approved`. |
+| `event=` keyword collision, `prev=`, nested `{"event": "revision_approved", …}` payloads | **Refused** or harmless |
+| `str` subclass with a different `__hash__` passed as the event name | **Bypasses `RESERVED_EVENTS` and approves** (O2). This needs in-process code, which is out of scope by D-019 (such code can mint a capability anyway). One-line hardening: `type(event) is str`. |
+| Hand-written approval file; copied revision + approval files; approval renamed onto another revision; symlinked approval | **Rejected** (`ApprovalIntegrityError`, or `LogIntegrityError` through the m3 cross-check) |
+| **Copying a revision and its `revision_created` / `revision_approved` lines from project A (approved there by a human) into project B.** The attack uses only text edits: set `prev` to B's readable `log.head`, append one line at a time, and let any open run recovery. | **Revision becomes `approved` in B with no damage reported → R5.** Each appended line is adopted as a crash leftover (`roll_head_forward`). |
+| Appending a forged store-only event (`log_resealed` "by ana") the same way | **Adopted as genuine → R5** |
+| Two lines appended at once; reordering two entries | **Detected.** Writes fail closed. |
+| `recover-log` CLI in agent context | Runs. It only repairs crash leftovers and refuses a broken chain. |
+| `reseal_log` in agent context with a capability minted *before* entering it | **Refused**, no archive written |
+| Pickling a capability (protocols 0–5, `ForkingPickler`); `copy`/`deepcopy`; attribute assignment | **Refused** (copies return the same object) |
+| Refusals in `approve()` (non-capability, agent context) | **Logged** |
+| Refusals in `commit(approve=…)` (non-capability; `ai_agent` author with a real capability) | **Not logged → R7** |
+
+### Regressions
+
+* Tests the implementer edited in fix round 2 (diff `33c8888..eee930b`):
+  * Six strict-xfail markers were removed with the bodies unchanged. **OK.**
+  * `test_agent_context_is_not_irreversible_in_process` now asserts refusal, the reload
+    latch, and the remaining private-latch bypass. **OK, stronger.** It still assigns the
+    removed `auth._agent_context` flag; that is dead but harmless.
+  * `test_log_tail_truncation_detected_unless_head_also_rewritten` now asserts the m3
+    detection and pins what stays undetected. **OK, stronger.**
+  * `verify_graph_engine.py::test_failure_record_is_retried_not_cached`: the counter moved
+    from a closure list to a class attribute and the assertions are unchanged. **OK,
+    valid.** Closure values are hashed by current value, so a closure counter changes the
+    key on every run. Note the coupling: the test now relies on class-level lists being
+    "runtime state", which is the mechanism behind R1. A fix for R1 that hashes class
+    containers by value would need this counter moved to a module-level object.
+* `THIRD_PARTY_NOTICES.md` (`31ea133`): **correct.** `pydantic>=2.9` is in
+  `[project].dependencies` (`pyproject.toml:16`). pydantic, pydantic_core, annotated-types
+  and typing-inspection (pydantic's dependencies) are now `runtime`, and typing_extensions
+  gained `runtime`. No version changed. The gate's "notices up to date" step passes.
+
+### Defects
+
+| # | Severity | Location | Defect | Recommended fix | Test (strict xfail) / pin |
+|---|---|---|---|---|---|
+| R1 | **major** (C1 residual) | `graph/node.py:405-431` (`:430`) | Class-level values that are neither immutable plain data nor a recognised callable type are recorded **by type only**, on the stated assumption that "their *definition* is still covered by the module digest". Factory-made classes share that source. So lists, dicts, callable objects, descriptors, `cached_property`/`lru_cache` methods (code never hashed), metaclass attributes and numpy ufuncs let two differently behaving classes share one key, and the second is served the first's result. A `cached_property` replaced after a run is served the old result (C1 (c) was fixed for plain methods only). | Canonicalise every class-level value by its current value, as closures are, and make the node uncacheable when that fails instead of recording `{"state": type}`. Unwrap `cached_property.func` and `__wrapped__`. Include the metaclass MRO (up to `type`). Give runtime counters an explicit opt-out (e.g. a declared `runtime_state` name set). | `verify_recheck2_keys.py::test_factory_classes_differing_in_class_level_objects_never_share_results` (8 cases), `::test_replacing_a_cached_property_is_not_served_the_old_result` / `::test_class_level_object_holes_pinned` |
+| R2 | **major** (C1 residual, undocumented) | `graph/node.py:434-463`, `:474` | For a module with no readable `.py` (a notebook's `__main__`, `python -c`, `exec`), the module digest is `None`. Same-module helpers and constants, which graph.md says the digest covers, are then not covered at all. Redefining a helper or a constant in a later notebook cell is served the stale result. | If a defining module has no source, hash the globals that the hashed code objects reference (`co_names` resolved in `__globals__`, recursively through `_canon`), or make the node uncacheable. Document it either way. | `::test_notebook_helpers_and_constants_enter_the_key` / `::test_notebook_hole_pinned` |
+| R3 | minor (C1 residual) | `graph/node.py:434-463` | The digest is taken the first time a node class needs it, not when the module was loaded. A mixin or base module edited on disk between its import and a subclass's creation gets the edited file's digest while the old code runs. A fresh process running the new code then computes the same key and is served the old result. graph.md says "as loaded". | Record the source digest at import time (an import hook, or `loader.get_source` checked against the file's `stat` at load), or compare the file's `mtime_ns`/size with the values at load and treat a mismatch as uncacheable. | `::test_mixin_digest_describes_the_code_that_ran` / `::test_mixin_digest_hole_pinned` |
+| R4 | minor (M3 residual) | `graph/engine.py:595-597` | A `BaseModel` that is not the engine's model type is re-validated only through its own class, bypassing `model_loader` (default `load_aircraft`). Any pydantic object delivers raw strings such as `"80 kg"` to nodes. `model_copy(update=…)`, attribute assignment, dicts and `load_aircraft_json` are all handled. | When `model_loader` is set, pass the dump of *any* model through `model_loader`, or require `isinstance(model, Aircraft)`. | `::test_foreign_model_instances_go_through_the_model_loader` / `::test_foreign_model_instance_hole_pinned` |
+| R5 | **major** (M5 / D-019) | `project/store.py:576-603` (`:598-599`), `:432-451` | Crash recovery rolls `log.head` forward over **any** complete last line whose `prev` equals `log.head`, and `log.head` is readable. A file-level actor (in scope) can therefore append arbitrary events one at a time without computing a hash, and each is adopted as a crash leftover. Log entries and approval records are not bound to a project. Copying a human-approved revision and its two log lines from project A into project B makes it `approved` in B, where no human approved anything, and `verify_log()` reports no damage. Forged store-only events (`log_resealed` "by ana") are adopted the same way. This contradicts D-019 ("any other damage makes every write fail closed"; integrity "holds against … copying files"). | (a) Two-phase head: before appending, record the hash of the line about to be written (e.g. `log.head` = `<tip> <next>`), and roll forward only to that announced hash. A file-level actor would then have to compute SHA-256, which is out of scope. (b) Bind the chain and approvals to the project: a random project id in the genesis `project_created` line and in every approval record and `revision_approved` entry, cross-checked against `project.json`. | `verify_recheck2_approvals.py::test_approval_copied_from_another_project_is_not_honoured`, `::test_hand_appended_store_event_is_not_adopted` / `::test_cross_project_transplant_pinned`, `::test_hand_appended_store_event_pinned` |
+| R6 | minor (robustness) | `project/store.py:605-627` (`:616` before `:626`), `:759-776` | Repairs are not write-ahead. `_recover_log` truncates a torn tail, and `reseal_log` rewrites `log.jsonl`/`log.head`, *before* appending the `log_recovered` / `log_resealed` event. A crash in between leaves the repair unrecorded. For reseal, the dropped events disappear from the chain (the archive is orphaned), and a retry after a crash between the log and head rewrites drops a further, valid `head_moved` line. graph.md says "a crash can leave an event without its effect, never the reverse". | Journal the repair: atomically write an intent file (plan, archive name, torn digest, the event to append) before mutating; replay or complete it on open; delete it after the event is appended. | `verify_recheck2_crash.py::test_repairs_survive_a_crash_at_every_step` (3 ops) / `::test_repair_crash_windows_pinned` |
+| R7 | minor (M5 / D-019 docs) | `project/store.py:283-286` | `commit(approve=…)` refuses a non-capability, or an `ai_agent` author, before anything is logged, so these refused approval attempts leave no `approval_refused` event. D-019 says refused attempts are logged. | Call `_log_refusal` (with `revision: null` and the reason) before raising, or route through `approve()`. | `verify_recheck2_approvals.py::test_refusals_in_commit_are_logged` / `::test_commit_refusals_pinned` |
+
+Observations (not defects):
+* **O1.** `log_event` accepts any name, including look-alikes of reserved names. Restrict
+  names to `^[a-z][a-z0-9_.]{0,63}$`.
+* **O2.** A `str` subclass bypasses the reserved-name check. This is out of scope; the
+  one-line hardening is above.
+* **O3.** Uncacheable records accumulate in the store.
+* **O4.** Run-time changes to module globals are not covered. Say so explicitly in graph.md.
+* **O5.** By inspection only, not tested: `append_line` and `_scan_log` follow a symlinked
+  `log.jsonl` (no `O_NOFOLLOW`). That gives one more way to splice another project's log, in
+  the same class as R5.
+* **O6.** `approve()` on a nonexistent revision raises before logging, which is acceptable.
+
+### Docs honesty
+
+| Claim | Verdict |
+|---|---|
+| graph.md: the module digest "covers module-level constants and same-module helpers" | **Not true** for modules without a source file (R2) or for run-time rebinding (O4) |
+| graph.md: class-level objects' "*definition* is still covered by the module digest" | **Not true** for factory-made classes and post-definition assignment (R1) |
+| graph.md: digest "as loaded" | **Imprecise** (R3); the `_module_source_digest` docstring states the real rule |
+| graph.md, store docstring: "a crash can leave an event without its effect, never the reverse" | **True for ordinary writes; not for recover/reseal** (R6) |
+| D-019: "crash leftovers are repaired and recorded, any other damage makes every write fail closed"; integrity holds against copying files | **Not true** for single appended lines and cross-project copies (R5) |
+| D-019: "Refused approval attempts are logged" | **Partly** (R7) |
+| D-019/graph.md: `log_event` cannot write the store's own event names; agent context latched; reseal human-only | **True** (A1, A5, and the existing tests) |
+| Report "Resolution of the re-check": C1 (a)–(c), (e) fixed; M3 fixed; M5 fixed within D-019 | (a)–(c) and (e) **fixed as reported**, with new residuals R1–R3. M3 fixed for `Aircraft` (R4 residual). M5 **not** fully fixed within D-019 (R5). The test counts quoted (13, 24, 17) match collection. |
+
+### Recommendation
+
+**Do not merge PR #18 as is, and do not raise any module status.** The round-2 fixes are real
+and introduced no regressions: crash consistency of ordinary writes held at all 204 injected
+crash points, closures, `type()`-built classes and replaced methods are now keyed correctly,
+and file-written approvals are rejected. Three major defects remain, though.
+* **R1 and R2** are cache-soundness holes: wrong results are served silently. R2 affects the
+  notebook workflow directly.
+* **R5** breaks the D-019 claim for file-level actors.
+
+Fix R1, R2 and R5, or at minimum correct graph.md and D-019 to state them as limits and keep
+`graph` and `project` at **implemented**, then merge. R3, R4, R6 and R7 are minor and can
+follow. Approvals must not be described as a boundary against file-level actors until R5 is
+fixed.
+
+**Full gate.** `scripts/check.sh` (full, this branch) passed. Copied from its output:
+cargo fmt, clippy and test ok; ruff "All checks passed!"; pytest "491 passed, 18 xfailed in
+28.88s"; cargo deny; Python licences; notices "THIRD_PARTY_NOTICES.md is up to date (69
+crates, 17 Python packages)"; pip-audit "No known vulnerabilities found"; final line "All
+checks passed.".
