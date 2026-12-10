@@ -1,0 +1,1878 @@
+{
+ "schema": "aeroforge.reference-source-data/0.1",
+ "aircraft": "North American / Ryan Navion (Princeton variable-stability Navion N91566 for flight data)",
+ "compiled": "2026-12-10",
+ "compiled_by": "AeroForge research worker (AI agent); requires human review before use as validation reference",
+ "conventions": {
+  "as_printed": "Values are transcribed exactly as printed (source units). Conversion to SI and to AeroForge sign conventions (docs/conventions.md) must happen in the importer and be recorded.",
+  "Teper_controls": "delta_a > 0 gives positive rolling moment (opposite to AeroForge); delta_e > 0 nose-down; delta_r > 0 gives negative N (Teper App. A p.A-4, PDF p.124).",
+  "Suit_controls": "Not stated explicitly in TN D-6643; signs consistent with Teper (inferred).",
+  "Suit_units": "Suit p.2: measurements and calculations were made in U.S. Customary Units. The printed SI values differ from exact NIST SP 811 conversion of the printed US values by -0.11% to +0.30% (checked for all 17 dual-unit entries; largest: propeller diameter 2.14 m vs 84 in = 2.1336 m). Importer should use the US value ('as_printed_alt') with exact factors.",
+  "derivative_units": "Nondimensional derivatives are per radian; rate derivatives normalised by 2V/c (longitudinal) and 2V/b (lateral): verified in Teper App. A pp.A-6/A-7 (PDF p.126-127); Suit symbols p.4-5 show the same form for CZq."
+ },
+ "sources": {
+  "SUIT-TND6643": {
+   "citation": "W. T. Suit, Aerodynamic Parameters of the Navion Airplane Extracted from Flight Data, NASA TN D-6643 (L-7910), March 1972",
+   "url": "https://ntrs.nasa.gov/citations/19720011369",
+   "pdf_sha256": "330faeca67319034ae348a6cd5d42b2e4ac12f5841b3814f6de6091bf0518a70",
+   "accessed": "2026-12-10"
+  },
+  "TEPER-CR96008": {
+   "citation": "G. L. Teper, Aircraft Stability and Control Data, Systems Technology Inc. STI TR-176-1, NASA CR-96008, April 1969 (Section X Navion)",
+   "url": "https://ntrs.nasa.gov/citations/19690022405",
+   "pdf_sha256": "125f2096677d1dd0d69558b817252d94c7836e955c756d527967f9713f4b9625",
+   "accessed": "2026-12-10"
+  },
+  "SHIVERS-TND5857": {
+   "citation": "J. P. Shivers, M. P. Fink, G. M. Ware, Full-Scale Wind-Tunnel Investigation of the Static Longitudinal and Lateral Characteristics of a Light Single-Engine Low-Wing Airplane, NASA TN D-5857 (L-7121), June 1970",
+   "url": "https://ntrs.nasa.gov/citations/19700022370",
+   "pdf_sha256": "cd00f966da4e01b7a89e93184b90ca0662702ec9b976978a29c84505fbddeec6",
+   "accessed": "2026-12-10",
+   "note": "Report does not name the airplane; identification as Navion rests on Suit TN D-6643 reference 9 and matching geometry (NACA 4415R/6410R, 7.5 deg dihedral). Aerodynamic data are in figures only; not digitised here."
+  }
+ },
+ "conflicts": [
+  {
+   "quantity": "wing reference area",
+   "values": [
+    "184 ft^2 (Suit Table I; Teper Fig. X-1)",
+    "180 ft^2 (Teper Table X-A; Shivers TN D-5857)"
+   ],
+   "resolution": "unresolved; affects coefficient normalisation (2.2%). Use the area paired with each derivative set: Suit -> 184 ft^2; Teper tables -> 180 ft^2 is printed beside them but Fig. X-1 says 184 (ambiguous)."
+  },
+  {
+   "quantity": "aircraft configuration",
+   "values": [
+    "Suit: 285 hp, 2948 lb, CG 25% MAC (variable-stability N91566)",
+    "Teper: 2750 lb, CG 29.5% MAC, engine not given"
+   ],
+   "resolution": "treat as two distinct configurations in the model; do not mix derivatives across them."
+  },
+  {
+   "quantity": "inertias",
+   "values": [
+    "Suit: Ix 1284.08, Iy 2772.86, Iz 3234.72 slug ft^2",
+    "Teper: Ix 1048, Iy 3000, Iz 3530 slug ft^2"
+   ],
+   "resolution": "configuration-specific; neither source states measurement method."
+  }
+ ],
+ "not_obtained": [
+  "FAA Aircraft Specification / TCDS A-782 (Navion): official FAA DRS copy not retrieved (no stable public URL found; mirror host unresolvable) - engine/propeller/speed limits/weights for production variants NOT verified.",
+  "Seckel & Morris, FAA-RD-71-6 (AD 723 779): DTIC blocks automated access (HTTP 403) - not read.",
+  "Stall speed, climb rate, cruise performance: no verified public-domain source opened. Shivers TN D-5857 CL-alpha curves (figures) could support CLmax after digitisation."
+ ],
+ "values": [
+  {
+   "id": "wing.area",
+   "value": 17.112,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "184 ft^2",
+   "note": "Conflicts with 180 ft^2 in Teper Table X-A and Shivers TN D-5857 symbols list; see conflicts."
+  },
+  {
+   "id": "wing.le_sweep",
+   "value": 2.996,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "wing.aspect_ratio",
+   "value": 6.04,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Shivers TN D-5857 p.3 gives 6.19 (with S=180 ft^2, b=33.38 ft)."
+  },
+  {
+   "id": "wing.taper_ratio",
+   "value": 0.54,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "wing.mac",
+   "value": 1.74,
+   "unit": "m",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "5.7 ft"
+  },
+  {
+   "id": "wing.dihedral",
+   "value": 7.5,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "wing.incidence_root",
+   "value": 2,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "+2"
+  },
+  {
+   "id": "wing.incidence_tip",
+   "value": -1,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "wing.airfoil_root",
+   "value": "NACA 4415 R",
+   "unit": null,
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "'R' suffix meaning not defined in source; Shivers p.3 also 'NACA 4415R'."
+  },
+  {
+   "id": "wing.airfoil_tip",
+   "value": "NACA 6410 R",
+   "unit": null,
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "htail.area",
+   "value": 4.0,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "43 ft^2"
+  },
+  {
+   "id": "htail.le_sweep",
+   "value": 6,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "htail.aspect_ratio",
+   "value": 4.0,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "htail.taper_ratio",
+   "value": 0.67,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "htail.airfoil",
+   "value": "NACA 0012",
+   "unit": null,
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "htail.incidence",
+   "value": -3,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Shivers p.4 states stabilizer 'normally set at zero incidence' for the tunnel airplane; source aircraft differ."
+  },
+  {
+   "id": "vtail.area_above_htail",
+   "value": 1.163,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "12.5 ft^2"
+  },
+  {
+   "id": "vtail.airfoil_root",
+   "value": "Modified NACA 0013.2",
+   "unit": null,
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "vtail.airfoil_tip",
+   "value": "Modified NACA 0012.04",
+   "unit": null,
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "vtail.fin_offset",
+   "value": 2,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Direction not stated in Suit; Shivers p.4: 'offset 2 deg to the left of the center line'."
+  },
+  {
+   "id": "propeller.diameter",
+   "value": 2.14,
+   "unit": "m",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "84 in."
+  },
+  {
+   "id": "propeller.blades",
+   "value": 2,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "propeller.side_force_factor",
+   "value": 100,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "engine.model",
+   "value": "Continental 10520B (as printed)",
+   "unit": null,
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "medium: printed '10520B'; likely Continental IO-520-B but NOT confirmed by an engine source",
+   "note": "Variable-stability research aircraft; not representative of stock Navion engines."
+  },
+  {
+   "id": "engine.takeoff_power",
+   "value": 285,
+   "unit": "hp",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "'Horsepower rating at take-off at 2700 rpm'."
+  },
+  {
+   "id": "engine.takeoff_rpm",
+   "value": 2700,
+   "unit": "rpm",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "mass.gross",
+   "value": 1335.76,
+   "unit": "kg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "measured/declared (method not stated)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "2948 lb"
+  },
+  {
+   "id": "mass.cg_x",
+   "value": 25,
+   "unit": "% MAC",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "declared",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "inertia.Ixx",
+   "value": 1742.33,
+   "unit": "kg m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "unstated (likely estimated)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "1284.08 slug ft^2"
+  },
+  {
+   "id": "inertia.Iyy",
+   "value": 3762.4,
+   "unit": "kg m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "unstated (likely estimated)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "2772.86 slug ft^2"
+  },
+  {
+   "id": "inertia.Izz",
+   "value": 4389.1,
+   "unit": "kg m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "unstated (likely estimated)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "3234.72 slug ft^2"
+  },
+  {
+   "id": "controls.flap_area",
+   "value": 7.775,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "83.6 ft^2",
+   "note": "Plain flaps, deflection 40 deg."
+  },
+  {
+   "id": "controls.stabilizer_area",
+   "value": 2.79,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "30.0 ft^2"
+  },
+  {
+   "id": "controls.elevator_area",
+   "value": 1.31,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "14.1 ft^2"
+  },
+  {
+   "id": "controls.elevator_travel",
+   "value": "up 30, down 20",
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "controls.aileron_area",
+   "value": 0.502,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "5.4 ft^2"
+  },
+  {
+   "id": "controls.aileron_travel",
+   "value": 20,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "controls.rudder_area",
+   "value": 0.558,
+   "unit": "m^2",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "6.0 ft^2"
+  },
+  {
+   "id": "controls.rudder_travel",
+   "value": 15,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table I, printed p.20 (PDF p.22)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "ftc.I.altitude",
+   "value": 1.525,
+   "unit": "km",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "5000 ft"
+  },
+  {
+   "id": "ftc.I.tas",
+   "value": 73.2,
+   "unit": "m/s",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "240 ft/s"
+  },
+  {
+   "id": "ftc.I.flap",
+   "value": 0,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "ftc.I.CL",
+   "value": 0.271,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured (trim)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "ftc.I.Tc_prime",
+   "value": 0.02255,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "estimated (source: 'Thrust coefficient (estimated)')",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "ftc.II.altitude",
+   "value": 1.525,
+   "unit": "km",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "5000 ft"
+  },
+  {
+   "id": "ftc.II.tas",
+   "value": 43.9,
+   "unit": "m/s",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "144.1 ft/s"
+  },
+  {
+   "id": "ftc.II.flap",
+   "value": 20,
+   "unit": "deg",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "ftc.II.CL",
+   "value": 0.753,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "measured (trim)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "ftc.II.Tc_prime",
+   "value": 0.05716,
+   "unit": "-",
+   "source": "SUIT-TND6643",
+   "location": "Table II, printed p.21 (PDF p.23)",
+   "nature": "estimated (source: 'Thrust coefficient (estimated)')",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "deriv.suit.I.CX_alpha",
+   "value": 0.262,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.046."
+  },
+  {
+   "id": "deriv.suit.I.CZ_alpha",
+   "value": -4.33,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.007."
+  },
+  {
+   "id": "deriv.suit.I.CZ_q",
+   "value": -15.9,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 2.28."
+  },
+  {
+   "id": "deriv.suit.I.CZ_de",
+   "value": -0.511,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). No standard deviation printed: Suit states some parameters were fixed from other methods (p.18), so treat as NOT independently flight-identified."
+  },
+  {
+   "id": "deriv.suit.I.Cm_alpha",
+   "value": -0.63,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.006. Source also gives -0.77 'corrected to 25% c.g.'."
+  },
+  {
+   "id": "deriv.suit.I.Cm_alphadot",
+   "value": -6.5,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.52."
+  },
+  {
+   "id": "deriv.suit.I.Cm_q",
+   "value": -18.1,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). No standard deviation printed: Suit states some parameters were fixed from other methods (p.18), so treat as NOT independently flight-identified."
+  },
+  {
+   "id": "deriv.suit.I.Cm_de",
+   "value": -1.42,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(a), printed p.26 (PDF p.28); V0=73.2 m/s, flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). No standard deviation printed: Suit states some parameters were fixed from other methods (p.18), so treat as NOT independently flight-identified."
+  },
+  {
+   "id": "deriv.suit.II.CX_alpha",
+   "value": 1.37,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.09."
+  },
+  {
+   "id": "deriv.suit.II.CZ_alpha",
+   "value": -4.86,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.09."
+  },
+  {
+   "id": "deriv.suit.II.CZ_q",
+   "value": -27.13,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 1.75."
+  },
+  {
+   "id": "deriv.suit.II.CZ_de",
+   "value": -0.52,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). No standard deviation printed: Suit states some parameters were fixed from other methods (p.18), so treat as NOT independently flight-identified."
+  },
+  {
+   "id": "deriv.suit.II.Cm_alpha",
+   "value": -0.7,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.011. Source also gives -0.84 'corrected to 25% c.g.'."
+  },
+  {
+   "id": "deriv.suit.II.Cm_alphadot",
+   "value": -6.0,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.25."
+  },
+  {
+   "id": "deriv.suit.II.Cm_q",
+   "value": -16.4,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). Standard deviation printed: 0.035."
+  },
+  {
+   "id": "deriv.suit.II.Cm_de",
+   "value": -1.55,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table VII(b), printed p.26 (PDF p.28); V0=43.9 m/s, flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Per radian, body axes, CG of test (source Symbols p.2-5). No standard deviation printed: Suit states some parameters were fixed from other methods (p.18), so treat as NOT independently flight-identified."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.CY_beta",
+   "value": -4.87,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.12. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.CY_p",
+   "value": 4.7,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 1.1. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.CY_r",
+   "value": 5.24,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.98. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cl_beta",
+   "value": -0.084,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.003. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cl_p",
+   "value": -0.596,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.012. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cl_r",
+   "value": 0.027,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.013. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cl_da",
+   "value": 0.089,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.002. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cn_beta",
+   "value": 0.085,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.002. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cn_p",
+   "value": -0.16,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.006. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cn_r",
+   "value": -0.11,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.008. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.aileron_doublet.Cn_da",
+   "value": -0.017,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table IX, printed p.28 (PDF p.30); V=73.2 m/s, flap 0, aileron-doublet run",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Std dev 0.009. Single-run result; Suit's recommended lateral set is Table XIII 'Present study' (differs, e.g. CY_beta -0.6)."
+  },
+  {
+   "id": "deriv.suit.I.CY_beta",
+   "value": -0.6,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.CY_dr",
+   "value": 0.33,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cl_beta",
+   "value": -0.07,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cl_p",
+   "value": -0.49,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cl_r",
+   "value": 0.11,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cl_da",
+   "value": 0.154,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cl_dr",
+   "value": 0.026,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cn_beta",
+   "value": 0.073,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cn_p",
+   "value": -0.04,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cn_r",
+   "value": -0.09,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cn_da",
+   "value": -0.004,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cn_dr",
+   "value": -0.063,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 0",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.CY_beta",
+   "value": -0.74,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.CY_dr",
+   "value": 0.68,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cl_beta",
+   "value": -0.053,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cl_p",
+   "value": -0.53,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cl_r",
+   "value": 0.114,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cl_da",
+   "value": 0.16,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cl_dr",
+   "value": 0.007,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cn_beta",
+   "value": 0.08,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cn_p",
+   "value": -0.147,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cn_r",
+   "value": -0.12,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cn_da",
+   "value": -0.0015,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.II.Cn_dr",
+   "value": -0.075,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XIII 'Present study' column, printed p.32 (PDF p.34) flap 20",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Combined-method set (flight extraction + values fixed from other methods); no std dev in this table. Control sign convention not stated in Suit; signs match Teper (delta_a positive for positive roll moment) - INFERRED."
+  },
+  {
+   "id": "deriv.suit.I.Cm_q_plus_Cm_alphadot",
+   "value": -24.6,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XII 'Present study' column, printed p.31 (PDF p.33)",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Equals Cm_q + Cm_alphadot of Table VII (-18.1-6.5 / -16.4-6.0): arithmetic cross-check passes."
+  },
+  {
+   "id": "deriv.suit.II.Cm_q_plus_Cm_alphadot",
+   "value": -22.4,
+   "unit": "1/rad",
+   "source": "SUIT-TND6643",
+   "location": "Table XII 'Present study' column, printed p.31 (PDF p.33)",
+   "nature": "flight-test parameter estimate (maximum likelihood, NASA LaRC) from Princeton variable-stability Navion N91566 data",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Equals Cm_q + Cm_alphadot of Table VII (-18.1-6.5 / -16.4-6.0): arithmetic cross-check passes."
+  },
+  {
+   "id": "teper.flight.h",
+   "value": 0,
+   "unit": "ft",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal condition",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.flight.mach",
+   "value": 0.158,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal condition",
+   "transcription_confidence": "high: image 0.158 in X-A, X-B, X-C and Fig X-1; text layer mis-OCRs one instance as 0.198"
+  },
+  {
+   "id": "teper.flight.vt",
+   "value": 176,
+   "unit": "ft/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal condition",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.flight.qbar",
+   "value": 36.8,
+   "unit": "lbf/ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal condition",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.flight.alpha0",
+   "value": 0.6,
+   "unit": "deg",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal condition",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.flight.rho",
+   "value": 0.002378,
+   "unit": "slug/ft^3",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal condition",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.S",
+   "value": 180,
+   "unit": "ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Figure X-1 on the facing page states S = 184 ft^2: internal inconsistency in source."
+  },
+  {
+   "id": "teper.S_fig",
+   "value": 184,
+   "unit": "ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Figure X-1, printed p.100 (PDF p.106)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.b",
+   "value": 33.4,
+   "unit": "ft",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.c",
+   "value": 5.7,
+   "unit": "ft",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.W",
+   "value": 2750,
+   "unit": "lbf",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.m",
+   "value": 85.4,
+   "unit": "slug",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.cg",
+   "value": 29.5,
+   "unit": "% MAC",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "nominal",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.Ix",
+   "value": 1048,
+   "unit": "slug ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.Iy",
+   "value": 3000,
+   "unit": "slug ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "teper.Iz",
+   "value": 3530,
+   "unit": "slug ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: image reads 3,530 in Table X-A and 3530 in Fig X-1; text layer mis-OCRs as 3,930"
+  },
+  {
+   "id": "teper.Ixz",
+   "value": 0,
+   "unit": "slug ft^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-A, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "deriv.teper.CL",
+   "value": 0.41,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CD",
+   "value": 0.05,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CL_alpha",
+   "value": 4.44,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CL_alphadot",
+   "value": 0,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CL_M",
+   "value": 0,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CL_de",
+   "value": 0.355,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CD_alpha",
+   "value": 0.33,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CD_M",
+   "value": 0,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CD_de",
+   "value": 0,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.Cm_alpha",
+   "value": -0.683,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.Cm_alphadot",
+   "value": -4.36,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.Cm_M",
+   "value": 0,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.Cm_q",
+   "value": -9.96,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-B, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Stability axes per table note; Cm_q, Cm_alphadot, CL_alphadot normalised by 2V/c (Teper App. A p.A-6, PDF p.126, verified)."
+  },
+  {
+   "id": "deriv.teper.CY_beta",
+   "value": -0.564,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.CY_da",
+   "value": 0,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.CY_dr",
+   "value": 0.157,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: image 0.157; text layer mis-OCRs 0.197; Suit Table XIII 'Reference 8' column independently lists 0.157",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cl_beta",
+   "value": -0.074,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cl_p",
+   "value": -0.41,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cl_r",
+   "value": 0.107,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cl_da",
+   "value": 0.1342,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cl_dr",
+   "value": 0.0118,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cn_beta",
+   "value": 0.0701,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cn_p",
+   "value": -0.0575,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cn_r",
+   "value": -0.125,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cn_da",
+   "value": -0.00346,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "deriv.teper.Cn_dr",
+   "value": -0.0717,
+   "unit": "1/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-C, printed p.101 (PDF p.107)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Teper App. A p.A-4: delta_a positive for positive rolling moment (OPPOSITE to AeroForge convention: flip sign of *_da on import); delta_e positive nose-down and delta_r positive for negative N (same as AeroForge)."
+  },
+  {
+   "id": "dimderiv.teper.Xw",
+   "value": 0.03607,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Xu",
+   "value": -0.0451,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Xde",
+   "value": 0,
+   "unit": "ft/s^2/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Zw",
+   "value": -2.0244,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Zu",
+   "value": -0.3697,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Zde",
+   "value": -28.17,
+   "unit": "ft/s^2/rad",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Mw",
+   "value": -0.04997,
+   "unit": "1/(ft s)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Mwdot",
+   "value": -0.005165,
+   "unit": "1/ft",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Mq",
+   "value": -2.0767,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Mu",
+   "value": 0,
+   "unit": "1/(ft s)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Mde",
+   "value": -11.1892,
+   "unit": "1/s^2",
+   "source": "TEPER-CR96008",
+   "location": "Table X-D, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Units inferred from standard dimensional-derivative definitions (Teper App. A) - unit column not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Yv",
+   "value": -0.2543,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Yda_star",
+   "value": 0,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Ydr_star",
+   "value": 0.0708,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Lbeta_p",
+   "value": -15.982,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Lp_p",
+   "value": -8.402,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Lr_p",
+   "value": 2.193,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Lda_p",
+   "value": 28.984,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Ldr_p",
+   "value": 2.548,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Nbeta_p",
+   "value": 4.495,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Np_p",
+   "value": -0.3498,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Nr_p",
+   "value": -0.7605,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Nda_p",
+   "value": -0.2218,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "dimderiv.teper.Ndr_p",
+   "value": -4.597,
+   "unit": "SI-equivalent per-second units per Teper App. A (not printed in table)",
+   "source": "TEPER-CR96008",
+   "location": "Table X-E, printed p.102 (PDF p.108)",
+   "nature": "compiled handbook data; origin of Navion values not stated in the report (treat as estimate)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Primed = inertia-coupled; starred = divided by V. Units not printed in table."
+  },
+  {
+   "id": "modes.teper.short_period.zeta",
+   "value": 0.6957,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-F",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "medium: 4th digit legible as 7 and 3rd as 5 in a 220-dpi crop; text layer garbled"
+  },
+  {
+   "id": "modes.teper.short_period.omega_n",
+   "value": 3.6083,
+   "unit": "rad/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-F",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "modes.teper.phugoid.zeta",
+   "value": 0.0801,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-F",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "modes.teper.phugoid.omega_n",
+   "value": 0.2137,
+   "unit": "rad/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-F",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "modes.teper.spiral.inv_T",
+   "value": 0.00876,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-G",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "Positive 1/Ts => stable spiral root at s=-0.00876 under Teper's factor convention (App. C, assumed)."
+  },
+  {
+   "id": "modes.teper.roll.inv_T",
+   "value": 8.435,
+   "unit": "1/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-G",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "modes.teper.dutch_roll.zeta",
+   "value": 0.204,
+   "unit": "-",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-G",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "modes.teper.dutch_roll.omega_n",
+   "value": 2.385,
+   "unit": "rad/s",
+   "source": "TEPER-CR96008",
+   "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-G",
+   "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "tunnel.b",
+   "value": 33.38,
+   "unit": "ft",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "10.20 m"
+  },
+  {
+   "id": "tunnel.S",
+   "value": 180,
+   "unit": "ft^2",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "16.70 m^2"
+  },
+  {
+   "id": "tunnel.mac",
+   "value": 5.67,
+   "unit": "ft",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "as_printed_alt": "1.73 m"
+  },
+  {
+   "id": "tunnel.aspect_ratio",
+   "value": 6.19,
+   "unit": "-",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "tunnel.max_takeoff_weight",
+   "value": 2750,
+   "unit": "lbf",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "tunnel.wing_twist",
+   "value": 3.0,
+   "unit": "deg",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "tip 3.0 deg less incidence than root"
+  },
+  {
+   "id": "tunnel.dihedral",
+   "value": 7.5,
+   "unit": "deg",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "tunnel.wing_incidence",
+   "value": 2,
+   "unit": "deg",
+   "source": "SHIVERS-TND5857",
+   "location": "Symbols p.2-3 and 'Airplane' section p.3-4 (PDF p.6-8)",
+   "nature": "specification",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree"
+  },
+  {
+   "id": "tunnel.Re",
+   "value": 3370000.0,
+   "unit": "-",
+   "source": "SHIVERS-TND5857",
+   "location": "p.2 (PDF p.6)",
+   "nature": "test condition",
+   "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
+   "note": "tunnel speed about 93 ft/s (28.3 m/s)"
+  }
+ ]
+}
