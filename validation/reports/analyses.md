@@ -1,0 +1,160 @@
+# Validation report: `aeroforge.analyses`
+
+This is the implementer's report for T08. It has not yet been independently reviewed.
+
+- Tolerances were set before each test was first run, and the reasoning for each is in the test
+  source. No tolerance was loosened after a run.
+- Measured errors come from `uv run python validation/scripts/analyses_measure.py`.
+- Navion comparisons come from `uv run python validation/scripts/analyses_navion_reference.py`.
+- Run date: 2026-12-10, on branch feat/analyses after merging main.
+- "Pass" means the test in `tests/test_analyses_*.py` passed at the stated tolerance.
+
+## 1. Closed forms against numerical integration (verification)
+
+| Check | Reference | Tolerance | Measured relative error |
+|---|---|---|---|
+| Breguet propeller range vs integrated constant-C_L cruise | `breguet_range_prop` | 1e-8 (DOP853 rtol 1e-10) | 2.00e-15 |
+| Jet range at constant altitude and C_L vs integration | `jet_range_constant_altitude_cl` | 1e-8 | 5.33e-15 |
+| Propeller endurance closed form vs loiter integration | `breguet_endurance_prop` | 1e-8 | 4.44e-16 |
+| Jet endurance closed form vs loiter integration | `breguet_endurance_jet` | 1e-8 | 6.66e-16 |
+| Electric range: mission integration + root find vs Hepperle eq. 8 | [HEPPERLE-2012] | 2e-5 (Brent xtol 1 m on ~1e5 m) | 1.11e-15 |
+| Ground roll: quadrature vs constant-thrust closed form | `ln(A/(A−BV²))/(2B)` | 1e-9 (quad epsrel 1e-12) | 0 |
+| Ground roll with no aero and no friction | `s = V²/2a`, `t = V/a` | 1e-12 | pass |
+
+The integration errors in the first rows sit near machine precision because these integrands
+are smooth. Each tolerance is the a-priori bound, not the measured value.
+
+## 2. Analytic optima and limits
+
+| Check | Reference | Tolerance | Result |
+|---|---|---|---|
+| C_L at maximum L/D | `√(C_D0/K)` | 1e-6 (bounded minimiser, xatol 1e-12 on a flat optimum) | 4.97e-9 |
+| C_L at minimum power | `√(3C_D0/K)` | 1e-6 | 1.49e-8 |
+| C_L at jet-range optimum | `√(C_D0/(3K))` | 1e-6 | 1.52e-8 |
+| (L/D)max | `1/(2√(C_D0 K))` | 1e-14 | pass |
+| Envelope minimum-power speed | `K C_L² = 3 C_D0` | 1e-6 | 3.86e-12 |
+| V_y = V_min-power for constant-power, constant-η propeller | analytic | 1e-6 | pass |
+| Best glide ratio and minimum sink | `(L/D)max`; `V C_D/C_L` at `√(3C_D0/K)` | 1e-10 | pass |
+| Ceilings: 0 < service < absolute; best RC at the absolute ceiling ≈ 0 | definition | ordering; \|RC\| < 2e-3 m/s (bisection xtol 0.1 m) | pass |
+| Constraint design point, cruise curve only | `T/W = 2√(C_D0 K)` at `W/S = q√(C_D0/K)` | T/W 1e-7; W/S 2e-3 (flat minimum: second-order in W/S) | pass |
+| Design point at the stall limit when it binds | `½ρV_S²C_Lmax` | 1e-12 | pass |
+
+## 3. Constraint equations reproduce hand-derived values
+
+| Check | Tolerance | Result |
+|---|---|---|
+| Stall W/S limit `½ρ0 V² C_Lmax/β` | 1e-14 | pass |
+| Jet cruise `T/W = q C_D0/(W/S) + K (W/S)/q` (β = α = 1) | 1e-14 | pass |
+| Propeller loading = jet loading × V/η_p | 1e-14 | pass |
+| Climb gradient with `n = cos γ` | 1e-13 | pass |
+| Best-rate climb (propeller) at V_min-power | 1e-9 | pass |
+| Jet takeoff: required T/W inverts the closed-form ground roll | 1e-8 (Brent xtol 1e-12 + quad) | pass |
+| Landing W/S limit from the quadratic in V_S | 1e-10 / 1e-12 | pass |
+| Feasibility margin −10 % when 10 % over the stall limit | 1e-12 | pass |
+| Propeller takeoff T/W increases with W/S | strict monotonicity | pass |
+
+## 4. Propulsion
+
+| Check | Reference | Tolerance | Result |
+|---|---|---|---|
+| Actuator disk `η_i → 1` as T → 0 | limit | 1e-12 abs | pass |
+| `η_i = 0` at V = 0; `η_i = 2/3` at T/(qA) = 3 | algebra | exact; 1e-14 | pass |
+| `η_i = TV/P_i`; thrust from power inverts power from thrust (hypothesis) | identity | 1e-12; 1e-9 (Brent) | pass |
+| Static power `T^{3/2}/√(2ρA)` | momentum theory | 1e-13 | pass |
+| Shaft power = P_i/k_loss vs AeroSandbox `propeller_shaft_power_from_thrust` | [ASB-4.2.10] oracle | 1e-12 | pass |
+| Map: J, T, η = J C_T/C_P, Q·2πn = P; rotation speed for a given power | definitions | 1e-14; 1e-9 | pass |
+| Gagg–Ferrar: σ = 1 → 1; σ = 0.5 → (0.5−0.117)/0.883 | [SUAVE]/[RCAIDE] | 1e-15 | pass |
+| Electric draw, battery endurance, Hepperle range | definitions, [HEPPERLE-2012] | 1e-15 | pass |
+| Propulsion table layout, contract fields, row-major order | docs/contracts/aero-table.md | exact keys; 1e-15 | pass |
+| ISA stand-in vs AeroSandbox `Atmosphere(method="isa")`, p/T/ρ (hypothesis 0–32 km) | [ASB-4.2.10] | 1e-10 | pass |
+| ISA sea level and tropopause temperature 216.65 K | US 1976 defining values | 1e-15; 1e-9 abs | pass |
+
+## 5. Rotorcraft (momentum theory)
+
+| Check | Tolerance | Result |
+|---|---|---|
+| Hover `v_h`, `P = T^{3/2}/√(2ρA)` | 1e-15 / 1e-14 | pass |
+| Climb power equals actuator-disk ideal power (hypothesis); V_c = 0 gives hover / FM; descent rejected | 1e-12 / 1e-13 | pass |
+| Edgewise induced power: V = 0 gives hover; `T v_h²/V` at V = 50 v_h (difference ~(v_h/V)⁴/4); Glauert fixed point | 1e-14 / 1e-6 / 1e-12 | pass |
+| Multirotor hover power and endurance; 8 rotors draw less than 4 | 1e-14 / 1e-15 | pass |
+
+## 6. Mass, conservation and monotonicity
+
+| Check | Reference | Tolerance | Result |
+|---|---|---|---|
+| Buildup conservation (hypothesis): Σm, first moment about the CG = 0, symmetric tensor | exact | 1e-14 / 1e-12·scale | pass |
+| Dumbbell inertia; product-of-inertia sign convention | analytic | 1e-14 / 1e-15 | pass |
+| Splitting a body into parts leaves the inertia unchanged | parallel-axis theorem | 1e-15 abs | pass |
+| Radius-of-gyration formula | [JSBSIM-AEROMATIC] | 1e-15 | pass |
+| All 14 Raymer GA component weights vs AeroSandbox (hydraulics fed AeroSandbox's own K_h(M) fit) | [ASB-4.2.10] oracle | 1e-10 (furnishings 1e-3; see note) | pass |
+| Raymer component weights increase with gross mass | monotonicity | strict | pass |
+| Mission: start mass − end mass = Σ segment fuel; segment masses chain | conservation | 1e-12; exact | pass |
+| Mission: more payload at the same fuel gives shorter range | monotonicity | strict | pass |
+| Payload–range corners A < B < C < D in range; payload 320/320/270/0 kg | construction | exact | pass |
+| Mass node vs direct buildup | exact | 1e-14 | pass |
+| Mass Monte Carlo: N(·, 5 kg) on one item, 500 samples, seed 7 | sampling theory | std within 4·3.2 %; mean within 4·0.224 kg; reproducible | pass |
+
+Note on furnishings: AeroSandbox uses a smooth maximum with 10 lb softness where this code uses
+a hard maximum. At this point the difference is below 0.01 lb, which is a relative 1e-3 bound.
+
+## 7. Static stability and graph integration
+
+| Check | Tolerance | Result |
+|---|---|---|
+| Neutral point is the same for any moment reference point | 1e-12 | pass |
+| Node neutral point vs analytic stub (`x_np = x_ref − C_mα/C_Lα c̄`) | 1e-12 | pass |
+| Polar node recovers the stub's C_D0 and K; noise-free data gives standard error < 1e-12 | 1e-10 | pass |
+| Polar fit recovers an exact parabola; flags non-parabolic data | 1e-10 | pass |
+| Torenbeek air segments vs AeroSandbox `field_length_analysis_torenbeek` | 1e-6 (AeroSandbox smooth max ≈ 4e-8) | pass |
+| Graph end-to-end; incremental re-run recomputes only stale nodes; an engine change touches only propulsion consumers | exact | pass |
+| Mission range `numerical_error` between 1 m (xtol) and 1 m + 1e-6 R | bound | pass |
+| Nodes do not mutate the model or their inputs; reruns give identical recorded inputs | exact | pass |
+
+## 8. Navion reference comparisons (data/reference/navion/source-data.json)
+
+All reference values are read from the JSON at run time; `tests/test_analyses_navion_reference.py`
+checks this.
+
+**Roll inertia from the radius-of-gyration method.** The method is JSBSim aeromatic++ "light GA",
+with R̄x = 0.27, and it is a validation check: the method is compared with flight-derived data.
+
+| Source | Mass (kg) | Span (m) | Ixx reference (kg·m²) | Ixx estimate (kg·m²) | Error |
+|---|---|---|---|---|---|
+| [SUIT-TND6643] Table I | 1335.8 | 10.166 | 1742 | 2516 | **+44.4 %** |
+| [TEPER-CR96008] Table X-A | 1246.3 | 10.180 | 1421 | 2354 | **+65.7 %** |
+
+The estimate overpredicts by 44–66 %. Aeromatic applies its constants to the empty aircraft.
+Here they are applied to each source's stated gross mass, because the reference inertias are
+for that loading, so the comparison is not like-for-like. Even so,
+the error is large: treat these estimates as order-of-magnitude only, and supply measured or
+CAD inertia where available. Iyy and Izz could not be checked because the transcribed sources
+do not give the fuselage length.
+
+**Neutral point from published derivatives.** This is a consistency calculation, not
+validation: `x_np = x_cg − (C_mα/C_Lα) c̄`. Suit gives the body-axis C_Zα, so the calculation
+takes C_Lα ≈ −C_Zα: trim α is small and the C_X term is neglected.
+
+| Source | C_Lα (/rad) | C_mα (/rad) | x_cg (%MAC) | x_np (%MAC) | Static margin (%MAC) |
+|---|---|---|---|---|---|
+| Suit FTC I (flight, power on) | 4.33 | −0.630 | 25.0 | 39.5 | 14.5 |
+| Suit FTC II (flight, flaps 20°) | 4.86 | −0.700 | 25.0 | 39.4 | 14.4 |
+| Teper Table X-B (estimate) | 4.44 | −0.683 | 29.5 | 44.9 | 15.4 |
+
+The flight-derived (Suit) and estimated (Teper) static margins agree within one percentage
+point of MAC, but their neutral-point locations differ by 5.4 %MAC because the CG references
+differ. These numbers do not validate the aero → stability chain, because no aero solver result
+for the Navion is involved.
+
+**Not compared.** These are gaps in the public Navion data, recorded in
+docs/research/reference-aircraft.md:
+- drag polar, performance, field lengths, engine power curve and propeller map: none are
+  published in the sources read;
+- a neutral point from geometry, because the tail arm and fuselage geometry are missing.
+
+## Limitations of this validation
+- Most checks are verifications against closed forms and independent implementations. They
+  show the equations are implemented correctly, not that the methods are accurate for real
+  aircraft. The only accuracy comparison against measured data, the Navion roll inertia, shows
+  large errors.
+- Every output therefore carries `validity = unvalidated`, with model-form uncertainty
+  "unquantified".
