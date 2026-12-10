@@ -487,3 +487,206 @@ found, say so; that is not a defect.
 
 Merge #35 if no Major is open. Minors become follow-up issues. If a Major is open, merge only after
 it is fixed or the owner accepts it as a recorded limitation.
+
+## C.B Results
+
+Environment: Python 3.13.18, NumPy 2.5.5, SciPy 1.18.1, jsonschema 4.26.0, macOS arm64. The
+worktree `.venv` was built fresh with `uv sync --locked --all-extras --all-groups`; uv picked a
+CPython that lives in another worktree's cache (`.worktrees/desktop/desktop/.cache/python/…`).
+Verifier test files: `tests/verify_airfoil_families_r2_te16.py` (44 passed, 3 strict xfail),
+`…_r2_limits.py` (29 passed, 2 strict xfail) and `…_r2_contracts.py` (44 passed, 1 strict
+xfail). Sources were downloaded again from NTRS and PDAS into a scratch directory outside the
+repository. The SHA-256 of TM-4741, TM X-3284, TM X-3069 and naca456.zip each equal SOURCES.md.
+Nothing downloaded is committed.
+
+### Deviations from the pre-registered plan
+
+* **Verifier bug found and fixed before recording.** The first exact curvature test (R4.4) said no
+  tabulated form reverses curvature, which contradicted a dense float evaluation. The cause was
+  in the verifier's Sturm helper: a polynomial with a multiple root at an interval endpoint
+  (here s²(…) at s = 0) makes every Sturm member vanish there. The helper now divides out the
+  gcd (square-free sequence) and has a self-test (`test_R4_oracle_self_check`). The positivity
+  polynomials of R4.1–R4.3 never vanish at s = 0 for a₀ > 0. All R4 results below come from the
+  corrected helper.
+* **R1.5 grid floor.** The pre-registered bisection used a grid down to 1 − x ≈ 10⁻¹⁶, below the
+  code's own floor of 10⁻¹³ (its docstring states that floor). On that deeper grid the code's L
+  fails the analytic test for some cases, so the infimum was re-measured on the code's floor, and
+  the deeper result is reported separately (Note N-2).
+* **R5.2 boundary.** x_max one ulp off a table value is rejected by the schema and accepted by
+  the code (`round(m, 10)`). This is the permitted direction (the schema is the stricter side).
+* **VD-02 references.** The 60-digit finite parts were computed with mpmath via
+  `uv run --no-project --with mpmath`, outside the locked environment. The values are pinned in
+  `…_r2_limits.py::MP_FINITE`.
+
+### C.B.1 VD-01, the 16-series trailing edge
+
+**R1.1 source claims: all hold.**
+* TM-4741 printed p. 9 (PDF p. 12) gives the normal combination and no end rule. It adds that
+  such profiles can be "geometrically discontinuous and aerodynamically useless".
+* TM X-3284, printed p. 20 (PDF p. 22):
+  * A2550 branches to label 330 when |1 − A| < E and |1 − X| < E;
+  * label 330 sets `Z1 = -10.**10` and `Z2 = -10.**10` (A3010–A3020);
+  * A3130 sets X = 0.005 when X < 0.005 before `TANTH` is computed.
+* naca456 `nacax.f90` `MeanLine6` sets `ym = ymp = 0` when `xx < EPS` or `omx < EPS`, with
+  EPS = 1E-7.
+
+**R1.2 conventions.** The verifier implemented each rule itself. Monotone beyond x = 0.05, at 20 /
+60 / 100 / 200 / 400 / 1000 cosine intervals:
+
+| Section | exact normal | TM X-3284 | naca456 | code (blend) |
+|---|---|---|---|---|
+| 16-212 | T F F F F F | T F F F F F | T T T F F F | all T |
+| t 0.39, c_li 1.5 | T F F F F F | T F F F F F | T F F F F F | all T |
+
+Neither source rule keeps x monotone at ordinary spacing. TM X-3284 lays the TE thickness along
+the chord, (1 ± y_t(1), 0). naca456 lays it across the chord, (1, ±y_t(1)), the same TE points as
+the code, but leaves the fold at the stations just ahead of x = 1. Under the pre-registered rule
+an own convention is therefore justified. It is labelled as AeroForge's own, and it changes
+nothing ahead of 1 − L (R1.3).
+
+**Recommendation:** keep the blend, but make it C1 (VD-11). With the smoothstep weight
+w = 3s² − 2s³ (s = (1 − x)/L), the same ladder gives monotone surfaces with L = 0.0012 (16-212),
+0.0016 (t 0.12, c_li 1.5) and 0.00836 c (t 0.39, c_li 1.5), against 0.0076 c now. The shift at
+1000 intervals is the same to 3 digits (2.43×10⁻⁴ c on 16-212), and there is no corner
+(`test_R1_2_smoothstep_alternative_…`).
+
+| ID | Result | Measured |
+|---|---|---|
+| R1.3 bit-identity | **pass** | `array_equal` for 200 random (t, c_li, stations), cosine and explicit |
+| R1.4 displacement | **fail: VD-12 (doc)** | 16-212: 2.4245×10⁻⁴ c at 1000 cosine intervals, x = 1 excluded (the implementer's figure). The sup over x < 1 is 6.275×10⁻⁴; at x = 1 it is √2·y_t(1) = 1.697×10⁻³. For t 0.39, c_li 1.5: 3.266×10⁻³ at 200 intervals (the doc's "3.3×10⁻³"), 3.724×10⁻³ at 1000, sup over x < 1 4.864×10⁻³, and 5.515×10⁻³ at x = 1 |
+| R1.5 L | **pass (wording accurate)** | L lies on the ladder y_t(1)·1.1^k and is the smallest ladder value passing the code's own test. The true infimum on the same grid: L*/L = 0.226 (c_li 0.1), 0.432 (0.2), 0.856 (0.5), 0.969 (1.5), 0.943 (t 0.39, c_li 1.5). Because the ladder starts at y_t(1), small-c_li blends are up to 4.4 times longer than needed (Note N-6). L ≤ 0.0076 c holds for \|c_li\| ≤ 1.5 only; at t 0.39 it is 0.0122 c for c_li 2 and 0.0511 c for c_li 5 (see VD-15) |
+| R1.6 dense monotonicity | **pass with Note N-1** | 1000 cosine intervals plus 10⁵ log-spaced stations down to 1 − x = 10⁻¹⁵: x never decreases, and it strictly increases wherever the station gap is ≥ 10⁻¹². At gaps of 1–2 ulp near x = 1, consecutive upper-surface x are **equal** (x_u′ ≈ 0.5 there, so the step is below half an ulp). Pre-registered as strict, so this is recorded, not waived. It has no practical effect |
+| R1.7 continuity | C0 **pass**; C1 **fail: VD-11** | C0 at 1 − L to ≤ 1×10⁻¹⁵. The tangent jumps at 1 − L by 2.192° / 1.835° (16-212 upper / lower), 10.98° / 4.70° (t 0.12, c_li 1.5), 12.86° / 27.73° (t 0.30, c_li −1.5) and 0.41° / 0.33° (t 0.02, c_li 0.2). The analytic one-sided derivatives agree with finite differences of the code's output (h = 10⁻⁷: 2.1925 / 1.8348) |
+| R1.8 TE | closure **pass**; angle **fail: VD-11** | TE points (1, ±y_t(1)) to 1×10⁻¹⁵, gap 2y_t(1) vertical. The last-panel included angle at 20 / 100 / 200 / 1000 intervals is 30.91 / 31.17 / 31.18 / 31.18° (16-012), 30.87 / 32.74 / 33.32 / 34.85° (16-212) and 30.63 / 39.54 / 41.97 / 47.20° (16-512). That is +11.8 % (16-212) and +51 % (16-512) at 1000 intervals, against the 10 % expected |
+
+### C.B.2 VD-02, combined mean-line end limits
+
+| ID | Result | Measured |
+|---|---|---|
+| R2.1 end ordinates | **pass** | max \|y(0)\|, \|y(1)\| = 1.14×10⁻¹⁷·Σ\|c_li\| over 30 random combinations; no NaN slope |
+| R2.2 infinite limits | **pass** | the sign matches the loading coefficient at both ends in every case (e.g. (0.5, 0.4) + (1, −0.1): +∞ at both ends) |
+| R2.3 exact cancellation | **pass** | the returned finite slope equals the 60-digit F within 1.1×10⁻¹⁶·Σ\|C\|. Examples: (0, 1) + (1, −2) at x = 0 gives −0.07957747154594767; (1, 0.4) + (1, −0.4) gives 0 at both ends |
+| R2.4 near-cancellation | **pass (Note N-3)** | (0, 1) + (1, −2(1 + r)). For r ≤ 2×10⁻¹² the code returns the finite part, and the slope at x = 5×10⁻³²⁴ differs from it by ≤ 2.4×10⁻¹⁰ (7.4×10⁻¹⁰ relative). For r ≥ 10⁻¹¹ it returns −∞, which is the mathematical limit. Binary inputs such as (0.5, 0.3) + (0, −0.2) are near-cancelling cases (residual −2.9×10⁻¹⁸) and are treated as cancelled, which matches the user's decimal intent |
+| R2.5 sections | **pass**, except the over-strict "LE exactly (0, 0)" | coordinates finite and x_LE = 0 exactly; y_LE = 1.9×10⁻¹⁸ for some a < 1 combinations (pre-existing closed-form rounding; the doc states ~10⁻¹⁷; Note N-4) |
+
+### C.B.3 VD-03, non-finite entry routes
+
+| ID | Result | Measured |
+|---|---|---|
+| R3.1 | **pass, except Decimal('sNaN')** | `np.float64('nan')`, `np.float32('inf')`, `Decimal('NaN')`, `Decimal('Infinity')`, `"nan"`, `"inf"` and `"-Infinity"` raise `ValueError` at all 17 routes (naca6 t/c_li/a, naca6a, naca16 t/c_li, 4-digit-modified t/I/x_max/a0/d1, reflexed k1, CST weights/te/n1, PARSEC, B-spline). `Decimal('sNaN')` as a0 or d1 raises `TypeError` ("Cannot hash a signaling NaN value"), because `four_digit_modified` is `lru_cache`d and hashes its arguments before `require_finite` (VD-13) |
+| R3.2 | **as expected: VD-13** | int 10⁴⁰⁰ raises `OverflowError` at every route |
+| R3.3 | **VD-14 (Minor: implausible magnitudes)** | Schema-valid, finite input with inf/NaN coordinates and no error: PARSEC z_crest ≥ 10³⁰⁵, curvature_crest, slope_te or z_te ≥ 10³⁰⁷, le_radius 10³⁰⁸. 4-digit-modified with x_max 10⁻³⁰⁰ and d1 raises `ZeroDivisionError` (VD-13). Finite: naca6 two lines with c_li 10³⁰⁸ (\|y\| 1.5×10³⁰⁷), CST weights 10³⁰⁸, B-spline control 1.7×10³⁰⁸, 4-digit-modified a0/d1 10³⁰⁰. Nothing at plausible magnitudes fails. Note N-9: PARSEC x_crest = 10⁻⁶ gives finite but absurd \|y\| = 3×10¹⁸ (ill-conditioning), with no warning |
+| R3.4 | **pass** | 0 of 342 (project) and 0 of 177 (polar) NaN/±Infinity substitutions accepted, at nesting depths up to 7. Also rejected: a depth-20 nested free-form value, a non-finite entry inside `coordinates.data` (arrays of arrays), and the valid RFC 8259 literal `1e400`, which Python reads as inf |
+| R3.5 | **pass** | Accepted: −0.0, 5×10⁻³²⁴, ±1.7976931348623157×10³⁰⁸, booleans, null, "NaN" as a string, ±2¹⁰²³, [] and {}. In jsonschema, NaN is rejected only by the `not` clause (the bounds alone accept it), +∞ by `maximum` and −∞ by `minimum`. A validator that rejects NaN on its bounds would reject it there instead, so the guard holds under both comparison semantics. The same guard is on all three roots. Note N-8: an integer literal above the largest double (10³⁰⁹) is rejected; it has no finite double value |
+| R3.6 | **pass** | No `json.dump(s)` exists in `python/aeroforge`: the branch has no production writer of these contracts. The implementer's `canonical_hash` test helper uses `allow_nan=False`. The T22-11 writer must do the same (the contract doc says so) |
+
+### C.B.4 VD-09, positivity check (exact Sturm oracle)
+
+| ID | Result | Measured |
+|---|---|---|
+| R4.1 | **pass** | all 50 tabulated forms (I = 0–9, m = 0.2–0.6) accepted; the exact oracle finds no zero crossing |
+| R4.2 | **pass** | 2000 random (m, d₁, a₀): the code's decision equals the exact decision in all 2000 (326 rejected) |
+| R4.3 | **pass** | 9 near-double-root boundaries (bisected to 4×10⁻¹⁶ relative), each perturbed by 0 and ±10⁻¹⁵ … ±10⁻⁶: **0 false accepts**. 1 false reject: (m 0.71328, d₁ 0.61725, a₀ 0.56573), exact interior minimum +2.25×10⁻¹⁷ (t/c = 0.2 basis); `np.roots` returns a pair whose \|Im\| ≤ 10⁻¹² and the code counts it as real. Rejecting a form that touches zero to 10⁻¹⁷ is harmless (Note N-5) |
+| R4.4 | **the implementer's argument holds** | Only the tabulated I = 9 forms at m = 0.5 and 0.6 reverse curvature, and only on the front part: max y″ = +0.0373 at x = 0.279 and +0.0473 at x = 0.375 (2×10⁶-point grid; sign confirmed exactly). No aft part reverses, so an aft-only "no reversal" rule would accept all 50 tabulated forms. That is a possible extra *warning* for explicit d₁ (Note N-7a), not a defect |
+
+### C.B.5 VD-04, VD-08, VD-05, VD-06
+
+| ID | Result | Measured |
+|---|---|---|
+| R5.1 reflexed, exhaustive | **pass** | 10 000 / 10 000: schema-valid ⇔ finite geometry; 1560 valid |
+| R5.2 property-based | **pass, except VD-15** | Seed 20261213, 3000 draws per family, half inside the schema domain and half far outside it. Every schema-valid rejection is either a documented VD-09 crossing (201 naca4_modified, all "crosses zero" with explicit d1) or naca16 with \|c_li\| > 16 (851, "no monotone TE blend", VD-15). 0 schema-valid draws gave non-finite output or a non-`ValueError` exception. Code-accepts / schema-rejects (allowed; the schema is stricter): 20 naca4_modified (le_index outside the domain with an explicit a0, which the code ignores; or d1 ≤ 0) and 59 B-spline (degree 8–9 > schema maximum 7). Boundary points: le_index 8 ✓, 8⁺ ✗, 9⁻ ✗, 9 ✓; degree = len(control) − 1 ✓, = len ✗; 23101 / 23139 ✓, 23140 ✗ |
+| R5.3 6A step | **pass** | From the round-1 loading-quadrature oracle: switch 0.8744109682456314 (code …308) and step +5.908377×10⁻⁴·c_li (code +5.908377×10⁻⁴, difference 10⁻¹⁷). The warning appears for c_li ≠ 0 with value 5.908×10⁻⁴·c_li, sign included, and is absent for c_li = 0 |
+| R5.4 VD-06 warning | **pass** | warning ⇔ non-monotone beyond x = 0.05 in all 2029 fuzzed reflexed, 6, 6A and 16-series sections (133 flagged) |
+
+### C.B.6 Changed verifier tests
+
+* **R6.1, pass.** `git diff b95fe2a f525fdf -- tests/` touches 5 files and no fixture. Every
+  removed line was either an xfail marker or one of these:
+  * the mismatch test's `classify == "ok"`, replaced by a schema-code agreement assertion;
+  * the VD-09 measured minima, now parsed from the error and pinned to the same 4 values;
+  * `y.min() >= 0`, replaced by `pytest.raises` plus 400 random forms, which is stronger;
+  * `validate(...)` in the random test, replaced by `is_valid` plus "schema-invalid ⇒ code
+    rejects";
+  * the 16-series TE positions, re-pinned to the new geometry, with monotonicity and
+    bit-identity added;
+  * the reflexed `warnings == ()`, now asserting the warning;
+  * re-pinned counts that the fixes changed (fuzz naca6 and naca16, non-finite substitutions).
+
+  Every tolerance (atol, rtol, ≤ bounds) is unchanged.
+* **R6.2, pass: not vacuous.** Mutation tests run in-process with monkeypatch and change no
+  files. The rewritten tests fail when:
+  * the schema is relaxed back to the b95fe2a domains: mismatch rows 0–5 fail, and the random
+    test fails for naca4_modified, naca5_reflexed and B-spline;
+  * the code accepts le_index in (8, 9);
+  * `mean_lines_combined` is reverted to the naive pointwise sum, which fails the naca6 random
+    test.
+* **R6.3, pass: the snap is legitimate.** naca456's LE radius is `(1.1019/36)(t·I)²`
+  (`nacax.f90` `LeadingEdgeRadius4M`), so a₀ = 0 exactly for I = 0. The recovered value lies in
+  (−10⁻⁷, 0) and is rejected unsnapped. Snapping to 0 and mirroring to +|a₀| both pass
+  TOL_ORACLE = 10⁻⁶ and differ by ≤ 10⁻⁷, so the snap cannot hide a disagreement.
+
+### C.B.7 VD-10, independent ψ/ε data: feasible for the 64 family (ε)
+
+TM X-3069 prints `SUBROUTINE PHEP64(PHI,EPS)` on PDF p. 43 (printed p. 39), with 201 (φ, ε)
+pairs; ψ is computed by the program. The verifier transcribed I = 1–50 from the page image
+rendered at 4×.
+
+* 39 of 50 ε equal `_naca6_data.EPS_64`. The other 11 (I = 3–10, 13–15) differ by exactly one
+  unit of the last printed digit, with the stored value 10⁻⁵ higher in each case. This passes
+  C.A.7.
+* The printed φ column is up to 1.098×10⁻⁴ below iπ/200 near the LE. Re-gridding the printed
+  (φ, ε) onto iπ/200 with a cubic spline and rounding to 5 decimals reproduces **all 50** stored
+  values.
+* So the 1995 64-family ε array is the 1974 NASA data re-gridded, and this is confirmed against
+  a primary listing independent of naca456.
+* The comparison discriminates: the 63, 65 and 64A arrays miss the printed 64 values by
+  ≥ 1.4×10⁻².
+* TM X-3069 also prints PHEP65A (PDF p. 48), which was not transcribed. The D-031 amendment's
+  "only the 63 and 63A arrays are checked against a primary listing" can be extended to 64 (ε,
+  I = 1–50). The 65 and 65A arrays can be checked the same way.
+
+### C.B.8 Defects (round 2)
+
+Severities follow A.9. Status of the round-1 defects: **VD-01 to VD-10 are fixed.** VD-01 is
+fixed by an own convention, which this round finds justified; VD-11 and VD-12 below are
+refinements of it.
+
+| ID | Severity | Defect | Reproducer (strict xfail) |
+|---|---|---|---|
+| VD-11 | Minor | The 16-series TE blend is C0 but not C1. The linear weight's slope jump puts a corner at x = 1 − L: 2.19° on 16-212 and up to 27.7° (t 0.30, c_li −1.5) inside \|c_li\| ≤ 1.5. The same rotation rate opens the last-panel TE angle with camber, by +11.8 % (16-212) and +51 % (16-512) at 1000 intervals. Not disclosed. Fix: a C1 weight (smoothstep keeps monotonicity with L ≤ 0.0084 c) | `test_R1_7_blend_is_c1_within_one_degree_on_16_212`, `test_R1_8_te_angle_within_ten_percent_of_uncambered` |
+| VD-12 | Minor (doc) | Module doc §3.1 and §8.6 and report §12 give the blend shift as "at most 2.4×10⁻⁴ c (16-212) to 3.3×10⁻³ c". These are values at particular cosine station sets (1000 and 200 intervals) with x = 1 excluded. The sup over x < 1 is 6.3×10⁻⁴ / 4.9×10⁻³ c, and at x = 1 the shift is √2·y_t(1) = 1.7×10⁻³ / 5.5×10⁻³ c | `test_R1_4_documented_displacement_bounds_hold` |
+| VD-13 | Minor | Generator entry points raise exceptions other than `ValueError`: `OverflowError` (int 10⁴⁰⁰, any parameter), `TypeError` (Decimal sNaN as a0/d1, hashed by `lru_cache` before `require_finite`), `ZeroDivisionError` (x_max 10⁻³⁰⁰ with d1). All are loud, and the schema rejects the first two | `test_R3_2_only_value_error_escapes` |
+| VD-14 | Minor | Schema-valid finite PARSEC parameters at ≥ 10³⁰⁵ give inf/NaN coordinates silently. This contradicts airfoil-project.md, which says a schema-valid params object generates finite geometry. Magnitudes are implausible (Minor by the pre-registered rule) | `test_R3_3_schema_valid_finite_inputs_never_give_nonfinite_output` |
+| VD-15 | Minor | naca16 `cl_i` is unbounded in the schema, but the generator raises "no monotone TE blend" above \|c_li\| ≈ 16 (t 0.39), 52 (t 0.12) and 314 (t 0.02). Above \|c_li\| 1.5 the blend also exceeds the documented 0.0076 c (0.051 c at t 0.39, c_li 5) | `test_R5_2_schema_valid_naca16_generates` |
+
+Notes (no action required):
+
+* N-1: equal x at 1–2 ulp station gaps near the TE (R1.6).
+* N-2: below the code's 10⁻¹³ grid floor, the analytic x′ dips to −0.019 within 1 − x < 10⁻¹⁵.
+  Not observable in doubles.
+* N-3: the near-cancellation threshold (R2.4).
+* N-4: y_LE = 1.9×10⁻¹⁸ (R2.5).
+* N-5: one harmless false reject at +2.25×10⁻¹⁷ (R4.3).
+* N-6: L is up to 4.4 times what monotonicity needs for small c_li.
+* N-7a: an aft-only curvature warning is possible for explicit d₁.
+* N-8: integers above the largest double are rejected by the guard.
+* N-9: PARSEC near x_crest → 0 gives finite but absurd geometry without a warning.
+* N-10: the venv's CPython lives in another worktree's uv cache (environment).
+
+### C.B.9 Status and merge recommendation for #35
+
+No Critical or Major defect is open. All four round-1 Majors (VD-01, VD-02, VD-03, VD-09) are
+verified fixed:
+* VD-01 by an own TE convention, which is justified because neither source rule is monotone;
+* VD-02 against 60-digit limits;
+* VD-03 at every depth of every contract and every generator route, for every non-finite type;
+* VD-09 exactly, by Sturm sequences.
+
+The Minors (VD-04, VD-08) and Notes (VD-05, VD-06) are confirmed, and the rewritten round-1 tests
+are shown not to be vacuous.
+
+**Recommendation: merge #35** (independent of the main merge chain). Open VD-11 to VD-15 as
+follow-up issues. VD-11 (C1 weight) and VD-12 (displacement wording) are small and could go in
+before merge at the implementer's discretion. When one is fixed, its strict xfail turns into an
+XPASS failure, and the marker must be removed in the same change. Suggested doc update: extend
+the D-031 amendment's list of primary-listing checks with PHEP64 (C.B.7).
