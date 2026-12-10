@@ -27,7 +27,7 @@ NeuralFoil) plus python-control.
 | 2 | **XFOIL 6.99** | GPL-2.0-or-later | subprocess, `.tools/xfoil/` | Reference viscous–inviscid airfoil code; NeuralFoil was trained on its output, so it is the natural truth source for NeuralFoil domain checks | Low |
 | 3 | **JSBSim 1.3.3** | LGPL-2.1-or-later | in-process Python wheel (cp310–cp314 `universal2`) | Independent 6-DOF for cross-validating the Rust core. Has piston engine, propeller and rotor models (rotor: see capability-matrix). | Low |
 | 4 | **OpenMDAO 3.45 + dymos 1.16** | Apache-2.0 | in-process | Optimisation and trajectory workspace with analytic derivatives. Aviary (Apache-2.0) builds on it if mission sizing is wanted later. | None |
-| 5 | **Rotor/BEMT** library (for the GAMMA multirotor reference) | see capability-matrix | in-process | Needed for the multirotor/eVTOL class | see capability-matrix |
+| 5 | **CCBlade** (BEM; via WISDEM 4.3.0 arm64 wheels or vendored), with **PX4 SITL** x500/GAMMA-like parameters as the reference dynamics | Apache-2.0 / BSD-3-Clause | in-process / separate program | Needed for the multirotor/eVTOL class (GAMMA reference). Permissive and maintained. RCAIDE rotor methods (AGPL) are the richer alternative. DUST/FLOWUnsteady come later for interactional aero. | None |
 | 6 | **Gmsh 4.15 + CadQuery 2.8 / OCP** | GPL-2.0-or-later / Apache-2.0 (+ OCCT LGPL-2.1 with exception) | in-process | STEP export and meshing, the prerequisites for any CFD/FEA | Low (OCCT notice required) |
 
 **Later** (extension points only): SU2 8.6 (LGPL-2.1-or-later, RANS/Euler incl. supersonic),
@@ -42,7 +42,7 @@ CalculiX (FEA), OpenAeroStruct 2.12 (Apache-2.0, VLM + beam aerostructures), Ope
 | SUAVE | Last commit 2022-12-23; superseded in practice by RCAIDE (declared successor: see landscape.md) |
 | OptVL | GPL-3.0 modified AVL with arm64 wheels. **Fallback** if the upstream AVL build fails. Upstream AVL is preferred as the reference because OptVL is a fork. |
 | xfoil-python (DARcorporation) | Last commit 2021-06-16; PyPI sdist only (2019); no arm64 wheel |
-| OpenFOAM, Code_Aster, SU2, CalculiX | Heavy (many GB, multi-hour builds, HPC-oriented); no slice requirement for CFD/FEA |
+| OpenFOAM, Code_Aster, SU2, CalculiX | Meshing pipeline + build-from-source + HPC-oriented runtimes (sizes and times not measured here); no slice requirement for CFD/FEA |
 | FAST-OAD | GPL-3.0-only; its sizing/mission scope overlaps AeroForge; transport-aircraft focus |
 | CEASIOMpy | Licence changed to proprietary/evaluation-only (license.md, 2026) |
 | FlightGear | Visualisation only; optional external program later (GPL-2.0-or-later, separate process) |
