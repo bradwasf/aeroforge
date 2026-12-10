@@ -11,3 +11,9 @@ even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE
 Third-party components and their licences: THIRD_PARTY_NOTICES.md, licenses/.
 External solver programs (e.g. AVL, XFOIL, OpenVSP) are separate programs invoked through files
 or pipes; they are not part of AeroForge and are not distributed with it.
+
+Data from the UIUC Low-Speed Airfoil Tests program: AeroForge includes one measured value (the
+maximum lift coefficient 0.84 of the NACA 0009 at Re = 79 900, `rotor::LOW_RE_CL_MAX_NACA0009`)
+from M. S. Selig, J. J. Guglielmo, A. P. Broeren and P. Giguère, Summary of Low-Speed Airfoil
+Data, Vol. 1, SoarTech Publications, 1995 (https://m-selig.ae.illinois.edu/). The data files
+themselves are not distributed. See SOURCES.md [SELIG1995].
