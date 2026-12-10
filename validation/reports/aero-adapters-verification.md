@@ -161,3 +161,211 @@ plugin; a static check finds no `Opti(` / `nlpsol` / `qpsol` in `python/aeroforg
 
 Merge: acceptable after D1 is fixed or rejected loudly (it silently zeroes yaw control
 for twin-fin aircraft). D2–D8 can be tracked as issues.
+
+## Re-check of fixes (fix round f11ae21 / 56078aa)
+
+Reviewer: independent re-verification agent (not the implementer). Branch `verify/aero-fixes`
+from `feat/adapters-aero` at 56078aa. The implementer's report
+(`aero-adapters-fixes.md`) and tests (`test_solvers_control_channels.py`) were read but not
+used as evidence; all checks below are new, in `tests/verify_aero_recheck_{d1,d6,exec,table}.py`.
+Expectations and tolerances were written down before each check was run (they are restated
+in each module docstring). Environment as above: macOS 27.2 arm64, CPython 3.13, aerosandbox
+4.2.10.
+
+### Expectations fixed before running
+* **D1 parity**, from the reflection R = diag(1, −1, 1), where F → RF and M → −RM, at β = 0:
+  * A symmetric (mirror-image) pair gives ΔCY = ΔCl = ΔCn = 0. Tolerance 1e-12 absolute.
+  * An antisymmetric (negated mirror-image) pair: the +δ configuration is the mirror image of
+    the −δ configuration, so lateral increments are **odd** and longitudinal increments **even**
+    in δ. Tolerance 1e-9 relative + 1e-12 absolute.
+  * *Correction to the brief:* an antisymmetric pair's ΔCL/ΔCD/ΔCm are not zero to round-off.
+    Both halves are deflected, so ΔCD and the even residue are second order. The exact
+    statement is the even/odd parity above. The first-order cancellation is checked as
+    |ΔCm_rudder| < 0.1 |ΔCm_elevator| on the same surface.
+* **D1 signs** (Stevens & Lewis):
+  * +δe gives ΔCm < 0 and ΔCL > 0 (aft tail). +δf gives ΔCL > 0. +δa gives ΔCl < 0.
+  * +δr gives ΔCY > 0 and ΔCn < 0.
+  * Rudder ΔCl has sign(sin Γ)·sign(r_c·s). Here Γ is the dihedral of the defined half,
+    s = (0, cos Γ, sin Γ), and r_c is the panel's y–z area centroid. Derivation is in
+    `verify_aero_recheck_d1.py`.
+* **D1 threshold:** a channel is defined iff |t·d| ≥ sin 15°. Rudder channel: raise at
+  Γ = 0°, −10°, 14° and 166°; correct sign at 16° and 164°. Elevator channel: correct sign at
+  ±74°; raise at ±76° and 90°.
+* **D2/D8:** the timing bounds and the grandchild-gone (≤ 1 s) criteria in the
+  `verify_aero_recheck_exec.py` docstring.
+* **D3:** the build raises within budget + one execution + slack.
+* **D7:** limits are inclusive; a role over several surfaces uses the intersection of their
+  limits; extrapolation is recorded and is part of the inputs hash.
+* **D6:** LiftingLine gives identical results to 1e-9. AeroBuildup does the same for an
+  unswept, untapered wing.
+* **D4/D5 flags:**
+  * D4 band: flagged at 0, 0.05 and 0.09 c̄; not flagged at 0.11 and 0.5 c̄.
+  * D4 justification criterion: above the band, the res-8 vs res-32 spread is ≤ 2× the spread
+    at 1 c̄.
+  * The D4 decision is invariant to the declared reference chord.
+  * D5 quantities are the body moments that the missing section moment actually reaches.
+  * Provenance entries cover every block's quantities.
+
+### Results
+
+| # | Check | Result |
+|---|---|---|
+| D1 | Elevator / elevator-channel symmetric pair, AB and LL: horizontal tail, −10° anhedral tail, T-tail, V 45°, inverted V −45°, canted 60° | **pass**: lateral increments < 1e-12; ΔCm < 0, ΔCL > 0 in all 12 runs |
+| D1 | Flap on a 5° dihedral wing; aileron antisymmetric parity | **pass** |
+| D1 | Rudder channel, AB and LL: twin vertical fins, canted out 60°/75°, canted in 105°/120°, 120° rooted far outboard (ΔCl < 0 predicted and found), ventral −90°, V 45°, inverted V −45° | **pass**: ΔCY > 0, ΔCn < 0, ΔCl sign as derived; odd/even parity to 1e-9 in all 18 runs |
+| D1 | Ruddervator rudder-channel ΔCm < 0.1 × elevator-channel ΔCm | **pass** |
+| D1 | Elevons on a swept flying wing: elevator ΔCm < 0, lateral 0; aileron ΔCl < 0 with parity | **pass** |
+| D1 | Threshold: rudder 0/−10/14/166° raise; 16/164° correct; elevator ±74° correct; ±76/90° raise | **pass**. At exactly 15° the binding is accepted (correct sign) and repeatable. |
+| D1 | Twisted (6°), swept (40°) and tapered fins; H-tail as one kinked mirrored surface (elevator on the flat panel, rudder on the vertical panel) | **pass**: the sign comes from AeroSandbox's per-panel normal (`_compute_frame_of_section`, from the panel diagonals), not from a bisected section frame |
+| D1 | Elevator with the default or an explicit `symmetric` mirror is never reinterpreted; an explicit `symmetric` rudder is reinterpreted with a warning; an `aileron` with `mirror="symmetric"` raises only when commanded | **pass** |
+| D1 | `{"elevator": a, "s:elevator": b}` ≡ `{"elevator": a+b}` | **pass** (1e-12) |
+| D1 | One elevon channel vs the same deflection on explicit halves (rectangular wing) | **pass** (1e-9, AB and LL) |
+| D1 | Mixed elevon command: CL, Cl, Cm vs explicit halves | **pass** (1e-3) |
+| D1 | Mixed elevon command: Cn | **fail → R2** |
+| D1 | Centre-line fin with the model default `symmetric=True` | **fail → R1** |
+| D1 | Model change docstring-only: AST of `aircraft.py` with all string statements removed, and the schema with all `description` keys removed, are identical at 9be2bd0 and 56078aa | **pass**. No behaviour change on PR #18's files. |
+| D2 | 8 MiB stdin to a non-reading child, timeout 1 s | **pass**: timed out, returned in 1.08 s |
+| D2 | Same with cancel at 0.3 s | **pass** |
+| D2 | Feeder thread gone after the kill; child closing stdin early; 3 MiB delivered byte-exact (sha256) | **pass** |
+| D8 | Grandchild (ignores SIGTERM) gone ≤ 1 s after return, on normal exit, timeout and cancel | **pass** |
+| D8 | An unrelated process (own session) survives; a `setsid` grandchild survives (documented limitation) | **pass** |
+| D8 | Leader not reaped before the group SIGKILL (instrumented `killpg`: leader still waitable with WNOWAIT at every SIGKILL) | **pass** |
+| D3 | 0.3 s per execution, 1.0 s budget: raises within bound | **pass** |
+| D3 | 60 s budget and `None` complete; cancel stops the build < 3 s | **pass** |
+| D7 | Endpoints inclusive; intersection of limits over two elevators | **pass** |
+| D7 | Ruddervator: rudder role checked against the surface limits ±0.5; extrapolation recorded as `{"rudder": {"delta": [0.6], "limits": [-0.5, 0.5], "surfaces": ["rv"]}}`; hash differs; tabulated value equals a direct run at 0.6 rad (not clamped) | **pass** |
+| D6 | Rectangular wing as one unmirrored wing (left tip → right tip) vs mirrored, AB and LL, base and aileron increments | **pass** (1e-9) |
+| D6 | Swept, tapered wing in LL | **pass** (1e-9) |
+| D6 | Swept, tapered wing in AB | **fail → R3** |
+| D6 | Aileron panel touching y = 0 accepted (both sides, correct sign); crossing panel raises when commanded, warns otherwise | **pass** |
+| D4 | Flag band: 0/0.05/0.09 c̄ flagged; 0.11/0.5 c̄ not; never undeflected; never AB | **pass** |
+| D4 | Resolution justification and reference-chord invariance | **fail → R4** |
+| D5 | Flag present iff deflected (δ = 0 is not a deflection), AB and LL | **pass** |
+| D5 | Flag quantities for an aileron on a dihedral wing | **fail → R5** |
+| — | Provenance: entry keys `{code, status, quantities, message, blocks}`; `unvalidated` true when flagged, false otherwise | **pass** |
+| — | Provenance quantities across blocks | **fail → R6** |
+| — | Converted characterisation tests (D6, D7, D8) | Read against 9be2bd0. Each now asserts the fixed behaviour with the same geometry and inputs, and is not weakened. The D1/D2/D3 tests differ only by the removed xfail; D4/D5 are still strict xfail. |
+
+D4 resolution sweep (LL, flap 5°, α 2°, ΔCm). The geometry is the verification geometry, so
+the implementer's res-8/16 numbers are reproduced exactly:
+
+| tail offset / c̄ | res 4 | res 8 (default) | res 16 | res 32 | res 64 | flagged |
+|---|---|---|---|---|---|---|
+| 0 | 0.0183 | 0.1531 | 0.1379 | 0.0330 | 0.0391 | yes |
+| 0.005 | 0.0211 | 0.1456 | 0.0596 | 0.0635 | 0.0651 | yes |
+| 0.02 | 0.0383 | 0.1047 | 0.0602 | 0.0647 | 0.0607 | yes |
+| 0.05 | 0.0561 | 0.0812 | 0.0634 | 0.0618 | 0.0601 | yes |
+| 0.1 | 0.0686 | 0.0718 | 0.0633 | 0.0608 | 0.0594 | no |
+| 0.15 | 0.0721 | 0.0679 | 0.0624 | 0.0600 | 0.0587 | no |
+| 0.2 | 0.0721 | 0.0657 | 0.0614 | 0.0591 | 0.0580 | no |
+| 0.5 | 0.0625 | 0.0580 | 0.0554 | 0.0539 | 0.0531 | no |
+| 1.0 | 0.0504 | 0.0476 | 0.0459 | 0.0449 | 0.0444 | no |
+
+What the sweep shows:
+* The coplanar case (offset 0) is singular at every resolution.
+* Res 16 is already within about 10 % of res 64 from 0.005 c̄ upward, so the width of the
+  unreliable band depends on resolution and is not a fixed fraction of c̄.
+* At the default resolution 8, res 8 vs res 32 differs by 18 % at 0.1 c̄ and 13 % at 0.15 c̄,
+  against 6 % at 1 c̄. The pre-set criterion is met only from about 0.2 c̄.
+
+### Defects found in the re-check
+| # | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| R1 | medium (pre-existing; exposed by D1 re-check) | `python/aeroforge/model/aircraft.py:251` (`Wing.symmetric = True` default), `solvers/aero/translate.py:152` | A mirrored surface lying in the plane y = 0, such as a centre-line fin entered without `symmetric: false`, is reflected onto itself and analysed twice, silently. AB doubles CY(β = 2°) (−0.014192 vs −0.007101) and rudder ΔCn (−0.021299 vs −0.010650); LL is ×1.31. Before the fix the same rudder gave zero yaw; now it gives double yaw. Both are silent. | `verify_aero_recheck_d1.py::test_mirrored_surface_lying_in_symmetry_plane_not_silently_doubled` |
+| R2 | minor | `solvers/aero/asb3d.py:272-278` (warning only) | A mixed elevon/ruddervator command uses two co-located AeroSandbox surfaces whose drag factors multiply, which moves profile drag between the halves. On a rectangular wing at δe 4°, δa 2°, ΔCn is off by 19 % in LL (+2.615e-4 vs +3.211e-4) and 14 % in AB, compared with the same physical deflection on explicit halves. Lift-type coefficients agree to < 1e-3. The adapter warns that drag is approximate but does not flag Cn/CD `unvalidated`. Tables are unaffected because they tabulate one channel at a time. | `verify_aero_recheck_d1.py::test_elevon_mixed_command_yaw_matches_or_is_flagged[*]` |
+| R3 | minor (upstream AeroBuildup, undocumented; D6 now advertises the case) | AeroSandbox `Wing.mean_sweep_angle`/`taper_ratio` used by `aero_buildup.py` wing_aero | AeroBuildup computes wing-level sweep, taper, MAC and dihedral from the first to the last cross-section. A swept, tapered wing entered tip-to-tip (D6 "explicit halves") is therefore treated as unswept and untapered. With 20.6° LE sweep, taper 0.4 and α 3°: base CL is +2.6 % (0.27259 vs 0.26578), CD +3.8 %, Cm +1.7 %, aileron ΔCl +0.5 %. LL agrees to 1e-9. The D6 "1e-9" claim in the fix notes holds only for unswept, untapered wings. | `verify_aero_recheck_d6.py::test_swept_tapered_wing_halves_equal_mirrored_aerobuildup` |
+| R4 | minor | `solvers/aero/asb3d.py:457` (`COPLANAR_WAKE_TOL_CBAR`), `:526` | The D4 band of 0.1 c̄ is not supported by the resolution sweep at the default resolution. Unflagged at 0.1 c̄, the error vs res 32 is +18 %, three times the 1 c̄ spread. The fix notes compared res 8 with res 16, which is not converged. The band's length scale is also the *reference* chord, a normalisation: the same geometry (tail 0.15 m up) is unflagged with c_ref = 1 m and flagged with c_ref = 2 m, although the dimensional loads are identical. | `verify_aero_recheck_table.py::test_unflagged_offsets_are_resolution_converged[*]`, `::test_coplanar_flag_independent_of_reference_chord` |
+| R5 | minor | `solvers/aero/asb3d.py:478-500` (`section_moment_flag`) | D5 flag quantities come from the defined half's hinge-axis components with a sin 15° cut-off, ignoring parity. For an aileron (antisymmetric pair), the missing section moments cancel in Cm and add in Cn as 2m sin Γ. On a 10° dihedral wing the flag lists Cm (unaffected) and omits Cn. Analytic estimate for the test wing: about 3.9e-4, against an aileron ΔCn of about 1.6e-3. | `verify_aero_recheck_table.py::test_section_moment_flag_follows_parity_for_aileron_on_dihedral_wing` |
+| R6 | minor | `solvers/aero/database.py:214-216` | Provenance flags are merged by code with `setdefault`, keeping the **first** flag's `quantities` and only appending blocks. With elevator and rudder blocks, `asb.control_section_moment_missing` lists `["Cm"]` for both, so a consumer is told the rudder's Cn is validated. | `verify_aero_recheck_table.py::test_provenance_flag_quantities_cover_every_block` |
+
+No implementation fixes were applied:
+* R6 needs a choice between a union of quantities and per-block quantities.
+* R1 needs a model decision (reject, or treat as unmirrored) on files that PR #18 has in
+  review.
+* R2–R5 are design or upstream questions.
+
+### Review notes (inspection; not defects)
+* **15° threshold.** This is a policy, not a derivation.
+  * At 15° the channel has 26 % of an aligned surface's authority.
+  * The stated reason, "sign flips under small geometric changes", applies only near 0°.
+  * Behaviour is continuous and safe across the boundary: it raises below and gives the
+    correct sign above. Exactly 15° (as constructed) is accepted.
+  * No configuration was found that should work and raises, apart from deliberately shallow
+    V-tails (< 15°) commanding the rudder channel. Those raise only when commanded.
+* **`mirror="symmetric"` reinterpretation.** It applies only to `kind == "rudder"` on a
+  mirrored wing, so it cannot flip an elevator (tested).
+  * The only lost intent is a deliberately splayed rudder pair, i.e. a drag rudder. That is not
+    representable as a control channel and is warned about.
+  * The proposed model follow-up, defaulting an omitted rudder mirror to `antisymmetric`, is
+    sound.
+* **Doc mismatch (nit).** conventions.md and the fix notes say an aileron panel *touching*
+  y = 0 is ambiguous. The code rejects only panels that cross or lie in the plane, which is
+  the correct behaviour (tested). Update the docs.
+* **pgid-reuse argument.** Correct under POSIX: a zombie keeps its PID, and the PID (hence
+  the group ID) cannot be reused before it is reaped. This is confirmed by instrumentation.
+  It assumes nothing else reaps the child. If the host process sets SIGCHLD to SIG_IGN or
+  SA_NOCLDWAIT, or another thread calls `os.wait()`, then `_leader_exited` sees
+  `ChildProcessError` and `killpg` could hit a recycled group. Worth one line in the module
+  comment.
+* **D7.** For a mixed surface, each channel is checked against the full physical limit. A
+  consumer superposing δe + δr can exceed it; that is a consumer-side concern.
+* **D3.** The translation done before `t_start` is outside the budget (negligible).
+* **Windows path** (`execution.py`, `_WinJob`, `_run_subprocess_windows`), by inspection only;
+  it is untested because no Windows host is available.
+  * Struct layouts match the documented types: `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, class
+    9, `KILL_ON_JOB_CLOSE` 0x2000.
+  * The job is terminated on every normal path, and `CloseHandle` kills remaining members on
+    exceptions.
+  * Caveats:
+    * (a) There is a race between `CreateProcess` and `AssignProcessToJobObject`
+      (documented).
+    * (b) If assignment fails, only the direct child is killed (noted in `limit_notes`).
+    * (c) There is no graceful-termination phase: `kill_grace_s` is used only as a wait
+      timeout, and `proc.wait(timeout=…)` could raise `TimeoutExpired` instead of returning a
+      result.
+    * (d) No RSS watchdog and no CPU/AS limits (reported in `limit_notes`).
+  * Status: written, unverified.
+
+### Regression runs
+All runs are on 2026-12-10.
+* **Original verifier suites plus the licence guard:** 67 passed, 3 xfailed.
+  * Files: `verify_aero_{translate,table,derivatives,analytic,framework}.py` and
+    `test_licence_guard_casadi.py`.
+  * The 3 xfails are D4 and D5×2, which remain strict upstream xfails.
+  * `test_licence_guard_casadi.py` alone: 8 passed.
+* **New re-check suites** (`verify_aero_recheck_*.py`): 96 passed, 9 xfailed (R1–R6).
+* **Full `scripts/check.sh`:** exit 0.
+  * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest **410 passed, 12 xfailed**
+    (153.6 s); cargo deny; licence audit; notices; pip-audit.
+  * The 12 xfails are all strict: the 9 R-tests plus D4 and D5×2.
+
+### Recommended status (after the fix round)
+| Component | Recommendation |
+|---|---|
+| Translation + control binding (`translate.py`, `_asb.py`) | **numerically verified** for parity and signs on every orientation tested (D1 fixed). R1 (self-mirrored centre-line surfaces) should be rejected before relying on default model input; R2 needs a flag. |
+| Framework (`execution.py`) POSIX | **numerically verified** (D2 and D8 fixed; real-process tests). Windows: written, unverified. |
+| Aero-table builder (`database.py`) | **numerically verified** (D3 and D7 fixed). R6 (provenance quantities) should be fixed before consumers act on `flags[].quantities`. |
+| `asb.vlm` | numerically verified (unchanged) |
+| `asb.aerobuildup` | **implemented**: D5 (upstream) is flagged, but R5 makes the flag's quantities incomplete; R3 for unmirrored swept wings is undocumented. |
+| `asb.liftingline` | **implemented**: D4 is flagged, but the band is too narrow at the default resolution and scales with the reference chord (R4). |
+
+**Merge recommendation.** D1, the blocking defect, is fixed and independently verified. D2, D3,
+D6 (within R3's limits), D7 and D8 (POSIX) are fixed. The model change is docstring-only, so
+there is no conflict with PR #18's semantics. **Acceptable to merge**, with R1–R6 tracked as
+issues. R1 should be handled together with PR #18 (model default/validation). R6 is a small
+fix that should land before any consumer reads `provenance.flags[].quantities`.
+
+### Reviewer errors in the re-check (corrected for a stated reason, not loosened)
+* **Rudder ΔCl sign.** The first version used "side force above or below the reference". That
+  ignores the y·F_z term of canted panels: the 120° in-canted fin gave ΔCl = −5.7e-5, against
+  "> 0" expected. It was replaced by the derived sign(sin Γ)·sign(r_c·s) rule, with a margin
+  (|r_c·s| > 0.1 m) and an added case where the sign reverses.
+* **Threshold geometry.** In the first version the Γ = 164°/166° panels were rooted at
+  y = 0.5 m and crossed the plane of symmetry. They are now rooted at y = 2 m.
+* **Elevon oracle, first version.**
+  * It compared two *separate* half-wings, which AeroBuildup models as two low-AR wings.
+  * It demanded 1e-6 on CL, although the drag vector is tilted by the induced angle.
+  * It was replaced by one unmirrored wing (rectangular, so R3 does not enter) and a 1e-3 lift
+    tolerance; the yaw discrepancy is reported as R2.
+* **D7 extrapolation check.** It first assumed |ΔCn| grows with δ, which is false: the surface
+  stalls beyond about 0.4 rad. It was replaced by equality with a direct run at 0.6 rad.
