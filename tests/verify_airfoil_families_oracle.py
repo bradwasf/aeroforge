@@ -657,3 +657,25 @@ def test_A1_3_code_at_hand_checked_mean_line_stations() -> None:
     a1 = next(t for t in V2["r824_mean_lines"] if t["a"] == 1.0)
     y = n6.mean_line_a(X_R824, 1.0, 1.0)[0] * 100
     assert np.max(np.abs(np.round(y / 0.005) * 0.005 - np.array(a1["y_percent"]))) <= 1e-9
+
+
+def _local_cubic_residual(y: np.ndarray, i: int) -> float:
+    """y[i] minus a cubic through the two neighbours on each side (A.4 roughness measure)."""
+    idx = [i - 2, i - 1, i + 1, i + 2]
+    c = np.polyfit(X_R824[idx], y[idx], 3)
+    return float(y[i] - np.polyval(c, X_R824[i]))
+
+
+@pytest.mark.parametrize("name", ["NACA 65-008", "NACA 65-010", "NACA 66-010", "NACA 66_1-012"])
+def test_A4_2_printed_column_is_not_measurably_rougher_than_computed(name: str) -> None:
+    """A.4 evidence 2 for H-fair (printed column locally rougher) is NOT found: over interior
+    stations the median local-cubic residual of the printed column is within a factor 1.5 of
+    the computed one. The measure cannot resolve < ~2e-5 c on the 5 % mid-chord grid, so the
+    result is inconclusive rather than evidence against fairing."""
+    tab = next(t for t in V2["r824_thickness"] if t["name"] == name)
+    printed = np.array(tab["y_percent"]) / 100.0
+    code = n6.thickness_form(tab["family"], tab["thickness"]).half_thickness(X_R824)[0]
+    rng_ = range(2, len(X_R824) - 2)
+    rp = np.median([abs(_local_cubic_residual(printed, i)) for i in rng_])
+    rc = np.median([abs(_local_cubic_residual(code, i)) for i in rng_])
+    assert 1 / 1.5 <= rp / rc <= 1.5, (rp, rc)
