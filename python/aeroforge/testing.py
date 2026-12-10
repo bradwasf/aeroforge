@@ -11,7 +11,7 @@ from typing import Any
 
 from aeroforge.model.aircraft import Aircraft
 
-__all__ = ["example_aircraft", "example_aircraft_dict"]
+__all__ = ["example_aircraft", "example_aircraft_dict", "example_multirotor_dict"]
 
 
 def example_aircraft_dict() -> dict[str, Any]:
@@ -26,6 +26,7 @@ def example_aircraft_dict() -> dict[str, Any]:
             "name": "TEST-ONLY straight-wing fixture",
             "description": "Made-up numbers for software tests. Not a real aircraft.",
             "data_status": "test_fixture",
+            "vehicle_class": "fixed_wing",
         },
         "requirements": {
             "REQ-RANGE": {
@@ -134,8 +135,9 @@ def example_aircraft_dict() -> dict[str, Any]:
                     },
                 },
             },
-            "fuselages": {
+            "bodies": {
                 "fuselage": {
+                    "role": "fuselage",
                     "stations": [
                         {"center": [0, 0, 0], "width": 0, "height": 0},
                         {"center": ["1.0 m", 0, "0.1 m"], "width": "1.0 m", "height": "1.1 m"},
@@ -143,6 +145,23 @@ def example_aircraft_dict() -> dict[str, Any]:
                         {"center": ["7.5 m", 0, "0.4 m"], "width": "0.2 m", "height": "0.3 m"},
                     ],
                 },
+            },
+            "rotors": {
+                "prop": {
+                    "role": "propeller",
+                    "hub": ["-0.1 m", 0, "0.1 m"],
+                    "spin_axis": [-1, 0, 0],
+                    "rotation": "right_hand",
+                    "radius": "0.95 m",
+                    "blade_count": 2,
+                    "solidity": 0.06,
+                    "powertrain": "engine",
+                },
+            },
+            "landing_gear": {
+                "nose": {"kind": "wheel", "position": ["0.6 m", 0, "-1.0 m"], "steerable": True},
+                "left": {"kind": "wheel", "position": ["2.9 m", "-1.2 m", "-1.0 m"]},
+                "right": {"kind": "wheel", "position": ["2.9 m", "1.2 m", "-1.0 m"]},
             },
         },
         "airfoils": {
@@ -157,11 +176,9 @@ def example_aircraft_dict() -> dict[str, Any]:
                     "max_power": "180 hp",
                     "max_rotation_speed": "2700 rpm",
                     "bsfc": "0.45 lb/(hp*h)",
-                    "propeller": "prop",
                     "fuel_tanks": ["wing_tanks"],
                 },
             },
-            "propellers": {"prop": {"diameter": "1.9 m", "blade_count": 2}},
             "energy": {
                 "fuel_tanks": {
                     "wing_tanks": {
@@ -230,3 +247,73 @@ def example_aircraft_dict() -> dict[str, Any]:
 def example_aircraft() -> Aircraft:
     """Validated :class:`Aircraft` built from :func:`example_aircraft_dict`."""
     return Aircraft.model_validate(example_aircraft_dict())
+
+
+def example_multirotor_dict() -> dict[str, Any]:
+    """A TEST-ONLY electric quadrotor (made-up numbers) exercising rotors without wings."""
+    rotors = {}
+    motors = {}
+    for i, (x, y, sense) in enumerate(
+        [
+            (-0.25, 0.25, "right_hand"),
+            (0.25, 0.25, "left_hand"),
+            (0.25, -0.25, "right_hand"),
+            (-0.25, -0.25, "left_hand"),
+        ]
+    ):
+        motors[f"m{i}"] = {
+            "type": "electric",
+            "max_power": "400 W",
+            "max_rotation_speed": "9000 rpm",
+            "efficiency": 0.8,
+            "batteries": ["pack"],
+        }
+        rotors[f"r{i}"] = {
+            "role": "lift_rotor",
+            "hub": [x, y, 0.05],
+            "spin_axis": [0, 0, 1],
+            "rotation": sense,
+            "radius": "0.12 m",
+            "blade_count": 2,
+            "root_cutout": 0.15,
+            "stations": [
+                {"r": 0.15, "chord": "2.5 cm", "twist": "20 deg"},
+                {"r": 1.0, "chord": "1.5 cm", "twist": "8 deg"},
+            ],
+            "airfoil": "naca4412",
+            "powertrain": f"m{i}",
+        }
+    return {
+        "schema_version": 1,
+        "meta": {
+            "name": "TEST-ONLY quadrotor fixture",
+            "data_status": "test_fixture",
+            "vehicle_class": "multirotor",
+        },
+        "geometry": {
+            "bodies": {
+                "hub": {
+                    "role": "pod",
+                    "stations": [
+                        {"center": [-0.08, 0, 0], "width": "8 cm", "height": "5 cm"},
+                        {"center": [0.08, 0, 0], "width": "8 cm", "height": "5 cm"},
+                    ],
+                }
+            },
+            "rotors": rotors,
+            "landing_gear": {
+                "skid_l": {"kind": "skid", "position": [0, -0.1, -0.1]},
+                "skid_r": {"kind": "skid", "position": [0, 0.1, -0.1]},
+            },
+        },
+        "airfoils": {"naca4412": {"naca": "4412"}},
+        "propulsion": {
+            "engines": motors,
+            "energy": {"batteries": {"pack": {"energy": "100 Wh", "nominal_voltage": "14.8 V"}}},
+        },
+        "mass": {
+            "items": {
+                "all_up": {"category": "other", "mass": "1.4 kg", "cg": [0, 0, 0], "basis": "given"}
+            }
+        },
+    }

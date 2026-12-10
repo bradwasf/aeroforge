@@ -22,8 +22,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aeroforge.model import (
+    Body,
     Wing,
     aspect_ratio,
+    body_volume,
     mac_leading_edge,
     mean_aerodynamic_chord,
     planform_area,
@@ -141,3 +143,61 @@ def test_elliptic_error_is_second_order():
     e1 = abs(planform_area(_elliptic(100, c0, b)) - s_exact)
     e2 = abs(planform_area(_elliptic(200, c0, b)) - s_exact)
     assert 3.6 < e1 / e2 < 4.4
+
+
+def _body(stations, shape="ellipse", exponent=None):
+    return Body.model_validate(
+        {
+            "role": "fuselage",
+            "stations": [
+                {"center": list(c), "width": w, "height": h, "shape": shape, "exponent": exponent}
+                for c, w, h in stations
+            ],
+        }
+    )
+
+
+@given(
+    L=pos,
+    w0=st.floats(0, 5),
+    w1=st.floats(0, 5),
+    h0=st.floats(0, 5),
+    h1=st.floats(0, 5),
+    dz=st.floats(-2, 2),
+)
+def test_body_volume_elliptic_frustum(L, w0, w1, h0, h1, dz):
+    """V = (π/4)∫ w h dx with w, h linear: (π/4) L [w0h0/3 + (w0h1 + w1h0)/6 + w1h1/3]
+    (direct integration of the product of two linear functions); centre shift dz must not
+    matter (Cavalieri)."""
+    b = _body([((0, 0, 0), w0, h0), ((L, 0, dz), w1, h1)])
+    exact = math.pi / 4 * L * (w0 * h0 / 3 + (w0 * h1 + w1 * h0) / 6 + w1 * h1 / 3)
+    assert body_volume(b) == pytest.approx(exact, rel=REL_ROUNDOFF, abs=1e-300)
+
+
+def test_body_volume_cone_cylinder_and_box():
+    D, L = 2.0, 3.0
+    assert body_volume(_body([((0, 0, 0), 0, 0), ((L, 0, 0), D, D)])) == pytest.approx(
+        math.pi * D**2 * L / 12, rel=REL_ROUNDOFF
+    )  # cone: π R² L / 3
+    assert body_volume(_body([((0, 0, 0), D, D), ((L, 0, 0), D, D)])) == pytest.approx(
+        math.pi * D**2 * L / 4, rel=REL_ROUNDOFF
+    )  # cylinder
+    box = _body([((0, 0, 0), 2, 3), ((4, 0, 0), 2, 3)], shape="rectangle")
+    assert body_volume(box) == pytest.approx(24.0, rel=REL_ROUNDOFF)
+    # superellipse with n = 2 is the ellipse
+    se = _body([((0, 0, 0), D, D), ((L, 0, 0), D, D)], shape="superellipse", exponent=2.0)
+    assert body_volume(se) == pytest.approx(math.pi * D**2 * L / 4, rel=REL_ROUNDOFF)
+
+
+def test_body_volume_mixed_shapes_is_ambiguous():
+    b = Body.model_validate(
+        {
+            "role": "fuselage",
+            "stations": [
+                {"center": [0, 0, 0], "width": 1, "height": 1},
+                {"center": [1, 0, 0], "width": 1, "height": 1, "shape": "rectangle"},
+            ],
+        }
+    )
+    with pytest.raises(ValueError, match="share one shape"):
+        body_volume(b)

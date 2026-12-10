@@ -87,7 +87,12 @@ def test_canonical_json_deterministic(d):
         (("geometry", "wings", "main_wing", "sections", 1, "leading_edge"), [2, -1, 0], "y >= 0"),
         (("requirements", "REQ-RANGE", "target"), "3 kg", "length target"),
         (("operating_conditions", "cruise", "mach"), 0.2, "exactly one"),
-        (("propulsion", "engines", "engine", "thrust_axis"), [-1, 0.1, 0], "unit vector"),
+        (("geometry", "rotors", "prop", "spin_axis"), [-1, 0.1, 0], "unit vector"),
+        (("geometry", "rotors", "prop", "powertrain"), "nope", "unknown 'nope'"),
+        (("geometry", "rotors", "prop", "pitch_min"), "10 deg", "variable-pitch"),
+        (("meta", "vehicle_class"), "rotorcraft", "main_rotor"),
+        (("meta", "vehicle_class"), "lighter_than_air", "lifting_gas"),
+        (("meta", "vehicle_class"), "submarine", "vehicle_class"),
         (("uncertainty", "U-CHORD", "distribution", "std"), "1 deg", "does not match"),
         (("uncertainty", "U-CHORD", "pointer"), "/meta/name", "not numeric"),
         (("constraints", "C-SM", "expression"), "__import__('os')", "disallowed|bare name|only"),
@@ -214,3 +219,72 @@ def test_load_from_file(tmp_path):
     p.write_text(canonical_json(example_aircraft()), encoding="utf-8")
     assert load_aircraft(p) == example_aircraft()
     assert load_aircraft(str(p)) == example_aircraft()
+
+
+def test_multirotor_fixture_and_class_rules():
+    from aeroforge.testing import example_multirotor_dict
+
+    d = example_multirotor_dict()
+    a = Aircraft.model_validate(d)
+    assert a.geometry.wings == {} and len(a.geometry.rotors) == 4
+    assert a.geometry.rotors["r1"].rotation == "left_hand"
+    # removing rotors breaks the multirotor definition
+    d2 = example_multirotor_dict()
+    d2["geometry"]["rotors"] = {"r0": d2["geometry"]["rotors"]["r0"]}
+    with pytest.raises(ValidationError, match="at least two 'lift_rotor'"):
+        Aircraft.model_validate(d2)
+    # same rotors are fine for the permissive 'other' class
+    d2["meta"]["vehicle_class"] = "other"
+    Aircraft.model_validate(d2)
+
+
+def test_rotor_blade_definition_rules():
+    from aeroforge.testing import example_multirotor_dict
+
+    d = example_multirotor_dict()
+    r = d["geometry"]["rotors"]["r0"]
+    r["solidity"] = 0.1  # both stations and solidity
+    with pytest.raises(ValidationError, match="exactly one of 'stations' or 'solidity'"):
+        Aircraft.model_validate(d)
+    d = example_multirotor_dict()
+    d["geometry"]["rotors"]["r0"]["root_cutout"] = 0.2  # first station at 0.15 < cut-out
+    with pytest.raises(ValidationError, match="root cut-out"):
+        Aircraft.model_validate(d)
+
+
+def test_turbofan_cannot_drive_rotor():
+    d = example_aircraft_dict()
+    d["propulsion"]["engines"]["engine"] = {
+        "type": "turbofan",
+        "position": [3, 0, 0],
+        "max_thrust": "10 kN",
+        "fuel_tanks": ["wing_tanks"],
+    }
+    with pytest.raises(ValidationError, match="turbofan cannot drive a rotor"):
+        Aircraft.model_validate(d)
+
+
+def test_lighter_than_air_body():
+    d = {
+        "schema_version": 1,
+        "meta": {
+            "name": "TEST-ONLY blimp",
+            "vehicle_class": "lighter_than_air",
+            "data_status": "test_fixture",
+        },
+        "geometry": {
+            "bodies": {
+                "envelope": {
+                    "role": "envelope",
+                    "stations": [
+                        {"center": [0, 0, 0], "width": 0, "height": 0},
+                        {"center": [10, 0, 0], "width": 6, "height": 6},
+                        {"center": [30, 0, 0], "width": 0, "height": 0},
+                    ],
+                    "lifting_gas": {"gas": "helium", "volume": "300 m^3"},
+                }
+            }
+        },
+    }
+    a = Aircraft.model_validate(d)
+    assert a.geometry.bodies["envelope"].lifting_gas.volume == 300.0

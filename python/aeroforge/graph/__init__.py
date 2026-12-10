@@ -1,0 +1,71 @@
+"""Dependency-aware analysis graph: node types, cache keys, staleness, execution.
+
+See ``docs/modules/graph.md``.
+"""
+
+from aeroforge.graph.engine import (
+    KEY_SCHEMA,
+    AnalysisGraph,
+    Engine,
+    GraphCycleError,
+    GraphError,
+    GraphEvent,
+    NodeExecutionError,
+    NodeInputs,
+    NodeState,
+    RunReport,
+    StaleReason,
+    explain,
+)
+from aeroforge.graph.node import (
+    RUN_PROVENANCE,
+    AnalysisNode,
+    ErrorInfo,
+    Fidelity,
+    NodeCancelledError,
+    NodeContext,
+    NodeSpec,
+    ProvenanceClass,
+    ResolvedSolver,
+    ResultRecord,
+    SolverIdentity,
+    SolverResolver,
+    SolverUnavailableError,
+    UndeclaredReadError,
+    ValidityFlag,
+    output_units,
+)
+from aeroforge.graph.store import GraphStore, MemoryStore
+
+__all__ = [
+    "KEY_SCHEMA",
+    "RUN_PROVENANCE",
+    "AnalysisGraph",
+    "AnalysisNode",
+    "Engine",
+    "ErrorInfo",
+    "Fidelity",
+    "GraphCycleError",
+    "GraphError",
+    "GraphEvent",
+    "GraphStore",
+    "MemoryStore",
+    "NodeCancelledError",
+    "NodeContext",
+    "NodeExecutionError",
+    "NodeInputs",
+    "NodeSpec",
+    "NodeState",
+    "ProvenanceClass",
+    "ResolvedSolver",
+    "ResultRecord",
+    "RunReport",
+    "SolverIdentity",
+    "SolverResolver",
+    "SolverUnavailableError",
+    "StaleReason",
+    "UndeclaredReadError",
+    "ValidityFlag",
+    "explain",
+    "output_units",
+]
