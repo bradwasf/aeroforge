@@ -126,3 +126,23 @@ measured value. An accuracy claim with no test behind it is flagged.
 * **Minor**: a schema/code mismatch that is rejected loudly; a doc inaccuracy with no numerical
   effect; missing provenance detail.
 * **Note**: an observation, with no action required.
+
+### A.10 Addendum: checks added after reading the sources, before running anything
+
+The verifier read the sources after Part A was committed (commit `e5fc609`) and found three more
+reference values. The checks below were added and committed before any code was run against
+them.
+
+| ID | Check | Reference | Tolerance |
+|---|---|---|---|
+| A10.1 | the 6A "a = 0.8 (modified)" mean line, y_c and dy_c/dx at all 26 stations | [NACA-R903] **Figure 3** (printed p. 8, PDF p. 12), c_li = 1, a primary table of the mean line itself. The PR does not use it; it checks the 64A210 section instead | ½ unit of the printed last digit: 5×10⁻⁶ c (y) and 5×10⁻⁶ (slope), plus 1×10⁻⁸ for quadrature |
+| A10.2 | thin-airfoil integrals of the code's mean lines (Glauert, x = ½(1 − cos θ)): c_li = 2∫₀^π y′ cos θ dθ, α_i = (1/π)∫₀^π y′ dθ, c_m,c/4 = (π/4)(A₂ − A₁) | R824 printed α_i and c_m,c/4: a = 0.4 (3.46°, −0.121), a = 0.5 (3.04°, −0.139), a = 1.0 (0°, −0.250); R903 Fig. 3 (6A: α_i = 1.40°, \|c_m\| = 0.219) | c_li = 1 to 1×10⁻⁶ for the a-series and to 2×10⁻³ for 6A (the 0.97948 factor and the straight part); α_i to 0.005° + 1×10⁻⁶; c_m to 0.0005 + 1×10⁻⁶ (½ unit of the printed digit) |
+| A10.3 | reflexed lines 221–251: R537 states "m was determined to give C_m,c/4 = 0 and, finally, k₁ was calculated to give C_L,I = 0.3" | R537 p. 522 | c_m,c/4 = 0 within 2×10⁻³, and c_l,i = 0.3 within 1×10⁻³. Both allowances cover the rounding of the printed m (±5×10⁻⁵) and k₁ (4–5 significant digits). Also computed for TM-4741's printed k₂/k₁, which is expected to fail |
+| A10.4 | NACA 6A TE: the code's mapped TE vs R903's straight 80–100 % sides | R903 Tables I/III: TE ordinate 0.021 % c, TE radius 0.023 % c | reported only; TM-4741 p. 11 says the computed 6A profile is "not useful past x/c = 0.95" and recommends extrapolating from 0.95 |
+
+TM X-3284 listing lines A3150–A3170 and A3390–A3420 (read on PDF pp. 22–23) **latch** the 6A
+straight line through the flag `IF6XA(L)`. Once a station has switched, `TANTH` is set to −5 at
+every later station, which keeps the straight line to the TE. Expectation for A2.5: the code's
+"to the trailing edge" behaviour reproduces the listing. The ordinate jump also exists in the
+listing, which applies the switch at the first discrete station where the slope is ≤ −0.24521.
+Whether the jump is acceptable is decided by A10.1 against R903 Figure 3.
