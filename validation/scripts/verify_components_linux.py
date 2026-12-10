@@ -10,7 +10,8 @@ Expected container layout (all read-only except /tmp):
   /rel         signed test release + test-trust-root.json (build_solver.py / make_index.py --test)
   /w/wing.avl  the AVL case used by validation/scripts/components_e2e.py
 
-Invocation used for validation/reports/components-verification-linux.json (images removed after):
+Equivalent invocation for validation/reports/components-verification-linux.json (the actual runs
+mounted the worktree at /src and copied python/ and tests/ to /tmp/v; containers are --rm):
   docker run --rm -v "$PWD/.tools/components-build/rel-verify:/rel:ro" -v <case>:/w:ro \
       -v <prepared /tmp/v>:/tmp/v:ro <image> sh -c 'pip install -q --target /tmp/deps \
       cryptography installer && python3 /tmp/v/verify_components_linux.py'
