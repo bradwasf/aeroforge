@@ -46,6 +46,19 @@ pub const SUTHERLAND_S: f64 = 110.4;
 pub const H_GEOMETRIC_MIN: f64 = -5_000.0;
 /// Upper limit of the validity domain, geometric altitude, m (Z7 = 86 km).
 pub const H_GEOMETRIC_MAX: f64 = 86_000.0;
+/// Upper limit of the kinetic temperature accepted by [`us1976_delta_t`], K.
+///
+/// Engineering bound derived from the model's own assumptions, not a value from the standard.
+/// ISA+ΔT keeps the 1976 standard's thermodynamic model: dry air of fixed composition, a perfect
+/// gas with **constant** γ = 1.40 ([US76] Table 2B, §1.3.10) and Sutherland's viscosity law,
+/// which [US76] §1.3.11 itself says "fails for conditions of very high and very low
+/// temperatures". The warmest temperature in the standard's domain is 320.65 K (Z = −5 km);
+/// 500 K leaves ≈ 180 K of margin for hot-day and sensitivity studies, far beyond temperature
+/// deviations found in the atmosphere below 86 km. At higher temperatures vibrational
+/// excitation of N₂ and O₂ raises the specific heats, so a constant γ = 1.40 (and hence
+/// `Cs = (γR*T/M)^½`) is no longer an appropriate model; the bound also keeps `T^{3/2}` in
+/// Sutherland's law finite (verification defect D5: ΔT = 10³⁰⁰ K gave μ = ν = ∞).
+pub const TEMPERATURE_MAX: f64 = 500.0;
 
 /// Layer base geopotential altitudes Hb, m' ([US76] Table 4; H7 = 84.8520 km').
 pub const LAYER_BASE_H: [f64; 8] = [
@@ -245,7 +258,12 @@ pub fn us1976(h_geometric: f64) -> Result<AtmosphereState> {
 /// the same geometric altitude. Derived quantities: `T = T_std + ΔT`,
 /// `ρ = P·M/(R*·T)`, `Cs = (γ R* T / M)^½`, `μ = Sutherland(T)`, `ν = μ/ρ`, `TM = T·M0/M`.
 ///
-/// Domain: as [`us1976`]; additionally `delta_t` must be finite and `T_std + ΔT > 0`.
+/// Domain: as [`us1976`]; additionally `delta_t` must be finite ([`AtmosError::InvalidInput`]
+/// otherwise) and `0 < T_std + ΔT ≤` [`TEMPERATURE_MAX`] = 500 K ([`AtmosError::OutOfDomain`]
+/// otherwise). The lower end is only `T > 0`: every formula stays finite and positive down to
+/// T → 0⁺, but Sutherland's law (see [`sutherland_viscosity`]) is equally unreliable at very
+/// low temperatures, so offsets that take T far below the standard's 186.87 K minimum are the
+/// caller's responsibility.
 pub fn us1976_delta_t(h_geometric: f64, delta_t: f64) -> Result<AtmosphereState> {
     check_domain(h_geometric)?;
     require_finite("delta_t", delta_t)?;
@@ -257,6 +275,12 @@ pub fn us1976_delta_t(h_geometric: f64, delta_t: f64) -> Result<AtmosphereState>
     if temperature <= 0.0 {
         return Err(AtmosError::OutOfDomain(format!(
             "temperature offset {delta_t} K gives non-positive temperature {temperature} K"
+        )));
+    }
+    if temperature > TEMPERATURE_MAX {
+        return Err(AtmosError::OutOfDomain(format!(
+            "temperature offset {delta_t} K gives T = {temperature} K above the ISA+ΔT limit \
+             {TEMPERATURE_MAX} K (constant-γ perfect gas and Sutherland viscosity assumed)"
         )));
     }
     let density = pressure * molecular_weight / (R_STAR * temperature);
@@ -285,6 +309,27 @@ mod tests {
 
     fn rel(a: f64, b: f64) -> f64 {
         ((a - b) / b).abs()
+    }
+
+    #[test]
+    fn delta_t_upper_temperature_limit() {
+        // D5 regression: T = T_std + ΔT ≤ TEMPERATURE_MAX is accepted (boundary inclusive),
+        // above is OutOfDomain; the accepted state is finite. At Z = 0, T_std = T0 = 288.15 K
+        // exactly ([US76] Table 2B), so ΔT = 500 − 288.15 = 211.85 K reaches the limit (up to
+        // one rounding of the sum, hence the 1e-9 K step on either side).
+        let dt_max = TEMPERATURE_MAX - T0;
+        let s = us1976_delta_t(0.0, dt_max - 1e-9).unwrap();
+        assert!(s.dynamic_viscosity.is_finite() && s.kinematic_viscosity.is_finite());
+        for dt in [dt_max + 1e-9, 1e3, 1e300, f64::MAX] {
+            assert!(
+                matches!(us1976_delta_t(0.0, dt), Err(AtmosError::OutOfDomain(_))),
+                "ΔT={dt}"
+            );
+        }
+        // The limit applies to T, so it bites at a different ΔT at another altitude.
+        let t_low = us1976(-5_000.0).unwrap().temperature;
+        assert!(us1976_delta_t(-5_000.0, TEMPERATURE_MAX - t_low - 1e-9).is_ok());
+        assert!(us1976_delta_t(-5_000.0, TEMPERATURE_MAX - t_low + 1e-9).is_err());
     }
 
     #[test]

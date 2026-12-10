@@ -145,8 +145,6 @@ fn delta_t_adversarial() {
 }
 
 #[test]
-#[ignore = "defect D5 (low): us1976_delta_t has no upper bound on ΔT; ΔT = 1e300 K returns Ok with \
-            μ = ν = inf (Sutherland T^1.5 overflows) — see validation/reports/atmosphere-verification.md"]
 fn delta_t_huge_offset_returns_error_or_finite_state() {
     // Conventions: functions that can leave their valid domain return Err, never non-finite Ok.
     match us1976_delta_t(0.0, 1e300) {
