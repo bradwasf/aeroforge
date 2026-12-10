@@ -1,0 +1,117 @@
+/*
+ * AeroForge design tokens. Two themes (light/dark) selected by [data-theme] on <html>;
+ * "system" follows prefers-color-scheme. Everything else references these variables.
+ */
+:root {
+  --font-ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  --fs-xs: 10.5px;
+  --fs-sm: 11.5px;
+  --fs-md: 12.5px;
+  --fs-lg: 14px;
+  --lh: 1.4;
+
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --row-h: 22px;
+  --tab-h: 28px;
+  --bar-h: 34px;
+  --status-h: 22px;
+
+  --dur-fast: 90ms;
+}
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg-0: #f4f5f7; /* app chrome */
+  --bg-1: #ffffff; /* panels */
+  --bg-2: #f0f1f4; /* panel headers, inputs */
+  --bg-3: #e4e6eb; /* hover */
+  --bg-sel: #dbe6fb;
+  --bg-sel-strong: #c4d6f7;
+  --line: #d9dce2;
+  --line-strong: #c3c7cf;
+  --fg-0: #15181d;
+  --fg-1: #3b414b;
+  --fg-2: #6a717d;
+  --fg-3: #9399a3;
+  --accent: #2f62d0;
+  --accent-fg: #ffffff;
+  --focus: #2f62d0;
+
+  --ok: #1d7a46;
+  --warn: #a15c00;
+  --err: #b3261e;
+  --info: #2f62d0;
+  --muted: #6a717d;
+
+  --st-fresh: #1d7a46;
+  --st-stale: #b26b00;
+  --st-running: #2f62d0;
+  --st-blocked: #7a5bb0;
+  --st-failed: #b3261e;
+  --st-unavailable: #8a9099;
+
+  --pv-ai: #a34a9c;
+  --pv-analytical: #2a6f97;
+  --pv-solver: #1d6f5f;
+  --pv-experimental: #8a5a00;
+  --pv-validated: #1d7a46;
+  --pv-approved: #3e5c1a;
+
+  --vp-bg: #eef0f3;
+  --vp-grid: #c9cdd4;
+  --shadow: 0 6px 24px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-0: #111317;
+  --bg-1: #17191e;
+  --bg-2: #1d2026;
+  --bg-3: #262a31;
+  --bg-sel: #22324f;
+  --bg-sel-strong: #2b4170;
+  --line: #2a2e36;
+  --line-strong: #3a3f49;
+  --fg-0: #e7e9ed;
+  --fg-1: #c3c8d0;
+  --fg-2: #8d94a0;
+  --fg-3: #646b77;
+  --accent: #6b9cff;
+  --accent-fg: #0d1117;
+  --focus: #6b9cff;
+
+  --ok: #4fbf7f;
+  --warn: #e0a040;
+  --err: #f07068;
+  --info: #6b9cff;
+  --muted: #8d94a0;
+
+  --st-fresh: #4fbf7f;
+  --st-stale: #e0a040;
+  --st-running: #6b9cff;
+  --st-blocked: #a58bd6;
+  --st-failed: #f07068;
+  --st-unavailable: #737a86;
+
+  --pv-ai: #d68ccf;
+  --pv-analytical: #6fb3d9;
+  --pv-solver: #5cc2ad;
+  --pv-experimental: #d9a64a;
+  --pv-validated: #4fbf7f;
+  --pv-approved: #9bc26a;
+
+  --vp-bg: #15171b;
+  --vp-grid: #2c3038;
+  --shadow: 0 8px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+}

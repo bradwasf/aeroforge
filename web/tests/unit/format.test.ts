@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { formatNumber, formatPercent, formatQuantity, prettyUnit, relDelta } from '../../src/lib/format';
+
+describe('formatNumber', () => {
+  it('uses 6 significant digits and trims zeros', () => {
+    expect(formatNumber(10.9728)).toBe('10.9728');
+    expect(formatNumber(1.5)).toBe('1.5');
+    expect(formatNumber(123456.7)).toBe('123457');
+    expect(formatNumber(0.001)).toBe('0.001');
+  });
+  it('uses scientific notation outside [1e-3, 1e6)', () => {
+    expect(formatNumber(1234567)).toBe('1.23457e+06');
+    expect(formatNumber(0.00012345)).toBe('1.2345e−04');
+  });
+  it('uses a true minus sign and never prints -0', () => {
+    expect(formatNumber(-2.5)).toBe('−2.5');
+    expect(formatNumber(-0)).toBe('0');
+  });
+  it('never hides non-finite values', () => {
+    expect(formatNumber(NaN)).toBe('NaN');
+    expect(formatNumber(Infinity)).toBe('∞');
+  });
+});
+
+describe('formatQuantity', () => {
+  it('shows display unit and SI', () => {
+    const q = formatQuantity(36 * 0.3048, 'm', 'ft');
+    expect(q).toEqual({ text: '36', unit: 'ft', si: { text: '10.9728', unit: 'm' } });
+  });
+  it('omits SI echo when display is SI', () => {
+    expect(formatQuantity(2, 'm^2').si).toBeUndefined();
+    expect(formatQuantity(2, 'm^2').unit).toBe('m²');
+  });
+  it('falls back to SI for unknown display units', () => {
+    expect(formatQuantity(2, 'm', 'cubits').unit).toBe('m');
+  });
+});
+
+describe('misc', () => {
+  it('pretty units', () => {
+    expect(prettyUnit('kg*m^2')).toBe('kg·m²');
+    expect(prettyUnit('m/s^2')).toBe('m/s²');
+    expect(prettyUnit('1')).toBe('');
+  });
+  it('relative deltas', () => {
+    expect(relDelta(2, 3)).toBe(0.5);
+    expect(relDelta(0, 3)).toBeNull();
+    expect(formatPercent(-0.125)).toBe('−12.50 %');
+    expect(formatPercent(null)).toBe('—');
+  });
+});
