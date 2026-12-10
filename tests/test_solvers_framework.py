@@ -112,7 +112,7 @@ def test_registry_lists_builtin_manifests_without_importing_solvers():
     """)
     out = subprocess.run([PY, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip().split(",") == [
-        "asb.aerobuildup", "asb.liftingline", "asb.vlm", "neuralfoil"]
+        "asb.aerobuildup", "asb.liftingline", "asb.vlm", "avl", "neuralfoil", "xfoil"]
 
 
 def test_manifests_declare_all_section4_fields():

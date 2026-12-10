@@ -1,7 +1,9 @@
-"""Aerodynamic solver adapters (AeroSandbox, NeuralFoil).
+"""Aerodynamic solver adapters (AeroSandbox, NeuralFoil, AVL, XFOIL).
 
 Importing this package does not import AeroSandbox; the solver packages are imported when an
-adapter is detected or run. Install with ``uv sync --extra aero``.
+adapter is detected or run. Install with ``uv sync --extra aero``. AVL and XFOIL are external
+executables built into ``<repo>/.tools/bin`` by ``scripts/build_avl.sh`` and
+``scripts/build_xfoil.sh``.
 """
 
 from __future__ import annotations
@@ -19,7 +21,10 @@ def register_builtin(reg: Registry) -> None:
         AsbLiftingLineAdapter,
         AsbVlmAdapter,
     )
+    from aeroforge.solvers.aero.avl import AvlAdapter
     from aeroforge.solvers.aero.neuralfoil import NeuralFoilAdapter
+    from aeroforge.solvers.aero.xfoil import XfoilAdapter
 
-    for cls in (NeuralFoilAdapter, AsbVlmAdapter, AsbAeroBuildupAdapter, AsbLiftingLineAdapter):
+    for cls in (NeuralFoilAdapter, AsbVlmAdapter, AsbAeroBuildupAdapter, AsbLiftingLineAdapter,
+                AvlAdapter, XfoilAdapter):
         reg.register(cls.manifest, cls)

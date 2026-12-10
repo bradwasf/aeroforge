@@ -1,0 +1,1057 @@
+"""AVL 3.52 (Athena Vortex Lattice, M. Drela & H. Youngren) subprocess adapter.
+
+AVL is run as a separate program (GPL-2.0-or-later, built project-locally by
+``scripts/build_avl.sh``; never linked, never redistributed). Everything below about AVL's
+input format, axes and outputs was read from the 3.52 sources and ``avl_doc`` shipped in the
+official tarball (``aoutput.f`` DERMATS/DERMATB, ``aoutmrf.f``, ``aero.f``, ``amake.f``,
+``aoper.f`` OPTGET); see docs/modules/avl-xfoil.md.
+
+Pipeline: canonical model → :class:`AvlGeometry` (``.avl`` text, plus ``AFILE`` coordinate
+files) → command script on stdin → machine-readable (``MRF``) output files → AeroForge
+coefficients and derivatives in SI/radians.
+
+Conventions (docs/conventions.md):
+
+* **Geometry**: AVL geometry axes are x aft, y right, z up = AeroForge structural frame; LE
+  points, chords and the moment reference pass through unchanged. Section twist → ``Ainc``
+  [deg] (AVL tilts the camber-line normals; the lattice stays on the untwisted chord plane).
+* **Outputs**: AVL's default "standard" orientation (X fwd, Y right, Z down) is used, so the
+  body-axis totals ``CXtot, CYtot, CZtot, Cltot, Cmtot, Cntot`` are AeroForge body (FRD)
+  coefficients about ``Xref, Yref, Zref`` (= ``moment_ref_struct``). ``CL``/``CD`` are
+  recomputed from body forces exactly as the AeroSandbox adapters do
+  (``CL = CX sin α − CZ cos α``, ``CD = −CX cos α − CZ sin α``) and checked against AVL's own
+  ``CLtot``/``CDtot``.
+* **Rates**: the OPER option ``O → R`` is toggled so that the run-case rates are body-axis
+  ``p̂ = pb/2V, q̂ = qc̄/2V, r̂ = rb/2V`` (AVL's default is stability axes).
+* **Derivatives** come from AVL's analytic body-axis matrix (``SB``): derivatives with respect
+  to the body velocity components ``u, v, w`` (per unit ``/V``), the body rates (per unit
+  non-dimensional rate) and the control variables (per degree). α and β derivatives follow
+  from ``(u, v, w)/V = (cos α cos β, sin β, sin α cos β)`` (AVL ``VINFAB``: the freestream is
+  ``(cos α cos β, −sin β, sin α cos β)`` in geometry axes, so AVL's β equals AeroForge's).
+* **Controls**: AVL rotates a control surface by the right-hand rule about its hinge vector
+  (``avl_doc``: "+ deflection is + rotation about hinge vector by righthand rule"). With the
+  default hinge vector (along the hinge line from the inboard to the outboard section) the
+  trailing edge moves along ``ĥ × x̂``. For each canonical surface the adapter computes that
+  direction and sets AVL's ``gain = ±1`` so that the AVL control variable equals the AeroForge
+  deflection in degrees (elevator/flap TE down, right aileron TE down, rudder TE left). For a
+  fin defined root→tip along +z, ``ẑ × x̂ = +ŷ`` (TE right), so the rudder gain is **−1**.
+  ``SgnDup`` is +1 for symmetric and −1 for antisymmetric surfaces (``amake.f``: the duplicate
+  gets ``−gain·SgnDup`` about the mirrored hinge vector). AVL hinge moments are the
+  generalised forces of the control variable (``aero.f``: Σ moment about the hinge vector ×
+  gain), so with these gains they are positive in the AeroForge-positive deflection direction.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import os
+import re
+import tempfile
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from aeroforge.solvers.aero._asb import (
+    CONTROL_ROLES,
+    FlightCondition,
+    Reference,
+    body_to_stability,
+    body_to_wind,
+)
+from aeroforge.solvers.base import (
+    AnalysisOutput,
+    Availability,
+    CostClass,
+    CostModel,
+    CostTerm,
+    DomainBound,
+    Fidelity,
+    Manifest,
+    Quantity,
+    RawOutput,
+    ResourceEstimate,
+    SolverCancelledError,
+    SolverError,
+    SolverInputError,
+    SolverTimeoutError,
+    ValidationStatus,
+    check_domain,
+)
+from aeroforge.solvers.execution import (
+    ExecutionContext,
+    RunLimits,
+    find_executable,
+    run_subprocess,
+)
+
+DEG = math.pi / 180.0
+EXECUTABLE = "avl"
+
+#: AeroForge coefficient names derived from AVL (all dimensionless).
+COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
+DERIV_VARS = (("alpha", "1/rad"), ("beta", "1/rad"), ("p", "1"), ("q", "1"), ("r", "1"))
+
+#: Default lattice. Nchord=12 cosine, 24 spanwise strips per surface half with cosine spacing
+#: (Sspace=1). Chosen from the convergence study in validation/reports/cross-validation-aero.md
+#: (CL_alpha changes < 0.2 % from this lattice to the finest one tested).
+DEFAULT_OPTIONS: dict[str, Any] = {
+    "nchord": 12,
+    "cspace": 1.0,
+    "nspan": 24,
+    "sspace": 1.0,
+    "nspan_by_surface": {},
+}
+
+
+# ---------------------------------------------------------------------------------------------
+# geometry model
+# ---------------------------------------------------------------------------------------------
+@dataclass
+class AvlControl:
+    """One ``CONTROL`` line: name, gain [deg/var], x/c hinge, hinge vector, SgnDup."""
+
+    name: str
+    gain: float
+    xhinge: float
+    hvec: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    sgn_dup: float = 1.0
+
+
+@dataclass
+class AvlSection:
+    le: tuple[float, float, float]
+    chord: float
+    ainc_deg: float
+    airfoil: tuple[str, str]  # ("naca", "2412") or ("afile", "<file name>")
+    controls: list[AvlControl] = field(default_factory=list)
+
+
+@dataclass
+class AvlSurface:
+    name: str
+    sections: list[AvlSection]
+    duplicate: bool  # YDUPLICATE 0.0
+    nchord: int
+    cspace: float
+    nspan: int
+    sspace: float
+    component: int
+
+
+@dataclass
+class AvlGeometry:
+    """Neutral representation of an ``.avl`` file plus airfoil coordinate files."""
+
+    title: str
+    mach: float
+    reference: Reference
+    surfaces: list[AvlSurface]
+    airfoil_files: dict[str, np.ndarray] = field(default_factory=dict)
+    #: AVL control-variable names in declaration order (AVL's D1, D2, …).
+    control_names: list[str] = field(default_factory=list)
+    #: AVL control-variable name → canonical role (kind).
+    control_roles: dict[str, str] = field(default_factory=dict)
+    #: AVL control-variable name → AVL gain sign (+1/−1) used on its sections.
+    control_gain_sign: dict[str, float] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def n_vortex(self) -> int:
+        """Horseshoe-vortex count AVL will build (both halves of duplicated surfaces)."""
+        return sum(s.nchord * s.nspan * (2 if s.duplicate else 1) for s in self.surfaces)
+
+    def to_avl_text(self) -> str:
+        """AVL input file text (format per ``avl_doc``; free-format numbers)."""
+        r = self.reference
+        xr, yr, zr = r.moment_ref_struct
+        lines = [
+            self.title[:60] or "aeroforge",
+            f"{self.mach:.8g}                 | Mach",
+            "0 0 0.0                 | iYsym iZsym Zsym",
+            f"{r.S:.12g} {r.cbar:.12g} {r.b:.12g}  | Sref Cref Bref",
+            f"{xr:.12g} {yr:.12g} {zr:.12g}  | Xref Yref Zref",
+        ]
+        for s in self.surfaces:
+            lines += ["#", "SURFACE", s.name,
+                      f"{s.nchord} {s.cspace:.6g} {s.nspan} {s.sspace:.6g}",
+                      "COMPONENT", str(s.component)]
+            if s.duplicate:
+                lines += ["YDUPLICATE", "0.0"]
+            for sec in s.sections:
+                x, y, z = sec.le
+                lines += ["SECTION",
+                          f"{x:.12g} {y:.12g} {z:.12g} {sec.chord:.12g} {sec.ainc_deg:.12g}"]
+                kind, val = sec.airfoil
+                lines += (["NACA", val] if kind == "naca" else ["AFILE", val])
+                for c in sec.controls:
+                    hx, hy, hz = c.hvec
+                    lines += ["CONTROL",
+                              f"{c.name} {c.gain:.6g} {c.xhinge:.12g} {hx:.6g} {hy:.6g} {hz:.6g}"
+                              f" {c.sgn_dup:.6g}"]
+        return "\n".join(lines) + "\n"
+
+    def write(self, workdir: Path, name: str = "model.avl") -> Path:
+        for fname, xy in self.airfoil_files.items():
+            with open(workdir / fname, "w") as f:
+                f.write(fname + "\n")
+                for x, y in xy:
+                    f.write(f"{x:.10f} {y:.10f}\n")
+        p = workdir / name
+        p.write_text(self.to_avl_text())
+        return p
+
+
+def _safe_name(s: str) -> str:
+    """AVL names are single tokens (control names are read with free-format input)."""
+    out = re.sub(r"[^A-Za-z0-9_]", "_", s)
+    if not out:
+        raise SolverInputError(f"empty AVL name from {s!r}")
+    return out[:16]
+
+
+def _arc_eta(les: np.ndarray) -> np.ndarray:
+    seg = np.hypot(np.diff(les[:, 1]), np.diff(les[:, 2]))
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    return s / s[-1]
+
+
+def _te_motion(h: np.ndarray) -> np.ndarray:
+    """Trailing-edge direction for a positive right-hand rotation about unit hinge vector ``h``
+    of a chord pointing along +x (aft): ``h × x̂``."""
+    return np.cross(h, np.array([1.0, 0.0, 0.0]))
+
+
+def _required_te(kind: str, y_side: float) -> np.ndarray:
+    if kind in ("elevator", "flap"):
+        return np.array([0.0, 0.0, -1.0])
+    if kind == "aileron":
+        return np.array([0.0, 0.0, -1.0]) if y_side >= 0 else np.array([0.0, 0.0, 1.0])
+    if kind == "rudder":
+        return np.array([0.0, -1.0, 0.0])
+    raise SolverInputError(f"no AeroForge sign convention for control kind {kind!r}")
+
+
+def aircraft_to_avl(
+    aircraft: Any,
+    moment_ref_struct: Sequence[float] | None = None,
+    options: Mapping[str, Any] | None = None,
+    *,
+    mach: float = 0.0,
+    xfoil_naca5: Any = None,
+) -> AvlGeometry:
+    """Translate a canonical :class:`aeroforge.model.Aircraft` to :class:`AvlGeometry`.
+
+    Parameters
+    ----------
+    aircraft : aeroforge.model.Aircraft
+    moment_ref_struct : 3 floats, optional
+        Moment reference [m], structural frame. Default: ``geometry.reference`` or the
+        main-wing MAC quarter chord (warning).
+    options : mapping, optional
+        Lattice: ``nchord``, ``cspace``, ``nspan`` (strips per surface half), ``sspace``,
+        ``nspan_by_surface`` ({wing id: nspan}).
+    mach : float
+        Mach written to the file header (run cases set it again).
+    xfoil_naca5 : callable, optional
+        ``f(designation) -> (N, 2) coordinates``; used for NACA 5-digit sections, which AVL's
+        ``NACA`` keyword does not support (4-digit only, ``avl_doc``).
+
+    Raises
+    ------
+    SolverInputError
+        No wings, no reference, NACA 5-digit without a coordinate generator, or a control
+        surface whose sign cannot be inferred.
+    """
+    from aeroforge.model import derived
+
+    opts = {**DEFAULT_OPTIONS, **dict(options or {})}
+    geo = aircraft.geometry
+    warnings: list[str] = []
+    if not geo.wings:
+        raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
+    mains = [w for w in geo.wings.values() if w.role == "main_wing"]
+    if geo.reference is not None:
+        S, b, c = geo.reference.area, geo.reference.span, geo.reference.chord
+        mref_default = tuple(geo.reference.moment_reference)
+    elif mains:
+        mw = mains[0]
+        S, b, c = derived.planform_area(mw), derived.span(mw), derived.mean_aerodynamic_chord(mw)
+        le = derived.mac_leading_edge(mw)
+        mref_default = (le[0] + 0.25 * c, 0.0, le[2])
+        if moment_ref_struct is None:
+            warnings.append("moment reference defaulted to the main-wing MAC quarter chord "
+                            f"{tuple(round(v, 6) for v in mref_default)} m (structural)")
+    else:
+        raise SolverInputError("need geometry.reference or a wing with role 'main_wing'")
+    mref = tuple(float(v) for v in (moment_ref_struct if moment_ref_struct is not None
+                                    else mref_default))
+    ref = Reference(S=float(S), b=float(b), cbar=float(c), moment_ref_struct=mref)  # type: ignore[arg-type]
+
+    afiles: dict[str, np.ndarray] = {}
+
+    def airfoil_of(key: str) -> tuple[str, str]:
+        af = aircraft.airfoils.get(key)
+        if af is None:  # pragma: no cover - model validates cross references
+            raise SolverInputError(f"airfoil {key!r} not defined")
+        if af.naca is not None and len(af.naca) == 4:
+            return ("naca", af.naca)
+        fname = f"af_{_safe_name(key)}.dat"
+        if fname not in afiles:
+            if af.naca is not None:
+                if xfoil_naca5 is None:
+                    raise SolverInputError(
+                        f"airfoil {key!r} is NACA {af.naca}: AVL's NACA keyword is 4-digit only; "
+                        "give coordinates or make the XFOIL binary available (used to generate "
+                        "the 5-digit ordinates)")
+                afiles[fname] = np.asarray(xfoil_naca5(af.naca), dtype=float)
+            else:
+                afiles[fname] = np.asarray(af.coordinates, dtype=float)
+        return ("afile", fname)
+
+    surfaces: list[AvlSurface] = []
+    control_names: list[str] = []
+    control_roles: dict[str, str] = {}
+    gain_sign: dict[str, float] = {}
+    by_surface = dict(opts.get("nspan_by_surface") or {})
+    for comp, (wid, wing) in enumerate(geo.wings.items(), start=1):
+        secs = list(wing.sections)
+        les = np.array([s.leading_edge for s in secs], dtype=float)
+        eta = _arc_eta(les)
+        cuts = set(np.round(eta, 15).tolist())
+        for cs in wing.control_surfaces.values():
+            cuts.update([float(cs.eta_start), float(cs.eta_end)])
+        cuts_sorted = sorted(cuts)
+        out_secs: list[AvlSection] = []
+        for e in cuts_sorted:
+            j = int(np.searchsorted(eta, e, side="right") - 1)
+            j = min(max(j, 0), len(secs) - 2)
+            e0, e1 = eta[j], eta[j + 1]
+            t = 0.0 if e1 == e0 else min(max((e - e0) / (e1 - e0), 0.0), 1.0)
+            a, bb = secs[j], secs[j + 1]
+            le = (1 - t) * np.asarray(a.leading_edge) + t * np.asarray(bb.leading_edge)
+            chord = (1 - t) * a.chord + t * bb.chord
+            twist = (1 - t) * a.twist + t * bb.twist
+            if t in (0.0, 1.0) or a.airfoil == bb.airfoil:
+                af = airfoil_of(a.airfoil if t < 1.0 else bb.airfoil)
+            else:
+                near = a.airfoil if t <= 0.5 else bb.airfoil
+                af = airfoil_of(near)
+                warnings.append(f"{wid}: section inserted at eta={e:.4f} between different "
+                                f"airfoils uses {near!r} (AVL interpolates camber linearly "
+                                "between defining sections; blending not implemented)")
+            out_secs.append(AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
+                                       ainc_deg=math.degrees(twist), airfoil=af))
+        # controls: declared on every section whose eta lies in [eta_start, eta_end]
+        y_side = float(np.mean(les[:, 1]))
+        for cid, cs in wing.control_surfaces.items():
+            if cs.kind not in CONTROL_ROLES:
+                warnings.append(f"{wid}.{cid}: control kind {cs.kind!r} has no aero-table role "
+                                "(contract roles: elevator, aileron, rudder, flap); not declared")
+                continue
+            if cs.kind == "aileron" and not (wing.symmetric and cs.mirror == "antisymmetric"):
+                raise SolverInputError(f"aileron {cid!r} must be antisymmetric on a mirrored wing")
+            if cs.kind in ("elevator", "flap") and cs.mirror != "symmetric":
+                raise SolverInputError(f"{cs.kind} {cid!r} must be symmetric")
+            idx = [i for i, e in enumerate(cuts_sorted)
+                   if cs.eta_start - 1e-12 <= e <= cs.eta_end + 1e-12]
+            if len(idx) < 2:  # pragma: no cover - cuts include both ends by construction
+                raise SolverInputError(f"{wid}.{cid}: control spans fewer than two sections")
+            xh = 1.0 - float(cs.chord_fraction)
+            signs = []
+            for i0, i1 in itertools.pairwise(idx):
+                p0 = np.asarray(out_secs[i0].le) + np.array([xh * out_secs[i0].chord, 0, 0])
+                p1 = np.asarray(out_secs[i1].le) + np.array([xh * out_secs[i1].chord, 0, 0])
+                h = p1 - p0
+                h = h / np.linalg.norm(h)
+                proj = float(_te_motion(h) @ _required_te(cs.kind, y_side))
+                if abs(proj) < 0.5:
+                    raise SolverInputError(
+                        f"cannot infer AVL sign of {cs.kind} {cid!r}: TE motion "
+                        f"{_te_motion(h).round(3)} not aligned with the AeroForge direction")
+                signs.append(math.copysign(1.0, proj))
+            if len(set(signs)) != 1:
+                raise SolverInputError(f"{wid}.{cid}: hinge line changes orientation along span")
+            name = _safe_name(cid)
+            if name in control_roles:
+                raise SolverInputError(f"duplicate AVL control name {name!r}")
+            control_names.append(name)
+            control_roles[name] = cs.kind
+            gain_sign[name] = signs[0]
+            sgn_dup = -1.0 if cs.mirror == "antisymmetric" else 1.0
+            for i in idx:
+                out_secs[i].controls.append(AvlControl(name=name, gain=signs[0], xhinge=xh,
+                                                       sgn_dup=sgn_dup))
+        if not wing.symmetric:
+            for cid, cs in wing.control_surfaces.items():
+                if cs.mirror == "antisymmetric" and cs.kind != "aileron":
+                    warnings.append(f"{wid}.{cid}: antisymmetric mirror ignored on a "
+                                    "non-mirrored surface")
+        surfaces.append(AvlSurface(
+            name=_safe_name(wid), sections=out_secs, duplicate=bool(wing.symmetric),
+            nchord=int(opts["nchord"]), cspace=float(opts["cspace"]),
+            nspan=int(by_surface.get(wid, opts["nspan"])), sspace=float(opts["sspace"]),
+            component=comp))
+    if geo.bodies:
+        warnings.append(f"bodies {sorted(geo.bodies)} not modelled (lifting surfaces only)")
+    if geo.rotors:
+        warnings.append(f"rotors {sorted(geo.rotors)} ignored (no slipstream/rotor model)")
+    return AvlGeometry(title=aircraft.meta.name, mach=float(mach), reference=ref,
+                       surfaces=surfaces, airfoil_files=afiles, control_names=control_names,
+                       control_roles=control_roles, control_gain_sign=gain_sign,
+                       warnings=warnings)
+
+
+def mass_file_text(aircraft: Any) -> str:
+    """AVL ``.mass`` file from the canonical mass items (SI: Lunit = m, Munit = kg, Tunit = s).
+
+    Each item is one line ``mass x y z Ixx Iyy Izz Ixy Ixz Iyz`` with the item's own inertia
+    about its CG (structural axes, as AVL's geometry axes). AVL adds the parallel-axis terms
+    (``avl_doc``, mass file section). Column order Ixx Iyy Izz Ixy Ixz Iyz with
+    ``Ixy = ∫ x y dm`` (the same definition as the canonical model) is the one ``src/amass.f``
+    reads (RINP(8) = Ixy, RINP(9) = Ixz); one paragraph of avl_doc 3.50 lists Ixz before Ixy,
+    which the code does not follow. Used for AVL's eigenmode/trim menus only: the adapter's
+    force runs do not load it, because AVL then moves the moment reference to the CG.
+    """
+    items = aircraft.mass.items if aircraft.mass is not None else {}
+    if not items:
+        raise SolverInputError("aircraft has no mass items")
+    lines = ["# AeroForge-generated AVL mass file (SI)", "Lunit = 1.0 m", "Munit = 1.0 kg",
+             "Tunit = 1.0 s", "g = 9.80665", "rho = 1.225",
+             "#  mass   x   y   z   Ixx   Iyy   Izz   Ixy   Ixz   Iyz"]
+    for iid, it in items.items():
+        inn = it.inertia
+        ii = ((inn.ixx, inn.iyy, inn.izz, inn.ixy, inn.ixz, inn.iyz) if inn is not None
+              else (0.0,) * 6)
+        vals = (it.mass, *it.cg, *ii)
+        lines.append(" ".join(f"{v:.12g}" for v in vals) + f"   ! {iid}")
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------------------------
+# MRF parsing
+# ---------------------------------------------------------------------------------------------
+_NUM = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eEdD][-+]?\d+)?$")
+
+
+def _is_num(tok: str) -> bool:
+    return bool(_NUM.match(tok))
+
+
+def _f(tok: str) -> float:
+    return float(tok.replace("D", "E").replace("d", "e"))
+
+
+def parse_mrf_values(text: str) -> dict[str, Any]:
+    """Generic parser for AVL MRF files: ``numbers… | [description :] name1, name2, …``.
+
+    Returns ``{name: float}``; a name ending in ``*`` maps to the list of values (one per
+    control or design variable). Later duplicates overwrite earlier ones (MRF files repeat the
+    total-force block at the top of derivative files; the values are identical).
+    """
+    out: dict[str, Any] = {}
+    for line in text.splitlines():
+        if "|" not in line:
+            continue
+        left, right = line.split("|", 1)
+        toks = left.split()
+        if not toks or not all(_is_num(t) for t in toks):
+            continue
+        label = right.split(":")[-1] if ":" in right else right
+        names = [n.strip() for n in label.split(",") if n.strip()]
+        vals = [_f(t) for t in toks]
+        if len(names) == 1 and names[0].endswith("*"):
+            out[names[0]] = vals
+        elif len(names) == len(vals):
+            out.update(zip(names, vals, strict=True))
+        elif len(vals) == 1:
+            out[label.strip()] = vals[0]
+    return out
+
+
+def parse_mrf_controls(text: str) -> list[tuple[str, float]]:
+    """``CONTROL`` block of an MRF total-force file: ``[(name, value_deg), …]``."""
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.strip() == "CONTROL":
+            n = int(lines[i + 1].split()[0])
+            res = []
+            for k in range(n):
+                t = lines[i + 2 + k].split()
+                res.append((t[1], _f(t[0])))
+            return res
+    return []
+
+
+def parse_mrf_hinge(text: str) -> dict[str, float]:
+    """``HM`` file: control name → Chinge (referred to Sref·Cref)."""
+    out: dict[str, float] = {}
+    for line in text.splitlines():
+        if "Hinge Moments" in line and "|" in line:
+            t = line.split("|", 1)[0].split()
+            out[t[1]] = _f(t[0])
+    return out
+
+
+STRIP_COLUMNS = ("j", "Xle", "Yle", "Zle", "Chord", "Area", "c_cl", "ai", "cl_perp", "cl", "cd",
+                 "cdv", "cm_c/4", "cm_LE", "C.P.x/c")
+
+
+def parse_mrf_strips(text: str) -> dict[str, np.ndarray]:
+    """``FS`` file: strip table (all surfaces in order) plus the surface index of each strip."""
+    rows: list[list[float]] = []
+    surf: list[int] = []
+    names: list[str] = []
+    lines = text.splitlines()
+    i = 0
+    cur = -1
+    while i < len(lines):
+        s = lines[i].strip()
+        if s == "SURFACE":
+            cur += 1
+            names.append(lines[i + 1].strip())
+            i += 2
+            continue
+        toks = s.split()
+        if cur >= 0 and len(toks) == len(STRIP_COLUMNS) and all(_is_num(t) for t in toks):
+            rows.append([_f(t) for t in toks])
+            surf.append(cur)
+        i += 1
+    if not rows:
+        raise SolverError("AVL strip-force file has no strip rows")
+    a = np.asarray(rows)
+    out = {c: a[:, k] for k, c in enumerate(STRIP_COLUMNS)}
+    out["surface_index"] = np.asarray(surf)
+    out["surface_names"] = np.asarray(names)  # type: ignore[assignment]
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# adapter
+# ---------------------------------------------------------------------------------------------
+@dataclass
+class AvlCase:
+    """Translated AVL input (see :meth:`AvlAdapter.translate`)."""
+
+    geometry: AvlGeometry
+    conditions: list[FlightCondition]
+    mach: np.ndarray
+    q_dyn: np.ndarray
+    controls: dict[str, float]  # AVL control name → AeroForge δ [rad]
+    control_keys: dict[str, list[str]]  # role or surface id → AVL control names
+    derivatives: bool
+    derivative_vars: tuple[str, ...]
+    strips: bool
+    hinge_moments: bool
+    options: dict[str, Any]
+    executable: Path
+    version: str | None
+    warnings: list[str] = field(default_factory=list)
+
+
+_DETECT_CACHE: dict[tuple[str, float], Availability] = {}
+
+
+def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0) -> Availability:
+    exe = find_executable(name)
+    if exe is None:
+        return Availability(False, reason=(
+            f"{name} executable not found in <repo>/.tools/bin or PATH; build it with "
+            f"scripts/build_{name}.sh"))
+    key = (str(exe), exe.stat().st_mtime)
+    if key in _DETECT_CACHE:
+        return _DETECT_CACHE[key]
+    with tempfile.TemporaryDirectory(prefix=f"aeroforge-detect-{name}-") as td:
+        res = run_subprocess([exe], cwd=td, stdin_text="quit\n",
+                             limits=RunLimits(timeout_s=timeout_s))
+    m = re.search(pattern, res.stdout)
+    if res.timed_out or m is None:
+        av = Availability(False, location=str(exe),
+                          reason=f"{exe} did not print a version banner "
+                                 f"(rc={res.returncode}, timed_out={res.timed_out})")
+    else:
+        av = Availability(True, version=m.group(1), location=str(exe))
+    _DETECT_CACHE[key] = av
+    return av
+
+
+def _atmos(altitude: float, delta_isa: float) -> tuple[float, float] | None:
+    """(speed of sound [m/s], density [kg/m³]) via the AeroSandbox ISA, or None if absent."""
+    try:
+        from aeroforge.solvers.aero._asb import atmosphere
+
+        at = atmosphere(altitude, delta_isa)
+        return float(at.speed_of_sound()), float(at.density())
+    except ImportError:
+        return None
+
+
+_DOMAIN = (
+    DomainBound("alpha", -10 * DEG, 10 * DEG, "rad",
+                "AeroForge policy for a linear inviscid method without stall modelling"),
+    DomainBound("beta", -10 * DEG, 10 * DEG, "rad", "AeroForge policy for a linear method"),
+    DomainBound("mach", 0.0, 0.6, "1",
+                "avl_doc 3.52: Prandtl-Glauert 'expected valid' up to M≈0.6 for unswept "
+                "surfaces (use M cos Λ for swept); not yet verified by AeroForge"),
+)
+
+
+#: Static array limits of the AVL 3.52 build (``src/ADIMEN.INC``): vortices, strips,
+#: surfaces, control variables. Exceeding them makes AVL stop with an error, so they are
+#: checked before running.
+AVL_LIMITS = {"NVMAX": 5000, "NSMAX": 500, "NFMAX": 100, "NDMAX": 30}
+
+
+def _check_array_limits(geom: AvlGeometry) -> None:
+    n_strip = sum(s.nspan * (2 if s.duplicate else 1) for s in geom.surfaces)
+    n_surf = sum(2 if s.duplicate else 1 for s in geom.surfaces)
+    for label, n, lim in (("vortices", geom.n_vortex, AVL_LIMITS["NVMAX"]),
+                          ("strips", n_strip, AVL_LIMITS["NSMAX"]),
+                          ("surfaces", n_surf, AVL_LIMITS["NFMAX"]),
+                          ("control variables", len(geom.control_names), AVL_LIMITS["NDMAX"])):
+        if n > lim:
+            raise SolverInputError(f"AVL lattice has {n} {label}; this AVL build allows {lim} "
+                                   "(src/ADIMEN.INC). Reduce nchord/nspan.")
+
+
+#: Machine on which the AVL and XFOIL cost models were measured (benchmarks/avl_xfoil.py).
+BENCHMARK_MACHINE = (
+    "Apple M5 Pro (18 cores, 48 GiB), macOS 27.2.1 arm64, GNU Fortran 16.2 upstream Makefile flags (-O), 2026-12-10; serial runs, min of 3; host LOADED by parallel builds (load average 14-30), so times are not for system requirements")
+
+#: Fitted to benchmarks/results/avl_xfoil-darwin-arm64.json (relative-error NNLS; max fit
+#: error 22 % CPU, 24 % memory, 12 % disk). N = vortex count (both halves), M = number of
+#: distinct Mach numbers (AVL refactors the AIC per Mach), K = flight conditions; runs with
+#: derivatives, strip and hinge output (the adapter defaults).
+COST_MODEL = CostModel(
+    size_variables=(("n_vortex", "horseshoe vortices N"),
+                    ("n_mach", "distinct Mach numbers M"),
+                    ("n_conditions", "flight conditions K")),
+    cpu_terms=(CostTerm(4.71e-3), CostTerm(3.52e-8, (("n_mach", 1), ("n_vortex", 2))),
+               CostTerm(8.74e-11, (("n_mach", 1), ("n_vortex", 3))),
+               CostTerm(1.63e-7, (("n_conditions", 1), ("n_vortex", 2)))),
+    memory_terms=(CostTerm(1.72e7), CostTerm(87.0, (("n_vortex", 2),))),
+    disk_terms=(CostTerm(1.78e4, (("n_conditions", 1),)),
+                CostTerm(18.7, (("n_conditions", 1), ("n_vortex", 1)))),
+    measured_on=BENCHMARK_MACHINE,
+    benchmark="benchmarks/avl_xfoil.py (rectangular wing, N 96-2880, K 1 and 10, M 1)",
+)
+
+
+class AvlAdapter:
+    """AVL 3.52 vortex-lattice adapter (subprocess, project-local binary)."""
+
+    manifest = Manifest(
+        id="avl",
+        name="AVL 3.52 vortex-lattice method (Drela & Youngren)",
+        licence="GPL-2.0-or-later (AVL source headers); separate program, not linked",
+        analysis_types=("aero_coefficients", "aero_derivatives", "span_loading",
+                        "hinge_moments", "aero_database"),
+        inputs=(
+            Quantity("aircraft", "-", "aeroforge.model.Aircraft (lifting surfaces, controls)"),
+            Quantity("moment_ref_struct", "m", "moment reference point, structural frame"),
+            Quantity("velocity", "m/s", "true airspeed (sets Mach and dynamic pressure)"),
+            Quantity("altitude", "m", "geometric altitude"),
+            Quantity("alpha, beta", "rad", "aerodynamic angles"),
+            Quantity("p, q, r", "rad/s", "body rates about the moment reference"),
+            Quantity("controls", "rad", "AeroForge deflections by role or surface id"),
+        ),
+        outputs=(
+            Quantity("CL, CD", "1", "stability-axis lift/drag (CD inviscid near-field)"),
+            Quantity("CY, Cl, Cm, Cn", "1", "body-axis side force and moments about ref"),
+            Quantity("CD_wind, CY_wind", "1", "wind-axis drag and side force"),
+            Quantity("CL_trefftz, CDi_trefftz, span_efficiency", "1",
+                     "Trefftz-plane lift, induced drag and span efficiency"),
+            Quantity("<C>_<v>", "1/rad or 1", "analytic derivatives, v ∈ alpha, beta [1/rad], "
+                     "p, q, r [per unit p̂, q̂, r̂, body axes]"),
+            Quantity("<C>_delta_<key>", "1/rad", "control derivatives per AeroForge role or "
+                     "surface id"),
+            Quantity("x_np_struct", "m", "neutral point x = x_ref − Cm_alpha c̄/CN_alpha"),
+            Quantity("x_np_avl_struct", "m", "AVL's own Xnp (from CLa, Cma)"),
+            Quantity("hinge_coeff_<surface>", "1", "hinge moment / (q Sref Cref), positive "
+                     "in the AeroForge positive-deflection direction"),
+            Quantity("hinge_moment_<surface>", "N*m", "dimensional hinge moment"),
+            Quantity("strip_*", "m, m^2 or 1", "strip y, z, chord, area, width, cl, "
+                     "c·cn/c̄ (AVL c_cl, normal to the strip), cd, cm_c/4"),
+        ),
+        conventions=(
+            "geometry axes = structural (x aft, y right, z up); AVL 'standard' output axes "
+            "(X fwd, Y right, Z down) = AeroForge body FRD; rates body-axis (OPER option R "
+            "toggled); controls declared with gain ±1 so AVL control variable = AeroForge "
+            "deflection in degrees (docs/conventions.md signs); converted to radians"),
+        valid_domain=_DOMAIN,
+        fidelity=Fidelity.POTENTIAL_FLOW,
+        cost_class=CostClass.SECONDS,
+        validation_status=ValidationStatus.IMPLEMENTED,
+        known_limitations=(
+            "inviscid, linear: no stall, CD is induced drag only (no CDCL/CDp declared)",
+            "control deflections and section incidence act by tilting panel normals "
+            "(small-angle model); the lattice is not displaced",
+            "bodies (fuselages) not modelled; rotors/propeller slipstream ignored",
+            "Prandtl-Glauert compressibility only",
+            "NACA 5-digit sections need XFOIL to generate ordinates (AVL NACA is 4-digit)",
+            "quasi-steady: no alpha-dot derivatives",
+        ),
+        homepage="https://web.mit.edu/drela/Public/web/avl/",
+        cost_model=COST_MODEL,
+        version_source="banner of the executable ('Version 3.52')",
+    )
+
+    def detect(self) -> Availability:
+        try:
+            return _detect_exe(EXECUTABLE, r"Athena Vortex Lattice\s+Program\s+Version\s+(\S+)")
+        except Exception as e:  # never raise from detect
+            return Availability(False, reason=f"detect failed: {e}")
+
+    # ---- translate -----------------------------------------------------------------------------
+    def estimate(self, case: AvlCase) -> ResourceEstimate:
+        """Pre-run resource estimate for a translated case (D-018; see :data:`COST_MODEL`)."""
+        return COST_MODEL.estimate(n_vortex=case.geometry.n_vortex,
+                                   n_mach=len({float(m) for m in case.mach}),
+                                   n_conditions=len(case.conditions))
+
+    def translate(self, model_view: Any, settings: Mapping[str, Any]) -> AvlCase:
+        """Build an :class:`AvlCase`.
+
+        ``model_view``: canonical :class:`aeroforge.model.Aircraft` or
+        ``{"aircraft": Aircraft, "moment_ref_struct": [x, y, z]}``.
+
+        Settings: ``conditions`` (list of :class:`FlightCondition` or dicts, incl.
+        ``operating_condition`` names, as for the AeroSandbox adapters), ``mach`` (optional
+        scalar/list overriding Mach from V and the ISA speed of sound), ``controls`` ({role or
+        surface id: δ [rad]}), ``derivatives`` (bool), ``derivative_vars``, ``strips`` (bool,
+        default True), ``hinge_moments`` (bool, default True), ``options`` (lattice).
+        """
+        from aeroforge.model import Aircraft
+        from aeroforge.solvers.aero.asb3d import _conditions
+
+        av = self.detect()
+        if not av.available or av.location is None:
+            raise SolverInputError(f"AVL unavailable: {av.reason}")
+        mref = None
+        aircraft = model_view
+        if isinstance(model_view, Mapping):
+            aircraft = model_view.get("aircraft")
+            mref = model_view.get("moment_ref_struct")
+        if not isinstance(aircraft, Aircraft):
+            raise SolverInputError("the AVL adapter needs an aeroforge.model.Aircraft "
+                                   f"(got {type(aircraft).__name__})")
+        conds_in = settings.get("conditions")
+        if not conds_in:
+            raise SolverInputError("settings['conditions'] must list at least one flight condition")
+        conds, op_defl = _conditions(conds_in, aircraft)
+        options = {**DEFAULT_OPTIONS, **dict(settings.get("options", {}))}
+        n5 = None
+        if any(af.naca is not None and len(af.naca) == 5 for af in aircraft.airfoils.values()):
+            from aeroforge.solvers.aero.xfoil import naca_coordinates
+
+            n5 = naca_coordinates
+        geom = aircraft_to_avl(aircraft, mref, options, xfoil_naca5=n5)
+        _check_array_limits(geom)
+
+        # Mach and dynamic pressure per condition
+        mach_in = settings.get("mach")
+        n = len(conds)
+        q = np.full(n, np.nan)
+        if mach_in is not None:
+            mach = np.broadcast_to(np.asarray(mach_in, dtype=float), (n,)).copy()
+        else:
+            mach = np.empty(n)
+        for i, fc in enumerate(conds):
+            at = _atmos(fc.altitude, fc.delta_isa)
+            if at is None:
+                if mach_in is None:
+                    raise SolverInputError("Mach needs the ISA speed of sound (install the "
+                                           "'aero' extra) or settings['mach']")
+                continue
+            a, rho = at
+            if mach_in is None:
+                mach[i] = fc.velocity / a
+            q[i] = 0.5 * rho * fc.velocity**2
+        if np.any(mach < 0) or np.any(mach >= 0.999):
+            raise SolverInputError("AVL accepts 0 <= Mach < 0.999")
+
+        # controls: keys are roles (all surfaces of that kind) or surface ids
+        keys: dict[str, list[str]] = {}
+        for name, role in geom.control_roles.items():
+            keys.setdefault(role, []).append(name)
+        surf_ids = {_safe_name(cid): cid for w in aircraft.geometry.wings.values()
+                    for cid in w.control_surfaces}
+        for name in geom.control_names:
+            cid = surf_ids.get(name, name)
+            if cid in CONTROL_ROLES and cid != geom.control_roles[name]:
+                raise SolverInputError(f"control id {cid!r} collides with role {cid!r}")
+            if cid not in CONTROL_ROLES:
+                keys[cid] = [name]
+        requested = {**op_defl, **{k: float(v) for k, v in dict(settings.get("controls", {})).items()}}
+        defl: dict[str, float] = {}
+        for k, d in requested.items():
+            if k not in keys:
+                raise SolverInputError(f"control {k!r} is not a declared role or surface id "
+                                       f"(known: {sorted(keys)})")
+            for name in keys[k]:
+                defl[name] = defl.get(name, 0.0) + float(d)
+        dvars = tuple(settings.get("derivative_vars", [v for v, _ in DERIV_VARS]))
+        unknown = set(dvars) - {v for v, _ in DERIV_VARS}
+        if unknown:
+            raise SolverInputError(f"unknown derivative variables {sorted(unknown)}")
+        return AvlCase(
+            geometry=geom, conditions=conds, mach=mach, q_dyn=q, controls=defl,
+            control_keys=keys, derivatives=bool(settings.get("derivatives", False)),
+            derivative_vars=dvars, strips=bool(settings.get("strips", True)),
+            hinge_moments=bool(settings.get("hinge_moments", True)), options=options,
+            executable=Path(av.location), version=av.version, warnings=list(geom.warnings))
+
+    # ---- run -----------------------------------------------------------------------------------
+    @staticmethod
+    def command_script(case: AvlCase) -> str:
+        """AVL keystroke script: graphics off, load, body-axis rates, one block per condition."""
+        g = case.geometry
+        cmd = ["plop", "g", "", "load model.avl", "oper", "o", "r", "", "mrf"]
+        # Changing Mach makes AVL rebuild and refactor the influence matrices (avl_doc), so the
+        # conditions are visited in Mach order and MN is sent only when the value changes;
+        # output files keep the caller's condition index.
+        order = sorted(range(len(case.conditions)), key=lambda k: float(case.mach[k]))
+        last_mach: float | None = None
+        for i in order:
+            fc = case.conditions[i]
+            V = fc.velocity
+            ph = fc.p * g.reference.b / (2 * V)
+            qh = fc.q * g.reference.cbar / (2 * V)
+            rh = fc.r * g.reference.b / (2 * V)
+            cmd += [f"a a {math.degrees(fc.alpha):.12g}", f"b b {math.degrees(fc.beta):.12g}",
+                    f"r r {ph:.12g}", f"p p {qh:.12g}", f"y y {rh:.12g}"]
+            for k, name in enumerate(g.control_names, start=1):
+                d = math.degrees(case.controls.get(name, 0.0))
+                cmd.append(f"d{k} d{k} {d:.12g}")
+            if last_mach is None or float(case.mach[i]) != last_mach:
+                cmd += ["m", f"mn {case.mach[i]:.12g}", ""]
+                last_mach = float(case.mach[i])
+            cmd += ["x", f"ft c{i:04d}.ft"]
+            if case.derivatives:
+                cmd += [f"st c{i:04d}.st", f"sb c{i:04d}.sb"]
+            if case.strips:
+                cmd.append(f"fs c{i:04d}.fs")
+            if case.hinge_moments and g.control_names:
+                cmd.append(f"hm c{i:04d}.hm")
+        cmd += ["", "quit", ""]
+        return "\n".join(cmd)
+
+    def run(self, case: AvlCase, ctx: ExecutionContext) -> RawOutput:
+        ctx.check_deadline()
+        t0 = time.perf_counter()
+        wd = Path(ctx.workdir)
+        case.geometry.write(wd)
+        script = self.command_script(case)
+        (wd / "commands.txt").write_text(script)
+        limits = ctx.limits
+        if limits.timeout_s is not None:
+            remaining = max(limits.timeout_s - ctx.elapsed_s(), 0.1)
+            limits = RunLimits(timeout_s=remaining, cpu_seconds=limits.cpu_seconds,
+                               address_space_bytes=limits.address_space_bytes,
+                               max_rss_bytes=limits.max_rss_bytes)
+        res = run_subprocess([case.executable], cwd=wd, limits=limits, cancel=ctx.cancel,
+                             stdin_text=script, env={**os.environ, "DISPLAY": ""})
+        if res.cancelled:
+            raise SolverCancelledError("AVL run cancelled (process group killed)")
+        if res.timed_out:
+            raise SolverTimeoutError(f"AVL exceeded {limits.timeout_s} s and was killed")
+        if res.returncode != 0:
+            raise SolverError(f"AVL exited with status {res.returncode}: {res.stderr[-2000:]}")
+        _check_avl_log(res.stdout)
+        recs = []
+        for i in range(len(case.conditions)):
+            ft = wd / f"c{i:04d}.ft"
+            if not ft.is_file():
+                raise SolverError(f"AVL produced no total-force file for condition {i}; "
+                                  f"log tail: {res.stdout[-1500:]}")
+            rec: dict[str, Any] = {"ft": ft.read_text()}
+            for ext in ("st", "sb", "fs", "hm"):
+                p = wd / f"c{i:04d}.{ext}"
+                if p.is_file():
+                    rec[ext] = p.read_text()
+            recs.append(rec)
+        return RawOutput(payload=recs, wall_time_s=time.perf_counter() - t0, log=res.stdout)
+
+    # ---- normalize -----------------------------------------------------------------------------
+    def normalize(self, raw: RawOutput, case: AvlCase) -> AnalysisOutput:
+        g = case.geometry
+        ref = g.reference
+        n = len(case.conditions)
+        vals: dict[str, Any] = {}
+        units: dict[str, str] = {}
+        per: list[dict[str, Any]] = []
+        for i, rec in enumerate(raw.payload):
+            fc = case.conditions[i]
+            per.append(_normalize_one(rec, fc, case, ref))
+        for k in per[0]:
+            vals[k] = np.array([p[k] for p in per])
+        for k in vals:
+            units[k] = _unit_of(k)
+        for k in ("velocity", "altitude", "alpha", "beta", "p", "q", "r"):
+            vals[k] = np.array([getattr(fc, k) for fc in case.conditions])
+        vals["mach"] = case.mach.copy()
+        vals["q_dyn"] = case.q_dyn.copy()
+        units.update(velocity="m/s", altitude="m", alpha="rad", beta="rad", p="rad/s",
+                     q="rad/s", r="rad/s", mach="1", q_dyn="Pa")
+        # dimensional hinge moments
+        for k in list(vals):
+            if k.startswith("hinge_coeff_"):
+                vals["hinge_moment_" + k[len("hinge_coeff_"):]] = (
+                    vals[k] * case.q_dyn * ref.S * ref.cbar)
+                units["hinge_moment_" + k[len("hinge_coeff_"):]] = "N*m"
+        if case.derivatives:
+            keep = set(case.derivative_vars)
+            for k in [k for k in vals if re.match(r"^(CL|CD|CY|Cl|Cm|Cn)_(alpha|beta|p|q|r)$", k)]:
+                if k.split("_", 1)[1] not in keep:
+                    del vals[k]
+                    units.pop(k, None)
+        warnings = list(case.warnings)
+        warnings.append("AVL CD is inviscid near-field induced drag only")
+        dom = check_domain(self.manifest.valid_domain,
+                           {"alpha": vals["alpha"], "beta": vals["beta"], "mach": vals["mach"]})
+        assert len(vals["CL"]) == n
+        return AnalysisOutput(
+            adapter_id=self.manifest.id,
+            solver_version=case.version,
+            analysis_type="aero_coefficients",
+            values=vals,
+            units=units,
+            wall_time_s=raw.wall_time_s,
+            warnings=warnings,
+            domain_warnings=dom,
+            settings={
+                "options": {k: v for k, v in case.options.items()},
+                "controls_rad": {k: v for k, v in case.controls.items()},
+                "control_keys": {k: list(v) for k, v in case.control_keys.items()},
+                "avl_control_gain": dict(g.control_gain_sign),
+                "control_gains_deg_per_rad": {
+                    k: 180.0 / math.pi for k in case.control_keys},
+                "reference": {"S": ref.S, "b": ref.b, "cbar": ref.cbar,
+                              "moment_ref_struct": list(ref.moment_ref_struct)},
+                "derivative_vars": list(case.derivative_vars),
+            },
+        )
+
+
+def _check_avl_log(log: str) -> None:
+    """Fail loudly on AVL input errors that would otherwise produce stale or empty results."""
+    bad = ("** Open error", "File not processed", "Configuration not defined",
+           "* Option not recognized", "command not recognized")
+    for b in bad:
+        if b in log:
+            k = log.index(b)
+            raise SolverError(f"AVL reported {b!r}: …{log[max(k - 400, 0):k + 300]}")
+
+
+_UNITS = {"x_np_struct": "m", "x_np_avl_struct": "m", "strip_y_struct": "m",
+          "strip_z_struct": "m", "strip_chord": "m", "strip_area": "m^2", "strip_width": "m", "strip_surface_index": "-"}
+
+
+def _unit_of(k: str) -> str:
+    if k in _UNITS:
+        return _UNITS[k]
+    if re.match(r"^(CL|CD|CY|Cl|Cm|Cn)_(alpha|beta)$", k) or "_delta_" in k or k == "CN_alpha":
+        return "1/rad"
+    return "1"
+
+
+def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
+                   ref: Reference) -> dict[str, Any]:
+    ft = parse_mrf_values(rec["ft"])
+    a, b = fc.alpha, fc.beta
+    # sanity: the run used the requested angles (AVL echoes them in degrees)
+    if abs(ft["Alpha"] - math.degrees(a)) > 1e-6 or abs(ft["Beta"] - math.degrees(b)) > 1e-6:
+        raise SolverError(f"AVL ran alpha={ft['Alpha']}, beta={ft['Beta']} deg; requested "
+                          f"{math.degrees(a)}, {math.degrees(b)}")
+    Cb = np.array([ft["CXtot"], ft["CYtot"], ft["CZtot"]])
+    Mb = np.array([ft["Cltot"], ft["Cmtot"], ft["Cntot"]])
+    Cs = body_to_stability(a) @ Cb
+    Cw = body_to_wind(a, b) @ Cb
+    out: dict[str, Any] = {
+        "CL": float(-Cs[2]), "CD": float(-Cs[0]), "CY": float(Cb[1]),
+        "Cl": float(Mb[0]), "Cm": float(Mb[1]), "Cn": float(Mb[2]),
+        "CD_wind": float(-Cw[0]), "CY_wind": float(Cw[1]),
+        "CL_avl": float(ft["CLtot"]), "CD_avl": float(ft["CDtot"]),
+        "CL_trefftz": float(ft["CLff"]), "CDi_trefftz": float(ft["CDff"]),
+        "CY_trefftz": float(ft["CYff"]), "span_efficiency": float(ft["e"]),
+    }
+    g = case.geometry
+    role_names = case.control_keys
+    if "sb" in rec:
+        sb = parse_mrf_values(rec["sb"])
+        st = parse_mrf_values(rec["st"]) if "st" in rec else {}
+        comps = ("CX", "CY", "CZ", "Cl", "Cm", "Cn")
+        d_uvw = {c: np.array([sb[f"{c}u"], sb[f"{c}v"], sb[f"{c}w"]]) for c in comps}
+        ca, sa, cb_, sbt = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+        dU_da = np.array([-sa * cb_, 0.0, ca * cb_])
+        dU_db = np.array([-ca * sbt, cb_, -sa * sbt])
+        body_d: dict[str, dict[str, float]] = {c: {} for c in comps}
+        for c in comps:
+            body_d[c]["alpha"] = float(d_uvw[c] @ dU_da)
+            body_d[c]["beta"] = float(d_uvw[c] @ dU_db)
+            body_d[c]["p"] = float(sb[f"{c}p"])
+            body_d[c]["q"] = float(sb[f"{c}q"])
+            body_d[c]["r"] = float(sb[f"{c}r"])
+        for v in ("alpha", "beta", "p", "q", "r"):
+            cx, cz = body_d["CX"][v], body_d["CZ"][v]
+            cl_v = sa * cx - ca * cz
+            cd_v = -ca * cx - sa * cz
+            if v == "alpha":  # axis rotation with alpha
+                cl_v += ca * Cb[0] + sa * Cb[2]
+                cd_v += sa * Cb[0] - ca * Cb[2]
+            out[f"CL_{v}"] = float(cl_v)
+            out[f"CD_{v}"] = float(cd_v)
+            out[f"CY_{v}"] = body_d["CY"][v]
+            out[f"Cl_{v}"] = body_d["Cl"][v]
+            out[f"Cm_{v}"] = body_d["Cm"][v]
+            out[f"Cn_{v}"] = body_d["Cn"][v]
+        cn_a = (out["CL_alpha"] * ca - out["CL"] * sa + out["CD_alpha"] * sa + out["CD"] * ca)
+        out["CN_alpha"] = float(cn_a)
+        out["x_np_struct"] = (float(ref.moment_ref_struct[0] - out["Cm_alpha"] * ref.cbar / cn_a)
+                              if cn_a != 0 else math.nan)
+        if "Xnp" in st:
+            out["x_np_avl_struct"] = float(st["Xnp"])
+        else:  # MRF label is "Neutral point  Xnp"
+            k = next((k for k in st if k.endswith("Xnp")), None)
+            out["x_np_avl_struct"] = float(st[k]) if k else math.nan
+        # control derivatives: per AVL control (deg) → per rad, then by role / surface id
+        if g.control_names:
+            per_ctrl = {}
+            for c in comps:
+                lst = sb.get(f"{c}d*")
+                if lst is None or len(lst) != len(g.control_names):
+                    raise SolverError(f"AVL SB output lacks {c} control derivatives")
+                per_ctrl[c] = np.asarray(lst, dtype=float) * (180.0 / math.pi)
+            for key, names in role_names.items():
+                idx = [g.control_names.index(nm) for nm in names]
+                cx = float(per_ctrl["CX"][idx].sum())
+                cz = float(per_ctrl["CZ"][idx].sum())
+                out[f"CL_delta_{key}"] = sa * cx - ca * cz
+                out[f"CD_delta_{key}"] = -ca * cx - sa * cz
+                out[f"CY_delta_{key}"] = float(per_ctrl["CY"][idx].sum())
+                out[f"Cl_delta_{key}"] = float(per_ctrl["Cl"][idx].sum())
+                out[f"Cm_delta_{key}"] = float(per_ctrl["Cm"][idx].sum())
+                out[f"Cn_delta_{key}"] = float(per_ctrl["Cn"][idx].sum())
+    if "hm" in rec:
+        hm = parse_mrf_hinge(rec["hm"])
+        for name in g.control_names:
+            if name not in hm:
+                raise SolverError(f"AVL hinge-moment file lacks control {name!r}")
+            out[f"hinge_coeff_{name}"] = float(hm[name])
+    if "fs" in rec:
+        fs = parse_mrf_strips(rec["fs"])
+        out["strip_y_struct"] = fs["Yle"] + 0.0  # LE point of the strip centre line
+        out["strip_z_struct"] = fs["Zle"] + 0.0
+        out["strip_chord"] = fs["Chord"]
+        out["strip_area"] = fs["Area"]  # chord × strip width (aoutput.f ASTRP)
+        out["strip_width"] = fs["Area"] / fs["Chord"]
+        out["strip_cl"] = fs["cl"]
+        out["strip_cl_c_over_cref"] = fs["c_cl"] / ref.cbar
+        out["strip_cd"] = fs["cd"]
+        out["strip_cm_c4"] = fs["cm_c/4"]
+        out["strip_surface_index"] = fs["surface_index"]
+    return out
