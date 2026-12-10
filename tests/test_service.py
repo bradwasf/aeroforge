@@ -161,7 +161,7 @@ def test_agent_drafts_never_move_head_and_cannot_be_self_approved(svc, me, proje
     with pytest.raises(PermissionDeniedError):
         svc.propose_change(project, [{"op": "replace", "path": "/mass/items/pilot/mass",
                                       "value": "91 kg"}], message="x", by=bot, move_head=True)
-    for forged in (bot, HumanSession("alice", b"\0" * 32),
+    for forged in (bot, HumanSession("alice", "forged", b"\0" * 32),
                    AeroForgeService(svc.home, plugins=TP.plugins()).local_session("alice")):
         with pytest.raises(PermissionDeniedError):
             svc.approve_revision(project, rev["id"], by=forged)
@@ -431,7 +431,7 @@ def test_invalid_experiment_cases_are_recorded(svc, me, project):
 # --- export ----------------------------------------------------------------------------------------
 def test_exports(svc, me, project):
     run(svc, project, me)
-    data, media, name = svc.export_model(project)
+    data, media, _name = svc.export_model(project)
     assert media == "application/json" and json.loads(data)["meta"]["name"]
     data, _, _ = svc.export_results(project, fmt="json")
     assert json.loads(data)["results"]

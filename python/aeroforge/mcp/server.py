@@ -19,6 +19,7 @@ import anyio
 import mcp_types as types
 from mcp.server.lowlevel import Server
 
+from aeroforge.project import enter_agent_context
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ServiceError
 from aeroforge.service.tools import (
@@ -103,6 +104,9 @@ def main(argv: list[str] | None = None) -> None:
                     help="node name/type pattern run_analyses may execute (repeatable)")
     ap.add_argument("--agent-name", default="mcp-agent", help="author name recorded on drafts")
     args = ap.parse_args(argv)
+    # This process hosts AI agents: from now on no human session or approval capability can
+    # be minted here (or in child processes, via the inherited environment variable).
+    enter_agent_context()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)  # stdout carries the protocol
     svc = AeroForgeService(args.home)
     perms = load_agent_permissions(svc.home)

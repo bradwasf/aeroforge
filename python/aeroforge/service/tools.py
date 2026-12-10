@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aeroforge.service.edits import Edit
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, PermissionDeniedError
-from aeroforge.service.identity import AgentPrincipal
+from aeroforge.service.identity import AgentPrincipal, agent_scope
 
 if TYPE_CHECKING:
     from aeroforge.service.service import AeroForgeService
@@ -197,7 +197,8 @@ class AgentGateway:
             ) from None
         if hasattr(args, "project"):
             self._project(args.project)
-        return spec.handler(self, args)
+        with agent_scope():  # no session minting or approval inside an agent tool call
+            return spec.handler(self, args)
 
     # --- handlers needing policy -------------------------------------------------------------
     def _run(self, a: RunArgs) -> dict[str, Any]:
