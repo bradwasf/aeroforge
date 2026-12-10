@@ -364,7 +364,6 @@ impl Environment for Gust {
 }
 
 #[test]
-#[ignore = "defect R3-1 (medium): the stability monitor re-linearises on inertial-speed/altitude changes only; an airspeed change from wind (gust) near the end of a run is not re-checked for up to 64 steps and an unstable step returns Ok with wrong results (validation/reports/dynamics-verification.md §12)"]
 fn r3_m3_gust_near_end_of_run_is_refused_or_accurate() {
     let m = stiff_roll_ga();
     let env = Gust {

@@ -1302,3 +1302,257 @@ Files added by this re-check:
 - `crates/aeroforge-dynamics/tests/verify_r3_eom.rs`
 - `crates/aeroforge-dynamics/tests/verify_r3_aero.rs`
 - `tests/verify_dynamics_r3_bindings.py`
+
+## 13. Implementer resolution of round 3 (added by the implementer, not by a verifier)
+
+- **Date:** 2026-12-10. **Branch:** `feat/dynamics`, on top of 129986c merged with
+  `verify/dynamics-r3` (b40d911).
+- **Environment:** this worktree's own `target/` and `.venv` (neither copied); macOS arm64.
+- **Rule followed:** verifier tests were changed only to remove the markers of the defects
+  fixed here (`#[ignore]` on `r3_m3` and `r3_f2`, strict xfail on `test_r3_p2_…_recorded…`) and
+  to delete RC-E2 as §12.7 recommends. No verifier assertion or tolerance was changed.
+
+### 13.1 Summary
+
+| Item | Fix | Test status |
+|---|---|---|
+| R3-1 (medium) | The monitor re-linearises on the quantities its Jacobian depends on: air-relative body velocity (so wind and gusts), rates, density, body-axis gravity direction and effective controls. A change detected inside the 8-step minimum gap is credited back to the step where it was detected | `verify_r3_monitor::r3_m3` passes (ignore removed): every run is refused at 5.050 s, 2 steps after the gust. New `round3_resolution::m_a`, `m_b`, `m_c` pass |
+| R3-2 (low) | `physics_revision` field on `Telemetry` and `TrimResult` (serde default 0 = unknown for old saved results), key in the Python telemetry `meta`, typed `TrimResult.physics_revision` in Python | `test_r3_p2_physics_revision_recorded_in_results` passes (strict xfail removed); new `round3_resolution::p_a` passes |
+| R3-3 (low) | A clamped rate (p̂, q̂, r̂ in `aero.rs`, α̇̂ in `model.rs`) always also sets `nondim_rate_unvalidated`. `validated > max` is **accepted, not rejected** (see 13.4) | `verify_r3_aero::r3_f2` passes (ignore removed): "accepted; p̂ = 0.55 flags: clamped true, unvalidated true" |
+| RC-E2 | Deleted, with its helpers. It asserted the withdrawn claim; `verify_r3_eom::r3_e1` (corrected table, ±10 %) and `r3_e2` (cause) cover it. The module doc says so | No `#[ignore]` is left in `aeroforge-dynamics` (`grep` finds none) |
+| O-R3-1 (quad `cl_max`) | Sourced low-Re value `rotor::LOW_RE_CL_MAX_NACA0009` = 0.84 [SELIG1995]. New flag `rotor_cl_max_default_low_re` (bit 13) on rotors that leave `cl_max` out and run at Re_75 < 2·10⁵. Default 1.7 and the quad data file are unchanged (see 13.5) | New `round3_resolution::l_a`, `l_b`, `l_c` pass |
+| O-R3-2 (VRS flag) | Documented (docs/modules/dynamics.md §6), no threshold | — |
+| O-R3-3 (dt hint) | Documented (§9) and the refusal message rewritten, no safety factor | `r3_m4` passes unchanged |
+
+### 13.2 R3-1: trigger design and evidence
+
+**What the Jacobian depends on.** `max_amplification` differentiates the rigid-body right-hand
+side `f(t, x_rigid)`, with commands held and the actuators on their exact solution. Inside `f`:
+
+- the air-relative velocity `v_r = v_b − C_bn·w(t, p)`, which sets airspeed, α, β, q̄ and rotor
+  hub velocities;
+- the density ρ(h) and temperature of the environment's atmosphere;
+- the rates ω (rate damping, gyroscopic and kinematic terms, rotor hub velocity `ω × r`);
+- the attitude, only through the body-axis gravity direction (heading enters through the wind
+  only, which `v_r` already contains);
+- the effective control positions (rotor speed, deflections, throttle).
+
+**Thresholds.** All are 5 % relative changes, with these scales:
+
+- velocity and rates together: `|Δv_r| + ℓ|Δω| > 5 %·max(|v_r|, 1 m/s)`, with `ℓ = √(3I_max/m)`;
+- ρ: 5 % of its value;
+- ĝ_b: 0.05;
+- each control: 5 % of `min(range, max(|u|, range/10))`.
+
+The 8- and 64-step gaps are unchanged. The `sim.rs` doc on `Schedule` and §9 of the module
+docs give the reasoning for each.
+
+**Evidence** (`cargo test --release -p aeroforge-dynamics --test verify_r3_monitor --test
+round3_resolution -- --nocapture`):
+
+- **`r3_m3`, verifier, 12 m/s headwind step at 5 s.** All six runs, ending 8 … 48 steps after
+  the gust, are refused at t = 5.050 s. The mode is λ = −119.9 s⁻¹ at 62.0 m/s airspeed, with
+  |R| = 1.372. Round 2 accepted them with |Δp| up to 1.68 rad/s.
+- **`m_a`, deferred trigger.** A 3 m/s step at 5.000 s forces a re-linearisation. A 12 m/s step
+  follows 0 … 8 steps later.
+  - All runs are refused, at 5.050 s (j = 0), 5.200 s (j = 1 … 6) and 5.225 / 5.250 s
+    (j = 7, 8). 5.200 s is the deferred re-linearisation, with the retroactive credit.
+  - Each run that ends at its refusal time is Ok, with |Δp| vs Dopri5 = 1.0e-3 … 2.8e-3 rad/s
+    (tol 1e-2).
+- **`m_b`, density step.** Density ×1.3 below 999.8 m, crossed by a slow sink from 1000 m, so
+  speed and altitude barely change.
+  - Refused at 0.400 s. The run to 0.400 s is Ok with |Δp| = 2.3e-3 rad/s.
+  - By construction, the round-2 trigger (speed > 5 %, altitude > 500 m) cannot fire here. This
+    was not run against the old build.
+- **`m_c`, no false positive.** The normal GA in the 12 m/s gust, RK4 at dt 0.01 for 60 s,
+  returns Ok with flags 0.
+- **The verifier's R3-M1 cases (`r3_m1`)** all still return Ok.
+- **The RC-A4 dive** (`r3_m2`, `r3_m4`, `f5`) is now refused earlier: at 3.700 s instead of
+  3.925 s, with λ = −112.7 and |R| = 1.049. The wider trigger re-linearises sooner in the dive.
+  - Every run ending at the refusal time agrees with Dopri5 to ≤ 6.5e-4 rad/s.
+  - `r3_m4`: |R(dt_b λ)| = 1.000098 and |R(1.001 dt_b λ)| = 1.004306. The re-run at 0.999·dt_b is
+    refused again at 4.074 s.
+  - The verifier's printed 3.925 s numbers in §12.3 belong to 129986c.
+
+**Cost (R3-M5 re-measured).**
+
+*Method.*
+- Three release builds in separate target directories (`target/r3ab/`, not committed):
+  - "old" is `git archive 129986c`;
+  - "new" is this working tree;
+  - "off" is this working tree with the monitor construction disabled
+    (`filter(|_| false && n > 0)`), the same one-line change the verifier used.
+- Runs were interleaved: 4 rounds of a scratch example (min of 9 runs per case), then 2 rounds of
+  the project bench `sim_throughput` (median of 5 per case).
+- "off" still has the initial-state check and the new low-Re flag (one Sutherland evaluation per
+  rotor evaluation), so new − off is the monitor alone.
+- **The host was heavily loaded throughout** (other workers building): load average 17–26 on
+  18 cores during the first A/B and 18.5–19.6 during the second. Absolute times are unreliable;
+  the interleaved ratios were stable to about ±10 %.
+- The second A/B below includes the last code change (no trigger sampling while a deferred
+  re-linearisation waits). The first A/B, run before that change, gave the same ranges within
+  that noise.
+
+*Bench* (µs per step, rounds 1 / 2):
+
+| Case | old (129986c) | new | off | new − off | new overhead |
+|---|---|---|---|---|---|
+| Derivative aero, telemetry every step | 1.189 / 1.159 | 1.160 / 1.164 | 0.947 / 1.043 | 0.12–0.21 | +12–23 % |
+| Derivative aero, no telemetry | 0.783 / 0.764 | 0.792 / 0.810 | 0.613 / 0.621 | 0.18–0.19 | +29–30 % |
+| Aero table, telemetry every step | 2.224 / 2.220 | 2.244 / 2.268 | 1.964 / 2.041 | 0.23–0.28 | +11–14 % |
+| Aero table, no telemetry | 1.607 / 1.615 | 1.676 / 1.634 | 1.390 / 1.457 | 0.18–0.29 | +12–21 % |
+
+*Scratch example* (ms, min of 9 runs per round, range over 4 rounds):
+
+| Case | old | new | off | new / off |
+|---|---|---|---|---|
+| GA doublet + 3-2-1-1, 60 s, dt 0.01 | 4.04–4.62 | 4.46–4.84 | 3.24–3.41 | 1.31–1.49 |
+| GA 12 m/s gust at 5 s, 10 s, dt 0.01 | 0.69–0.78 | 0.89–1.05 | 0.55–0.57 | 1.58–1.83 |
+| Stiff-roll GA dive, 3.5 s, dt 0.025 | 0.14–0.19 | 0.21–0.26 | 0.11–0.12 | 1.74–2.37 |
+| Quad hover rotor-speed doublets, 10 s, dt 0.005 | 12.4–12.7 | 13.4–13.9 | 9.3–9.7 | 1.43–1.50 |
+
+*Reading.*
+- On the steady bench cases the new trigger costs about as much as round 2's: 0.1–0.3 µs per
+  step, +11–30 %.
+- It costs more than round 2 on manoeuvring runs. The gust, the doublets and the dive move the
+  watched quantities, so it re-linearises every 8 steps while they change: 26 RHS evaluations
+  plus an eigenvalue solve per re-linearisation, against 4 RHS evaluations per RK4 step. The
+  dive case is short (140 steps), so the initial check and the frequent re-linearisations
+  dominate it.
+- This is the price of R3-1. Making the trigger cheaper would mean watching fewer quantities.
+  An opt-out (for runs that request `error_estimate` or use Dopri5) is left for the orchestrator
+  to decide; Dopri5 runs already skip the monitor.
+
+### 13.3 R3-2
+
+- `Telemetry.physics_revision` and `TrimResult.physics_revision` are set from
+  `PHYSICS_REVISION`.
+- The PyO3 `meta` JSON has `physics_revision`, and the embedded trim result carries it too.
+- `TrimResult` deserialises old JSON without the field as 0, meaning "unknown". `p_a` checks
+  this.
+
+**The value stays 2.**
+- The crate's rule is to bump it when outputs change. This round changes outputs: refusals,
+  flags, and a new flag bit.
+- However, revision 2 has never left the unmerged PR #30 branch, and the verifier's
+  `test_r3_p2_physics_revision_exposed` asserts `== 2`. Bumping it would mean editing a verifier
+  assertion, which this round is not allowed to do.
+- The round-3 changes are therefore recorded under revision 2 in the `lib.rs` history. The note
+  there says the next change after merge must bump to 3.
+- **Decision for the orchestrator:** if a bump to 3 is preferred, `test_r3_p2_physics_revision_exposed`
+  must be updated with it.
+
+### 13.4 R3-3: why the combination is not rejected
+
+I first implemented the rejection the brief asked for, then ran the existing tests.
+- The second verifier's `verify_recheck_eom.rs::rc_e1` builds 900 random models with
+  `nondim_rate_max` ∈ [0.2, 1.0] and the default `nondim_rate_validated` 0.25. It failed at once:
+  `InvalidModel("aero: validity.nondim_rate_validated (0.25) must not exceed
+  validity.nondim_rate_max (0.2390570801982133) …")`.
+- A clamp lowered below the default validated bound is a legitimate configuration, and that
+  test is a verifier test.
+- So the other remedy that §12.9 lists was implemented instead: every clamped sample is also
+  flagged unvalidated. This covers the p̂, q̂, r̂ clamp in `aero.rs` and the α̇̂ clamp in
+  `model.rs`.
+- The `Validity::nondim_rate_validated` doc states the rule.
+- `r3_f2` accepts either remedy and passes.
+- A rejection limited to explicitly set inconsistent pairs would need `nondim_rate_validated`
+  to become an `Option`. That would break the public field and verifier tests that compare it
+  with 0.25, so I did not do it.
+
+### 13.5 O-R3-1: low-Reynolds `cl_max` for the quadcopter
+
+**Source.** A research sub-agent of this implementer searched the public sources the brief
+named; I re-checked the key numbers myself.
+- UIUC low-speed tests [SELIG1995], NACA 0009, clean model, turbulence < 0.1 %. Rising-α
+  C_l,max: 0.852, 0.837, 0.838 and 0.836 at Re = 40 600, 60 900, 79 900 and 100 700. The
+  falling-α value at Re 79 900 is 0.841.
+- I re-read the Re 79 900 and 100 700 blocks of `LIFT01.TXT` (SHA-256 recorded in SOURCES.md),
+  and confirmed from the file's FORMAT01.TXT that the run id line closes each block.
+- The sub-agent also read Fig. 4.64 in the book; the plot is consistent.
+- NACA Report 586 gives 0.83 at test Re 84 400 for the same section (sub-agent reading; not
+  used).
+- McCroskey Fig. 13 does not reach this Reynolds number.
+- **Recommended value: 0.84**, `rotor::LOW_RE_CL_MAX_NACA0009`, cited in SOURCES.md.
+- It is a thin symmetric section whose lift slope (≈ 5.7 /rad) matches the academic quad's.
+  Thin cambered sections reach 1.0–1.25 at the same Re, so 0.84 errs towards flagging earlier.
+
+**Why it is not written into the quad file, and why the default stays 1.7.** Verifier tests pin
+both:
+- `verify_r3_aero.rs` (R3-F1/P3) and `verify_dynamics_r3_bindings.py::test_r3_p3` assert that
+  `academic_quad.json` contains no `cl_max`. They use the file as the "old file loads with
+  defaults" case.
+- `verify_r3_rotor.rs::r3_b2` asserts `DEFAULT_CL_MAX == 1.7`, and that a rotor without
+  `cl_max` (quad geometry included) has `cl_max() == 1.7`.
+- `r3_b3` bisects the quad's stall boundary against 1.7.
+- A Reynolds-dependent default, or a value in the file, would break these tests. So the brief's
+  fallback was applied instead: runs that rely on the default below a Reynolds threshold are
+  flagged, and the sourced value is offered for users to set.
+
+**Flag.** `rotor_cl_max_default_low_re` (bit 13, separate from `rotor_validity`) is set on every
+sample where a rotor without `cl_max` runs at `Re_75 = ρ(0.75ΩR)c/μ(T) < 2·10⁵`. Here μ comes
+from Sutherland's law in `aeroforge_atmos`.
+- The threshold is the lowest Re of McCroskey Fig. 13. There, C_l,max is already ≈ 0.87–1.0,
+  about half the default (§12.2).
+- The academic quad in hover is flagged: flags 0x2000, Re_75 = 73 936 at ρ 1.225 and Ω 600.
+- With `cl_max` = 0.84 the quad is not flagged. Its stall flag then switches at θ0 = 14.71°, just
+  above its 14.3° hover collective (a·α_75 = 0.812).
+- Tests `l_a` (Reynolds number vs own Sutherland, 1e-12), `l_b` (flag present/absent; switch at
+  Re_75 = 2e5 within 1e-6 in Ω, at Ω* = 1635.8 rad/s for the trimmed hover state) and `l_c`
+  (stall boundary vs own closed-form hover loading, 1e-9 in θ0).
+
+**Licence note.**
+- The UIUC data files are distributed under the GNU GPL. Their README asks that products using
+  the data state that it was produced under the UIUC Low-Speed Airfoil Tests program, and cite
+  the volume.
+- Only one cited value is used, and no data is copied into the repository. The constant's doc
+  comment, the module docs and SOURCES.md carry the attribution.
+- THIRD_PARTY_NOTICES.md is generated and was not edited. The orchestrator may want a licensing
+  review of whether one cited measurement needs a notice entry.
+
+### 13.6 Observations documented
+
+- **O-R3-2: VRS flag on any descent.**
+  - Kept conservative and documented in §6. The flag means "descent-branch inflow, low
+    confidence", not "in vortex-ring state".
+  - Evidence for not adding a threshold: Johnson's Table 4 boundary is built from helicopter and
+    tiltrotor flight tests (his Fig. 2), and has not been checked for small multirotors here.
+    Also, inside −1 < x < 0 the model is momentum theory, whose wake assumption fails in
+    descent.
+  - `descent_ratio` and `edgewise_ratio` let users apply a narrower boundary.
+- **O-R3-3: dt hint.**
+  - Documented in §9. The refusal message now states that the bound is exact for that mode at
+    that linearisation only, and recommends Dopri5 when the flight condition keeps changing.
+  - No safety factor: no single factor is justified for both fast-changing and steady
+    trajectories.
+  - Computing the hint as the minimum over all decaying modes would make the reported λ
+    inconsistent with the hint, and verifier test `r3_m4` checks that pair. So the hint still
+    belongs to the worst-amplified mode.
+
+### 13.7 Verifier tests I believe need attention (left unchanged)
+
+- `verify_dynamics_r3_bindings.py::test_r3_p2_physics_revision_exposed` pins
+  `PHYSICS_REVISION == 2` (see 13.3).
+- `verify_r3_aero.rs` (R3-F1/P3) and `test_r3_p3` require `academic_quad.json` to have no
+  `cl_max`. That is legitimate as a backward-compatibility check, but it prevents the reference
+  quad from carrying the sourced value. A separate "legacy" copy of the file for those tests
+  would remove the conflict.
+- None of these tests is wrong about the behaviour it checks.
+
+### 13.8 Files changed in this round
+
+- `crates/aeroforge-dynamics/src/`:
+  - `sim.rs`: `Schedule`, the monitor trigger, retroactive credit, message, docs;
+  - `rotor.rs`: `CL_MAX_DEFAULT_MIN_RE`, `LOW_RE_CL_MAX_NACA0009`, `reynolds_75`,
+    `cl_max_is_default`, the flag;
+  - `element.rs`: flag bit 13;
+  - `aero.rs` and `model.rs`: R3-3;
+  - `trim.rs`: `physics_revision`;
+  - `lib.rs`: revision history.
+- `crates/aeroforge-py/src/dynamics.rs` and `python/aeroforge/dynamics.py`: R3-2.
+- Tests:
+  - new: `crates/aeroforge-dynamics/tests/round3_resolution.rs`;
+  - markers removed: `verify_r3_monitor.rs`, `verify_r3_aero.rs`,
+    `tests/verify_dynamics_r3_bindings.py`;
+  - RC-E2 deleted: `verify_recheck_eom.rs`.
+- Docs: `docs/modules/dynamics.md` (§6, §9, limitations) and `SOURCES.md` ([SELIG1995]).

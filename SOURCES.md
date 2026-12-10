@@ -107,6 +107,33 @@ and how it was verified. Format:
   (`rotor::DEFAULT_CL_MAX`, finding R1). It is a NACA 0012, low-Mach, steady value, so it serves
   as a generic flag threshold. Blades with other sections should set their own `cl_max`.
 
+- [SELIG1995] M. S. Selig, J. J. Guglielmo, A. P. Broeren, P. Giguère, *Summary of Low-Speed
+  Airfoil Data*, Vol. 1, SoarTech Publications, Virginia Beach, VA, 1995 (ISBN 0-9646747-1-8),
+  UIUC Low-Speed Airfoil Tests program. Public: book PDF
+  https://m-selig.ae.illinois.edu/uiuc_lsat/Low-Speed-Airfoil-Data-V1.pdf (SHA-256
+  da6e1b71723a20c66ef6450011e42f3af26fc99147203daf2b2233ce14089de8) and tabulated data
+  https://m-selig.ae.illinois.edu/pd/pub/lsat/volume01.zip (SHA-256
+  124b990a3d22163cadf6efb8e805860e89275f2f987d96e4fbe7a07bda8e03ab), accessed 2026-12-10.
+  — Used for: `rotor::LOW_RE_CL_MAX_NACA0009` = 0.84, the sourced low-Reynolds C_l,max offered
+  for small rotors, and the low-Re flag rationale (O-R3-1, docs/modules/dynamics.md §6).
+  — Verified (round-3 implementer and its research sub-agent, 2026-12-10): in
+  `volume01/LIFT01.TXT` (SHA-256 dd952c36845bb6ae454e5dab4169678501c42eb45a5ca048a51f39cefff6df51;
+  data version Q01.00D, 12-05-1997, a 1998 re-reduction of the 1995 tests that the zip's
+  README01.TXT says made "small changes to all quantities"), block "N0009.LFT", airfoil NACA 0009,
+  builder M. Nankivil, comment "clean": Re = 79 900 (run MS00281; the run id follows each block)
+  has C_l,max 0.838 at α = 10.79° on the rising sweep and 0.841 at 9.85° on the falling sweep
+  (isolated post-stall point 0.849 at 17.94° not used); Re = 40 600, 60 900, 100 700 give 0.852,
+  0.837 (falling 0.823), 0.836. The implementer read the 79 900 and 100 700 blocks directly. The
+  sub-agent read the plotted lift curve in the book, Fig. 4.64 (continued), printed p. 142, panel
+  Re = 80 000 (peak ≈ 0.83–0.86 at α ≈ 10°, consistent), and p. 3 (free-stream turbulence
+  "less than 0.1%"), p. 18 (lift uncertainty 1.5 %), pp. 40–41 (laminar-separation-bubble
+  "deadband" near 0°). Same file, other thin sections at Re ≈ 6·10⁴ / 10⁵: SD7003 1.032 / 1.086,
+  E387 (A) 1.247 / 1.202 (sub-agent reading). The lift slope 5.6–5.8 /rad near zero lift is the
+  sub-agent's straight-line fit to the tabulated −2° … 6° points, not a printed number.
+  README01.TXT asks users to cite the volume and the UIUC Low-Speed Airfoil Tests program; the
+  data files are distributed under the GNU GPL (GPL.TXT in the zip). Only the cited values are
+  used; no data file is copied into this repository.
+
 - [BRANDON2004] J. M. Brandon, J. V. Foster, G. H. Shah (NASA Langley), W. Gato, J. E. Wilborn
   (Boeing), *Comparison of Rolling Moment Characteristics During Roll Oscillations for a Low and a
   High Aspect Ratio Configuration*, AIAA paper. Public: NTRS 20040110349,

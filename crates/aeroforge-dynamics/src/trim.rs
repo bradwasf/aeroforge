@@ -245,6 +245,11 @@ pub struct TrimResult {
     /// Non-fatal notes (ignored initial guesses, fallback seeds used).
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// [`crate::PHYSICS_REVISION`] of the code that produced this result (R3-2), so a saved
+    /// result carries the revision it is valid for. 0 when read from a result saved before the
+    /// field existed (revision unknown).
+    #[serde(default)]
+    pub physics_revision: u32,
 }
 
 impl TrimResult {
@@ -685,6 +690,7 @@ pub fn trim(
         initial_alpha_used: alpha_used,
         seed_attempts: attempts,
         warnings,
+        physics_revision: crate::PHYSICS_REVISION,
     })
 }
 

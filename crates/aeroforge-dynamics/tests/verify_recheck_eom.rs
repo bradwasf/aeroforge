@@ -13,11 +13,9 @@
 //!   are the original verifier's distribution. The crate's `nondim_rate_clamped` flag must equal
 //!   the reference's own clamp detection. Every rotor regime (normal, VRS-momentum,
 //!   turbulent-wake, windmill brake) and the clamp must each occur at least 20 times.
-//! * RC-E2 (claim "errors 2–60× smaller" after the exact actuator advance, report §7 table):
-//!   true max-over-time errors of RK4 at dt = 1/64 s (new scheme) and of the old scheme (full
-//!   state incl. lags by RK4, reproduced by the verifier's own integrator) against a dt/32 run,
-//!   GA trimmed at 50 m/s, elevator doublet + aileron pulse, 6 s. Claim holds for a channel if
-//!   old/new ≥ 2 (10 % margin for the step change from 0.02 to 1/64 s: ≥ 1.8).
+//! * RC-E2 removed in the round-3 resolution (report §12.7, §13): it asserted the withdrawn claim
+//!   "errors 2–60× smaller" and could never pass. The corrected per-state table is checked by
+//!   `verify_r3_eom.rs::r3_e1_per_state_error_table` (±10 %) and its cause by `r3_e2`.
 #![recursion_limit = "512"]
 mod common;
 mod verify_ref;
@@ -25,12 +23,8 @@ mod verify_ref;
 use aeroforge_dynamics::environment::{
     AtmosphereModel, GravityModel, StandardEnvironment, WindModel,
 };
-use aeroforge_dynamics::sim::{CommandSource, InputSchedule, SimOptions, simulate_with};
-use aeroforge_dynamics::{
-    AircraftDynamicsModel, Environment, Integrator, ModelSpec, Signal, TrimSpec, flags, trim,
-};
+use aeroforge_dynamics::{AircraftDynamicsModel, ModelSpec, flags};
 use serde_json::json;
-use std::collections::BTreeMap;
 use verify_ref::*;
 
 /// Random model as in `verify_eom.rs` (copied, not shared), except: random collective
@@ -252,136 +246,4 @@ fn rc_e1_rhs_matches_reference_with_clamps_and_all_rotor_regimes() {
         clamped >= 20 && regimes.iter().all(|&c| c >= 20),
         "coverage: {clamped}, {regimes:?}"
     );
-}
-
-// ---------------------------------------------------------------------------------------------
-// RC-E2: error-table claim
-// ---------------------------------------------------------------------------------------------
-
-/// State history of the verifier's own full-state RK4 (old scheme: lags integrated with the
-/// rigid body), commands held per step, sampled every step. Returns per-step state vectors.
-fn old_scheme(
-    m: &AircraftDynamicsModel,
-    env: &dyn Environment,
-    cmd: &dyn CommandSource,
-    x0: &[f64],
-    h: f64,
-    n: usize,
-) -> Vec<Vec<f64>> {
-    let ns = m.n_states();
-    let mut x = x0.to_vec();
-    let mut c = vec![0.0; m.controls().len()];
-    let mut out = vec![x.clone()];
-    let f = |t: f64, x: &[f64], c: &[f64], d: &mut [f64]| {
-        m.rhs(env, t, x, c, d);
-    };
-    let (mut k1, mut k2, mut k3, mut k4, mut tmp) = (
-        vec![0.0; ns],
-        vec![0.0; ns],
-        vec![0.0; ns],
-        vec![0.0; ns],
-        vec![0.0; ns],
-    );
-    for i in 0..n {
-        let t = i as f64 * h;
-        cmd.commands(t, &mut c);
-        f(t, &x, &c, &mut k1);
-        for q in 0..ns {
-            tmp[q] = x[q] + 0.5 * h * k1[q];
-        }
-        f(t + 0.5 * h, &tmp, &c, &mut k2);
-        for q in 0..ns {
-            tmp[q] = x[q] + 0.5 * h * k2[q];
-        }
-        f(t + 0.5 * h, &tmp, &c, &mut k3);
-        for q in 0..ns {
-            tmp[q] = x[q] + h * k3[q];
-        }
-        f(t + h, &tmp, &c, &mut k4);
-        for q in 0..ns {
-            x[q] += h / 6.0 * (k1[q] + 2.0 * k2[q] + 2.0 * k3[q] + k4[q]);
-        }
-        out.push(x.clone());
-    }
-    out
-}
-
-/// Channels of the report table from a 13+ state vector (own conversions).
-fn chans(x: &[f64]) -> [f64; 6] {
-    let c = dcm_nb([x[6], x[7], x[8], x[9]]);
-    let (_, theta, _) = euler321(&c);
-    [x[5], x[11], x[10], theta, x[5].atan2(x[3]), -x[2]]
-}
-
-#[test]
-#[ignore = "R5 resolved by withdrawing the claim (validation/reports/dynamics.md §7, dynamics-verification.md §11): the claim '2–60× smaller' is false for altitude (old/new 0.39), so this check of the claim fails by design; kept as evidence"]
-fn rc_e2_claimed_error_reduction_from_exact_actuators() {
-    let m = common::ga();
-    let env = common::std_env();
-    let tr = trim(&m, &env, &TrimSpec::straight_level(50.0, 1000.0)).unwrap();
-    let mut map: BTreeMap<String, Vec<Signal>> = BTreeMap::new();
-    map.insert(
-        "elevator".into(),
-        vec![Signal::Doublet {
-            t0: 1.0,
-            width: 0.5,
-            amplitude: 0.02,
-        }],
-    );
-    map.insert(
-        "aileron".into(),
-        vec![Signal::Pulse {
-            t0: 2.0,
-            width: 0.5,
-            amplitude: 0.02,
-        }],
-    );
-    let s = InputSchedule::new(&m, tr.control_vector(&m), &map).unwrap();
-    let h = 1.0 / 64.0;
-    let n = 384; // 6 s
-    let opts = |dt: f64| SimOptions {
-        dt,
-        duration: 6.0,
-        integrator: Integrator::Rk4,
-        output_every: 1,
-        renormalize_quaternion: false,
-        stop_below_altitude: None,
-        error_estimate: false,
-    };
-    let new = simulate_with(&m, &env, &s, &tr.state, &opts(h)).unwrap();
-    let fine = simulate_with(&m, &env, &s, &tr.state, &opts(h / 32.0)).unwrap();
-    let old = old_scheme(&m, &env, &s, &tr.state, h, n);
-    let get = |tel: &aeroforge_dynamics::Telemetry, k: usize| -> Vec<f64> {
-        [
-            "pN", "pE", "pD", "u", "v", "w", "q0", "q1", "q2", "q3", "p", "q", "r",
-        ]
-        .iter()
-        .map(|c| tel.get(c).unwrap()[k])
-        .collect()
-    };
-    let names = ["w", "q", "p", "theta", "alpha", "altitude"];
-    let mut e_new = [0.0f64; 6];
-    let mut e_old = [0.0f64; 6];
-    #[allow(clippy::needless_range_loop)] // k indexes three histories with different strides
-    for k in 0..=n {
-        let xf = chans(&get(&fine, 32 * k));
-        let xn = chans(&get(&new, k));
-        let xo = chans(&old[k]);
-        for i in 0..6 {
-            e_new[i] = e_new[i].max((xn[i] - xf[i]).abs());
-            e_old[i] = e_old[i].max((xo[i] - xf[i]).abs());
-        }
-    }
-    let mut ok = true;
-    for i in 0..6 {
-        let ratio = e_old[i] / e_new[i];
-        println!(
-            "RC-E2: {:>8}: old-scheme error {:.3e}, new {:.3e}, old/new = {ratio:.2}",
-            names[i], e_old[i], e_new[i]
-        );
-        if ratio < 1.8 {
-            ok = false;
-        }
-    }
-    assert!(ok, "claim '2–60× smaller' does not hold for every channel");
 }

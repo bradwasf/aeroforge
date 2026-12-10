@@ -11,8 +11,11 @@
 //! * Fixed-step methods are refused when the linearisation of the rigid-body equations at the
 //!   initial state has a stable eigenvalue λ (Re λ < 0) outside the method's stability region
 //!   that would grow by more than a factor of 2 over the run (`|R(dt·λ)|^n > 2`, `R` the
-//!   method's stability polynomial). This is checked at the initial state only. Dopri5 is not
-//!   checked: its step-size control keeps it stable (at the cost of more steps).
+//!   method's stability polynomial), at the initial state and then along the run by a monitor
+//!   that re-linearises when the quantities the Jacobian depends on change (air-relative
+//!   velocity, rates, density, gravity direction, controls) or every 64 steps
+//!   (docs/modules/dynamics.md §9). Dopri5 is not checked: its step-size control keeps it
+//!   stable (at the cost of more steps).
 //! * Telemetry convention: the sample at `t_k` reports `x(t_k)` with the commands sampled at
 //!   `t_k` — the value held over the *next* step — and the controls, forces, moments and flags
 //!   evaluated with them. At an input switch the sample therefore shows the post-switch
@@ -444,6 +447,8 @@ pub struct Telemetry {
     pub stopped_early: bool,
     /// Numerical (integrator) error estimate, if requested (D-015).
     pub error_estimate: Option<ErrorEstimate>,
+    /// [`crate::PHYSICS_REVISION`] of the code that produced this telemetry (R3-2).
+    pub physics_revision: u32,
 }
 
 /// Integrator error estimate attached to telemetry (D-015).
@@ -862,12 +867,99 @@ fn check_fixed_step_stability(
 }
 
 /// Re-linearisation interval of the along-trajectory stability monitor (steps): the check is
-/// repeated at least every `MONITOR_MAX_GAP` steps, and after `MONITOR_MIN_GAP` steps when the
-/// speed changed by more than 5 % or the altitude by more than 500 m since the last check
-/// (aerodynamic eigenvalues scale with ρV). Cost: one 13-column central-difference Jacobian
-/// (26 right-hand-side evaluations) and a 13 × 13 eigenvalue problem per check.
+/// repeated at least every `MONITOR_MAX_GAP` steps, and after `MONITOR_MIN_GAP` steps when a
+/// quantity the linearisation depends on moved by more than `MONITOR_REL_CHANGE` since the last
+/// check ([`Schedule`]). Cost: one 13-column central-difference Jacobian (26 right-hand-side
+/// evaluations) and a 13 × 13 eigenvalue problem per check, plus one wind and one atmosphere
+/// evaluation per step for the trigger.
 const MONITOR_MAX_GAP: usize = 64;
 const MONITOR_MIN_GAP: usize = 8;
+/// Relative change of a scheduling quantity that triggers a re-linearisation (5 %).
+const MONITOR_REL_CHANGE: f64 = 0.05;
+/// Speed floor (m/s) of the air-velocity criterion, so that hover is not re-checked on noise.
+const MONITOR_SPEED_FLOOR: f64 = 1.0;
+
+/// The quantities the monitor's Jacobian depends on (R3-1). The linearised right-hand side
+/// `f(t, x_rigid; actuators(t), cmd, env)` depends on
+/// * the air-relative body velocity `v_r = v_b − C_bn·w(t, p)` (airspeed, α, β, and so wind
+///   and gusts, not only the inertial velocity),
+/// * the density ρ(h) of the environment's atmosphere,
+/// * the body rates ω (rate damping, gyroscopic and kinematic coupling),
+/// * the attitude through the body-axis gravity direction `C_bn·ẑ_ned` only (heading does not
+///   enter except through the wind, which is in `v_r`),
+/// * the effective control positions (e.g. rotor speed, surface deflections).
+///
+/// Spatial wind gradients and time-varying environment parameters other than wind and density
+/// enter only through these quantities; between triggers the check is still repeated every
+/// `MONITOR_MAX_GAP` steps.
+#[derive(Clone, Copy)]
+struct Schedule {
+    v_air: nalgebra::Vector3<f64>,
+    rho: f64,
+    omega: nalgebra::Vector3<f64>,
+    g_dir: nalgebra::Vector3<f64>,
+    controls: [f64; MAX_CONTROLS],
+}
+
+impl Schedule {
+    fn sample(
+        model: &AircraftDynamicsModel,
+        env: &dyn Environment,
+        cmd: &[f64],
+        t: f64,
+        x: &[f64],
+    ) -> Self {
+        let pos = aeroforge_core::Vec3::new(x[0], x[1], x[2]);
+        let uq = UnitQuaternion::from_quaternion(Quaternion::new(x[6], x[7], x[8], x[9]));
+        let c_bn = uq.to_rotation_matrix().into_inner().transpose();
+        let v_b = nalgebra::Vector3::new(x[3], x[4], x[5]);
+        let v_air = v_b - c_bn * env.wind_ned(t, &pos);
+        let mut controls = [0.0; MAX_CONTROLS];
+        let nc = model.controls().len();
+        model.effective_controls(x, cmd, &mut controls[..nc]);
+        Self {
+            v_air,
+            rho: env.atmosphere(-x[2]).density,
+            omega: nalgebra::Vector3::new(x[10], x[11], x[12]),
+            g_dir: c_bn.column(2).into_owned(),
+            controls,
+        }
+    }
+
+    /// True when `self` differs from the reference `r` by more than the trigger thresholds:
+    /// * air velocity and rates together, `|Δv_r| + ℓ|Δω| > 5 % · max(|v_r|, 1 m/s)`, where
+    ///   `ℓ = √(3 I_max/m)` (half-length of the uniform rod with the vehicle's largest
+    ///   radius of gyration) converts a rate change into the local air-velocity change it
+    ///   causes at the vehicle's extremities;
+    /// * density, `|Δρ| > 5 % ρ`;
+    /// * gravity direction in body axes, `|Δĝ_b| > 0.05` (≈ 2.9° of pitch or bank);
+    /// * each effective control, `|Δu| > 5 % · s` with `s = min(range, max(|u|, range/10))`
+    ///   for a finite range (so rotor speed is judged relative to its value and a surface near
+    ///   neutral relative to a tenth of its travel), `s = max(|u|, 1)` otherwise.
+    fn moved(&self, r: &Schedule, model: &AircraftDynamicsModel, ell: f64) -> bool {
+        let v_scale = r.v_air.norm().max(MONITOR_SPEED_FLOOR);
+        if (self.v_air - r.v_air).norm() + ell * (self.omega - r.omega).norm()
+            > MONITOR_REL_CHANGE * v_scale
+        {
+            return true;
+        }
+        if (self.rho - r.rho).abs() > MONITOR_REL_CHANGE * r.rho.abs() {
+            return true;
+        }
+        if (self.g_dir - r.g_dir).norm() > MONITOR_REL_CHANGE {
+            return true;
+        }
+        model.controls().iter().enumerate().any(|(i, c)| {
+            let range = c.max - c.min;
+            let s = if range.is_finite() && range > 0.0 {
+                range.min(r.controls[i].abs().max(0.1 * range))
+            } else {
+                r.controls[i].abs().max(1.0)
+            };
+            (self.controls[i] - r.controls[i]).abs() > MONITOR_REL_CHANGE * s
+        })
+    }
+}
 
 /// Along-trajectory fixed-step stability monitor (R4; module docs §9). It accumulates the
 /// growth `Σ ln|R(dt·λ)|` that the step size imposes on the worst decaying mode of the current
@@ -877,18 +969,18 @@ const MONITOR_MIN_GAP: usize = 8;
 struct StabilityMonitor {
     method: FixedMethod,
     last_step: usize,
-    speed: f64,
-    altitude: f64,
+    reference: Schedule,
+    /// Step at which a trigger first fired while re-linearisation was deferred by
+    /// `MONITOR_MIN_GAP`; the new linearisation is credited back to that step.
+    pending_since: Option<usize>,
+    /// Length scale ℓ of the rate criterion (m).
+    ell: f64,
     ln_g: f64,
     lam: nalgebra::Complex<f64>,
     exposure: f64,
 }
 
 impl StabilityMonitor {
-    fn speed_alt(x: &[f64]) -> (f64, f64) {
-        ((x[3] * x[3] + x[4] * x[4] + x[5] * x[5]).sqrt(), -x[2])
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn new(
         model: &AircraftDynamicsModel,
@@ -898,17 +990,19 @@ impl StabilityMonitor {
         x: &[f64],
         h: f64,
     ) -> Self {
-        let (speed, altitude) = Self::speed_alt(x);
+        let j = model.inertia();
+        let i_max = j[(0, 0)].max(j[(1, 1)]).max(j[(2, 2)]);
         let mut m = Self {
             method,
             last_step: 0,
-            speed,
-            altitude,
+            reference: Schedule::sample(model, env, cmd, 0.0, x),
+            pending_since: None,
+            ell: (3.0 * i_max / model.mass.mass).sqrt(),
             ln_g: 0.0,
             lam: nalgebra::Complex::new(0.0, 0.0),
             exposure: 0.0,
         };
-        m.relinearise(model, env, cmd, 0.0, x, h, 0);
+        m.relinearise(model, env, cmd, 0.0, x, h, 0, m.reference);
         m
     }
 
@@ -922,8 +1016,9 @@ impl StabilityMonitor {
         x: &[f64],
         h: f64,
         step: usize,
+        now: Schedule,
     ) {
-        (self.speed, self.altitude) = Self::speed_alt(x);
+        self.reference = now;
         self.last_step = step;
         match max_amplification(model, env, self.method, cmd, t, x, h) {
             Some((g, lam)) => {
@@ -931,6 +1026,14 @@ impl StabilityMonitor {
                 self.lam = lam;
             }
             None => self.ln_g = 0.0,
+        }
+        // A change detected while the re-linearisation was deferred applies from the step at
+        // which it was detected: credit the deferred steps with the new growth (on top of the
+        // old linearisation's credit, so this only errs towards refusing).
+        if let Some(s) = self.pending_since.take()
+            && self.ln_g > 0.0
+        {
+            self.exposure += self.ln_g * (step - s) as f64;
         }
     }
 
@@ -947,25 +1050,33 @@ impl StabilityMonitor {
         step: usize,
     ) -> Result<()> {
         let gap = step - self.last_step;
-        let (v, alt) = Self::speed_alt(x);
-        let moved = (v - self.speed).abs() > 0.05 * self.speed.max(1.0)
-            || (alt - self.altitude).abs() > 500.0;
-        if step > 0 && (gap >= MONITOR_MAX_GAP || (gap >= MONITOR_MIN_GAP && moved)) {
-            self.relinearise(model, env, cmd, t, x, h, step);
+        // nothing to sample while a detected change waits for the minimum gap
+        if step > 0 && (self.pending_since.is_none() || gap >= MONITOR_MIN_GAP) {
+            let now = Schedule::sample(model, env, cmd, t, x);
+            let moved = self.pending_since.is_some() || now.moved(&self.reference, model, self.ell);
+            if gap >= MONITOR_MAX_GAP || (gap >= MONITOR_MIN_GAP && moved) {
+                self.relinearise(model, env, cmd, t, x, h, step, now);
+            } else if moved {
+                self.pending_since = Some(step);
+            }
         }
         if self.ln_g > 0.0 {
             self.exposure += self.ln_g;
             if self.exposure > std::f64::consts::LN_2 {
                 let lo = largest_stable_step(self.method, self.lam, h);
+                let v = self.reference.v_air.norm();
                 return Err(DynamicsError::Simulation {
                     t,
                     reason: format!(
                         "fixed step dt = {h} s left the {:?} stability region along the \
                          trajectory: the decaying mode λ = {:.4e} {:+.4e}i of the linearisation \
-                         at t = {t} s (speed {v:.4} m/s) is amplified by |R(dt·λ)| = {:.4} per \
-                         step, and the accumulated growth of a physically decaying mode has \
+                         at t = {t} s (airspeed {v:.4} m/s) is amplified by |R(dt·λ)| = {:.4} \
+                         per step, and the accumulated growth of a physically decaying mode has \
                          exceeded a factor 2. Results would be numerically wrong. Use \
-                         dt ≤ {lo:.4e} s or the adaptive Dopri5 integrator",
+                         dt ≤ {lo:.4e} s or the adaptive Dopri5 integrator. That bound is exact \
+                         for this mode at this linearisation only: a smaller dt is needed if \
+                         another mode is nearly as critical or the flight condition keeps \
+                         changing (e.g. accelerating in a dive), where Dopri5 is preferable",
                         self.method,
                         self.lam.re,
                         self.lam.im,
@@ -1113,6 +1224,7 @@ fn simulate_once(
         max_quat_norm_error: max_qerr,
         stopped_early: stopped,
         error_estimate: None,
+        physics_revision: crate::PHYSICS_REVISION,
     })
 }
 

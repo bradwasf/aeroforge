@@ -127,6 +127,8 @@ class TrimResult:
         Number of alpha seeds tried (1 when the requested or default seed converged).
     initial_alpha_used : float
         The alpha seed (rad) from which the solver converged.
+    physics_revision : int
+        :data:`PHYSICS_REVISION` of the core that produced the result (0 if unknown).
     raw : dict
         The complete result as returned by the core.
     """
@@ -150,6 +152,7 @@ class TrimResult:
     warnings: list[str]
     seed_attempts: int
     initial_alpha_used: float
+    physics_revision: int
     raw: dict[str, Any] = field(repr=False)
 
     @classmethod
@@ -174,6 +177,7 @@ class TrimResult:
             warnings=[str(w) for w in d["warnings"]],
             seed_attempts=int(d["seed_attempts"]),
             initial_alpha_used=float(d["initial_alpha_used"]),
+            physics_revision=int(d.get("physics_revision", 0)),
             raw=d,
         )
 
@@ -315,7 +319,8 @@ class Telemetry:
     flags : numpy.ndarray
         Per-sample validity flags (uint32); see :func:`flag_bits`.
     meta : dict
-        Trim result, step count, flag names, quaternion projection size, error estimate.
+        Trim result, step count, flag names, quaternion projection size, error estimate,
+        and ``physics_revision`` (:data:`PHYSICS_REVISION` of the core that produced it).
     """
 
     channels: dict[str, np.ndarray]

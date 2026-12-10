@@ -187,7 +187,8 @@ fn dynamics_modes(a: PyReadonlyArray2<'_, f64>, kind: &str) -> PyResult<String> 
 
 /// Run a scenario (JSON, schema `aeroforge.dynamics_scenario/1`). Returns a dict:
 /// `channels` {name: float64 array}, `units` {name: unit}, `flags` (uint32 array),
-/// `meta` (JSON: trim, steps, any_flags, flag names, max quaternion projection, error estimate).
+/// `meta` (JSON: trim, steps, any_flags, flag names, max quaternion projection, error estimate,
+/// `physics_revision` of the core that produced it).
 #[pyfunction]
 fn dynamics_simulate<'py>(
     py: Python<'py>,
@@ -215,6 +216,7 @@ fn dynamics_simulate<'py>(
         "max_quat_norm_error": tel.max_quat_norm_error,
         "stopped_early": tel.stopped_early,
         "error_estimate": tel.error_estimate,
+        "physics_revision": tel.physics_revision,
     });
     d.set_item("meta", meta.to_string())?;
     Ok(d)

@@ -104,6 +104,9 @@ pub struct Validity {
     /// `|p̂| ≤ 0.098` (Hoe et al., FASER); linear damping derivatives vary with amplitude near
     /// stall (Brandon et al.). `q̂` and `α̇̂` share the bound (pitch forced-oscillation data
     /// measure the q and α̇ terms together). Producers should set it from their own data.
+    ///
+    /// It may exceed [`Validity::nondim_rate_max`]; the validated range then ends at the clamp:
+    /// every clamped sample (`NONDIM_RATE_CLAMPED`) is also flagged `NONDIM_RATE_UNVALIDATED`.
     #[serde(default = "nondim_rate_validated_default")]
     pub nondim_rate_validated: f64,
 }
@@ -349,7 +352,10 @@ fn nondim_rates(
             fl |= flags::NONDIM_RATE_UNVALIDATED;
         }
         if v.abs() > rate_max {
-            fl |= flags::NONDIM_RATE_CLAMPED;
+            // R3-3: a clamped rate is altered, so it is never reported as validated, also when
+            // `nondim_rate_validated > nondim_rate_max` (accepted: a clamp lowered below the
+            // default validated bound is a legitimate configuration).
+            fl |= flags::NONDIM_RATE_CLAMPED | flags::NONDIM_RATE_UNVALIDATED;
             v.clamp(-rate_max, rate_max)
         } else {
             v

@@ -173,7 +173,6 @@ fn r3_f1_contract_defaults_and_rejection() {
 }
 
 #[test]
-#[ignore = "defect R3-3 (low): validity.nondim_rate_validated > nondim_rate_max is accepted, and a sample whose rate is clamped is then not flagged nondim_rate_unvalidated (validation/reports/dynamics-verification.md §12)"]
 fn r3_f2_validated_above_clamp() {
     let r = AircraftDynamicsModel::from_spec(with_bounds(spec_no_alphadot(), 0.5, 0.6));
     match r {

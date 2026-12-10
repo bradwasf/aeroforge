@@ -53,7 +53,11 @@
 //!   with `v_h,hover` of the hover solution at the same ρ, Ω and collective;
 //! * blade stall: mean lift coefficient `c̄_l = 6C_T/(σ(1 + 3μ²/2))` or the 0.75 R section
 //!   value `a|α_75|` above `cl_max` (default 1.7, the highest NACA 0012 `C_l,max` of
-//!   McCroskey 1987, Fig. 13). The model is linear-lift (no stall);
+//!   McCroskey 1987, Fig. 13). The model is linear-lift (no stall). The default is a
+//!   high-Reynolds value: a rotor without `cl_max` whose 0.75 R section Reynolds number is
+//!   below `CL_MAX_DEFAULT_MIN_RE` = 2·10⁵ is flagged separately with
+//!   `ROTOR_CL_MAX_DEFAULT_LOW_RE` (not part of `ROTOR_VALIDITY`), because its stall flag
+//!   would fire far too late;
 //! * edgewise advance ratio `μ > mu_max` (flapping, H-force, inflow non-uniformity and reverse
 //!   flow are not modelled);
 //! * `θe − λ_c/2 ≤ 0` (the BET gives no positive thrust even without induced inflow; thrust is
@@ -102,6 +106,26 @@ pub enum RotationSense {
 /// that no conventional section reaches; at rotor Mach numbers the real value is lower, so
 /// producers should supply the section- and Mach-specific value.
 pub const DEFAULT_CL_MAX: f64 = 1.7;
+
+/// Section Reynolds number below which [`DEFAULT_CL_MAX`] is not representative (O-R3-1):
+/// 2·10⁵, the lowest Reynolds number of McCroskey (1987) Fig. 13, where the NACA 0012 data
+/// already give `C_l,max` ≈ 0.87–1.0, about half the default. A rotor that relies on the
+/// default (`cl_max` absent) and runs with `Re_75 < CL_MAX_DEFAULT_MIN_RE` is flagged
+/// `ROTOR_CL_MAX_DEFAULT_LOW_RE`.
+pub const CL_MAX_DEFAULT_MIN_RE: f64 = 2.0e5;
+
+/// Measured `C_l,max` of a thin symmetric section at low Reynolds number, for small rotors
+/// (multirotor propellers): 0.84, NACA 0009, clean model, free-stream turbulence < 0.1 %, at
+/// Re = 79 900 (rising α 0.838 at 10.79°, falling α 0.841 at 9.85°; 0.852, 0.837 and 0.836 at
+/// Re = 40 600, 60 900 and 100 700). Source: Selig, Guglielmo, Broeren and Giguère, *Summary of
+/// Low-Speed Airfoil Data*, Vol. 1 (1995), Fig. 4.64, tabulated in the UIUC data file
+/// `volume01/LIFT01.TXT`, run MS00281 (SOURCES.md [SELIG1995]); data produced under the UIUC
+/// Low-Speed Airfoil Tests program (https://m-selig.ae.illinois.edu/). The section's measured lift
+/// slope near zero lift (≈ 5.6–5.8 /rad at these Re, fitted by the implementer) matches the
+/// academic quad's `lift_slope` 5.7. Cambered thin sections reach ≈ 1.0–1.25 at the same Re
+/// (SD7003, E387 in the same source), so this is a conservative choice for an unspecified
+/// section: set the actual section's value when it is known.
+pub const LOW_RE_CL_MAX_NACA0009: f64 = 0.84;
 
 /// Coefficient `c` of the forward-speed term of Johnson's (2004, p. 14) baseline inflow curve
 /// `(V_c + v_i)/v_h = x(a x² − b + c y²)` (printed value; it matches forward-flight momentum
@@ -154,8 +178,11 @@ pub struct RotorSpec {
     #[serde(default = "mu_max_default")]
     pub mu_max: f64,
     /// Blade-section maximum lift coefficient for the stall flag (> 0; default
-    /// [`DEFAULT_CL_MAX`] = 1.7). Supply the value of the actual section at the rotor's Mach
-    /// and Reynolds numbers when known.
+    /// [`DEFAULT_CL_MAX`] = 1.7, a high-Reynolds-number value). Supply the value of the actual
+    /// section at the rotor's Mach and Reynolds numbers. Small rotors need it: when it is
+    /// absent and the 0.75 R section Reynolds number is below [`CL_MAX_DEFAULT_MIN_RE`], every
+    /// sample is flagged `ROTOR_CL_MAX_DEFAULT_LOW_RE`. For a thin symmetric section at
+    /// Re ≈ 4·10⁴–10⁵, [`LOW_RE_CL_MAX_NACA0009`] (0.84, measured) is a sourced value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cl_max: Option<f64>,
 }
@@ -638,6 +665,7 @@ pub struct RotorElement {
     sigma: f64,
     area: f64,
     cl_max: f64,
+    cl_max_default: bool,
     collective: CParam,
     omega: CParam,
 }
@@ -692,6 +720,7 @@ impl RotorElement {
             sigma: s.blades as f64 * s.chord / (PI * s.radius),
             area: PI * s.radius * s.radius,
             cl_max,
+            cl_max_default: s.cl_max.is_none(),
             collective: cp(&s.collective)?,
             omega: cp(&s.omega)?,
             spec: s.clone(),
@@ -716,6 +745,23 @@ impl RotorElement {
     /// Blade-section maximum lift coefficient used for the stall flag.
     pub fn cl_max(&self) -> f64 {
         self.cl_max
+    }
+
+    /// True when the spec gave no `cl_max` and [`DEFAULT_CL_MAX`] is used.
+    pub fn cl_max_is_default(&self) -> bool {
+        self.cl_max_default
+    }
+
+    /// Blade-section Reynolds number at 0.75 R from rotation alone,
+    /// `Re_75 = ρ (0.75 Ω R) c / μ(T)`, with Sutherland's viscosity law
+    /// (`aeroforge_atmos::isa::sutherland_viscosity`). Density `rho` (kg/m³), rotor speed
+    /// `omega` (rad/s), temperature `temperature` (K). Edgewise and inflow velocities are
+    /// ignored (they change the section speed by a factor `√(1 + …)` of order 1 within the
+    /// model's validity `μ ≤ mu_max`).
+    pub fn reynolds_75(&self, rho: f64, omega: f64, temperature: f64) -> f64 {
+        let s = &self.spec;
+        rho * 0.75 * omega.abs() * s.radius * s.chord
+            / aeroforge_atmos::isa::sutherland_viscosity(temperature)
     }
 
     /// Operating point for density `rho`, rotor speed `omega` (rad/s), collective `theta0`
@@ -835,6 +881,15 @@ impl ForceElement for RotorElement {
         let st = self.state_at(ctx);
         if st.invalid {
             out.flags |= flags::ROTOR_VALIDITY;
+        }
+        if self.cl_max_default
+            && self.reynolds_75(
+                ctx.atmosphere.density,
+                self.omega.get(ctx.controls),
+                ctx.atmosphere.temperature,
+            ) < CL_MAX_DEFAULT_MIN_RE
+        {
+            out.flags |= flags::ROTOR_CL_MAX_DEFAULT_LOW_RE;
         }
         let f = self.u_b * st.thrust;
         out.force_b += f;

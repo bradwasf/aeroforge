@@ -77,12 +77,6 @@ def _scenario() -> dict:
     return {"initial": {"type": "trim", "spec": LEVEL}, "dt": 0.01, "duration": 0.1}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R3-2 (low): PHYSICS_REVISION is not recorded in telemetry meta or trim "
-    "results, so saved results do not carry the revision that produced them "
-    "(validation/reports/dynamics-verification.md §12)",
-)
 def test_r3_p2_physics_revision_recorded_in_results() -> None:
     tel = dyn.simulate(GA, _scenario())
     print("R3-P2 telemetry meta keys:", sorted(tel.meta))

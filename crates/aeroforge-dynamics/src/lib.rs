@@ -32,6 +32,12 @@ pub mod trim;
 /// * 2 — re-check resolution R1–R4 (docs/modules/dynamics.md §6, §9): edgewise rotor inflow
 ///   and blade-element μ² terms; blade-stall flag; positive thrust for θe ≤ 0 < θe − λ_c/2;
 ///   along-trajectory fixed-step stability monitor; `nondim_rate_unvalidated` flag.
+///   Extended by the round-3 resolution before PR #30 merged (no result with revision 2 had
+///   left the unmerged branch, and the round-3 verifier test pins the value 2): the monitor
+///   re-linearises on air-relative velocity, rates, density, gravity direction and controls
+///   (R3-1); clamped rates are always flagged `nondim_rate_unvalidated` (R3-3); new flag
+///   `rotor_cl_max_default_low_re` (O-R3-1); the revision is recorded in telemetry and trim
+///   results (R3-2). The next change after the merge must bump it to 3.
 pub const PHYSICS_REVISION: u32 = 2;
 
 pub use element::{ElementOutput, EvalContext, ForceElement, flags};

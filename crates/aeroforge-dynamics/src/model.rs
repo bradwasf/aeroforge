@@ -629,7 +629,8 @@ impl AircraftDynamicsModel {
                     // monotone h(α̇) = α̇ − k·clamp(α̇) when 1 − k > 0: unique clamped root
                     Some(a) if 1.0 - k > 0.0 => {
                         let eff = a.signum() * lim;
-                        fl |= flags::NONDIM_RATE_CLAMPED;
+                        // R3-3: a clamped α̇̂ is never reported as validated
+                        fl |= flags::NONDIM_RATE_CLAMPED | flags::NONDIM_RATE_UNVALIDATED;
                         Some((ad0 + k * eff, eff))
                     }
                     _ => None,

@@ -51,8 +51,14 @@ pub mod flags {
     /// damping data (D-015 `unvalidated`); the value is used unchanged up to the clamp.
     pub const NONDIM_RATE_UNVALIDATED: u32 = 1 << 12;
 
+    /// A rotor without an explicit `cl_max` (so using the high-Reynolds default 1.7) runs at a
+    /// 0.75 R section Reynolds number below `rotor::CL_MAX_DEFAULT_MIN_RE` (2·10⁵): its blade
+    /// stall flag is not representative (low-Re sections stall near `C_l` ≈ 0.84–1.25). Set
+    /// the rotor's `cl_max` (O-R3-1).
+    pub const ROTOR_CL_MAX_DEFAULT_LOW_RE: u32 = 1 << 13;
+
     /// `(name, bit)` pairs for telemetry consumers.
-    pub const ALL: [(&str, u32); 13] = [
+    pub const ALL: [(&str, u32); 14] = [
         ("alpha_clamped", ALPHA_CLAMPED),
         ("beta_clamped", BETA_CLAMPED),
         ("mach_clamped", MACH_CLAMPED),
@@ -66,6 +72,7 @@ pub mod flags {
         ("control_rate_limit", CONTROL_RATE_LIMIT),
         ("nondim_rate_clamped", NONDIM_RATE_CLAMPED),
         ("nondim_rate_unvalidated", NONDIM_RATE_UNVALIDATED),
+        ("rotor_cl_max_default_low_re", ROTOR_CL_MAX_DEFAULT_LOW_RE),
     ];
 }
 
