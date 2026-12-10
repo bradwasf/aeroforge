@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Build AVL 3.52 (M. Drela, H. Youngren; GPL-2.0-or-later) headless into <repo>/.tools/.
+#
+# * Downloads the official source tarball from the author's MIT page over HTTPS and verifies
+#   its SHA-256 (hash recorded below after checking the archive on 2026-12-10).
+# * Replaces the Xplot11 X11 screen driver with patches/plotlib/Xnull.c (no libX11, no display
+#   needed; AeroForge runs AVL from command files with graphics off). PostScript hardcopy code
+#   is untouched.
+# * Applies patches/avl/*.patch (if any) with `patch -p1` in the source root.
+# * Builds plotlib, EISPACK and AVL (double precision, upstream Makefile.gfortranDP) with
+#   `make -j8`; installs the binary as <tools>/bin/avl.
+#
+# AVL is used by AeroForge strictly as a separate program driven through files and pipes
+# (aggregation); it is never linked into AeroForge, and AeroForge does not redistribute the
+# binary. See licenses/policy.toml and docs/licensing-compliance.md.
+#
+# Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
+# macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
+set -euo pipefail
+
+VERSION="3.52"
+URL="https://web.mit.edu/drela/Public/web/avl/avl${VERSION}.tgz"
+SHA256="0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b"
+TOPDIR="AVL3.52rel09032025"   # top-level directory inside the tarball
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TOOLS="${AEROFORGE_TOOLS_DIR:-$ROOT/.tools}"
+FC="${FC:-gfortran}"
+CC="${CC:-cc}"
+JOBS="${JOBS:-8}"
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+dl="$TOOLS/dl/avl"
+tgz="$dl/avl${VERSION}.tgz"
+mkdir -p "$dl" "$TOOLS/bin" "$TOOLS/build"
+if [[ ! -f "$tgz" ]]; then
+  echo "downloading $URL"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$tgz.part" "$URL"
+  mv "$tgz.part" "$tgz"
+fi
+got="$(sha256 "$tgz")"
+if [[ "$got" != "$SHA256" ]]; then
+  echo "SHA-256 mismatch for $tgz: got $got, expected $SHA256" >&2
+  exit 1
+fi
+
+build="$TOOLS/build/avl"
+rm -rf "$build"
+mkdir -p "$build"
+tar -xzf "$tgz" -C "$build"
+src="$build/$TOPDIR"
+[[ -d "$src" ]] || { echo "unexpected tarball layout (no $TOPDIR)" >&2; exit 1; }
+
+# Prebuilt files shipped in the tarball are not trusted or used: rebuild everything.
+rm -f "$src/bin/avl_heap_inc.mod"
+rm -rf "$src/binw32"
+
+# Headless screen driver.
+cp "$ROOT/patches/plotlib/Xnull.c" "$src/plotlib/xwin11/Xwin2.c"
+shopt -s nullglob
+for p in "$ROOT"/patches/avl/*.patch; do
+  echo "applying $(basename "$p")"
+  patch -d "$src" -p1 --forward --batch < "$p"
+done
+shopt -u nullglob
+
+t0=$(date +%s)
+# 1) plotlib (double precision config), no X11 include/link.
+( cd "$src/plotlib"
+  cp config.make.gfortranDP config.make
+  make -j"$JOBS" -f Makefile.all lib FC="$FC" CC="$CC" INCDIR= LINKLIB= )
+# 2) EISPACK (explicit DOUBLE PRECISION source).
+( cd "$src/eispack"
+  make -f Makefile.gfortran FC="$FC" )
+# 3) AVL. The Fortran module avl_heap_inc must exist before files that USE it compile; the
+#    upstream Makefile does not declare that dependency, so build it first, then in parallel.
+( cd "$src/bin"
+  mk=(make -f Makefile.gfortranDP FC="$FC" PLTLIB= )
+  "${mk[@]}" avl_heap_inc.o avl_heap.o
+  "${mk[@]}" -j"$JOBS" avl )
+t1=$(date +%s)
+
+install -m 0755 "$src/bin/avl" "$TOOLS/bin/avl"
+echo "AVL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/avl"
+
+# Smoke test: start, print the banner, quit (no display server needed).
+banner="$(printf 'quit\n' | "$TOOLS/bin/avl" 2>&1 || true)"
+grep -i "Athena Vortex Lattice" <<<"$banner" | head -n1

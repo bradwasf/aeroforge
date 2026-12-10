@@ -1,0 +1,15 @@
+--- a/src/xpol.f	2026-12-10 10:53:45
++++ b/src/xpol.f	2026-12-10 10:53:45
+@@ -948,7 +948,11 @@
+  1000 FORMAT(A)
+       GO TO 10
+ C
+- 90   RETURN
++C---- AeroForge patch: gfortran (F2003 semantics) forbids a WRITE after the
++C-    end-of-file condition; step back over the EOF marker so that the
++C-    following WRITE appends to the file (polar save files, PACC).
++ 90   BACKSPACE(LU)
++      RETURN
+       END
+ 
+ 

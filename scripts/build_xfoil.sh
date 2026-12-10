@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Build XFOIL 6.99 (M. Drela, H. Youngren; GPL-2.0-or-later) headless into <repo>/.tools/.
+#
+# * Downloads the official source tarball from the author's MIT page over HTTPS and verifies
+#   its SHA-256 (hash recorded below after checking the archive on 2026-12-10).
+# * Replaces the Xplot11 X11 screen driver with patches/plotlib/Xnull.c (no libX11, no display
+#   needed; AeroForge runs XFOIL from command files). PostScript hardcopy code is untouched.
+# * Links the upstream dummy FRPLOT (src/frplot0.f, the alternative the upstream Makefile
+#   offers) instead of the Orr-Sommerfeld map: that map is read only by the BL
+#   amplification-rate *plot* (blplot.f -> FRPLOT -> NTCALC -> OSMAP) and would otherwise need
+#   the hard-coded data path '/var/local/codes/orrs/osmap.dat' in osrc/osmap.f. The e^N
+#   transition model used by the solver (xblsys.f DAMPL/DAMPL2) does not use it.
+# * Applies patches/xfoil/*.patch (if any) with `patch -p1` in the source root.
+# * Builds plotlib and XFOIL (double precision, upstream Makefile_gfortran) with `make -j8`;
+#   installs the binary as <tools>/bin/xfoil.
+#
+# XFOIL is used by AeroForge strictly as a separate program driven through files and pipes
+# (aggregation); it is never linked into AeroForge, and AeroForge does not redistribute the
+# binary. See licenses/policy.toml and docs/licensing-compliance.md.
+#
+# Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
+# macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
+set -euo pipefail
+
+VERSION="6.99"
+URL="https://web.mit.edu/drela/Public/web/xfoil/xfoil${VERSION}.tgz"
+SHA256="5c0250643f52ce0e75d7338ae2504ce7907f2d49a30f921826717b8ac12ebe40"
+TOPDIR="Xfoil"   # top-level directory inside the tarball
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TOOLS="${AEROFORGE_TOOLS_DIR:-$ROOT/.tools}"
+FC="${FC:-gfortran}"
+CC="${CC:-cc}"
+JOBS="${JOBS:-8}"
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+dl="$TOOLS/dl/xfoil"
+tgz="$dl/xfoil${VERSION}.tgz"
+mkdir -p "$dl" "$TOOLS/bin" "$TOOLS/build"
+if [[ ! -f "$tgz" ]]; then
+  echo "downloading $URL"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$tgz.part" "$URL"
+  mv "$tgz.part" "$tgz"
+fi
+got="$(sha256 "$tgz")"
+if [[ "$got" != "$SHA256" ]]; then
+  echo "SHA-256 mismatch for $tgz: got $got, expected $SHA256" >&2
+  exit 1
+fi
+
+build="$TOOLS/build/xfoil"
+rm -rf "$build"
+mkdir -p "$build"
+tar -xzf "$tgz" -C "$build"
+src="$build/$TOPDIR"
+[[ -d "$src" ]] || { echo "unexpected tarball layout (no $TOPDIR)" >&2; exit 1; }
+
+# Prebuilt libraries shipped in the tarball are not trusted or used.
+rm -f "$src"/plotlib/*.lib "$src"/plotlib/*.a
+
+# Headless screen driver.
+cp "$ROOT/patches/plotlib/Xnull.c" "$src/plotlib/Xwin2.c"
+shopt -s nullglob
+for p in "$ROOT"/patches/xfoil/*.patch; do
+  echo "applying $(basename "$p")"
+  patch -d "$src" -p1 --forward --batch < "$p"
+done
+shopt -u nullglob
+
+t0=$(date +%s)
+# 1) plotlib (double precision config), no X11 link.
+( cd "$src/plotlib"
+  cp config.make.gfortranDP config.make
+  make -j"$JOBS" FC="$FC" CC="$CC" LINKLIB= )
+# 2) XFOIL. gfortran >= 10 rejects the legacy argument-type mismatches without
+#    -fallow-argument-mismatch (passed through the Makefile's CHK hook).
+( cd "$src/bin"
+  make -j"$JOBS" -f Makefile_gfortran xfoil FC="$FC" CC="$CC" PLTLIB= \
+       OSOBJ=frplot0.o CHK=-fallow-argument-mismatch INSTALLCMD=true )
+t1=$(date +%s)
+
+install -m 0755 "$src/bin/xfoil" "$TOOLS/bin/xfoil"
+echo "XFOIL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/xfoil"
+
+# Smoke test: start, print the banner, quit (no display server needed).
+banner="$(printf 'quit\n' | "$TOOLS/bin/xfoil" 2>&1 || true)"
+grep -i "XFOIL.*Version" <<<"$banner" | head -n1
