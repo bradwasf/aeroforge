@@ -356,32 +356,34 @@ def test_validator_counter_counts_exactly_one_call_per_production():
     assert F.calls() == ["1.0"]
 
 
-def test_key_schema_is_v6_and_older_records_are_never_served(tmp_path, monkeypatch):
-    assert KEY_SCHEMA == "aeroforge.graph.key/6"
+@pytest.mark.parametrize("old_schema", ["aeroforge.graph.key/5", "aeroforge.graph.key/6"])
+def test_key_schema_is_v7_and_older_records_are_never_served(tmp_path, monkeypatch, old_schema):
+    assert KEY_SCHEMA == "aeroforge.graph.key/7"
     store = MemoryStore()
     eng = _engine(F.ReturnsInstance, store)
     ni = eng.compute_inputs({})[0]["up"]
     assert ni.doc["schema"] == KEY_SCHEMA
-    # a /4 or /5 key document differs from the /6 one, so it hashes to a different key
-    for old in ("aeroforge.graph.key/4", "aeroforge.graph.key/5"):
+    # a /4, /5 or /6 key document differs from the /7 one, so it hashes to a different key
+    for old in ("aeroforge.graph.key/4", "aeroforge.graph.key/5", "aeroforge.graph.key/6"):
         assert sha256_hex({**ni.doc, "schema": old}) != ni.key
-    # persistent store: records written by a /5 engine (fix round 4) are never served to the
-    # /6 engine, which executes the nodes again; status() explains them as stale
+    # persistent store: records written by a /5 engine (fix round 4) or a /6 engine (fix round
+    # 5) are never served to the /7 engine, which executes the nodes again; status() explains
+    # them as stale
     st = ResultStore(tmp_path / "results")
-    monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/5")
-    r5 = _engine(F.ReturnsInstance, st).run({})
-    assert r5.executed == ["up", "c"]
-    old_keys = {n: r5.records[n].key for n in ("up", "c")}
-    assert all(r5.records[n].inputs["schema"] == "aeroforge.graph.key/5" for n in old_keys)
+    monkeypatch.setattr(engine_mod, "KEY_SCHEMA", old_schema)
+    r_old = _engine(F.ReturnsInstance, st).run({})
+    assert r_old.executed == ["up", "c"]
+    old_keys = {n: r_old.records[n].key for n in ("up", "c")}
+    assert all(r_old.records[n].inputs["schema"] == old_schema for n in old_keys)
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", KEY_SCHEMA)  # (undo() would drop fixtures)
-    eng6 = _engine(F.ReturnsInstance, st)
-    states = eng6.status({})
+    eng7 = _engine(F.ReturnsInstance, st)
+    states = eng7.status({})
     assert {n: s.state for n, s in states.items()} == {"up": "stale", "c": "stale"}
     assert all(states[n].key != old_keys[n] for n in old_keys)
-    r6 = eng6.run({})
-    assert r6.executed == ["up", "c"] and r6.cached == []
-    assert all(r6.records[n].key != old_keys[n] for n in old_keys)
-    assert all(eng6.result({}, n).inputs["schema"] == KEY_SCHEMA for n in old_keys)
+    r7 = eng7.run({})
+    assert r7.executed == ["up", "c"] and r7.cached == []
+    assert all(r7.records[n].key != old_keys[n] for n in old_keys)
+    assert all(eng7.result({}, n).inputs["schema"] == KEY_SCHEMA for n in old_keys)
 
 
 def test_restore_rejects_a_model_whose_plain_validator_is_not_idempotent():

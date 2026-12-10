@@ -278,9 +278,10 @@ def test_exact_tags_for_sets_mappings_and_nan_sign():
     }
     shared = {n: _key(_holding(a)) == _key(_holding(b)) for n, (a, b) in pairs.items()}
     assert shared == dict.fromkeys(pairs, False)
-    # controls: equal values share a key; NaN payloads beyond the sign are not kept
+    # control: equal values share a key. NaN payloads are kept (R6-3, round 6; they were not
+    # in round 5): see test_graph_fix6.py
     assert _key(_holding(frozenset({2, 1}))) == _key(_holding(frozenset({1, 2})))
-    assert _key(_holding(_nan(0x7FF8000000000001))) == _key(_holding(_nan(0x7FF8000000000002)))
+    assert _key(_holding(_nan(0x7FF8000000000001))) != _key(_holding(_nan(0x7FF8000000000002)))
 
 
 # =========================================================================================
@@ -360,7 +361,11 @@ def test_numpy_types_ufuncs_and_functions_are_keyed_by_numpy_binary():
     for obj in (np.float64, np.ndarray, np.add, np.sqrt, mu._arg, np.empty):
         doc = node_mod._canon(obj, (), w, None)
         code = doc.get("c") or doc.get("code")
-        assert code["dist"] == "numpy" and code["file"] == want, obj
+        # round 6 (R6-1): every binary holding the object's code; numpy.float64 also has slot
+        # functions of CPython's float, so its list includes the interpreter
+        ids = code if isinstance(code, list) else [code]
+        assert any(i.get("dist") == "numpy" and i.get("file") == want for i in ids), obj
+        assert all(i.get("dist") == "numpy" or "python" in i for i in ids), obj
 
 
 def test_heap_type_detection():

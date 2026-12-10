@@ -39,6 +39,10 @@ _KEY = re.compile(r"^[0-9a-f]{64}$")
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
 
 
+def _refuse_constant(token: str) -> Any:
+    raise ValueError(f"non-finite number {token} in a stored record")
+
+
 def _content_sha256(record: Any) -> str:
     """SHA-256 of the exact JSON of ``record`` (key order and the sign of zero included)."""
     return hashlib.sha256(exact_json(record).encode("utf-8")).hexdigest()
@@ -75,15 +79,21 @@ class ResultStore:
         except FileNotFoundError:
             return None
         try:
-            env = json.loads(raw)
+            # a stored record never holds NaN or infinity (exact_json refuses them), so the
+            # tokens ``NaN``, ``Infinity`` and ``-Infinity`` mean the file was altered (R6-6)
+            env = json.loads(raw, parse_constant=_refuse_constant)
         except ValueError as e:
             raise CorruptResultError(f"result {path} is not valid JSON: {e}") from e
         rec = env.get("record") if isinstance(env, dict) else None
+        try:
+            digest = _content_sha256(rec) if isinstance(rec, dict) else None
+        except (TypeError, ValueError) as e:  # not representable in the stored form
+            raise CorruptResultError(f"result {path} failed its integrity check: {e}") from e
         if (
-            not isinstance(rec, dict)
+            digest is None
             or env.get("key") != key
             or ("key" in rec and rec["key"] != key)
-            or _content_sha256(rec) != env.get("content_sha256")
+            or digest != env.get("content_sha256")
         ):
             raise CorruptResultError(f"result {path} failed its integrity check for key {key}")
         return rec

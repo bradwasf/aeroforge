@@ -157,7 +157,6 @@ def test_c_order_or_sign_edits_without_rehash_are_detected(name, edit, tmp_path)
         eng.run({})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-6: NaN token not Corrupt")
 def test_c_non_finite_token_without_rehash_raises_corrupt_result_error(tmp_path):
     eng, p = _stored(tmp_path, "nested")
     _rewrite(p, _nan)

@@ -141,8 +141,9 @@ def _dist_layout(site: Path, version: str, body: str, *, hashed: bool = True) ->
 
 
 def _clear_origin_caches() -> None:
-    for f in (node_mod._top_level_dists, node_mod._site_dirs):
-        f.cache_clear()
+    node_mod._site_dirs.cache_clear()
+    node_mod._dist_dir_cache.clear()
+    node_mod._dist_meta_cache.clear()
     node_mod._origin_cache.clear()
     node_mod._module_digest_cache.clear()
     node_mod._file_cache.clear()
@@ -468,7 +469,7 @@ def test_v3_records_are_explained_and_not_reused(tmp_path):
 
     canon = Aircraft.model_validate(example_aircraft_dict()).model_dump(mode="json")
     cur = eng.compute_inputs(canon)[0]["n"].doc
-    assert cur["schema"] == "aeroforge.graph.key/6"  # O-R4-d: /5; fix round 5: /6
+    assert cur["schema"] == "aeroforge.graph.key/7"  # O-R4-d: /5; round 5: /6; round 6: /7
     # a /3 record: older schema and an implementation identity computed the /3 way
     prev = {**cur, "schema": "aeroforge.graph.key/3", "impl": {**cur["impl"], "code": "0" * 64}}
     assert "implementation" in [r.kind for r in explain(prev, cur)]

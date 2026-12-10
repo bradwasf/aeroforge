@@ -1920,3 +1920,95 @@ later commits change only this report), macOS arm64, exit code 0. Copied from it
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
+
+## Implementer resolution of round 6 (fix round 6)
+
+Branch `feat/model-graph`, with the verifier's `verify/model-graph-r6` (`b7d178a`) merged.
+Environment: macOS 27.2 arm64 (APFS), CPython 3.13.7, numpy 2.5.5, Apple clang 21.0.0; the
+ELF code paths were also run on linux/arm64 (Docker `gcc:14`, Debian CPython 3.13.5,
+offline). Cache-key schema: `aeroforge.graph.key/7`. Every number below is copied from test
+or script output.
+
+Results:
+* `uv run pytest -q tests/verify_model_r6_keys.py`: **39 passed, 1 xfailed** (was 33 passed,
+  7 xfailed); `tests/verify_model_r6_outputs.py`: **22 passed** (was 21 passed, 1 xfailed).
+  All 8 strict xfails now pass; their markers were removed with bodies unchanged. The one
+  xfail left is the R6-5 pin, explained under "Edits to the reviewer's tests" below.
+* `tests/verify_*.py`: **488 passed, 3 xfailed** (the kept round-3 xfail, and the two
+  conflicts below).
+* New regression suite `tests/test_graph_fix6.py`: **13 passed**.
+* Gate: see the last line of this section.
+
+| # | Status | Fix | Tests |
+|---|---|---|---|
+| R6-1 (major) | **fixed** | Compiled code is keyed by the binaries that **hold its code, read from the object**; `__module__` is never trusted on its own (new `graph/_native.py`, `_code_files`, `_binary_identity`, `_c_code_identity`). A C function's `PyMethodDef` function, a slot wrapper's slot function, a getset's getter and setter, and a static type object's own address are mapped to the loaded image's file with `dladdr` (`GetModuleHandleExW` on Windows). A C type is keyed by every binary holding the code of its own C methods, slots and getsets. Pointers are read only from objects whose exact CPython type fixes the layout, each read checked against the object's name. Cython functions are keyed by the module whose namespace is their read-only `__globals__`. Without code pointers (ufuncs, C types with no C code of their own): the interpreter only if the named builtin/stdlib module **exposes the object**, plus every loaded extension module that exposes it; otherwise uncacheable. A binary is the interpreter when its image base is the interpreter's (glibc reports the main program as `python3`). | the 4 former xfails (`test_b1_static_type_whose_tp_name_has_no_dot_rebuilt_reruns`, `test_b1_pyo3_default_heap_type_builtins_rebuilt_reruns`, `test_b1_heap_type_module_reassigned_to_stdlib_rebuilt_reruns`, `test_b2_type_named_after_the_reexporting_binary_rebuilt_reruns`); `test_graph_fix6.py`: `S`, `SB`, `U`, `HB`, `bmod.T`, `HN`, `R` (reassigned to `math`), `f`, `g` all keyed by `amod`'s binary (plus the interpreter where a static type uses its slots); an immutable `builtins.Q6` without code of its own keyed by its exposing module; an unexposed one unattributable; a Cython function with `__module__` reassigned keeps its key; `len`, `int`, `dict`, `math.sin` keyed by the interpreter |
+| R6-2 (minor) | **fixed** | Every distribution whose `RECORD` lists the file enters the origin (`owners`: name, version, `RECORD` hash of each), so upgrading either of two overlapping distributions re-runs the node. Owners are found among the `*.dist-info` directories of the `sys.path` directory holding the file, indexed once per process and directory version (`mtime_ns`) by the top-level names their `RECORD`s list. A file is installed if any owner's hash matches. | former xfail `test_a3_upgrade_of_a_second_distribution_owning_the_same_files_reruns`; `test_graph_fix6.py::test_r6_2_every_distribution_listing_the_file_enters_the_origin` |
+| R6-3 (minor) | **fixed** | A NaN is keyed by its exact 64-bit pattern (`nan:7ff8000000000001`), sign and payload; graph.md's reasoning is corrected: node code can read the bits and return a finite output that depends on them. | former xfail `test_f_nan_payloads_that_change_an_output_get_distinct_keys`; `test_graph_fix6.py::test_r6_3_nan_is_keyed_by_its_exact_bit_pattern`. Conflict with a round-5 test: see below |
+| R6-4 (minor) | **fixed** | `__module__` is read with `getattr` everywhere a class is named (`_modname`), and such a type is attributed by its code pointers like any other. | former xfail `test_b1_heap_type_without_module_attribute_can_be_reached`; `HN` in `test_graph_fix6.py` |
+| R6-5 (docs + behaviour) | **fixed** | When a binary's digest is taken, the **loaded image is compared with the file version that was hashed** (same `fstat` signature): Mach-O `LC_UUID`; ELF GNU build-id, or a SHA-256 of the executable segment in memory and on disk when there is none; PE time stamp, image size and checksum on Windows (not exercised). The module's own `PyModuleDef`, which lies in its binary, locates the image. On a mismatch every node reaching that binary is uncacheable in that process, with one `CacheWarning`. This applies to project extensions, extensions installed by `RECORD`, and AeroForge's own extension modules, which are compared with the versions hashed into the package-tree digest (including one imported after the digest was taken). graph.md's "restart … the next process sees the new binary" sentence is replaced. The remaining window, Python modules keyed by origin (an installed package upgraded in a running process, an AeroForge source edit), is listed precisely, including that a restart *afterwards* does not remove the stored record. | `test_graph_fix6.py`: project extension rebuilt between import and first use gives `executed 1.0 cw=1`, `executed 2.0`, `cached 2.0`; installed extension upgraded the same way gives `executed 1.0 cw=1`, `executed 2.0`; the AeroForge binary check; loaded image id equals the file's for numpy, pydantic-core and AeroForge's `_core`. Linux (Docker): a library rebuilt with and without a build-id is detected; `_ctypes`' build-id matches its file |
+| R6-6 (minor) | **fixed** | `ResultStore` parses with `parse_constant` refusing `NaN`, `Infinity` and `-Infinity` (no stored record can contain them) and turns any error computing the content hash into `CorruptResultError`. | former xfail `test_c_non_finite_token_without_rehash_raises_corrupt_result_error`; `test_graph_fix6.py::test_r6_6_non_finite_tokens_in_a_stored_record_are_corrupt` (3 tokens) |
+| docs | **done** | graph.md: a `model_post_init` side effect repeats on every rebuild (cache hit, consumer copy, restart, `result()`). | — |
+| Key schema | **`/7`** | `/6` keys could be shared by code that behaves differently (R6-1, R6-2, R6-3). | `test_graph_fix4d.py::test_key_schema_is_v7_and_older_records_are_never_served[/5, /6]`: an engine at each older schema fills a persistent store; the `/7` engine reports both nodes stale, executes both, caches nothing, and `result()` returns `/7` records |
+
+**Census (evidence for the uncacheable rule, re-run).** Same environment as round 5 (1457
+modules loaded). 5153 compiled objects are attributed to a file (2747 C functions, 984 C
+types, 481 ufuncs, 941 Cython functions) and **25** are not, down from 58. The 25 are
+`numpy.dtypes.*DType` classes that numpy creates at run time with no C code of their own
+and that only a Python module exposes. Code pointers now attribute the six codec error
+handlers, SciPy's six `_uarray` functions (their module calls itself `uarray._uarray` but is
+registered as `scipy._lib._uarray._uarray`; the registered name is now used) and 21 DType
+classes. The 14 objects uncacheable for other reasons are unchanged.
+
+**Cost** (Apple silicon, warm OS page cache; 15 fresh processes, min / median, load average
+19–38):
+
+| Item | Cost |
+|---|---|
+| first identity of `np.add` in a process | 21.0 / 23.7 ms |
+| … of which the one-off `RECORD` index of site-packages (152 distributions; R6-2) | 10.1 / 11.1 ms |
+| … of which the loaded-image check: the file version's id / the in-memory id | 0.27–0.60 ms / 15–29 µs |
+| `np.add` identity, cached | 3.5 / 3.9 µs |
+| `numpy.ndarray` identity (162 code pointers), first / cached | 1.8 / 2.0 ms; 1.9 / 2.2 µs |
+
+Interleaved with the round-5 code (`b7d178a`) in 8 process pairs (load average 21–82), the
+first `np.add` took 26–31 ms against 9–16 ms. `compute_inputs` on the 32-node test graph is
+unchanged. Minimum of 30 calls: 9.78–10.76 ms against 9.67–10.77 ms. Median: 10.64–12.76 ms
+against 10.39–14.06 ms (8 interleaved pairs, load average 17–33).
+
+### Edits to the reviewer's tests in this round
+
+| Test | Edit | Why |
+|---|---|---|
+| 8 strict xfails in `verify_model_r6_keys.py` (7) and `verify_model_r6_outputs.py` (1) | marker removed, body unchanged | fixed |
+| `verify_model_r6_keys.py::test_i_schema_5_record_is_not_served_under_its_key_or_copied_to_the_6_key` | expected `KEY_SCHEMA` `/6` → `/7` (one line) | key schema bump |
+| `verify_model_r5_outputs.py::test_v_schema_4_records_are_not_reused`, `verify_recheck2_keys.py::test_key_schema_enters_every_key` | expected `/6` → `/7` | key schema bump |
+| `verify_model_r6_keys.py::test_b7_extension_rebuilt_between_import_and_first_use_documented` | **strict xfail marker added**, body unchanged | It pins the R6-5 defect (`executed 1.0`, `cached 1.0`). With the fix the first run is `executed 1.0 cw=1`, so its first assertion fails by design. The positive counterpart is `test_graph_fix6.py::test_r6_5_extension_rebuilt_between_import_and_first_use`. Marked, not removed, so the body stays as written. |
+| `verify_model_r5_keys.py::test_t_behaviour_of_the_shared_pairs` | **strict xfail marker added**, body unchanged | **Conflict between the round-5 and round-6 verifiers.** Its last assertion (`_tkey(a) == _tkey(b)` for NaNs differing only in payload) pins the round-5 sharing. The round-6 verifier showed that premise wrong ("`struct` is ordinary node code, and the output is finite") and asked for distinct keys (R6-3). The orchestrator ruled that the current verifier's view prevails. The test's other assertions (frozenset hashable, set not, NaN signs differ, `struct` tells payloads apart) still hold but are not run separately. |
+| (implementer's) `test_graph_fix5.py` | NaN-payload control inverted (now distinct); numpy identities may be a list (numpy's binary plus the interpreter for `float64`) | R6-3, R6-1 |
+| (implementer's) `test_graph_fix4.py` | the origin-cache reset names the new caches; `/7` | R6-2 |
+| (implementer's) `test_graph_fix4d.py::test_key_schema_is_v6_…` → `test_key_schema_is_v7_and_older_records_are_never_served[/5, /6]` | parametrised over `/5` and `/6` persistent stores | asked for in the brief |
+| (implementer's) `test_graph_key3.py::test_key_schema_is_v6` | `/7` | key schema bump |
+
+### graph.md "Still not covered" after this round
+
+* globals of other project modules' functions reached through an attribute chain;
+* imports inside function bodies;
+* dynamic access;
+* run-time patching of stdlib, AeroForge, installed-distribution or compiled code (keyed by
+  origin or binaries);
+* hand edits of *other* files of an installed distribution;
+* **changed:** a Python module keyed by origin and changed on disk between its import and
+  the first key computation that reaches it: an installed package upgraded in a running
+  process, or an AeroForge source edit. The stored record survives a restart; restart
+  before computing keys, or bump `version` or delete `results/`. The loaded-image check
+  does not run where the image cannot be read (not CPython; not Mach-O, ELF or PE).
+  Extension binaries are no longer in this item (R6-5);
+* the `(path, inode, device, size, mtime_ns, ctime_ns)` stat-key limitation;
+* **new:** a distribution installed into or removed from a `sys.path` directory within a
+  process is seen only if the directory's `mtime_ns` changed (installers change it);
+* no `RECORD` or hashless entries: sound, may make nodes uncacheable;
+* solver internals.
+
+Also new in graph.md: a `RECORD` entry that reaches a package only through `..` makes no
+file installed (project code, sound), and `model_post_init` side effects repeat on every
+rebuild.

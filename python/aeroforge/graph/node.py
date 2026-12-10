@@ -21,13 +21,14 @@ import os
 import re
 import site
 import string
+import struct
 import sys
 import sysconfig
 import threading
 import types
 import warnings
 import weakref
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Protocol
@@ -37,6 +38,8 @@ from pydantic_core import PydanticUndefined
 
 from aeroforge.model import pointer as jp
 from aeroforge.model.canonical import canonical_json
+
+from . import _native
 
 __all__ = [
     "RUN_PROVENANCE",
@@ -305,11 +308,12 @@ _module_digest_lock = threading.Lock()
 
 
 def _float_hex(v: float) -> str:
-    """``float.hex`` that keeps the sign of a NaN (``float.hex`` prints both as ``nan``). NaN
-    payload bits are not kept: no node output can carry a NaN (outputs must be finite), and
-    ``struct`` is the only way to observe a payload (round-5 observation O-R5-d)."""
+    """``float.hex``, except for a NaN, which ``float.hex`` prints as ``nan`` whatever its
+    sign and payload: a NaN is keyed by its exact 64-bit pattern (``nan:<16 hex digits>``),
+    because node code can read the sign and payload bits (``math.copysign``, ``struct``) and
+    return a *finite* output that depends on them (R5-5, R6-3)."""
     if math.isnan(v):
-        return "-nan" if math.copysign(1.0, v) < 0 else "nan"
+        return "nan:" + struct.pack(">d", v).hex()
     return float.hex(v)
 
 
@@ -419,8 +423,8 @@ def _is_c_type(t: type) -> bool:
     flags = t.__flags__
     if flags & _IMMUTABLETYPE or not flags & _HEAPTYPE:
         return True
-    modname = t.__module__
-    mod = sys.modules.get(modname) if isinstance(modname, str) else None
+    modname = _modname(t)
+    mod = sys.modules.get(modname) if modname is not None else None
     with _c_type_lock:
         hit = _c_type_cache.get(t)
     if hit is not None and hit[0] == modname and hit[1] is mod:
@@ -499,11 +503,6 @@ def _stdlib_dirs() -> tuple[str, ...]:
     return tuple(sorted({os.path.join(os.path.realpath(d), "") for d in dirs if d}))
 
 
-@functools.lru_cache(maxsize=1)
-def _top_level_dists() -> Mapping[str, list[str]]:
-    return importlib.metadata.packages_distributions()
-
-
 _record_index_cache: dict[str, dict[str, tuple[str, str]]] = {}
 
 
@@ -526,53 +525,134 @@ def _record_index(record: str) -> dict[str, tuple[str, str]]:
     return index
 
 
-def _candidate_dists(top: str, full_scan: bool) -> Iterator[str]:
-    """Distribution names that may own top-level package ``top``: the same name first (the
-    common case, and cheap), then, if ``full_scan``, the ``packages_distributions()`` mapping
-    (one scan of all installed metadata per process)."""
-    yield top
-    if full_scan:
-        yield from (n for n in _top_level_dists().get(top, []) if n != top)
+#: ``directory -> (mtime_ns, {top-level name: ((dist-info directory, RECORD text), ...)})``:
+#: the distributions installed in a ``sys.path`` directory, indexed by the top-level names
+#: their ``RECORD`` lists, read once per process and directory version (installing,
+#: upgrading or removing a distribution adds or removes a ``*.dist-info`` directory, which
+#: changes the directory's ``mtime_ns``).
+_dist_dir_cache: dict[str, tuple[int, dict[str, tuple[tuple[str, str], ...]]]] = {}
+_dist_meta_cache: dict[tuple[str, str], tuple[str, str]] = {}
 
 
-def _dist_of_file(top: str, path: str, *, full_scan: bool = True) -> dict[str, Any] | None:
-    """Identity of the installed distribution that owns the file ``path`` of top-level package
-    ``top``, or None (R5-1).
+def _record_tops(record: str) -> set[str]:
+    """Top-level names of the files a ``RECORD`` lists (``pkg/…``, ``./pkg/…``, single-file
+    modules ``mod.py`` / ``mod.<ext>``). An entry that reaches a package only through ``..``
+    (``x/../pkg/mod.py``) is not indexed under ``pkg``, so it makes no file installed: the
+    file is then hashed as project code."""
+    tops: set[str] = set()
+    for line in record.splitlines():
+        path = line.split(",", 1)[0]
+        while path.startswith("./"):
+            path = path[2:]
+        head, sep, _ = path.partition("/")
+        tops.add(head if sep else head.partition(".")[0])
+    return tops
+
+
+def _dist_records(base: str, top: str) -> tuple[tuple[str, str], ...]:
+    """``(dist-info directory, RECORD text)`` of the distributions installed in ``base`` whose
+    ``RECORD`` lists a file of top-level package or module ``top``."""
+    try:
+        sig = os.stat(base).st_mtime_ns
+    except OSError:
+        return ()
+    with _origin_lock:
+        hit = _dist_dir_cache.get(base)
+    if hit is not None and hit[0] == sig:
+        return hit[1].get(top, ())
+    index: dict[str, list[tuple[str, str]]] = {}
+    try:
+        names = sorted(e.name for e in os.scandir(base) if e.name.endswith(".dist-info"))
+    except OSError:
+        names = []
+    for n in names:
+        d = os.path.join(base, n)
+        try:
+            with open(os.path.join(d, "RECORD"), encoding="utf-8") as f:
+                record = f.read()
+        except (OSError, UnicodeDecodeError):
+            continue  # no RECORD (or unreadable): owns nothing (R5-1)
+        for t in _record_tops(record):
+            index.setdefault(t, []).append((d, record))
+    frozen = {t: tuple(v) for t, v in index.items()}
+    with _origin_lock:
+        _dist_dir_cache[base] = (sig, frozen)
+    return frozen.get(top, ())
+
+
+def _dist_meta(d: str, record_sha: str) -> tuple[str, str] | None:
+    """``(name, version)`` from the ``METADATA`` of the dist-info directory ``d`` (whose
+    ``RECORD`` has digest ``record_sha``; ``RECORD`` lists ``METADATA`` with its hash)."""
+    with _origin_lock:
+        hit = _dist_meta_cache.get((d, record_sha))
+    if hit is not None:
+        return hit
+    try:
+        meta = importlib.metadata.PathDistribution(Path(d)).metadata
+        name, version = meta["Name"], meta["Version"]
+    except Exception:  # malformed metadata: not attributable to it
+        return None
+    if not isinstance(name, str) or not isinstance(version, str):
+        return None
+    with _origin_lock:
+        _dist_meta_cache[(d, record_sha)] = (name, version)
+    return name, version
+
+
+def _path_bases(path: str) -> list[str]:
+    """The ``sys.path`` directories (real paths, with a trailing separator) that contain the
+    file ``path``: where a distribution owning it must be installed."""
+    out: list[str] = []
+    for e in list(sys.path):
+        if not isinstance(e, str):
+            continue
+        b = os.path.join(os.path.realpath(e or os.getcwd()), "")
+        if path.startswith(b) and b not in out:
+            out.append(b)
+    return out
+
+
+def _dist_of_file(top: str, path: str) -> dict[str, Any] | None:
+    """Identity of the installed distribution(s) that own the file ``path`` of top-level
+    package ``top``, or None (R5-1, R6-2).
 
     A file is *installed* only if a distribution on ``sys.path`` has a ``RECORD`` that lists
     it with a hash, and the file's current content matches that hash. Anything else is
     project code: an editable install (``RECORD`` lists only a ``.pth``), a legacy
     ``*.egg-info`` / ``setup.py develop`` layout (``SOURCES.txt`` or ``installed-files.txt``,
     no ``RECORD``; ``importlib.metadata.Distribution.files`` would fall back to those lists),
-    a file listed without a hash, and a hand-edited installed file. The identity is the
-    distribution's name, version and the SHA-256 of its ``RECORD`` (which lists every
-    installed file with its own hash), plus the digest of ``path`` itself."""
-    for name in _candidate_dists(top, full_scan):
-        try:
-            dists = list(importlib.metadata.distributions(name=name))
-        except Exception:  # malformed metadata on sys.path: not attributable to it
-            continue
-        for dist in dists:
-            record = dist.read_text("RECORD")
-            if record is None:
-                continue
-            base = os.path.join(os.path.realpath(dist.locate_file("")), "")
-            if not path.startswith(base):
-                continue
-            rel = os.path.normpath(path[len(base) :]).replace(os.sep, "/")
+    a file listed without a hash, and a hand-edited installed file.
+
+    The identity is the name, version and the SHA-256 of the ``RECORD`` (which lists every
+    installed file with its own hash) of a distribution whose ``RECORD`` vouches for the
+    file, plus the digest of ``path`` itself. When several distributions list the file (two
+    distributions owning one package, as ``opencv-python`` and ``opencv-contrib-python`` both
+    own ``cv2/``), every one of them is included (``owners``), so upgrading any of them
+    re-runs the node (R6-2)."""
+    owners: list[list[str]] = []
+    vouched: tuple[list[str], str] | None = None
+    for base in _path_bases(path):
+        rel = os.path.normpath(path[len(base) :]).replace(os.sep, "/")
+        for d, record in _dist_records(base, top):
             algo, want = _record_index(record).get(rel, ("", ""))
             if not algo or not want or algo not in hashlib.algorithms_available:
                 continue
             got = _file_hashes(path, algo)
-            if got is None or got[0] != want:
-                continue  # edited after installation: project code (hashed by content)
-            return {
-                "dist": dist.metadata["Name"],
-                "version": dist.version,
-                "record": hashlib.sha256(record.encode()).hexdigest(),
-                "file": got[1],
-            }
-    return None
+            sha = hashlib.sha256(record.encode()).hexdigest()
+            meta = _dist_meta(d, sha)
+            if got is None or meta is None:
+                continue
+            owner = [meta[0], meta[1], sha]
+            owners.append(owner)
+            if vouched is None and got[0] == want:
+                vouched = (owner, got[1])
+    if vouched is None:
+        return None  # edited after installation, or listed by no RECORD: project code
+    (name, version, sha), digest = vouched
+    out: dict[str, Any] = {"dist": name, "version": version, "record": sha, "file": digest}
+    if len(owners) > 1:
+        out["owners"] = sorted(owners)
+    return out
 
 
 #: ``path -> ((inode, device, size, mtime_ns, ctime_ns), {algorithm: urlsafe-b64 digest},
@@ -581,15 +661,16 @@ _file_cache: dict[str, tuple[tuple[int, ...], dict[str, str], str]] = {}
 _file_lock = threading.Lock()
 
 
-def _file_hashes(path: str, algo: str = "sha256") -> tuple[str, str] | None:
-    """``(urlsafe-base64 digest of the raw bytes with algo, SHA-256 hex of the normalised
-    content)`` of ``path``, or None if it cannot be read.
+def _file_info(path: str, algo: str = "sha256") -> tuple[tuple[int, ...], str, str] | None:
+    """``(signature, urlsafe-base64 digest of the raw bytes with algo, SHA-256 hex of the
+    normalised content)`` of ``path``, or None if it cannot be read.
 
-    The normalised content is the file with ``\r\n`` replaced by ``\n`` for ``.py`` files
-    (so checkouts on different platforms agree) and the raw bytes otherwise. Digests are cached
-    per process by ``(path, inode, device, size, mtime_ns, ctime_ns)``, taken with ``fstat``
-    on the descriptor that is read, so a file is read again only after it changed (the cost of
-    hashing extension binaries is paid once per process; see ``docs/modules/graph.md``)."""
+    The signature is ``(inode, device, size, mtime_ns, ctime_ns)`` of the version that was
+    read. The normalised content is the file with ``\r\n`` replaced by ``\n`` for ``.py``
+    files (so checkouts on different platforms agree) and the raw bytes otherwise. Digests
+    are cached per process by path and signature, taken with ``fstat`` on the descriptor that
+    is read, so a file is read again only after it changed (the cost of hashing extension
+    binaries is paid once per process; see ``docs/modules/graph.md``)."""
     try:
         f = open(path, "rb")  # fstat is taken on the descriptor that is read
     except OSError:
@@ -601,7 +682,7 @@ def _file_hashes(path: str, algo: str = "sha256") -> tuple[str, str] | None:
             with _file_lock:
                 hit = _file_cache.get(path)
             if hit is not None and hit[0] == sig and algo in hit[1]:
-                return hit[1][algo], hit[2]
+                return sig, hit[1][algo], hit[2]
             data = f.read()
         except OSError:
             return None
@@ -618,7 +699,96 @@ def _file_hashes(path: str, algo: str = "sha256") -> tuple[str, str] | None:
         if hit is not None and hit[0] == sig:
             raw = {**hit[1], **raw}
         _file_cache[path] = (sig, raw, norm)
-    return raw[algo], norm
+    return sig, raw[algo], norm
+
+
+def _file_hashes(path: str, algo: str = "sha256") -> tuple[str, str] | None:
+    """``(urlsafe-base64 digest of the raw bytes with algo, SHA-256 hex of the normalised
+    content)`` of ``path``, or None; see :func:`_file_info`."""
+    got = _file_info(path, algo)
+    return None if got is None else (got[1], got[2])
+
+
+def _hashed_signature(path: str) -> tuple[int, ...] | None:
+    """Signature of the version of ``path`` whose digest was last read."""
+    with _file_lock:
+        hit = _file_cache.get(path)
+    return None if hit is None else hit[0]
+
+
+# --- the loaded image is the file that was hashed (R6-5) ----------------------------------
+#: ``image base -> identity`` of loaded images (an extension module is never unloaded).
+_memory_image_ids: dict[int, str | None] = {}
+#: ``(path, signature, in-memory identity) -> identity of that file version``.
+_file_image_ids: dict[tuple[str, tuple[int, ...], str], str | None] = {}
+
+
+def _file_image_id(path: str, sig: tuple[int, ...], like: str) -> str | None:
+    key = (path, sig, like)
+    with _file_lock:
+        if key in _file_image_ids:
+            return _file_image_ids[key]
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns) != sig:
+                return None  # changed since it was hashed: not the hashed version
+            data = f.read()
+    except OSError:
+        return None
+    got = _native.image_id_of_bytes(data, like)
+    with _file_lock:
+        _file_image_ids[key] = got
+    return got
+
+
+def _check_image(path: str, base: int, sig: tuple[int, ...] | None, what: str) -> None:
+    """Raise :class:`UnattributableCodeError` unless the image loaded at ``base`` is the
+    version of ``path`` with signature ``sig`` (the version whose digest enters the key).
+    Compared by Mach-O ``LC_UUID``, ELF build-id (or the executable segment's bytes) and the
+    PE header; a format that cannot be read is not checked (graph.md, 'Still not covered')."""
+    with _file_lock:
+        known = base in _memory_image_ids
+        mem = _memory_image_ids.get(base)
+    if not known:
+        mem = _native.image_id_in_memory(base)
+        with _file_lock:
+            _memory_image_ids[base] = mem
+    if mem is None:
+        return
+    if sig is None or _file_image_id(path, sig, mem) != mem:
+        raise UnattributableCodeError(
+            f"{what}: the loaded binary {path} is not the file on disk (rebuilt or "
+            "reinstalled after it was imported); a key would name code that is not running, "
+            "so the node is uncacheable until the process is restarted (graph.md, "
+            "'Compiled code')"
+        )
+
+
+def _same_file(a: str, b: str) -> bool:
+    """True if paths ``a`` and ``b`` name the same file (Windows: case and short names)."""
+    if a == os.path.realpath(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> None:
+    """Check that extension module ``mod`` was loaded from ``path`` and that the loaded image
+    is the version of ``path`` that was hashed last (:func:`_check_image`)."""
+    md = _native.module_def_address(mod)
+    info = _native.address_info(md) if md else None
+    if info is None:
+        return  # cannot tell (not CPython, no dladdr): graph.md, 'Still not covered'
+    loaded, base = info
+    if not _same_file(loaded, path):
+        raise UnattributableCodeError(
+            f"{what}: extension module {getattr(mod, '__name__', '?')!r} was loaded from "
+            f"{loaded}, not from its __file__ {path}"
+        )
+    _check_image(path, base, _hashed_signature(path), what)
 
 
 def _b64(digest: bytes) -> str:
@@ -633,24 +803,58 @@ def _file_digest(path: str) -> str | None:
 
 
 @functools.lru_cache(maxsize=1)
-def _platform_identity() -> dict[str, Any]:
+def _platform_tree() -> tuple[dict[str, Any], dict[str, tuple[int, ...]]]:
     """Identity of the platform package: its version plus a SHA-256 over every file in its
     package directory (relative path and content; ``__pycache__`` excluded), read once per
-    process. Any edit of AeroForge itself between two processes therefore re-runs every node
-    that reaches an AeroForge class or module; run-time patching of AeroForge internals inside
-    one process is not seen (documented in ``docs/modules/graph.md``)."""
+    process; and the signature of each extension binary that was hashed. Any edit of
+    AeroForge itself between two processes therefore re-runs every node that reaches an
+    AeroForge class or module; run-time patching of AeroForge internals inside one process is
+    not seen (documented in ``docs/modules/graph.md``)."""
     pkg = sys.modules[_PLATFORM_PACKAGE]
     root = Path(pkg.__file__ or "").parent
     h = hashlib.sha256()
+    binaries: dict[str, tuple[int, ...]] = {}
     for p in sorted(root.rglob("*")):
         if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
+            info = _file_info(str(p))
+            if info is not None and _is_extension_file(str(p)):
+                binaries[os.path.realpath(p)] = info[0]
             h.update(p.relative_to(root).as_posix().encode() + b"\0")
-            h.update((_file_digest(str(p)) or "unreadable").encode() + b"\n")
-    return {
+            h.update((info[2] if info is not None else "unreadable").encode() + b"\n")
+    ident = {
         "platform": _PLATFORM_PACKAGE,
         "version": getattr(pkg, "__version__", None),
         "tree": h.hexdigest(),
     }
+    return ident, binaries
+
+
+_platform_checked: weakref.WeakSet[types.ModuleType] = weakref.WeakSet()
+
+
+def _platform_identity() -> dict[str, Any]:
+    """:func:`_platform_tree`, after checking that every loaded AeroForge extension module
+    is the binary that was hashed (R6-5: a ``maturin develop`` between import and the first
+    key computation, or between that and a later import, makes AeroForge's nodes
+    uncacheable in this process instead of storing the old code's results under the new
+    binary's key)."""
+    ident, binaries = _platform_tree()
+    prefix = f"{_PLATFORM_PACKAGE}."
+    for n, m in _loaded_extension_modules():
+        if (n == _PLATFORM_PACKAGE or n.startswith(prefix)) and m not in _platform_checked:
+            path = os.path.realpath(m.__dict__["__file__"])
+            md = _native.module_def_address(m)
+            info = _native.address_info(md) if md else None
+            if info is not None:
+                if not _same_file(info[0], path) or path not in binaries:
+                    raise UnattributableCodeError(
+                        f"{n}: the loaded binary {info[0]} is not one hashed in the "
+                        f"{_PLATFORM_PACKAGE} package tree; the node is uncacheable until "
+                        "the process is restarted (graph.md, 'Compiled code')"
+                    )
+                _check_image(path, info[1], binaries[path], n)
+            _platform_checked.add(m)
+    return ident
 
 
 def _module_origin(modname: str) -> dict[str, Any] | None:
@@ -704,14 +908,18 @@ def _compute_origin(modname: str, mod: types.ModuleType) -> dict[str, Any] | Non
         return {"python": _python_identity()}
     # a file listed with a matching hash in an installed distribution's RECORD (site-packages,
     # or a ``--target`` directory on sys.path); anything else is project code (R5-1)
-    return _dist_of_file(top, path, full_scan=in_site)
+    origin = _dist_of_file(top, path)
+    if origin is not None and _is_extension_file(path):
+        _check_loaded_module(mod, path, modname)  # R6-5
+    return origin
 
 
 def _defined_at(v: type) -> bool:
     """True if ``v`` is what its module exposes under its qualified name (so the module's
     origin describes it). Local classes, notebook redefinitions and classes made in ``exec``
     namespaces (whose ``__module__`` may even read ``builtins``) are not."""
-    mod = sys.modules.get(v.__module__)
+    name = _modname(v)
+    mod = sys.modules.get(name) if name is not None else None
     if mod is None or "<locals>" in v.__qualname__:
         return False
     obj: Any = mod
@@ -725,7 +933,8 @@ def _defined_at(v: type) -> bool:
 def _class_origin(v: type) -> dict[str, Any] | None:
     """Origin of class ``v`` (see :func:`_module_origin`), or None if it is project code
     and therefore hashed by content."""
-    origin = _module_origin(v.__module__)
+    name = _modname(v)
+    origin = _module_origin(name) if name is not None else None
     if origin is None:
         return None
     if _is_c_type(v) or _defined_at(v):
@@ -743,7 +952,7 @@ def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
     return _module_origin(name)
 
 
-# --- compiled code (key schema /6, round-5 finding R5-2) ----------------------------------
+# --- compiled code (key schemas /6 and /7; findings R5-2, R6-1, R6-5) ---------------------
 #: ``id(obj) -> ((module name, attribute), ...)``: where a compiled object was found exposed;
 #: validated by identity on every use, so a reused id cannot return a wrong module.
 _definer_cache: dict[int, tuple[tuple[str, str], ...]] = {}
@@ -760,10 +969,10 @@ def _loaded_extension_modules() -> list[tuple[str, types.ModuleType]]:
     ]
 
 
-def _exposing_modules(obj: Any, name: str, claimed: Any) -> list[types.ModuleType]:
+def _exposing_modules(obj: Any, name: str, top: str | None) -> list[types.ModuleType]:
     """Loaded extension modules whose namespace holds ``obj`` (the same object, under any
-    attribute name): those of the top-level package of ``claimed`` if any of them does,
-    otherwise any loaded extension module (most ufuncs name no module at all)."""
+    attribute name): those of the top-level package ``top`` if one is given and any of them
+    does, otherwise any loaded extension module."""
     with _origin_lock:
         cached = _definer_cache.get(id(obj))
     if cached:
@@ -774,11 +983,10 @@ def _exposing_modules(obj: Any, name: str, claimed: Any) -> list[types.ModuleTyp
         ):
             return mods  # type: ignore[return-value]
     exts = _loaded_extension_modules()
-    top = claimed.partition(".")[0] if isinstance(claimed, str) and claimed else None
     found: list[tuple[str, str]] = []
     for same_top in (True, False) if top else (False,):
         for n, m in sorted(exts, key=lambda nm: nm[0]):
-            if same_top and not (n == top or n.startswith(top + ".")):
+            if same_top and not (n == top or n.startswith(f"{top}.")):
                 continue
             ns = m.__dict__
             attr = (
@@ -801,8 +1009,13 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
     interpreter for builtins and the stdlib; AeroForge's package tree, which contains its
     extension binary; for an installed distribution its name, version, ``RECORD`` hash and
     the digest of the binary, which must match ``RECORD``), or, for project code, the digest
-    of the extension binary. Raises :class:`UnattributableCodeError` if none applies."""
+    of the extension binary. Either way the loaded image must be the file that was hashed
+    (:func:`_check_loaded_module`). Raises :class:`UnattributableCodeError` if none
+    applies."""
     name = getattr(mod, "__name__", None)
+    if not isinstance(name, str) or sys.modules.get(name) is not mod:
+        # registered under another name (scipy's ``_uarray`` calls itself ``uarray._uarray``)
+        name = next((n for n, m in list(sys.modules.items()) if m is mod), name)
     if isinstance(name, str) and sys.modules.get(name) is mod:
         origin = _module_origin(name)
         if origin is not None:
@@ -820,71 +1033,11 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
 
 def _is_pybind11_record(owner: Any) -> bool:
     """pybind11 binds each C++ function to an internal ``function_record`` capsule, not to its
-    module; the function is attributed to the module it names instead."""
+    module."""
     t = type(owner)
-    return t.__module__ == "pybind11_builtins" and t.__name__.startswith(
+    return _modname(t) == "pybind11_builtins" and t.__name__.startswith(
         "pybind11_detail_function_record"
     )
-
-
-@functools.lru_cache(maxsize=1)
-def _address_to_file() -> Callable[[int], str | None] | None:
-    """A function mapping a memory address to the file of the loaded binary image that
-    contains it (``dladdr`` on POSIX; ``GetModuleHandleExW`` + ``GetModuleFileNameW`` on
-    Windows), or None where unavailable (not CPython, or no such call). Used for static C
-    types, whose type object lies in the data segment of the binary that defines them."""
-    if sys.implementation.name != "cpython":  # ``id()`` is an address only in CPython
-        return None
-    try:
-        import ctypes
-
-        if os.name == "nt":  # pragma: no cover - not exercised by the test suite
-            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            get_handle = k32.GetModuleHandleExW
-            get_handle.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
-            get_handle.restype = ctypes.c_int
-            get_name = k32.GetModuleFileNameW
-            get_name.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
-            get_name.restype = ctypes.c_uint32
-            from_address_unchanged_refcount = 0x4 | 0x2
-
-            def resolve_nt(addr: int) -> str | None:
-                handle = ctypes.c_void_p()
-                if not get_handle(
-                    from_address_unchanged_refcount, ctypes.c_void_p(addr), ctypes.byref(handle)
-                ):
-                    return None
-                buf = ctypes.create_unicode_buffer(32768)
-                return buf.value if get_name(handle, buf, len(buf)) else None
-
-            return resolve_nt
-
-        class _DlInfo(ctypes.Structure):
-            _fields_ = [
-                ("dli_fname", ctypes.c_char_p),
-                ("dli_fbase", ctypes.c_void_p),
-                ("dli_sname", ctypes.c_char_p),
-                ("dli_saddr", ctypes.c_void_p),
-            ]
-
-        try:
-            dladdr = ctypes.CDLL(None).dladdr
-        except AttributeError:  # pragma: no cover - older glibc: dladdr lives in libdl
-            import ctypes.util
-
-            dladdr = ctypes.CDLL(ctypes.util.find_library("dl")).dladdr
-        dladdr.argtypes = [ctypes.c_void_p, ctypes.POINTER(_DlInfo)]
-        dladdr.restype = ctypes.c_int
-
-        def resolve_posix(addr: int) -> str | None:
-            info = _DlInfo()
-            if not dladdr(ctypes.c_void_p(addr), ctypes.byref(info)) or not info.dli_fname:
-                return None
-            return os.fsdecode(info.dli_fname)
-
-        return resolve_posix
-    except Exception:  # pragma: no cover - no usable ctypes: such types stay unattributable
-        return None
 
 
 @functools.lru_cache(maxsize=1)
@@ -899,68 +1052,184 @@ def _interpreter_files() -> frozenset[str]:
     return frozenset(os.path.realpath(f) for f in out if f)
 
 
-_static_definers: dict[int, str] = {}
+#: ``real path of an extension binary -> (module name, module)``; validated on every use.
+_ext_by_file: dict[str, tuple[str, types.ModuleType]] = {}
+_ext_seen: set[tuple[str, int]] = set()
 
 
-def _static_type_identity(t: type, what: str) -> Any:
-    """Identity of the binary whose data segment holds the static C type ``t`` (numpy's
-    scalar types, for example, are exposed by no extension module under their name), or
-    None if it cannot be found this way."""
+def _extension_module_at(path: str) -> types.ModuleType | None:
+    """The loaded extension module whose binary is the file ``path`` (a real path); loaded
+    modules are indexed once each (a module registered under two names is indexed under its
+    own ``__name__``)."""
+
+    def valid(hit: tuple[str, types.ModuleType] | None) -> bool:
+        return hit is not None and sys.modules.get(hit[0]) is hit[1]
+
     with _origin_lock:
-        name = _static_definers.get(id(t))  # static types are never freed: ids are stable
-    mod = sys.modules.get(name) if name else None
-    if mod is None:
-        resolve = _address_to_file()
-        path = resolve(id(t)) if resolve is not None else None
-        if path is None:
-            return None
-        path = os.path.realpath(path)
-        if path in _interpreter_files():
-            return {"python": _python_identity()}
-        for n, m in _loaded_extension_modules():
-            if os.path.realpath(m.__dict__["__file__"]) == path:
-                mod = m
-                with _origin_lock:
-                    _static_definers[id(t)] = n
-                break
-        if mod is None:
-            return None
-    return _module_code_identity(mod, what)
+        hit = _ext_by_file.get(path)
+    if valid(hit):
+        return hit[1]  # type: ignore[index]
+    for n, m in _loaded_extension_modules():
+        if (n, id(m)) in _ext_seen:
+            continue
+        real = os.path.realpath(m.__dict__["__file__"])
+        with _origin_lock:
+            _ext_seen.add((n, id(m)))
+            cur = _ext_by_file.get(real)
+            if not valid(cur) or getattr(m, "__name__", None) == n:
+                _ext_by_file[real] = (n, m)
+    with _origin_lock:
+        hit = _ext_by_file.get(path)
+    return hit[1] if valid(hit) else None  # type: ignore[index]
+
+
+def _binary_identity(path: str, base: int, what: str) -> Any:
+    """Identity of the loaded binary ``path`` (image base ``base``) that holds code of
+    ``what``: the interpreter; the extension module whose file it is
+    (:func:`_module_code_identity`); or, for another shared library loaded into the process,
+    the digest of its file, which must be the image that is loaded."""
+    if path in _interpreter_files() or base in _native.interpreter_bases():
+        return {"python": _python_identity()}
+    mod = _extension_module_at(path)
+    if mod is not None:
+        return _module_code_identity(mod, what)
+    info = _file_info(path)
+    if info is None:
+        raise UnattributableCodeError(f"{what}: its binary {path} cannot be read")
+    _check_image(path, base, info[0], what)
+    return {"library": info[2]}
+
+
+#: C descriptor types whose code :func:`aeroforge.graph._native.code_addresses` can read.
+_CODE_DESCRIPTORS = (
+    types.MethodDescriptorType,
+    types.ClassMethodDescriptorType,
+    types.WrapperDescriptorType,
+    types.GetSetDescriptorType,
+)
+
+
+def _code_files(obj: Any, what: str) -> dict[str, int]:
+    """``{real path: image base}`` of the loaded binaries that hold the code of ``obj`` (R6-1),
+    found from the object itself, never from the module it names: a C function's
+    ``PyMethodDef``; for a type, the type object itself if it is static (it lies in its
+    binary's data segment) and the C methods, slot wrappers and getset functions in its own
+    namespace. Empty if none can be read (a ufunc, a C type without C code of its own, a
+    Cython function, or not CPython). Raises :class:`UnattributableCodeError` if code lies
+    outside every loaded binary (generated at run time)."""
+    if _native.resolver() is None:  # not CPython, or no dladdr: fall back to exposure
+        return {}
+    if isinstance(obj, type):
+        with _c_type_lock:
+            hit = _type_files_cache.get(obj)
+        if hit is not None:
+            return dict(hit)
+        addrs = [] if obj.__flags__ & _HEAPTYPE else [id(obj)]
+        for x in list(obj.__dict__.values()):
+            if type(x) in _CODE_DESCRIPTORS and getattr(x, "__objclass__", None) is obj:
+                addrs.extend(_native.code_addresses(x) or ())
+    else:
+        addrs = _native.code_addresses(obj) or []
+    files: dict[str, int] = {}
+    for a in addrs:
+        info = _native.address_info(a)
+        if info is None:
+            raise UnattributableCodeError(
+                f"{what}: its code lies outside every loaded binary (generated at run time); "
+                "a change of it could not be seen, so the node is uncacheable "
+                "(graph.md, 'Compiled code')"
+            )
+        files[info[0]] = info[1]
+    if isinstance(obj, type):
+        with _c_type_lock:
+            _type_files_cache[obj] = tuple(files.items())
+    return files
+
+
+#: ``type -> ((binary path, image base), ...)`` found by :func:`_code_files`. A C descriptor
+#: bound to a type cannot be created by Python code, so only removing one could change the
+#: answer, which leaves a binary in the key that no longer holds code of the type (harmless).
+_type_files_cache: weakref.WeakKeyDictionary[type, tuple[tuple[str, int], ...]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _one(ids: list[Any]) -> Any:
+    """One identity, or the sorted list of the distinct ones."""
+    if len(ids) == 1:
+        return ids[0]
+    out: list[Any] = []
+    seen: set[str] = set()
+    for i in sorted(ids, key=lambda x: json.dumps(x, sort_keys=True)):
+        k = json.dumps(i, sort_keys=True)
+        if k not in seen:
+            seen.add(k)
+            out.append(i)
+    return out[0] if len(out) == 1 else out
 
 
 def _c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> Any:
-    """Identity of the compiled code that defines ``obj`` (a C type, a ufunc or a C function
-    without a module ``__self__``), found from the module ``claimed`` it names:
+    """Identity of the compiled code that defines ``obj`` (a C type, a C function, a
+    ufunc). The module ``obj`` names (``claimed``, its ``__module__``) is never trusted on
+    its own (R6-1): PyO3 names a ``#[pyclass]`` without ``module = ...`` ``builtins.X``, a
+    static type whose ``tp_name`` has no dot reads ``builtins``, ``__module__`` can be
+    reassigned, and a type may name the module that re-exports it.
 
-    * a builtin or stdlib module: the interpreter version and implementation;
-    * a static C type: the binary whose data segment holds the type object
-      (:func:`_static_type_identity`);
-    * an extension module (the module named by a heap type's ``tp_name``): that module's
-      binary (:func:`_module_code_identity`);
-    * otherwise (``numpy.add`` names ``numpy``, a Python package): every loaded extension
-      module of the same top-level package that exposes ``obj`` under ``name``.
+    1. The binaries holding its code, read from the object (:func:`_code_files`), each keyed
+       by :func:`_binary_identity`. This covers C functions and methods, static types and
+       every C type with a C method, slot or getset of its own.
+    2. Otherwise (a ufunc, a C type without C code of its own, not CPython): the interpreter
+       if ``claimed`` is a builtin or stdlib module that exposes ``obj`` as ``name``, plus
+       every loaded extension module that exposes ``obj`` (for a ufunc, those of the
+       claimed top-level package first: ``numpy.add`` names ``numpy``). A claimed extension
+       module that does not expose ``obj`` is ignored.
 
     Raises :class:`UnattributableCodeError` when nothing defines it (a ufunc made at run
     time by ``numpy.frompyfunc``, a C object of a module that is not loaded)."""
+    files = _code_files(obj, what)
+    if files:
+        return _one([_binary_identity(p, b, what) for p, b in sorted(files.items())])
+    ids: list[Any] = []
     mod = sys.modules.get(claimed) if isinstance(claimed, str) and claimed else None
-    if mod is not None:
+    honest = mod is not None and getattr(mod, "__dict__", {}).get(name) is obj
+    if honest:
         origin = _module_origin(claimed)
         if origin is not None and "python" in origin:
-            return origin
-    if isinstance(obj, type) and not obj.__flags__ & _HEAPTYPE:
-        found = _static_type_identity(obj, what)
-        if found is not None:
-            return found
-    if mod is not None and _is_extension_file(getattr(mod, "__file__", None)):
-        return _module_code_identity(mod, what)
-    defs = _exposing_modules(obj, name, claimed)
-    if not defs:
+            ids.append(origin)
+    top = claimed.partition(".")[0] if honest and not isinstance(obj, type) else None
+    ids.extend(_module_code_identity(m, what) for m in _exposing_modules(obj, name, top))
+    if not ids:
         raise UnattributableCodeError(
             f"{what}: no loaded extension module defines it; a rebuild of it could not be "
             "seen, so the node is uncacheable (graph.md, 'Compiled code')"
         )
-    ids = [_module_code_identity(m, what) for m in defs]
-    return ids[0] if len(ids) == 1 else ids
+    return _one(ids)
+
+
+#: ``id(globals dict) -> (module name, module)``: the module a Cython function was defined in.
+_globals_owner: dict[int, tuple[str, types.ModuleType]] = {}
+
+
+def _cython_identity(f: Any, what: str) -> Any:
+    """A Cython function is keyed by the extension module it was defined in: the module whose
+    namespace is its read-only ``__globals__`` (not the module it names, R6-1)."""
+    g = getattr(f, "__globals__", None)
+    if not isinstance(g, dict):
+        raise UnattributableCodeError(f"{what}: a Cython function without __globals__")
+    with _origin_lock:
+        hit = _globals_owner.get(id(g))
+    if hit is None or sys.modules.get(hit[0]) is not hit[1] or hit[1].__dict__ is not g:
+        hit = next(
+            ((n, m) for n, m in list(sys.modules.items()) if getattr(m, "__dict__", None) is g),
+            None,
+        )
+        if hit is None:
+            raise UnattributableCodeError(
+                f"{what}: the module that defines this Cython function is not loaded"
+            )
+        with _origin_lock:
+            _globals_owner[id(g)] = hit
+    return _module_code_identity(hit[1], what)
 
 
 @dataclass(frozen=True)
@@ -1093,7 +1362,7 @@ def _canon(
             "args": _canon(v.args, stack, w, ns),
             "keywords": _canon(v.keywords, stack, w, ns),
         }
-    if type(v).__module__ == "functools" and type(v).__name__ == "_lru_cache_wrapper":
+    if _modname(t) == "functools" and t.__name__ == "_lru_cache_wrapper":
         return {
             "lru_cache": _canon(v.__wrapped__, stack, w, ns, member=member),
             "parameters": _canon(v.cache_parameters(), stack, w, ns),
@@ -1104,21 +1373,26 @@ def _canon(
             "self": _canon(v.__self__, stack, w, ns),
         }
     if isinstance(v, types.BuiltinFunctionType | types.BuiltinMethodType):
-        # a C function: keyed by the code that defines it (R5-2), not by its name only
+        # a C function: keyed by the binary that holds its code (R5-2, R6-1), not by its name
         owner = getattr(v, "__self__", None)
         qn = f"{getattr(v, '__module__', None)}.{v.__qualname__}"
         out: dict[str, Any] = {"builtin": qn}
         if isinstance(owner, type):  # a class method of a C type: the type's identity
             out["self"] = _canon_class(owner, stack, w, ns)
-        elif isinstance(owner, types.ModuleType):  # a module-level function: that module
-            out["code"] = _module_code_identity(owner, qn)
-        elif _is_pybind11_record(owner):  # a pybind11 function: bound to its own C record
-            out["code"] = _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
-        elif owner is not None:  # a method bound to an object: the object and its type
+        elif owner is None or isinstance(owner, types.ModuleType) or _is_pybind11_record(owner):
+            # a module-level function (or a pybind11 function, bound to its own C record):
+            # the binary its PyMethodDef points into; the module it is bound to only if that
+            # cannot be read (not CPython)
+            files = _code_files(v, qn)
+            if files:
+                out["code"] = _one([_binary_identity(p, b, qn) for p, b in sorted(files.items())])
+            elif isinstance(owner, types.ModuleType):
+                out["code"] = _module_code_identity(owner, qn)
+            else:
+                out["code"] = _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
+        else:  # a method bound to an object: the object and its type
             out["self"] = _canon(owner, stack, w, ns)
             out["type"] = _canon_class(type(owner), stack, w, ns)
-        else:
-            out["code"] = _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
         return out
     if isinstance(v, _C_DESCRIPTORS):
         owner_t = getattr(v, "__objclass__", None) or type(getattr(v, "__self__", None))
@@ -1142,11 +1416,11 @@ def _canon(
             "default_factory": _canon(v.default_factory, stack, w, ns),
             "flags": [v.init, v.repr, v.hash, v.compare, v.kw_only],
         }
-    if type(v).__module__ == "dataclasses" and type(v).__name__ == "_DataclassParams":
+    if _modname(t) == "dataclasses" and t.__name__ == "_DataclassParams":
         return {"dataclass_params": repr(v)}
-    if type(v).__module__ == "dataclasses" and type(v).__name__ == "_FIELD_BASE":
+    if _modname(t) == "dataclasses" and t.__name__ == "_FIELD_BASE":
         return {"dataclass": v.name}  # field-kind sentinels
-    if type(v).__module__ == "collections" and type(v).__name__ == "_tuplegetter":
+    if _modname(t) == "collections" and t.__name__ == "_tuplegetter":
         return {"tuplegetter": _canon(v.__reduce__()[1], stack, w, ns)}  # (index, doc)
     if t is collections.deque:
         return {"deque": [_canon(x, stack, w, ns) for x in v], "maxlen": v.maxlen}
@@ -1182,7 +1456,7 @@ def _canon(
             "base": _canon(_base_view(v, base), stack, w, ns),
             "state": _canon(_instance_state(v), stack, w, ns),
         }
-    if t.__name__ in _CYTHON_FUNCTIONS and t.__module__.startswith("_cython_"):
+    if t.__name__ in _CYTHON_FUNCTIONS and (_modname(t) or "").startswith("_cython_"):
         # a function compiled by Cython: its extension binary plus its default values; a
         # Cython closure keeps its captured values in C, where they cannot be read
         qn = f"{getattr(v, '__module__', None)}.{v.__qualname__}"
@@ -1190,7 +1464,7 @@ def _canon(
             raise UnattributableCodeError(f"{qn}: a Cython closure (captured values unreadable)")
         return {
             "cython": qn,
-            "code": _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn),
+            "code": _cython_identity(v, qn),
             "defaults": _canon(getattr(v, "__defaults__", None), stack, w, ns),
             "kwdefaults": _canon(getattr(v, "__kwdefaults__", None), stack, w, ns),
         }
@@ -1345,7 +1619,7 @@ def _canon_class(
     if _is_c_type(v):
         # a C type (static or heap, R5-2): keyed by the code that defines it (the
         # interpreter, or the extension binary with its distribution's identity)
-        return {"class": qn, "c": _c_code_identity(v, v.__name__, v.__module__, qn)}
+        return {"class": qn, "c": _c_code_identity(v, v.__name__, _modname(v), qn)}
     origin = _class_origin(v)
     if origin is not None:
         return {"class": qn, "origin": origin}
@@ -1396,15 +1670,22 @@ def _canon_object(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] |
     if any(c is not object and _is_c_type(c) for c in t.__mro__) or not any(
         isinstance(getattr(t, h, None), types.FunctionType) for h in hooks
     ):
-        raise UncacheableNodeError(f"cannot canonicalise a {t.__module__}.{t.__qualname__}")
+        raise UncacheableNodeError(f"cannot canonicalise a {_qualname(t)}")
     return {
         "object": _canon_class(t, stack, w, ns),
         "state": _canon(_instance_state(v), stack, w, ns),
     }
 
 
+def _modname(t: Any) -> str | None:
+    """``t.__module__`` if it is a string; None otherwise. A heap type made by
+    ``PyType_FromSpec`` with an undotted name has no ``__module__`` at all (R6-4)."""
+    name = getattr(t, "__module__", None)
+    return name if isinstance(name, str) else None
+
+
 def _qualname(t: type) -> str:
-    return f"{t.__module__}.{t.__qualname__}"
+    return f"{_modname(t)}.{t.__qualname__}"
 
 
 def _schema_digest(model: type[BaseModel]) -> str:
@@ -1448,7 +1729,8 @@ def _class_attrs(
     out: dict[str, Any] = {}
     for k in sorted(resolved):
         v, owner = resolved[k]
-        mod = sys.modules.get(owner.__module__)
+        owner_mod = _modname(owner)
+        mod = sys.modules.get(owner_mod) if owner_mod is not None else None
         ns = mod.__dict__ if mod is not None else None
         if k in w.runtime and k not in _DECLARED:
             out[k] = {"runtime_state": True}
@@ -1487,6 +1769,8 @@ def _module_source_digest(modname: str) -> str | None:
             return hit[2]
     path = getattr(mod, "__file__", None)
     digest = _file_digest(str(path)) if isinstance(path, str) and path else None
+    if digest is not None and _is_extension_file(path):
+        _check_loaded_module(mod, str(path), modname)  # R6-5: the loaded image was hashed
     with _module_digest_lock:
         _module_digest_cache[modname] = (mod, spec, digest)
     return digest
@@ -1501,7 +1785,7 @@ def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
         raise UncacheableNodeError("runtime_state must be a frozenset of names")
     w = _Walk(runtime=runtime)
     framework = set(AnalysisNode.__mro__)
-    mods = sorted({c.__module__ for c in cls.__mro__ if c not in framework})
+    mods = sorted({m for c in cls.__mro__ if c not in framework and (m := _modname(c))})
     doc: dict[str, Any] = {
         "class": _qualname(cls),
         "attrs": _class_attrs(cls, stack, w, base=framework),

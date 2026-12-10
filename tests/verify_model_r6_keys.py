@@ -212,7 +212,6 @@ def test_a2_sourceless_pyc_listed_is_installed_and_an_edited_pyc_is_not(tmp_path
     assert _origin_of(t2, "pycq.mod", monkeypatch) is None
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-2: overlapping distributions")
 def test_a3_upgrade_of_a_second_distribution_owning_the_same_files_reruns(tmp_path):
     """Two distributions own ``ovl/`` (as ``opencv-python`` and ``opencv-contrib-python``
     both own ``cv2/``). Upgrading the second rewrites ``ovl/helper.py`` and its own RECORD;
@@ -335,14 +334,12 @@ def test_b0_control_honest_static_heap_and_function_rebuilt_rerun(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-1: __module__ 'builtins'")
 def test_b1_static_type_whose_tp_name_has_no_dot_rebuilt_reruns(tmp_path):
     """A static type named ``SB`` reports ``__module__ == 'builtins'``."""
     assert _ext_two(tmp_path, "b1s", "amod.SB().get()") == ["executed 1.0", "executed 2.0"]
 
 
 @needs_cc
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-1: PyO3 default module")
 def test_b1_pyo3_default_heap_type_builtins_rebuilt_reruns(tmp_path):
     """PyO3 0.30 names a ``#[pyclass]`` without ``module = ...`` ``builtins.<Name>``
     (``pyo3/src/pyclass/create_type_object.rs``, ``py_class_qualified_name``)."""
@@ -350,7 +347,6 @@ def test_b1_pyo3_default_heap_type_builtins_rebuilt_reruns(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-1: reassigned __module__")
 def test_b1_heap_type_module_reassigned_to_stdlib_rebuilt_reruns(tmp_path):
     got = _ext_two(
         tmp_path, "b1r", "amod.R().get()", imports="import amod\namod.R.__module__ = 'math'"
@@ -359,7 +355,6 @@ def test_b1_heap_type_module_reassigned_to_stdlib_rebuilt_reruns(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-4: no __module__ crashes")
 def test_b1_heap_type_without_module_attribute_can_be_reached(tmp_path):
     """``PyType_FromSpec`` with an undotted name gives a heap type with no ``__module__``;
     reaching it makes node class creation raise ``AttributeError`` (pre-existing)."""
@@ -379,7 +374,6 @@ def test_b2_reexported_types_with_honest_names_rebuilt_rerun(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-1: name claims re-exporter")
 def test_b2_type_named_after_the_reexporting_binary_rebuilt_reruns(tmp_path):
     """``amod`` defines a heap type named ``bmod.T``; ``bmod`` (not rebuilt) re-exports it."""
     got = _ext_two(tmp_path, "b2t", "bmod.T().get()", imports="import bmod", reexport=True)
@@ -485,6 +479,14 @@ def test_b5_bound_and_partial_c_functions_rebuilt_rerun(case, tmp_path):
 
 
 @needs_cc
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="pins the R6-5 defect, fixed in fix round 6: the first run is now uncacheable "
+    "(one CacheWarning) and the next process executes the new code; body left unchanged, see "
+    "test_graph_fix6.py::test_r6_5_extension_rebuilt_between_import_and_first_use and the "
+    "report, 'Implementer resolution of round 6'",
+)
 def test_b7_extension_rebuilt_between_import_and_first_use_documented(tmp_path):
     """graph.md "Still not covered": a binary rebuilt between its import and its first use.
     Pinned: the old code's result is stored under the *new* binary's key, so a later
@@ -568,7 +570,6 @@ def test_f_nan_payload_changes_a_finite_output():
     assert outs == [1.0, 2.0]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="R6-3: NaN payload")
 def test_f_nan_payloads_that_change_an_output_get_distinct_keys():
     k1 = _key(_payload_node(0x7FF8000000000001))
     k2 = _key(_payload_node(0x7FF8000000000002))
@@ -601,7 +602,7 @@ def test_i_schema_5_record_is_not_served_under_its_key_or_copied_to_the_6_key(
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/5")
     k5 = Engine(g, ResultStore(root), model_loader=None).run({"value": 1.0}).records["r"].key
     monkeypatch.undo()
-    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/6"
+    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/7"  # fix round 6: /6 -> /7
     eng = Engine(g, ResultStore(root), model_loader=None)
     k6 = eng.compute_inputs({"value": 1.0})[0]["r"].key
     assert k6 != k5

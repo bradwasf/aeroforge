@@ -694,6 +694,13 @@ def test_t_set_frozenset_mappingproxy_and_nan_sign_are_tagged_exactly():
     assert shared == dict.fromkeys(shared, False)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="superseded by round-6 R6-3 (fix round 6): NaN payloads now get distinct keys, so "
+    "the last assertion (payloads share a key) fails by design; body left unchanged, see the "
+    "report, 'Implementer resolution of round 6'",
+)
 def test_t_behaviour_of_the_shared_pairs():
     """What the shared tags lose: a frozenset is hashable (usable as a dict key) and a set is
     not; a mappingproxy is read-only. NaN payloads share a key (``float.hex`` prints 'nan')

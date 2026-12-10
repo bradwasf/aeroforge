@@ -65,7 +65,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/6"
+KEY_SCHEMA = "aeroforge.graph.key/7"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -95,7 +95,13 @@ by name); ``set``/``frozenset``, ``dict``/``mappingproxy`` and the sign of NaN g
 tags; frozen pydantic models and ``PrivateAttr`` default factories no longer make a node
 uncacheable. ``/5`` keys could be shared by code that behaves differently, and ``/5`` records
 may hold dict outputs in sorted instead of produced key order and ``-0.0`` stored as ``0.0``
-(R5-3), so no ``/5`` result may be reused.
+(R5-3), so no ``/5`` result may be reused. ``/7`` (2026-12-10, round-6 findings R6-1 to
+R6-3) changes what ``impl.code`` hashes: compiled code is keyed by the binaries that hold its
+code, read from the object (its ``PyMethodDef``, slot and getset functions, or the address of
+a static type), never by the module it names (``/6`` keyed a type named ``builtins.X``, which
+is PyO3's default, by the interpreter version); every distribution whose ``RECORD`` lists a
+file enters the key; a NaN is keyed by its exact bit pattern. ``/6`` keys could be shared by
+code that behaves differently, so no ``/6`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
