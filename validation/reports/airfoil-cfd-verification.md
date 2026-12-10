@@ -146,3 +146,24 @@ go in Part B.
 - **Release-blocking:** must be fixed before any binary is distributed (T23). Does not block merging
   build scripts that only produce local, git-ignored tools.
 - **Minor:** documentation or accuracy nits.
+
+### A8. Addendum, written and committed before running: independent TMR comparison on 897×257
+TMR publishes SA results for this case only on the 897×257 validation grid (and on numerics
+families whose coarsest level is 14 336 cells). There is no 113×33 value, so A4's 113×33 band
+cannot be applied. Added check:
+- Run the **MPI build** of SU2 (patches 0001 + 0002, 8 ranks, linear partition) on SU2 TestCases'
+  `rans/naca0012/n0012_897-257.su2`. The TestCases commit is 4d2b372, and the design records its
+  sha256 as `2588fe11…`. Its 113×33 sibling is point-identical to TMR's grid (checked).
+- Configuration: the test file's `SU2_CFG`, with `ITER` large enough for log₁₀ rms[ρ] ≤ −10 or a
+  6 000-iteration cap.
+- Reference: TMR SA validation page (https://tmbwg.github.io/turbmodels/naca0012_val_sa.html),
+  897×257, α 10°:
+  - CFL3D cl 1.0909, cd 0.01231; FUN3D cl 1.0983, cd 0.01242;
+  - CFL3D data file `n0012clcd_cfl3d_sa.dat`: cl 1.0909146672, cd 0.012310544747;
+  - TMR states that seven SA codes agree within "1 % lift, 4 % drag".
+- Pass band, fixed now:
+  - cl within [min_TMR − 1 %, max_TMR + 1 %] over the seven tabulated codes (1.0891 … 1.1000);
+  - cd within [min_TMR − 4 %, max_TMR + 4 %] (0.01225 … 0.01245).
+
+  The band is widened by TMR's own spread statement because SU2 uses SA-noft2 and no point-vortex
+  far-field correction (TMR's CFL3D file has the correction on).
