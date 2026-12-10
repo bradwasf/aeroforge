@@ -3,18 +3,6 @@
 version = 4
 
 [[package]]
-name = "aeroforge-aero"
-version = "0.1.0"
-dependencies = [
- "aeroforge-core",
- "approx",
- "nalgebra",
- "proptest",
- "serde",
- "thiserror",
-]
-
-[[package]]
 name = "aeroforge-atmos"
 version = "0.1.0"
 dependencies = [
@@ -43,10 +31,8 @@ dependencies = [
 name = "aeroforge-dynamics"
 version = "0.1.0"
 dependencies = [
- "aeroforge-aero",
  "aeroforge-atmos",
  "aeroforge-core",
- "aeroforge-propulsion",
  "approx",
  "nalgebra",
  "proptest",
@@ -57,26 +43,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "aeroforge-propulsion"
-version = "0.1.0"
-dependencies = [
- "aeroforge-atmos",
- "aeroforge-core",
- "approx",
- "proptest",
- "serde",
- "thiserror",
-]
-
-[[package]]
 name = "aeroforge-py"
 version = "0.1.0"
 dependencies = [
- "aeroforge-aero",
  "aeroforge-atmos",
  "aeroforge-core",
  "aeroforge-dynamics",
- "aeroforge-propulsion",
  "aeroforge-sim",
  "numpy",
  "pyo3",

@@ -1,122 +1,157 @@
 # AeroForge architecture
 
-Conventions (units, frames, signs, state vector) are binding and live in
-[`docs/conventions.md`](docs/conventions.md).
+AeroForge is an integrated, AI-native, multidisciplinary civilian aircraft engineering
+environment. Its value is **cohesion**, not new solvers. It provides:
 
-## Layering
+- one canonical aircraft model
+- adapters to established solvers
+- a dependency-aware analysis graph with incremental recomputation
+- reproducible, provenance-tracked results
+- an engineering-IDE user interface
+- typed tool interfaces for AI agents (MCP)
+
+Original numerical code is written only where it is justified, for example by measured
+Monte Carlo throughput.
+
+Binding conventions (units, frames, signs, state vector): [`docs/conventions.md`](docs/conventions.md).
+
+## Layers
 
 ```
-              web/ (React + TS + three.js, Vite)      port 47611 (dev)  ──HTTP/JSON──┐
-                                                                                     │
-  python/aeroforge/server   FastAPI, 127.0.0.1:47610  ◄─────────────────────────────┘
-  python/aeroforge/{control, estimation, design, sim, io}   pure Python (NumPy/SciPy)
-  python/aeroforge/{atmosphere, aero, dynamics, propulsion}  thin wrappers over _core
-  ───────────────────────── PyO3 / maturin: aeroforge._core ─────────────────────────
-  crates/aeroforge-py         bindings only (no numerics)
-  crates/aeroforge-sim        scenarios, batch + Monte Carlo (Rayon), telemetry, checkpoint
-  crates/aeroforge-dynamics   aircraft model, 6-DOF EOM, actuators, trim, linearisation
-  crates/aeroforge-propulsion propeller, piston, electric, turbojet/turbofan cycle
-  crates/aeroforge-aero       airfoils, thin-airfoil, lifting-line, VLM, compressibility, drag
-  crates/aeroforge-atmos      US Std Atmosphere 1976, gravity, wind, turbulence
-  crates/aeroforge-core       constants, units, rotations, frames, ODE integrators,
-                              root finding, interpolation, numerical differentiation
+ web/  Engineering IDE (React + TS + three.js)  ──HTTP/WS──►  python/aeroforge/server (FastAPI, 127.0.0.1:47610)
+ AI agents  ──MCP (stdio)──►  python/aeroforge/mcp   (same service layer as the HTTP API)
+                                      │
+ python/aeroforge/service      use-cases: open project, edit model, run analyses, compare, report
+ python/aeroforge/graph        analysis DAG: invalidation, scheduling, cache, cancellation
+ python/aeroforge/analyses     discipline analyses (sizing, geometry, aero, mass, propulsion,
+                               performance, stability, simulation) — each a graph node type
+ python/aeroforge/solvers      adapter framework + adapters (AeroSandbox, NeuralFoil, AVL, XFOIL,
+                               JSBSim, python-control, native Rust core, …)
+ python/aeroforge/project      revision store (content-addressed), history, provenance, diff
+ python/aeroforge/model        canonical aircraft model (pydantic v2), units, JSON Schema
+ ─────────────────── PyO3 / maturin: aeroforge._core ───────────────────
+ crates/aeroforge-sim       scenarios, batch + Monte Carlo (Rayon), telemetry, checkpoint
+ crates/aeroforge-dynamics  table-driven 6-DOF EOM, actuators, trim, linearisation
+ crates/aeroforge-atmos     US Std Atmosphere 1976, gravity, wind, Dryden turbulence
+ crates/aeroforge-core      constants, units, rotations, frames, integrators, roots, interp, quadrature
 ```
 
-Dependency graph (acyclic): `core ← atmos ← propulsion`, `core ← aero`,
-`{core, atmos, aero, propulsion} ← dynamics ← sim ← py`.
+Python never re-implements what an adapter provides. The Rust core is a **solver** like any other:
+the `native` adapter exposes it to the graph.
 
-**Why this split** (see DECISIONS.md): the hot paths (6-DOF integration, Monte Carlo, VLM
-assembly, turbulence generation) are in Rust; design-time algorithms where mature, verified
-implementations already exist (Riccati equations, pole placement, optimisation, statistics) are in
-Python on top of SciPy rather than re-implemented.
+## 1. Canonical aircraft model (`aeroforge.model`)
+Single source of truth, serialised as JSON (`aircraft.json`), validated by pydantic v2, with an
+exported JSON Schema (`schemas/aircraft.schema.json`) and `schema_version` + migrations.
 
-## Crate contracts
+- **Units**: stored in SI. Every numeric field declares its unit in schema metadata
+  (`json_schema_extra={"unit": "m"}`). Inputs may be given as `{"value": 36, "unit": "ft"}` or
+  `"36 ft"` and are converted exactly at validation time. Unknown or dimensionally wrong units
+  are rejected.
+- **Geometry convention**: aircraft body axes per conventions.md, origin at the nose (or a
+  declared datum). Lifting surfaces are defined by ordered cross-sections. Each cross-section
+  has a leading-edge point, chord, twist and airfoil reference. Fuselages are defined by stations
+  with cross-section dimensions. This maps directly to AVL, OpenVSP and AeroSandbox.
+- **Top-level sections**:
+  - `meta`: name, description, `source`/provenance
+  - `requirements`: mission, payload, range, cruise speed and altitude, takeoff and landing
+    field lengths, climb, certification basis; each requirement has an id for traceability
+  - `geometry`: wings, tails, fuselages, control surfaces, nacelles
+  - `airfoils`: library entries, either NACA designations or coordinates
+  - `propulsion`: engines and propellers or motors, and the energy system (fuel and battery)
+  - `mass`: an empty-weight breakdown, either estimated or given, plus payload and fuel items
+    with CG positions and inertias
+  - `structures`: materials and wing-box parameters (optional)
+  - `operating_conditions`: named flight conditions
+  - `control`: control-surface mapping, actuator limits and autopilot configurations
+  - `constraints`: inequality constraints on analysis outputs, with ids
+  - `uncertainty`: distributions on model parameters
+- **Analysis results are not stored in the model**. They live in the result store, keyed by input
+  hashes (§3).
 
-### aeroforge-core
-- `constants`, `units` — see source; exact definitions with citations.
-- `rotation` — `quat_from_euler321(phi, theta, psi) -> Quat`, `euler321_from_quat(&Quat) -> (phi, theta, psi)`,
-  `dcm_nb(&Quat) -> Mat3`, `quat_derivative(q: [f64;4], omega_b: Vec3) -> [f64;4]`,
-  elementary rotations `rot_x/rot_y/rot_z` (passive/active stated in docs).
-- `frames` — WGS 84 `geodetic_to_ecef(lat, lon, h)`, `ecef_to_geodetic(&Vec3)` (closed-form or
-  iterative, accuracy stated), `dcm_ned_from_ecef(lat, lon)`, `ecef_to_ned`, `ned_to_ecef`,
-  `dcm_body_from_wind(alpha, beta)`, `dcm_body_from_stability(alpha)`, `aero_angles(v_rel_b) -> (V, α, β)`.
-- `integrate` — `trait OdeSystem { fn dim(&self)->usize; fn rhs(&self, t, x:&[f64], dxdt:&mut [f64]); }`;
-  `enum FixedMethod { Euler, Heun, Rk4 }`, `fn step_fixed(...)`, `fn integrate_fixed(...)`;
-  `Dopri5` adaptive (rtol, atol, h_min, h_max, max_steps) with dense output.
-- `roots` — `brent(f, a, b, xtol, max_iter)`, `newton_system(f, x0, opts)` (damped Newton /
-  Levenberg–Marquardt with finite-difference Jacobian), all returning `Result`.
-- `interp` — `Interp1` (linear, natural cubic spline, PCHIP), `GridInterp` N-D multilinear on
-  rectilinear grids, explicit `Extrapolation { Error, Clamp, Linear }`.
-- `numdiff` — central-difference derivative, gradient, Jacobian with step-size rule
-  `h = ε^(1/3)·max(|x|, 1)` (documented).
+## 2. Project and revision store (`aeroforge.project`)
+A project is a directory: `project.json`, `revisions/` (content-addressed model snapshots,
+sha256 of canonical JSON), `results/` (content-addressed analysis results), `log.jsonl`
+(append-only events), `reports/`.
 
-### aeroforge-atmos
-- `isa::us1976(h_geometric) -> Result<AtmosphereState>` valid −5 km … 86 km geometric;
-  `AtmosphereState { h_geometric, h_geopotential, temperature, pressure, density,
-  speed_of_sound, dynamic_viscosity, kinematic_viscosity }`; `with_offset(delta_t)` for ISA+ΔT.
-- `gravity` — constant, inverse-square, WGS 84 normal gravity (Somigliana + height correction).
-- `wind` — constant, power-law, logarithmic boundary-layer profiles: `trait WindField { fn wind_ned(&self, t, pos_ned) -> Vec3 }`.
-- `turbulence` — Dryden (MIL-F-8785C / MIL-HDBK-1797 forms), seeded, discretised exactly
-  (zero-order-hold) for a given dt and airspeed.
+- **Revisions** record parent, timestamp, author, author kind (`human` | `ai_agent`), message,
+  and status (`draft` | `approved`).
+- AI-proposed changes are always created as `draft`. Only a human action approves them.
+- A structural JSON diff between revisions reports changes by model path.
 
-### aeroforge-aero
-- `airfoil` — NACA 4-digit and 5-digit (non-reflexed), cosine spacing, Selig/Lednicer `.dat` import.
-- `thin_airfoil` — `α_L0`, `cm_c/4`, `cl(α)` from camber line via Glauert integrals.
-- `panel2d` — linear-strength vortex panel method (inviscid), validated vs Kármán–Trefftz.
-- `lifting_line` — Glauert/Fourier monoplane solution for straight tapered/twisted wings.
-- `vlm` — horseshoe-vortex lattice for multiple planar lifting surfaces: CL, CDi (Trefftz), Cm,
-  spanwise loading, derivatives (CLα, Cmα, CLq, Cmq, Clp, Cnr …) by finite rotation/perturbation.
-- `compressibility` — Prandtl–Glauert, Kármán–Tsien, Laitone; DATCOM/Helmbold lift-curve slope.
-- `drag` — skin-friction (laminar/turbulent/transitional), form factors, component buildup,
-  Oswald-efficiency estimates, parabolic polar.
+## 3. Analysis graph (`aeroforge.graph`)
+Each analysis node type declares:
+- `reads`: JSON-pointer patterns into the model (e.g. `/geometry/wings/*/sections`)
+- `needs`: names of upstream analyses
+- `produces`: a typed output schema with units
+- the `solver` capability it requires, and its fidelity
+- `version`
 
-### aeroforge-propulsion
-- `propeller` — actuator-disk momentum theory; tabulated `CT(J)`, `CP(J)` maps.
-- `piston` — Gagg–Ferrar altitude power lapse, BSFC fuel flow.
-- `electric` — DC motor (Kv, R, I0) + battery (open-circuit voltage, internal resistance).
-- `gas_turbine` — Mattingly ideal and non-ideal on-design cycle analysis (turbojet, separate-flow
-  turbofan): specific thrust, TSFC, efficiencies; simple installed thrust lapse.
-- `trait Propulsor { fn evaluate(&self, atmos, airspeed, throttle) -> PropulsionOutput { thrust, torque, fuel_flow, power } }`.
+Cache key = sha256(`node type`, `version`, `solver id+version`, `settings`, canonical JSON of the
+model slices matched by `reads`, keys of `needs`). Changing a parameter therefore invalidates
+exactly the nodes whose read-slices changed, plus their descendants. Everything else is reused.
 
-### aeroforge-dynamics
-- `MassProperties { mass, cg_b, inertia_b (3×3, about CG, body axes) }`.
-- `AircraftConfig` (serde; JSON/TOML files in `aircraft/`): reference geometry (S, b, c̄,
-  aero reference point), mass properties, aero model, engines (position, thrust axis, propulsor),
-  actuators (first-order lag, rate and position limits), and a `source` provenance block.
-- `trait AeroModel { fn coefficients(&self, input: &AeroInput) -> AeroCoefficients }`
-  implementations: `DerivativeModel` (linear stability-derivative buildup) and `TableModel`
-  (N-D gridded data via `core::interp::GridInterp`).
-- `SixDof` implements `OdeSystem` for the 13-state rigid-body model plus appended states.
-- `trim(aircraft, TrimSpec) -> Result<TrimResult>` for straight/level, climb, coordinated turn.
-- `linearize(aircraft, trim) -> LinearModel { a, b, c, d, state_names, input_names }` (central
-  differences) and `modes(..)` returning eigenvalues, ωn, ζ, time constants and mode labels.
+The engine provides:
+- topological scheduling and parallel execution of independent nodes (process pool for
+  external solvers)
+- per-node timeout, cancellation, and resource limits for subprocess solvers
+- deterministic seeds
+- persistent results
+- structured failure records; failures propagate as `blocked` downstream, never as stale values
 
-### aeroforge-sim
-- `Scenario` (serde): aircraft, initial condition / trim spec, duration, dt, integrator,
-  environment (wind, turbulence seed), input schedule (step/doublet/3-2-1-1/ramp/table),
-  dispersions for Monte Carlo.
-- `run(&Scenario) -> Telemetry` (columnar `Vec<f64>` per channel with names and units).
-- `monte_carlo(&Scenario, n_runs, seed) -> Vec<Telemetry | Summary>` on Rayon; results are
-  bit-identical regardless of thread count.
-- `Checkpoint` serialise/resume; resumed runs reproduce uninterrupted runs bit-for-bit.
+Each result record holds: outputs, units, a provenance class, solver identity and version,
+inputs hash, wall time, warnings, and validity-domain checks (e.g. "Mach 0.62 exceeds adapter
+domain 0.5").
 
-## Python API (`aeroforge`)
-- Mirrors the Rust modules with NumPy arrays in and out; vectorised where it matters
-  (e.g. `atmosphere.isa(h_array)`).
-- `aeroforge.control` — `StateSpace`, `TransferFunction`, discretisation, time responses,
-  Bode/Nyquist/root-locus data, margins, ctrb/obsv, pole placement, LQR/LQI, PID with
-  anti-windup, ARX system identification, sensitivity-based robustness metrics.
-- `aeroforge.estimation` — KF, EKF, UKF, sensor models, GNSS/INS loosely-coupled EKF,
-  NEES/NIS consistency tests.
-- `aeroforge.design` — planform, mass estimation, constraint analysis, mission/Breguet,
-  sweeps, sensitivity, multi-objective search, UQ.
-- `aeroforge.sim` — scenario runner, experiment store, CSV/JSON/Parquet export, run comparison.
-- `aeroforge.server` — FastAPI app; every endpoint calls real computation.
+**Provenance classes** (shown everywhere results appear): `ai_hypothesis`, `analytical`,
+`solver_output`, `experimental_data`, `validated`, `human_approved`.
 
-## Data and storage
-- Aircraft definitions: `aircraft/*.toml` with provenance.
-- Experiment store: `<project>/.aeroforge/runs/<run-id>/` (manifest.json + telemetry.parquet),
-  overridable by `AEROFORGE_HOME`. Never outside the project unless configured.
+## 4. Solver adapters (`aeroforge.solvers`)
+`SolverAdapter` protocol. The manifest declares: id, name, version detection, licence,
+analysis types, required inputs, outputs with units, coordinate conventions, valid domain,
+fidelity, computational cost class, validation status, and known limitations.
 
-## Ports
-- API: `127.0.0.1:47610`. UI dev server: `127.0.0.1:47611`. Both localhost-only.
+Methods: `detect() -> Availability`, `translate(model_view, settings) -> SolverInput`,
+`run(input, workdir, limits, cancel) -> RawOutput`, `normalize(raw) -> AnalysisOutput`.
+
+- In-process adapters (pure-Python libraries) and subprocess adapters (AVL, XFOIL, JSBSim CLI)
+  share the protocol.
+- Subprocess adapters run inside a per-run temp directory under the project and are killable.
+- Selected solver set: see `docs/research/capability-matrix.md` and DECISIONS.md.
+
+## 5. Native Rust core
+- `aeroforge-core`: rotations (Hamilton, scalar-first, body→NED), WGS 84 frames, ODE integrators
+  (Euler/Heun/RK4, Dormand–Prince 5(4) with dense output), Brent / damped Newton–LM, 1-D and N-D
+  interpolation, Gauss–Legendre / Gauss–Kronrod quadrature, finite differences.
+- `aeroforge-atmos`: US 1976 (−5 km to 86 km), ISA+ΔT, gravity models, wind profiles, Dryden turbulence.
+- `aeroforge-dynamics`: rigid-body 6-DOF (13 states + appended), aerodynamic **tables**
+  (coefficients vs α, β, Mach and controls, plus rate derivatives) produced by the aero analyses,
+  propulsion tables (thrust and fuel flow vs throttle, airspeed and altitude) produced by the
+  propulsion analyses, actuators, trim, linearisation, and modes.
+- `aeroforge-sim`: scenarios, input schedules, Monte Carlo (Rayon, bit-reproducible),
+  telemetry, checkpoints.
+
+Rust exists for the simulation hot loop and Monte Carlo throughput. Aerodynamic and
+propulsion physics come from adapters.
+
+## 6. Service, HTTP API, MCP
+- `aeroforge.service` holds every use-case. Both FastAPI (`/api/...` + WebSocket event stream)
+  and the MCP server call it, so the UI and AI agents have identical capabilities and checks.
+- MCP tools:
+  - read-only: `list_projects`, `get_model`, `get_requirements`, `list_solvers`, `get_results`,
+    `compare_revisions`, `check_constraints`
+  - write, with a permission tier: `propose_change` (creates a draft revision), `run_analyses`
+    (needs a configured allow-list), `generate_report`
+  - not available to AI agents: approving revisions
+- AI assistant: model-agnostic client for any OpenAI-compatible endpoint (local or cloud),
+  configured by the user, disabled by default. It never produces numbers that are presented as
+  results — numbers come only from tool calls, labelled by provenance class.
+
+## 7. Web IDE (`web/`)
+Project explorer, requirements, 3-D viewport (mesh from geometry analysis), parameter editor,
+analysis graph view with staleness, plots, results inspector with provenance, revision compare,
+experiment/optimisation workspaces, console, assistant panel. Every panel is backed by the API.
+
+## Ports and storage
+API `127.0.0.1:47610`; UI dev `127.0.0.1:47611`. Projects default to `<repo>/.aeroforge/projects`
+(override `AEROFORGE_HOME`). External solver binaries are built or installed into `<repo>/.tools/`
+(git-ignored), never globally.

@@ -3,8 +3,6 @@ resolver = "3"
 members = [
   "crates/aeroforge-core",
   "crates/aeroforge-atmos",
-  "crates/aeroforge-aero",
-  "crates/aeroforge-propulsion",
   "crates/aeroforge-dynamics",
   "crates/aeroforge-sim",
   "crates/aeroforge-py",

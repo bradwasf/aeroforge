@@ -10,10 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-aeroforge-aero = { version = "0.1.0", path = "../aeroforge-aero" }
 aeroforge-atmos = { version = "0.1.0", path = "../aeroforge-atmos" }
 aeroforge-core = { version = "0.1.0", path = "../aeroforge-core" }
-aeroforge-propulsion = { version = "0.1.0", path = "../aeroforge-propulsion" }
 nalgebra = "0.33.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

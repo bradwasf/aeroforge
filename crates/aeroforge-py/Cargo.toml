@@ -11,11 +11,9 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-aeroforge-aero = { version = "0.1.0", path = "../aeroforge-aero" }
 aeroforge-atmos = { version = "0.1.0", path = "../aeroforge-atmos" }
 aeroforge-core = { version = "0.1.0", path = "../aeroforge-core" }
 aeroforge-dynamics = { version = "0.1.0", path = "../aeroforge-dynamics" }
-aeroforge-propulsion = { version = "0.1.0", path = "../aeroforge-propulsion" }
 aeroforge-sim = { version = "0.1.0", path = "../aeroforge-sim" }
 numpy = "0.30.0"
 pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py311"] }

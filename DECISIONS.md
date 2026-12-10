@@ -42,3 +42,22 @@ for aircraft rendering and keeps compatibility.
 ### D-008 — 2026-12-10 — Licence: undecided, repository private
 Recommendation pending in `docs/licensing.md`; Cargo manifests say `UNLICENSED` until the owner
 approves a licence.
+
+### D-009 — 2026-12-10 — Strategic pivot: integration platform, not a solver rewrite
+Owner directive (2026-12-10): AeroForge is an integrated, AI-native, multidisciplinary civilian aircraft
+engineering environment. Consequences:
+- The canonical aircraft model, revision/provenance store, analysis dependency graph, solver
+  adapters, MCP/HTTP service layer and engineering IDE are the core product.
+- Aerodynamics and propulsion physics come from established solvers via adapters. The planned Rust
+  `aeroforge-aero` and `aeroforge-propulsion` crates were stubs with no code and are removed.
+- Rust is retained for the 6-DOF simulation hot loop, trim/linearisation and Monte Carlo
+  (throughput is the justification; to be confirmed by benchmark), plus the math/atmosphere it needs.
+- python-control becomes a runtime dependency (supersedes the oracle-only part of D-003); AeroForge
+  adds aircraft-specific workflows on top rather than re-implementing LTI tooling.
+- First goal: one end-to-end vertical slice on a publicly documented civilian aircraft.
+
+### D-010 — 2026-12-10 — Worker checkouts
+The orchestrating T3 thread runs outside the repository, so T3's automatic worktree isolation is
+unavailable. Workers use `git worktree add .worktrees/<task> -b <branch>` inside the project
+root (git-ignored), one per task, each with its own `target/` and `.venv`. Each worktree is
+removed after its branch is merged.
