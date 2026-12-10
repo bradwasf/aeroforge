@@ -16,6 +16,8 @@
 pub mod error;
 pub mod gravity;
 pub mod isa;
+pub mod wind;
 
 pub use error::{AtmosError, Result};
 pub use isa::{AtmosphereState, us1976, us1976_delta_t};
+pub use wind::WindField;

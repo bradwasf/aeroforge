@@ -40,3 +40,15 @@ pub(crate) fn require_positive(name: &str, x: f64) -> Result<()> {
         )))
     }
 }
+
+/// Returns `Err(InvalidInput)` unless `x` is finite and non-negative.
+pub(crate) fn require_non_negative(name: &str, x: f64) -> Result<()> {
+    require_finite(name, x)?;
+    if x >= 0.0 {
+        Ok(())
+    } else {
+        Err(AtmosError::InvalidInput(format!(
+            "{name} must be >= 0, got {x}"
+        )))
+    }
+}
