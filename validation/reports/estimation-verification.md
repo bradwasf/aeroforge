@@ -1560,3 +1560,135 @@ The R3-D5 strict xfail remains by design. So do the earlier by-design strict xfa
 * 7 = the 6 by-design strict xfails + R3-D5.
 
 After the gate, only this paragraph was added.
+
+## 17. Round-4 re-check (independent re-check 4 of `4087c60`)
+
+Scope: the round-3 fixes in `4087c60` (R3-D1 … R3-D5, N1 … N3, the redesigned declared verdict,
+the four adapted verifier tests). Worktree `.worktrees/recheck-est4`, branch
+`verify/estimation-r4`, from `feat/estimation` at `4087c60`. Fresh `.venv` built in this worktree
+(`uv sync --all-extras --all-groups`). The implementation is not changed. New tests:
+`tests/verify_estimation_r4_*.py`. Every defect gets a strict xfail naming its ID (`R4-Dk`).
+
+### 17.1 Expectations and tolerances (written and committed before any check was run)
+
+Before writing this I only **read** code, docs, the PR description and git history; nothing was
+executed. Oracles: exact rationals (`fractions.Fraction`) of the computed floating-point blocks
+for every "rigorous" claim, and `mpmath` (≥ 50 digits) where an exact value of a transcendental
+quantity (expm, eigenvalues) is needed.
+
+**1. R3-D1, `van_loan_bounded.atol_rigorous` bounds `|Q̂_d − sym(Φ̂Ê₁₂)|`.**
+* 1a *Proof, line by line.* Expected: correct in the stated model (every scalar operation of the
+  BLAS product, including an FMA, correctly rounded; any summation order). The budget is
+  `γ_n max(B*, B*ᵀ) + u|Q̂|(1 + 2u) + (0.51n + 1)η` against the returned
+  `2(γ_n max(B, Bᵀ) + u|Q̂|) + 2(n + 2)η`, with the computed `B` and the rounding of evaluating
+  `e_round` itself. I expect no gap.
+* 1b *Adversarial fuzz against exact rationals.* Families: ill-conditioned `Φ` (`F` with
+  eigenvalues spread over 10⁶), stiff (`‖FΔt‖` up to ≈ 600), near-singular / nilpotent `F`,
+  lopsided `B` (`Bⱼᵢ/Bᵢⱼ` up to 10²⁰), huge dynamic range (diagonal similarity `D F D⁻¹` and `G`
+  rows scaled by 2^±400), subnormal and near-underflow `W`, `n` from 1 to 15, with and without
+  `G`, symmetric and asymmetric `Qc`. Pass: **0** entries with
+  `|Q̂_d − sym(Φ̂Ê₁₂)| > atol_rigorous` (exact) in ≥ 3,000 cases. A single violation is a defect.
+* 1c *Total atol vs a high-precision reference (observation, not a pass criterion).* `mpmath`
+  `expm` at 60 digits of `MΔt` (from the exact float inputs) gives the true `Q_d`; I report how
+  often `|Q̂_d − Q_d| > atol` (the expm part is a labelled estimate, so a miss is a finding about
+  the estimate, not a defect). Expected: 0 misses on normal-range, moderately conditioned cases.
+
+**2. R3-D2, underflow terms.**
+* 2a *Model.* `fl(x op y) = (x op y)(1 + δ) + ε`, `|δ| ≤ u`, `|ε| ≤ η/2`, `δ·ε = 0`; a sum or
+  difference with a subnormal exact value is exact. I derive it from round-to-nearest on the
+  binary64 grid (spacing `η` below `2⁻¹⁰²²`). Expected: correct.
+* 2b *Is the η budget enough in every operation sequence that runs?* First order without `G`:
+  `sym(Qc)` (sum + halving, only if asymmetric), `W·Δt`, then the bound's own operations.
+  First order with `G`: `congruence` (its own η term) then the same. Van Loan: `n` products per
+  entry of `Ĉ`, sum, halving. Expected: `4η` and `2(n + 2)η` are sufficient; fuzz with subnormal
+  and boundary (≈ 2⁻¹⁰²²) `Qc`, `Δt` ∈ {1/3, 0.3, 0.01, 2⁻ᵏ, 3, 1e5}, asymmetric `Qc`, with `G`:
+  **0** exact violations.
+* 2c *Prediction (defect if confirmed).* `first_order_bounded` (and `first_order`) do not
+  validate `Δt`: with `Δt < 0` the returned "rigorous" `atol` is negative, with `Δt = NaN` it
+  is NaN, and no error is raised (`van_loan_bounded` validates `Δt`). The ESKF never reaches
+  this (`propagate` validates `Δt`), so low severity.
+
+**3. R3-D3, transactional steps.** Failures injected (monkeypatch, raising on the k-th call) at
+every stage: `error_dynamics`, the discretisation, `check_noise_covariance`, `strapdown_step`,
+the Joseph update / Kalman gain of the new measurement, the re-application of measurements
+already stored at the replay epoch, the re-application of later measurements, and the replay
+`_step` at every position `k = 1 … K`. Paths: `propagate`, `update` now, `update` delayed.
+Snapshot: `state` (all arrays), `P`, `t`, every epoch (`t`, prior, `p_prior`, IMU record,
+measurement list), `rejections`, `dropped_measurements`, `last_process_noise` (identity).
+Pass: **0** differences in every case, the injected exception propagates unchanged.
+
+**4. R3-D4, the declared verdict.**
+* 4a *Soundness (no false rejection, ever).* Exactly feasible families, where `P` is exactly
+  PSD (integer or dyadic Gram matrices) and `|M − P| ≤ atol` exactly:
+  (i) random; (ii) **boundary-tight and adversarial to the test vectors:** `P` singular with a
+  rational null vector `z` and `M = P − atol ∘ sign(z zᵀ)`, so that
+  `zᵀMz + |z|ᵀatol|z| = 0` exactly and the computed eigenvector of `M` is a near-certificate
+  (this forces the exact `Fraction` path); (iii) huge dynamic range (`D P D`, `D` up to 2^±300);
+  (iv) subnormal scale; (v) near-overflow scale. Pass in normal range (i)–(iii): **0** false
+  rejections in ≥ 20,000 matrices, and the exact path is exercised (counted by instrumenting).
+  **Predicted defects** (edge of range): an uncertified `CovarianceError` raised before the
+  certificate stage (overflow of `Dₐ⁻¹ S Dₐ⁻¹` in `_candidate_search`, e.g.
+  `M = [[1e-200, 1e200], [1e200, 1e-200]]`, `atol` off-diagonal `1e200`, which is exactly within
+  atol of `diag(1e-200)`), and the "no PSD candidate could be formed" rejection for a subnormal
+  feasible matrix whose Gram candidates all fail the strict rule (e.g. `[[4η, 4η], [4η, 3η]]`,
+  `atol = η`). Either contradicts "rejected only with an exact certificate" / "complete".
+* 4b *Monotone.* Random and adversarial matrices, atol scaled by k ∈ {0.5, 1, 1.01, 1.5, 2, 4,
+  10, 1e3} and by random entrywise increases. Pass: **0** accepted→rejected transitions in normal
+  range. **Predicted defect:** non-monotone at the overflow edge (`|Sᵢᵢ| + atolᵢᵢ` overflows only
+  for the larger atol, e.g. `M = diag(1e308, 1)` accepted at `atol = 1`, rejected at
+  `atol = 1.7e308`).
+* 4c *Slip-through.* Exactly infeasible matrices, each certified by my own independent check
+  (a rational `v` or a rational PSD `Z` found by optimisation, verified exactly:
+  `⟨M, Z⟩ + ⟨atol, |Z|⟩ < 0`). Families with a scalar and an entrywise atol, distance just
+  above atol (1.01–1.5×), and far (> n×). Measure the fraction accepted as `not_excluded`.
+  Expected: 0 % far outside (provable: for `|λ_min| > n·a` the min-eigenvector certifies) and a
+  substantial fraction (> 10 %) just outside; every slip is flagged `not_excluded` with
+  `max_change_ratio > 1` (pass: 0 slips labelled `within_atol`). Documentation must say that
+  `not_excluded` covers both feasible-but-unproven and infeasible-but-uncertified matrices.
+* 4d *Nearest-PSD comparison.* `λ_min(sym M)` at 60 digits (`mpmath.eigsy`). For scalar atol
+  `a`: spectral distance `≤ a` ⇒ must be accepted (completeness check, 0 failures); `|λ_min| > n·a`
+  ⇒ must be rejected (0 failures).
+* 4e *`within_atol` exactness (observation).* The label is decided in floating point
+  (`fl|cand − M| ≤ atol`), and the candidate is PSD only up to one product's rounding. I count,
+  in exact arithmetic, how often a `within_atol` candidate is not exactly PSD or not exactly
+  within atol. Expected: occasionally (documented as "PSD up to rounding"), never by more than
+  a few ulps.
+* 4f *Cheap exact decision for small n?* My prior judgement, to be tested: exact LDLᵀ / Sturm on
+  the clipped matrix decides whether *that* matrix is PSD and within atol (a one-sided proof of
+  feasibility), but not infeasibility, because the Frobenius-nearest PSD matrix need not lie in
+  the entrywise box when another PSD matrix does (an SDP). I will count exactly-feasible matrices
+  whose clipped matrix is outside atol, and time an exact `Fraction` LDLᵀ at n = 15.
+
+**5. R3-D5 disposition (decided now).** Retarget. A strict xfail exists to flip when its defect
+is fixed; this one tests git history and can never flip, so it would report an open defect in
+every future gate although the defect (an unsupported claim) was fixed by correcting the
+wording. I replace it by two passing tests: (a) the historical fact the correction relies on
+(the rule and its results first appear in the same commit `ba3866f`) and (b) every tracked text
+that mentions the slack rule's provenance either does not claim pre-registration or carries the
+correction. Expected: (b) passes, with the round-2 addendum in the tracked `DECISIONS.md` keeping
+its original sentence followed by the round-3 correction (acceptable for an append-only log).
+
+**6. N1–N3 and the four adapted tests.**
+* N1: negative σ raises `ValueError` for GNSS position and velocity, altitude and heading; NaN
+  still raises; `−0.0` is accepted with variance 0. I also grep for other σ-squaring sites.
+* N2: `InsNoise` rejects exactly the densities with `σ² = inf` (boundary at `√max`, Python and
+  NumPy floats); a finite but huge `Qc` with a long `Δt` still raises at `propagate` with no state
+  change.
+* N3: the JSON's `strict_rejected_by_cause` sums to 60 (29/29/2) and my own loop reproduces it.
+* Adapted tests: no tolerance weakened; each change follows the fix. Expected observation: the
+  N2 adaptation removed the only check that `propagate` surfaces an overflowing `Qc` without a
+  state change (covered again by my test above).
+* Mutation check (mutants applied in a scratch copy, never committed): (a) `B` instead of
+  `max(B, Bᵀ)`; (b) no η term in `van_loan_bounded`; (c) no `4η` in `first_order_bounded`;
+  (d) `last_process_noise` set inside the replay loop; (e) N1 check removed; (f) N2 check
+  removed; (g) exact certificate `≤ 0` instead of `< 0`; (h) screen without the exact fallback
+  (reject when `f < 0`). Pass: every mutant killed by the round-3 tests or mine. Predicted:
+  (b) and (g) survive the implementer's tests and are killed by mine.
+
+**7. Cost.** Interleaved A/B, min of 9 repetitions per round, 4+ rounds, ratios only (host
+loaded): round-3 decision (`_declared_decide`) vs round-2 (`_declared`) on ESKF `Q_d`, and a
+full ESKF step with each rule. Expected: decision ratio 1.5–2.5× (claimed 1.80×), added
+0.03–0.15 ms per step (claimed ≈ 0.06 ms).
+
+**Gate.** `bash scripts/check.sh` (full) passes; pytest = 846 + my new passing tests;
+xfails = 6 by-design + my new strict xfails (R3-D5's xfail is retargeted, item 5).
