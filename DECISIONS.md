@@ -170,3 +170,30 @@ Consequences for existing code:
 - Shell scripts need Windows-compatible equivalents for anything a user must run.
 - Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
   loaded by parallel builds are labelled as such and never used for requirements.
+
+### D-019, D-020 — reserved
+D-019 (approval integrity threat model) is on `feat/model-graph` (PR #18); D-020 (control-surface
+parity on mirrored surfaces) is on `feat/adapters-aero` (PR #20). Numbers are reserved here so
+branches do not collide; the texts arrive when those PRs merge.
+
+### D-021 — 2026-12-10 — python-control as an optional extra; matplotlib licence accepted
+Context: the control fix round (PR #22) needs python-control at run time. Measured: python-control
+0.10.2 hard-requires matplotlib (`Requires-Dist: matplotlib>=3.6`); `import control` loads
+`matplotlib.pyplot`; matplotlib + Pillow + fontTools + kiwisolver + contourpy occupy ≈58 MB in the
+venv, against an 88 MiB base install (T20 measurement).
+
+Decision:
+- Licence: matplotlib 3.11.2 and its closure are **accepted** under GPL-3.0-or-later. Evidence: the
+  service verification (matplotlib PSF-style; closure BSD/MIT/MIT-CMU/Apache; native libraries
+  loaded during report generation measured with lsof; FreeType elected GPL-2.0-or-later; Qhull
+  notice-only and not loaded on that path) and the geometry verification (FTL is incompatible only
+  with GPLv2). Fonts are separate data files (aggregation). Matplotlib's component licence IDs go
+  on the review list, so each use needs a per-package acceptance with evidence.
+- Packaging: python-control moves from base dependencies to an optional `control` extra.
+  `aeroforge.control` raises an ImportError naming the extra when it is missing; `import aeroforge`
+  loads neither python-control nor matplotlib. This follows D-018's on-demand loading. It gates no
+  capability by hardware: every user can install the extra.
+
+Consequences: workflows that use control (the vertical slice's autopilot step) install
+`aeroforge[control]`; the service treats control node types as an optional plugin, like the aero
+adapters.
