@@ -29,6 +29,17 @@ Both scripts:
 5. Apply `patches/<prog>/*.patch`.
 6. Build with the upstream gfortran makefiles (`make -j8`) and run a banner smoke test.
 
+XFOIL's plotlib config (`config.make.gfortranDP`) hard-codes `-m64` in FFLAGS and CFLAGS.
+GCC on aarch64 Linux rejects it ("unrecognized command-line option '-m64'"; round-2 note W4).
+`build_xfoil.sh` therefore passes plotlib's FFLAGS/CFLAGS on the make command line, keeping
+`-m64` on x86_64 only. The numerical flags are the same on every platform: plotlib
+`-O2 -fdefault-real-8`, XFOIL's own `-O -fdefault-real-8` (Makefile_gfortran, unchanged).
+On macOS arm64, where `-m64` only restates the default, every plotlib object and the `xfoil`
+binary are byte-identical with and without it. On linux/arm64 (Ubuntu 24.04, GNU Fortran
+13.3, Docker) the build succeeds and the XFOIL test files pass (implementer resolution of
+round 2 in the verification report). AVL's plotlib config has `-m64` commented out
+upstream, so AVL needs no change.
+
 Requirements are bash, curl, tar, make, gfortran and a C compiler. `FC`, `CC`, `JOBS` and
 `AEROFORGE_TOOLS_DIR` override the defaults. Nothing is installed outside the repository.
 
@@ -189,17 +200,58 @@ test that needs it is skipped with that reason.
   (below). AVL's defaults are kept; `options["vortex_core"]` lets the user check the
   sensitivity, as avl_doc's COMPONENT section advises.
 
+### Mirrored surfaces on or near y = 0 (round-2 defects N1a, N1b)
+`mirroring` decides whether a canonical wing gets `YDUPLICATE 0.0`. It is a port of the
+AeroSandbox translation's rule (`translate.mirroring`, re-check R1), with the same
+thresholds, so both adapters treat one canonical model the same way. It runs in the
+translation, so it does not depend on the lattice study.
+- A leading edge is *in the plane* when |y_LE| ≤ 1e-6 × the largest chord.
+- Every panel in the plane (a centre-line fin left at the schema default `symmetric: true`):
+  AVL would duplicate the surface onto itself and solve a singular system (measured CL
+  −6.9e26, or NaN totals). The surface is written **once**, without YDUPLICATE, with a
+  warning and the flag `translate.symmetric_ignored_in_plane` (`warning`). This is the
+  AeroSandbox adapter's code for the same rule.
+- Some panels in the plane and others not, or a leading edge at y < 0: `SolverInputError`.
+- Whole trace within 0.05 × the largest chord of the plane (but not in it): written as
+  entered (not snapped to the plane), with the flag `avl.near_plane_mirror` (`warning`) naming
+  the surface and its distance. AVL solves the surface and its image as one coupled lattice,
+  so the side force stays regular. The near-field CL and Cm come from large opposite loads on
+  two nearly coincident sheets, and they are meaningless below about 1e-3 c (verifier: CL 603
+  / 110 / 2.92 at 1e-6 / 1e-4 / 1e-3 c, against 0.0005 for the single fin).
+- If AVL still prints NaN totals (e.g. two separate surfaces 1e-12 m apart), the run raises
+  `SolverError`, naming the missing totals and the likely cause (round-2 defect D8b).
+  Two *exactly* coincident separate surfaces give finite but meaningless numbers (CL 1.3e29)
+  and are **not** detected (AVL reports no singularity).
+
 ### Lattice convergence study (D-015 §3a; verification defect D3)
 - Every run is also solved with `nchord`, `nspan` and `nspan_by_surface` divided by 2 and by 4
   (refinement ratio 2). The counts must be divisible by 4; otherwise the study is skipped and
   flagged. The coarser lattices have N/4 and N/16 vortices, so with solve time ∝ N² to N³
   they add at most ≈ 1/16 + 1/256 ≈ 7 % of the base solve, plus two process start-ups.
-- Error of the reported (finest) value, d1 = f₁ − f₂, d2 = f₂ − f₄ (`lattice_error`):
-  - Monotone: observed order p = log₂(d1/d2). For p ≥ 0.5, the Richardson estimate
-    |d2|/(2^min(p,4) − 1). For p < 0.5, NaN: not in the asymptotic range.
-  - Not monotone: if |d2| < |d1|, the error is bounded by |d2|. For a geometrically
-    alternating sequence, the true error is at most |d2|/2. If |d2| ≥ |d1|, NaN, unless both
-    changes are round-off (≤ 1e-10·(1 + |f₄|)).
+- `<q>_num_err` is an **error indicator, not an error bar** (round-2 defect D9;
+  `settings["lattice_study"]["num_err_kind"] = "indicator"`). AVL's chordwise and spanwise
+  errors can have opposite signs and partly cancel between the study lattices. On the
+  tapered-swept wing, halving only nchord or only nspan from 12 × 24 changes CL by −8.7e-4
+  and +1.4e-3, while the coupled step 6 × 12 → 12 × 24 changes it by only 3.4e-4. No estimate
+  from one sequence refined in both directions at once is then a bound.
+- Indicator of the reported (finest) value, d1 = f₁ − f₂, d2 = f₂ − f₄ (`lattice_error`):
+  - Round-off first: if both changes are ≤ 1e-10 × S, the error is the larger change and the
+    quantity counts as converged, whatever the sign pattern (round-2 defect D10). S =
+    max(reference scale, |f₁|, |f₂|, |f₄|), with reference scale 1 for coefficients and
+    derivatives (normalised by q S, S c̄ or S b) and c̄ for neutral points. A quantity that
+    vanishes by symmetry (AVL prints 1e-17 … 2e-16) therefore does not get a zero floor.
+    1e-10 is six orders above that round-off and six below `abs_floor` (1e-4).
+  - Monotone: observed order p = log₂(d1/d2). For p < 0.5, NaN: not in the asymptotic range.
+    For p ≥ 0.5, max(|d2|, |d2|/(2^min(p,4) − 1)), i.e. never an order better than 1. The
+    coarse study lattices (3 chordwise panels at the default) are pre-asymptotic: on the
+    tapered wing they give observed orders 3.8–7.3 where the next refinement changes the
+    value by more than d2. Trusting those orders under-estimated by up to 80×.
+  - Not monotone: if |d2| < |d1|, |d2| (for a geometrically alternating sequence the true
+    error is at most |d2|/2). If |d2| ≥ |d1|, NaN.
+  - Measured against 24 × 96 (verifier's test, single wings, 12 × 24): the indicator is within
+    [0.5, 5] × the true error for 20 of 22 quantities on the rectangular wing and 17 of 22 on
+    the tapered-swept wing. The worst under-estimates are CY_r 0.18×, CDi_trefftz 0.19× and
+    Cl_r 0.27× (chord/span cancellation). Before the change: 18/22 and 11/22, worst 0.012×.
   - Converged when the error ≤ max(`rel_tol`·|f₄|, `abs_floor`), or ≤ `xnp_tol_cbar`·c̄ for
     neutral points. The tolerances are half the tightest AVL ↔ AeroSandbox tolerances, fixed
     before running.
@@ -220,6 +272,13 @@ test that needs it is skipped with that reason.
 - Single wings: the default 12 × 24 lattice is within 0.2 % of 16 × 48 (report §3).
   Control derivatives converge at first order. Check them at ≥ 16 chordwise vortices when
   they matter.
+- Mirrored dihedral surfaces with cosine spanwise spacing (verifier observation O1): the
+  strips cluster at the root on y = 0 and the root strips narrow as 1/n². The CL of a
+  mirrored 35° V-tail therefore rises by an almost constant amount per doubling of nspan
+  (+7.2e-4, 0.26 %; 10° dihedral +2.45e-4; planar: none), a logarithmic drift. At the default
+  lattice it is about −0.5 % against the uniform-spacing limit, inside the 1 % CL tolerance.
+  Where it dominates (nspan 128), the study flags CL unconverged. With uniform spacing
+  (`sspace = 0`) the mirrored and tip-to-tip forms are the same lattice and agree to 6e-15.
 
 ## XFOIL adapter
 **Input.**
@@ -284,6 +343,12 @@ test that needs it is skipped with that reason.
   - `xfoil.outside_benchmark_regime` (`unvalidated`, all outputs): another airfoil or
     coordinate input, other paneling, Ncrit, forced transition, inviscid, or Re/M outside the
     compared values. This includes M = 0, the default; the experiment is at M 0.15.
+- **The validated regime is the single Mach number M 0.15** (round-2 D4-regime note). M 0.149
+  and M 0 are flagged. TM-4074 Tables II–V have free-transition data at M 0.20–0.36, but
+  they have not been transcribed and checked twice (D-015 §2), so the regime is not
+  extended. XFOIL's own change from M 0.15 to M 0 at Re 6e6 (cl_α −1.3 %, cd_min −0.8 … 0 %,
+  cl_max +2.1 … +3.4 %, verifier §14.2 R2-5) is smaller than the band widths. That is a
+  sensitivity, not a validation.
   - `xfoil.quantity_not_benchmarked` (`unvalidated`): cm, cdp and transition locations are
     never compared.
   - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3°; only cl_max was compared
@@ -334,12 +399,20 @@ test that needs it is skipped with that reason.
     sequences; study flags on wing + tail; not-assessed flags; the `CORE` keyword; the
     near-zero-core lattice independence of x_np;
   - subprocess failures naming their cause.
+- `tests/test_solvers_avl_round2.py` (round-2 defects N1a, N1b, D8b, D9, D10): in-plane
+  mirrored fin written once (identical AVL input and results to the unmirrored fin, flag with
+  and without the study); partly in-plane raises; near-plane flag with name and distance, not
+  snapped; NaN totals → `SolverError` (synthetic file and two coincident fins in AVL);
+  round-off floor in the monotone branch with the reference scale; indicator never better
+  than first order.
 - `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
   reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
   the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the
   re-measured Ladson errors lying inside every stated band.
 - Independent verification: `tests/verify_avl_xfoil_*.py` (the verifier's; remaining strict
-  xfails are D4 experiment bounds and the D5 cross-validation failures).
+  xfails are D4 experiment bounds and the D5 cross-validation failures) and
+  `tests/verify_avl_xfoil_r2_*.py` (round 2; remaining strict xfails: D9 ratio on the tapered
+  wing, D8b's original trigger, D12, M1; see the report).
 - Cross-validation (`oracle`; the full studies are also `slow`):
   - tests/test_cross_avl_asb.py (three known failures, strict xfail with analysis);
   - tests/test_cross_xfoil_neuralfoil.py.
@@ -351,6 +424,9 @@ test that needs it is skipped with that reason.
   M 0.15 (above); everything else is flagged `unvalidated`. Isolated convergence failures
   occur even in the attached range; they are reported, never filled in.
 - The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
+  `<q>_num_err` is an indicator, not a bound: it can under-estimate by ~5× where chordwise
+  and spanwise errors cancel (tapered wing CY_r, CDi, Cl_r).
+- Two exactly coincident separate AVL surfaces are not detected (finite, meaningless output).
   On configurations with separate components, the default core usually leaves the default
   lattice flagged unconverged.
 - Windows support is written and documented but not run on Windows. No CPU or memory rlimits

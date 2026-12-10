@@ -1180,3 +1180,225 @@ main (SOURCES.md, pyproject.toml).
    - D10: apply the round-off exemption to monotone sequences too;
    - D12: in #20's domain;
    - D4 regime widening, O1 doc note, W1–W3, D6b.
+
+## 15. Implementer resolution of round 2 (2026-12-10, branch `feat/avl-xfoil`)
+
+- Implementer of the fix round (not the round-2 verifier). Base: `1b77c63` merged with
+  `origin/verify/avl-xfoil-r2` (`1cfd298`, §14 and `tests/verify_avl_xfoil_r2_*`).
+- Environment: this worktree's own `.venv` (`uv sync --all-extras --all-groups`) and its own
+  AVL/XFOIL builds in `.tools/`; nothing copied from other worktrees. macOS arm64; the W4
+  check also ran in a linux/arm64 container (below).
+- Verifier tests: only xfail markers of fixed defects were removed. No assertion was changed.
+  The D6b `pytest.xfail(...)` branch was removed for the same reason. Two verifier xfails
+  remain, with reasons below (D8b trigger, D9 ratio).
+
+### 15.1 Fixes
+
+**N1a (medium): in-plane mirrored surface. Fixed.**
+- `avl.mirroring` ports the AeroSandbox translation's R1 rule (`translate.mirroring`,
+  feat/adapters-aero `efe45cf`) with the same thresholds: in the plane when |y_LE| ≤ 1e-6 ×
+  the largest chord. In this case the surface is written once (no YDUPLICATE), with a warning
+  and the AeroSandbox flag code `translate.symmetric_ignored_in_plane`. Partly in the plane,
+  or y_LE < 0: `SolverInputError`.
+- The rule runs in `aircraft_to_avl`, so the flag is present with and without the lattice
+  study. Geometry flags now reach `AnalysisOutput.flags` through `AvlGeometry.flags`.
+  `junction_components` and the D-020 parity use the effective mirroring.
+- Evidence: the in-plane fin's `.avl` text is identical to the same fin entered
+  `symmetric: false`. Every output (CL, CY, Cl, Cm, Cn, CY_β, Cn_β, Cn_δr) is equal to 1e-12,
+  study on and off. The verifier's fin now gives CY −0.10027 (single fin −0.100), against CL
+  −6.9e26 before.
+- Tests: `verify_avl_xfoil_r2_geometry.py::test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored`
+  passes (xfail removed); `test_solvers_avl_round2.py` (7 tests on N1a).
+
+**D8b (low): NaN totals. Fixed; the verifier's test stays xfail because its trigger is gone.**
+- `_normalize_one` checks that all 14 total-force values are present and finite. Otherwise
+  it raises `SolverError`, naming the missing totals, quoting AVL's NaN lines and stating the
+  likely cause (coincident vortex sheets).
+- The verifier's trigger, a mirrored fin 1e-9 c off y = 0, is now in the plane under N1a's
+  rule (1e-9 ≤ 1e-6 c). It is written once and returns a regular result (CY −0.10027), so
+  `test_d8b_avl_nan_output_maps_to_solver_error` still fails its `isinstance(r, SolverError)`
+  assertion and remains a strict xfail. I did not change the test. **I think the test is now
+  testing an unreachable trigger, not a live defect.** A trigger that still reaches AVL is two
+  separate unmirrored fins 1e-12 m apart: AVL prints NaN totals (measured), and the run now
+  raises `SolverError` ("… singular or ill-conditioned …"). Suggestion to the verifier: switch
+  the test to that geometry, or drop it.
+- Tests: `test_solvers_avl_round2.py::test_nan_totals_map_to_solver_error` (synthetic MRF
+  file) and `::test_coincident_surfaces_with_nan_output_raise_solver_error` (real AVL).
+
+**N1b (low): near-plane mirrored surface. Fixed (flagged, not snapped).**
+- A mirrored surface whose whole leading-edge trace lies within 0.05 × the largest chord of
+  y = 0, but not in the plane, is written as entered. It gets the flag `avl.near_plane_mirror`
+  (`warning`) and a warning naming the surface and its distance in metres and in chords.
+- 0.05 c is the AeroSandbox translation's `NEAR_PLANE_REL`, so both adapters warn on the same
+  geometry. The band covers the verifier's absurd results (1e-6 … 1e-3 c) and the merely
+  distorted ones (0.01 c: CL 0.033 vs 0.0012).
+- Tests: `test_n1b_near_plane_mirrored_surface_regular_or_named[1e-06, 0.0001, 0.001]` pass
+  (xfails removed). At 1e-6 c the fin is in the plane (≤ 1e-6 c) and carries the N1a flag.
+  `test_solvers_avl_round2.py` checks the flag text and that the section y is unchanged.
+
+**D10 (low): spurious "unconverged" on round-off. Fixed.**
+- `lattice_error` applies the round-off test before the monotone/non-monotone branches. Both
+  changes ≤ `ROUND_OFF_REL` (1e-10) × S → error = the larger change, converged.
+- S = max(reference scale, |f₁|, |f₂|, |f₄|). The reference scale is 1 for coefficients and
+  derivatives (normalised by q S, S c̄, S b) and c̄ for x_np. It is passed by `_lattice_study`.
+- Justification: the observed symmetric-zero round-off is 1e-17 … 2e-16 (§14.2). 1e-10 is six
+  orders above that and six below `abs_floor` (1e-4), so round-off cannot cross it and no
+  change that matters can hide below it.
+- Tests: both D10 tests pass (xfails removed). On the rectangular wing, CL_δa is no longer
+  flagged.
+- Not addressed: the other false alarms in §14.2 (rectangular Cm_q, tapered CD, Cm, CL_q,
+  hinge). They are non-decaying or non-monotone sequences of real (not round-off) size, and
+  flagging them is the conservative side of D3.
+
+**D9 (medium): error estimate. Relabelled as an indicator, plus a conservative fallback.
+The verifier's ratio test stays xfail.**
+- Evidence gathered first (tapered-swept wing, α 2°, Mach 0; lattices nchord × nspan per
+  half; 24 × 96 is the verifier's reference). Directional halving from 12 × 24:
+
+  | quantity | 12×24 − 6×24 (chord) | 12×24 − 12×12 (span) | 6×12 → 12×24 | true error (vs 24×96) |
+  |---|---|---|---|---|
+  | CL | −8.68e-4 | +1.43e-3 | +3.39e-4 | −5.92e-4 |
+  | CDi_trefftz | −1.71e-5 | +2.38e-5 | +2.28e-6 | −1.23e-5 |
+  | CY_r | −6.62e-5 | +6.99e-5 | +1.40e-6 | −7.95e-6 |
+  | Cl_r | −1.59e-4 | +2.14e-4 | +3.20e-5 | −1.21e-4 |
+
+  The chordwise and spanwise errors have opposite signs and partly cancel in the coupled
+  step, so d2 is small. The coupled triple 3×6/6×12/12×24 is also pre-asymptotic: CL has
+  observed p 3.82, but the next coupled step 12×24 → 24×48 (+4.1e-4) is larger than d2.
+- Candidates, measured on the verifier's rows (true error > 1e-4·|f|, finite estimate):
+
+  | estimator | rectangular in [0.5, 5] | tapered in [0.5, 5] | worst under-estimate | worst over-estimate |
+  |---|---|---|---|---|
+  | round 1: Richardson, p ≤ 4 | 18/22 | 11/22 | 0.012× | 15× |
+  | max(\|d2\|, Richardson) (adopted) | 20/22 | 17/22 | 0.18× | 15× |
+  | directional, \|Δchord\| + \|Δspan\| (2 extra solves) | 22/23 | 24/33 | 0.47× | 28× |
+  | directional 3-level Richardson | 21/22 | 13/17 | 0.47× | 17× |
+
+  None reaches the verifier's 80 % on the tapered wing. The directional sum is the only one
+  that never under-estimates there (minimum 0.94×). It over-estimates up to 17–28×, however,
+  where the two directions cancel in the true error too (CY_r, CD_q), which would flag more
+  converged quantities as unconverged (D10's complaint).
+- Choice:
+  1. `<q>_num_err` is now documented and reported as an **indicator, not a bound**
+     (`settings["lattice_study"]["num_err_kind"] = "indicator"`, `avl.NUM_ERR_KIND`,
+     `lattice_error` docstring, flag message, module doc).
+  2. The indicator never assumes an order better than 1: for a monotone sequence with
+     p ≥ 0.5 it is max(|d2|, |d2|/(2^p − 1)). Three coarse lattices (3 chordwise panels at the
+     default) cannot confirm a higher order, and observed orders of 3.8–7.3 were the main
+     cause of the 80× under-estimates.
+
+  This is the verifier's own follow-up suggestion. It cannot weaken a "converged" flag,
+  because estimates only grow. The worst under-estimate goes from 0.012× to 0.18×.
+  The directional study is recorded as a follow-up option (cost: 2 extra solves on N/2
+  vortices, i.e. 25–50 % more solve time at N² … N³ scaling). It was not adopted because it trades under-estimates for
+  frequent false alarms.
+- Measured with the verifier's `estimator_table`: rectangular 20/22 (outside: CD_q 0.43, Cl_r
+  0.43); tapered-swept 17/22 (outside: CD_q 15.3, CDi_trefftz 0.185, CY_β 0.42, CY_r 0.18,
+  Cl_r 0.27). `test_estimate_to_true_error_ratio_on_single_wings[tapered_swept]` therefore
+  remains a strict xfail (17 < 0.8 × 22), and its D9 text describes the round-1 estimator.
+  The verifier should re-word or re-scope it in light of the relabelling. `[rectangular]`,
+  `test_no_false_converged_flag_on_single_wings`, the wing_tail flag test and the core-free
+  test all pass.
+- Implementer test changed: `test_lattice_error_richardson_on_exact_power_laws` asserted
+  the round-1 rule (Richardson exact for p 2, 3; |d2|/15 for p 6). It now asserts the new
+  rule: exact for 0.5 ≤ p ≤ 1, |d2| (> the exact error) for p > 1. This is a specification
+  change, not a loosened tolerance.
+
+**D11 (doc): cross-validation report. Corrected.** `cross-validation-aero.md`:
+- §1.2a item 1 withdraws "AeroSandbox converges (p = 1.9) to 5.239". At L8 the value is 5.20474,
+  with growing increments.
+- The 2.2 % is attributed to AeroSandbox's unconverged cambered lattice (D12). With an
+  uncambered wing the codes agree **within 0.13 %** in the limit (ASB 5.13100 extrapolated vs
+  AVL core-free 5.13772).
+- §1.3 item 1 no longer calls the camber treatment a first-order-equivalent offset. Item 5
+  points to the attribution. All numbers are the verifier's (§14.2 R2-6).
+
+**Cheap follow-ups.**
+- **D6b:** the AVL record in `licenses/policy.toml` now names `plotlib/pdf/hpdf-stubs.f`:
+  - it is compiled (Makefile.all `PDFOBJ = hpdf-stubs.o`; `hpdf-stubs.o` is present in the
+    build tree) in place of libHaru;
+  - it holds 16 empty subroutines (each body only RETURN, one also sets istat = 0), commented
+    "Stub routines for plotlib pdf function calls / Used in place of LIBHARU library for
+    linking"; no libHaru code is compiled.
+
+  The record also states that `util-ops.f` (OBJMISC commented out, no `.o`) and `version.inc`
+  (included by no source) are not compiled. `test_every_compiled_unheaded_file_is_named_in_the_policy_evidence[avl]`
+  passes.
+- **W1:** `_rss_bytes` keeps only ASCII digits of the tasklist memory field, so ",", ".",
+  space, U+00A0 and U+202F separators all parse (empty → None). Both W1 xfails removed; pass.
+- **W2:** on Windows `_exe_names` tries the PATHEXT suffixes first and the bare name last.
+  PATHEXT is split on ";" (it is ";"-separated on Windows; the old `os.pathsep` split only
+  worked on Windows itself). The W2 xfail was removed; the test passes.
+- **O1 note:** the module doc's lattice-study section documents the cosine-spacing V-tail CL
+  drift (verifier's numbers).
+- **D4 regime:** the module doc states that the validated XFOIL regime is the single point
+  M 0.15, and that Tables II–V are not used because they have not been transcribed and checked
+  twice. The regime is **not** extended.
+
+**W4 (orchestrator, T21 desktop worker): XFOIL fails to build on Linux aarch64. Fixed.**
+- Cause: XFOIL's plotlib `config.make.gfortranDP` (not `bin/Makefile_gfortran`) sets
+  `FFLAGS = -m64 -O2 $(DP)` and `CFLAGS = -m64 -O2 $(DEFINE) -I/usr/X11/include`. AVL's
+  plotlib config has `-m64` commented out upstream.
+- Fix: `build_xfoil.sh` passes plotlib's FFLAGS/CFLAGS on the make command line, with `-m64`
+  on x86_64 only. The config file is not edited. A guard fails the build if upstream's FFLAGS
+  line changes. Numerical flags are identical on every platform (plotlib
+  `-O2 -fdefault-real-8`; XFOIL `-O -fdefault-real-8`, unchanged). Recorded as a
+  build-configuration change in the XFOIL `notes` of `licenses/policy.toml` and in the module
+  doc.
+- macOS arm64: rebuilt into a scratch tools directory. All 10 plotlib objects and the `xfoil`
+  binary are **byte-identical** to the build with the upstream flags (`cmp`).
+- linux/arm64 (Docker, Ubuntu 24.04 image built for this check, GNU Fortran 13.3.0, Rust
+  1.100.1):
+  - the merged base's script fails with `gfortran: error: unrecognized command-line option
+    '-m64'` (exit 2);
+  - the fixed script builds XFOIL 6.99, and `build_avl.sh` builds AVL 3.52;
+  - after `uv sync --locked --all-extras --all-groups`, `test_solvers_xfoil.py`,
+    `test_cross_xfoil_neuralfoil.py`, `verify_avl_xfoil_xfoil.py`,
+    `verify_avl_xfoil_r2_xfoil.py`, `test_solvers_xfoil_model_form.py` and
+    `test_solvers_avl.py` give **104 passed, 19 skipped**. The skips are the Ladson
+    benchmark cases that live on feat/benchmarks, skipped on macOS too.
+  - The container and image were removed afterwards.
+
+### 15.2 New finding (not fixed)
+- **N1c (low):** two *exactly* coincident separate surfaces (e.g. two unmirrored fins
+  entered at the same place) give finite but meaningless AVL output (CL 1.3e29, Cn −8.0).
+  AVL prints no singularity message (`matrix*.f` do not report one), so neither D8b's
+  mapping nor N1a's rule catches it. 1e-12 m apart gives NaN and is caught. Follow-up: a
+  pairwise coincident-panel check in the translation.
+
+### 15.3 Merge hazards (to be handled when merging after #18/#20)
+- **M1:** keep #20's `solvers/aero/translate.py` (`ee98a56`, RC1). Then remove the xfail marker
+  of `tests/verify_avl_xfoil_r2_crossval.py::test_avl_and_aerosandbox_agree_on_a_ventral_cambered_fin`,
+  which will XPASS. After the merge, `avl.mirroring` may import `IN_PLANE_TOL_REL`,
+  `NEAR_PLANE_REL` and `FLAG_IN_PLANE_MIRROR` from `translate` (same values) instead of
+  duplicating them.
+- **M2:** keep the PATHEXT `.exe` lookup of this branch's `solvers/execution.py` (now
+  suffix-first, W2) when resolving the conflict with #20 (`efe45cf`). Otherwise AVL and XFOIL
+  are not found on Windows. If #20's POSIX-only RSS watchdog is kept, W1 is moot.
+
+### 15.4 Status after this round
+
+| ID | fix | test status |
+|---|---|---|
+| N1a | in-plane mirrored surface written once + `translate.symmetric_ignored_in_plane` (AeroSandbox rule) | verifier test passes; 7 implementer tests |
+| D8b | NaN/missing totals → `SolverError` | own tests pass (synthetic + real AVL); verifier test strict xfail (trigger now in plane, §15.1) |
+| N1b | `avl.near_plane_mirror` flag (name, distance), not snapped | 3 verifier tests pass; 8 implementer tests |
+| D10 | round-off floor 1e-10 × reference scale in every branch | 2 verifier tests pass; 1 implementer test |
+| D9 | relabelled indicator + never-better-than-first-order fallback | rectangular passes; tapered strict xfail (17/22 < 80 %) |
+| D11 | cross-validation-aero.md §1.2a, §1.3 corrected | doc |
+| D6b | `hpdf-stubs.f` named, accurate statement | verifier test passes |
+| W1 | digits-only tasklist parse | 2 verifier tests pass |
+| W2 | `.exe` before bare name; PATHEXT split on ";" | verifier test passes |
+| O1, D4-regime | module doc notes; regime not extended | doc |
+| W4 | plotlib flags on make command line, `-m64` x86_64 only | macOS byte-identical; linux/arm64 104 passed, 19 skipped |
+| N1c | new, not fixed | none |
+
+Not addressed here: D12 (feat/adapters-aero domain), M1 (merge order), W3 (needs the Windows VM).
+
+### 15.5 Gate
+`bash scripts/check.sh` on the code of commits `c869c66` + `2741f89` (this section and the
+module/cross-validation docs were committed after it; documentation only): exit 0.
+- cargo fmt, clippy, test: clean.
+- ruff: clean.
+- pytest: **567 passed, 1 skipped, 13 xfailed**.
+- cargo deny, licence audit, notices, pip-audit: clean.

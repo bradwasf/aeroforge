@@ -139,15 +139,28 @@ documentation, not a parameter of either method.
      inter-component vortex core (§1.3 item 3). Its lattice-independent limit, measured with a
      1e-4 core (`options["vortex_core"] = (0, 1e-4)`, Mach 0), is 5.131 / 5.132 / 5.131 at
      levels 1/2/4.
-   - AeroSandbox converges (p = 1.9) to 5.239 extrapolated.
-   - Against the core-free AVL value, the gap is still 0.114 at level 4 (2.2 %) and 0.108
-     extrapolated (2.1 %). About 0.4 percentage points of the 2.6 % come from AVL's core; the
-     rest is a method difference between the two vortex-lattice codes on this configuration.
-     This report does not identify which code is closer to physical reality; neither is
-     compared with experiment.
-   - Candidates are the camber-surface vs flat-lattice treatment of the cambered wing and
-     tail (item 1) and the different spanwise subdivision at the inserted control sections
-     (item 2). These were not separated.
+   - **Corrected (round-2 defect D11).** This report first said "AeroSandbox converges
+     (p = 1.9) to 5.239 extrapolated". A finer level refutes that: the round-2 verifier's L8
+     gives 5.20474 (avl-xfoil-verification.md §14.2 R2-6, tests/verify_avl_xfoil_r2_crossval.py).
+     The increments L2 → L4 → L8 are −0.019 and −0.041, so they grow (observed order −1.1).
+     AeroSandbox does **not** converge at the finest level on this cambered configuration,
+     and the 5.239 extrapolation is withdrawn.
+   - Against the core-free AVL value (5.131), the gap is 2.2 % at L4 and 1.43 % at L8. About
+     0.4 percentage points of the original 2.6 % come from AVL's core.
+   - **Attribution (verifier R2-6).** The remaining gap is AeroSandbox's unconverged
+     discretisation of the cambered wing, not a method difference between the two codes:
+     - With the wing changed to NACA 0012 (uncambered), AeroSandbox converges smoothly (p 0.84
+       over L1–L8). Its extrapolated limit, 5.13100, is **within 0.13 %** of AVL core-free
+       (5.13772); the gap at L8 is +0.55 %.
+     - On cambered wings, AeroSandbox's VLM does not converge under chordwise refinement and
+       becomes singular at fine lattices (defect D12, feat/adapters-aero domain). On a NACA
+       2412 rectangle, CL drifts 0.313 → 0.3437 (n 6 → 24 per direction) and then jumps to
+       628.7–8844 at n 26–32. Chordwise 4 → 32 at spanwise 4 moves CL from 0.292 to 0.339,
+       against < 1 % uncambered.
+     - Ruled out (each moves the gap by < 50 % of it): tail height and wake (tail +3 m: gap
+       2.5 %), the fin (no effect), AVL's core (0.4 pp).
+   - Consequence: cambered-wing AVL ↔ AeroSandbox verdicts in this report are not evidence
+     either way until D12 is resolved. Neither code is compared with experiment.
 2. **tapered_swept Cl_p**: |E| = 0.0161 > tol 0.0143 (3.4 % vs 3 %). AVL is converged
    (−0.4779). AeroSandbox is still converging from the more-damped side at p = 0.85, and its
    extrapolated value differs from AVL's by 0.0049 (1.0 %). The failure is at the finest
@@ -166,8 +179,14 @@ documentation, not a parameter of either method.
      flow-tangency condition (avl_doc).
    - AeroSandbox meshes the displaced camber surface: twist rotates the section about the LE,
      and camber and the emulated deflection move the panels.
-   - The two agree to first order in the angles. This is the dominant source of the small CL
-     offsets: the tapered wing's CL at α = 2° differs by −0.0097, while CL_α agrees to 1.1 %.
+   - The two treatments agree to first order in the angles, but that does not make the
+     cambered-wing differences a first-order-equivalent offset (corrected, round-2 defect
+     D11). On cambered wings AeroSandbox's displaced camber-surface lattice does not converge
+     under refinement (D12; §1.2a item 1), so its cambered-wing CL and CL_α carry an
+     unconverged discretisation error of a few percent. With an uncambered wing the two
+     codes agree within 0.13 % in the limit (wing_tail CL_α, §1.2a). The tapered wing's CL
+     at α = 2° differs by −0.0097 and CL_α by 1.1 %; these numbers include that AeroSandbox
+     discretisation error and are not a measure of the method difference.
    - It also contributes to the control-derivative differences (3–10 %): the camber rotation
      of a 12 % thick section about the hinge is not identical to AVL's thin-plate normal
      rotation.
@@ -210,7 +229,7 @@ documentation, not a parameter of either method.
      rectangular wing). AVL is within 0.4 % of its fine value already at level 1.
 5. **Lift-curve slope.** AeroSandbox converges to AVL from above on all three configurations.
    At level 4 the differences are 0.9 % (rectangular), 1.1 % (tapered) and 2.6 % (wing_tail,
-   a failure: §1.2a).
+   a failure: §1.2a, attributed to AeroSandbox's unconverged cambered lattice, D11/D12).
 
 ### 1.4 Adapter finding: AVL COMPONENT grouping
 - **Before the fix**, the adapter gave every surface its own `COMPONENT`. AVL then applied
