@@ -198,7 +198,8 @@ def check_flight_condition(
     cl_upper: float | None = None,
     cl_max: float | None = None,
     cl_value: float | None = None,
-) -> None:
+    check_cl: bool = True,
+) -> bool:
     """Flag a quasi-steady level-flight condition outside the drag polar's validity domain.
 
     Checks (each a D-015 domain flag): ``C_L = m g/(q S)`` inside the polar's fitted C_L range
@@ -208,8 +209,12 @@ def check_flight_condition(
     ``reynolds_range`` when the polar states them. ``polar`` is the polar node's output.
 
     ``cl_value`` (e.g. a ground-roll C_L): check only that C_L against the fit range; the
-    flight condition arguments are then ignored.
+    flight condition arguments are then ignored. ``check_cl=False`` checks only Mach and Re
+    (for a speed that does not evaluate the polar, e.g. V_stall from C_Lmax).
+
+    Returns True when no flag was raised.
     """
+    n_flags = len(ctx.validity)
     lo, hi = polar.cl_fit_min, polar.cl_fit_max if cl_upper is None else cl_upper
     if cl_value is not None:
         flag_range(
@@ -220,20 +225,20 @@ def check_flight_condition(
             hi,
             f"{label}: C_L={cl_value:.3f} outside polar fit range [{lo:.3f}, {hi:.3f}]",
         )
-        return
+        return len(ctx.validity) == n_flags
     atm = isa(altitude, delta_isa)
     q = 0.5 * atm.density * airspeed * airspeed
     cl = mass * G0 / (q * wing_area)
-    lo, hi = polar.cl_fit_min, polar.cl_fit_max if cl_upper is None else cl_upper
-    flag_range(
-        ctx,
-        f"CL@{label}",
-        cl,
-        lo,
-        hi,
-        f"{label}: C_L={cl:.3f} outside polar fit range [{lo:.3f}, {hi:.3f}]",
-    )
-    if cl_max is not None:
+    if check_cl:
+        flag_range(
+            ctx,
+            f"CL@{label}",
+            cl,
+            lo,
+            hi,
+            f"{label}: C_L={cl:.3f} outside polar fit range [{lo:.3f}, {hi:.3f}]",
+        )
+    if check_cl and cl_max is not None:
         flag_range(
             ctx,
             f"CL/CLmax@{label}",
@@ -264,3 +269,41 @@ def check_flight_condition(
             rr[1],
             f"{label}: Reynolds number {re:.3g} outside polar validity [{rr[0]:.3g}, {rr[1]:.3g}]",
         )
+    return len(ctx.validity) == n_flags
+
+
+def outside_domain_estimates(out: Any, path: str = "") -> list[str]:
+    """Paths of every D-015 estimate (an object with a ``validity`` field) inside an upstream
+    node's output whose validity is ``outside_domain``."""
+    if isinstance(out, BaseModel):
+        found = []
+        if getattr(out, "validity", None) == "outside_domain" and hasattr(out, "value"):
+            found.append(path or "/")
+        for name in type(out).model_fields:
+            found += outside_domain_estimates(getattr(out, name), f"{path}/{name}")
+        return found
+    if isinstance(out, (list, tuple)):
+        return [p for i, v in enumerate(out) for p in outside_domain_estimates(v, f"{path}/{i}")]
+    if isinstance(out, dict):
+        return [p for k, v in out.items() for p in outside_domain_estimates(v, f"{path}/{k}")]
+    return []
+
+
+def inherit_upstream_validity(ctx: NodeContext, input_name: str, out: Any) -> bool:
+    """Propagate an upstream node's ``outside_domain`` status (D-015 §3, defect R5).
+
+    If any estimate in ``out`` (the output of the node connected to ``input_name``) is
+    ``outside_domain``, raise a domain flag ``upstream:<input_name>`` on this node, so that its
+    own estimates computed from that input are marked ``outside_domain`` too. Returns True when
+    the input is inside its domain (no flag).
+    """
+    bad = outside_domain_estimates(out)
+    if not bad:
+        return True
+    ctx.flag_domain(
+        f"upstream:{input_name}",
+        None,
+        message=f"input {input_name!r} is outside its validity domain (outside_domain "
+        f"estimates: {', '.join(bad)}); results computed from it inherit outside_domain",
+    )
+    return False

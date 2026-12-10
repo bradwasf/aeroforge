@@ -241,15 +241,9 @@ def test_envelope_mach_and_reynolds_boundary(
     assert n == (1 if outside else 0), params
 
 
-_R3 = pytest.mark.xfail(
-    strict=True,
-    reason="defect R3: the envelope checks the polar domain only at V_stall and V_max and "
-    "accepts C_L up to C_Lmax beyond the fit range; V_y, V_x, V_min-power, max RC and the "
-    "ceilings are computed with the polar extrapolated past its fit range without a flag",
-)
+# defect R3 (strict xfail) resolved by the implementer: marker removed, test unchanged.
 
 
-@_R3
 def test_envelope_flags_reported_speeds_outside_polar_fit_range() -> None:
     rep = _run(_graph({"cl_max": 1.2}, env=ENV))
     fit_max = rep.records["polar"].outputs["cl_fit_max"]
@@ -266,7 +260,6 @@ def test_envelope_flags_reported_speeds_outside_polar_fit_range() -> None:
     assert any(p.startswith("CL@") for p in _params(rec)), (beyond, fit_max, _params(rec))
 
 
-@_R3
 def test_envelope_flags_service_ceiling_computed_outside_polar_fit_range() -> None:
     d = model_dict()
     rep = _run(_graph({"cl_max": 1.2}, env=ENV), d)
@@ -449,12 +442,7 @@ def test_mass_case_vs_mtom_boundary(case_masses: list[float], outside: bool) -> 
     assert any(p.endswith(".mass") for p in _params(rec)) == outside
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4: the mass node's MTOM domain flag does not set validity = "
-    "outside_domain on its mass/CG/inertia estimates, contrary to docs/modules/analyses.md "
-    "('those flags set validity = outside_domain on the node's estimates')",
-)
+# defect R4 (strict xfail) resolved by the implementer: marker removed, test unchanged.
 def test_mass_flag_sets_outside_domain_on_estimates(case_masses: list[float]) -> None:
     d = model_dict()
     d["mass"]["max_takeoff_mass"] = f"{max(case_masses) * 0.9!r} kg"
@@ -478,12 +466,7 @@ class Kinked(VerifyAero):
         return out.model_copy(update={"CD": cd})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R5: an outside-domain polar (non-parabolic fit, flagged on the polar node) "
-    "does not propagate: the mission and envelope estimates built on it stay 'unvalidated' "
-    "with no flag (D-015 §3)",
-)
+# defect R5 (strict xfail) resolved by the implementer: marker removed, test unchanged.
 def test_outside_domain_polar_propagates_to_consumers() -> None:
     m = _mass_for_cl(0.6)
     rep = _run(_graph({"cl_max": 1.2}, _point_mission(m), ENV, aero=Kinked))

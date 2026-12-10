@@ -304,24 +304,8 @@ CASES = {
 }
 
 
-_R1 = pytest.mark.xfail(
-    strict=True,
-    reason="defect R1: in max_range mode the fuel/time/energy numerical_error is |mid − fine| "
-    "only; the cruise-distance root error common to all study levels (bounded for range by the "
-    "+1e-4 m bracket) is not propagated, so the true error exceeds the estimate (fuel_used "
-    "estimate is exactly 0.0 on the node's own test mission)",
-)
-_R2 = pytest.mark.xfail(
-    strict=True,
-    reason="defect R2: the convergence check has no rounding floor; on the node's own test "
-    "mission energy_used differences of 4.8e-7 J then 1.9e-6 J (≈ 1e-15 relative) raise a "
-    "spurious 'tolerance study not converging' warning",
-)
-_FAILS_R1 = {
-    (c, q)
-    for c in ("M1-node-mission", "M2-near-ceiling-climb", "M3-near-stall-constant-cl")
-    for q in ("fuel_used", "time", "energy_used")
-}
+# Defects R1 and R2 (strict xfails) resolved by the implementer: the two markers and the set
+# of R1-failing cases are removed; the tests themselves are unchanged.
 
 
 @functools.cache
@@ -365,9 +349,7 @@ def test_reference_segments_match_node_segment_structure(name: str) -> None:
         assert s["distance"] == pytest.approx(float(r.dist), rel=1e-5, abs=1e-6)
 
 
-@pytest.mark.parametrize(
-    "name", [pytest.param(n, marks=_R2) if n == "M1-node-mission" else n for n in CASES]
-)
+@pytest.mark.parametrize("name", list(CASES))
 def test_tolerance_study_converges_without_warning(name: str) -> None:
     case = _case(name)
     assert len(case["out"]["tolerance_study"]) == 3
@@ -376,10 +358,7 @@ def test_tolerance_study_converges_without_warning(name: str) -> None:
     assert not any("not converging" in w for w in case["warnings"]), case["warnings"]
 
 
-@pytest.mark.parametrize(
-    "name,qty",
-    [pytest.param(c, q, marks=_R1) if (c, q) in _FAILS_R1 else (c, q) for c in CASES for q in QTY],
-)
+@pytest.mark.parametrize("name,qty", [(c, q) for c in CASES for q in QTY])
 def test_numerical_error_bounds_true_error(name: str, qty: str) -> None:
     case = _case(name)
     est = case["out"][f"{qty}_estimate"]

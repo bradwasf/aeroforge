@@ -7,9 +7,9 @@ from typing import Any
 import numpy as np
 from pydantic import Field
 
-from aeroforge.analyses.accuracy import estimate, estimate_type, sample_uncertain
+from aeroforge.analyses.accuracy import Validity, estimate, estimate_type, sample_uncertain
 from aeroforge.analyses.mass_properties import RADII_OF_GYRATION_EVIDENCE, MassItemData, combine
-from aeroforge.analyses.nodes._common import KG, Frozen
+from aeroforge.analyses.nodes._common import KG, Frozen, flag_range
 from aeroforge.graph import AnalysisNode, NodeContext
 
 EstKg = estimate_type("kg")
@@ -122,7 +122,7 @@ class MassBuildupNode(AnalysisNode):
     """Σ mass, CG moment balance and parallel-axis inertia in the structural frame."""
 
     type_id = "mass.buildup"
-    version = "3"
+    version = "4"
     reads = ("/mass", "/propulsion/energy", "/uncertainty")
     produces = MassOutput
     fidelity = "empirical"
@@ -181,14 +181,19 @@ class MassBuildupNode(AnalysisNode):
                 for s in samples
             ]
             mtom = mass.get("max_takeoff_mass")
+            # D-015 §3 (defect R4): a case heavier than MTOM is outside the node's domain, and
+            # every estimate of that case (mass, CG, inertia) is marked outside_domain
+            in_domain = True
             if mtom is not None:
-                ctx.flag_domain(
+                in_domain = flag_range(
+                    ctx,
                     f"{case.name}.mass",
                     mp["mass"],
                     None,
                     mtom,
                     message=f"case {case.name!r} mass {mp['mass']:.1f} kg exceeds MTOM {mtom:.1f} kg",
                 )
+            validity: Validity = "unvalidated" if in_domain else "outside_domain"
             n = mp["n_items"]
             err_m = 2 * n * _EPS * mp["mass"]  # summation rounding bound
 
@@ -198,6 +203,7 @@ class MassBuildupNode(AnalysisNode):
                 mcv: list[float],
                 n: int = n,
                 val_scale: float = 1.0,
+                validity: Validity = validity,
             ) -> Any:
                 return estimate(
                     unit,
@@ -205,6 +211,7 @@ class MassBuildupNode(AnalysisNode):
                     numerical_error=2 * n * _EPS * max(abs(val), val_scale),
                     method="exact arithmetic; floating-point summation bound 2nε|x|",
                     basis=basis,
+                    validity=validity,
                     mc=mcv or None,
                 )
 
@@ -219,6 +226,7 @@ class MassBuildupNode(AnalysisNode):
                         numerical_error=err_m,
                         method="exact arithmetic; floating-point summation bound 2nε|x|",
                         basis=basis,
+                        validity=validity,
                         mc=[s["mass"] for s in mc] or None,
                     ),
                     cg_x=est("m", cg[0], [s["cg"][0] for s in mc], val_scale=scale),
@@ -232,6 +240,7 @@ class MassBuildupNode(AnalysisNode):
                             method="exact arithmetic; first-order floating-point rounding bound "
                             "of the parallel-axis sum",
                             basis=inertia_basis,
+                            validity=validity,
                             mc=[s[c] for s in mc] or None,
                         )
                         for c in ("ixx", "iyy", "izz", "ixy", "ixz", "iyz")

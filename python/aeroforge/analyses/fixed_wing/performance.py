@@ -38,6 +38,7 @@ from aeroforge.model.units import FPM
 
 __all__ = [
     "PerformanceAircraft",
+    "best_climb_speed",
     "breguet_endurance_jet",
     "breguet_endurance_prop",
     "breguet_range_jet",
@@ -237,12 +238,23 @@ def envelope_at(
     return EnvelopePoint(altitude, vs, v_min, v_max, vy, vx, rc, grad, vmp, vmd, bounded)
 
 
-def _max_rc(ac: PerformanceAircraft, mass: float, h: float, v_upper: float) -> float:
+def _rc_fn(ac: PerformanceAircraft, mass: float, h: float) -> Callable[[float], float]:
+    return lambda v: (ac.propulsion.max_thrust(v, h) - ac.drag(mass, v, h)) * v / (mass * G0)
+
+
+def best_climb_speed(ac: PerformanceAircraft, mass: float, h: float, v_upper: float) -> float:
+    """V_y (m/s): the speed of maximum rate of climb on ``[V_stall, v_upper]`` at altitude
+    ``h`` — the speed at which :func:`flight_envelope` evaluates the ceilings."""
     vs = ac.v_stall(mass, h)
     if vs >= v_upper:
+        raise ValueError("v_upper must exceed the stall speed")
+    return _argmax(_rc_fn(ac, mass, h), vs, v_upper)
+
+
+def _max_rc(ac: PerformanceAircraft, mass: float, h: float, v_upper: float) -> float:
+    if ac.v_stall(mass, h) >= v_upper:
         return -math.inf
-    f = lambda v: (ac.propulsion.max_thrust(v, h) - ac.drag(mass, v, h)) * v / (mass * G0)  # noqa: E731
-    return f(_argmax(f, vs, v_upper))
+    return _rc_fn(ac, mass, h)(best_climb_speed(ac, mass, h, v_upper))
 
 
 def flight_envelope(

@@ -7,6 +7,7 @@ import json
 import math
 
 import analyses_stub_aero as stub
+import numpy as np
 import pytest
 
 from aeroforge.analyses.mass_properties import MassItemData, combine
@@ -219,7 +220,14 @@ def test_accuracy_fields_and_mass_monte_carlo() -> None:
     assert mi["value"] == ranges[1]  # the reported value is the middle level
     d_coarse, d_fine = abs(ranges[0] - ranges[1]), abs(ranges[1] - ranges[2])
     assert d_fine < d_coarse  # successive differences shrink: the study converges
-    assert mi["numerical_error"] == pytest.approx(d_fine + 1e-4, rel=1e-12)
+    # error = |mid − fine| + 2·|∂R/∂R_cruise|·(xtol_fine + 4ε R_cruise) + 64ε max|R| (defects
+    # R1, R2). Range is the sum of segment distances and only the cruise distance changes with
+    # R_cruise, so ∂R/∂R_cruise = 1 up to the rounding of a difference of ~1e6 m over a
+    # ≥ 1 m step (≤ ~1e-9 relative): the bookkeeping is checked at 1e-6.
+    eps = float(np.finfo(float).eps)
+    r_cruise = next(s["distance"] for s in out_m["segments"] if s["name"] == "cruise")
+    expect = d_fine + 2 * (1e-4 + 4 * eps * r_cruise) + 64 * eps * max(ranges)
+    assert mi["numerical_error"] == pytest.approx(expect, rel=1e-6)
     assert "tolerance study" in mi["numerical_error_method"]
     assert mi["model_uncertainty"] is None and "unquantified" in mi["model_uncertainty_basis"]
     pol = rep.records["polar"].outputs["cd0_estimate"]

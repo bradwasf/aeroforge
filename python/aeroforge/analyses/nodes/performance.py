@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections.abc import Callable
 from typing import Annotated, Literal
 
+import numpy as np
 from pydantic import Field
 
 from aeroforge.analyses._atmosphere import G0
 from aeroforge.analyses._atmosphere import density as isa_density
 from aeroforge.analyses.accuracy import estimate, estimate_type
 from aeroforge.analyses.fixed_wing import mission as ms
-from aeroforge.analyses.fixed_wing.performance import PerformanceAircraft, flight_envelope
+from aeroforge.analyses.fixed_wing.performance import (
+    PerformanceAircraft,
+    best_climb_speed,
+    flight_envelope,
+)
 from aeroforge.analyses.fixed_wing.polar import ParabolicPolar
 from aeroforge.analyses.nodes._common import (
     DEFAULT_K_LOSS,
@@ -26,6 +32,7 @@ from aeroforge.analyses.nodes._common import (
     M,
     S,
     check_flight_condition,
+    inherit_upstream_validity,
     propulsion_model,
     reference_geometry,
     total_fuel_mass,
@@ -76,7 +83,26 @@ class EnvelopeRow(Frozen):
     max_climb_gradient: ONE
     v_min_power: MPS
     v_max_lift_to_drag: MPS
+    outside_domain: list[str] = Field(default_factory=list)
+    """Quantities of this row computed at a flight condition outside the polar's validity
+    domain (C_L outside the fit range, C_L > C_Lmax, Mach or Re outside the stated ranges;
+    D-015 §3). Each also raised a graph domain flag."""
 
+
+#: Row quantities that depend on the flight condition at each reported speed. The polar is
+#: evaluated at every speed except V_stall, which comes from C_Lmax alone (Mach/Re only).
+_ROW_DEPENDENTS = {
+    "v_stall": ("v_stall",),
+    "v_min": ("v_min",),
+    "v_max": ("v_max",),
+    "v_y": ("v_y", "max_rate_of_climb"),
+    "v_x": ("v_x", "max_climb_gradient"),
+    "v_min_power": ("v_min_power",),
+    "v_max_lift_to_drag": ("v_max_lift_to_drag",),
+}
+
+
+_EPS = float(np.finfo(float).eps)
 
 EstM = estimate_type("m")
 EstMps = estimate_type("m/s")
@@ -97,12 +123,15 @@ class EnvelopeOutput(Frozen):
     service_ceiling: M | None
     v_max_sea_level: EstMps | None  # type: ignore[valid-type]
     service_ceiling_estimate: EstM | None  # type: ignore[valid-type]
+    ceilings_outside_domain: list[str] = Field(default_factory=list)
+    """``absolute_ceiling`` / ``service_ceiling`` when V_y at that altitude lies outside the
+    polar's validity domain."""
     notes: list[str]
 
 
 class EnvelopeNode(AnalysisNode):
     type_id = "performance.envelope"
-    version = "3"
+    version = "4"
     needs = ("polar",)
     reads = ("/mass/max_takeoff_mass", *REFERENCE_READS, *PROPULSION_READS)
     produces = EnvelopeOutput
@@ -121,8 +150,51 @@ class EnvelopeNode(AnalysisNode):
         env = flight_envelope(ac, mass, st.altitudes, st.v_upper)
         rows = []
         pol_out = ctx.input("polar")
+        inherit_upstream_validity(ctx, "polar", pol_out)
+        fin = lambda x: None if not math.isfinite(x) else x  # noqa: E731
         for p in env["points"]:  # type: ignore[union-attr]
-            fin = lambda x: None if not math.isfinite(x) else x  # noqa: E731
+            # D-015 §3 (defect R3): every reported speed is checked against the polar's domain —
+            # C_L inside the fit range [fit min, fit max] and ≤ C_Lmax, Mach and Re inside the
+            # stated ranges — at the flight condition where it was computed. Speeds that
+            # coincide (e.g. V_min = V_stall) are checked once. V_stall itself does not use the
+            # polar (it comes from C_Lmax), so only its Mach and Re are checked.
+            speeds = {
+                "v_stall": p.v_stall,
+                "v_min": p.v_min,
+                "v_max": p.v_max,
+                "v_y": p.v_y,
+                "v_x": p.v_x,
+                "v_min_power": p.v_min_power,
+                "v_max_lift_to_drag": p.v_max_ld,
+            }
+            groups: dict[float, list[str]] = {}
+            for name, v in speeds.items():
+                if math.isfinite(v):
+                    groups.setdefault(v, []).append(name)
+            outside: list[str] = []
+            for v, names in groups.items():
+                n_before = len(ctx.validity)
+                check_flight_condition(
+                    ctx,
+                    pol_out,
+                    f"h={p.altitude:.0f}m,V={v:.1f}m/s[{','.join(names)}]",
+                    mass=mass,
+                    airspeed=v,
+                    altitude=p.altitude,
+                    wing_area=ac.wing_area,
+                    delta_isa=ac.delta_isa,
+                    cl_max=st.cl_max,
+                    check_cl=names != ["v_stall"],
+                )
+                for f in ctx.validity[n_before:]:
+                    # a C_L flag concerns only the quantities that evaluate the polar there
+                    cl_flag = f.parameter.startswith(("CL@", "CL/CLmax@"))
+                    outside += [
+                        q
+                        for n in names
+                        if not (cl_flag and n == "v_stall")
+                        for q in _ROW_DEPENDENTS[n]
+                    ]
             rows.append(
                 EnvelopeRow(
                     altitude=p.altitude,
@@ -136,23 +208,9 @@ class EnvelopeNode(AnalysisNode):
                     max_climb_gradient=p.max_climb_gradient,
                     v_min_power=p.v_min_power,
                     v_max_lift_to_drag=p.v_max_ld,
+                    outside_domain=sorted(set(outside)),
                 )
             )
-            # validity: C_L (and Mach / Re when the polar states them) at the speed extremes
-            # must lie inside the polar's domain; at V_stall C_L = cl_max by construction, so
-            # the C_L upper end is max(fit max, cl_max) and checks carry DOMAIN_RTOL slack
-            for v in (p.v_stall, p.v_max):
-                if math.isfinite(v):
-                    check_flight_condition(
-                        ctx,
-                        pol_out,
-                        f"h={p.altitude:.0f}m,V={v:.1f}m/s",
-                        mass=mass,
-                        airspeed=v,
-                        altitude=p.altitude,
-                        wing_area=ac.wing_area,
-                        cl_upper=max(polar.cl_range[1], st.cl_max),
-                    )
             if p.v_max_at_search_bound:
                 # a root T_avail = D inside the search range needs T_avail/D ≤ 1 at v_upper
                 t_av = model.max_thrust(p.v_max, p.altitude)
@@ -166,6 +224,26 @@ class EnvelopeNode(AnalysisNode):
                     f"{st.v_upper:.1f} m/s (T/D = {t_av / drag:.3f}), so V_max is bounded by "
                     "the search limit (reported value is a lower bound, not a root)",
                 )
+        # the ceilings are roots of max RC(h) − rate; max RC is evaluated at V_y(h), so the
+        # polar's domain is checked at V_y at each ceiling altitude
+        ceil_outside = []
+        for k in ("absolute_ceiling", "service_ceiling"):
+            h_c = env[k]
+            if h_c is None or not math.isfinite(h_c):  # type: ignore[arg-type]
+                continue
+            vy = best_climb_speed(ac, mass, h_c, st.v_upper)  # type: ignore[arg-type]
+            if not check_flight_condition(
+                ctx,
+                pol_out,
+                f"{k},h={h_c:.0f}m,V_y={vy:.1f}m/s",
+                mass=mass,
+                airspeed=vy,
+                altitude=h_c,  # type: ignore[arg-type]
+                wing_area=ac.wing_area,
+                delta_isa=ac.delta_isa,
+                cl_max=st.cl_max,
+            ):
+                ceil_outside.append(k)
         _warn_unstated_polar_domain(ctx, pol_out)
         ceil = {k: env[k] for k in ("absolute_ceiling", "service_ceiling")}
         for k, v in ceil.items():
@@ -205,8 +283,12 @@ class EnvelopeNode(AnalysisNode):
                 method="Brent bisection xtol on altitude",
                 basis=_BASIS,
                 validity="outside_domain" if outside else "unvalidated",
+                notes=["V_y at the service ceiling lies outside the polar's validity domain"]
+                if "service_ceiling" in ceil_outside
+                else [],
             )
         return EnvelopeOutput(
+            ceilings_outside_domain=ceil_outside,
             v_max_sea_level=vmax_est,
             service_ceiling_estimate=sc_est,
             mass=mass,
@@ -332,6 +414,81 @@ class ToleranceStudyRow(Frozen):
 #: (integrator rtol, cruise-distance root xtol in m) per study level; the middle one is reported.
 _STUDY_LEVELS = ((1e-8, 1.0), (1e-10, 1e-2), (1e-12, 1e-4))
 
+#: SciPy ``brentq``'s default relative tolerance (4ε): its root lies within
+#: ``xtol + rtol·|x|`` of a sign change of the function.
+_BRENT_RTOL = 4 * _EPS
+
+#: Factor on the finite-difference slope ∂x/∂R_cruise in the root-error term. The slope is a
+#: one-sided difference over 1e-3·R (at least 1 m); over that step the slope changes by about
+#: the relative change of mass and fuel flow (≈ fuel burnt over the step / mass, < 1e-3 for
+#: aircraft missions) and the difference carries integration noise ≈ rtol_fine·|x|/h, so the
+#: estimate is accurate to far better than the factor 2 allowed here.
+_SLOPE_SAFETY = 2.0
+
+#: Rounding floor of the mission totals, in ulps of |x| (defect R2). Each total is a sum of
+#: segment results, each the end state of an adaptive integration whose accumulated rounding
+#: is several ε|x|; differences between study levels at that level (measured ≈ 1e-15 relative,
+#: ≈ 4–9 ε, on the node test mission) carry no convergence information. 64 ε ≈ 1.4e-14|x|
+#: leaves a margin of ≥ 7 over the largest difference measured, and the same floor is added to
+#: every error estimate so that it cannot fall below rounding.
+_ROUND_FLOOR_ULPS = 64
+
+_GETTERS: dict[str, Callable[[ms.MissionResult], float]] = {
+    "range": lambda x: x.range,
+    "fuel_used": lambda x: x.fuel_used,
+    "time": lambda x: x.time,
+    "energy_used": lambda x: x.energy_used,
+}
+
+
+def cruise_root_terms(
+    ac: PerformanceAircraft,
+    segs: list[ms.Segment],
+    takeoff_mass: float,
+    r_fine: ms.MissionResult,
+    i_cruise: int,
+    xtol: float,
+    rtol: float,
+) -> tuple[dict[str, float], float]:
+    """Bound on the cruise-distance root error's effect on each mission total (defect R1).
+
+    ``r_fine`` is the mission solved with root tolerance ``xtol`` and integrator ``rtol``. Its
+    cruise distance R lies within ``δR = xtol + 4ε|R|`` of the zero of the surplus function
+    (SciPy ``brentq`` termination), so each total x errs by at most ``|∂x/∂R|·δR``; the slope is
+    a one-sided difference over ``h = min(R, max(1e-3 R, 1 m))`` at the same ``rtol``, and the
+    term returned is ``2·|∂x/∂R|·δR`` (see ``_SLOPE_SAFETY``). Returns ``({quantity: term}, h)``;
+    zeros and ``h = 0`` when no root was solved (zero cruise distance or infeasible mission).
+    """
+    dist = r_fine.segments[i_cruise].distance
+    if not (dist > 0 and r_fine.feasible):
+        return {k: 0.0 for k in _GETTERS}, 0.0
+    d_r = xtol + _BRENT_RTOL * abs(dist)
+    h = min(dist, max(1e-3 * dist, 1.0))
+    segs_h = list(segs)
+    segs_h[i_cruise] = dataclasses.replace(segs_h[i_cruise], distance=dist - h)  # type: ignore[arg-type]
+    r_h = ms.fly_mission(ac, segs_h, takeoff_mass, rtol=rtol)
+    return {
+        k: _SLOPE_SAFETY * abs(get(r_fine) - get(r_h)) / h * d_r for k, get in _GETTERS.items()
+    }, h
+
+
+def _mission_error(ctx: NodeContext, name: str, vals: list[float], root_term: float) -> float:
+    """Numerical error of the middle study level: ``|mid − fine| + root_term + floor``.
+
+    ``floor = 64 ε max|x|``. Convergence requires ``|mid − fine| ≤ max(|coarse − mid|, floor)``;
+    otherwise a warning is raised and the larger difference is used.
+    """
+    c, m, f = vals
+    floor = _ROUND_FLOOR_ULPS * _EPS * max(abs(c), abs(m), abs(f))
+    d_c, d_f = abs(c - m), abs(m - f)
+    if d_f > max(d_c, floor):
+        ctx.warn(
+            f"{name}: tolerance study not converging (|Δ| {d_c:.3g} → {d_f:.3g}); "
+            "the larger difference is reported as the numerical error"
+        )
+        d_f = max(d_c, d_f)
+    return d_f + root_term + floor
+
 
 class PayloadRangePoint(Frozen):
     payload: KG
@@ -373,7 +530,7 @@ def _to_segment(s: Seg) -> ms.Segment:
 
 class MissionNode(AnalysisNode):
     type_id = "performance.mission"
-    version = "3"
+    version = "4"
     needs = ("polar",)
     reads = ("/mass/max_takeoff_mass", "/requirements", *REFERENCE_READS, *PROPULSION_READS)
     produces = MissionOutput
@@ -399,8 +556,8 @@ class MissionNode(AnalysisNode):
 
         # numerical error: three-level tolerance study (integrator rtol and, in max_range mode,
         # cruise-distance root xtol tightened 100× per level). The reported value is the middle
-        # level; its error estimate is |middle − fine| (+ the fine level's root bracket), valid
-        # when the successive differences shrink (checked; otherwise the larger one is used).
+        # level; its error estimate is |middle − fine| + the fine level's root-bracket term
+        # (max_range) + a rounding floor; see _mission_error.
         def solve(rtol: float, xtol: float) -> ms.MissionResult:
             if st.mode == "fixed":
                 return ms.fly_mission(
@@ -412,8 +569,7 @@ class MissionNode(AnalysisNode):
 
         levels = _STUDY_LEVELS
         runs = [solve(rt, xt) for rt, xt in levels]
-        coarse, r, r_fine = runs
-        xtol_fine = 0.0 if st.mode == "fixed" else levels[2][1]
+        _coarse, r, r_fine = runs
         study = [
             ToleranceStudyRow(
                 rtol=rt,
@@ -425,6 +581,28 @@ class MissionNode(AnalysisNode):
             )
             for (rt, xt), x in zip(levels, runs, strict=True)
         ]
+        # cruise-distance root error (defect R1): every study level's Brent root lies within
+        # δR = xtol + 4ε|R| of the zero of its own surplus function (SciPy brentq termination),
+        # and that error can be common to all levels, so |middle − fine| cannot see it. It is
+        # bounded per quantity by 2·|∂x/∂R|·δR_fine, with ∂x/∂R a one-sided finite difference
+        # of the fine-level mission in the cruise distance.
+        root_term = {k: 0.0 for k in _GETTERS}
+        root_note = ""
+        if st.mode == "max_range":
+            i_cr = next(
+                i
+                for i, sp in enumerate(st.segments)
+                if isinstance(sp, SegCruise) and sp.name == "cruise"
+            )
+            root_term, h = cruise_root_terms(
+                ac, segs, tom, r_fine, i_cr, xtol=levels[2][1], rtol=levels[2][0]
+            )
+            if h > 0:
+                root_note = (
+                    f" + fine root term {_SLOPE_SAFETY:g}·|∂x/∂R_cruise|·(xtol + 4ε|R_cruise|), "
+                    f"∂x/∂R_cruise by a one-sided difference over {h:.4g} m at rtol "
+                    f"{levels[2][0]:.0e}"
+                )
         err_method = (
             "tolerance study: DOP853 rtol "
             + "/".join(f"{rt:.0e}" for rt, _ in levels)
@@ -434,22 +612,17 @@ class MissionNode(AnalysisNode):
                 else ", cruise-distance root xtol " + "/".join(f"{xt:g}" for _, xt in levels) + " m"
             )
             + "; error = |value(middle) − value(fine)|"
-            + ("" if st.mode == "fixed" else f" + fine root bracket {xtol_fine:g} m")
-            + " (successive differences checked to decrease)"
+            + root_note
+            + f" + rounding floor {_ROUND_FLOOR_ULPS}ε|x| (successive differences checked to "
+            "decrease above that floor)"
         )
 
-        def nerr(name: str, get: Callable[[ms.MissionResult], float], add: float = 0.0) -> float:
-            d_c, d_f = abs(get(coarse) - get(r)), abs(get(r) - get(r_fine))
-            if d_f <= d_c:
-                return d_f + add
-            ctx.warn(
-                f"{name}: tolerance study not converging (|Δ| {d_c:.3g} → {d_f:.3g}); "
-                "the larger difference is reported as the numerical error"
-            )
-            return max(d_c, d_f) + add
+        def nerr(name: str) -> float:
+            return _mission_error(ctx, name, [_GETTERS[name](x) for x in runs], root_term[name])
 
         # D-015 domain checks on every segment of the flown mission (and payload-range corners)
         pol_out = ctx.input("polar")
+        inherit_upstream_validity(ctx, "polar", pol_out)
         _check_mission_domain(ctx, ac, pol_out, st, r, "mission", st.cl_max)
         _warn_unstated_polar_domain(ctx, pol_out)
         pr: list[PayloadRangePoint] = []
@@ -494,7 +667,7 @@ class MissionNode(AnalysisNode):
             range_estimate=estimate(
                 "m",
                 r.range,
-                numerical_error=nerr("range", lambda x: x.range, xtol_fine),
+                numerical_error=nerr("range"),
                 method=err_method,
                 basis=_BASIS,
                 validity=vflag,
@@ -502,7 +675,7 @@ class MissionNode(AnalysisNode):
             fuel_used_estimate=estimate(
                 "kg",
                 r.fuel_used,
-                numerical_error=nerr("fuel_used", lambda x: x.fuel_used),
+                numerical_error=nerr("fuel_used"),
                 method=err_method,
                 basis=_BASIS,
                 validity=vflag,
@@ -510,7 +683,7 @@ class MissionNode(AnalysisNode):
             time_estimate=estimate(
                 "s",
                 r.time,
-                numerical_error=nerr("time", lambda x: x.time),
+                numerical_error=nerr("time"),
                 method=err_method,
                 basis=_BASIS,
                 validity=vflag,
@@ -518,7 +691,7 @@ class MissionNode(AnalysisNode):
             energy_used_estimate=estimate(
                 "J",
                 r.energy_used,
-                numerical_error=nerr("energy_used", lambda x: x.energy_used),
+                numerical_error=nerr("energy_used"),
                 method=err_method,
                 basis=_BASIS,
                 validity=vflag,

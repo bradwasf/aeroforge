@@ -112,11 +112,13 @@ a hard maximum. At this point the difference is below 0.01 lb, which is a relati
 | Polar fit recovers an exact parabola; flags non-parabolic data | 1e-10 | pass |
 | Torenbeek air segments vs AeroSandbox `field_length_analysis_torenbeek` | 1e-6 (AeroSandbox smooth max ≈ 4e-8) | pass |
 | Graph end-to-end; incremental re-run recomputes only stale nodes; an engine change touches only propulsion consumers | exact | pass |
-| Mission tolerance study (D2): reported value = middle level; error = \|R_mid − R_fine\| + 1e-4 m; successive differences shrink. On the graph test mission the range differences are 0.122 m, then 1.3e-8 m, and the error estimate is 1.0e-4 m. | exact bookkeeping (1e-12) | pass |
+| Mission tolerance study (D2, R1, R2): reported value = middle level; error = \|x_mid − x_fine\| + 2·\|∂x/∂R_cruise\|·(xtol_fine + 4ε R_cruise) + 64ε\|x\|; successive differences shrink above the rounding floor. On the graph test mission the range differences are 0.122 m, then 1.3e-8 m; the estimates are 2.0e-4 m (range), 1.77e-8 kg (fuel_used, formerly 0.0), 3.3e-6 s (time) and 0.23 J (energy_used), and no "not converging" warning is raised. | exact bookkeeping (1e-6, the finite-difference slope) | pass |
 | The tolerance study bounds the error against an independent tighter run (rtol 1e-13, xtol 1e-6 m); measured below | \|R_mid − R_ref\| ≤ estimate | pass |
 | Sizing design point (D8): the analytic cruise-only optimum lies within the estimated W/S and T/W errors; measured below | containment | pass |
 | Mass-node inertia rounding bound (D7) contains the float-vs-exact-rational error of the parallel-axis sum | containment | pass |
 | Domain flags (D3, D4, D9): no flag in domain; Mach, Re, C_L > C_Lmax and payload-range corners flagged; V_max at the search bound flagged as a lower bound; rounding at V_stall does not flag | exact | pass |
+| Envelope domain (R3): every reported speed (V_min, V_max, V_y, V_x, V_min-power, V_max-L/D) and V_y at each ceiling checked against the polar fit range, C_Lmax, Mach and Re; the quantities listed per row equal those whose C_L, recomputed in the test, lies outside the fit range. On the graph test aircraft (fit max ≈ 1.05, C_Lmax 1.5) V_min, V_x, V_min-power and both ceilings are flagged at every altitude; V_y and V_max are not | exact (1e-12 margin on the recomputed C_L) | pass |
+| Propagation (R4, R5): an MTOM-exceeding mass case marks that case's mass, CG and inertia `outside_domain` and its static margin; an `outside_domain` polar flags `upstream:polar` on the mission and envelope | exact | pass |
 | Nodes do not mutate the model or their inputs; reruns give identical recorded inputs | exact | pass |
 
 **Tolerance studies** (`analyses_measure.py`). Mission: climb to 2500 m, max-range cruise at
@@ -129,9 +131,17 @@ a hard maximum. At this point the difference is below 0.01 lb, which is a relati
 | (1e-12, 0.0001) | 989913.497397 | 1.141e-08 |
 | reference (1e-13, 1e-06) | 989913.497397 | \|R_mid − R_ref\| = 2.678e-09 |
 
+| quantity | estimate | \|mid − reference\| |
+|---|---|---|
+| range (m) | 2.000e-04 | 2.678e-09 |
+| fuel_used (kg) | 1.820e-08 | 4.547e-13 |
+| time (s) | 3.637e-06 | 7.276e-10 |
+
 The differences shrink by 7 orders of magnitude from one level to the next, so the study
-converges. The estimate, 1.000e-04 m, is dominated by the fine root bracket and bounds the
-actual error of 2.7e-9 m.
+converges. Each estimate is dominated by the fine root term
+`2·|∂x/∂R_cruise|·(xtol + 4ε R_cruise)` and bounds the actual error. The bound is loose, by
+4–5 orders of magnitude, because Brent's root lands much closer than xtol; it is a guaranteed
+bracket, not a prediction of the error (defect R1).
 
 Sizing design point, cruise curve only (analytic optimum `T/W = 2√(C_D0 K)` at `W/S* = q√(C_D0/K)`):
 
@@ -162,9 +172,13 @@ do not give the fuselage length.
 
 **Neutral point from published derivatives.** This is a consistency calculation, not
 validation: `x_np = x_ref − (C_mα/C_Lα) c̄`, where `x_ref` must be the CG that C_mα refers to.
-Suit gives the body-axis C_Zα, so the calculation takes C_Lα ≈ −C_Zα: trim α is small and the
-C_X and C_Z sin α terms are neglected. σ(x_np) propagates Suit's printed standard deviations of
-C_mα and C_Zα to first order.
+Suit gives the body-axis C_Zα, so the calculation takes C_Lα ≈ −C_Zα. The exact relation is
+`C_Lα = −C_Zα cos α + C_Z sin α + C_Xα sin α + C_X cos α` (from `C_L = −C_Z cos α + C_X sin α`);
+the last three terms are neglected (see the interpretation below for their size). σ(x_np)
+propagates Suit's printed standard deviations of C_mα and C_Zα to first order. Those σ belong
+to the flight-identified test-CG derivatives, and `x_np = x_test − C_mα,test/C_Lα` with the
+test CG fixed, so the C_Lα term uses C_mα at the test CG (re-check observation O2: the first
+version used the corrected C_mα there, which gave 0.39 instead of 0.35 %MAC for FTC II).
 
 **Correction (verification defect D5).** The first version of this table paired Suit's
 Table VII C_mα of −0.63 / −0.70 with x_cg = 25 % MAC, and reported x_np = 39.5 / 39.4 %MAC.
@@ -175,8 +189,8 @@ static margin within one point of MAC, was wrong and is withdrawn.
 
 | Source | C_Lα (/rad) | C_mα (/rad) | ref. CG (%MAC) | x_np (%MAC) | σ(x_np) (%MAC) | Static margin (%MAC) |
 |---|---|---|---|---|---|---|
-| Suit FTC I (flight, power on) | 4.33 | −0.770 | 25.0 | 42.8 | 0.14 | 17.8 |
-| Suit FTC II (flight, flaps 20°) | 4.86 | −0.840 | 25.0 | 42.3 | 0.39 | 17.3 |
+| Suit FTC I (flight, flaps 0°) | 4.33 | −0.770 | 25.0 | 42.8 | 0.14 | 17.8 |
+| Suit FTC II (flight, flaps 20°) | 4.86 | −0.840 | 25.0 | 42.3 | 0.35 | 17.3 |
 | Teper Table X-B (estimate) | 4.44 | −0.683 | 29.5 | 44.9 | — | 15.4 |
 
 | Suit case | C_mα at test CG | implied test CG (%MAC) | Teper − Suit x_np (%MAC) | Suit C_mα that would match Teper | Suit C_Lα that would match Teper |
@@ -193,21 +207,31 @@ There is therefore no AeroForge method to retune, and none was.
 
 What remains is a real disagreement between the two published sources: Suit's flight-derived
 neutral point lies 2.1 to 2.6 %MAC forward of Teper's estimate.
-- **Not printed precision or Suit's stated scatter.** These account for 0.14 / 0.39 %MAC
-  (1σ), so the difference is about 15σ / 7σ. Matching Teper would need Suit's C_mα to be
-  −0.86 / −0.97 instead of −0.77 / −0.84 (≈ 15σ / 11σ), or C_Lα to be 11 % / 13 % lower.
-- **Not the C_Lα ≈ −C_Zα approximation.** The neglected terms are of order C_Z sin α and
-  C_Xα sin α. For trim α up to about 0.1 rad these change C_Lα by a few percent. That is a few
-  tenths of %MAC, too small to explain 2 %MAC; the trim α is not transcribed, so it cannot be
-  computed exactly.
+- **Not printed precision or Suit's stated scatter.** These account for 0.14 / 0.35 %MAC
+  (1σ), so the difference is about 15σ / 7σ (14.9σ / 7.4σ). Matching Teper would need Suit's
+  C_mα to be −0.86 / −0.97 instead of −0.77 / −0.84 (≈ 15σ / 11σ), or C_Lα to be 11 % / 13 %
+  lower.
+- **Not the C_Lα ≈ −C_Zα approximation.** The neglected terms are `C_Z sin α`,
+  `C_Xα sin α` and the first-order `C_X cos α`. A change δC_Lα moves x_np by
+  `C_mα,test δC_Lα / C_Lα²`. The trim α and C_X are not transcribed, so the terms are bounded,
+  not computed. Assumptions: trim α ≤ 0.1 rad, and |C_X| ≤ 0.1, the order of a light
+  aircraft's drag coefficient (an assumed bound, not a Suit value). Then:
+  - |C_Z sin α| ≤ 0.027 / 0.075, using C_Z ≈ −C_L and Suit's trim C_L of 0.271 / 0.753;
+  - |C_Xα sin α| ≤ 0.026 / 0.137 (Suit's C_Xα 0.262 / 1.37);
+  - |C_X cos α| ≤ 0.10.
+
+  Even with all three adding, C_Lα changes by at most 3.5 % / 6.4 %, which moves x_np by at
+  most 0.5 / 0.9 %MAC. That is less than the 2.1 / 2.6 %MAC gap, so the approximation cannot
+  explain it.
 
 Plausible causes. None can be tested with the public data, because Teper states no method and
 no tail or fuselage geometry is published:
 1. **Power and configuration.** Suit flew the modified variable-stability Navion N91566 with a
-   285 hp engine, FTC I power on. Propeller normal force and slipstream at the tail are
-   destabilising in powered flight, and they move the flight neutral point forward. Teper's
-   data are for a 2750 lb aircraft with the engine not stated (source conflict 2), and his
-   table does not say whether power effects are included.
+   285 hp engine. Suit's Table II gives an estimated thrust coefficient T_c′ of 0.02255 (FTC I)
+   and 0.05716 (FTC II), so both conditions were flown with positive thrust. Propeller normal
+   force and slipstream at the tail are destabilising in powered flight, and they move the
+   flight neutral point forward. Teper's data are for a 2750 lb aircraft with the engine not
+   stated (source conflict 2), and his table does not say whether power effects are included.
 2. **Downwash.** Flaps at 20° (FTC II) increase the downwash gradient at the tail. This is
    consistent in sign with FTC II's neutral point being 0.5 %MAC forward of FTC I. An
    estimate that underpredicts dε/dα places the neutral point aft.

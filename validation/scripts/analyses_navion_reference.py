@@ -106,7 +106,7 @@ def compare() -> dict[str, Any]:
     cm25 = suit_cm_alpha_at_25pct()
     cases = []
     for key, label, cm_25 in (
-        ("I", "Suit FTC I (flight, power on)", cm25[0]),
+        ("I", "Suit FTC I (flight, flaps 0°)", cm25[0]),
         ("II", "Suit FTC II (flight, flaps 20°)", cm25[1]),
     ):
         cz, cm = v[f"deriv.suit.{key}.CZ_alpha"], v[f"deriv.suit.{key}.Cm_alpha"]
@@ -141,8 +141,13 @@ def compare() -> dict[str, Any]:
         x_np = neutral_point(LongitudinalSlopes(cla, cma, xref, (0.0, 0.0), 0.0), 1.0)
         sig = None
         if c["sigma_cm_alpha"] is not None:
-            # x_np = x_ref − Cmα/CLα: first-order propagation of the printed σ (independent)
-            sig = math.hypot(c["sigma_cm_alpha"] / cla, cma * c["sigma_cl_alpha"] / cla**2)
+            # First-order propagation of the printed σ (taken as independent). Suit's printed σ
+            # belong to the flight-identified test-CG derivatives, and the 25 % value is their
+            # moment transfer: x_np = x_test − C_mα,test/C_Lα with x_test fixed, so the C_Lα
+            # term carries C_mα at the test CG, not the corrected value (verifier
+            # observation O2; the corrected value overstated σ for FTC II, 0.39 vs 0.35 %MAC).
+            cm_t = c["cm_alpha_at_test_cg"]
+            sig = math.hypot(c["sigma_cm_alpha"] / cla, cm_t * c["sigma_cl_alpha"] / cla**2)
         # Suit's static margin is quoted at the 25 % reference CG it is consistent with
         out["neutral_point"].append(
             {

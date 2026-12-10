@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from aeroforge.analyses._atmosphere import G0, isa
 from aeroforge.analyses.fixed_wing.field import constant_thrust_ground_roll, ground_roll
 from aeroforge.analyses.fixed_wing.mission import Cruise, Loiter, fly_mission, solve_cruise_distance
@@ -166,7 +168,11 @@ def tolerance_studies() -> None:
     from aeroforge.analyses.fixed_wing import mission as ms
     from aeroforge.analyses.fixed_wing.sizing import Cruise as CruiseC
     from aeroforge.analyses.fixed_wing.sizing import Propulsion, Stall, constraint_analysis
-    from aeroforge.analyses.nodes.performance import _STUDY_LEVELS
+    from aeroforge.analyses.nodes.performance import (
+        _ROUND_FLOOR_ULPS,
+        _STUDY_LEVELS,
+        cruise_root_terms,
+    )
 
     ac = PerformanceAircraft(
         S, P, 1.6, PistonPropulsion(120e3, 8.5e-8, ConstantEfficiencyPropeller(0.8))
@@ -177,22 +183,31 @@ def tolerance_studies() -> None:
         ms.Loiter(1800.0, 2500.0, 35.0, reserve=True),
     ]
 
-    def solve(rtol: float, xtol: float) -> float:
-        return solve_cruise_distance(
-            ac, segs, 1150.0, fuel_available=100.0, rtol=rtol, xtol=xtol
-        ).range
+    def solve(rtol: float, xtol: float) -> ms.MissionResult:
+        return solve_cruise_distance(ac, segs, 1150.0, fuel_available=100.0, rtol=rtol, xtol=xtol)
 
-    r = [solve(*lv) for lv in _STUDY_LEVELS]
-    ref = solve(1e-13, 1e-6)
+    runs = [solve(*lv) for lv in _STUDY_LEVELS]
+    ref_run = solve(1e-13, 1e-6)
+    r = [x.range for x in runs]
+    ref = ref_run.range
     print()
     print("| level (rtol, xtol m) | range m | |Δ| to previous level m |")
     print("|---|---|---|")
     for k, ((rt, xt), x) in enumerate(zip(_STUDY_LEVELS, r, strict=True)):
         d = "—" if k == 0 else f"{abs(x - r[k - 1]):.3e}"
         print(f"| ({rt:.0e}, {xt:g}) | {x:.6f} | {d} |")
-    err = abs(r[1] - r[2]) + _STUDY_LEVELS[2][1]
     print(f"| reference (1e-13, 1e-06) | {ref:.6f} | |R_mid − R_ref| = {abs(r[1] - ref):.3e} |")
-    print(f"\nmission range numerical_error estimate: {err:.3e} m")
+    # the node's error formula (defects R1, R2): |mid − fine| + root term + rounding floor
+    roots, _h = cruise_root_terms(
+        ac, segs, 1150.0, runs[2], 1, xtol=_STUDY_LEVELS[2][1], rtol=_STUDY_LEVELS[2][0]
+    )
+    print("\n| quantity | estimate | |mid − reference| |")
+    print("|---|---|---|")
+    for q, unit in (("range", "m"), ("fuel_used", "kg"), ("time", "s")):
+        vals = [getattr(x, q) for x in runs]
+        floor = _ROUND_FLOOR_ULPS * float(np.finfo(float).eps) * max(abs(v) for v in vals)
+        err = abs(vals[1] - vals[2]) + roots[q] + floor
+        print(f"| {q} ({unit}) | {err:.3e} | {abs(vals[1] - getattr(ref_run, q)):.3e} |")
 
     rho0 = isa(0.0).density
     q = 0.5 * rho0 * 80.0**2

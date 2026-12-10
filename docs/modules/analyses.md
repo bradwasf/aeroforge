@@ -40,17 +40,34 @@ mutated.
 
 ### Validity-domain checks (D-015 §3)
 Nodes raise graph validity flags (`ctx.flag_domain`) for every out-of-domain input they can
-detect, and those flags set `validity = outside_domain` on the node's estimates:
+detect, and those flags set `validity = outside_domain` on the estimates they concern. For the
+envelope, mission, polar and sizing nodes that is every estimate of the node; the mass and
+stability nodes mark per loading case, as stated in the table:
 
 | node | checks |
 |---|---|
 | `performance.drag_polar` | relative RMS fit residual ≤ `max_relative_rms` (default 2 %); stated Mach / Reynolds ranges must contain the sweep's own condition (warning) |
-| `performance.envelope` | C_L at V_stall and V_max inside [fit min, max(fit max, C_Lmax)]; Mach and Re inside the polar's stated ranges; `T_avail/D ≤ 1` at `v_upper` (otherwise V_max is the search bound, a lower bound) |
-| `performance.mission` | at both ends of every air segment of the flown mission and of each payload–range corner: C_L inside the polar fit range, C_L ≤ C_Lmax, Mach and Re inside the polar's stated ranges; the takeoff ground-roll C_L inside the fit range |
+| `performance.envelope` | at every reported speed of every row (V_min, V_max, V_y, V_x, V_min-power, V_max-L/D) and at V_y of each ceiling altitude: C_L inside the polar fit range [fit min, fit max], C_L ≤ C_Lmax, Mach and Re inside the polar's stated ranges; at V_stall, which does not use the polar, Mach and Re only. Each row lists its affected quantities in `outside_domain` (V_y also covers the maximum rate of climb, V_x the maximum climb gradient), and `ceilings_outside_domain` lists the affected ceilings. `T_avail/D ≤ 1` at `v_upper` (otherwise V_max is the search bound, a lower bound). The upstream polar's status (below) |
+| `performance.mission` | at both ends of every air segment of the flown mission and of each payload–range corner: C_L inside the polar fit range, C_L ≤ C_Lmax, Mach and Re inside the polar's stated ranges; the takeoff ground-roll C_L inside the fit range. The upstream polar's status (below) |
 | `sizing.constraints` | design point on the edge of the W/S search grid with the required loading still falling towards it (the optimum lies outside the searched range) |
-| `stability.static` | linear-fit residual ≤ `max_linear_residual` (default 0.01) |
-| `mass.buildup` | case mass ≤ MTOM |
+| `stability.static` | linear-fit residual ≤ `max_linear_residual` (default 0.01): neutral point and every static margin. An upstream mass case that is `outside_domain` (flag `upstream:mass/<case>`): that case's static margin |
+| `mass.buildup` | case mass ≤ MTOM: that case's mass, CG and inertia estimates (other cases are unaffected) |
 | `propulsion.table` | none beyond the atmosphere's altitude domain, which raises an error |
+
+**Envelope: flagged, not constrained (defect R3).** V_y, V_x, V_min-power, V_max-L/D and the
+ceilings are optima over `[V_stall, v_upper]` with the polar as fitted. When an optimum falls
+at a C_L beyond the fit range (typically V_x, V_min-power and V_min when C_Lmax exceeds the
+fit maximum), the node still reports the unconstrained optimum of the extrapolated polar and
+flags it. It does not substitute a constrained optimum on the fit range, because that value
+would look in-domain but would not be the aircraft's V_x. To remove the flags, fit the polar
+over a C_L range that covers C_Lmax.
+
+**Upstream propagation (defect R5).** A node that consumes another node's output inherits
+its status. If any estimate in the input is `outside_domain`, the consumer raises the flag
+`upstream:<input>`, and its estimates computed from that input become `outside_domain`.
+`nodes._common.inherit_upstream_validity` implements this for the `polar` input of the
+envelope and mission nodes. The stability node does the same per mass case. The graph engine
+itself does not propagate validity.
 
 All checks use `nodes._common.flag_range`, which ignores excursions within `DOMAIN_RTOL = 16ε`
 (≈ 3.6e-15) of a bound. A value derived from the bound by a short chain of floating-point
@@ -254,11 +271,29 @@ with root tolerance `xtol` (default 1 m); every evaluation integrates at the giv
 
 **Mission numerical error: a three-level tolerance study.** The node flies the mission at
 (rtol, xtol) = (1e-8, 1 m), (1e-10, 1e-2 m) and (1e-12, 1e-4 m). It reports the middle level and
-returns all three as `tolerance_study`. For range, the error is
-`|R_mid − R_fine| + 1e-4 m`, the fine root's bracket. For fuel, time and energy it is
-`|x_mid − x_fine|`. The successive differences must shrink. If they do not, the node warns and
-reports the larger one. On the test mission (validation report §7) the range differences are
-0.122 m, then 1.3e-8 m.
+returns all three as `tolerance_study`. For each of range, fuel, time and energy the error is
+
+`|x_mid − x_fine| + 2·|∂x/∂R_cruise|·(xtol_fine + 4ε R_cruise) + 64ε·max|x|`
+
+The terms are:
+- **Root term** (`max_range` only; defect R1). SciPy's `brentq` stops when the bracket is
+  narrower than `xtol + rtol·|R|`, with its default rtol = 4ε. Its root therefore lies within
+  that distance of a sign change of the surplus function. Every study level can carry the same
+  root error, as the verifier measured: 0.95 µm at each level. `|x_mid − x_fine|` cannot see
+  that error, so it is bounded separately. `∂x/∂R_cruise` is a one-sided difference of the
+  fine-level mission over `h = min(R, max(1e-3 R, 1 m))`. The factor 2 is a margin on that
+  slope: its truncation error is of the order of the fuel burnt over h relative to the mass,
+  below 1e-3. For range the slope is 1, so the term is 2·(1e-4 m + 4ε R). In `fixed` mode
+  there is no root, and the term is 0.
+- **Rounding floor** (defect R2). Differences between study levels at the 1e-15 relative level
+  are rounding. The verifier measured 4–9 ε on the node test mission. The floor is 64ε|x|. The
+  convergence check requires `|x_mid − x_fine| ≤ max(|x_coarse − x_mid|, floor)`. If that
+  fails, the node warns and reports the larger difference. The floor is also added to the
+  error, so the error can never read 0.0.
+
+On the test mission (validation report §7), the range differences are 0.122 m, then 1.3e-8 m.
+The estimates are 2.0e-4 m for range, 1.8e-8 kg for fuel used and 3.3e-6 s for time. They bound
+the true error, but loosely, because Brent's root lands much closer than xtol.
 
 Before the fix (defect D2), `solve_cruise_distance` did not pass `rtol` to `fly_mission`. Both
 runs were then identical, and the "error" was always exactly the 1 m xtol.
@@ -343,13 +378,13 @@ point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM)
 
 | type_id | v | reads | needs | produces |
 |---|---|---|---|---|
-| `mass.buildup` | 3 | /mass, /propulsion/energy, /uncertainty | — | per-case mass, CG, inertia (Estimates, MC) |
+| `mass.buildup` | 4 | /mass, /propulsion/energy, /uncertainty | — | per-case mass, CG, inertia (Estimates, MC) |
 | `propulsion.table` | 1 | /propulsion/engines, /geometry/rotors, /propulsion/energy | — | propulsion table (contract format) |
 | `performance.drag_polar` | 3 | — | `aero_sweep` | C_D0, K, C_L,minD with standard errors |
 | `sizing.constraints` | 3 | /requirements, /mass/max_takeoff_mass, reference geometry, engines, rotors | — | constraint curves, design point, feasibility per requirement id |
-| `performance.envelope` | 3 | MTOM, reference geometry, propulsion | `polar` | per-altitude speeds, ceilings, glide |
-| `performance.mission` | 3 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
-| `stability.static` | 3 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
+| `performance.envelope` | 4 | MTOM, reference geometry, propulsion | `polar` | per-altitude speeds, ceilings, glide |
+| `performance.mission` | 4 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
+| `stability.static` | 4 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
 
 **`aero_sweep` contract.** The input is an α-sweep with `alpha`, `CL`, `CD`, `Cm`,
 `moment_ref_x`, `reference_area` and `mac`. No graph node that wraps the aero adapters

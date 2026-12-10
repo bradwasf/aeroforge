@@ -14,7 +14,13 @@ from aeroforge.analyses.fixed_wing.stability import (
     neutral_point,
     neutral_point_standard_error,
 )
-from aeroforge.analyses.nodes._common import ONE, Frozen, M, flag_range
+from aeroforge.analyses.nodes._common import (
+    ONE,
+    Frozen,
+    M,
+    flag_range,
+    outside_domain_estimates,
+)
 from aeroforge.analyses.nodes.aero import sweep_arrays
 from aeroforge.graph import AnalysisNode, NodeContext
 from aeroforge.model.quantity import Q
@@ -61,7 +67,7 @@ class StabilityOutput(Frozen):
 
 class StaticStabilityNode(AnalysisNode):
     type_id = "stability.static"
-    version = "3"
+    version = "4"
     needs = ("aero_sweep", "mass")
     reads = ("/geometry/wings/*", "/geometry/reference")
     produces = StabilityOutput
@@ -108,6 +114,19 @@ class StaticStabilityNode(AnalysisNode):
         validity: Validity = "unvalidated" if linear else "outside_domain"
         margins = []
         for row, mc in zip(rows, mass_cases, strict=True):
+            # D-015 §3 (defect R5): a mass case outside its domain (e.g. heavier than MTOM)
+            # makes that case's static margin outside_domain too
+            case_validity = validity
+            bad = outside_domain_estimates(mc)
+            if bad:
+                ctx.flag_domain(
+                    f"upstream:mass/{mc.name}",
+                    None,
+                    message=f"mass case {mc.name!r} is outside its validity domain "
+                    f"(outside_domain estimates: {', '.join(bad)}); its static margin "
+                    "inherits outside_domain",
+                )
+                case_validity = "outside_domain"
             cg_err = mc.cg_x.numerical_error or 0.0
             notes = []
             if mc.cg_x.mc_samples:
@@ -127,7 +146,7 @@ class StaticStabilityNode(AnalysisNode):
                         + (" [exact 2-point fit: 0]" if se is None else "")
                         + ", CG rounding bound) / MAC",
                         basis=basis,
-                        validity=validity,
+                        validity=case_validity,
                         notes=notes,
                     ),
                     ok=bool(row["ok"]),
