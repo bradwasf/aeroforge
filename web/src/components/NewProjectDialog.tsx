@@ -12,10 +12,12 @@ import { log, selectProject } from '../state/app';
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [model, setModel] = useState<{ file: string; doc: unknown } | null>(null);
-  const [template, setTemplate] = useState<string>('auto');
+  const [templateChoice, setTemplate] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ msg: string; details: { loc: string; msg: string }[] } | null>(null);
   const templates = useTemplates();
+  // default: pick by vehicle class when the service has templates, else an empty graph
+  const template = templateChoice ?? (templates.data && templates.data.length > 0 ? 'auto' : 'none');
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
 
@@ -72,7 +74,9 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         <label>
           Analysis graph template
           <select className="select" value={template} onChange={(e) => setTemplate(e.target.value)} disabled={!model} data-testid="np-template">
-            <option value="auto">auto (by vehicle class)</option>
+            <option value="auto" disabled={!templates.data?.length}>
+              auto (by vehicle class)
+            </option>
             <option value="none">none (empty graph)</option>
             {templates.data?.map((t) => (
               <option key={t.name} value={t.name}>

@@ -30,7 +30,7 @@ function RevSelect({ value, onChange, revs, label }: { value: string | null; onC
 
 function fmtVal(v: unknown, unit: string | null) {
   if (typeof v === 'number') return unit ? <QuantityText valueSi={v} unit={unit} /> : <span className="num">{formatNumber(v)}</span>;
-  if (v === undefined) return <span className="faint">—</span>;
+  if (v === undefined || v === null) return <span className="faint">—</span>;
   return <span className="mono">{JSON.stringify(v)}</span>;
 }
 

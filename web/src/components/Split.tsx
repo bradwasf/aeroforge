@@ -82,7 +82,7 @@ export function Split({ id, dir, fixed, initial, min = 120, max = 1200, label, c
   const fluidStyle = { flex: 1 };
   const [a, b] = children;
   return (
-    <div ref={root} className={`split ${dir}`}>
+    <div ref={root} className={`split split-${dir}`}>
       <div className="pane" style={fixed === 'start' ? fixedStyle : fluidStyle}>
         {a}
       </div>

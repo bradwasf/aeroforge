@@ -24,6 +24,14 @@ function describe(e: ServerEvent): { level: 'info' | 'warn' | 'error'; text: str
     const err = typeof d.error === 'string' && d.error ? `: ${d.error}` : '';
     return { level, text: `run ${e.run_id?.slice(0, 8) ?? ''} ${kind}${err}` };
   }
+  if (domain === 'revision' && d.revision && typeof d.revision === 'object') {
+    const r = d.revision as { id?: string; message?: string; author?: string; author_kind?: string };
+    return { level: 'info', text: `revision ${String(r.id).slice(0, 7)} ${kind} by ${r.author} (${r.author_kind}): ${r.message}` };
+  }
+  if (domain === 'revision' || domain === 'head') {
+    const id = typeof d.revision === 'string' ? d.revision.slice(0, 7) : '';
+    return { level: 'info', text: `${e.type} ${id}${typeof d.approved_by === 'string' ? ` by ${d.approved_by}` : ''}` };
+  }
   const summary = JSON.stringify(d);
   return { level: 'info', text: `${e.type}${summary && summary !== '{}' ? ' ' + (summary.length > 240 ? summary.slice(0, 240) + '…' : summary) : ''}` };
 }

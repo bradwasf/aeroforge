@@ -15,6 +15,23 @@ import type { Edit, ErrorBody } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
 
+/** Project graph document (`<project>/graph.json`, aeroforge.service.graphdef). */
+export interface GraphNodeDef {
+  name: string;
+  type: string;
+  settings: Record<string, unknown>;
+  inputs: Record<string, string>;
+  solver: string | null;
+  timeout_s: number | null;
+}
+export interface GraphDefinition {
+  format: string;
+  format_version: number;
+  base_seed: number;
+  template: string | null;
+  nodes: GraphNodeDef[];
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -88,6 +105,10 @@ export const api = {
 
   graphStatus: (project: string, revision: string | null) =>
     call(http.GET('/api/projects/{project}/graph/status', { params: { path: { project }, query: revQ(revision) } })),
+  listNodeTypes: () => call(http.GET('/api/node-types')),
+  getGraph: (project: string) => call(http.GET('/api/projects/{project}/graph', { params: { path: { project } } })),
+  setGraph: (project: string, definition: GraphDefinition) =>
+    call(http.PUT('/api/projects/{project}/graph', { params: { path: { project } }, body: definition as unknown as Record<string, unknown> })),
   applyTemplate: (project: string, template: string) =>
     call(http.POST('/api/projects/{project}/graph/template', { params: { path: { project } }, body: { template } })),
 

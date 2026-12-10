@@ -2,7 +2,8 @@
  * Analysis graph: nodes coloured by state (server status, overlaid with live run events),
  * staleness reasons, run selected / run all / cancel.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { GraphEditor } from './GraphEditor';
 import { api } from '../api/client';
 import { useStatus } from '../api/hooks';
 import { queryCache } from '../api/query';
@@ -57,6 +58,7 @@ export function GraphView() {
   const live = useApp((s) => s.live.nodes[liveKey]);
   const run = useApp((s) => (project ? activeRun(s.live, project) : null));
 
+  const [editing, setEditing] = useState(false);
   const layout = useMemo(() => (q.data ? layoutDag(q.data.nodes.map((n) => n.node), q.data.edges) : null), [q.data]);
 
   useCommands(
@@ -83,6 +85,7 @@ export function GraphView() {
         enabled: () => (app.get().project && activeRun(app.get().live, app.get().project as string) ? true : 'nothing is running'),
         run: cancelActive,
       },
+      { id: 'graph.edit', title: 'Edit analysis graph…', group: 'Analysis', enabled: () => (app.get().project ? true : 'no project'), run: () => setEditing(true) },
       { id: 'view.graph', title: 'Show analysis graph', group: 'View', shortcut: 'Alt+2', run: () => patch({ center: 'graph' }) },
     ],
     [],
@@ -92,11 +95,20 @@ export function GraphView() {
   if (q.status === 'loading' && !q.data) return <Loading what="graph status" />;
   if (q.error && !q.data) return <ErrorBanner error={q.error} />;
   if (!q.data || !layout) return null;
+  const editor = editing && <GraphEditor project={project} onClose={() => setEditing(false)} />;
   if (q.data.nodes.length === 0)
     return (
-      <Unavailable title="This project has no analysis graph" capability="graph definition (project graph.json)">
-        Create the project with a graph template, or apply one with the command palette (“Apply graph template”).
-      </Unavailable>
+      <>
+        <Unavailable title="This project has no analysis graph" capability="graph definition (project graph.json)">
+          Create the project with a graph template, or add analysis nodes from the node types installed in the service.
+          <div style={{ marginTop: 8 }}>
+            <button className="btn" onClick={() => setEditing(true)} data-testid="edit-graph">
+              Edit graph…
+            </button>
+          </div>
+        </Unavailable>
+        {editor}
+      </>
     );
 
   const nodes = new Map(q.data.nodes.map((n) => [n.node, n]));
@@ -140,8 +152,12 @@ export function GraphView() {
         <span className="faint mono" title={q.data.revision}>
           @{q.data.revision.slice(0, 7)}
         </span>
+        <button className="btn ghost" onClick={() => setEditing(true)} data-testid="edit-graph">
+          Edit graph…
+        </button>
       </div>
-      <div className="split row" style={{ flex: 1, minHeight: 0 }}>
+      {editor}
+      <div className="split split-row" style={{ flex: 1, minHeight: 0 }}>
         <div className="pane" style={{ flex: 1, overflow: 'auto' }}>
           <svg className="graph-svg" width={width} height={height} role="group" aria-label="Analysis graph" style={{ minWidth: width, minHeight: height }}>
             <defs>

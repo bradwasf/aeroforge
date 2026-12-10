@@ -11,7 +11,7 @@ import { queryCache } from '../api/query';
 import type { Edit, ImpactPreview } from '../api/types';
 import { ErrorBanner, Loading, Provenance, QuantityText, UnitPicker, useDisplayUnit } from '../components/bits';
 import { useCommands } from '../lib/commands';
-import { formatNumber } from '../lib/format';
+import { editableNumber, formatNumber } from '../lib/format';
 import { leafLabel, leaves, type Leaf } from '../lib/model';
 import { fromSi, parseQuantity } from '../lib/units';
 import { editValue, withDisplayUnit } from '../lib/edits';
@@ -47,9 +47,9 @@ function NumberField({ leaf, project, base, pending }: { leaf: Leaf; project: st
   const shown = useMemo(() => {
     const v = leaf.value as number;
     try {
-      return disp === si ? formatNumber(v, 10) : `${formatNumber(fromSi(v, disp), 8)} ${disp}`;
+      return disp === si ? editableNumber(v, 10) : `${editableNumber(fromSi(v, disp), 8)} ${disp}`;
     } catch {
-      return formatNumber(v, 10);
+      return editableNumber(v, 10);
     }
   }, [leaf.value, disp, si]);
   const [text, setText] = useState(pending ?? shown);
@@ -78,7 +78,7 @@ function NumberField({ leaf, project, base, pending }: { leaf: Leaf; project: st
       <dd>
         <input
           className={`input mono${!parsed.ok ? ' invalid' : ''}`}
-          style={{ width: 150, textAlign: 'right', fontWeight: pending !== undefined ? 600 : undefined }}
+          style={{ width: 130, flex: 'none', textAlign: 'right', fontWeight: pending !== undefined ? 600 : undefined }}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onBlur={commit}

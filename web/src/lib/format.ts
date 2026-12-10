@@ -83,3 +83,12 @@ export function shortHash(h: string | null | undefined, n = 10): string {
   if (!h) return '—';
   return h.replace(/^sha256:/, '').slice(0, n);
 }
+
+/**
+ * Plain ASCII number text for editable inputs (round-trips through the parser): up to `sig`
+ * significant digits, ASCII minus, exponent form as JavaScript prints it.
+ */
+export function editableNumber(x: number, sig = 10): string {
+  if (!Number.isFinite(x)) return String(x);
+  return String(Number(x.toPrecision(sig)));
+}

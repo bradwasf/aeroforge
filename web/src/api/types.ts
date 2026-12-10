@@ -36,6 +36,7 @@ export type Comparison = S['CompareResponse'];
 export type OutputDelta = S['OutputDelta'];
 export type ConstraintPair = S['ConstraintDelta'];
 export type Template = S['TemplateInfo'];
+export type NodeTypeInfo = S['NodeTypeInfo'];
 export type SolverInfo = S['SolverOut'];
 export type ReportInfo = S['ReportInfo'];
 export type ReportSummary = S['ReportSummary'];

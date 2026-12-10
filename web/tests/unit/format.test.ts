@@ -49,3 +49,15 @@ describe('misc', () => {
     expect(formatPercent(null)).toBe('—');
   });
 });
+
+import { editableNumber } from '../../src/lib/format';
+import { parseQuantity } from '../../src/lib/units';
+describe('editableNumber', () => {
+  it('round-trips through the parser, including negatives and exponents', () => {
+    for (const x of [-0.3490658503988659, 1.6764, 1e-9, -2.5e12, 0]) {
+      const r = parseQuantity(editableNumber(x), null);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.valueSi).toBe(Number(x.toPrecision(10)));
+    }
+  });
+});
