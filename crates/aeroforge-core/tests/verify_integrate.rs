@@ -271,7 +271,6 @@ fn v_int_nan_rhs_at_t0_zero_fails_fast() {
 }
 
 #[test]
-#[ignore = "defect D2: dopri5_at_times accepts NaN entries in t_eval and silently returns zero states (see validation/reports/core-verification.md)"]
 fn v_int_dopri5_at_times_rejects_nan_times() {
     // A NaN in t_eval passes the `<=` monotonicity check (all comparisons with NaN are false);
     // the observer never reaches that index, so the corresponding rows (and every later row)

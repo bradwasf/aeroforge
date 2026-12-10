@@ -668,9 +668,14 @@ pub fn dopri5_at_times<S: OdeSystem + ?Sized>(
     if t_eval.is_empty() {
         return Ok(Vec::new());
     }
-    if t_eval[0] <= t0 || t_eval.windows(2).any(|w| w[1] <= w[0]) {
+    // NaN compares false with everything, so it would slip through the ordering test below
+    // and leave its row (and all later rows) unfilled; reject non-finite times explicitly.
+    if t_eval.iter().any(|t| !t.is_finite())
+        || t_eval[0] <= t0
+        || t_eval.windows(2).any(|w| w[1] <= w[0])
+    {
         return Err(CoreError::InvalidInput(
-            "t_eval must be strictly increasing and > t0".into(),
+            "t_eval must be finite, strictly increasing and > t0".into(),
         ));
     }
     let n = sys.dim();

@@ -284,7 +284,6 @@ fn v_roots_newton_no_root_and_bad_inputs() {
 }
 
 #[test]
-#[ignore = "defect D4: newton_system_with_jacobian panics (nalgebra dimension assertion) when the user Jacobian has the wrong shape (see validation/reports/core-verification.md)"]
 fn v_roots_user_jacobian_wrong_shape_is_an_error_not_a_panic() {
     // AGENTS.md: no panics on user-reachable input paths. A 3×3 Jacobian for a 2-unknown
     // system is a user error that must come back as Err(InvalidInput).
