@@ -373,3 +373,115 @@ re-run at 31dcf65 is a reproduction of the 582a6fc run.
 Severity scale as in §0 above. New tests: `tests/verify_benchmarks_recheck_*.py`, with a
 strict xfail naming the defect ID for each confirmed defect. pyproject.toml now collects
 `verify_*.py` (`python_files`), so the requested name is used.
+
+## R1. Verdict of the re-check
+
+**Fixed and confirmed:** D1, D5, D6, D7 and D8.
+
+**Fixed, with residuals:**
+
+- **D2.** Fixed for Report 586. One TN 1270 printed "0" was missed (R-D2).
+- **D3.** Fixed. Print resolution is never used as a measurement uncertainty, and `not_stated`
+  is correct for TN 1270.
+- **D4.** The `use` policy is encoded exactly as stated: 212 of 212 entries, and nothing
+  reference-only reaches `statistics`. However, the scored Report 586 α_L0 and c_m,ac carry
+  **unsourced estimates** (±0.2°, ±0.005), and the "within u" fractions in the
+  validated-domain-eligible block depend on them. A **sourced figure exists**: Report 586 p.4
+  refers its accuracy to its reference 2, Report 460, whose p.45–46 tabulate the error limits
+  (R-D1, medium).
+
+**Arithmetic and reproducibility.** Both are confirmed:
+
+- every stored statistic recomputes to 4.4e-16;
+- fresh direct solver runs for 2 wings × 3 solvers and 2 NeuralFoil cases reproduce the stored
+  predictions to 1.6e-13 relative;
+- the wing Reynolds numbers match Table II to 3.5e-7, using my own atmosphere.
+
+**Test hygiene.**
+
+- Two of the verifier tests that the implementer un-xfailed (`test_d2`, `test_d4`) now pass
+  **vacuously** (R-D3). My replacements here run on the real records.
+- Three report cells are double-rounded (R-D5, nit).
+- The c_m,ac estimate's stated basis does not add up to its value (R-D4).
+
+## R2. Results against the criteria in R0
+
+| ID | Result | Evidence |
+|---|---|---|
+| R1a | **pass**. My Re_MAC = k·V(M 0.15)·c'/ν (own ISA: ρ 1.22500, a 340.2940 m/s, ν 1.460719e-5) vs Table II: worst 3.5e-7. Stored `reynolds_solver` vs Table II: worst 2.2e-16. Stored k vs mine: worst 3.5e-7. All 126 wing points (7 wings × LL 7 + AB 7 + VLM 4 quantities) | `test_r1a_*`; scratch `r1_reynolds.py` |
+| R1b | **pass**. Every section chord and LE coordinate, S, b, c' and the moment reference scale by k (or k²) to 1e-12. Twist is unchanged | `test_r1b_*` |
+| R1c | **pass**. TN 1270 p.5 (PDF 7), read from a 200 dpi render: "compressed to a density of approximately 0.0055 slug per cubic foot … Reynolds number between 1.5 × 10⁶ and 7.0 × 10⁶. The Mach number range was from 0.06 to 0.25. The relation of Mach number to Reynolds number is given in figure 3." p.3 (PDF 5): "R Reynolds number (ρVc'/μ)". Table II (PDF 16) R: 4.32, 3.49, 2.87, 4.32, 4.00, 4.00, 4.00 × 10⁶, equal to the cases | `test_r1c_*` |
+| R1d | **pass**. With ρ = 0.0055 slug/ft³, the printed M.A.C. and T = 40–110 °F, the printed R implies a test Mach of **0.116–0.181**, all inside 0.06–0.25 (per wing at 59 °F: 0.118–0.176). The nominal M 0.15 is within 0.035 of every implied value. Observation O-1 | `test_r1d_*` |
+| R2 | **pass for Report 586** (20 zeros: α_L0 7, c_lopt 7, c_m,ac 5, y_ac 1, all with the column precision I read on PDF p.44: '-1.2', '.14', '-.043', integer y_ac). **Fail for TN 1270**: wing 2.5-10-44,20 dC_m/dC_L is printed "0" in a column printed '.012', '.021', … (Table II, PDF 16) but carries resolution 0.5 (`printed_digits`). The validator's column check runs only on values already marked `column_digits`, so it cannot catch this → **R-D2** | `test_r2_*`, `test_rd2_*` |
+| R3 | **pass**. (a) 194 compared values; none has an uncertainty equal to its resolution; kinds are only `estimated` (32, R586 scored), `not_stated` (113 R586 reference-only, 49 TN 1270) and `stated_repeatability` (TM-4074). (b) TM-4074 p.2 (PDF 4, "Accuracy"): drag 0.0002, normal force 0.004 and pitching moment 0.0002 between repeat points at α = 0; the cases match (c_l carries the normal-force figure, equal to c_l at α = 0). (c) R586 p.4 (PDF 9) gives no number, and TN 1270 gives none either: a search of the whole text layer finds only qualitative error sources (p.7 of the PDF). **But see R4c:** R586 p.4 says its accuracy at the highest R "is comparable with that of the standard airfoil test data as discussed in reference 2", and reference 2 does give numbers. (d) Every `estimated` value names its basis | `test_r3_*` |
+| R4a | **pass**. My classifier, written from benchmarks.md §3, reproduces all 212 Report 586 `use` labels: scored 32, reference_only 113, not_scored 20, excluded 47. Mismatches: 0. The 4412 R_e 1.68 M block is correctly below the 1.7 M threshold | `test_r4a_*` |
+| R4b | **pass**. R586 p.4 (PDF 9): "tests at tank pressures at and above 4 atmospheres (**effective** Reynolds Numbers above 1,700,000) are of the same order of accuracy as those from the highest Reynolds Number tests"; drag and moment "for effective Reynolds Numbers below 800,000 … become relatively inaccurate". p.18 (PDF 23): "C_Lmax'' = 1.03 C_Lmax'", "a0'' = 0.96a0'", "entirely empirical … only approximately correct and as being independent of the Reynolds Number". p.20 (PDF 25): turbulence factor 2.64 | text layer, confirmed against renders |
+| R4c | **fail → R-D1, R-D4**. The ±0.2° and ±0.005 are not stated by Report 586. They are labelled `estimated` ("Verifier's estimate, not a value stated by Report 586"), which is honest. But:<br>(1) `statistics.alpha_l0.all.frac_within_meas_uncertainty` (0.9375) and `…cm_ac…` (0.5625) sit in the block documented as eligible for validated domains. Nothing machine-readable there marks them as estimate-based; only the per-point `u_kind` and the prose report do.<br>(2) **Report 460** (Jacobs, Ward & Pinkerton 1933; NTRS 19930091108, `GOV_PUBLIC_USE_PERMITTED`/`PUBLIC`; SHA-256 ed7f7a0c…7d41) is R586's reference 2. On p.45 (PDF 47; 300 dpi render) it gives accidental errors "believed to be within": α ±0.15°, C_Lmax +0.01/−0.03, C_m,c/4 ±0.003, C_D0(C_L=0) +0.0006/−0.0002, C_D0(C_L=1) +0.0015/−0.0008. On p.46 (PDF 48) it gives support-interference limits: α ±0.05°, C_Lmax 0.00/−0.02, C_m,c/4 ±0.001, C_D0(C_L=0) +0.0002/0.0000, C_D0(C_L=1) ±0.0010.<br>With the sourced accidental limits, within-u falls from 0.94 to **0.69** (α_L0) and from 0.56 to **0.44** (c_m,ac). With accidental plus support limits, it is 0.94 and 0.56: the estimate happens to equal ±0.15 + 0.05° for α, and ±0.005 is looser than 0.003 + 0.001.<br>(3) The stated basis reproduces for the spreads. α_L0 spread is ≤ 0.1° (the basis says ≤ 0.2°, true but loose); c_m,ac spread is ≤ 0.005 (23012: −.007 to −.012, as stated). But the c_m,ac basis reads "support increment (about 0.002) **plus** the tabulated scatter … of up to 0.005", which is 0.007, not the stored 0.005 (R-D4). This wording originates in the first verification (§4, item 3) | `test_rd1_*` (2 strict xfails), `test_rd1_size_of_the_estimate_effect`, `test_r4c_*`, `test_rd4_*` |
+| R5 | **pass**. (a) Every `points` entry is scored (TM-4074 polar points carry no `use` key; they are scored by policy, observation O-2). Every `reference_points` entry is `reference_only` (113, all Report 586). `unscored` holds only excluded / not_scored / not_applicable. (b) Each block's n equals its own point count, and all statistics recompute from their own list (R7a). (c) `mach_sensitivity` n equals the scored count. (d) No file in `python/` reads results, `reference_statistics` or `reference_points`. (e) Mutation: relabelling a scored α_L0 as `reference_only` moves it from the scored list to the reference list in `score_section_scalars` | `test_r5*` |
+| R6 | see R3 below: 7 changes legitimate; 2 un-xfailed tests vacuous (R-D3); 1 tautological | `test_rd3_*` |
+| R7a | **pass, with a nit**. My own scorer: 95 stored all-level statistics (n, bias, RMS, max, within-u; both blocks; four solvers) within **4.4e-16**. Report cells: 94 checked (§4.1 incl. transition breakdown, §4.2, §4.3, Mach table with the largest shifts, first-run comparison, slope-excess text 5.6–8.7 % / 2.4–4.9 % and NeuralFoil 0.1102–0.1148). 91 match at printed precision; 3 are double-rounded (**R-D5**): c_l \|α\| ≤ 4° max \|e\| 0.024499 printed 0.025; AeroBuildup C_Dmin bias −0.0015748 printed −0.00158 in §4.3 and in the first-run comparison (correct: −0.00157). The VLM largest Mach shift is 3.9e-9 ("below 4e-9" ✓) | `test_r7a_*`, `test_rd5_*` |
+| R7b | **pass**. Direct AeroSandbox calls (own geometry builder, own derivations), wings 2.5-8-44,16 and 3.5-12-44,22.1 × LiftingLine / AeroBuildup / VLM: all 36 derived quantities within **1.6e-13 relative** (8.2e-14 absolute). NeuralFoil direct: TM-4074 Table I R 2.00 M, 41 points, **0.0** difference. Report 586 NACA 4412: all 7 section characteristics within **1.2e-14**. *Deviation from R0:* R0 named "R_e 8.37 M" for the 4412, but the highest 4412 block is R_e 7.92 M (8.37 M is a 0012 block); the 7.92 M block was used | `test_r7b_*` (slow) |
+| R7c | **pass**. `score.py --out <scratch>` at a tree whose scoring inputs equal 582a6fc (HEAD de5b1bf: verify-only commits; 6 min 22 s): 587 scored + 113 reference-only points, every `predicted` and `mach_sensitivity` value **bit-identical** (max \|Δ\| = 0). `statistics`, `reference_statistics`, `unscored`, `diagnostics`, scorer choices and skips are identical. `summary.md` differs only in its date/SHA line. The committed `run.json` records `582a6fc…` without `-dirty`. The dirty check covers `validation/benchmarks` and `python/aeroforge/solvers`, excluding results. The tree at 582a6fc cannot be re-observed after the fact, but the clean flag plus bit-identical reproduction from the same inputs is the strongest evidence available | scratch re-run; `test_r7c_*` |
+| R8 | **pass**. (a) A fresh NTRS SHA-256 equals `pdf_sha256` for all 4 PDFs (TM-4074 8e466706…, R586 a48dbddb…, TN 1270 c68c8c4e…, TN D-6643 330faeca…). Page counts 97 / 46 / 50 / 63 (the case records 97 / 46 / 50; Navion's is referenced). (b) NTRS API: `GOV_PUBLIC_USE_PERMITTED`, `PUBLIC`, `containsThirdPartyMaterial: false` for all 4. (c) The first-read files (3), `second-read.json` and `third-read.json` are byte-identical to fe01c03. (d) All 468 entries (scalars and polar rows) have identical `as_printed`/`value`/rows between schema /1 (fe01c03) and /2. (e) `source` and `geometry` blocks are identical. (f) `validate.py`: "14/14 cases valid; 1038 transcribed entries" | `test_r8*` |
+
+## R3. The verifier tests the implementer changed
+
+The criterion (R6) asks whether each change targets an intended behaviour change, still excludes
+the defect, and is not vacuous. I counted the assertions each test executes on the current data
+(scratch `r6_vacuity.py`).
+
+| Test / change | Judgement | Evidence |
+|---|---|---|
+| `_points()` now returns `points + reference_points` | **Legitimate.** The D4 fix moved the R586 reference values to their own list, and the T7/T8 checks need them. It does blur the scored/reference split for tests that use `_points`, which is why R5 checks leakage separately | R5a/b pass |
+| T7 `REPORTED_2D` rows replaced (R586 "all" rows → `scored` / `ref` selectors and new numbers) | **Legitimate.** The rows match the revised report, and the selectors use the per-value `use`. My independent recomputation confirms every new row (R7a). `test_t7_stored_statistics…` was extended to `reference_statistics`, which is stronger than before | R7a |
+| `test_d1_documented_size…`: `reynolds_solver` → `reynolds_unscaled`, plus a `length_scale·ratio = 1` check | **Legitimate.** `reynolds_unscaled` equals the fe01c03 `reynolds_solver` exactly (0.0 difference, 126 points), so the historical 0.368–0.551 fact is preserved. The D1 fix itself is checked by `test_d1_wing_solver_reynolds…`, which reads the solver-reported Re | scratch check; R1a |
+| `test_stats_drop_non_finite_predictions`: expected `{"n": 0}` → `{"n": 0, "n_non_finite": 1, "n_meas_uncertainty_unknown": 1}` | **Legitimate.** The D7 fix intentionally adds the counts. The test still pins the exact output, and `test_d7_*` asserts the count | — |
+| `verify_benchmarks_neuralfoil.py` reads `reference_points` too | **Legitimate.** Re-run here: 429 points to 1.38e-12 of T7, and identical slopes and ratios to §4 (1.056–1.087 at Re 2–6 M; R586 a0 ratios 1.117–1.185) | script output |
+| xfail removed: `test_d1_wing_solver…`, `test_d7_*`, `test_d8_*`, `test_d5_*` (4) | **Legitimate, non-vacuous.** They assert on 126 wing points, the D7 stats output, report/summary text, and validator errors on mutated copies | run here |
+| xfail removed: `test_d2_zero_printed…` and `test_d4_report586_slope…` | **Vacuous → R-D3.** Both iterate over `_print_res_u(...)`, which selects `uncertainty.kind == "print_resolution"`. Schema /2 removed that kind, so **0 assertions run**: they pass whatever the data hold. The implementer did not edit them, but un-xfailing them reported D2/D4 as verified by them. The non-vacuous replacements are `test_r2_*` (all 20 R586 zeros against the PDF column precision) and `test_r4a_*` (all 212 `use` labels) | `test_rd3_*` |
+| xfail removed: `test_d3_scored_values…` | **Tautological.** It runs 268 assertions, but each is `kind != "print_resolution"`, which the schema /2 enum already guarantees. It no longer tests the data. `test_r3_*` replaces it with a check on the data | — |
+| D6: original test kept as a strict xfail + new `test_d6_report_quotes_the_measured_slope_excess` | **Acceptable, but the xfail is dead weight (nit).** The xfail asserts `ratio ≤ 1.045` over six **hard-coded literals**, so its outcome can never change. It permanently shows a fixed defect as an expected failure. The new test carries the real check: it compares the scorer diagnostic with the verifier's ratios at 1e-3, the quoted range, and the absence of "roughly 4 %". I would replace the xfail with a passing `> 1.045` assertion, or delete it | — |
+
+## R4. Defects found by the re-check
+
+| ID | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| R-D1 | **medium** | `validation/benchmarks/cases/jacobs1937.*.vdt.json` (scored α_L0 / c_m,ac `uncertainty`); `validation/benchmarks/score.py` `stats()` | The scored Report 586 α_L0 (±0.2°) and c_m,ac (±0.005) use **unsourced estimates**. Their within-u (0.94, 0.56) is in the validated-domain-eligible `statistics` block with no machine-readable flag. A sourced alternative exists: R586 p.4 refers its accuracy to reference 2 = Report 460, p.45–46 (α ±0.15° accidental, ±0.05° support; C_m,c/4 ±0.003, ±0.001). Fix: cite Report 460 (kind `stated`, citing the R586 p.4 link, and say whether support interference is included), or keep the estimate and mark the within-u statistic as estimate-based in `statistics` and summary.md | `tests/verify_benchmarks_recheck_data.py::test_rd1_scored_uncertainty_uses_the_source_the_report_cites`, `::test_rd1_estimate_based_within_u_is_flagged_in_scored_statistics` |
+| R-D2 | low | `validation/benchmarks/cases/neely1947.wing-2.5-10-44.20.json` (dcm_dcl `resolution`); `benchlib.column_decimals_errors` | The D2 fix is incomplete. The TN 1270 dC_m/dC_L printed "0" keeps resolution 0.5, though its column is printed to 3 decimals. The validator checks column precision only for values already marked `column_digits`, so a printed integer zero marked `printed_digits` in a decimal column passes. No score is affected, because resolution is no longer used in scoring | `…recheck_data.py::test_rd2_tn1270_zero_takes_the_column_precision` |
+| R-D3 | low | `tests/test_verify_benchmarks_scorer.py::test_d2_*`, `::test_d4_*` (and `test_d3_*`, tautological) | Un-xfailed verifier tests pass vacuously (0 assertions) under schema /2 | `tests/verify_benchmarks_recheck_scores.py::test_rd3_original_d2_d4_verifier_tests_execute_assertions` |
+| R-D4 | low | scored c_m,ac `uncertainty.basis` in `jacobs1937.*.vdt.json` (and §4 item 3 of this report) | The basis "0.002 support increment plus scatter up to 0.005" sums to 0.007, but the value is 0.005 | `…recheck_data.py::test_rd4_cm_ac_estimate_equals_its_stated_basis` |
+| R-D5 | nit | `validation/reports/benchmarks.md` §4.1, §4.3 and the first-run comparison | Three double-rounded cells: c_l \|α\| ≤ 4° max 0.025 (is 0.024); AeroBuildup C_Dmin bias −0.00158 (is −0.00157) twice | `…recheck_scores.py::test_rd5_report_cells_rounded_once` |
+
+**Observations (no defect):**
+
+- **O-1.** The TN 1270 test Mach is not entirely unknown. ρ ≈ 0.0055 slug/ft³ (p.5), the printed R
+  and the M.A.C. give M ≈ 0.12–0.18 per wing (40–110 °F). The 0.06–0.25 sensitivity runs are
+  therefore conservative, and the C_Lα compressibility flag in benchmarks.md §4.3 can be
+  narrowed.
+- **O-2.** TM-4074 polar points carry no `use` key. They are scored by policy, but adding
+  `use: scored` would make the leakage invariant uniform.
+- **O-3.** The D6 strict xfail is a constant (§R3).
+
+## R5. Recommended status and merge recommendation
+
+- **Module status:** `implemented`, as claimed. The data, the transcription and the scorer
+  arithmetic are verified, and the D1 Re fix is correct. The module is not `benchmark validated`.
+  None of the scored statistics should become a `valid_domain` or model-form uncertainty until
+  R-D1 is resolved. A human review is still required, as benchmarks.md §5 item 7 says.
+- **PR #32: merge after R-D1 is fixed.** It is a data-and-scorer change of a few lines: cite
+  Report 460 p.45–46, or flag the estimate in `statistics`.
+  - R-D2 to R-D5 are small. Fix them in the same pass if convenient; none blocks the merge.
+  - If the owner prefers to merge first, that is acceptable only with a tracked follow-up for
+    R-D1, because nothing on this branch consumes `statistics` yet (R5d).
+
+## R6. What the re-check did not cover
+
+- TN 1270 Fig. 3 (Mach vs Re) was not digitised. O-1 rests on the stated ρ ≈ 0.0055 and an
+  assumed 40–110 °F air temperature.
+- Report 460's limits are for the 1933 VDT test programme. R586 p.4 states only that its
+  highest-R accuracy is "comparable", so applying them to R586 Table I is still an inference.
+  It is a sourced inference, however, rather than an estimate.
+- The TN 1270 accuracy search (R3c) used the PDF text layer (OCR quality) plus the pages
+  rendered here. A numerical statement on an unrendered page would have been missed only if the
+  text layer garbled every keyword.
+- The Navion case (`reference_only`) was checked only for hash and licence.
