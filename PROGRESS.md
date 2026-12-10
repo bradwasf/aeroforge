@@ -16,7 +16,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20: verified (D1 major twin-fin rudder, D2–D8); fix round running | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | merged (#16), data independently re-transcribed | feat/research | verified citations only |
 | T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | PR #30; in verification (verify/dynamics); needs #19 first; core gaps → #26 | feat/dynamics | invariants; trim residual; linear≈nonlinear |
-| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | PR #29; in verification (verify/analyses) | feat/analyses | vertical-slice steps 1–7 |
+| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | PR #29: verified (equations ok; D2/D3/D5 major: mission error estimate, domain flags, Navion x_np reference CG); fix round running | feat/analyses | vertical-slice steps 1–7 |
 | T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | PR #31; in verification (verify/service, security focus); lands after #18; mesh route after #27 | feat/service | every tool backed by real computation |
 | T10 | Web IDE | worker | T09 | PR #28; in verification (verify/web); e2e graph steps blocked until an analyses plugin merges; mesh route pending in T09 | feat/web | e2e test against live API |
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
