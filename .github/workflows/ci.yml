@@ -31,7 +31,7 @@ jobs:
         with:
           toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --all-extras --group oracle
       - run: uv run ruff check python tests scripts
       - run: uv run pytest -q -m "not slow"
