@@ -429,14 +429,20 @@ def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[s
     msg: Any = None
     try:
         while True:
-            if recv.poll(0.02):
-                msg = recv.recv()
+            if recv.poll(0.02):  # also true at EOF (child died without sending)
+                try:
+                    msg = recv.recv()
+                except EOFError:
+                    msg = None
                 break
             if r.cancel.is_set():
                 raise NodeCancelledError(r.name)
             if not proc.is_alive():
                 if recv.poll(0):
-                    msg = recv.recv()
+                    try:
+                        msg = recv.recv()
+                    except EOFError:
+                        msg = None
                     break
                 raise RuntimeError(f"node process exited with code {proc.exitcode}")
     finally:
@@ -447,6 +453,8 @@ def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[s
                 proc.kill()
         proc.join()
         recv.close()
+    if msg is None:
+        raise RuntimeError(f"node process exited with code {proc.exitcode}")
     if msg[0] == "ok":
         return msg[1], msg[2], msg[3]
     raise NodeExecutionError(msg[1], msg[2], msg[3])

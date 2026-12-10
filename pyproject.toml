@@ -55,6 +55,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 testpaths = ["tests"]
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
 pythonpath = ["scripts"]
+python_files = ["test_*.py", "verify_*.py"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",

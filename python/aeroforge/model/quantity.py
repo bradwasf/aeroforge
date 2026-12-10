@@ -11,6 +11,7 @@ with ``u`` the canonical SI symbol of the value's dimension.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Annotated, Any
@@ -144,7 +145,8 @@ def _parse(raw: Any, expected: Dimension | None) -> tuple[float, Dimension]:
         unit = raw["unit"]
         if unit not in U.UNITS:
             factor, dim = parse_unit_expression(unit)
-            value, _ = U.parse_quantity({"value": raw.get("value")}, None)
+            # same key/number checks as the simple path (extra keys are rejected there)
+            value, _ = U.parse_quantity({k: v for k, v in raw.items() if k != "unit"}, None)
             return _check(value * factor, dim, expected, unit)
     if isinstance(raw, str):
         m = U._QTY_RE.match(raw)
@@ -158,6 +160,8 @@ def _parse(raw: Any, expected: Dimension | None) -> tuple[float, Dimension]:
 def _check(
     v: float, dim: Dimension, expected: Dimension | None, unit: str
 ) -> tuple[float, Dimension]:
+    if not math.isfinite(v):
+        raise UnitError("quantity overflows after unit conversion")
     if expected is not None and dim != expected:
         raise UnitError(
             f"unit {unit!r} has dimension {U.dimension_name(dim)}, "
