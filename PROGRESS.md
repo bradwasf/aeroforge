@@ -10,9 +10,9 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | ID | Task | Owner | Deps | Status | Branch | Acceptance |
 |---|---|---|---|---|---|---|
 | T01 | Skeleton, conventions, contracts, CI | orchestrator | — | done | main | builds; docs present |
-| T02 | Rust core math | worker | T01 | PR #15, in verification | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
+| T02 | Rust core math | worker | T01 | PR #15 verified (merge pending CI); minor defects #23 being fixed | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
 | T03 | Rust atmosphere/env | worker | T01 | PR #19, in verification | feat/atmos | US1976 tables; Dryden variance/PSD tests |
-| T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18, in verification | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
+| T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: fixing C1, M1–M5 from verification | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
 | T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20, in verification | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | PR #16, data re-transcription check | feat/research | verified citations only |
 | T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | in progress | feat/dynamics | invariants; trim residual; linear≈nonlinear |
@@ -20,7 +20,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | in progress | feat/service | every tool backed by real computation |
 | T10 | Web IDE | worker | T09 | in progress | feat/web | e2e test against live API |
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
-| T12 | Control on python-control, PID, sysid, controller contract | worker | — | in progress | feat/control | ARE/margin cross-checks |
+| T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22, in verification | feat/control | ARE/margin cross-checks |
 | T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | PR #21, in verification | feat/estimation | NEES/NIS consistency |
 | T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | in progress | feat/avl-xfoil | D-015 cross-validation report |
 | T17 | Experimental benchmark database + solver scoring | worker | — | in progress | feat/benchmarks | double transcription; per-solver error stats |
@@ -34,3 +34,5 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 - Integration rule since #17: any PR that changes dependencies must regenerate THIRD_PARTY_NOTICES.md
   (`uv run python scripts/generate_notices.py`) and pass `scripts/license_audit.py`; the orchestrator
   does this when merging branches that predate #17. npm licence checks are still to be added (with web/).
+- Licence: GPL-3.0-or-later adopted (D-016), evidence-based; LICENSE/NOTICE on main.
+- Open defect tests marked ignore/xfail: core D1,D3,D5–D9 → issue #23 (fix in progress, fix/core-edge-cases).
