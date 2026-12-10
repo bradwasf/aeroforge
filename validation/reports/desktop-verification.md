@@ -279,3 +279,83 @@ AeroSandbox is added to the runtime.
 - Live positive controls read `download.ok is True` (the log carries `{"ok": true, "error": null}`).
 - The dependency audit first matched `unicode-segmentation` by substring; it now matches tokens.
 - The `promote_beta` Unicode test was aligned to the committed E1.17 criterion (see E1.17).
+
+## 3. Round 2 re-check (verify/desktop-r2; feat/desktop `42949f6`: fix rounds 2 and 2b)
+
+Independent verifier, fresh worktree, own `.venv`, `target/`, `node_modules` and app builds. Keys:
+throwaway only, in a temporary directory, deleted afterwards. No workflow run, nothing published,
+no sudo, nothing installed globally; only processes started by this verifier are signalled, by
+PID.
+
+### 3.1 Expectations and tolerances (committed BEFORE any test was run)
+
+Severity scale as in §2.3. "Mutation check" = revert the fix locally (never committed), run the
+guarding test, expect it to FAIL, restore. A fix whose test still passes with the fix reverted is
+recorded as a weak guard (defect of the test, severity Low).
+
+**A. Round-1 findings: fixed, and is the test a real guard?**
+
+| ID | Expectation (pass criterion) | Mutation check |
+|---|---|---|
+| R-DV1/2/6 | No workflow reads a secret: zero `secrets.` references and no signing variable (`TAURI_SIGNING_*`, `APPLE_*` other than the ad-hoc `"-"`, certificate/password names) in `.github/`; the only token is `github.token` for the draft. Signing happens in `sign_release.py` only | — |
+| R-DV3 | `verify_release.py` rejects a `.sig` whose trusted-comment `version:` differs from `--version`, including a prefix (`0.1.0` vs `0.1.0-beta.1`), a version present only in `file:`, two `version:` fields, and a platform key naming another arch's file | revert `signed_version` to the substring test → my tests fail |
+| R-DV4 | `testkeys.py` leaves no unmarked `*.pub`/`*.key.pub` on disk | — |
+| R-DV5 | Stable never offers a pre-release; nothing offers equal, lower, or build-metadata-only versions; beta offers pre-releases; a beta user on `X-beta` gets `X` on stable | drop `remote.pre.is_empty()` → unit test fails |
+| R-DV7 | Guard flags a telemetry host/package in: code after a `#[cfg(test)] mod tests {}`; `build.rs`; a Python string literal. My additional bypass attempts (braces inside strings/comments/raw strings in a test module, `#[cfg(test)]` on a single item, f-strings, implicit concatenation of whole literals) either are flagged or are recorded as documented limits. A bypass that makes the guard skip **non-test** code is a defect (Low) | revert the brace matcher → DV-7a test fails |
+| R-DV8 | Sidecar env drops every `PYTHON*`, `DYLD_*`, `LD_*`, `OTEL_*`, `FASTAPI_OTEL*` (case-insensitive) and any variable not on the allow-list (e.g. `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`) | drop `PYTHON` from the deny list → test fails |
+| R-DV9 | SIGKILL during a migration step → next start undoes from the backup and migrates once (backup counter 1, not 2); missing/damaged backup → nothing migrated, failure reported, exit ≠ 0 | disable the journal check → test fails |
+| R-DV10 | Symlinked project content is backed up; symlinked `config.json` restored and present; `restored: true` only when every file and link verifies | — |
+| R-DV11 | Manifest > 1 MiB refused, with and without `Content-Length`; a download announcing or streaming > 1 GiB is abandoned (unit level; live for the manifest) | remove the cap → test fails |
+| R-DV12 | `abcdefgh\n` client id → 4xx over HTTP | — |
+| R-P1 | `POST /api/activity/drain` makes new runs fail (4xx) while draining; expires after 60 s; `draining:false` reopens; the install path re-checks after draining | — |
+| R-P2 | A failed install restarts the service and the message makes no unverified claim | — |
+| R-P3 | Graph-editor form, typed-unstaged parameter text, new-project dialog, assistant draft each report dirty | — |
+| R-P4 | `docs/release/privacy.md` names the opt-in assistant and the sidecar allow-list | — |
+| R-MH | Bundle step runs `chmod -R go-w` on UI and runtime (workflow and lifecycle); lifecycle L12a/L12b pass | — |
+| R-O3 | `STOP_GRACE` ≥ server shutdown bound + 5 s; on this branch (no `SHUTDOWN_GRACE_S` in `cli.py`) the contract test must not silently pass in a way that also passes after a drift on the merged tree (checked on a trial merge with origin/feat/web) | change `SHUTDOWN_GRACE_S` on the trial merge → test fails |
+| R-AS | AeroSandbox data stripping fails closed if a listed path is missing upstream, and the stripped set matches `licenses/data-and-models.md` | — |
+| R-TLS | Building the manifest client never panics; the test fails when the provider installation is removed, also when the whole test binary runs (no order dependence) | remove `install_default` → test fails |
+
+**B. The service never outlives the app (42949f6).** Tolerances:
+`T_sig` = `SIGNAL_DRAIN_TIMEOUT` 2 s + `STOP_GRACE` 15 s + 3 s = 20 s (the shell's own fallback);
+`T_orphan` = `PARENT_GONE_GRACE_S` 10 s + 5 s = 15 s. With no open request I expect ≤ 3 s in
+every case; anything above that but within the bound is an observation.
+
+| ID | Case | Pass |
+|---|---|---|
+| O-1 | SIGTERM / SIGINT / SIGHUP to the app (each separately) | app exits 0 within `T_sig`, service PID gone and port free within `T_sig`, no `api-token-`, `launch-url-`, `ui-origin-`, `open-ui-` file left |
+| O-2 | SIGKILL to the app | service gone within `T_orphan`; no file left |
+| O-3 | App crash (`abort`) | same as O-2 |
+| O-4 | Write end closed while the parent lives (service level) | service shuts down within `T_orphan` (documented: EOF means "parent gone"); files removed; exit 0 |
+| O-5 | Write end inherited by a grandchild that keeps it open, parent killed (service level) | watchdog fires: gone within poll 1 s + `T_orphan`; files removed |
+| O-6 | A request held open (incomplete body) when the parent goes | shutdown forced within `T_orphan`; files removed |
+| O-7 | Rapid cycles: 10 service start/stop cycles, and ≥ 3 app start/SIGTERM cycles back-to-back | every start succeeds; after each stop no process, port free, no file left |
+| O-8 | Two app instances (second started while the first runs; and both started together) | at most one service; no instance adopts another instance's service or token; no instance deletes the other's files; nothing left after both end |
+| O-9 | Stop grace bounded | `stop()` kills a service that ignores SIGTERM and EOF after `grace`, ± 0.5 s |
+| O-10 | Flag off | without `--exit-with-parent-pipe` stdin EOF is ignored (a server started from a terminal is unaffected) |
+| O-11 | Windows paths (reading only) | console handler covers Ctrl-C/Break/Close/Logoff/Shutdown; the parent handle is opened with SYNCHRONIZE at start-up and waited on correctly; the pipe write end is not inheritable by other children; `stop()` has a graceful path. Any path that cannot work as written is a defect (severity by impact); untested ≠ defect |
+
+**C. D-023 scripts** (throwaway keys in a temporary directory, deleted afterwards).
+`sign_release.py --from-dir … --no-upload` and `verify_release.py` must reject: a tampered artifact
+(1 byte), a tampered `SHA256SUMS`, a tampered template (version, URL, base, platform key, SHA-256),
+an unlisted or missing file, a symlink, stale signing output, a wrong key, a wrong or prefix
+version, a manifest URL outside the base. Layers for downgrade, pre-release-on-stable and
+oversized input: the **client** must refuse all three (mandatory; DV-5, E1.6, DV-11). For the
+**scripts**, I record whether they refuse (a) signing a version not newer than a given latest,
+(b) a pre-release version that would be served on stable (draft not marked pre-release), and (c)
+oversized assets/manifests; absence is a Low defect only where the client layer does not cover it,
+otherwise an observation.
+
+**D. Privacy.** Exact request headers of the manifest and artifact requests: only `host`,
+`accept`, `user-agent: tauri-plugin-updater/<locked version>` (plus `range`/`accept-encoding`
+only if the plugin's own code sends them); no cookie, no query, no body. No new identifier in the
+shell, the sidecar environment (only allow-listed names plus `OTEL_SDK_DISABLED`, and
+`AEROFORGE_TOOLS_DIR` when bundled) or the service's start-up traffic (loopback only).
+
+**E. Port note for #28.** On a scratch trial merge of 42949f6 with origin/feat/web (current head,
+not merged anywhere), applying exactly the PR's port note must give a `cli.py` where
+`tests/test_parent_watch.py`, the server tests and the desktop `stop_grace_matches_the_server_contract`
+pass, `PARENT_GONE_GRACE_S` = `SHUTDOWN_GRACE_S` by construction (`grace_s=SHUTDOWN_GRACE_S`), and
+no other change is needed. A needed change the note does not mention = note incomplete (Low).
+
+**Gate.** `bash scripts/check.sh` exit 0 on verify/desktop-r2 with all new xfails strict.
