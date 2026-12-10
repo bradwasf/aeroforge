@@ -138,6 +138,12 @@ images.
    `aggregate = true` and a note in the PR describing the process boundary.
 5. If the dependency ships data, trained weights, fonts or 3-D assets, add a row to
    `licenses/data-and-models.md`.
+5a. External solver executables built from source (AVL 3.52, XFOIL 6.99 via
+   `scripts/build_avl.sh` / `scripts/build_xfoil.sh`): record an `[[override]]` with
+   `ecosystem = "external"`, `aggregate = true`, the licence read from the source headers and
+   the tarball hash. They run as separate processes driven through files and stdin; nothing is
+   linked into AeroForge and the binaries (in the git-ignored `.tools/`) are not
+   redistributed. Local patches (`patches/`) carry the licence of the code they modify.
 6. Record the dependency and its licence in `DEPENDENCIES.md`.
 
 Version bumps of a package with a pinned override fail the audit until someone re-reads the

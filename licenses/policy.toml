@@ -225,7 +225,8 @@ release_targets = [
 
 # --------------------------------------------------------------------------------------------
 # Per-package overrides. Fields:
-#   ecosystem   "python" | "rust"
+#   ecosystem   "python" | "rust" | "external" (a solver executable built from source by a
+#               script in scripts/ and run as a separate process; recorded here, not audited)
 #   name        distribution / crate name (case-insensitive, PEP 503 normalised for Python)
 #   versions    list of exact versions the evidence was checked against, or ["*"]
 #   expression  SPDX expression determined from the evidence (LicenseRef-* allowed)
@@ -305,4 +306,52 @@ Reached via aerosandbox (oracle group). If casadi becomes a runtime/extra depend
 whether the EPL-1.0/EPL-2.0 libraries loaded into the same process as GPL-3.0-or-later code
 form one work (EPL-1.0 is GPL-incompatible; EPL-2.0 only via a designated Secondary License,
 which the bundled Ipopt/COIN-OR licence files do not show).
+"""
+
+# --------------------------------------------------------------------------------------------
+# External solver executables (separate programs; never linked into AeroForge; binaries are
+# built locally into the git-ignored .tools/ by scripts/build_*.sh and not redistributed).
+# --------------------------------------------------------------------------------------------
+[[override]]
+ecosystem = "external"
+name = "avl"
+versions = ["3.52"]
+expression = "GPL-2.0-or-later AND LGPL-2.0-or-later"
+aggregate = true
+evidence = """
+avl3.52.tgz (sha256 0b588ece…849b, https://web.mit.edu/drela/Public/web/avl/, read
+2026-12-10): every src/*.f header reads 'Copyright (C) 2002 Mark Drela, Harold Youngren ...
+GNU General Public License ... either version 2 of the License, or (at your option) any later
+version'. The bundled Xplot11 plotlib (compiled into the binary) carries 'GNU Library General
+Public License ... version 2 ... or (at your option) any later version' headers and the
+LGPL-2.0 text in plotlib/GPL-library. EISPACK routines in eispack/ carry no licence header
+(netlib public-domain-style distribution); not separately reviewed.
+"""
+notes = """
+Used strictly as a separate program: AeroForge writes .avl/.mass/command files and parses
+AVL's output files (aeroforge.solvers.aero.avl); no AVL code is linked into or shipped with
+AeroForge. AeroForge's only modification is the headless screen driver
+patches/plotlib/Xnull.c (LGPL-2.0-or-later, replaces plotlib's Xwin2.c in the local build).
+GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later (D-016), so
+distribution of the binary would be possible with source, but it is not planned.
+"""
+
+[[override]]
+ecosystem = "external"
+name = "xfoil"
+versions = ["6.99"]
+expression = "GPL-2.0-or-later AND LGPL-2.0-or-later"
+aggregate = true
+evidence = """
+xfoil6.99.tgz (sha256 5c025064…be40, https://web.mit.edu/drela/Public/web/xfoil/, read
+2026-12-10): src/*.f headers read 'Copyright (C) 2000 Mark Drela ... GNU General Public
+License ... either version 2 of the License, or (at your option) any later version'. Bundled
+plotlib: 'GNU Library General Public License ... version 2 ... or (at your option) any later
+version', LGPL-2.0 text in plotlib/GPL-library.
+"""
+notes = """
+Separate program driven through stdin command files and polar/coordinate files
+(aeroforge.solvers.aero.xfoil); not linked, not redistributed. Local modifications:
+patches/xfoil/0001-polar-append-backspace-after-eof.patch (GPL-2.0-or-later, as the file it
+patches) and the plotlib headless driver patches/plotlib/Xnull.c.
 """

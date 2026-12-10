@@ -50,6 +50,10 @@ to be attached to a verified reference by the research worker. Helmbold's formul
 as an approximate band (its accuracy is not verified). The US 1976 effective Earth radius
 r0 = 6 356 766 m (`R0_US1976`, geometric ↔ geopotential altitude) should be cross-checked
 against the atmosphere module/reference of T03.
+The AVL/XFOIL tests and cross-validation (T13) additionally use, without a consulted edition:
+Richardson extrapolation (observed order and fine-grid error from three refinement levels) and
+the Joukowski-section lift-slope estimate 2π(1 + 0.77 t/c), the latter only as the upper end of
+a ±5 % band in tests/test_solvers_xfoil.py.
 
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
@@ -101,9 +105,23 @@ against the atmosphere module/reference of T03.
 ## Solver sources (accessed 2026-12-10)
 - [AVL-3.52] M. Drela, H. Youngren, AVL 3.52 source, https://web.mit.edu/drela/Public/web/avl/
   (avl3.52.tgz sha256 0b588e…849b). — Used for: capability list, licence (GPL-2.0-or-later headers),
-  build system and X11 dependency analysis. — Verified: web page + unpacked source (not built).
+  build system; input format, COMPONENT/YDUPLICATE/CONTROL semantics, OPER commands and MRF output
+  (`avl_doc-AVL350-04242025.txt`, `src/aoper.f`, `src/aoutmrf.f`, `src/aoutput.f`, `src/aero.f`,
+  `src/amass.f`, `src/ADIMEN.INC`) in `aeroforge.solvers.aero.avl`. — Verified: built from source
+  (scripts/build_avl.sh); every convention used is pinned by tests/test_solvers_avl.py (analytic
+  vs finite-difference derivatives, sign physics, mirror symmetry, strip sums). One avl_doc
+  inconsistency found: the mass-file paragraph lists `Ixz Ixy`, `amass.f` reads `Ixy Ixz`
+  (the code is followed).
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
-  (xfoil6.99.tgz sha256 5c0250…be40). — Used for: as AVL. — Verified: web page + unpacked source.
+  (xfoil6.99.tgz sha256 5c0250…be40). — Used for: command set (`xfoil_doc.txt`), PPAR paneling,
+  polar accumulation (only converged points are written, `xoper.f`), polar file format
+  (`iopol.f`), NACA 4/5-digit generator (`naca.f`), IQX array limit (`XFOIL.INC`). — Verified:
+  built from source (scripts/build_xfoil.sh); behaviours pinned by tests/test_solvers_xfoil.py.
+- [ERICSON2005] C. Ericson, *Real-Time Collision Detection*, Morgan Kaufmann, 2005, §5.1.5
+  (closest point on a triangle). — Used for: `_point_triangle_distance` in
+  `aeroforge.solvers.aero.avl` (junction detection). — Verified: **book not consulted in this
+  task**; the Voronoi-region algorithm was written from memory and is checked against brute-force
+  sampling in tests/test_solvers_avl.py.
 - [GH-META] GitHub REST API (`gh api repos/<owner>/<repo>`, `/license`, `/releases/latest`,
   `/commits?per_page=1`) and PyPI JSON API (`https://pypi.org/pypi/<name>/json`) for licence,
   release and wheel data of every tool in docs/research/landscape.md. — Verified: raw API responses

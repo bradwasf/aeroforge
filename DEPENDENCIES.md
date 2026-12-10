@@ -52,6 +52,16 @@ dev `.venv` with `--extra aero --group oracle` is 564 MiB. casadi is LGPL-3.0+: 
 imports it (unmodified, dynamically loaded through AeroSandbox), which needs to be considered in
 the licensing decision (D-008/D-011).
 
+## External solver executables (optional; built locally, separate programs)
+| Program | Built by | Licence (source headers) | Toolchain | Size |
+|---|---|---|---|---|
+| AVL 3.52 | `scripts/build_avl.sh` → `.tools/bin/avl` | GPL-2.0-or-later (+ plotlib LGPL-2.0-or-later) | gfortran + C compiler, make; Windows: MSYS2/MinGW-w64 (documented, untested) | binary 0.74 MiB (macOS arm64); tarballs 6 MiB + build trees 20 MiB in `.tools/` for both |
+| XFOIL 6.99 | `scripts/build_xfoil.sh` → `.tools/bin/xfoil` | GPL-2.0-or-later (+ plotlib LGPL-2.0-or-later) | as AVL | binary 0.70 MiB (macOS arm64) |
+
+Both are optional: adapters report them unavailable and their tests skip with the build
+command as the reason. Tarballs are downloaded over HTTPS and verified by SHA-256 before
+building; see `licenses/policy.toml` (`ecosystem = "external"`) and docs/modules/avl-xfoil.md.
+
 ## JavaScript (web/)
 Recorded when the UI is scaffolded.
 
