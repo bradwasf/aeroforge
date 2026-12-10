@@ -26,7 +26,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T17 | Experimental benchmark database + solver scoring | worker | — | PR #32 (14 cases, 1038 values, 313/313 blind second read); in verification (verify/benchmarks) | feat/benchmarks | double transcription; per-solver error stats |
 | T18 | JSBSim cross-validation of 6-DOF | — | T07 | todo | feat/jsbsim | trajectory agreement report |
 | T19 | Execution layer: resource estimation, budgets, portable limits, checkpointing, remote worker | — | T04,T05 | todo (after #18,#20) | feat/execution | D-018 rules; tests on 3 OS where possible |
-| T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | in progress | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
+| T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | PR #33: harness + cost models done; all numbers host_loaded (load 10–32 from parallel agents) — quiet-host re-run pending before any requirement is published; workloads for unmerged modules stubbed | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
 | T16 | Geometry: airfoils, lofting, mesh properties, STL/OBJ/glTF/STEP | worker | T04 | PR #27; in verification (verify/geometry, incl. `cad` extra licence review) | feat/geometry | analytic volume/area convergence; export round-trip |
 | T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | done (#17) | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
 
