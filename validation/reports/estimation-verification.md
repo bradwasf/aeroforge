@@ -470,3 +470,99 @@ R2 and F4/F5 can follow. The default-α decision (§11.4) is the owner's call, s
   outside the band at the first update.
 - **F5 fixed** (section reference and the "second order" wording). **F4 open**: the INS Monte
   Carlo false-rejection bound has no lower limit and no 1-D measurements.
+
+## 13. Re-check of b2b8e59 (independent re-check 2)
+
+Scope: the coordinator's fix commit `b2b8e59` (R1 `as_noise_covariance`, R2 UKF weights, UKF
+default α = 1, edited tests, module doc). Worktree from `origin/feat/estimation` at `b2b8e59`;
+fresh `.venv`. The implementation was not changed. Tests: `tests/verify_estimation_recheck2_*.py`;
+study script: `validation/scripts/ukf_alpha_study2.py`.
+
+### 13.1 Expectations and tolerances (written and committed before any check was run)
+
+Oracle for "is PSD": **exact rational arithmetic** (`fractions.Fraction`; every float is an exact
+rational). A symmetric matrix is PSD iff *all* principal minors are ≥ 0 (not only the leading ones), and
+these are evaluated exactly. A scale-free tolerance `t` is tested exactly as "`S + t·diag(S)` is PSD",
+which by congruence with `D = diag(√Sᵢᵢ)` equals `λ_min(C) ≥ −t` for the correlation form. mpmath is not
+in the locked environment, and an exact oracle is stronger than a high-precision one.
+
+**A. `as_noise_covariance` (R1 fix).** Notation: `S = (M + Mᵀ)/2`, `C` its correlation form, `D`
+positive diagonal (a change of units).
+* **A1 invariance.** Random 2…6-dimensional matrices: full-rank PSD, exactly rank-deficient `B Bᵀ`,
+  and indefinite ones with `λ_min(C) ≤ −1e-6`. With `D` drawn log-uniform in [1e-30, 1e30],
+  independently for each component (mixed scales in one matrix), the verdict for `D M D` must equal the verdict for `M`.
+  Tolerance: **0 mismatches**. All products stay within [1e-60, 1e62]·|M|, so float64 cannot over- or underflow.
+* **A2 indefinite rejected at every scale.** Every matrix whose exact oracle says that
+  `S + 1e-6·diag(S)` is not PSD is rejected at every `D`, including D in {1e-30, 1e30}. **0 false acceptances.**
+* **A3 near-singular PSD accepted.** Correlation spectra down to `λ_min = 1e-12`, and exactly
+  rank-deficient float products `B Bᵀ` (k < n), are accepted at every `D`. Justification: the round-off of `B Bᵀ` in
+  correlation form is ≤ k·ε ≈ 1e-15, ≪ 1e-9. **0 false rejections.**
+* **A4 special entries.** Any NaN, +inf or −inf, at any position → `CovarianceError`. The zero matrix is accepted. Subnormal
+  but PSD diagonals (`diag(5e-324, 1)`, `diag(1e-310, 1e300)`) are accepted. Extreme but **indefinite**
+  matrices (for example `[[1e300, 1e300], [1e300, 5e-324]]`, correlation ≈ 4e161) are **rejected**. Every
+  accepted output is finite, symmetric, and is accepted again when passed back in (idempotence).
+* **A5 cannot be fooled.** (a) Being PSD in correlation form and being PSD as a covariance coincide when all `dᵢ > 0`
+  (Sylvester's law of inertia), so no counterexample is expected there. Every accepted matrix must satisfy the exact
+  post-condition below. (b) A zero-variance component whose row is zero but whose **column** is not
+  (an asymmetric input) must be rejected: the docstring and the module doc say "a zero-variance
+  component must have zero covariances", and the symmetrised output must be PSD. (c) A zero-variance row
+  with an O(1) correlation is rejected. Exact post-condition for every accepted `M`: the returned `S` is
+  symmetric; `S + 1e-8·diag(S)` restricted to the positive-variance components is PSD (the oracle allows
+  10× rtol for eigvalsh's ≈ nε error); and on every zero-variance component, `|Sᵢⱼ| ≤ 1e-9·max|M|`.
+* **A6 the accepted tolerance band is harmless.** Any `R` accepted by `as_noise_covariance` and used in
+  `KalmanFilter.update` with `P = I`, `H = I` must not yield a posterior with a negative variance
+  (`P⁺ᵢᵢ ≥ 0`) or with `λ_min(P⁺) < −1e-9·max|P⁺|`. This is the D2/D3/R1 failure mode.
+* **A7 legitimate round-off is accepted.** `Q_d` from `van_loan` for models with undriven states
+  (double integrator driven on velocity only; a 3-state chain driven on one state), and `Φ P Φᵀ` with
+  singular `P` (including a "difference" component whose exact variance is 0), at 10 scales each, are accepted.
+  Expected: **0 false rejections**. Steps 2 and 4 of the new rule are not scale-free and could reject
+  sign noise of an exactly-zero variance, so this is probed in particular.
+
+**B. UKF weights and sigma points (R2 fix).**
+* **B1 closed form.** For n ∈ {1, 2, 4, 12, 40}, α ∈ {1e-4, 1e-3, 0.1, 0.5, 1}, κ ∈ {0, 3 − n, 1}
+  (n + κ > 0), β ∈ {0, 2}, the weights are compared with exact rational values computed from the same float inputs.
+  Tolerance: `Wᵢ` (i ≥ 1) relative ≤ 4ε; `W₀ᵐ` and `W₀ᶜ` absolute ≤ 4ε·(1 + |W₀|). `|ΣWᵐ − 1|` ≤
+  (2n + 2)·ε·(1 + |W₀ᵐ|). A floating-point sum cannot do better than this.
+* **B2 reconstruction.** Random x̄ and P (n ∈ {1, 3, 4, 12, 40}; cond(P) up to 1e6), and every (α, κ)
+  above. The sample mean of the points relative to χ₀ must equal x̄ to `≤ 50·n·ε·‖x̄‖ + 50·n·ε·σ_max`. The
+  weighted covariance must equal P to `‖P̂ − P‖_max/‖P‖_max ≤ 50·n·ε·(1 + ‖x̄‖/(α√(n+κ)·σ_min))`.
+  Here x̄ ≠ 0 costs ε‖x̄‖ per point, relative to a spread α√(n+κ)σ. Under an affine map `y = A x + b`, the
+  UT mean and covariance must equal `A x̄ + b` and `A P Aᵀ` within the same bounds, scaled by ‖A‖.
+* **B3 odd moments.** The weighted third central moment tensor of the points must be 0. It is exactly 0 for
+  x̄ = 0, because the points are ±L columns. For x̄ ≠ 0 it must be `≤ 50·n·ε·(‖x̄‖+σ)·σ²` per entry.
+  Fourth moment along an axis: `Σ W (χ − x̄)ᵢ⁴ = α²(n+κ)·σᵢ⁴` (relative ≤ 1e-12), so that `κ = 3 − n` at α = 1
+  matches the Gaussian kurtosis 3σ⁴. This confirms that the weights and the points use the same `n + λ`.
+
+**C. The α = 1 default.** The study script is my own and imports nothing from
+`ukf_alpha_study.py`. It has its own truth and measurement generation, its own RNG streams
+(`np.random.default_rng([seed, run, stream])`, seed 4242), and its own NEES, computed by `numpy.linalg.solve`. It also
+implements its own textbook UKF (plain NumPy, written from Wan & van der Merwe eq. 15) to cross-check
+the package. The scenario parameters are taken from the documented spec (§4 / §11.4): NCV, Δt = 1 s,
+q = 0.05 m²/s³, 30 epochs, first update at the initial time, R = diag(1 m², (0.01 rad)²), target at
+(200, 0) m moving at (0, 10) m/s; strong σ_pos/σ_vel = 50/5, mild 15/1.5, linear position measurement R = I.
+There are two designs. The **replica** design has a fixed truth and x̂₀ ~ N(truth, P₀), as in §11.4. The **Bayesian** design has a fixed x̂₀ and
+truth ~ N(x̂₀, P₀), under which E[NEES] = n is a theorem for an exact Bayesian or LMMSE estimator. Configurations:
+α ∈ {1e-3, 1} (κ = 0, β = 2). N = 2000 runs for n = 4.
+The large-n probe follows the caveat "re-check for large n". K independent targets, each with its own sensor,
+are stacked into one UKF with n = 4K, for K ∈ {1, 3, 10} (n = 4, 12, 40) and N = 500. Each target's
+measurement depends on its own 4 states only, so this changes only the effective spread of its points,
+to ±√n σ (equivalent to κ_eff = n − 4). The reported figure is the normalised ANEES/n (target 1).
+Criteria (fixed now):
+* **C1 implementation cross-check.** Package UKF vs my UKF, α = 1, every run and epoch of the replica
+  strong case: relative deviation ≤ 1e-8 in x (per component, against |x| + 1) and in P (against max|P|).
+* **C2 reproduction.** My replica-design values for α = 1e-3 and α = 1 (strong k = 1, strong
+  time-mean, mild k = 1) agree with §11.4 within the combined 95 % CI:
+  `|mine − theirs| ≤ 1.96·√(SE_mine² + SE_theirs²)`, where SE_theirs = (CI half-width)/1.96.
+* **C3 support for the default** (n = 4, both designs). (a) Strong: α = 1 has a lower first-update and
+  time-mean ANEES than α = 1e-3, and the paired 95 % CI of the difference excludes 0. (b) Mild: |ANEES(k=1)/4 − 1| at α = 1 is
+  ≤ that at α = 1e-3, or the two are within their paired CI. (c) Linear: both equal the KF to ≤ 1e-6
+  relative. (d) No `CovarianceError` at α = 1.
+* **C4 large n.** At n = 12 and 40 (strong and mild): α = 1 is not significantly worse than
+  α = 1e-3 in first-update and time-mean ANEES/n, judged by the paired 95 % CI, and it has no numerical failures.
+* **Verdict rule.** "Supported" if C3 and C4 pass. "Supported for small n only (doc caveat must be
+  strengthened)" if C3 passes and C4 fails. "Not supported" if C3(a) or C3(b) fails. RMSE (k = 1, 5, 30,
+  paired) is reported, not judged; §11.4 already showed that the RMSE criterion is undecidable.
+
+**D. Edited tests** are judged by reading them. A test is weakened if a case that the old test rejected can now pass
+without the new semantics justifying it, or if a tolerance was loosened. **E. Module doc** statements
+about R1, R2 and the α default are compared with the code and with measured values.
