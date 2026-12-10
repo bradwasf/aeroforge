@@ -27,10 +27,16 @@ The served UI receives the launch code, so on POSIX the server refuses a UI that
 could change. The whole default `web/dist` tree (no symlinks inside), `web/` and the checkout root
 must belong to the user and must not be group- or world-writable; the ancestors above must belong
 to the user or root and must not be writable by others unless sticky (as `/tmp`). An explicit
-`--ui-dir` gets the same ancestor rule. Its tree (the directory and every directory and file
-served from it) may be owned by the user **or root**, because installed app bundles usually are
-and root adds no attacker. It must still not be group- or world-writable. The default `web/dist`
-stays user-owned only. No served tree may contain symlinks: the default tree is walked at
+`--ui-dir` (an installed app bundle or package) must be **no more writable than the server's own
+code**. The server computes who can modify its code: the owner, the group if it is
+group-writable, and everyone if it is world-writable, of the `aeroforge` package directory, the
+directory containing it, and every ancestor (a sticky ancestor protects against the group and
+everyone). Every directory and file in the UI tree, and every ancestor of it, may be writable
+only by those principals, the user running the server, or root. Anyone who can already rewrite the
+server's code gains nothing by rewriting its UI. This admits `/Applications` (`root:admin` 0775)
+when the code is installed there too, a bundle drag-installed by another user, and root-owned
+Linux packages. Anything writable by someone who cannot modify the code is refused. The default
+`web/dist` stays user-owned only. No served tree may contain symlinks: the default tree is walked at
 start-up, and a request that passes through a symlink gets 404. A refused default UI falls back
 to dev mode with the reason printed; a refused `--ui-dir` stops the start. The server pins the
 directory it checked (resolved path and inode) and checks every file again before serving it: a
@@ -57,8 +63,10 @@ Known limits:
   default when `web/dist` is built, or with `aeroforge-server --ui-dir web/dist`.
 - Served UI: the per-request check and the file's `open` are separate system calls. Only a
   process that can write a directory in the checked chain could swap a file between them, and the
-  check has just shown that other users cannot, so only the user's own processes and root can
-  (outside the threat model). On Windows the owner and mode checks do not apply (ACLs are not
+  check has just shown that only the user, root and (for `--ui-dir`) whoever can already modify
+  the server's code can (outside the threat model). Group membership is not resolved: a
+  group-writable code directory trusts every member of that group (on macOS, `/Applications`
+  trusts the `admin` group for code and UI alike). On Windows the owner and mode checks do not apply (ACLs are not
   inspected); only the inode pin does.
 - Shutdown cleanup compares each state file with what the server wrote (inode, mtime, content)
   and then unlinks it. A same-user server that replaces the file in the microseconds between the

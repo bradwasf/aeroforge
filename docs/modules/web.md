@@ -170,10 +170,16 @@ The served tree is checked on POSIX (`aeroforge.server.uitree`, RW8). For the de
 `web/dist`, every directory and file under it (no symlinks inside), `web/` and the checkout root
 must belong to the user and must not be group- or world-writable, and every ancestor above the
 root must belong to the user or root and must not be writable by others unless it is sticky. An
-explicit `--ui-dir` (an installed bundle, for example) may be owned by the user **or root**:
-the directory and every directory and file served from it. It must still not be group- or
-world-writable, and its ancestors follow the same rule. The default `web/dist` must be the
-user's. No served tree may contain symlinks: a request whose path passes through one gets 404. A
+explicit `--ui-dir` (an installed bundle, for example) must be no more writable than the
+server's own code (MH-1, MH-2). `uitree.code_writers` collects who can modify the code: the owner,
+the group if group-writable, and everyone if world-writable (an ancestor's sticky bit protects
+against the group and everyone), of the `aeroforge` package directory, its containing directory
+and every ancestor. The UI tree and all its ancestors may be writable only by those principals,
+the user or root. So `/Applications` (`root:admin` 0775) passes when the code is installed there
+too, a bundle installed by another user passes when that user owns the code as well, and a root-owned
+Linux package passes. A UI that someone outside that set could write is refused. Check an
+install location read-only with `aeroforge.server.uitree.dry_run_ui_dir(path, code_dir=…)`.
+The default `web/dist` must be the user's. No served tree may contain symlinks: a request whose path passes through one gets 404. A
 refused default falls back to dev mode and prints why (fix with `chmod go-w`); a refused
 `--ui-dir` exits 2. The server serves the resolved directory it checked and pins its inode:
 before each file is served, the directory must still be that inode, and the ancestors and every

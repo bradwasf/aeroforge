@@ -410,16 +410,46 @@ def test_rw7_an_unfinished_request_cannot_hold_shutdown_open(tmp_path):
 def _as_owner(monkeypatch, under: Path, uid: int) -> None:
     """Make every entry at or below ``under`` look owned by ``uid`` (no sudo: tests cannot
     create root-owned or other-user files). Everything else keeps its real owner."""
+    _fake_meta(monkeypatch, subtree={under: (uid, None)})
+
+
+def _real_meta():
     import aeroforge.server.uitree as ut
 
-    real = ut._owner
-    base = under.resolve()
+    return ut._meta
 
-    def fake(path: Path, st: os.stat_result) -> int:
+
+_REAL_META = _real_meta()
+
+
+def _fake_meta(monkeypatch, *, subtree: dict | None = None, exact: dict | None = None) -> None:
+    """Fake ``uitree._meta`` (owner, group, mode) without sudo.
+
+    ``subtree``: ``{path: (uid, gid)}`` for every entry at or below ``path`` (the nearest
+    match wins; None keeps the real value). ``exact``: ``{path: (uid, gid, perm)}`` for that
+    entry alone (``perm`` replaces the permission bits; the file type is kept). Everything
+    else keeps its real metadata."""
+    import aeroforge.server.uitree as ut
+
+    real = _REAL_META  # never stack on an earlier fake
+    sub = sorted(((Path(k).resolve(), v) for k, v in (subtree or {}).items()),
+                 key=lambda kv: len(kv[0].parts), reverse=True)
+    ex = {Path(k).resolve(): v for k, v in (exact or {}).items()}
+
+    def fake(path: Path, st: os.stat_result) -> tuple[int, int, int]:
+        uid, gid, mode = real(path, st)
         p = Path(path)
-        return uid if p == base or base in p.parents else real(path, st)
+        for base, (u, g) in sub:
+            if p == base or base in p.parents:
+                uid, gid = (uid if u is None else u), (gid if g is None else g)
+                break
+        if p in ex:
+            u, g, perm = ex[p]
+            uid, gid = (uid if u is None else u), (gid if g is None else g)
+            mode = (mode & ~0o7777) | perm
+        return uid, gid, mode
 
-    monkeypatch.setattr(ut, "_owner", fake)
+    monkeypatch.setattr(ut, "_meta", fake)
 
 
 def _explicit_dist(tmp: Path) -> Path:
@@ -438,7 +468,7 @@ def test_followup_a_root_owned_explicit_ui_dir_is_served(tmp_path, monkeypatch):
     dist = _explicit_dist(tmp_path)
     _as_owner(monkeypatch, dist, 0)
     pinned = pin_ui_dir(dist)  # start-up check
-    assert pinned.root_owner_ok
+    assert ("uid", 0) in pinned.tree_writers
     app = create_app(AeroForgeService(tmp_path / "home"), token=TOK_A, port=PORT, ui_dir=pinned)
     c = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
     assert "BUNDLE" in c.get("/").text  # per-request check
@@ -457,7 +487,7 @@ def test_followup_the_default_web_dist_must_still_be_the_users(tmp_path, monkeyp
 def test_followup_an_explicit_ui_dir_owned_by_another_user_is_refused(tmp_path, monkeypatch):
     dist = _explicit_dist(tmp_path)
     _as_owner(monkeypatch, dist, os.getuid() + 4242)
-    with pytest.raises(UnsafeUiDirError, match="owned by a user other than you or root"):
+    with pytest.raises(UnsafeUiDirError, match="owned by a user other than you"):
         pin_ui_dir(dist)
 
 
@@ -500,3 +530,115 @@ def test_followup_no_symlink_inside_an_explicit_tree_is_followed(tmp_path):
     for path in ("/alias.js", "/adir/app.js", "/adir/"):
         assert c.get(path).status_code == 404, path
     assert c.get("/assets/app.js").status_code == 200
+
+
+# =========================================================================================
+# MH-1 / MH-2 (desktop verifier): an explicit --ui-dir is no more writable than the code
+# =========================================================================================
+ADMIN = 80  # macOS's admin gid; only a number here, nothing is created with it
+INSTALLER = os.getuid() + 4242  # another (fake) user who installed the bundle
+
+
+def _bundle(tmp: Path) -> tuple[Path, Path, Path]:
+    """``apps/AeroForge.app/Contents/Resources/{web,runtime/aeroforge}``: the UI and the
+    server's code inside one bundle, as the desktop app installs them."""
+    apps = tmp / "apps"
+    res = apps / "AeroForge.app" / "Contents" / "Resources"
+    web = res / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<p>BUNDLE</p>")
+    (web / "assets" / "app.js").write_text("/* app */")
+    code = res / "runtime" / "aeroforge"
+    code.mkdir(parents=True)
+    (code / "__init__.py").write_text("")
+    for d in (apps, *[p for p in apps.rglob("*") if p.is_dir()]):
+        os.chmod(d, 0o755)
+    for f in [p for p in apps.rglob("*") if p.is_file()]:
+        os.chmod(f, 0o644)
+    return apps, web, code
+
+
+def _serve(tmp: Path, pinned) -> TestClient:
+    app = create_app(AeroForgeService(tmp / "home"), token=TOK_A, port=PORT, ui_dir=pinned)
+    return TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+
+
+@posix_only
+def test_mh1_applications_like_admin_ancestor_passes_when_the_code_has_the_same_writers(
+        tmp_path, monkeypatch):
+    apps, web, code = _bundle(tmp_path)
+    _fake_meta(monkeypatch, exact={apps: (0, ADMIN, 0o775)})  # /Applications: root:admin 0775
+    pinned = pin_ui_dir(web, code_dir=code)
+    assert ("gid", ADMIN) in pinned.tree_writers  # admins can already rewrite the code
+    c = _serve(tmp_path, pinned)
+    assert "BUNDLE" in c.get("/").text and c.get("/assets/app.js").status_code == 200
+    # per request, the same rule: a file that a group outside the code's writers can write
+    _fake_meta(monkeypatch, exact={apps: (0, ADMIN, 0o775),
+                                   web / "assets" / "app.js": (None, ADMIN + 1, 0o664)})
+    assert c.get("/assets/app.js").status_code == 403
+    assert c.get("/").status_code == 200
+    # and an ancestor that becomes writable by a group outside the code's writers
+    _fake_meta(monkeypatch, exact={apps: (0, ADMIN + 1, 0o775)})
+    assert c.get("/").status_code == 403
+
+
+@posix_only
+def test_mh1_admin_writable_ui_is_refused_when_the_code_is_user_only(tmp_path, monkeypatch):
+    apps, web, _code = _bundle(tmp_path)
+    user_code = tmp_path / "usercode" / "aeroforge"  # the user's own 0755 checkout
+    user_code.mkdir(parents=True)
+    _fake_meta(monkeypatch, exact={apps: (0, ADMIN, 0o775)})
+    with pytest.raises(UnsafeUiDirError, match=r"group- or world-writable"):
+        pin_ui_dir(web, code_dir=user_code)  # the admin-writable ancestor
+    _fake_meta(monkeypatch, exact={web: (0, ADMIN, 0o775)})  # the UI tree itself
+    with pytest.raises(UnsafeUiDirError, match=r"group- or world-writable"):
+        pin_ui_dir(web, code_dir=user_code)
+
+
+@posix_only
+def test_mh2_a_bundle_installed_by_another_user_passes_when_that_user_owns_the_code(
+        tmp_path, monkeypatch):
+    apps, web, code = _bundle(tmp_path)
+    _fake_meta(monkeypatch, subtree={apps / "AeroForge.app": (INSTALLER, None)})
+    pinned = pin_ui_dir(web, code_dir=code)  # the running user is not INSTALLER
+    assert ("uid", INSTALLER) in pinned.tree_writers
+    assert _serve(tmp_path, pinned).get("/assets/app.js").status_code == 200
+    # the same bundle with the code owned by the running user only: INSTALLER cannot
+    # modify the code, so the UI it owns is refused
+    _fake_meta(monkeypatch, subtree={web: (INSTALLER, None)})
+    with pytest.raises(UnsafeUiDirError, match="owned by a user other than you"):
+        pin_ui_dir(web, code_dir=code)
+
+
+@posix_only
+@pytest.mark.parametrize("perm,ok", [(0o777, False), (0o1777, True)])
+def test_mh_a_world_writable_ancestor_is_refused_unless_sticky(tmp_path, monkeypatch, perm, ok):
+    apps, web, _code = _bundle(tmp_path)
+    _fake_meta(monkeypatch, exact={apps: (0, 0, perm)})
+    user_code = tmp_path / "usercode" / "aeroforge"
+    user_code.mkdir(parents=True)
+    if ok:
+        pin_ui_dir(web, code_dir=user_code)  # sticky: others cannot swap our entries
+    else:
+        with pytest.raises(UnsafeUiDirError, match="group- or world-writable"):
+            pin_ui_dir(web, code_dir=user_code)
+
+
+@pytest.mark.skipif(not Path("/Applications").is_dir(), reason="macOS /Applications only")
+def test_mh1_dry_run_against_the_real_applications_directory():
+    """Read-only: ``lstat`` of the real /Applications and its ancestors, nothing created. A UI
+    that would be installed with the code in one bundle there passes; the same location with
+    this checkout's (user-only) code fails exactly when /Applications is group-writable."""
+    from aeroforge.server.uitree import dry_run_ui_dir
+
+    bundle = Path("/Applications/AeroForge-dry-run-does-not-exist.app/Contents/Resources")
+    assert not bundle.exists()
+    st = os.stat("/Applications")
+    print(f"/Applications uid={st.st_uid} gid={st.st_gid} mode={oct(st.st_mode & 0o7777)}")
+    same_bundle = dry_run_ui_dir(bundle / "web", code_dir=bundle / "runtime" / "aeroforge")
+    assert same_bundle == [], same_bundle
+    user_code = dry_run_ui_dir(bundle / "web")  # code = this checkout
+    group_writable = bool(st.st_mode & 0o020)
+    assert bool(user_code) == group_writable, user_code
+    if group_writable:
+        assert "/Applications is group- or world-writable" in user_code[0]

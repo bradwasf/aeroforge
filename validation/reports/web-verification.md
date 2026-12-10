@@ -766,3 +766,68 @@ web-verification.md §9)` in the source. **The verifier should re-check these.**
   | no per-request symlink check | 1 (the symlink test) |
 
 - **Gate** `bash scripts/check.sh` (full, before this subsection was appended): **All checks passed**, exit 0. That covers cargo fmt, clippy and test; ruff; web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**); pytest **1429 passed**, 0 xfailed (1423 + the 6 follow-up tests); cargo-deny, licences, notices, pip-audit, API types, npm licences, build. e2e was not re-run for this follow-up: the change touches only the served-tree owner rule and symlink handling, which the unit and live pytest suites cover, and the gate builds `web/dist`.
+
+### 9.7 Follow-up: MH-1 and MH-2 from the desktop verification (`--ui-dir` no more writable than the code)
+
+- **Found by** the desktop verifier (`verify/desktop`, desktop-verification.md §2.5).
+  - **MH-1, High:** `/Applications` is `drwxrwxr-x root:admin`. `pin_ui_dir` refused it as an
+    ancestor of an explicit `--ui-dir`, so an app drag-installed in the standard macOS location
+    exited 2 and got no IDE. The root-owner follow-up (§9.6) did not help, because the problem
+    is the mode.
+  - **MH-2, Medium:** a bundle installed by user A was refused for user B.
+  - Confirmed here on the real host: `stat /Applications` gives uid 0, gid 80 (admin),
+    mode 0775.
+- **Decision (orchestrator).** An explicit `--ui-dir` must be no more writable than the
+  server's own code. The default `web/dist` checkout rule is unchanged (user-only).
+- **Implementation** (`server/uitree.py`, rewritten around *writers*):
+  - **`writers(path, st, sticky_protects=…)`** returns `("uid", owner)`, plus `("gid", group)`
+    if group-writable and `EVERYONE` if world-writable. For a directory in the ancestor role, a
+    sticky bit drops the group and everyone: non-owners cannot rename or remove others'
+    entries there. This extends the orchestrator's "everyone when world-writable without
+    sticky" to the group bit for the same reason. In the code-writer set it only removes a
+    principal, so it is never more permissive.
+  - **`code_writers(code_dir=None)`** is the union of the writers of the imported `aeroforge`
+    package directory, its containing directory and every ancestor to `/`.
+  - **Explicit `--ui-dir`:** the tree (start-up: the directory; per request: every component
+    down to the file) and every ancestor pass if `writers ⊆ code_writers ∪ {user, root}`. Tree
+    entries get no sticky exemption, because a sticky directory inside the UI still lets others
+    add files.
+  - **Default `web/dist`:** expressed in the same terms and unchanged. The tree, `web/` and the
+    root allow `{user}` with no sticky exemption; ancestors above the root allow `{user, root}`
+    with the sticky exemption.
+  - **Per request:** `PinnedUiDir` stores each ancestor's rule and the tree's writer set from
+    start-up. Per-request checks use exactly those sets; the code is not re-read.
+  - **Test seam:** `_meta(path, st) → (uid, gid, mode)` replaces the §9.6 owner-only `_owner`
+    hook.
+  - **`dry_run_ui_dir(path, code_dir=None)`** is read-only (`lstat` only). It checks an install
+    location that need not exist yet, judging the existing prefix and its ancestors.
+  - In a source checkout, `code_writers` is `{user, root}`. An explicit `--ui-dir` there behaves
+    exactly as after §9.6.
+- **Residual risk:** group membership is not resolved. A gid is one principal, so a
+  group-writable code location trusts every member of that group (on macOS, `admin` for
+  `/Applications`) for the UI as for the code. This is stated in SECURITY.md.
+- **New tests** (`tests/test_server_web_r3_fixes.py`, `test_mh*`, 6). They use the `_meta`
+  injection; nothing is created as root, admin or another user, and there is no sudo.
+  - **`/Applications`-like 0775 `root:admin` ancestor, code in the same bundle:** passes at
+    start-up and is served. Per request, a file writable by another group gets 403, and so does
+    the ancestor once it becomes writable by another group.
+  - **The same, with the code in a user-only directory:** refused, both for the admin-writable
+    ancestor and for an admin-writable UI tree.
+  - **Bundle owned by an installer uid** (not the running user), with the code owned by the same
+    installer: passes and is served. With only the UI owned by the installer: refused.
+  - **World-writable non-sticky ancestor:** refused. The sticky 1777 variant passes.
+  - **Real `/Applications`, read-only dry run:** `dry_run_ui_dir` for a bundle path that does
+    not exist and has its code in the same bundle returns `[]`. With this checkout's code it
+    reports "/Applications is group- or world-writable". Measured: uid=0 gid=80 mode=0o775.
+- **§9.6 tests updated:** they use the new seam, and their messages now read "owned by a user
+  other than you…".
+- **Mutation checks** (each reverted afterwards):
+
+  | Mutation | `mh`/`followup` tests that fail |
+  |---|---|
+  | code writers ignored (`{user, root}` only) | 3 |
+  | the sticky bit never protects | 1 |
+  | the group-write bit ignored | 4 |
+  | ancestors not re-checked per request | 1 (added for this: the ancestor case in the `/Applications` test) |
+
+- **Gate** `bash scripts/check.sh` (full, before this subsection was appended): **All checks passed**, exit 0. That covers cargo fmt, clippy and test; ruff; web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**); pytest **1435 passed**, 0 xfailed (1429 + the 6 MH tests); cargo-deny, licences, notices, pip-audit, API types, npm licences, build. e2e was not re-run: only the `--ui-dir` writer rule changed, and the e2e `served` project uses this checkout's `web/dist` with user-owned 0755/0644 modes. That is the same set as before for a checkout (`code_writers` = `{user, root}`). `verify/web-r4` was not touched.
