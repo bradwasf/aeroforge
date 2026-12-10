@@ -915,6 +915,256 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "EstimateQuantity": {
+        "additionalProperties": true,
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "s",
+              "B",
+              "1"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "provenance",
+          "basis"
+        ],
+        "title": "EstimateQuantity",
+        "type": "object"
+      },
+      "EstimateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Node names; default all",
+            "title": "Targets"
+          }
+        },
+        "title": "EstimateRequest",
+        "type": "object"
+      },
+      "EstimateResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NodeEstimateEntry"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/EstimateTotals"
+          }
+        },
+        "required": [
+          "revision",
+          "nodes",
+          "totals"
+        ],
+        "title": "EstimateResponse",
+        "type": "object"
+      },
+      "EstimateTotals": {
+        "additionalProperties": true,
+        "properties": {
+          "budget_status": {
+            "enum": [
+              "no_budget",
+              "within",
+              "incomplete",
+              "exceeds"
+            ],
+            "title": "Budget Status",
+            "type": "string"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "cpu_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_bytes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "known_peak_memory_bound_bytes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_workers": {
+            "title": "Max Workers",
+            "type": "integer"
+          },
+          "memory_budget_bytes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes_to_run": {
+            "title": "Nodes To Run",
+            "type": "integer"
+          },
+          "nodes_without_estimate": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes Without Estimate",
+            "type": "array"
+          },
+          "peak_memory_bound_bytes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nodes_to_run",
+          "nodes_without_estimate",
+          "complete",
+          "cpu_seconds",
+          "disk_bytes",
+          "peak_memory_bound_bytes",
+          "known_peak_memory_bound_bytes",
+          "max_workers",
+          "memory_budget_bytes",
+          "budget_status"
+        ],
+        "title": "EstimateTotals",
+        "type": "object"
+      },
+      "ExecutionSettingsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "max_workers": {
+            "title": "Max Workers",
+            "type": "integer"
+          },
+          "memory_budget_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Budget Bytes"
+          }
+        },
+        "required": [
+          "max_workers",
+          "memory_budget_bytes"
+        ],
+        "title": "ExecutionSettingsOut",
+        "type": "object"
+      },
+      "ExecutionSettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "max_workers": {
+            "anyOf": [
+              {
+                "maximum": 256.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Workers"
+          },
+          "memory_budget_bytes": {
+            "anyOf": [
+              {
+                "minimum": 67108864.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Peak-memory budget per run; null clears it",
+            "title": "Memory Budget Bytes"
+          }
+        },
+        "title": "ExecutionSettingsUpdate",
+        "type": "object"
+      },
       "ExperimentOut": {
         "additionalProperties": true,
         "properties": {
@@ -1096,6 +1346,54 @@
           "unavailable"
         ],
         "title": "GraphSummary",
+        "type": "object"
+      },
+      "Hardware": {
+        "additionalProperties": true,
+        "properties": {
+          "cpu_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Count"
+          },
+          "cpu_count_source": {
+            "title": "Cpu Count Source",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "total_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Memory Bytes"
+          },
+          "total_memory_source": {
+            "title": "Total Memory Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "cpu_count",
+          "cpu_count_source",
+          "total_memory_bytes",
+          "total_memory_source"
+        ],
+        "title": "Hardware",
         "type": "object"
       },
       "Health": {
@@ -1349,6 +1647,110 @@
           "outputs"
         ],
         "title": "NodeDelta",
+        "type": "object"
+      },
+      "NodeEstimate": {
+        "additionalProperties": true,
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "cpu_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_bytes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parallel_efficiency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peak_memory_bytes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "basis",
+          "cpu_seconds",
+          "peak_memory_bytes",
+          "disk_bytes",
+          "parallel_efficiency"
+        ],
+        "title": "NodeEstimate",
+        "type": "object"
+      },
+      "NodeEstimateEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why there is no estimate ('no estimate available: …')",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "will_run": {
+            "title": "Will Run",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node",
+          "state",
+          "will_run",
+          "estimate",
+          "reason"
+        ],
+        "title": "NodeEstimateEntry",
         "type": "object"
       },
       "NodeStatus": {
@@ -1944,63 +2346,6 @@
           "message"
         ],
         "title": "ProposeChange",
-        "type": "object"
-      },
-      "ReportInfo": {
-        "additionalProperties": true,
-        "properties": {
-          "compare_to": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Compare To"
-          },
-          "compliance_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Compliance Counts",
-            "type": "object"
-          },
-          "content_sha256": {
-            "title": "Content Sha256",
-            "type": "string"
-          },
-          "files": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Files",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "revision",
-          "compare_to",
-          "content_sha256",
-          "files",
-          "path",
-          "compliance_counts"
-        ],
-        "title": "ReportInfo",
         "type": "object"
       },
       "ReportRequest": {
@@ -2774,6 +3119,12 @@
       "RunRequest": {
         "additionalProperties": false,
         "properties": {
+          "override_budget": {
+            "default": false,
+            "description": "Start even if the pre-run estimate exceeds the memory budget",
+            "title": "Override Budget",
+            "type": "boolean"
+          },
           "revision": {
             "anyOf": [
               {
@@ -2835,6 +3186,36 @@
           "revision"
         ],
         "title": "SetHead",
+        "type": "object"
+      },
+      "SettingsResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "execution": {
+            "$ref": "#/components/schemas/ExecutionSettingsOut"
+          },
+          "hardware": {
+            "$ref": "#/components/schemas/Hardware"
+          }
+        },
+        "required": [
+          "execution",
+          "hardware"
+        ],
+        "title": "SettingsResponse",
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "execution": {
+            "$ref": "#/components/schemas/ExecutionSettingsUpdate"
+          }
+        },
+        "required": [
+          "execution"
+        ],
+        "title": "SettingsUpdate",
         "type": "object"
       },
       "SolverIdentity": {
@@ -3684,6 +4065,99 @@
         ]
       }
     },
+    "/api/projects/{project}/estimate": {
+      "post": {
+        "description": "Pre-run resource estimate (CPU time, peak memory, disk) and budget check.\nNodes without a cost model report ``no estimate available``.",
+        "operationId": "estimate_api_projects__project__estimate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Estimate",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/projects/{project}/experiments": {
       "get": {
         "operationId": "experiments_api_projects__project__experiments_get",
@@ -4054,6 +4528,7 @@
     },
     "/api/projects/{project}/experiments/{experiment}/runs": {
       "post": {
+        "description": "Run every case in the background (cancel via ``/api/runs/{id}/cancel``).",
         "operationId": "run_experiment_api_projects__project__experiments__experiment__runs_post",
         "parameters": [
           {
@@ -4072,6 +4547,18 @@
             "schema": {
               "title": "Experiment",
               "type": "string"
+            }
+          },
+          {
+            "description": "Start even if the estimate exceeds the memory budget",
+            "in": "query",
+            "name": "override_budget",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Start even if the estimate exceeds the memory budget",
+              "title": "Override Budget",
+              "type": "boolean"
             }
           }
         ],
@@ -5200,6 +5687,7 @@
         ]
       },
       "post": {
+        "description": "Start generating a report in the background (job kind ``report``, events\n``report.*``, cancel via ``/api/runs/{id}/cancel``); the job's ``result`` is the\nreport summary (id, files, content hash).",
         "operationId": "make_report_api_projects__project__reports_post",
         "parameters": [
           {
@@ -5223,11 +5711,11 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReportInfo"
+                  "$ref": "#/components/schemas/RunInfo"
                 }
               }
             },
@@ -6058,7 +6546,7 @@
         ]
       },
       "post": {
-        "description": "Start bringing analyses up to date; progress streams on ``/api/events``.",
+        "description": "Start bringing analyses up to date; progress streams on ``/api/events``.\n409 ``over_budget`` if the pre-run estimate exceeds the memory budget (see\n``/estimate``) unless ``override_budget``.",
         "operationId": "start_run_api_projects__project__runs_post",
         "parameters": [
           {
@@ -6333,6 +6821,108 @@
           }
         },
         "summary": "Whoami",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "description": "Execution settings (worker count, memory budget) and this machine's resources.",
+        "operationId": "settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Settings",
+        "tags": [
+          "meta"
+        ]
+      },
+      "put": {
+        "description": "Change execution settings (persisted in ``<home>/config.json``).",
+        "operationId": "update_settings_api_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Update Settings",
         "tags": [
           "meta"
         ]

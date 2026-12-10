@@ -1,4 +1,5 @@
-"""``aeroforge`` command line: project init, status, run, report, diff, export, approve.
+"""``aeroforge`` command line: project init, status, estimate, run, report, diff, export,
+approve, settings.
 
 The CLI is a human-facing client: it acts as a verified session for the OS user running it.
 """
@@ -25,6 +26,24 @@ def _fmt_q(q: dict[str, Any]) -> str:
     unc = q.get("total_uncertainty")
     pm = f" ± {unc:.3g}" if unc is not None else " ± unquantified"
     return f"{val}{pm} {q['unit']}  [{q['provenance']}, {q['validity']}]"
+
+
+def _fmt_e(q: dict[str, Any]) -> str:
+    return f"{q['value']:.3g} {q['unit']}"
+
+
+_SUFFIX = {"": 1, "B": 1, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4}
+
+
+def _bytes(text: str) -> int | None:
+    t = text.strip().upper().replace(" ", "")
+    if t in ("NONE", "NULL", ""):
+        return None
+    num = t.rstrip("KMGTIB")
+    unit = t[len(num):]
+    if unit not in _SUFFIX:
+        raise SystemExit(f"aeroforge: unknown size unit {unit!r} (use B, KiB, MiB, GiB, TiB)")
+    return int(float(num) * _SUFFIX[unit])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,6 +73,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--revision")
     p.add_argument("--targets", nargs="+")
     p.add_argument("--timeout", type=float, default=None)
+    p.add_argument("--override-budget", action="store_true",
+                   help="start even if the estimate exceeds the memory budget")
+
+    p = sub.add_parser("estimate", help="pre-run resource estimate and budget check")
+    p.add_argument("project")
+    p.add_argument("--revision")
+    p.add_argument("--targets", nargs="+")
+
+    p = sub.add_parser("settings", help="show or change execution settings")
+    p.add_argument("--max-workers", type=int)
+    p.add_argument("--memory-budget", help="bytes, or with suffix KiB/MiB/GiB; 'none' clears")
 
     p = sub.add_parser("report", help="generate the engineering report")
     p.add_argument("project")
@@ -118,10 +148,40 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{r['id']:16} {r['status']:14} {r.get('basis') or ''} {r['validity']}")
                 for c in out["constraints"]:
                     print(f"  {c['id']:14} {c['status']:14} {c.get('reason', '')}")
+        elif a.cmd == "estimate":
+            out = svc.estimate_run(a.project, a.revision, targets=a.targets)
+            if a.json:
+                _print(out, True)
+            else:
+                for n in out["nodes"]:
+                    e = n["estimate"]
+                    if not n["will_run"] or e is None:
+                        print(f"{n['node']:24} {n['reason']}")
+                    else:
+                        parts = [f"{k}={_fmt_e(e[k])}" for k in
+                                 ("cpu_seconds", "peak_memory_bytes", "disk_bytes") if e[k]]
+                        print(f"{n['node']:24} {' '.join(parts)}  ({e['source']})")
+                t = out["totals"]
+                print(f"budget: {t['budget_status']}; without estimate: "
+                      f"{', '.join(t['nodes_without_estimate']) or 'none'}")
+        elif a.cmd == "settings":
+            changes: dict[str, Any] = {}
+            if a.max_workers is not None:
+                changes["max_workers"] = a.max_workers
+            if a.memory_budget is not None:
+                changes["memory_budget_bytes"] = _bytes(a.memory_budget)
+            out = svc.update_settings(changes, by=me) if changes else svc.get_settings()
+            _print(out, a.json) if a.json else print(json.dumps(out, indent=2))
         elif a.cmd == "run":
-            job = svc.run_analyses(a.project, a.revision, targets=a.targets, by=me)
-            print(f"run {job['id']} started", file=sys.stderr)
-            job = svc.wait_run(job["id"], a.timeout)
+            job = svc.run_analyses(
+                a.project, a.revision, targets=a.targets, by=me, override_budget=a.override_budget
+            )
+            print(f"run {job['id']} started (Ctrl-C cancels)", file=sys.stderr)
+            try:
+                job = svc.wait_run(job["id"], a.timeout)
+            except KeyboardInterrupt:
+                svc.cancel_run(job["id"])
+                job = svc.wait_run(job["id"], 30)
             if job["state"] == "running":
                 svc.cancel_run(job["id"])
                 job = svc.wait_run(job["id"], 30)
