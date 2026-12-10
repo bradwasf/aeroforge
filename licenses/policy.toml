@@ -336,6 +336,8 @@ Licence election for redistribution: the plotlib files grant 'version 2 of the L
 your option) any later version' of the GNU Library GPL; AeroForge distributes them under
 LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the
 expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.
+Owner decision D-046: everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT,
+whose comment cites Numerical Recipes, is covered by XFOIL's published licence.
 """
 notes = """
 Separate program run through files and pipes; never linked into AeroForge (aggregate).
@@ -351,8 +353,12 @@ aggregate = true
 evidence = """
 Program and plotlib licences as established for ecosystem "external" avl 3.52 on
 feat/avl-xfoil (avl3.52.tgz sha256 0b588ece…849b: 83 GPL-2.0-or-later headers, plotlib
-LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause,
-EISPACK without a licence statement; validation/reports/avl-xfoil-verification.md D6). The
+LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause;
+validation/reports/avl-xfoil-verification.md D6). Owner decision D-046 ("use the xfoil and avl
+licenses as your guide, not their source code"): everything AVL's authors ship inside AVL,
+including the EISPACK routines and routines whose comments cite Numerical Recipes, is covered by
+AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE),
+because AVL's distribution names it and an accurate extra notice never conflicts. The
 component binary additionally contains the GCC runtime (libgfortran, libgcc) linked
 statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath
 (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary
@@ -365,9 +371,9 @@ expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included
 """
 notes = """
 Separate program run through files and pipes; never linked into AeroForge (aggregate).
-EISPACK (netlib) carries no licence statement; it is distributed by its authors' site as
-public research software and only inside the GPL program, as upstream AVL does. Flagged for
-the owner together with the external override on feat/avl-xfoil.
+EISPACK and the Numerical Recipes-cited routines: resolved by D-046 (part of the AVL
+distribution under its published licence; no longer a residual risk, supersedes D-042 item 6's
+wording).
 """
 
 [[override]]

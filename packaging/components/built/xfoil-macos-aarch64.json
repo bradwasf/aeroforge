@@ -3,7 +3,7 @@
   {
    "files": 8,
    "format": "tar.xz",
-   "installed_size": 1207212,
+   "installed_size": 1207499,
    "name": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
    "platform": {
     "arch": "aarch64",
@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "f43c2a3eb1d2c232916fefdcc2659cfeeb4d64c964c84ab4326192e75c12a17e",
-   "size": 403232,
-   "tree_sha256": "16f4c5db7a64b3caad8e7749082f80432ff2b9e186ae43e59d2a0603ae9e1416"
+   "sha256": "07fe5a2d48ffc5727326cfd92abb05c20fae2f674a1e03e06091883a994f463e",
+   "size": 403396,
+   "tree_sha256": "cde92890450aee078308853ebf404bc78e5eaec6f5fcb2a805bd7be53633f1f7"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 4617090,
+   "installed_size": 4628827,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "df6b923d6c133f4b053b05c4a8539887049f9abbe2d94acb01153428687b2658",
-   "size": 4514424,
-   "tree_sha256": "16bb9267e7c5f6a93e00f251932bf05c21dc4e88f2ddba0723ec21f6431af529"
+   "sha256": "be6b9a1a4d54fca8a5edc6a910734fd43d0226c16c5b55edb087a9b863fb83c0",
+   "size": 4517644,
+   "tree_sha256": "fc121dfa2be54f349eb269ae46a20893007071d6265157be6587ab99355ed23e"
   },
   {
    "format": "file",
@@ -40,13 +40,13 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T21:58:08Z",
+ "built_at": "2026-12-10T23:52:42Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
+  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
   "reasons": [
-   "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py, validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
+   "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py, validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB. Owner decision D-046: everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT, whose comment cites Numerical Recipes, is covered by XFOIL's published licence.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
    "LGPL-2.1-or-later: allowed (weak-copyleft)",
    "GPL-3.0-or-later WITH GCC-exception-3.1: allowed (strong-copyleft)"
@@ -67,7 +67,7 @@
    "binary_minos": "26.0",
    "binary_sha256": "ac5bcd1998548dbc9ed586065075995cc995bf4e48ad54043614d4c920a4e1f2",
    "binary_size": 1095664,
-   "build_seconds": 1.7,
+   "build_seconds": 2.4,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -121,7 +121,7 @@
    }
   },
   "recipe": {
-   "description": "git archive 5009874f017eaf84ea226fd0a179bc173d24dbc7 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
+   "description": "git archive 9029bcb571f38280c872fd76f36606a236fc1e0b scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
    "files": [
     {
      "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
@@ -140,7 +140,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "ff084d86014285d2a546b6b9fa7918c9b248d9baf154cc4312a3863610e5a178"
+     "sha256": "554bb8296de09b2d43925bf17c431b232420cb190947aaed955dfa33e570bf5e"
     },
     {
      "path": "scripts/components/_common.py",
@@ -148,14 +148,14 @@
     },
     {
      "path": "scripts/components/ccwrap",
-     "sha256": "6c6126e74dbab55aeb9113f899d9d8c12e96843d2c52a21429c3942e31cd8311"
+     "sha256": "dce40f9ec1a6bc367a959d56c7c28306d6f2c146d8d0ea07748facc35bad3197"
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "f0df7d4a889efb1c7c9f323279ed851b83a457c50c68ac0651f6cd35045fd7fa"
+     "sha256": "ccdbb680f2096d339033af3504292f9f3d171fe00c83ceb429e2a74e577ec9e0"
     }
    ],
-   "git_commit": "5009874f017eaf84ea226fd0a179bc173d24dbc7",
+   "git_commit": "9029bcb571f38280c872fd76f36606a236fc1e0b",
    "source_ref": "origin/feat/avl-xfoil"
   }
  },

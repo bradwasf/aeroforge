@@ -71,7 +71,9 @@ def _gfortran_lib_has(fc: str, name: str, env: dict[str, str] | None = None, doc
 
 
 def _docker_base(image: str, workdir: Path) -> list[str]:
-    return ["docker", "run", "--rm", "--platform", "linux/arm64", "-v", f"{workdir}:/w", "-w", "/w", image]
+    # offline (the upstream tarball and recipe are already in /w) and with an identifiable name
+    return ["docker", "run", "--rm", "--network", "none", "--name", f"af-t23-build-{os.getpid()}",
+            "--platform", "linux/arm64", "-v", f"{workdir}:/w", "-w", "/w", image]
 
 
 def _glibc_floor(symbol_dump: str) -> str:

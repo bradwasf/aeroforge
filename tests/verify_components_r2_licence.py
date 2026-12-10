@@ -317,11 +317,16 @@ def test_every_licence_in_the_avl_expression_has_a_notice_entry_and_text() -> No
     assert "BSD-3-Clause" in covered and "LAPACK" in notice_names
 
 
-def test_eispack_entry_makes_no_licence_claim_and_is_left_to_the_owner() -> None:
+def test_eispack_entry_follows_the_owner_decision_d046() -> None:
+    """Round 2 pinned EISPACK as NOASSERTION awaiting the owner. The owner then decided (D-046):
+    XFOIL/AVL licensing follows their published licences, so EISPACK is part of AVL's
+    distribution under GPL-2.0-or-later, with AVL's COPYING as its licence text."""
     d = _definition("avl")
     e = next(s for s in d["build"]["static_libraries"] if s["name"].startswith("EISPACK"))
-    assert e["licence"].startswith("NOASSERTION") and "no licence statement" in e["licence"]
+    assert e["licence"].startswith("GPL-2.0-or-later") and "D-046" in e["licence"]
+    assert e["licence_files"] == ["COPYING"]
     pol = (ROOT / "licenses" / "policy.toml").read_text()
-    assert "EISPACK (netlib) carries no licence statement" in pol and "Flagged for" in pol
+    assert "resolved by D-046" in pol and "Flagged for" not in pol
     design = (ROOT / "docs" / "design" / "component-manager.md").read_text()
-    assert "EISPACK's missing licence statement (AVL)" in design  # listed under owner decisions
+    assert "EISPACK's missing licence statement (AVL)" not in design
+    assert "D-046" in design

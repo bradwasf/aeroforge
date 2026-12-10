@@ -24,7 +24,7 @@
   },
   {
    "step": "install aeroforge-benchmarks",
-   "seconds": 0.02,
+   "seconds": 0.06,
    "ref": "0.1.0+1",
    "artifact": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
    "download_bytes": 33316,
@@ -33,12 +33,12 @@
   },
   {
    "step": "install avl",
-   "seconds": 0.07,
+   "seconds": 0.08,
    "ref": "3.52.0+1",
    "artifact": "avl-3.52.0-r1-linux-aarch64.tar.xz",
-   "download_bytes": 482024,
-   "installed_bytes": 1408016,
-   "installed_files": 8
+   "download_bytes": 482896,
+   "installed_bytes": 1411369,
+   "installed_files": 9
   },
   {
    "step": "install neuralfoil",
@@ -46,11 +46,11 @@
   },
   {
    "step": "install xfoil",
-   "seconds": 0.08,
+   "seconds": 0.11,
    "ref": "6.99.0+1",
    "artifact": "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
-   "download_bytes": 478316,
-   "installed_bytes": 1403636,
+   "download_bytes": 478380,
+   "installed_bytes": 1403868,
    "installed_files": 8
   },
   {
@@ -75,8 +75,8 @@
   {
    "step": "run xfoil",
    "ok": true,
-   "exe": "objects/sha256/86312e4f9a5999f8db5b966b364e8747bb147e82bef67b2aa26783e1e17c496b/bin/xfoil",
-   "seconds": 0.01,
+   "exe": "objects/sha256/b9b20e58de0a75b12715865735a44449766ebbce1336e426bc9229f05d2a22c7/bin/xfoil",
+   "seconds": 0.02,
    "result": "a =  4.000      CL =  0.7146",
    "iterations": 6,
    "final_rms": 1.564e-06,
@@ -86,7 +86,7 @@
   {
    "step": "run avl",
    "ok": true,
-   "exe": "objects/sha256/703a814b2fa1b5508f04be3634ad52b4b8046539fec5424d2ee48f56d625b47c/bin/avl",
+   "exe": "objects/sha256/834d05dafbd28626940caab3aaab9f64ce11fbcf515ad0d3aac13d6c2d194061/bin/avl",
    "seconds": 0.01,
    "result": "CLtot =   0.33720",
    "cltot_lines": 1,
@@ -94,8 +94,8 @@
   },
   {
    "step": "export-bundle",
-   "seconds": 0.66,
-   "bytes": 98959360,
+   "seconds": 0.77,
+   "bytes": 98969600,
    "contents": [
     "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
     "gcc-14.4.0.tar.xz",
@@ -108,7 +108,7 @@
   },
   {
    "step": "import-bundle offline",
-   "seconds": 0.51,
+   "seconds": 0.67,
    "installed": [
     "aeroforge-benchmarks",
     "avl",
@@ -148,11 +148,11 @@
  ],
  "ok": true,
  "downloaded_requests": 12,
- "store_bytes_after_install": 10789106,
+ "store_bytes_after_install": 10801382,
  "objects": {
-  "703a814b2fa1b5508f04be3634ad52b4b8046539fec5424d2ee48f56d625b47c": 1408016,
-  "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222,
-  "86312e4f9a5999f8db5b966b364e8747bb147e82bef67b2aa26783e1e17c496b": 1403636
+  "834d05dafbd28626940caab3aaab9f64ce11fbcf515ad0d3aac13d6c2d194061": 1411369,
+  "b9b20e58de0a75b12715865735a44449766ebbce1336e426bc9229f05d2a22c7": 1403868,
+  "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222
  },
- "artifact_cache_bytes": 7303409
+ "artifact_cache_bytes": 7310397
 }

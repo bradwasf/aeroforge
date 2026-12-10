@@ -76,12 +76,11 @@
     ]
    },
    {
-    "name": "EISPACK (netlib routines in the upstream eispack directory)",
+    "name": "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
     "archive": "libeispack\\.a$",
-    "licence": "NOASSERTION: EISPACK carries no licence statement; distributed only inside the GPL-2.0-or-later program, as upstream AVL does (licenses/policy.toml, avl override notes)",
+    "licence": "GPL-2.0-or-later: shipped by AVL's authors inside AVL and distributed under AVL's published licence (owner decision D-046)",
     "licence_files": [
-     "COPYING",
-     "NOTICE.txt"
+     "COPYING"
     ]
    },
    {

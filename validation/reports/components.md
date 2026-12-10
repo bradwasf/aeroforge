@@ -43,12 +43,12 @@ removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see 
 
 | Artifact | Bytes | Installed bytes | Facts |
 |---|---|---|---|
-| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 232 | 1 207 212 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc, libquadmath (link-line check); `NOTICES.json`, `licences/gcc/` |
-| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 316 | 1 403 636 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc |
-| `xfoil-6.99.0-r1-source.tar.xz` | 4 514 424 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`), BUILD.txt |
-| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 028 | 1 228 048 | as XFOIL; static also EISPACK (`libeispack.a`) |
-| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 024 | 1 408 016 | as XFOIL; static also EISPACK |
-| `avl-3.52.0-r1-source.tar.xz` | 1 793 504 | — | as XFOIL |
+| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 396 | 1 207 499 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc, libquadmath (link-line check); `NOTICES.json`, `licences/gcc/` |
+| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 380 | 1 403 868 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc |
+| `xfoil-6.99.0-r1-source.tar.xz` | 4 517 644 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`), BUILD.txt |
+| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 728 | 1 231 456 | as XFOIL; static also EISPACK (`libeispack.a`, AVL's licence per D-046); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
+| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 896 | 1 411 369 | as the macOS AVL payload |
+| `avl-3.52.0-r1-source.tar.xz` | 1 796 336 | — | as XFOIL |
 | `gcc-16.2.0.tar.xz` (toolchain source, macOS) | 107 200 820 | — | GNU signature good (VALIDSIG 7F74F97C…A641); equals Homebrew bottle SBOM hash |
 | `gcc-14.4.0.tar.xz` (toolchain source, Linux) | 91 586 872 | — | GNU signature good (VALIDSIG D3A93CAD…FA62) |
 | `neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar` | 97 771 520 | 286 988 650 (cap; tree 286 987 460) | 18 wheels, 96 935 850 B; AeroSandbox wheel: 2 189 files / 7 191 903 B removed; verdict **needs-review** (casadi, matplotlib) |
@@ -157,7 +157,8 @@ catalog. Results:
 Verification: `validation/reports/components-verification.md` (merged from
 `origin/verify/component-manager` at 6fc0383). Every strict xfail in `tests/verify_components_*.py`
 now passes and only its marker was removed. One verifier test,
-`verify_components_licence.py::test_dependency_terms_are_accepted_by_the_dependants_flag`, pinned
+`verify_components_licence.py::test_dependency_terms_are_accepted_by_the_dependants_flag`
+(renamed in round 2 to `test_dependency_terms_need_their_own_acceptance`), pinned
 the defect itself (it asserted that the dependant's flag accepted the dependency's terms); it was
 rewritten to pin the fixed behaviour (both terms listed, a mapping covering only `su2-mpi` is
 refused, display order `OPENMPI TERMS`, `SU2 TERMS`).
@@ -236,8 +237,23 @@ local e2e run).
 - **D-040 (interfaces)**, add: "Threat model: processes of the same OS user are inside the trust
   boundary. 'Human-only' service actions are enforced against the assistant and MCP tiers, and
   additionally require a one-time confirmation obtained on an interactive surface (desktop
-  dialog or terminal prompt), bound to the exact request. This raises the bar; it is not a
-  boundary against same-user code."
+  dialog or terminal prompt), bound to the exact request and, for an install, to the plan it
+  displayed (versions, revisions, artifact hashes, terms hashes); a changed plan is refused.
+  This raises the bar; it is not a boundary against same-user code." (round 2: plan binding,
+  R2-F1.)
+- **D-042 item 6 (EISPACK), superseded by D-046**, replace with: "EISPACK routines inside AVL:
+  part of the AVL distribution and distributed under AVL's published licence
+  (GPL-2.0-or-later), per D-046 ('use the xfoil and avl licenses as your guide, not their source
+  code'). Not a residual risk. The same applies to the routines whose comments cite Numerical
+  Recipes (XFOIL `sort.f` HSORT; AVL `matrix.f` LUDCMP/BAKSUB, the latter not compiled into the
+  AVL binary). Third-party components that the upstream distribution names keep an accurate
+  extra notice (LAPACK 3.10 in AVL: BSD-3-Clause, `licences/lapack/LICENSE`); the toolchain
+  runtimes linked by AeroForge's builds keep their own notices."
+- **D-039 (licences)**, also add (round 2): "Third-party source compiled into a program is
+  declared (`compiled_source`: pinned upstream member, SHA-256, symbols defined in the binary)
+  and noticed; `NOTICES.json` must cover every licence of the component's expression. `-l`
+  options are resolved as the linker resolves them, and an archive reached that way is a static
+  library."
 
 ## 9. Platform floors (D-045)
 
@@ -303,7 +319,82 @@ failed `test_components_store.py::test_concurrent_installs` because of a test-ha
 read a truncated file and ran an empty script (exit 0, no output). The script is now written
 once, atomically.
 
-## 10. Gate
+## 10. Fix round 2 (round-2 verification)
+
+Verification: Part A2/B2 of `validation/reports/components-verification.md` and
+`tests/verify_components_r2_*.py`, merged from `origin/verify/components-r2` at 8ef5304. All 23
+strict xfails pass and only their markers were removed (R2-S5 was already fixed by the D-045
+round). Three verifier tests asserted the defect itself and were updated to the fixed behaviour,
+keeping their oracles: `test_binscan_docstring_still_claims_these_are_undetectable` is now
+`…_no_longer_claims_…` (the "not detectable" list must name neither command);
+`test_dyld_environment_really_loads_a_library_from_outside_the_payload` still proves that dyld
+loads the library named by `LC_DYLD_ENVIRONMENT` (exit 99) and now requires binscan's exact
+problem; `test_executable_path_library_only_payload_fails_to_load_from_a_host` still proves the
+`ctypes` load fails and now requires binscan to report `@executable_path`.
+
+| Defect | Fix | Test(s) |
+|---|---|---|
+| R2-L1 LAPACK 3.10 (BSD-3-Clause) in AVL without notice | `avl.json` declares the compiled-in routines (`compiled_source`: upstream member `src/matrix-lapacksubs.f`, SHA-256 `3137b3e8…`, symbols `dgetrf_`, `dgetrs_`, all checked by `build_solver.py`), its copyright and the LAPACK v3.10.0 `LICENSE` (pinned SHA-256 `66246b7d…`) in `licences/lapack/LICENSE`; `NOTICE.txt` lists every entry's copyright and licence files; binscan's notices check fails when a licence of the expression has no entry with licence files | `verify_components_r2_licence.py::test_every_licence_in_the_avl_expression_has_a_notice_entry_and_text`, `test_components_licence_r2.py::test_every_licence_in_the_expression_needs_a_notice_entry`, `…::test_every_licence_in_each_solver_expression_is_declared_with_shipped_text`, `…::test_compiled_source_must_be_pinned_compiled_and_present` |
+| R2-L2 `-L. -lfoo` → `libfoo.a` and `-l:libfoo.a` undeclared | `check_static_links` resolves `-l` as ld64 / GNU ld do (`-L` order, first directory wins, shared before archive in it, `-Bstatic`, `-Wl,` and long forms), refuses GNU `-l:name.a`, and refuses an unresolvable `-l` unless it is a libc/libSystem library; `ccwrap` records the working directory; container paths mapped (`/w`) | `…r2_licence.py::test_static_archive_found_through_dash_l_is_refused_unless_declared` (real link), `…::test_gnu_colon_archive_form_is_refused_unless_declared`, `test_components_licence_r2.py` (14) |
+| R2-B2 `LC_DYLD_ENVIRONMENT` ignored | parsed (all slices); only `DYLD_*_PATH` with every entry inside the payload via `@loader_path`/`@executable_path` passes | `verify_components_r2_binscan.py::test_dyld_environment_command_is_reported` (3), the dyld oracle, `test_components_binscan_r2.py::test_dyld_environment_rules` (7), `…_inside_the_payload_is_accepted` (3) |
+| R2-B3 `DT_AUXILIARY`/`DT_FILTER` ignored | filtees are needed entries | `…r2_binscan.py::test_elf_filtee_is_checked_like_a_needed_entry` (4), `test_components_binscan_r2.py::test_bundled_filtee_through_origin_is_accepted` (2) |
+| R2-B2/B3 docstrings | binscan's docstring and design §6 list both as checked | `…r2_binscan.py::test_binscan_docstring_no_longer_claims_these_are_undetectable` |
+| R2-B1 `_verneed` product unbounded | total entries capped at 65 536 (`ValueError` beyond) | `…r2_binscan.py::test_verneed_product_is_bounded`, `test_components_binscan_r2.py::test_verneed_total_entry_cap_is_exact` |
+| R2-B4 `@executable_path` without an executable | reported for load commands and run paths | `…r2_binscan.py::test_executable_path_without_an_executable_is_reported`, the `ctypes` oracle, `test_components_binscan_r2.py` (2) |
+| R2-P1 PE `System32\..\..` passes by prefix | import paths must be canonical (drive letter, no `.`/`..`/empty segment, no `/`) before the System32 rule | `…r2_binscan.py::test_pe_system32_path_with_dotdot_is_reported` (2), `test_components_binscan_r2.py::test_pe_path_imports_are_canonical_system32_only` (8) |
+| R2-S1 pax `size=` hides an oversized header from the precheck | the raw-header precheck is removed; `_BoundedTarInfo` hooks `tarfile`'s own `_proc_member`, so the size checked is the one `tarfile` reads: pax/GNU long-name header ≤ 1 MiB, ≤ 8 in a row, sparse members refused | `verify_components_r2_store.py::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck`, `…::test_oversized_pax_header_is_refused_before_tarfile_reads_it`, `test_components_r2_fixes.py` (4: xz, exact limit, chain, sparse) |
+| R2-S2 raw `NotADirectoryError` | a member below an earlier file member (folded) is an `UnsafeArchiveError` | `…r2_store.py::test_file_then_member_below_it_is_an_unsafe_archive_error` (2) |
+| R2-S3 `lock_component` outside the lock | record chosen under the store lock | `…r2_store.py::test_lock_component_rechecks_the_record_under_the_lock` |
+| R2-S4 `verify` false `failed` / raw `OSError` | per-record check catches `OSError` as `failed`; a non-`ok` result is confirmed under the lock and dropped if the record was removed or replaced | `…r2_store.py::test_verify_does_not_report_a_concurrently_removed_component_as_failed`, `…::test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears` |
+| R2-S5 `install` raw `OSError` | fixed in the D-045 round (record read under the lock, bounded retry); marker removed | `…r2_store.py::test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove` |
+| R2-T1 unbounded transition fetches | at most 32 rotations; each `keyset-<v>.json` verified (`verify_transition`) before the next is fetched | `verify_components_r2_trust.py::test_refresh_does_not_fetch_an_unbounded_transition_chain`, `test_components_r2_fixes.py` (valid chain: 4 requests; first bad link: `keyset-4` never fetched; span 34: no request) |
+| R2-F1 confirmation bound to the request only | the grant also holds `plan_digest` (id, version, revision, artifact name and SHA-256, terms SHA-256 of each step); the router passes it to `install(expect_plan=…)`, which resolves the version once and refuses another plan with 409; the plan is not a caller argument | `verify_components_r2_service.py::test_install_executes_the_plan_the_prompt_displayed`, `test_components_r2_fixes.py` (same version republished with another artifact → 409, then confirm again → 200; `expect_plan` mismatch; body cannot set it) |
+| R2-D1 Open MPI design vs binscan | design §3/§11.1: `su2-mpi` bundles the Open MPI client libraries (from the `openmpi` build of the same release, exact dependency range); no component loads a library from another component's tree; `openmpi` provides the launcher. D-038 text (§8) and §1 wording corrected | `test_components_r2_fixes.py::test_open_mpi_design_uses_no_cross_component_library_reference` |
+| Weak guard VC-08a | each `_verneed` guard decides its own case (count, aux count, `vn_next = 0` and `vna_next = 0` ends) | `verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case` (4) |
+| Weak guard VC-10 | asserts `su2-mpi` is not installed either | `verify_components_licence.py::test_bundle_import_skips_dependant_of_blocked_dependency` |
+| Weak guard VC-13 | asserts the normalisation message, not the O_EXCL fallback | `verify_components_store.py::test_unicode_normalisation_collision_is_refused` |
+| Misleading test name | renamed `test_dependency_terms_need_their_own_acceptance` | — |
+| Observation: wheel sets not scanned | `check_release.py` installs each wheel set with the client's installer and runs binscan: CPU/floor problems always fail (`PLATFORM_PROBLEM`, never excepted); relocation findings in verbatim upstream wheels fail unless `build.binscan_exceptions` declares them with a reason. NeuralFoil (test-policy build): 307 native files, 45 upstream findings, all covered by 3 declared exceptions (delocate `/DLC/` install names; an inert CI run path in Pillow's `libjpeg`; casadi's optional commercial-solver plugins), no CPU or floor problem | `test_components_binscan_r2.py` (9) |
+
+Mutation check (each fix reverted in the working tree, its guards run, file restored):
+`validation/scripts/components_r2_fix_mutations.py` →
+`validation/reports/components-r2-fix-mutations.json`: **22 of 22 real guards** (every R2 fix
+above, plus each `_verneed` guard separately). The first run reported R2-B3 as weak; the
+mutation had reverted only the second of the two lines (the filtee then fell into the run-path
+branch and was still reported); reverting both lines makes the guard fail, so the mutation was
+corrected, not the test. The verifier's own set, re-run on this commit
+(`validation/reports/components-r2-fix-round1-guards.json`): **22 of 22 real**, including the
+three formerly weak guards (VC-08a, VC-10 probe, VC-13). Its VC-15 mutation now targets the
+`_BoundedTarInfo` size check (the precheck it used to delete is gone); its reference to the
+renamed test was updated.
+
+Rebuilt after the fixes (all four solver payloads, macOS and `gcc:14` with `--network none`):
+`release_eligible: true`; `check_release.py --test` with the committed policy: every artifact
+ok, including the wheel set; e2e macOS and Linux ok (XFOIL CL 0.7146, 6 iterations, rms
+1.56e-6; AVL CLtot 0.33720; NeuralFoil CL 0.8086 on macOS; offline import; removal without
+residue).
+
+### 10.1 EISPACK and the Numerical Recipes-cited routines: resolved by D-046
+
+The owner decided (D-046, verbatim: "use the xfoil and avl licenses as your guide, not their
+source code") that XFOIL and AVL, including everything their authors ship inside them, take
+their licence verdict from their published licence files and official distribution statements.
+Applied here:
+- **EISPACK (AVL)** (`AVL3.52rel09032025/eispack/eispack.f`, linked as `libeispack.a`; AVL uses
+  `RG` and what it calls): no longer `NOASSERTION` or a residual risk. `avl.json`,
+  `NOTICES.json` and `NOTICE.txt` list it as part of the AVL distribution under AVL's
+  GPL-2.0-or-later with `COPYING` as its licence text; `licenses/policy.toml` and the design cite
+  D-046. The verifier's `test_eispack_entry_makes_no_licence_claim_and_is_left_to_the_owner`
+  pinned the earlier open state and is now `test_eispack_entry_follows_the_owner_decision_d046`.
+- **Routines whose comments cite Numerical Recipes** (XFOIL `src/sort.f` `HSORT`; AVL
+  `src/matrix.f` `LUDCMP`/`BAKSUB`, which the AVL build does not compile: its Makefile selects
+  `matrix-lapackdp.o`): part of the XFOIL/AVL distributions under their published licences; not
+  open items and no release blocker.
+- **Kept:** the LAPACK BSD-3-Clause notice in AVL (R2-L1; D-046 keeps accurate extra attribution
+  for third-party components the upstream distribution names) and the toolchain runtimes'
+  own notices (libgfortran, libgcc, libquadmath, libstdc++).
+
+## 11. Gate
 
 `bash scripts/check.sh` on the final commit: recorded in the final hand-off message (this report
 is committed before the gate run).
