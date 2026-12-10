@@ -236,7 +236,9 @@ def write_canonical_avl(
                 if not (c.eta_start - 1e-12 <= eta[k] <= c.eta_end + 1e-12):
                     continue
                 # hinge axis direction: along the section order of the control's extent
-                ks = [j for j in range(len(eta)) if c.eta_start - 1e-12 <= eta[j] <= c.eta_end + 1e-12]
+                ks = [
+                    j for j in range(len(eta)) if c.eta_start - 1e-12 <= eta[j] <= c.eta_end + 1e-12
+                ]
                 a = les[ks[-1]] - les[ks[0]]  # AVL hinge axis: in the written section order
                 a = a / np.linalg.norm(a)
                 te_motion = np.cross(a, [1.0, 0.0, 0.0])  # right-hand rotation of +x̂

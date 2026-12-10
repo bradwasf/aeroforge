@@ -39,7 +39,11 @@ def test_a1_a2_surface_transforms_and_ydupl_mirror():
     r = import_geometry(D / "stress.avl")
     w = r.model.geometry.wings
     s, t, da, ydupl = (1.1, 1.2, 0.9), (2.0, 2.5, 1.0), 2.5, 2.5
-    raw = [((0.0, 0.0, 0.0), 14.0, 1.5), ((1.0, 20.0, 1.5), 12.0, 0.5), ((3.0, 45.0, 4.0), 8.0, -2.0)]
+    raw = [
+        ((0.0, 0.0, 0.0), 14.0, 1.5),
+        ((1.0, 20.0, 1.5), 12.0, 0.5),
+        ((3.0, 45.0, 4.0), 8.0, -2.0),
+    ]
     for k, (p, c, ainc) in enumerate(raw):
         le = [(s[i] * p[i] + t[i]) * IN for i in range(3)]
         got = w["Wing"].sections[k]
@@ -209,7 +213,12 @@ def test_a4_canonical_model_equals_avl_semantics(tmp_path):
             "elevator": [("elevator", 1)], "rudder": [("rudder", -1)]}  # fmt: skip
     bad = []
     for k, v in o.items():
-        if k.startswith("tot:Surf") or k in ("tot:flap", "tot:aileron", "tot:elevator", "tot:rudder"):
+        if k.startswith("tot:Surf") or k in (
+            "tot:flap",
+            "tot:aileron",
+            "tot:elevator",
+            "tot:rudder",
+        ):
             continue
         if "d[" in k:
             pre, nm = k.split("d[")[0], k.split("d[")[1].rstrip("]")

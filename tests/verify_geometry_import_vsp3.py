@@ -148,7 +148,8 @@ def test_v4_subsurface_u_to_eta(imp):
             for t in [
                 float(
                     np.clip(
-                        (p - les[i]) @ (les[i + 1] - les[i])
+                        (p - les[i])
+                        @ (les[i + 1] - les[i])
                         / ((les[i + 1] - les[i]) @ (les[i + 1] - les[i])),
                         0,
                         1,
@@ -167,7 +168,9 @@ def test_v5_units(imp):
     r_m = import_geometry(D / "verify.vsp3", units="m")
     for wid, w in r_ft.model.geometry.wings.items():
         for a, b in zip(w.sections, r_m.model.geometry.wings[wid].sections, strict=True):
-            assert np.allclose(np.array(a.leading_edge), FT * np.array(b.leading_edge), rtol=1e-14, atol=1e-15)
+            assert np.allclose(
+                np.array(a.leading_edge), FT * np.array(b.leading_edge), rtol=1e-14, atol=1e-15
+            )
             assert abs(a.chord - FT * b.chord) <= 1e-14 * a.chord
 
 
@@ -197,14 +200,32 @@ def test_oracle_regenerate_and_export_reread(imp, tmp_path):
     r, mesh, dump = imp
     for f in ("build.vspscript", "dump.vspscript", "vfoil.dat"):
         shutil.copy(D / f, tmp_path / f)
-    subprocess.run([str(VSPSCRIPT), "-script", "build.vspscript"], cwd=tmp_path, capture_output=True, timeout=300, check=False)
-    subprocess.run([str(VSPSCRIPT), "-script", "dump.vspscript"], cwd=tmp_path, capture_output=True, timeout=300, check=False)
+    subprocess.run(
+        [str(VSPSCRIPT), "-script", "build.vspscript"],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
+    subprocess.run(
+        [str(VSPSCRIPT), "-script", "dump.vspscript"],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
     fresh = json.loads((tmp_path / "dump.json").read_text())
     for wid in dump:
         assert np.allclose(np.array(fresh[wid]["pts"]), np.array(dump[wid]["pts"]), atol=1e-12)
     e = export_vsp3(r.model, units="ft")
     (tmp_path / "verify.vsp3").write_text(e.xml_text)
-    subprocess.run([str(VSPSCRIPT), "-script", "dump.vspscript"], cwd=tmp_path, capture_output=True, timeout=300, check=False)
+    subprocess.run(
+        [str(VSPSCRIPT), "-script", "dump.vspscript"],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
     ex = json.loads((tmp_path / "dump.json").read_text())
     lossy = {("MainWing", 0), ("MainWing", 1), ("MainWing", 2), ("Tail", 0), ("Fin", 0)}
     assert any("MainWing" in s and "root section" in s for s in e.losses)
