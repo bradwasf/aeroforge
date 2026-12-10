@@ -260,6 +260,26 @@ class Store:
     def finish(self, txn: Path) -> None:
         shutil.rmtree(txn, ignore_errors=True)
 
+    @contextlib.contextmanager
+    def scratch(self, kind: str) -> Iterator[Path]:
+        """A work directory owned by a live transaction (used for smoke tests, VC-12).
+
+        It is created under the store lock with an exclusive lock on ``txn/<id>/.live`` that is
+        held until the block ends; ``recover()`` (which runs under the store lock) skips a
+        transaction whose ``.live`` lock is held, and deletes it once its owner has died.
+        """
+        with self.locked():
+            txn = self.begin({"op": "scratch", "kind": kind, "pid": os.getpid()})
+            live = _FileLock(txn / ".live", 0.0)
+            live.__enter__()
+        try:
+            work = txn / "work"
+            work.mkdir()
+            yield work
+        finally:
+            live.__exit__(None, None, None)
+            shutil.rmtree(txn, ignore_errors=True)
+
     def discard_tree(self, path: Path) -> None:
         """Move ``path`` into ``trash/`` (atomic) and delete it."""
         if not path.exists():
@@ -274,6 +294,12 @@ class Store:
         txroot = self.p("txn")
         if txroot.is_dir():
             for txn in sorted(txroot.iterdir()):
+                if (txn / ".live").exists():
+                    try:
+                        with _FileLock(txn / ".live", 0.0):
+                            pass  # owner died: fall through and delete it
+                    except ComponentError:
+                        continue  # a live scratch transaction of another process
                 try:
                     j = read_json(txn / "journal.json")
                 except (ManifestError, OSError):

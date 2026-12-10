@@ -7,11 +7,15 @@ directories are accepted, and the total size and entry count are capped by signe
 
 from __future__ import annotations
 
+import bz2
+import gzip
 import hashlib
+import lzma
 import os
 import re
 import stat
 import tarfile
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -28,6 +32,9 @@ __all__ = [
 
 DEFAULT_MAX_FILES = 200_000
 _CHUNK = 1024 * 1024
+# Largest pax / GNU long-name header accepted (VC-15). The standard library reads these headers
+# whole into memory, so they are checked by ``_precheck_headers`` before ``tarfile`` sees them.
+MAX_META_BYTES = 1024 * 1024
 _RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?$", re.IGNORECASE)
 _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
 
@@ -106,6 +113,64 @@ def tree_digest(listing: Iterable[tuple[str, int, str]]) -> str:
     return h.hexdigest()
 
 
+def _open_stream(archive: Path) -> object:
+    with open(archive, "rb") as f:
+        magic = f.read(6)
+    if magic.startswith(b"\xfd7zXZ\x00"):
+        return lzma.open(archive, "rb")
+    if magic.startswith(b"\x1f\x8b"):
+        return gzip.open(archive, "rb")
+    if magic.startswith(b"BZh"):
+        return bz2.open(archive, "rb")
+    return open(archive, "rb")
+
+
+def _tar_size(field: bytes, name: str) -> int:
+    if field[:1] in (b"\x80", b"\xff"):  # GNU base-256
+        n = int.from_bytes(field[1:], "big")
+        return -n if field[:1] == b"\xff" else n
+    s = field.split(b"\0", 1)[0].strip(b" ")
+    try:
+        return int(s, 8) if s else 0
+    except ValueError:
+        raise UnsafeArchiveError(f"{name}: malformed tar header size {field!r}") from None
+
+
+def _precheck_headers(archive: Path, max_entries: int) -> None:
+    """Walk the raw tar headers without materialising any of them (VC-15).
+
+    Refuses pax (``x``/``g``) and GNU long-name (``L``/``K``) headers larger than
+    ``MAX_META_BYTES`` (extended attributes travel in pax headers, so they are capped too), and
+    more than ``max_entries`` headers. Compressed archives are decompressed as a stream.
+    """
+    fh = _open_stream(archive)
+    seekable = isinstance(fh, __import__("io").BufferedReader)
+    count = 0
+    with fh:  # type: ignore[attr-defined]
+        while True:
+            hdr = fh.read(512)  # type: ignore[attr-defined]
+            if len(hdr) < 512 or hdr == b"\0" * 512:
+                return
+            count += 1
+            if count > max_entries:
+                raise UnsafeArchiveError(f"{archive.name}: more than {max_entries} tar headers")
+            size = _tar_size(hdr[124:136], archive.name)
+            if size < 0:
+                raise UnsafeArchiveError(f"{archive.name}: negative tar member size")
+            if hdr[156:157] in (b"x", b"g", b"X", b"L", b"K") and size > MAX_META_BYTES:
+                raise UnsafeArchiveError(
+                    f"{archive.name}: tar metadata header of {size} bytes exceeds {MAX_META_BYTES}")
+            skip = (size + 511) // 512 * 512
+            if seekable:
+                fh.seek(skip, 1)  # type: ignore[attr-defined]
+            else:
+                while skip > 0:
+                    got = len(fh.read(min(skip, _CHUNK)))  # type: ignore[attr-defined]
+                    if got == 0:
+                        return
+                    skip -= got
+
+
 def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
                 max_files: int = DEFAULT_MAX_FILES) -> list[str]:
     """Extract a (compressed) tar into the existing empty directory ``dest``.
@@ -117,6 +182,8 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
     if any(dest.iterdir()):
         raise UnsafeArchiveError(f"extraction target is not empty: {dest}")
     base = dest.resolve()
+    # pax headers count as entries; allow two headers per member plus slack
+    _precheck_headers(Path(archive), 2 * max_files + 16)
     seen: set[str] = set()
     files: list[str] = []
     total = 0
@@ -137,9 +204,13 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
             if count > max_files:
                 raise UnsafeArchiveError(f"archive has more than {max_files} entries")
             rel = check_member_name(m.name)
-            folded = rel.casefold()
+            # Case-insensitive and normalisation-insensitive file systems (APFS, NTFS) treat
+            # these as one name (VC-13): compare the NFC form, case-folded.
+            folded = unicodedata.normalize("NFC", rel).casefold()
             if folded in seen:
-                raise UnsafeArchiveError(f"duplicate or case-colliding member {m.name!r}")
+                raise UnsafeArchiveError(
+                    f"duplicate or case-colliding member {m.name!r} (names are compared "
+                    "case-folded and Unicode-normalised)")
             seen.add(folded)
             if not (m.isreg() or m.isdir()):
                 raise UnsafeArchiveError(f"archive member {m.name!r} is a link or special file")
@@ -164,7 +235,10 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
             mode = 0o755 if m.mode & 0o111 else 0o644
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
             flags |= getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(target, flags, mode)
+            try:
+                fd = os.open(target, flags, mode)
+            except FileExistsError:
+                raise UnsafeArchiveError(f"member {m.name!r} collides with an extracted file") from None
             written = 0
             with os.fdopen(fd, "wb") as out:
                 for chunk in iter(lambda: src.read(_CHUNK), b""):  # noqa: B023

@@ -88,6 +88,10 @@ class Keyset:
                 raise ManifestError(f"keyset key: {e}") from e
         if len({p.key_id for p in parsed}) != len(parsed):
             raise ManifestError("keyset has duplicate key ids")
+        # Key ids are arbitrary labels; one public key under two ids would let one private key
+        # meet a 2-key threshold (VC-01).
+        if len({p.raw for p in parsed}) != len(parsed):
+            raise ManifestError("keyset lists the same public key more than once")
         if (not isinstance(threshold, int) or isinstance(threshold, bool)
                 or not 1 <= threshold <= len(parsed)):
             raise ManifestError("keyset threshold must be between 1 and the number of keys")
@@ -137,9 +141,12 @@ def verify_threshold(data: bytes, signatures: bytes | str | list[SignatureBlock]
                      keyset: Keyset, what: str) -> list[str]:
     """Verify ``data`` carries at least ``keyset.threshold`` valid signatures by its keys."""
     valid = verify(data, signatures, list(keyset.keys))
-    if len(valid) < keyset.threshold:
+    by_id = {k.key_id_hex: k.raw for k in keyset.keys}
+    distinct = {by_id[kid] for kid in valid}  # count public keys, not key ids (VC-01)
+    if len(distinct) < keyset.threshold:
         raise SignatureError(
-            f"{what}: {len(valid)} valid signature(s) by keyset v{keyset.version}, "
+            f"{what}: {len(distinct)} valid signature(s) by distinct keys of keyset "
+            f"v{keyset.version}, "
             f"threshold is {keyset.threshold}"
         )
     return sorted(valid)

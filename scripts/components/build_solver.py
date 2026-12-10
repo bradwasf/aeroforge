@@ -24,6 +24,7 @@ Build hosts only; never run on users' machines.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import re
@@ -57,9 +58,8 @@ from aeroforge.components.archive import file_sha256
 from aeroforge.components.publish import make_tar_xz
 
 RELEASE = WORK / "release"
-STATIC_FLAGS = ["-static-libgfortran", "-static-libgcc"]
 BUILD_SCRIPTS = ["scripts/components/build_solver.py", "scripts/components/_common.py",
-                 "scripts/components/nom64", "scripts/components/binscan.py"]
+                 "scripts/components/ccwrap", "scripts/components/binscan.py"]
 
 
 def _gfortran_lib_has(fc: str, name: str, env: dict[str, str] | None = None, docker: list[str] | None = None) -> bool:
@@ -99,7 +99,10 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     env = dict(os.environ)
     env["AEROFORGE_TOOLS_DIR"] = str(work / "tools")
     env["JOBS"] = str(args.jobs)
-    flags = list(STATIC_FLAGS)
+    declared = b["static_libraries"]
+    flags = [s["flag"] for s in declared if "flag" in s and s.get("when", "always") == "always"]
+    optional = [s["flag"] for s in declared if "flag" in s and s.get("when") == "if-available"]
+    arglog = work / "arglog.txt"
     tools: dict[str, str] = {}
     if linux:
         img_id = out(["docker", "image", "inspect", "--format", "{{.Id}}", args.docker]).strip() \
@@ -109,17 +112,23 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
             img_id = out(["docker", "image", "inspect", "--format", "{{.Id}}", args.docker]).strip()
         digests = out(["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", args.docker]).strip()
         # Xplot11's config.make.gfortranDP passes -m64, which aarch64 gfortran rejects (x86
-        # only); scripts/components/nom64 drops that one flag (facts.compiler_wrapper).
+        # only); scripts/components/ccwrap drops that one flag (facts.compiler_wrapper) and
+        # records every compiler call for the static-link declaration check.
         (work / "fcw").mkdir()
-        shutil.copy2(ROOT / "scripts/components/nom64", work / "fcw" / "nom64")
+        shutil.copy2(ROOT / "scripts/components/ccwrap", work / "fcw" / "ccwrap")
+        if any(f != "-static-libquadmath" for f in optional):
+            raise SystemExit("only -static-libquadmath may be 'if-available' in Docker builds")
         docker = _docker_base(args.docker, work)
         # One container: install toolchain, probe libquadmath, build, dump facts.
         script = (
             "set -e; "
             + 'Q=$(gfortran -print-file-name=libquadmath.a); '
-            + 'F="' + " ".join(flags) + '"; [ "$Q" != libquadmath.a ] && [ -f "$Q" ] && F="$F -static-libquadmath"; '
+            + 'F="' + " ".join(flags) + '"; '
+            + ('[ "$Q" != libquadmath.a ] && [ -f "$Q" ] && F="$F -static-libquadmath"; ' if optional else "")
             + 'echo "LDFLAGS_EXTRA=$F" > /w/ldflags.txt; '
-            + f'AEROFORGE_TOOLS_DIR=/w/tools JOBS={args.jobs} FC="/w/fcw/nom64 gfortran" CC="/w/fcw/nom64 gcc" LDFLAGS_EXTRA="$F" bash /w/recipe/{b["script"]}; '
+            + f'AEROFORGE_TOOLS_DIR=/w/tools JOBS={args.jobs} AEROFORGE_DROP_M64=1 AEROFORGE_ARGLOG=/w/arglog.txt '
+            + 'FC="/w/fcw/ccwrap gfortran" CC="/w/fcw/ccwrap gcc" '
+            + f'LDFLAGS_EXTRA="$F" bash /w/recipe/{b["script"]}; '
             + f"ldd /w/tools/{b['binary']} > /w/ldd.txt || true; "
             + f"objdump -T /w/tools/{b['binary']} > /w/symbols.txt; nm -a /w/tools/{b['binary']} > /w/nm.txt; "
             + "gfortran --version | head -1 > /w/fc.txt; gfortran -dumpfullversion > /w/fcver.txt; ldd --version | head -1 > /w/libc.txt; "
@@ -136,18 +145,21 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         glibc_min = _glibc_floor((work / "symbols.txt").read_text())
         facts = {"dynamic_libraries": (work / "ldd.txt").read_text().strip().splitlines(),
                  "glibc_min": glibc_min, "ldflags_extra": ldflags,
-                 "compiler_wrapper": "scripts/components/nom64: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP)"}
+                 "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check"}
         banner = (work / "banner.txt").read_text()
         plat: dict[str, Any] = {"os": "linux", "arch": "aarch64", "libc": "glibc", "libc_min": glibc_min}
     else:
         fc = shutil.which(os.environ.get("FC", "gfortran"))
         if not fc:
             raise SystemExit("gfortran not found")
-        if _gfortran_lib_has(fc, "libquadmath.a"):
+        if "-static-libquadmath" in optional and _gfortran_lib_has(fc, "libquadmath.a"):
             flags.append("-static-libquadmath")
         env["LDFLAGS_EXTRA"] = " ".join(flags)
         env["MACOSX_DEPLOYMENT_TARGET"] = args.macos_min
-        env["FC"] = fc
+        wrap = ROOT / "scripts" / "components" / "ccwrap"
+        env["FC"] = f"{wrap} {fc}"
+        env["CC"] = f"{wrap} {shutil.which('cc') or 'cc'}"
+        env["AEROFORGE_ARGLOG"] = str(arglog)
         t0 = time.monotonic()
         run(["bash", str(recipe / b["script"])], env=env, cwd=work)
         seconds = time.monotonic() - t0
@@ -206,6 +218,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     if quad:
         facts["static_runtime"]["libquadmath"] = "LGPL-2.1-or-later"
     facts["libquadmath_symbols_present"] = bool(quad)
+    facts["static_link_check"] = static_check = check_static_links(arglog, declared)
     facts["binary_size"] = exe.stat().st_size
     facts["binary_sha256"] = file_sha256(exe)
     facts["build_seconds"] = round(seconds, 1)
@@ -246,11 +259,35 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     os.chmod(tree / b["binary"], 0o755)
     for name, p in texts.items():
         shutil.copy2(p, tree / name)
+    for rel, p in gcc_licence_texts(gcc_tar, b["gcc_licence_texts"]).items():
+        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, tree / rel)
+    used = [s for s in declared if s["name"] in static_check["used"]]
+    notices = {
+        "format": binscan.NOTICES_FORMAT,
+        "component": f"{cid} {defn['version']} (revision {defn['revision']})",
+        "licence": verdict["expression"],
+        "licence_files": ["COPYING"],
+        "static_libraries": [{k: s[k] for k in ("name", "licence", "licence_files")} for s in used],
+        "bundled_libraries": [],
+        "corresponding_source": [src_name, gcc_tar.name],
+    }
+    (tree / binscan.NOTICES_FILE).write_text(json.dumps(notices, indent=1) + "\n")
     (tree / "NOTICE.txt").write_text(_notice(defn, verdict, src_name, src_facts["sha256"], facts, tools))
-    scan = binscan.scan(tree, plat)
-    if scan.problems:
-        raise SystemExit("payload is not relocatable or its OS floor is wrong:\n  " + "\n  ".join(scan.problems))
+    policy = binscan.load_policy(binscan.POLICY_FILE)
+    scan = binscan.scan(tree, plat, policy=policy, notices=True)
+    floor = [p for p in scan.problems if "policy maximum" in p]
+    other = [p for p in scan.problems if p not in floor]
+    if other:
+        raise SystemExit("payload check failed (relocation, CPU, OS floor or notices):\n  " + "\n  ".join(other))
+    if floor and not args.allow_floor_above_policy:
+        raise SystemExit("OS floor above the platform policy (packaging/components/platform-policy.json):\n  "
+                         + "\n  ".join(floor) + "\nbuild with an older deployment target / glibc, or pass "
+                         "--allow-floor-above-policy for a local, release-ineligible build")
     facts["relocation_scan"] = scan.facts()
+    facts["release_eligible"] = not floor
+    if floor:
+        facts["policy_problems"] = floor
     pay_name = f"{stem}-{plat_tag}.tar.xz"
     pay_facts = make_tar_xz(tree, RELEASE / pay_name)
 
@@ -286,6 +323,67 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
 
 
 GNU_KEYRING = "https://ftp.gnu.org/gnu/gnu-keyring.gpg"
+
+
+def check_static_links(arglog: Path, declared: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every static library on a link line must be declared by the definition (D8).
+
+    Static linking leaves no trace in the binary, so the build records every compiler call
+    (``ccwrap``) and inspects the link lines (calls without ``-c``/``-E``/``-S``): each
+    ``-static``/``-static-lib*``/``-Bstatic`` flag and each ``.a`` archive must match a declared
+    entry (``flag`` or ``archive`` pattern). Returns the declared entries that were used.
+    """
+    if not arglog.is_file():
+        raise SystemExit("no compiler calls were recorded (ccwrap was bypassed)")
+    links = []
+    for ln in arglog.read_text().splitlines():
+        argv = ln.split()
+        if not argv or any(a in ("-c", "-E", "-S", "-M", "-MM") for a in argv[1:]):
+            continue
+        if not any(a.startswith(("-print-", "--version", "-dump")) for a in argv[1:]):
+            links.append(argv)
+    if not links:
+        raise SystemExit("no link step was recorded")
+    used: set[str] = set()
+    undeclared: list[str] = []
+    for argv in links:
+        for a in argv[1:]:
+            parts = a.split(",")[1:] if a.startswith("-Wl,") else [a]
+            for x in parts:
+                static_flag = x == "-static" or x.startswith("-static-lib") or x in ("-Bstatic", "-dn")
+                archive = x.endswith(".a") and not x.startswith("-")
+                if not (static_flag or archive):
+                    continue
+                hit = next((s for s in declared if s.get("flag") == x
+                            or ("archive" in s and re.search(s["archive"], x))), None)
+                if hit is None:
+                    undeclared.append(x)
+                else:
+                    used.add(hit["name"])
+    if undeclared:
+        raise SystemExit("static libraries on the link line are not declared in build.static_libraries "
+                         f"(declare them with their licences): {sorted(set(undeclared))}")
+    return {"link_lines": len(links), "used": sorted(used)}
+
+
+def gcc_licence_texts(gcc_tar: Path, spec: dict[str, dict[str, str]]) -> dict[str, Path]:
+    """Licence texts of the statically linked GCC runtime, from the GNU-verified GCC tarball."""
+    top = gcc_tar.name.removesuffix(".tar.xz")
+    cache = WORK / "dl" / f"{top}-licences"
+    want = {rel: cache / rel.replace("/", "__") for rel in spec}
+    if not all(p.is_file() and file_sha256(p) == spec[rel]["sha256"] for rel, p in want.items()):
+        cache.mkdir(parents=True, exist_ok=True)
+        members = {f"{top}/{s['member']}": rel for rel, s in spec.items()}
+        with tarfile.open(gcc_tar) as tf:
+            for m in tf:
+                if m.name in members and m.isfile():
+                    fh = tf.extractfile(m)
+                    assert fh is not None
+                    want[members[m.name]].write_bytes(fh.read())
+    for rel, p in want.items():
+        if not p.is_file() or file_sha256(p) != spec[rel]["sha256"]:
+            raise SystemExit(f"{rel}: not found in {gcc_tar.name} with the pinned SHA-256")
+    return want
 
 
 def gcc_release_tarball(version: str, gpg_image: str) -> tuple[Path, str]:
@@ -358,17 +456,20 @@ recipe/
 
 To rebuild (macOS, Homebrew GCC gfortran):
     mkdir -p tools/{b['upstream_dl_dir']} && cp upstream/*.tgz tools/{b['upstream_dl_dir']}/
-    AEROFORGE_TOOLS_DIR=$PWD/tools MACOSX_DEPLOYMENT_TARGET=11.0 \\
+    AEROFORGE_TOOLS_DIR=$PWD/tools MACOSX_DEPLOYMENT_TARGET=15.0 \\
     LDFLAGS_EXTRA="-static-libgfortran -static-libgcc -static-libquadmath" bash recipe/{b['script']}
 
 To rebuild (Linux aarch64; the release build runs this in the gcc:14 container image, which
 builds GCC from the GNU release tarball):
     mkdir -p tools/{b['upstream_dl_dir']} && cp upstream/*.tgz tools/{b['upstream_dl_dir']}/
     AEROFORGE_TOOLS_DIR=$PWD/tools LDFLAGS_EXTRA="-static-libgfortran -static-libgcc" \\
-    FC="$PWD/recipe/scripts/components/nom64 gfortran" CC="$PWD/recipe/scripts/components/nom64 gcc" \\
+    AEROFORGE_DROP_M64=1 FC="$PWD/recipe/scripts/components/ccwrap gfortran" \\
+    CC="$PWD/recipe/scripts/components/ccwrap gcc" \\
     bash recipe/{b['script']}
 
-The binary is tools/{b['binary']}. The GCC runtime libraries linked statically into it
+The binary is tools/{b['binary']}. NOTICES.json in the binary's package lists every library
+linked statically into it (declared in the component definition and checked against the
+recorded link lines) with its licence and licence files. The GCC runtime libraries linked statically into it
 (libgfortran, libgcc and, on macOS, libquadmath) are part of GCC. The GCC release tarball of the
 exact version used for each platform (gcc-<version>.tar.xz from https://ftp.gnu.org/gnu/gcc/,
 GNU-signature checked) is published next to each binary as a separate source artifact of this
@@ -400,9 +501,13 @@ same AeroForge component index and included in every offline bundle that contain
 Toolchain: {tools.get('gfortran', '')}. The GCC runtime libraries libgfortran and libgcc
 (GPL-3.0-or-later WITH GCC-exception-3.1) are linked statically under the GCC Runtime Library
 Exception. libquadmath (LGPL-2.1-or-later) linked statically: {'yes' if facts['libquadmath_symbols_present'] else 'no'}.
-Their source is the GCC release tarball gcc-{facts['gcc_version']}.tar.xz, published next to this
-artifact as a source artifact of the same component.
-"""
+Their licence texts are in licences/gcc/ (GPL-3.0 as COPYING3, the GCC Runtime Library Exception
+3.1 as COPYING.RUNTIME, LGPL-2.1 as libquadmath-COPYING.LIB), taken from the GNU-signed GCC
+release tarball gcc-{facts['gcc_version']}.tar.xz, which is published next to this artifact as a
+source artifact of the same component. NOTICES.json lists every statically linked library with
+its licence and licence files:
+""" + "".join(f"  - {s['name']}: {s['licence']}\n" for s in defn["build"]["static_libraries"]
+              if s["name"] in facts["static_link_check"]["used"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -411,8 +516,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recipe-ref", help="git ref holding the recipe (default: definition build.recipe_ref)")
     ap.add_argument("--docker", metavar="IMAGE",
                     help="build for linux-aarch64 in this image (must provide gfortran, make, patch; e.g. gcc:14)")
-    ap.add_argument("--macos-min", default="11.0",
-                    help="requested deployment target; the measured floor may be higher")
+    ap.add_argument("--macos-min", default="15.0",
+                    help="requested deployment target (the desktop app's minimum, platform-policy.json); "
+                         "the measured floor may be higher")
+    ap.add_argument("--allow-floor-above-policy", action="store_true",
+                    help="local build only: keep a payload whose OS floor exceeds the platform policy "
+                         "(recorded as release_eligible=false; make_index skips it unless --test)")
     ap.add_argument("--gcc-image", default="gcc:14",
                     help="container image with gpg, used to check GNU release signatures")
     ap.add_argument("--jobs", type=int, default=8)

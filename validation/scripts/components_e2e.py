@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -66,6 +67,25 @@ SECTION
 0.0 1.0 0.0 0.2 0.0
 """
 AVL_CMDS = "LOAD wing.avl\nOPER\nA A 4\nX\n\n\nQUIT\n"
+
+
+def parse_result(cid: str, out: str) -> tuple[str, dict[str, Any]]:
+    """The solver's final result line (VC-14).
+
+    XFOIL prints ``a = ... CL = ...`` after every Newton iteration of the viscous solution; the
+    result is the line after the last iteration, and only if the iteration converged (no
+    "Convergence failed", final rms below 1e-4). The first ``CL =`` line is iteration 1.
+    AVL prints ``CLtot =`` once per executed case; the case list has one.
+    """
+    lines = [ln.strip() for ln in out.splitlines()]
+    if cid == "xfoil":
+        rms = [float(m.group(1)) for ln in lines if (m := re.match(r"\d+\s+rms:\s*(\S+)", ln))]
+        cls = [ln for ln in lines if re.search(r"\bCL =", ln)]
+        converged = bool(rms) and rms[-1] < 1e-4 and "Convergence failed" not in out
+        return (cls[-1] if cls else ""), {"iterations": len(rms), "final_rms": rms[-1] if rms else None,
+                                          "converged": converged, "cl_lines": len(cls)}
+    cls = [ln for ln in lines if "CLtot =" in ln]
+    return (cls[-1] if cls else ""), {"cltot_lines": len(cls), "converged": len(cls) == 1}
 
 
 def _du(p: Path) -> int:
@@ -132,11 +152,10 @@ def main(argv: list[str] | None = None) -> int:
                 t0 = time.monotonic()
                 p = subprocess.run([str(exe)], input=stdin, capture_output=True, text=True, cwd=wd,
                                    timeout=60, env={"PATH": "/usr/bin:/bin", "DISPLAY": ""}, check=False)
-                outp = p.stdout
-                key = "CL =" if cid == "xfoil" else "CLtot ="
-                line = next((ln.strip() for ln in outp.splitlines() if key in ln), "")
-                step(f"run {cid}", ok=bool(line), exe=str(exe.relative_to(store)), seconds=round(time.monotonic() - t0, 2),
-                     result=line[:120])
+                line, extra = parse_result(cid, p.stdout)
+                step(f"run {cid}", ok=bool(line) and extra.get("converged", True),
+                     exe=str(exe.relative_to(store)), seconds=round(time.monotonic() - t0, 2),
+                     result=line[:120], **extra)
             except Exception as e:
                 step(f"run {cid}", ok=False, error=f"{type(e).__name__}: {e}")
         if any(r["id"] == "neuralfoil" for r in m.installed()):

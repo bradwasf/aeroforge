@@ -197,9 +197,6 @@ def test_concurrent_installs_and_removes(tmp_path: Path, ca: ThrowawayCA) -> Non
     assert not any((store / "txn").iterdir())
 
 
-@pytest.mark.xfail(strict=True, reason="VC-16: remove() reads the install records before taking "
-                   "the store lock and does not re-read them under it; a concurrent remove of the "
-                   "same component makes it fail with a raw FileNotFoundError")
 def test_remove_rechecks_the_record_under_the_lock(tmp_path: Path, ca: ThrowawayCA) -> None:
     from aeroforge.components.errors import NotFoundError
 
@@ -224,9 +221,6 @@ def test_remove_rechecks_the_record_under_the_lock(tmp_path: Path, ca: Throwaway
         pass  # a clean "not installed" is the correct outcome
 
 
-@pytest.mark.xfail(strict=True, reason="VC-12: smoke tests run in txn/detect-* without the store "
-                   "lock; recovery in any other process deletes every txn/ directory, including "
-                   "a running smoke test's working directory")
 def test_recovery_by_another_process_does_not_break_a_running_verify(tmp_path: Path,
                                                                    ca: ThrowawayCA) -> None:
     from unittest import mock
@@ -269,9 +263,6 @@ def _file(name: str, data: bytes, mode: int = 0o644) -> tuple[tarfile.TarInfo, b
     return ti, data
 
 
-@pytest.mark.xfail(strict=True, reason="VC-13: Unicode normalisation collisions (NFC vs NFD) are not "
-                   "detected; on APFS the second member fails with a raw FileExistsError, on "
-                   "Linux both files are created")
 def test_unicode_normalisation_collision_is_refused(tmp_path: Path) -> None:
     nfc = unicodedata.normalize("NFC", "caf\u00e9.txt")
     nfd = unicodedata.normalize("NFD", nfc)

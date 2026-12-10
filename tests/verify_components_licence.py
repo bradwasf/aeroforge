@@ -93,9 +93,6 @@ def _su2(pub: Publisher, *, mpi_licence: dict | None = None, mpi_platforms: list
                    **({"licence": mpi_licence} if mpi_licence else {}))
 
 
-@pytest.mark.xfail(strict=True, reason="VC-09: install() installs dependencies before the "
-                   "dependant's own licence/revocation/platform checks; a refused su2-mpi still "
-                   "leaves openmpi installed")
 def test_refused_dependant_installs_no_dependency(tmp_path: Path, ca: ThrowawayCA) -> None:
     pub = Publisher(tmp_path)
     _su2(pub, mpi_licence={"verdict": "needs-review", "reasons": ["test"]})
@@ -108,8 +105,6 @@ def test_refused_dependant_installs_no_dependency(tmp_path: Path, ca: ThrowawayC
         assert not m.installed("openmpi"), "openmpi was installed although su2-mpi was refused"
 
 
-@pytest.mark.xfail(strict=True, reason="VC-09: platform gate with dependencies: openmpi is "
-                   "downloaded and installed before su2-mpi is refused for the platform")
 def test_platform_refusal_downloads_nothing_even_with_dependencies(tmp_path: Path,
                                                                   ca: ThrowawayCA) -> None:
     pub = Publisher(tmp_path)
@@ -135,8 +130,6 @@ def test_blocked_dependency_blocks_the_dependant(tmp_path: Path, ca: ThrowawayCA
     assert not m.installed()
 
 
-@pytest.mark.xfail(strict=True, reason="VC-10: import-bundle installs a component whose dependency "
-                   "is neither in the bundle nor installed (no dependency check on import)")
 def test_bundle_import_refuses_component_without_its_dependency(tmp_path: Path,
                                                                 ca: ThrowawayCA) -> None:
     pub = Publisher(tmp_path)
@@ -167,7 +160,7 @@ def test_bundle_import_skips_dependant_of_blocked_dependency(tmp_path: Path, ca:
     m = pub.manager(tmp_path / "air")
     rep = import_bundle(m, b, accept_licence=True)
     assert not m.installed("openmpi")
-    # the dependant is installed anyway (VC-10): record what happened, the xfail above pins it
+    # VC-10 (fixed): neither the blocked dependency nor its dependant is installed
     rep_ids = [c.split()[0] for c in rep["installed"]]
     assert "openmpi" not in rep_ids
 
@@ -175,8 +168,6 @@ def test_bundle_import_skips_dependant_of_blocked_dependency(tmp_path: Path, ca:
 # ---------------------------------------------------------------------------------------
 # licence acceptance
 # ---------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="VC-11: '--accept-licence' on the first call records an "
-                   "acceptance of terms that were never displayed (CLI prints only 'installed …')")
 def test_cli_shows_the_terms_it_records_as_accepted(tmp_path: Path, ca: ThrowawayCA,
                                                    capsys: pytest.CaptureFixture[str]) -> None:
     terms = "SPECIAL TERMS 7f3a: you agree to cite the authors"
@@ -196,7 +187,11 @@ def test_cli_shows_the_terms_it_records_as_accepted(tmp_path: Path, ca: Throwawa
 
 
 def test_dependency_terms_are_accepted_by_the_dependants_flag(tmp_path: Path, ca: ThrowawayCA) -> None:
-    """Pins the propagation of --accept-licence to dependencies (reported under VC-11)."""
+    """VC-11 (fixed): every component's terms are listed, displayed and accepted separately.
+
+    This test pinned the defect (the dependant's flag accepted the dependency's unseen terms);
+    after the fix it pins the corrected behaviour.
+    """
     pub = Publisher(tmp_path)
     pub.add_solver("openmpi", "5.0.11", banner="FAKESOLVER Version 5.0.11",
                    licence={"requires_acceptance": True, "terms": "OPENMPI TERMS"})
@@ -209,8 +204,14 @@ def test_dependency_terms_are_accepted_by_the_dependants_flag(tmp_path: Path, ca
         m.refresh()
         with pytest.raises(LicenceBlockedError) as e:
             m.install("su2-mpi")
-        assert "OPENMPI TERMS" in str(e.value) and "SU2 TERMS" not in str(e.value)
-        m.install("su2-mpi", accept_licence=True)  # SU2 TERMS were never shown
+        assert "OPENMPI TERMS" in str(e.value) and "SU2 TERMS" in str(e.value)
+        shas = {a["id"]: a["terms_sha256"] for a in e.value.acceptances}  # type: ignore[attr-defined]
+        with pytest.raises(LicenceBlockedError, match="OPENMPI TERMS"):  # the dependant's only
+            m.install("su2-mpi", accept_licence={"su2-mpi": shas["su2-mpi"]})
+        assert not m.installed()
+        shown: list[str] = []
+        m.install("su2-mpi", accept_licence=True, display=lambda label, terms: shown.append(terms))
+        assert shown == ["OPENMPI TERMS", "SU2 TERMS"]
     acc = sorted(p.parent.name for p in (tmp_path / "s" / "acceptances").rglob("*.json"))
     assert acc == ["openmpi", "su2-mpi"]
 

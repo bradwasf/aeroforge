@@ -11,19 +11,40 @@ The module depends on nothing from ``aeroforge.service`` (PR #31, ``feat/service
 be wired once that merges:
 
 * MCP: register :func:`agent_tools` in the agent tool catalog (read tier only).
-* HTTP: ``app.include_router(build_router(get_manager, require_human), prefix="/api")`` where
-  ``require_human`` is the service's dependency that rejects non-human sessions.
+* HTTP: ``app.include_router(build_router(get_manager, require_human,
+  confirmations=ConfirmationBroker(prompt)), prefix="/api")`` where ``require_human`` is the
+  service's dependency that rejects non-human sessions and ``prompt`` is the host's interactive
+  surface (the desktop shell's native dialog, or :func:`tty_prompt` for a service started in a
+  terminal).
+
+Threat model (F-1, design §8.4). Processes running as the same OS user are *inside* the trust
+boundary: they can read the service's API token, the store and the user's files. "Human only"
+is enforced against the built-in assistant and MCP agents (they never receive human-tier
+tools). Against other same-user code the router adds a one-time confirmation: every human-tier
+request must carry a token that only the interactive prompt issues, bound to that exact request
+and valid once for a few minutes, and licence acceptance is recorded only for the terms that
+prompt displayed. This raises the bar (an agent holding the API token cannot install silently;
+a human must answer a dialog or a TTY prompt) but it is not a security boundary against code
+that can also drive the user's terminal or desktop.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import secrets
+import sys
+import threading
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, UsageError
 
-__all__ = ["TOOLS", "ToolSpec", "agent_tools", "build_router", "call_tool"]
+__all__ = ["TOOLS", "ConfirmationBroker", "ToolSpec", "agent_tools", "build_router", "call_tool",
+           "request_digest", "tty_prompt"]
 
 
 @dataclass(frozen=True)
@@ -54,7 +75,7 @@ def _verify(m: Any, id: str | None = None) -> list[dict[str, Any]]:
     return [r.as_dict() for r in m.verify(id)]
 
 
-def _install(m: Any, id: str, version: str | None = None, accept_licence: bool = False,
+def _install(m: Any, id: str, version: str | None = None, accept_licence: Any = False,
              from_upstream: bool = False) -> dict[str, Any]:
     rec = m.install(id, version, accept_licence=accept_licence, from_upstream=from_upstream)
     return {k: rec[k] for k in ("id", "version", "revision", "origin", "platform")}
@@ -137,6 +158,102 @@ TOOLS: dict[str, ToolSpec] = {t.name: t for t in [
 ]}
 
 
+def request_digest(action: str, arguments: dict[str, Any]) -> str:
+    """SHA-256 of the canonical JSON of a human-tier request (what a confirmation is bound to)."""
+    doc = json.dumps({"action": action, "arguments": arguments}, sort_keys=True,
+                     separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(doc.encode("utf-8")).hexdigest()
+
+
+@dataclass
+class _Grant:
+    digest: str
+    expires: float
+    accepted_terms: dict[str, str] = field(default_factory=dict)
+
+
+class ConfirmationBroker:
+    """One-time confirmations for human-tier service requests (F-1).
+
+    ``prompt(summary) -> bool`` is the host's interactive surface: it must show ``summary``
+    (action, arguments, the planned components with sizes, and the full text of every licence
+    that would be accepted) to the person at the machine and return their answer. On *yes*
+    :meth:`request` returns a random token bound to the request digest; :meth:`consume` accepts
+    it once, before it expires, for exactly that request.
+    """
+
+    def __init__(self, prompt: Callable[[dict[str, Any]], bool], *, ttl_s: float = 300.0,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._prompt = prompt
+        self._ttl = ttl_s
+        self._clock = clock
+        self._grants: dict[str, _Grant] = {}
+        self._lock = threading.Lock()
+
+    def request(self, summary: dict[str, Any], accepted_terms: dict[str, str]) -> str:
+        if not self._prompt(summary):
+            raise PermissionError("the request was declined at the confirmation prompt")
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            now = self._clock()
+            self._grants = {k: g for k, g in self._grants.items() if g.expires > now}
+            self._grants[token] = _Grant(summary["digest"], now + self._ttl, dict(accepted_terms))
+        return token
+
+    def consume(self, token: Any, digest: str) -> dict[str, str]:
+        """Return the licence terms shown for the request; raise PermissionError otherwise."""
+        if not isinstance(token, str) or not token:
+            raise PermissionError("this request needs a one-time confirmation: POST "
+                                  "/components/confirm first and answer the prompt")
+        with self._lock:
+            g = self._grants.pop(token, None)  # one use, whatever the outcome
+        if g is None or g.expires <= self._clock():
+            raise PermissionError("unknown, used or expired confirmation")
+        if g.digest != digest:
+            raise PermissionError("the confirmation was given for a different request")
+        return g.accepted_terms
+
+
+def _summary(m: Any, action: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """What the prompt shows; and the {id: terms sha256} that showing it accepts."""
+    s: dict[str, Any] = {"action": action, "arguments": args, "digest": request_digest(action, args)}
+    terms: dict[str, str] = {}
+    if action == "install":
+        steps = m.plan_install(args["id"], args.get("version"),
+                               from_upstream=bool(args.get("from_upstream")))
+        s["plan"] = [st.as_dict() for st in steps]
+        if args.get("accept_licence"):
+            terms = {st.manifest.id: st.terms_sha256 for st in steps if st.terms_sha256}
+        s["licence_terms"] = [{"id": d["id"], "terms": d["terms"], "terms_sha256": d["terms_sha256"]}
+                              for d in s["plan"] if d["terms_sha256"]] if terms else []
+    return s, terms
+
+
+def tty_prompt(summary: dict[str, Any]) -> bool:
+    """Interactive surface for a service run in a terminal: asks on the controlling TTY.
+
+    Reads from ``/dev/tty`` (``CONIN$`` on Windows), never from stdin, and requires the action
+    word to be typed. Returns False when there is no terminal.
+    """
+    tin, tout = ("CONIN$", "CONOUT$") if os.name == "nt" else ("/dev/tty", "/dev/tty")
+    try:
+        with open(tin, encoding="utf-8") as fin, open(tout, "w", encoding="utf-8") as fout:
+            fout.write(f"\nAeroForge components: confirm {summary['action']} "
+                       f"{json.dumps(summary['arguments'], sort_keys=True)}\n")
+            for st in summary.get("plan", []):
+                fout.write(f"  {st['id']} {st['version']} rev {st['revision']}: {st['artifact']} "
+                           f"({st['size']} B, {st['installed_size']} B installed), {st['licence']}\n")
+            for lt in summary.get("licence_terms", []):
+                fout.write(f"\n--- licence terms of {lt['id']} (accepted by confirming) ---\n"
+                           f"{lt['terms']}\n--- end of terms ---\n")
+            fout.write(f"Type '{summary['action']}' to confirm, anything else to decline: ")
+            fout.flush()
+            return fin.readline().strip() == summary["action"]
+    except OSError:
+        print("no terminal for the confirmation prompt; request declined", file=sys.stderr)
+        return False
+
+
 def agent_tools() -> list[ToolSpec]:
     """Tools an AI agent may call: the read tier only."""
     return [t for t in TOOLS.values() if t.tier == "read"]
@@ -169,11 +286,15 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
 
 
 def build_router(get_manager: Callable[[], Any], require_human: Callable[..., Any],
-                 require_session: Callable[..., Any] | None = None) -> Any:
+                 require_session: Callable[..., Any] | None = None, *,
+                 confirmations: ConfirmationBroker | None = None) -> Any:
     """FastAPI router: ``GET /components…`` (read tier), ``POST /components/…`` (human tier).
 
     ``require_human`` / ``require_session`` are FastAPI dependencies supplied by the service
-    (PR #31's session model). Errors map to HTTP 400 (usage), 403 (blocked / not human),
+    (PR #31's session model). Every human-tier POST must also carry ``confirmation``: a one-time
+    token from ``POST /components/confirm`` ``{action, arguments}``, which shows the request on
+    the host's interactive surface (``confirmations``); without a broker human actions are
+    refused (F-1). Errors map to HTTP 400 (usage), 403 (blocked / not human / not confirmed),
     404 (not found), 409/422 (verification and other failures).
     """
     from fastapi import APIRouter, Depends, HTTPException
@@ -202,11 +323,46 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
     def component_info(cid: str) -> Any:
         return _run("components_info", {"id": cid}, "ai_agent")
 
-    @router.post("/{action}", dependencies=[Depends(require_human)])
-    def human_action(action: str, body: dict[str, Any]) -> Any:
+    def _human_tool(action: str) -> str:
         name = f"components_{action.replace('-', '_')}"
         if name not in TOOLS or TOOLS[name].tier != "human":
             raise HTTPException(404, f"unknown action {action!r}")
-        return _run(name, body, "human")
+        return name
+
+    @router.post("/confirm", dependencies=[Depends(require_human)])
+    def confirm(body: dict[str, Any]) -> Any:
+        if confirmations is None:
+            raise HTTPException(403, "no interactive confirmation surface is configured; use "
+                                "the desktop app or the command line")
+        action, args = body.get("action"), body.get("arguments") or {}
+        if not isinstance(action, str) or not isinstance(args, dict):
+            raise HTTPException(400, "expected {action, arguments}")
+        _human_tool(action)
+        try:
+            summary, terms = _summary(get_manager(), action, args)
+            token = confirmations.request(summary, terms)
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        except ComponentError as e:
+            raise HTTPException({2: 400, 3: 403, 4: 404}.get(e.exit_code, 409),
+                                f"{type(e).__name__}: {e}") from e
+        return {"confirmation": token, "digest": summary["digest"]}
+
+    @router.post("/{action}", dependencies=[Depends(require_human)])
+    def human_action(action: str, body: dict[str, Any]) -> Any:
+        name = _human_tool(action)
+        if confirmations is None:
+            raise HTTPException(403, "no interactive confirmation surface is configured; use "
+                                "the desktop app or the command line")
+        args = dict(body)
+        token = args.pop("confirmation", None)
+        try:
+            shown_terms = confirmations.consume(token, request_digest(action, args))
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        if args.get("accept_licence"):
+            # recorded only for the terms the confirmation prompt displayed (VC-11, F-1)
+            args["accept_licence"] = shown_terms if action == "install" else False
+        return _run(name, args, "human")
 
     return router

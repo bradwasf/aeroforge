@@ -101,8 +101,6 @@ def test_duplicate_key_id_refused() -> None:
         Keyset.parse(raw)
 
 
-@pytest.mark.xfail(strict=True, reason="VC-01: a keyset may list one public key twice under two "
-                   "key ids; one private key then satisfies a 2-of-2 threshold")
 def test_one_private_key_cannot_meet_a_two_key_threshold() -> None:
     k = generate_keypair()
     alias = PublicKey(os.urandom(8), k.public.raw, k.public.comment)  # same key, other id
@@ -227,9 +225,6 @@ def test_transition_cannot_skip_a_version(tmp_path: Path) -> None:
                        {3: (raw3, sign_detached(raw3, [*pub.keys, new]))})
 
 
-@pytest.mark.xfail(strict=True, reason="VC-02: after a key rotation accepted from one source, the "
-                   "stored index of another source (older keyset) makes stored_sources() raise, so "
-                   "available()/install/info fail for every source")
 def test_rotation_in_one_source_does_not_break_other_sources(tmp_path: Path) -> None:
     a = Publisher(tmp_path / "a", source="source-a")
     a.add_solver("solver-a")

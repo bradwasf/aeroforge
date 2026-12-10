@@ -1,9 +1,9 @@
 {
  "artifacts": [
   {
-   "files": 4,
+   "files": 8,
    "format": "tar.xz",
-   "installed_size": 1177930,
+   "installed_size": 1228048,
    "name": "avl-3.52.0-r1-macos-aarch64.tar.xz",
    "platform": {
     "arch": "aarch64",
@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "b648f6f69753630939db3918c5a8a7dffca93e6007e5eea3b1b4434cac8cffdb",
-   "size": 397172,
-   "tree_sha256": "1842674195e2bd23b3f608ae01f72fe081cee06d69f8e3ee71a2f766faa1962b"
+   "sha256": "920c7d43fb41819c58c6fef6f8c70a488e6eeacc732596fa6128e349c5f2624a",
+   "size": 407844,
+   "tree_sha256": "74de41320fb56c30adc46a36f555661645409a99a31b82b4646592f0dc0f352b"
   },
   {
    "files": 9,
    "format": "tar.xz",
-   "installed_size": 1842117,
+   "installed_size": 1868341,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "20979b23209fe337ae082d03806729cda0db49b751688fa73f45e31170ffb95b",
-   "size": 1786712,
-   "tree_sha256": "c55c6b3c3d7d082a7d0d236afda74b330becfbaf044ec5d819b5f25554df7a05"
+   "sha256": "7a42e46b3ce28c998714855a67b3d211c1a0918d1e4e56d4dd58217cf72bb995",
+   "size": 1793312,
+   "tree_sha256": "49642b684ad2fafd962d2e63aab69a13260bb5440f6fd4fd0021941c4be57321"
   },
   {
    "format": "file",
@@ -40,7 +40,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T20:16:13Z",
+ "built_at": "2026-12-10T21:37:26Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -65,10 +65,10 @@
    }
   },
   "facts": {
-   "binary_minos": "11.0",
-   "binary_sha256": "9c89aa595895faeff6affc552b39d7aa20579a18d4c1c2f7f86962602ed49518",
-   "binary_size": 1132880,
-   "build_seconds": 4.4,
+   "binary_minos": "15.0",
+   "binary_sha256": "7adfddbc18625b71805b13a49f350817d5911dd72a3149c7d2b4e5b90bd50250",
+   "binary_size": 1115920,
+   "build_seconds": 6.5,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -86,9 +86,17 @@
    "ldflags_extra": "-static-libgfortran -static-libgcc -static-libquadmath",
    "libquadmath_symbols_present": true,
    "macos_min": "26.0",
+   "policy_problems": [
+    "declared macOS floor 26.0 is above the policy maximum 15.0 (the app's minimum)"
+   ],
+   "release_eligible": false,
    "relocation_scan": {
+    "cpus": [
+     "arm64"
+    ],
     "measured_glibc_min": null,
-    "measured_macos_min": "11.0.0",
+    "measured_macos_min": "15.0",
+    "measured_version_needs": {},
     "native_files": 1,
     "references": [
      "/usr/lib/libSystem.B.dylib"
@@ -100,6 +108,16 @@
     "libquadmath.a": "26.0"
    },
    "smoke_test": "Athena Vortex Lattice  Program      Version  3.52",
+   "static_link_check": {
+    "link_lines": 1,
+    "used": [
+     "EISPACK (netlib routines in the upstream eispack directory)",
+     "Xplot11 plot library (built from the upstream plotlib directory)",
+     "libgcc",
+     "libgfortran",
+     "libquadmath"
+    ]
+   },
    "static_runtime": {
     "libgcc": "GPL-3.0-or-later WITH GCC-exception-3.1",
     "libgfortran": "GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -107,7 +125,7 @@
    }
   },
   "recipe": {
-   "description": "git archive 1b77c63d8869b9d2800ba469fee2b987345519d7 scripts/build_avl.sh patches/plotlib; bash scripts/build_avl.sh",
+   "description": "git archive 5009874f017eaf84ea226fd0a179bc173d24dbc7 scripts/build_avl.sh patches/plotlib; bash scripts/build_avl.sh",
    "files": [
     {
      "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
@@ -121,22 +139,22 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "30ed8c50a70664d30214e3f4a1cfe4aa874deda704e2ff47480f5a6a6e24f99a"
+     "sha256": "d75a0e70aaab5bacce84fa82ad00e2b2987c31f39a7cd593327818b94e5c07f1"
     },
     {
      "path": "scripts/components/_common.py",
      "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
     },
     {
-     "path": "scripts/components/nom64",
-     "sha256": "bbc41801181e4db4bacc91afde5a9c19b05ee25e2e61baa423d43e1415f89eb1"
+     "path": "scripts/components/ccwrap",
+     "sha256": "6c6126e74dbab55aeb9113f899d9d8c12e96843d2c52a21429c3942e31cd8311"
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "550308fbc9e5997f15218804bfea3041a4c2472720b9bc4b1b105609ece3bb36"
+     "sha256": "01227fc7c2ffada7a176fd3637f4c3208b680babad72964a16965c223ab0df72"
     }
    ],
-   "git_commit": "1b77c63d8869b9d2800ba469fee2b987345519d7",
+   "git_commit": "5009874f017eaf84ea226fd0a179bc173d24dbc7",
    "source_ref": "origin/feat/avl-xfoil"
   }
  },

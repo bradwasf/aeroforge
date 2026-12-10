@@ -5,7 +5,10 @@ Checks, with the production code paths: the keyset chain (``keyset-<N>.json`` tr
 in DIR), the index's threshold signature, schema and expiry; then for every artifact its
 presence, size, SHA-256 and threshold signature. Each ``tar.xz`` payload is also unpacked
 (with the client's safe extractor) and scanned by ``binscan``: it must be relocatable and its
-declared macOS/glibc floor must be at least the measured one. ``--keyset`` is the trust root to check
+declared macOS/glibc floor must be at least the measured one and at most the platform policy's
+maximum (``packaging/components/platform-policy.json``: the desktop app's minimum OS), and it
+must carry ``NOTICES.json`` naming every statically linked or bundled library with licence texts
+present in the payload. ``--keyset`` is the trust root to check
 against; unless ``--test`` it must pass the release checks (no throwaway test keys, no
 placeholders). Exit 0 when everything verifies.
 """
@@ -30,9 +33,20 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--keyset", type=Path, required=True)
     ap.add_argument("--test", action="store_true", help="allow a throwaway test trust root")
+    ap.add_argument("--platform-policy", type=Path, default=binscan.POLICY_FILE,
+                    help="maximum declared OS floor per platform (default: %(default)s); "
+                         "a different file requires --test")
     ap.add_argument("dir", type=Path)
     args = ap.parse_args(argv)
     d: Path = args.dir
+    if args.platform_policy.resolve() != binscan.POLICY_FILE.resolve() and not args.test:
+        print("FAIL platform policy: only a --test release may be checked against another policy file")
+        return 1
+    try:
+        policy = binscan.load_policy(args.platform_policy)
+    except (OSError, ValueError) as e:
+        print(f"FAIL platform policy: {e}")
+        return 1
     try:
         trust = read_keyset_file(args.keyset)
         if not args.test:
@@ -70,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
                     if a.role == "payload" and a.format == "tar.xz":
                         with tempfile.TemporaryDirectory() as xd:
                             extract_tar(f, Path(xd), max_bytes=a.installed_size)
-                            scan = binscan.scan(Path(xd), a.platform)
+                            scan = binscan.scan(Path(xd), a.platform, policy=policy, notices=True)
                         if scan.problems:
                             raise ComponentError("; ".join(scan.problems))
                 except (ComponentError, OSError, ValueError) as e:

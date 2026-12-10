@@ -1,0 +1,8 @@
+{
+ "format": "aeroforge-platform-policy/1",
+ "comment": "Highest OS floor a released component payload may declare or need (design §6, D5). Aligned with T21's desktop minimums: macOS 15.0 (desktop/src-tauri/tauri.conf.json minimumSystemVersion on feat/desktop; release builds on the macos-15 runner) and Linux release builds on ubuntu-22.04 (glibc 2.35). Enforced by build_solver.py (unless --allow-floor-above-policy, which marks the build release-ineligible), make_index.py (non-test releases skip such entries) and check_release.py.",
+ "max_floor": {
+  "macos": "15.0",
+  "glibc": "2.35"
+ }
+}

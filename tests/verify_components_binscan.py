@@ -188,8 +188,6 @@ def test_universal_binary_slices_are_merged(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------------------
 # false passes (defects)
 # ---------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="VC-03: FAT_MAGIC_64 universal files are not recognised, so "
-                   "a fat64 dylib (which dyld loads) is never scanned")
 def test_fat64_dylib_with_absolute_reference_is_reported(tmp_path: Path) -> None:
     lib = macho(filetype=6, install_id="@rpath/libbad.dylib",
                 loads=("/opt/homebrew/lib/libgfortran.5.dylib", "/usr/lib/libSystem.B.dylib"))
@@ -198,8 +196,6 @@ def test_fat64_dylib_with_absolute_reference_is_reported(tmp_path: Path) -> None
     assert any("libgfortran" in p for p in probs), probs
 
 
-@pytest.mark.xfail(strict=True, reason="VC-04: CPU type (Mach-O cputype / ELF e_machine) is never "
-                   "compared with the artifact's arch; an x86_64 binary passes as aarch64")
 @pytest.mark.parametrize("fmt", ["macho", "elf"])
 def test_binary_for_another_cpu_is_reported(tmp_path: Path, fmt: str) -> None:
     if fmt == "macho":
@@ -212,8 +208,6 @@ def test_binary_for_another_cpu_is_reported(tmp_path: Path, fmt: str) -> None:
     assert probs, "x86_64 file in an aarch64 payload passed"
 
 
-@pytest.mark.xfail(strict=True, reason="VC-05: the OS-library test is a string prefix; "
-                   "'/usr/lib/../../opt/homebrew/…' passes (dyld loads it: measured)")
 def test_dotdot_path_under_usr_lib_is_reported(tmp_path: Path) -> None:
     data = macho(loads=("/usr/lib/../../opt/homebrew/lib/libgfortran.5.dylib",
                         "/usr/lib/libSystem.B.dylib"))
@@ -221,16 +215,12 @@ def test_dotdot_path_under_usr_lib_is_reported(tmp_path: Path) -> None:
     assert probs
 
 
-@pytest.mark.xfail(strict=True, reason="VC-06: ELF parsing uses section headers only; with e_shnum=0 "
-                   "the loader still uses PT_DYNAMIC, but the scanner sees no NEEDED/RUNPATH")
 def test_elf_without_section_headers_is_still_checked(tmp_path: Path) -> None:
     data = elf_program_headers_only("/opt/build/lib")
     probs = binscan.scan(tree(tmp_path, {"bin/x": data}), LINUX).problems
     assert any("/opt/build/lib" in p for p in probs), probs
 
 
-@pytest.mark.xfail(strict=True, reason="VC-06: PT_INTERP is not checked; an absolute non-standard "
-                   "loader path passes")
 def test_elf_nonstandard_interpreter_is_reported(tmp_path: Path) -> None:
     data = elf_program_headers_only("$ORIGIN/../lib", needed=("libc.so.6",),
                                     interp="/opt/evil/ld-linux-aarch64.so.1")
@@ -238,8 +228,6 @@ def test_elf_nonstandard_interpreter_is_reported(tmp_path: Path) -> None:
     assert any("ld-linux" in p or "interpreter" in p for p in probs), probs
 
 
-@pytest.mark.xfail(strict=True, reason="VC-07: a run path that climbs out of the payload "
-                   "('$ORIGIN/../../..', '@loader_path/../../..') is accepted")
 @pytest.mark.parametrize("fmt", ["macho", "elf"])
 def test_run_path_escaping_the_payload_is_reported(tmp_path: Path, fmt: str) -> None:
     if fmt == "macho":
@@ -275,8 +263,6 @@ _HANG_SCRIPT = textwrap.dedent("""
 """)
 
 
-@pytest.mark.xfail(strict=True, reason="VC-08: a malformed SHT_GNU_verneed (count 0xFFFFFFFF, "
-                   "vn_next 0) makes the scanner loop ~4e9 times (hang); found by fuzzing")
 def test_malformed_verneed_does_not_hang(tmp_path: Path) -> None:
     b = bytearray(elf(glibc=("2.17",)))
     shoff = struct.unpack_from("<Q", b, 40)[0]
@@ -292,8 +278,6 @@ def test_malformed_verneed_does_not_hang(tmp_path: Path) -> None:
         pytest.fail("binscan did not finish within 20 s")
 
 
-@pytest.mark.xfail(strict=True, reason="VC-08: malformed ELF headers raise OverflowError, which "
-                   "read_binary does not convert (crash instead of a reported unreadable file)")
 def test_huge_section_offset_is_a_reported_error_not_a_crash(tmp_path: Path) -> None:
     b = bytearray(elf())
     struct.pack_into("<Q", b, 40, 0xFFFFFFFFFFFFFF00)  # e_shoff

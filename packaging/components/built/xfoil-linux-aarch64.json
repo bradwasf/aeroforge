@@ -1,9 +1,9 @@
 {
  "artifacts": [
   {
-   "files": 4,
+   "files": 8,
    "format": "tar.xz",
-   "installed_size": 1337308,
+   "installed_size": 1403636,
    "name": "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
    "platform": {
     "arch": "aarch64",
@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "8c39faa843b8558bc811616d8f942994d4194fcbecf1c97f5731f7707cbb7f2b",
-   "size": 467004,
-   "tree_sha256": "2e3ba6a23ae1fa4d9bc60b7866f69547a1ed3abaa3a67e7482a80f25742a5a7b"
+   "sha256": "87095a5b526b8eec26bcfe8d6cdc17d9abbb38908eb191bd034c3a40000f3ca4",
+   "size": 478324,
+   "tree_sha256": "1272ccb1176f6f58b9b80c0de86c86ce1196dc0f47b09b7bb59de693bcebda8f"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 4588951,
+   "installed_size": 4616192,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "f7072463b2ff9eef9cc6e0fc5dac281e69edce237ddf979c08406c7ce29e5826",
-   "size": 4507632,
-   "tree_sha256": "d49d15cedb724456064f3fbc74e1df8669d4f6b30104e73fd5ab59569fb39f70"
+   "sha256": "25db0235a6001a6678f98cbb1b40f8290b8c7e6ebd617e5acc8ce01ca814d192",
+   "size": 4514284,
+   "tree_sha256": "97c5dc9caa37224f8e83c8c24c9940c0fc6759f37cf562d9c7298fc6fc5fb68b"
   },
   {
    "format": "file",
@@ -41,7 +41,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T20:16:05Z",
+ "built_at": "2026-12-10T21:37:42Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -69,13 +69,13 @@
   "facts": {
    "binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "binary_size": 1292280,
-   "build_seconds": 4.4,
-   "compiler_wrapper": "scripts/components/nom64: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP)",
+   "build_seconds": 8.0,
+   "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffff9f719000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff9f620000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff9f460000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff9f6d0000)"
+    "linux-vdso.so.1 (0x0000ffffb980c000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffb9720000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffb9560000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffb97d0000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -86,9 +86,18 @@
    "glibc_min": "2.38",
    "ldflags_extra": "-static-libgfortran -static-libgcc",
    "libquadmath_symbols_present": false,
+   "policy_problems": [
+    "declared glibc floor 2.38 is above the policy maximum 2.35 (the app's minimum)",
+    "measured glibc floor 2.38 is above the policy maximum 2.35 (the app's minimum)"
+   ],
+   "release_eligible": false,
    "relocation_scan": {
+    "cpus": [
+     "aarch64"
+    ],
     "measured_glibc_min": "2.38",
     "measured_macos_min": null,
+    "measured_version_needs": {},
     "native_files": 1,
     "references": [
      "libc.so.6",
@@ -96,13 +105,21 @@
     ]
    },
    "smoke_test": "XFOIL Version 6.99",
+   "static_link_check": {
+    "link_lines": 1,
+    "used": [
+     "Xplot11 plot library (built from the upstream plotlib directory)",
+     "libgcc",
+     "libgfortran"
+    ]
+   },
    "static_runtime": {
     "libgcc": "GPL-3.0-or-later WITH GCC-exception-3.1",
     "libgfortran": "GPL-3.0-or-later WITH GCC-exception-3.1"
    }
   },
   "recipe": {
-   "description": "git archive 1b77c63d8869b9d2800ba469fee2b987345519d7 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
+   "description": "git archive 5009874f017eaf84ea226fd0a179bc173d24dbc7 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
    "files": [
     {
      "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
@@ -115,28 +132,28 @@
      "sha256": "728950de7f813d8f166f569012408b5634195d3ec8f02cf780e122ffc9c22957"
     },
     {
-     "git_blob": "bb952520551aeef444bb63b369e0ec08e90a5cf6",
+     "git_blob": "a47709db75411b5c7890eac3a53bfd068b7abf07",
      "path": "scripts/build_xfoil.sh",
-     "sha256": "1eb8daa5c5d35ff8afdc521f00f4aaaccb2e049f51395b53e92ad7e161bb3fc7"
+     "sha256": "c4dbc14173b2f2186026a298f311740e8c2478e8f2b04674199643ff6a9ce149"
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "30ed8c50a70664d30214e3f4a1cfe4aa874deda704e2ff47480f5a6a6e24f99a"
+     "sha256": "d75a0e70aaab5bacce84fa82ad00e2b2987c31f39a7cd593327818b94e5c07f1"
     },
     {
      "path": "scripts/components/_common.py",
      "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
     },
     {
-     "path": "scripts/components/nom64",
-     "sha256": "bbc41801181e4db4bacc91afde5a9c19b05ee25e2e61baa423d43e1415f89eb1"
+     "path": "scripts/components/ccwrap",
+     "sha256": "6c6126e74dbab55aeb9113f899d9d8c12e96843d2c52a21429c3942e31cd8311"
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "550308fbc9e5997f15218804bfea3041a4c2472720b9bc4b1b105609ece3bb36"
+     "sha256": "01227fc7c2ffada7a176fd3637f4c3208b680babad72964a16965c223ab0df72"
     }
    ],
-   "git_commit": "1b77c63d8869b9d2800ba469fee2b987345519d7",
+   "git_commit": "5009874f017eaf84ea226fd0a179bc173d24dbc7",
    "source_ref": "origin/feat/avl-xfoil"
   }
  },

@@ -1,7 +1,8 @@
 # Component manager (`aeroforge.components`)
 
 Status: **implemented** (T23, branch `feat/component-manager`). Tests and end-to-end evidence are
-in `validation/reports/components.md`. Not yet independently verified. Module status is set by the
+in `validation/reports/components.md`. Independently verified once (`validation/reports/components-verification.md`,
+VC-01..VC-16); the fixes are in the same validation report, pending re-verification. Module status is set by the
 orchestrator in `VALIDATION.md`. The design and its decisions (D-036 to D-040) are in
 `docs/design/component-manager.md`.
 
@@ -55,8 +56,8 @@ manager has no source configured, `update` says so and exits 0, and components a
 
 | Component | Platforms built | Download (B) | Licence verdict |
 |---|---|---|---|
-| xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38) | 393 112 / 467 004 | pass |
-| avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38) | 397 172 / 470 632 | pass |
+| xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); local test builds, above the platform policy | 403 384 / 478 324 | pass |
+| avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); local test builds, above the platform policy | 407 844 / 482 288 | pass |
 | neuralfoil 0.3.3 r1 | macos-aarch64 cp313 | 97 771 520 | needs-review (casadi, matplotlib) — not installable |
 | aeroforge-benchmarks 0.1.0 r1 | any | 33 316 | pass |
 
@@ -64,9 +65,22 @@ SU2 and JSBSim are not available yet. SU2 (serial, OpenMP and MPI variants, with
 dependency component) and Construct2D are planned from the T22-05 builds (design §3.1, §11.1).
 UIUC airfoil coordinates are never bundled.
 
-Every native payload must be relocatable and declare an OS floor at least as high as the
-measured one; `scripts/components/binscan.py` enforces this in the build and again in
-`check_release.py` (design §6).
+Every native payload must be relocatable, built for its declared CPU, loaded by the system
+loader, and declare an OS floor at least as high as the measured one and no higher than the
+platform policy (`packaging/components/platform-policy.json`: macOS 15.0, glibc 2.35, the
+desktop app's minimums). It carries `NOTICES.json` listing every statically linked or bundled
+library with its licence texts, and static libraries must be declared in the definition (the
+build fails on an undeclared one). `scripts/components/binscan.py` enforces all of this in the
+build and again in `check_release.py` (design §6). The current XFOIL/AVL builds exceed the
+policy (Homebrew's GCC runtime targets macOS 26.0; `gcc:14` needs glibc 2.38), so they are
+local test payloads only until release toolchains exist.
+
+Installing a component installs its dependency closure; every member is licence-, platform-
+and space-checked before anything is downloaded, and licence terms are accepted per component,
+only after they were displayed. Through the service, human actions also need a one-time
+confirmation from an interactive surface (desktop dialog or terminal prompt). This guards
+against the assistant and MCP tiers; it is not a boundary against other programs running as
+the same OS user (design §8.4).
 
 ## Limits
 

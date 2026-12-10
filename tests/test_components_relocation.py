@@ -161,7 +161,7 @@ def test_elf_absolute_runpath_and_unbundled_libraries_are_rejected(tmp_path: Pat
 
 def test_wrong_format_for_platform(tmp_path: Path) -> None:
     t = tree(tmp_path, {"bin/x": elf()})
-    assert "ELF file in a macOS payload" in binscan.scan(t, MAC).problems
+    assert "ELF file in a macos payload" in binscan.scan(t, MAC).problems
     assert "native files in a platform-independent payload" in binscan.scan(t, "any").problems
 
 
@@ -169,8 +169,10 @@ def test_non_native_and_truncated_files(tmp_path: Path) -> None:
     t = tree(tmp_path, {"README": b"text", "data.bin": b"\x00" * 64})
     assert binscan.scan(t, MAC).binaries == []
     tree(tmp_path, {"bin/broken": macho()[:40]})
-    with pytest.raises(ValueError, match="unreadable native file"):
-        binscan.scan(t, MAC)
+    with pytest.raises(ValueError, match="bin/broken"):
+        binscan.read_binary(t / "bin" / "broken", "bin/broken")
+    # scan reports it as a problem (never a silent pass, never a crash)
+    assert any(p.startswith("unreadable native file: bin/broken") for p in binscan.scan(t, MAC).problems)
 
 
 # ---- variants --------------------------------------------------------------------------------

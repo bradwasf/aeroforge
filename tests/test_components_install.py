@@ -5,6 +5,7 @@ All keys and the TLS CA are throwaway and generated at run time (tests/component
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -19,6 +20,7 @@ from aeroforge.components.errors import (
     NotFoundError,
     PlatformError,
     SignatureError,
+    UsageError,
     VerificationError,
 )
 from aeroforge.components.manager import RuntimeInfo
@@ -186,11 +188,22 @@ def test_licence_acceptance_required_and_recorded(pub: Publisher, ca: ThrowawayC
     with HttpsServer(pub.out, ca) as srv:
         m = pub.manager(tmp_path / "store", srv, ca)
         m.refresh()
-        with pytest.raises(LicenceBlockedError, match="You must cite the authors"):
+        with pytest.raises(LicenceBlockedError, match="You must cite the authors") as e:
             m.install("fakesolver")
-        rec = m.install("fakesolver", accept_licence=True)
+        sha = e.value.acceptances[0]["terms_sha256"]  # type: ignore[attr-defined]
+        # True without a display callback records nothing (VC-11): terms must be shown
+        with pytest.raises(UsageError, match="display callback"):
+            m.install("fakesolver", accept_licence=True)
+        with pytest.raises(LicenceBlockedError):  # a hash of other terms is not an acceptance
+            m.install("fakesolver", accept_licence={"fakesolver": "0" * 64})
+        assert m.installed() == []
+        shown: list[tuple[str, str]] = []
+        rec = m.install("fakesolver", accept_licence=True, display=lambda lb, tx: shown.append((lb, tx)))
+        assert shown == [("fakesolver 1.2.0 (rev 1)", "You must cite the authors.")]
     acc = Path(rec["licence_acceptance"])
     assert acc.is_file() and acc.is_relative_to(tmp_path / "store")
+    doc = json.loads(acc.read_text())
+    assert doc["terms_sha256"] == sha and doc["displayed"] == "displayed-by-manager"
 
 
 def test_upstream_only_needs_explicit_request_and_upstream_hash(pub: Publisher, ca: ThrowawayCA,
@@ -215,8 +228,9 @@ def test_upstream_only_needs_explicit_request_and_upstream_hash(pub: Publisher, 
             m = pub.manager(tmp_path / "store", srv, ca)
             m.refresh()
             with pytest.raises(LicenceBlockedError, match="from-upstream"):
-                m.install("updata", accept_licence=True)
-            rec = m.install("updata", accept_licence=True, from_upstream=True)
+                m.install("updata", accept_licence=True, display=lambda *_: None)
+            sha = m.plan_install("updata", from_upstream=True)[0].terms_sha256
+            rec = m.install("updata", accept_licence={"updata": sha}, from_upstream=True)
             assert rec["origin"] == "upstream"
             assert any(r["path"] == "/coords.dat" for r in up.requests)
             # upstream file changed: the pinned upstream hash refuses it
@@ -226,7 +240,7 @@ def test_upstream_only_needs_explicit_request_and_upstream_hash(pub: Publisher, 
             for p in (tmp_path / "store" / "artifacts").glob("coords.dat*"):
                 p.unlink()
             with pytest.raises(VerificationError, match="SHA-256 mismatch"):
-                m.install("updata", accept_licence=True, from_upstream=True)
+                m.install("updata", accept_licence={"updata": sha}, from_upstream=True)
 
 
 def test_platform_mismatch_gives_guidance(pub: Publisher, ca: ThrowawayCA, tmp_path: Path) -> None:

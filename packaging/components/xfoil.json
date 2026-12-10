@@ -61,6 +61,57 @@
     "upstream_member": "Xfoil/plotlib/GPL-library",
     "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
    }
+  },
+  "static_libraries": [
+   {
+    "name": "Xplot11 plot library (built from the upstream plotlib directory)",
+    "archive": "libPlt\\w*\\.a$",
+    "licence": "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)",
+    "licence_files": [
+     "COPYING.LIB"
+    ]
+   },
+   {
+    "name": "libgfortran",
+    "flag": "-static-libgfortran",
+    "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "licence_files": [
+     "licences/gcc/COPYING3",
+     "licences/gcc/COPYING.RUNTIME"
+    ]
+   },
+   {
+    "name": "libgcc",
+    "flag": "-static-libgcc",
+    "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "licence_files": [
+     "licences/gcc/COPYING3",
+     "licences/gcc/COPYING.RUNTIME"
+    ]
+   },
+   {
+    "name": "libquadmath",
+    "flag": "-static-libquadmath",
+    "when": "if-available",
+    "licence": "LGPL-2.1-or-later",
+    "licence_files": [
+     "licences/gcc/libquadmath-COPYING.LIB"
+    ]
+   }
+  ],
+  "gcc_licence_texts": {
+   "licences/gcc/COPYING3": {
+    "member": "COPYING3",
+    "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+   },
+   "licences/gcc/COPYING.RUNTIME": {
+    "member": "COPYING.RUNTIME",
+    "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+   },
+   "licences/gcc/libquadmath-COPYING.LIB": {
+    "member": "libquadmath/COPYING.LIB",
+    "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b"
+   }
   }
  },
  "guidance": {

@@ -86,6 +86,15 @@ with OpenMP and with MPI (T22-05). The manager never picks the smallest one for 
   (119–128 MB installed, T22-05) is `openmpi`, and `su2-mpi` declares
   `dependencies: [{id: "openmpi", versions: ">=5.0.0,<6.0.0"}]`. `install su2-mpi` installs it
   first; `export-bundle` includes it (`--with-dependencies` is the default).
+- **The whole closure is checked before anything is fetched (VC-09/VC-10).**
+  `plan_install(id)` resolves the dependency closure (dependencies first) and runs every policy
+  check (revocation, licence verdict, redistribution, expiry, platform and OS floor, Python
+  runtime, disk space for the total) on the dependant and every dependency that is not
+  installed yet. Only then does `install` download anything. A refused dependency refuses the
+  dependant with a message naming both ("su2-mpi … cannot be installed: its dependency openmpi
+  … is refused: …"). `import-bundle` applies the same rule offline: a component is installed only
+  if every dependency is installed already or installable from the same bundle, and
+  `import-bundle --id X` installs X's closure.
 - Variants install **side by side**: different ids, different store objects. An index may not
   give one `(family, name)` to two ids (enforced by the client).
 - Small runtime libraries used by one component only (`libgomp`, `libstdc++` for `su2-omp`) are
@@ -299,9 +308,28 @@ Archives are untrusted until verified, and verified archives are still extracted
   shared runtimes (Open MPI, `libgomp`, `libstdc++`) copies them into `lib/`, rewrites the
   references with `install_name_tool -change/-id/-add_rpath @loader_path/../lib` (macOS, then
   `codesign --force --sign -`) or links with `-Wl,-rpath,'$ORIGIN/../lib'` (Linux), and
-  includes their licences. The scanner is pure Python (it parses load commands and ELF
-  dynamic/version sections), so a Linux payload is checked on a macOS host too, and nothing
-  from the payload runs.
+  includes their licences. The scanner is pure Python, so a Linux payload is checked on a macOS
+  host too, and nothing from the payload runs. Since the verification round (VC-03..VC-08):
+  - **paths are compared lexically after normalisation**: a reference containing `..` or `.`
+    segments, `//`, or one that leaves the payload (`@loader_path/../../..`,
+    `$ORIGIN/../../x`) is refused; `/usr/lib/../../opt/x` is *not* an OS library;
+  - **every architecture slice is read**: thin Mach-O, `FAT_MAGIC` and `FAT_MAGIC_64`
+    universal files; the CPU type (Mach-O `cputype`, ELF `e_machine`, PE `Machine`) must match
+    the artifact's declared platform;
+  - **ELF is read from program headers** (`PT_LOAD`, `PT_DYNAMIC`, `PT_INTERP`; dynamic string
+    table and `DT_VERNEED`/`DT_VERDEF` through their virtual addresses), with the section
+    headers as a fallback only, so a stripped binary without section headers is still scanned.
+    `PT_INTERP` must be the platform's system loader (`/lib/ld-linux-aarch64.so.1`,
+    `/lib64/ld-linux-x86-64.so.2`, or the `/lib64`, `/usr/lib` forms of those);
+  - **Windows PE** files get a minimal import scan (import and delay-import tables): each DLL
+    must be a Windows system DLL or a file next to the importing binary, and no import may name
+    an absolute path. Anything not recognised as native is ignored; a file that looks native but
+    cannot be parsed is a problem ("unreadable native file"), never a pass;
+  - **the parser is bounded**: every offset, count and loop is checked against the file size
+    and a fixed limit, and the only exception it raises is `ValueError`. A seeded fuzz of 4 000
+    mutated Mach-O/ELF/PE files (and 40 000 more) gives 0 crashes and 0 hangs; on 358 ELF
+    files of the `gcc:14` image the parsed `NEEDED`, run paths, `SONAME`, interpreter and
+    version needs/definitions agree with `readelf` *(evidence E8)*.
 - **OS floors are measured, declared and enforced.** The scanner measures the highest
   `LC_BUILD_VERSION` minimum over all Mach-O files and the highest `GLIBC_x.y` version needed by
   any ELF file; the artifact's declared `macos_min` / `libc_min` must be at least that (release
@@ -309,6 +337,29 @@ Archives are untrusted until verified, and verified archives are still extracted
   text (`PlatformError`, CLI exit 3; *evidence E6*). Recipes set
   `MACOSX_DEPLOYMENT_TARGET` to the app's minimum; a static runtime archive with a newer
   deployment target raises the floor, and `build_solver.py` measures that too (§11 notes).
+- **The floor has a policy maximum (D5).** `packaging/components/platform-policy.json` holds the
+  highest floor a released payload may declare per platform: macOS **15.0** (T21's
+  `tauri.conf.json` `minimumSystemVersion`) and glibc **2.35** (Ubuntu 22.04, T21's oldest Linux
+  build runner). A payload whose declared or measured floor is above it is refused by
+  `build_solver.py` (unless `--allow-floor-above-policy`, which records
+  `release_eligible: false`; `make_index.py` then leaves it out of every non-test index) and by
+  `check_release.py`. A component cannot silently require a newer OS than the app.
+- **C++ runtime versions are measured (D7).** Besides `GLIBC_*`, the scanner records every
+  `GLIBCXX_*`, `CXXABI_*` and `GCC_*` version a binary needs (`version_needs` in provenance).
+  When the needed file is bundled in the payload (`lib/libstdc++.so.6`), the bundled file must
+  define each needed version (from its `DT_VERDEF`); otherwise the build fails. A component that
+  links `libstdc++` from the OS instead is held to the OS floor like glibc.
+- **Statically linked code is declared and noticed (D8).** Static linking leaves no reliable
+  trace in a binary, so it is declared: the definition lists `build.static_libraries` (each with
+  a link `flag` such as `-static-libgfortran` or an `archive` pattern such as
+  `libPlt\w*\.a$`, its licence and the licence files shipped with it). Every compiler call
+  goes through `scripts/components/ccwrap`, which logs it; `build_solver.py` reads the link
+  lines and **fails if any static flag (`-static*`, `-Bstatic`) or `.a` archive on them is
+  undeclared**. The payload carries `NOTICES.json` (`aeroforge-notices/1`): the component's
+  licence and files, every statically linked library used with its licence and files, and every
+  bundled shared library. The release check refuses a payload with native files and no
+  `NOTICES.json`, a bundled library missing from it, or a listed licence file that is not in the
+  payload. *(The check found AVL's `libeispack.a`, which the first declaration missed.)*
 - **Python components** are verbatim PyPI wheel sets (the upstream SHA-256 of each wheel is
   recorded). They are installed into their own `site-packages` directory per component with
   `installer` (pypa; MIT), which never runs package code. They are activated into the **single
@@ -344,6 +395,13 @@ Archives are untrusted until verified, and verified archives are still extracted
   for display) and refused again at install time.
 - `requires_acceptance`: the terms are shown, and install needs an explicit human acceptance
   (`--accept-licence`). The acceptance record keeps the terms' SHA-256 and the time, locally only.
+  **Acceptance is per component and only for terms actually displayed (VC-11).** The API takes
+  `accept_licence=True` only together with a `display` callback, which the manager calls with
+  each component's terms before recording that component's acceptance (`"displayed":
+  "displayed-by-manager"`), or a mapping `{id: terms_sha256}` from a caller that displayed the
+  terms itself (`"caller-displayed"`); a hash that does not match the current terms is refused.
+  The CLI's `--accept-licence` prints each component's terms (dependencies first) before
+  recording it. Accepting the dependant's terms never accepts a dependency's.
 - **Upstream-only** (`redistribution = upstream-only`): for data whose terms do not allow
   AeroForge to redistribute it. The artifact URL is the upstream URL. The download is
   user-initiated (`install --from-upstream`), HTTPS-only, and verified against the upstream
@@ -368,8 +426,8 @@ Archives are untrusted until verified, and verified archives are still extracted
   - It records the upstream wheel's PyPI SHA-256, the list of removed files with their hashes,
     and the filtered wheel's SHA-256.
   - A filtered wheel is labelled `modified: true` in provenance.
-- **Policy state as found on main (2026-12-10)**: the `casadi` 3.8.2 and `matplotlib` 3.11.2
-  overrides are `needs-review`. D-016 holds the casadi evidence. D-021 accepts matplotlib, and
+- **Policy state as found on main (2026-12-10; D-042 as amended keeps it)**: the `casadi` 3.8.2
+  and `matplotlib` 3.11.2 overrides are `needs-review`, and NeuralFoil stays blocked. D-016 holds the casadi evidence. D-021 accepts matplotlib, and
   the policy change for it is on `feat/service`. Under strict semantics, a wheel set that contains
   either one is **blocked** until its override is resolved in `licenses/policy.toml`. The
   manager does not change those overrides. It reports the block and its reasons, and the
@@ -446,9 +504,28 @@ detection and the expected version. `register-external ID PATH` then:
     `register_external`, `gc`.
 - `agent_tools()` returns only the read tier. This follows D-019's human/agent split
   (`feat/model-graph`): agents may list and inspect, and installing or removing needs the human.
-- `build_router(require_human)` returns a FastAPI router. The read routes use the service's
-  normal authentication; the human routes require the `require_human` dependency, which PR #31's
-  session model provides when wired.
+- `build_router(require_human, *, confirmations=broker)` returns a FastAPI router. The read
+  routes use the service's normal authentication; the human routes require the `require_human`
+  dependency, which PR #31's session model provides when wired, **and a one-time confirmation**:
+  1. the client posts the action and its arguments to `POST /components/confirm`;
+  2. the service builds a summary (for `install`: the resolved plan and every licence text that
+     would be accepted) and asks the `ConfirmationBroker`'s prompt, which runs on an interactive
+     surface the HTTP client does not control: the desktop UI's dialog, or `tty_prompt`, which
+     reads the controlling terminal (`/dev/tty`, `CONIN$` on Windows) and requires the action
+     word to be typed;
+  3. if the human confirms, the broker returns a token bound to the SHA-256 of the exact request
+     (`request_digest(action, args)`), valid once and for 300 s;
+  4. the human route consumes the token against the digest of the request it receives. A
+     missing, reused, expired or mismatched token is 403, and so is any human route when no
+     broker is configured. `accept_licence` is replaced by the mapping of the terms that the
+     prompt displayed, so licence acceptance through the service is also display-bound.
+- **Threat model (F-1), stated plainly.** Processes running as the same OS user are *inside*
+  the trust boundary: they can read the session token, write the store, or drive the desktop UI.
+  "Human-only" is enforced against the **assistant and MCP tiers** (agent tools never include
+  human actions, and an agent's HTTP call cannot answer the confirmation prompt, because the
+  prompt is not on the HTTP channel). The confirmation step raises the bar for confused-deputy
+  and prompt-injection paths, but it is **not** a security boundary against code running as the
+  same user; nothing in this design claims that.
 - Before PR #31 merges, the module is tested on its own and in a throwaway local merge with
   `origin/feat/service`. That merge is never pushed.
 
@@ -509,14 +586,14 @@ on users' machines.
 
 | Script | Produces |
 |---|---|
-| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE]` | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source) |
+| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE] [--macos-min 15.0] [--allow-floor-above-policy]` | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt, `NOTICES.json`, `licences/gcc/`), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source). Fails on an undeclared static library or an OS floor above the platform policy; `--allow-floor-above-policy` keeps such a payload for local tests only (`release_eligible: false`) |
 | `build_wheelset.py --component neuralfoil [--allow-blocked] [--test-policy-ref REF --test-accept NAMES]` | `wheelset.tar` from `uv.lock`, licence verdict per wheel, excluded data removed |
 | `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
-| `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test]` | release directory: unsigned `index.json` plus the artifacts it names |
+| `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test]` | release directory: unsigned `index.json` plus the artifacts it names; fragments with `release_eligible: false` are left out unless `--test` |
 | `sign_test.py DIR` | signs with a throwaway key held in memory, for local end-to-end tests only; refuses directories outside `.tools/` and the temp dir |
-| `check_release.py --keyset FILE DIR [--test]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan`; without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes) |
-| `binscan.py TREE [--platform JSON]` | relocation and OS-floor check of a payload tree (§6); used by `build_solver.py` and `check_release.py` |
-| `nom64` | compiler wrapper for `--docker` builds: drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes (aarch64 gcc rejects it) |
+| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check; without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes) and only the committed policy file may be used |
+| `binscan.py TREE [--platform JSON]` | relocation, CPU, interpreter, OS-floor, policy and notices check of a payload tree (§6); used by `build_solver.py` and `check_release.py` |
+| `ccwrap TOOL ARGS…` | compiler wrapper for every solver build: logs each call to `$AEROFORGE_ARGLOG` (one write per line) for the static-link check, and with `AEROFORGE_DROP_M64=1` (Docker builds) drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes |
 
 How the builds work:
 - **Solvers**: the recipe is extracted with `git archive` into a fresh directory; the upstream
@@ -556,13 +633,13 @@ Built and measured on this branch on 2026-12-10 (§12 E3–E6). Sizes in bytes.
 
 | Component | Kind | Artifact | Download | Installed | Licence (verdict) |
 |---|---|---|---|---|---|
-| `xfoil` 6.99.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0) | 393 112 | 1 141 253 | GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
-| | | linux-aarch64 (glibc ≥ 2.38) | 467 004 | 1 337 308 | |
-| | | source (any) | 4 507 632 | — | |
+| `xfoil` 6.99.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0; above policy, local test only) | 403 384 | 1 207 212 | GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
+| | | linux-aarch64 (glibc ≥ 2.38; above policy, local test only) | 478 324 | 1 403 636 | |
+| | | source (any) | 4 514 284 | — | |
 | | | toolchain source: gcc-16.2.0 (macOS) / gcc-14.4.0 (Linux) | 107 200 820 / 91 586 872 | — | |
-| `avl` 3.52.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0) | 397 172 | 1 177 930 | GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
-| | | linux-aarch64 (glibc ≥ 2.38) | 470 632 | 1 341 113 | |
-| | | source (any) | 1 786 712 | — | |
+| `avl` 3.52.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0; above policy, local test only) | 407 844 | 1 228 048 | GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
+| | | linux-aarch64 (glibc ≥ 2.38; above policy, local test only) | 482 288 | 1 408 016 | |
+| | | source (any) | 1 793 312 | — | |
 | | | toolchain source: shared with `xfoil` | (same files) | — | |
 | `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels | 97 771 520 | 286 988 650 | worst of 18 per-wheel verdicts: **needs-review** (casadi 3.8.2, matplotlib 3.11.2); not installable under the policy as committed |
 | `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound data licence pending-owner) |
@@ -576,8 +653,12 @@ Notes:
 - Windows and macOS x86_64 artifacts are not built on this host. Users there get the guided
   path (§8.3; `guidance` in the XFOIL and AVL definitions) until a release build produces them.
 - The macOS floor 26.0 comes from Homebrew's GCC runtime archives, not from XFOIL/AVL (the
-  binaries themselves target 11.0); a release toolchain built for an older deployment target
-  lowers it (§13). The glibc floor 2.38 comes from the `gcc:14` image's glibc 2.41 headers.
+  binaries themselves now target 15.0, the app's minimum); a release toolchain built for an older
+  deployment target lowers it (§13). The glibc floor 2.38 comes from the `gcc:14` image's glibc
+  2.41 headers. Both are above the platform policy (macOS 15.0, glibc 2.35, §6), so these
+  payloads are built with `--allow-floor-above-policy`, recorded `release_eligible: false`, and
+  appear only in `--test` indexes; `check_release.py` with the committed policy refuses all
+  four (§12 E9). They are the local end-to-end payloads, not release candidates.
 
 ### 11.1 Pending components from T22-05 (sizes reported by T22, not measured here)
 
@@ -590,7 +671,7 @@ definitions in `packaging/components/` and the manifest format; that branch is n
 | `su2-serial` | `su2/serial` | 14–17 MB | 48–55 MB | set `MACOSX_DEPLOYMENT_TARGET` (the builds require macOS 27.2 now); relocation scan |
 | `su2-omp` | `su2/omp` | — | 56–57 MB | bundle `libgomp`, `libstdc++` under `lib/` with their licences (GPL-3.0 WITH GCC-exception-3.1); rewrite to `@loader_path`/`$ORIGIN` |
 | `su2-mpi` | `su2/mpi`, depends on `openmpi` | — | 49–57 MB | load `libmpi` through `@rpath` from the `openmpi` component (or bundle it) |
-| `openmpi` 5.0.11 | dependency component | — | 119–128 MB | relocatable prefix (`OPAL_PREFIX` set by the adapter at run time); BSD-3-Clause-Open-MPI licence check |
+| `openmpi` 5.0.11 | dependency component | — | 119–128 MB | relocatable prefix (below); BSD-3-Clause-Open-MPI licence check |
 | `construct2d` | — | ≈ 0.6 MB | — | relocation scan; GPL: corresponding source |
 
 Corresponding source: each T22 build writes `.tools/dist/<name>-<version>[-variant]-source.tar`
@@ -598,6 +679,39 @@ Corresponding source: each T22 build writes `.tools/dist/<name>-<version>[-varia
 and the GCC tarball becomes its toolchain source when a GCC runtime is linked or bundled (§7), so
 `fetch-source` and bundle export work for them as for XFOIL and AVL. Never sacrifice fidelity or
 parallel capability for size: all three SU2 variants are offered.
+
+**Open MPI relocation (design; not built on this branch).** Open MPI hard-codes directory paths
+from `configure` into its executables and libraries ("Open MPI hard-codes some directory paths in
+its executables based on installation paths specified by the `configure` script",
+docs.open-mpi.org v5.0.x, *Installation location* §4.12.3). The documented relocation
+mechanism is the `OPAL_PREFIX` environment variable (same page, §4.12.3.1: "Set the
+`OPAL_PREFIX` environment variable before launching Open MPI"), which works only when every
+installation directory is relative to the configure prefix. The plan:
+- **Compile-time prefix**: `configure --prefix=/aeroforge-build/openmpi-5.0.11` (a path that
+  exists only in the build container and never on a user machine, so a missed relocation fails
+  loudly instead of finding a stray system install), with *no* absolute `--libdir`,
+  `--datadir` etc. (they default to `${prefix}/…`), and `--disable-wrapper-rpath
+  --disable-wrapper-runpath` (wrappers are not shipped anyway). The prefix is recorded in
+  provenance (`facts.compile_prefix`).
+- **Run paths**: libtool links Open MPI's own libraries and programs with
+  `RUNPATH [<prefix>/lib]` (documented example: `readelf -d` shows `RUNPATH [/opt/openmpi/lib]`
+  for `libmpi.so`). The recipe replaces those with `$ORIGIN/../lib` (Linux) and turns install
+  names into `@rpath/…` plus `@loader_path/../lib` (macOS, then `codesign --force --sign -`);
+  `binscan` refuses any absolute or escaping run path that remains, so this is enforced, not
+  hoped for. `su2-mpi` finds `libmpi` through its own run path pointing into the `openmpi`
+  object (resolved by the adapter, below), never through `DYLD_*`/`LD_LIBRARY_PATH` set
+  globally.
+- **Run time**: the SU2 adapter resolves the `openmpi` component through the store API and starts
+  `mpirun` by absolute path with `OPAL_PREFIX=<openmpi object dir>` in **the child's
+  environment only** (nothing global, §6). The Open MPI 5 docs pages read do not mention
+  separate `PRTE_PREFIX`/`PMIX_PREFIX` variables for the bundled PRRTE and PMIx; whether they
+  need them is **checked, not assumed**: the component's acceptance test runs
+  `mpirun -n 2 <hello>` and `su2-mpi` on a two-rank case from a store in a fresh directory, in a
+  container where `/aeroforge-build` does not exist, on both platforms. If PRRTE needs its own
+  prefix variable, the adapter sets it the same way and the test pins it.
+- **Not shipped**: `mpicc`/`mpifort` wrappers, their `*-wrapper-data.txt`, headers and
+  `pkgconfig/` (end users run SU2; they do not compile MPI programs), which also removes the
+  wrapper data files that embed the prefix.
 
 ## 12. Evidence log
 - **E1, python-tuf**: `uv run --isolated --with tuf==7.0.1 --with cryptography python -I exp.py`.
@@ -623,9 +737,15 @@ parallel capability for size: all three SU2 variants are offered.
   component tree (`CL=0.8086` for NACA 2412, α = 5°, Re = 10⁶).
 - **E5, end to end**: `validation/scripts/components_e2e.py` over HTTPS with a throwaway CA and
   key (`validation/reports/components-e2e.json` macOS; the Linux run in `python:3.13-slim`).
-  Install, `verify` with smoke tests, real runs (XFOIL NACA 2412 α = 4° Re = 10⁶: CL = 0.7606 on
-  both platforms; AVL rectangular wing AR 10 α = 4°: CLtot = 0.33720 on both), export, offline
-  import with sockets refused, removal without residue.
+  Install, `verify` with smoke tests, real runs (XFOIL NACA 2412 α = 4° Re = 10⁶: converged
+  CL = 0.7146 after 6 Newton iterations, final rms 1.56e-6, on both platforms; AVL rectangular
+  wing AR 10 α = 4°: CLtot = 0.33720 on both), export, offline import with sockets refused,
+  removal without residue. *Correction (VC-14)*: an earlier version of this entry gave
+  CL = 0.7606, which is XFOIL's first Newton iteration; `components_e2e.py` took the first
+  `CL =` line. It now takes the line after the last iteration and requires convergence
+  (no "Convergence failed", final rms < 1e-4). The AVL and NeuralFoil figures were checked for
+  the same mistake: AVL prints `CLtot` once per executed case (one case), and NeuralFoil is a
+  single network evaluation, so neither was affected.
 - **E6, platform gating**: in `python:3.13-slim-bookworm` (glibc 2.36) `install xfoil` is refused
   with `PlatformError` (exit 3) before any artifact request.
 - **E7, relocation scan**: `binscan.py` on the first macOS XFOIL/AVL payloads reported three
@@ -634,6 +754,24 @@ parallel capability for size: all three SU2 variants are offered.
   `build_solver.py` now deletes absolute rpaths, re-signs ad hoc and gates on the scan; the
   rebuilt payloads scan clean (macOS: measured minimum 11.0 ≤ declared 26.0; Linux: measured
   glibc 2.38 = declared), and the e2e runs (E5) were repeated on them with the same results.
+- **E8, parser robustness and agreement**: seeded fuzzing of `binscan.read_binary` (mutations
+  and truncations of synthetic Mach-O thin/FAT/FAT64, ELF with and without section headers, and
+  PE files; `tests/test_components_binscan_formats.py`): 4 000 cases (seed 20261210) → 1 969
+  parsed, 40 not native, 1 991 refused with `ValueError`, **0 crashes, 0 hangs** (0.3 s);
+  2 × 20 000 more (seeds 7, 11) → 0 crashes, 0 hangs. The verifier's campaign had found 7
+  crashes and 3 hangs in 4 000. `validation/scripts/binscan_readelf_compare.py` in `gcc:14`
+  (no network): 358 ELF files (`/usr/bin`, libc, libm, libstdc++, libgfortran, `cc1`, `f951`)
+  → NEEDED, RUNPATH/RPATH, SONAME, PT_INTERP, version needs and definitions identical to
+  `readelf -d -l -V -W` (0 disagreements; 354 files with NEEDED and version needs, 353 with an
+  interpreter).
+- **E9, policy, notices and static-link checks on the real builds**: all four rebuilt payloads
+  carry `NOTICES.json` and `licences/gcc/`; the link-line check recorded the declared static
+  libraries actually used (macOS: Xplot11, libgfortran, libgcc, libquadmath; Linux: no
+  libquadmath; AVL also EISPACK) and **failed the first AVL build** on the undeclared
+  `../eispack/libeispack.a`. `check_release.py` with the committed policy refuses the four
+  payloads ("declared macOS floor 26.0 is above the policy maximum 15.0", "measured glibc floor
+  2.38 is above the policy maximum 2.35"); with a local test policy (`--test`) the release
+  verifies.
 - Further measurements are in `validation/reports/components.md`.
 
 ## 13. Open items
@@ -648,15 +786,23 @@ parallel capability for size: all three SU2 variants are offered.
   sets 26.0) and an older-glibc Linux image with an upstream GCC, to widen the platforms; Windows
   (MSYS2 UCRT64) and macOS x86_64 / Linux x86_64 builds.
 - **Recipe portability** (for `feat/avl-xfoil`): Xplot11's `config.make.gfortranDP` passes
-  `-m64`, which aarch64 Linux gcc rejects; `nom64` works around it here.
+  `-m64`, which aarch64 Linux gcc rejects; `ccwrap` (`AEROFORGE_DROP_M64=1`) works around it here.
+- **Release-eligible solver payloads**: none yet. They need the release toolchains above
+  (macOS runtime archives at deployment target ≤ 15.0; a glibc ≤ 2.35 build image), after
+  which the same build passes the policy without `--allow-floor-above-policy`.
 - **Licence decisions for the owner**: casadi 3.8.2 and matplotlib 3.11.2 overrides (NeuralFoil
   stays blocked until both are `pass`/`accepted` *for redistribution*; the feat/service
   acceptance covers an optional dependency that AeroForge does not bundle); the outbound licence
   of AeroForge's data compilations (benchmarks); the kept `isa_table.csv`; the LGPL-2.1-or-later
   election for Xplot11; EISPACK's missing licence statement (AVL).
 - **SU2, Open MPI, Construct2D** (§11.1): definitions and recipes with deployment target,
-  relocation and bundled runtimes; the `openmpi` component's run-time prefix handling in the
-  SU2 adapter; licence overrides; then the same build → `check_release` → e2e path.
+  relocation and bundled runtimes; the `openmpi` relocation design of §11.1 (compile prefix,
+  run-path rewrite, `OPAL_PREFIX` in the child environment) and its relocated-tree `mpirun`
+  acceptance test, including whether PRRTE/PMIx need their own prefix variables; licence
+  overrides; then the same build → `check_release` → e2e path.
+- **Windows payloads**: the PE import scan (§6) is minimal (imports and delay imports, system
+  DLL list, no absolute paths); manifests/SxS assemblies and API-set forwarding are not
+  modelled. It refuses what it cannot classify; Windows builds are not produced yet.
 - **Adapter wiring**: when `feat/avl-xfoil` merges, `solvers.execution.find_executable` consults
   `aeroforge.components.find_executable` first (one call). Once the store holds the tool, the
   `.tools/bin` and PATH fallbacks become developer-only.

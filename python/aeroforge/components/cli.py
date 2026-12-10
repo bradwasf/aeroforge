@@ -88,6 +88,9 @@ def cmd_list(args: argparse.Namespace) -> int:
                   f"[{a['validation_status']}]" + ("" if a["host_artifact_size"] else
                                                    "  (no artifact for this platform: guided)")
                   for a in avail] or ["  (no verified index: refresh a source or import a bundle)"]
+        if m.stale_sources:
+            obj["stale_sources"] = dict(m.stale_sources)
+            lines += [f"ignored source {k}: {v}" for k, v in sorted(m.stale_sources.items())]
     _out(args, obj, "\n".join(lines))
     return 0
 
@@ -117,18 +120,26 @@ def cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _show_terms(label: str, terms: str) -> None:
+    """Display a component's licence terms before its acceptance is recorded (VC-11)."""
+    print(f"\n--- licence terms of {label} (accepted with --accept-licence) ---\n{terms}\n"
+          "--- end of terms ---", file=sys.stderr)
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     m = _mgr(args)
     if args.bundle:
         from aeroforge.components.bundle import import_bundle
 
         cid, _ = _split(args.id)
-        rep = import_bundle(m, args.bundle, ids=[cid], accept_licence=args.accept_licence)
+        rep = import_bundle(m, args.bundle, ids=[cid], accept_licence=args.accept_licence,
+                            display=_show_terms)
         _out(args, rep, f"installed: {', '.join(rep['installed']) or 'nothing'}"
              + "".join(f"\nskipped {s['component']}: {s['reason']}" for s in rep["skipped"]))
         return 0 if rep["installed"] or any("already" in s["reason"] for s in rep["skipped"]) else 1
     cid, ver = _split(args.id)
-    rec = m.install(cid, ver, accept_licence=args.accept_licence, from_upstream=args.from_upstream)
+    rec = m.install(cid, ver, accept_licence=args.accept_licence, from_upstream=args.from_upstream,
+                    display=_show_terms)
     _out(args, rec, f"installed {rec['id']} {rec['version']} rev {rec['revision']} "
          f"({rec['origin']}) -> {m.store.root / 'objects' / rec['object'] if rec['object'] else ''}")
     return 0
@@ -141,7 +152,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         _out(args, res, ("update check: " + (res["reason"] or "done")) + "".join(
             f"\n  {u['id']}: {u['installed']} -> {u['available']}" for u in res["updates"]))
         return 0
-    done = m.update(args.id, accept_licence=args.accept_licence)
+    done = m.update(args.id, accept_licence=args.accept_licence, display=_show_terms)
     _out(args, done, "\n".join(f"updated {u['id']}: {u['installed']} -> {u['available']}"
                                for u in done) or "everything is up to date")
     return 0
@@ -176,7 +187,8 @@ def cmd_import(args: argparse.Namespace) -> int:
     from aeroforge.components.bundle import import_bundle
 
     rep = import_bundle(_mgr(args), args.bundle, install=not args.no_install,
-                        allow_expired=args.allow_expired, accept_licence=args.accept_licence)
+                        allow_expired=args.allow_expired, accept_licence=args.accept_licence,
+                        display=_show_terms)
     _out(args, rep, f"index {rep['index']['source']} v{rep['index']['version']}; "
          f"cached {len(rep['cached'])} artifacts; installed: {', '.join(rep['installed']) or 'nothing'}"
          + "".join(f"\nskipped {s['component']}: {s['reason']}" for s in rep["skipped"]))

@@ -99,6 +99,12 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if not f.get("test_policy") and args.test and (args.built / f"{p.stem}-testpolicy.json").exists():
             continue  # the test-policy build replaces it in a test index
+        if f.get("provenance", {}).get("facts", {}).get("release_eligible") is False:
+            why = "; ".join(f["provenance"]["facts"].get("policy_problems", [])) or "not release-eligible"
+            if not args.test:
+                print(f"skip {p.name}: {why} (built with --allow-floor-above-policy)")
+                continue
+            print(f"note {p.name}: {why} (kept in a --test index only)")
         groups.setdefault(f["component"], []).append(f)
     only = set(args.only.split(",")) if args.only else None
     manifests = []

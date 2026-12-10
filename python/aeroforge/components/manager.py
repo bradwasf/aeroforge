@@ -16,7 +16,7 @@ import ssl
 import subprocess
 import sys
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -106,6 +106,35 @@ class IndexSource:
         return hashlib.sha256(self.index.raw_bytes).hexdigest()
 
 
+Acceptance = bool | Mapping[str, str]
+"""Licence acceptance for an install (VC-11).
+
+``{component id: sha256 of the terms text}``: the caller displayed exactly those terms and the
+human accepted them (a UI passes the hashes it obtained from :meth:`ComponentManager.plan_install`).
+``True`` is allowed only together with a ``display`` callback, which the manager calls with each
+component's terms before recording that component's acceptance (the CLI prints them).
+"""
+
+
+@dataclass
+class PlanStep:
+    """One component of an install plan, checked but not yet downloaded (VC-09)."""
+
+    src: IndexSource
+    manifest: Manifest
+    artifact: Artifact
+    terms_sha256: str | None = None  # set when acceptance is required and not yet recorded
+
+    def as_dict(self) -> dict[str, Any]:
+        m = self.manifest
+        return {"id": m.id, "version": str(m.version), "revision": m.revision,
+                "artifact": self.artifact.name, "size": self.artifact.size,
+                "installed_size": self.artifact.installed_size,
+                "licence": m.licence["expression"],
+                "terms": m.licence.get("terms") if self.terms_sha256 else None,
+                "terms_sha256": self.terms_sha256}
+
+
 @dataclass
 class VerifyResult:
     id: str
@@ -146,6 +175,7 @@ class ComponentManager:
         self.store = Store(root)
         self._trust_arg = trust_root
         self.ssl_context = ssl_context
+        self.stale_sources: dict[str, str] = {}  # source id -> why it is ignored (VC-02)
         self.host = host or host_platform()
         self._runtime = runtime
         self._now = now or (lambda: datetime.now(UTC))
@@ -198,6 +228,7 @@ class ComponentManager:
         *,
         allow_expired: bool = False,
         check_rollback: bool = True,
+        stored: bool = False,
     ) -> tuple[Index, Keyset, list[Keyset]]:
         """Verify an index: keyset chain, threshold signature, schema, expiry and rollback.
 
@@ -214,11 +245,24 @@ class ComponentManager:
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as e:
             raise ManifestError("index is not a valid index document") from e
         trusted = self.trusted_keyset()
-        chain = walk_transitions(trusted, ks_version, transitions)
-        signing_ks = chain[-1] if chain else trusted
-        if signing_ks.version != ks_version:
-            raise TrustError(f"index names keyset v{ks_version}, trusted is v{signing_ks.version}")
-        verify_threshold(raw, sig, signing_ks, "index.json")
+        if stored and ks_version < trusted.version:
+            # An index accepted earlier from another source, signed before a rotation that
+            # was accepted later (VC-02). It stays usable only if its signatures still meet
+            # the *current* keyset's threshold (keys retired by the rotation no longer count).
+            try:
+                verify_threshold(raw, sig, trusted, "index.json")
+            except SignatureError as e:
+                raise TrustError(
+                    f"stored index is signed by keyset v{ks_version}, which keyset "
+                    f"v{trusted.version} has replaced; refresh this source ({e})") from e
+            chain: list[Keyset] = []
+            signing_ks = trusted
+        else:
+            chain = walk_transitions(trusted, ks_version, transitions)
+            signing_ks = chain[-1] if chain else trusted
+            if signing_ks.version != ks_version:
+                raise TrustError(f"index names keyset v{ks_version}, trusted is v{signing_ks.version}")
+            verify_threshold(raw, sig, signing_ks, "index.json")
         index = Index.parse(raw)
         now = self._now()
         if index.expires <= now and not allow_expired:
@@ -280,6 +324,7 @@ class ComponentManager:
         Expiry is evaluated by the caller (installing needs a fresh index; listing does not).
         """
         out = []
+        self.stale_sources = {}
         idir = self.store.p("index")
         if not idir.is_dir():
             return out
@@ -289,8 +334,15 @@ class ComponentManager:
                 continue
             raw, sig = f.read_bytes(), (d / "index.json.minisig").read_bytes()
             origin = read_json(d / "origin.json") if (d / "origin.json").exists() else {}
-            index, ks, _ = self.verify_index(raw, sig, self._stored_transitions(d.name),
-                                             allow_expired=True, check_rollback=True)
+            try:
+                index, ks, _ = self.verify_index(raw, sig, self._stored_transitions(d.name),
+                                                 allow_expired=True, check_rollback=True,
+                                                 stored=True)
+            except TrustError as e:
+                # One source's stale trust state must not hide every other source (VC-02);
+                # it is reported and ignored until refreshed.
+                self.stale_sources[d.name] = str(e)
+                continue
             out.append(IndexSource(
                 index, ks,
                 base_url=origin.get("url") if origin.get("kind") == "remote" else None,
@@ -519,22 +571,58 @@ class ComponentManager:
                     raise ConflictError(f"installed {r['id']} {r['version']} conflicts with "
                                         f"{m.label}: {c['reason']}")
 
-    def _acceptance(self, m: Manifest, accept: bool) -> str | None:
+    def pending_terms(self, m: Manifest) -> str | None:
+        """SHA-256 of ``m``'s terms if they need accepting and have not been accepted yet."""
         if not m.licence["requires_acceptance"]:
             return None
-        terms = m.licence["terms"]
-        tsha = hashlib.sha256(terms.encode("utf-8")).hexdigest()
+        tsha = hashlib.sha256(m.licence["terms"].encode("utf-8")).hexdigest()
         f = self.store.acceptance_path(m.id, m.ref)
         if f.exists() and read_json(f).get("terms_sha256") == tsha:
-            return str(f)
-        if not accept:
-            raise LicenceBlockedError(
-                f"{m.label} requires accepting its licence terms before installation:\n\n"
-                f"{terms}\n\nRe-run with --accept-licence (a human decision; recorded locally).")
+            return None
+        return tsha
+
+    @staticmethod
+    def _accepts(m: Manifest, tsha: str, accept: Acceptance, display: Callable[[str, str], None] | None) -> bool:
+        if isinstance(accept, Mapping):
+            return accept.get(m.id) == tsha
+        if accept is True:
+            if display is None:
+                raise UsageError(
+                    "accept_licence=True records an acceptance only for terms shown through a "
+                    "display callback; pass {id: terms_sha256} for terms you displayed")
+            return True
+        return False
+
+    @staticmethod
+    def _terms_error(ms: list[tuple[Manifest, str]]) -> LicenceBlockedError:
+        body = "\n\n".join(f"--- {m.label} (terms sha256 {sha}) ---\n{m.licence['terms']}"
+                            for m, sha in ms)
+        e = LicenceBlockedError(
+            "each of these components requires accepting its own licence terms before "
+            f"installation:\n\n{body}\n\nRe-run with --accept-licence to have them displayed "
+            "and accepted (a human decision; recorded locally per component).")
+        e.acceptances = [{"id": m.id, "label": m.label, "terms": m.licence["terms"],  # type: ignore[attr-defined]
+                          "terms_sha256": sha} for m, sha in ms]
+        return e
+
+    def _acceptance(self, m: Manifest, accept: Acceptance,
+                    display: Callable[[str, str], None] | None = None) -> str | None:
+        """Record ``m``'s acceptance (store lock held) only for terms that were displayed."""
+        f = self.store.acceptance_path(m.id, m.ref)
+        tsha = self.pending_terms(m)
+        if tsha is None:
+            return str(f) if m.licence["requires_acceptance"] else None
+        if not self._accepts(m, tsha, accept, display):
+            raise self._terms_error([(m, tsha)])
+        how = "caller-displayed"
+        if not isinstance(accept, Mapping):
+            assert display is not None
+            display(m.label, m.licence["terms"])
+            how = "displayed-by-manager"
         atomic_write_json(f, {"id": m.id, "version": str(m.version), "revision": m.revision,
-                              "terms_sha256": tsha, "accepted": utcnow(),
+                              "terms_sha256": tsha, "accepted": utcnow(), "displayed": how,
                               "expression": m.licence["expression"]})
-        self.store.log("licence-accepted", id=m.id, ref=m.ref, terms_sha256=tsha)
+        self.store.log("licence-accepted", id=m.id, ref=m.ref, terms_sha256=tsha, displayed=how)
         return str(f)
 
     def preflight(self, m: Manifest, src: IndexSource, *, from_upstream: bool) -> Artifact:
@@ -568,44 +656,92 @@ class ComponentManager:
                                  f"{free} free in {self.store.root}")
         return art
 
-    def install(self, cid: str, version: str | None = None, *, accept_licence: bool = False,
-                from_upstream: bool = False, with_dependencies: bool = True,
-                _stack: tuple[str, ...] = ()) -> dict[str, Any]:
-        """Install a component (and its dependencies); returns the install record.
+    def plan_install(self, cid: str, version: str | None = None, *, from_upstream: bool = False,
+                     with_dependencies: bool = True) -> list[PlanStep]:
+        """Resolve the whole dependency closure and check every member (VC-09).
 
-        Idempotent: an installed identical version is returned unchanged.
+        Revocation, licence verdict, redistribution, index expiry, platform, Python runtime,
+        conflicts and disk space are checked for the component *and every dependency* before
+        anything is downloaded or installed. Returns the components still to install,
+        dependencies first; already-installed ones are omitted.
         """
+        steps: list[PlanStep] = []
+        chosen: dict[str, Manifest] = {}
+
+        def visit(cid: str, version: str | None, stack: tuple[str, ...]) -> None:
+            src, m = self.find_manifest(cid, version)
+            if cid in chosen:
+                if chosen[cid].key != m.key:
+                    raise ConflictError(f"the dependency closure needs two versions of {cid}: "
+                                        f"{chosen[cid].ref} and {m.ref}")
+                return
+            chosen[cid] = m
+            installed = self.store.record_path(m.id, m.ref).exists()
+            art = None if installed else self.preflight(m, src, from_upstream=from_upstream)
+            if with_dependencies:
+                for dep in m.dependencies:
+                    if dep["id"] in (*stack, cid):
+                        raise ConflictError(f"dependency cycle: {' -> '.join((*stack, cid, dep['id']))}")
+                    if any(matches(r["version"], dep["versions"]) for r in self.installed(dep["id"])):
+                        continue
+                    if dep["id"] in chosen and matches(chosen[dep["id"]].version, dep["versions"]):
+                        continue
+                    dcands = [(s, d) for s, d in self._candidates(dep["id"])
+                              if matches(d.version, dep["versions"])]
+                    if not dcands:
+                        raise NotFoundError(f"{m.label} needs {dep['id']} {dep['versions']}, "
+                                            "which no verified index provides")
+                    try:
+                        visit(dep["id"], dcands[0][1].ref, (*stack, cid))
+                    except ComponentError as e:
+                        raise type(e)(f"{m.label} cannot be installed: its dependency "
+                                      f"{dep['id']} is refused: {e}") from e
+            if art is not None:
+                steps.append(PlanStep(src, m, art, self.pending_terms(m)))
+
         self.store.ensure()
-        src, m = self.find_manifest(cid, version)
-        if with_dependencies:
-            for dep in m.dependencies:
-                if dep["id"] in _stack:
-                    raise ConflictError(f"dependency cycle: {' -> '.join((*_stack, cid, dep['id']))}")
-                if any(matches(r["version"], dep["versions"]) for r in self.installed(dep["id"])):
+        visit(cid, version, ())
+        need = sum(s.artifact.size + s.artifact.installed_size for s in steps) + _DISK_MARGIN
+        free = shutil.disk_usage(self.store.root).free
+        if steps and free < need:
+            raise ComponentError(f"not enough disk space for {cid} and its dependencies: need "
+                                 f"{need} bytes, {free} free in {self.store.root}")
+        return steps
+
+    def install(self, cid: str, version: str | None = None, *, accept_licence: Acceptance = False,
+                from_upstream: bool = False, with_dependencies: bool = True,
+                display: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+        """Install a component and its dependencies; returns the component's install record.
+
+        The whole closure is planned and checked first (:meth:`plan_install`), including that
+        every licence needing acceptance is accepted (:data:`Acceptance`), so a refusal of any
+        member downloads and installs nothing. Idempotent: an installed identical version is
+        returned unchanged.
+        """
+        steps = self.plan_install(cid, version, from_upstream=from_upstream,
+                                  with_dependencies=with_dependencies)
+        missing = [(s.manifest, s.terms_sha256) for s in steps
+                   if s.terms_sha256 and not self._accepts(s.manifest, s.terms_sha256,
+                                                           accept_licence, display)]
+        if missing:
+            raise self._terms_error(missing)  # type: ignore[arg-type]
+        for s in steps:
+            with self.store.locked():
+                if self.store.record_path(s.manifest.id, s.manifest.ref).exists():
                     continue
-                dcands = [(s, d) for s, d in self._candidates(dep["id"])
-                          if matches(d.version, dep["versions"])]
-                if not dcands:
-                    raise NotFoundError(f"{m.label} needs {dep['id']} {dep['versions']}, "
-                                        "which no verified index provides")
-                self.install(dep["id"], dcands[0][1].ref, accept_licence=accept_licence,
-                             from_upstream=from_upstream, _stack=(*_stack, cid))
-        with self.store.locked():
-            existing = self.store.record_path(m.id, m.ref)
-            if existing.exists():
-                return read_json(existing)
-            art = self.preflight(m, src, from_upstream=from_upstream)
-            acceptance = self._acceptance(m, accept_licence)
-            record = self._install_locked(src, m, art, acceptance)
-            if is_copyleft(m.licence["expression"]):
-                # GPL-family components arrive with their corresponding source (design §7):
-                # it is verified and kept in the artifact cache (and exported with bundles).
-                # Toolchain runtime sources (GCC, ~100 MB) are published and exported but
-                # fetched on export, not cached on every install.
-                for s_art in m.sources():
-                    if not s_art.toolchain and s_art.platform_tag in ("any", art.platform_tag):
-                        self._artifact_file(src, m, s_art)
-            return record
+                art = self.preflight(s.manifest, s.src, from_upstream=from_upstream)
+                acceptance = self._acceptance(s.manifest, accept_licence, display)
+                self._install_locked(s.src, s.manifest, art, acceptance)
+                if is_copyleft(s.manifest.licence["expression"]):
+                    # GPL-family components arrive with their corresponding source (design §7):
+                    # it is verified and kept in the artifact cache (and exported with bundles).
+                    # Toolchain runtime sources (GCC, ~100 MB) are published and exported but
+                    # fetched on export, not cached on every install.
+                    for s_art in s.manifest.sources():
+                        if not s_art.toolchain and s_art.platform_tag in ("any", art.platform_tag):
+                            self._artifact_file(s.src, s.manifest, s_art)
+        _, m = self.find_manifest(cid, version)
+        return read_json(self.store.record_path(m.id, m.ref))
 
     def _artifact_file(self, src: IndexSource, m: Manifest, art: Artifact) -> Path:
         """Return a verified local copy of ``art`` in the artifact cache (lock held)."""
@@ -758,7 +894,7 @@ class ComponentManager:
         if not p.is_file() or (p.is_symlink() and not p.resolve().is_file()):
             raise NotFoundError(f"{p} is not a file")
         p = p.resolve()
-        detected = run_detect(p, det, workdir_parent=self.store.p("txn"))
+        detected = run_detect(p, det, store=self.store)
         exp = det.get("expected_version")
         if exp and detected != exp:
             raise VerificationError(f"{p} reports version {detected!r}; {m.label} expects {exp!r}")
@@ -820,7 +956,7 @@ class ComponentManager:
                         res.status = "modified"
                         res.details.append(f"{p} changed since registration")
                     elif smoke and m.raw.get("detect"):
-                        v = run_detect(p, m.raw["detect"], workdir_parent=self.store.p("txn"))
+                        v = run_detect(p, m.raw["detect"], store=self.store)
                         res.details.append(f"detected version {v}")
                     results.append(res)
                     continue
@@ -840,7 +976,7 @@ class ComponentManager:
                     res.details.append("install record does not match the signed tree digest")
                 if res.status == "ok" and smoke and m.raw.get("detect"):
                     exe = odir / m.entry_points["executables"][m.raw["detect"]["executable"]]
-                    v = run_detect(exe, m.raw["detect"], workdir_parent=self.store.p("txn"))
+                    v = run_detect(exe, m.raw["detect"], store=self.store)
                     res.details.append(f"detected version {v}")
             except ComponentError as e:
                 res.status = "failed"
@@ -864,20 +1000,22 @@ class ComponentManager:
         return refs
 
     def remove(self, cid: str, version: str | None = None, *, force: bool = False) -> list[str]:
-        recs = self.installed(cid)
-        if not recs:
-            raise NotFoundError(f"{cid} is not installed")
-        if version:
-            ver, _, rev = version.partition("+")
-            recs = [r for r in recs if r["version"] == ver and (not rev or str(r["revision"]) == rev)]
-            if not recs:
-                raise NotFoundError(f"{cid} {version} is not installed")
-        elif len(recs) > 1:
-            raise UsageError(f"several versions of {cid} are installed: "
-                             + ", ".join(f"{r['version']}+{r['revision']}" for r in recs)
-                             + "; name one (ID@VERSION)")
         removed = []
         with self.store.locked():
+            # The records are read under the lock (VC-16): another process may have removed
+            # the component between the caller's decision and this point.
+            recs = self.installed(cid)
+            if not recs:
+                raise NotFoundError(f"{cid} is not installed")
+            if version:
+                ver, _, rev = version.partition("+")
+                recs = [r for r in recs if r["version"] == ver and (not rev or str(r["revision"]) == rev)]
+                if not recs:
+                    raise NotFoundError(f"{cid} {version} is not installed")
+            elif len(recs) > 1:
+                raise UsageError(f"several versions of {cid} are installed: "
+                                 + ", ".join(f"{r['version']}+{r['revision']}" for r in recs)
+                                 + "; name one (ID@VERSION)")
             refs = self.project_refs()
             for r in recs:
                 ref = f"{r['version']}+{r['revision']}"
@@ -902,8 +1040,9 @@ class ComponentManager:
         self.store.finish(txn)
         self.store.log("removed", id=r["id"], ref=ref)
 
-    def update(self, cid: str | None = None, *, accept_licence: bool = False,
-               refresh: bool = True) -> list[dict[str, str]]:
+    def update(self, cid: str | None = None, *, accept_licence: Acceptance = False,
+               refresh: bool = True,
+               display: Callable[[str, str], None] | None = None) -> list[dict[str, str]]:
         """Install the newest available version of installed components (side by side)."""
         if refresh and self.sources_config()["sources"]:
             self.check_updates()
@@ -911,7 +1050,7 @@ class ComponentManager:
         for u in self.updatable():
             if cid and u["id"] != cid:
                 continue
-            self.install(u["id"], u["available"], accept_licence=accept_licence)
+            self.install(u["id"], u["available"], accept_licence=accept_licence, display=display)
             done.append(u)
         return done
 
@@ -954,18 +1093,17 @@ class ComponentManager:
         return plan
 
 
-def run_detect(exe: Path, det: dict[str, Any], *, workdir_parent: Path) -> str:
+def run_detect(exe: Path, det: dict[str, Any], *, store: Any) -> str:
     """Run a detection smoke test: ``exe`` with ``det['args']``/``stdin`` in a fresh work dir.
 
     The executable is run by absolute path (never through PATH), with a minimal environment,
     and must print a match of ``det['version_regex']`` within ``timeout_s`` (default 20 s).
+    The work dir is a live scratch transaction of the store (VC-12): crash recovery in another
+    process skips it while this process holds it, and removes it if this process died.
     """
-    import tempfile
-
-    workdir_parent.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "TMP", "TEMP", "LANG", "HOME")}
     env["DISPLAY"] = ""
-    with tempfile.TemporaryDirectory(prefix="detect-", dir=workdir_parent) as td:
+    with store.scratch("detect") as td:
         try:
             proc = subprocess.run(
                 [str(exe), *[str(a) for a in det.get("args", [])]],

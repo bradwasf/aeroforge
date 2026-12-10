@@ -1,9 +1,0 @@
-#!/bin/sh
-# nom64 COMPILER ARGS...: run COMPILER without -m64. Xplot11's config.make.gfortranDP passes the
-# x86-only flag -m64, which aarch64 Linux gcc/gfortran reject. Used by build_solver.py --docker.
-tool=$1; shift
-for a do
-  shift
-  [ "$a" = -m64 ] || set -- "$@" "$a"
-done
-exec "$tool" "$@"

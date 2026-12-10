@@ -19,6 +19,7 @@ import json
 import os
 import re
 import tarfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -157,10 +158,89 @@ def _order(manifests: list[Manifest]) -> list[Manifest]:
     return out
 
 
+def _install_from_bundle(manager: Any, src: Any, index: Any, present: set[str],
+                         ids: list[str] | None, accept: Any,
+                         display: Callable[[str, str], None] | None,
+                         report: dict[str, Any]) -> None:
+    """Decide every candidate (store lock held), then install the accepted ones in order."""
+    cands = [m for m in index.components if any(a.name in present for a in m.payloads())]
+    if ids:  # only the requested components and their (transitive) dependencies
+        relevant: set[str] = set()
+        todo = list(ids)
+        while todo:
+            cid = todo.pop()
+            if cid not in relevant:
+                relevant.add(cid)
+                todo += [d["id"] for c in cands if c.id == cid for d in c.dependencies]
+        cands = [m for m in cands if m.id in relevant]
+    ok: dict[str, tuple[Manifest, Any]] = {}      # id -> (manifest, artifact) to install
+    done: set[str] = set()                         # already installed
+    refused: dict[str, str] = {}
+
+    def dep_ok(dep: dict[str, str]) -> str | None:
+        if any(matches(r["version"], dep["versions"]) for r in manager.installed(dep["id"])):
+            return None
+        if dep["id"] in ok and matches(ok[dep["id"]][0].version, dep["versions"]):
+            return None
+        if dep["id"] in refused:
+            return f"its dependency {dep['id']} is refused ({refused[dep['id']]})"
+        return f"its dependency {dep['id']} {dep['versions']} is neither installed nor in the bundle"
+
+    for m in _order(cands):
+        label = m.label
+        if manager.store.record_path(m.id, m.ref).exists():
+            done.add(m.id)
+            report["skipped"].append({"component": label, "reason": "already installed"})
+            continue
+        try:
+            art = manager.select_artifact(m, raise_error=False)
+            if art is None or art.name not in present:
+                raise ComponentError(f"no artifact for {manager.host.tag} in bundle")
+            art = manager.preflight(m, src, from_upstream=False)
+            tsha = manager.pending_terms(m)
+            if tsha and not manager._accepts(m, tsha, accept, display):
+                raise manager._terms_error([(m, tsha)])
+            for dep in m.dependencies:
+                why = dep_ok(dep)
+                if why:
+                    raise ComponentError(why)
+        except ComponentError as e:
+            refused[m.id] = str(e).splitlines()[0]
+            report["skipped"].append({"component": label, "reason": str(e)})
+            continue
+        ok[m.id] = (m, art)
+
+    wanted = set(ok)
+    if ids:
+        wanted = set()
+        todo = [i for i in ids if i in ok]
+        while todo:
+            cid = todo.pop()
+            if cid in wanted:
+                continue
+            wanted.add(cid)
+            todo += [d["id"] for d in ok[cid][0].dependencies if d["id"] in ok]
+        for i in ids:
+            if i not in ok and i not in done and i not in refused:
+                report["skipped"].append({"component": i, "reason": "not in the bundle"})
+    for m in _order([ok[i][0] for i in wanted]):
+        acceptance = manager._acceptance(m, accept, display)
+        manager._install_locked(src, m, ok[m.id][1], acceptance, origin="bundle")
+        report["installed"].append(m.label)
+
+
 def import_bundle(manager: Any, path: Path | str, *, install: bool = True,
                   ids: list[str] | None = None, allow_expired: bool = False,
-                  accept_licence: bool = False) -> dict[str, Any]:
-    """Verify a bundle, cache its artifacts and (by default) install what it contains."""
+                  accept_licence: Any = False,
+                  display: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+    """Verify a bundle, cache its artifacts and (by default) install what it contains.
+
+    Installation is decided for every candidate first (VC-10): a component is installed only if
+    it passes every check *and* each dependency is already installed or is itself accepted from
+    this bundle; the dependants of a refused component are refused too. With ``ids`` only those
+    components and the dependencies they need are installed. ``accept_licence`` and ``display``
+    work as for :meth:`ComponentManager.install`.
+    """
     from aeroforge.components.manager import IndexSource
 
     path = Path(path)
@@ -203,27 +283,8 @@ def import_bundle(manager: Any, path: Path | str, *, install: bool = True,
                         manager._artifact_file(src, m, a)
                         report["cached"].append(a.name)
             if install:
-                cands = [m for m in index.components
-                         if (not ids or m.id in ids)
-                         and any(a.name in present for a in m.payloads())]
-                for m in _order(cands):
-                    label = m.label
-                    if manager.store.record_path(m.id, m.ref).exists():
-                        report["skipped"].append({"component": label, "reason": "already installed"})
-                        continue
-                    art = manager.select_artifact(m, raise_error=False)
-                    if art is None or art.name not in present:
-                        report["skipped"].append({"component": label,
-                                                  "reason": f"no artifact for {manager.host.tag} in bundle"})
-                        continue
-                    try:
-                        art = manager.preflight(m, src, from_upstream=False)
-                        acceptance = manager._acceptance(m, accept_licence)
-                    except ComponentError as e:
-                        report["skipped"].append({"component": label, "reason": str(e)})
-                        continue
-                    manager._install_locked(src, m, art, acceptance, origin="bundle")
-                    report["installed"].append(label)
+                _install_from_bundle(manager, src, index, present, ids, accept_licence, display,
+                                     report)
         finally:
             manager.store.finish(txn)
     manager.store.log("bundle-imported", bundle=str(path), installed=report["installed"])
