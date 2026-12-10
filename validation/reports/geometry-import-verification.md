@@ -78,4 +78,127 @@ verifier error, with the cause stated, or recorded as a defect with a strict xfa
 
 ## 2. Results
 
-(Filled in after the runs.)
+Verifier branch `verify/geometry-import`. The verifier's tests are in `tests/verify_geometry_import_{avl,vsp3,cpacs,xflr5,reference,safety}.py`, with helpers `tests/_verify_gi_avl.py` and `tests/_verify_gi_fuzz.py`. Fixtures are in `tests/data/geometry_import_verify/`. Every fixture was written by the verifier. No third-party aircraft files are used, and the fixtures were grepped for the OS user name.
+
+Gate: `bash scripts/check.sh` on 60c45f7 passed. It ran cargo fmt, clippy and test, uv sync, ruff, then pytest (1230 passed, 1 skipped, 34 xfailed, 236 s; 27 of the xfails are this verification's), then cargo deny, the licence audit, notices and pip-audit, and ended "All checks passed."
+
+Verifier totals: 155 passed, 1 skipped (TiGL re-run, needs `AEROFORGE_TIGL_PYTHON`), 27 strict xfails. Each xfail is a defect reproducer.
+
+| Module | Passed | Strict xfail | Oracle |
+|---|---|---|---|
+| AVL | 8 | 4 | AVL 3.52 (`ST`, α 3°, β 2°, every control) |
+| OpenVSP | 7 | 2 | OpenVSP 3.51.2 `vspscript` (surface points; re-reads the export) |
+| CPACS | 8 (+1 skip) | 2 | TiGL 3.5.0 (Apache-2.0, scratch micromamba environment, osx-64 under Rosetta) |
+| XFLR5 | 11 | 5 | the verifier's own port of XFLR5 v6 `Wing::createSurfaces`/`Surface::setTwist`/plane placement, read from the published source (nothing copied) |
+| Tier 2 | 54 | 4 | independent Gauss-rule integrator, closed forms, OCP B-rep |
+| Safety | 67 | 10 | subprocess probes (time, peak RSS); 3600-mutant fuzz campaign |
+
+### 2.1 Pass/fail per expectation
+
+| ID | Result | Evidence |
+|---|---|---|
+| A1, A2 | pass | SCALE before TRANSLATE, ANGLE adds, Ydupl image at 2·Ydupl − y, exact to 1e-12 |
+| A3 | pass with defects | chord fraction, η and SgnDup are correct. **GI-V3**: the coupling for Ydupl ≠ 0 is lost silently |
+| A4 | pass with defects | Canonical model ≡ AVL semantics: my own writer agrees within 2 printed units. One exception against the original file at rel 1e-4: CLd[aileron], an AVL-internal YDUPLICATE effect. The round trip with hints is identical (0 mismatches). **GI-V1** and **GI-V2** are export defects |
+| A5 | pass | `.mass` FAC/ADD, columns, "Lunit = 1.0 in" = 0.0254 m, rel 1e-14 |
+| A6 | pass with defect | BODY, DESIGN, CLAF, NOWAKE/NOALBE/NOLOAD, x/c range and COMPONENT are all reported. **GI-V5**: surface-level CDCL is not reported |
+| A7 | pass | missing units and Lunit conflicts are refused |
+| V1 | pass with O-1 | Fin s0/s1 and MainWing s0 exact to 1e-8. The MainWing s0 TE is off by 2.5e-8 m: **O-1**, pre-existing, in the geometry module |
+| V2, V3 | pass with defect | MainWing s1–s3 and Tail s1 are within their bounds, which are 1.0–2.0× the measured value. **GI-V4**: the Tail s0 bound is exceeded |
+| V4 | pass | sub-surface u → η exact (1e-16) |
+| V5 | pass | ft/in/mm exact. The `LenUnit` parameter is a tool setting, so `units=` is correctly required |
+| V6 | pass | CST and file airfoils within their bounds. The exported LEs are re-read by OpenVSP at ≤ 1e-9 m |
+| X1 | pass with defects | Wings, elevator, fin camber side, double-fin halves, point masses and Volume_Mass (kg, unscaled) all match. LEs at 1e-12 m. **GI-V8 … GI-V12** |
+| C1 | pass | All LEs and chords vs TiGL ≤ 1e-6 m. TEs are within their bounds (W1S3 bound 0.0163 m vs 0.0163 m measured; W1S2 7.31e-4 vs 7.30e-4). Profile shape in-plane ≤ 3.9e-4·c, including the non-normalised B4415. Fuselage stations lie on TiGL's rings. Chord fraction = 1 − xsi |
+| C2 | fail (defects) | **GI-V6**: component-segment η has no bound, error up to 0.012 m. **GI-V7**: the orientation bound misses section roll |
+| C3 | pass | `units="ft"` refused |
+| R1 | pass | 4 shapes × 6 encodings (STL ASCII/binary, OBJ, glTF .bin, glTF data URI, GLB) plus OBJ quads: area, volume, centroid and full inertia tensor at rel 1e-12. For float32 files the oracle is the float32-rounded geometry, which is stricter than the pre-registered 1e-6 |
+| R2 | pass | Box exact. Prism: closed-form area, volume and inertia at 1e-12, and the circle deficit equals 1 − sin x/x. Sphere between the inscribed and circumscribed balls (V, A, ∫r⊥²). Polyhedral torus V = n_M sin(2π/n_M)·R·A_m at 1e-13 |
+| R3 | pass with defect | B-rep exact for box, cylinder, sphere and torus in STEP (1e-9) and IGES (5e-9; see §3). STEP tessellation: cylinder −0.43 %, torus −0.73 %, both within the derived bound δ·A/V (1.6 % and 3.2 %). **GI-V13** |
+| R4 | pass | open, non-manifold, flipped, all-inward and degenerate cases are gated with the reason; two disjoint shells are valid |
+| R5 | pass | glTF axes x = −z, y = −x, z = y. A parent matrix plus a child TRS with non-uniform scale gives the expected vertices to 1e-12 m. `frame="y_up"` for OBJ |
+| R6 | pass | STL/OBJ without `units=` → an error naming `units=`. glTF with `units="mm"` or `frame="structural"` → error. A STEP declared in mm with `units="in"` → error |
+| S1 | pass with defect | Billion laughs, quadratic blow-up, XXE file/http, external DTD, parameter entities, depth, element and size limits are all refused (typed, ≤ 5 s, ≤ 1 MB) in XFLR5, CPACS and OpenVSP. **GI-V17** |
+| S2 | pass | `..`, `%2e%2e`, absolute paths, `http:`, `file:`, NUL, file and directory symlinks, /dev/zero, a FIFO reference and a FIFO main file are all refused with no hang. With `allow_outside_paths=True`, /dev/zero and FIFOs are refused as "not found" (nit: misleading wording) |
+| S3 | fail (defects) | The malformed STL/GLB set (16 cases: counts, chunk lengths, offsets, strides, NaN/inf, cycles, deep JSON, huge ints) is clean. **GI-V14**, **GI-V15**, **GI-V16**, **GI-V18** |
+| S4 | fail (defects) | 400 mutants × 9 formats. AVL, OpenVSP, CPACS, STL ×2 and OBJ: only ok or typed, max 0.17 s, max 3 MB, and no successful import holds a NaN/inf (model or reference properties). glTF 53/400 and GLB 42/400 raise an untyped `AttributeError` (GI-V16); XFLR5 3/400 raise `LookupError` (GI-V17). The gate runs 60 mutants per format |
+| S5 | pass | A stand-in worker that SIGSEGVs → `GeometryImportError` ("signal 11"). A hanging stand-in → the `cad_timeout_s` error, and its PID is gone within 5 s. The real OCP worker with `cad_timeout_s=0.05` → error in < 5 s with no remaining child. Only PIDs started by the test were checked |
+| U1 | pass | AVL, OpenVSP, STL and OBJ, and XFLR5 without `<Units>`: each is refused unless `units=` is given. CPACS and glTF are SI by specification. STEP and IGES use their declared file unit. An IGES file with no unit flag was not tested |
+| H1 | pass | `slice_wing_sections` raises `NotImplementedError`. No import route or MCP tool is wired in `python/`. The PR and docs label HTTP, MCP and the IDE UI as specified but not merged |
+| H2 | fail | see §2.3 |
+
+### 2.2 Defects
+
+Severity: **major** means a wrong result without a report entry, or a denial of service from a small file. **Moderate** means a wrong geometry or behaviour that is reported but unbounded or wrongly bounded, or an untyped error. **Minor** covers uninformative bounds or narrow cases. Every defect has a strict xfail reproducer.
+
+| ID | Severity | Component | Defect | Reproducer |
+|---|---|---|---|---|
+| GI-V1 | major | `export_avl` | 5-digit NACA sections, and cambered NACA sections on a surface defined toward −y, are written as 321-point inline AIRFOIL blocks. AVL 3.52 aborts ("Airfoil array overflow. Increase IBX to 322"; ainput.f IBX = 300). The loss text ("AVL NACA reads 4-digit only") is misleading for the 4-digit case | `verify_geometry_import_avl.py::test_a4_export_of_port_side_cambered_surface_loads_in_avl` |
+| GI-V2 | major | `export_avl` | A Ydupl ≠ 0 pair is written as two surfaces in different COMPONENTs with separate control variables. AVL CLtot goes from 0.274 to 0.231 (−16 %), and the export lists no loss | `…avl.py::test_a4_export_of_ydupl_nonzero_preserves_avl_results` |
+| GI-V3 | moderate | AVL import | For Ydupl ≠ 0, the duplicate's controls (flap_2, aileron_2) become independent controls, so the SgnDup coupling is lost. All entries say "mapped". The duplicate also gets role main_wing while the original gets "other" | `…avl.py::test_a3_ydupl_control_coupling_loss_is_reported` |
+| GI-V4 | moderate | OpenVSP import | A yawed, pitched and rolled symmetric tail exceeds its root TE bound: 0.0321 m measured vs 0.0277 m reported. OpenVSP's root TE sits at y = +0.0316 m, while the canonical root is cut at y = 0 | `verify_geometry_import_vsp3.py::test_v2_yawed_symmetric_root_within_bound` |
+| GI-V5 | minor | AVL import | surface-level CDCL has no report entry (it is kept only in `solver_hints`) | `…avl.py::test_a6_surface_level_cdcl_is_reported` |
+| GI-V6 | minor | CPACS import | Component-segment η is passed through as the LE-arc η and reported "approximated" with no magnitude. TiGL places the aileron's inner border 0.012 m further outboard (0.18 % of the semi-span) | `verify_geometry_import_cpacs.py::test_c2_ted_eta_approximation_is_bounded` |
+| GI-V7 | minor | CPACS import | The orientation bound is measured at the TE only. A section roll about the chord leaves the TE in place, so W1S2_E reports 7.31e-4 m while TiGL's surface is 5.08e-3 m out of plane | `…cpacs.py::test_c2_orientation_bound_covers_whole_section` |
+| GI-V8 | moderate | XFLR5 import | A twist jump at a zero-length panel (foil switch) is merged silently. XFLR5 ends the inboard panel at the inboard twist and chains the outboard panel to that LE, so the canonical model is off by 5.3e-3 m at the TE and 1.8e-3 m at the LE there, and every outboard section is displaced by 1.8e-3 m. The reported bounds are 2.5e-5 and 9.7e-6 m | `verify_geometry_import_xflr5.py::test_x1_zero_length_panel_twist_jump_within_bound` |
+| GI-V9 | minor | XFLR5 import | Wing point masses use (x, 0, z) of the wing Position, but XFLR5's CoG adds the full Position, y included. Position.y is reported as "ignored by XFLR5", which is false for masses (0.0381 m here) | `…xflr5.py::test_x1_wing_point_mass_uses_full_position` |
+| GI-V10 | moderate | XFLR5 import | The Tilt_angle of a symmetric fin (isSymFin) is dropped with no report entry. XFLR5 applies it about y after the −90° roll. Tip LE off by 0.022 m and TE by 0.026 m | `…xflr5.py::test_x1_symmetric_fin_tilt` |
+| GI-V11 | minor | XFLR5 import | The root of a single or double fin is twisted about the root panel normal; XFLR5 uses (0, 0, 1). The canonical root LE moves 9.1e-5 m (fin) and 2.3e-4 m (twin fin), unreported | `…xflr5.py::test_x1_fin_root_le` |
+| GI-V12 | minor | XFLR5 import | The root bound of a symmetric wing with dihedral and twist is 27× the measured deviation (main wing 4.55e-4 vs 1.68e-5 m; elevator 12×). The V3 rule allows 10× | `…xflr5.py::test_x1_root_bounds_tight` |
+| GI-V13 | moderate | Tier 2 CAD | The tessellation is not watertight for a STEP sphere (pole triangles collapse after welding) and for IGES cylinder, sphere and torus (unsewn faces: 150 and 192 boundary edges). Volume and inertia are withheld although OCP has the exact B-rep values | `verify_geometry_import_reference.py::test_r3_cad_tessellation_watertight_and_bounded[step-sphere,iges-*]` |
+| GI-V14 | major | glTF | Nodes that reference the same child twice (a DAG, which the spec forbids) are walked once per path. 30 levels hang the importer (2^30 visits); only cycles are detected | `verify_geometry_import_safety.py::test_s3_gltf_node_dag_does_not_hang` |
+| GI-V15 | major | glTF | An accessor without a bufferView is materialised as zeros of its declared count, and TRIANGLE_STRIP indices are expanded in a Python loop. A 700-byte GLB with count 1e6 costs +0.47 GB RSS. With count 2e7 (within the limits) it costs 8.2 GB and 17.7 s | `…safety.py::test_s3_declared_count_does_not_allocate` |
+| GI-V16 | moderate | glTF | JSON members of the wrong type (nodes as an object, attributes null, scene as a string, uri as a list…) raise an untyped `AttributeError`: 95 of 800 glTF/GLB mutants | `…safety.py::test_s3_wrong_json_types_are_typed` |
+| GI-V17 | minor | XML (all) | An unknown encoding in the XML declaration ("UTF-1") raises an untyped `LookupError` | `…safety.py::test_s1_unknown_xml_encoding_is_typed` |
+| GI-V18 | minor | OBJ | Peak RSS is about 34× the file size (16 MB → 553 MB), so the 64 MB default limit allows about 2 GB. The ≤ 10× criterion was set after the run | `…safety.py::test_s3_obj_memory_proportional` |
+| O-1 | pre-existing | geometry module | The cambered-NACA LE normalisation (farthest sample) rotates NACA 2413 by 1.9e-3 rad; TE 2.5e-8 m. Not introduced by this PR | `…vsp3.py::test_v1_cambered_naca_root_te` |
+
+Nits, not recorded as defects:
+- `upper_bound_str` rounds with `ceil(x/10^e − 1e-9)`, which can print a bound marginally below the value.
+- With `allow_outside_paths=True`, /dev/zero and FIFOs are reported as "not found".
+- glTF accessor `count` values `3.5` and `"3"` are accepted.
+- CPACS 3.5 headers trigger TiGL deprecation warnings, but the importer reads them.
+
+### 2.3 H2: the implementer's claims against my measurements
+
+| Claim (PR #42 / validation/reports/geometry-import.md) | My measurement |
+|---|---|
+| "AVL: lossless round trip"; "98/98 stability derivatives identical" | Holds for their fixture and, with hints, for mine (0 mismatches). It does **not** hold in general: GI-V1 (the export does not load in AVL) and GI-V2 (−16 % CL with no loss reported) |
+| "approximated (with a bound)" | Not always. GI-V6 has no bound; GI-V7, GI-V8 and GI-V4 have bounds that the measurement exceeds |
+| "Fuzzing: 531 + 16 mutants gave clean errors only" | My campaign of 3600 mutants found 98 untyped errors (GI-V16, GI-V17) |
+| Safe XML, traversal-safe references, no network | Confirmed (S1, S2) |
+| Size limits (no blow-up) | Not for glTF: GI-V14 (hang) and GI-V15 (8.2 GB) |
+| OCP crash contained by the worker process | Confirmed (S5) |
+| B-rep cylinder 5.8e-14; tessellated −0.51 % | Same order: my STEP cylinder (r 0.2, h 0.9) gives B-rep 1e-9 OK and tessellated −0.43 % |
+| OpenVSP exact sections 1e-8 m; approximated within bounds | Confirmed except GI-V4 and O-1 |
+| "XFLR5 and CPACS: no XFLR5 or TiGL oracle" | Accurate. With the oracles (a TiGL run, and a port of XFLR5's construction) I found GI-V6 to GI-V12 |
+| HTTP/MCP/IDE "wait on #31/#28"; slicing an extension point | Confirmed (H1) |
+
+## 3. Verifier notes and deviations
+
+- **R3 IGES tolerance.** IGES prints coordinates to 10 significant digits, so the exact B-rep of my IGES box is only 1.3e-9 relative. The pre-registered 1e-9 was the verifier's oversight about the format's precision. IGES is checked at 5e-9 and STEP keeps 1e-9.
+- **XFLR5 bound tightness.** The V3 rule was pre-registered for OpenVSP only. I apply it to XFLR5 by analogy, and the resulting GI-V12 is minor.
+- **GI-V18 criterion.** The ≤ 10× criterion was chosen after the measurement; this is stated in the reproducer.
+- **Retracted earlier analyses.** Before committing, I retracted a "FiveDigit 5.6e-3·c" alarm (my 2-D shape metric was wrong). I also corrected the stated GI-V4 cause from "y < 0" to y = +0.0316 m.
+- **IGES writer.** OCP's IGES writer stamps the OS user name into the global section. My fixture writer replaces it with "verifier", runs in a fresh interpreter (the OCCT unit statics are process-global), and asserts the user name is absent.
+- **Oracles used, nothing installed globally.**
+  - AVL 3.52 (project recipe);
+  - OpenVSP 3.51.2 (`/Applications/OpenVSP.app`);
+  - TiGL 3.5.0, from a micromamba environment in the session scratch directory;
+  - the XFLR5 source, read only (GPL), with no XFLR5 binary run.
+
+## 4. Status recommendation
+
+| Tier / format | Recommended status |
+|---|---|
+| Tier 1: AVL import | verified, with GI-V3 (moderate) and GI-V5 (minor) to fix or report |
+| Tier 1: AVL export | **not verified**: GI-V1 and GI-V2 (major). "Lossless round trip" holds only with hints and for surfaces without Ydupl ≠ 0, port-side camber or 5-digit NACA |
+| Tier 1: OpenVSP import/export | verified with GI-V4 (moderate). O-1 is pre-existing |
+| Tier 1: XFLR5 import | partially verified: plain wings, elevators, single and double fins match XFLR5's construction. GI-V8 and GI-V10 (moderate) must be fixed or reported. GI-V9, GI-V11 and GI-V12 are minor |
+| Tier 1: CPACS import | verified against TiGL for geometry. TED η (GI-V6) and the roll bound (GI-V7) are minor |
+| Tier 2: STL, OBJ | verified (GI-V18 minor) |
+| Tier 2: STEP, IGES | verified for B-rep values and for box/cylinder/torus STEP tessellations. GI-V13 (moderate) withholds volume and inertia for spheres and for curved IGES solids |
+| Tier 2: glTF/GLB | geometry verified, but **not safe for untrusted input** until GI-V14, GI-V15 and GI-V16 are fixed |
+| Safety (XML, references, worker) | verified, apart from GI-V17 (minor) |
+
+**Merge recommendation: changes requested.** Fix the four major defects (GI-V1, GI-V2, GI-V14, GI-V15) and the untyped-error defect GI-V16 before merging. GI-V3, GI-V4, GI-V8, GI-V10 and GI-V13 should be fixed, or at least reported with correct bounds, in the same round. The minor defects can follow. Each reproducer is a strict xfail, so a fix shows up as an XPASS in `scripts/check.sh`.
