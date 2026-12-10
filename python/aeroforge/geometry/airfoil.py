@@ -43,6 +43,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from scipy.interpolate import CubicSpline
@@ -291,74 +292,35 @@ def _combine(
 # ----------------------------------------------------------------------------------------
 # coordinate files
 # ----------------------------------------------------------------------------------------
-_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?"
-
-
-def _floats(line: str) -> list[float] | None:
-    toks = line.replace(",", " ").split()
-    if not toks or not all(re.fullmatch(_NUM, t) for t in toks):
-        return None
-    return [float(t.replace("d", "e").replace("D", "e")) for t in toks]
-
-
 def parse_dat(text: str) -> tuple[str, np.ndarray, str]:
-    """Parse a Selig- or Lednicer-format ``.dat`` airfoil file.
+    """Parse a Selig- or Lednicer-format ``.dat`` airfoil file (strict legacy behaviour).
 
-    Returns ``(name, coords, fmt)`` with ``coords`` in Selig order (TE upper → LE → TE lower)
-    and ``fmt`` ∈ {``"selig"``, ``"lednicer"``}. Coordinates are *not* normalised here (see
-    :func:`normalize_coordinates`). Lednicer files are recognised by a second line holding two
-    point counts (> 1) followed by the upper (LE → TE) and lower (LE → TE) blocks.
+    Thin wrapper over :func:`aeroforge.airfoil.parse_text` with ``strict=True``. Returns
+    ``(name, coords, fmt)`` with ``coords`` in Selig order (TE upper → LE → TE lower) and
+    ``fmt`` ∈ {``"selig"``, ``"lednicer"``}. No repairs are made and coordinates are *not*
+    normalised; for diagnostics, repairs, other formats and normalisation use
+    :func:`aeroforge.airfoil.import_airfoil`. Lednicer files are recognised by a second line
+    holding two integer-valued point counts (≥ 2) followed by the upper (LE → TE) and lower
+    (LE → TE) blocks; a lower block starting at the upper block's first point drops it.
 
     Raises
     ------
     AirfoilError
-        Malformed content (non-numeric rows, wrong counts, too few points).
+        Malformed content (non-numeric rows, extra columns, wrong counts, too few points,
+        non-finite values).
     """
-    lines = [ln.strip() for ln in text.splitlines()]
-    while lines and not lines[-1]:
-        lines.pop()
-    if not lines:
-        raise AirfoilError("empty airfoil file")
-    name = lines[0] if _floats(lines[0]) is None else ""
-    body = lines[1:] if name else lines
-    rows: list[list[float]] = []
-    blocks: list[list[list[float]]] = [[]]
-    for i, ln in enumerate(body):
-        if not ln:
-            if blocks[-1]:
-                blocks.append([])
-            continue
-        v = _floats(ln)
-        if v is None or len(v) != 2:
-            raise AirfoilError(f"line {i + 1 + bool(name)}: expected two numbers, got {ln!r}")
-        rows.append(v)
-        blocks[-1].append(v)
-    blocks = [b for b in blocks if b]
-    if not rows:
-        raise AirfoilError("no coordinates")
-    first = rows[0]
-    if (
-        first[0] > 1.5
-        and first[1] > 1.5
-        and first[0] == int(first[0])
-        and first[1] == int(first[1])
-    ):
-        nu, nl = int(first[0]), int(first[1])
-        rest = rows[1:]
-        if len(rest) != nu + nl:
-            raise AirfoilError(f"Lednicer header announces {nu}+{nl} points, found {len(rest)}")
-        up = np.array(rest[:nu])
-        lo = np.array(rest[nu:])
+    from aeroforge.airfoil.importer import parse_text, sniff_format
+
+    fmt = "lednicer" if sniff_format(text) == "lednicer" else "selig"
+    pf = parse_text(text, fmt, strict=True)
+    if pf.format == "lednicer":
+        up, lo = pf.blocks
         coords = np.vstack([up[::-1], lo[1:] if np.allclose(lo[0], up[0]) else lo])
-        fmt = "lednicer"
     else:
-        coords = np.array(rows)
-        fmt = "selig"
+        coords = np.vstack(pf.blocks)
     if len(coords) < 5:
         raise AirfoilError("need at least 5 coordinate points")
-    if not np.all(np.isfinite(coords)):
-        raise AirfoilError("non-finite coordinate")
-    return name, coords, fmt
+    return pf.name, coords, "lednicer" if pf.format == "lednicer" else "selig"
 
 
 def read_dat(path: str | Path) -> tuple[str, np.ndarray, str]:
@@ -378,13 +340,23 @@ class NormalizationInfo:
     le_index: int
 
 
-def normalize_coordinates(coords: np.ndarray) -> tuple[np.ndarray, NormalizationInfo]:
+def normalize_coordinates(
+    coords: np.ndarray, le: Literal["sample", "spline"] = "sample"
+) -> tuple[np.ndarray, NormalizationInfo]:
     """Translate, rotate and scale Selig-ordered coordinates to LE (0,0), TE midpoint (1,0).
 
-    LE definition: the input point farthest from the TE midpoint (midpoint of the first and
-    last points). On the true curve the farthest point has a tangent perpendicular to the
-    chord line; with discrete data it is the nearest sample (documented limitation).
+    ``le="sample"`` (default, feat/geometry behaviour): the LE is the input point farthest
+    from the TE midpoint (midpoint of the first and last points), i.e. the nearest sample to
+    the true curve point. ``le="spline"``: the true LE of the arc-length spline, where the
+    tangent is normal to the line to the TE midpoint (XFOIL ``LEFIND`` definition; see
+    :mod:`aeroforge.airfoil.normalise`); ``le_index`` is then the nearest sample.
     """
+    if le == "spline":
+        from aeroforge.airfoil.normalise import normalise_coordinates
+
+        out, rec = normalise_coordinates(np.asarray(coords, dtype=float))
+        i = int(np.argmin(np.hypot(*out.T)))
+        return out, NormalizationInfo(rec.chord, rec.rotation, rec.leading_edge, i)
     c = np.asarray(coords, dtype=float)
     te = 0.5 * (c[0] + c[-1])
     d = np.hypot(*(c - te).T)

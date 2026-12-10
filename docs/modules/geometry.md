@@ -9,8 +9,8 @@ reviewed). Provenance class of all outputs: `analytical`.
 | `naca4(code, stations, closed_te=)`, `naca5(...)`, `naca(...)` | NACA 4-digit / 5-digit (simple mean line) sections at given chordwise stations |
 | `naca_thickness`, `naca4_camber`, `naca5_camber`, `NACA5_SIMPLE_MEAN_LINES` | defining equations and Table I constants |
 | `cosine_stations(n, insert=)` | `x = (1 − cos(πi/n))/2` plus inserted stations (hinge lines) |
-| `parse_dat`, `read_dat` | Selig and Lednicer `.dat` import (→ Selig order) |
-| `normalize_coordinates`, `validate_coordinates`, `sample_coordinates` | normalisation (LE (0,0), TE midpoint (1,0)), validation, spline resampling |
+| `parse_dat`, `read_dat` | strict Selig and Lednicer `.dat` parsing (→ Selig order); thin wrappers over `aeroforge.airfoil.parse_text`. Robust import of all formats with diagnostics: `aeroforge.airfoil.import_airfoil` ([airfoil-import.md](airfoil-import.md)) |
+| `normalize_coordinates(coords, le="sample"\|"spline")`, `validate_coordinates`, `sample_coordinates` | normalisation (LE (0,0), TE midpoint (1,0)), validation, spline resampling |
 | `airfoil_properties` | max thickness/camber and locations, area, TE gap |
 | `MeshSettings`, `build_mesh(aircraft)`, `build_geometry_mesh(geometry, airfoils)` | loft the canonical model into a `Mesh` |
 | `Mesh` | vertices (m, structural frame), triangles (CCW outward), per-triangle component index, `components`, `markers`, `lines`, `sections`; `area`, `volume`, `projected_area`, `topology`, `face_normals`, `vertex_normals`, `sha256` |
@@ -46,9 +46,15 @@ surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
 - **.dat import**: Selig (name line, then TE upper → LE → TE lower) and Lednicer (name line,
   `N_upper. N_lower.` line, upper block LE → TE, lower block LE → TE) are detected
   automatically. Errors: non-numeric rows, count mismatch, < 5 points, non-finite values.
+  Since T22-06 the parser is `aeroforge.airfoil.parse_text(strict=True)`; behaviour and
+  errors (`AirfoilError`) are unchanged. Other formats, repairs, diagnostics, limits for
+  untrusted files and the spline normaliser: `aeroforge.airfoil.import_airfoil`
+  ([airfoil-import.md](airfoil-import.md)).
 - **Normalisation**: LE = input point farthest from the TE midpoint; translate, rotate and
   scale so the LE is (0,0) and the TE midpoint (1,0). With discrete data the LE is the
-  nearest sample, not the true curve point (limitation).
+  nearest sample, not the true curve point (limitation). `le="spline"` uses the true LE of
+  the arc-length spline (XFOIL `LEFIND` definition, `aeroforge.airfoil.normalise`); the
+  default stays `"sample"` so existing lofts and their verified results are unchanged.
 - **Validation**: duplicates, LE not interior, surfaces non-monotonic in x (beyond the nose
   region x < 0.05), upper below lower (negative thickness) raise; TE gap > 2 % and x outside
   [0, 1] warn.
@@ -355,7 +361,9 @@ file hashes, settings, provenance `analytical`). Changing `/geometry/reference`,
   centres only.
 - Rotor blades are drawn at zero collective, zero tilt, no coning/lag/flap; pitch axis at
   c/4 is an assumption. Solidity-only rotors are disks (flagged).
-- LE of imported coordinates is the farthest sample; 5-digit reflexed lines not implemented.
+- LE of coordinates lofted by this module is the farthest sample (`normalize_coordinates`
+  default); the airfoil importer and `le="spline"` use the spline LE. 5-digit reflexed lines
+  not implemented.
 - Triangulated quads of non-planar strips: volumes and areas carry O(h²) discretisation
   error (measured second-order convergence, see `validation/reports/geometry.md`), reported
   per component by the Richardson estimate above.

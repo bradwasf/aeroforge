@@ -1,0 +1,1245 @@
+"""Robust import of airfoil coordinate files (design §2.2, task T22-06).
+
+Entry point: :func:`import_airfoil`. Supported formats (``format=`` ids; sniffed when omitted):
+
+==============  ==========================================================================
+``selig``       name line, then x y from the TE along the upper surface to the LE and back
+                along the lower surface (UIUC "Selig format"; = XFOIL *labelled* file)
+``xfoil_plain`` the same without a name line (XFOIL *plain* file)
+``lednicer``    name line, ``N_upper N_lower`` counts (reals, e.g. ``61. 61.``), upper block
+                LE → TE, lower block LE → TE, blocks usually separated by blank lines
+``ises``        name, a line of 4–5 grid-domain numbers, one element (XFOIL "ISES file")
+``mses``        as ``ises`` with elements separated by ``999.0 999.0``; read-only: element 1
+                (or ``element=``) is imported, the others are reported
+``table``       CSV/TSV/whitespace table with an optional header (``x,y`` or ``x,yu,yl``)
+                and ``#`` comments; surface order detected by the stated rule (below)
+``json``        an AeroForge ``AirfoilDefinition`` (family ``coordinates``, ``naca4`` or
+                ``naca5``) or a canonical-model ``{"coordinates": [...]}`` airfoil
+==============  ==========================================================================
+
+Aliases: ``xfoil`` / ``xfoil_labelled`` → sniffed between ``selig`` and ``xfoil_plain``;
+``csv``, ``tsv``, ``whitespace`` → ``table``.
+
+Untrusted input: byte, line, line-length and point limits (:class:`ImportLimits`); only
+regular files are read; nothing is executed. Every repair is a named diagnostic
+(``docs/modules/airfoil-import.md`` lists the codes).
+
+**Surface-order rule** (point lists from every format except ``lednicer`` and 3-column
+tables). The chord must lie roughly along +x (leading edge at smaller x). With ``x_min``,
+``x_max`` and extent ``E = x_max − x_min``, "near the TE" means ``x ≥ x_max − 0.1E`` and "near
+the LE" ``x ≤ x_min + 0.1E``; a run is monotonic if its travel against the expected direction
+is ≤ 0.02E (nose wiggles). The data are
+
+1. a **TE → LE → TE loop** (Selig/XFOIL, either direction) if both end points are near the
+   TE, the x-minimum is interior and the two runs to and from it are monotonic;
+2. an **LE → TE → LE loop** if both ends are near the LE and the x-maximum is interior: it is
+   re-ordered to start at the TE (diagnostic ``order_le_start_loop``);
+3. **two surfaces** (Lednicer order without counts) if the points split into two monotonic
+   runs, both LE → TE or both TE → LE, each spanning ≥ 0.9E. The split is at a blank line
+   when the file has exactly two blank-line-separated blocks, otherwise at the single largest
+   backward jump in x. The surface with the larger mean y (trapezoidal integral of the y
+   difference over the common x range) is the upper one; if that integral is
+   ≤ 1e-9·E² the order is ambiguous and refused;
+4. otherwise the import is refused with ``ambiguous_order``. ``surface_order="loop"`` or
+   ``"split"`` states the order explicitly instead of detecting it.
+
+After assembly the loop is made counter-clockwise (TE → upper → LE → lower → TE): a clockwise
+loop is reversed (``order_reversed``).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import stat
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+
+from aeroforge.airfoil.checks import CheckSettings, GeometryProperties, check_geometry
+from aeroforge.airfoil.diagnostics import AirfoilImportError, Diagnostic, jsonable
+from aeroforge.airfoil.normalise import NormalisationRecord, normalise_coordinates
+from aeroforge.airfoil.repanel import RepanelResult, repanel
+
+__all__ = [
+    "FORMATS",
+    "ElementInfo",
+    "ImportLimits",
+    "ImportResult",
+    "ParsedFile",
+    "export_text",
+    "import_airfoil",
+    "parse_text",
+    "sniff_format",
+]
+
+FORMATS = ("selig", "xfoil_plain", "lednicer", "ises", "mses", "table", "json")
+_ALIASES = {
+    "csv": "table", "tsv": "table", "whitespace": "table", "xfoil": None,
+    "xfoil_labelled": None, "xfoil_labeled": None, "plain": "xfoil_plain", "labelled": "selig",
+}
+
+
+@dataclass(frozen=True)
+class ImportLimits:
+    """Limits for untrusted input. Exceeding one refuses the import (``limit_exceeded``)."""
+
+    max_bytes: int = 2_000_000
+    max_lines: int = 100_000
+    max_line_length: int = 4_096
+    max_points: int = 10_000
+    max_elements: int = 64
+    max_name_length: int = 200
+    max_json_depth: int = 32
+
+
+@dataclass(frozen=True)
+class ElementInfo:
+    """One element of an MSES file (1-based ``index``)."""
+
+    index: int
+    n_points: int
+    imported: bool
+    first_line: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"index": self.index, "n_points": self.n_points, "imported": self.imported,
+                "first_line": self.first_line}
+
+
+# ----------------------------------------------------------------------------------------
+# decoding
+# ----------------------------------------------------------------------------------------
+def _decode(data: bytes, diags: list[Diagnostic]) -> str:
+    if data.startswith(b"\xef\xbb\xbf"):
+        diags.append(Diagnostic("bom_removed", "info", "UTF-8 byte-order mark removed"))
+        data = data[3:]
+    elif data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        enc = "utf-16-le" if data.startswith(b"\xff\xfe") else "utf-16-be"
+        try:
+            text = data[2:].decode(enc)
+        except UnicodeDecodeError as e:
+            raise AirfoilImportError("encoding_error", f"invalid {enc} text: {e.reason}",
+                                     diagnostics=diags) from None
+        diags.append(Diagnostic("encoding_utf16", "info", f"decoded as {enc} (byte-order mark)"))
+        return _strip_eof(text, diags)
+    if b"\x00" in data:
+        odd, even = data[1::2], data[0::2]
+        if len(data) % 2 == 0 and odd.count(0) > 0.9 * len(odd) and even.count(0) == 0:
+            enc = "utf-16-le"
+        elif len(data) % 2 == 0 and even.count(0) > 0.9 * len(even) and odd.count(0) == 0:
+            enc = "utf-16-be"
+        else:
+            raise AirfoilImportError("binary_file", "file contains NUL bytes and is not UTF-16 "
+                                     "text; refusing binary input", diagnostics=diags)
+        try:
+            text = data.decode(enc)
+        except UnicodeDecodeError as e:
+            raise AirfoilImportError("encoding_error", f"invalid {enc} text: {e.reason}",
+                                     diagnostics=diags) from None
+        diags.append(Diagnostic("encoding_utf16", "warning",
+                                f"decoded as {enc} (no byte-order mark; detected by NUL bytes)"))
+        return _strip_eof(text, diags)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+        diags.append(Diagnostic("encoding_fallback", "warning",
+                                "not valid UTF-8; decoded as Latin-1 (numbers are unaffected; "
+                                "the name may be garbled)"))
+    return _strip_eof(text, diags)
+
+
+def _strip_eof(text: str, diags: list[Diagnostic]) -> str:
+    if "\x1a" in text:
+        head, _, tail = text.partition("\x1a")
+        diags.append(Diagnostic("dos_eof", "info", "DOS end-of-file byte (0x1A): text after it "
+                                "ignored", data={"ignored_chars": len(tail)}))
+        if tail.strip(" \t\r\n\x1a"):
+            diags.append(Diagnostic("junk_after_eof", "warning",
+                                    "non-blank content after the DOS end-of-file byte ignored"))
+        return head
+    return text
+
+
+# ----------------------------------------------------------------------------------------
+# line tokenising
+# ----------------------------------------------------------------------------------------
+_NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?")
+_NONFINITE_RE = re.compile(r"[-+]?(?:nan|inf|infinity)", re.IGNORECASE)
+_COMMA_DECIMAL_RE = re.compile(
+    r"^[-+]?\d+,\d+(?:[eEdD][-+]?\d+)?(?:\s*[;\t]\s*|\s+)[-+]?\d+,\d+(?:[eEdD][-+]?\d+)?$"
+)
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+@dataclass
+class _Line:
+    no: int  # 1-based
+    kind: Literal["blank", "comment", "text", "data"]
+    raw: str
+    values: list[float] = field(default_factory=list)
+    extra: list[str] = field(default_factory=list)  # tokens after the numbers
+    delim: str = " "
+
+
+def _tokens(line: str, decimal_comma: bool) -> tuple[list[str], str]:
+    if decimal_comma:
+        delim = ";" if ";" in line else ("\t" if "\t" in line else " ")
+        toks = re.split(r"[\s;]+", line.strip())
+        return [t.replace(",", ".") for t in toks if t], delim
+    delim = "," if "," in line else (";" if ";" in line else ("\t" if "\t" in line else " "))
+    toks = re.split(r"[\s,;]+", line.strip())
+    return [t for t in toks if t], delim
+
+
+def _classify(no: int, raw: str, decimal_comma: bool, limits: ImportLimits) -> _Line:
+    if len(raw) > limits.max_line_length:
+        raise AirfoilImportError("limit_exceeded", f"line longer than {limits.max_line_length} "
+                                 "characters", line=no)
+    s = raw.strip()
+    if not s:
+        return _Line(no, "blank", raw)
+    if s[0] in "#!":
+        return _Line(no, "comment", raw)
+    if "#" in s:
+        s = s.split("#", 1)[0].strip()
+        if not s:
+            return _Line(no, "comment", raw)
+    toks, delim = _tokens(s, decimal_comma)
+    vals: list[float] = []
+    for i, t in enumerate(toks):
+        if _NUM_RE.fullmatch(t):
+            vals.append(float(t.replace("d", "e").replace("D", "e")))
+            continue
+        if _NONFINITE_RE.fullmatch(t):
+            vals.append(float("nan"))
+            continue
+        if i >= 2 and len(vals) >= 2:
+            return _Line(no, "data", raw, vals, toks[i:], delim)
+        return _Line(no, "text", raw, vals, toks[i:], delim)
+    if len(vals) >= 2:
+        return _Line(no, "data", raw, vals[:2], [str(v) for v in vals[2:]], delim)
+    return _Line(no, "text", raw, vals, [], delim)
+
+
+@dataclass(frozen=True)
+class ParsedFile:
+    """Result of the format layer: raw points in file order, before ordering and repairs."""
+
+    format: str
+    name: str
+    blocks: tuple[np.ndarray, ...]
+    """Point blocks. ``lednicer``: (upper LE→TE, lower LE→TE). Point lists: blank-line
+    separated blocks of the imported element (concatenate for the file order)."""
+    block_lines: tuple[tuple[int, ...], ...]
+    """1-based source line of every point, per block."""
+    split_surfaces: bool = False
+    """True for formats whose blocks are already (upper, lower) surfaces LE → TE."""
+    elements: tuple[ElementInfo, ...] = ()
+    extras: dict[str, Any] = field(default_factory=dict)
+    definition: dict[str, Any] | None = None
+
+
+_HEADER_X = {"x", "x/c", "xc", "x_c", "xoc", "x/chord", "s"}
+_HEADER_Y = {"y", "y/c", "yc", "y_c", "yoc", "z", "z/c", "zc", "z_c"}
+_HEADER_YU = {"yu", "y_u", "y_upper", "yupper", "upper", "ytop", "y_top", "top", "zu", "z_upper"}
+_HEADER_YL = {"yl", "y_l", "y_lower", "ylower", "lower", "ybot", "y_bot", "bottom", "zl",
+              "z_lower"}
+
+
+def _header_columns(line: _Line) -> list[str] | None:
+    """Column roles from a header line, or None if it is not a header."""
+    toks = [t for t in re.split(r"[\s,;]+", line.raw.strip().lstrip("#").strip()) if t]
+    roles = []
+    for t in toks:
+        k = re.sub(r"\(.*?\)|\[.*?\]", "", t).strip().lower().strip('"').strip("'")
+        if not k:
+            continue
+        if k in _HEADER_X:
+            roles.append("x")
+        elif k in _HEADER_Y:
+            roles.append("y")
+        elif k in _HEADER_YU:
+            roles.append("yu")
+        elif k in _HEADER_YL:
+            roles.append("yl")
+        else:
+            roles.append("?")
+    if not roles or roles[0] != "x" or not ({"y", "yu", "yl"} & set(roles)):
+        return None
+    return roles
+
+
+def _clean_name(s: str, limits: ImportLimits) -> str:
+    s = _CTRL_RE.sub("", s).strip()
+    return s[: limits.max_name_length]
+
+
+def _lines(text: str, decimal_comma: bool, limits: ImportLimits,
+           diags: list[Diagnostic]) -> list[_Line]:
+    raw = text.splitlines()
+    if len(raw) > limits.max_lines:
+        raise AirfoilImportError("limit_exceeded", f"more than {limits.max_lines} lines",
+                                 diagnostics=diags)
+    out = [_classify(i + 1, r, decimal_comma, limits) for i, r in enumerate(raw)]
+    if not decimal_comma:
+        for ln in out:
+            if ln.kind in ("data", "text") and _COMMA_DECIMAL_RE.match(ln.raw.strip()):
+                raise AirfoilImportError(
+                    "comma_decimal_suspected",
+                    "numbers appear to use a decimal comma (e.g. '0,5 0,1'); pass "
+                    "decimal_comma=True (CLI --decimal-comma) to read them",
+                    line=ln.no, diagnostics=diags)
+    return out
+
+
+def _significant(lines: list[_Line]) -> list[_Line]:
+    return [ln for ln in lines if ln.kind not in ("blank", "comment")]
+
+
+def sniff_format(text: str, *, decimal_comma: bool = False,
+                 limits: ImportLimits | None = None) -> str:
+    """Guess the format id of decoded ``text`` (rules in :func:`parse_text`)."""
+    lim = limits or ImportLimits()
+    if text.lstrip().startswith(("{", "[")):
+        return "json"
+    sig = _significant(_lines(text, decimal_comma, lim, []))
+    if not sig:
+        raise AirfoilImportError("no_coordinates", "file contains no coordinate lines")
+    first = sig[0]
+    if first.kind == "text":
+        if _header_columns(first) is not None:
+            return "table"
+        if len(sig) > 1 and sig[1].kind == "data" and len(sig[1].values) + len(
+                [t for t in sig[1].extra if _NUM_RE.fullmatch(t)]) >= 4:
+            return _mses_or_ises(sig)
+        if len(sig) > 1 and _looks_like_counts(sig[1], sig[2:]):
+            return "lednicer"
+        return "table" if _delimited(sig[1:]) else "selig"
+    if _looks_like_counts(first, sig[1:]):
+        return "lednicer"
+    return "table" if _delimited(sig) else "xfoil_plain"
+
+
+def _mses_or_ises(sig: list[_Line]) -> str:
+    return "mses" if any(ln.kind == "data" and ln.values[:2] == [999.0, 999.0]
+                         for ln in sig[2:]) else "ises"
+
+
+def _delimited(sig: list[_Line]) -> bool:
+    data = [ln for ln in sig if ln.kind == "data"]
+    return bool(data) and all(ln.delim in ",;\t" for ln in data[: min(len(data), 20)])
+
+
+def _looks_like_counts(ln: _Line, rest: list[_Line] | None = None) -> bool:
+    """Lednicer counts line: two integer-valued reals ≥ 2. With ``rest`` (the following
+    significant lines) the pair must also be plausible as counts rather than a point: either
+    they add up to the number of following data lines, or the pair lies outside the bounding
+    box of the following points enlarged by half its size (a point of the same airfoil
+    cannot). Otherwise e.g. an offset Selig file starting at (2, 2) would be misread."""
+    if ln.kind != "data" or ln.extra:
+        return False
+    a, b = ln.values[:2]
+    if not (a >= 2 and b >= 2 and a == int(a) and b == int(b) and a <= 1e6 and b <= 1e6):
+        return False
+    if rest is None:
+        return True
+    pts = [r.values[:2] for r in rest if r.kind == "data"]
+    if not pts:
+        return True
+    if int(a) + int(b) == len(pts):
+        return True
+    arr = np.array(pts, dtype=float)
+    if not np.all(np.isfinite(arr)):
+        return True
+    lo, hi = arr.min(axis=0), arr.max(axis=0)
+    pad = 0.5 * (hi - lo)
+    return bool(np.any((np.array([a, b]) < lo - pad) | (np.array([a, b]) > hi + pad)))
+
+
+def _data_points(lines: list[_Line], strict: bool, diags: list[Diagnostic],
+                 limits: ImportLimits) -> tuple[list[list[tuple[int, float, float]]], list[_Line]]:
+    """Blank-line separated blocks of (line, x, y). Trailing non-numeric lines after the last
+    data line are ignored with a warning (non-strict); text between data lines is an error."""
+    blocks: list[list[tuple[int, float, float]]] = [[]]
+    trailing: list[_Line] = []
+    extra_cols: list[int] = []
+    n = 0
+    for ln in lines:
+        if ln.kind == "comment":
+            continue
+        if ln.kind == "blank":
+            if blocks[-1]:
+                blocks.append([])
+            continue
+        if ln.kind == "text":
+            trailing.append(ln)
+            continue
+        if trailing:
+            bad = trailing[0]
+            raise AirfoilImportError("malformed_line", f"expected two numbers, got {bad.raw.strip()[:80]!r}",
+                                     line=bad.no, diagnostics=diags)
+        if ln.extra:
+            if strict:
+                raise AirfoilImportError("malformed_line", f"expected two numbers, got "
+                                         f"{ln.raw.strip()[:80]!r}", line=ln.no, diagnostics=diags)
+            extra_cols.append(ln.no)
+        x, y = ln.values[0], ln.values[1]
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise AirfoilImportError("non_finite", "non-finite coordinate (NaN or infinity)",
+                                     line=ln.no, diagnostics=diags)
+        blocks[-1].append((ln.no, x, y))
+        n += 1
+        if n > limits.max_points:
+            raise AirfoilImportError("limit_exceeded", f"more than {limits.max_points} points",
+                                     diagnostics=diags)
+    if trailing:
+        if strict:
+            bad = trailing[0]
+            raise AirfoilImportError("malformed_line", f"expected two numbers, got {bad.raw.strip()[:80]!r}",
+                                     line=bad.no, diagnostics=diags)
+        diags.append(Diagnostic("trailing_lines_ignored", "warning",
+                                f"{len(trailing)} non-numeric line(s) after the coordinates ignored",
+                                line=trailing[0].no, data={"lines": [t.no for t in trailing][:20]}))
+    if extra_cols:
+        diags.append(Diagnostic("extra_columns_ignored", "warning",
+                                f"{len(extra_cols)} line(s) have more than two columns; only the "
+                                "first two (x, y) are used", line=extra_cols[0],
+                                data={"lines": extra_cols[:20]}))
+    return [b for b in blocks if b], trailing
+
+
+def _as_blocks(blocks: list[list[tuple[int, float, float]]]
+               ) -> tuple[tuple[np.ndarray, ...], tuple[tuple[int, ...], ...]]:
+    return (tuple(np.array([(x, y) for _, x, y in b], dtype=float).reshape(-1, 2) for b in blocks),
+            tuple(tuple(no for no, _, _ in b) for b in blocks))
+
+
+def parse_text(
+    text: str,
+    format: str | None = None,
+    *,
+    decimal_comma: bool = False,
+    element: int = 1,
+    strict: bool = False,
+    limits: ImportLimits | None = None,
+    diagnostics: list[Diagnostic] | None = None,
+) -> ParsedFile:
+    """Format layer: decoded text → :class:`ParsedFile` (no ordering or repairs).
+
+    Sniffing rules (first significant line = first non-blank, non-comment line; comments
+    start with ``#`` or ``!`` as in XFOIL ``AREAD``, and ``#`` also ends a line):
+
+    * starts with ``{`` → ``json``;
+    * first line is a recognised column header (``x`` then ``y`` or ``yu``/``yl``) → ``table``;
+    * first line is text (a name, XFOIL's rule: it does not start with two numbers) and the
+      second has ≥ 4 numbers → ``mses`` if a later line is ``999 999``, else ``ises``;
+    * second line (or first, without a name) holds exactly two integer-valued reals ≥ 2 →
+      ``lednicer``;
+    * comma/semicolon/tab-delimited data → ``table``; otherwise ``selig`` (with a name) or
+      ``xfoil_plain`` (without).
+
+    ``strict=True`` keeps the feat/geometry ``parse_dat`` behaviour: extra columns and
+    trailing text are errors instead of warnings.
+    """
+    lim = limits or ImportLimits()
+    diags = diagnostics if diagnostics is not None else []
+    fmt_in = format
+    if format is not None:
+        f = format.lower()
+        if f in _ALIASES:
+            format = _ALIASES[f]
+        elif f in FORMATS:
+            format = f
+        else:
+            raise AirfoilImportError("unknown_format", f"unknown format {fmt_in!r}; expected one "
+                                     f"of {', '.join(FORMATS)} or an alias "
+                                     f"({', '.join(sorted(_ALIASES))})", diagnostics=diags)
+    if format is None:
+        format = sniff_format(text, decimal_comma=decimal_comma, limits=lim)
+        if fmt_in is not None and format not in ("selig", "xfoil_plain"):
+            raise AirfoilImportError("format_mismatch", f"format {fmt_in!r} requested but the "
+                                     f"file looks like {format!r}", diagnostics=diags)
+    assert format is not None
+    if format == "json":
+        return _parse_json(text, lim, diags)
+    lines = _lines(text, decimal_comma, lim, diags)
+    sig = _significant(lines)
+    if not sig:
+        raise AirfoilImportError("no_coordinates", "file contains no coordinate lines",
+                                 diagnostics=diags)
+    name = ""
+    body = lines
+    if format in ("selig", "lednicer", "ises", "mses") and sig[0].kind == "text":
+        name = _clean_name(sig[0].raw, lim)
+        body = [ln for ln in lines if ln.no > sig[0].no]
+    elif format in ("selig", "ises", "mses") and sig[0].kind != "text":
+        if format != "selig":
+            raise AirfoilImportError("format_mismatch", f"{format} files start with a name line",
+                                     line=sig[0].no, diagnostics=diags)
+        diags.append(Diagnostic("no_name_line", "info", "no name line (XFOIL plain format)"))
+    if format == "lednicer":
+        return _parse_lednicer(name, body, strict, lim, diags)
+    if format in ("ises", "mses"):
+        return _parse_mses(format, name, body, element, strict, lim, diags)
+    if format == "table":
+        return _parse_table(lines, sig, strict, lim, diags)
+    if format == "xfoil_plain" and sig[0].kind == "text":
+        raise AirfoilImportError("format_mismatch", "xfoil_plain files have no name line; "
+                                 f"first line is text: {sig[0].raw.strip()[:60]!r}",
+                                 line=sig[0].no, diagnostics=diags)
+    blocks, _ = _data_points(body, strict, diags, lim)
+    if not blocks:
+        raise AirfoilImportError("no_coordinates", "no coordinate lines", diagnostics=diags)
+    b, bl = _as_blocks(blocks)
+    return ParsedFile(format if name or format == "xfoil_plain" else "xfoil_plain", name, b, bl)
+
+
+def _parse_lednicer(name: str, body: list[_Line], strict: bool, lim: ImportLimits,
+                    diags: list[Diagnostic]) -> ParsedFile:
+    sig = _significant(body)
+    if not sig or not _looks_like_counts(sig[0], sig[1:]):
+        raise AirfoilImportError("lednicer_counts", "Lednicer file needs a line with the upper "
+                                 "and lower point counts (e.g. '61. 61.')",
+                                 line=sig[0].no if sig else None, diagnostics=diags)
+    nu, nl = int(sig[0].values[0]), int(sig[0].values[1])
+    if nu + nl > lim.max_points:
+        raise AirfoilImportError("limit_exceeded", f"announced {nu}+{nl} points exceed "
+                                 f"{lim.max_points}", diagnostics=diags)
+    rest = [ln for ln in body if ln.no > sig[0].no]
+    blocks, _ = _data_points(rest, strict, diags, lim)
+    pts = [p for b in blocks for p in b]
+    if len(pts) != nu + nl:
+        raise AirfoilImportError("lednicer_count_mismatch", f"Lednicer header announces {nu}+{nl} "
+                                 f"points, found {len(pts)}", line=sig[0].no, diagnostics=diags)
+    if len(blocks) == 2 and (len(blocks[0]), len(blocks[1])) != (nu, nl):
+        diags.append(Diagnostic("lednicer_block_mismatch", "warning", f"blank-line blocks have "
+                                f"{len(blocks[0])}/{len(blocks[1])} points, counts say {nu}/{nl}; "
+                                "the counts are used", line=sig[0].no))
+    up, lo = pts[:nu], pts[nu:]
+    b, bl = _as_blocks([up, lo])
+    return ParsedFile("lednicer", name, b, bl, split_surfaces=True,
+                      extras={"counts": [nu, nl]})
+
+
+def _parse_mses(fmt: str, name: str, body: list[_Line], element: int, strict: bool,
+                lim: ImportLimits, diags: list[Diagnostic]) -> ParsedFile:
+    sig = _significant(body)
+    if not sig or sig[0].kind != "data":
+        raise AirfoilImportError("format_mismatch", f"{fmt} file needs a grid-domain line",
+                                 diagnostics=diags)
+    dom_line = sig[0]
+    domain = dom_line.values + [float(t) for t in dom_line.extra if _NUM_RE.fullmatch(t)]
+    if len(domain) < 4:
+        raise AirfoilImportError("format_mismatch", f"{fmt} grid-domain line needs 4 or 5 "
+                                 "numbers", line=dom_line.no, diagnostics=diags)
+    rest = [ln for ln in body if ln.no > dom_line.no]
+    elems: list[list[_Line]] = [[]]
+    for ln in rest:
+        if ln.kind == "data" and ln.values[:2] == [999.0, 999.0]:
+            elems.append([])
+            if len(elems) > lim.max_elements:
+                raise AirfoilImportError("limit_exceeded", f"more than {lim.max_elements} "
+                                         "elements", diagnostics=diags)
+            continue
+        elems[-1].append(ln)
+    parsed = []
+    for e in elems:
+        sub: list[Diagnostic] = []
+        bl, _ = _data_points(e, strict, sub, lim)
+        if bl:
+            parsed.append((bl, sub, bl[0][0][0]))
+    if not parsed:
+        raise AirfoilImportError("no_coordinates", "no coordinate lines", diagnostics=diags)
+    if not 1 <= element <= len(parsed):
+        raise AirfoilImportError("element_out_of_range", f"element {element} requested; the "
+                                 f"file has {len(parsed)}", diagnostics=diags)
+    diags.extend(parsed[element - 1][1])
+    infos = tuple(ElementInfo(i + 1, sum(len(b) for b in bl), i + 1 == element, first)
+                  for i, (bl, _, first) in enumerate(parsed))
+    if len(parsed) > 1:
+        others = [f"{e.index} ({e.n_points} points)" for e in infos if not e.imported]
+        diags.append(Diagnostic("mses_elements_ignored", "warning",
+                                f"multi-element file: element {element} imported; not imported: "
+                                f"{', '.join(others)} (multi-element analysis is not supported "
+                                "yet)", data={"elements": [e.to_dict() for e in infos]}))
+    b, bls = _as_blocks(parsed[element - 1][0])
+    return ParsedFile("mses" if len(parsed) > 1 or fmt == "mses" else "ises", name, b, bls,
+                      elements=infos, extras={"domain": domain})
+
+
+def _parse_table(lines: list[_Line], sig: list[_Line], strict: bool, lim: ImportLimits,
+                 diags: list[Diagnostic]) -> ParsedFile:
+    roles: list[str] | None = None
+    name = ""
+    body = lines
+    hdr_at = 0
+    for k, ln in enumerate(sig[:2]):
+        if ln.kind == "text":
+            r = _header_columns(ln)
+            if r is not None:
+                roles, hdr_at = r, ln.no
+                break
+            if k == 0:
+                name = _clean_name(ln.raw, lim)
+                hdr_at = ln.no
+    # header in a leading comment line ("# x, y")
+    if roles is None:
+        for ln in lines:
+            if ln.kind == "comment":
+                r = _header_columns(ln)
+                if r is not None:
+                    roles = r
+                    break
+            elif ln.kind != "blank":
+                break
+    body = [ln for ln in lines if ln.no > hdr_at]
+    if roles is not None and ("yu" in roles or "yl" in roles):
+        if not ("yu" in roles and "yl" in roles):
+            raise AirfoilImportError("table_columns", "table header names only one of the upper/"
+                                     "lower columns", line=hdr_at, diagnostics=diags)
+        return _parse_table3(name, roles, body, lim, diags)
+    if roles is not None and roles.index("y") != 1:
+        raise AirfoilImportError("table_columns", f"x and y must be the first two columns "
+                                 f"(header roles {roles})", line=hdr_at, diagnostics=diags)
+    blocks, _ = _data_points(body, strict, diags, lim)
+    if not blocks:
+        raise AirfoilImportError("no_coordinates", "no coordinate lines", diagnostics=diags)
+    b, bl = _as_blocks(blocks)
+    ex = {"header": roles} if roles else {}
+    return ParsedFile("table", name, b, bl, extras=ex)
+
+
+def _parse_table3(name: str, roles: list[str], body: list[_Line], lim: ImportLimits,
+                  diags: list[Diagnostic]) -> ParsedFile:
+    ix, iu, il = roles.index("x"), roles.index("yu"), roles.index("yl")
+    up: list[tuple[int, float, float]] = []
+    lo: list[tuple[int, float, float]] = []
+    for ln in body:
+        if ln.kind in ("blank", "comment"):
+            continue
+        toks, _ = _tokens(ln.raw.split("#", 1)[0], False)
+        if len(toks) < len(roles) or not all(_NUM_RE.fullmatch(t) for t in toks[: len(roles)]):
+            raise AirfoilImportError("malformed_line", f"expected {len(roles)} numbers, got "
+                                     f"{ln.raw.strip()[:80]!r}", line=ln.no, diagnostics=diags)
+        v = [float(t.replace("d", "e").replace("D", "e")) for t in toks[: len(roles)]]
+        if not all(math.isfinite(a) for a in v):
+            raise AirfoilImportError("non_finite", "non-finite coordinate", line=ln.no,
+                                     diagnostics=diags)
+        up.append((ln.no, v[ix], v[iu]))
+        lo.append((ln.no, v[ix], v[il]))
+        if 2 * len(up) > lim.max_points:
+            raise AirfoilImportError("limit_exceeded", f"more than {lim.max_points} points",
+                                     diagnostics=diags)
+    if not up:
+        raise AirfoilImportError("no_coordinates", "no coordinate lines", diagnostics=diags)
+    if up[0][1] > up[-1][1]:
+        up, lo = up[::-1], lo[::-1]
+    diags.append(Diagnostic("table_upper_lower_columns", "info",
+                            "three-column table (x, y_upper, y_lower): surfaces share x"))
+    b, bl = _as_blocks([up, lo])
+    return ParsedFile("table", name, b, bl, split_surfaces=True, extras={"header": roles})
+
+
+# ----------------------------------------------------------------------------------------
+# JSON (AirfoilDefinition / canonical-model airfoil)
+# ----------------------------------------------------------------------------------------
+def _depth(v: Any, limit: int, d: int = 0) -> int:
+    if d > limit:
+        return d
+    if isinstance(v, dict):
+        return max((_depth(x, limit, d + 1) for x in v.values()), default=d + 1)
+    if isinstance(v, list):
+        return max((_depth(x, limit, d + 1) for x in v), default=d + 1)
+    return d
+
+
+def _parse_json(text: str, lim: ImportLimits, diags: list[Diagnostic]) -> ParsedFile:
+    def reject(tok: str) -> Any:
+        raise ValueError(f"non-finite JSON number {tok}")
+
+    if text.count("[") + text.count("{") > lim.max_points * 3 + 1000:
+        raise AirfoilImportError("limit_exceeded", "JSON document too large", diagnostics=diags)
+    try:
+        doc = json.loads(text, parse_constant=reject)
+    except (ValueError, RecursionError) as e:
+        raise AirfoilImportError("invalid_json", f"invalid JSON: {str(e)[:200]}",
+                                 diagnostics=diags) from None
+    if _depth(doc, lim.max_json_depth) > lim.max_json_depth:
+        raise AirfoilImportError("limit_exceeded", "JSON nesting too deep", diagnostics=diags)
+    if not isinstance(doc, dict):
+        raise AirfoilImportError("invalid_json", "expected a JSON object (AirfoilDefinition)",
+                                 diagnostics=diags)
+    name = _clean_name(str(doc.get("name", "")), lim) if isinstance(doc.get("name", ""), str) else ""
+    if "generator" in doc:
+        gen = doc["generator"]
+        if not isinstance(gen, dict) or not isinstance(gen.get("params"), dict):
+            raise AirfoilImportError("invalid_definition", "generator must be an object with "
+                                     "'family' and 'params'", diagnostics=diags)
+        fam = gen.get("family")
+        params = gen["params"]
+        if fam == "coordinates":
+            data = params.get("data")
+        elif fam in ("naca4", "naca5"):
+            data = _naca_points(fam, params, diags)
+        else:
+            raise AirfoilImportError("unsupported_family", f"AirfoilDefinition family {fam!r} "
+                                     "cannot be imported here (coordinates, naca4, naca5 are "
+                                     "supported; other generators are evaluated by their own "
+                                     "modules)", diagnostics=diags)
+    elif "coordinates" in doc:
+        data = doc["coordinates"]
+    elif "naca" in doc and isinstance(doc["naca"], str):
+        data = _naca_points("naca", {"designation": doc["naca"]}, diags)
+    else:
+        raise AirfoilImportError("invalid_definition", "JSON has neither 'generator' nor "
+                                 "'coordinates'", diagnostics=diags)
+    pts = _json_points(data, lim, diags)
+    return ParsedFile("json", name, (pts,), (tuple(range(len(pts))),), definition=doc)
+
+
+def _naca_points(fam: str, params: dict[str, Any], diags: list[Diagnostic]) -> list[list[float]]:
+    from aeroforge.geometry.airfoil import AirfoilError, naca, naca4
+
+    try:
+        if fam == "naca4":
+            m, p, t = (float(params[k]) for k in ("m", "p", "t"))
+            code = f"{round(m * 100):d}{round(p * 10):d}{round(t * 100):02d}"
+            if not math.isclose(round(m * 100) / 100, m, abs_tol=1e-12) or not math.isclose(
+                    round(p * 10) / 10, p, abs_tol=1e-12) or not math.isclose(
+                    round(t * 100) / 100, t, abs_tol=1e-12):
+                raise AirfoilImportError("unsupported_family", "naca4 parameters must be whole "
+                                         "designation digits (m in %, p in tenths, t in %)",
+                                         diagnostics=diags)
+            sec = naca4(code, 100)
+        else:
+            sec = naca(str(params["designation"]), 100)
+    except (KeyError, TypeError, ValueError, AirfoilError) as e:
+        if isinstance(e, AirfoilImportError):
+            raise
+        raise AirfoilImportError("invalid_definition", f"bad NACA parameters: {e}",
+                                 diagnostics=diags) from None
+    diags.append(Diagnostic("generated_from_definition", "info",
+                            f"{sec.name} evaluated at 100 cosine intervals per surface"))
+    return sec.selig().tolist()
+
+
+def _json_points(data: Any, lim: ImportLimits, diags: list[Diagnostic]) -> np.ndarray:
+    if not isinstance(data, list) or not data:
+        raise AirfoilImportError("invalid_definition", "coordinates must be a list of [x, y]",
+                                 diagnostics=diags)
+    if len(data) > lim.max_points:
+        raise AirfoilImportError("limit_exceeded", f"more than {lim.max_points} points",
+                                 diagnostics=diags)
+    out = []
+    for k, p in enumerate(data):
+        if (not isinstance(p, list | tuple) or len(p) != 2
+                or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in p)):
+            raise AirfoilImportError("invalid_definition", f"point {k} is not [x, y]",
+                                     diagnostics=diags)
+        x, y = float(p[0]), float(p[1])
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise AirfoilImportError("non_finite", f"point {k} is not finite", diagnostics=diags)
+        out.append((x, y))
+    return np.array(out, dtype=float)
+
+
+# ----------------------------------------------------------------------------------------
+# ordering
+# ----------------------------------------------------------------------------------------
+def _against(x: np.ndarray, increasing: bool) -> float:
+    d = np.diff(x)
+    return float(np.sum(np.clip(-d if increasing else d, 0.0, None)))
+
+
+def _upper_first(a: np.ndarray, b: np.ndarray) -> bool | None:
+    """True if surface ``a`` lies above ``b`` (both LE → TE); None if ambiguous."""
+    x0 = max(a[:, 0].min(), b[:, 0].min())
+    x1 = min(a[:, 0].max(), b[:, 0].max())
+    if not x1 > x0:
+        return None
+    xs = np.linspace(x0, x1, 401)
+
+    def yat(s: np.ndarray) -> np.ndarray:
+        o = np.argsort(s[:, 0], kind="stable")
+        return np.interp(xs, s[o, 0], s[o, 1])
+
+    integral = float(np.trapezoid(yat(a) - yat(b), xs))
+    ext = float(max(a[:, 0].max(), b[:, 0].max()) - min(a[:, 0].min(), b[:, 0].min()))
+    if abs(integral) <= 1e-9 * ext**2:
+        return None
+    return integral > 0.0
+
+
+def _join_surfaces(up: np.ndarray, lo: np.ndarray, lines_up: Sequence[int],
+                   lines_lo: Sequence[int], diags: list[Diagnostic],
+                   lednicer: bool) -> tuple[np.ndarray, list[int]]:
+    """Upper and lower LE → TE → Selig loop; a shared (doubled) LE point is merged."""
+    if len(up) and len(lo) and np.array_equal(up[0], lo[0]):
+        diags.append(Diagnostic("doubled_le_merged", "info",
+                                "leading-edge point listed on both surfaces merged",
+                                line=lines_lo[0]))
+        lo, lines_lo = lo[1:], lines_lo[1:]
+    elif lednicer and len(up) and len(lo):
+        diags.append(Diagnostic("le_not_shared", "info",
+                                "the two surfaces do not start at a common leading-edge point; "
+                                "both first points are kept"))
+    pts = np.vstack([up[::-1], lo])
+    return pts, [*reversed(lines_up), *lines_lo]
+
+
+def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
+              ) -> tuple[np.ndarray, list[int]]:
+    if pf.split_surfaces:
+        up, lo = pf.blocks
+        lu, ll = pf.block_lines
+        if surface_order == "loop":
+            raise AirfoilImportError("surface_order_conflict", f"{pf.format} data are two "
+                                     "surfaces, not a loop", diagnostics=diags)
+        if pf.format == "lednicer" and len(up) and len(lo):
+            which = _upper_first(up, lo)
+            if which is False:
+                up, lo, lu, ll = lo, up, ll, lu
+                diags.append(Diagnostic("surfaces_swapped", "warning", "the first Lednicer "
+                                        "block lies below the second; treated as the lower "
+                                        "surface"))
+        return _join_surfaces(up, lo, lu, ll, diags, pf.format == "lednicer")
+    pts = np.vstack(pf.blocks)
+    lines = [n for b in pf.block_lines for n in b]
+    if len(pts) < 3:
+        raise AirfoilImportError("too_few_points", f"only {len(pts)} points", diagnostics=diags)
+    x = pts[:, 0]
+    xmin, xmax = float(x.min()), float(x.max())
+    ext = xmax - xmin
+    if not ext > 0:
+        raise AirfoilImportError("zero_chord", "all points have the same x", diagnostics=diags)
+    tol = 0.02 * ext
+    near_te = lambda v: v >= xmax - 0.1 * ext  # noqa: E731
+    near_le = lambda v: v <= xmin + 0.1 * ext  # noqa: E731
+    imin, imax = int(np.argmin(x)), int(np.argmax(x))
+
+    def is_loop() -> bool:
+        return (near_te(x[0]) and near_te(x[-1]) and 0 < imin < len(x) - 1
+                and _against(x[: imin + 1], False) <= tol and _against(x[imin:], True) <= tol)
+
+    def is_le_loop() -> bool:
+        return (near_le(x[0]) and near_le(x[-1]) and 0 < imax < len(x) - 1
+                and _against(x[: imax + 1], True) <= tol and _against(x[imax:], False) <= tol)
+
+    def split_at() -> int | None:
+        d = np.diff(x)
+        cands = [(int(np.argmin(d)), True), (int(np.argmax(d)), False)]
+        if len(pf.blocks) == 2:  # blank-line separated blocks state the split
+            k0 = len(pf.blocks[0]) - 1
+            cands = [(k0, True), (k0, False)]
+        for k, inc in cands:
+            a, b = x[: k + 1], x[k + 1 :]
+            if (len(a) >= 2 and len(b) >= 2 and _against(a, inc) <= tol
+                    and _against(b, inc) <= tol and np.ptp(a) >= 0.9 * ext
+                    and np.ptp(b) >= 0.9 * ext):
+                return k + 1
+        return None
+
+    if surface_order in ("auto", "loop") and (is_loop() or surface_order == "loop"):
+        if surface_order == "loop" and not (near_te(x[0]) and near_te(x[-1])):
+            raise AirfoilImportError("surface_order_conflict", "surface_order='loop' needs both "
+                                     "end points at the trailing edge", diagnostics=diags)
+        return pts, lines
+    if surface_order == "auto" and is_le_loop():
+        k = imax
+
+        def steep(i: int, j: int) -> float:  # |dx|/length of segment i→j (0: across the TE)
+            seg = pts[j] - pts[i]
+            n = float(np.hypot(*seg))
+            return abs(float(seg[0])) / n if n > 0 else 0.0
+
+        g_prev, g_next = steep(k - 1, k), steep(k, k + 1)
+        if min(g_prev, g_next) < 0.2:  # open TE: the near-vertical segment is the gap
+            c = k + 1 if g_next <= g_prev else k
+            a, b, la, lb = pts[:c], pts[c:], lines[:c], lines[c:]
+        else:  # closed TE: the TE point starts and ends the loop
+            a, b, la, lb = pts[: k + 1], pts[k:], lines[: k + 1], lines[k:]
+        if len(a) < 2 or len(b) < 2:
+            raise AirfoilImportError("ambiguous_order", "cannot split the LE-start loop at the "
+                                     "trailing edge", diagnostics=diags)
+        diags.append(Diagnostic("order_le_start_loop", "warning", "data start at the leading "
+                                "edge (LE → TE → LE); re-ordered to start at the trailing edge"))
+        new = np.vstack([b, a])
+        nl = [*lb, *la]
+        if np.array_equal(new[len(b) - 1], new[len(b)]):  # LE listed at both ends
+            new = np.delete(new, len(b), axis=0)
+            del nl[len(b)]
+            diags.append(Diagnostic("doubled_le_merged", "info", "leading-edge point listed at "
+                                    "both ends merged"))
+        return new, nl
+    if surface_order in ("auto", "split"):
+        k = split_at()
+        if k is not None:
+            a, b = pts[:k], pts[k:]
+            la, lb = lines[:k], lines[k:]
+            if a[0, 0] > a[-1, 0]:  # TE → LE blocks
+                a, b, la, lb = a[::-1], b[::-1], la[::-1], lb[::-1]
+            which = _upper_first(a, b)
+            if which is None:
+                raise AirfoilImportError(
+                    "ambiguous_order", "two surfaces found but neither lies clearly above the "
+                    "other; state the order by reordering the file (upper surface first)",
+                    diagnostics=diags)
+            if not which:
+                a, b, la, lb = b, a, lb, la
+            sev = "info" if pf.format == "table" else "warning"
+            diags.append(Diagnostic("order_split_surfaces", sev, "data are two surfaces (each "
+                                    "LE → TE, Lednicer order without counts); joined into "
+                                    "Selig order", data={"split_line": lines[k]}))
+            return _join_surfaces(a, b, la, lb, diags, False)
+        if surface_order == "split":
+            raise AirfoilImportError("ambiguous_order", "surface_order='split' but the points do "
+                                     "not form two monotonic LE → TE runs", diagnostics=diags)
+    raise AirfoilImportError(
+        "ambiguous_order",
+        "cannot identify the surface order. Expected one of: a TE → LE → TE loop (Selig/XFOIL, "
+        "either direction), an LE → TE → LE loop, or two surfaces each running LE → TE (or each "
+        "TE → LE); x must increase from the leading edge to the trailing edge. Reorder the file "
+        "or pass surface_order='loop' or 'split'", diagnostics=diags)
+
+
+# ----------------------------------------------------------------------------------------
+# result
+# ----------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ImportResult:
+    """Outcome of :func:`import_airfoil`.
+
+    ``coordinates`` are normalised (unless ``normalise=False``) and in Selig order;
+    ``raw_coordinates`` are the same points in the input frame after ordering and repairs, so
+    ``normalisation.apply(raw_coordinates) == coordinates``. ``sha256`` is the hash of the raw
+    input bytes.
+    """
+
+    name: str
+    format: str
+    coordinates: np.ndarray
+    raw_coordinates: np.ndarray
+    source_lines: tuple[int, ...]
+    normalisation: NormalisationRecord | None
+    diagnostics: tuple[Diagnostic, ...]
+    sha256: str
+    n_bytes: int
+    source: str | None
+    properties: GeometryProperties | None
+    elements: tuple[ElementInfo, ...] = ()
+    extras: dict[str, Any] = field(default_factory=dict)
+    repanel: RepanelResult | None = None
+    input_definition: dict[str, Any] | None = None
+
+    @property
+    def errors(self) -> tuple[Diagnostic, ...]:
+        return tuple(d for d in self.diagnostics if d.severity == "error")
+
+    @property
+    def warnings(self) -> tuple[Diagnostic, ...]:
+        return tuple(d for d in self.diagnostics if d.severity == "warning")
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+    def codes(self) -> list[str]:
+        return [d.code for d in self.diagnostics]
+
+    @property
+    def te_gap(self) -> float:
+        return float(np.hypot(*(self.coordinates[0] - self.coordinates[-1])))
+
+    def to_definition(
+        self, *, provenance_kind: str = "imported", dataset: dict[str, Any] | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """``AirfoilDefinition`` (contract ``airfoil_definition-1``) of family ``coordinates``.
+
+        ``data`` holds the imported coordinates (normalised, Selig order; the repanelled ones
+        if a repanel was requested) and ``normalisation`` the import record: the affine map,
+        the source hash, format and the diagnostics codes, so the raw file is reproducible.
+        """
+        if provenance_kind == "database" and dataset is None:
+            raise ValueError("provenance kind 'database' needs a dataset record (D-025)")
+        coords = self.repanel.coordinates if self.repanel is not None else self.coordinates
+        rec: dict[str, Any] = {
+            "importer": "aeroforge.airfoil.import_airfoil/1",
+            "source_sha256": self.sha256,
+            "source_bytes": self.n_bytes,
+            "source_format": self.format,
+            "source_name": self.name,
+            "diagnostics": sorted({d.code for d in self.diagnostics}),
+        }
+        if self.source:
+            rec["source_file"] = self.source
+        if self.normalisation is not None:
+            rec["map"] = self.normalisation.to_dict()
+        if self.repanel is not None:
+            rec["repanel"] = self.repanel.to_dict()
+        prov: dict[str, Any] = {
+            "kind": provenance_kind,
+            "dataset": dataset,
+            "parents": [],
+            "notes": notes if notes is not None else (
+                f"imported {self.source or 'text'} ({self.format}, sha256 {self.sha256[:12]}…)"),
+        }
+        return {
+            "generator": {"family": "coordinates",
+                          "params": {"data": jsonable(np.asarray(coords)), "normalisation":
+                                     jsonable(rec)}},
+            "edits": [],
+            "constraints": [],
+            "provenance": prov,
+        }
+
+    def to_dict(self, *, include_coordinates: bool = True) -> dict[str, Any]:
+        d: dict[str, Any] = {
+            "name": self.name,
+            "format": self.format,
+            "sha256": self.sha256,
+            "n_bytes": self.n_bytes,
+            "source": self.source,
+            "ok": self.ok,
+            "n_points": len(self.coordinates),
+            "diagnostics": [x.to_dict() for x in self.diagnostics],
+            "normalisation": self.normalisation.to_dict() if self.normalisation else None,
+            "properties": self.properties.to_dict() if self.properties else None,
+            "elements": [e.to_dict() for e in self.elements],
+            "extras": jsonable(self.extras),
+        }
+        if self.repanel is not None:
+            d["repanel"] = self.repanel.to_dict()
+        if include_coordinates:
+            d["coordinates"] = jsonable(self.coordinates)
+        return d
+
+
+def export_text(coords: np.ndarray, name: str = "", fmt: str = "selig", precision: int = 17) -> str:
+    """Write coordinates as ``selig`` (name + loop), ``xfoil_plain``, ``lednicer`` or ``table``
+    (CSV with an ``x,y`` header). ``precision`` significant digits (17: exact round trip)."""
+    c = np.asarray(coords, dtype=float)
+    f = f"{{:.{precision}g}}"
+    if fmt in ("selig", "xfoil_plain"):
+        body = "\n".join(f"{f.format(x)} {f.format(y)}" for x, y in c)
+        return (f"{name or 'airfoil'}\n" if fmt == "selig" else "") + body + "\n"
+    if fmt == "table":
+        return "x,y\n" + "\n".join(f"{f.format(x)},{f.format(y)}" for x, y in c) + "\n"
+    if fmt == "lednicer":
+        j = int(np.argmin(c[:, 0]))
+        up, lo = c[j::-1], c[j:]
+        rows = [name or "airfoil", f"{len(up)}. {len(lo)}.", ""]
+        rows += [f"{f.format(x)} {f.format(y)}" for x, y in up] + [""]
+        rows += [f"{f.format(x)} {f.format(y)}" for x, y in lo]
+        return "\n".join(rows) + "\n"
+    raise ValueError(f"cannot export format {fmt!r}")
+
+
+# ----------------------------------------------------------------------------------------
+# pipeline
+# ----------------------------------------------------------------------------------------
+def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
+    if isinstance(source, bytes | bytearray | memoryview):
+        data = bytes(source)
+        name = None
+    elif isinstance(source, os.PathLike) or (
+            isinstance(source, str) and "\n" not in source and "\r" not in source
+            and not source.lstrip().startswith(("{", "[")) and len(source) < 4096):
+        p = Path(source)
+        try:
+            st = p.stat()
+        except OSError as e:
+            if isinstance(source, str):
+                raise AirfoilImportError("file_not_found", f"no such file: {source!r} (to import "
+                                         "text pass a string containing a newline, or bytes)") from e
+            raise AirfoilImportError("file_not_found", f"cannot read {p}: {e.strerror}") from e
+        if not stat.S_ISREG(st.st_mode):
+            raise AirfoilImportError("not_a_file", f"{p} is not a regular file")
+        if st.st_size > limits.max_bytes:
+            raise AirfoilImportError("limit_exceeded", f"file is {st.st_size} bytes "
+                                     f"(limit {limits.max_bytes})")
+        with p.open("rb") as fh:
+            data = fh.read(limits.max_bytes + 1)
+        name = p.name
+    elif isinstance(source, str):
+        data = source.encode("utf-8")
+        name = None
+    else:
+        raise AirfoilImportError("invalid_source", f"cannot import from {type(source).__name__}")
+    if len(data) > limits.max_bytes:
+        raise AirfoilImportError("limit_exceeded", f"input is more than {limits.max_bytes} bytes")
+    return data, name
+
+
+def _dedupe(pts: np.ndarray, lines: list[int], diags: list[Diagnostic]
+            ) -> tuple[np.ndarray, list[int]]:
+    if len(pts) < 2:
+        return pts, lines
+    same = np.all(pts[1:] == pts[:-1], axis=1)
+    if np.any(same):
+        drop = np.nonzero(same)[0] + 1
+        diags.append(Diagnostic("duplicate_points_removed", "warning",
+                                f"{drop.size} consecutive duplicate point(s) removed",
+                                line=lines[int(drop[0])],
+                                data={"lines": [lines[int(i)] for i in drop][:50]}))
+        keep = np.ones(len(pts), bool)
+        keep[drop] = False
+        pts = pts[keep]
+        lines = [n for n, k in zip(lines, keep, strict=True) if k]
+    return pts, lines
+
+
+def import_airfoil(
+    source: str | bytes | os.PathLike[str],
+    format: str | None = None,
+    *,
+    decimal_comma: bool = False,
+    surface_order: Literal["auto", "loop", "split"] = "auto",
+    element: int = 1,
+    normalise: bool = True,
+    normalise_mode: Literal["chord_line", "xfoil_norm"] = "chord_line",
+    repanel_points: int | None = None,
+    spacing: Literal["cosine", "curvature"] = "cosine",
+    raise_on_error: bool = True,
+    limits: ImportLimits | None = None,
+    checks: CheckSettings | None = None,
+    name: str | None = None,
+) -> ImportResult:
+    """Import an airfoil from a file path, text or bytes (module docstring for formats).
+
+    Parameters
+    ----------
+    source : str, bytes or path-like
+        ``bytes`` are file content. A ``Path`` is a file. A ``str`` is file content if it
+        contains a line break or starts with ``{`` or ``[`` (JSON); any other ``str`` is a
+        file path.
+    format : str, optional
+        Format id or alias; sniffed when omitted.
+    decimal_comma : bool
+        Read ``0,5`` as 0.5 (columns then separated by whitespace, ``;`` or tabs). Without it
+        decimal commas are detected and refused (``comma_decimal_suspected``).
+    surface_order : {"auto", "loop", "split"}
+        Order rule for point lists (module docstring); ``auto`` detects it.
+    element : int
+        MSES element to import (1-based).
+    normalise : bool
+        Normalise to leading edge (0, 0), trailing-edge midpoint (1, 0) (spline LE).
+    normalise_mode : {"chord_line", "xfoil_norm"}
+        ``xfoil_norm`` mimics XFOIL ``NORM`` (no rotation) for cross-checks.
+    repanel_points : int, optional
+        Also repanel to this many nodes (``spacing``); stored in ``result.repanel``.
+    raise_on_error : bool
+        Refuse on error-severity checks (default). With ``False`` they are returned in
+        ``diagnostics`` (``result.ok`` is False); parse failures always raise.
+
+    Raises
+    ------
+    AirfoilImportError
+        With a stable ``code`` and every diagnostic collected so far.
+    """
+    lim = limits or ImportLimits()
+    cs = checks or CheckSettings()
+    diags: list[Diagnostic] = []
+    if surface_order not in ("auto", "loop", "split"):
+        raise AirfoilImportError("invalid_option", f"surface_order {surface_order!r}")
+    data, src_name = _read_source(source, lim)
+    sha = hashlib.sha256(data).hexdigest()
+    try:
+        text = _decode(data, diags)
+        pf = parse_text(text, format, decimal_comma=decimal_comma, element=element,
+                        limits=lim, diagnostics=diags)
+        pts, lines = _assemble(pf, surface_order, diags)
+        pts, lines = _dedupe(pts, lines, diags)
+        if len(pts) < 9:
+            raise AirfoilImportError("too_few_points", f"{len(pts)} points after repairs; each "
+                                     "surface needs at least 5 (9 in total)", diagnostics=diags)
+        area2 = float(np.dot(pts[:, 0], np.roll(pts[:, 1], -1))
+                      - np.dot(pts[:, 1], np.roll(pts[:, 0], -1)))
+        if area2 < 0.0:
+            pts, lines = pts[::-1].copy(), lines[::-1]
+            diags.append(Diagnostic("order_reversed", "warning", "points ran clockwise (lower "
+                                    "surface first); reversed to Selig order (TE → upper → LE "
+                                    "→ lower → TE)"))
+        elif area2 == 0.0:
+            raise AirfoilImportError("zero_area", "the contour encloses no area",
+                                     diagnostics=diags)
+        if normalise:
+            norm, rec = normalise_coordinates(pts, mode=normalise_mode)
+            _normalisation_diagnostics(rec, pts, diags)
+        else:
+            norm, rec = pts.copy(), None
+        props, chk = check_geometry(norm, cs) if normalise else check_geometry(
+            normalise_coordinates(pts)[0], cs)
+        diags.extend(chk)
+        errs = [d for d in chk if d.severity == "error"]
+        if errs and raise_on_error:
+            e = errs[0]
+            raise AirfoilImportError(e.code, e.message, line=e.line, data=e.data,
+                                     diagnostics=[d for d in diags if d is not e])
+        rp = None
+        if repanel_points is not None and not errs:
+            if rec is None:
+                raise AirfoilImportError("invalid_option", "repaneling needs normalise=True",
+                                         diagnostics=diags)
+            rp = repanel(norm, repanel_points, spacing)
+            pres = rp.preserved
+            bad = [k for k, v in pres.items() if not v["ok"]]
+            note = ""
+            if not pres["le_radius"]["resolved"]:
+                note = (f"; LE radius not resolved (h/r = {max(rp.le_h_over_r):.2g} > "
+                        "0.2): use more points")
+            diags.append(Diagnostic(
+                "repaneled", "info" if not bad else "warning",
+                f"repanelled to {rp.n_points} points ({spacing})" + (
+                    f"; outside the stated tolerance: {', '.join(bad)}" if bad else "") + note,
+                data={"preserved": pres}))
+    except AirfoilImportError as e:
+        # attach diagnostics collected by the pipeline that the raiser did not see
+        seen = set(map(id, e.diagnostics))
+        e.diagnostics = (*[d for d in diags if id(d) not in seen], *e.diagnostics)
+        raise
+    nm = name if name is not None else pf.name
+    return ImportResult(
+        name=nm, format=pf.format, coordinates=norm, raw_coordinates=pts,
+        source_lines=tuple(lines), normalisation=rec, diagnostics=tuple(diags), sha256=sha,
+        n_bytes=len(data), source=src_name, properties=props, elements=pf.elements,
+        extras=pf.extras, repanel=rp, input_definition=pf.definition,
+    )
+
+
+def _normalisation_diagnostics(rec: NormalisationRecord, raw: np.ndarray,
+                               diags: list[Diagnostic]) -> None:
+    d = rec.to_dict()
+    if rec.le_method != "spline":
+        diags.append(Diagnostic("le_sample", "info" if rec.le_method == "sharp_corner" else
+                                "warning", f"leading edge taken at a sample ({rec.le_method})"))
+    if abs(rec.chord - 1.0) > 1e-9:
+        if 95.0 <= rec.chord <= 105.0:
+            diags.append(Diagnostic("units_percent_suspected", "info", f"chord {rec.chord:.6g}: "
+                                    "coordinates look like percent chord; scaled by 1/chord",
+                                    data={"chord": rec.chord}))
+        else:
+            diags.append(Diagnostic("chord_scaled", "info", f"chord {rec.chord:.9g} input units "
+                                    "(units unknown); scaled to 1", data={"chord": rec.chord}))
+    if abs(rec.rotation) > 1e-9:
+        diags.append(Diagnostic("derotated", "info", f"chord line rotated by "
+                                f"{math.degrees(rec.rotation):.6g}° to lie on +x",
+                                data={"rotation_deg": math.degrees(rec.rotation)}))
+    if max(abs(rec.leading_edge[0]), abs(rec.leading_edge[1])) > 1e-9 * max(rec.chord, 1e-300):
+        diags.append(Diagnostic("translated", "info", "leading edge moved to the origin from "
+                                f"({rec.leading_edge[0]:.9g}, {rec.leading_edge[1]:.9g})",
+                                data={"leading_edge": d["leading_edge"]}))
+    reach = float(np.max(np.abs(raw)))
+    if reach > 1e3 * rec.chord:
+        diags.append(Diagnostic("far_from_origin", "warning", f"raw coordinates reach {reach:.3g}"
+                                f", {reach / rec.chord:.3g} chords from the origin: round-off "
+                                "risk", data={"reach_chords": reach / rec.chord}))
+

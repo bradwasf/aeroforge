@@ -16,6 +16,11 @@ dependencies = [
   "pydantic>=2.9",
 ]
 
+# Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
+# on merge it becomes `aeroforge.cli:main`, which registers aeroforge.airfoil.cli.register.
+[project.scripts]
+aeroforge = "aeroforge.airfoil.cli:main"
+
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
 io = ["pyarrow>=18"]
@@ -60,6 +65,7 @@ addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
+  "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
 ]
 
 [tool.ruff]

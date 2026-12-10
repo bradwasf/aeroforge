@@ -1,0 +1,392 @@
+"""Typed edit operations and constraints on coordinate airfoils (design §2.4, D-027).
+
+Edits are pure functions ``coords → coords`` on Selig-ordered points; the point count and
+order are kept. Their parameters follow the ``edit`` definitions of the
+``airfoil_definition-1`` contract (unknown ops and extra fields are refused). Behavioural
+references (XFOIL 6.99 GDES, read as a specification only; D-027):
+
+=====================  =====================================================================
+``translate``          ``(x, y) + (dx, dy)`` (XFOIL ``TRAN``)
+``scale``              ``factor·(x, y)`` about the origin (XFOIL ``SCAL``)
+``rotate``             about the origin by ``angle`` rad, **clockwise positive** (nose up for
+                       a section pointing in −x), as XFOIL ``ROTATE``:
+                       ``x' = x cos a + y sin a``, ``y' = y cos a − x sin a`` (``ADEG``/``ARAD``)
+``derotate``           rotate about the origin by the chord angle ``atan2(y_TE − y_LE,
+                       x_TE − x_LE)`` so the chord line is level (XFOIL ``DERO``)
+``normalise``          AeroForge normalisation (spline LE to (0, 0), TE midpoint to (1, 0))
+``scale_thickness``    at equal chord-line x: ``y = camber + f·(y − camber)`` (XFOIL ``TFAC``)
+``scale_camber``       at equal chord-line x: ``y = f·camber + (y − camber)`` (XFOIL ``TFAC``)
+``set_thickness``      ``scale_thickness`` with the factor iterated to reach ``t`` (``TSET``)
+``set_camber``         ``scale_camber`` iterated to reach ``camber`` (``TSET``)
+``set_te_gap``         XFOIL ``TGAP`` (``xgdes.f``): every point moves by
+                       ``±½Δgap·x̄·exp(−min((1 − x̄)(1/blend − 1), 15))`` along the unit
+                       vector of the current TE gap (perpendicular to the TE bisector for a
+                       closed TE); ``x̄`` is the chord-line x/c; upper +, lower −
+``set_le_radius``      XFOIL ``LERSCL`` (``xgeom.f``): the half-thickness at each chord x is
+                       multiplied by ``1 − (1 − √factor)·exp(−min(x̄/blend, 15))``
+=====================  =====================================================================
+
+Not implemented in T22-06 (refused with ``edit_not_implemented``): ``deflect_flap``,
+``move_highpoints``, ``smooth``. ``move_control_point`` applies to parametric families only
+(``edit_not_applicable``).
+
+Constraints (contract kinds) are measured on the normalised geometry
+(:func:`evaluate_constraints`); ``te_angle`` is in radians as in the contract. A hard
+constraint that holds before an edit and fails after it rejects the edit
+(:class:`EditRejectedError`, naming the constraint).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from aeroforge.airfoil.checks import SurfaceCurve, geometry_properties, thickness_camber
+from aeroforge.airfoil.diagnostics import AirfoilImportError
+from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge, normalise_coordinates
+
+__all__ = [
+    "CONSTRAINT_KINDS",
+    "EDIT_OPS",
+    "ConstraintResult",
+    "EditRejectedError",
+    "apply_edit",
+    "apply_edits",
+    "evaluate_constraints",
+]
+
+#: Equality tolerance for ``value`` constraints (chord units; rad for ``te_angle``). *Policy*:
+#: the 6-decimal resolution of coordinate files (½·1e-6 rounded up).
+EQ_TOL = 1e-6
+CLOSED_TE_GAP = 1e-6
+
+
+class EditRejectedError(AirfoilImportError):
+    """An edit was refused (invalid parameters, not implemented, or a hard constraint)."""
+
+
+# ----------------------------------------------------------------------------------------
+# parameter validation (mirrors the airfoil_definition-1 ``edit`` schema)
+# ----------------------------------------------------------------------------------------
+_REQ: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "scale_thickness": (("factor",), ()),
+    "scale_camber": (("factor",), ()),
+    "set_thickness": (("t",), ()),
+    "set_camber": (("camber",), ()),
+    "move_highpoints": ((), ("x_thickness", "x_camber")),
+    "set_te_gap": (("gap", "blend"), ()),
+    "set_le_radius": (("factor", "blend"), ()),
+    "deflect_flap": (("x_hinge", "y_hinge", "delta"), ()),
+    "move_control_point": (("surface", "index", "delta"), ()),
+    "smooth": (("x_from", "x_to"), ("surface",)),
+    "derotate": ((), ()),
+    "normalise": ((), ()),
+    "rotate": (("angle",), ()),
+    "scale": (("factor",), ()),
+    "translate": (("dx", "dy"), ()),
+}
+EDIT_OPS = tuple(_REQ)
+CONSTRAINT_KINDS = ("thickness_max", "thickness_max_x", "thickness_at", "camber_max",
+                    "camber_max_x", "te_gap", "te_angle", "le_radius", "area", "closure")
+
+
+def _num(edit: dict[str, Any], k: str) -> float:
+    v = edit[k]
+    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+        raise EditRejectedError("invalid_edit", f"{edit['op']}: '{k}' must be a finite number")
+    return float(v)
+
+
+def _validate(edit: Any) -> dict[str, Any]:
+    if not isinstance(edit, dict) or "op" not in edit:
+        raise EditRejectedError("invalid_edit", "an edit is an object with an 'op'")
+    op = edit["op"]
+    if op not in _REQ:
+        raise EditRejectedError("invalid_edit", f"unknown edit op {op!r}")
+    req, opt = _REQ[op]
+    missing = [k for k in req if k not in edit]
+    extra = [k for k in edit if k != "op" and k not in req and k not in opt]
+    if missing or extra:
+        raise EditRejectedError("invalid_edit", f"{op}: missing {missing}, unexpected {extra}")
+    return edit
+
+
+# ----------------------------------------------------------------------------------------
+# frames
+# ----------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _Frame:
+    le: np.ndarray
+    ex: np.ndarray  # unit chord direction
+    ey: np.ndarray
+    chord: float
+    le_index: int
+
+    def to_local(self, p: np.ndarray) -> np.ndarray:
+        d = p - self.le
+        return np.column_stack([d @ self.ex, d @ self.ey]) / self.chord
+
+    def to_global(self, q: np.ndarray) -> np.ndarray:
+        return self.le + self.chord * (np.outer(q[:, 0], self.ex) + np.outer(q[:, 1], self.ey))
+
+
+def _frame(p: np.ndarray) -> tuple[_Frame, LoopSpline]:
+    sp = LoopSpline(p)
+    le = find_leading_edge(p, sp)
+    lep = np.asarray(le.point)
+    te = 0.5 * (p[0] + p[-1])
+    v = te - lep
+    c = float(np.hypot(*v))
+    if not c > 0:
+        raise EditRejectedError("zero_chord", "degenerate airfoil (zero chord)")
+    ex = v / c
+    return _Frame(lep, ex, np.array([-ex[1], ex[0]]), c, le.index), sp
+
+
+def _thickness_camber_split(p: np.ndarray) -> tuple[_Frame, np.ndarray, np.ndarray, np.ndarray]:
+    """Chord-frame points ``q``, and for each point the camber ``c`` and half-thickness
+    ``h`` at its chord x (opposite surface interpolated at the same x)."""
+    fr, _ = _frame(p)
+    q = fr.to_local(p)
+    sp = LoopSpline(q)
+    le = find_leading_edge(q, sp)
+    up, lo = SurfaceCurve(sp, le.s, 0.0), SurfaceCurve(sp, le.s, sp.length)
+    on_upper = sp.s <= le.s
+    y_opp = np.empty(len(q))
+    xq = np.clip(q[:, 0], 0.0, None)
+    y_opp[on_upper] = lo.at_x(xq[on_upper])[:, 1]
+    y_opp[~on_upper] = up.at_x(xq[~on_upper])[:, 1]
+    c = 0.5 * (q[:, 1] + y_opp)
+    h = 0.5 * (q[:, 1] - y_opp)
+    return fr, q, c, h
+
+
+def _scale_tc(p: np.ndarray, ft: float, fc: float) -> np.ndarray:
+    fr, q, c, h = _thickness_camber_split(p)
+    out = q.copy()
+    out[:, 1] = fc * c + ft * h
+    return fr.to_global(out)
+
+
+def _measure(p: np.ndarray) -> tuple[float, float]:
+    pr = geometry_properties(normalise_coordinates(p)[0])
+    return pr.max_thickness, pr.max_camber
+
+
+def _set_iter(p: np.ndarray, target: float, which: int) -> np.ndarray:
+    cur = _measure(p)[which]
+    if which == 1 and abs(cur) < 1e-12:
+        raise EditRejectedError("invalid_edit", "set_camber: the section has no camber to scale")
+    if which == 0 and target <= 0:
+        raise EditRejectedError("invalid_edit", "set_thickness: t must be > 0")
+    f = target / cur
+    out = p
+    for _ in range(6):
+        out = _scale_tc(p, f, 1.0) if which == 0 else _scale_tc(p, 1.0, f)
+        m = _measure(out)[which]
+        if abs(m - target) <= 1e-12 or m == 0:
+            break
+        f *= target / m
+    return out
+
+
+def _te_gap(p: np.ndarray, gap: float, blend: float) -> np.ndarray:
+    fr, sp = _frame(p)
+    q = p.copy()
+    dn = p[0] - p[-1]
+    g = float(np.hypot(*dn))
+    if g > 0:
+        u = dn / g
+    else:
+        d0, dn1 = sp(0.0, 1), sp(sp.length, 1)
+        u = np.array([-0.5 * (dn1[1] - d0[1]), 0.5 * (dn1[0] - d0[0])])
+        u /= max(float(np.hypot(*u)), 1e-300)
+    doc = min(max(blend, 0.0), 1.0)
+    xoc = ((p - fr.le) @ (fr.ex * fr.chord)) / fr.chord**2
+    if doc == 0.0:
+        tf = np.zeros(len(p))
+        tf[[0, -1]] = 1.0
+    else:
+        tf = np.exp(-np.minimum((1.0 - xoc) * (1.0 / doc - 1.0), 15.0))
+    sgn = np.where(sp.s <= find_leading_edge(p, sp).s, 1.0, -1.0)
+    q += (0.5 * (gap - g) * xoc * tf * sgn)[:, None] * u[None, :]
+    return q
+
+
+def _le_radius(p: np.ndarray, factor: float, blend: float) -> np.ndarray:
+    fr, q, c, h = _thickness_camber_split(p)
+    tf = 1.0 - (1.0 - math.sqrt(abs(factor))) * np.exp(-np.minimum(q[:, 0] / blend, 15.0))
+    out = q.copy()
+    out[:, 1] = c + tf * h
+    return fr.to_global(out)
+
+
+def _rotate(p: np.ndarray, a: float) -> np.ndarray:
+    ca, sa = math.cos(a), math.sin(a)
+    return np.column_stack([ca * p[:, 0] + sa * p[:, 1], ca * p[:, 1] - sa * p[:, 0]])
+
+
+def _not_impl(op: str) -> Callable[..., np.ndarray]:
+    def f(p: np.ndarray, e: dict[str, Any]) -> np.ndarray:
+        raise EditRejectedError("edit_not_implemented", f"edit op {op!r} is not implemented for "
+                                "coordinate airfoils yet (T22-06 follow-up; see "
+                                "docs/modules/airfoil-import.md)")
+    return f
+
+
+def _derotate(p: np.ndarray) -> np.ndarray:
+    fr, _ = _frame(p)
+    return _rotate(p, math.atan2(fr.ex[1], fr.ex[0]))
+
+
+_OPS: dict[str, Callable[[np.ndarray, dict[str, Any]], np.ndarray]] = {
+    "translate": lambda p, e: p + np.array([_num(e, "dx"), _num(e, "dy")]),
+    "scale": lambda p, e: p * _pos(e, "factor"),
+    "rotate": lambda p, e: _rotate(p, _num(e, "angle")),
+    "derotate": lambda p, e: _derotate(p),
+    "normalise": lambda p, e: normalise_coordinates(p)[0],
+    "scale_thickness": lambda p, e: _scale_tc(p, _num(e, "factor"), 1.0),
+    "scale_camber": lambda p, e: _scale_tc(p, 1.0, _num(e, "factor")),
+    "set_thickness": lambda p, e: _set_iter(p, _num(e, "t"), 0),
+    "set_camber": lambda p, e: _set_iter(p, _num(e, "camber"), 1),
+    "set_te_gap": lambda p, e: _te_gap(p, _nonneg(e, "gap"), _blend(e)),
+    "set_le_radius": lambda p, e: _le_radius(p, _pos(e, "factor"), _blend(e)),
+    "deflect_flap": _not_impl("deflect_flap"),
+    "move_highpoints": _not_impl("move_highpoints"),
+    "smooth": _not_impl("smooth"),
+}
+
+
+def _pos(e: dict[str, Any], k: str) -> float:
+    v = _num(e, k)
+    if not v > 0:
+        raise EditRejectedError("invalid_edit", f"{e['op']}: '{k}' must be > 0")
+    return v
+
+
+def _nonneg(e: dict[str, Any], k: str) -> float:
+    v = _num(e, k)
+    if v < 0:
+        raise EditRejectedError("invalid_edit", f"{e['op']}: '{k}' must be ≥ 0")
+    return v
+
+
+def _blend(e: dict[str, Any]) -> float:
+    v = _num(e, "blend")
+    if not 0 < v <= 1:
+        raise EditRejectedError("invalid_edit", f"{e['op']}: 'blend' must be in (0, 1]")
+    return v
+
+
+def apply_edit(coords: np.ndarray, edit: dict[str, Any]) -> np.ndarray:
+    """Apply one edit (module docstring) and return new coordinates."""
+    e = _validate(edit)
+    if e["op"] == "move_control_point":
+        raise EditRejectedError("edit_not_applicable", "move_control_point applies to "
+                                "parametric (CST/B-spline/PARSEC) definitions, not coordinates")
+    p = np.asarray(coords, dtype=float)
+    out = _OPS[e["op"]](p, e)
+    if not np.all(np.isfinite(out)):
+        raise EditRejectedError("invalid_edit", f"{e['op']} produced non-finite coordinates")
+    return out
+
+
+# ----------------------------------------------------------------------------------------
+# constraints
+# ----------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ConstraintResult:
+    kind: str
+    measured: float
+    ok: bool
+    hard: bool
+    message: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "measured": self.measured, "ok": self.ok, "hard": self.hard,
+                "message": self.message}
+
+
+def evaluate_constraints(
+    coords: np.ndarray, constraints: Sequence[dict[str, Any]], *, eq_tol: float = EQ_TOL
+) -> list[ConstraintResult]:
+    """Measure each constraint on the normalised geometry (contract kinds; module docstring)."""
+    if not constraints:
+        return []
+    q = normalise_coordinates(np.asarray(coords, dtype=float))[0]
+    pr = geometry_properties(q)
+    out = []
+    for c in constraints:
+        if not isinstance(c, dict) or c.get("kind") not in CONSTRAINT_KINDS:
+            raise EditRejectedError("invalid_constraint", f"unknown constraint {c!r}")
+        k = c["kind"]
+        if k == "thickness_at":
+            if "x" not in c:
+                raise EditRejectedError("invalid_constraint", "thickness_at needs 'x'")
+            sp = LoopSpline(q)
+            yu, yl, _ = thickness_camber(sp, find_leading_edge(q, sp), np.array([float(c["x"])]))
+            v = float(yu[0] - yl[0])
+        elif k == "te_angle":
+            v = math.radians(pr.te_angle_deg)
+        elif k == "closure":
+            v = pr.te_gap
+        else:
+            v = float(getattr(pr, {"thickness_max": "max_thickness",
+                                   "thickness_max_x": "x_max_thickness",
+                                   "camber_max": "max_camber", "camber_max_x": "x_max_camber",
+                                   "te_gap": "te_gap", "le_radius": "le_radius",
+                                   "area": "area"}[k]))
+        if k == "closure":
+            ok = v <= CLOSED_TE_GAP
+            msg = f"closure: TE gap {v:.3g} (closed if ≤ {CLOSED_TE_GAP:g})"
+        else:
+            if not any(b in c for b in ("value", "min", "max")):
+                raise EditRejectedError("invalid_constraint", f"{k} needs value, min or max")
+            ok = True
+            parts = []
+            if "value" in c:
+                ok &= abs(v - float(c["value"])) <= eq_tol
+                parts.append(f"= {c['value']} ± {eq_tol:g}")
+            if "min" in c:
+                ok &= v >= float(c["min"]) - eq_tol
+                parts.append(f"≥ {c['min']}")
+            if "max" in c:
+                ok &= v <= float(c["max"]) + eq_tol
+                parts.append(f"≤ {c['max']}")
+            msg = f"{k}: measured {v:.6g}, required {' and '.join(parts)}"
+        out.append(ConstraintResult(k, v, bool(ok), bool(c.get("hard", True)), msg))
+    return out
+
+
+def apply_edits(
+    coords: np.ndarray, edits: Iterable[dict[str, Any]],
+    constraints: Sequence[dict[str, Any]] = (),
+) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """Apply edits in order, enforcing hard constraints (module docstring).
+
+    Returns the coordinates and a log (one entry per edit with the constraint results).
+
+    Raises
+    ------
+    EditRejectedError
+        ``constraint_violated`` naming the edit index, op and constraint.
+    """
+    p = np.asarray(coords, dtype=float)
+    before = evaluate_constraints(p, constraints)
+    log = []
+    for i, e in enumerate(edits):
+        new = apply_edit(p, e)
+        after = evaluate_constraints(new, constraints)
+        for b, a in zip(before, after, strict=True):
+            if a.hard and b.ok and not a.ok:
+                raise EditRejectedError(
+                    "constraint_violated",
+                    f"edit {i} ({e['op']}) rejected: hard constraint {a.message}",
+                    data={"edit_index": i, "op": e["op"], "constraint": a.to_dict()})
+        log.append({"index": i, "op": e["op"], "constraints": [a.to_dict() for a in after]})
+        p, before = new, after
+    return p, log

@@ -131,6 +131,20 @@ and how it was verified. Format:
   build system and X11 dependency analysis. — Verified: web page + unpacked source (not built).
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: as AVL. — Verified: web page + unpacked source.
+- [XFOIL-6.99-GEOM] Files of [XFOIL-6.99] read as a specification for the airfoil importer
+  (T22-06): `src/xgeom.f` (`LEFIND`, `NORM`, `LERSCL`), `src/xgdes.f` (`TGAP`, `DERO`, `ADEG`),
+  `src/xfoil.f` (`ROTATE`, `SAVE` format), `src/aread.f` (labelled,
+  plain, ISES and MSES file layouts), `xfoil_doc.txt` (GDES and `CANG`/`CADD`). — Used for: the
+  leading-edge definition, XFOIL NORM, TGAP/LERSCL blending functions, the rotation sign and the
+  file formats, all re-implemented in `aeroforge.airfoil` (GPL code not copied). — Verified: read
+  as text from the unpacked source in the local XFOIL build tree; behaviour cross-checked by
+  running the XFOIL 6.99 binary built from it (`tests/test_airfoil_import_xfoil.py`).
+- [UIUC-COORD-FILES] M. Selig, UIUC Airfoil Coordinates Database, individual files
+  https://m-selig.ae.illinois.edu/ads/coord_seligFmt/{naca2412,clarky,e387}.dat and
+  https://m-selig.ae.illinois.edu/ads/coord/{n0012,clarky}.dat, accessed 2026-12-10. — Used for:
+  the opt-in network import test only (fetched to a temp dir at test time; no file is committed,
+  design §3 / D-025). — Verified: downloaded and imported; Lednicer and Selig versions of
+  Clark Y give identical coordinates.
 - [GH-META] GitHub REST API (`gh api repos/<owner>/<repo>`, `/license`, `/releases/latest`,
   `/commits?per_page=1`) and PyPI JSON API (`https://pypi.org/pypi/<name>/json`) for licence,
   release and wheel data of every tool in docs/research/landscape.md. — Verified: raw API responses
