@@ -642,8 +642,9 @@ pub fn lateral_modes(a: &DMatrix<f64>) -> Vec<Mode> {
 
 /// Modes of a full 12-state model, labelled by matching each eigenvalue to the closest
 /// decoupled longitudinal/lateral eigenvalue (relative distance ≤ `match_tol`); otherwise
-/// "neutral" (|λ| < [`NEUTRAL_TOL`]), "height" (the slow real root from the density gradient
-/// when the matrix has `pD`), or "unlabelled".
+/// "neutral" (|λ| < [`NEUTRAL_TOL`]) or "unlabelled". No "height" label is assigned: a slow
+/// real root from the density gradient (when the matrix has `pD`) that does not match a
+/// decoupled mode is reported as "unlabelled" (or "neutral" if |λ| < [`NEUTRAL_TOL`]).
 pub fn full_modes(lm: &LinearModel, long: &[Mode], lat: &[Mode], match_tol: f64) -> Vec<Mode> {
     let mut m = eigen_modes(&lm.a);
     for mode in &mut m {

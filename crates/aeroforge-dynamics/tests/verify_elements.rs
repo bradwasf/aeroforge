@@ -292,7 +292,6 @@ fn verify_rotor_hover_closed_form() {
 /// claims validity outside −2v_h ≤ V_c < 0. The element must flag the sample or return a
 /// solution whose flow direction is consistent with the momentum branch it used.
 #[test]
-#[ignore = "defect D1: rotor BEMT returns an unflagged normal-working-state solution with reversed flow (V_c + v_i > 0) in fast axial descent V_c < -2 v_h (windmill-brake region); see validation/reports/dynamics-verification.md"]
 fn verify_rotor_windmill_brake_descent_flagged_or_consistent() {
     let r = rotor(1.0, 0.0);
     let (rho, om, th0) = (1.225, 30.0, 0.2);
@@ -447,7 +446,6 @@ fn verify_actuator_lag_rate_and_position_limits() {
 /// real-axis stability limit 2.785). The physical response settles in ≈ 0.07 s; the simulator
 /// neither rejects the step size nor reports the instability.
 #[test]
-#[ignore = "defect D2: no stiffness guard — RK4 with dt > 2.785·tau silently produces a spurious actuator limit cycle (bounded by the rate limit), flagged only as control_rate_limit; see validation/reports/dynamics-verification.md"]
 fn verify_stiff_actuator_lag_is_rejected_or_settles() {
     let m = act_model(0.002, Some(1.0), 1.0);
     match run_act(&m, 0.05, 0.5, 0.01, 2.0) {

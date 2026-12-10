@@ -10,12 +10,15 @@ on macOS arm64 in the debug profile, and from the `pytest` run.
 its justification is in the test source. Section 10 lists the four places where a first run
 failed, what was investigated, and what changed. No tolerance was loosened.
 
-**Test counts.**
-- Rust: 44 tests pass in `aeroforge-dynamics`, 0 fail, 0 are ignored.
-  - 8 unit tests;
-  - integration tests: elements 7, linear 6, navion 1, rigid_body 3, rotor 6, sim_api 5,
-    trim 8.
-- Python: 8 tests pass in `tests/test_dynamics.py`.
+**Test counts** (after the fixes of the independent verification, §11).
+- Rust: 80 tests pass in `aeroforge-dynamics`, 0 fail, 0 are ignored.
+  - 9 unit tests;
+  - implementer's integration tests: elements 7, linear 6, navion 1, rigid_body 3, rotor 6,
+    sim_api 5, trim 8, verification_fixes 14 (regressions for §11);
+  - verifier's integration tests: verify_elements 7, verify_eom 3, verify_integration 6,
+    verify_trim 5 (the four defect tests that were ignored now run and pass).
+- Python: 27 tests pass (`tests/test_dynamics.py` 8, the verifier's
+  `tests/verify_dynamics_navion.py` 4 and `tests/verify_dynamics_bindings.py` 15).
 
 **What the checks show.** The table below says what each kind of check demonstrates. Only the
 Navion comparison involves published data, and those are published *model* results, not flight
@@ -198,7 +201,7 @@ derivatives.
 | Short period ωn | 4.7847 rad/s | 4.8491 | −1.3% | 5% |
 | Short period ζ | 0.7095 | 0.7066 | +0.4% | 10% |
 | Phugoid ωn: Lanchester √2·g/u0 | 0.2364 | 0.2774 | −14.8% | reported only (see §10) |
-| Phugoid ωn: reduced order (§8.3 of module doc) | 0.2364 | 0.2350 | +0.60% | 5% |
+| Phugoid ωn: reduced order (§8.3 of module doc) | 0.2364 | 0.2350 | +0.60% | 5%, **informative only** (see §10 item 3) |
 | Phugoid ζ: Lanchester CD/(√2 CL) | 0.0607 | 0.0629 | −3.5% | 50% |
 
 Lateral modes of the academic aircraft:
@@ -241,8 +244,28 @@ characteristics.
 - the derivatives are printed to 3 significant digits;
 - CL_trim differs by 1.2% between W/(q̄S) and the printed CL = 0.41;
 - damping ratios are differences of terms, so they are more sensitive;
-- the spiral root is a near-cancellation of Clβ·Cnr − Cnβ·Clr, which makes it about 7%
-  sensitive to the printed rounding.
+- the spiral root is a near-cancellation of Clβ·Cnr − Cnβ·Clr, which makes it sensitive to
+  small changes in the lateral matrix.
+
+**Why the spiral (+2.0 %) and phugoid (−0.56 %) differ from Teper** (corrected after the
+independent verification, observation O1; the numbers in this paragraph are the verifier's,
+from `validation/reports/dynamics-verification.md` §3 #28–#31 and §5 O1, not re-measured here).
+An earlier version of this report attributed the spiral difference to sensitivity to the printed
+rounding of the derivatives. That was wrong: rounding changes the spiral by only −0.02 %. The
+cause is an inconsistency in the source data:
+
+- Teper's dimensional derivatives use the printed CL = 0.41, but the weight requires
+  CL = W/(q̄S) = 0.4055 at Teper's q̄. The trim therefore settles at α = −1.08e-3 rad from
+  Teper's reference stability axis.
+- That 0.06° tilt of the body axis adds two kinematic terms to the body-axis lateral matrix:
+  `v̇ += w0·p` (A[v,p] = −0.058) and `φ̇ += tanθ0·r` (A[φ,r] = −1.08e-3). Zeroing exactly
+  those two terms gives a spiral root of 0.008758, −0.02 % from Teper.
+- The phugoid has the same cause: Zu depends on CL. With CL = 0.4055 the verifier's own NumPy
+  model of Teper's derivatives also gives −0.57 % in ωn and +0.63 % in ζ.
+- With CL0 = W/(q̄S) (trim α = 0) the pipeline matches the verifier's NumPy model of Teper's
+  derivatives to 1e-11.
+
+These are properties of the source data, not of the implementation.
 
 **What this does and does not show.** Teper's modes were computed by the source from the same
 derivatives. This therefore checks our nonlinear → trim → linearise → modes pipeline against an
@@ -287,7 +310,7 @@ Thrust decreases with climb speed, as expected.
 |---|---|---|
 | Signal shapes: doublet, 3-2-1-1, table, step | exact | pass |
 | Trimmed doublet from JSON: 1001 samples; channel set and units; nose-down q after +δe; actuator lag visible | — | pass |
-| RK4 (dt = 0.01 s) vs Dopri5 (rtol 1e-10, atol 1e-12), rudder pulse, 5 s | ≤ 1e-6 | max difference 7.003e-8 |
+| RK4 (dt = 0.01 s) vs Dopri5 (rtol 1e-10, atol 1e-12), rudder pulse, 5 s | ≤ 1e-6 | max difference 8.044e-8 (7.003e-8 before the exact actuator integration of §11 D2) |
 | Rate limit (1 rad/s) flagged; per-step change ≤ 0.01 rad | ≤ 0.01 + 1e-12 | pass |
 | Invalid scenarios rejected: unknown control, dt = 0, duration not a multiple of dt | — | pass |
 
@@ -297,14 +320,17 @@ for true/estimate is [0.5, 2].
 
 | Channel | Estimate | True | Ratio |
 |---|---|---|---|
-| w | 1.593e-5 | 1.577e-5 | 0.990 |
-| q | 6.633e-6 | 6.566e-6 | 0.990 |
-| p | 6.691e-6 | 6.620e-6 | 0.989 |
-| θ | 3.398e-7 | 3.364e-7 | 0.990 |
-| α | 3.186e-7 | 3.154e-7 | 0.990 |
-| altitude | 1.576e-7 | 1.555e-7 | 0.987 |
+| w | 3.154e-6 | 3.148e-6 | 0.998 |
+| q | 1.077e-7 | 1.075e-7 | 0.998 |
+| p | 3.393e-7 | 3.361e-7 | 0.990 |
+| θ | 5.576e-8 | 5.570e-8 | 0.999 |
+| α | 6.297e-8 | 6.287e-8 | 0.998 |
+| altitude | 3.656e-7 | 3.657e-7 | 1.000 |
 
-The ratio is between 0.981 and 0.993 for all 20 channels.
+The ratio is between 0.990 and 1.000 for all 20 channels. These values were re-measured after
+the D2 fix (§11): the lagged actuators are now advanced exactly instead of by RK4, which removed
+their integration error from the rigid-body response, so the errors are 2–60× smaller than in
+the first version of this table (w 1.593e-5 → 3.154e-6, q 6.633e-6 → 1.077e-7).
 
 ## 8. Python (`tests/test_dynamics.py`, `uv run pytest`)
 
@@ -338,12 +364,26 @@ All 8 tests pass:
 integrated with RK4 at dt = 0.01 s. The run starts from trim, with an elevator doublet and an
 aileron 3-2-1-1 input.
 
+First measurement (before the fixes of §11; load average 3.5–4.3):
+
 | Case | Wall time (median) | Simulated s per wall s | µs per step |
 |---|---|---|---|
 | Derivative aero, telemetry recorded every step | 0.0444 s | **13 503** | 0.741 |
 | Derivative aero, no telemetry | 0.0245 s | **24 489** | 0.408 |
 | Aero table 30×11×3 plus 3 control tables plus damping, telemetry every step | 0.0960 s | **6 251** | 1.600 |
 | Aero table, no telemetry | 0.0665 s | **9 027** | 1.108 |
+
+Re-measured after the fixes of §11 (exact actuator solution: one `exp` per lagged actuator per
+integrator stage; rate clamps). **The host was much more heavily loaded** (load average 15–20
+before and after the run, while a debug test build was also running), so the two tables are not
+a like-for-like comparison and the slowdown cannot be attributed to the code change alone:
+
+| Case | Wall time (median) | Simulated s per wall s | µs per step |
+|---|---|---|---|
+| Derivative aero, telemetry recorded every step | 0.0594 s | **10 093** | 0.991 |
+| Derivative aero, no telemetry | 0.0358 s | **16 783** | 0.596 |
+| Aero table 30×11×3 plus 3 control tables plus damping, telemetry every step | 0.1218 s | **4 925** | 2.031 |
+| Aero table, no telemetry | 0.0827 s | **7 254** | 1.378 |
 
 ## 10. Corrections after a first run
 
@@ -362,7 +402,11 @@ aileron 3-2-1-1 input.
      The difference is a property of the approximation, not a model defect.
    - Change: the Lanchester ωn is now reported only. The derived reduced-order formula is
      asserted within 5%.
-   - **That 5% tolerance was chosen after the Lanchester failure was observed.**
+   - **That 5% tolerance was chosen after the Lanchester failure was observed.** The check is
+     therefore **informative only** and carries no verification weight (verification report O2):
+     it compares an approximation, and the linearisation itself is verified independently to
+     1e-9 against the verifier's own Jacobian. The intermediate equation of module doc §8.3 had
+     a sign typo (O6), now corrected; the final formula used here was correct.
 4. **Navion spiral root.**
    - The first run placed body x at the printed α0 = 0.6° from Teper's stability axis and used
      the stability-axis derivatives as body-axis derivatives. The spiral root then differed by
@@ -376,3 +420,115 @@ aileron 3-2-1-1 input.
      (O(dt) error).
    - Fix: commands are now held over each step (zero-order hold, module doc §9). The tolerance
      (1e-6) is unchanged; the measured difference is 7.0e-8.
+
+## 11. Fixes after the independent verification
+
+The independent verifier (`validation/reports/dynamics-verification.md`) found defects D1–D5
+and observations O1–O7. D5 was fixed by the verifier. The others were fixed as follows; every
+measured value is copied from `cargo test -p aeroforge-dynamics -- --nocapture --test-threads=1`
+(debug profile, macOS arm64, toolchain 1.100.1). Tolerances are in the test headers
+(`tests/verification_fixes.rs`) and were set before the first run. Two of my own test
+expectations were wrong on the first run and were corrected, not loosened (listed at the end).
+
+### D1 — rotor in fast axial descent (`src/rotor.rs`; module doc §6)
+- Implemented the windmill-brake branch of momentum theory (`V_c/v_h ≤ −2`) and, for
+  `−2 < V_c/v_h < −1`, Johnson's (2004) empirical baseline curve `(V_c + v_i)/v_h = x(a x² − b)`,
+  `a = √5/6`, `b = (4√5 − 3)/6` [JOHNSON2004]. Leishman's polynomial fit was **not** implemented:
+  its coefficients could not be checked against a text actually read. For `−1 ≤ x < 0` the
+  momentum normal-working root is kept. `−2 ≤ x < 0` is flagged `rotor_validity` (low
+  confidence). v_h is that of the self-consistent thrust (the definition the inflow curves use);
+  the flag is also tested with v_h,hover at the same ρ, Ω and collective.
+- The BET + inflow system has a unique solution (monotonicity proof in the module doc).
+- Results:
+
+| Check | Tolerance | Measured |
+|---|---|---|
+| Verifier T-ROT-WB (`verify_rotor_windmill_brake_descent_flagged_or_consistent`, was ignored) | flagged or `V_c + v_i ≤ 0` | pass. −2.5, −3, −4 v_h,hover: flagged (x(T) in the turbulent-wake range); −6 v_h,hover: windmill brake, unflagged, `V_c + v_i = −22.06 m/s`, T = 49 841 N |
+| a, b vs Johnson's printed 0.373, 0.991 | half a unit of the 3rd decimal | a = 0.372678, b = 0.990712 |
+| G(x) continuous at x = −1, −2 (cubic vs momentum) and strictly increasing on [−8, 3] | 1e-15; derived increment bound | pass |
+| Sweep V_c = −0.04k·v_h,hover, k = 1…200: BET, inflow law, momentum relation of each momentum branch, windmill-brake flow upward at disk and far wake, flag = (−2 ≤ x < 0), thrust non-decreasing with descent rate, `x(T) ≥ V_c/v_h,hover` | 1e-12 | pass: 29 VRS-momentum, 93 turbulent-wake empirical, 78 windmill-brake samples (78 unflagged) |
+| Thrust across the analytic boundaries (V_c ± 1e-7 relative) | ≤ 1e-5 relative | x = −1 (V_c = −6.651 m/s): 3.27e-8; x = −2 (V_c = −27.682 m/s): 3.49e-7 |
+| Closed forms vs bisection fallback, 400 descent values covering all three branches (unit test) | 1e-12 | pass |
+
+- **Change to a verifier file (disclosed).** The verifier's independent reference RHS
+  (`tests/verify_ref/mod.rs`, function `bemt`) reproduced the old normal-working root in every
+  descent state, so T-RHS (`verify_rhs_matches_independent_reference_at_random_states`) failed
+  after the fix at case 29 (scaled error 2.4e-4) — the reference encoded defect D1. I extended
+  `bemt` for `x < −1` only: it keeps the verifier's bisection for `x ≥ −1`, and otherwise solves
+  the BET with the new inflow law by its own bisection on λ_h, with a and b obtained by solving
+  the two matching conditions numerically (not copied from the crate). The T-RHS cases, states and
+  tolerance (1e-10) are unchanged, and it passes. This part of the reference is **not**
+  independent of the implementer; the new branches are verified separately by the closed-form
+  identities above. In the 400 random cases the extension was exercised in 65 reference-RHS
+  evaluations (64 turbulent-wake, 1 windmill-brake).
+- Not modelled (documented, not flagged): blade stall. Thrust keeps rising with descent rate in
+  the windmill-brake state at fixed positive collective; `RotorState::alpha_75` reports the 0.75 R
+  section angle of attack.
+
+### D2 — stiff actuator lag (`src/sim.rs`, `src/model.rs`; module doc §9)
+- The lagged actuators are now advanced with their exact held-command solution (including the
+  rate-limited slew phase); the integrator advances the 13 rigid-body states, and each stage sees
+  the exact actuator position. This is consistent with the zero-order hold already used for the
+  commands, so the exact discretisation was chosen over refusing the step.
+- New fixed-step stability check at the initial state: a decaying mode λ of the rigid-body
+  linearisation with `|R(dt·λ)|^n > 2` is refused with a message giving the largest stable dt.
+
+| Check | Tolerance | Measured |
+|---|---|---|
+| Verifier T-ACT-STIFF (τ = 2 ms, dt = 10 ms, RK4, rate limit 1 rad/s; was ignored) | within 1e-6 of the command after 1 s | 0.000e0 |
+| Verifier T-ACT-LAG (τ = 0.1 s, dt = 1 ms) | 1e-9 | 1.388e-16 (was 3.09e-12 with RK4) |
+| Stiff lag without rate limit (τ = 2 ms, dt = 10 ms) vs analytic, Euler / Heun / RK4 / Dopri5 | 1e-12 × 0.05 rad | 6.94e-18 for all four (Dopri5: 173 steps) |
+| Exact solution vs closed forms; its time derivative equals the actuator RHS | 1e-15; 1e-6 (FD) | pass |
+| Stability polynomial = one core step on ẏ = λy (Euler, Heun, RK4; 3 λ each) | 1e-12 | pass; RK4 real-axis bound 2.785293563 |
+| GA with 10× Cl_p (roll root −96.7 1/s): RK4 dt = 0.05 s refused, 0.02 s accepted; Euler 0.025 s refused, 0.02 s accepted; Dopri5 0.05 s accepted | — | pass; message: "Use dt ≤ 2.8795e-2 s or the adaptive Dopri5 integrator" (2.785/96.7 = 0.0288) |
+
+### D3 — aero forces as V → 0 (`src/aero.rs`, `src/model.rs`, `src/element.rs`; module doc §2–§4)
+- New optional `validity.nondim_rate_max` (default 0.5, an engineering choice explained in the
+  module doc §4): `p̂, q̂, r̂, α̇̂` are clamped to it for the rate terms and the sample is flagged
+  `nondim_rate_clamped`. The implicit α̇ equation is solved exactly with the clamp (unique root
+  for 1 − k > 0). The V_MIN_AERO cutoff remains, justified by the bound
+  `½ρV_MIN²·S·max|C|` and flagged `low_airspeed`.
+
+| Check | Tolerance | Measured |
+|---|---|---|
+| Verifier "aero force vanishes as V → 0" (was ignored) | \|F\| ≤ B(1.001e-3) = 1.6e-2 N; jump across V_MIN ≤ B | \|F\| = 5.563e-6 N at V = 1.001e-3 (was 72.9 N); 0 below |
+| GA \|F\| ≤ q̄S·4.85 (bound derived from the data and clamps) at V = 20 … 1.001e-3 m/s | bound | \|F\|/(q̄S) between 0.565 and 1.90 (bound 4.85); e.g. 6121 N at 20 m/s, 74.9 N at 2 m/s, 2.221e-5 N at 2e-3 m/s; `nondim_rate_clamped` set for V ≤ 2 m/s |
+| Clamped α̇ fixed point at V = 2 m/s (α̇̂ = 1.087): reported α̇ = kinematic α̇ of the resulting acceleration; α̇ force = q̄S·CL_α̇·0.5 | 1e-12 | α̇ = 2.897682 rad/s both; pass |
+| Verifier T-RHS at 400 random states (rates up to p̂ ≈ 0.41) | 1e-10 | pass (the clamp does not engage in normal flight) |
+
+### D4 — trim spec handling (`src/trim.rs`; module doc §8.1)
+- Fixed values always win: an `initial_controls` guess for a non-free control is **ignored with a
+  warning** (`TrimResult::warnings`), and a control both listed free and fixed is an error.
+
+| Check | Measured |
+|---|---|
+| Verifier test (fixed dummy 1.0, guess 2.0; was ignored) | held at 1.0 |
+| Fixed throttle 0.3833 with guess 0.95 | held at 0.38332901429633814; warning "initial guess 0.95 for 'throttle' ignored: the control is not free (held at 0.38332901429633814)" |
+| Free and fixed throttle | `InvalidInput` |
+
+### Observations
+- **O1** (spiral/phugoid explanation): corrected in §5.
+- **O2** (5 % reduced-order phugoid tolerance): labelled informative in §4 and §10.
+- **O3** (trim robustness): fallback α seeds `[0.05, 0, 0.1, −0.05, 0.2]` with honest reporting
+  (`seed_attempts`, `initial_alpha_used`, warning). GA bank 0.5 from the seed 0.25 rad, which
+  failed before, now converges on the second attempt to the same trim as the default seed
+  (α and throttle within 1e-8). An infeasible trim reports all five seeds and that both
+  infeasibility and poor initial guesses can cause the failure.
+- **O4** (telemetry at switches): each sample at t_k now uses the commands sampled at t_k
+  (post-switch), for every sample including t = 0. Test: at a 0.5 s elevator step the sample
+  shows the new command, the new effective position, and the pitching moment re-evaluated with
+  it to 1e-9.
+- **O5** (`full_modes` "height" label): removed from the doc; no such label is assigned.
+- **O6** (§8.3 sign typo): corrected.
+- **O7** (α̇ dropped in near-pure sideslip): now flagged `alpha_dot_singular`; test passes.
+
+### Corrections to my own test expectations on the first run
+1. `d1_baseline_curve_coefficients_and_continuity` first bounded every 1e-3 step of G by 2e-3.
+   The windmill-brake branch has an infinite slope at x = −2 (square-root branch point), so that
+   bound was wrong (measured step 2.0e-3 at x = −2.12). It now uses a derived bound (Lipschitz
+   constant of the cubic, and `|√A − √B| ≤ √|A − B|` for the momentum branches). Continuity at
+   the boundaries is checked exactly (1e-15) and by the analytic-boundary thrust test.
+2. `d2_fixed_step_refused_for_stiff_rigid_body_mode` expected Euler at dt = 0.02 s to be
+   refused, from an estimated roll root of −106 1/s. The measured root is −96.7 1/s, for which
+   Euler at 0.02 s is stable (|1 + dt·λ| = 0.93). The test now checks Euler at 0.02 s accepted
+   and at 0.025 s (|1 + dt·λ| = 1.42) refused.

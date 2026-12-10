@@ -269,8 +269,57 @@ pub fn bemt(
             hi = mid;
         }
     }
-    let lam = 0.5 * (lo + hi);
-    let ct = sigma * a / 2.0 * (te - lam / 2.0);
+    let mut lam = 0.5 * (lo + hi);
+    let mut ct = sigma * a / 2.0 * (te - lam / 2.0);
+    // EXTENSION by the implementer for the D1 fix (validation/reports/dynamics-verification.md
+    // §9): in descent beyond V_c/v_h = −1 the crate now uses Johnson's (2004) empirical baseline
+    // curve for −2 < x < −1 and the windmill-brake momentum branch for x ≤ −2. This reference
+    // keeps the verifier's normal-working root for x ≥ −1 and otherwise solves
+    // 2λ_h² = (σa/2)(θe − λ_h G(λ_c/λ_h)/2) for λ_h by bisection, with G built here from the
+    // momentum branches and a cubic x(a x² − b) whose a, b are obtained by solving the two
+    // matching conditions numerically (not copied from the crate's closed forms).
+    if lc < 0.0 && lc / (ct / 2.0).sqrt() < -1.0 {
+        // matching: x(a x² − b) = G_momentum(x) at x = −1 (normal) and x = −2 (windmill)
+        let g_n = |x: f64| x / 2.0 + (x * x / 4.0 + 1.0).sqrt();
+        let g_w = |x: f64| x / 2.0 - (x * x / 4.0 - 1.0).max(0.0).sqrt();
+        // [−1  1][a]   [g_n(−1)]      (x³ a − x b at x = −1: −a + b)
+        // [−8  2][b] = [g_w(−2)]      (at x = −2: −8a + 2b)
+        let (r1, r2) = (g_n(-1.0), g_w(-2.0));
+        // Cramer's rule for [[m11, m12], [m21, m22]]·[a, b] = [r1, r2]
+        let (m11, m12, m21, m22) = (-1.0, 1.0, -8.0, 2.0);
+        let det = m11 * m22 - m12 * m21;
+        let ca = (r1 * m22 - m12 * r2) / det;
+        let cb = (m11 * r2 - m21 * r1) / det;
+        let g = |x: f64| {
+            if x >= -1.0 {
+                g_n(x)
+            } else if x > -2.0 {
+                x * (ca * x * x - cb)
+            } else {
+                g_w(x)
+            }
+        };
+        let sa = sigma * a;
+        let r = |lh: f64| 2.0 * lh * lh - sa / 2.0 * (te - lh * g(lc / lh) / 2.0);
+        let (mut lo, mut hi) = (0.0, 1.0);
+        while r(hi) < 0.0 {
+            hi *= 2.0;
+        }
+        for _ in 0..400 {
+            let mid = 0.5 * (lo + hi);
+            if mid <= lo || mid >= hi {
+                break;
+            }
+            if r(mid) < 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let lh = 0.5 * (lo + hi);
+        lam = lh * g(lc / lh);
+        ct = sa / 2.0 * (te - lam / 2.0);
+    }
     let t = ct * rho * area * vt * vt;
     let vi = (lam - lc) * vt;
     let p = t * (v_c + kappa * vi) + rho * area * vt.powi(3) * sigma * cd0 / 8.0;

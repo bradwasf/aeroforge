@@ -1,4 +1,23 @@
 //! Time simulation: input schedules, scenario JSON, integration and columnar telemetry.
+//!
+//! Integration scheme of [`simulate_with`] (D2 of the verification report):
+//! * Commands are sampled at each step start `t_k` and held over `[t_k, t_{k+1})`.
+//! * Lagged actuators depend only on their own state and the held command, so they are
+//!   advanced with their **exact** solution ([`crate::model::actuator_exact`]); the chosen
+//!   integrator advances the 13 rigid-body states, and every stage sees the exact actuator
+//!   trajectory at its stage time. An actuator therefore has no step-size stability limit
+//!   (with RK4 a lag with `dt > 2.785 τ` used to give a spurious limit cycle or divergence).
+//!   [`VehicleOde`] (public, full state) still integrates the lags with the generic method.
+//! * Fixed-step methods are refused when the linearisation of the rigid-body equations at the
+//!   initial state has a stable eigenvalue λ (Re λ < 0) outside the method's stability region
+//!   that would grow by more than a factor of 2 over the run (`|R(dt·λ)|^n > 2`, `R` the
+//!   method's stability polynomial). This is checked at the initial state only. Dopri5 is not
+//!   checked: its step-size control keeps it stable (at the cost of more steps).
+//! * Telemetry convention: the sample at `t_k` reports `x(t_k)` with the commands sampled at
+//!   `t_k` — the value held over the *next* step — and the controls, forces, moments and flags
+//!   evaluated with them. At an input switch the sample therefore shows the post-switch
+//!   command and its forces (the state is continuous). The first sample (t = 0) follows the
+//!   same rule.
 use crate::element::flags;
 use crate::environment::{Environment, StandardEnvironment};
 use crate::error::{DynamicsError, Result};
@@ -223,15 +242,6 @@ impl CommandSource for InputSchedule {
     }
 }
 
-/// Commands held constant (zero-order hold over one step).
-struct Held<'a>(&'a [f64]);
-
-impl CommandSource for Held<'_> {
-    fn commands(&self, _t: f64, out: &mut [f64]) {
-        out.copy_from_slice(self.0);
-    }
-}
-
 /// The model + environment + command source as an ODE system (core `OdeSystem`).
 pub struct VehicleOde<'a> {
     /// Model.
@@ -260,6 +270,34 @@ impl OdeSystem for VehicleOde<'_> {
         let nc = self.model.controls().len();
         self.commands.commands(t, &mut cmd[..nc]);
         self.model.rhs(self.env, t, x, &cmd[..nc], dxdt);
+    }
+}
+
+/// The 13 rigid-body states as an ODE system; lagged actuators follow their exact held-command
+/// solution from the step-start state `x_start` at time `t_start` (see module docs).
+struct RigidExactActuators<'a> {
+    model: &'a AircraftDynamicsModel,
+    env: &'a dyn Environment,
+    cmd: &'a [f64],
+    t_start: f64,
+    x_start: &'a [f64],
+}
+
+impl OdeSystem for RigidExactActuators<'_> {
+    fn dim(&self) -> usize {
+        N_RIGID
+    }
+
+    fn rhs(&self, t: f64, x: &[f64], dxdt: &mut [f64]) {
+        let n = self.model.n_states();
+        let mut full = [0.0; N_RIGID + MAX_CONTROLS];
+        let mut xd = [0.0; N_RIGID + MAX_CONTROLS];
+        full[..N_RIGID].copy_from_slice(&x[..N_RIGID]);
+        self.model
+            .actuator_exact_states(self.x_start, self.cmd, t - self.t_start, &mut full[..n]);
+        self.model
+            .rhs(self.env, t, &full[..n], self.cmd, &mut xd[..n]);
+        dxdt[..N_RIGID].copy_from_slice(&xd[..N_RIGID]);
     }
 }
 
@@ -706,6 +744,97 @@ pub fn simulate_with(
     Ok(tel)
 }
 
+fn fixed_method(i: Integrator) -> Option<FixedMethod> {
+    match i {
+        Integrator::Euler => Some(FixedMethod::Euler),
+        Integrator::Heun => Some(FixedMethod::Heun),
+        Integrator::Rk4 => Some(FixedMethod::Rk4),
+        Integrator::Dopri5 { .. } => None,
+    }
+}
+
+/// Stability function `R(z)` of an explicit fixed-step method applied to `ẏ = λy`
+/// (`y_{k+1} = R(hλ) y_k`): the Taylor polynomial of `e^z` of the method's order
+/// (exact for explicit Runge–Kutta methods with as many stages as their order: Euler,
+/// Heun, classical RK4).
+pub fn stability_function(m: FixedMethod, z: nalgebra::Complex<f64>) -> nalgebra::Complex<f64> {
+    let p = m.order();
+    let mut term = nalgebra::Complex::new(1.0, 0.0);
+    let mut sum = term;
+    for k in 1..=p {
+        term = term * z / k as f64;
+        sum += term;
+    }
+    sum
+}
+
+/// Refuse a fixed-step run whose step size makes a decaying mode of the initial-state
+/// linearisation grow (module docs). Returns `Ok` when the check passes or cannot be made
+/// (non-finite Jacobian).
+fn check_fixed_step_stability(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    commands: &dyn CommandSource,
+    x0: &[f64],
+    opts: &SimOptions,
+    n_steps: usize,
+) -> Result<()> {
+    let Some(method) = fixed_method(opts.integrator) else {
+        return Ok(());
+    };
+    if n_steps == 0 {
+        return Ok(());
+    }
+    let nc = model.controls().len();
+    let mut cmd = vec![0.0; nc];
+    commands.commands(0.0, &mut cmd);
+    let sys = RigidExactActuators {
+        model,
+        env,
+        cmd: &cmd,
+        t_start: 0.0,
+        x_start: x0,
+    };
+    let jac = aeroforge_core::numdiff::jacobian(
+        |z: &[f64], out: &mut [f64]| sys.rhs(0.0, z, out),
+        &x0[..N_RIGID],
+        N_RIGID,
+    );
+    if jac.iter().any(|v| !v.is_finite()) {
+        return Ok(());
+    }
+    let h = opts.dt;
+    let ln2 = std::f64::consts::LN_2;
+    for lam in jac.complex_eigenvalues().iter() {
+        if lam.re >= 0.0 {
+            continue;
+        }
+        let g = stability_function(method, lam * h).norm();
+        if g > 1.0 && n_steps as f64 * g.ln() > ln2 {
+            // largest stable step along this eigenvalue's ray (bisection, |R| ≤ 1 near 0)
+            let (mut lo, mut hi) = (0.0, h);
+            for _ in 0..100 {
+                let mid = 0.5 * (lo + hi);
+                if stability_function(method, lam * mid).norm() <= 1.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            return Err(DynamicsError::InvalidInput(format!(
+                "step size dt = {h} s is outside the {method:?} stability region for the decaying \
+                 mode λ = {:.4e} {:+.4e}i of the initial-state linearisation: |R(dt·λ)| = {g:.4} \
+                 per step, so a mode that physically decays would grow by e^{:.1} over {n_steps} \
+                 steps. Use dt ≤ {lo:.4e} s or the adaptive Dopri5 integrator",
+                lam.re,
+                lam.im,
+                n_steps as f64 * g.ln()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn simulate_once(
     model: &AircraftDynamicsModel,
     env: &dyn Environment,
@@ -732,6 +861,7 @@ fn simulate_once(
             "duration must be an integer multiple of dt".into(),
         ));
     }
+    check_fixed_step_stability(model, env, commands, x0, opts, n)?;
     let sys = VehicleOde {
         model,
         env,
@@ -748,10 +878,10 @@ fn simulate_once(
     let ev = sys.evaluate(0.0, &x, &mut cmd, &mut xdot);
     rec.record(model, 0.0, &x, &ev, &cmd, quat_norm(&x));
     let mut max_qerr: f64 = 0.0;
-    let mut fixed_ws = FixedWorkspace::new(dim);
+    let mut fixed_ws = FixedWorkspace::new(N_RIGID);
     let mut dp = match opts.integrator {
         Integrator::Dopri5 { rtol, atol } => Some(Dopri5::new(
-            dim,
+            N_RIGID,
             Dopri5Options {
                 rtol,
                 atol,
@@ -760,7 +890,8 @@ fn simulate_once(
         )?),
         _ => None,
     };
-    let mut xn = vec![0.0; dim];
+    let mut xn = vec![0.0; N_RIGID];
+    let mut x_start = vec![0.0; dim];
     let mut steps = 0usize;
     let mut stopped = false;
     let mut held = vec![0.0; nc];
@@ -770,28 +901,30 @@ fn simulate_once(
         // Zero-order hold: commands sampled at the step start and held over the step, so the
         // right-hand side is smooth within every step (no input discontinuity inside a step).
         commands.commands(t, &mut held);
-        let sys = VehicleOde {
+        x_start.copy_from_slice(&x);
+        let rsys = RigidExactActuators {
             model,
             env,
-            commands: &Held(&held),
+            cmd: &held,
+            t_start: t,
+            x_start: &x_start,
         };
         match opts.integrator {
             Integrator::Euler | Integrator::Heun | Integrator::Rk4 => {
-                let m = match opts.integrator {
-                    Integrator::Euler => FixedMethod::Euler,
-                    Integrator::Heun => FixedMethod::Heun,
-                    _ => FixedMethod::Rk4,
-                };
-                step_fixed(&sys, m, t, &mut x, t1 - t, &mut fixed_ws)?;
+                let m = fixed_method(opts.integrator).expect("fixed-step method");
+                step_fixed(&rsys, m, t, &mut x[..N_RIGID], t1 - t, &mut fixed_ws)?;
                 steps += 1;
             }
             Integrator::Dopri5 { .. } => {
                 let d = dp.as_mut().expect("constructed above");
-                let st = d.integrate(&sys, t, &x, t1, &mut xn, |_| ControlFlow::Continue(()))?;
+                let st = d.integrate(&rsys, t, &x[..N_RIGID], t1, &mut xn, |_| {
+                    ControlFlow::Continue(())
+                })?;
                 steps += st.n_accepted;
-                x.copy_from_slice(&xn);
+                x[..N_RIGID].copy_from_slice(&xn);
             }
         }
+        model.actuator_exact_states(&x_start, &held, t1 - t, &mut x);
         if x.iter().any(|v| !v.is_finite()) {
             return Err(DynamicsError::Simulation {
                 t: t1,
@@ -811,6 +944,7 @@ fn simulate_once(
         let last = i + 1 == n;
         let below = opts.stop_below_altitude.is_some_and(|h| -x[2] < h);
         if (every > 0 && (i + 1) % every == 0) || last || below {
+            // telemetry convention (module docs): commands sampled at t1
             let ev = sys.evaluate(t1, &x, &mut cmd, &mut xdot);
             rec.record(model, t1, &x, &ev, &cmd, qn);
         }

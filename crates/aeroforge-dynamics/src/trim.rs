@@ -23,9 +23,21 @@
 //! equations), and square systems where the core solver fails, use the local
 //! Levenberg–Marquardt least-squares iteration below (the core solver is square-only and does
 //! not return its last iterate); on failure the flags at LM's last iterate are reported, which
-//! identifies conditions made infeasible by table clamping or validity limits. Controls are **not** clamped during the solve; a solution outside a
-//! control's position limits is reported in `saturated` and is an error unless
-//! `allow_saturation` is set.
+//! identifies conditions made infeasible by table clamping or validity limits. Controls are
+//! **not** clamped during the solve; a solution outside a control's position limits is reported
+//! in `saturated` and is an error unless `allow_saturation` is set.
+//!
+//! Robustness to the initial guess (verification report O3): the solvers are local. If the
+//! solve fails from the requested α seed it is repeated from each of
+//! [`FALLBACK_ALPHA_SEEDS`]; the seed that converged, the number of attempts and a warning are
+//! reported in the result. If every seed fails, the error lists the seeds and the flags at the
+//! first attempt's last iterate, and says that both infeasibility and a poor initial guess can
+//! cause the failure. A converged trim is an equilibrium; with several equilibria, a fallback
+//! seed may find a different one than the requested seed would have.
+//!
+//! Spec handling (D4): fixed values always win. A control may not be both listed in
+//! `free_controls` and fixed in `fixed_controls` (error), and an `initial_controls` guess for a
+//! control that is not free is ignored with a warning in [`TrimResult::warnings`].
 use crate::environment::Environment;
 use crate::error::{DynamicsError, Result};
 use crate::model::{AircraftDynamicsModel, Evaluation, TrimRole};
@@ -95,10 +107,14 @@ pub struct TrimSpec {
     /// Fixed control values (others not free stay at their default).
     #[serde(default)]
     pub fixed_controls: BTreeMap<String, f64>,
-    /// Initial guesses for free controls.
+    /// Initial guesses for free controls. A guess for a control that is **not** free is
+    /// ignored (the fixed or default value always wins) and reported in
+    /// [`TrimResult::warnings`].
     #[serde(default)]
     pub initial_controls: BTreeMap<String, f64>,
     /// Initial guess for α (rad) used to seed θ = γ + α (default 0.05 rad if V > 0, else 0).
+    /// If the solve fails from this seed it is retried from the fallback seeds
+    /// [`FALLBACK_ALPHA_SEEDS`] (see module docs); the seed that converged is reported.
     #[serde(default)]
     pub initial_alpha: Option<f64>,
     /// Convergence tolerance on the scaled residual 2-norm (default 1e-10).
@@ -169,6 +185,11 @@ impl TrimSpec {
     }
 }
 
+/// Fallback α seeds (rad) tried, in order, when the solve fails from the requested seed
+/// (duplicates of seeds already tried are skipped). A local solver can fail from a poor seed
+/// even when the condition is feasible (verification report O3).
+pub const FALLBACK_ALPHA_SEEDS: [f64; 5] = [0.05, 0.0, 0.1, -0.05, 0.2];
+
 /// Trim result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrimResult {
@@ -215,6 +236,15 @@ pub struct TrimResult {
     pub unknown_tolerance_sensitivity: Vec<(String, f64)>,
     /// 2-norm condition number of the residual Jacobian at the solution.
     pub jacobian_condition: f64,
+    /// α seed (rad) of the attempt that converged.
+    #[serde(default)]
+    pub initial_alpha_used: f64,
+    /// Number of α seeds tried (1 = converged from the requested seed).
+    #[serde(default)]
+    pub seed_attempts: usize,
+    /// Non-fatal notes (ignored initial guesses, fallback seeds used).
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 impl TrimResult {
@@ -382,8 +412,28 @@ pub fn trim(
             .map(|(i, _)| i)
             .collect(),
     };
+    for name in spec.fixed_controls.keys() {
+        if free.contains(&model.control_index(name)?) {
+            return bad(format!(
+                "control '{name}' is both listed in free_controls and fixed in fixed_controls"
+            ));
+        }
+    }
+    let mut warnings = Vec::new();
+    // D4: initial guesses only seed free controls; fixed/default values always win.
     for (k, v) in &spec.initial_controls {
-        base[model.control_index(k)?] = *v;
+        let i = model.control_index(k)?;
+        if !v.is_finite() {
+            return bad(format!("initial guess for '{k}' is not finite"));
+        }
+        if free.contains(&i) {
+            base[i] = *v;
+        } else {
+            warnings.push(format!(
+                "initial guess {v} for '{k}' ignored: the control is not free (held at {})",
+                base[i]
+            ));
+        }
     }
     let moving = spec.airspeed > 0.0;
     let has_psi_dot = matches!(spec.turn, Turn::Bank { .. });
@@ -427,74 +477,116 @@ pub fn trim(
         names: names.clone(),
         res_names: res_names.clone(),
     };
-    // initial guess
-    let alpha0 = spec
+    // initial guess (θ seed from the α seed; retried from FALLBACK_ALPHA_SEEDS on failure)
+    let alpha_req = spec
         .initial_alpha
         .unwrap_or(if moving { 0.05 } else { 0.0 });
-    let mut z0: Vec<f64> = free.iter().map(|&i| base[i]).collect();
-    z0.push(spec.gamma + alpha0);
-    let phi0 = match spec.turn {
-        Turn::Bank { phi } => phi,
-        Turn::Rate { psi_dot } => (spec.airspeed * psi_dot / G0).atan(),
-        Turn::None => 0.0,
+    if !alpha_req.is_finite() {
+        return bad("initial_alpha must be finite".into());
+    }
+    let z0_for = |alpha0: f64| -> Vec<f64> {
+        let mut z0: Vec<f64> = free.iter().map(|&i| base[i]).collect();
+        z0.push(spec.gamma + alpha0);
+        let phi0 = match spec.turn {
+            Turn::Bank { phi } => phi,
+            Turn::Rate { psi_dot } => (spec.airspeed * psi_dot / G0).atan(),
+            Turn::None => 0.0,
+        };
+        z0.push(phi0);
+        if moving {
+            z0.push(0.0);
+        }
+        if let Turn::Bank { phi } = spec.turn {
+            z0.push(G0 * phi.tan() / spec.airspeed);
+        }
+        z0
     };
-    z0.push(phi0);
-    if moving {
-        z0.push(0.0);
-    }
-    if let Turn::Bank { phi } = spec.turn {
-        z0.push(G0 * phi.tan() / spec.airspeed);
-    }
-    let n = z0.len();
+    let n = names.len();
     let m = res_names.len();
     let f = |z: &[f64], r: &mut [f64]| p.residual(z, r);
     // Square systems: core damped Newton first; on failure (or non-square) the local LM, whose
     // last iterate is used to explain a failure (e.g. table clamping makes trim infeasible).
-    let newton = if n == m {
-        let opts = NewtonOptions {
-            method: NewtonMethod::DampedNewton,
-            ftol: spec.tolerance,
-            max_iter: spec.max_iterations,
-        };
-        newton_system(f, &z0, &opts).ok()
-    } else {
-        None
-    };
-    let (z, iterations) = match newton {
-        Some(r) => (r.x, r.iterations),
-        None => match levenberg_marquardt(
+    let solve = |z0: &[f64]| -> std::result::Result<(Vec<f64>, usize), LmFailure> {
+        if n == m {
+            let opts = NewtonOptions {
+                method: NewtonMethod::DampedNewton,
+                ftol: spec.tolerance,
+                max_iter: spec.max_iterations,
+            };
+            if let Ok(r) = newton_system(f, z0, &opts) {
+                return Ok((r.x, r.iterations));
+            }
+        }
+        levenberg_marquardt(
             |z: &[f64], r: &mut [f64]| p.residual(z, r),
-            &z0,
+            z0,
             m,
             spec.tolerance,
             spec.max_iterations,
-        ) {
-            Ok(v) => v,
-            Err(fail) => {
-                let (_, ev) = p.eval(&fail.x);
-                let names = crate::sim::flag_names(ev.flags);
-                let solver = if n == m {
-                    "damped Newton and Levenberg–Marquardt"
-                } else {
-                    "Levenberg–Marquardt"
-                };
-                return Err(DynamicsError::TrimFailed {
-                    reason: format!(
-                        "{solver} did not converge ({}); flags at last iterate: [{}]{}",
-                        fail.why,
-                        names.join(", "),
-                        if names.is_empty() {
-                            ""
-                        } else {
-                            " — a clamped table or validity limit can make the condition infeasible"
-                        }
-                    ),
-                    residual: fail.residual,
-                    iterations: fail.iterations,
-                });
-            }
-        },
+        )
     };
+    let mut seeds = vec![alpha_req];
+    for a in FALLBACK_ALPHA_SEEDS {
+        if !seeds.iter().any(|s| (s - a).abs() < 1e-12) {
+            seeds.push(a);
+        }
+    }
+    let mut first_failure: Option<LmFailure> = None;
+    let mut solved = None;
+    for (k, &a0) in seeds.iter().enumerate() {
+        match solve(&z0_for(a0)) {
+            Ok(v) => {
+                solved = Some((v, a0, k + 1));
+                break;
+            }
+            Err(fail) => {
+                if first_failure.is_none() {
+                    first_failure = Some(fail);
+                }
+            }
+        }
+    }
+    let ((z, iterations), alpha_used, attempts) = match solved {
+        Some(s) => s,
+        None => {
+            let fail = first_failure.expect("at least one seed tried");
+            let (_, ev) = p.eval(&fail.x);
+            let names = crate::sim::flag_names(ev.flags);
+            let solver = if n == m {
+                "damped Newton and Levenberg–Marquardt"
+            } else {
+                "Levenberg–Marquardt"
+            };
+            let seed_list: Vec<String> = seeds.iter().map(|a| format!("{a}")).collect();
+            return Err(DynamicsError::TrimFailed {
+                reason: format!(
+                    "{solver} did not converge from any of {} α seeds [{}] rad (first attempt: \
+                     {}); flags at the first attempt's last iterate: [{}]{}",
+                    seeds.len(),
+                    seed_list.join(", "),
+                    fail.why,
+                    names.join(", "),
+                    if names.is_empty() {
+                        " — the condition may be infeasible, or the initial guesses for the \
+                         controls (initial_controls) may be too far from the solution"
+                    } else {
+                        " — these limits were active at that iterate: a clamped table or validity \
+                         limit can make the condition infeasible, but the local solver can also \
+                         stop there from poor initial guesses (initial_controls)"
+                    }
+                ),
+                residual: fail.residual,
+                iterations: fail.iterations,
+            });
+        }
+    };
+    if attempts > 1 {
+        warnings.push(format!(
+            "converged from fallback α seed {alpha_used} rad after {} failed seed(s) starting \
+             with the requested {alpha_req} rad; check that this is the intended equilibrium",
+            attempts - 1
+        ));
+    }
     let mut r = vec![0.0; m];
     p.residual(&z, &mut r);
     let rn = DVector::from_vec(r.clone()).norm();
@@ -590,6 +682,9 @@ pub fn trim(
         } else {
             f64::INFINITY
         },
+        initial_alpha_used: alpha_used,
+        seed_attempts: attempts,
+        warnings,
     })
 }
 

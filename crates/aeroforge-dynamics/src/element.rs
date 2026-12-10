@@ -32,15 +32,20 @@ pub mod flags {
     /// Rotor outside the validity of uniform-inflow axial momentum theory (descent through the
     /// vortex-ring range, edgewise advance ratio above the limit, or non-positive blade pitch).
     pub const ROTOR_VALIDITY: u32 = 1 << 7;
-    /// The implicit α̇ equation was (near-)singular; α̇ terms were dropped for this sample.
+    /// α̇ terms were dropped for this sample: the implicit α̇ equation was (near-)singular, or
+    /// α is undefined because the air velocity has (almost) no component in the symmetry plane
+    /// (`u_r² + w_r² ≤ V_MIN_AERO²` while `V ≥ V_MIN_AERO`, near-pure sideslip).
     pub const ALPHA_DOT_SINGULAR: u32 = 1 << 8;
     /// A control command exceeded its position limit (saturated).
     pub const CONTROL_POSITION_LIMIT: u32 = 1 << 9;
     /// An actuator was rate limited.
     pub const CONTROL_RATE_LIMIT: u32 = 1 << 10;
+    /// A nondimensional rate (`p̂`, `q̂`, `r̂` or `α̇̂`) exceeded the aero model's
+    /// `validity.nondim_rate_max`; the rate term was evaluated at the bound.
+    pub const NONDIM_RATE_CLAMPED: u32 = 1 << 11;
 
     /// `(name, bit)` pairs for telemetry consumers.
-    pub const ALL: [(&str, u32); 11] = [
+    pub const ALL: [(&str, u32); 12] = [
         ("alpha_clamped", ALPHA_CLAMPED),
         ("beta_clamped", BETA_CLAMPED),
         ("mach_clamped", MACH_CLAMPED),
@@ -52,11 +57,19 @@ pub mod flags {
         ("alpha_dot_singular", ALPHA_DOT_SINGULAR),
         ("control_position_limit", CONTROL_POSITION_LIMIT),
         ("control_rate_limit", CONTROL_RATE_LIMIT),
+        ("nondim_rate_clamped", NONDIM_RATE_CLAMPED),
     ];
 }
 
-/// Airspeed (m/s) below which α, β are undefined and airspeed-normalised aero terms are
-/// omitted (dynamic pressure ≤ 6e-7 Pa at sea level, i.e. negligible).
+/// Airspeed (m/s) below which α, β are undefined and the aero elements are skipped (flagged
+/// `LOW_AIRSPEED`).
+///
+/// The cutoff is a (small) discontinuity, kept deliberately and bounded: every aero force and
+/// moment is `q̄·S·(coefficient)` with all coefficients bounded — α, β and Mach are clamped to
+/// the validity box, and the nondimensional rates (including `α̇̂`) to
+/// `validity.nondim_rate_max` — so the force just above the cutoff is at most
+/// `½ρV_MIN²·S·max|C| ≤ 6.2e-7 Pa · S · max|C|` at sea level (e.g. ≈ 4e-5 N for the
+/// 16 m² academic GA model with |C| ≤ 4), and it vanishes as `V²` towards the cutoff.
 pub const V_MIN_AERO: f64 = 1e-3;
 
 /// Inputs to a force element at one evaluation.
@@ -89,7 +102,7 @@ pub struct EvalContext<'a> {
 }
 
 /// Accumulated element output (all elements add into one instance).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ElementOutput {
     /// Force, body axes (N).
     pub force_b: Vec3,
@@ -99,6 +112,11 @@ pub struct ElementOutput {
     pub force_per_alpha_dot: Vec3,
     /// ∂moment/∂α̇ (N·m per rad/s), body axes, about CG.
     pub moment_per_alpha_dot: Vec3,
+    /// Largest |α̇| (rad/s) for which the α̇ terms are linear: elements that report α̇ terms
+    /// lower it to `nondim_rate_max·2V/c̄`; beyond it the α̇ terms are evaluated at the bound
+    /// (flag `NONDIM_RATE_CLAMPED`). With several elements the smallest bound applies to all
+    /// (conservative). `+∞` when no element limits it.
+    pub alpha_dot_limit: f64,
     /// Validity flags ([`flags`]).
     pub flags: u32,
     /// Fuel mass flow (kg/s); mass is *not* depleted by the 6-DOF (constant-mass model).
@@ -107,6 +125,22 @@ pub struct ElementOutput {
     pub power: f64,
     /// Total propulsive thrust magnitude summed over engines/rotors (N, informational).
     pub thrust: f64,
+}
+
+impl Default for ElementOutput {
+    fn default() -> Self {
+        Self {
+            force_b: Vec3::zeros(),
+            moment_b: Vec3::zeros(),
+            force_per_alpha_dot: Vec3::zeros(),
+            moment_per_alpha_dot: Vec3::zeros(),
+            alpha_dot_limit: f64::INFINITY,
+            flags: 0,
+            fuel_flow: 0.0,
+            power: 0.0,
+            thrust: 0.0,
+        }
+    }
 }
 
 /// A source of external force and moment on the rigid body.

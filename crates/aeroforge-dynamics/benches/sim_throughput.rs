@@ -117,6 +117,7 @@ fn table() -> AeroTable {
             alpha: [-0.17, 0.30],
             beta: [-0.35, 0.35],
             mach: [0.0, 0.4],
+            nondim_rate_max: aeroforge_dynamics::aero::DEFAULT_NONDIM_RATE_MAX,
         },
         provenance: None,
     }

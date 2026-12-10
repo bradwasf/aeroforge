@@ -22,6 +22,18 @@
 //! `v̇_r = v̇_b + ω × (C_bn w_ned)` and `α̇ = (u_r ẇ_r − w_r u̇_r)/(u_r² + w_r²)`. Because
 //! `F = F₀ + F_α̇·α̇`, this is a scalar linear equation `α̇ = α̇₀ + k·α̇` with
 //! `k = (u_r F_α̇,z − w_r F_α̇,x)/(m(u_r²+w_r²))`, solved exactly: `α̇ = α̇₀/(1 − k)`.
+//!
+//! Rate bound (D3): the α̇ terms are linear only for `|α̇̂| = |α̇|c̄/(2V) ≤ nondim_rate_max`,
+//! i.e. `|α̇| ≤ L = nondim_rate_max·2V/c̄` (the smallest `L` over the elements with α̇ terms).
+//! Beyond it the terms are evaluated at `±L`, so the equation becomes
+//! `α̇ = α̇₀ + k·clamp(α̇, −L, L)`. For `1 − k > 0` the map `α̇ − k·clamp(α̇)` is strictly
+//! increasing, so the root is unique: `α̇₀/(1 − k)` if its magnitude is ≤ L, otherwise
+//! `α̇ = α̇₀ + k·s·L` with `s = sign(α̇₀/(1 − k))` (flag `NONDIM_RATE_CLAMPED`). The α̇ force is
+//! then at most `q̄S|CL_α̇|·nondim_rate_max` and vanishes like V² as V → 0. For `|1 − k| < 1e-6`,
+//! or `k > 1` with the bound active (no unique root), the α̇ terms are dropped and the sample
+//! is flagged `ALPHA_DOT_SINGULAR`; the same flag marks near-pure sideslip
+//! (`u_r² + w_r² ≤ V_MIN_AERO²`), where α and α̇ are undefined. The reported `alpha_dot` is the
+//! kinematic α̇ (not clamped).
 use crate::aero::{
     AeroTable, AeroTableElement, DerivativeElement, DerivativeModel, ReferenceGeometry,
 };
@@ -520,6 +532,17 @@ impl AircraftDynamicsModel {
         fl
     }
 
+    /// Exact actuator states after `s ≥ 0` s with the commands `cmd` held constant, starting
+    /// from the full state `x0`; written into the actuator entries of `out` (other entries are
+    /// untouched). See [`actuator_exact`].
+    pub fn actuator_exact_states(&self, x0: &[f64], cmd: &[f64], s: f64, out: &mut [f64]) {
+        for (i, c) in self.controls.iter().enumerate() {
+            if let Some(k) = c.state_index {
+                out[k] = actuator_exact(x0[k], c.saturate(cmd[i]), c.spec.tau, c.rate_max, s);
+            }
+        }
+    }
+
     /// Evaluate the rigid-body equations at time `t`, state `x` (≥ 13 entries; extra entries
     /// ignored) and **effective** control positions `controls` (model order, no actuator
     /// dynamics or limits applied here).
@@ -587,26 +610,50 @@ impl AircraftDynamicsModel {
         let uw2 = v_rel.x * v_rel.x + v_rel.z * v_rel.z;
         let mut vrdot = vdot + omega.cross(&wind_b);
         let mut alpha_dot = 0.0;
+        let fa = out.force_per_alpha_dot;
+        let has_ad = fa != Vec3::zeros() || out.moment_per_alpha_dot != Vec3::zeros();
         if vt >= V_MIN_AERO && uw2 > V_MIN_AERO * V_MIN_AERO {
             let ad0 = (v_rel.x * vrdot.z - v_rel.z * vrdot.x) / uw2;
-            let fa = out.force_per_alpha_dot;
-            let has_ad = fa != Vec3::zeros() || out.moment_per_alpha_dot != Vec3::zeros();
             if has_ad {
                 let k = (v_rel.x * fa.z - v_rel.z * fa.x) / (m * uw2);
-                if (1.0 - k).abs() < 1e-6 {
-                    fl |= flags::ALPHA_DOT_SINGULAR;
-                    alpha_dot = ad0;
+                let lim = out.alpha_dot_limit;
+                // α̇ terms are evaluated at clamp(α̇, ±lim) (|α̇̂| ≤ nondim_rate_max); the
+                // equation α̇ = α̇₀ + k·clamp(α̇, ±lim) is solved exactly (module docs).
+                let lin = if (1.0 - k).abs() < 1e-6 {
+                    None
                 } else {
-                    alpha_dot = ad0 / (1.0 - k);
-                    force += fa * alpha_dot;
-                    moment += out.moment_per_alpha_dot * alpha_dot;
-                    vdot += fa * (alpha_dot / m);
-                    vrdot += fa * (alpha_dot / m);
-                    wdot += self.j_inv * out.moment_per_alpha_dot * alpha_dot;
+                    Some(ad0 / (1.0 - k))
+                };
+                let solved = match lin {
+                    Some(a) if a.abs() <= lim => Some((a, a)),
+                    // monotone h(α̇) = α̇ − k·clamp(α̇) when 1 − k > 0: unique clamped root
+                    Some(a) if 1.0 - k > 0.0 => {
+                        let eff = a.signum() * lim;
+                        fl |= flags::NONDIM_RATE_CLAMPED;
+                        Some((ad0 + k * eff, eff))
+                    }
+                    _ => None,
+                };
+                match solved {
+                    Some((a, eff)) => {
+                        alpha_dot = a;
+                        force += fa * eff;
+                        moment += out.moment_per_alpha_dot * eff;
+                        vdot += fa * (eff / m);
+                        vrdot += fa * (eff / m);
+                        wdot += self.j_inv * out.moment_per_alpha_dot * eff;
+                    }
+                    None => {
+                        fl |= flags::ALPHA_DOT_SINGULAR;
+                        alpha_dot = ad0;
+                    }
                 }
             } else {
                 alpha_dot = ad0;
             }
+        } else if vt >= V_MIN_AERO && has_ad {
+            // near-pure sideslip: α (hence α̇) undefined; α̇ terms dropped and flagged (O7)
+            fl |= flags::ALPHA_DOT_SINGULAR;
         }
         let pdot = c_nb * v_b;
         let qd = aeroforge_core::rotation::quat_derivative(qraw, omega);
@@ -656,4 +703,27 @@ impl AircraftDynamicsModel {
         ev.flags |= fl;
         ev
     }
+}
+
+/// Exact solution of the rate-limited first-order lag
+/// `δ̇ = sat_R((u − δ)/τ)` with the (position-saturated) target `u` held constant, after
+/// `s ≥ 0` seconds from `δ(0) = x0` (`τ > 0`, `R = rate_max > 0`, possibly `+∞`).
+///
+/// With `e₀ = x0 − u`: if `|e₀| ≤ Rτ` the rate limit is never active and
+/// `δ(s) = u + e₀ e^{−s/τ}`. Otherwise `δ` slews at `−sign(e₀)·R` until `|δ − u| = Rτ` at
+/// `s_sw = (|e₀| − Rτ)/R`, then `δ(s) = u + sign(e₀)·Rτ·e^{−(s − s_sw)/τ}`. This is the exact
+/// flow of the actuator right-hand side in [`AircraftDynamicsModel::actuator_derivatives`]
+/// (the clamp is inactive exactly when `|u − δ| ≤ Rτ`), so it has no step-size stability limit.
+pub fn actuator_exact(x0: f64, target: f64, tau: f64, rate_max: f64, s: f64) -> f64 {
+    let s = s.max(0.0);
+    let e0 = x0 - target;
+    let excess = e0.abs() - rate_max * tau;
+    if excess > 0.0 {
+        let s_sw = excess / rate_max;
+        if s <= s_sw {
+            return x0 - e0.signum() * rate_max * s;
+        }
+        return target + e0.signum() * rate_max * tau * (-(s - s_sw) / tau).exp();
+    }
+    target + e0 * (-s / tau).exp()
 }

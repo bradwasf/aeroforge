@@ -55,10 +55,10 @@ which come from the separately verified `aeroforge-atmos` crate.
 
 | ID | Severity | Status |
 |---|---|---|
-| D1 | medium | open |
-| D2 | medium | open |
-| D3 | medium | open |
-| D4 | low | open |
+| D1 | medium | **fixed by the implementer** (see §9); needs independent re-verification |
+| D2 | medium | **fixed by the implementer** (see §9); needs independent re-verification |
+| D3 | medium | **fixed by the implementer** (see §9); needs independent re-verification |
+| D4 | low | **fixed by the implementer** (see §9); needs independent re-verification |
 | D5 | low | **fixed by the verifier**: a one-line, unambiguous fix |
 
 **Observations.** There are seven (O1–O7, §5). None changes a result.
@@ -317,6 +317,7 @@ reject guesses for non-free controls.
 
 **For the orchestrator.** AGENTS.md requires a PROGRESS.md entry for every ignored test. The
 verifier does not edit PROGRESS.md, so the orchestrator needs to add entries for D1 to D4.
+*Update (implementer, §9):* the four tests are no longer ignored; they run and pass.
 
 ## 5. Observations (no defect, or documentation only)
 
@@ -422,3 +423,45 @@ The status vocabulary is defined in AGENTS.md.
   - `tests/verify_dynamics_bindings.py`;
   - this report.
 - **Changed:** `crates/aeroforge-dynamics/src/aero.rs` (D5: one line).
+
+## 9. Resolution of the findings (added by the implementer, not by the verifier)
+
+This section was written by the implementer after the verification. It records how each finding
+was handled; the evidence and measured values are in `validation/reports/dynamics.md` §11 and in
+`crates/aeroforge-dynamics/tests/verification_fixes.rs`. **None of it has been independently
+re-verified**; the statuses in §7 stay as the verifier recommended until a reviewer re-checks the
+fixes.
+
+| Item | Resolution | Verifier's test |
+|---|---|---|
+| D1 | Windmill-brake momentum branch for V_c/v_h ≤ −2; Johnson (2004) empirical baseline curve for −2 < V_c/v_h < −1 (coefficients re-derived from momentum matching; Leishman's fit not used because it could not be checked against a source actually read); −2 ≤ V_c/v_h < 0 flagged, tested with v_h of the self-consistent thrust and with v_h,hover | `verify_rotor_windmill_brake_descent_flagged_or_consistent` un-ignored, passes |
+| D2 | Lagged actuators advanced with their exact held-command solution (rate-limited slew + exponential); new initial-state stability check refuses a fixed-step dt that makes a decaying rigid-body mode grow | `verify_stiff_actuator_lag_is_rejected_or_settles` un-ignored, passes (settles exactly) |
+| D3 | Nondimensional rates (p̂, q̂, r̂, α̇̂) clamped to `validity.nondim_rate_max` (default 0.5) and flagged `nondim_rate_clamped`; implicit α̇ equation solved exactly with the clamp; V_MIN_AERO cutoff kept and justified by a bound of order ½ρV_MIN²S | `verify_aero_force_vanishes_as_airspeed_tends_to_zero` un-ignored, passes (5.6e-6 N, was 72.9 N) |
+| D4 | A guess for a non-free control is ignored with a warning; free + fixed is an error | `verify_initial_guess_does_not_override_fixed_control` un-ignored, passes |
+| O1 | Implementer's report §5 corrected with the verifier's explanation and numbers | — |
+| O2 | Reduced-order phugoid check labelled informative | — |
+| O3 | Fallback α seeds with honest reporting; failure message names both infeasibility and poor guesses | T-TR-EST seed left at 0.12 (unchanged) |
+| O4 | Every sample at t_k uses the commands sampled at t_k (post-switch), documented in the module doc §9 | — |
+| O5 | "height" label removed from the `full_modes` doc | — |
+| O6 | Sign in module doc §8.3 corrected | — |
+| O7 | Near-pure sideslip flagged `alpha_dot_singular` | — |
+
+**Change to the verifier's support code.** After the D1 fix, T-RHS failed because the reference
+`bemt` in `tests/verify_ref/mod.rs` reproduced the defective normal-working root in fast descent
+(case 29, scaled error 2.4e-4). The implementer extended `bemt` for V_c/v_h < −1 only (own
+bisection on λ_h, coefficients from solving the matching conditions). The case set and the 1e-10
+tolerance are unchanged. That branch of the reference is not independent of the implementer and
+should be re-checked by the next reviewer; it was exercised in 65 reference-RHS evaluations
+(64 turbulent-wake, 1 windmill-brake).
+
+**Open for the next reviewer.**
+- Re-verify D1–D4, in particular the uniqueness argument for the rotor inflow solution
+  (module doc §6), the exact actuator scheme and its effect on the rigid-body order, and the
+  clamped α̇ fixed point.
+- The default `nondim_rate_max = 0.5` is an engineering choice (module doc §4), not a sourced
+  value.
+- The rotor model has no blade stall; in fast windmill-brake descent at positive collective its
+  thrust keeps rising (reported via `RotorState::alpha_75`, not flagged).
+- The fixed-step stability check uses the initial-state linearisation only.
+- The aero-table contract gained an optional field (`validity.nondim_rate_max`,
+  docs/contracts/aero-table.md); the orchestrator may want a DECISIONS.md entry.

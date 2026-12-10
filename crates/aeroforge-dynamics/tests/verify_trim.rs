@@ -281,7 +281,6 @@ fn verify_trim_error_estimate_against_true_error() {
 /// `initial_controls` is documented as "initial guesses for free controls". Applied to a
 /// control that is fixed (not free), it must not change the value at which that control is held.
 #[test]
-#[ignore = "defect D4: TrimSpec.initial_controls silently overrides fixed_controls (and defaults) for controls that are not free, changing the trim condition; see validation/reports/dynamics-verification.md"]
 fn verify_initial_guess_does_not_override_fixed_control() {
     let m = AircraftDynamicsModel::from_spec(ga_with_dummy()).unwrap();
     let mut ts = TrimSpec::straight_level(50.0, 1000.0);

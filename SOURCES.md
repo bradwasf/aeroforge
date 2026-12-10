@@ -47,6 +47,26 @@ and how it was verified. Format:
 - [NIST-SP811] A. Thompson, B. N. Taylor, *Guide for the Use of the International System of Units*,
   NIST SP 811, 2008. — Used for: exact conversion factors in `aeroforge_core::units`.
 
+- [JOHNSON2004] W. Johnson, "Model for Vortex Ring State Influence on Rotorcraft Flight
+  Dynamics", presented at the AHS 4th Decennial Specialist's Conference on Aeromechanics,
+  San Francisco, California, January 21–23, 2004. Public PDF (NASA Ames Rotorcraft Division):
+  https://rotorcraft.arc.nasa.gov/Publications/files/Johnson%20AHS-SF2004.pdf (accessed
+  2026-12-10). — Used for: the classification of axial flow states (normal working, vortex ring,
+  turbulent wake, windmill brake; momentum theory valid only in the first and last), the remark
+  that the momentum solution still gives a reasonable power estimate at small descent rates, and
+  the "simpler baseline model" for the vortex-ring and turbulent-wake states,
+  `V_z + v = V_z(a V_z² − b + c V_x²)` (velocities scaled by v_h = √(T/2ρA)), with
+  `a = √5/6 = 0.373` and `b = (4√5 − 3)/6 = 0.991` obtained by matching axial-flow momentum theory
+  at V_z = −2 and −1 (p. 14, section "Vortex Ring State Model"; Johnson attributes this model to
+  his *Helicopter Theory*, Ref. 52, and to a widely used comprehensive analysis). Used in
+  `aeroforge_dynamics::rotor` (docs/modules/dynamics.md §6) for the axial case V_x = 0 only.
+  — Verified (dynamics fix worker, 2026-12-10): read the PDF text extracted with a local zlib
+  stream decoder (no PDF library was available). The extraction dropped minus signs and some
+  symbols, so the signs and the expressions √5/6 and (4√5 − 3)/6 were confirmed by re-deriving
+  a and b from the two matching conditions; the re-derived values reproduce the printed 0.373
+  and 0.991 (test `d1_baseline_curve_coefficients_and_continuity`). The c V_x² term (c = 0.598)
+  and Johnson's full VRS model were read but not used.
+
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
   Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md); flat-Earth
@@ -64,7 +84,9 @@ and how it was verified. Format:
   blade-element/momentum hover-climb inflow equation (docs/modules/dynamics.md §6). — Not opened
   during T07: the inflow equation is derived step by step in the module doc and verified by tests
   (ideal hover P = T^1.5/√(2ρA), climb inflow); chapter attribution to be checked by the research
-  worker.
+  worker. Leishman's empirical vortex-ring induced-velocity polynomial (ch. 2) is **not** used:
+  its coefficients could not be checked against a text that was actually read (dynamics fix,
+  2026-12-10); [JOHNSON2004]'s baseline curve is used instead.
 
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),

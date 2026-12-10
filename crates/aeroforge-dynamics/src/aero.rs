@@ -54,7 +54,15 @@ impl ReferenceGeometry {
     }
 }
 
-/// Validity box (rad, rad, –).
+/// Default bound on the nondimensional rates `|p̂|, |q̂|, |r̂|, |α̇̂|` (see
+/// [`Validity::nondim_rate_max`]).
+pub const DEFAULT_NONDIM_RATE_MAX: f64 = 0.5;
+
+fn nondim_rate_max_default() -> f64 {
+    DEFAULT_NONDIM_RATE_MAX
+}
+
+/// Validity box (rad, rad, –) and the bound on the nondimensional rates.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Validity {
     /// `[min, max]` angle of attack (rad).
@@ -63,6 +71,24 @@ pub struct Validity {
     pub beta: [f64; 2],
     /// `[min, max]` Mach number.
     pub mach: [f64; 2],
+    /// Bound on `|p̂|, |q̂|, |r̂|, |α̇̂|` (`p̂ = pb/2V`, `q̂ = qc̄/2V`, `r̂ = rb/2V`,
+    /// `α̇̂ = α̇c̄/2V`) for the linear rate terms (default [`DEFAULT_NONDIM_RATE_MAX`] = 0.5).
+    /// Beyond it the rate is clamped for the rate terms and the sample is flagged
+    /// `NONDIM_RATE_CLAMPED`, exactly as α, β and Mach are clamped to their box.
+    ///
+    /// Why a bound, and why 0.5 (an engineering choice, not a sourced value): the rate
+    /// derivatives are quasi-steady, linear-in-rate data. `p̂` is the tangent of the wing-tip
+    /// helix angle, i.e. the rate-induced incidence change at the tip; `q̂` and `α̇̂` scale the
+    /// incidence change at the tail (by `2l_t/c̄`). At 0.5 the tip incidence change is 27°,
+    /// beyond the linear-lift range any linear rate derivative assumes, so data beyond it are
+    /// extrapolation. The bound also gives the correct low-speed limit: the α̇ term is
+    /// `q̄S·CL_α̇·α̇̂`; with `α̇ ≈ g/V` as V → 0 (gravity turns the air-velocity vector) the
+    /// unclamped term tends to the V-independent `ρSc̄·CL_α̇·g/4` (defect D3), whereas with the
+    /// clamp every aero force is `q̄S` × a bounded coefficient and vanishes like V².
+    /// Set it from the data source when known (e.g. the rate range of a forced-oscillation
+    /// test); a value large enough never to clamp reproduces the unclamped linear model.
+    #[serde(default = "nondim_rate_max_default")]
+    pub nondim_rate_max: f64,
 }
 
 impl Validity {
@@ -77,6 +103,11 @@ impl Validity {
                     "{who}: validity.{n} must be finite [min, max] with min ≤ max"
                 )));
             }
+        }
+        if self.nondim_rate_max.is_nan() || self.nondim_rate_max <= 0.0 {
+            return Err(DynamicsError::InvalidModel(format!(
+                "{who}: validity.nondim_rate_max must be > 0"
+            )));
         }
         Ok(())
     }
@@ -241,12 +272,15 @@ pub struct Coefficients {
 }
 
 /// Add forces/moments for coefficients `co` to `out` (see module docs for equations).
-/// `r_mrp_b`: body-axis vector CG → MRP (m).
+/// `r_mrp_b`: body-axis vector CG → MRP (m). `rate_max`: bound on `|α̇̂|`
+/// ([`Validity::nondim_rate_max`]); it lowers `out.alpha_dot_limit` to `rate_max·2V/c̄`
+/// when the element has α̇ terms (the clamp itself is applied in the implicit α̇ solve).
 pub fn add_aero_forces(
     co: &Coefficients,
     ctx: &EvalContext<'_>,
     rf: &ReferenceGeometry,
     r_mrp_b: &Vec3,
+    rate_max: f64,
     out: &mut ElementOutput,
 ) {
     let qs = ctx.qbar * rf.s;
@@ -267,16 +301,34 @@ pub fn add_aero_forces(
         let ma = Vec3::new(0.0, k * rf.cbar * co.cm_alphadot, 0.0) + r_mrp_b.cross(&fa);
         out.force_per_alpha_dot += fa;
         out.moment_per_alpha_dot += ma;
+        out.alpha_dot_limit = out
+            .alpha_dot_limit
+            .min(rate_max * 2.0 * ctx.airspeed / rf.cbar);
     }
 }
 
-fn nondim_rates(ctx: &EvalContext<'_>, rf: &ReferenceGeometry) -> (f64, f64, f64) {
+/// Nondimensional rates `(p̂, q̂, r̂)` clamped to `±rate_max`, and the flag.
+fn nondim_rates(
+    ctx: &EvalContext<'_>,
+    rf: &ReferenceGeometry,
+    rate_max: f64,
+) -> (f64, f64, f64, u32) {
     let k = 1.0 / (2.0 * ctx.airspeed);
-    (
-        ctx.omega_b.x * rf.b * k,
-        ctx.omega_b.y * rf.cbar * k,
-        ctx.omega_b.z * rf.b * k,
-    )
+    let mut fl = 0;
+    let mut c = |v: f64| {
+        if v.abs() > rate_max {
+            fl = flags::NONDIM_RATE_CLAMPED;
+            v.clamp(-rate_max, rate_max)
+        } else {
+            v
+        }
+    };
+    let (p, q, r) = (
+        c(ctx.omega_b.x * rf.b * k),
+        c(ctx.omega_b.y * rf.cbar * k),
+        c(ctx.omega_b.z * rf.b * k),
+    );
+    (p, q, r, fl)
 }
 
 // ------------------------------------------------------------------------------------------
@@ -468,7 +520,9 @@ impl AeroTableElement {
             let w = d.grid.locate(&[a, m]);
             fl |= grid_flags(w.clamped, &[flags::ALPHA_CLAMPED, flags::MACH_CLAMPED]);
             let v = |k: usize| d.data[k].as_ref().map_or(0.0, |x| w.apply(x));
-            let (ph, qh, rh) = nondim_rates(ctx, &self.reference);
+            let (ph, qh, rh, rf) =
+                nondim_rates(ctx, &self.reference, self.validity.nondim_rate_max);
+            fl |= rf;
             co.c[0] += v(0) * qh;
             co.c[4] += v(1) * qh;
             co.c[2] += v(2) * ph + v(5) * rh;
@@ -503,7 +557,14 @@ impl ForceElement for AeroTableElement {
         }
         let (co, fl) = self.coefficients(ctx);
         out.flags |= fl;
-        add_aero_forces(&co, ctx, &self.reference, &self.r_mrp_b, out);
+        add_aero_forces(
+            &co,
+            ctx,
+            &self.reference,
+            &self.r_mrp_b,
+            self.validity.nondim_rate_max,
+            out,
+        );
     }
 }
 
@@ -675,8 +736,9 @@ impl DerivativeElement {
     /// Coefficients at the context (see [`DerivativeModel`]).
     pub fn coefficients(&self, ctx: &EvalContext<'_>) -> (Coefficients, u32) {
         let d = &self.d;
-        let (a, b, _m, fl) = d.validity.clamp(ctx.alpha, ctx.beta, ctx.mach);
-        let (ph, qh, rh) = nondim_rates(ctx, &self.reference);
+        let (a, b, _m, mut fl) = d.validity.clamp(ctx.alpha, ctx.beta, ctx.mach);
+        let (ph, qh, rh, rf) = nondim_rates(ctx, &self.reference, d.validity.nondim_rate_max);
+        fl |= rf;
         let mut cls = d.CL0 + d.CL_alpha * a;
         let mut c = [0.0; 6];
         for (i, cd) in &self.ctrl {
@@ -727,6 +789,13 @@ impl ForceElement for DerivativeElement {
         }
         let (co, fl) = self.coefficients(ctx);
         out.flags |= fl;
-        add_aero_forces(&co, ctx, &self.reference, &self.r_mrp_b, out);
+        add_aero_forces(
+            &co,
+            ctx,
+            &self.reference,
+            &self.r_mrp_b,
+            self.d.validity.nondim_rate_max,
+            out,
+        );
     }
 }

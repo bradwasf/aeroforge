@@ -23,7 +23,8 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
     "CL_q": [...], "Cm_q": [...], "CY_p": [...], "Cl_p": [...], "Cn_p": [...],
     "CY_r": [...], "Cl_r": [...], "Cn_r": [...], "CL_alphadot": [...], "Cm_alphadot": [...]
   },
-  "validity": { "alpha": [min, max], "beta": [min, max], "mach": [min, max] },
+  "validity": { "alpha": [min, max], "beta": [min, max], "mach": [min, max],
+                "nondim_rate_max": 0.5 },                 // optional, default 0.5
   "provenance": { "solver": "...", "solver_version": "...", "inputs_hash": "...", "notes": "..." }
 }
 ```
@@ -33,6 +34,11 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
 - Total coefficient = base + Σ control increments + Σ damping·(nondimensional rate).
 - The consumer evaluates with multilinear interpolation. Outside `validity` it flags the sample
   (telemetry flag) and clamps; it never extrapolates silently.
+- Optional `validity.nondim_rate_max` (default 0.5): bound on the nondimensional rates
+  `|p̂|, |q̂|, |r̂|, |α̇̂|` for the damping terms. Beyond it the rate is clamped for the damping
+  terms and the sample flagged `nondim_rate_clamped` (rationale: docs/modules/dynamics.md §4).
+  Producers should set it when the rate range of their data is known; omitting it keeps older
+  tables valid.
 
 ## Propulsion table — `"schema": "aeroforge.propulsion_table/1"`
 ```jsonc

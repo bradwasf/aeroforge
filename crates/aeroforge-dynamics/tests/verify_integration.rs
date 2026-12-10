@@ -342,7 +342,6 @@ fn low_v_state(v: f64, u: &[f64]) -> Vec<f64> {
 /// turns the velocity vector) the force K·CL_α̇·α̇, K = ¼ρVSc̄, tends to a V-independent value
 /// ≈ ρSc̄ CL_α̇ g/4 and then drops to zero at V_MIN_AERO.
 #[test]
-#[ignore = "defect D3: alpha-dot aero force tends to a V-independent constant (~0.7% of weight for the GA model) as V -> 0 and jumps to 0 at V_MIN_AERO; normalised rates unbounded and unflagged; see validation/reports/dynamics-verification.md"]
 fn verify_aero_force_vanishes_as_airspeed_tends_to_zero() {
     let m = ga();
     let env = StandardEnvironment::default();
