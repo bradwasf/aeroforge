@@ -15,9 +15,9 @@ This document is guidance for contributors, not legal advice.
 | Rust gate | `deny.toml` `[licenses]` | `cargo deny check licenses`; the allow list mirrors the policy (unit-tested) |
 | Python gate | `scripts/license_audit.py` | audits the installed `.venv` against the policy, report in `licenses/python-licenses.json` |
 | Notices | `scripts/generate_notices.py` → `THIRD_PARTY_NOTICES.md` (committed) | Rust crates compiled into AeroForge with licence texts; Python runtime dependency list |
-| SBOMs | `scripts/generate_sbom.sh` → `sbom/` (CI artifact) | CycloneDX 1.5 JSON for Python (runtime, full env) and Rust (per crate) |
+| SBOMs | `scripts/generate_sbom.sh` → `sbom/` (generated locally, not committed) | CycloneDX 1.5 JSON for Python (runtime, full env) and Rust (per crate) |
 | Data / weights / docs | `licenses/data-and-models.md` | registry with evidence; not covered by the code tools |
-| CI | `.github/workflows/security.yml` job `licenses` | runs all of the above; uploads `sbom-and-licence-reports` |
+| Gate | `scripts/check.sh` (local; hosted CI removed, D-017) | runs the audits and notices check; SBOMs via `scripts/generate_sbom.sh`ports` |
 
 ## 2. Policy in short
 
@@ -74,7 +74,7 @@ matching `[[override]]` (ecosystem `"rust"`) with evidence in `policy.toml`.
 
 ## 4. Notices and SBOMs — what is committed and why
 
-- `THIRD_PARTY_NOTICES.md` is **committed** and CI fails if it is stale
+- `THIRD_PARTY_NOTICES.md` is **committed** and `scripts/check.sh` fails if it is stale
   (`generate_notices.py --check`). Part A covers every crate statically linked into AeroForge
   binaries (normal + build dependencies for all release targets): declared and elected licence,
   copyright lines, NOTICE files verbatim (Apache-2.0 §4(d)) and the complete licence texts from
@@ -85,7 +85,7 @@ matching `[[override]]` (ecosystem `"rust"`) with evidence in `policy.toml`.
   installer) must ship `sbom/THIRD_PARTY_NOTICES-python.md`, generated on the target platform
   with `generate_notices.py --python-full-texts …` — wheel contents (e.g. bundled OpenBLAS or
   GCC runtime libraries) differ by platform.
-- SBOMs are **CI artifacts, not committed**: Rust bom-refs contain absolute paths, Python wheel
+- SBOMs are **generated, not committed**: Rust bom-refs contain absolute paths, Python wheel
   contents are platform-specific, and a committed copy could not match every machine.
   `SOURCE_DATE_EPOCH` is set to the HEAD commit time. Releases attach the SBOMs from the
   release build.
@@ -157,5 +157,5 @@ checked for specific versions.
 
 - `cargo-deny`: already required by the security workflow; locally use your existing install.
 - `cargo-cyclonedx`: `cargo install --locked --root .tools cargo-cyclonedx` (git-ignored
-  `.tools/`; `generate_sbom.sh` finds it there). CI uses `taiki-e/install-action`.
+  `.tools/`; `generate_sbom.sh` finds it there). 
 - `cyclonedx-py`: dev dependency (`cyclonedx-bom`), available after `uv sync`.

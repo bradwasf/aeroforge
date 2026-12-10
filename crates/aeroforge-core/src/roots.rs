@@ -203,6 +203,7 @@ pub fn newton_system<F: FnMut(&[f64], &mut [f64])>(
 }
 
 /// As [`newton_system`] with a user-supplied Jacobian `jac(x) → n × n` matrix.
+/// Additionally returns `InvalidInput` if `jac` returns a matrix that is not `n × n`.
 pub fn newton_system_with_jacobian<F, J>(
     mut f: F,
     mut jac: J,
@@ -265,6 +266,15 @@ where
         }
         let jm = jac(&x, f);
         n_evals += evals_per_jac;
+        if jm.nrows() != n || jm.ncols() != n {
+            // A user-supplied Jacobian of the wrong shape would otherwise trip nalgebra's
+            // dimension assertions (panic) in the LU solve / normal equations.
+            return Err(CoreError::InvalidInput(format!(
+                "Jacobian is {}x{}, expected {n}x{n}",
+                jm.nrows(),
+                jm.ncols()
+            )));
+        }
         let rv = DVector::from_column_slice(&r);
         let mut accepted = false;
 
