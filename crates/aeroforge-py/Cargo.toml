@@ -21,3 +21,6 @@ serde_json = "1.0.157"
 
 [lints]
 workspace = true
+
+[build-dependencies]
+pyo3-build-config = "0.30.1"
