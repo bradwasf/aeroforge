@@ -442,11 +442,21 @@ def test_log_tail_truncation_detected_unless_head_also_rewritten(tmp_path: Path)
     (p.root / "log.head").write_text(hashlib.sha256(lines[-3].encode()).hexdigest() + "\n")
     with pytest.raises(LogIntegrityError, match="revision_created"):  # now detected (m3)
         p.verify_log()
-    # still undetected: dropping trailing events other than revision_created (here the last
-    # head_moved) together with a log.head rewrite
+    # fix round 4 (R4-5): dropping the last head_moved with a log.head rewrite is now
+    # detected too, because project.json head must be the head the log last recorded
     (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n")
     (p.root / "log.head").write_text(hashlib.sha256(lines[-2].encode()).hexdigest() + "\n")
-    assert p.verify_log() == n - 1
+    with pytest.raises(LogIntegrityError, match="head"):
+        p.verify_log()
+    # still undetected: dropping trailing events that neither create a revision nor record
+    # the current head (here a service event) together with a log.head rewrite
+    (p.root / "log.jsonl").write_text("\n".join(lines) + "\n")
+    (p.root / "log.head").write_text(hashlib.sha256(lines[-1].encode()).hexdigest() + "\n")
+    p.log_event("service_note")
+    full = (p.root / "log.jsonl").read_text().splitlines()
+    (p.root / "log.jsonl").write_text("\n".join(full[:-1]) + "\n")
+    (p.root / "log.head").write_text(hashlib.sha256(full[-2].encode()).hexdigest() + "\n")
+    assert p.verify_log() == n
     (p.root / "log.jsonl").unlink()
     (p.root / "log.head").unlink()
     with pytest.raises(LogIntegrityError, match="revision_created"):  # now detected (m3)

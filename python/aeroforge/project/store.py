@@ -184,6 +184,8 @@ class ApprovalIntegrityError(RuntimeError):
 
 
 _ZERO = "0" * 64
+#: Staged ``project_created`` line written by :meth:`Project.create` before ``project.json``.
+CREATION_RECORD = "log.creating"
 
 
 @dataclass
@@ -231,20 +233,33 @@ class Project:
         root.mkdir(parents=True, exist_ok=True)
         if (root / "project.json").exists():
             raise FileExistsError(f"{root} already contains a project")
+        for f in ("log.jsonl", "log.head"):
+            if (root / f).exists():  # never a crash state of create (see below)
+                raise FileExistsError(f"{root} contains {f} without project.json")
         for d in ("revisions", "approvals", "results", "reports"):
             (root / d).mkdir(exist_ok=True)
         p = cls(root, clock=clock)
         with p._lock():
+            pid, ts = secrets.token_hex(16), p._clock()
             doc = {
                 "format": FORMAT,
                 "format_version": FORMAT_VERSION,
-                "id": secrets.token_hex(16),
+                "id": pid,
                 "name": name,
-                "created": p._clock(),
+                "created": ts,
                 "head": None,
             }
+            line = canonical_json(
+                {"ts": ts, "event": "project_created", "name": name, "project": pid, "prev": _ZERO}
+            )
+            # write-ahead (R4-6): the event is durable in the staged creation record before
+            # project.json exists; it is then moved into log.jsonl by the announce / write /
+            # move protocol. A leftover record of a creation that never wrote project.json
+            # is overwritten here (no project exists); one with project.json is completed by
+            # recovery (_complete_creation).
+            atomic_write(root / CREATION_RECORD, (line + "\n").encode("utf-8"))
             atomic_write(root / "project.json", _pretty(doc))
-            p._log("project_created", name=name)
+            p._complete_creation()
         return p
 
     @classmethod
@@ -416,8 +431,14 @@ class Project:
         if doc["head"] != expected:
             raise HeadConflictError(f"head is {doc['head']}, expected {expected}")
         doc["head"] = rev_id
-        self._log("head_moved", revision=rev_id, previous=expected)  # write-ahead
-        atomic_write(self.root / "project.json", _pretty(doc))
+        # write-ahead, and the effect lies inside the announcement window: log.head moves to
+        # the event only after project.json is written, so after a completed move
+        # project.json head must equal the logged target (R4-5)
+        self._write_event(
+            "head_moved",
+            {"revision": rev_id, "previous": expected},
+            effect=lambda: atomic_write(self.root / "project.json", _pretty(doc)),
+        )
 
     # --- approval ----------------------------------------------------------------
     def approve(self, rev_id: str, capability: HumanApprovalCapability, note: str = "") -> Approval:
@@ -747,7 +768,70 @@ class Project:
                 actions.append("truncate_torn_tail")
         if pending or "complete_unterminated_line" in actions:
             actions.append("roll_head_forward")
+        entries = list(st.entries)
+        if "complete_unterminated_line" in actions:
+            entries.append(json.loads(st.torn.decode("utf-8")))
+        self._check_revisions_logged(entries)  # reported first: the most specific message
+        self._check_identity(entries)
+        if self._head_to_complete(entries, k) is not None:
+            actions.append("complete_head_move")
         return actions
+
+    def _check_identity(self, entries: list[dict[str, Any]]) -> None:
+        """R4-4: ``project.json`` ``name`` and ``created`` must be those the log records for
+        this project (``project_created``: its ``name`` and ``ts``; a later ``log_resealed``
+        restates them). A ``project.json`` edited or copied over another project's log, or a
+        log copied under another ``project.json`` of the same id, differs here. Projects
+        that share an id *and* these fields (a byte copy of a directory) cannot be told
+        apart without a keyed secret (D-019, Known limits)."""
+        doc = self._project_doc()
+        ident: tuple[Any, Any] | None = None
+        for e in entries:
+            if e.get("event") == "project_created":
+                ident = (e.get("name"), e.get("ts"))
+            elif e.get("event") == "log_resealed" and "name" in e:
+                ident = (e.get("name"), e.get("created"))
+        if ident is not None and ident != (doc.get("name"), doc.get("created")):
+            raise LogIntegrityError(
+                "project.json name/created do not match the project_created event of the log "
+                f"(project.json edited, or another project's log or project.json copied in). "
+                f"{RECOVERY_HINT}"
+            )
+
+    def _head_to_complete(
+        self, entries: list[dict[str, Any]], k: int
+    ) -> tuple[str | None, str | None] | None:
+        """R4-5: ``project.json`` ``head`` must be the head the log last recorded
+        (``head_moved``; a ``log_recovered`` that completed a head move; ``log_resealed``;
+        ``None`` after ``project_created``). Returns ``(target, previous)`` when the head
+        move still has to be written: the recording event is a line adopted by this recovery
+        (index >= ``k``, the crash window: the store moves ``log.head`` only after writing
+        ``project.json``) and ``project.json`` still names its ``previous``. Raises
+        :class:`LogIntegrityError` for any other mismatch."""
+        _any = object()
+        expect: Any = None
+        previous: Any = _any
+        at = -1
+        for i, e in enumerate(entries):
+            ev = e.get("event")
+            if ev == "project_created":
+                expect, previous, at = None, _any, i
+            elif ev == "head_moved" or (ev == "log_recovered" and "head" in e):
+                key = "revision" if ev == "head_moved" else "head"
+                expect, previous, at = e.get(key), e.get("previous"), i
+            elif ev == "log_resealed":
+                # reseals written before key /4 did not record the head: no assertion
+                expect, previous, at = e.get("head", _any), _any, i
+        actual = self._project_doc().get("head")
+        if expect is _any or actual == expect:
+            return None
+        if at >= k and previous is not _any and actual == previous:
+            return (expect, previous)
+        raise LogIntegrityError(
+            f"project.json head {actual} is not the head recorded in the log ({expect}): the "
+            f"head was moved without a head_moved event (edited or copied project.json?). "
+            f"{RECOVERY_HINT}"
+        )
 
     def _recover_log(self) -> _LogState:
         """Repair crash leftovers (caller holds the lock); returns the consistent state.
@@ -758,11 +842,21 @@ class Project:
         ``log.head`` moves to the record. A crash at any step leaves a state that the next
         recovery repairs again, and no repair is ever on disk without its record.
         """
+        self._complete_creation(after_crash=True)
         st = self._scan_log()
         actions = self._plan_recovery(st)
         if not actions:
             return st
         record: dict[str, Any] = {"actions": actions}
+        move: tuple[str | None, str | None] | None = None
+        if "complete_head_move" in actions:
+            k = 0 if st.head in (None, _ZERO) else st.hashes.index(str(st.head)) + 1
+            entries = list(st.entries)
+            if "complete_unterminated_line" in actions:
+                entries.append(json.loads(st.torn.decode("utf-8")))
+            move = self._head_to_complete(entries, k)
+            assert move is not None
+            record["head"], record["previous"] = move
         base, chain = st.data[: st.end], list(st.hashes)
         if "truncate_torn_tail" in actions:
             # verified above: the trailing bytes are unterminated and not a complete entry
@@ -781,8 +875,68 @@ class Project:
             atomic_write(self._log_path, base + line.encode("utf-8") + b"\n")
         else:
             append_line(self._log_path, line)
+        if move is not None:  # the effect, inside the announcement window as in _set_head
+            doc = self._project_doc()
+            doc["head"] = move[0]
+            atomic_write(self.root / "project.json", _pretty(doc))
         atomic_write(self._head_path, (_sha(line) + "\n").encode())
         return self._scan_log()
+
+    def _complete_creation(self, *, after_crash: bool = False) -> None:
+        """Finish a :meth:`create` interrupted after ``project.json`` was written (caller
+        holds the lock): move the staged ``project_created`` line into the empty log with the
+        announce / write / move protocol, then delete the staged record. The record must be
+        this project's creation event (id, name and ``created`` of ``project.json``);
+        anything else is damage. When recovery does this (``after_crash``), a
+        ``log_recovered`` record (``complete_creation``) is written with the line."""
+        stage = self.root / CREATION_RECORD
+        try:
+            raw = stage.read_bytes()
+        except FileNotFoundError:
+            return
+        doc = self._project_doc()
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            obj = None
+        if not (
+            raw.endswith(b"\n")
+            and raw.count(b"\n") == 1
+            and isinstance(obj, dict)
+            and obj.get("event") == "project_created"
+            and obj.get("prev") == _ZERO
+            and obj.get("project") == self.project_id
+            and obj.get("name") == doc.get("name")
+            and obj.get("ts") == doc.get("created")
+            and canonical_json(obj).encode("utf-8") + b"\n" == raw
+        ):
+            raise LogIntegrityError(
+                f"{CREATION_RECORD} is not this project's creation record. {RECOVERY_HINT}"
+            )
+        try:
+            data = self._log_path.read_bytes()
+        except FileNotFoundError:
+            data = b""
+        if not data:
+            hashes = [_sha(raw[:-1].decode("utf-8"))]
+            out = raw
+            if after_crash:
+                rec = self._event_line(
+                    "log_recovered",
+                    {"actions": ["complete_creation"]},
+                    prev=hashes[0],
+                    pid=self.project_id,
+                )
+                hashes.append(_sha(rec))
+                out += rec.encode("utf-8") + b"\n"
+            atomic_write(self._head_path, (" ".join([_ZERO, *hashes]) + "\n").encode())
+            atomic_write(self._log_path, out)
+            atomic_write(self._head_path, (hashes[-1] + "\n").encode())
+        elif not data.startswith(raw):
+            raise LogIntegrityError(
+                f"{CREATION_RECORD} does not match the first line of log.jsonl. {RECOVERY_HINT}"
+            )
+        stage.unlink()
 
     def _verified_state(self) -> _LogState:
         """Recovered, verified log state. Falls back to a read-only check (no repair; crash
@@ -794,19 +948,42 @@ class Project:
             st = self._scan_log()
             actions = self._plan_recovery(st)  # raises on real damage
             del actions  # pending crash leftovers: the complete lines are still valid
-        self._check_revisions_logged(st)
+        self._check_revisions_logged(st.entries)
         return st
 
-    def _check_revisions_logged(self, st: _LogState) -> None:
+    def _check_revisions_logged(self, entries: list[dict[str, Any]]) -> None:
         """m3 cross-check: every revision file needs a ``revision_created`` event (or was
         adopted by a ``log_resealed`` event), so truncating or deleting the log is detected
         as long as revisions exist."""
-        missing = self._unlogged_revisions(st.entries)
+        odd = self._noncanonical_revision_files()
+        if odd:
+            raise LogIntegrityError(
+                f"revisions/{odd[0]} is not a canonical revision file name (lower-case "
+                f"hex id + .json); on a case-insensitive file system it would be read as "
+                f"revision {odd[0].lower()[:-5]} without its revision_created event. "
+                f"{RECOVERY_HINT}"
+            )
+        missing = self._unlogged_revisions(entries)
         if missing:
             raise LogIntegrityError(
                 f"{len(missing)} revision file(s) have no revision_created event (first: "
                 f"{missing[0]}): log.jsonl was truncated, replaced or deleted. {RECOVERY_HINT}"
             )
+
+    def _noncanonical_revision_files(self) -> list[str]:
+        """R4-7: names in ``revisions/`` that differ from a canonical revision file name only
+        by case (``<ID>.json``, ``<id>.JSON``). Listed from the directory, so the check is
+        the same on case-sensitive and case-insensitive file systems."""
+        revdir = self.root / "revisions"
+        if not revdir.exists():
+            return []
+        return sorted(
+            p.name
+            for p in revdir.iterdir()
+            if p.name.lower().endswith(".json")
+            and _REV_ID.match(p.name[:-5].lower())
+            and not (p.name.endswith(".json") and _REV_ID.match(p.name[:-5]))
+        )
 
     def _unlogged_revisions(self, entries: list[dict[str, Any]]) -> list[str]:
         logged: set[str] = set()
@@ -828,20 +1005,34 @@ class Project:
             {"ts": self._clock(), "event": event, **data, "project": pid, "prev": prev}
         )
 
-    def _append_entry(self, st: _LogState, event: str, data: dict[str, Any]) -> None:
+    def _append_entry(
+        self,
+        st: _LogState,
+        event: str,
+        data: dict[str, Any],
+        effect: Callable[[], None] | None = None,
+    ) -> None:
         """Append one event chained from ``st.tip``: announce its hash in ``log.head``,
-        append it (fsynced), then advance ``log.head`` to it."""
+        append it (fsynced), run ``effect`` (if any: the head move), then advance
+        ``log.head`` to it."""
         line = self._event_line(event, data, prev=st.tip, pid=st.pid)
         h = _sha(line)
         atomic_write(self._head_path, f"{st.tip} {h}\n".encode())
         append_line(self._log_path, line)
+        if effect is not None:
+            effect()
         atomic_write(self._head_path, (h + "\n").encode())
 
     def _log(self, event: str, **data: Any) -> None:
         """Write an event (caller holds the lock). Fails closed on a damaged log."""
+        self._write_event(event, data)
+
+    def _write_event(
+        self, event: str, data: dict[str, Any], effect: Callable[[], None] | None = None
+    ) -> None:
         st = self._recover_log()
-        self._check_revisions_logged(st)
-        self._append_entry(st, event, data)
+        self._check_revisions_logged(st.entries)
+        self._append_entry(st, event, data, effect)
 
     # --- log API ---------------------------------------------------------------------
     def verify_log(self) -> int:
@@ -915,6 +1106,7 @@ class Project:
                 fields = {k: v for k, v in pending.items() if k not in ("ts", "prev", "project")}
                 return fields
             pid = self.project_id
+            doc = self._project_doc()
             try:
                 data = self._log_path.read_bytes()
             except FileNotFoundError:
@@ -964,6 +1156,10 @@ class Project:
                 "first_bad_line": first_bad,
                 "old_head": old_head,
                 "adopted_revisions": self._unlogged_revisions(kept),
+                # restated so that the identity and head checks hold for the new chain
+                "name": doc.get("name"),
+                "created": doc.get("created"),
+                "head": doc.get("head"),
                 "by": capability.name,
                 "session": capability.session,
                 "note": note,

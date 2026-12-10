@@ -194,10 +194,16 @@ def test_crash_after_head_event_before_project_json(proj, monkeypatch):
         _commit_after(proj)
     monkeypatch.undo()
     q = _reopen(proj)
-    assert q.head == head  # the move did not happen; its event did (write-ahead)
-    assert _events(q)[-1] == "head_moved"
+    # write-ahead, effect inside the announcement window (fix round 4, R4-5): the event is
+    # logged, log.head still announces it, so recovery adopts it and completes the head move,
+    # recording that in a log_recovered event
+    moved = [e for e in q.events() if e["event"] == "head_moved"][-1]
+    assert moved["previous"] == head and q.head == moved["revision"] != head
+    rec = list(q.events())[-1]
+    assert rec["event"] == "log_recovered" and "complete_head_move" in rec["actions"]
+    assert (rec["head"], rec["previous"]) == (moved["revision"], head)
     _commit_after(q, "again")
-    assert q.verify_log() == 7
+    assert q.verify_log() == 8
 
 
 def test_crash_after_approval_event_before_record_file(proj, monkeypatch):

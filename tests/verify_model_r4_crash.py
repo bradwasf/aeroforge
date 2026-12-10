@@ -191,8 +191,8 @@ def test_crash_points_cover_every_write(tmp_path):
         files[3],  # revisions/<id>.json (write_once)
         "log.head",
         "log.jsonl",
+        "project.json",  # head_moved, effect (fix round 4, R4-5: inside the window)
         "log.head",
-        "project.json",  # head_moved, effect
         "log.head",
         "log.jsonl",
         "log.head",
@@ -223,27 +223,6 @@ def _create_violations(base: Path) -> dict[str, list[str]]:
     return out
 
 
-def test_create_crash_states_pinned(tmp_path):
-    """Pins the current behaviour of a crash inside ``Project.create``: ``project.json`` is
-    written before the log, so a crash between them leaves a project without its
-    ``project_created`` event (an effect without its event); it opens, verifies and is
-    writable, and its first event is then whatever is logged next. See R4-6."""
-    got = _create_violations(tmp_path)
-    assert got and all(
-        v == ["C2 project.json exists without a project_created event"] for v in got.values()
-    )
-    # exactly the crash points after the project.json rename (step 0) and before the
-    # project_created line is complete (step 2; "nonl" is completed by recovery). The
-    # torn cases (2:b1, 2:half) also start the log with a log_recovered record.
-    assert sorted(got) == ["0:after", "1:after", "1:before", "1:tmp", "2:b1", "2:before", "2:half"]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-6: Project.create writes project.json before its "
-    "project_created event; a crash in between leaves the effect without the event",
-)
 def test_create_is_write_ahead(tmp_path):
     assert _create_violations(tmp_path) == {}
 
@@ -399,12 +378,19 @@ def test_oracle_detects_planted_violations(tmp_path):
     assert any(
         v.startswith("C3 torn tail") for v in _check_ordinary(root, pre, intended, [s1], pre_head)
     )
-    # an effect without its event: project.json head moved by hand to a logged revision
+    # an effect without its event: project.json head moved by hand to a logged revision.
+    # Fix round 4 (R4-5): the store itself now reports this state, so the oracle's head
+    # branch is exercised by handing it a pre-operation head the project never had
+    # (implementer's edit; see the report's "Implementer resolution of round 4").
     root, ctx = _run_crash("set_head", tmp_path, 0, "before", "planted-head")
     doc = json.loads((root / "project.json").read_text())
     doc["head"] = ctx["r0"]
     (root / "project.json").write_text(json.dumps(doc))
     pre2, int2, head2 = _intended("set_head", tmp_path)
+    got = _check_ordinary(root, pre2, int2, [H.read_log(root)], head2)
+    assert got and got[0].startswith("C4 open/verify: project.json head")
+    root, ctx = _run_crash("set_head", tmp_path, 0, "before", "planted-head-oracle")
+    assert ctx["r0"] != head2
     assert "C2 project.json head moved without head_moved" in _check_ordinary(
-        root, pre2, int2, [H.read_log(root)], head2
+        root, pre2, int2, [H.read_log(root)], ctx["r0"]
     )

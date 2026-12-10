@@ -107,29 +107,12 @@ def _empty_project_id_edit(tmp_path: Path) -> tuple[str, str]:
     return outcome(b, r), Project(b).name
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-4: a copied project shares "
-    "its id; lines copied from the original verify and transplant its approvals",
-)
 def test_lines_copied_from_a_duplicated_project_are_not_adopted(tmp_path):
     assert _duplicate_transplant(tmp_path)[0] == "detected"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-4: editing an empty project's "
-    "id lets it carry another project's log and approvals under its own name",
-)
 def test_empty_project_cannot_take_another_projects_log_by_an_id_edit(tmp_path):
     assert _empty_project_id_edit(tmp_path)[0] == "detected"
-
-
-def test_shared_id_transplants_pinned(tmp_path):
-    assert _duplicate_transplant(tmp_path / "dup") == ("approved", "a")
-    assert _empty_project_id_edit(tmp_path / "edit") == ("approved", "b")
 
 
 # =========================================================================================
@@ -153,19 +136,8 @@ def _head_edit(tmp_path: Path) -> tuple[str, bool, bool]:
     return "undetected", p.head == r0, moved[-1]["revision"] == r0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-5: an edited project.json head "
-    "moves the project head with no head_moved event and verify_log() passes",
-)
 def test_head_edited_in_project_json_is_detected(tmp_path):
     assert _head_edit(tmp_path)[0] == "detected"
-
-
-def test_head_edit_pinned(tmp_path):
-    # undetected and writable; the head is now r0; the last head_moved names the other one
-    assert _head_edit(tmp_path) == ("undetected", True, False)
 
 
 # =========================================================================================
@@ -205,22 +177,8 @@ def _case_variant(tmp_path: Path) -> tuple[str, str, bool]:
 CASE_INSENSITIVE = _case_insensitive(Path(__file__).parent)
 
 
-@pytest.mark.xfail(
-    CASE_INSENSITIVE,
-    strict=True,
-    raises=AssertionError,
-    reason="R4-7: on a case-insensitive file system a revision file named in "
-    "upper case is readable and can become the head, but the m3 check ignores it",
-)
 def test_revision_file_without_its_event_is_never_usable(tmp_path):
     assert _case_variant(tmp_path)[0] == "detected"
-
-
-def test_case_variant_pinned(tmp_path):
-    if CASE_INSENSITIVE:
-        assert _case_variant(tmp_path) == ("undetected", "foreign", False)
-    else:  # case-sensitive: the upper-case file is not found under the revision's id
-        assert _case_variant(tmp_path)[0] == "detected"
 
 
 # =========================================================================================
