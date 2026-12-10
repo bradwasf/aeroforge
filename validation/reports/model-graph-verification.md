@@ -2393,3 +2393,17 @@ hash seeds. But the R6-1 rewrite introduced a regression that serves stale resul
 **What #18 gates.** No public API change is needed for any of these; #20, #27, #28, #29,
 #31, #32 and #34 can keep rebasing. R7-1 matters to any adapter that reaches Cython-compiled
 classes (scipy, pandas, pyarrow) through node code.
+
+**Gate.** `bash scripts/check.sh` on this branch at `20693fc` (all round-7 tests; the next
+commit changes only this report), macOS arm64, exit code 0. Copied from its output:
+* cargo fmt clean; clippy clean with `-D warnings`; cargo test 92 passed, 0 failed, 8 ignored;
+* ruff "All checks passed!";
+* pytest "873 passed, 14 xfailed in 130.62s": 829 + 44 new passed; the 11 new strict xfails
+  plus the 3 kept before;
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
+
+A first gate run failed at ruff on the new suites (12 lint errors, no test run affected);
+fixed in `20693fc` before this run.
