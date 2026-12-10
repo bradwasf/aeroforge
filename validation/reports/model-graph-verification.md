@@ -176,3 +176,59 @@ All open findings fixed; every former strict-xfail test now passes without the m
 | m6 | heads ref merged under thread lock + `flock` (`update_ref`) | same |
 | M4, m1, m2, m5, m7 | self-mirrored surfaces rejected; ASCII-only indices; ambiguous solidus rejected; span convention documented; `load_aircraft` / `_json` / `_file` split | `model: reject self-mirrored surfaces…` |
 | M5, m3, m4 | `HumanApprovalCapability` required for approval (records store kind/session); hash-chained log with `log.head`; stray revision files skipped and reported. The pinned tests now assert the fixed behaviour. | `project: capability-gated approval…` |
+
+## Re-check of fix round
+
+Reviewer: independent verification agent (not the implementer). PR #18 at merge `9f73d74`
+(fix commits `f4b814f`, `934b878`, `b2ed65f`). Date 2026-12-10. Environment: macOS 27.2.1
+arm64, CPython 3.13.7, pydantic 2.14.4. New suite: `tests/verify_recheck_fixes.py` (plus a
+spawn-safe stress helper in `tests/_verify_graph_nodes.py`).
+
+Result (copied from `uv run pytest -q tests/verify_*.py`): **194 passed, 6 xfailed**.
+`tests/verify_recheck_fixes.py` alone: **11 passed, 6 xfailed**. `scripts/check.sh --fast`:
+**362 passed, 6 xfailed; "All checks passed."** Every xfail is `strict=True` and is an open
+defect listed below.
+
+### Edits the implementer made to the reviewer's tests
+
+| File / test | Edit | Assessment |
+|---|---|---|
+| 8 strict xfail markers (C1, M1, M2, M3, M4, m1, m2 ×2) | marker removed, body unchanged | **OK.** The assertions are the original ones and now pass. |
+| `verify_graph_keys.py::test_key_changes_iff_a_covered_leaf_changes`, `::test_structural_change_under_wildcard_invalidates` | `Engine(..., model_loader=None)` | **OK, justified.** I removed the opt-out and re-ran: both fail inside `load_aircraft`, because hypothesis perturbations and the copied `canard` are not valid aircraft (for example, the duplicate control-surface id `elevator`). The tests check key mechanics on canonical documents (`CANON` is already a validated dump), so the opt-out does not weaken them. M3 itself is still covered by the unchanged `test_same_aircraft_as_dict_or_model_gives_same_keys_and_si_values`, which uses the default loader. |
+| `verify_graph_keys.py::test_ctx_read_with_escaped_keys_in_declared_subtree` | `model_loader=None` | **OK.** The test uses a generic, non-aircraft document by design. |
+| `verify_model_project.py::test_actor_kind_is_self_asserted_trust_boundary` | the pinned behaviour (Actor approves) is now asserted refused, plus a capability flow and a subprocess check that minting fails in agent context | **OK, stronger.** The original test pinned the defect so that a fix would show up. |
+| `verify_model_project.py::test_approval_record_bound_to_its_revision` | `approve=True` → `approve=mint_human_approval_capability(...)` | **OK.** API change only, and the copy-attack assertion is unchanged. |
+| `verify_model_project.py::test_log_is_not_tamper_evident_documented` | now asserts `LogIntegrityError` on an edited line | **OK** (the pin was converted to the fix). The test name is now misleading, which is cosmetic. |
+| `verify_model_project.py::test_stray_file_in_revisions_breaks_listing_documented` | now asserts the file is skipped and reported | **OK** (same reasoning; the name is stale). |
+
+No test was weakened. No tolerance changed.
+
+### Verdict per original defect
+
+| # | Verdict | Evidence (this re-check) | Recommended status |
+|---|---|---|---|
+| C1 | **Fixed for the reported case; residual open (major).** Distinct named classes, the same qualname in different modules (rejected with `GraphError`), and class-body edits are all keyed correctly. Still served stale or foreign results: (a) **factory-made classes** (`def make(k): class N…`) share `module.qualname` and source, closure values are not hashed, the duplicate check (keyed on qualname) passes, and the second class received the first's cached `1.0` instead of `2.0`. (b) `type()`-built classes that differ only in `run` collide, because callables are excluded from the fallback hash. (c) Replacing `run` after class creation keeps the old hash and serves the old result. (d) Edits to helper modules or non-`AnalysisNode` mixins are not hashed. This is documented and still requires a `version` bump. (e) Process nodes use `spawn` and re-import from disk, so a source edit made after the parent imported the class runs new code under the old key (by inspection). The docs claimed "stale code can never serve cached results". Corrected in this branch to list (a)–(d). | `test_factory_made_classes_…` (xfail), `test_type_built_classes_…` (xfail), `test_monkeypatched_run_…` (xfail); `test_same_qualname_in_different_modules_…`, `test_class_body_edit_changes_key` (pass) | graph: **implemented**, not "numerically verified", until (a) is fixed. Suggested fix: hash `run`'s and every own function's `__code__` (co_code, co_consts recursively) plus closure-cell values (canonical JSON, else reject), computed when the graph is built; or reject `<locals>` classes. |
+| M1 | **Fixed.** Read slices are deep-copied and `input_hash` is computed before the run. **New, same class (fixed here):** `ctx.settings` was a *shallow* copy of `graph.settings`. A node appending to a nested setting changed the graph's settings for every later run, giving a new key and read patterns derived from the old settings. Fixed in `node.py` (deep copy) with a regression test. | `test_node_cannot_mutate_graph_settings` (fails before the fix, passes after) | closed |
+| M2 | **Fixed.** `model_copy(deep=True)` isolates nested containers too. Producer outputs are re-validated from JSON (`_validate_outputs`), so a producer keeps no alias. Process nodes get pickled copies. | `test_nested_upstream_containers_are_isolated` (pass) | closed |
+| M3 | **Fixed for mappings; residual (minor).** `model_loader=None` is a library-level opt-out. No service layer exists yet (no HTTP or MCP module in `python/aeroforge`), and `Engine.for_project` does not set it, so it is not reachable from a service today. Future services must never forward caller kwargs to `Engine`. Residual: `BaseModel` inputs are dumped without validation, so `Aircraft.model_construct(**raw)` still delivers `"80 kg"` to nodes (the node failed with a unit error). | `test_unvalidated_model_instance_cannot_reach_nodes` (xfail) | open-minor. Fix: re-validate `Aircraft` dumps through `model_loader`. |
+| M4 | **Fixed for the reported case; residual fixed here.** Only surfaces with *all* sections at y = 0 were rejected. A symmetric wing with one in-plane panel, LE (0,0,0)→(0,0,1)→(0,2,1) with c = 1, reported S = 6 m² instead of the physical 5 m². Now rejected (any two consecutive sections at y = 0). Remaining by design: near-zero offsets (y = 1e-9) are accepted, because no tolerance separates a fin from a narrow twin-fin pair. | `test_symmetric_surface_with_an_in_plane_segment_is_rejected` (fails before, passes after) | closed |
+| M5 | **Partially fixed (major, design, open).** Closed: self-asserted `Actor`, direct construction, pickling, minting in agent context, `object.__new__` and subclass forgeries in an agent process, and a capability minted before `fork` and used after the child enters agent context. All of these are refused, and records now store kind and session. **Not protected:** (1) **a hand-written `approvals/<rev>.json` is honoured**. `status()` does not cross-check the `revision_approved` event and `approval_sha256` in the log, so any agent with project file-write access approves without a capability. (2) Agent context is a module flag plus an env variable that in-process code can clear; after that it mints normally (pinned as a characterisation). `importlib.reload` with the env set to `0` also works. (3) In a human-facing process, `object.__new__` forgery satisfies `isinstance`, so minting is the only gate (documented as out of scope). Docs claimed "irreversibly" and "AI tools can never obtain one". Corrected in this branch. | `test_approval_file_written_directly_is_not_honoured` (xfail); `test_forged_capability_refused_in_agent_context[*]`, `test_capability_minted_before_fork_…`, `test_agent_context_is_not_irreversible_in_process` (pass) | open (design). Minimum: require a matching verified log event for `approved`. Real fix: an HMAC key held only by the human-facing service, or OS permissions on `approvals/`. |
+| m1 | Fixed (`is_index`; no `isdigit` left in `model/`, `graph/`, `project/`). | original test passes | closed |
+| m2 | Fixed. `kg/(m*s)`, `m/(s/s)`, `(kg/m)*s` accepted; `kg / m * s`, `N*m/rad/s` rejected. | original tests pass | closed |
+| m3 | **Fixed with limits; new robustness defect (major).** Edits are detected. Not detected: tail truncation *plus* a `log.head` rewrite (5 of 7 events left, `verify_log()` passes), deleting both files (passes with 0 events), and any full recomputation, because the hashes are unkeyed. These limits are now documented. **New:** a crash between `append_line` and the `log.head` update leaves the head stale. The next `_log` chains onto the stale head, so the chain forks permanently: `events()` raises `LogIntegrityError` forever while commits keep succeeding. | `test_log_tail_truncation_detected_unless_head_also_rewritten` (characterisation, pass); `test_crash_between_append_and_head_update_does_not_brick_the_log` (xfail) | open-major (robustness). Fix: `_log` should verify head == sha(last line) and refuse (or record an explicit `log_repaired` event) instead of writing onto a broken chain. |
+| m4 | Fixed (`stray_revision_files`). | original test passes | closed |
+| m5 | Fixed (docs). | — | closed |
+| m6 | **Fixed.** Stress test: 8 spawned processes × 60 `update_ref` calls → 480/480 entries. A control with the old unlocked read-modify-write lost 401 of 480. Engine-level: 8 processes × 15 `Engine.run` on one persistent store → every node name present in heads. | `test_heads_ref_survives_concurrent_engines_in_many_processes` (pass) | closed |
+| m7 | Fixed (`load_aircraft` takes a mapping only; `load_aircraft_json` and `load_aircraft_file(Path)` are separate). | inspection; no remaining `str` callers | closed |
+
+### Fixed in this branch (trivial, separate commits)
+
+| Defect | Fix | Regression test |
+|---|---|---|
+| `ctx.settings` shallow copy (M1 class) | `copy.deepcopy` in `NodeContext` | `test_node_cannot_mutate_graph_settings` |
+| In-plane panel on a symmetric surface counted twice (M4 residual) | reject two consecutive sections at y = 0 | `test_symmetric_surface_with_an_in_plane_segment_is_rejected` |
+| Docs overclaimed (C1 "can never", M5 "irreversibly / never obtain", log "detects removed") | stated the limits in `docs/modules/graph.md` and `authority.py` | — |
+
+### Recommended module statuses
+
+`aeroforge.model`: **implemented**. It could become numerically verified after this round, because its open items are closed. `aeroforge.graph`: **implemented**. C1 residual (a) is a cache-soundness hole. `aeroforge.project`: **implemented**, because M5 (file-written approvals) and the log-crash defect are open. Do not label approvals as a security boundary until M5 is closed.
