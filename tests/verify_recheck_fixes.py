@@ -63,13 +63,6 @@ def _factory(k: float) -> type[AnalysisNode]:
     return Scaled
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major, C1 residual): classes made by a factory share module.qualname "
-    "('…<locals>.Scaled') and source text, so the duplicate-type_id check (keyed by "
-    "qualname) passes and impl.code is identical; closure values are not hashed. The "
-    "second class is served the first one's cached result (node.py:_implementation_hash)",
-)
 def test_factory_made_classes_with_different_closures_never_share_results():
     a, b = _factory(1.0), _factory(2.0)
     st = MemoryStore()
@@ -95,12 +88,6 @@ def _typed(v: float) -> type[AnalysisNode]:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (minor, C1 residual): for classes built with type() the impl hash skips "
-    "callables, so two classes with the same name/attributes but different run() collide "
-    "(documented only as 'hash their qualified name and own simple attributes')",
-)
 def test_type_built_classes_with_different_run_never_share_results():
     a, b = _typed(1.0), _typed(2.0)
     st = MemoryStore()
@@ -121,11 +108,6 @@ class _Patched(AnalysisNode):
         return V.Val(value=1.0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (minor, C1 residual, undocumented): impl hash is frozen at class creation; "
-    "replacing run() afterwards (monkeypatch, hot reload of a method) serves the old result",
-)
 def test_monkeypatched_run_is_not_served_old_result():
     st = MemoryStore()
     Engine(AnalysisGraph([NodeSpec("n", _Patched)]), st).run(CANON)
@@ -271,12 +253,6 @@ def test_nested_upstream_containers_are_isolated():
 # =========================================================================================
 # M3 — validated inputs
 # =========================================================================================
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (minor, M3 residual): BaseModel inputs are dumped without validation, so "
-    "Aircraft.model_construct(**raw) delivers unit strings ('80 kg') to nodes "
-    "(engine.py:_model_dict)",
-)
 def test_unvalidated_model_instance_cannot_reach_nodes():
     raw = example_aircraft_dict()
     bad = Aircraft.model_construct(**raw)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import multiprocessing
+import secrets
 import shutil
 import tempfile
 import threading
@@ -31,6 +32,7 @@ from aeroforge.graph.node import (
     SolverResolver,
     SolverUnavailableError,
     ValidityFlag,
+    implementation_identity,
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
@@ -55,8 +57,17 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/2"
-"""Version of the cache-key document layout; changing the layout invalidates all keys."""
+KEY_SCHEMA = "aeroforge.graph.key/3"
+"""Version of the cache-key document layout; changing the layout invalidates all keys.
+
+History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
+(2026-12-10, re-check finding C1) recomputes ``impl`` when keys are computed, from the
+methods actually resolved across the MRO (code objects, defaults and closure values hashed
+canonically) plus the defining modules' source, and gives *uncacheable* nodes a one-off
+nonce. ``/2`` keys could be shared by factory-made classes with different closure values,
+by ``type()``-built classes differing only in ``run``, and by a class whose ``run`` was
+replaced after creation, so no ``/2`` result may be reused.
+"""
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
 _OK: frozenset[str] = frozenset({"cached", "executed"})
@@ -203,6 +214,8 @@ class StaleReason(BaseModel):
         "settings",
         "solver",
         "seed",
+        "implementation",
+        "uncacheable",
         "other",
     ]
     detail: str = ""
@@ -242,6 +255,9 @@ def _changed_paths(prev: Mapping[str, Any], cur: Mapping[str, Any]) -> list[str]
 
 def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[StaleReason]:
     """Reasons why key document ``cur`` differs from ``prev`` (``None``: never run)."""
+    impl = cur.get("impl") or {}
+    if impl.get("uncacheable"):
+        return [StaleReason(kind="uncacheable", detail=str(impl["uncacheable"]))]
     if prev is None:
         return [StaleReason(kind="never_run")]
     if sha256_hex(prev) == sha256_hex(cur):
@@ -253,6 +269,13 @@ def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[Stal
                 kind="node_version",
                 detail=f"{prev.get('node_type')}@{prev.get('version')} -> "
                 f"{cur['node_type']}@{cur['version']}",
+            )
+        )
+    elif prev.get("impl") != cur.get("impl"):
+        out.append(
+            StaleReason(
+                kind="implementation",
+                detail=f"{(prev.get('impl') or {}).get('class')} code changed",
             )
         )
     if prev.get("solver") != cur["solver"]:
@@ -279,6 +302,10 @@ def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[Stal
     if not out:
         out.append(StaleReason(kind="other", detail="key document changed"))
     return out
+
+
+def _uncacheable(ni: NodeInputs) -> bool:
+    return bool(ni.doc["impl"].get("uncacheable"))
 
 
 # =========================================================================================
@@ -366,6 +393,8 @@ class _Payload:
     seed: int | None
     solver: ResolvedSolver | None
     workdir: _WorkdirFactory
+    impl_code: str | None = None
+    """Implementation digest the key was computed with (checked in spawned children)."""
 
 
 @dataclass
@@ -415,6 +444,16 @@ def _execute_payload(
 
 def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # pragma: no cover
     try:
+        # a spawned child re-imports the node class from disk: refuse to run code that
+        # differs from what the cache key describes (source edited after the parent imported)
+        if p.impl_code is not None:
+            now = implementation_identity(p.node).get("code")
+            if now != p.impl_code:
+                raise RuntimeError(
+                    f"{p.node.__qualname__}: the implementation loaded in the node process "
+                    "differs from the one the cache key was computed for (was the source "
+                    "edited after the engine imported it?)"
+                )
         conn.send(("ok", *_execute_payload(p, None, deadline)))
     except BaseException as e:
         conn.send(("err", type(e).__name__, str(e), traceback.format_exc()))
@@ -547,13 +586,15 @@ class Engine:
     def _model_dict(self, model: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
         """Canonical SI document of ``model``.
 
-        Pydantic models are dumped; mappings are validated (and migrated) through
-        ``model_loader`` so that nodes only ever see canonical SI values. With
-        ``model_loader=None`` the caller asserts that mappings are already canonical
-        (generic documents, tests).
+        Pydantic models are dumped and re-validated through their own class, so an
+        unvalidated instance (``model_construct``) cannot inject raw values such as
+        ``"80 kg"``; mappings are validated (and migrated) through ``model_loader`` so that
+        nodes only ever see canonical SI values. With ``model_loader=None`` the caller
+        asserts that mappings are already canonical (generic documents, tests).
         """
         if isinstance(model, BaseModel):
-            return model.model_dump(mode="json")
+            raw = model.model_dump(mode="json", warnings=False)
+            return type(model).model_validate(raw).model_dump(mode="json")
         if not isinstance(model, Mapping):
             raise TypeError(f"expected a model or a mapping, got {type(model).__name__}")
         if self.model_loader is None:
@@ -585,11 +626,16 @@ class Engine:
                     continue
             seed = _derive_seed(self.base_seed, name) if spec.node.uses_seed else None
             reads = {p: jp.match(data, p) for p in g.patterns[name]}
+            impl = implementation_identity(spec.node)
+            if impl.get("uncacheable"):
+                # never share a key: a one-off nonce makes this node (and so its
+                # descendants' keys) unique to this computation
+                impl["nonce"] = secrets.token_hex(16)
             doc = {
                 "schema": KEY_SCHEMA,
                 "node_type": spec.node.type_id,
                 "version": spec.node.version,
-                "impl": spec.node._impl,
+                "impl": impl,
                 "solver": None
                 if solver is None
                 else {"id": solver.identity.id, "version": solver.identity.version},
@@ -622,7 +668,7 @@ class Engine:
                 out[name] = NodeState(name=name, key=None, state=st, detail=unavailable[name])
                 continue
             ni = inputs[name]
-            if self.store.get(ni.key) is not None:
+            if not _uncacheable(ni) and self.store.get(ni.key) is not None:
                 out[name] = NodeState(name=name, key=ni.key, state="fresh")
                 continue
             reasons = explain(self._previous_doc(name, heads), ni.doc)
@@ -648,7 +694,7 @@ class Engine:
     def result(self, model: BaseModel | Mapping[str, Any], name: str) -> ResultRecord | None:
         """Stored result of ``name`` for exactly this model — never a stale one."""
         inputs, _ = self.compute_inputs(model)
-        if name not in inputs:
+        if name not in inputs or _uncacheable(inputs[name]):
             return None
         rec = self.store.get(inputs[name].key)
         return None if rec is None else ResultRecord.model_validate(rec)
@@ -702,7 +748,7 @@ class Engine:
                 self._emit("blocked" if blocked else "unavailable", name, reason=unavailable[name])
                 continue
             ni = inputs[name]
-            rec = self.store.get(ni.key)
+            rec = None if _uncacheable(ni) else self.store.get(ni.key)
             if rec is not None:
                 record = ResultRecord.model_validate(rec)
                 report.records[name] = record
@@ -806,6 +852,7 @@ class Engine:
             seed=ni.seed,
             solver=ni.solver,
             workdir=_WorkdirFactory(self.workdir, name),
+            impl_code=ni.doc["impl"].get("code"),
         )
         r = _Running(
             name=name,
@@ -832,6 +879,7 @@ class Engine:
             "seed": ni.seed,
             "started_at": r.started_at or datetime.now(UTC).isoformat(timespec="microseconds"),
             "wall_time_s": max(0.0, now - (r.started_mono or now)),
+            "uncacheable": ni.doc["impl"].get("uncacheable"),
         }
 
     def _finish(

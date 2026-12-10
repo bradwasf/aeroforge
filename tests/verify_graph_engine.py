@@ -12,6 +12,7 @@ import multiprocessing
 import threading
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import _verify_graph_nodes as V
 import pytest
@@ -79,14 +80,17 @@ def test_non_finite_output_is_a_failure_not_a_result():
 
 
 def test_failure_record_is_retried_not_cached():
-    calls = []
-
+    # The call counter is mutable class-level state (runtime state, not part of the
+    # implementation identity). A closure over a local list would itself enter the cache
+    # key (key schema /3 hashes closure values), so every run would get a new key.
     class Flaky(AnalysisNode):
         type_id = "verify.flaky"
         version = "1"
         produces = V.Val
+        calls: ClassVar[list[int]] = []
 
         def run(self, ctx):
+            calls = type(self).calls
             calls.append(1)
             if len(calls) == 1:
                 raise RuntimeError("transient")

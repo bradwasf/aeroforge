@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import copy
+import enum
+import functools
 import hashlib
 import json
+import math
 import re
 import string
+import sys
 import threading
+import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +21,7 @@ from typing import Any, ClassVar, Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from aeroforge.model import pointer as jp
+from aeroforge.model.canonical import canonical_json
 
 __all__ = [
     "RUN_PROVENANCE",
@@ -33,6 +39,7 @@ __all__ = [
     "SolverUnavailableError",
     "UndeclaredReadError",
     "ValidityFlag",
+    "implementation_identity",
     "output_units",
 ]
 
@@ -143,6 +150,9 @@ class ResultRecord(BaseModel):
     warnings: list[str] = []
     validity: list[ValidityFlag] = []
     error: ErrorInfo | None = None
+    uncacheable: str | None = None
+    """Why the node is uncacheable (it always runs and its result is never reused), or None
+    for a normal cacheable result."""
 
 
 def output_units(produces: type[BaseModel]) -> dict[str, str]:
@@ -191,38 +201,310 @@ _TYPE_ID_OWNERS: dict[str, str] = {}
 """type_id -> ``module.qualname`` of the first class that declared it."""
 
 
-def _implementation_hash(cls: type) -> str:
-    """SHA-256 over the source of ``cls`` and of every AnalysisNode-derived base, plus the
-    JSON Schemas of ``produces`` and ``settings_model``.
+class UncacheableNodeError(Exception):
+    """Internal: a value that determines a node's behaviour cannot be canonicalised."""
 
-    Policy: any edit to a node class body (including comments) changes its cache key, so code
-    changes never serve results computed by older code. Code *outside* the class (helper
-    modules, adapters) is not hashed: changes there still require a ``version`` bump, and
-    solver changes are covered by the solver id/version in the key. Classes without
-    retrievable source (e.g. created with ``type()``) contribute their qualified name and the
-    repr of their own non-callable attributes instead.
+
+#: Class-dict entries that are interpreter or framework bookkeeping, not behaviour.
+_IDENTITY_SKIP = frozenset(
+    {
+        "__module__",
+        "__qualname__",
+        "__doc__",
+        "__dict__",
+        "__weakref__",
+        "__annotations__",
+        "__annotate__",
+        "__annotate_func__",
+        "__annotations_cache__",
+        "__firstlineno__",
+        "__static_attributes__",
+        "__orig_bases__",
+        "__parameters__",
+        "__type_params__",
+        "__abstract__",
+        "__slots__",
+        "__classcell__",
+        "_units",
+        "_impl",
+        "_duplicate_of",
+    }
+)
+#: Framework attributes: plain data that must canonicalise (``produces``/``settings_model``
+#: are hashed through their JSON Schema).
+_DECLARED = frozenset(
+    {
+        "type_id",
+        "version",
+        "reads",
+        "needs",
+        "solver",
+        "fidelity",
+        "provenance",
+        "executor",
+        "timeout_s",
+        "uses_seed",
+    }
+)
+_IMMUTABLE_SCALARS = (type(None), bool, int, float, complex, str, bytes)
+_module_digest_cache: dict[str, tuple[Any, Any, str | None]] = {}
+_module_digest_lock = threading.Lock()
+
+
+def _const_repr(c: Any) -> Any:
+    """Deterministic form of a code-object constant (nested code objects are digested)."""
+    if isinstance(c, types.CodeType):
+        return {"code": _code_digest(c)}
+    if isinstance(c, tuple):
+        return {"tuple": [_const_repr(x) for x in c]}
+    if isinstance(c, frozenset):
+        items = [_const_repr(x) for x in c]
+        return {"frozenset": sorted(items, key=lambda x: json.dumps(x, sort_keys=True))}
+    if isinstance(c, float):
+        return {"float": c.hex()}  # distinguishes -0.0, keeps nan/inf representable
+    return {type(c).__name__: repr(c)}
+
+
+def _code_digest(co: types.CodeType) -> str:
+    """SHA-256 over the behaviour-relevant fields of a code object, recursively.
+
+    Includes the bytecode, constants (nested code objects digested recursively), referenced
+    global/attribute names, local and free/cell variable names, argument counts, flags and the
+    exception table. Excludes file names, line numbers and the function's own name, so moving
+    code without changing it keeps the digest. Bytecode is interpreter-version specific, so
+    keys change when the Python minor version changes (results are recomputed, never reused
+    across bytecode versions).
     """
-    import inspect
+    doc = {
+        "bytecode": co.co_code.hex(),
+        "consts": [_const_repr(c) for c in co.co_consts],
+        "names": list(co.co_names),
+        "varnames": list(co.co_varnames),
+        "freevars": list(co.co_freevars),
+        "cellvars": list(co.co_cellvars),
+        "argcount": [co.co_argcount, co.co_posonlyargcount, co.co_kwonlyargcount],
+        "flags": co.co_flags,
+        "exceptiontable": getattr(co, "co_exceptiontable", b"").hex(),
+    }
+    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode("utf-8")).hexdigest()
 
-    h = hashlib.sha256()
-    for c in cls.__mro__:
-        if c is AnalysisNode or not (isinstance(c, type) and issubclass(c, AnalysisNode)):
+
+def _canon(v: Any, stack: tuple[int, ...]) -> Any:
+    """Canonical JSON-compatible form of a value that can influence a node's behaviour.
+
+    Plain data maps to tagged JSON; functions to their code digest plus defaults and closure
+    values (recursively); classes and modules to their qualified names (pydantic models also
+    to their JSON Schema; local classes to their full identity). Anything else raises
+    :class:`UncacheableNodeError`.
+    """
+    if isinstance(v, bool) or v is None or isinstance(v, int | str):
+        return v
+    if isinstance(v, float):
+        return v if math.isfinite(v) and v != 0.0 else {"float": v.hex()}
+    if isinstance(v, enum.Enum):
+        return {"enum": _qualname(type(v)), "value": _canon(v.value, stack)}
+    if isinstance(v, complex | bytes | bytearray):
+        return {type(v).__name__: repr(v)}
+    if isinstance(v, type):
+        if issubclass(v, BaseModel):
+            return {"model": _qualname(v), "schema": _schema_digest(v)}
+        if issubclass(v, AnalysisNode) and v is not AnalysisNode:
+            return {"node": _identity_doc(v, stack)}  # cycle-checked there
+        if "<locals>" not in v.__qualname__:
+            return {"class": _qualname(v)}
+        if id(v) in stack:
+            return {"recursive": _qualname(v)}
+        return {
+            "class": _qualname(v),
+            "attrs": _class_attrs(v, (*stack, id(v)), node=False),
+        }
+    if id(v) in stack:
+        return {"recursive": type(v).__name__}
+    stack = (*stack, id(v))
+    if isinstance(v, list):
+        return {"list": [_canon(x, stack) for x in v]}
+    if isinstance(v, tuple):
+        return {"tuple": [_canon(x, stack) for x in v]}
+    if isinstance(v, set | frozenset):
+        items = [_canon(x, stack) for x in v]
+        return {"set": sorted(items, key=lambda x: json.dumps(x, sort_keys=True))}
+    if isinstance(v, dict):
+        pairs = [[_canon(k, stack), _canon(x, stack)] for k, x in v.items()]
+        return {"dict": sorted(pairs, key=lambda kv: json.dumps(kv[0], sort_keys=True))}
+    if isinstance(v, types.FunctionType):
+        cells = []
+        for name, cell in zip(v.__code__.co_freevars, v.__closure__ or (), strict=True):
+            try:
+                val = cell.cell_contents
+            except ValueError:  # cell not yet bound
+                cells.append([name, {"unbound": True}])
+                continue
+            cells.append([name, _canon(val, stack)])
+        return {
+            "function": _code_digest(v.__code__),
+            "defaults": _canon(v.__defaults__, stack),
+            "kwdefaults": _canon(v.__kwdefaults__, stack),
+            "closure": cells,
+        }
+    if isinstance(v, staticmethod | classmethod):
+        return {type(v).__name__: _canon(v.__func__, stack)}
+    if isinstance(v, property):
+        return {"property": [_canon(f, stack) for f in (v.fget, v.fset, v.fdel)]}
+    if isinstance(v, functools.partial):
+        return {
+            "partial": _canon(v.func, stack),
+            "args": _canon(v.args, stack),
+            "keywords": _canon(v.keywords, stack),
+        }
+    if isinstance(v, types.MethodType):
+        return {"method": _canon(v.__func__, stack), "self": _canon(v.__self__, stack)}
+    if isinstance(v, types.BuiltinFunctionType | types.BuiltinMethodType):
+        owner = getattr(v, "__self__", None)
+        out: dict[str, Any] = {"builtin": f"{getattr(v, '__module__', None)}.{v.__qualname__}"}
+        if owner is not None and not isinstance(owner, types.ModuleType | type):
+            out["self"] = _canon(owner, stack)
+        return out
+    if isinstance(v, types.ModuleType):
+        return {"module": v.__name__}
+    raise UncacheableNodeError(f"cannot canonicalise a {type(v).__module__}.{type(v).__name__}")
+
+
+def _is_immutable_data(v: Any) -> bool:
+    if isinstance(v, (*_IMMUTABLE_SCALARS, enum.Enum)):
+        return True
+    if isinstance(v, tuple | frozenset):
+        return all(_is_immutable_data(x) for x in v)
+    return isinstance(v, type) and issubclass(v, BaseModel)
+
+
+def _is_behaviour(v: Any) -> bool:
+    return isinstance(
+        v,
+        types.FunctionType
+        | staticmethod
+        | classmethod
+        | property
+        | functools.partial
+        | types.MethodType
+        | types.BuiltinFunctionType
+        | types.BuiltinMethodType
+        | type,
+    )
+
+
+def _qualname(t: type) -> str:
+    return f"{t.__module__}.{t.__qualname__}"
+
+
+def _schema_digest(model: type[BaseModel]) -> str:
+    return hashlib.sha256(
+        json.dumps(model.model_json_schema(), sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def _class_attrs(cls: type, stack: tuple[int, ...], *, node: bool) -> dict[str, Any]:
+    """Resolved attributes of ``cls`` across its MRO up to (excluding) the framework base.
+
+    Callables (methods, static/class methods, properties, nested classes) and framework
+    attributes are always canonicalised; a failure raises :class:`UncacheableNodeError`.
+    Other class-level data is hashed when it is immutable plain data; mutable containers and
+    arbitrary objects are treated as runtime state and recorded by type only (their
+    *definition* is still covered by the module source digest).
+    """
+    base_mro = set(AnalysisNode.__mro__) if node else {object}
+    resolved: dict[str, Any] = {}
+    for c in reversed(cls.__mro__):
+        if c in base_mro:
             continue
+        for k, v in c.__dict__.items():
+            if k not in _IDENTITY_SKIP:
+                resolved[k] = v
+    out: dict[str, Any] = {}
+    for k in sorted(resolved):
+        v = resolved[k]
+        if k in ("produces", "settings_model"):
+            out[k] = None if v is None else _canon(v, stack)
+        elif k in _DECLARED or _is_behaviour(v) or _is_immutable_data(v):
+            out[k] = _canon(v, stack)
+        else:
+            out[k] = {"state": f"{type(v).__module__}.{type(v).__qualname__}"}
+    return out
+
+
+def _module_source_digest(modname: str) -> str | None:
+    """SHA-256 of the source of module ``modname`` *as loaded*, or None if it has no readable
+    ``.py`` file (``exec``-created or ``-c`` code, extension modules).
+
+    The digest is taken the first time it is needed after the module was (re)loaded (in
+    practice while the module executes, because node classes compute their identity at
+    creation) and then cached for that module object and spec. Editing the file afterwards
+    therefore does not change the key of the code still loaded in memory; a spawned process
+    node that loads the edited file computes a different identity and refuses to run.
+    ``\r\n`` is normalised to ``\n`` so checkouts on different platforms agree.
+    """
+    mod = sys.modules.get(modname)
+    if mod is None:
+        return None
+    spec = getattr(mod, "__spec__", None)
+    with _module_digest_lock:
+        hit = _module_digest_cache.get(modname)
+        if hit is not None and hit[0] is mod and hit[1] is spec:
+            return hit[2]
+    path = getattr(mod, "__file__", None)
+    digest: str | None = None
+    if path and str(path).endswith(".py"):
         try:
-            src = inspect.getsource(c)
-        except (OSError, TypeError):
-            own = {
-                k: repr(v)
-                for k, v in sorted(c.__dict__.items())
-                if not k.startswith("__") and not callable(v) and not k.startswith("_")
-            }
-            src = f"<no source> {c.__module__}.{c.__qualname__} {own}"
-        h.update(src.encode("utf-8"))
-        h.update(b"\0")
-    for m in (cls.produces, getattr(cls, "settings_model", None)):
-        if m is not None:
-            h.update(json.dumps(m.model_json_schema(), sort_keys=True).encode("utf-8"))
-    return h.hexdigest()
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
+        except OSError:
+            digest = None
+    with _module_digest_lock:
+        _module_digest_cache[modname] = (mod, spec, digest)
+    return digest
+
+
+def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
+    if id(cls) in stack:
+        return {"recursive": _qualname(cls)}
+    stack = (*stack, id(cls))
+    mods = sorted({c.__module__ for c in cls.__mro__ if c not in set(AnalysisNode.__mro__)})
+    return {
+        "class": _qualname(cls),
+        "attrs": _class_attrs(cls, stack, node=True),
+        "modules": {m: _module_source_digest(m) for m in mods},
+    }
+
+
+def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
+    """Implementation identity of a node class, computed from what will actually run.
+
+    Returns ``{"class": module.qualname, "code": sha256 | None}`` and, for an uncacheable
+    node, ``"uncacheable": reason``. ``code`` hashes, at call time:
+
+    * every attribute resolved across the MRO up to :class:`AnalysisNode` (mixins included):
+      methods by a canonical digest of their code objects (bytecode, constants and nested
+      code objects recursively, names, defaults, closure-cell values), framework attributes
+      (``type_id``, ``version``, ``reads``…) and immutable class-level data;
+    * the JSON Schemas of ``produces`` and ``settings_model``;
+    * the source text of every module defining a class in that MRO, as loaded (see
+      :func:`_module_source_digest`), so module-level constants and same-module helpers are
+      covered.
+
+    Not covered: code in *other* modules reached by attribute access (``helpers.f()``),
+    mutable class-level state, and solver internals (covered by the solver id/version).
+    Changing those requires a ``version`` bump.
+
+    If a closure value, default or method cannot be canonicalised the node is
+    *uncacheable*: ``code`` is None and the engine always runs it, under a unique key.
+    """
+    ident = _qualname(cls)
+    try:
+        doc = _identity_doc(cls)
+    except UncacheableNodeError as e:
+        return {"class": ident, "code": None, "uncacheable": str(e)}
+    except RecursionError:
+        return {"class": ident, "code": None, "uncacheable": "identity nesting too deep"}
+    return {"class": ident, "code": hashlib.sha256(canonical_json(doc).encode()).hexdigest()}
 
 
 class AnalysisNode:
@@ -298,11 +580,13 @@ class AnalysisNode:
             cls._duplicate_of = owner if owner != ident else None
         else:
             cls._duplicate_of = None
-        cls._impl = {"class": ident, "code": _implementation_hash(cls)}
+        # snapshot at class creation (informational); the engine recomputes the identity
+        # every time it computes keys, so later method replacement is seen
+        cls._impl = implementation_identity(cls)
 
     _units: ClassVar[dict[str, str]]
-    _impl: ClassVar[dict[str, str]]
-    """Implementation identity entering the cache key (see :func:`_implementation_hash`)."""
+    _impl: ClassVar[dict[str, Any]]
+    """Implementation identity at class creation (see :func:`implementation_identity`)."""
     _duplicate_of: ClassVar[str | None]
 
     def run(self, ctx: NodeContext) -> BaseModel | Mapping[str, Any]:

@@ -33,6 +33,7 @@ from aeroforge.graph.node import (
     SolverUnavailableError,
     UndeclaredReadError,
     ValidityFlag,
+    implementation_identity,
     output_units,
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
@@ -67,5 +68,6 @@ __all__ = [
     "UndeclaredReadError",
     "ValidityFlag",
     "explain",
+    "implementation_identity",
     "output_units",
 ]
