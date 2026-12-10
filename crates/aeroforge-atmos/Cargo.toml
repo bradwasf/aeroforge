@@ -18,5 +18,5 @@ serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
-approx = "0.5.1"
+approx = "0.7.0"
 proptest = "1.11.0"

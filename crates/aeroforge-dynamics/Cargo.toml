@@ -19,5 +19,5 @@ thiserror = "2.0.21"
 toml = "1.2.3"
 
 [dev-dependencies]
-approx = "0.5.1"
+approx = "0.7.0"
 proptest = "1.11.0"

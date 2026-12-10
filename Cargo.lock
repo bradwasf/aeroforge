@@ -7,7 +7,7 @@ name = "aeroforge-atmos"
 version = "0.1.0"
 dependencies = [
  "aeroforge-core",
- "approx",
+ "approx 0.7.0",
  "proptest",
  "rand 0.10.5",
  "rand_chacha 0.10.0",
@@ -20,7 +20,7 @@ dependencies = [
 name = "aeroforge-core"
 version = "0.1.0"
 dependencies = [
- "approx",
+ "approx 0.7.0",
  "nalgebra",
  "proptest",
  "serde",
@@ -33,7 +33,7 @@ version = "0.1.0"
 dependencies = [
  "aeroforge-atmos",
  "aeroforge-core",
- "approx",
+ "approx 0.7.0",
  "nalgebra",
  "proptest",
  "serde",
@@ -63,7 +63,7 @@ dependencies = [
  "aeroforge-atmos",
  "aeroforge-core",
  "aeroforge-dynamics",
- "approx",
+ "approx 0.7.0",
  "rand 0.10.5",
  "rand_chacha 0.10.0",
  "rand_distr",
@@ -80,6 +80,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "approx"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b26ef1abb587d09002f7f3167b3fffc877cbcbb4639fb6c1a701579b4510757a"
+dependencies = [
+ "paste",
 ]
 
 [[package]]
@@ -292,7 +301,7 @@ version = "0.33.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d43ddcacf343185dfd6de2ee786d9e8b1c2301622afab66b6c73baf9882abfd"
 dependencies = [
- "approx",
+ "approx 0.5.1",
  "matrixmultiply",
  "nalgebra-macros",
  "num-complex",
@@ -748,7 +757,7 @@ version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c99284beb21666094ba2b75bbceda012e610f5479dfcc2d6e2426f53197ffd95"
 dependencies = [
- "approx",
+ "approx 0.5.1",
  "num-complex",
  "num-traits",
  "paste",
