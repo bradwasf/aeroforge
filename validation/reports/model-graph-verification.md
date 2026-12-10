@@ -2487,3 +2487,115 @@ linked libraries where the loaded images cannot be listed (not CPython).
 **Decision notes (for the orchestrator; the local-only files were not edited).** D-019
 scope unchanged. Key schema `/8` (every `/7` record re-runs once). `MAX_DEPTH = 200` for
 stored results. Ambiguous library resolution is uncacheable rather than tie-broken.
+
+## Round-8 re-check (fix round 7)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-r8`,
+based on `feat/model-graph` at `0fc58e0` (fix round 7, key schema `/8`), compared against
+`648e738` (round-7 verifier tip, the code before fix round 7). Date 2026-12-10. No
+implementation file is changed in this round. New suites: `tests/verify_model_r8_*.py`
+(helpers `tests/_verify_model_r8_*.py`).
+
+### Expectations (written and committed before any check was run)
+
+Rule, as in rounds 5 to 7: a route that serves a result the code now loaded would not
+produce, without an error, is a **defect** unless graph.md lists it under "Still not covered"
+(then: documented). A route that makes a node uncacheable is **safe**. Every check is exact
+(outcome strings, key equality, exception types); no numerical tolerance applies except in
+the cost section (H). Each defect gets a strict xfail (`strict=True, raises=AssertionError`)
+with a minimal reproducer. "Rebuilt" has round 7's meaning (value 1.0, then 2.0 at a new
+inode, two processes sharing a `ResultStore`; pass `executed 2.0` or uncacheable, fail
+`cached 1.0`).
+
+**A: R7-1, heap-type identity, beyond the round-7 reproducers.**
+* A1 a class made at run time by `type()` in *project* code holding a C function of a
+  project extension (as a plain attribute, `staticmethod`, `classmethod`), once with a
+  project `__module__` and once claiming the extension's name: the extension rebuilt → re-run.
+* A2 slots: a heap subclass in extension B of a heap type of extension A that **overrides**
+  a slot A defines (`tp_call`), and one that **inherits** it; rebuilding the binary whose
+  slot runs re-runs the node (B for the override, A for the inherited slot).
+* A3 metaclasses: a C heap metaclass of extension A with its own `tp_call`; a class made with
+  it by project code (`class X(metaclass=M)`) and one made inside extension B; rebuilding A
+  re-runs a node that calls `X()`.
+* A4 `__slots__`: a `type()`-made class claiming an extension, with `__slots__` and a C
+  method: keyed by that extension (member names on the heap are skipped, not a reason to be
+  uncacheable); rebuilt → re-run.
+* A5 methods reassigned after creation, before the first key (`K.get = staticmethod(B.g)`):
+  keyed by B's binary. After the first key in the same process: the key follows the new
+  namespace (snapshot), or the route is "run-time patching of a compiled type" (documented).
+  Also `staticmethod.__init__` re-initialised in place (same object, new callable):
+  hypothesis: the snapshot cannot see it (observation if documented by the run-time
+  patching item).
+* A6 **compiled code that reaches project Python code**: an extension whose module namespace
+  holds a project Python function it calls (Cython's shape for `from helper import h` in a
+  `.pyx`), and a `type()`-made class of an extension holding a project Python function as a
+  class attribute. The helper's source edited between processes. Hypothesis: keyed by the
+  binary only, `cached 1.0`; not listed in graph.md → defect (pre-existing if the same at
+  `648e738`).
+* A7 census (own script): with numpy, scipy, pandas, pyarrow, pydantic, matplotlib, casadi,
+  AeroSandbox, NeuralFoil, dill and AeroForge imported, every compiled object in non-stdlib
+  namespaces classified. Claim to confirm: exactly one interpreter-only object
+  (`dill`'s `PyCapsuleType`) and 24 unattributable (numpy `DType` classes). Pass: same
+  counts, or every difference explained and harmless.
+* pybind11/nanobind: run only if installed (they are not expected to be).
+
+**B: the per-object identity cache (`_cached_identity`): can it serve a stale identity?**
+Pass in every case: the cached identity equals what the same computation returns with every
+identity cache cleared in the same process state (differential check), or the node is
+uncacheable; never a key naming code that does not run.
+* B1 `importlib.reload` of a rebuilt PEP 489 extension through a symlinked directory (a
+  second image): old functions/types kept in globals → uncacheable; new ones keyed by the
+  new binary; keys computed before the reload are not reused for the old objects after it
+  with a different meaning.
+* B2 `del sys.modules[name]` and re-import; B3 a different module object registered under
+  the same name (`sys.modules[name] = other`), then restored.
+* B4 a mutable heap type's method replaced after the first key: same-process key follows
+  the namespace (differential check).
+* B5 `id()` reuse: objects with identities computed, deleted, and new objects created until
+  one gets an old `id` (types made by `type()`, C functions made at run time): the new
+  object's identity is its own. Non-weak-referenceable objects are not cached.
+* B6 threads: 16 threads computing keys of graphs reaching compiled code, concurrently with
+  a thread reloading/re-registering modules: every key equals the single-threaded key for
+  the same state; no exception other than the documented uncacheable ones.
+
+**C: R7-4, linked libraries.** macOS natively, linux/arm64 in the existing `gcc:14` image
+(offline, `--network none`, own container names `af-r8-*`, `--rm`, nothing else touched).
+* C1 transitive: extension → `libA` → `libB`; only `libB` rebuilt → re-run.
+* C2 resolution: `@rpath` (through the extension's `LC_RPATH`), `@loader_path`, a library
+  with an absolute install name; Linux `DT_RUNPATH` with `$ORIGIN`, and `DT_SONAME` differing
+  from the file name. Each keyed (rebuilt → re-run).
+* C3 two loaded copies of one library (another copy loaded first by `ctypes`, or both
+  loaded): uncacheable or keyed by the copy that the extension really calls (checked by its
+  value).
+* C4 a weak library (`-weak_library`) absent at run time: the node stays cacheable and keyed
+  by the extension; present: keyed and rebuilt → re-run.
+* C5 Linux: a library loaded by another name whose `DT_SONAME` the extension's `DT_NEEDED`
+  names, while a *different* file whose base name equals that `DT_NEEDED` is also loaded.
+  Hypothesis from reading `_resolve_linked` (file name first, `DT_SONAME` only if no file
+  name matches): the wrong file is keyed (defect if reachable in a plausible layout).
+
+**D: R7-6, ELF without build-id** (Docker): `.data`-only rebuild at a new inode → `elf-stale`
+(uncacheable); in-place overwrite (same inode) → passes, as graph.md now lists; device and
+inode of `/proc/self/maps` agree with `stat` for files on the container's overlay root and on
+a bind mount (otherwise: false alarms → observation).
+
+**E: "Still not covered".** Each item checked against the code for precision; any further
+window found is a defect (or an observation if it cannot serve a stale result).
+
+**F: key schema `/8`.** F1 `/5`, `/6`, `/7` records (own key; copied to the `/8` key file) are
+never served. F2 one graph reaching sets, dicts, NaNs, `complex`, C functions, numpy, a
+project extension and a linked project library gives one key in 3 fresh processes with
+`PYTHONHASHSEED` 0, 1 and random.
+
+**G: test integrity.** AST diff of every test file between `648e738` and `0fc58e0`: the only
+changes are the removed xfail markers, the `/7` → `/8` literals, the `test_graph_fix4d.py`
+parametrisation, and the cache clears in `test_graph_fix4.py`. Each cache clear judged:
+legitimate only if the test it is in would otherwise observe a value the production code
+would also return (not a stale-cache defect).
+
+**H: cost.** Interleaved min-of-9, fresh processes, 4 rounds, `b7d178a` (round 5) vs
+`0fc58e0`, the round-7 32-node graph. Thresholds (set now): steady `compute_inputs` ratio
+≤ 1.10 (claim 0.93–1.07); first key in a process ≤ 60 ms above round 5 (claim 44–97 ms vs
+42–47 ms). Above either: a finding (cost), not a correctness defect.
+
+**I: gate.** `bash scripts/check.sh` on this branch, exit 0.
