@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any, Protocol
 
 __all__ = ["GraphStore", "MemoryStore"]
@@ -18,6 +19,9 @@ class GraphStore(Protocol):
     def put_failure(self, key: str, record: dict[str, Any]) -> None: ...
     def get_ref(self, name: str) -> dict[str, Any] | None: ...
     def set_ref(self, name: str, doc: dict[str, Any]) -> None: ...
+    def update_ref(
+        self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]
+    ) -> dict[str, Any]: ...
 
 
 class MemoryStore:
@@ -52,3 +56,11 @@ class MemoryStore:
     def set_ref(self, name: str, doc: dict[str, Any]) -> None:
         with self._lock:
             self._refs[name] = dict(doc)
+
+    def update_ref(
+        self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]
+    ) -> dict[str, Any]:
+        with self._lock:
+            doc = fn(self._refs.get(name))
+            self._refs[name] = dict(doc)
+            return doc

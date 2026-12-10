@@ -1,0 +1,178 @@
+# Independent verification: `aeroforge.model`, `aeroforge.project`, `aeroforge.graph`
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model`, based on
+PR #18 head `9528072`. Date 2026-12-10. Environment: macOS 27.2.1 arm64, CPython 3.13.7,
+pydantic 2.14.4, hypothesis 6.170.40.
+
+The implementer's docs, reports and tests were not used as references. Every expected value
+comes from exact definitions, closed-form derivations shown in the test docstrings, an
+independent algorithm executed in the test (shoelace, Gauss–Legendre, polar quadrature,
+rational arithmetic), or a NIST SP 811 page read during this review. Tolerances were fixed in
+the test source before the first run.
+
+Suites added: `tests/verify_model_units.py`, `verify_model_geometry.py`,
+`verify_model_canonical.py`, `verify_model_project.py`, `verify_graph_keys.py`,
+`verify_graph_engine.py`, plus helpers in `tests/_verify_graph_nodes.py`. `pyproject.toml` now
+collects `verify_*.py`.
+
+Result (copied from `uv run pytest -q tests/verify_*.py`): **175 passed, 8 xfailed in 4.97 s**.
+Full suite: **288 passed, 8 xfailed**. Every xfail is `strict=True` and stands for an open
+defect listed below.
+
+## Defects
+
+Line numbers refer to the branch head after the fix commits.
+
+### Open
+
+| # | Severity | Location | Defect | Recommended fix | Test (strict xfail) |
+|---|---|---|---|---|---|
+| C1 | **critical** | `graph/engine.py:563-575`, `graph/node.py:228` | Node identity in the cache key is only `(type_id, version)`. Two different node classes that share a `type_id` (a plugin, a copy-paste, a refactor) serve each other's cached results: class `Second` (returns 2.0) received `First`'s stored 1.0 as `cached`. The same mechanism serves stale results whenever node code changes without a manual `version` bump. | Keep a registry of type_ids and reject a duplicate type_id from a different `module.qualname` in `__init_subclass__`. Put `module.qualname` in the key document. Consider also hashing the node source or `produces` schema, or at least a CI check that the version changes when the code does. | `verify_graph_keys.py::test_distinct_node_classes_never_share_cached_results` |
+| M1 | major | `graph/engine.py:772`, `graph/node.py:319` | Thread nodes receive the cache-key document's own dicts (the copy is shallow). A node that mutates `ctx.read()` output rewrites the stored record: `inputs` stops hashing to `key`, `input_hash` is computed from the mutated data, and the provenance shows a pilot mass the model never had (80 → 160 kg). `status()` still reports `fresh`. | Give nodes deep copies or read-only views, e.g. `copy.deepcopy` in `NodeContext` or freezing to `MappingProxyType`/tuples. Compute `input_hash` and the record before `run`. | `verify_graph_engine.py::test_record_inputs_cannot_be_altered_by_node` |
+| M2 | major | `graph/engine.py:773` | Upstream outputs are shared, mutable pydantic instances. One consumer mutating `ctx.input()` changes what its siblings see. `b_read` stored 1080 under a key that implies 80, and that wrong value is persisted and served from cache. | Pass each consumer `outputs[u].model_copy(deep=True)`, or re-validate from the stored JSON, or require `produces` models to be `frozen=True`. Deep copy is still needed for nested containers. | `verify_graph_engine.py::test_consumers_cannot_corrupt_shared_upstream_outputs` |
+| M3 | major | `graph/engine.py:536-537` | `Engine.run/status/compute_inputs` accept an unvalidated `Mapping`. Read slices are then raw user input: a node receives the string `"80 kg"`, and the same aircraft gets a different cache key than when passed as a model. The model's "SI only" guarantee no longer reaches the nodes. | Accept only `Aircraft`, or run `load_aircraft` on mappings before computing keys. | `verify_graph_keys.py::test_same_aircraft_as_dict_or_model_gives_same_keys_and_si_values` |
+| M4 | major | `model/aircraft.py:238`, `:246-253` | `Wing.symmetric` defaults to `True`, and a surface lying entirely in the symmetry plane (every section at y = 0, i.e. a vertical tail) is accepted and mirrored onto itself. A user who forgets `symmetric: false` on a fin silently gets twice the span and area (4.0 m² instead of 2.0). | Reject `symmetric=True` when every section has y = 0, or make `symmetric` required for `vertical_tail`. | `verify_model_geometry.py::test_surface_in_symmetry_plane_cannot_be_mirrored` |
+| M5 | major (design) | `project/store.py:291-293` | The approval boundary is caller-asserted. Any in-process caller can build `Actor(name="bot", kind="human")` and approve an `ai_agent` revision. The approval record does not store the approver's kind and is not content-addressed. Inside the library this is unavoidable, but nothing in the code enforces that the service/MCP layer must never let an agent choose `Actor`. | The service layer must derive `Actor` from an authenticated session, and MCP tools must never take an actor kind as a parameter. Store `approved_by_kind` and a hash of the revision id in the approval record. Consider a hash-chained or signed approval log. | `verify_model_project.py::test_actor_kind_is_self_asserted_trust_boundary` (pins the current behaviour) |
+| m1 | minor | `model/pointer.py:50` | RFC 6901 array indices must be ASCII `%x30-39`, but `str.isdigit` accepts `'١'` (resolves to index 1), and `'²'` raises `ValueError` instead of `KeyError`, which `match()` does not catch. Not a soundness hole, because reads stay inside the declared subtree. | Use `re.fullmatch(r"0\|[1-9][0-9]*", seg)`. | `verify_graph_keys.py::test_array_index_ascii_digits_only` |
+| m2 | minor | `model/quantity.py:126` | `kg/m*s` and `m/s/s` are accepted and read left to right (kg·s/m, m/s²). A human reader can take them to mean something else. | Reject a solidus followed by `*` or `/` without parentheses. | `verify_model_units.py::test_ambiguous_solidus_rejected[...]` (2 cases) |
+| m3 | minor | `project/store.py:333` | `log.jsonl` is append-only by convention but not tamper-evident. Editing a past `author_kind` goes undetected. | Hash-chain the log lines (each line carries the sha256 of the previous one). | `verify_model_project.py::test_log_is_not_tamper_evident_documented` (pins) |
+| m4 | minor | `project/store.py:263` | Any `*.json` file in `revisions/` whose name is not a hash (an editor backup, a sync-conflict copy) makes `revisions()` raise. | Skip non-hash names and report them. | `verify_model_project.py::test_stray_file_in_revisions_breaks_listing_documented` (pins) |
+| m5 | minor (docs) | `model/derived.py:62` | Span and area exclude the distance from the centreline to the first section: a tail rooted at y = 0.3 m reports b = 2(y_tip − 0.3). This matches AeroSandbox's default, but the module doc only says "b = k·s_tip". | State the convention explicitly, and provide a tip-to-tip span if reference values ever use it. | `verify_model_geometry.py::test_root_offset_from_centreline_is_excluded_from_span` (characterisation) |
+| m6 | minor | `graph/engine.py:697` | The heads ref (used only for staleness *explanations*) is a read-modify-write without a cross-process lock, so concurrent engines can lose each other's heads. Cached results themselves are unaffected. Found by inspection, not tested. | Merge under the project lock, or keep one ref per node. | — |
+| m7 | minor | `model/migrations.py:49` | `load_aircraft(str)` treats any string not starting with `{` as a file path. If a service ever forwards user text, this is an arbitrary-file-read footgun. Found by inspection, not tested. | Use separate `load_aircraft_file(Path)` and `load_aircraft_json(str)` functions. | — |
+
+### Fixed in this branch (trivial, separate commits)
+
+| # | Severity | Commit | Defect | Regression test |
+|---|---|---|---|---|
+| F1 | major | `cc30b22` | `__abstract__` was inherited through `getattr`, so every concrete subclass of an abstract node base skipped all class checks. Such a node could claim `provenance = "human_approved"` or an invalid `type_id`, and the engine crashed with `AttributeError: _units` after running it. | `verify_graph_keys.py::test_concrete_subclass_of_abstract_base_is_validated` |
+| F2 | major | `a0d253a` | `Project.approval()` did not check that the approval record's `revision` field matches the requested id. Copying an approval file onto another revision's name made that revision `approved`. | `verify_model_project.py::test_approval_record_bound_to_its_revision` |
+| F3 | minor | `ab5a8f1` | Compound-unit quantities skipped the finiteness check and ignored extra keys, so `Quantity("1e308 km*km")` stored `inf`. | `verify_model_units.py::test_generic_quantity_rejects_overflow_and_extra_keys` |
+| F4 | minor | `8a84203` | A process node that died without sending a result (e.g. `os._exit(7)`) was reported as an empty `EOFError`, because `poll()` is also true at EOF. It now reports "node process exited with code 7". | `verify_graph_engine.py::test_process_crash_and_exception_are_structured_failures` |
+
+## Checks performed
+
+### 1. Invalidation soundness (graph)
+
+| Check | Reference / oracle | Tolerance | Result |
+|---|---|---|---|
+| A node can only observe the slices it declared. Each of 5 probe nodes tries `ctx.read` on **every** leaf of the example model. | Expected set = leaves covered by the node's patterns (RFC 6901 prefix semantics) | exact set equality | pass. Nodes get only declared slices, not the full model. |
+| No reference to the full model in the node context | data outside the slice is absent from `repr(vars(ctx))` | exact | pass |
+| Key changes ⇔ a covered leaf changes (hypothesis, 150 examples over all numeric leaves × 5 nodes) | `covers(pattern, leaf)` | exact | pass |
+| Adding or removing subtrees under a wildcard invalidates. Adding or removing elsewhere does not. | derivation | exact | pass |
+| Reordering list elements invalidates | pointer keys contain indices | exact | pass |
+| Upstream keys propagate transitively; unrelated nodes are unaffected | key definition | exact | pass |
+| Settings, seed (`base_seed`, node name), solver version and node version each enter the key. Settings dict order does not. | key definition | exact | pass |
+| Distinct classes with the same `type_id` | — | — | **fail → C1** |
+| Raw mapping vs validated model | — | — | **fail → M3** |
+| RFC 6901 §5 example document, `~01` decode order, invalid indices (`01`, `-`, `+1`, `1e0`, out of range) | RFC 6901 | exact | pass |
+| Pointer round trip and self-match for arbitrary keys containing `/ ~ ~0 ~1`, NFC/NFD, astral characters (hypothesis, 300 examples) | RFC 6901 | exact | pass. A literal `*` key cannot be addressed in patterns; this cannot happen in the model because ids are regex-restricted. |
+| `ctx.read` with escaped keys; the prefix of an escaped key must not match | RFC 6901 | exact | pass |
+| Placeholder injection (`{wing}` = `a/../b`, `*`) | rejected | — | pass |
+| Non-ASCII digit indices | — | — | **fail → m1** |
+
+### 2. Canonical JSON and hashing
+
+| Check | Reference | Result |
+|---|---|---|
+| `json.loads(canonical_json(x))` re-hashes identically (hypothesis, 400 nested docs incl. 70-bit ints, subnormals) | identity | pass |
+| Dict insertion order independence | identity | pass |
+| `-0.0` → `0.0`; NaN/±inf rejected (`ValueError`); non-str keys and sets rejected (`TypeError`) | conventions in `canonical.py` | pass |
+| Shortest round-trip float repr (0.1, 1/3, 5e-324, 1.797…e308, 1e16) | IEEE 754 round trip | pass |
+| Same hash in fresh interpreters with `PYTHONHASHSEED` = 0, 1, 12345, with reversed key order and non-ASCII text | in-process hash | pass |
+| `"5.5 m"`, `5.5`, `{"value":5.5,"unit":"m"}`, `"550 cm"` give an identical model hash | exact unit conversion | pass |
+| NFC `é` vs NFD `é` hash differently | — | observation, not a defect: free text only; ids are ASCII |
+
+Cross-platform: the hash depends only on Python's `float.__repr__` (shortest round-trip, platform-independent), on sorted keys and on UTF-8. Lone surrogates raise `UnicodeEncodeError`, a `ValueError` subclass. A second OS was not tested.
+
+### 3. Units
+
+| Check | Reference | Tolerance (justification) | Result |
+|---|---|---|---|
+| 37 factors vs exact rational derivations from the defining values (ft, in, mi, nmi, lb, g_n, hp = 550 ft·lbf/s, gal = 231 in³, °R = 5/9 K, W·h = 3600 J) | `fractions.Fraction` | rel 1e-15 (≤ 5 rounded float ops) | pass |
+| 18 factors vs NIST SP 811 App. B.9 printed values (knot 5.144444E-01, lb 4.535924E-01, lbf 4.448222E+00, slug 1.459390E+01, lbf/ft² 4.788026E+01, psi 6.894757E+03, hp 7.456999E+02, gal 3.785412E-03, ° 1.745329E-02, °R 5.555556E-01, lb/h 1.259979E-04, lb/(hp·h) 1.689659E-07; exact: ft, in, mi, nmi, ft/min 5.08E-03, W·h 3.6E+03). Pages B.8/B.9 read 2026-12-10 at nist.gov. | NIST SP 811 [NIST-SP811] | rel 5e-7 (half a unit in the 7th digit) | pass |
+| Compound expression algebra `a^p*b^q*…` (hypothesis, 300 examples over 12 atoms, powers −3…3) | rational factor and summed exponent vectors | rel 1e-14 | pass |
+| Quotients and parentheses (`lbf*s^2/ft` = slug, `kg/(N*s)`, `lb/(lbf*h)`, `rad/(rad/s)`, `slug*ft^2`) | exact | rel 1e-15 | pass |
+| Angle as its own dimension: deg ↛ ratio, % ↛ angle, Hz ↛ rad/s, `1/deg` = 180/π rad⁻¹, rpm = 2π/60 rad/s | definition | rel 1e-15 | pass |
+| Rejection: unknown or malformed units (13), wrong dimension, NaN/inf/overflow, bool or string values, extra keys, thousands separators, degC/°F | — | — | pass (after F3) |
+| Round trip value → SI → value for every unit symbol (hypothesis, 300) | identity | rel 1e-15 | pass |
+| Ambiguous solidus | — | — | **fail → m2** |
+
+### 4. Geometry-derived quantities
+
+| Check | Oracle | Tolerance | Result |
+|---|---|---|---|
+| Trapezoid S, c̄, ȳ_MAC, x̄_LE, AR, η (hypothesis 200: c_r 0.2–10, λ 0.05–2, s 0.5–40, Λ −1…1.2 rad, offsets) | closed forms derived in the test | rel 1e-12 | pass |
+| Cranked planar wings, 2–6 sections, random sweep and taper (hypothesis 200) | shoelace outline area; 3-point Gauss–Legendre per panel for ∫c, ∫c², ∫c·x, ∫c·y | rel 1e-11 | pass |
+| Two-panel MAC = Σ S_i c̄_i / Σ S_i | additivity | rel 1e-12 | pass |
+| Inscribed elliptic planform, n = 3, 10, 57, 400; θ_tip = 0.6, 1.2, 0.95·π/2 | exact fan-of-triangles area S = c0 b[(n/2) sin(θ_tip/n) + ½ sin θ_tip cos θ_tip] (no truncation error) | rel 1e-12 | pass |
+| 30° dihedral: b = 2L along the y–z trace; MAC point on the LE line at the chord-weighted station; z up | derivation | rel 1e-12 | pass |
+| Vertical tail (`symmetric=false`): span = height, z̄_MAC | trapezoid formula in z | rel 1e-12 | pass |
+| Port-side sections rejected for symmetric surfaces (y right) | conventions.md | — | pass |
+| Symmetric surface lying in the symmetry plane | — | — | **fail → M4** |
+| Box and elliptic frustum volume (hypothesis 200, centre offsets) | L[w0h0 + (w0Δh + h0Δw)/2 + ΔwΔh/3] | rel 1e-12 | pass |
+| Cone π D² L/12, offset cylinder | closed form | rel 1e-13 | pass |
+| Superellipse section factor, n = 1, 1.5, 2, 2.5, 4, 10 | polar integral ½∮r² dθ, periodic trapezoid with 20 000 points | rel 1e-6 | pass |
+
+### 5. Revision store
+
+| Check | Result |
+|---|---|
+| Revision id = sha256(canonical stored doc); `model_hash` = sha256(model) | pass |
+| Tampering with model, author_kind, parent or a float in the last ulp is detected by `revision`, `model` and `model_dict` | pass |
+| Revision file copied under another id is detected | pass |
+| Path traversal through revision ids (7 forms × 6 APIs), result keys and ref names (8 forms) is rejected, with no files written | pass |
+| `ai_agent` actor approving, or `commit(approve=True)` by an agent, is refused; status stays draft | pass |
+| Self-asserted `Actor(kind="human")` | **M5** (design) |
+| Approval file copied onto another revision | fail before F2, pass after |
+| CAS race: 8 spawned processes commit concurrently (barrier) with the same parent → exactly 1 winner, 7 `HeadConflictError`, head parent correct. Ran 5 more times: all pass. | pass |
+| 4 processes × 5 commits with `parent="head"` → 21-revision linear history, no lost update, every log line parses, 21 `revision_created` and 21 `head_moved` events | pass |
+| `atomic_write` failing at `os.replace` leaves the old file and no temp file; a failed CAS leaves `project.json` byte-identical | pass |
+| Log tamper evidence | **m3** |
+| Stray file in `revisions/` | **m4** |
+
+### 6. Engine execution
+
+| Check | Result |
+|---|---|
+| Failure → descendants `blocked` (with `blocked_by`), unrelated nodes still cached. `result()` and `status()` never return the previous model's value. Returning to the old model reuses everything. | pass |
+| Non-finite output → `failed`, no outputs | pass |
+| Failure records are retried and never served from cache | pass |
+| Process node with 1 s timeout (sleeps 120 s): `failed`/`TimeoutError`, downstream `blocked`, child process gone. Measured test time 1.06 s; bound fixed at < 15 s. | pass |
+| Cancel after 1.5 s: running process node and pending downstream `cancelled`, child killed, nothing stored. Measured 1.57 s. | pass |
+| Process crash (`os._exit(7)`) and exception (`KeyError`, traceback preserved) are structured failures | pass after F4 |
+| A process node reads the same slice as a thread node | pass |
+| 32 nodes with max_workers = 1, 3, 8 give identical outputs; 16 seeded nodes give 16 distinct values; derived values are exact | pass |
+| `targets` runs only ancestors | pass |
+| Persistence: a new `Project` and `Engine` on the same directory → all `cached` with identical outputs; staleness reason names `/mass/items/pilot/mass` | pass |
+| A tampered result file raises `CorruptResultError` and is never served | pass |
+| Self-loop, 3-cycle (cycle path reported), unknown upstream, duplicate or invalid node names | pass |
+| Record integrity against node mutation | **M1** |
+| Shared upstream outputs | **M2** |
+
+Not tested: Windows locking (`fcntl` is absent there, so only the in-process lock applies, as `fsutil.py` documents); NFS; uncooperative *thread* nodes after timeout. graph.md says thread nodes are cancelled cooperatively, so such a thread keeps running after the node is marked failed.
+
+## Recommended statuses
+
+| Module | Status | Condition |
+|---|---|---|
+| `model.units` / `model.quantity` | **numerically verified** | m2 open (minor) |
+| `model.derived` (planform, body volume) | **numerically verified** | Formulas correct; m5 is documentation only |
+| `model.aircraft` (canonical model validation) | **implemented** | M4 must be fixed first |
+| `model.canonical`, `model.pointer` | **numerically verified** | m1 open (minor) |
+| `project` (revision and result store) | **implemented** | Integrity, CAS and traversal verified. M5 needs service-layer enforcement before AI agents get write access. |
+| `graph` (engine) | **implemented** — not verified | C1, M1, M2 and M3 must be fixed before cached results can be trusted |
+
+## Resolution (implementer, PR #18 fix round)
+
+All open findings fixed; every former strict-xfail test now passes without the marker
+(`uv run pytest -q`: 301 passed).
+
+| # | Fix | Commit |
+|---|---|---|
+| C1 | `impl` (module.qualname + source/schema hash) in the cache key; duplicate `type_id` from a different class → `GraphError` | see `graph: key node implementations…` |
+| M1, M2 | deep-copied read slices and upstream outputs per context; input hash taken before run | same |
+| M3 | mappings validated via `load_aircraft` at the engine boundary (`model_loader=None` opt-out used by the raw-document key-mechanics tests) | same |
+| m6 | heads ref merged under thread lock + `flock` (`update_ref`) | same |
+| M4, m1, m2, m5, m7 | self-mirrored surfaces rejected; ASCII-only indices; ambiguous solidus rejected; span convention documented; `load_aircraft` / `_json` / `_file` split | `model: reject self-mirrored surfaces…` |
+| M5, m3, m4 | `HumanApprovalCapability` required for approval (records store kind/session); hash-chained log with `log.head`; stray revision files skipped and reported. The pinned tests now assert the fixed behaviour. | `project: capability-gated approval…` |

@@ -462,3 +462,51 @@ def test_workdir_under_project_and_removed_after_success(tmp_path):
     assert wd.parent == p.root / "runs" and not wd.exists()
     r = Engine(AnalysisGraph([NodeSpec("w", T.WorkdirNode)])).run(model())
     assert r.records["w"].error.type == "RuntimeError"  # no workdir configured
+
+
+def test_duplicate_type_id_rejected_and_implementation_in_key():
+    class Orig(AnalysisNode):
+        type_id = "test.dup_original"
+        version = "1"
+        produces = T.ValueOut
+
+        def run(self, ctx):
+            return T.ValueOut(value=1.0)
+
+    class Imposter(AnalysisNode):
+        type_id = "test.dup_original"
+        version = "1"
+        produces = T.ValueOut
+
+        def run(self, ctx):
+            return T.ValueOut(value=2.0)
+
+    AnalysisGraph([NodeSpec("a", Orig)])
+    with pytest.raises(GraphError, match="already declared"):
+        AnalysisGraph([NodeSpec("b", Imposter)])
+    # a subclass inheriting the type_id is a distinct implementation with its own key
+    sub = type("OrigTweaked", (Orig,), {})
+    k = [
+        Engine(AnalysisGraph([NodeSpec("n", c)])).compute_inputs(model())[0]["n"].key
+        for c in (Orig, sub)
+    ]
+    assert k[0] != k[1]
+    assert Orig._impl["class"].endswith("Orig") and len(Orig._impl["code"]) == 64
+
+
+def test_unvalidated_mapping_is_validated_at_the_engine_boundary():
+    d = example_aircraft_dict()  # unit strings such as "80 kg"
+    e = Engine(base_graph())
+    assert e.compute_inputs(d)[0]["mass"].key == e.compute_inputs(model())[0]["mass"].key
+    d["mass"]["items"]["pilot"]["mass"] = "80 furlong"
+    with pytest.raises(ValueError):
+        e.compute_inputs(d)
+
+
+def test_heads_ref_is_merged_not_overwritten(tmp_path):
+    from aeroforge.project import ResultStore
+
+    s = ResultStore(tmp_path / "results")
+    s.set_ref("graph.default.heads", {"heads": {"a": "1"}})
+    s.update_ref("graph.default.heads", lambda d: {"heads": {**d["heads"], "b": "2"}})
+    assert s.get_ref("graph.default.heads") == {"heads": {"a": "1", "b": "2"}}

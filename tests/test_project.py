@@ -19,6 +19,7 @@ from aeroforge.project import (
     ResultStore,
     diff_documents,
     diff_models,
+    mint_human_approval_capability,
 )
 from aeroforge.testing import example_aircraft, example_aircraft_dict
 
@@ -58,20 +59,33 @@ def test_revision_ids_are_deterministic(tmp_path):
 def test_ai_revisions_are_drafts_and_only_humans_approve(tmp_path):
     p = make(tmp_path)
     r0 = p.commit(
-        example_aircraft(), author="ana", author_kind="human", message="init", approve=True
+        example_aircraft(),
+        author="ana",
+        author_kind="human",
+        message="init",
+        approve=mint_human_approval_capability("ana", session="test"),
     )
     assert p.status(r0.id) == "approved"
     d = example_aircraft_dict()
     d["mass"]["items"]["pilot"]["mass"] = 90
     with pytest.raises(PermissionDeniedError):
-        p.commit(d, author="agent", author_kind="ai_agent", message="x", approve=True)
+        p.commit(
+            d,
+            author="agent",
+            author_kind="ai_agent",
+            message="x",
+            approve=mint_human_approval_capability("ana", session="test"),
+        )
     r1 = p.commit(d, author="agent", author_kind="ai_agent", message="heavier pilot")
     assert p.status(r1.id) == "draft"
     with pytest.raises(PermissionDeniedError):
         p.approve(r1.id, Actor(name="agent", kind="ai_agent"))
     assert p.status(r1.id) == "draft"
-    ap = p.approve(r1.id, Actor(name="ana", kind="human"), note="checked")
-    assert ap.approved_by == "ana" and p.status(r1.id) == "approved"
+    with pytest.raises(PermissionDeniedError):  # self-asserted identity is not enough
+        p.approve(r1.id, Actor(name="ana", kind="human"))
+    ap = p.approve(r1.id, mint_human_approval_capability("ana", session="test"), note="ok")
+    assert ap.approved_by == "ana" and ap.approver_kind == "human"
+    assert p.status(r1.id) == "approved"
     events = [e["event"] for e in p.events()]
     assert events.count("revision_approved") == 2
 
@@ -201,3 +215,19 @@ def test_result_store(tmp_path):
     assert s.get_failure(k) == {"error": "boom"}
     s.set_ref("graph.default", {"n": "k"})
     assert s.get_ref("graph.default") == {"n": "k"}
+
+
+def test_log_hash_chain(tmp_path):
+    from aeroforge.project import LogIntegrityError
+
+    p = make(tmp_path)
+    p.commit(example_aircraft(), author="ana", author_kind="human", message="init")
+    n = p.verify_log()
+    assert n == 3  # project_created, revision_created, head_moved
+    lines = (p.root / "log.jsonl").read_text().splitlines()
+    (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n")  # drop the last event
+    with pytest.raises(LogIntegrityError, match=r"log\.head"):
+        p.verify_log()
+    (p.root / "log.jsonl").write_text("\n".join([lines[1], lines[0], lines[2]]) + "\n")
+    with pytest.raises(LogIntegrityError, match="hash chain"):
+        p.verify_log()

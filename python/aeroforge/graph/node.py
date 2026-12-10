@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import math
 import re
 import string
@@ -211,6 +214,44 @@ def output_units(produces: type[BaseModel]) -> dict[str, str]:
 
 
 # --- node types --------------------------------------------------------------------------
+_TYPE_ID_OWNERS: dict[str, str] = {}
+"""type_id -> ``module.qualname`` of the first class that declared it."""
+
+
+def _implementation_hash(cls: type) -> str:
+    """SHA-256 over the source of ``cls`` and of every AnalysisNode-derived base, plus the
+    JSON Schemas of ``produces`` and ``settings_model``.
+
+    Policy: any edit to a node class body (including comments) changes its cache key, so code
+    changes never serve results computed by older code. Code *outside* the class (helper
+    modules, adapters) is not hashed: changes there still require a ``version`` bump, and
+    solver changes are covered by the solver id/version in the key. Classes without
+    retrievable source (e.g. created with ``type()``) contribute their qualified name and the
+    repr of their own non-callable attributes instead.
+    """
+    import inspect
+
+    h = hashlib.sha256()
+    for c in cls.__mro__:
+        if c is AnalysisNode or not (isinstance(c, type) and issubclass(c, AnalysisNode)):
+            continue
+        try:
+            src = inspect.getsource(c)
+        except (OSError, TypeError):
+            own = {
+                k: repr(v)
+                for k, v in sorted(c.__dict__.items())
+                if not k.startswith("__") and not callable(v) and not k.startswith("_")
+            }
+            src = f"<no source> {c.__module__}.{c.__qualname__} {own}"
+        h.update(src.encode("utf-8"))
+        h.update(b"\0")
+    for m in (cls.produces, getattr(cls, "settings_model", None)):
+        if m is not None:
+            h.update(json.dumps(m.model_json_schema(), sort_keys=True).encode("utf-8"))
+    return h.hexdigest()
+
+
 class AnalysisNode:
     """Base class of analysis node types. Subclass and set the class attributes.
 
@@ -254,7 +295,9 @@ class AnalysisNode:
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
-        if getattr(cls, "__abstract__", False) or cls.__dict__.get("__abstract__", False):
+        # Abstractness is not inherited: only a class that itself sets ``__abstract__`` skips
+        # validation (a concrete subclass of an abstract base must still be checked).
+        if cls.__dict__.get("__abstract__", False):
             return
         for attr in ("type_id", "version", "produces"):
             if not hasattr(cls, attr):
@@ -275,8 +318,19 @@ class AnalysisNode:
             )
         if cls.fidelity not in ("empirical", "low", "medium", "high"):
             raise TypeError(f"{cls.__name__}.fidelity {cls.fidelity!r} is invalid")
+        ident = f"{cls.__module__}.{cls.__qualname__}"
+        if "type_id" in cls.__dict__:
+            # first declaration wins; a different class re-declaring the id is a duplicate
+            owner = _TYPE_ID_OWNERS.setdefault(cls.type_id, ident)
+            cls._duplicate_of = owner if owner != ident else None
+        else:
+            cls._duplicate_of = None
+        cls._impl = {"class": ident, "code": _implementation_hash(cls)}
 
     _units: ClassVar[dict[str, str]]
+    _impl: ClassVar[dict[str, str]]
+    """Implementation identity entering the cache key (see :func:`_implementation_hash`)."""
+    _duplicate_of: ClassVar[str | None]
 
     def run(self, ctx: NodeContext) -> BaseModel | Mapping[str, Any]:
         """Compute outputs. Must be deterministic given ``ctx`` (and ``ctx.seed``)."""
@@ -341,8 +395,10 @@ class NodeContext:
     ) -> None:
         self.name = name
         self.settings = dict(settings)
-        self.reads = {k: dict(v) for k, v in reads.items()}
-        self.upstream = dict(upstream)
+        # private deep copies: a node mutating what it reads cannot alter the cache-key
+        # document, the stored record, or what other nodes see
+        self.reads = copy.deepcopy({k: dict(v) for k, v in reads.items()})
+        self.upstream = {k: v.model_copy(deep=True) for k, v in upstream.items()}
         self._seed = seed
         self.solver = solver
         self._cancel = cancel_event or threading.Event()
