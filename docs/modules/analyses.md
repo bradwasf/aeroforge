@@ -277,6 +277,10 @@ identical and piston or electric. They report the assumptions they use, as warni
 - Nodes that use random sampling declare `uses_seed`, so results are reproducible for a given
   engine seed.
 - Validity flags from the engine's domain checks set `validity = outside_domain`.
+- **Versioning.** The graph cache key holds `(type_id, version)` and the node class's source hash.
+  Helper code outside the class is not hashed. Any change to a node's behaviour, including in the
+  shared helpers it calls (`nodes/_common.py`, `accuracy.py`, method modules), must bump that
+  node's `version`.
 
 ## Limitations and known gaps
 - **Rotorcraft.** No blade-element momentum (BEMT) analysis: Leishman was not available to read
