@@ -1372,3 +1372,109 @@ Documentation notes (not defects):
   dependency updates, and before any VLM refinement or Richardson error estimate is reported on
   a twisted kink or root. After #27 merges, rewrite its 4 RC1 xfails (Q8). Align #34's
   near-plane rule with #20 (Q9) before #34 merges.
+
+## Implementer resolution of the round-4 re-check
+
+Implementer, 2026-12-10, on `feat/adapters-aero` after merging `verify/aero-r4` (ec42776).
+`ADAPTER_VERSION` 3. Full method and data: docs/modules/aero-adapters.md, "Round-5 fixes".
+Q8 and Q9 are left to the orchestrator (merges of #27 and #34), as instructed.
+
+### Summary
+
+| Defect | Fix | Test (now passing) |
+|---|---|---|
+| Q1 | The manifest (validity domain and every other field) enters the implementation fingerprint as a live value | `verify_aero_r4_hash.py::test_q1_*` (marker removed) |
+| Q2 | Default and keyword-default values, closures, class hierarchies, module constants; `solvers.base`, `solvers.execution`, `solvers.registry` in the fingerprint | `::test_q2_*` (marker removed); `test_n2e` updated (intended change: `solvers.base` is now in) |
+| Q3 | AeroSandbox and NeuralFoil: SHA-256 over every RECORD-listed file (weights included); CasADi, NumPy, SciPy: RECORD SHA-256. In the fingerprint, run settings and table provenance | `::test_q3_*` (marker removed); `test_solvers_r5_fixes.py::test_q3_*` |
+| Q4 | Error-based regions from a measured study (V-tails, parallel fins, low-AR wings; three solvers vs VLM 80 × 20; 25 %): `asb.{aerobuildup,liftingline,vlm}_mirrored_pair_interference`, unvalidated, with an interpolated estimate. The 5 % c rejection is kept as an ambiguity rule | `verify_aero_r4_flags.py::test_q4_*` (marker removed); `test_solvers_r5_fixes.py::test_q4_*` |
+| Q5 | On-plane test = the root section's own crossing of y = 0 + round-off scale (max(1e-9 m, 64 ε L)); canonical: unfolded with a warning; native: overlap flag | `::test_q5_*` (marker removed); `test_solvers_r5_fixes.py::test_q5_*` |
+| Q6 | Strip-width floor (≥ ½ × collocation offset) and a kink wedge in `presubdivided_wing`; the lattice flag also fires at strip/offset ratio < 0.25 | `verify_aero_r4_d12.py::test_q6_*` (marker removed); `test_d12_condition_flag_and_guard_*` rewritten (intended change); `test_solvers_r5_fixes.py::test_q6_*` |
+| Q7 | Band 0.75 × max(c_e, downstream chord) | `test_solvers_r5_fixes.py::test_q7_*`; `verify_aero_r3_flags.py::test_r4_band_edges` unchanged and passing |
+| T1 | N5/N3 VLM references made geometry-faithful and independent; camber flag excluded; `_N5_REF_LEAK` removed; N6 retargeted to 0.9 c_e | `verify_aero_r3_orientation.py::test_n5_*`, `::test_n3_twisted_dihedral_*`, `verify_aero_r3_flags.py::test_n6_*` |
+| Docs | 123 s attributed to AeroSandbox's `run()` memory (swapping); winglet sequence restated at chordwise 10; LiftingLine "without bound" corrected to the measurements | — |
+| (optional) | The adapter owns the VLM solve (`lean_vortex_lattice_class`): one N × N matrix, one LU reused by the diagnostics; worst difference from AeroSandbox's `run()` 3.4e-12 over 48 cases | `test_solvers_r5_fixes.py::test_lean_vlm_*` |
+
+### Q4: error against converged VLM vs offset, and the criterion
+
+Criterion fixed before the run (validation/scripts/aero_r5_near_plane_study.py): error at
+default settings against VLM 80 × 20 ≤ 25 %. The data and the derived regions are in the docs
+section and in validation/reports/aero-r5-near-plane-study.json. Short form (CY at α 4°, β 4°,
+quarter-chord-unswept families):
+
+| V-tail Γ | 88° | 86° | 81° | 72° | 56° | 45° | 31° | 21° | 14° | 8.5° |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AeroBuildup | +95.9 % | +86.1 % | +69.0 % | +58.8 % | +58.4 % | +59.4 % | +52.8 % | +39.3 % | +25.1 % | +2.8 % |
+| LiftingLine | +73.0 % | +68.6 % | +58.5 % | +47.4 % | +35.7 % | +28.9 % | +20.4 % | +13.4 % | +9.6 % | +8.8 % |
+| VLM 10 × 10 (CY / CL) | +6.4 / +105 % | +6.6 / +23.8 % | +6.5 / −1.2 % | +6.2 / −1.5 % | +6.0 / +0.6 % | +5.8 / +1.5 % | +5.1 / +1.8 % | +4.3 / +1.7 % | +3.6 / +1.4 % | +2.7 / +1.1 % |
+
+| Parallel fins gap/height | 0.07 | 0.13 | 0.33 | 0.67 | 1.33 | 2.0 | 3.3 | 5.3 |
+|---|---|---|---|---|---|---|---|---|
+| AeroBuildup | +81.2 % | +64.7 % | +37.2 % | +19.2 % | +10.1 % | +8.0 % | +7.0 % | +6.6 % |
+| LiftingLine | +66.0 % | +60.2 % | +48.0 % | +39.3 % | +35.7 % | +35.3 % | +35.2 % | +35.3 % |
+| VLM 10 × 10 | +5.0 % | +5.7 % | +6.6 % | +7.4 % | +7.9 % | +8.0 % | +8.1 % | +8.1 % |
+
+Derived regions: AeroBuildup gap/height < 0.6 and Γ ≥ 13.8°; LiftingLine gap/height < 0.6 and
+Γ ≥ 38.6°; VLM halves joined and Γ ≥ 86.2° (CL). Low-aspect-ratio flat wings: AeroBuildup
+≤ 6.6 %, VLM ≤ 5.1 %, no region. The re-check's +97 % (5.1 % c) and +59 % (50 % c) AeroBuildup
+cases are flagged with estimates +96 % and +59 %.
+
+New findings from this study (not in the round-4 list; not fixed, for the orchestrator):
+* **F-R5-1 (LiftingLine, low aspect ratio).** CY of an isolated fin (AR ≈ 1.8, quarter-chord
+  unswept, unmirrored) is +35.3 % against VLM 80 × 20 (−0.2747 vs −0.2031), unflagged. The
+  manifest names "low-aspect-ratio effects are not resolved" qualitatively only. Parallel fins
+  beyond the near-plane region show the same +35 %.
+* **F-R5-2 (AeroBuildup, low dihedral).** The CY of a V-shaped surface at Γ 5.7° is −25.3 %
+  (8.5°: +3.6 %); the surface's CY is small there, but the criterion is crossed and not flagged.
+
+### Q6: before and after (chordwise 10, α 4°)
+
+| Strips | 64 | 128 | 160 | 200 | 256 |
+|---|---|---|---|---|---|
+| V-tail −2°, before | — | 0.07191 | 0.07177 | 0.06997 (unflagged) | 240: 0.04745 F, 320: `SolverError` |
+| V-tail −2°, after | 0.0719236 | 0.0719086 | 0.0719063 | 0.0719048 | 0.0719040 |
+| Winglet, before | 0.46113 | 0.46089 | — | 0.34161 F | `SolverError` |
+| Winglet, after | 0.4611210 | 0.4610418 | 0.4610429 | 0.4610483 | 0.4610559 |
+
+V-tail: monotone from 8 to 256 with shrinking steps (8–32: 0.0730612 / 0.0722401 /
+0.0719647). Winglet: monotone to 128, then +1.4e-5 (relative) to 256. **Not met strictly.** This
+rise is not the singular mechanism: every strip keeps width/offset ≥ 0.71 (κ₁ 2.1e3 at 256), and
+the same lattice with uniform spanwise spacing converges monotonically to 0.461072, which the
+cosine sequence approaches from below; the plain twisted rectangle without kink or root shows
+the same undershoot for every floor tried (0.25–10). Strict monotonicity on the winglet would
+need uniform spacing beyond some resolution, which is worse at coarse resolution and was not
+adopted. Decision for the orchestrator.
+
+The κ flag's onset: κ₁ cannot be thresholded by error (−1.1 % at κ₁ 5.3e3 while regular
+lattices reach 5.65e4). The flag now also fires at strip/offset ratio < 0.25, derived from the
+onset data (departure ≥ 0.05 % at ratio ≤ 0.14, none measurable at ≥ 0.217). The re-check's
+V-tail at 200 strips is no longer near-singular (ratio ≥ 0.95, κ₁ 1.5e3 at 256).
+
+### Verifier tests touched (none weakened)
+
+* Strict-xfail markers removed, tests unchanged: Q1, Q2, Q3 (`verify_aero_r4_hash.py`), Q4, Q5
+  (`verify_aero_r4_flags.py`), Q6 (`verify_aero_r4_d12.py`).
+* Intended changes, documented in each test: `test_n2e` (now asserts that `solvers.base`
+  is in the fingerprint), `test_d12_condition_flag_and_guard_catch_the_extreme_q6_lattices` (the
+  V-tail's 240/320-strip lattices are now regular; flag and guard exercised on a native
+  twisted rectangle), N5/N3 VLM references (T1), N6 retarget (T1).
+* Implementer's own round-3 test `test_n5_solver_stations_use_panel_frame_sections` rewritten
+  for the Q6 station rule; `test_n2_versions_are_reported_in_run_settings` asserts version 3.
+
+### Decision text (DECISIONS.md is local-only; for the orchestrator to record)
+
+* D-aero-r5-1: The aero inputs hash and the adapter fingerprint include the solver
+  distributions' identities: file-content digests for AeroSandbox and NeuralFoil, RECORD
+  digests for CasADi, NumPy and SciPy.
+* D-aero-r5-2: Accuracy limits for mirrored surfaces close to their mirror image are measured
+  regions (25 % against converged VLM), flagged per solver with an estimate. The 5 % c rejection
+  stays as an ambiguity rule.
+* D-aero-r5-3: VLM strips are never narrower than half their collocation offset (canonical
+  input); the lattice flag also uses the strip/offset ratio (< 0.25).
+* D-aero-r5-4: The coplanar-wake band scales with max(deflected chord, downstream chord).
+
+### Integration note for #18
+
+#18's graph key must add the solver distributions this adapter calls to its "solver
+internals": aerosandbox and neuralfoil (content digest of the RECORD-listed files), casadi,
+numpy and scipy (RECORD digest), mirroring `_asb.SOLVER_DISTRIBUTIONS`. The aero
+`inputs_hash` stays a table field; the two keys still do not interact.

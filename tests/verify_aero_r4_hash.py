@@ -72,13 +72,14 @@ def test_n2h_settings_enter_the_hash():
     assert len({_h(t0), _h(t1), _h(t2)}) == 3
 
 
+# Round-5 fix (implementer): Q1, Q2 and Q3 pass unchanged; their strict xfail markers were
+# removed (the fingerprint now keys dataclass values such as the Manifest, function defaults
+# and closures, every reachable AeroForge module, and the solver distributions).
 # Q1 (round 4): the adapter's validity domain is not in the hash. The table's "validity" block
 # is computed from ``adapter.manifest.valid_domain`` (database.py, ``dom = …``), but the
 # fingerprint skips non-scalar constants (``_member_key`` returns None for the Manifest and for
 # the DomainBound tuples ``_VLM_DOMAIN``/``_BUILDUP_DOMAIN``). An edit of the domain changes the
 # table with the same inputs_hash.
-@pytest.mark.xfail(strict=True, reason="Q1: manifest valid_domain (table validity) is not in "
-                   "the implementation fingerprint or inputs_hash")
 def test_q1_domain_change_changes_hash(monkeypatch):
     """(c) Narrow the AeroBuildup alpha domain as a source edit would; the table's validity
     changes, so the hash must change."""
@@ -103,8 +104,6 @@ def test_q1_domain_change_changes_hash(monkeypatch):
 # ``__kwdefaults__``). #18's graph key /6 hashes defaults. Latent: no result-affecting default
 # is reached with its default value in the current adapter code paths found by the reviewer, but
 # an edit such as ``def kink_trim_length(..., n=101)`` → ``n=201`` would be invisible.
-@pytest.mark.xfail(strict=True, reason="Q2: default-argument edits do not change the "
-                   "implementation fingerprint")
 def test_q2_default_argument_edit_changes_fingerprint(monkeypatch):
     from aeroforge.solvers.aero import _asb, asb3d
 
@@ -120,8 +119,6 @@ def test_q2_default_argument_edit_changes_fingerprint(monkeypatch):
 # distribution (0.3.3 here) that can be upgraded without AeroSandbox; ``solver_version`` is the
 # AeroSandbox version only. A NeuralFoil change (simulated: new version string and a 1 % change
 # of its CL) changes the table with the same inputs_hash.
-@pytest.mark.xfail(strict=True, reason="Q3: the NeuralFoil version/contents are not in "
-                   "inputs_hash although AeroBuildup/LiftingLine results depend on them")
 def test_q3_neuralfoil_change_changes_hash(monkeypatch):
     import importlib.metadata as md
 
@@ -168,7 +165,11 @@ def test_n2f_asb_package_contents_not_in_hash_recorded(monkeypatch):
 def test_n2e_other_aeroforge_modules_not_in_fingerprint(monkeypatch):
     """(e) Characterisation: a change in ``aeroforge.solvers.base`` (shared by every adapter)
     does not change the fingerprint (recorded under Q2's family; the graph key covers the whole
-    AeroForge package tree)."""
+    AeroForge package tree).
+
+    Round-5 update (implementer): the round-5 Q2 fix requires ``aeroforge.solvers.base`` in the
+    fingerprint, so the characterised gap is closed and the assertion is inverted (the same
+    change must now change the fingerprint)."""
     from aeroforge.solvers import base
     from aeroforge.solvers.aero import _asb, asb3d
 
@@ -176,7 +177,7 @@ def test_n2e_other_aeroforge_modules_not_in_fingerprint(monkeypatch):
     f0 = _asb.implementation_fingerprint(ad)
     orig = base.check_domain
     monkeypatch.setattr(base, "check_domain", lambda *a, **k: orig(*a, **k))
-    assert _asb.implementation_fingerprint(ad) == f0
+    assert _asb.implementation_fingerprint(ad) != f0
 
 
 def test_n2_fingerprint_cost_is_small():

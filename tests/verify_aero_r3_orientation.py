@@ -441,32 +441,78 @@ def test_twist_at_kink_emulation_reproduces_the_mitre_te():
 # which interpolates the mitre twist θ' into the panels (over-twisting them by up to θ' − θ
 # against the geometry module's panel-frame loft); the adapter re-meshes the panels from the
 # panel-frame sections instead. See the report, "Implementer resolution of the round-3 re-check".
-_N5_REF_LEAK = pytest.mark.xfail(
-    strict=True, reason="reference over-twists the panels next to the kink (AeroSandbox "
-    "subdivision of the mitre twist); adapter result is the geometry-faithful one")
+# Round 5 (implementer, T1): that reference defect (formerly ``_N5_REF_LEAK``, no defect id) is
+# removed instead of being carried as an xfail: the vortex methods are now compared with
+# :func:`_panel_frame_reference`, AeroSandbox's own cosine subdivision of each panel between
+# its panel-frame sections with the mitre section at the kink — built here independently of
+# the adapter (no strip floor, no wedge) — and the camber-discretisation flag no longer counts
+# as "flagged". The leaky emulation stays the reference for AeroBuildup (no spanwise
+# subdivision there, so it is exact).
+_SPANWISE_DEFAULT = {"asb.vlm": 10, "asb.liftingline": 8}
 
 
-# D12 update (implementer): the VLM parametrisation now passes unchanged, because the winglet's
-# NACA 2412 result carries the camber-discretisation flag asb.vlm_camber_discretisation
-# (unvalidated; estimated ΔCL +4 % at the default chordwise resolution 10). The reference leak
-# described above is unchanged; strict xfail removed.
+def _panel_frame_reference(xsecs, mitre, res, symmetric):
+    """Native airplane wing with stations: AeroSandbox ``subdivide_sections(res, cosspace)`` of
+    every panel between consecutive ``xsecs`` (panel-frame twist and chord), the kink stations
+    replaced by ``mitre`` (index → WingXSec). Solve with spanwise_resolution 1."""
+    import aerosandbox as asb
+    import aerosandbox.numpy as anp
+
+    st = []
+    for p in range(len(xsecs) - 1):
+        sub = asb.Wing(xsecs=[xsecs[p], xsecs[p + 1]]).subdivide_sections(res, anp.cosspace).xsecs
+        st += sub if p == len(xsecs) - 2 else sub[:-1]
+    for k, x in mitre.items():
+        st[k * res] = x
+    return asb.Wing(name="w", symmetric=symmetric, xsecs=st)
+
+
+def _native_run_res1(method, ap, wing, mref, alpha=4.0):
+    import aerosandbox as asb
+
+    from aeroforge.solvers.aero._asb import FlightCondition
+    from aeroforge.solvers.registry import default_registry, execute
+
+    a2 = asb.Airplane(name="ref", xyz_ref=ap.xyz_ref, s_ref=ap.s_ref, c_ref=ap.c_ref,
+                      b_ref=ap.b_ref, wings=[wing])
+    return execute(default_registry().get(method), {"airplane": a2, "moment_ref_struct": mref},
+                   {"conditions": [FlightCondition(velocity=40.0, alpha=alpha * DEG)],
+                    "options": {"spanwise_resolution": 1}})
+
+
+def _flagged(out):
+    return any(f.status == "unvalidated" and f.code != "asb.vlm_camber_discretisation"
+               for f in out.flags)
+
+
 @pytest.mark.parametrize("method", ["asb.vlm", "asb.liftingline", "asb.aerobuildup"])
 def test_n5_twisted_kink_matches_geometry_or_is_flagged(method):
     """Requirement (criterion E-RC1 residuals): |ΔCL| ≤ 0.5 % and |ΔCm| ≤ 0.002 against the
     geometry-faithful emulation, or the result is flagged."""
+    import aerosandbox as asb
+
     from aeroforge.solvers.aero.translate import aircraft_to_asb
 
     ac = _winglet()
     tr = aircraft_to_asb(ac)
     mref = list(tr.reference.moment_ref_struct)
+    secs = ac.geometry.wings["w"].sections
+    emu = _twist_at_kink_emulated(tr.airplane, secs)
     a = run(method, ac, [fc(alpha_deg=4.0)])
-    b = _native_run(method, _twist_at_kink_emulated(tr.airplane, ac.geometry.wings["w"].sections),
-                    mref)
+    if method == "asb.aerobuildup":
+        b = _native_run(method, emu, mref)
+    else:
+        w = tr.airplane.wings[0]
+        pf = [asb.WingXSec(xyz_le=np.asarray(x.xyz_le, float), chord=float(sc.chord),
+                           twist=math.degrees(float(sc.twist)), airfoil=x.airfoil)
+              for x, sc in zip(w.xsecs, secs, strict=True)]
+        b = _native_run_res1(method, tr.airplane, _panel_frame_reference(
+            pf, {1: emu.wings[0].xsecs[1]}, _SPANWISE_DEFAULT[method], True), mref)
     ca, cb = scalar(a.values, "CL"), scalar(b.values, "CL")
     ma, mb = scalar(a.values, "Cm"), scalar(b.values, "Cm")
     print(method, ca, cb, ma, mb)
     ok = abs(ca / cb - 1) <= 5e-3 and abs(ma - mb) <= 2e-3
-    assert ok or any(f.status == "unvalidated" for f in a.flags)
+    assert ok or _flagged(a)
 
 
 def _vtail(theta_deg):
@@ -538,18 +584,28 @@ def test_n3_characterisation_twisted_v_tail_root():
 
 # N3 extended: the root overlap also comes from root twist (any airfoil): V-tail −2°.
 # Round-3 fix (implementer): strict xfail removed for LiftingLine (passes unchanged, but only
-# because the swept V-tail is flagged unvalidated by N4); kept for VLM for the reason given at
-# _N5_REF_LEAK (the reference's root mitre twist is interpolated into both panels).
-@pytest.mark.parametrize("method", [pytest.param("asb.vlm", marks=_N5_REF_LEAK),
-                                    "asb.liftingline"])
+# because the swept V-tail is flagged unvalidated by N4).
+# Round 5 (implementer, T1): the VLM strict xfail (``_N5_REF_LEAK``) is removed with the leaky
+# reference: the tip-to-tip mitre form is now meshed by :func:`_panel_frame_reference` (measured
+# VLM: adapter 0.10922 vs reference 0.10906, +0.14 %; the old reference 0.08871 was −19 %).
+@pytest.mark.parametrize("method", ["asb.vlm", "asb.liftingline"])
 def test_n3_twisted_dihedral_root_matches_regular_form_or_is_flagged(method):
     """Requirement: as-translated CL within 0.5 % of the regular tip-to-tip mitre form at the
-    default resolution, or the result is flagged."""
+    default resolution, or the result is flagged (camber flag excluded)."""
+    import copy
+
     from aeroforge.solvers.aero.translate import aircraft_to_asb
 
     ac = _vtail(-2.0)
     tr = aircraft_to_asb(ac)
     a = run(method, ac, [fc(alpha_deg=4.0)])
-    b = _native_run(method, _tip_to_tip_mitre(tr.airplane), list(tr.reference.moment_ref_struct))
+    w = tr.airplane.wings[0]
+    left = copy.deepcopy(w.xsecs[1])
+    left.xyz_le = np.asarray(w.xsecs[1].xyz_le, float) * np.array([1.0, -1.0, 1.0])
+    root = _tip_to_tip_mitre(tr.airplane).wings[0].xsecs[1]
+    b = _native_run_res1(method, tr.airplane, _panel_frame_reference(
+        [left, w.xsecs[0], w.xsecs[1]], {1: root}, _SPANWISE_DEFAULT[method], False),
+        list(tr.reference.moment_ref_struct))
     ca, cb = scalar(a.values, "CL"), scalar(b.values, "CL")
-    assert abs(ca / cb - 1) <= 5e-3 or any(f.status == "unvalidated" for f in a.flags), (ca, cb)
+    print(method, ca, cb)
+    assert abs(ca / cb - 1) <= 5e-3 or _flagged(a), (ca, cb)

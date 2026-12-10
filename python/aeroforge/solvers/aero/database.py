@@ -53,6 +53,7 @@ from aeroforge.solvers.aero._asb import (
     FlightCondition,
     Reference,
     airplane_fingerprint,
+    dependency_versions,
     implementation_fingerprint,
 )
 from aeroforge.solvers.base import AnalysisOutput, SolverInputError, SolverTimeoutError
@@ -348,6 +349,9 @@ def build_aero_table(
         "adapter": adapter_id, "solver_version": solver_version,
         "adapter_version": ADAPTER_VERSION,
         "implementation": implementation_fingerprint(adapter),
+        # round-4 Q3: solver distributions by version here (readable); by RECORD and file
+        # content inside the implementation fingerprint
+        "dependencies": dependency_versions(),
         "alpha": a_ax, "beta": b_ax,
         "mach": m_ax, "altitude": altitude, "controls": {
             r: {"surfaces": surfaces[r], "delta": list(map(float, controls[r]["delta"]))}
@@ -371,6 +375,7 @@ def build_aero_table(
     table["provenance"] = {
         "solver": adapter_id,
         "solver_version": solver_version or "",
+        "dependencies": dependency_versions(),
         "inputs_hash": inputs_hash,
         "notes": "; ".join(notes),
         "flags": list(flags.values()),

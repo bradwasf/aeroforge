@@ -56,8 +56,7 @@ def test_n1_just_outside_band_is_mirrored_without_warning(method):
 # (+84 % after AeroBuildup's own single-fin offset of +7 %). The error decays slowly (+70 % at
 # 25 % c, +59 % at 50 % c) and carries no flag; the manifest's interference limitation names
 # wing→tail downwash only. LiftingLine is +70 % but flagged unvalidated (N4, the fin is swept).
-@pytest.mark.xfail(strict=True, reason="Q4: AeroBuildup CY +97 % against converged VLM for a "
-                   "mirrored fin pair just outside the 5 % c band, unflagged")
+# Round 5 (implementer): Q4 fixed (asb.*_mirrored_pair_interference flags); marker removed.
 def test_q4_aerobuildup_just_outside_band_is_accurate_or_flagged():
     """Requirement (D-015): CY at α 4°, β 4° within 25 % of VLM 80 × 20 (reference; 40 → 80 →
     160 spanwise changes it by −0.9 % / −0.4 %), or the result is flagged unvalidated."""
@@ -117,8 +116,7 @@ def test_n3_vlm_converges_monotonically():
 # flagged (canonical input gets no N3 flag), but its root sections still cross y = 0 by up to
 # c·y_c·sin Γ (1.3 m × 0.02 × sin 3° = 1.4 mm on the D12 wing): VLM CL +0.9 % at n × n 16 and
 # +2.3 % at 32 against the on-plane wing, and rising under refinement (0.32976 → 0.33693).
-@pytest.mark.xfail(strict=True, reason="Q5: mirrored cambered dihedral root 2e-9 m off y = 0 is "
-                   "neither unfolded nor flagged; VLM CL +2.3 % at 32 × 32 and rising")
+# Round 5 (implementer): Q5 fixed (root_crossing-based unfolding); marker removed.
 def test_q5_root_just_off_plane_matches_on_plane_or_is_flagged():
     """Requirement (as for N3): within 0.5 % CL of the on-plane wing at n × n = 32, or flagged
     unvalidated (the camber-discretisation flag is about chordwise resolution and does not

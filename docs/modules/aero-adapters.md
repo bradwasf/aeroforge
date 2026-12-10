@@ -332,8 +332,9 @@ entries (VLM ignores deflections).
    R4). Trailing legs run along +x from every strip edge with a 1e-8 m core; a downstream
    lifting line near the edge legs of a deflected surface sees a steep (on the leg: singular)
    downwash, and the control cross-coupling then depends on the discretisation. Runs with a
-   deflection whose edge legs pass (y–z distance) within **0.75 × the deflected surface's local
-   chord** (0.5 before the round-3 fix N6; see "Round-3 fixes") at the leg's origin of another surface's quarter-chord line downstream carry the
+   deflection whose edge legs pass (y–z distance) within **0.75 × max(the deflected surface's local
+   chord at the leg's origin, the downstream surface's local chord at the closest point)** (0.5 ×
+   the deflected chord before the round-3 fix N6; the downstream chord since round 5, Q7) of another surface's quarter-chord line downstream carry the
    `unvalidated` flag `asb.liftingline_coplanar_control_wake` on all six coefficients
    (`asb3d.COPLANAR_WAKE_BAND_CHORD`). The upstream behaviour itself is not changed.
 
@@ -456,7 +457,11 @@ mesh).
 `lifting_line.py`) puts the collocation points on the bound vortex and runs the trailing legs
 along +x from the bound-vortex nodes. On a swept bound vortex the neighbouring legs pass at a
 distance ∝ |d| sin Λ from each collocation point; their induced downwash sums like
-sin Λ · ln N, so refinement does not converge. No adapter-side fix keeps LiftingLine's model
+sin Λ · ln N, so refinement does not converge at large sweep. *Correction (round 5, after the
+round-4 re-check E-N4.2):* that is a heuristic, not a measurement. Measured: at 30° sweep CL is
+−7.9 % (resolution 8) → −18.6 % (128) against VLM and still falling at 256; at 1.5° the change
+128 → 256 is −0.28 % (AR 6) / −0.18 % (AR 10) and 256 → 512 −0.07 % / −0.06 %, decelerating
+(5°: −1.04 % then −0.61 %). Unbounded growth is not visible at small sweep up to 512. No adapter-side fix keeps LiftingLine's model
 (moving the collocation points off the bound vortex makes it a different method, which is what
 VLM is), so the limitation is declared and flagged: quarter-chord sweep above
 `LL_SWEEP_LIMIT_DEG` = 1.5° on any panel → `asb.liftingline_swept_unconverged`, unvalidated,
@@ -484,8 +489,11 @@ the limit. Use `asb.vlm` for swept surfaces. Nothing was reported upstream.
 (item 1 of the geometry agreement above), and VortexLatticeMethod / LiftingLine re-mesh the
 panels from the panel-frame sections (item 2). Winglet (κ 75°, θ −2°, α 4°): AeroBuildup CL
 0.55704 → 0.54127 (−2.8 %, the mitre section's larger incidence); VLM at the default
-resolution 0.46465 → 0.46417, and it now converges monotonically (0.46033 / 0.45779 /
-0.45664 / 0.45626 at 8 / 16 / 32 / 64 strips; before 0.46063 / 0.45759 / 0.45746 / 0.44606).
+resolution 0.46465 → 0.46417, and it now converges monotonically. *Correction (round 5):* the
+sequence first given here (0.46033 / 0.45779 / 0.45664 / 0.45626 at 8 / 16 / 32 / 64 strips)
+does not reproduce at chordwise 10 or 4 (round-4 re-check) and is withdrawn. Measured at the
+default chordwise resolution 10, α 4°, after the round-5 fixes: 0.46525 / 0.46266 / 0.46154 /
+0.46112 / 0.46104 at 8 / 16 / 32 / 64 / 128 strips (see "Round-5 fixes", Q6, for 160–256).
 The re-check's reference for this case (the mitre xsecs solved by AeroSandbox's own
 subdivision, VLM CL 0.44133) carries the subdivision leak of item 2 (−4.9 %). A kink station
 closer to its neighbour than the mitre's trim length `c |−X sin θ + y_c cos θ| tan(κ/2)` is
@@ -534,6 +542,10 @@ lattice.
   influence matrix with AeroSandbox's own kernel, trailing direction and core. It factorises
   the matrix and estimates the 1-norm condition number κ₁ with LAPACK `dgecon`. Above 3e5 the
   result carries `asb.vlm_lattice_ill_conditioned` (unvalidated).
+* **Strip / offset check (round 5, Q6).** The same flag is set when the smallest ratio of a
+  horseshoe's bound-leg width to its collocation point's offset from the trailing-leg plane is
+  below 0.25 (`asb3d.LATTICE_STRIP_RATIO_MIN`), the measured onset of the near-singularity,
+  which κ₁ does not show (see "Round-5 fixes", Q6).
 * **Why κ₁ and not the residual.** The residual of the solved system is tiny even for the
   garbage results, so it does not separate the cases. κ₁ does: regular lattices stay below
   5.7e4, and the pathological ones measured 4.3e5 or more (table below).
@@ -558,7 +570,13 @@ implicitly ("change the resolution or the geometry").
 
 The diagnostic costs another dense build and factorisation of the N × N matrix. Measured under
 machine load 10–20: 0.02 s at N 832, 0.46 s at N 3840, 28 s at N 13 312 and 123 s at N 15 296.
-The memory is three N × N float64 matrices, as in AeroSandbox's own solve.
+*Correction (round 5, after the round-4 re-check):* the 123 s is not the diagnostics' cost but
+swapping. AeroSandbox's own `run()` holds about 30 N² float64 temporaries (≈ 58 GiB at
+N 15 296, on a 48 GiB machine); the re-check measured the diagnostics at 0.82 × `run()` at
+N 8192. Since round 5 the adapter's own VLM (`lean_vortex_lattice_class`, identical results)
+holds one N × N matrix and the diagnostics reuse its LU factors: N 832 / 3840 / 8192 → solve
+0.12 / 2.18 / 11.0 s, diagnostics +0.05 / +0.74 / +2.79 s, peak RSS 0.35 / 1.21 / 2.94 GiB
+(NACA 0012 AR-10 wing, 16 chordwise panels, load ≈ 50).
 
 **3. No convergence option.** AeroSandbox's `VortexLatticeMethod` has no lattice-convergence
 option or check (its constructor takes resolutions, spacing functions, the trailing-leg
@@ -618,6 +636,152 @@ flat AR-10 rectangle, chord 1 m, NACA 2412, α 2°, 8 spanwise, cosine chordwise
 * NACA 0012 on the same wing: 0.16422 / 0.16427 / 0.16427 / 0.16427, not flagged.
 * At the default resolution (10 × 10) cambered wings are typically flagged. Cross-validation
   of cambered-wing CL against this VLM needs ≥ 64 chordwise panels or the estimate.
+
+## Round-5 fixes (Q1–Q7, T1; implementer, 2026-12-10)
+Defects of the round-4 re-check (validation/reports/aero-adapters-verification.md, "Round-4
+re-check"). `ADAPTER_VERSION` 3. Tests: `tests/test_solvers_r5_fixes.py` and the verifier's
+round-4 tests, whose strict-xfail markers were removed for Q1–Q6.
+
+**Q1–Q3 — the inputs hash and the implementation fingerprint.** The fingerprint
+(`_asb.implementation_fingerprint`) now hashes live values, not only bytecode: the manifest
+(validity domain, limitations, every field), default arguments and keyword defaults, closures,
+class hierarchies, module-level constants and the AeroForge modules the adapter reaches
+(`_asb`, `asb3d`, `translate`, `database`, `solvers.base`, `solvers.execution`,
+`solvers.registry`). The solver distributions enter as an identity (`_asb.dependency_identity`):
+AeroSandbox and NeuralFoil with a SHA-256 over every file their RECORD lists (NeuralFoil's
+weights included), CasADi, NumPy and SciPy with the SHA-256 of their RECORD. Versions are also
+in the run settings and the table provenance ("dependencies"). The approach follows #18's
+(RECORD-listed files, binary digests). Cost: 0.64 s on the first call of a process, then 10 ms
+(the digests are cached per RECORD path, size and mtime; editing an installed file in place
+during a running process is seen by the next process).
+
+**Q4 — mirrored surfaces close to their mirror image.** The 5 % c rejection is about ambiguity
+(one centre-line surface or a twin pair) and is unchanged; it is not an accuracy bound. The
+accuracy criterion is now measured (`validation/scripts/aero_r5_near_plane_study.py`,
+`validation/reports/aero-r5-near-plane-study.json`): error at default settings against VLM
+80 × 20 (accepted if within 1 % of 40 × 20; the parallel-fin reference misses that by ≤ 0.2 pp,
+and 160 × 20 moves it by 0.6 %), criterion 25 % (the re-check's Q4 requirement), on V-tails
+(halves joined at y = 0, tip LE at y = d, height 1.5 c), parallel fin pairs (2d apart) and
+low-aspect-ratio flat wings (semispan d), each with and without quarter-chord sweep.
+
+CY error (α 4°, β 4°), quarter-chord-unswept families; Γ = dihedral of the half:
+
+| V-tail d/c (Γ) | 0.051 (88°) | 0.1 (86°) | 0.25 (81°) | 0.5 (72°) | 1 (56°) | 1.5 (45°) | 2.5 (31°) | 4 (21°) | 6 (14°) | 10 (8.5°) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AeroBuildup | +95.9 % | +86.1 % | +69.0 % | +58.8 % | +58.4 % | +59.4 % | +52.8 % | +39.3 % | +25.1 % | +2.8 % |
+| LiftingLine | +73.0 % | +68.6 % | +58.5 % | +47.4 % | +35.7 % | +28.9 % | +20.4 % | +13.4 % | +9.6 % | +8.8 % |
+| VLM (10 × 10) | +6.4 % | +6.6 % | +6.5 % | +6.2 % | +6.0 % | +5.8 % | +5.1 % | +4.3 % | +3.6 % | +2.7 % |
+| VLM CL (α 4°) | +105 % | +23.8 % | −1.2 % | −1.5 % | +0.6 % | +1.5 % | +1.8 % | +1.7 % | +1.4 % | +1.1 % |
+| AeroBuildup CL | −93.3 % | −87.3 % | −73.4 % | −56.3 % | −31.7 % | −16.1 % | −2.2 % | +2.9 % | +3.9 % | +3.7 % |
+
+| Parallel fins d/c (gap/height) | 0.051 (0.07) | 0.1 (0.13) | 0.25 (0.33) | 0.5 (0.67) | 1 (1.33) | 1.5 (2) | 2.5 (3.3) | 4 (5.3) |
+|---|---|---|---|---|---|---|---|---|
+| AeroBuildup | +81.2 % | +64.7 % | +37.2 % | +19.2 % | +10.1 % | +8.0 % | +7.0 % | +6.6 % |
+| LiftingLine | +66.0 % | +60.2 % | +48.0 % | +39.3 % | +35.7 % | +35.3 % | +35.2 % | +35.3 % |
+| VLM (10 × 10) | +5.0 % | +5.7 % | +6.6 % | +7.4 % | +7.9 % | +8.0 % | +8.1 % | +8.1 % |
+
+Low-aspect-ratio flat wings: AeroBuildup within 6.6 %, VLM within 5.1 % at every semispan
+0.051–4 c (LiftingLine is swept-flagged there). The swept families agree with these to ≤ 3 pp.
+
+Derived regions (25 % crossing, linear between measured points), flagged unvalidated on all six
+coefficients with the interpolated estimate in the message (`asb.*_mirrored_pair_interference`):
+* AeroBuildup: gap/height < 0.6 (crossing 0.58 swept, 0.56 unswept) and Γ ≥ 13.8° (13.9°
+  unswept). The re-check's +97 % at 5.1 % c and +59 % at 50 % c are inside.
+* LiftingLine: gap/height < 0.6 and Γ ≥ 38.6°.
+* VLM: halves joined (gap/height < 0.068, the smallest measured parallel gap, where VLM is fine)
+  and Γ ≥ 86.2°: the small lift of a near-vertical V-tail at the default resolution.
+
+Measured but not flagged here: LiftingLine's CY of an *isolated* low-aspect-ratio fin is +35 %
+(also unmirrored: −0.2747 vs −0.2031), i.e. beyond the near-plane mechanism — reported as a
+new finding (see the report); AeroBuildup's V-tail CY at Γ 5.7° is −25.3 % (the surface's CY is
+then small; boundary of the criterion, reported).
+
+**Q5 — mirrored roots slightly off y = 0.** The fixed 1e-9 m test is replaced by the root
+section's own crossing of the plane (`asb3d.root_crossing`, ≈ c |y_c cos θ − X sin θ| sin Γ,
+from AeroSandbox's panel-normal root frame) plus a round-off scale
+(`root_round_off` = max(1e-9 m, 64 ε × the largest coordinate)). A canonical root within that
+distance is moved onto y = 0 and unfolded (warning `asb.mirrored_root_moved_to_plane`); native
+input within it is flagged as overlapping. D12 wing (crossing 1.36 mm), VLM 16 × 16 / 32 × 32:
+
+| y₀ | 0 | 2e-9 | 1e-4 | 1.3e-3 | 1.5e-3 | 3e-3 | 1e-2 | 5e-2 m |
+|---|---|---|---|---|---|---|---|---|
+| CL 16² | 0.32716 | 0.32716 W | 0.32717 W | 0.32726 W | 0.32535 | 0.32208 | 0.31344 | 0.29950 |
+| CL 32² | 0.32946 | 0.32946 W | 0.32947 W | 0.32957 W | 0.32688 | 0.32208 | 0.31180 | 0.29793 |
+
+(W: moved, warning.) Beyond the crossing the halves are a split wing with a real gap: a regular
+lattice (1.4 mm: 0.32561 / 0.32729 / 0.32795 / 0.32841 at 16–64), whose lift falls with the gap
+as two free root edges do in potential flow. The step at the crossing (−0.5 … −0.8 % at 16–64) is that
+geometric difference, not a numerical one.
+
+**Q6 — strips at twisted kinks and roots.** Mechanism (not the TE sliver): AeroSandbox's
+trailing legs run straight along +x from the ¼-panel bound leg while the ¾-panel collocation
+point follows the twisted or cambered surface, at an offset δ from the legs' plane. A strip much
+narrower than δ makes the lattice singular, and cosine spacing makes the strips at every
+section end O(1/n²) narrow; the near-null vector sits on the tip and root strips. A plain
+twisted rectangle on AeroSandbox's own spacing goes singular too (NACA 0012, −4°, chordwise 4:
+CL −0.07 % at 96 strips, −2.2 % at 128, sign change at 200). Fix in `presubdivided_wing`:
+* a C¹ floor on the strip widths, `f(w) = w` for `w ≥ 2r`, `r + w²/(4r)` below, with
+  r = `STRIP_OFFSET_RATIO_MIN` (1.0) × the collocation offset of the panel's end sections, the
+  widths rescaled to the panel (AeroSandbox's cosine spacing unchanged where it does not bind:
+  every default-resolution result is unchanged);
+* at a twisted or cambered kink or unfolded root, a wedge strip against the mitre section
+  (bisection for the smallest gap ≥ the offset), only where AeroSandbox's first cosine strip is
+  narrower than the wedge.
+
+| Strips (chordwise 10, α 4°) | 8 | 16 | 32 | 64 | 96 | 128 | 160 | 200 | 256 |
+|---|---|---|---|---|---|---|---|---|---|
+| V-tail −2°, before (re-check) | — | — | — | — | — | 0.07191 | 0.07177 | 0.06997 (−2.7 %, unflagged) | (240: 0.04745 F; 320: SolverError) |
+| V-tail −2°, after | 0.0730612 | 0.0722401 | 0.0719647 | 0.0719236 | 0.0719132 | 0.0719086 | 0.0719063 | 0.0719048 | 0.0719040 |
+| Winglet, before (re-check) | 0.46525 | 0.46267 | 0.46152 | 0.46113 | — | 0.46089 | — | 0.34161 F | SolverError |
+| Winglet, after | 0.4652533 | 0.4626642 | 0.4615363 | 0.4611210 | 0.4610539 | 0.4610418 | 0.4610429 | 0.4610483 | 0.4610559 |
+
+The V-tail converges monotonically to 256 with shrinking steps. The winglet decreases to 128
+and then rises by 1.4e-5 (relative) to 256. That rise is not a lattice defect: every strip
+keeps width/offset ≥ 0.5 (measured 0.94 / 0.71 at 128 / 256, κ₁ 1.8e3 / 2.1e3; V-tail 1.00 /
+0.96, κ₁ 451 / 1.5e3), and the same lattice with uniform
+spanwise spacing converges monotonically from above to 0.461072 (64–320: 0.4612046 …
+0.4610721), the value the cosine sequence approaches from below; a plain twisted rectangle
+(no kink, no root) shows the same cosine-spacing undershoot for every floor 0.25–10 and also
+with no floor up to its onset. Strict monotonicity on the winglet would need uniform spacing,
+which is worse at coarse resolution; not done.
+
+The lattice flag now also fires on the geometric onset (`LATTICE_STRIP_RATIO_MIN` 0.25, see D12
+above). Measured on native lattices (cosine spacing, NACA 0012 θ −2°/−4°, NACA 2412 θ 0°/−2°,
+chordwise 4 and 10, 8–256 strips): CL leaves the refinement trend by 0.05–0.8 % once the
+ratio is ≤ 0.14 and by sign changes below 0.08; nothing measurable at ≥ 0.217. κ₁ does not
+separate these (−1.1 % against 48 strips at κ₁ 5.3e3 while regular lattices reach 5.65e4), so
+it cannot be thresholded by error; it stays as the gross detector (3e5).
+
+**Q7 — coplanar band length.** `0.75 × max(c_e, c_d)` with c_d the downstream surface's local
+chord at the closest point. Canard flap (c_e 0.4 m) ahead of a wing (c_d 1.5 m), LiftingLine
+flap ΔCL error against resolution 128:
+
+| d (m) | 0.30 | 0.40 | 0.80 | 1.12 | 1.20 | 1.50 | 2.0 | 3.2 | 4.8 | 8 | 16 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| res 8 | +27.5 % | +26.5 % | +15.9 % | +10.5 % | +9.6 % | +6.8 % | +4.1 % | +1.7 % | +1.0 % | +0.9 % | +1.0 % |
+| res 16 | +14.2 % | +11.3 % | +6.6 % | +4.5 % | +4.1 % | +3.0 % | +1.8 % | +0.8 % | +0.5 % | +0.5 % | +0.5 % |
+| res 32 | +4.9 % | +4.4 % | +2.7 % | +1.9 % | +1.7 % | +1.2 % | +0.8 % | +0.4 % | +0.2 % | +0.2 % | +0.2 % |
+
+The excess over the far-field error decays over ≈ 0.8 m ≈ 0.5 c_d. With the band on c_e the
+first unflagged offset (0.3 m) had 4.0× the error at one length (1.5 m); with max(c_e, c_d) it
+is 1.125 m, at 1.54 / 1.50 / 1.58× (resolution 8 / 16 / 32), meeting the round-2 criterion
+(≤ 2×). ΔCm is within 1 % everywhere. On every earlier geometry c_e ≥ c_d, so the band is
+unchanged there.
+
+**T1 — test hygiene (verifier's tests).** The N5 and N3 VLM comparisons now use an independent
+geometry-faithful reference (AeroSandbox's own cosine subdivision of each panel between its
+panel-frame sections, the mitre section at the kink; built in the test, no strip floor or
+wedge) and no longer count the camber flag: winglet VLM 0.46448 vs 0.46459 (−0.02 %), V-tail
+0.10922 vs 0.10906 (+0.14 %) at the default resolution; the old reference was −5.0 % / −19 %
+off. `_N5_REF_LEAK` (no defect id) is removed with it. The N6 strict xfail tested an offset that
+has been flagged since round 3; it now tests the first unflagged offset 0.9 c_e and passes.
+
+**VLM memory.** `lean_vortex_lattice_class()` is AeroSandbox's `VortexLatticeMethod` with
+`run()` re-implemented: the same functions and expressions, kernels evaluated in row blocks
+(every matrix element is the same expression), one LU factorisation kept for the diagnostics.
+Against AeroSandbox's `run()` over 48 cases (4 aircraft; α, β and rates; trailing legs along x
+and along the wind; 6 × 5 and 10 × 10): worst relative difference 3.4e-12 in Γ, the six
+coefficients and the panel forces. Memory ≈ N² instead of ≈ 30 N².
 
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |

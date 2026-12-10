@@ -132,7 +132,7 @@ def test_n2_versions_are_reported_in_run_settings():
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
     from aeroforge.solvers.aero.translate import TRANSLATION_VERSION
 
-    assert ADAPTER_VERSION == 2 and TRANSLATION_VERSION == 3
+    assert ADAPTER_VERSION == 3 and TRANSLATION_VERSION == 3  # round 5: adapter v3 (Q1–Q7)
     out = _native("asb.vlm", _native_wing(), [0.3, 0, 0],
                   options={"spanwise_resolution": 4, "chordwise_resolution": 4})
     assert out.settings["adapter_version"] == ADAPTER_VERSION
@@ -279,12 +279,11 @@ def test_n5_kink_xsec_is_the_geometry_mitre_section():
 
 @pytest.mark.parametrize("method,camber", [("asb.vlm", True), ("asb.liftingline", False)])
 def test_n5_solver_stations_use_panel_frame_sections(method, camber):
-    """The VLM / LiftingLine stations: AeroSandbox's own count and cosine spacing, but every
-    station inside a panel interpolated from the panel-frame sections (no leak of the mitre
-    twist into the panels), the mitre section at the kink, nothing inside the trim length."""
-    import aerosandbox as asb
-    import aerosandbox.numpy as anp
-
+    """The VLM / LiftingLine stations: AeroSandbox's count, every station inside a panel
+    interpolated from the panel-frame sections (no leak of the mitre twist into the panels), the
+    mitre section at the kink. Round 5 (Q6, intended change): the stations next to the kink
+    are no longer AeroSandbox's cosine stations minus those inside the trim length; a wedge strip
+    and a strip-width floor keep every strip at least half the collocation offset wide."""
     from aeroforge.solvers.aero import asb3d
     from aeroforge.solvers.aero._asb import AsbCase
     from aeroforge.solvers.aero.translate import TRANSLATION_VERSION, aircraft_to_asb
@@ -293,33 +292,29 @@ def test_n5_solver_stations_use_panel_frame_sections(method, camber):
     ap = tr.airplane
     ad = asb3d.AsbVlmAdapter() if method == "asb.vlm" else asb3d.AsbLiftingLineAdapter()
     case = AsbCase(airplane=ap, reference=tr.reference, conditions=[],
-                   options={"spanwise_resolution": 8}, translation_version=TRANSLATION_VERSION)
+                   options={**ad.default_options(), "spanwise_resolution": 8},
+                   translation_version=TRANSLATION_VERSION)
     ap_s, opts = ad._solver_input(ap, case)
     assert opts["spanwise_resolution"] == 1
     st = ap_s.wings[0].xsecs
+    src = ap.wings[0].xsecs
+    vals = asb3d.canonical_panel_values(ap.wings[0])
     tw = [float(x.twist) for x in st]
-    k = next(i for i, x in enumerate(st) if abs(x.twist - ap.wings[0].xsecs[1].twist) < 1e-12
-             and np.allclose(x.xyz_le, ap.wings[0].xsecs[1].xyz_le))
-    # inboard panel: twist 0 → −2° linear in the panel's own subdivision; winglet: −2° flat
+    k = next(i for i, x in enumerate(st) if np.allclose(x.xyz_le, src[1].xyz_le))
+    assert len(st) == 17 and k == 8  # 8 strips per panel, as AeroSandbox's subdivision
     assert all(-2.0 - 1e-12 <= t <= 1e-12 for t in tw[:k])
     assert all(t == pytest.approx(-2.0, abs=1e-12) for t in tw[k + 1:])
     assert tw[k] < -2.0 - 0.5  # mitre: θ' = −2.52°
-    # the panel-frame reference subdivision, minus the stations dropped next to the kink
-    base = asb.Wing(symmetric=True, xsecs=[
-        asb.WingXSec(xyz_le=x.xyz_le, chord=c, twist=t, airfoil=x.airfoil)
-        for x, (t, c) in zip(ap.wings[0].xsecs, asb3d.canonical_panel_values(ap.wings[0]),
-                             strict=True)]).subdivide_sections(8, anp.cosspace)
-    assert len(base.xsecs) == 17
-    s = 1.0 / math.cos(37.5 * DEG)
-    trim = asb3d.kink_trim_length(0.8, -2.0, s, ap.wings[0].xsecs[1].airfoil if camber else None)
-    le_k = np.asarray(ap.wings[0].xsecs[1].xyz_le, float)
-    kept = [x for j, x in enumerate(base.xsecs) if j == 8 or
-            math.hypot(*(np.asarray(x.xyz_le, float) - le_k)[1:]) >= trim]
-    assert len(st) == len(kept) and len(kept) >= 15
-    for a, b in zip(st, kept, strict=True):
-        assert np.allclose(a.xyz_le, b.xyz_le, atol=1e-12)
-        if b is not base.xsecs[8]:
-            assert (a.twist, a.chord) == pytest.approx((b.twist, b.chord), abs=1e-12)
+    for lo, hi, i0 in ((0, k, 0), (k + 1, len(st), 1)):  # panel-frame interpolation
+        le_a, le_b = (np.asarray(src[j].xyz_le, float) for j in (i0, i0 + 1))
+        for x in st[lo:hi]:
+            t = float(np.linalg.norm(np.asarray(x.xyz_le, float) - le_a)
+                      / np.linalg.norm(le_b - le_a))
+            (ta, ca), (tb, cb) = vals[i0], vals[i0 + 1]
+            assert (x.twist, x.chord) == pytest.approx((ta + t * (tb - ta), ca + t * (cb - ca)),
+                                                       abs=1e-9)
+    y = [float(np.hypot(*np.asarray(x.xyz_le, float)[1:])) for x in st]
+    assert bool(np.all(np.diff(y) > 0.0))
 
 
 def test_n5_vlm_winglet_converges():

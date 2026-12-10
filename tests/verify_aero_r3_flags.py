@@ -642,14 +642,18 @@ def test_r4_band_edges():
 # the fixed offset 0.6 c_e, which the band widened to 0.75 × the local chord now flags
 # (unvalidated); the criterion at the new first unflagged offset (0.9 c_e) is tested in
 # tests/test_solvers_r3_fixes.py.
-@pytest.mark.xfail(strict=True, reason="N6: LiftingLine error at 0.6 c_e is 2.5× the error at "
-                   "1 c_e; 0.6 c_e is inside the widened band (flagged) since the round-3 fix")
+# Round 5 (implementer, T1): retargeted to the first unflagged offset of the current band
+# (0.9 c_e; 0.6 c_e has been flagged since the round-3 fix, which made the xfail moot) and the
+# marker removed. The test asserts that 0.9 c_e is indeed unflagged.
 def test_n6_first_unflagged_offset_meets_round2_criterion():
-    """Requirement (E-R4.1, cheaper reference): at 0.6 c_e, |ΔCm(16) − ΔCm(64)| / |ΔCm(64)| ≤ 2 ×
-    the same at 1 c_e (measured in the sweep: 0.0067 vs 0.0027 → 2.5×)."""
+    """Requirement (E-R4.1, cheaper reference): at the first unflagged offset 0.9 c_e,
+    |ΔCm(16) − ΔCm(64)| / |ΔCm(64)| ≤ 2 × the same at 1 c_e."""
+    from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
+
     e = {}
-    for d in (0.6, 1.0):
-        v16, v64 = _band_dcm(d, 16)[0], _band_dcm(d, 64)[0]
+    for d in (0.9, 1.0):
+        (v16, f16), v64 = _band_dcm(d, 16), _band_dcm(d, 64)[0]
+        assert FLAG_COPLANAR_WAKE not in {g.code for g in f16.flags}
         e[d] = abs(v16 - v64) / abs(v64)
     print(e)
-    assert e[0.6] <= 2 * e[1.0]
+    assert e[0.9] <= 2 * e[1.0]

@@ -517,9 +517,14 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: for current ones — for native AeroSandbox input as well, where no translation version
 #: applies. 1: up to the round-3 re-check (ee98a56); 2: round-3 fixes N1–N6 (mirrored roots
 #: unfolded tip to tip, mitre kink sections, near-plane rejection, LiftingLine sweep flag,
-#: wider coplanar-wake band).
-ADAPTER_VERSION = 2
+#: wider coplanar-wake band); 3: round-5 fixes Q1–Q7 (fingerprint scope, error-based
+#: near-plane criterion, sliver-free kink stations, scale-aware root weld, coplanar band on
+#: the reference chord).
+ADAPTER_VERSION = 3
 
+#: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
+#: an imported module, function or class) is added transitively (round-4 Q2: e.g.
+#: ``aeroforge.solvers.base``, ``registry``, ``execution``).
 _FINGERPRINT_MODULES = (
     "aeroforge.solvers.aero._asb",
     "aeroforge.solvers.aero.asb3d",
@@ -527,12 +532,98 @@ _FINGERPRINT_MODULES = (
     "aeroforge.solvers.aero.database",
 )
 
+#: Installed distributions whose contents an adapter result depends on (round-4 Q3), with the
+#: depth of their identity: ``"files"`` = name, version, the SHA-256 of ``RECORD`` and a digest
+#: of the content of every file ``RECORD`` lists (code and data, e.g. NeuralFoil's weights);
+#: ``"record"`` = name, version and the SHA-256 of ``RECORD`` (which lists every installed file
+#: with its own hash, so any reinstall or upgrade changes it). AeroSandbox and NeuralFoil are
+#: the solvers (AeroBuildup and LiftingLine evaluate every section with NeuralFoil); CasADi is
+#: AeroSandbox's numerical backend; NumPy and SciPy carry the dense solves.
+SOLVER_DISTRIBUTIONS: tuple[tuple[str, str], ...] = (
+    ("aerosandbox", "files"),
+    ("neuralfoil", "files"),
+    ("casadi", "record"),
+    ("numpy", "record"),
+    ("scipy", "record"),
+)
+
+#: ``(distribution, RECORD path, RECORD (size, mtime_ns)) -> (RECORD sha256, content digest)``:
+#: read once per process and RECORD version (installing, upgrading or reinstalling a
+#: distribution rewrites its RECORD). A file edited in place after installation while a process
+#: runs is seen by the next process.
+_dist_cache: dict[tuple[str, str, tuple[int, int]], tuple[str, str | None]] = {}
+#: ``distribution -> (version, RECORD path)`` found by parsing the distribution's file list
+#: (tens of ms for CasADi), re-validated on every call by the live version and the path.
+_dist_path_cache: dict[str, tuple[str, str | None]] = {}
+#: Module-level process caches: their contents depend on what ran before, not on the code.
+_FINGERPRINT_EXCLUDE = frozenset({
+    ("aeroforge.solvers.aero._asb", "_dist_cache"),
+    ("aeroforge.solvers.aero._asb", "_dist_path_cache"),
+})
+
+
+def _dist_identity(name: str, depth: str) -> dict[str, Any]:
+    import importlib.metadata as md
+    import os
+
+    try:
+        version = md.version(name)  # read live (a monkeypatched version is seen)
+    except md.PackageNotFoundError:
+        return {"installed": False}
+    cached = _dist_path_cache.get(name)
+    if cached is None or cached[0] != version or (
+            cached[1] is not None and not os.path.isfile(cached[1])):
+        dist = md.distribution(name)
+        recs = [f for f in dist.files or [] if f.name == "RECORD"
+                and f.parent.name.endswith(".dist-info")]
+        cached = (version, str(recs[0].locate()) if recs else None)
+        _dist_path_cache[name] = cached
+    rec_path = cached[1]
+    try:
+        st = os.stat(rec_path) if rec_path is not None else None
+    except OSError:
+        st = None
+    if st is None:  # no RECORD (e.g. an editable or legacy install): version only
+        return {"version": version, "record": None}
+    key = (name, str(rec_path), (st.st_size, st.st_mtime_ns))
+    hit = _dist_cache.get(key)
+    if hit is None:
+        dist = md.distribution(name)
+        record = dist.read_text("RECORD") or ""
+        rsha = hashlib.sha256(record.encode()).hexdigest()
+        content = None
+        if depth == "files":
+            h = hashlib.sha256()
+            for f in sorted(dist.files or [], key=str):
+                p = f.locate()
+                if f.name == "RECORD" or not os.path.isfile(p):
+                    continue
+                with open(p, "rb") as fh:
+                    h.update(f"{f}\0".encode() + hashlib.sha256(fh.read()).digest())
+            content = h.hexdigest()
+        hit = (rsha, content)
+        _dist_cache[key] = hit
+    out: dict[str, Any] = {"version": version, "record": hit[0]}
+    if hit[1] is not None:
+        out["content"] = hit[1]
+    return out
+
+
+def dependency_identity() -> dict[str, dict[str, Any]]:
+    """Identity of every distribution in :data:`SOLVER_DISTRIBUTIONS` (round-4 Q3)."""
+    return {n: _dist_identity(n, d) for n, d in SOLVER_DISTRIBUTIONS}
+
+
+def dependency_versions() -> dict[str, str | None]:
+    """``{distribution: version}`` of :data:`SOLVER_DISTRIBUTIONS` (readable provenance)."""
+    return {n: v.get("version") for n, v in dependency_identity().items()}
+
 
 def _code_key(code: Any) -> Any:
     """Deterministic, location-independent description of a code object (bytecode, names and
     constants, recursively; no file names or line numbers)."""
     return ["code", code.co_code.hex(), list(code.co_names), list(code.co_varnames),
-            [_const_key(c) for c in code.co_consts]]
+            list(code.co_freevars), [_const_key(c) for c in code.co_consts]]
 
 
 def _const_key(c: Any) -> Any:
@@ -547,67 +638,149 @@ def _const_key(c: Any) -> Any:
     return [type(c).__name__]
 
 
-def _member_key(obj: Any) -> Any | None:
-    """Key of a module or class member that can change behaviour: functions (incl. static and
-    class methods and properties) by their code, plain data by value; ``None`` otherwise."""
-    if isinstance(obj, (staticmethod, classmethod)):
-        obj = obj.__func__
-    if isinstance(obj, property):
-        return [_member_key(f) for f in (obj.fget, obj.fset, obj.fdel)]
-    code = getattr(obj, "__code__", None)
-    if code is not None:
-        return _code_key(code)
-    if obj is None or isinstance(obj, (bool, int, float, str)):
-        return [type(obj).__name__, repr(obj)]
-    if isinstance(obj, (tuple, list, frozenset)) and all(
-            isinstance(x, (bool, int, float, str)) for x in obj):
-        return [type(obj).__name__, sorted(map(repr, obj)) if isinstance(obj, frozenset)
-                else [repr(x) for x in obj]]
-    if isinstance(obj, dict) and all(isinstance(k, str) for k in obj):
-        vals = {k: _member_key(v) for k, v in obj.items()}
-        return ["dict", {k: v for k, v in vals.items() if v is not None}]
-    return None
+_MAX_DEPTH = 12
+
+
+def _func_key(f: Any, depth: int) -> Any:
+    """A Python function: code, default and keyword-default values, closure values and the
+    function it wraps (round-4 Q2: defaults are not part of the code object)."""
+    cells = []
+    for c in getattr(f, "__closure__", None) or ():
+        try:
+            cells.append(_value_key(c.cell_contents, depth + 1))
+        except ValueError:  # empty cell
+            cells.append(["empty"])
+    out = ["func", _code_key(f.__code__),
+           _value_key(getattr(f, "__defaults__", None), depth + 1),
+           _value_key(getattr(f, "__kwdefaults__", None), depth + 1), cells]
+    wrapped = getattr(f, "__wrapped__", None)
+    if wrapped is not None:
+        out.append(_value_key(wrapped, depth + 1))
+    return out
+
+
+def _value_key(v: Any, depth: int = 0) -> Any:
+    """JSON-able, deterministic, address-free key of a value that can affect a result: plain
+    data by value (also nested containers, numpy arrays, enums and dataclass instances such as
+    the adapter ``Manifest`` with its validity domain, round-4 Q1), functions by
+    :func:`_func_key`; other objects by their type name only."""
+    import dataclasses
+    import enum
+    import functools
+
+    if depth > _MAX_DEPTH:
+        return ["deep", type(v).__qualname__]
+    if v is None or isinstance(v, (bool, int, float, complex, str, bytes)):
+        return [type(v).__name__, repr(v)]
+    if isinstance(v, enum.Enum):
+        return ["enum", type(v).__qualname__, _value_key(v.value, depth + 1)]
+    if isinstance(v, np.ndarray):
+        if v.dtype.hasobject:
+            return ["ndarray", "object", list(v.shape),
+                    [_value_key(x, depth + 1) for x in v.ravel().tolist()]]
+        return ["ndarray", v.dtype.str, list(v.shape),
+                hashlib.sha256(np.ascontiguousarray(v).tobytes()).hexdigest()]
+    if isinstance(v, np.generic):
+        return [type(v).__name__, repr(v.item())]
+    if dataclasses.is_dataclass(v) and not isinstance(v, type):
+        return ["dataclass", type(v).__module__, type(v).__qualname__,
+                [[f.name, _value_key(getattr(v, f.name), depth + 1)]
+                 for f in dataclasses.fields(v)]]
+    if isinstance(v, (tuple, list)):
+        return [type(v).__name__, [_value_key(x, depth + 1) for x in v]]
+    if isinstance(v, (set, frozenset)):
+        return [type(v).__name__, sorted(json.dumps(_value_key(x, depth + 1)) for x in v)]
+    if isinstance(v, Mapping):
+        return ["dict", [[_value_key(k, depth + 1), _value_key(x, depth + 1)]
+                         for k, x in v.items()]]
+    if isinstance(v, functools.partial):
+        return ["partial", _value_key(v.func, depth + 1), _value_key(v.args, depth + 1),
+                _value_key(v.keywords, depth + 1)]
+    if isinstance(v, (staticmethod, classmethod)):
+        return [type(v).__name__, _value_key(v.__func__, depth + 1)]
+    if isinstance(v, property):
+        return ["property", [_value_key(f, depth + 1) for f in (v.fget, v.fset, v.fdel)]]
+    if getattr(v, "__code__", None) is not None:
+        return _func_key(v, depth)
+    wrapped = getattr(v, "__wrapped__", None)  # e.g. functools.lru_cache
+    if wrapped is not None:
+        return ["wrapper", type(v).__qualname__, _value_key(wrapped, depth + 1)]
+    if isinstance(v, type):
+        return ["type", v.__module__, v.__qualname__]
+    return ["object", type(v).__module__, type(v).__qualname__]
+
+
+def _class_key(cls: type) -> Any:
+    return [cls.__module__, cls.__qualname__,
+            [[k, _value_key(v)] for k, v in sorted(vars(cls).items())
+             if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__",
+                          "__firstlineno__", "__static_attributes__")]]
+
+
+def _reachable_modules(roots: Sequence[str]) -> list[str]:
+    """``roots`` and every AeroForge module reachable from them through module globals."""
+    import importlib
+    import sys
+    import types
+
+    seen: set[str] = set()
+    stack = list(roots)
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        mod = sys.modules.get(name) or importlib.import_module(name)
+        for v in vars(mod).values():
+            m = v.__name__ if isinstance(v, types.ModuleType) else getattr(v, "__module__", None)
+            if isinstance(m, str) and m.startswith("aeroforge.") and m not in seen:
+                stack.append(m)
+    return sorted(seen)
 
 
 def implementation_fingerprint(adapter: Any) -> str:
-    """sha256 of the code that turns an input into an adapter result (round-3 defect N2).
+    """sha256 of the code and data that turn an input into an adapter result (round-3 defect
+    N2; scope widened by round-4 Q1–Q3).
 
-    Covers every function, method and plain constant of the adapter's class hierarchy and of
-    the AeroSandbox adapter modules (translation, shared plumbing, adapters, table builder), read
-    at call time, so any change of behaviour — including one made at run time — changes the
-    fingerprint. Bytecode is Python-version specific, so the fingerprint also changes across
-    interpreter versions (conservative: a cache miss, never a stale hit).
+    Covers, read at call time (so a change made at run time is seen as well):
+
+    * the adapter's class hierarchy, every attribute (methods with their defaults and
+      closures, the ``Manifest`` with its validity domain and limitations, constants);
+    * every member of the AeroSandbox adapter modules (translation, shared plumbing, adapters,
+      table builder) and of every AeroForge module they reach (``aeroforge.solvers.base``,
+      ``registry``, ``execution``): functions by code, defaults and closures, classes by
+      their attributes, data by value (nested containers, arrays, dataclasses, enums);
+    * the identity of the solver distributions (:func:`dependency_identity`: AeroSandbox and
+      NeuralFoil by the content of every installed file, CasADi, NumPy and SciPy by their
+      ``RECORD``).
+
+    Bytecode is Python-version specific, so the fingerprint also changes across interpreter
+    versions (conservative: a cache miss, never a stale hit). Not covered: a third-party
+    function replaced in memory (monkeypatched) with an unchanged installation.
     """
     import sys
+    import types
 
     parts: list[Any] = [ADAPTER_VERSION, list(sys.version_info[:2])]
     for cls in type(adapter).__mro__:
-        if cls is object:
-            continue
-        members = {k: _member_key(v) for k, v in sorted(vars(cls).items())}
-        parts.append([cls.__module__, cls.__qualname__,
-                      {k: v for k, v in members.items() if v is not None}])
-    mods = sorted({*_FINGERPRINT_MODULES, type(adapter).__module__})
-    for name in mods:
-        mod = sys.modules.get(name)
-        if mod is None:
-            import importlib
-
-            mod = importlib.import_module(name)
-        members = {}
+        if cls is not object:
+            parts.append(_class_key(cls))
+    for name in _reachable_modules(sorted({*_FINGERPRINT_MODULES, type(adapter).__module__})):
+        mod = sys.modules[name]
+        members = []
         for k, v in sorted(vars(mod).items()):
-            if k.startswith("__"):
+            if (k.startswith("__") or isinstance(v, types.ModuleType)
+                    or (name, k) in _FINGERPRINT_EXCLUDE):
                 continue
-            if callable(v) and getattr(v, "__module__", None) != name:
-                continue  # imported from elsewhere (covered by its own module, or third party)
-            key = _member_key(v)
-            if key is None and isinstance(v, type) and v.__module__ == name:
-                key = ["class", {a: _member_key(b) for a, b in sorted(vars(v).items())
-                                 if _member_key(b) is not None}]
-            if key is not None:
-                members[k] = key
+            if isinstance(v, type):
+                # classes are keyed in full where they are defined; elsewhere by name
+                key = _class_key(v) if v.__module__ == name else _value_key(v)
+            else:
+                key = _value_key(v)
+            members.append([k, key])
         parts.append([name, members])
-    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=repr).encode()).hexdigest()
+    parts.append(["dependencies", dependency_identity()])
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
 # --------------------------------------------------------------------------------------------

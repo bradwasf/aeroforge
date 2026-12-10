@@ -153,8 +153,7 @@ def test_d12_guard_has_no_false_rejection(case, alpha, kw):
 # corners' trailing legs. V-tail CL 0.07191 (128) → 0.06997 (200, −2.7 %, κ₁ 4.1e4, unflagged) →
 # 0.04745 (240, −34 %, flagged) → SolverError (320); the N5 winglet 0.46089 (128) → 0.34161
 # (200, flagged) → SolverError (256). The untwisted V-tail converges monotonically to 240.
-@pytest.mark.xfail(strict=True, reason="Q6: twisted kink/root lattice singular under spanwise "
-                   "refinement; V-tail −2° CL −2.7 % at 200 strips with κ₁ 4.1e4, unflagged")
+# Round 5 (implementer): Q6 fixed (strip floor in ``presubdivided_wing``); marker removed.
 def test_q6_twisted_root_converges_or_is_flagged_under_refinement():
     """Requirement (D-015, N3/N5 'monotone convergence' claim): CL at 200 strips within 0.5 % of
     128 strips, or the 200-strip result is flagged unvalidated (camber flag excluded)."""
@@ -172,18 +171,34 @@ def test_q6_twisted_root_converges_or_is_flagged_under_refinement():
 
 
 def test_d12_condition_flag_and_guard_catch_the_extreme_q6_lattices():
-    """Characterisation: at 240 strips the V-tail is flagged (κ₁ > 3e5) and at 320 the guard
-    raises SolverError."""
+    """Characterisation. Round 5 (implementer), intended change: after the Q6 fix the V-tail's
+    240- and 320-strip lattices are regular (formerly flagged / ``SolverError``), so they are
+    returned unflagged within 0.5 % of 128 strips. The flag and the guard are exercised on the
+    same singular mechanism in native AeroSandbox input (a twisted rectangle at fine spanwise
+    resolution, θ −4°: flagged at 96 strips, strip/offset ratio 0.11 with κ₁ only 7e2; the guard
+    raises at 256 strips, CL −684)."""
+    import aerosandbox as asb
     import verify_aero_r4_n3 as m
 
     from aeroforge.solvers.base import SolverError
 
-    o = run("asb.vlm", m.vtail("mirrored", -2.0), [fc(alpha_deg=4.0)],
-            options={"spanwise_resolution": 240})
+    ref = scalar(run("asb.vlm", m.vtail("mirrored", -2.0), [fc(alpha_deg=4.0)],
+                     options={"spanwise_resolution": 128}).values, "CL")
+    for n in (240, 320):
+        o = run("asb.vlm", m.vtail("mirrored", -2.0), [fc(alpha_deg=4.0)],
+                options={"spanwise_resolution": n})
+        assert "asb.vlm_lattice_ill_conditioned" not in {f.code for f in o.flags}
+        assert abs(scalar(o.values, "CL") / ref - 1) <= 5e-3
+
+    af = asb.Airfoil("naca0012")
+    xs = [asb.WingXSec(xyz_le=[0, y, 0], chord=1.0, twist=-4.0, airfoil=af) for y in (0.0, 5.0)]
+    ap = asb.Airplane(wings=[asb.Wing(symmetric=True, xsecs=xs)], s_ref=10.0, c_ref=1.0,
+                      b_ref=10.0, xyz_ref=[0.25, 0.0, 0.0])
+    opts = {"chordwise_resolution": 4}
+    o = run("asb.vlm", ap, [fc(alpha_deg=5.0)], options={**opts, "spanwise_resolution": 96})
     assert "asb.vlm_lattice_ill_conditioned" in {f.code for f in o.flags}
     with pytest.raises(SolverError, match="non-physical"):
-        run("asb.vlm", m.vtail("mirrored", -2.0), [fc(alpha_deg=4.0)],
-            options={"spanwise_resolution": 320})
+        run("asb.vlm", ap, [fc(alpha_deg=5.0)], options={**opts, "spanwise_resolution": 256})
     assert DEG > 0
 
 
