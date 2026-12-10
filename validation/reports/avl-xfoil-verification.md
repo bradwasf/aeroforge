@@ -1,0 +1,470 @@
+# Independent verification — AVL 3.52 / XFOIL 6.99 adapters, builds and cross-validation (PR #34, T13)
+
+- Verifier: independent review agent (not the implementer). Reviewed commit `8dddd9c`
+  (`feat/avl-xfoil`, stacked on #20's aero-adapter commits); verification branch
+  `verify/avl-xfoil`. The only change to non-test code is the pytest `python_files` entry
+  (cherry-picked `1202465` from `feat/adapters-aero`) so that `tests/verify_*.py` are collected.
+  **No implementation code was changed.**
+- Machine: Apple M5 Pro (18 cores), macOS 27.2.1 arm64, GNU Fortran 16.2 (Homebrew), Python
+  3.13.7. Load average was 15–43 throughout, from other jobs. Every timing below is from a
+  loaded host and is not for system requirements (D-018).
+- Tests: `tests/verify_avl_xfoil_build.py`, `tests/verify_avl_xfoil_avl.py`,
+  `tests/verify_avl_xfoil_xfoil.py`, `tests/verify_avl_xfoil_crossval.py`.
+  - Result: 118 passed, 1 skipped, 12 xfailed (strict). Each xfail is a confirmed defect
+    (§10) and fails with `AssertionError` (`raises=AssertionError`). An unrelated error would
+    therefore surface as a failure.
+  - The one skip is Ladson Re 8.86e6 cl_max: the experimental table ends at its maximum.
+- Every number in this report was copied from a test or script run on 2026-12-10.
+- `scripts/check.sh` passes on the committed tree: cargo fmt, clippy, cargo test, ruff,
+  pytest, cargo deny, licence audit, notices and pip-audit. Its pytest step ran
+  397 passed, 1 skipped, 12 xfailed.
+
+## 1. Expectations, fixed before the checks
+
+### 1.1 Exploratory checks run before the expectations were written
+Some checks were run while reading the code, before the written expectations below (time
+stamp 2026-12-10T18:01:43Z). Their criteria involve no tuned numbers:
+- tarball SHA-256 vs a fresh download (equality);
+- the licence-header scan (text match);
+- the mass-file column order (AVL's printed tensor vs the input);
+- single-surface control signs (physical sign only);
+- twin-fin rudder parity (sign/zero);
+- XFOIL with un-normalised coordinates (equality);
+- the AVL x_np spanwise study (measurement, used as evidence only);
+- the re-run of the cross-validation script (bitwise equality with the committed JSON).
+
+### 1.2 Written expectations
+Tolerance and justification for each check:
+
+- **E-D1** — derivatives vs own central differences of AVL totals.
+  - Point: α = 8°, β = 4°, body rates ≠ 0, δe = 3°.
+  - Steps: h = 0.05° for angles, 0.002 for p̂, q̂, r̂, 0.1° for δ.
+  - Tolerance: 1e-5 + 1e-4·|analytic|. AVL's MRF prints 16 digits, and only the O(h²)
+    truncation of the axis rotation remains.
+- **E-D2** — moment-reference transfer M_B = M_A + (r_A − r_B) × F in body FRD, 1e-9.
+  Amended before running: with zero rates, because AVL rotates about Xref.
+- **E-D3** — x_np_struct equals AVL Xnp to 1e-6 m, and Cm_α about x_np is 0 to 1e-6.
+- **E-D4** — AVL's echo of pb/2V, qc/2V, rb/2V equals the requested body p̂, q̂, r̂, and the
+  primed (stability) rates equal the α-rotation. Tolerance 1e-9.
+- **E-D5** — AVL aero table:
+  - base equals a direct run (1e-12);
+  - control increment at ±2° equals derivative·δ (2 %);
+  - damping equals the adapter's derivatives (1e-12) and own FD of dimensional rates ×
+    2V/b or 2V/c̄ (1e-4 relative).
+- **E-U** — units:
+  - Mach and q vs an independently coded ISA: geopotential conversion with r₀ = 6 356 766 m,
+    R = 287.05287, γ = 1.4; tolerance 1e-4 relative.
+  - AVL's Mach echo = the adapter's mach (1e-12).
+  - Hinge moment = Ch·q·S·c̄ (1e-12).
+- **E-G** — twist: +θ (LE up) acts like +θ of α on a planar wing; ΔCL equal to 1e-9.
+- **E-S** — sideslip: fin aft → CY_β < 0 and Cn_β > 0; dihedral → Cl_β < 0.
+- **E-H** — hinge moments in the AeroForge sign are restoring: Ch(+5°) − Ch(0) < 0 for
+  elevator, aileron and rudder.
+- **E-X1** — XFOIL converged flags equal XFOIL's own per-point verdicts in its log ("Point
+  added to stored polar" vs "VISCAL: Convergence failed"), point by point. Unconverged points
+  are NaN.
+- **E-X2** — inviscid NACA 0012, α = 4°: cl(M 0.3)/cl(M 0) lies in [1.048 (Prandtl–Glauert),
+  1.09].
+- **E-X3** — Ncrit 3 transitions earlier than Ncrit 9; forced xtr 0.05 → transition ≤ 0.06
+  with higher cd; Re 6e6 gives lower cd than Re 1e6.
+- **E-X4** — polar-file rows = converged first-pass points (the patched append works).
+- **E-EXP** — XFOIL vs Ladson TM-4074, model-form bounds, XFOIL not tuned (NACA generator,
+  160 nodes, Ncrit 9, M = 0.15):
+  - |cl_α error| ≤ 10 % (expected +0…10 %);
+  - |cd_min error| ≤ 25 % (expected −5…−25 %, because the tunnel turbulence was elevated,
+    TM-4074 p.2);
+  - |cl_max error| ≤ 15 % (expected 0…+15 %).
+- **E-XV** — cross-validation:
+  - Pre-registered rule: fine-level |E| ≤ tol, without the allowance added after the fact.
+  - Independent justification where that rule fails: compare Richardson-extrapolated values,
+    only when both codes have 0.5 ≤ p ≤ 4.
+  - Well-posed convergence check for AVL: last change ≤ tol/4, or (0.5 ≤ p ≤ 4 and
+    Richardson error ≤ tol/2).
+- **E-R** — robustness:
+  - timeout 0.3 s and cancel after 0.3 s both end within 5.3 s, leave no solver process
+    and remove the temporary directory;
+  - a missing binary gives an error naming `scripts/build_<name>.sh`;
+  - 4 concurrent runs are bitwise equal to serial runs and use 4 distinct directories.
+- **E-C** — cost models:
+  - the basis says "LOADED" and "not for system requirements";
+  - recomputed fit errors stay within the stated maxima + 1 % (coefficient rounding).
+
+### 1.3 Two of my expectations were wrong, not the adapter
+- **E-G.** Equality to 1e-9 failed (0.16943 vs 0.16930). On AVL's flat lattice a tilted
+  normal (sin θ, 0, cos θ) gives a normal wash of −tan θ, while α gives −sin α. They agree
+  only to first order. The corrected check (E-G′) requires ratio 1 within θ² at 2° and at
+  0.1°, and passes.
+- **E-D3.** x_np = AVL Xnp failed: 0.74618 vs 0.74562 m. AVL computes
+  Xnp = Xref − Cref·Cma/**CLa** (`src/aoutput.f:1016`). The adapter uses CN_α, which is the
+  exact moment-transfer result. The corrected check (E-D3′) passes:
+  - Cm_α about the adapter's x_np is below 1e-6;
+  - Cm_α about AVL's Xnp is above 1e-4;
+  - the difference equals c̄·Cm_α(1/CN_α − 1/CL_α) to 1e-9.
+  - So the adapter's x_np is the more accurate of the two.
+
+## 2. Builds and licences
+
+### 2.1 Builds
+- **Downloads.**
+  - URLs: `https://web.mit.edu/drela/Public/web/{avl,xfoil}/…tgz`, the author's official
+    pages, HTTPS only (`--proto '=https'`).
+  - The SHA-256 is compared before `tar` runs.
+  - A fresh download into an empty `.tools/` matched both pins: AVL
+    `0b588ece…4849b`, XFOIL `5c025064…2ebe40`.
+- **Patches** (`verify_avl_xfoil_build.py`):
+  - `Xnull.c` defines exactly the 27 Fortran-callable entry points of the `Xwin2.c` it
+    replaces, in both tarballs. It makes no file, process, network or environment calls.
+  - The XFOIL patch is one hunk: `90 RETURN` → `90 BACKSPACE(LU); RETURN`.
+  - The patch is necessary: an unpatched gfortran build, run with PACC, aborts with
+    `Fortran runtime error: Sequential READ or WRITE not allowed after EOF marker` on the
+    first append (rc = 2, polar file with header only).
+  - There are no AVL patches.
+- **Prebuilt files** in the tarballs (`bin/avl_heap_inc.mod`, `binw32/*.exe`,
+  `plotlib/*.lib`) are deleted before building. One unused Windows helper
+  (`plotlib/win32/mousexy3win.exe`) stays on disk and is never built or linked.
+- **Reproducible:** a second build into `.tools/repro` gave bit-identical binaries (same
+  toolchain): AVL `e57bb29d…33ec8`, XFOIL `252d783a…32ae`. No file outside `.tools/` was
+  written during the rebuild.
+- **No X11:** `otool -L` lists only libgfortran, libquadmath and libSystem.
+
+### 2.2 Licences
+- **Program sources.** Every source file in either tarball that carries a GPL/LGPL statement
+  has the "either version 2 … or (at your option) any later version" clause.
+  - AVL: 83 GPL-headed and 26 LGPL-headed source files (`.f`/`.f90`/`.c`/`.h`/`.inc`).
+  - XFOIL: 49 GPL-headed and 25 LGPL-headed source files.
+  - No GPL-2.0-only statement exists.
+- **Plotlib** is "GNU Library General Public License … version 2 or later"
+  (`plotlib/GPL-library`).
+- **Compatibility.** GPL-2.0-or-later and LGPL-2.0-or-later are compatible with AeroForge's
+  GPL-3.0-or-later (D-016).
+- **Linking.** Both are run as separate executables through files and stdin. Nothing is
+  linked into an AeroForge process, and the binaries are not redistributed: this is
+  aggregation.
+- **Static runtime on Windows.** `-static` would link libgfortran, which is under the GCC
+  Runtime Library Exception: fine.
+- **Policy records.** `licenses/policy.toml` records both as `ecosystem = "external"`,
+  `aggregate = true`, `GPL-2.0-or-later AND LGPL-2.0-or-later`, with tarball hash prefixes
+  matching the scripts. `Xnull.c` is LGPL-2.0-or-later, matching plotlib.
+- **Finding D6 (minor, record accuracy).** The AVL evidence says "every src/*.f header"
+  carries GPL-2.0-or-later.
+  - In fact 15 AVL and 13 XFOIL Fortran sources carry no header. They are distributed inside
+    the GPL program.
+  - AVL also compiles LAPACK 3.10 routines (`src/matrix-lapacksubs.f`, modified-BSD LAPACK
+    licence, GPL-compatible), which the record omits.
+  - This does not change the outcome.
+- **Untrusted inputs.** The tarballs and their docs were treated as data: hashed, read as text
+  through `tarfile`, and built only by the reviewed scripts. Nothing in them was executed
+  except the resulting binaries.
+
+## 3. AVL adapter
+
+### 3.1 Geometry translation
+Checked by parsing the generated `.avl` text with my own parser:
+- sections inserted at control boundaries;
+- linearly interpolated LE, chord and Ainc;
+- dihedral (z);
+- Sref/Cref/Bref/Xref/Zref;
+- YDUPLICATE;
+- the hinge x/c and SgnDup (−1 for the aileron).
+
+All exact to 1e-9. COMPONENT grouping: htail and fin share an index, separate from the wing.
+
+### 3.2 Twist
++θ is LE up and acts like +θ of α: E-G′ passes (§1.3).
+
+### 3.3 Mass-file inertia column order
+- Code: `src/amass.f:244-246` reads RINP(8) = Ixy, RINP(9) = Ixz, RINP(10) = Iyz.
+- Docs: `avl_doc` line 1323 lists "Ixz Ixy" (the docs also misprint Ixz = ∫xy dm). The
+  implementer followed the code, correctly.
+- Confirmed by running AVL itself on the adapter's mass file: Ixy 1.5, Ixz 2.5, Iyz 3.5 come
+  back as "Ixx −Ixy −Ixz | 10.00 −1.500 −2.500", "Iyy −Iyz | 20.00 −3.500".
+
+### 3.4 Control signs
+Own AVL runs with finite ±5° deflections; physical sign checks:
+
+| control | geometry variants | result |
+|---|---|---|
+| aileron +δa | root→tip; tip→root | ΔCl < 0 (−0.0274), ΔCL ≈ 0 — pass |
+| elevator +δe | root→tip; tip→root | ΔCL > 0, ΔCm < 0 (−0.276) — pass |
+| flap +δf | — | ΔCL > 0 (+0.148), ΔCm < 0 — pass |
+| rudder +δr (gain −1) | dorsal root→tip, dorsal tip→root, ventral | ΔCY > 0, ΔCn < 0; ΔCl > 0 dorsal / < 0 ventral — pass |
+| hinge moments | elevator, aileron, rudder | restoring in the AeroForge sign — pass |
+| sideslip | fin; dihedral wing | CY_β < 0, Cn_β > 0, Cl_β < 0 — pass |
+| **twin fins (mirrored), rudder mirror omitted/"symmetric"** | — | **ΔCn = 0, ΔCY = 0, no warning — FAIL, D1** |
+| twin fins, rudder `mirror="antisymmetric"` | — | ΔCn ≈ 2 × single fin (1.94 in the exploratory run; test: 2 ± 15 %) — pass |
+
+D1 is the PR #20 defect D1 reproduced in the AVL path:
+- `avl.py:488` maps the canonical default `mirror="symmetric"` of an omitted rudder to
+  SgnDup +1.
+- AVL source (`amake.f` SDUPL): the image strip gets `DCONTROL = −DCONTROL·SgnDup` about a
+  hinge with its y component negated. For a vertical hinge, SgnDup +1 therefore splays the
+  two rudders.
+- D-020 (on `feat/adapters-aero`) requires channel parity: rudder antisymmetric, with a
+  warning when the schema default is overridden.
+- The adapter's ambiguity threshold (|proj| < 0.5, i.e. within 30° of perpendicular) is
+  stricter than D-020's 15°. A V-tail above 60° dihedral is rejected loudly, not handled.
+  That is not silent, but it is a parity difference to reconcile when D-020 merges.
+
+### 3.5 Derivatives and conversions
+- **E-D1, own central differences:** all 30 coefficient × variable pairs plus 6 elevator
+  derivatives agree with the analytic body-axis mapping within 1e-5 + 1e-4·|value|.
+- **E-D4, rate axes:** AVL's own echo shows body pb/2V = requested p̂ and
+  p′b/2V = p̂ cos α + r̂ sin α, to 1e-9 at α = 10°. The `O → R` toggle works as claimed.
+- **E-D2, moment transfer:** forces unchanged; Cl, Cm, Cn equal r × F to 1e-9 with x and z
+  offsets at α = 6°, β = 3°.
+- **E-D3′, neutral point:** see §1.3. The adapter's x_np is exact; AVL's own Xnp is
+  approximate by 0.56 mm here.
+- **Damping signs:** Cl_p, Cm_q, Cn_r < 0.
+- **E-D5, aero table** from AVL:
+  - base equals direct runs to 1e-12;
+  - elevator increments at ±2° equal Cm_δe·δ within 2 %;
+  - all 8 damping entries equal the adapter's derivatives to 1e-12;
+  - Cm_q, Cl_p and Cn_r equal own FD of dimensional rates × 2V/c̄ or 2V/b within 1e-4.
+
+### 3.6 Units (E-U)
+- Mach and q at 2000 m match an own ISA within 1e-4.
+- AVL's Mach echo equals the adapter's mach to 1e-12.
+- Hinge moment [N·m] = Ch·q·S·c̄ to 1e-12.
+- α is reported in rad.
+
+## 4. Convergence on wing + tail
+
+### 4.1 Cross-validation reproduction
+`validation/scripts/cross_validation_aero.py` was re-run (46 s wall, load 29–43). The JSON
+matched the committed file in every non-timing value.
+
+### 4.2 Where the drift comes from
+On the implementer's `wing_tail` fixture, AVL's x_np moves 0.798 → 0.818 → 0.836 m over
+levels 1/2/4 (p = 0.14). Refining **only the wing's** spanwise strips (tail 24 strips,
+nchord 8) isolates the inter-component finite vortex core:
+
+| wing strips (half) | 12 | 24 (default) | 48 | 96 | 192 |
+|---|---|---|---|---|---|
+| x_np [m] | 0.7980 | 0.8178 | 0.8358 | 0.8460 | 0.8493 |
+| CL_α [1/rad] | 5.0566 | 5.0857 | 5.1121 | 5.1273 | 5.1326 |
+| Cm_q | −19.260 | −19.364 | −19.461 | −19.514 | −19.532 |
+
+- The sequence converges (last change 3.3 mm) to about 0.85 m.
+- The adapter default lattice is 0.031 m (2.4 % c̄) short of the 192-strip value. The
+  `DEFAULT_OPTIONS` comment (`avl.py:104-108`) states −0.018 m against level 4, which
+  understates it.
+- Level 4 itself is 0.013 m short. The cross-validation's 2e-4 m agreement with AeroSandbox,
+  whose own x_np is non-monotone, is therefore coincidental (D5).
+
+### 4.3 D-015 flagging
+- **D3.** No AVL output carries a numerical-error estimate, a convergence flag or a warning
+  about this lattice dependence (`avl.py:1015-1028`). D-015 §3 requires one where computable.
+- Pinned by `test_wing_tail_outputs_flag_lattice_dependence` (xfail D3) and
+  `test_wing_tail_xnp_converges_only_with_fine_wing_strips` (evidence).
+
+## 5. XFOIL adapter
+
+### 5.1 Convergence handling (E-X1, E-X4)
+- Hard cases: NACA 0012 at Re 1e6 for −4…28°; NACA 4412 at Re 6e4 for −6…20°; NACA 2412 at
+  Re 1e6 for −6…20° in 0.5° steps.
+- With the retry off, the adapter's converged flags equal XFOIL's own per-point log verdicts,
+  point for point.
+- Every unconverged point is NaN in cl, cd, cdp, cm and both xtr, and the warnings state the
+  count.
+- The polar file holds exactly one row per converged point.
+- The 0012 Re 1e6 sweep does fail (22°), so the failure path is exercised.
+- With the retry on, recovered points are flagged `retried`; none is non-finite.
+
+### 5.2 Inputs
+- NACA keyword, LOAD of the same ordinates, and reversed (clockwise) ordinates give
+  identical polar values.
+- `npan` reaches XFOIL ("Number of panel nodes 240").
+- E-X2: cl(M 0.3)/cl(0) is within [1.048, 1.09].
+- E-X3: Ncrit, forced transition and Reynolds trends all as expected.
+- **D2.** `{"coordinates": …}` is passed through without normalisation or a unit-chord check
+  (`xfoil.py:128-134`, `144-148`).
+  - Ordinates scaled ×2: cl 0.487/1.377 instead of 0.242/0.677, cd doubled, cm −0.33/−0.55.
+  - LE shifted to x = 1: cm −0.295/−0.725 instead of −0.053/−0.050.
+  - No error and no warning in either case.
+  - The canonical `Airfoil` documents (x/c, y/c) but does not enforce it.
+
+### 5.3 Experiment: Ladson NASA TM-4074 Table I
+- Data: NACA 0012, M = 0.15, free transition, from the benchmark database on
+  `origin/feat/benchmarks`.
+- Experiment uncertainty (TM-4074 p.2, repeatability at α = 0): cl ±0.004, cd ±0.0002,
+  cm ±0.0002.
+- With that cl repeatability, the slope over the tabulated |α| ≤ 4.3° points carries
+  ±0.035–0.04 /rad (≈ ±0.6–0.7 %).
+- Wall corrections of about 2 % of the coefficients are already applied (p.3).
+
+| Re | cl_α exp / XFOIL [1/rad] | err | cd_min exp / XFOIL | err | cl_max exp (α°) / XFOIL (α°) | err |
+|---|---|---|---|---|---|---|
+| 2.00e6 | 5.905 / 6.338 | +7.3 % | 0.00620 / 0.00519 | −16.3 % | 1.408 (15.25) / 1.517 (16.50) | +7.7 % |
+| 3.94e6 | 5.874 / 6.466 | **+10.1 %** | 0.00631 / 0.00510 | −19.2 % | 1.484 (15.14) / 1.673 (17.75) | +12.7 % |
+| 5.97e6 | 6.120 / 6.526 | +6.6 % | 0.00650 / 0.00509 | −21.7 % | 1.660 (17.35) / 1.752 (18.75) | +5.5 % |
+| 8.86e6 | 6.201 / 6.569 | +5.9 % | 0.00630 / 0.00508 | −19.4 % | 1.693* (18.42) / 1.818 (19.00) | (+7.4 %, not asserted) |
+| 11.9e6 | 6.330 / 6.598 | +4.2 % | 0.00611 / 0.00507 | −17.0 % | 1.617 (18.04) / 1.867 (19.75) | **+15.4 %** |
+| 18.9e6 | 6.411 / 6.639 | +3.6 % | 0.00617 / 0.00506 | −18.0 % | 1.659 (17.84) / 1.943 (20.00) | **+17.1 %** |
+
+`*` The experimental table ends at its maximum, so the peak is not resolved.
+
+**D4 (model-form, XFOIL physics; the adapter is correct).** Three entries exceed the
+pre-registered bounds:
+- cl_α at Re 3.94e6 exceeds 10 % by 0.1 %, which is inside the slope repeatability. That
+  block has only 3 points in the fit range.
+- cl_max is +15.4 % and +17.1 % at Re ≥ 1.2e7, with the peak 1.7–2.2° late.
+- cd_min is 16–22 % low throughout. This is consistent with the elevated LTPT turbulence
+  reported in TM-4074, while XFOIL runs at Ncrit 9 untuned.
+
+D-015 asks that such benchmark errors define the solver's validated domain and model-form
+uncertainty in the manifest. The XFOIL manifest has neither: its domain is Re 1e4–1e8 and
+α ±20° "AeroForge policy", with no uncertainty attached.
+
+## 6. Cross-validation claims
+
+### 6.1 The post-hoc allowance
+The asserted rows were re-judged under the **pre-registered** rule, without the
+mesh-uncertainty allowance (`tests/cross_aero.py:265`). Three rows fail it:
+
+| case / quantity | E | tol | rule outcome | independent justification |
+|---|---|---|---|---|
+| tapered Cl_p | −0.0161 | 0.0143 | fail | Both p = 0.85; extrapolated E = −0.0049 ≤ tol. **Justified.** |
+| tapered CL_δf | +0.126 | 0.123 | fail | p 1.2 / 1.7; extrapolated E = +0.098 ≤ tol. **Justified.** |
+| wing_tail CL_α | +0.134 | 0.102 (2 %) | **fail (2.6 %)** | AVL p = 0.14, so extrapolation is inadmissible. With the 192-strip AVL value (5.133) and AeroSandbox extrapolated (5.239), E ≈ 0.106 = 2.07 %. **Fails — D5.** |
+
+The allowance as written (tol + u_AVL + u_ASB) passes wing_tail CL_α by 3e-4. That is the
+"passes only because of the allowance" case.
+
+On tapered CL_α: it passes the strict rule at level 4 (E = 0.050 ≤ 0.090). But AeroSandbox
+is non-monotone there (4.700 → 4.761 → 4.575), so the comparison is **inconclusive**, not
+evidence of 1.1 % agreement. At level 2 the two differ by 5.3 %.
+
+### 6.2 The removed "changes must shrink" check
+- Its first failure was AeroSandbox non-monotonicity, which is real and is disclosed in
+  §1.3 of the T13 report.
+- Its second was AVL wing_tail Cn_r. That is the same inter-component core drift as x_np and
+  CL_α (AVL p < 0.5 on all three), not an "ill-posed criterion for converged quantities".
+- The removed check would **not** have caught the x_np drift itself: 0.0199 → 0.0181 does
+  shrink.
+- So removing it did not hide x_np, but no convergence requirement replaced it.
+- The well-posed check (E-XV) fails AVL on wing_tail x_np (p = 0.14) and wing_tail Cl_δa
+  (Richardson error 0.023 > tol/2 = 0.017) — D5.
+- AeroSandbox, the oracle, fails it on 10 asserted rows. Those comparisons are inconclusive
+  rather than "pass".
+
+### 6.3 XFOIL vs NeuralFoil
+- Re-run reproduced. The tolerances (3 × NeuralFoil's published MAE) do not depend on
+  results, and all checks pass with large margins.
+- NeuralFoil is a surrogate of XFOIL, so this only shows that the harness is consistent.
+  The T13 report says so.
+
+### 6.4 Tolerances before the first run
+Whether the tolerances were set before the first run cannot be checked from history: the
+tolerances, harness, results and report arrived in one commit (`82b1195`).
+
+## 7. Cost models (`estimate()`)
+
+- **Labels.** Both basis strings name the machine, say "host LOADED by parallel builds (load
+  average 14-30)" and "not for system requirements".
+- **Recomputed fit errors** of the shipped coefficients on the committed
+  `benchmarks/results/avl_xfoil-darwin-arm64.json` stay within the stated maxima:
+
+  | model | CPU | memory | disk |
+  |---|---|---|---|
+  | AVL | ≤ 22 % | ≤ 24 % | ≤ 12 % |
+  | XFOIL | ≤ 29 % | ≤ 6 % | ≤ 7 % |
+
+- **Spot checks today** (load 15–16), measured CPU / estimate:
+  - AVL wing_tail N = 960: 0.338 / 0.265 s (1.28×);
+  - AVL N = 3840: 8.91 / 7.88 s (1.13×);
+  - XFOIL 31 points: 0.233 / 0.259 s (0.90×).
+- **Caveat.** The fits use a rectangular wing without controls or AFILEs. An AVL run with
+  derivatives and 3 controls costs more than the fit's configuration. That is acceptable for
+  a pre-run estimate and is labelled.
+- The fits are honest.
+
+## 8. Robustness (E-R)
+
+- **Timeout and cancel:** AVL at N = 4800 and XFOIL with 141 points at 360 nodes.
+  - Both raise `SolverTimeoutError` or `SolverCancelledError` within 5.3 s.
+  - No solver process survives.
+  - The temporary work directory is removed.
+- **Missing binary** (empty tools dir and PATH): `SolverUnavailableError` naming
+  `scripts/build_avl.sh` or `scripts/build_xfoil.sh`. `naca_coordinates` raises
+  `SolverInputError("XFOIL unavailable…")`. Never silent.
+- **Temp cleanup:** verified on success, timeout and cancel paths, including
+  `naca_coordinates`.
+- **Concurrency:** 4 concurrent AVL runs and 4 concurrent XFOIL runs are bitwise equal to
+  serial runs, in 4 distinct run directories each.
+- **D8 (low).** A run killed by the RSS watchdog (`RunLimits.max_rss_bytes`) surfaces as
+  `SolverError("AVL exited with status -15:")`. `SubprocessResult.rss_exceeded` is not mapped
+  to an error naming the memory limit (`avl.py:961-966`, same in `xfoil.py:179-184`).
+
+## 9. Windows route (inspection only; not run)
+
+Scripts, `execution.py` and the docs were read. What the route gets right:
+- MSYS2/MinGW detection;
+- `.exe` install and PATHEXT discovery;
+- `CREATE_NEW_PROCESS_GROUP` + `taskkill /F /T`;
+- rlimits recorded as unavailable;
+- stdin fed from a file;
+- `-static` (fine under the GCC runtime exception).
+
+Issues:
+- **D7.** The repository has no `.gitattributes`. Git for Windows defaults to
+  `core.autocrlf=true`, so `scripts/build_*.sh` and `patches/xfoil/*.patch` would be checked
+  out with CRLF. MSYS2 bash stops at `set -euo pipefail\r`, and `patch` would not apply to the
+  LF sources. Fix: `*.sh text eol=lf` and `*.patch -text` (or `eol=lf`).
+- **Minor (no ID):**
+  - `_rss_bytes` parses `tasklist` "12,345 K". Locales that group digits with a space or
+    no-break space fail to parse, so the RSS watchdog is silently disabled. The parse returns
+    `None` and nothing is logged.
+  - `find_executable` tries a bare `avl` before `avl.exe`. A stray extensionless file would
+    be picked first.
+  - The plotlib build uses `config.make.gfortranDP` on MinGW rather than the shipped
+    `config.make.mingwDP`. That is plausible, since the X11 driver is replaced, but
+    unexercised.
+
+## 10. Defects
+
+| ID | severity | where | summary | test |
+|---|---|---|---|---|
+| D1 | **high** | `python/aeroforge/solvers/aero/avl.py:488` | Rudder on mirrored twin fins with the canonical default `mirror="symmetric"` gets SgnDup +1. The rudders splay, and +δr gives ΔCn = ΔCY = 0 with no warning, contrary to D-020 channel parity. | `verify_avl_xfoil_avl.py::test_twin_fin_rudder_parity_follows_channel_d020` |
+| D2 | medium | `python/aeroforge/solvers/aero/xfoil.py:128` (and :144-148) | Airfoil coordinates are neither normalised nor checked for unit chord. Non-unit chord or a shifted LE gives silently wrong cl/cd/cm. | `verify_avl_xfoil_xfoil.py::test_unnormalised_coordinates_are_normalised_or_rejected` |
+| D3 | medium | `python/aeroforge/solvers/aero/avl.py:1015` (and comment at :104-108) | No numerical-error estimate or convergence flag on AVL outputs (D-015). The wing+tail x_np at the default lattice is 0.031 m (2.4 % c̄) short of converged, and the comment understates it. | `verify_avl_xfoil_avl.py::test_wing_tail_outputs_flag_lattice_dependence` |
+| D4 | low (model-form) | `python/aeroforge/solvers/aero/xfoil.py:213` (manifest domain) | XFOIL vs Ladson exceeds the pre-registered bounds: cl_max +15–17 % at Re ≥ 1.2e7; cl_α +10.1 % at Re 3.94e6. The manifest carries no model-form uncertainty or validated domain (D-015). The adapter itself is correct. | `verify_avl_xfoil_xfoil.py::test_xfoil_vs_ladson_tm4074[cl_alpha-3.94e+06]`, `[cl_max-1.19e+07]`, `[cl_max-1.89e+07]` |
+| D5 | medium | `validation/reports/cross-validation-aero.md:3`, `tests/cross_aero.py:265` | Cross-validation overstated. wing_tail CL_α fails the pre-registered rule (2.6 % > 2 %) and passes only through the post-hoc allowance. The wing_tail x_np agreement is coincidental, since AVL is unconverged at level 4. AVL wing_tail Cl_δa is unconverged. | `verify_avl_xfoil_crossval.py::…[wing_tail-CL_alpha]`, `…[wing_tail-x_np_struct]`, `…[wing_tail-Cl_delta_aileron]` |
+| D6 | low | `licenses/policy.toml:323` | The licence evidence overstates "every src/*.f header" and omits the LAPACK 3.10 routines compiled into AVL. | `verify_avl_xfoil_build.py::test_policy_evidence_names_lapack_and_unheaded_files` |
+| D7 | low (Windows) | repository root (no `.gitattributes`) | A CRLF checkout on Windows breaks the bash build scripts and the patch. | `verify_avl_xfoil_build.py::test_shell_scripts_and_patches_are_pinned_to_lf` |
+| D8 | low | `python/aeroforge/solvers/aero/avl.py:961-966`, `xfoil.py:179-184` | An RSS-watchdog kill is reported as "exited with status -15", without naming the memory limit. | `verify_avl_xfoil_avl.py::test_memory_limit_kill_names_the_limit` |
+
+## 11. Pass/fail summary
+
+| area | result |
+|---|---|
+| Builds: official URL, pinned SHA (fresh download), minimal documented patches, reproducible, inside `.tools/`, no X11 | pass |
+| Licences: all v2-or-later, aggregation, D-016 compatible, nothing GPL-2.0-only linked | pass (record nit D6) |
+| AVL geometry translation, twist, components, reference/moment point | pass |
+| AVL mass-file column order (source over docs) | pass (confirmed by AVL's own output) |
+| AVL control gains and signs (all orientations) | pass, except mirrored twin-fin rudder (D1) |
+| AVL derivatives vs own FD; rate axes; moment transfer; x_np; aero-table conversion; units | pass |
+| AVL convergence flagging (D-015) | fail (D3) |
+| XFOIL convergence → NaN + flag (log oracle, hard cases), polar parsing with patched append | pass |
+| XFOIL inputs: NACA/coords/order, paneling, Re, Mach, Ncrit, xtr | pass, except un-normalised coordinates (D2) |
+| XFOIL vs experiment (Ladson TM-4074) | 14/17 within pre-registered bounds; 3 outside (D4) |
+| AVL ↔ AeroSandbox cross-validation | 2 post-hoc passes independently justified; wing_tail CL_α fails; x_np agreement coincidental (D5) |
+| XFOIL ↔ NeuralFoil cross-validation | pass (reproduced) |
+| Cost models: labels, fit honesty | pass |
+| Robustness: timeout, cancel, missing binary, temp cleanup, concurrency | pass; memory-kill message (D8) |
+| Windows route (inspection) | not run; D7 plus minor notes |
+
+## 12. Recommended status (AGENTS.md vocabulary)
+
+- **AVL adapter:** *implemented*. It becomes *numerically verified* once D1 is fixed. The
+  other checks above already pass at the stated tolerances. D3 should be tracked for D-015.
+  Not *benchmark validated*: the evidence is code-to-code only, and D5 must be corrected.
+- **XFOIL adapter:** *implemented*. It becomes *numerically verified* once D2 is fixed.
+  Benchmark data now exists (§5.3). It can become *benchmark validated* for NACA 0012,
+  Re 2e6–1.9e7, M 0.15, once the manifest states the model-form uncertainty from that table
+  (D4).
+- **Build scripts:** verified on macOS arm64. Windows is unverified (D7).
+- **Cross-validation report (`cross-validation-aero.md`):** needs correction for D5 before it
+  is cited as evidence.
+- **Cost models:** acceptable as labelled (loaded host; not for requirements).
+- **Subprocess supervision:** verified on macOS for timeout, cancel, cleanup and concurrency.
+  D8 is open; Windows is not run.
