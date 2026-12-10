@@ -566,3 +566,183 @@ Criteria (fixed now):
 **D. Edited tests** are judged by reading them. A test is weakened if a case that the old test rejected can now pass
 without the new semantics justifying it, or if a tolerance was loosened. **E. Module doc** statements
 about R1, R2 and the α default are compared with the code and with measured values.
+
+### 13.2 Results A: `as_noise_covariance` (`tests/verify_estimation_recheck2_noise_cov.py`)
+
+| Item | Expectation (§13.1) | Measured | Result |
+|---|---|---|---|
+| A1/A2 all matrices | 0 verdict mismatches, 0 false acceptances under D ∈ [1e-30, 1e30] | 300 matrices × 6 random D: **29 mismatches, all of them false acceptances of indefinite matrices**. All 29 have a negative diagonal entry whose component was scaled ≥ 1e9 below another (for example diag(D M D) = (−1.29e-25, 1.31e3)) | **FAIL → T2** |
+| A1/A2 positive diagonal | as above | every matrix with all Mᵢᵢ > 0 gives the same verdict at all D (> 1000 scaled cases, including uniform 1e-30 and 1e30) | pass |
+| A3 near-singular PSD | 0 false rejections | spectra down to 1e-12 (100 × 5 D), exactly rank-deficient `B Bᵀ`, 300 full-rank Φ P Φᵀ with components 1e-15…1e15: 0 rejections | pass |
+| A4 NaN/±inf | rejected | rejected at every position (12 cases) | pass |
+| A4 zero, subnormal | accepted, finite, idempotent | zero, diag(5e-324, 1), diag(1e-310, 1e300), and the rank-1 1e-320 matrix: accepted, finite, idempotent | pass |
+| A4 overflow | indefinite `[[1e300, 1e300], [1e300, 5e-324]]` rejected | **accepted** (C₀₁ overflows to inf, eigvalsh gives NaN, and `NaN < x` is False); `np.full((2,2), 1.7e308)` is **accepted and returned as all-inf** | **FAIL → T4** |
+| A5a post-condition | every accepted matrix is PSD to 1e-8 (exact oracle) on its positive-variance components | holds for all ≥ 150 accepted matrices of the family, with and without a zeroed component | pass |
+| A5b column-only | `[[1, 5], [0, 0]]` rejected | **accepted**, returned `[[1, 2.5], [2.5, 0]]` (λ_min = −2.05). The KF with P₀ = 10·I then returns P₂₂ = **−0.602** with no error. The old rule rejected the input. Its transpose (row form) is rejected | **FAIL → T1** |
+| A5c super-unit correlation | ρ ∈ {1+1e-6, 1.5, 1e3, 1e12} rejected at D up to 1e±30 | rejected | pass |
+| A6 tolerance band harmless | accepted R ⇒ no negative posterior variance | `R = [[1e12, 1e3], [1e3, 0]]` (det < 0, exact) is accepted and the KF gives P₂₂ = **−1.0e-6**. `[[1e12, 1e3], [1e3, −1e-7]]` gives P₂₂ = −1.1e-6. Both are rejected after rescaling component 2 by 1e7 | **FAIL → T2** |
+| A7 van_loan with undriven states | 0 false rejections | 110 cases (11 scales × 5 Δt × 2 models): 0 rejections | pass |
+| A7 cancelling products | 0 false rejections | Φ P Φᵀ with rank-1 P and a component of exact variance 0: **812/1000 rejected** ("not symmetric", or "negative variance" from round-off). With exact variance ~δ² of the others: δ = 1e-12: 989, 1e-10: 955, 1e-8: 929, 1e-6: **519/1000** rejected. The pre-b2b8e59 rule rejected 0/1000 in every case | **FAIL → T3** |
+
+Why: the new rule assumes that every entry is accurate relative to its *own* scale (dᵢdⱼ). In a product with
+cancellation, the errors are relative to the factors' scale. The correlation form of a component whose variance
+is ~0 is then dominated by round-off, which here exceeds 1e-9. The docstring's rationale ("products
+perturb by kε relative … 1e-9 leaves ≥ 3 orders of margin") holds only without cancellation. T2 and
+T3 pull in opposite directions. A rule that tolerates round-off relative to `max|M|` reintroduces R1
+(T2), and one that is strictly scale-free rejects valid cancelling products (T3). Each tolerance can
+be satisfied only for a stated class of inputs. My suggestion is to choose explicitly and document the class:
+(a) keep the scale-free correlation test, reject negative or zero variances that have non-zero covariances
+in their row **or column** (fixes T1 and T2), and document T3 as a known limitation that fails loudly (the caller
+symmetrises or cleans a cancelling product); or (b) accept an optional caller-supplied absolute tolerance. T1 is
+independent of this choice and is a two-line fix: check `a[:, idx]` as well as `a[idx, :]`.
+
+### 13.3 Results B: UKF weights and sigma points (`tests/verify_estimation_recheck2_ukf.py`)
+
+| Item | Expectation | Measured | Result |
+|---|---|---|---|
+| B1 weights vs exact rationals | Wᵢ rel ≤ 4ε; W₀ abs ≤ 4ε(1+\|W₀\|); \|ΣW−1\| ≤ (2n+2)ε(1+\|W₀\|) | all 120 (n, α, β, κ) combinations within the bounds (n up to 40, α down to 1e-4) | pass |
+| B2 covariance of the points | `≤ 50nε(1 + ‖x̄‖/(α√(n+κ)σ_min))` | 150/150 cases within the bound | pass |
+| B2 mean of the points; affine maps | `50nε(‖x̄‖+σ)` (x̄); `‖A‖·that + 4ε\|b\|` (A x̄ + b); covariance "same bound × ‖A‖" | **pre-registered bounds failed** in 6 (x̄ mean), 40 (A x̄ + b mean) and 11 (A P Aᵀ) of 150 cases, all at α ≤ 1e-3 or with \|b\| ≫ spread | expectation mis-specified (see below), **not a defect** |
+| B3 third moment, x̄ = 0 | exactly 0 | χᵢ = −χᵢ₊ₙ bit-exactly, equal weights; the exact rational third moment is 0 for n ∈ {1, 2, 4}, α ∈ {1e-3, 0.5, 1} | pass |
+| B3 third moment, x̄ ≠ 0 | ≤ 50nε(‖x̄‖+σ)σ² | within the bound for all 9 cases | pass |
+| B3 fourth moment | Σ W (χ−x̄)ⱼ⁴ = α²(n+κ)σⱼ⁴ rel ≤ 1e-12; = 3σ⁴ for κ = 3−n, α = 1 | holds (16 cases) | pass |
+
+The B2 mean bounds omitted a term that the module doc already states: "residual round-off is O(ε‖x‖/α²)"
+(docs/modules/estimation.md §1.4). Each 𝒴ᵢ − 𝒴₀ carries ε·max|𝒴|, weighted by 1/(2(n+λ)), and the 2n terms of
+size σ/(2√(n+λ)) are summed with nε error. Measured: max |error| / (nε(max|𝒴|/(n+λ) + σ/√(n+λ))) = **0.28**
+(x̄) and **1.15** (A x̄ + b) over all 150 cases. For A P Aᵀ, the offset b plays the role of x̄: the worst case was 2.0e-12
+against the pre-registered 8.5e-14 at n = 1, α = 1e-4, κ = 2. The test now asserts those terms with
+constant 10 (mean) and with \|𝒴\| in place of ‖x̄‖ (covariance), **set after the run** and labelled in the test.
+The covariance bounds of B2 for the points themselves were met unchanged. Conclusion: R2 is fixed. The weights equal
+the exact rational values to ≤ 4ε, and the points and weights use the same n + λ (B3 fourth moment).
+
+### 13.4 Results C: the α = 1 default (`validation/scripts/ukf_alpha_study2.py`, `tests/verify_estimation_recheck2_ukf_alpha.py`)
+
+Raw output: `validation/scripts/ukf_alpha_study2_results.json` (seed 4242). Values are the **normalised** ANEES
+(ANEES/n, target 1), mean [95 % CI]. Multiply by 4 to compare with §11.4. "paired" is α = 1 minus α = 1e-3 on common draws.
+
+**C1 cross-check.** Package UKF vs my textbook UKF, replica strong case, all 2000 runs × 30 epochs: max relative
+deviation 2.75e-13 (x) and 1.50e-13 (P), against ≤ 1e-8. **pass.**
+
+**C2 reproduction of §11.4** (replica design, N = 2000, ×4):
+
+| quantity | mine | §11.4 | \|diff\| | limit 1.96√(SE²+SE²) | result |
+|---|---|---|---|---|---|
+| strong α=1e-3 k=1 | 81.5 [49.1, 113.9] | 101 [61, 142] | 19.5 | 51.9 | pass |
+| strong α=1 k=1 | 5.73 [5.43, 6.03] | 5.90 [5.61, 6.19] | 0.17 | 0.42 | pass |
+| strong α=1e-3 time-mean | 14.55 [10.33, 18.77] | 17.2 [11.9, 22.5] | 2.65 | 6.77 | pass |
+| strong α=1 time-mean | 4.32 [4.20, 4.44] | 4.31 [4.23, 4.40] | 0.01 | 0.15 | pass |
+| mild α=1e-3 k=1 | 4.25 [4.10, 4.39] | 4.44 [4.28, 4.60] | 0.19 | 0.22 | pass |
+| mild α=1 k=1 | 3.90 [3.76, 4.03] | 4.06 [3.92, 4.20] | 0.16 | 0.19 | pass |
+
+**n = 4, both designs** (N = 2000; normalised):
+
+| case / design | α = 1e-3 k=1 | α = 1 k=1 | paired k=1 | paired time-mean | RMSE k=1 (1e-3 / 1) m | paired ΔMSE k=5 m² |
+|---|---|---|---|---|---|---|
+| strong / replica | 20.38 [12.28, 28.48] | 1.433 [1.358, 1.507] | −18.95 [−27.04, −10.85] | −2.56 [−3.59, −1.53] | 15.30 / 18.60 | −4.68 [−5.58, −3.78] |
+| strong / **Bayesian** | 10.99 [9.23, 12.74] | 11.36 [9.45, 13.28] | **+0.375 [0.018, 0.731]** | +0.048 [−0.030, 0.126] | 15.41 / 16.75 | +0.07 [−0.43, 0.57] |
+| mild / replica | 1.061 [1.025, 1.098] | 0.974 [0.941, 1.007] | −0.087 [−0.094, −0.081] | −0.008 | 2.56 / 2.58 | +0.005 |
+| mild / Bayesian | 1.066 [1.030, 1.102] | 0.980 [0.947, 1.013] | −0.086 [−0.092, −0.080] | −0.008 | 2.58 / 2.58 | +0.004 |
+| linear / both | 0.999 | 0.999 | 0.000 | 0.000 | 1.40 / 1.40 | 0 |
+
+Linear: max deviation from my KF is 6.5e-9 / 5.2e-10 (x / P, α = 1e-3) and 4.9e-13 / 3.9e-13 (α = 1), against ≤ 1e-6. No
+`CovarianceError` in any run of any configuration.
+
+**Added after the first run** (harness validation and robustness; not pre-registered):
+* Exact-moment LMMSE oracle, k = 1 (N = 2000): strong replica 0.949 [0.899, 1.000], strong Bayesian 0.939
+  [0.885, 0.993], mild 0.979 / 0.986. NEES is heavy-tailed, so the normal-approximation CI under-covers at N = 2000.
+  With the Bayesian design's deterministic LMMSE gain and 2e5 fresh draws, the mean is **1.0003 ± 0.0087** (max NEES 396).
+  This confirms the harness. In the Bayesian design, E[NEES] = n is exact for the LMMSE, because its error covariance is P_LMMSE.
+* Strong case re-run with N = 20 000. Replica: α = 1e-3 25.05 [21.42, 28.68], α = 1 1.433 [1.410, 1.455],
+  paired −23.6 [−27.2, −20.0]. **Bayesian: α = 1e-3 12.63 [11.89, 13.36], α = 1 13.26 [12.46, 14.06], paired
+  +0.631 [0.506, 0.756] at k = 1 and +0.120 [0.078, 0.161] for the time-mean.** RMSE k = 1: 16.47 vs 18.01 m.
+* Deterministic-gain check (Bayesian design: K and P of the first update do not depend on z; 2e5 draws; independent of the
+  study harness): strong 13.51 ± 0.30 (α = 1e-3) vs 14.18 ± 0.32 (α = 1). Position error SD per axis is
+  (9.2, 14.3) m and (9.6, 15.9) m, while the filters claim (8.8, 2.0) m and (12.8, 2.2) m: both
+  are overconfident across range by ~7×. Mild: 1.083 vs 0.990.
+
+So the §11.4 headline (first-update ANEES 5.90 vs 101) is reproduced, but **it depends on the design**. With a fixed truth
+and a random prior mean, α = 1 is ~17× more consistent. With a fixed prior mean and the truth drawn from the prior, the
+two are indistinguishable at N = 2000 and α = 1 is ~5 % *less* consistent at N = 20 000. The oracle is ≈ 1 in both
+designs, so neither design is invalid for the oracle. The UKF's relative performance, however, is not a robust property. On the mild
+case, α = 1 is better in both designs (≈ 0.98 vs 1.06).
+
+**Large n** (Bayesian design, N = 500, K stacked targets; normalised):
+
+| n | case | α = 1e-3 k=1 | α = 1 k=1 | paired k=1 | time-mean (1e-3 / 1) | RMSE k=1 (1e-3 / 1) m | RMSE k=5 m |
+|---|---|---|---|---|---|---|---|
+| 12 | strong | 24.89 [21.81, 27.98] | 16.66 [14.35, 18.98] | −8.23 [−10.06, −6.40] | 4.14 / 3.26 | 15.70 / **22.08** | 3.19 / 3.36 |
+| 12 | mild | 1.136 | 0.911 [0.873, 0.948] | −0.225 | 1.021 / 1.001 | 2.56 / 2.61 | 1.69 / 1.71 |
+| 40 | strong | 30.97 [28.27, 33.68] | 0.952 [0.927, 0.977] | −30.0 [−32.7, −27.3] | 5.41 / 0.945 | 16.05 / **44.61** | 3.48 / 2.14 |
+| 40 | mild | 1.208 | 0.905 [0.884, 0.927] | −0.303 | 1.022 / 0.998 | 2.57 / **2.90** | 1.77 / 1.79 |
+
+At large n, α = 1 is more consistent in ANEES, but its sigma points sit at ±√n σ (316 m at n = 40, past the sensor 200 m away). Its first-update RMSE is
+then 2.8× worse (44.6 vs 16.1 m, paired ΔMSE +1732 m² [1546, 1919]), and it is under-confident (0.79 at k = 5). A circular bearing mean
+changes nothing material (0.929 vs 0.952). No numerical failures.
+
+**Criteria.** C1 pass; C2 pass (6/6); C3(a) **fails in the Bayesian design** (passes in replica); C3(b) pass
+(both designs); C3(c) pass; C3(d) pass; C4 pass (ANEES at n = 12 and 40, no failures; the RMSE cost is reported above, as pre-registered "reported,
+not judged"). **Verdict by the pre-registered rule: "not supported".** The documented evidence for α = 1 (strong-case
+consistency) does not survive a change of Monte Carlo design. What does hold: α = 1 is better on the mild case in both designs,
+identical on the linear case, has no negative weight and a lower round-off floor, and has a better ANEES at large n (at a large
+first-update RMSE cost). Neither α makes the strong case consistent. Whether to keep α = 1 on those grounds is the owner's
+call. The rationale in `ukf.py` and in the module doc must be corrected either way (T5).
+
+### 13.5 Results D: tests edited by b2b8e59
+
+| Test | Change | Judgement |
+|---|---|---|
+| `test_estimation_robustness.py::test_as_noise_covariance_tolerance_edges` | Asymmetry edge now relative to dᵢdⱼ; PSD edge via correlation 1 ± k·rtol; every case repeated in 3 unit systems; a pure negative variance flips from "accepted at 0.1× tol" to "rejected" | **Not weakened.** It encodes the scale-free semantics correctly, the tolerances are unchanged (0.1×/10× rtol), and the invariance loop is a strengthening. The accept→reject flip is justified: a negative variance with no other entry has no scale-free tolerance. **Gap:** it exercises no zero-variance component with off-diagonal entries, no negative diagonal inside its row tolerance, and no column-only entries. Those are exactly where T1 and T2 live. The unit systems span only 1e-6…1e6 |
+| `verify_estimation_equations.py::test_ukf_weights_closed_form` | reference `n+λ` formed as `a·a·(n+k)` | **Correct, and necessary.** The old reference differs from the corrected code by 8.3e-12 relative at α = 1e-3 (> its 1e-14 tolerance); the reference was the inexact one. The tolerance is unchanged. The reference now repeats the code's own operation order, so it is a weak oracle, but B1 confirms the same weights against exact rationals to ≤ 4ε |
+| `verify_estimation_recheck_noise_cov.py` (3 R1 xfails) | only the `xfail` decorators were removed | **Correct:** the bodies are unchanged and pass. They cover the specific R1 matrices. The R1 failure class persists through another path (T2, new tests). The `R1` reason constant is now unused (nit) |
+| `verify_estimation_recheck_ukf_alpha.py` (R2 xfail) | `1e-3` param no longer xfail | **Correct:** body and tolerances unchanged; passes. The `R2` constant is now unused (nit) |
+
+### 13.6 Results E: `docs/modules/estimation.md` and module docstrings vs code
+
+* Noise-covariance paragraph: rule (1) matches the code. "(3) a zero-variance component must have zero covariances"
+  is **not what the code does**: only the row is checked (T1). "the checks are scale-free" and the `NOISE_COV_RTOL`
+  comment "acceptance does not depend on the units" are **false** for zero and negative variances (T2). The round-off
+  rationale ("kε relative … three orders of margin") does not hold for cancelling products (T3).
+* α default paragraph and the `ukf.py` docstring: the numbers match §11.4 (5.90 vs 101, 4.06 vs 4.44, 19.7 vs 16.1 m,
+  600× = 7.3e-6 / 1.2e-8, W₀ = −999 999 → 0), but they are presented as evidence of consistency that holds only in one
+  Monte Carlo design (T5). The `ukf.py` docstring calls "[3.92, 4.20]" the band: it is the 95 % CI of the α = 1 value,
+  and the band is [3.850, 4.153] (T6). "Re-check for large n": done here (§13.4). The first-update RMSE cost at n = 40 is
+  2.8× and should be documented.
+* "Residual round-off is O(ε‖x‖/α²)": consistent with B2 (measured constant ≤ 1.15).
+* Equations (λ, χ, W) match the code and the exact-rational check.
+
+### 13.7 Defects of this re-check
+
+| ID | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| T1 | **high** (regression of b2b8e59) | `python/aeroforge/estimation/_linalg.py:91-102` | A zero-variance component's covariances are checked in its row only; the asymmetry check covers only the positive-variance block. `[[1, 5], [0, 0]]` is accepted and returned as `[[1, 2.5], [2.5, 0]]` (λ_min = −2.05). The KF (P₀ = 10·I) silently returns P₂₂ = −0.602. The previous rule rejected the input | `verify_estimation_recheck2_noise_cov.py::test_a5b_zero_variance_column_only_covariance_rejected[2x2,3x3]`, `::test_a5b_kf_never_receives_an_indefinite_r_from_an_asymmetric_input` |
+| T2 | medium (residual R1) | `_linalg.py:82-102` (steps 2 and 4) | The negative-variance tolerance (relative to its own row) and the zero-variance tolerance (`rtol·max\|M\|`) are not scale-free. 29/1800 random scaled indefinite matrices are accepted; `[[1e12, 1e3], [1e3, 0]]` is accepted, and the KF returns P₂₂ = −1.0e-6 | `::test_a1_a2_verdict_invariant_under_mixed_diagonal_scaling_1e30`, `::test_a6_accepted_r_never_gives_negative_posterior_variance[zero-var,neg-var]` |
+| T3 | medium (regression of b2b8e59) | `_linalg.py:41-47, 103-120` | False rejection of legitimate round-off. Φ P Φᵀ with a cancelling component is rejected in 52–99 % of cases (δ = 1e-6…0), against 0 % for the previous rule | `::test_a7_cancelling_product_with_small_variance_component_accepted[0.0,1e-06]` |
+| T4 | low | `_linalg.py:110-120` | No overflow guard. An indefinite matrix whose correlation overflows is accepted (NaN eigenvalue), and \|entries\| ≳ 9e307 yield an accepted all-inf result | `::test_a4_overflowing_correlation_indefinite_rejected`, `::test_a4_huge_valid_matrix_returns_finite_or_is_rejected` |
+| T5 | medium (evidence/docs) | `ukf.py:22-31`, `docs/modules/estimation.md` §1.4 | The α = 1 rationale (strong-case ANEES 5.90 vs 101) depends on the design. In the Bayesian design, α = 1 is less consistent (+0.631 [0.506, 0.756], N = 20 000) | `verify_estimation_recheck2_ukf_alpha.py::test_t5_alpha_one_more_consistent_on_strong_case_in_bayesian_design` |
+| T6 | nit (docs) | `ukf.py:27` | "(band [3.92, 4.20])" is the CI of the α = 1 value; the band is [3.850, 4.153] | — |
+| F6 | finding (test gap) | `tests/test_estimation_robustness.py:82` | The rewritten edge test does not cover zero-variance off-diagonals, column entries or in-row negative variances | — (covered by the T1/T2 tests) |
+
+R2 is confirmed fixed (B1–B3). R1's specific cases are fixed, but the defect class remains through T2.
+
+### 13.8 Recommended status
+
+| Component | Status |
+|---|---|
+| `as_noise_covariance` (input validation used by KF/EKF/UKF/ESKF) | **implemented**, down from numerically verified: T1 is a regression that lets an O(1)-indefinite R/Q through |
+| UKF weights, sigma points, UT | **numerically verified** (B1–B3 against exact rationals; C1 matches an independent UKF to 3e-13) |
+| UKF default α = 1 | the implementation is correct. The **evidence does not support** the documented consistency rationale (T5) |
+| KF, EKF, ESKF, discretisation, sensors, consistency tools | unchanged from §11.6 (**numerically verified**), conditional on T1/T2 for inputs with zero-variance components |
+| anything | not **benchmark validated** |
+
+### 13.9 Merge recommendation for PR #21
+
+**Do not merge as is.** T1 must be fixed first: it is a regression introduced by b2b8e59, it makes the noise check
+accept an indefinite matrix with λ_min = −2, and the fix is local (also check `a[:, idx]`, or test the asymmetry of the
+full matrix scaled by `max(dᵢdⱼ, rtol·max|M|)`). Its strict xfails then turn into passing tests. T2 and T3 should be
+resolved by an explicit, documented choice of tolerance class (§13.2), or accepted as documented limitations with
+their xfails kept. T5 needs the α rationale in `ukf.py` and the module doc corrected; keeping α = 1 on the grounds that do hold is the owner's
+call. T4, T6 and F6 can follow the merge.
+
+**Gate** (`bash scripts/check.sh`, full, on this branch): all checks passed; pytest **639 passed, 13 xfailed**
+(baseline at b2b8e59: 287 passed, 2 xfailed). The 11 new strict xfails are T1 (3), T2 (3), T3 (2), T4 (2) and T5 (1).
