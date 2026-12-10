@@ -222,6 +222,7 @@ adapters.
 * D-024 to D-031: airfoil workspace (T22, `feat/airfoil-workspace`; its design used eight numbers).
 * D-036 to D-040: installation and component manager (T23, `feat/component-manager`; moved from D-030 to D-034).
 * D-035: noise-covariance acceptance rule (estimation fix round, `feat/estimation`).
+* D-041: exact crossover resolution for loop margins at order ≤ 20 (control fix round 3, `feat/control`).
 * Numbers above D-035 are allocated on main by the orchestrator.
 
 Earlier text of this entry:
