@@ -1767,6 +1767,48 @@
         "title": "ImportModel",
         "type": "object"
       },
+      "LaunchCode": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "description": "single-use launch code (not the token)",
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_in_s": {
+            "title": "Expires In S",
+            "type": "number"
+          },
+          "url": {
+            "description": "UI launch URL with the code in its fragment",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "expires_in_s"
+        ],
+        "title": "LaunchCode",
+        "type": "object"
+      },
+      "LaunchExchange": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "LaunchExchange",
+        "type": "object"
+      },
       "LinearisedEstimate": {
         "additionalProperties": true,
         "properties": {
@@ -3573,6 +3615,21 @@
         "title": "TemplateInfo",
         "type": "object"
       },
+      "TokenGrant": {
+        "additionalProperties": true,
+        "properties": {
+          "token": {
+            "description": "the per-start API token, for Authorization: Bearer",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "TokenGrant",
+        "type": "object"
+      },
       "ValidityFlag": {
         "additionalProperties": true,
         "properties": {
@@ -3633,7 +3690,7 @@
     },
     "securitySchemes": {
       "apiToken": {
-        "description": "Per-start API token (docs/api.md, 'Authentication'). Browsers get it from the launch URL fragment; scripts read <state dir>/server/api-token-<port>. The WebSocket takes it as subprotocol 'aeroforge.token.<token>'.",
+        "description": "Per-start API token (docs/api.md, 'Authentication'). Browsers get it by exchanging the one-time launch code from the launch URL fragment at POST /api/auth/exchange; scripts read <state dir>/server/api-token-<port>. The WebSocket takes it as subprotocol 'aeroforge.token.<token>'.",
         "scheme": "bearer",
         "type": "http"
       }
@@ -3921,6 +3978,221 @@
         "summary": "Assistant Chat",
         "tags": [
           "assistant"
+        ]
+      }
+    },
+    "/api/auth/exchange": {
+      "post": {
+        "description": "Swap a launch code for the API token. No token needed; the guard requires an\n``Origin`` that is one of the UI origins. Each code works once, within its lifetime.",
+        "operationId": "exchange_launch_code_api_auth_exchange_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchExchange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenGrant"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Exchange Launch Code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/launch-code": {
+      "post": {
+        "description": "Mint a one-time launch code and its UI URL (``aeroforge ui`` uses this). Needs\nthe token. The code, not the token, is what travels in the URL fragment.",
+        "operationId": "new_launch_code_api_auth_launch_code_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchCode"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "New Launch Code",
+        "tags": [
+          "auth"
         ]
       }
     },

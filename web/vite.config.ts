@@ -39,6 +39,10 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 47611,
     strictPort: true,
+    // The UI calls /api on its own origin, so it needs no CORS. Vite's default CORS policy
+    // admits every localhost/127.0.0.1 origin, which would let a page on another local port
+    // read responses through the proxy; off, preflights reach the API, which grants none.
+    cors: false,
     proxy: {
       // HTTP API and the WebSocket event stream both live under /api.
       '/api': { target: API_ORIGIN, changeOrigin: false, ws: true },
@@ -46,7 +50,7 @@ export default defineConfig({
       '/openapi.json': { target: API_ORIGIN, changeOrigin: false },
     },
   },
-  preview: { host: '127.0.0.1', port: 47611, strictPort: true },
+  preview: { host: '127.0.0.1', port: 47611, strictPort: true, cors: false },
   build: {
     target: 'es2022',
     sourcemap: true,

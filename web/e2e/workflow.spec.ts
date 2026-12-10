@@ -3,7 +3,8 @@
  * analysis graph, edit a parameter with a unit ("… ft"), observe staleness with reasons,
  * re-run, and read results with units and provenance. No request is mocked.
  */
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+// Signed-in `page` and token-carrying `request` (fixtures.ts): the API requires its token.
+import { expect, test, type APIRequestContext, type Page } from './fixtures';
 
 const MODEL = process.env.AEROFORGE_E2E_MODEL;
 const CHORD = '/geometry/wings/main_wing/sections/0/chord';

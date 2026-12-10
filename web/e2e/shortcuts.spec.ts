@@ -8,7 +8,8 @@
  *  S3  At 390 px: no horizontal page overflow; the layout switches to region tabs; the shown
  *      region fills the width; view shortcuts also switch the region.
  */
-import { expect, test, type Page } from '@playwright/test';
+// Signed-in `page` and token-carrying `request` (fixtures.ts): the API requires its token.
+import { expect, test, type Page } from './fixtures';
 
 const MODEL = process.env.AEROFORGE_E2E_MODEL;
 const CHORD = '/geometry/wings/main_wing/sections/0/chord';

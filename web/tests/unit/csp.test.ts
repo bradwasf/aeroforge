@@ -6,11 +6,18 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CSP_PLACEHOLDER, cspDirectives, cspString, wsOriginOf } from '../../csp';
+import { CSP_PLACEHOLDER, cspDirectives, cspString, HEADER_ONLY_DIRECTIVES, wsOriginOf } from '../../csp';
 
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('CSP', () => {
+  it('the header the service sends with the built UI is the build policy plus frame-ancestors', () => {
+    // python/aeroforge/server/app.py `ui_csp(host)`: its string literals, joined, with {host}
+    const py = readFileSync(path.resolve(webDir, '../python/aeroforge/server/app.py'), 'utf8');
+    const fn = py.slice(py.indexOf('def ui_csp('), py.indexOf('class _UiFiles'));
+    const literal = [...fn.slice(fn.indexOf('return (')).matchAll(/f?"([^"]*)"/g)].map((m) => m[1]).join('');
+    expect(literal.replace('{host}', '127.0.0.1:47610')).toBe(`${cspString('build', 'http://127.0.0.1:47610')}; ${HEADER_ONLY_DIRECTIVES}`);
+  });
   it('build policy: self only, no inline code, connections only to the UI origin (http + ws)', () => {
     expect(cspString('build', 'http://127.0.0.1:47611')).toBe(
       "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +

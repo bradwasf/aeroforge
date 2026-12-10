@@ -260,3 +260,153 @@ loosened; every security assertion about state (head unchanged, nothing created)
 - FastAPI versions other than 0.166.0 were not tested; the floor is that version. The guard's
   content-type rule does not depend on FastAPI.
 
+
+## 9. Re-check of fixes (independent verifier, second round)
+
+- Re-checked: `feat/service` at `4af2b20` (worktree `.worktrees/recheck-service`, branch
+  `verify/service-fixes`), 2026-12-10, macOS arm64 (Darwin 27.2). Fresh `uv sync --all-extras
+  --all-groups` in the worktree (no copied `.venv` or `target/`).
+- Verifier: an independent agent, not the implementer and not the first-round verifier. I did
+  not change the implementation. New tests: `tests/verify_service_recheck_*.py`.
+- Threat model: the brief's, plus D-019 as written on `feat/model-graph` (PR #18): approval
+  integrity holds against any actor using AeroForge's APIs, MCP tools or project files; code
+  running under the user's own OS account is out of scope.
+
+### 9.1 Expectations (written before running anything)
+Written from reading `server/security.py`, `server/app.py`, `server/cli.py`, `aeroforge/cli.py`,
+`service/constraint_math.py`, `service/service.py`, `service/tools.py`, `docs/api.md`,
+`SECURITY.md` and §3–§4/§8 of this report. "Expected FAIL" marks a suspected defect. The outcome
+column is filled in §9.2 after the runs.
+
+| # | Expectation | Tolerance / pass rule |
+|---|---|---|
+| R1 | **D2 Host**: only `127.0.0.1:P`, `localhost:P`, `[::1]:P` (any case) and the two UI hosts are served. Refused (421): foreign names, trailing dot (`localhost.:P`, `127.0.0.1.:P`), missing port, wrong port, `0.0.0.0:P`, `127.1:P`, `2130706433:P`, `[::ffff:127.0.0.1]:P`, userinfo (`evil@127.0.0.1:P`), a rebinding host with a valid token. Missing Host (HTTP/1.0) or two Host headers → 400. Absolute-form request target with a foreign authority but a loopback `Host` is still token-gated (401 without token). Expected PASS. | exact status codes; state unchanged (head not approved) |
+| R2 | **D1 Origin**: with a valid token, `null`, foreign, `https://127.0.0.1:47611`, `http://127.0.0.1:47612`, `http://127.0.0.1:<API port>`, a trailing-slash or upper-case variant of a UI origin, and two `Origin` headers → 403 on reads, writes and the WebSocket. Missing `Origin` + token → allowed. Expected PASS. | exact status; no state change |
+| R3 | **D1 side effect**: the API's own origin is not allowed, so Swagger UI "Try it out" on `/docs` (which `docs/api.md` recommends: "use **Authorize** with the token") cannot send POST/PUT: browsers attach `Origin` to same-origin POSTs. Expected FAIL (doc vs behaviour). | 403 for a same-origin POST from `/docs` |
+| R4 | **Non-preflight `OPTIONS`** skips the Origin and token checks (`security.py:288`). Expected harmless: no route accepts OPTIONS, so 405 with no state change; a foreign preflight gets no `Access-Control-Allow-Origin`. Expected PASS. | 405 / 400; head unchanged |
+| R5 | **D3 token**: required on every route and method (enumerated from `app.routes`, plus HEAD), `hmac.compare_digest`, 256-bit `token_urlsafe(32)`, never accepted in query or cookie, not echoed in 401 bodies, never selected/echoed as the WS subprotocol, not in the uvicorn access log, rotated at every start, file 0600 in a 0700 dir and removed on SIGTERM and SIGINT. Expected PASS. | exact; two live starts give different tokens |
+| R6 | **Token handling claims**: `SECURITY.md`/`docs/api.md` call the launch URL "one-time", but the fragment carries the long-lived bearer token itself, valid for the whole server lifetime, and `aeroforge-server` prints it on stdout (so it lands in any redirected log, created with the default umask). Expected FAIL (low; doc accuracy and log exposure). | the same URL token works after first use; stdout contains it |
+| R7 | **`/docs` third-party script**: FastAPI's Swagger UI page loads JavaScript from `cdn.jsdelivr.net` (floating major, no SRI) and the docs tell users to paste the token into it. Expected FAIL (low; supply-chain exposure of the bearer token; contradicts "no outbound connections" for that page). | the served `/docs` HTML references an external script origin |
+| R8 | **Body before auth** (final change): unauthenticated POST with a chunked, slow or huge body gets 401/403 without the server reading the body; a declared `Content-Length` over the limit gets 413 before anything; an authenticated streamed body over the limit gets 413 once the limit is crossed; non-JSON body with token → 415. Expected PASS. | raw ASGI: 0 body bytes received before the 401; live: response before the slow body completes |
+| R9 | **WebSocket**: no token / wrong token / token in query → 401; foreign or `null` Origin with token → closed (403); rebinding Host → 421; valid token as subprotocol or Bearer → accepted with `aeroforge.v1` selected. Expected PASS (TestClient and live). | exact |
+| R10 | **MCP / agent tools**: no tool returns the token, the token file path or the state dir; no tool approves, moves the head or overrides the budget; every project-scoped tool honours the `projects` allow-list (`get_run` included, D5). Expected PASS. | exact |
+| R11 | **Real computation**: every tool's handler calls a service method; results, compliance and estimates change when the model changes (no hard-coded outputs). Expected PASS. | outputs differ after an edit and equal an independent recomputation |
+| R12 | **D6 soundness**: for random expression trees over `+ − × ÷ **` (integer and non-integer exponents), `abs`, `min`, `max`, `sqrt`, the enclosure contains the exact value at every sampled point of the input box (corners, edges, interior). Oracle: exact `Fraction` arithmetic for rational sub-expressions and a `decimal` 110-digit evaluation with directed rounding (correctly rounded `sqrt`/`**` widened by one unit in the last place) for the rest. mpmath is not installed in the locked environment, so `decimal` replaces it. Expected PASS. | zero tolerance: a violation is any oracle enclosure lying wholly outside `[lo, hi]` |
+| R13 | **D6 verdicts at the boundary**: margin interval touching 0 from above → `met`; touching from below (`hi == 0`) → `indeterminate`; strictly below → `violated`; one ulp either side of the bound flips exactly as the exact rational says; division/sqrt/non-integer power at a domain edge → `indeterminate`, never `met`; non-finite constants → never `met` within uncertainty. Expected PASS. | exact |
+| R14 | **D6 report display**: the HTML/Markdown report prints the "enclosure" endpoints with `%.6g` (round-to-nearest), so a printed enclosure can be narrower than the real one (e.g. a value interval whose lower end is 0.30000000000000004 printed as 0.3). Expected FAIL (low, display only; the JSON intervals are rounded outward). | printed lower end > true lower end |
+| R15 | **D4/D5/D7/D8/D9/D10/D11/D13** variants: body limit (above), `get_run` not-found parity (D5), evidence attribution by exact id only (D7), compound unit errors for `min`, `sqrt`, `**` with a dimensioned exponent or fractional result (D8), memory-budget edge strings (`1e309GiB`, `nanGiB`, `GiB`, `0x10GiB`, huge finite) exit 2 or 0 without a traceback (D9), sandbox/nosniff headers on every report file type (D10), depth/length/node limits and constant-only power towers contained (D11), restart on the same port (D13). Expected PASS. | exact |
+| R16 | **Docs vs behaviour**: `SECURITY.md` says the token is required on every endpoint "except `/api/health` and the OpenAPI document"; `/docs` and `/redoc` are public too, and `HEAD` is accepted on public paths although `docs/api.md` says "`GET` only". Expected minor mismatch (nit). | text comparison |
+
+### 9.2 Results against the expectations
+Tests: `tests/verify_service_recheck_http.py`, `tests/verify_service_recheck_intervals.py`,
+`tests/verify_service_recheck_agents.py`. Result: **186 passed, 6 xfailed (strict)**. With the
+first-round verifier suites, the implementer's `test_server_security.py` and
+`test_constraint_math.py` in the same run: 505 passed, 6 xfailed. I re-ran every xfail with
+`--runxfail`, and each one fails for its stated reason (quoted in §9.3). "Live" means a real
+`aeroforge-server` subprocess on a free port in 47690–47699 (127.0.0.1 only), driven with raw
+sockets and the `websockets` client. 47610 was free during this run and I did not use it.
+Full gate `bash scripts/check.sh` on this tree: **All checks passed**: ruff; Rust tests; pytest
+939 passed, 6 xfailed (the six strict xfails below); cargo-deny; licences; notices; pip-audit.
+
+| # | Outcome | Evidence |
+|---|---|---|
+| R1 Host | **PASS** | Loopback forms are served (8, including `LocalHost`, `[::1]` in upper case, padded). 22 foreign and look-alike values get 421 even with the token, including `localhost.:P`, `127.0.0.1.:P`, a missing port, `0.0.0.0`, `127.1`, `2130706433`, `[::ffff:127.0.0.1]`, `[0:…:1]`, userinfo, `:0P`, a trailing `/`, empty, `127.0.0.2`. Missing, duplicate or mixed `Host` → 400. Public paths are Host-checked too. Live: an absolute-form target naming another authority with a loopback `Host` → 401 (token still required); a loopback absolute-form target with a rebinding `Host` → 421; HTTP/1.0 without `Host` → 400; duplicate `Host` → 400. A rebinding approve with and without the token → 421, and the head stays unapproved. |
+| R2 Origin | **PASS** | 13 origins get 403 on a read and on approve, with the token and 0 body bytes read: `null`, `file://`, empty, foreign, `https://` UI, ports 47612 and the API's own, trailing `/`, upper-case scheme or host, a look-alike suffix, no port, `[::1]` UI. Duplicate `Origin` → 403. The UI origins and a missing `Origin` work with the token. Live: untyped, `text/plain` and form cross-site approves → 403; `null`, `https` and same-API-origin → 403; the head stays unapproved, and the UI origin with the token then approves (200). |
+| R3 Swagger POST | **FAIL as expected** → RS4 | `POST /impact` with `Origin: http://127.0.0.1:47610` and the token → 403 `forbidden_origin` |
+| R4 OPTIONS | **PASS** | Every enumerated route (≥ 40 path templates from `app.routes`) gets OPTIONS with no Origin, an evil Origin or `null`: always 405 or 404, never an `Access-Control-Allow-Origin`, head unchanged. A foreign preflight → 400 with no grant; a UI preflight → 200 with the exact origin and no credentials header. |
+| R5 Token | **PASS** | Every route × method (+HEAD for GET routes): no token → 401 with `WWW-Authenticate: Bearer` and 0 body bytes read; wrong token (one character changed) → 401; foreign Host → 421; `null` Origin + token → 403. Public GET paths → 200 (HEAD → 405 from FastAPI, no data). 11 malformed `Authorization` forms → 401. Lower-case `bearer` is accepted (RFC 7235: the scheme is case-insensitive). The token is never echoed. It is refused in the query (`token=`, `access_token=`) and in a cookie, and two `Authorization` headers → 401. It appears in no public or authenticated response (`/openapi.json`, `/docs`, `/redoc`, health, session, settings, assistant, project). `_token_ok` uses `hmac.compare_digest` and no `==`. The token is 43 URL-safe characters (`token_urlsafe(32)`). Live: token file 0600, directory 0700, owned by me. It is removed after SIGTERM and after SIGINT. A restart on the same port at once (D13) gives a different token, and the old token → 401. The uvicorn access log never contains the token. |
+| R6 Token claims | **FAIL as expected** → RS2 | The live log contains the launch URL with the token. Its `#token=` value equals the token file, and it still works after first use (200, 200), so it is not "one-time". |
+| R7 `/docs` script | **FAIL as expected** → RS1 | `/docs` references `https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js`, `…/swagger-ui.css` and `https://fastapi.tiangolo.com/img/favicon.png`. It has no `integrity=` attribute. |
+| R8 Body before auth | **PASS** | Raw ASGI: an unauthenticated chunked body (65 chunks) → 401 with 0 bytes pulled; a foreign Origin → 403 with 0 bytes; a declared 64 MiB → 413 with 0 bytes. With the token and a 4096 B limit, a 50 kB stream → 413 after 5000 B (within one chunk of the limit). Odd `Content-Length` values (`-1`, `abc`, `1e3`, …) → 200/400/422, never 500. 8 non-JSON content types (including none, `application/json5`, `text/json`, `application/ld+json`) → 415, head unchanged. Live: a 1 MB declared body that stalls after 10 bytes → 401 in < 3 s; a trickled chunked body → 401 in < 3 s; a declared 64 MiB → 413; an authenticated 12 MiB chunked stream → 413. |
+| R9 WebSocket | **PASS** | TestClient: the token subprotocol is accepted and `aeroforge.v1` selected. A token-only offer → accepted with no subprotocol selected (the token entry is never echoed). No token, `v1` only, a wrong token, an empty token or a token in the query → 401. `null`, evil, API-origin and `https` origins with the token → close 1008. A rebinding Host → refused. Live: a subprotocol or Bearer header → `subscribed`, and the token is not in the response headers. No token → 401; evil or `null` Origin with the token → 403; `?token=` → 401; a rebinding Host handshake → 421. |
+| R10 Agent tools | **PASS** | All 17 tools were called on a project at tier `execute`. The token (minted in-process and written to the state dir), the state-dir path and `api-token-` appear in no output and in no generated report file. The MCP `list_tools` equals the gateway's list, which contains no human-only name; 10 human-only names → `not_found`. All 13 project-scoped tools refuse a project outside the allow-list (and create no revision there). D5: a foreign run id and a missing run id give the same `not_found` message. `move_head`, `approve` and `by` injections → error, and the head is unchanged. |
+| R11 Real computation | **PASS** | Planform area and span from the tools equal an independent y–z-arc-length trapezoid recomputation from `get_model` (rel. 1e-12); wing loading = mass/area. After an agent draft changes the tip chord to 1.5 m: area 15.4101784545 → 17.0612690032 m², recomputed independently. `C-AREA` value and margin follow it. `C-ACC` (`acc.area ≥ 16.2 m²`, ±0.25 test error bar) → `met`, `within_uncertainty`, interval [16.8112690032131, 17.3112690032131] ⊇ area ± 0.25. `estimate_run` without cost models gives "no estimate available" and `cpu_seconds: null`. Static check: every handler calls the service or the gateway policy wrapper, with no literal returns. No built-in analysis node types ship on this branch (0 node types, 0 templates by default), so this exercises the plumbing on test fixtures, not discipline solvers. |
+| R12 D6 soundness | **PASS** | 1500 random expression trees (depth ≤ 3; `+ − × ÷`, integer, negative, ½ and non-integer powers, `abs`, `sqrt`, `min`, `max`, unary minus, variable exponents): 1367 finite enclosures (133 reported `indeterminate` via `Unbounded`), 21 872 sampled points (corners, edges, random interior, nominal), **0 violations, 0 undecided**. Extreme magnitudes (±1e300, subnormal, exact `Fraction` oracle), 600 examples: 0 violations; enclosures that overflow doubles are correctly turned into `indeterminate`. End to end through `evaluate_constraint`, 600 examples with random bounds and comparators: no `met` with a violating sample and no `violated` with a satisfying sample. **Oracle sensitivity (control):** a `sqrt` rounded to nearest instead of outward and a `pow` without the 4-ulp widening, each at most 1 ulp inward, are both detected (`(sqrt(0.5)) + a.x`, `((0.5) ** (0.5)) + a.x`); the first is a committed test. |
+| R13 D6 boundaries | **PASS** | Margin [0, 1] → `met`; [−1, 0] → `indeterminate`; one ulp beyond the box → `violated`; one ulp inside → `indeterminate`. Double semantics: `a.x ≤ 0.3` with 0.1 ± 0.2 → `indeterminate` (the exact double sum is 0.30000000000000004…); `a.x + b.y ≤ 0.30000000000000004` → `met`, `≤ 0.3` → `violated`. Dependency cases (`x*x ≥ 0`, `x − x ≤ 0`) → `indeterminate`, which is sound. `x**2` → exact. `sqrt(2) ≥ 1.4142135623730951` → `indeterminate` (truth: violated; sound). `≤` → `met`. Poles and domain edges (`1/x` over [0, 2], `sqrt` over [−1e-300, 1e-300], `x**1.5` at 0) → `indeterminate`. `min(x, 1e309)` → `indeterminate`. `u = inf`, `nan` or −0.1 → `error`. Reported float intervals contain the exact enclosure and the nominal ± half-width. |
+| R14 Report display | **FAIL as expected** → RS3 | `_cq` prints `0.1 ± 0.2 1 (enclosure [-0.1, 0.3])`; the true upper end is 0.30000000000000004 and the bound 0.3, so the printed "enclosure" suggests `met` while the status is `indeterminate`. |
+| R15 D4–D13 variants | **PASS** | D8: 12 inconsistent compound expressions → `UnitMismatch`, including `min`/`max` across dimensions, `abs(m² − kg/m²)`, `0·m + kg`, dimensioned exponent or base with a variable exponent, `m²^(1/3)`, `m²^0.25`, `sqrt(sqrt(m²))`, `sqrt(m)` and `m^(2^0.5)`; 6 consistent ones → the right dimension. D11: limits hold (depth, 2000 chars, 400 nodes, arity 64). `9**9**9`, `10**400`, `x**1e308`, `(x**64)**64**64`, `/0`, `sqrt(-1)` → `error` or `indeterminate`, never 500. The worst-case valid expression (30 × `(x/3)**64` in `max`) took 0.004 s (tolerance < 5 s). D9: 10 edge strings in a subprocess (`1e309GiB`, `nanGiB`, `GiB`, `0x10GiB`, `-0GiB`, `1_000MiB`, `1e30TiB`, `" 8 GiB "`, `8gib`, `8 GB`) exit 0 or 2, never with a traceback (`-0GiB` is below the 64 MiB minimum: exit 2, clean message). D10: every file of a generated report served with the full `REPORT_HEADERS`. D5, D13: see R10 and R5. D4, D7: first-round tests and implementer tests re-run, pass. |
+| R16 Docs | **partly FAIL** → RS5 | `SECURITY.md` omits `/docs` and `/redoc` from the token-free list. My HEAD expectation was wrong: the guard passes HEAD on public paths, but FastAPI answers it with 405, so the docs' "`GET` only" holds in effect. |
+
+### 9.3 Defects found in this round
+None of the original findings is open. The new defects are Low or Nit.
+
+| ID | Severity | Location | Finding | Test (strict xfail) |
+|---|---|---|---|---|
+| RS1 | Low | `server/app.py:78` (FastAPI default `docs_url`/`redoc_url`); `docs/api.md:16` | `/docs` (Swagger UI) and `/redoc` load JavaScript and CSS from `cdn.jsdelivr.net` (`swagger-ui-dist@5`, a floating major version, no SRI) and a favicon from `fastapi.tiangolo.com`. `docs/api.md` tells users to paste the bearer token into Swagger's **Authorize** there. A compromised or hijacked CDN script would get the token, and with it every human capability (approve, set head, settings), defeating the D3 fix for that user. Opening the page also makes the browser contact third parties, which the "no outbound connections" stance does not mention. **Fix:** disable both pages (`FastAPI(docs_url=None, redoc_url=None)`) or serve vendored, pinned assets via `get_swagger_ui_html(swagger_js_url=…)`; drop the Authorize advice. | `test_r7_docs_page_loads_no_third_party_script` → `['https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js']` |
+| RS2 | Low | `server/cli.py:135-141`; `SECURITY.md`; `docs/api.md:14,41` | `aeroforge-server` prints the bearer token on stdout inside a "one-time" launch URL. It is not one-time: it is the long-lived token, valid until the server stops (the live test used it twice). Running `aeroforge-server > server.log` with the default umask (log 0644), or under a supervisor or launcher that keeps stdout, gives the token to anyone who can read that log. On a multi-user host that re-opens D3 for that setup. The token file itself is 0600, so the file is not the problem; the console copy is. **Fix:** print only the token-file path and let `aeroforge ui` open the browser (it already avoids the command line), or make printing opt-in. Call it a "launch link valid until the server stops", not "one-time". | `test_live_r6_token_not_printed_on_stdout`, `test_live_r6_launch_url_token_is_one_time` |
+| RS3 | Low | `service/report.py:101-107, 124-133` (`_fmt`, `_cq`) | The HTML/Markdown report prints the interval "enclosure" endpoints and the ± half-width with `%.6g`, which rounds to nearest. The printed enclosure can therefore be narrower than the real one. Example: 0.1 ± 0.2 vs a bound of 0.3 prints `enclosure [-0.1, 0.3]`, which reads as `met`; the true upper end is 0.30000000000000004 and the status is `indeterminate`. The JSON API is correct (outward-rounded floats). This is display only, but it is the D-015 evidence document. **Fix:** round lower ends toward −∞ and upper ends and half-widths toward +∞ when formatting, e.g. `Decimal` with `ROUND_FLOOR`/`ROUND_CEILING` at 6 significant digits. | `test_printed_enclosure_is_not_narrower_than_the_real_one` |
+| RS4 | Nit | `docs/api.md:16` vs `server/security.py:236` | The docs recommend Swagger UI with Authorize, but a same-origin POST or PUT from `/docs` carries `Origin: http://127.0.0.1:<API port>`, which is not on the allow-list → 403. GETs work. This is the correct security behaviour, so the doc should change, or the point disappears with the RS1 fix. | `test_r3_swagger_try_it_out_post_from_docs_page_works` |
+| RS5 | Nit | `SECURITY.md:5` | The token-free list names `/api/health` and "the OpenAPI document" only; `/docs`, `/docs/oauth2-redirect` and `/redoc` are public too. They hold no data, but see RS1. | `test_r16_security_md_lists_every_public_path` |
+
+Observations (not defects, no test needed):
+- **Float cancellation in the nominal value.** `a.x + 1e16 + 1 - 1e16 ≤ 0.5` with x = 0 ± 0 reports value 0.0 and margin +0.5 (double arithmetic) with `uncertainty` 1.0, interval [1, 1] and status `violated`. The verdict follows the exact value (1), and value ± uncertainty still covers it, so the D-015 contract holds. Only the nominal margin's sign disagrees with the status. Worth one sentence in `docs/modules/service.md`.
+- **Double semantics of decimal literals.** `0.1 ± 0.2 ≤ 0.3` is `indeterminate` because 0.1 + 0.2 in exact double arithmetic exceeds the double 0.3. This is correct under the documented semantics and may surprise users; worth documenting.
+- **Non-SI plugin outputs.** The compound-expression unit check compares dimensions only, not scale factors. It relies on the node contract that outputs are SI (`graph/node.py` `output_units`). This is latent: no node types ship on this branch.
+- **`Interval.pow`** trusts the platform `pow` to within 4 ulp (documented). Validated here on macOS libm only.
+- **Slow request headers** (slowloris on the header phase) are handled by uvicorn/h11, not the guard. Not tested; this is a local-only DoS, out of the guard's scope.
+
+### 9.4 Status of the original findings
+| ID | Status after re-check | Basis |
+|---|---|---|
+| D2 | **fixed** | R1, R9; live rebinding approve with and without the token → 421 |
+| D1 | **fixed** | R2, R4, R8; independent of FastAPI's `strict_content_type` (415 at the guard) |
+| D3 | **fixed**, with residual RS2 (console/log copy of the token) and RS1 (`/docs`) | R5, R6, R7, R10 |
+| D4 | **fixed** | R8, raw and live |
+| D5 | **fixed** | R10 (message parity, unrestricted agent still sees all) |
+| D6 | **fixed and sound** | R12, R13 (independent oracle, 0 violations; mutation control); display issue RS3 |
+| D7 | **fixed** | first-round and implementer tests re-run; no new variant found |
+| D8 | **fixed** | R15 (18 compound cases) |
+| D9 | **fixed** | R15 (10 edge strings in a subprocess) |
+| D10 | **fixed** for served files | R16 report headers on every file; on-disk `report.html` has no CSP (see 9.6) |
+| D11 | **fixed** | R15 |
+| D13 | **fixed** | live immediate restart on the same port |
+
+### 9.5 Recommended status and merge recommendation (PR #31)
+- **Recommended status:**
+  - Service/HTTP/MCP layer: **numerically verified**. Independent reviewer; every original defect re-tested with variants; D6 checked against an independent high-precision oracle with stated (zero) tolerance.
+  - Not "benchmark validated": no shipped solver nodes or benchmark data on this branch.
+  - RS1–RS3 stay open as Low.
+- **Merge recommendation: merge PR #31.** No Critical, High or Medium defect is open, and the CRITICAL D2 and the High D1, D3 and D6 are fixed and hold under the variants above. Before or right after merging, I recommend:
+  1. RS1: one line, disable `/docs` and `/redoc` or vendor their assets.
+  2. RS2: stop printing the token, or say "valid until the server stops".
+  3. RS3: outward formatting in the report.
+- **Integration caveat:** `feat/web` at `9f14a94` does not implement the token bootstrap yet (no `Authorization` header, no WS subprotocol). After #31 lands, the web IDE gets 401 on every `/api` call until `feat/web` adds the `docs/api.md` "Web UI token bootstrap". Merge #31 together with, or just before, that `feat/web` change.
+
+### 9.6 Assessment of the planned follow-ups
+**Configurable WebSocket origin allow-list for alternate UI ports.** The need is real: `web/vite.config.ts` on `feat/web` already honours `AEROFORGE_UI_ORIGIN`, while the API hard-codes `ALLOWED_ORIGINS`. Conditions for it to be safe:
+1. It must be **one list feeding all four consumers**:
+   - the Host allow-list (`allowed_hosts`);
+   - the HTTP Origin check;
+   - CORS `allow_origins`;
+   - the WebSocket handler's own defence-in-depth check (`app.py:394`), which compares against the module constant.
+   A WebSocket-only list would leave HTTP returning 403 for the same UI. A guard-only list would still be closed with 1008 by the handler.
+2. **Validate each entry at start-up**:
+   - scheme `http` (or `https`);
+   - host exactly `127.0.0.1`, `localhost` or `[::1]`, with an explicit port;
+   - no path, userinfo or wildcard, and never `null`.
+   `allowed_hosts()` adds each origin's host to the Host allow-list, so a non-loopback origin such as `http://mybox.local:5173` would re-open DNS rebinding (D2) for that name; only the token would still stand.
+3. Set it **only at start-up by the human** (CLI flag or `config.json`), never through `PUT /api/settings` or any agent tool.
+4. The launch URL and `aeroforge ui` should use the configured origin.
+
+The R2/R9 matrices in `verify_service_recheck_http.py` parametrize over `ALLOWED_ORIGINS` and can be reused. Done this way, it is low risk.
+
+**Report CSP header.** Served report files already carry `CSP: sandbox; default-src 'none'; …`, `nosniff` and CORP (D10; checked on every file type here). The gap is a report opened **from disk** (`file://`) or rendered from `srcdoc`/`blob:` in the IDE. Neither path gets HTTP headers.
+- A `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` as the first element of `<head>` in `report.html` is worthwhile defence in depth.
+- Browsers ignore `sandbox` and `frame-ancestors` in a `<meta>` CSP. The IDE must therefore keep the `<iframe sandbox>` (no `allow-scripts`, no `allow-same-origin`) that `docs/api.md` step 5 prescribes.
+- Inline SVG plots are unaffected (no external fetches).
+- It does not conflict with the existing header: both apply and the stricter wins.
+
+Low priority; not a merge blocker.
+
+### 9.7 What I could not verify
+- Real browsers (Chrome Private/Local Network Access, Firefox, Safari): the request forms are emulated with raw sockets, TestClient and the `websockets` client.
+- Windows: the token-file ACL and `SO_EXCLUSIVEADDRUSE` restart.
+- The web UI token bootstrap: not implemented on `feat/web`.
+- An mpmath oracle: mpmath is not in the locked environment, and I did not add dependencies. The `decimal` oracle (110 digits, directed rounding) replaces it and is shown to detect 1-ulp errors.
+- Slow request headers at the uvicorn layer.
+- FastAPI versions other than the locked 0.166.0.
+
+### 9.8 Process hygiene
+- Servers I started: one `aeroforge-server` subprocess per live test, on ports from 47690–47699 (127.0.0.1 only). Each was stopped in a `finally` (SIGTERM, SIGINT for the rotation test, kill only after a 20 s timeout). `pgrep -fl aeroforge.server.cli` after the runs: none left.
+- I touched no process that I did not start. I did not use 47610 or 47611.
+- I made no implementation changes. Only `tests/verify_service_recheck_*.py` and this section were added.

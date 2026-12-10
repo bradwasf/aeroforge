@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { authStore } from './api/auth';
 import { useHealth, useProjects, useRevisions } from './api/hooks';
 import { startLive } from './api/live';
 import { queryCache } from './api/query';
@@ -323,7 +324,31 @@ function NarrowMain() {
   );
 }
 
+/**
+ * Shown instead of the IDE when the API refuses this tab's credential (or it has none). The
+ * workspace is unmounted, so no panel or socket keeps retrying (docs/modules/web.md).
+ */
+export function SignIn({ reason }: { reason: string | null }) {
+  return (
+    <main className="signin" data-testid="auth-required" role="alertdialog" aria-labelledby="signin-title" aria-describedby="signin-body">
+      <div className="signin-card">
+        <h1 id="signin-title">Sign in to the local AeroForge API</h1>
+        {reason && <p className="dim">{reason}</p>}
+        <p id="signin-body">
+          Open the link printed by <code>aeroforge-server</code>, or run <code>aeroforge ui</code> in a terminal. Each link works once, for a few minutes.
+        </p>
+      </div>
+    </main>
+  );
+}
+
 export function App() {
+  const auth = useStore(authStore, (s) => s);
+  if (auth.state === 'required') return <SignIn reason={auth.reason} />;
+  return <Workspace />;
+}
+
+function Workspace() {
   const palette = useApp((s) => s.paletteOpen);
   const narrow = useNarrow();
   useEffect(() => installShortcutHandler(), []);

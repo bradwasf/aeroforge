@@ -62,14 +62,23 @@ def _usage(message: str) -> NoReturn:
 
 
 def _open_ui(port: int, state_dir: Path | None) -> int:
-    """Open the web IDE with the running server's token, without exposing it on a command
-    line: the browser is pointed at an owner-only local redirect file (like Jupyter), not at
-    the launch URL itself (other users can read process arguments)."""
+    """Open the web IDE signed in, without the token ever appearing in a URL or on a command
+    line. Reads the running server's token file, mints a single-use launch code from it
+    offline (``mint_launch_code``: an HMAC under a key derived from the token, so no network
+    client is needed and the code does not reveal the token), and points the browser at an
+    owner-only local redirect page holding the launch URL (other users can read process
+    arguments). The UI exchanges the code for the token once; a copy is then worthless."""
     import os
     import webbrowser
 
     from aeroforge.server.app import ALLOWED_ORIGINS
-    from aeroforge.server.security import launch_url, read_token, token_file
+    from aeroforge.server.security import (
+        launch_url,
+        mint_launch_code,
+        read_launch_origin,
+        read_token,
+        token_file,
+    )
 
     try:
         token = read_token(port, state_dir)
@@ -80,7 +89,8 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
     except PermissionError as e:
         print(f"aeroforge: {e}", file=sys.stderr)
         return 2
-    url = launch_url(ALLOWED_ORIGINS[0], token)
+    origin = read_launch_origin(port, state_dir) or ALLOWED_ORIGINS[0]
+    url = launch_url(origin, mint_launch_code(token))
     page = token_file(port, state_dir).with_name(f"open-ui-{port}.html")
     page.unlink(missing_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -91,7 +101,7 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
     if not webbrowser.open(page.as_uri()):
         print(f"aeroforge: could not start a browser; open {page} yourself", file=sys.stderr)
         return 1
-    print(f"opened the web IDE ({ALLOWED_ORIGINS[0]}) via {page}", file=sys.stderr)
+    print(f"opened the web IDE ({origin}) via {page}", file=sys.stderr)
     return 0
 
 

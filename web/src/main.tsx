@@ -4,19 +4,24 @@ import 'uplot/dist/uPlot.min.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import { App } from './App';
-import { bootstrapToken } from './api/auth';
+import { bootstrapAuth, installLaunchListener } from './api/auth';
 import { installTheme } from './lib/theme';
 import { startDirtyReporting } from './state/dirty';
 
-// before any API call: move the launch token from the URL fragment into this tab's session
-bootstrapToken();
 installTheme();
-startDirtyReporting();
 
 const el = document.getElementById('root');
 if (!el) throw new Error('#root missing');
-createRoot(el).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = el;
+// Sign in before the first API call: strips the launch code from the URL and exchanges it
+// for the token (src/api/auth.ts). bootstrapAuth never throws.
+installLaunchListener();
+void bootstrapAuth().then(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+  // tell the service about unsaved edits so a desktop update never discards them
+  startDirtyReporting();
+});

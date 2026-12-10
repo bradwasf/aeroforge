@@ -33,6 +33,20 @@ class ErrorResponse(_M):
     error: ErrorBody
 
 
+class LaunchCode(_M):
+    code: str = Field(description="single-use launch code (not the token)")
+    url: str = Field(description="UI launch URL with the code in its fragment")
+    expires_in_s: float
+
+
+class LaunchExchange(_M):
+    code: str = Field(min_length=1, max_length=256)
+
+
+class TokenGrant(_M):
+    token: str = Field(description="the per-start API token, for Authorization: Bearer")
+
+
 class Health(_M):
     status: str
     version: str

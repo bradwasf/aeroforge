@@ -15,11 +15,13 @@ yield an identical hash. Plots are rendered with a fixed SVG hash salt and no da
 
 from __future__ import annotations
 
+import decimal
 import hashlib
 import html
 import importlib.metadata
 import io
 import json
+import math
 import os
 import platform
 import re
@@ -98,6 +100,33 @@ def _versions() -> dict[str, str | None]:
     return out
 
 
+def _fmt_dir(v: Any, rounding: str) -> str:
+    """6 significant digits rounded in a fixed direction (``decimal.ROUND_FLOOR`` for lower
+    interval ends, ``ROUND_CEILING`` for upper ends and half-widths), so a printed enclosure or
+    error bar is never narrower than the computed one (verification RS3). The float is
+    converted exactly (``Decimal(float)``) before rounding."""
+    if not isinstance(v, int | float) or isinstance(v, bool) or not math.isfinite(v):
+        return _fmt(v)
+    d = decimal.Context(prec=6, rounding=rounding).create_decimal(decimal.Decimal(v))
+    if d.is_zero():
+        return "0"
+    exp = d.adjusted()
+    if -4 <= exp < 6:  # where "%g" uses fixed notation
+        text = format(d, "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+    mant, _, e = f"{d:e}".partition("e")
+    mant = mant.rstrip("0").rstrip(".") if "." in mant else mant
+    return f"{mant}e{int(e):+03d}"
+
+
+def _lo(v: Any) -> str:
+    return _fmt_dir(v, decimal.ROUND_FLOOR)
+
+
+def _up(v: Any) -> str:
+    return _fmt_dir(v, decimal.ROUND_CEILING)
+
+
 def _fmt(v: Any) -> str:
     if v is None:
         return "—"
@@ -119,7 +148,7 @@ def _q(d: dict[str, Any] | None) -> str:
         return "—"
     pm = ""
     if "uncertainty" in d:
-        pm = " ± unquantified" if d["uncertainty"] is None else f" ± {_fmt(d['uncertainty'])}"
+        pm = " ± unquantified" if d["uncertainty"] is None else f" ± {_up(d['uncertainty'])}"
     return f"{_fmt(d.get('value'))}{pm} {d.get('unit', '')}".strip()
 
 
@@ -131,8 +160,8 @@ def _cq(c: dict[str, Any], key: str) -> str:
     unit = d.get("unit", "")
     iv = d.get("interval")
     if iv is not None:
-        return (f"{_fmt(d['value'])} ± {_fmt(d['uncertainty'])} {unit} "
-                f"(enclosure [{_fmt(iv[0])}, {_fmt(iv[1])}])").replace("  ", " ")
+        return (f"{_fmt(d['value'])} ± {_up(d['uncertainty'])} {unit} "
+                f"(enclosure [{_lo(iv[0])}, {_up(iv[1])}])").replace("  ", " ")
     if c.get("basis") == "within_uncertainty":
         return f"{_fmt(d['value'])} ± unbounded {unit}".strip()
     return _q(d)
@@ -150,7 +179,7 @@ def _cnote(c: dict[str, Any]) -> str:
 def _qv(q: dict[str, Any]) -> str:
     """Analysis quantity as ``value ± total`` (or ``± unquantified``)."""
     t = q.get("total_uncertainty")
-    pm = f" ± {_fmt(t)}" if t is not None else " ± unquantified"
+    pm = f" ± {_up(t)}" if t is not None else " ± unquantified"
     return f"{_fmt(q['value'])}{pm}"
 
 
@@ -572,12 +601,23 @@ pre{background:rgba(127,127,127,.08);padding:8px;overflow-x:auto}
 """
 
 
+#: Policy embedded in ``report.html`` itself, so it also holds when the exported file is
+#: opened from disk (no HTTP header there). No script, no network, no forms; inline styles
+#: only (the page's own ``<style>`` and matplotlib's SVG attributes); images only as data:.
+#: ``sandbox`` and ``frame-ancestors`` cannot be set from a meta tag; the API adds them as a
+#: header when it serves the file (``aeroforge.server.app.REPORT_HEADERS``).
+REPORT_FILE_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                   "base-uri 'none'; form-action 'none'")
+
+
 def _html(ev: dict[str, Any], svgs: dict[str, str]) -> str:
     e = html.escape
     rev = ev["revision"]
     cfg = ev["configuration"]
     o: list[str] = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+        f'<meta http-equiv="Content-Security-Policy" content="{REPORT_FILE_CSP}">',
+        "<meta name='referrer' content='no-referrer'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
         f"<title>{e(ev['project']['name'])} — engineering report</title>",
         f"<style>{_CSS}</style></head><body>",
