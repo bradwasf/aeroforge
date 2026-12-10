@@ -2,7 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['tests/unit/**/*.test.ts'],
+    // tests/unit: implementer's suite; src/**/verify_*.test.ts: independent verification (verify/web)
+    include: ['tests/unit/**/*.test.ts', 'src/**/verify_*.test.ts'],
     environment: 'node',
   },
 });

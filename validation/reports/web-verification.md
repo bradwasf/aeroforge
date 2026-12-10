@@ -1,0 +1,151 @@
+# Independent verification — `web/` engineering IDE (PR #28)
+
+Verifier: an independent review sub-agent, not the implementer. Branch `verify/web`, from the
+`feat/web` PR head `a3efb39`. Binding references: `AGENTS.md`, `docs/conventions.md`,
+`ARCHITECTURE.md` and `docs/modules/web.md`.
+
+**Method.** I did not rely on the PR description or the implementer's tests. Each check below
+has its expectation and tolerance written in the test source before it was first run. The reference
+values come from:
+- the backend's own unit parser (`python/aeroforge/model/units.py`), run in the test as an oracle;
+- exact integer arithmetic, for the frame matrix;
+- `aeroforge.geometry.export` on `origin/feat/geometry` at `0c86dcc`;
+- the live service, launched from this branch, read back through its API in the e2e tests;
+- the WCAG 2.x contrast formula.
+
+**Reproduce** (from `web/`):
+```
+npm ci
+npm test                    # unit tests, incl. src/**/verify_*.test.ts
+npm run e2e                 # real API + UI on 127.0.0.1:47610/47611 (Playwright starts and stops both)
+npm run check:api && npm run licenses && npm audit
+```
+
+**Result.**
+- **Unit tests.** 162 tests: 150 pass, and 12 are `it.fails` expected failures. Those 12 confirm
+  defects D1 (×3), D2, D3, D4, D5, D6, D7, D8, D9 and D10. The verification tests are in
+  `web/src/**/verify_*.test.ts`. The implementer's 55 tests still pass.
+- **e2e tests.** `e2e/verify_web.spec.ts` has 5 tests. 2 pass and 3 are `test.fail` expected
+  failures (D10, D11, D12). The implementer's `e2e/workflow.spec.ts` fails. Its only cause is
+  that no analyses plugin is installed: see §3.
+- **Quality gate.** `typecheck`, `lint`, `build`, `check:api` and `licenses` pass. `npm audit`
+  reports 0 vulnerabilities. `scripts/check.sh --fast` passes.
+- **Implementation changes.** None. I changed only test configuration:
+  - `vitest.config.ts` now also includes `src/**/verify_*.test.ts`.
+  - `tsconfig.app.json` now excludes `src/**/*.test.ts`, so Node-typed tests stay out of the app
+    build.
+
+  The production bundle hash is unchanged (`index-BHEt_RyU.js`).
+
+---
+
+## 1. Defects
+
+Severity:
+- **high**: wrong engineering value or a security hole.
+- **medium**: wrong or missing behaviour a user will hit.
+- **low**: robustness, hardening or compliance.
+- **nit**: documentation or test quality.
+
+| ID | Sev. | Location | Defect | Test |
+|---|---|---|---|---|
+| D1 | medium | `web/src/viewport/mesh.ts:64-71` | A mesh payload with **no** `frame` declaration, a `frame` without `to_three_js`, or no `units` is accepted. It is silently assumed to be structural/metres. Only *declared* mismatches are refused, although the docs say the decoder "refuses the mesh instead of guessing". | `src/viewport/verify_mesh.test.ts` E-M3 (3× `it.fails`) |
+| D2 | medium | `web/src/api/live.ts:82`, `web/src/state/events.ts:61` | The client never resets `lastSeq`, but the service's `EventBus` seq is in memory and restarts at 1 with every server process (`service/events.py:33`). After an API restart, every event is dropped as a duplicate until the new seq passes the old high-water mark. In that window there are no run progress updates, no stale overlays and no cache invalidation. | `src/api/verify_live.test.ts` "defect D2" |
+| D3 | low | `web/src/lib/units.ts:329` | `parseQuantity("1e308 km","m")` returns `ok` with `valueSi = Infinity`. The backend rejects it ("quantity overflows after unit conversion"). The UI previews `∞` instead of an error, though the commit is still rejected server-side. | `src/lib/verify_units.test.ts` "defect D3" |
+| D4 | medium | `web/index.html`, `web/vite.config.ts` | There is no Content-Security-Policy, neither as a meta tag nor as a header. The API also sets none. Report HTML (`/api/projects/…/reports/…/report.html`) is served under the same origin through the dev proxy, so it relies only on `html.escape` in `service/report.py`. | `src/verify_static.test.ts` E-S4 |
+| D5 | low | `web/src/lib/keys.ts:40-42` | On macOS, Option+letter changes `KeyboardEvent.key` (Option+P → `π`; Option+I is a dead key). Only digits fall back to `e.code`, so the documented **Alt+P / Alt+I** never match on a Mac. | `src/verify_static.test.ts` E-K2 |
+| D6 | low | `web/src/lib/frames.ts:69` | `sameFrameMatrix` compares `Number(v)`, so `null` and `"0"` entries coerce to 0 and pass the frame check. | `src/viewport/verify_mesh.test.ts` E-M4 |
+| D7 | low | `web/src/styles/tokens.css:45-46,58,62,88-89,101,105` | WCAG 1.4.3 requires 4.5:1 contrast, and UI text is 10.5–14 px. These fail it: `.faint` text (`--fg-3`) at 2.54–2.87 light and 3.04–3.46 dark; `--st-unavailable` at 2.85–4.30; light `--st-stale` (the "stale" state) at 3.72–4.20; and light `.dim` on inputs (`fg-2`/`bg-2`) at 4.35. `.faint` carries real information, such as the SI preview "→ 1.6764 m" and revision ids. | `src/verify_static.test.ts` E-A1 |
+| D8 | low | `web/src/api/live.ts:39,96-100` | React StrictMode (`main.tsx`) runs start → stop → start in development. The first socket's `close` event arrives after the restart, which shows "events closed" and schedules a reconnect. That leaves **two** live sockets, and `stop()` closes only one. This was observed live: the server log shows `since=0` and `since=1` both accepted with no close between them. The seq dedupe hides the duplicate events. | `src/api/verify_live.test.ts` "defect D8" |
+| D9 | low | `THIRD_PARTY_NOTICES.md`, build | The bundle redistributes React, react-dom, scheduler, three, uPlot, openapi-fetch and openapi-typescript-helpers (all MIT). It keeps no `@license` banners (0 in `dist/assets/*.js`), and `THIRD_PARTY_NOTICES.md` has no npm section. `scripts/license_audit.py` and `generate_notices.py` do not cover npm. | `src/verify_static.test.ts` E-L1 |
+| D10 | low | `web/src/state/events.ts:138`, `web/src/panels/Explorer.tsx:69` | Revision events do not invalidate `projects`, so the project list's "N rev" stays stale. It showed "1 rev" after 2 commits (screenshot `ide-1600-light.png`). Separately, `revision_count ?? 0` would show a made-up "0 rev" when the API returns `null`. | `src/state/verify_events.test.ts`; e2e V9 (`test.fail`) |
+| D11 | low | `web/src/App.tsx:226-229` | The layout is a fixed three-pane layout. At 390 px the page overflows horizontally by 57 px, and the centre workspace collapses to zero width (`ide-390.png`). | e2e V8b (`test.fail`) |
+| D12 | medium | `web/src/App.tsx:147-151,163-165,177`; `panels/*.tsx` `useCommands` | Tab panels are mounted only while visible, and each registers its own shortcuts. As a result **Alt+2…Alt+6, Alt+P, Alt+I and Alt+0 do nothing unless that panel is already shown**. Mod+Enter (commit) only works while Parameters is shown. Mod+Shift+Enter, Mod+R and Mod+. only work while the Graph tab is shown. The palette also hides those commands. Only Alt+1 works everywhere, because the viewport stays mounted. | e2e V10b (`test.fail`) |
+| D13 | low | `python/aeroforge/server/cli.py:14-22` (service, outside web/) | `port_is_free` binds without `SO_REUSEADDR`. On macOS, a just-closed connection (TIME_WAIT) makes it report "already in use" when nothing is listening. This broke two of my e2e runs. Reproduced on port 47625 (`port-check-timewait.txt`). | not encoded (service code) |
+| D14 | nit | `web/e2e/workflow.spec.ts:62-70` | Even once analyses exist, the results step asserts only that *some* `q-*` element with *a* provenance tag is visible. No value is compared with the API. `.check().catch(() => undefined)` swallows a failure. The `5.5 ft` check reads only the UI field, never the stored value. V2 in `verify_web.spec.ts` covers that. | review |
+| D15 | nit | `web/src/lib/units.ts:302-306` | The doc comment says the backend "parses compound expressions". It does not: `units.parse_quantity` accepts table symbols only. Both sides reject `5 lbf*s^2/ft`, as checked in the E-U2 corpus. | review |
+| D16 | nit | `scripts/check.sh:16-27` | `--fast` skips the whole web gate (typecheck, lint, test, build), so the requested gate does not exercise `web/` at all. I ran the web steps separately. | review |
+
+**Integration risk.** This is not a defect on this branch. Service PR #31 (from the T09 session)
+changes two things:
+- `POST …/reports` will return **202 with a background job**. `Report.tsx:27` expects the
+  summary synchronously.
+- `POST …/runs` can return **409 `over_budget`** (retry with `override_budget`).
+  `GraphView.tsx:26` only shows this as an error.
+
+`check:api` will flag the type change once `schemas/openapi.json` is regenerated.
+
+## 2. Expectations, tolerances and results
+
+| # | Check | Expectation / tolerance (fixed before running) | Result | Evidence |
+|---|---|---|---|---|
+| U1 | `5.5 ft` → m | `|x − 1.6764| ≤ 1 ulp(1.6764) = 2⁻⁵²`. The exact decimal is not a double. One rounded multiplication plus the rounding of 0.3048 is ≤ 1 ulp. | pass: `x = 1.6764000000000001`, 1 ulp above the nearest double of 1.6764. Bit-identical to Python `5.5*0.3048`. | `verify_units.test.ts` E-U1 |
+| U2 | UI parser vs backend `parse_quantity` | 32-input corpus: compound expressions, aliases, case, whitespace, affine, wrong dimension, non-finite, overflow. Both must accept with `===` SI values, or both must reject. | 31/32 agree; `1e308 km` → D3 | E-U2 (oracle executed) |
+| U3 | Display round-trip | Text typed with ≤ 8 significant digits is shown back verbatim. SI → display → SI is within 2 ulp relative for every table unit. | pass (8 cases; 110 symbols incl. aliases × 6 values) | E-U3 |
+| U4 | Invalid input | It is rejected with a message, never coerced. | pass | E-U4; e2e V4: `5.5 kg` gives `aria-invalid`, the service error is shown and no revision is created |
+| U5 | One conversion site | Only `lib/units.ts` holds factors. `fromSi` is used only in `format.ts`, `Parameters.tsx` and `Plots.tsx`. The factors are bit-identical to `units.py` (the implementer's parity test, re-run). | pass | grep of `src/`; `units-parity.test.ts` |
+| U6 | Rounding never written back | With display unit ft, focusing and leaving every main-wing length field (Enter, blur) stages nothing. After committing an unrelated edit, the whole model is deep-equal to the parent except the edited pointer. | pass | e2e V3 (API read-back) |
+| U7 | Backend-stored value | `5.5 ft` committed in the UI is read back from `GET …/model` as `=== 5.5*0.3048`. The field shows `1.6764`, and with ft selected `5.5 ft`. | pass | e2e V2 |
+| F1 | Frame matrix | Derived independently: `R = [[0,−1,0],[0,0,1],[−1,0,0]]`; nose → +Z, starboard → −X, up → +Y. Tolerance 0 (integers). | pass | `verify_frames.test.ts` |
+| F2 | Handedness | `det R = +1`, `RᵀR = I`, and `R(a×b) = Ra×Rb`. | pass | E-F1/E-F2 |
+| F3 | Matches the geometry glTF export | The column-major 4×4 equals `_mat4_colmajor(GLTF_FROM_STRUCTURAL)`. | pass: both `[0,0,−1,0, −1,0,0,0, 0,1,0,0, 0,0,0,1]`; Python det = 1.0 | E-F3; `geo/gltf-colmajor.txt` |
+| F4 | Mismatched meshes refused | Other frame, row-major/transposed matrix, left-handed matrix, identity, wrong length and non-m units are all refused. Undeclared frame/units must be refused too. | declared mismatches: pass; undeclared: **D1**; null coercion: **D6** | `verify_mesh.test.ts` |
+| F5 | Exactly one transform | Buffers go through `structBufferToThree` once, with no root matrix also applied in `scene.ts`. This is bit-exact in f32. | pass | E-F4; grep of `viewport/` |
+| C1 | 4xx/5xx/network | 403/404/409/422/503 become `ApiError` with status, message, code and details. FastAPI 422 `detail[]` is parsed. A 500 text body gives "HTTP 500". A network failure gives status 0, "API unreachable". | pass (real openapi-fetch runtime, scripted transport) | `verify_client.test.ts` |
+| C2 | URL safety | Everything goes to same-origin `/api/`. Path params are encoded (`p 1/../x` → `p%201%2F..%2Fx`). | pass | C-E6 |
+| C3 | Drift detection | `check:api` exits 1 after `schemas/openapi.json` is changed, and 0 after restore. The committed `openapi.json` equals the live `create_app().openapi()` (35 paths). | pass | `check-api-drift.log` |
+| W1 | Ordering / dedupe | Each event is applied once, in order. Duplicates and older seqs are ignored. | pass | `verify_live.test.ts` |
+| W2 | Reconnect | The first retry comes ≤ 1 s later with `since=<last seq>`. There is no reconnect after stop. | pass | E-W2/3 |
+| W3 | Server restart | New events are still applied after the server restarts. | **D2** | E-W4 |
+| W4 | Start/stop/start | Exactly one live socket remains, and the indicator says "open". | **D8** | E-W5 |
+| W5 | Cancellation | Stale fetch responses are dropped (implementer's `query.test.ts`, re-run). Run cancellation is not verifiable: §4. | partial | — |
+| S1 | Approval only by human UI | `api.approveRevision` is called only from `Explorer.tsx` (a button and a palette command). `Assistant.tsx` calls only `assistantChat` and `assistantStatus` and imports no command registry. Live: the Assistant shows "not configured" with no approve control. Approve → API `status: approved` with an approval record. Server side, every HTTP request acts as the startup human session, and the assistant goes through the agent gateway (`server/app.py:1-8`). | pass | E-S2; e2e V6 |
+| S2 | No secrets | No keys, tokens, `AEROFORGE_*` env values, `import.meta.env` or absolute paths in the bundle or sourcemap. | pass | grep of `dist/` |
+| S3 | No external requests | `index.html` references only `/` and `data:` URLs. The bundle has no fetchable external URLs; the only `http(s)` strings are XML namespace identifiers and React's error-doc URL. The CSS has no `url()`, `@import` or `@font-face`. Live: 0 requests to any origin other than `127.0.0.1:47611` during e2e V1–V7. | pass | E-S3; e2e V7 |
+| S4 | CSP | A CSP is declared. | **D4** | E-S4 |
+| S5 | XSS | No raw-HTML sinks in `src/`. A project named `verify <img src=x onerror=…>` and a commit message containing `<script>` render as text, with no script and no dialog. | pass | E-S1; e2e V5 |
+| S6 | Localhost only | The dev and preview servers use `host: '127.0.0.1'` and `strictPort` (×2). The API binds 127.0.0.1. | pass | E-S3 |
+| A1 | Keyboard map | The documented map equals the set of registered shortcuts, with no duplicates. Mod+K focuses the palette input. Escape closes it and returns focus. Alt+1 works from another tab. | pass | E-K1; e2e V10a |
+| A2 | Documented shortcuts usable | Alt+2 from the Viewport and Alt+P from the Assistant switch tabs. | **D12**; on macOS also **D5** | e2e V10b |
+| A3 | Contrast | ≥ 4.5:1 for text tokens on `bg-0/1/2`, light and dark. | `fg-0`, `fg-1`, `accent`, `err`, `warn` and `ok` pass; **D7** | E-A1 |
+| A4 | Narrow width | No horizontal scroll at 390 px. | **D11** (57 px overflow) | e2e V8b |
+| D1 | Lock and pinning | `package-lock.json` is committed. All 20 direct dependencies are exact versions. All 247 lock entries have `integrity`. | pass | `licenses-crosscheck.txt` |
+| D2 | Licences | Runtime closure: 7 packages, all MIT. Dev-only: MPL-2.0 (lightningcss), CC-BY-4.0 (caniuse-lite data), Python-2.0 (argparse) and BlueOak-1.0.0 (minimatch). All are GPL-3.0-compatible, and none is in the bundle. The lock's `license` fields match the 216 installed `package.json` files exactly. `scripts/license_audit.py` does not cover npm. | pass (notices: **D9**) | `web-licenses.log`, `licenses-crosscheck.txt` |
+| D3 | `npm audit` | 0 vulnerabilities. | pass | `npm-audit.log` |
+
+## 3. End-to-end test against the live service
+
+The service was launched from this branch by Playwright: `uv run aeroforge-server --port 47610`,
+with a fresh home under `web/.cache/e2e-home`, and Vite on 47611. Nothing is mocked or routed.
+
+- **`workflow.spec.ts` (implementer).** It **fails loudly**, with no skip, at line 33
+  (`[data-testid^="node-"]` not found). The steps before it pass: the connection opens, the
+  project is created from the fixture and the component tree appears. The UI shows the honest
+  state "This project has no analysis graph — Missing capability: graph definition"
+  (`e2e-baseline-graph-failure.png`).
+  - The service, queried in-process, reports `node_types: 0`, `templates: 0`, `solvers: 0` and
+    `plugin_problems: []` (`capabilities.txt`).
+  - The missing analyses plugin is therefore the only cause. With no templates, the New-Project
+    dialog selects "none".
+- **`verify_web.spec.ts` (this verification).**
+  - V1–V7 pass: capabilities, XSS, unit round-trip read back from the API, rounding not written
+    back, wrong-dimension rejection, approval and assistant, and no foreign requests.
+  - V10a passes.
+  - V8b, V9 and V10b are `test.fail` and fail as expected (D11, D10, D12).
+- **Does the e2e assert real backend-computed values?** The implementer's spec does not (D14).
+  Mine checks the backend's stored SI values bit-exactly, through the API. No analysis result
+  could be checked, because no analysis runs.
+
+## 4. Not verified
+
+- Analysis runs, stale reasons, results, plots, compare result deltas and run cancellation (Mod+.)
+  in a live system. These need an analyses plugin, and none is installed.
+- The 3-D viewport with a real mesh. The service has no mesh route, and `feat/geometry` is not
+  merged. Decoding and the frame gate were checked at unit level against the geometry module's
+  payload shape and matrix.
+- Assistant chat in its enabled state. No endpoint is configured, and none should be for a test.
+- Report HTML escaping and serving: this is backend code. It uses `html.escape`, but I did not
+  test it under XSS input (see D4).
+- Real-browser macOS Option-key behaviour for D5. Playwright synthesizes US-layout keys. D5 rests
+  on the documented `KeyboardEvent.key` semantics, encoded as a unit test.
+- Screen-reader behaviour, and contrast of non-text UI (state dots, focus ring).
