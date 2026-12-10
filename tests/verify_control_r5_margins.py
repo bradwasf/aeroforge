@@ -14,7 +14,7 @@ Tolerances (fixed in §18.1 before any check was run):
   ``(upper - sup)/sup``, ``(sup - value)/sup <= 3e-10`` (``rtol = 1e-10``);
 * directed rounding: exact rational comparisons.
 
-Open defects are strict xfails with a minimal reproducer (R5-D1 ... R5-D5).
+Open defects are strict xfails with a minimal reproducer (R5-D1 ... R5-D6).
 """
 
 from __future__ import annotations
@@ -316,4 +316,19 @@ def test_r5_d5_fallback_after_budget_is_bounded(monkeypatch):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
+    assert cr.method == "float"
+
+
+@pytest.mark.xfail(strict=True, raises=RuntimeError, reason=(
+    "defect R5-D6 (medium): the float fallback's root finder frequency._brent calls "
+    "scipy.optimize.brentq(maxiter=200), whose RuntimeError('Failed to converge after 200 "
+    "iterations') is not in the fallback's except list (ValueError, LinAlgError, "
+    "OverflowError, FloatingPointError, added in 0d762a8). On this n = 6 loop (entries "
+    "2.6e188 and 7.5e-189, found by the forced-budget sweep, seed 6400119) the exact path "
+    "succeeds instantly, but after a budget fallback crossovers and loop_margins raise: "
+    "contradicts 'a failing fallback is flagged float_failed; a valid loop never raises'"))
+def test_r5_d6_float_fallback_root_finder_failure_is_flagged(monkeypatch):
+    monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)  # stands for a budget tripped under load
+    L, _ = F.balance_uf(6400119)
+    cr = _quiet(lti.crossovers, L)
     assert cr.method == "float"
