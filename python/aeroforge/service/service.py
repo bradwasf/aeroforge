@@ -1,0 +1,1196 @@
+"""AeroForge use-cases (ARCHITECTURE §6). The HTTP API, the MCP server, the CLI and the AI
+assistant all call :class:`AeroForgeService`, so every client gets identical checks.
+
+Return values are JSON-compatible dicts. Numbers that leave the service carry their unit and
+a provenance class (see :mod:`aeroforge.service.quantities`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from aeroforge import project as P
+from aeroforge.graph import Engine, GraphEvent, ResultRecord
+from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
+from aeroforge.model.canonical import canonical_json, sha256_hex
+from aeroforge.project import Actor, Project
+from aeroforge.project.fsutil import atomic_write
+from aeroforge.service.edits import Edit, apply_edits, validate_model
+from aeroforge.service.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from aeroforge.service.events import EventBus
+from aeroforge.service.graphdef import (
+    BuiltGraph,
+    GraphDefinition,
+    NodeDefinition,
+    build_graph,
+    parse_definition,
+)
+from aeroforge.service.paths import default_home, project_dir, slugify
+from aeroforge.service.plugins import Plugins, discover, node_type_info
+from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
+from aeroforge.service.runs import Job, JobManager
+
+__all__ = ["HUMAN", "AeroForgeService"]
+
+HUMAN = Actor(name="local-user", kind="human")
+"""Default actor for local human clients (CLI, web UI)."""
+
+_REV_PREFIX = re.compile(r"^[0-9a-f]{8,64}$")
+
+
+def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, Any]:
+    ap = project.approval(rev.id)
+    return {
+        "id": rev.id,
+        "parent": rev.parent,
+        "timestamp": rev.timestamp,
+        "author": rev.author,
+        "author_kind": rev.author_kind,
+        "message": rev.message,
+        "model_hash": rev.model_hash,
+        "schema_version": rev.schema_version,
+        "status": "approved" if ap is not None else "draft",
+        "approval": None if ap is None else ap.model_dump(),
+        "is_head": rev.id == head,
+    }
+
+
+def model_provenance(rev: dict[str, Any]) -> str:
+    """Review status of a revision's *input* numbers: ``human_approved`` once approved,
+    ``ai_hypothesis`` for an unapproved AI-authored draft, ``unreviewed`` for a human draft."""
+    if rev["status"] == "approved":
+        return "human_approved"
+    return "ai_hypothesis" if rev["author_kind"] == "ai_agent" else "unreviewed"
+
+
+class AeroForgeService:
+    """Service facade over projects, revisions, the analysis graph and reports.
+
+    Parameters
+    ----------
+    home
+        AeroForge home (default :func:`~aeroforge.service.paths.default_home`); projects
+        live in ``<home>/projects``.
+    plugins
+        Node-type, graph-template and solver registries (default: :func:`discover`).
+    max_workers
+        Concurrent analysis nodes per run.
+    clock
+        Timestamp source for revision records (tests and reproducible fixtures).
+    """
+
+    def __init__(
+        self,
+        home: Path | str | None = None,
+        *,
+        plugins: Plugins | None = None,
+        max_workers: int = 4,
+        clock: Callable[[], str] | None = None,
+        bus: EventBus | None = None,
+    ) -> None:
+        self.home = Path(home) if home is not None else default_home()
+        self.projects_dir = self.home / "projects"
+        self.plugins = plugins if plugins is not None else discover()
+        self.max_workers = max_workers
+        self._clock = clock
+        self.bus = bus or EventBus()
+        self.jobs = JobManager(self.bus)
+        self._graph_lock = threading.Lock()
+
+    # =====================================================================================
+    # projects
+    # =====================================================================================
+    def _open(self, project_id: str) -> Project:
+        root = project_dir(self.projects_dir, project_id)
+        if not (root / "project.json").is_file():
+            raise NotFoundError(f"project {project_id!r} not found")
+        kw = {"clock": self._clock} if self._clock else {}
+        return Project.open(root, **kw)
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        out = []
+        if not self.projects_dir.is_dir():
+            return out
+        for d in sorted(self.projects_dir.iterdir()):
+            if not (d / "project.json").is_file():
+                continue
+            try:
+                out.append(self._summary(d.name, self._open(d.name)))
+            except Exception as e:  # a corrupt project must not hide the others
+                out.append({"id": d.name, "error": f"{type(e).__name__}: {e}"})
+        return out
+
+    def _summary(self, project_id: str, p: Project) -> dict[str, Any]:
+        doc = p._project_doc()
+        head = doc.get("head")
+        revs = list((p.root / "revisions").glob("*.json"))
+        return {
+            "id": project_id,
+            "name": doc["name"],
+            "created": doc["created"],
+            "head": head,
+            "head_status": None if head is None else p.status(head),
+            "revision_count": len(revs),
+        }
+
+    def create_project(
+        self,
+        name: str,
+        *,
+        project_id: str | None = None,
+        model: dict[str, Any] | None = None,
+        template: str | None = None,
+        actor: Actor = HUMAN,
+        message: str = "initial model",
+    ) -> dict[str, Any]:
+        """Create a project; optionally commit an initial model (draft) and a graph template.
+
+        ``template="auto"`` picks the single template registered for the model's vehicle
+        class (error if none or several match).
+        """
+        pid = project_id if project_id is not None else slugify(name)
+        root = project_dir(self.projects_dir, pid)
+        if root.exists():
+            raise ConflictError(f"project {pid!r} already exists")
+        aircraft = validate_model(model) if model is not None else None
+        if template is not None and aircraft is None:
+            raise InvalidRequestError("a graph template needs an initial model")
+        defn = None
+        if template is not None:
+            assert aircraft is not None
+            defn = self._template_definition(template, aircraft.to_canonical_dict())
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+        kw = {"clock": self._clock} if self._clock else {}
+        p = Project.create(root, name, **kw)
+        try:
+            if aircraft is not None:
+                p.commit(
+                    aircraft,
+                    author=actor.name,
+                    author_kind=actor.kind,
+                    message=message,
+                    parent=None,
+                )
+            if defn is not None:
+                self._write_graph(p, defn)
+        except Exception:
+            shutil.rmtree(root, ignore_errors=True)
+            raise
+        self.bus.publish("project.created", project=pid, data={"name": name})
+        return self._summary(pid, p)
+
+    def open_project(self, project_id: str) -> dict[str, Any]:
+        p = self._open(project_id)
+        s = self._summary(project_id, p)
+        built = self._graph(p)
+        s["graph"] = {
+            "template": built.definition.template,
+            "base_seed": built.definition.base_seed,
+            "nodes": len(built.definition.nodes),
+            "unavailable": sorted(built.excluded),
+        }
+        return s
+
+    # =====================================================================================
+    # revisions
+    # =====================================================================================
+    def _resolve(self, p: Project, ref: str | None) -> str:
+        if ref is None or ref == "head":
+            if p.head is None:
+                raise NotFoundError("project has no revisions")
+            return p.head
+        if not isinstance(ref, str) or not _REV_PREFIX.match(ref):
+            raise InvalidRequestError(f"invalid revision reference {ref!r}")
+        if len(ref) == 64:
+            if not (p.root / "revisions" / f"{ref}.json").is_file():
+                raise NotFoundError(f"revision {ref} not found")
+            return ref
+        hits = [f.stem for f in (p.root / "revisions").glob(f"{ref}*.json")]
+        if len(hits) != 1:
+            raise NotFoundError(
+                f"revision prefix {ref!r} matches {len(hits)} revisions (need exactly one)"
+            )
+        return hits[0]
+
+    def get_revision(self, project_id: str, revision: str | None = None) -> dict[str, Any]:
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        return _rev_info(p, p.revision(rid), p.head)
+
+    def list_revisions(self, project_id: str) -> list[dict[str, Any]]:
+        p = self._open(project_id)
+        head = p.head
+        return [_rev_info(p, r, head) for r in p.revisions()]
+
+    def history(self, project_id: str, revision: str | None = None) -> list[dict[str, Any]]:
+        p = self._open(project_id)
+        if revision is None and p.head is None:
+            return []
+        rid = self._resolve(p, revision)
+        head = p.head
+        return [_rev_info(p, r, head) for r in p.history(rid)]
+
+    def get_model(
+        self, project_id: str, revision: str | None = None, *, path: str | None = None
+    ) -> dict[str, Any]:
+        """Canonical model (SI) of a revision, with ``units`` per numeric leaf pointer.
+
+        ``path`` restricts the returned document to one subtree (JSON pointer).
+        """
+        from aeroforge.model.pointer import resolve_pointer
+
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        model = p.model(rid).to_canonical_dict()
+        units = model_units(model)
+        rev = _rev_info(p, p.revision(rid), p.head)
+        doc: Any = model
+        if path:
+            try:
+                doc = resolve_pointer(model, path)
+            except (KeyError, ValueError):
+                raise NotFoundError(f"model path {path!r} not found") from None
+            units = {k: v for k, v in units.items() if k == path or k.startswith(path + "/")}
+        return {
+            "revision": rev,
+            "path": path or "",
+            "model": doc,
+            "units": units,
+            "provenance": model_provenance(rev),
+            "unit_system": "SI (angles in rad)",
+        }
+
+    def get_requirements(self, project_id: str, revision: str | None = None) -> dict[str, Any]:
+        m = self.get_model(project_id, revision)
+        model = m["model"]
+        reqs = []
+        for rid, r in sorted(model.get("requirements", {}).items()):
+            traced = sorted(
+                cid for cid, c in model.get("constraints", {}).items() if rid in c["requirements"]
+            )
+            reqs.append({"id": rid, **r, "constraints": traced})
+        return {"revision": m["revision"], "provenance": m["provenance"], "requirements": reqs}
+
+    def create_revision(
+        self,
+        project_id: str,
+        model: dict[str, Any],
+        *,
+        message: str,
+        actor: Actor = HUMAN,
+        base: str | None = "head",
+        move_head: bool | None = None,
+    ) -> dict[str, Any]:
+        """Store a full model document as a new draft revision (import / replace)."""
+        p = self._open(project_id)
+        aircraft = validate_model(model)
+        parent = None if (base is None or p.head is None) else self._resolve(p, base)
+        return self._commit(project_id, p, aircraft, parent, message, actor, move_head)
+
+    def propose_change(
+        self,
+        project_id: str,
+        edits: list[Edit] | list[dict[str, Any]],
+        *,
+        message: str,
+        actor: Actor,
+        base: str | None = None,
+        move_head: bool | None = None,
+    ) -> dict[str, Any]:
+        """Apply edits to ``base`` (default head) and store the result as a **draft**.
+
+        AI agents never move the head (their proposal waits for human approval); human
+        changes move the head by default when ``base`` is the head.
+        """
+        if not message.strip():
+            raise InvalidRequestError("a change needs a message")
+        p = self._open(project_id)
+        base_id = self._resolve(p, base)
+        base_model = p.model(base_id).to_canonical_dict()
+        aircraft = apply_edits(base_model, edits)
+        if sha256_hex(aircraft.to_canonical_dict()) == sha256_hex(base_model):
+            raise InvalidRequestError("the edits do not change the model")
+        return self._commit(project_id, p, aircraft, base_id, message, actor, move_head)
+
+    def _commit(
+        self,
+        project_id: str,
+        p: Project,
+        aircraft: Aircraft,
+        parent: str | None,
+        message: str,
+        actor: Actor,
+        move_head: bool | None,
+    ) -> dict[str, Any]:
+        head = p.head
+        if actor.kind != "human":
+            if move_head:
+                raise PermissionDeniedError("AI agents cannot move the project head")
+            move = False
+        else:
+            move = (parent == head) if move_head is None else move_head
+        try:
+            rev = p.commit(
+                aircraft,
+                author=actor.name,
+                author_kind=actor.kind,
+                message=message,
+                parent=parent,
+                update_head=move,
+            )
+        except P.HeadConflictError as e:
+            raise ConflictError(str(e)) from None
+        changes = [] if parent is None else [c.to_dict() for c in p.diff(parent, rev.id)]
+        impact: dict[str, Any] = {}
+        if parent is not None:
+            built = self._graph(p)
+            eng = self._engine(p, built)
+            imp = eng.impact(p.model(parent), aircraft)
+            impact = {n: [r.model_dump() for r in rs] for n, rs in imp.items()}
+        info = _rev_info(p, rev, p.head)
+        self.bus.publish(
+            "revision.created",
+            project=project_id,
+            data={"revision": info, "changes": len(changes)},
+        )
+        return {"revision": info, "changes": changes, "impacted_nodes": impact}
+
+    def approve_revision(
+        self,
+        project_id: str,
+        revision: str,
+        *,
+        actor: Actor,
+        note: str = "",
+        set_head: bool = True,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Approve a revision (**human actors only**) and, by default, make it the head.
+
+        Moving the head requires the revision's parent to be the current head (or ``force``),
+        so approving an old draft cannot silently drop newer work.
+        """
+        if actor.kind != "human":
+            raise PermissionDeniedError("only a human may approve a revision")
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        try:
+            ap = p.approve(rid, actor, note)
+        except P.PermissionDeniedError as e:  # pragma: no cover - checked above
+            raise PermissionDeniedError(str(e)) from None
+        head = p.head
+        if set_head and head != rid:
+            rev = p.revision(rid)
+            if rev.parent != head and not force:
+                raise ConflictError(
+                    f"approved, but not moved to head: revision is based on {rev.parent}, "
+                    f"head is {head} (pass force to move anyway)"
+                )
+            try:
+                p.set_head(rid, expected=head)
+            except P.HeadConflictError as e:
+                raise ConflictError(str(e)) from None
+        info = _rev_info(p, p.revision(rid), p.head)
+        self.bus.publish(
+            "revision.approved",
+            project=project_id,
+            data={"revision": rid, "approved_by": ap.approved_by},
+        )
+        return info
+
+    def set_head(self, project_id: str, revision: str, *, actor: Actor) -> dict[str, Any]:
+        """Check out ``revision`` as the head (human actors only)."""
+        if actor.kind != "human":
+            raise PermissionDeniedError("only a human may move the project head")
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        p.set_head(rid)
+        self.bus.publish("head.moved", project=project_id, data={"revision": rid})
+        return _rev_info(p, p.revision(rid), p.head)
+
+    # =====================================================================================
+    # graph definition, node types, solvers
+    # =====================================================================================
+    def list_node_types(self) -> list[dict[str, Any]]:
+        return [node_type_info(t) for t in self.plugins.node_types.all()]
+
+    def list_templates(self) -> list[dict[str, Any]]:
+        return [
+            {"name": t.name, "description": t.description, "vehicle_classes": list(t.vehicle_classes)}
+            for t in (self.plugins.templates[k] for k in sorted(self.plugins.templates))
+        ]
+
+    def list_solvers(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": s.id,
+                "name": s.name,
+                "available": s.available,
+                "version": s.version,
+                "reason": s.reason,
+                "capabilities": list(s.capabilities),
+                "manifest": s.manifest,
+            }
+            for s in self.plugins.solvers.list()
+        ]
+
+    def _template_definition(self, name: str, model: dict[str, Any]) -> GraphDefinition:
+        templates = self.plugins.templates
+        if name == "auto":
+            vc = model["meta"]["vehicle_class"]
+            hits = sorted(k for k, t in templates.items() if vc in t.vehicle_classes)
+            if len(hits) != 1:
+                raise InvalidRequestError(
+                    f"template 'auto': {len(hits)} templates match vehicle class {vc!r} "
+                    f"({hits}); choose one explicitly"
+                )
+            name = hits[0]
+        t = templates.get(name)
+        if t is None:
+            raise NotFoundError(f"graph template {name!r} not installed ({sorted(templates)})")
+        nodes = [NodeDefinition.model_validate(n) for n in t.build(model)]
+        defn = GraphDefinition(template=name, nodes=nodes)
+        build_graph(defn, self.plugins.node_types)  # validate
+        return defn
+
+    def _graph_doc(self, p: Project) -> GraphDefinition:
+        path = p.root / "graph.json"
+        if not path.is_file():
+            return GraphDefinition()
+        return parse_definition(json.loads(path.read_text(encoding="utf-8")))
+
+    def _graph(self, p: Project) -> BuiltGraph:
+        return build_graph(self._graph_doc(p), self.plugins.node_types)
+
+    def _write_graph(self, p: Project, defn: GraphDefinition) -> None:
+        data = json.dumps(defn.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        atomic_write(p.root / "graph.json", data.encode("utf-8"))
+
+    def get_graph_definition(self, project_id: str) -> dict[str, Any]:
+        p = self._open(project_id)
+        built = self._graph(p)
+        return {
+            "definition": built.definition.model_dump(mode="json"),
+            "unavailable": built.excluded,
+            "order": built.graph.order,
+        }
+
+    def set_graph_definition(
+        self, project_id: str, definition: dict[str, Any], *, actor: Actor = HUMAN
+    ) -> dict[str, Any]:
+        if actor.kind != "human":
+            raise PermissionDeniedError("only a human may change the analysis graph")
+        p = self._open(project_id)
+        defn = parse_definition(definition)
+        build_graph(defn, self.plugins.node_types)
+        with self._graph_lock:
+            self._write_graph(p, defn)
+        p.log_event("graph_changed", actor=actor.name, nodes=len(defn.nodes))
+        self.bus.publish("graph.changed", project=project_id, data={"nodes": len(defn.nodes)})
+        return self.get_graph_definition(project_id)
+
+    def apply_template(
+        self,
+        project_id: str,
+        template: str,
+        *,
+        revision: str | None = None,
+        actor: Actor = HUMAN,
+    ) -> dict[str, Any]:
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        defn = self._template_definition(template, p.model(rid).to_canonical_dict())
+        return self.set_graph_definition(project_id, defn.model_dump(mode="json"), actor=actor)
+
+    def _engine(
+        self,
+        p: Project,
+        built: BuiltGraph,
+        *,
+        on_event: Callable[[GraphEvent], None] | None = None,
+        graph_id: str = "default",
+        base_seed: int | None = None,
+    ) -> Engine:
+        return Engine.for_project(
+            p,
+            built.graph,
+            solvers=self.plugins.solvers.resolver(),
+            base_seed=built.definition.base_seed if base_seed is None else base_seed,
+            max_workers=self.max_workers,
+            graph_id=graph_id,
+            on_event=on_event,
+        )
+
+    # =====================================================================================
+    # status, impact, results
+    # =====================================================================================
+    def _node_records(
+        self, p: Project, built: BuiltGraph, model: dict[str, Any]
+    ) -> dict[str, dict[str, Any]]:
+        """Per node: state, key and (fresh only) the stored record. Never a stale value."""
+        eng = self._engine(p, built)
+        states = eng.status(model)
+        out: dict[str, dict[str, Any]] = {}
+        failed: set[str] = set()
+        for name in built.graph.order:
+            st = states[name]
+            spec = built.graph.specs[name]
+            entry: dict[str, Any] = {
+                "node": name,
+                "node_type": spec.node.type_id,
+                "node_version": spec.node.version,
+                "state": st.state,
+                "key": st.key,
+                "reasons": [r.model_dump() for r in st.reasons],
+                "detail": st.detail,
+                "needs": dict(built.graph.upstream[name]),
+                "solver_capability": spec.node.solver,
+                "preferred_solver": spec.solver,
+                "provenance": spec.node.provenance,
+                "fidelity": spec.node.fidelity,
+                "record": None,
+                "error": None,
+            }
+            if st.state == "fresh" and st.key:
+                entry["record"] = p.results.get(st.key)
+            elif st.state == "failed" and st.key:
+                rec = p.results.get_failure(st.key)
+                if rec is not None:
+                    entry["error"] = rec.get("error")
+                failed.add(name)
+            out[name] = entry
+        # stale nodes downstream of a failure cannot run until it is fixed: report blocked
+        for name in built.graph.order:
+            e = out[name]
+            if e["state"] == "stale":
+                bad = sorted(
+                    a for a in built.graph.ancestors([name]) if out[a]["state"] == "failed"
+                )
+                if bad:
+                    e["state"] = "blocked"
+                    e["detail"] = "upstream failed: " + ", ".join(bad)
+        for name, reason in sorted(built.excluded.items()):
+            d = next(n for n in built.definition.nodes if n.name == name)
+            out[name] = {
+                "node": name,
+                "node_type": d.type,
+                "node_version": None,
+                "state": "blocked" if reason.startswith("blocked") else "unavailable",
+                "key": None,
+                "reasons": [],
+                "detail": reason,
+                "needs": dict(d.inputs),
+                "solver_capability": None,
+                "preferred_solver": d.solver,
+                "provenance": None,
+                "fidelity": None,
+                "record": None,
+                "error": None,
+            }
+        return out
+
+    def graph_status(self, project_id: str, revision: str | None = None) -> dict[str, Any]:
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        built = self._graph(p)
+        model = p.model(rid).to_canonical_dict()
+        recs = self._node_records(p, built, model)
+        nodes = []
+        for name in built.names:
+            e = dict(recs[name])
+            rec = e.pop("record")
+            e["solver"] = None if rec is None else rec.get("solver")
+            nodes.append(e)
+        counts: dict[str, int] = {}
+        for n in nodes:
+            counts[n["state"]] = counts.get(n["state"], 0) + 1
+        edges = [
+            {"from": u, "to": n["node"], "role": role}
+            for n in nodes
+            for role, u in sorted(n["needs"].items())
+        ]
+        return {
+            "revision": rid,
+            "nodes": nodes,
+            "edges": edges,
+            "counts": counts,
+            "order": built.graph.order,
+        }
+
+    def impact_preview(
+        self,
+        project_id: str,
+        edits: list[Edit] | list[dict[str, Any]],
+        *,
+        base: str | None = None,
+    ) -> dict[str, Any]:
+        """What a change would invalidate, without storing anything."""
+        p = self._open(project_id)
+        base_id = self._resolve(p, base)
+        old = p.model(base_id)
+        new = apply_edits(old.to_canonical_dict(), edits)
+        built = self._graph(p)
+        eng = self._engine(p, built)
+        imp = eng.impact(old, new)
+        from aeroforge.project.diff import diff_models
+
+        affected = {n: [r.model_dump() for r in rs] for n, rs in imp.items()}
+        return {
+            "base": base_id,
+            "changes": [c.to_dict() for c in diff_models(old, new)],
+            "invalidated": affected,
+            "unaffected": [n for n in built.graph.order if n not in affected],
+            "unavailable": built.excluded,
+        }
+
+    def _result_entry(self, e: dict[str, Any]) -> dict[str, Any]:
+        rec = e["record"]
+        base = {
+            k: e[k]
+            for k in ("node", "node_type", "state", "key", "detail", "reasons", "error")
+        }
+        if rec is None:
+            base.update({"quantities": [], "outputs": None})
+            return base
+        r = ResultRecord.model_validate(rec)
+        base.update(
+            {
+                "node_version": r.node_version,
+                "provenance": r.provenance,
+                "fidelity": r.fidelity,
+                "solver": None if r.solver is None else {"id": r.solver.id, "version": r.solver.version},
+                "input_hash": r.input_hash,
+                "seed": r.seed,
+                "warnings": list(r.warnings),
+                "validity": [v.model_dump() for v in r.validity],
+                "outputs": r.outputs,
+                "units": r.units,
+                "accuracy": {k: a.model_dump() for k, a in r.accuracy.items()},
+                "quantities": flatten_outputs(
+                    r.outputs or {},
+                    r.units,
+                    r.provenance,
+                    {k: a.model_dump() for k, a in r.accuracy.items()},
+                    [v.model_dump() for v in r.validity],
+                ),
+                "started_at": r.started_at,
+                "wall_time_s": {"value": r.wall_time_s, "unit": "s"},
+            }
+        )
+        return base
+
+    def get_results(
+        self,
+        project_id: str,
+        revision: str | None = None,
+        *,
+        nodes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Results valid for exactly this revision's model (fresh only), with provenance."""
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        built = self._graph(p)
+        recs = self._node_records(p, built, p.model(rid).to_canonical_dict())
+        if nodes is not None:
+            unknown = sorted(set(nodes) - set(recs))
+            if unknown:
+                raise NotFoundError(f"unknown analysis node(s) {unknown}")
+        names = [n for n in built.names if nodes is None or n in nodes]
+        return {"revision": rid, "results": [self._result_entry(recs[n]) for n in names]}
+
+    # =====================================================================================
+    # running analyses
+    # =====================================================================================
+    def run_analyses(
+        self,
+        project_id: str,
+        revision: str | None = None,
+        *,
+        targets: list[str] | None = None,
+        actor: Actor = HUMAN,
+        wait: bool = False,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Bring ``targets`` (default: every node) up to date in the background.
+
+        Independent nodes run in parallel; progress is published as ``graph.*`` events;
+        :meth:`cancel_run` cancels. With ``wait`` the call blocks up to ``timeout`` seconds.
+        """
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        built = self._graph(p)
+        if targets is not None:
+            if not targets:
+                raise InvalidRequestError("targets must not be empty (omit it to run all)")
+            unknown = sorted(set(targets) - set(built.names))
+            if unknown:
+                raise NotFoundError(f"unknown analysis node(s) {unknown}")
+            missing = sorted(set(targets) & set(built.excluded))
+            if missing:
+                raise InvalidRequestError(
+                    f"node(s) {missing} cannot run: "
+                    + "; ".join(built.excluded[m] for m in missing)
+                )
+        selected = (
+            set(built.graph.order)
+            if targets is None
+            else set(targets) | built.graph.ancestors(targets)
+        )
+        model = p.model(rid)
+
+        def fn(job: Job, emit: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
+            done = 0
+            total = len(selected)
+            job.progress.update({"done": 0, "total": total})
+
+            def on_event(ev: GraphEvent) -> None:
+                nonlocal done
+                if ev.kind in ("cached", "finished", "failed", "blocked", "cancelled", "unavailable"):
+                    done += 1
+                    job.progress.update({"done": done, "total": total})
+                emit(
+                    f"graph.{ev.kind}",
+                    {
+                        "node": ev.node,
+                        "key": ev.key,
+                        "detail": json.loads(canonical_json(_jsonable(ev.detail))),
+                        "done": done,
+                        "total": total,
+                        "revision": rid,
+                    },
+                )
+
+            eng = self._engine(p, built, on_event=on_event)
+            report = eng.run(model, targets=targets, cancel=job.cancel)
+            summary = {
+                "revision": rid,
+                "outcomes": dict(report.outcomes),
+                "executed": report.executed,
+                "cached": report.cached,
+                "failed": report.failed,
+                "blocked": report.blocked,
+                "cancelled": report.cancelled,
+                "blocked_by": report.blocked_by,
+                "ok": report.ok,
+            }
+            p.log_event(
+                "analysis_run",
+                run_id=job.id,
+                revision=rid,
+                actor=actor.name,
+                actor_kind=actor.kind,
+                outcomes=summary["outcomes"],
+            )
+            return summary
+
+        job = self.jobs.start(
+            "run",
+            project_id,
+            actor.name,
+            {"revision": rid, "targets": targets},
+            fn,
+        )
+        if wait:
+            self.jobs.wait(job.id, timeout)
+        return job.to_dict()
+
+    def get_run(self, run_id: str) -> dict[str, Any]:
+        return self.jobs.get(run_id).to_dict()
+
+    def list_runs(self, project_id: str | None = None) -> list[dict[str, Any]]:
+        return [j.to_dict() for j in self.jobs.list(project_id)]
+
+    def cancel_run(self, run_id: str) -> dict[str, Any]:
+        return self.jobs.cancel(run_id).to_dict()
+
+    def wait_run(self, run_id: str, timeout: float | None = None) -> dict[str, Any]:
+        return self.jobs.wait(run_id, timeout).to_dict()
+
+    # =====================================================================================
+    # constraints and requirement traceability
+    # =====================================================================================
+    def _constraints_for(
+        self, aircraft: Aircraft, results: dict[str, dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Uncertainty-aware compliance (D-015); see :func:`evaluate_constraint`."""
+        model = aircraft.to_canonical_dict()
+        constraints = []
+        for cid in sorted(aircraft.constraints):
+            c = aircraft.constraints[cid]
+            names = output_names(c.expression)
+            inputs = []
+            problems: list[str] = []
+            for nm in names:
+                node, out = nm.split(".", 1)
+                e = results.get(node)
+                item: dict[str, Any] = {"name": nm, "node": node, "output": out}
+                if e is None:
+                    problems.append(f"no analysis node named {node!r} in the graph")
+                elif e["record"] is None:
+                    item["state"] = e["state"]
+                    problems.append(f"{node} is {e['state']} for this revision")
+                else:
+                    rec = e["record"]
+                    sc = scalar_outputs(rec["outputs"] or {}, rec["units"])
+                    item.update(
+                        {
+                            "state": "fresh",
+                            "key": rec["key"],
+                            "provenance": rec["provenance"],
+                            "solver": rec.get("solver"),
+                        }
+                    )
+                    if out not in sc:
+                        problems.append(f"{node} has no scalar output {out!r}")
+                    else:
+                        v, u = sc[out]
+                        item.update(
+                            {
+                                "value": v,
+                                "unit": u,
+                                **error_bars(
+                                    (rec.get("accuracy") or {}).get(f"/{out}"),
+                                    rec.get("validity"),
+                                ),
+                            }
+                        )
+                inputs.append(item)
+            entry: dict[str, Any] = {
+                "id": cid,
+                "expression": c.expression,
+                "comparator": c.comparator,
+                "bound": c.bound.model_dump(),
+                "description": c.description,
+                "requirements": list(c.requirements),
+                "inputs": inputs,
+            }
+            if not problems and len(names) == 1 and c.expression.strip() == names[0]:
+                u = inputs[0]["unit"]
+                if not _same_unit(u, c.bound.unit):
+                    problems.append(
+                        f"unit mismatch: {names[0]} is in {u!r}, bound is in {c.bound.unit!r}"
+                    )
+                    entry["status"] = "error"
+            if problems:
+                entry.setdefault("status", "unknown")
+                entry.update({"reason": "; ".join(problems), "value": None, "margin": None})
+            else:
+                entry.update(evaluate_constraint(c, inputs))
+            constraints.append(entry)
+        reqs = []
+        for rid in sorted(model.get("requirements", {})):
+            r = model["requirements"][rid]
+            linked = [c for c in constraints if rid in c["requirements"]]
+            statuses = {c["status"] for c in linked}
+            if not linked:
+                st = "no_constraint"
+            elif "violated" in statuses:
+                st = "violated"
+            elif "indeterminate" in statuses:
+                st = "indeterminate"
+            elif statuses == {"met"}:
+                st = "met"
+            else:
+                st = "unverified"
+            basis = None
+            if linked and st in ("met", "violated", "indeterminate"):
+                basis = (
+                    "within_uncertainty"
+                    if all(c.get("basis") == "within_uncertainty" for c in linked)
+                    else "nominal_only"
+                )
+            reqs.append(
+                {
+                    "id": rid,
+                    "kind": r["kind"],
+                    "title": r["title"],
+                    "comparator": r.get("comparator"),
+                    "target": r.get("target"),
+                    "status": st,
+                    "basis": basis,
+                    "validity": "validated"
+                    if linked and all(c.get("validity") == "validated" for c in linked)
+                    else "unvalidated",
+                    "constraints": [c["id"] for c in linked],
+                }
+            )
+        counts: dict[str, int] = {}
+        for c in constraints:
+            counts[c["status"]] = counts.get(c["status"], 0) + 1
+        return {"constraints": constraints, "requirements": reqs, "counts": counts}
+
+    def check_constraints(self, project_id: str, revision: str | None = None) -> dict[str, Any]:
+        """Evaluate every model constraint on fresh results; trace requirements.
+
+        Chain: requirement id → constraint → analysis output (node, key, provenance) →
+        value and signed margin (≥ 0 satisfied). Missing or stale inputs give ``unknown``,
+        never a number.
+        """
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        aircraft = p.model(rid)
+        built = self._graph(p)
+        recs = self._node_records(p, built, aircraft.to_canonical_dict())
+        return {"revision": rid, **self._constraints_for(aircraft, recs)}
+
+    # =====================================================================================
+    # compare
+    # =====================================================================================
+    def compare_revisions(self, project_id: str, a: str, b: str) -> dict[str, Any]:
+        """Model diff, invalidated nodes, result deltas and constraint changes ``a → b``."""
+        p = self._open(project_id)
+        ra, rb = self._resolve(p, a), self._resolve(p, b)
+        ma, mb = p.model(ra), p.model(rb)
+        built = self._graph(p)
+        eng = self._engine(p, built)
+        ea = self._node_records(p, built, ma.to_canonical_dict())
+        eb = self._node_records(p, built, mb.to_canonical_dict())
+        deltas = []
+        for name in built.names:
+            x, y = self._result_entry(ea[name]), self._result_entry(eb[name])
+            qa = {q["path"]: q for q in x["quantities"]}
+            qb = {q["path"]: q for q in y["quantities"]}
+            item: dict[str, Any] = {
+                "node": name,
+                "state_a": x["state"],
+                "state_b": y["state"],
+                "same_key": x["key"] is not None and x["key"] == y["key"],
+                "outputs": [],
+            }
+            for path in sorted(set(qa) | set(qb)):
+                va, vb = qa.get(path), qb.get(path)
+                o: dict[str, Any] = {
+                    "path": path,
+                    "unit": (vb or va or {}).get("unit"),
+                    "a": None if va is None else va["value"],
+                    "b": None if vb is None else vb["value"],
+                    "provenance_a": None if va is None else va["provenance"],
+                    "provenance_b": None if vb is None else vb["provenance"],
+                }
+                if va is not None and vb is not None:
+                    o.update(_delta(va["value"], vb["value"]))
+                item["outputs"].append(o)
+            deltas.append(item)
+        ca = self._constraints_for(ma, ea)["constraints"]
+        cb = {c["id"]: c for c in self._constraints_for(mb, eb)["constraints"]}
+        cons = []
+        for c in ca:
+            d = cb.pop(c["id"], None)
+            cons.append(_constraint_pair(c["id"], c, d))
+        for cid, d in sorted(cb.items()):
+            cons.append(_constraint_pair(cid, None, d))
+        return {
+            "a": _rev_info(p, p.revision(ra), p.head),
+            "b": _rev_info(p, p.revision(rb), p.head),
+            "changes": [c.to_dict() for c in p.diff(ra, rb)],
+            "invalidated": {
+                n: [r.model_dump() for r in rs] for n, rs in eng.impact(ma, mb).items()
+            },
+            "result_deltas": deltas,
+            "constraints": cons,
+        }
+
+    # =====================================================================================
+    # experiments, export, reports (implemented in sibling modules)
+    # =====================================================================================
+    def define_experiment(self, project_id: str, definition: dict[str, Any], *, actor: Actor = HUMAN) -> dict[str, Any]:
+        from aeroforge.service import experiments
+
+        return experiments.define(self, project_id, definition, actor)
+
+    def list_experiments(self, project_id: str) -> list[dict[str, Any]]:
+        from aeroforge.service import experiments
+
+        return experiments.list_all(self, project_id)
+
+    def get_experiment(self, project_id: str, experiment_id: str) -> dict[str, Any]:
+        from aeroforge.service import experiments
+
+        return experiments.get(self, project_id, experiment_id)
+
+    def run_experiment(
+        self,
+        project_id: str,
+        experiment_id: str,
+        *,
+        actor: Actor = HUMAN,
+        wait: bool = False,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        from aeroforge.service import experiments
+
+        return experiments.run(self, project_id, experiment_id, actor, wait, timeout)
+
+    def export_model(self, project_id: str, revision: str | None = None) -> tuple[bytes, str, str]:
+        from aeroforge.service import export
+
+        return export.model(self, project_id, revision)
+
+    def export_results(
+        self,
+        project_id: str,
+        revision: str | None = None,
+        fmt: Literal["json", "csv", "parquet"] = "json",
+    ) -> tuple[bytes, str, str]:
+        from aeroforge.service import export
+
+        return export.results(self, project_id, revision, fmt)
+
+    def export_experiment(
+        self, project_id: str, experiment_id: str, fmt: Literal["json", "csv", "parquet"] = "json"
+    ) -> tuple[bytes, str, str]:
+        from aeroforge.service import export
+
+        return export.experiment(self, project_id, experiment_id, fmt)
+
+    def generate_report(
+        self,
+        project_id: str,
+        revision: str | None = None,
+        *,
+        compare_to: str | None = None,
+        actor: Actor = HUMAN,
+    ) -> dict[str, Any]:
+        from aeroforge.service import report
+
+        return report.generate(self, project_id, revision, compare_to, actor)
+
+    def list_reports(self, project_id: str) -> list[dict[str, Any]]:
+        from aeroforge.service import report
+
+        return report.list_reports(self, project_id)
+
+    def report_file(self, project_id: str, report_id: str, name: str) -> tuple[bytes, str]:
+        from aeroforge.service import report
+
+        return report.read_file(self, project_id, report_id, name)
+
+    # =====================================================================================
+    def health(self) -> dict[str, Any]:
+        import aeroforge
+
+        return {
+            "status": "ok",
+            "version": getattr(aeroforge, "__version__", "unknown"),
+            "home": str(self.home),
+            "node_types": len(self.plugins.node_types.ids()),
+            "templates": len(self.plugins.templates),
+            "solvers": len(self.plugins.solvers.list()),
+            "plugin_problems": list(self.plugins.problems),
+        }
+
+
+def _same_unit(a: str, b: str) -> bool:
+    """True if two SI unit expressions denote the same unit (factor 1, same dimension)."""
+    from aeroforge.model.quantity import parse_unit_expression
+
+    try:
+        fa, da = parse_unit_expression(a)
+        fb, db = parse_unit_expression(b)
+    except ValueError:
+        return a == b
+    return da == db and abs(fa - fb) <= 1e-12 * max(abs(fa), abs(fb))
+
+
+def evaluate_constraint(c: Any, inputs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Value, margin and uncertainty-aware status of a constraint (D-015).
+
+    Each input ``x_i`` carries a half-width ``u_i`` (``total_uncertainty``). The expression's
+    half-width is the first-order worst-case sum of secant sensitivities
+    ``U = Σ_i |f(x + u_i e_i) − f(x − u_i e_i)| / 2``; the bound is exact, so the margin has
+    the same ``U``. Status: ``met`` if ``margin − U ≥ 0``, ``violated`` if ``margin + U < 0``,
+    otherwise ``indeterminate``. If any input's uncertainty is unquantified, ``U`` is unknown:
+    the status is the nominal comparison and ``basis`` is ``nominal_only``.
+    """
+    values = {i["name"]: float(i["value"]) for i in inputs}
+    try:
+        v = evaluate_expression(c.expression, values)
+        m = c.margin(values)
+        unc: float | None = 0.0
+        for i in inputs:
+            u = i.get("total_uncertainty")
+            if u is None:
+                unc = None
+                break
+            if u > 0:
+                hi = evaluate_expression(c.expression, {**values, i["name"]: values[i["name"]] + u})
+                lo = evaluate_expression(c.expression, {**values, i["name"]: values[i["name"]] - u})
+                unc += abs(hi - lo) / 2
+    except (ArithmeticError, ValueError) as err:
+        return {"status": "error", "reason": str(err), "value": None, "margin": None}
+    prov = sorted({i["provenance"] for i in inputs})
+    validity = "validated" if all(i["validity"] == "validated" for i in inputs) else "unvalidated"
+    if unc is None:
+        status = "met" if m >= 0 else "violated"
+        basis = "nominal_only"
+        missing = sorted(i["name"] for i in inputs if i.get("total_uncertainty") is None)
+        note = "nominal comparison only: uncertainty unquantified for " + ", ".join(missing)
+    else:
+        basis = "within_uncertainty"
+        status = "met" if m - unc >= 0 else "violated" if m + unc < 0 else "indeterminate"
+        note = "" if status != "indeterminate" else "bound lies within the uncertainty band"
+    q = {"unit": c.bound.unit, "uncertainty": unc, "provenance": prov, "validity": validity}
+    out = {
+        "status": status,
+        "basis": basis,
+        "validity": validity,
+        "value": {"value": v, **q},
+        "margin": {"value": m, **q},
+    }
+    if note:
+        out["reason"] = note
+    return out
+
+
+def _jsonable(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {str(k): _jsonable(v) for k, v in x.items()}
+    if isinstance(x, list | tuple):
+        return [_jsonable(v) for v in x]
+    if x is None or isinstance(x, str | bool | int):
+        return x
+    if isinstance(x, float):
+        return x if x == x and abs(x) != float("inf") else repr(x)
+    return str(x)
+
+
+def _delta(a: Any, b: Any) -> dict[str, Any]:
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return {"delta": None, "note": f"array length changed {len(a)} -> {len(b)}"}
+        d = [y - x for x, y in zip(a, b, strict=True)]
+        return {"delta": d, "max_abs_delta": max((abs(v) for v in d), default=0.0)}
+    if isinstance(a, int | float) and isinstance(b, int | float):
+        d = b - a
+        return {"delta": d, "rel_delta": None if a == 0 else d / abs(a)}
+    return {"delta": None}
+
+
+def _constraint_pair(
+    cid: str, a: dict[str, Any] | None, b: dict[str, Any] | None
+) -> dict[str, Any]:
+    def m(c: dict[str, Any] | None) -> Any:
+        return None if c is None or c.get("margin") is None else c["margin"]["value"]
+
+    out = {
+        "id": cid,
+        "status_a": None if a is None else a["status"],
+        "status_b": None if b is None else b["status"],
+        "margin_a": m(a),
+        "margin_b": m(b),
+        "unit": (b or a or {}).get("bound", {}).get("unit"),
+    }
+    if out["margin_a"] is not None and out["margin_b"] is not None:
+        out["margin_delta"] = out["margin_b"] - out["margin_a"]
+    return out
