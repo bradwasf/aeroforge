@@ -167,8 +167,9 @@ Sources read: `AGENTS.md`, `SECURITY.md`, `docs/design/component-manager.md`, D-
 ## Part B — results (measured after Part A was committed)
 
 Run on macOS 27.2 arm64 (Apple Silicon), Python 3.13 from this worktree's own `.venv`, binaries
-rebuilt in this worktree. Linux runs used throwaway `--rm` containers (`debian:bookworm`,
-`python:3.13-slim`, `gcc:14` for ELF experiments); no container or image of others was touched.
+rebuilt in this worktree. Linux runs used throwaway `--rm` containers (`python:3.13-slim-bookworm`,
+`python:3.13-slim`, `gcc:14` for ELF experiments), all images already present on the host; no image was pulled
+or removed, and no container of others was touched.
 Throwaway keys and CAs lived only in temporary directories and memory.
 
 Artifacts of this verification:

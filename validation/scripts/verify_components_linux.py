@@ -14,7 +14,7 @@ Invocation used for validation/reports/components-verification-linux.json (image
   docker run --rm -v "$PWD/.tools/components-build/rel-verify:/rel:ro" -v <case>:/w:ro \
       -v <prepared /tmp/v>:/tmp/v:ro <image> sh -c 'pip install -q --target /tmp/deps \
       cryptography installer && python3 /tmp/v/verify_components_linux.py'
-with <image> = debian:bookworm (glibc 2.36: below the 2.38 floor, expect exit 3 and no artifact
+with <image> = python:3.13-slim-bookworm (glibc 2.36: below the 2.38 floor, expect exit 3 and no artifact
 requests) and python:3.13-slim (glibc 2.41: expect install + runs). The HTTPS server binds
 127.0.0.1 inside the container; the CA and keys are throwaway and live in a temp directory.
 """
