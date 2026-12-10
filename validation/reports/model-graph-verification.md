@@ -1908,3 +1908,15 @@ internal to `graph/node.py` and `project/results.py`.
 * #20 and #34 (solver adapters): affected by R6-1 only if they reach PyO3 classes without
   `module=` from a project extension. AeroForge's own `_core` defines no `#[pyclass]` and is
   keyed by its package tree.
+
+**Gate.** `bash scripts/check.sh` (full, this branch, at `a75bb50`: all round-6 tests; the
+later commits change only this report), macOS arm64, exit code 0. Copied from its output:
+* cargo fmt clean; clippy clean with `-D warnings`; cargo test 92 passed, 0 failed, 8 ignored;
+* ruff "All checks passed!";
+* pytest "809 passed, 9 xfailed in 88.09s": 755 + 54 new passed; the 8 new strict xfails plus
+  the kept round-3 xfail;
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed);
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
