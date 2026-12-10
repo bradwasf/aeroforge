@@ -360,3 +360,110 @@ Open MPI and Construct2D builds. Answers for packaging those binaries as compone
 | D7: glibc 2.38 and GLIBCXX_3.4.32 floors | **glibc: made honest. GLIBCXX: only indirectly** | The highest `GLIBC_x.y` across all ELF files is measured, and the declared `libc_min` must be ≥ it (a lower one is refused); the floor itself is not refused, so it just ships as 2.38 (bookworm 2.36 hosts get exit 3, as measured in the Linux run). `GLIBCXX_*` versions are **not measured** (only `GLIBC_`, `binscan.py:178`). An unbundled `libstdc++.so.6` is reported (it is not in `GLIBC_SONAMES`), so the build must bundle it via `$ORIGIN`; the bundled copy then satisfies GLIBCXX_3.4.32 and is itself scanned for its glibc floor. Undetected if section headers are stripped (VC-06). |
 | D8: libquadmath statically linked into Construct2D, no LGPL text | **No (binscan); partly (catalogue)** | Static linking leaves no load command, so binscan cannot see it. The manifest parser and the licence gate trust the declared licence expression and do not inspect payload notices. Static-runtime detection (`nm` for quadmath) and the NOTICE text exist only in `build_solver.py`, which accepts `--solver xfoil|avl` only. What *would* fire: `test_components_build.py::test_catalogue_manifest_is_valid` requires every copyleft `solver-binary` platform to carry a `toolchain: true` source artifact (GCC source, which contains libquadmath's source) plus a platform-independent source artifact. But it checks presence of source, not the LGPL text or notice, and `test_every_definition_has_measured_fragments` would first need the new definitions added. So a Construct2D component missing the LGPL text would pass every gate. |
 | D9: Windows / MS-MPI untested | **No** | binscan does not parse PE. A Windows payload of PE files yields **no binaries and no problems** (measured: `MZ` stub → `problems == []`); the "native files in a windows payload are not checked" message fires only for Mach-O/ELF files in such a payload. So a Windows artifact would pass the scan silently. Today no Windows artifacts are built (guided install), so this matters only once a release build produces them. |
+
+---
+
+# Round 2: re-verification of the fix round (`ec0a095`)
+
+Verifier: independent review agent, branch `verify/components-r2` from `feat/component-manager`
+at `ec0a095`. Own `.venv` built in this worktree with `uv sync --all-extras --all-groups`; no
+`.venv` or `target/` was copied. As in round 1, **Part A2** was written and committed *before any
+test, build or experiment*, after reading only the code, the PR description, the reports, the
+design and D-036..D-040 / D-042 (+ amendment). **Part B2** records the measurements; Part A2 is
+not edited afterwards.
+
+## Part A2 — expectations and pass/fail criteria (written before running anything)
+
+### Criteria
+- A round-1 finding is **fixed** only if (a) a test I write independently passes, and (b) reverting
+  the fix locally makes the implementer's/round-1 guard test fail (mutation check). A guard that
+  still passes with the fix reverted is a **weak guard**.
+- Every new defect gets a strict `xfail` test with a minimal reproducer in
+  `tests/verify_components_r2_*.py`, checked with `--runxfail` to fail for the stated reason.
+- Severity: **Medium** = a trust, licence or portability claim is defeated by a realistic input or
+  build; **Low** = needs a crafted/adversarial input, or robustness / documentation accuracy.
+- Only `ValueError` may escape `binscan.read_binary`; a fuzz case is a **hang** if it takes
+  longer than 5 s (per-case timeout in a child process).
+
+### A2.1 Round-1 findings
+- VC-01, VC-03..VC-07, VC-09, VC-10, VC-12, VC-13, VC-16: expect fixed; each guard fails when the
+  fix is reverted.
+- VC-02: expect fixed (stale source reported and skipped); the rule "older-keyset index usable if
+  it meets the *current* threshold" is sound because retired keys no longer count.
+- VC-08: expect no crash/hang in ordinary mutation fuzzing. **Expected gap**: the verneed walk is
+  bounded per loop (4 096 × 4 096) but not in product; a crafted 128 KiB ELF can make
+  `_verneed` produce ~16.7 M entries (memory in GB, tens of seconds) — a hang under the
+  5 s criterion.
+- VC-11: expect per-component recording and display. **Expected weakness**: with the CLI the
+  decision (`--accept-licence`) precedes the display; the terms are printed and recorded in the
+  same step without a chance to decline. Classified as an observation unless a claim says
+  otherwise.
+- The rewritten test `test_dependency_terms_are_accepted_by_the_dependants_flag`: expect the
+  rewrite to be **legitimate in substance** (the original asserted the defect without an xfail,
+  so it had to change) but its **name now contradicts its body**.
+- **Expected weak guard**: `test_bundle_import_skips_dependant_of_blocked_dependency` claims
+  in a comment that the dependant is not installed but asserts only on `openmpi`.
+- VC-15: expect fixed (pax/long-name > 1 MiB refused before allocation), but no pytest guard
+  exists (script only).
+- VC-14: expect CL 0.7146 to be the converged value by my own check (last iteration rms < 1e-4,
+  CL change between the last two iterations < 1e-4, same value with a higher `ITER` limit).
+
+### A2.2 Trust
+- Distinct-key thresholds, rotation across sources, rollback, equivocation, expired index for
+  install, mixed old/new-keyset signatures not combining: expect **pass**.
+- **Expected new defect (Low)**: `refresh()` reads `keyset_version` from the *unverified* index and
+  fetches every transition record from the trusted version up to it *before* verifying anything;
+  a hostile mirror can name keyset version 10⁹ and keep the client fetching (unbounded requests).
+
+### A2.3 binscan (expected false negatives beyond round 1)
+- H-B1: Mach-O `LC_LOAD_DYLINKER` (non-system `dyld` path) is not read: a non-system loader passes.
+- H-B2: `LC_DYLD_ENVIRONMENT` is a load command (statically visible), yet the module and the
+  design call it "not detectable statically"; a `DYLD_LIBRARY_PATH=/abs` entry makes dyld load a
+  library from an absolute directory while the scan is clean.
+- H-B3: a universal header with 20..204 slices (or 0) is treated as "not native" (`0 < n < 20`),
+  so the file is not scanned at all.
+- H-B4: in a payload without executables, `@executable_path` is resolved against the payload root
+  although at run time it is the host process's directory.
+- H-E1: ELF `DT_AUXILIARY` / `DT_FILTER` strings (absolute paths) are not read; also called
+  "not detectable statically", which is inaccurate.
+- H-P1: PE import names are not normalised: `c:\windows\system32\..\..\x\evil.dll` passes as a
+  System32 import.
+- Cross-checks: expect full agreement with `otool -l`/`-L` (macOS) and `readelf -d -l -V`
+  (gcc:14, offline). Fuzzing: expect no exception other than `ValueError`.
+- GLIBCXX/CXXABI: expect a need not defined by the bundled `libstdc++` to be reported.
+
+### A2.4 Dependency closure, licences, build
+- Nothing downloaded before the closure is checked; acceptance per component; a mapping that
+  covers only the dependant is refused: expect **pass**.
+- **Expected new defect (Medium)**: `check_static_links` recognises static linking only by
+  `-static*`/`-Bstatic` flags and `*.a` arguments. A `-lfoo` that resolves to `libfoo.a` (no
+  shared library in the search path; ld64 and GNU ld both fall back silently) and GNU
+  `-l:libfoo.a` are not recognised, so an undeclared static library passes the D8 check.
+- `NOTICES.json` of rebuilt XFOIL/AVL payloads: expect complete (Xplot11, EISPACK for AVL,
+  libgfortran, libgcc, libquadmath when linked) with every licence file present.
+- EISPACK: expect `NOASSERTION` wording, no licence claimed, item left for the owner.
+- Observation expected: `check_release` scans only `tar.xz` payloads with binscan; wheel sets
+  are not scanned.
+
+### A2.5 Store
+- Crash injection at every filesystem step of install/remove/scratch: expect pass.
+- Concurrent processes: expect consistent store and no raw `OSError` escaping.
+- NFC/NFD and case collisions: expect `UnsafeArchiveError` on APFS (and in a Linux container).
+- Oversized pax/GNU long-name headers: expect refusal with small peak RSS.
+- TOCTOU: `remove` now reads records under the lock (pass). **Expected new defect (Low)**:
+  `lock_component` reads the install records *before* taking the store lock and does not
+  re-check, so a concurrent remove leaves a project lock pinning a version that is gone.
+
+### A2.6 F-1 confirmation
+- Token one-time, bound to the exact request digest, expiring after 300 s; replay and reuse for
+  another request fail: expect **pass**.
+- **Expected gap (Low)**: the plan shown at confirmation is resolved from the index at that time;
+  for an `install` without a version, a newer index accepted between confirmation and the action
+  installs a version the human was not shown (licence terms stay bound by SHA-256).
+- Threat-model wording: expect honest ("not a boundary against same-user code").
+
+### A2.7 Open MPI
+- Expect labelled design-only everywhere. **Expected design gap**: §11.1 says `su2-mpi` finds
+  `libmpi` "through its own run path pointing into the `openmpi` object"; binscan refuses any run
+  path that leaves the payload, so that mechanism cannot pass the enforced scan (the design must
+  bundle `libmpi`, or define a sanctioned cross-component reference).
