@@ -89,3 +89,10 @@ Vertical slice still uses one fixed-wing reference aircraft first; rotorcraft/mu
   right-handed about `+spin_axis`.
 - Plane angle is its own dimension in the unit system, so radians cannot silently substitute for
   dimensionless ratios. °C/°F are rejected as inputs (affine units).
+
+### D-014 — 2026-12-10 — Reference vehicle for the vertical slice: Navion
+Chosen in docs/research/reference-aircraft.md (PR #16). It is the only candidate with public NASA
+geometry, mass/inertia, flight-test stability derivatives with standard deviations (TN D-6643),
+estimated derivatives and modes (CR-96008), and a full-scale wind-tunnel test (TN D-5857).
+Missing inputs (engine/propeller curves, fuselage stations, performance figures) are documented assumptions,
+labelled in model provenance. Next-phase multirotor reference: NASA GAMMA octocopter.
