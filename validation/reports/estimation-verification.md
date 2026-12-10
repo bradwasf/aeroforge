@@ -243,3 +243,211 @@ Open items after the fixes:
   overconfident. With `gate_probability=None` there is no outlier protection and no small-angle
   check on the injected δθ̂.
 * **Re-check pending:** these fixes need the independent re-check before any status upgrade.
+
+## 11. Re-check of fixes (independent re-check)
+
+Re-checker: a second independent review agent (wrote neither the module nor the fixes). Branch
+`verify/estimation-fixes`, created from `feat/estimation` at `e86180d` (PR #21). Date 2026-12-10, macOS
+arm64, environment from `uv.lock`. The implementer's §10, its regression tests
+(`tests/test_estimation_robustness.py`) and its numbers were **not** used as evidence: every check
+below is a new test in `tests/verify_estimation_recheck_*.py` (collected via the existing
+`python_files = ["test_*.py", "verify_*.py"]`), or one of the scripts
+`validation/scripts/ukf_alpha_study.py` and `validation/scripts/estimation_recheck_d1_bitwise.py`.
+Expectations and tolerances were written in the test or script docstrings before the first run of
+each check. Numbers are copied from the test output.
+
+Run: `uv run pytest -q -rA -s tests/verify_estimation_*.py tests/test_estimation_*.py` (slow
+tests included) → **231 passed, 7 xfailed** in 408 s. The new `verify_estimation_recheck_*` files give **74 passed, 5 xfailed**: 4 for R1 and 1 for R2. The original verifier and PR files give 157 passed and 2 xfailed (H2), as in §10. The PR's Monte Carlo reproduces §10 exactly: 3 of 44 900 gated, ΣNIS 134 412.3.
+The original verifier files are unchanged on this branch, and the fix commits changed them only by deleting the D1–D9
+strict-xfail markers (`git diff 5c9d3b5..e86180d -- tests/verify_estimation_*`: 48 lines deleted,
+1 changed, namely the `parametrize` line that held the D1 xfail; no assertion, tolerance or
+sample size changed). The full gate `scripts/check.sh` exits 0: cargo fmt, clippy and test, `uv sync`, ruff, pytest **282 passed, 7 xfailed** in 403 s, cargo deny, licence audit, notices and pip-audit.
+
+Changes to my own tests during development (test-design errors, not tolerance changes):
+(1) the D4/D8 fixtures first built *delayed* measurements from the current position instead of
+the position at `t_valid`, so the gate correctly rejected them (12 m innovation); they now use the
+stored epoch's prior. (2) `ruff` style fixes. One pre-registered expectation failed and was kept
+as it was. It is documented as defect R2 below.
+
+### 11.1 Pass/fail against the claims
+
+| Claim | Check (test) | Expectation fixed in advance | Result |
+|---|---|---|---|
+| D1 second order, nominal | `recheck_ins::test_gm_mechanisation_global_order_against_ode_oracle[fixed]`. The oracle is DOP853 (rtol 1e-12) of the continuous kinematics with a decaying GM bias on gyro and accel (τ = 4 s / 3 s). The oracle moves < 1e-3 × the smallest error when its tolerance is changed 100×. | order ∈ [1.8, 2.2] | **pass**: position error 9.60e-3 / 2.40e-3 / 6.00e-4 m (Δt 0.04/0.02/0.01), order 2.0000 / 2.0000; attitude order 2.0000 / 2.0000 |
+| harness control | same harness, with the pre-fix scheme (held bias, decayed after the step) | order ∈ [0.8, 1.2] | **pass** (the harness discriminates): position 8.25e-2 / 4.03e-2 / 1.99e-2 m, order 1.03 / 1.02; attitude 1.12 / 1.06 |
+| D1 error model ≡ mechanisation | `::test_filter_transition_matches_jacobian_of_discrete_mechanisation`. The filter's own Φ (captured) is compared with the central-difference Jacobian of `strapdown_step` w.r.t. the error state. | local order of max\|Φ − J\| ∈ [2.6, 3.4] | **pass**: τ = 1 s 1.43e-4 / 1.80e-5 / 2.26e-6, order 2.99 / 2.99 (max in the bias columns); τ = ∞ order 3.01 / 3.00 |
+| control | `::test_prefix_scheme_control_shows_second_order_local_mismatch` (pre-fix F and mechanisation) | order ∈ [1.6, 2.4] | **pass**: 7.89e-4 / 1.99e-4 / 4.98e-5, order 1.99 / 2.00 |
+| D1 τ = ∞ bit-for-bit | `::test_random_walk_bias_path_is_bit_identical_to_prefix_formulas`: 500 random `strapdown_step` calls and 200 filter propagations against the 5c9d3b5 arithmetic copied into the test; plus `estimation_recheck_d1_bitwise.py` against the **complete** pre-fix module, with position updates and delayed updates | `array_equal` | **pass**: bit-identical (max \|Δp\| = 0, \|ΔP\| = 0); τ = 30 s differs (2.7e-5 m), as it should |
+| D2/D3 accepts singular / round-off PSD | `recheck_noise_cov`: rank-1 `aaᵀ` rescaled by diag(1e-6, 1, 1e6) and others; INS `G Qc Gᵀ` (rank 12); λ_min = −1e-13 λ_max; diag(1e6, 1e-12) | accepted | **pass** |
+| D2/D3 rejects meaningfully indefinite | λ_min = −1e-6 λ_max; diag(1, −1e-4) | rejected | **pass** |
+| D2/D3 unit invariance | diag(1e6, −1e-4) (the matrix above, first component in mm); `[[1e6, 1], [1, 1e-12]]` (correlation 1000) | rejected | **fail → R1** (accepted; KF then gives P₂₂ = −1.0e-4, ESKF gives P_DD = −1.01e-4 m², silently) |
+| D2/D3 state untouched on rejection | KF/EKF/UKF predict(Q) and update(R); ESKF with a failing `PositionMeasurement` | bit-identical | **pass** |
+| D4 transactional | `recheck_ins::test_delayed_update_is_transactional_under_failure_at_every_step`: an exception is injected, in turn, at each of the **104** elementary calls of a delayed update (`kalman_gain`, `joseph_update`, `strapdown_step`, discretisation) that re-applies 2 measurements at the target epoch, gates the new one, and replays 40 IMU steps and 9 later stored measurements | state, P, t, every epoch (t, prior, P prior, IMU, measurements), rejection log, drop counter bit-identical; a clean retry equals the undisturbed result | **pass** (all 104) |
+| D5 gate per type | gross outliers for position, velocity, altitude, heading and airspeed; independent NIS `yᵀ(HPHᵀ+R)⁻¹y` | rejected; threshold = χ²₀.₉₉₉₉(m), m = 3, 3, 1, 1, 1; NIS to 1e-9; state bit-identical; record has the right dof, kind and reason | **pass** |
+| D5 delayed outlier | outlier with t_valid 0.3 s in the past | rejected, history bit-identical | **pass** |
+| D5 heading wrap | ψ̂ = π − 0.005, z = −π + 0.005 | innovation 0.01 rad, accepted | **pass** |
+| D5 truncation numbers | quadrature of `x f_m(x)` on [0, q] | doc value ± half a unit of its last digit | **pass**: 0.1604 %, 0.09211 %, 0.06731 % (doc 0.16 / 0.092 / 0.067 %); `1 − F_{m+2}(q)/p` agrees to 1e-8 |
+| D5 false-rejection rate | `recheck_gate_mc` (slow): PR scenario, new seed 777, N = 50, 44 900 measurements; tail counts at a = 1e-2, 1e-3, 1e-4; two-sided Binomial at 1 − 0.01/3 each | all inside; gate count = a = 1e-4 count | **pass**: 434 (exp. 449, [388, 512]), 37 (44.9, [27, 66]), 2 (4.49, [0, 12]); gated = 2 |
+| D6/D7 | NaN, ±inf and negative densities; τ ∈ {0, −1, NaN, −inf}; GM + constant rejected for either sensor; constant + RW and GM-only accepted; boundary values (0 densities, τ = inf, τ = 1e-6) accepted | as stated | **pass** |
+| D8 | t_valid ∈ {NaN, ±inf, future by 1e-6, two off-grid values} | ValueError, state bit-identical; t + 1e-12 → "now" path; t_valid = oldest epoch → replay; older → `None`, dropped + 1, `outside_history` record | **pass** |
+| D9 | 12 malformed constructions (non-finite z/r/h_ref/wind, wrong sizes, asymmetric R, negative or infinite variance) | raise on construction | **pass**; inputs are copied; r = 0 accepted (S = P_DD > 0) |
+| non-finite IMU / dt | `propagate` with NaN/inf sample or dt | ValueError, state bit-identical | **pass** |
+| changed PR test | see §11.3 | late check reachable | **pass** |
+| UKF weights | `recheck_ukf_alpha::test_central_weight_algebra`: W₀ᵐ = 1 − 1/α² to 1e-12 | as stated | α ≥ 1e-2 **pass**; α = 1e-3 **fail → R2** (2.9e-11) |
+| UKF α, E1/E2 on fresh draws | `::test_ukf_alpha_preregistered_expectations_on_fresh_draws` (slow; N = 400, seed 2718) | E1: linear case, all α agree with the KF to ≤ 1e-6 and ANEES inside the band; E2: strong-case first-update ANEES decreases with α | **pass** |
+
+### 11.2 D5: the gate statistics, in detail
+
+* **Threshold and dof.** `chi2.ppf(0.9999, m)`, with m = the innovation size: 15.137 (m = 1), 21.108
+  (m = 3). This is correct for every measurement type, and the record's `dof = size(z)` matches it. The PR's Monte Carlo
+  only exercises m = 3 (all 44 900 measurements are 3-D position or velocity), so the m = 1 path is checked
+  deterministically only.
+* **False-rejection rate.** The PR run (seed 20261210) gave 3 of 44 900 rejections: rate 6.7e-5, Clopper–Pearson 95 %
+  [1.4e-5, 1.95e-4], P(X ≤ 3 | 1e-4) = 0.34. This re-check (seed 777) gave 2 of 44 900: [5.4e-6, 1.6e-4],
+  P(X ≤ 2) = 0.18. Pooled: 5 of 89 800, rate 5.6e-5, CI [1.8e-5, 1.3e-4], P(X ≤ 5 | 1e-4) = 0.12. This
+  is consistent with 1e-4. The 1 % and 0.1 % tails have more power, and both are at their nominal values
+  (0.967 % with CI [0.88, 1.06] %; 0.082 % with CI [0.058, 0.114] %). So the χ²(3) tail that the gate
+  cuts is correctly calibrated.
+* **Truncation claim.** The claim that the expected NIS of applied updates is lowered by 0.16 / 0.092 / 0.067 % is
+  correct (§11.1). Its effect on the PR's ΣNIS check is −0.067 % × 134 691 ≈ −91 against a 99 %
+  half-width of ≈ 1 340, so it is negligible there.
+* **The PR's "≤ 12" test bound** is `binom.ppf(0.999, n, 1e-4)`, computed from n at run time, not a
+  tuned constant. Its derivation is principled. I cannot confirm from git that it was fixed before
+  the first run, because the fix is a single commit. It is **one-sided and weak**: it passes with
+  probability 1.000 if the gate never rejects, 0.88 at twice the nominal rate, and 0.41 at three times
+  that rate (Binomial(44 900, ·)). It does not test the m = 1 thresholds (finding F4). The tail
+  test above is the stronger check.
+* The PR's NEES/NIS suite was re-run unchanged (slow tests included) and passes (§11.4).
+
+### 11.3 The changed PR test
+
+Before the fix, `test_non_positive_definite_covariance_is_reported` sent `R = [[−2]]` and expected
+the late "innovation covariance" error (S = 1 − 2 < 0). With D2, `R` is rejected on input, so the old
+expectation could no longer be met. The change is valid, because the defect fix moved the error
+earlier, and the test now asserts the new, earlier message. The late check is still covered: the
+test adds `H = 0, R = 0` (a valid PSD R, singular S), and `recheck_noise_cov::test_late_innovation_covariance_check_reachable_with_valid_r`
+checks it for the KF and EKF with the state bit-identical.
+
+### 11.4 UKF α: evidence and recommendation (finding F2, follow-up)
+
+`validation/scripts/ukf_alpha_study.py`. The expectations E1–E4 and the decision rule were written
+in its docstring before the first run. N = 2000 runs, seed 31415, common random numbers across
+configurations. Raw output is in `ukf_alpha_study_results.json`, and the exact-moment oracle is in
+`ukf_alpha_study_oracle.json`. The values are ANEES (4 dof) as mean [95 % CI]. The Bonferroni band
+for N = 2000 is [3.850, 4.153]. RMSE is the position RMSE in m. β = 2.
+
+**Strong** (range–bearing; prior σ_pos = 50 m at 200 m; the verifier's §4 case):
+
+| config | ANEES k = 1 | k = 5 | k = 30 | time-mean | RMSE k = 1 / 5 / 30 |
+|---|---|---|---|---|---|
+| EKF | 240 [182, 299] | 75.6 [57.5, 93.8] | 4.02 | 35.0 [27.1, 42.9] | 17.42 / 4.21 / 2.01 |
+| α = 1e-3, κ = 0 (default) | 101 [61, 142] | 36.6 [25.0, 48.2] | 4.02 | 17.2 [11.9, 22.5] | 16.12 / 3.05 / 2.01 |
+| α = 1e-2, κ = 0 | 84.3 [56.8, 111.8] | 34.3 | 4.02 | 15.4 | 16.12 / 3.03 / 2.01 |
+| α = 0.1, κ = 0 | 26.4 [24.3, 28.4] | 12.8 | 4.02 | 7.17 [6.68, 7.65] | 16.15 / 2.48 / 2.01 |
+| α = 0.5, κ = 0 | 8.63 [8.14, 9.13] | 5.94 | 4.02 | 4.68 [4.54, 4.83] | 16.99 / 1.96 / 2.01 |
+| **α = 1, κ = 0** | **5.90 [5.61, 6.19]** | **5.01 [4.64, 5.38]** | 4.02 | **4.31 [4.23, 4.40]** | 19.72 / **1.92** / 2.01 |
+| α = 1, κ = 3 − n = −1 | 6.38 [6.06, 6.71] | 5.34 | 4.02 | 4.42 | 18.85 / 1.92 / 2.01 |
+| (κ = −1 at α ≤ 0.5: within 10 % of κ = 0, slightly worse) | | | | | |
+| exact-moment LMMSE oracle, k = 1 | 3.97 [3.74, 4.20] | — | — | — | 17.73 |
+
+**Mild** (prior σ_pos = 15 m; second-order range term 0.56 σ_r):
+
+| config | ANEES k = 1 | time-mean | RMSE k = 1 |
+|---|---|---|---|
+| EKF | 5.36 [5.14, 5.59] | 4.13 | 2.671 |
+| α = 1e-3 … 0.1, κ = 0 (all three alike) | 4.44 [4.28, 4.60] | 4.04 | 2.618 |
+| α = 0.5, κ = 0 | 4.31 [4.16, 4.46] | 4.03 | 2.622 |
+| **α = 1, κ = 0** | **4.06 [3.92, 4.20]** (inside the band) | **4.005** | 2.634 |
+| α = 1, κ = −1 | 4.152 [4.01, 4.30] (at the band edge, 4.153) | 4.01 | 2.629 |
+| exact-moment oracle, k = 1 | 4.09 [3.95, 4.23] | — | 2.619 |
+
+**Linear** (position measurement): every (α, κ) equals the KF. The maximum relative deviation is
+x 1.0e-8 and P 4.6e-11, at α = 1e-3, κ = −1, and it falls to 5e-13 / 3e-14 at α = 1. The ANEES is
+4.13 / 4.01 / 4.08 at k = 1 / 5 / 30, inside the band, and identical across configurations.
+
+Expectations: E1 met; E2 met (101 > 84 > 26 > 8.6 > 5.9); E3 met (mild-case spread 4.06–4.44
+against 5.9–101 in the strong case); E4 met (κ = −1 has W₀ᵐ = −1/3 at α = 1 and is never better than κ = 0).
+No configuration had a numerical failure (0 `CovarianceError` in 66 000 filter runs).
+
+**Numerics of small α.** With κ = 0, W₀ᵐ = 1 − 1/α², which is −999 999 at α = 1e-3, −9 999 at 1e-2,
+−99 at 0.1, −3 at 0.5 and 0 at α = 1. W₀ᶜ adds 3 − α². κ = 3 − n makes W₀ᵐ negative even at α = 1.
+The implementation accumulates means relative to the central point, so the mean does not
+cancel catastrophically. The covariance still carries the ~1/α² amplification: as the prior shrinks
+(σ = 10 m → 1e-6 m at r = 200 m), the UT covariance must approach `J P Jᵀ`. The relative
+deviation reaches a round-off floor of **7.3e-6 at α = 1e-3** against 1.2e-8 at α = 1 (σ = 1e-6 m;
+the floor begins at σ ≈ 1e-2 m for α = 1e-3 and at σ ≈ 1e-3 m for α = 1). The linear benchmark shows
+the same ε/α² growth (1e-8 against 5e-13). The weights themselves are formed with avoidable
+cancellation (R2). None of this matters at the uncertainties above, but it is a pure cost of a
+small α with no accuracy benefit in these benchmarks.
+
+**What the sources say.**
+* Wan & van der Merwe (2000), §3 around eq. (15) (I re-read the text; the PDF's equations are images): α
+  "determines the spread of the sigma points around x̄ and is usually set to a small positive
+  value (e.g., 1e-3)", κ "is a secondary scaling parameter which is usually set to 0", and β
+  incorporates prior knowledge of the distribution ("for Gaussian distributions, β = 2 is optimal").
+  The same paragraph states that the UT approximations "are accurate to the third order for
+  Gaussian inputs for all nonlinearities". The paper motivates 1e-3 only as a usual choice. It presents no
+  consistency evidence for it, and it does not say that small α is better for the NEES.
+* Julier (2002), "The scaled unscented transformation", ACC, pp. 4555–4559: **I could not obtain
+  the full text.** The copy hosted at UNC returned 403/404. I read only the abstract, on a third-party page. The abstract
+  says that the sigma points "can be scaled by an arbitrary constant". It says the method guarantees
+  second-order accuracy of the mean and covariance ("the same performance as a second order truncated
+  filter"). It also says the method is illustrated on a polar-to-Cartesian conversion with large angular uncertainty. I cite it for nothing beyond that. In particular, I make no claim about its
+  recommended α or its treatment of non-PSD covariances.
+* The paper's "third order" claim is a statement about Taylor terms. It does not contradict the
+  measured inconsistency: in the strong case the neglected terms are not small (§4). The module doc's
+  wording "gets the mean and covariance … right only to second order" should be aligned with
+  this (finding F5).
+
+**Applying the pre-registered decision rule.** (i) No configuration failed numerically. (ii) The
+smallest worst-case |ANEES(k=1)/4 − 1| over strong and mild is **α = 1, κ = 0** (0.47; next best α = 1,
+κ = −1 at 0.60, then α = 0.5 at 1.16; the default 1e-3 is 24.3). (iii) No configuration can satisfy
+the RMSE criterion as written. In the strong case α = 1 has the largest first-update RMSE (19.7 m;
+paired ΔMSE against α = 1e-3 is +129 m² [112, 146]), but the smallest at k = 5 (1.92 m against
+3.05 m for α = 1e-3, +59 %). Every other configuration is significantly worse at k = 5 (all paired CIs exclude 0). The
+oracle LMMSE (17.7 m) lies between them. At k = 30 all are equal (2.013 m). In the mild case α = 1 is
+0.6 % worse at k = 1 (2.634 against 2.618 m) and equal from k = 5 on. So the rule's third criterion is
+undecidable as written, and I report the trade-off instead of resolving it after the fact.
+
+**Recommendation (not implemented): change the default to α = 1, β = 2, κ = 0** (λ = 0, W₀ᵐ = 0,
+all mean weights ≥ 0, points at ±√n σ). The reasons:
+1. It is the most consistent configuration on both nonlinear benchmarks. In the mild case it is centred in the band,
+   while every α ≤ 0.5 is above it. At the first strong update its ANEES is 5.9, against 101 for the default,
+   and its time-mean ANEES is 4.31, against 17.2.
+2. It is indistinguishable from the default on the linear benchmark.
+3. It removes the 1/α² round-off amplification and the negative central weight.
+4. Its first-update RMSE penalty in the strong case is compensated within 5 steps, where it has the lowest
+   error.
+
+Caveats: the evidence is for n = 4. For large n the points at ±√n σ sample far from the mean,
+and α = 1 should be re-checked on a higher-dimensional benchmark before relying on it there. κ = 3 − n is
+not recommended, because it has a negative W₀ᵐ and was never better here. The H2 xfails stay: even α = 1
+is outside the band at k = 1 in the strong case (5.90 > 4.15).
+
+### 11.5 Defects and findings of the re-check
+
+| ID | Severity | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|
+| R1 | medium | `python/aeroforge/estimation/_linalg.py:89-101` (`as_noise_covariance`) | The PSD and symmetry tolerance is relative to the largest entry, so it is **not invariant to a change of units**. `diag(1, −1e-4)` is rejected, but the same covariance with the first component in mm, `diag(1e6, −1e-4)` (threshold −1e-3), and a "covariance" with correlation coefficient 1000 are accepted. The KF then returns P₂₂ = −1.0e-4, and the ESKF (via `PositionMeasurement`) returns P_DD = −1.01e-4 m², which persists after propagation. This is the D2/D3 failure mode. It is still reachable whenever a negative eigenvalue is smaller than 1e-9 × the largest entry, however large it is relative to its own component's variance, which needs components whose variances differ by ≳ 1e9. Suggested fix: test the Jacobi-scaled matrix `D^{-1/2} M D^{-1/2}` (D = diag(M)) against −rtol, reject negative diagonal entries outright, require zero rows and columns where the diagonal is zero, and measure asymmetry against `√(M_ii M_jj)`. This is not a one-line change, so I did not fix it. | `verify_estimation_recheck_noise_cov.py::test_unit_rescaled_indefinite_covariance_is_rejected[neg-var-mm, corr-1000]`, `::test_kf_does_not_silently_produce_negative_variance_from_rescaled_indefinite_r`, `::test_eskf_measurement_rejects_rescaled_indefinite_r` |
+| R2 | nit | `python/aeroforge/estimation/ukf.py:89, 98` | n + λ is formed as `(α²(n+κ) − n) + n`, which loses log₁₀(1/α²) digits. At α = 1e-3 it is 4.000000000115e-6 instead of 4e-6 (2.9e-11 relative), and ΣW − 1 = 4.4e-11. The effect is harmless (these are the self-consistent weights of a marginally different α). Fix: `c = α²(n+κ)`. | `verify_estimation_recheck_ukf_alpha.py::test_central_weight_algebra[0.001]` |
+| F4 | finding (test) | `tests/test_estimation_ins.py:394` | The gate test is one-sided: it passes if the gate never rejects, and 41 % of the time at three times the nominal rate. The Monte Carlo has no m = 1 measurements. | — (covered by `recheck_gate_mc`) |
+| F5 | finding (docs) | `docs/modules/estimation.md` §1.4, §3 | The text "right only to second order" should say which terms are missed (the fourth-order-in-σ Hessian terms of the covariance for n > 1), because the cited paper claims third-order accuracy for Gaussian inputs. The D1 paragraph points to "§7" for the observed orders, but they are in §10. | — |
+
+D1, D4, D5, D6, D7, D8 and D9 are confirmed fixed with no defect found. D2/D3 are fixed for
+matrices of uniform scale; R1 remains.
+
+### 11.6 Recommended status
+
+| Component | Status |
+|---|---|
+| KF, EKF, Van Loan / first-order discretisation, sensor models, consistency tools | **numerically verified**, conditional on R1 for R/Q with widely disparate component scales; document R1 until it is fixed |
+| UKF | **numerically verified** as an implementation of the scaled UT (it matches the derived UT moments and the KF on linear problems). The method limitation F2 stays documented, and the α default should be revisited (§11.4) |
+| GNSS/INS ESKF, random-walk biases | **numerically verified** (D1 bit-identical, D4/D5/D8/D9 verified) |
+| GNSS/INS ESKF, Gauss–Markov biases | **numerically verified** (second order confirmed; Φ consistent with the mechanisation to local order 3) |
+| innovation gate | **numerically verified** for m = 3 by Monte Carlo and for m = 1 deterministically |
+| anything | not **benchmark validated** (no published data or independent GNSS/INS implementation) |
+
+**Merge recommendation:** merge PR #21 once R1 is either fixed (preferred; then turn its strict
+xfails into passing tests) or explicitly accepted and documented as a known limitation of
+`as_noise_covariance`. Neither R1 nor anything else found here affects the results of the PR's own benchmarks.
+R2 and F4/F5 can follow. The default-α decision (§11.4) is the owner's call, separate from the merge.
