@@ -10,6 +10,7 @@ Layout::
       reports/                generated reports
       log.jsonl               append-only, hash-chained event log
       log.head                hash of the last adopted line [+ announced line hashes]
+      log.creating            staged project_created line (only while create is unfinished)
       .lock                   advisory lock file
 
 A revision document is ``{"revision": {model_hash, parent, timestamp, author, author_kind,
@@ -38,6 +39,11 @@ carry the project id as well.
 Crash consistency (write-ahead). Every append first announces the new line's hash in
 ``log.head`` (``<tip> <next>``), then appends and fsyncs the line, then moves ``log.head`` to
 it; the event precedes the effect it describes (revision file, head move, approval copy).
+The head move is written inside that window (before ``log.head`` moves), so after a
+completed move ``project.json`` ``head`` must equal the head the log last recorded, and its
+``name``/``created`` must equal the ``project_created`` event's (checked on every recovery).
+:meth:`Project.create` stages its ``project_created`` line in ``log.creating`` before writing
+``project.json``; recovery completes an interrupted creation.
 On open, read and write the log is recovered under the project lock. Recovery adopts only
 lines the store could have left in its crash window: announced in ``log.head``, chained, of
 this project, consistent with the files on disk, and never ``log_resealed``. An announced

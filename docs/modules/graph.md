@@ -41,12 +41,12 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/3", node_type, version,
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/4", node_type, version,
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
 
-* **Implementation identity (policy, key schema /3).** `impl` is recomputed by
+* **Implementation identity (policy, key schema /4).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will
   actually run, not frozen at class creation. `impl.code` hashes, each **by its current
   value**:
@@ -58,22 +58,61 @@ needs: {role: upstream key}, seed}))`.
     keyword defaults and closure-cell values. `staticmethod`, `classmethod`, `property`,
     `functools.cached_property`, `functools.lru_cache`, `partial`/`partialmethod` and
     `functools.wraps` wrappers are hashed through the functions they wrap. Python-defined
-    callable objects and descriptors are hashed by their class (all its attributes) plus
-    their instance state. Data is hashed by value: lists, dicts, sets, tuples, numbers,
-    strings, enums, dataclass fields, and numpy arrays by dtype, shape and a SHA-256 of
-    their bytes. numpy's own ufuncs and C builtins are identified by qualified name;
+    callable objects and descriptors are hashed by their class plus their instance state.
+    numpy's own ufuncs and C builtins are identified by qualified name;
+  * **data by value and exact type** (R4-3): lists, tuples, sets, numbers, strings, dataclass
+    fields, numpy arrays (dtype, shape and a SHA-256 of their bytes) and numpy scalars
+    (`np.float64(1.5)` is not `1.5`). Dicts are hashed **in insertion order**, because
+    iteration order is behaviour (e.g. the order of a floating-point sum). An instance of a
+    *subclass* of a builtin type or of `numpy.ndarray` is hashed by its class (below), its
+    base value read through the base type's own slots, and its instance state. This covers
+    a `defaultdict`'s `default_factory`, `OrderedDict`/`Counter` against `dict`, named tuples
+    against tuples, `numpy.matrix`, and a masked array's mask and fill value. `deque`
+    (items, `maxlen`) and `numpy.dtype` are hashed too. Enum members are hashed by name and
+    class (an `IntEnum` member is not its int);
+  * every **class and module reached** (through a global, a closure, a default or a class
+    attribute), in any module (R4-1). Where the code comes from decides how it is hashed
+    (`_module_origin`):
+    * *project code*: anything not below, including other modules of the project, notebooks,
+      `python -c`, `exec` namespaces and editable installs. It is hashed **by content**:
+      every attribute across the MRO, with methods and their referenced globals followed
+      recursively. A module held as a value (a class attribute, a closure, a global used
+      without an attribute chain) is hashed by its source digest plus every public global.
+      Enum classes include their members' values, per-member state (`__init__`-set
+      attributes) and hooks such as `_missing_`. Pydantic classes include the JSON Schema,
+      the user-written attributes and the **core schema**, which holds every field and model
+      validator, serializer, default factory, computed field and nested model (R4-2). The
+      `:<id>` suffixes pydantic puts in core-schema refs are removed, so keys do not
+      depend on the process. A class whose `__module__` names an installed module but which
+      that module does not expose under its qualified name (local classes, notebook
+      redefinitions, `exec` classes reporting `builtins`) is project code;
+    * *the standard library and builtins*: by the interpreter version
+      (`cpython-3.13.7-final0`), because the stdlib's code is fixed by it;
+    * *installed third-party distributions*: a file listed in a distribution's `RECORD`
+      (site-packages, or a `--target` directory on `sys.path`) is keyed by the distribution
+      name, its version, the SHA-256 of `RECORD`, which lists every installed file with its
+      own hash, and the digest of the module's own file. Any upgrade, downgrade or rebuild,
+      and a hand edit of that file, therefore changes the key;
+    * *AeroForge itself* (`aeroforge.*`): by its version plus a SHA-256 over every file of
+      the package directory, read once per process. AeroForge's internals hold registries
+      and caches (e.g. the type-id owner table) whose run-time values would make keys
+      non-deterministic if hashed by value. Any edit of AeroForge between two processes
+      re-runs every node that reaches an AeroForge class or module.
+
+    C types are keyed by their origin; a C type of project code (an extension built from
+    the project) is keyed by the digest of its binary.
   * the **globals each function's code references** (`LOAD_GLOBAL` in the bytecode,
     including nested functions and comprehensions), resolved in that function's
     `__globals__` (then the builtins), by current value. A global that is a module is
-    followed through the attribute chain the code uses: `helpers.f()` hashes `helpers.f`
-    (decision for R2: chains are resolved, so other modules' functions reached this way are
-    hashed by their code). Functions and classes defined in the *same namespace* are
-    followed recursively (their own referenced globals and attributes are hashed too). This
-    covers notebook cells, `python -c` and `exec` code, which have no source file, and
-    globals rebound or mutated at run time (configuration dicts, constants): the next key
-    computation sees the new value;
+    followed through the attribute chain the code uses: `helpers.f()` hashes `helpers.f`,
+    and `helpers.Model` hashes the class by content (above). Functions defined in the
+    *same namespace* are followed recursively (their own referenced globals are hashed too);
+    for functions of another module, the code is hashed, plus the origin when that module is
+    stdlib, AeroForge or an installed distribution. This covers notebook cells, `python -c` and
+    `exec` code, which have no source file, and globals rebound or mutated at run time
+    (configuration dicts, constants): the next key computation sees the new value;
   * framework attributes (`type_id`, `version`, `reads`, `needs`, `solver`, …,
-    `runtime_state`) and the JSON Schemas of `produces` and `settings_model`;
+    `runtime_state`) and `produces` and `settings_model` (as pydantic classes, above);
   * supplementary: the source file of every module that defines a class in that MRO. It is
     read from disk the first time the module is needed after it was (re)loaded (in practice
     at node-class creation, because classes compute their identity then) and cached for
@@ -105,8 +144,11 @@ needs: {role: upstream key}, seed}))`.
   Consequences: factory-made classes that differ in any class-level value, closure value,
   metaclass attribute or referenced global, `type()`-built classes that differ only in
   `run`, and anything replaced after class creation (monkeypatching a method, a
-  `cached_property`, a helper or a constant) all get different keys
-  (`StaleReason(kind="implementation")`). Keys do not depend on the process or
+  `cached_property`, a helper, a helper class's method in another project module, or a
+  constant) all get different keys (`StaleReason(kind="implementation")`). Editing a helper
+  class or an output model's validator in its own module and restarting re-runs the node
+  (the 0.3 → 0.3048 m/ft case of the round-4 re-check). Upgrading an installed package that
+  a node reaches re-runs it. Keys do not depend on the process or
   `PYTHONHASHSEED` (sets are sorted canonically). Bytecode is specific to the Python minor
   version, so a Python upgrade re-runs nodes (deliberately: results are never reused across
   bytecode versions). A spawned process node re-imports its class from disk; if that code's
@@ -114,17 +156,34 @@ needs: {role: upstream key}, seed}))`.
   global was changed at run time in the parent), the child refuses to run and the node
   fails.
 
-  **Still not covered — bump `version`:** globals read by functions defined in *other*
-  modules (their code is hashed when the node reaches them through a global, a closure or
-  a default, but not their own globals), imports inside function bodies (`import x` within
-  `run`), code reached only dynamically (`getattr(obj, name)`, `globals()[name]`, `eval`),
-  and solver internals (covered by the solver
-  id/version). Within one module the module digest also covers the dynamic routes as long
-  as the file is not edited between import and first use (R3, above).
+  **Still not covered — bump `version`:**
+  * globals read by *functions* defined in other project modules and reached through an
+    attribute chain from a module global (`helpers.f()`: `f`'s code is hashed, its own
+    globals are not). The same module held as a value (closure, class attribute, bare
+    global) is hashed with all its globals;
+  * imports inside function bodies (`import x` within `run`);
+  * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
+    walk does not otherwise reach);
+  * **run-time patching** of the stdlib, of AeroForge or of an installed distribution: such
+    code is keyed by its origin, so monkeypatching it inside a process is not seen (editing
+    or upgrading it between processes is);
+  * a distribution whose metadata lists no files (no `RECORD`, e.g. some system packages):
+    its modules are hashed as project code, which is sound, but may make nodes uncacheable
+    when its internals hold objects that cannot be canonicalised;
+  * solver internals (covered by the solver id/version).
+
+  Within one module the module digest also covers the dynamic routes as long as the file is
+  not edited between import and first use (R3, above).
 
   Why the schema went from `/2` to `/3`: `/2` hashed class source once at class creation
   and let the three cases above share keys (re-check finding C1), so no `/2` result may be
-  reused.
+  reused. Why `/3` → `/4` (fix round 4, R4-1 to R4-3): `/3` hashed classes from other
+  modules by name, enum classes by member values only, pydantic classes by JSON Schema
+  only, builtin and ndarray subclasses as their base type, and dicts sorted by key. Code
+  that behaves differently could therefore share a `/3` key, so no `/3` result may be
+  reused; `explain()` reports such a record as an implementation change. Cost:
+  `compute_inputs` on the 32-node test graph takes 11.8 ms (median of 20, bound 50 ms;
+  `/3`: 5.3 ms).
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -199,8 +258,9 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
 5. Topological order and seeds are deterministic and independent of `max_workers`.
 6. Independent nodes really run concurrently (barrier test).
 7. Distinct node implementations never share cached results (within the identity rules of
-   key schema /3; uncacheable nodes never share a key at all); nodes cannot corrupt their
-   recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`).
+   key schema /4; uncacheable nodes never share a key at all); nodes cannot corrupt their
+   recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`,
+   `test_graph_fix4.py`).
 
 ## Limits
 * Thread nodes that ignore `check_cancelled()` keep their pool thread until they return; the
@@ -260,14 +320,34 @@ Threat model: DECISIONS **D-019**.
   is three steps: `log.head` announces the new line's hash (`<tip> <next>`), the line is
   appended and fsynced, then `log.head` moves to it. The event precedes the effect it
   describes (revision file, head move, approval copy), so after a crash in an ordinary write
-  an event may lack its effect, never the reverse. On open, read and write, recovery runs
+  an event may lack its effect, never the reverse. The **head move** is written *inside*
+  the announcement window: `head_moved` is announced and appended, then `project.json` is
+  written, then `log.head` moves (R4-5). After a completed move, `project.json` `head` must
+  therefore equal the head the log last recorded. Only while the `head_moved` line is still
+  pending may it name the move's `previous`; recovery then completes the move and records
+  `complete_head_move` (with `head` and `previous`) in its `log_recovered` event.
+  **Creation** is write-ahead too (R4-6): `Project.create` writes the `project_created` line
+  to `log.creating` first, then `project.json`, then moves the line into `log.jsonl`
+  (announce, write, move) and deletes `log.creating`. Recovery completes a creation
+  interrupted after `project.json` and records `complete_creation`. A crash before
+  `project.json` leaves no project; `create` can simply be run again. `create` refuses a
+  directory that holds `log.jsonl` or `log.head` without `project.json`. On open, read and write, recovery runs
   under the project lock and adopts only what the store itself could have left in its
   crash window: lines after the tip must be exactly the announced ones (so producing one
   needs SHA-256), chain correctly, belong to this project, and agree with the disk
   (`revision_created`: the file, if present, matches its id; `head_moved`: the revision
   exists and `project.json` names one side of the move; `revision_approved`: the record is
   this project's, matches the event's hash and any approval file; `project_created`: first
-  line only). `log_resealed` is **never** adopted by recovery. An announced line that is
+  line only). `log_resealed` is **never** adopted by recovery. After recovery, `project.json`
+  must agree with the log (R4-4, R4-5): its `name` and `created` must equal the
+  `project_created` event's `name` and `ts`, or those restated by the last `log_resealed`.
+  Its `head` must equal the target of the last `head_moved`, of a `log_recovered` that
+  completed a move, or of the last `log_resealed` (`null` after `project_created`). A
+  `project.json` edited or copied onto another project's log, and a log copied under
+  another project's `project.json` with the same id, are therefore damage. Revision file
+  names that differ from the canonical `<64 hex>.json` only by case (`<ID>.json`,
+  `<id>.JSON`) are damage on every file system (R4-7): on a case-insensitive one they would
+  be read as that revision without its `revision_created` event. An announced line that is
   unterminated is completed; an unparsable tail (torn append) is removed. Repairs are
   write-ahead: the `log_recovered` record is announced first, and a repair that changes
   bytes is written together with its record in one atomic replacement of `log.jsonl`, so no
@@ -281,19 +361,27 @@ Threat model: DECISIONS **D-019**.
   first token names, minus the line before a chain break, or minus an unanchored last line
   (a line of another project ends the prefix like a chain break). It is write-ahead: it
   writes the archive `log.jsonl.broken-<UTC>` first, then announces the `log_resealed`
-  line in `log.head` while keeping the old first token (so a retry keeps the same prefix),
-  then atomically replaces `log.jsonl` with the kept prefix plus that event, then moves
-  `log.head`. The event records the archive and adopts revision files that lack events.
+  line in `log.head`, whose first token is now the **kept prefix's tip** (so a retry keeps
+  the same prefix), then atomically replaces `log.jsonl` with the kept prefix plus that
+  event, then moves `log.head`. The event records the archive and `old_head`, adopts
+  revision files that lack events, and restates `project.json`'s `name`, `created` and
+  `head`, which the identity and head checks use from then on. `old_head` is the first
+  token of `log.head` as this attempt read it: after a crash at the announcement step, the
+  retry records the kept prefix's tip, not the value the first attempt saw (round-4
+  observation O-R4-c). The archive holds the damaged log byte for byte either way.
   If a crash interrupts the last step, the log reports damage until a human runs
   `reseal-log` again, which completes the pending event instead of resealing anew.
   Approvals whose entries were dropped are rejected until a human re-approves them.
 * **Truncation (m3).** Every revision file must have a `revision_created` event (or be
   adopted by a reseal), so truncating the log, even with a consistent `log.head` rewrite,
-  or deleting both files is detected as long as it removes a revision's event. Still
-  undetected: dropping trailing events that are not `revision_created` (e.g. the last
-  `head_moved`, or a `revision_approved`, which only makes the approval invalid, the safe
-  direction) together with a `log.head` rewrite, and deleting the log of a project that
-  has no revisions. The hashes are unkeyed and not anchored outside the project, so
+  or deleting both files is detected as long as it removes a revision's event. So is
+  dropping trailing events after which the log's last recorded head is no longer the
+  current one (fix round 4). Still undetected: dropping trailing events that create no
+  revision and after which the last recorded head is still the current one
+  (`revision_approved`, which only makes the approval invalid, the safe direction;
+  `approval_refused`; service events; a move away from and back to the same revision)
+  together with a `log.head` rewrite, and deleting the log of a project that has no
+  revisions and no head. The full list is D-019 "Known limits". The hashes are unkeyed and not anchored outside the project, so
   anyone who can run code as the owner can rebuild a consistent chain. That case is out of
   scope (D-019).
 * **Durability.** `append_line` fsyncs the file (and the directory entry when it creates

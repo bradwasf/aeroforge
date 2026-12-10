@@ -17,6 +17,7 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
 | `unit_at(pointer, data=None)` | SI unit declared at a JSON-pointer path |
 | `span`, `planform_area`, `mean_aerodynamic_chord`, `mac_leading_edge`, `aspect_ratio`, `section_eta` | derived planform quantities |
 | `parse_quantity`, `to_si`, `parse_unit_expression`, `Quantity`, `Q` | units |
+| `ModelWarning`, `IN_PLANE_REL_TOL` | warning category for models that validate but are probably unintended; in-plane tolerance of the symmetric-surface checks |
 | `aeroforge.model.pointer` | JSON-pointer resolve / `*` pattern matching |
 | `body_volume` | enclosed volume of a body loft |
 | `aeroforge.testing.example_aircraft()`, `example_multirotor_dict()` | **test-only** fixtures (made-up numbers, `data_status="test_fixture"`) |
@@ -50,9 +51,20 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
 - **Named collections are objects keyed by id** (`^[A-Za-z][A-Za-z0-9_-]{0,63}$`), so pointers
   like `/geometry/wings/main_wing/sections/0/chord` stay stable when other items are added and
   need no escaping. All lifting surfaces (including tails) live in `geometry.wings` with a `role`.
-- `Wing.symmetric` mirrors the starboard definition; a symmetric surface whose sections all
-  lie at y = 0, or that has any panel between two consecutive sections at y = 0, is rejected
-  (it would mirror onto itself and double span/area — set `symmetric: false` for a fin).
+- `Wing.symmetric` (default true) mirrors the starboard definition. A surface lying in the
+  symmetry plane would mirror onto itself and double its span and area, so:
+  * a `vertical_tail` that **omits** `symmetric` and has every section within
+    `IN_PLANE_REL_TOL` (1e-6) × its largest chord of y = 0 is a centre-line fin, and
+    `symmetric` is set to false. The dumped document then says `"symmetric": false`.
+    Twin fins off the centre line keep the default;
+  * an explicit `symmetric: true` (or the default on any other role) with every section at
+    exactly y = 0, or with any panel between two consecutive sections at y = 0, is
+    **rejected**: the schema defines `symmetric` as mirroring a starboard half, so this is
+    unambiguous;
+  * a symmetric surface within 1e-6 chord of the plane but not in it (two nearly
+    coincident copies) emits `ModelWarning`, a `UserWarning`: the schema cannot tell
+    intent. The tolerance is the one the aero adapters use when translating such surfaces
+    (PR #20, R1).
 - Twist: chord-line incidence about the section's local spanwise axis through the LE, positive
   LE up. Lofting between sections is linear in chord and LE position.
 
@@ -76,6 +88,14 @@ Every component section is optional. Vehicle-class checks are applied only where
 from the class definition: fixed_wing/glider/lift_cruise_evtol need a `main_wing`;
 rotorcraft a `main_rotor`; multirotor ≥ 2 `lift_rotor`s; lift_cruise_evtol a `lift_rotor`;
 tiltrotor a rotor with `tilt`; lighter_than_air a body with `lifting_gas`; `other` nothing.
+
+**Vehicle-class scope (D-012 amendment, 2026-12-10).** Active scope is airplanes
+(`fixed_wing`, civil and military; `glider`, which shares the fixed-wing code path) and
+quadcopters (`multirotor`). The values `rotorcraft`, `tiltrotor`, `lift_cruise_evtol` and
+`lighter_than_air` are **schema only**. They stay in the schema with the structural checks
+above, but no analysis is dedicated to them, nothing about them is validated, and no
+feature is being added for them. Documents of these classes load and hash like any other;
+results computed for them carry no validation claim.
 
 Cross-references (airfoils incl. rotor blades, rotor powertrains, tanks, batteries, body engines, wing-box wing and
 material, deflection/actuator/channel surfaces, constraint requirements, uncertainty pointers)

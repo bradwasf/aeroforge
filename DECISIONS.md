@@ -159,7 +159,10 @@ as executing code and is out of scope. AeroForge does not claim otherwise.
 
 **Implementation.** Each project has a random id, created by `Project.create` and stored in
 `project.json`. Every log event carries it (it is part of each line's chained hash input), and
-so does every approval record; lines or records of another project do not verify. An approval
+so does every approval record; lines or records of another project, that is, of another id,
+do not verify. `project.json` must also agree with the log (fix round 4): its `name` and
+`created` with the `project_created` event (or with the last `log_resealed`, which restates
+them), and its `head` with the head the log last recorded (R4-4, R4-5). An approval
 is valid only if the hash-chained `log.jsonl` holds a matching `revision_approved` entry whose
 record names this project. `Project.approve()` writes that entry, with the full record, first
 (write-ahead, fsynced), then the readable copy `approvals/<rev>.json`. A file without a
@@ -177,11 +180,19 @@ hash; the line is then appended and `log.head` moved to it. Recovery adopts only
 store could have left in its crash window: announced in `log.head`, chained, of this project,
 and consistent with the files on disk (revision file, `project.json` head, approval record).
 It never adopts `log_resealed`; only the human `reseal-log` path writes or completes that
-event. An unparsable torn tail is removed. Repairs are write-ahead: a repair that changes
-bytes is written together with its `log_recovered` record in one atomic replacement, and
-reseal writes its archive, announces its event, replaces the log, then moves `log.head`. A
-crash during an ordinary write can leave an event without its effect, never the reverse; a
-crash during a repair never leaves it unrecorded. Any state recovery does not adopt is
+event. An unparsable torn tail is removed. The head move is written inside the announcement
+window (`head_moved` announced and appended, `project.json` written, then `log.head`
+moved), so a pending `head_moved` is the only state in which `project.json` may still name
+the previous head; recovery completes the move and records it. `Project.create` writes the
+`project_created` line to `log.creating` before `project.json` and then moves it into
+`log.jsonl`; recovery completes an interrupted creation and records it (R4-6). Repairs are
+write-ahead: a repair that changes bytes is written together with its `log_recovered`
+record in one atomic replacement, and reseal writes its archive, announces its event,
+replaces the log, then moves `log.head`. The announcement keeps the *kept prefix's tip* as
+its first token, so a retry after a crash keeps the same prefix, but records that tip as
+`old_head` rather than the value the first attempt read (round-4 observation O-R4-c). A
+crash during an ordinary write, `create` included, can leave an event without its effect,
+never the reverse. A crash during a repair never leaves it unrecorded. Any state recovery does not adopt is
 damage: every write fails closed until a human reseals the log. Appending a line, from
 another project or invented, by file edits alone is therefore damage, not a crash leftover.
 
@@ -194,15 +205,34 @@ the owner in agent context and exposes no arbitrary-code tool. AeroForge documen
 **Known limits (m3).** The chain is unkeyed and not anchored outside the project. These
 remain possible by file edits alone, without computing a hash, and are not detected:
 * Dropping trailing events and rewriting `log.head` to the previous line's hash, which is
-  readable as the next line's `prev`. Truncation is detected when it removes a
-  `revision_created` event, because every revision file must have one. Dropping a trailing
-  `revision_approved` only invalidates the approval (the safe direction); dropping other
-  trailing events (`head_moved`, `approval_refused`, service events) loses their audit record.
-* Deleting `log.jsonl` and `log.head` of a project that has no revision files.
+  readable as the next line's `prev`, as long as the dropped events create no revision and
+  the log's last recorded head is still the current one afterwards. Truncation is detected
+  when it removes a `revision_created` event, because every revision file must have one,
+  and when it removes the head move that `project.json` reflects. Dropping a trailing
+  `revision_approved` only invalidates the approval (the safe direction). Dropping
+  `approval_refused`, service events, or a move away from and back to the same revision
+  loses their audit record.
+* Deleting `log.jsonl` and `log.head` of a project that has no revision files and no head.
 * Replacing the whole project directory, `project.json` included, with a copy of another
   project. The result is that other project, with its own genuine approvals; nothing is
   transplanted into the original project.
-* Restoring an older copy of `log.jsonl` and `log.head` (a rollback), which is the first case.
+* **Twins (R4-4).** Two directories that share an id, a name, a creation time and a head,
+  typically because one was copied from the other (`cp -r`), are the same project to the
+  store. A line appended to one copy that moves no head can be copied, with `log.head`, into
+  the other and is accepted. For example, an approval given in one copy of a revision both
+  copies hold then shows as approved in the other. Telling twins apart needs a secret that
+  file copies do not carry, which this design does not have. Copy a project by creating a
+  new one and committing the model, not by copying its directory. Lines that move the head,
+  a different `name`/`created`, or a log copied under another project's `project.json` are
+  detected.
+* Restoring an older copy of `log.jsonl` and `log.head` (a rollback), which is the first case,
+  together with `project.json` when the rollback crosses a head move.
+* Moving `log.head` back to an earlier line and re-announcing the lines after it (their hashes
+  are readable as `prev` fields): recovery re-adopts the same lines and adds a
+  `log_recovered` record. Nothing changes and nothing is approved; it only adds noise
+  (O-R4-a).
+* Blank or whitespace-only lines inserted into `log.jsonl` are skipped by the parser and
+  leave no record. No event changes (O-R4-b).
 Deleting files is possible too: a deleted approval copy leaves the revision approved (the log
 is authoritative and `approve()` restores the copy), and a deleted revision file is not
 reported by `verify_log()` (an event without its effect is a legal crash state), although

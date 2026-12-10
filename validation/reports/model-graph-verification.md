@@ -750,3 +750,73 @@ from its output: cargo fmt, clippy and tests ok; ruff "All checks passed!"; pyte
 "advisories ok, bans ok, licenses ok, sources ok"; notices "THIRD_PARTY_NOTICES.md is up to
 date (69 crates, 17 Python packages)."; pip-audit "No known vulnerabilities found"; final line
 "All checks passed.".
+
+## Implementer resolution of round 4 (fix round 4)
+
+Branch `feat/model-graph`, based on the verifier's `993f52e` (merged fast-forward).
+Environment: macOS 27.2 arm64 (APFS, case-insensitive), CPython 3.13.7, pydantic 2.14.4,
+numpy 2.5.5. Threat model: DECISIONS **D-019** (updated in this round). Cache-key schema:
+`aeroforge.graph.key/4`. All results below are copied from test output.
+
+Results:
+* `uv run pytest -q tests/verify_model_r4_*.py`: **57 passed** (was 56 passed, 11 xfailed).
+  All 11 strict xfails now pass. Their markers and the 10 `…_pinned` defect pins were
+  removed; see the table of edits.
+* `tests/verify_*.py`: **346 passed, 1 xfailed**. The xfail is the kept round-3 one.
+* New regression suites `tests/test_graph_fix4.py`, `tests/test_project_fix4.py` and
+  `tests/test_model_fix4.py`: **51 passed**.
+* Whole suite: **621 passed, 1 xfailed**.
+* K5: `compute_inputs` on the 32-node graph takes **11.8 ms**, median of 20 runs (bound
+  50 ms; `/3` took 5.3 ms).
+* Gate: see the last line of this section.
+
+| # | Status | Fix | Tests |
+|---|---|---|---|
+| R4-1 | **fixed** | Classes and modules reached from a node, in any module, are hashed **by content** when they are project code: attributes across the MRO, and methods with their referenced globals, recursively, by the same machinery as local classes. A module held as a value is hashed by its source digest and every public global. Code that is not the project's is hashed **by origin**: the stdlib by interpreter version; a file listed in an installed distribution's `RECORD` by distribution name, version, SHA-256 of `RECORD` and the digest of the module's own file, so upgrades and hand edits invalidate; AeroForge itself by a SHA-256 of its package tree, because its registries would otherwise make keys non-deterministic. A class not exposed by its module under its qualified name is project code. That covers local classes, notebook redefinitions, and `exec` classes that report `builtins`. | both former xfails (`…_edited_between_processes_reruns`, `…_changed_at_run_time_rerun`); `test_graph_fix4.py`: origins, `exec` class, installed distribution (version change, hand edit, run-time patch documented as not seen), stdlib/platform identities, platform registries keep keys stable, a module global reached through another module's class |
+| R4-2 | **fixed** | Enum classes: member values, per-member state, hooks (`_missing_`) and methods. Pydantic classes: JSON Schema, user-written attributes, private-attribute defaults, and the **core schema**. The core schema holds every validator, serializer, default factory, computed field and nested model. Its `metadata` (JSON-Schema hooks) and the `:<id>` suffix of `ref` strings are removed, so keys are identical across processes. The 0.3 → 0.3048 m/ft validator change re-runs, in a notebook and across a restart. | 3 former xfails; `test_graph_fix4.py`: 5 pydantic variants, cross-process key equality, enum state, `IntEnum` vs `int` |
+| R4-3 | **fixed** | Values are tagged by exact type. Subclasses of builtin types and of `numpy.ndarray` are hashed by their class (content or origin), their base value read through the base type's own slots (overrides are not called), and their instance state, including `defaultdict.default_factory`, the masked-array mask and fill value, and the `numpy.matrix` type. numpy scalars are not Python floats. `deque` and `numpy.dtype` are supported. Dicts keep insertion order, because iteration order is behaviour. | former xfail; `test_graph_fix4.py` (11 pairs that behave differently, equal values of the same type, an `__iter__` override not called) |
+| R4-4 | **fixed where detectable; rest listed** | `project.json` `name` and `created` must equal the `project_created` event's `name` and `ts`, or those restated by the last `log_resealed`. Lines that move the head must agree with `project.json` (R4-5). Both verifier attacks are now detected. Undetectable without a keyed secret: byte-copied twins exchanging lines that move no head. This is now in D-019 Known limits and pinned by a test. | both former xfails; `test_project_fix4.py` (edited `name`/`created`, the known-limit pin) |
+| R4-5 | **fixed** | `project.json` `head` must equal the head the log last recorded (`head_moved`, a `log_recovered` that completed a move, `log_resealed`, or `null` after `project_created`). To tell a crash from an edit, the head write now lies **inside** the announcement window: announce, append `head_moved`, write `project.json`, then move `log.head`. Only a pending `head_moved` may leave `project.json` on its `previous`; recovery completes the move and records `complete_head_move`. Any other mismatch is damage. `log_resealed` records `name`, `created` and `head`, so a reseal makes a deliberate head change verifiable. | former xfail; `test_project_fix4.py` (three head edits, reseal after an edit, trace, 105 nested crash states for `set_head`) |
+| R4-6 | **fixed** | `Project.create` is write-ahead. It writes the staged `project_created` line to `log.creating`, then `project.json`, then announces the line in `log.head`, writes `log.jsonl`, moves `log.head` and deletes the staged file. Recovery completes a creation interrupted after `project.json` and records `complete_creation`. `create` refuses a directory holding `log.jsonl`/`log.head` without `project.json`. A staged record that is not this project's creation is damage. | former xfail (15 crash states, oracle unchanged); `test_project_fix4.py` (trace, refusal, foreign staged record, recorded completion, **87 nested crash states**: a crash at every step of the recovery of every create crash state) |
+| R4-7 | **fixed** | Names in `revisions/` that differ from a canonical revision file name only by case (`<ID>.json`, `<id>.JSON`, mixed) are damage on every file system. The directory listing is compared, so behaviour does not depend on the file system. | former xfail (conditional on the file system); `test_project_fix4.py` (3 variants; stray non-revision names stay ignored) |
+| O-R4-c | **docs corrected** | graph.md and D-019 now say the reseal announcement keeps the *kept prefix's tip*, which a retry after a crash records as `old_head`. | `test_reseal_retry_after_a_crash_records_a_different_old_head` (unchanged, passes) |
+| O-R4-a, O-R4-b | **listed** | Re-announcing existing lines (noise only) and blank lines (no record) are now in D-019 Known limits. | existing verifier tests (unchanged) |
+| O-R4-d | **open, not addressed** | A node that returns a model instance has its `produces` validators applied a second time (`engine._validate_outputs`). A non-idempotent validator then transforms the value twice. This is not a key issue and was not in this round's scope. Proposal for the orchestrator: document that validators must be idempotent, or make re-validation reject instances whose dump changes. | — |
+
+Also in this round:
+* **Truncation.** Dropping the trailing `head_moved` that `project.json` reflects, together
+  with a `log.head` rewrite, is now detected. The m3 check is reported before the head and
+  identity checks, so a truncated log still names the missing `revision_created`.
+* **Model follow-up (PR #20, R1).** The model already rejected a symmetric surface lying
+  exactly in y = 0 (round 1, M4). Two changes now apply:
+  * a `vertical_tail` that omits `symmetric` and lies within 1e-6 chord of y = 0 is set to
+    `symmetric: false`, a centre-line fin, while twin fins keep the default;
+  * a symmetric surface within that tolerance but not exactly in the plane emits
+    `ModelWarning`.
+
+  The repository's example and test data set `symmetric: false` on centre-line fins
+  explicitly, so they are unchanged (`test_model_fix4.py`, 4 passed;
+  `verify_model_geometry.py::test_surface_in_symmetry_plane_cannot_be_mirrored` passes on its
+  "physical fin area" branch).
+* **docs/modules/model.md**: `rotorcraft`, `tiltrotor`, `lift_cruise_evtol` and
+  `lighter_than_air` are documented as *schema only* (D-012 amendment). Active scope is
+  airplanes (`fixed_wing`, `glider`) and quadcopters (`multirotor`).
+* **graph.md "Still not covered"** now lists four limits:
+  * run-time patching of stdlib, AeroForge or installed-distribution code (keyed by origin);
+  * distributions without file metadata (hashed as project code, which may make nodes
+    uncacheable);
+  * the global-chain route to other project modules' function globals;
+  * dynamic access.
+
+### Edits to the reviewer's tests in this round
+
+| Test | Edit | Why |
+|---|---|---|
+| 11 strict xfails in `verify_model_r4_keys.py` (6), `verify_model_r4_recovery.py` (4), `verify_model_r4_crash.py` (1) | marker removed, body unchanged | fixed |
+| `test_helper_class_in_another_module_pinned`, `test_other_module_classes_changed_at_run_time_pinned`, `test_enum_and_pydantic_helper_methods_pinned`, `test_notebook_output_validator_change_pinned`, `test_output_model_validator_edited_in_its_own_module_pinned`, `test_container_and_array_subclasses_pinned`, `test_shared_id_transplants_pinned`, `test_head_edit_pinned`, `test_case_variant_pinned`, `test_create_crash_states_pinned` | removed | They asserted the defects' behaviour, which no longer occurs; the former xfails assert the right behaviour. |
+| `verify_model_r4_keys.py::test_documented_exclusions_really_are_not_covered` | The two routes through a module captured in a closure now expect `executed`. Added: the same function route through a module **global** (`cached`) and `globals()[...]` (`cached`). | R4-1 hashes a module held as a value by content, and graph.md says so. The added cases keep checking that the remaining documented exclusions are real. |
+| `verify_model_r4_crash.py::test_crash_points_cover_every_write` | the head move's expected file order is `log.head`, `log.jsonl`, `project.json`, `log.head` | R4-5 moves the head write inside the announcement window; the test still checks the documented order. |
+| `verify_model_r4_crash.py::test_oracle_detects_planted_violations` | The hand-moved head is now expected to be reported by the store (`C4 open/verify: project.json head …`). The oracle's C2 head branch is exercised by passing a pre-operation head the project never had. | The store detects the planted state itself (R4-5), so it no longer reaches the oracle's C2 check. The oracle's non-vacuity is still shown for both branches. |
+| `verify_recheck2_keys.py::test_key_schema_enters_every_key` | expected schema `/4` | key schema bump |
+| `verify_recheck_fixes.py::test_log_tail_truncation_detected_unless_head_also_rewritten` | Dropping the last `head_moved` with a `log.head` rewrite now expects `LogIntegrityError`. The "still undetected" case uses a trailing service event instead. | R4-5 detects the former case; the characterisation of the remaining limit is kept. |
+| (implementer's) `test_graph_key3.py::test_key_schema_is_v4`, `test_project_log_recovery.py::test_crash_after_head_event_before_project_json` | `/4`; recovery now completes the interrupted head move and records it | protocol change (R4-5) |
