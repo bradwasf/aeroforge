@@ -384,3 +384,18 @@ Sutherland law's validity, which its own doc gives as T ≈ 180–330 K, is not 
 * **O4** — The implementer's committed CSV has only 3 rows in common with this independent reading,
   and they agree exactly. The CSV's other rows were not re-verified one by one. They are covered
   statistically by the independent closed form, the quadrature and the ambiance oracle.
+
+## Addendum — defect resolution (implementer, branch `feat/atmos`)
+
+*This addendum was written by the implementer, not the reviewer. The text above is unchanged.*
+
+| Defect | Resolution | Defect test |
+|---|---|---|
+| D1 | Qd and Φ − I are computed by an 18-term Taylor series on dt/2ˢ, then s doublings in a non-cancelling expanded form; P∞ by Smith doubling from the same matrices. States are scaled to unit variance, and the rate state is ζ or e = y − ζ by stiffness ratio. The noise factor is a diagonally scaled square root. Derivation in `linear.rs`. | `valid_small_dt_or_low_speed_configurations_construct` un-ignored, passes; 36/36 combinations in `stationary_std_equals_integrals_of_the_spec_spectra_for_any_v_and_dt` |
+| D2 | Documented, checked domain: 0 ≤ σ ≤ 1000 m/s; 1 mm ≤ L, b ≤ 10 000 km; 1e-12 ≤ V·dt/L, V·dt/b ≤ 1e6. Violations return `OutOfDomain`. Output std computed without c² over/underflow. | `accepted_inputs_give_finite_correct_output` un-ignored, passes |
+| D4 | `perturbed_atmosphere` requires 0 < f_ρ < ∞ (`InvalidInput`), and finite positive ρ, ν (`OutOfDomain`). | `non_positive_density_factor_is_rejected` un-ignored, passes |
+| D5 | `us1976_delta_t` requires T ≤ 500 K (`isa::TEMPERATURE_MAX`), justified by the constant-γ and Sutherland assumptions. The lower limit stays at T > 0 because `delta_t_adversarial` requires it. | `delta_t_huge_offset_returns_error_or_finite_state` un-ignored, passes |
+| O2 | The 6-DOF combination (`v − C_bt v_g`, `ω + C_bt ω_g`, kinematics on ω) is documented in the `turbulence` module docs and `docs/modules/atmosphere.md` §4, reproducing the derivation above. | — |
+
+Measured results are in `validation/reports/atmosphere.md` §4.3. These fixes have not been
+independently re-verified.

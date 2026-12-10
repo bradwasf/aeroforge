@@ -98,6 +98,7 @@ printed 9.8066 corresponds to the exact 9.80665.
 | ISA+ΔT: P unchanged, ρ ∝ 1/T, Cs ∝ √T | perfect gas | exact; 1e-14 rel. | pass |
 | Geopotential round trip Z→H→Z (proptest, −5 km … 1000 km) | eqs. 18/19 | 1e-9·max(|Z|, 1) | pass |
 | Domain errors: ±0.1 m outside, NaN, ΔT → T ≤ 0 | — | — | pass |
+| ISA+ΔT upper limit T ≤ 500 K (D5 fix): accepted at 500 K − 1 nK with finite μ, ν; `OutOfDomain` at 500 K + 1 nK, ΔT = 1e3, 1e300, f64::MAX; at Z = 0 and Z = −5 km (`delta_t_upper_temperature_limit`) | domain in `isa::TEMPERATURE_MAX` docs | exact | pass |
 
 ## 2. Gravity (unit tests in `gravity.rs`)
 
@@ -126,13 +127,19 @@ All pass:
 
 ### 4.1 Discretisation (unit tests in `linear.rs`, `turbulence.rs`)
 
+The discretisation was replaced to fix verification defect D1 (see §4.3). The references below
+are independent closed forms, written without cancellation.
+
 | Check | Reference | Tolerance | Result |
 |---|---|---|---|
-| OU: Φ, P∞, Qd | e^{−dt/T}, σ², σ²(1−e^{−2dt/T}) | 1e-13 / 1e-13 / 1e-11 rel. | pass |
-| Jordan block: Φ and Qd | closed-form integrals I0, I1, I2 (in test) | 1e-13 / 1e-11 abs. | pass |
+| OU, unit variance, dt/T ∈ {1e-14, 1e-12, 1e-8, 1e-5, 1e-3, 0.0167, 0.4, 1, 7, 100, 1e4, 1e6}: Φ − 1, Qd, P∞, G² | `expm1(−r)`, `−expm1(−2r)`, 1 | 2e-14 rel. | pass |
+| Jordan block a = 0.4, h ∈ {1e-9, 1e-6, 1e-3, 0.3, 2, 25, 400}: Qd entry by entry; Φ − I | moment integrals ∫τᵐe^{−2aτ}dτ by series (2ah ≤ 1) or closed form, implemented in the test; `expm1` | Qd 1e-13 rel. per entry; D 2e-14 rel. (ah ≤ 1), 1e-14 abs. otherwise | pass |
+| Noise factor G Gᵀ = Qd, entry by entry | Qd | 1e-14·√(Qdᵢᵢ Qdⱼⱼ) | pass |
+| P∞ (doubling) vs Kronecker-LU Lyapunov solution, 3-state system, dt ∈ {1e-9, 1e-4, 0.05, 3} | independent solver | 1e-12 rel. to ‖P∞‖ | pass |
+| Discrete stationarity D P + P Dᵀ + D P Dᵀ + Qd = 0 | identity | 1e-11 rel. to ‖Qd‖ | pass |
 | Stationary std of u, v, w, p equals σ (or σp) | exact discretisation preserves P∞ | 1e-10 rel. | pass |
 | Low-altitude parameters at 1000 ft and 100 ft | MIL-F-8785C Figs. 10/11 formulas evaluated in ft | 1e-9 ft / 1e-12 | pass |
-| Unstable A, invalid inputs, σ = 0 | — | — | pass |
+| Unstable A (0, +0.5), NaN, ‖A dt‖ = 1e300; invalid inputs; σ = 0 | — | → Err; zero output | pass |
 
 ### 4.2 Statistics (`tests/turbulence_stats.rs`)
 
@@ -156,11 +163,15 @@ comes from batch means over 64 batches.
 | Channel | Sample variance | Reference | Relative error | Tolerance (5σ) |
 |---|---|---|---|---|
 | u | 2.272772 | 2.25 | +0.0101 | 0.0488 |
-| v | 3.975275 | 4.0 | −0.0062 | 0.0273 |
-| w | 1.005165 | 1.0 | +0.0052 | 0.0193 |
+| v | 4.010159 | 4.0 | +0.0025 | 0.0273 |
+| w | 1.003376 | 1.0 | +0.0034 | 0.0193 |
 | p | 5.710906e-3 | 5.736448e-3 | −0.0045 | 0.0195 |
-| q | 3.145814e-3 | 3.132503e-3 | +0.0042 | 0.0131 |
-| r | 1.177942e-2 | 1.186606e-2 | −0.0073 | 0.0130 |
+| q | 3.128149e-3 | 3.132503e-3 | −0.0014 | 0.0121 |
+| r | 1.186005e-2 | 1.186606e-2 | −0.0005 | 0.0128 |
+
+(Re-run after the D1 fix. The v, w, q and r samples changed because those channels now use
+scaled states, which changes the noise factor and therefore the sequence for a given seed. The
+u and p channels have the same sequence as before, to the printed digits.)
 
 **Welch PSD.** Hann window, 4096-sample segments, 50 % overlap, K = 2047 segments,
 Δf = 0.02441 Hz.
@@ -174,15 +185,60 @@ comes from batch means over 64 batches.
 | Channel | Worst per-bin \|ratio − 1\| | Worst band \|mean ratio − 1\| |
 |---|---|---|
 | u | 0.0335 | 0.0082 |
-| v | 0.0632 | 0.0057 |
-| w | 0.0653 | 0.0062 |
+| v | 0.0508 | 0.0044 |
+| w | 0.0456 | 0.0071 |
 | p | 0.0356 | 0.0078 |
-| q | 0.0653 | 0.0062 |
-| r | 0.0648 | 0.0058 |
+| q | 0.0460 | 0.0071 |
+| r | 0.0510 | 0.0043 |
 
 **Reproducibility.** Two generators with the same (seed, stream) produce bitwise-identical
 6-component sequences over 1000 steps. Changing the seed or the stream changes the sequence.
 `new` is identical to stream 0. Result: pass.
+
+### 4.3 Fixes after independent verification (D1, D2)
+
+The verifier's report is `validation/reports/atmosphere-verification.md`. Its defect tests
+`valid_small_dt_or_low_speed_configurations_construct` (D1) and
+`accepted_inputs_give_finite_correct_output` (D2) are no longer ignored, and both pass. The method
+is documented in `docs/modules/atmosphere.md` §4 and derived in `linear.rs`.
+
+**Verifier's tests** (`tests/verify_dryden.rs`), re-run after the fix:
+* Stationary std vs √∫Φ dΩ by quadrature of the specification's spectra: **36 of 36**
+  combinations construct and agree within 1e-7 (before the fix 35, with one rejected by D1).
+* Sampled autocovariance at lags: 30 checks pass, worst deviation **1.66 SE** (tolerance 5 SE).
+* Signs: C_q = **+282.9 SE**, C_r = **−309.7 SE** (≥ 10 SE required).
+* Independence: all |E[·]| ≤ **2.36 SE** (≤ 5 SE).
+* Extreme inputs: no panics or hangs. Every accepted case gives finite samples with σ correct.
+  Every case outside the domain returns `OutOfDomain`, with a message naming the quantity and
+  the limits.
+
+**New regression tests** (`tests/dryden_discretisation.rs`):
+
+| Check | Reference | Tolerance | Result |
+|---|---|---|---|
+| dt ∈ {1e-5 … 1} s × L/V ∈ {1e-2 … 1e3} s (36 combinations) × b ∈ {1, 10} m, L = 1750 ft: constructs; all six stationary σ independent of V and dt | the same parameters at V = 50 m/s, dt = 0.01 s; σ, σp closed forms | 1e-12 rel. | pass |
+| One-step increment variance, u and w, in the former D1 regime | `−2σ²expm1(−r)`; `2σ²[−expm1(−r) + (r/2)e^{−r}]` | 5 SE (batch means, 2¹⁷ steps) | pass; see below |
+| 162 corners of the validity domain (σ ∈ {1e-300, 1, 1000}; L, b ∈ {1 mm, 1 m or 10 m, 10 000 km}; admissible V·dt at both ends and the geometric middle; dt ∈ {1e-3, 1} s): Ok, finite samples, σ and σp equal to the input | input, closed form | 1e-12 rel. | pass |
+| Rate realisation switch (ζ vs e = y − ζ) at T_rate = T: σq and σr from both branches | continuity | 1e-11 rel. | pass |
+| Boundaries inclusive; violations → `OutOfDomain`; NaN, negative → `InvalidInput` | domain table | exact | pass |
+
+Increment-variance results, copied from the test output:
+
+| Configuration | r = V·dt/L | u: sample vs reference | w: sample vs reference |
+|---|---|---|---|
+| b = 10 m, V = 12 m/s, dt = 1 ms (verifier's D1 case) | 2.250e-5 | 4.542801e-5 vs 4.499387e-5 (+2.58 SE) | 1.322677e-4 vs 1.322815e-4 (−0.03 SE) |
+| b = 1 m, V = 30 m/s, dt = 1 ms (verifier's D1 case) | 5.624e-5 | 1.119996e-4 vs 1.124828e-4 (−1.24 SE) | 3.303260e-4 vs 3.306963e-4 (−0.29 SE) |
+| L/V = 1e3 s, dt = 1e-5 s | 1.000e-8 | 2.001978e-8 vs 2.000000e-8 (+0.33 SE) | 5.866254e-8 vs 5.880000e-8 (−0.60 SE) |
+| L/V = 1e-2 s, dt = 1 s | 1.000e2 | 1.995651 vs 2.000000 (−0.46 SE) | 3.919376 vs 3.920000 (−0.03 SE) |
+
+**Accuracy evidence for the stiff rate channel.** A 60-digit re-computation of the same
+algorithm (mpmath, run by the implementer; the script is not committed) gave these errors at a
+stiffness ratio of T_rate/T = 1e10:
+* with the third state e = y − ζ: P∞ relative error 7.8e-6;
+* with ζ itself: 8e-16.
+
+This is why the realisation switches at T_rate = T. At a typical configuration (b = 10 m,
+L = 533 m, V = 12 m/s, dt = 1 ms) both forms agree with the 60-digit result to ≤ 6e-15.
 
 ## 5. Environmental uncertainty (unit tests in `uncertainty.rs`)
 
@@ -196,6 +252,10 @@ comes from batch means over 64 batches.
 
   All pass.
 * **Application.** The perturbed state keeps P, scales ρ by f_ρ exactly, and has ν·ρ = μ. Pass.
+* **Density-factor domain (D4 fix, `density_factor_domain`).** f_ρ ∈ {0, −0, −1, NaN, ∞} →
+  `InvalidInput`. f_ρ = 2.2e-318 (subnormal, ν would be ∞) and f64::MAX (ρ = ∞) → `OutOfDomain`.
+  f_ρ = 1e-200 → Ok and finite. The verifier's `non_positive_density_factor_is_rejected` is no
+  longer ignored and passes. Pass.
 
 ## 6. Not verified / open items
 
@@ -203,6 +263,9 @@ comes from batch means over 64 batches.
   formulas. They were not compared against an independent turbulence implementation.
 * Gravity eq. 4-3 was not compared against the exact ellipsoidal formula (eq. 4-16), which is not
   implemented.
-* No independent oracle (for example an external atmosphere library) was run. Agreement is with
-  the primary-source tables only.
-* Status should stay **implemented** until an independent reviewer has checked this work.
+* An independent verification has since been performed
+  (`validation/reports/atmosphere-verification.md`, which includes an `ambiance` oracle run). Its
+  defects D1, D2, D4 and D5 are fixed on this branch (§1, §4.3, §5); D3 was fixed by the
+  verifier. Module status is the orchestrator's decision.
+* The ISA+ΔT lower temperature limit is still only T > 0, because the verifier's test requires
+  ΔT = −186 K at 86 km to be accepted. See `docs/modules/atmosphere.md` §1.
