@@ -1,0 +1,13 @@
+AeroForge
+Copyright (C) 2026 AeroForge contributors
+
+AeroForge is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of
+the License, or (at your option) any later version. See LICENSE.
+
+AeroForge is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Third-party components and their licences: THIRD_PARTY_NOTICES.md, licenses/.
+External solver programs (e.g. AVL, XFOIL, OpenVSP) are separate programs invoked through files
+or pipes; they are not part of AeroForge and are not distributed with it.
