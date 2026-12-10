@@ -287,10 +287,6 @@ def test_sideslip_signs_physical():
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="defect D1: rudder on mirrored twin fins defaults to "
-                   "SgnDup +1 (canonical mirror='symmetric'), the two rudders splay and +δr "
-                   "gives ΔCn = 0 with no warning; D-020 requires antisymmetric parity for "
-                   "the rudder channel (avl.py:488)")
 def test_twin_fin_rudder_parity_follows_channel_d020():
     # D-020 (feat/adapters-aero): rudder parity on a mirrored surface is fixed by the channel
     # (antisymmetric: both TEs left), whatever the schema default says. Physically +δr on twin
@@ -521,11 +517,6 @@ def test_units_mach_dynamic_pressure_and_hinge_moment(tmp_path):
 # 4c. convergence flag on outputs (D-015)
 # ---------------------------------------------------------------------------------------------
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="defect D3: AVL outputs carry no numerical-error "
-                   "estimate or convergence flag (D-015 §3). On wing + tail the default "
-                   "lattice's x_np is 0.031 m (2.4 % c̄) short of the spanwise-converged value "
-                   "because AVL's inter-component vortex core scales with strip width; nothing "
-                   "on the output says so (avl.py:1015-1028)")
 def test_wing_tail_outputs_flag_lattice_dependence():
     # Measured by the verifier (report §4.3): wing spanwise refinement 12/24/48/96/192 strips
     # gives x_np 0.798/0.818/0.836/0.846/0.849 m on the implementer's wing_tail fixture. An
@@ -595,10 +586,6 @@ def test_missing_avl_is_a_clear_error(tmp_path, monkeypatch):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="defect D8 (low): a run killed by the RSS watchdog "
-                   "(RunLimits.max_rss_bytes) is reported as 'AVL exited with status -15:' — "
-                   "SubprocessResult.rss_exceeded is not mapped to an error naming the memory "
-                   "limit (avl.py:961-966; same in xfoil.py:179-184)")
 def test_memory_limit_kill_names_the_limit():
     from aeroforge.solvers.base import SolverError
 

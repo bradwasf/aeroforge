@@ -55,7 +55,7 @@ import re
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +80,7 @@ from aeroforge.solvers.base import (
     Quantity,
     RawOutput,
     ResourceEstimate,
+    ResultFlag,
     SolverCancelledError,
     SolverError,
     SolverInputError,
@@ -90,6 +91,7 @@ from aeroforge.solvers.base import (
 from aeroforge.solvers.execution import (
     ExecutionContext,
     RunLimits,
+    SubprocessResult,
     find_executable,
     run_subprocess,
 )
@@ -102,17 +104,40 @@ COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
 DERIV_VARS = (("alpha", "1/rad"), ("beta", "1/rad"), ("p", "1"), ("q", "1"), ("r", "1"))
 
 #: Default lattice: 12 chordwise and 24 spanwise vortices per surface half, cosine spacing both
-#: ways (Cspace = Sspace = 1). Measured against the finest lattice of the convergence study
-#: (16 × 48, validation/reports/cross-validation-aero.md): single wings within 0.2 % on CL_α,
-#: x_np, Cl_p, Cm_q; wing + tail CL_α −0.5 %, Cm_q −0.5 %, x_np −0.018 m (1.4 % c̄), because
-#: AVL's finite vortex core between the wing and tail components shrinks with the strip width.
+#: ways (Cspace = Sspace = 1). Single wings: within 0.2 % of the 16 × 48 lattice on CL_α, x_np,
+#: Cl_p, Cm_q (validation/reports/cross-validation-aero.md). Wing + tail (tests/aero_canonical
+#: ``conventional``, α = 2°, V = 30 m/s): x_np 0.817 m against 0.849 m in the lattice-independent
+#: limit (−0.032 m, −2.4 % c̄), CL_α −0.9 %, Cm_q −0.9 %. The cause is AVL's finite vortex core
+#: between components (radius VRCOREW = 2 × the strip width of the influencing vortex, aic.f,
+#: avl.f defaults), not the resolution of the loading: with a 1e-4 core x_np stays within
+#: 0.8489–0.8492 m from the 6 × 12 to the 16 × 48 and 8 × 96 lattices, while the default core
+#: gives 0.797 → 0.845 m over the same refinement (validation/reports/avl-xfoil-verification.md,
+#: implementer resolution D3). Every run therefore carries a lattice-refinement error estimate
+#: (:data:`CONVERGENCE_DEFAULTS`). ``vortex_core`` = (VRCOREC, VRCOREW) overrides AVL's core
+#: scale factors (``CORE`` keyword); ``None`` keeps AVL's defaults (0, 2).
 DEFAULT_OPTIONS: dict[str, Any] = {
     "nchord": 12,
     "cspace": 1.0,
     "nspan": 24,
     "sspace": 1.0,
     "nspan_by_surface": {},
+    "vortex_core": None,
 }
+
+#: Lattice-refinement study run with every AVL case (DECISIONS D-015 §3a), unless
+#: ``settings["convergence"] = False``. The case is also solved on the lattice halved once and
+#: twice in both directions (``nchord``, ``nspan`` and every ``nspan_by_surface`` / 2 and / 4,
+#: refinement ratio r = 2), and every scalar output gets a Richardson error estimate of the
+#: reported (finest) value (see :func:`lattice_error`). Tolerances, fixed before the first run:
+#: a quantity is *converged* when its error estimate is at most ``rel_tol`` × |value| (floor
+#: ``abs_floor``) or, for neutral points, ``xnp_tol_cbar`` × c̄. They are half of the tightest
+#: AVL ↔ AeroSandbox model-form tolerances (2 % on CL_α, 2 % c̄ on x_np, tests/cross_aero.py),
+#: so discretisation cannot consume more than half of a cross-validation tolerance.
+CONVERGENCE_DEFAULTS: dict[str, Any] = {"rel_tol": 0.01, "abs_floor": 1e-4,
+                                        "xnp_tol_cbar": 0.01}
+
+#: Accepted range of the CORE scale factors (AVL's OPER option clamps: aoper.f CC 0-5, CW 0-10).
+_CORE_RANGE = ((0.0, 5.0), (0.0, 10.0))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -165,7 +190,12 @@ class AvlGeometry:
     control_roles: dict[str, str] = field(default_factory=dict)
     #: AVL control-variable name → AVL gain sign (+1/−1) used on its sections.
     control_gain_sign: dict[str, float] = field(default_factory=dict)
+    #: AVL control-variable name → canonical control key: surface id, or ``<id>:<channel>``
+    #: for the channels of an elevon / ruddervator (same keys as the AeroSandbox adapters).
+    control_ids: dict[str, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    #: (VRCOREC, VRCOREW) written as AVL ``CORE`` (SRCORE 1.0 = avl.f default); None = defaults.
+    vortex_core: tuple[float, float] | None = None
 
     @property
     def n_vortex(self) -> int:
@@ -183,6 +213,9 @@ class AvlGeometry:
             f"{r.S:.12g} {r.cbar:.12g} {r.b:.12g}  | Sref Cref Bref",
             f"{xr:.12g} {yr:.12g} {zr:.12g}  | Xref Yref Zref",
         ]
+        if self.vortex_core is not None:
+            vc, vw = self.vortex_core
+            lines += ["CORE", f"{vc:.8g} {vw:.8g} 1.0   | VRCOREC VRCOREW SRCORE"]
         for s in self.surfaces:
             lines += ["#", "SURFACE", s.name,
                       f"{s.nchord} {s.cspace:.6g} {s.nspan} {s.sspace:.6g}",
@@ -233,14 +266,82 @@ def _te_motion(h: np.ndarray) -> np.ndarray:
     return np.cross(h, np.array([1.0, 0.0, 0.0]))
 
 
-def _required_te(kind: str, y_side: float) -> np.ndarray:
+def _required_te(kind: str, side: float) -> np.ndarray:
+    """TE direction of a positive AeroForge command on a panel of the given side (D-020):
+    elevator/flap −z, rudder −y, aileron −z on a right-hand panel and +z on a left-hand one."""
     if kind in ("elevator", "flap"):
         return np.array([0.0, 0.0, -1.0])
     if kind == "aileron":
-        return np.array([0.0, 0.0, -1.0]) if y_side >= 0 else np.array([0.0, 0.0, 1.0])
+        return np.array([0.0, 0.0, -side])
     if kind == "rudder":
         return np.array([0.0, -1.0, 0.0])
     raise SolverInputError(f"no AeroForge sign convention for control kind {kind!r}")
+
+
+def _panel_side(y0: float, y1: float) -> float:
+    """+1 right, −1 left, 0 if the panel (y0 → y1) touches or crosses the x–z plane."""
+    if y0 >= 0 and y1 >= 0 and (y0 > 0 or y1 > 0):
+        return 1.0
+    if y0 <= 0 and y1 <= 0 and (y0 < 0 or y1 < 0):
+        return -1.0
+    return 0.0
+
+
+#: Smallest-|cos| for which a channel's sign is considered defined (D-020): sin 15°. Below it
+#: the TE moves within 15° of perpendicular to the direction the channel acts along.
+SIGN_DEFINITE_MIN = math.sin(math.radians(15.0))
+
+#: Parity each control channel needs on a mirrored surface (D-020, docs/conventions.md
+#: "Mirrored control surfaces"): True = the port half is the mirror image (AVL SgnDup +1),
+#: False = the negated mirror image (SgnDup −1). Same table as the AeroSandbox translation.
+CHANNEL_SYMMETRIC = {"elevator": True, "flap": True, "aileron": False, "rudder": False}
+
+#: Control channels per canonical control kind (D-020): mixed kinds are two channels.
+KIND_CHANNELS = {"elevator": ("elevator",), "aileron": ("aileron",), "rudder": ("rudder",),
+                 "flap": ("flap",), "ruddervator": ("elevator", "rudder"),
+                 "elevon": ("elevator", "aileron")}
+
+
+def _channel_parity(wid: str, cid: str, cs: Any, channel: str, n_channels: int,
+                    mirrored: bool, warnings: list[str]) -> float:
+    """AVL ``SgnDup`` for one channel (D-020: the channel fixes the parity).
+
+    Explicit contradictions of a single-channel surface raise (elevator/flap
+    ``antisymmetric``, aileron ``symmetric``). A rudder's ``symmetric`` is the schema-v1 default
+    fill, indistinguishable from an omission, so it is translated as antisymmetric with a
+    warning. Mixed kinds ignore ``mirror``. On a non-mirrored surface SgnDup is unused (+1).
+    """
+    want_sym = CHANNEL_SYMMETRIC[channel]
+    if not mirrored:  # each panel is its own half (D-020); the per-panel TE rule sets the sign
+        return 1.0
+    if n_channels == 1:
+        stated_sym = cs.mirror != "antisymmetric"
+        if channel == "rudder" and stated_sym:
+            warnings.append(
+                f"{wid}.{cid}: rudder on a mirrored surface translated with antisymmetric "
+                "parity (both trailing edges move left for +δr); mirror='symmetric' is the "
+                "schema-v1 default for rudders and would cancel the yaw moment "
+                "(D-020, docs/conventions.md 'Mirrored control surfaces')")
+        elif stated_sym != want_sym:
+            if channel == "aileron":
+                raise SolverInputError(f"aileron {cid!r} must be antisymmetric on a mirrored "
+                                       "wing")
+            raise SolverInputError(f"{channel} {cid!r} must be symmetric")
+    return 1.0 if want_sym else -1.0
+
+
+def section_orientation(les: np.ndarray) -> float:
+    """σ of the canonical section up vector ``û₀ = σ (x̂ × ŝ)`` (docs/modules/geometry.md):
+    sign of ``ŝ_y`` of the first panel with ``|ŝ_y| > 1e-12``; for all-vertical surfaces the
+    sign of ``ŝ_z``. ``les``: (n, 3) section leading edges in canonical order."""
+    dirs = []
+    for a, b in itertools.pairwise(np.asarray(les, dtype=float)):
+        d = np.array([0.0, b[1] - a[1], b[2] - a[2]])
+        dirs.append(d / np.linalg.norm(d))
+    for d in dirs:
+        if abs(d[1]) > 1e-12:
+            return 1.0 if d[1] > 0.0 else -1.0
+    return 1.0 if dirs[0][2] > 0.0 else -1.0
 
 
 def _point_triangle_distance(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray
@@ -418,6 +519,7 @@ def aircraft_to_avl(
     control_names: list[str] = []
     control_roles: dict[str, str] = {}
     gain_sign: dict[str, float] = {}
+    control_ids: dict[str, str] = {}
     by_surface = dict(opts.get("nspan_by_surface") or {})
     comps = junction_components(geo.wings)
     for wid, wing in geo.wings.items():
@@ -449,53 +551,77 @@ def aircraft_to_avl(
                                 "between defining sections; blending not implemented)")
             out_secs.append(AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
                                        ainc_deg=math.degrees(twist), airfoil=af))
-        # controls: declared on every section whose eta lies in [eta_start, eta_end]
-        y_side = float(np.mean(les[:, 1]))
+        # Section order (validation/reports/geometry-verification.md §9 RC1): AVL's strip
+        # normal is x̂ × ŝ with ŝ from one section to the next (amake.f ENSY/ENSZ), and it
+        # defines the camber side and the positive-incidence sense (avl_doc "SECTION": "the
+        # section order sets the direction for positive incidence"). The canonical convention
+        # (docs/modules/geometry.md) is û₀ = σ (x̂ × ŝ), σ = sign(ŝ_y) of the first non-vertical
+        # panel, or sign(ŝ_z) for an all-vertical surface. For σ = −1 (single surfaces defined
+        # toward −y, ventral fins, surfaces defined tip → root) the sections are written in
+        # reverse order so that AVL's normal is û₀.
+        sigma = section_orientation(les)
+        order = list(range(len(out_secs)))[::-1] if sigma < 0 else list(range(len(out_secs)))
+        avl_secs = [out_secs[i] for i in order]
+        pos = {i_canon: k for k, i_canon in enumerate(order)}
+        # controls: declared on every section whose eta lies in [eta_start, eta_end], one AVL
+        # control variable per channel (D-020: ruddervator = elevator + rudder, elevon =
+        # elevator + aileron)
         for cid, cs in wing.control_surfaces.items():
-            if cs.kind not in CONTROL_ROLES:
+            channels = KIND_CHANNELS.get(cs.kind)
+            if channels is None:  # pragma: no cover - ControlKind is a closed Literal
                 warnings.append(f"{wid}.{cid}: control kind {cs.kind!r} has no aero-table role "
                                 "(contract roles: elevator, aileron, rudder, flap); not declared")
                 continue
-            if cs.kind == "aileron" and not (wing.symmetric and cs.mirror == "antisymmetric"):
-                raise SolverInputError(f"aileron {cid!r} must be antisymmetric on a mirrored wing")
-            if cs.kind in ("elevator", "flap") and cs.mirror != "symmetric":
-                raise SolverInputError(f"{cs.kind} {cid!r} must be symmetric")
-            idx = [i for i, e in enumerate(cuts_sorted)
-                   if cs.eta_start - 1e-12 <= e <= cs.eta_end + 1e-12]
-            if len(idx) < 2:  # pragma: no cover - cuts include both ends by construction
+            idx_canon = [i for i, e in enumerate(cuts_sorted)
+                         if cs.eta_start - 1e-12 <= e <= cs.eta_end + 1e-12]
+            if len(idx_canon) < 2:  # pragma: no cover - cuts include both ends by construction
                 raise SolverInputError(f"{wid}.{cid}: control spans fewer than two sections")
+            idx = sorted(pos[i] for i in idx_canon)
             xh = 1.0 - float(cs.chord_fraction)
-            signs = []
-            for i0, i1 in itertools.pairwise(idx):
-                p0 = np.asarray(out_secs[i0].le) + np.array([xh * out_secs[i0].chord, 0, 0])
-                p1 = np.asarray(out_secs[i1].le) + np.array([xh * out_secs[i1].chord, 0, 0])
-                h = p1 - p0
-                h = h / np.linalg.norm(h)
-                proj = float(_te_motion(h) @ _required_te(cs.kind, y_side))
-                if abs(proj) < 0.5:
-                    raise SolverInputError(
-                        f"cannot infer AVL sign of {cs.kind} {cid!r}: TE motion "
-                        f"{_te_motion(h).round(3)} not aligned with the AeroForge direction")
-                signs.append(math.copysign(1.0, proj))
-            if len(set(signs)) != 1:
-                raise SolverInputError(f"{wid}.{cid}: hinge line changes orientation along span")
-            name = _safe_name(cid)
-            if name in control_roles:
-                raise SolverInputError(f"duplicate AVL control name {name!r}")
-            control_names.append(name)
-            control_roles[name] = cs.kind
-            gain_sign[name] = signs[0]
-            sgn_dup = -1.0 if cs.mirror == "antisymmetric" else 1.0
-            for i in idx:
-                out_secs[i].controls.append(AvlControl(name=name, gain=signs[0], xhinge=xh,
-                                                       sgn_dup=sgn_dup))
+            for ch in channels:
+                sgn_dup = _channel_parity(wid, cid, cs, ch, len(channels), bool(wing.symmetric),
+                                          warnings)
+                signs = []
+                for i0, i1 in itertools.pairwise(idx):
+                    p0 = np.asarray(avl_secs[i0].le) + np.array([xh * avl_secs[i0].chord, 0, 0])
+                    p1 = np.asarray(avl_secs[i1].le) + np.array([xh * avl_secs[i1].chord, 0, 0])
+                    h = p1 - p0
+                    h = h / np.linalg.norm(h)
+                    side = _panel_side(p0[1], p1[1])
+                    if ch == "aileron" and side == 0.0:
+                        raise SolverInputError(
+                            f"aileron channel of {wid}.{cid}: a panel touches or crosses the "
+                            "x–z plane, so 'right' and 'left' aileron are undefined; split the "
+                            "surface at y = 0")
+                    want = _required_te(ch, side)
+                    proj = float(_te_motion(h) @ want)
+                    if abs(proj) < SIGN_DEFINITE_MIN:
+                        raise SolverInputError(
+                            f"cannot infer AVL sign of the {ch} channel of {wid}.{cid}: its TE "
+                            f"moves along {_te_motion(h).round(3)}, nearly perpendicular to the "
+                            f"direction {want} the {ch} channel acts along (|cos| = "
+                            f"{abs(proj):.3f} < sin 15°, D-020)")
+                    signs.append(math.copysign(1.0, proj))
+                if len(set(signs)) != 1:
+                    raise SolverInputError(f"{wid}.{cid}: hinge line changes orientation along "
+                                           f"span ({ch} channel)")
+                name = _safe_name(cid if len(channels) == 1 else f"{cid}_{ch[0].upper()}")
+                if name in control_roles:
+                    raise SolverInputError(f"duplicate AVL control name {name!r}")
+                control_names.append(name)
+                control_roles[name] = ch
+                control_ids[name] = cid if len(channels) == 1 else f"{cid}:{ch}"
+                gain_sign[name] = signs[0]
+                for i in idx:
+                    avl_secs[i].controls.append(AvlControl(name=name, gain=signs[0], xhinge=xh,
+                                                            sgn_dup=sgn_dup))
         if not wing.symmetric:
             for cid, cs in wing.control_surfaces.items():
-                if cs.mirror == "antisymmetric" and cs.kind != "aileron":
+                if cs.mirror == "antisymmetric" and cs.kind not in ("aileron", "rudder"):
                     warnings.append(f"{wid}.{cid}: antisymmetric mirror ignored on a "
                                     "non-mirrored surface")
         surfaces.append(AvlSurface(
-            name=_safe_name(wid), sections=out_secs, duplicate=bool(wing.symmetric),
+            name=_safe_name(wid), sections=avl_secs, duplicate=bool(wing.symmetric),
             nchord=int(opts["nchord"]), cspace=float(opts["cspace"]),
             nspan=int(by_surface.get(wid, opts["nspan"])), sspace=float(opts["sspace"]),
             component=comp))
@@ -503,10 +629,19 @@ def aircraft_to_avl(
         warnings.append(f"bodies {sorted(geo.bodies)} not modelled (lifting surfaces only)")
     if geo.rotors:
         warnings.append(f"rotors {sorted(geo.rotors)} ignored (no slipstream/rotor model)")
+    core = opts.get("vortex_core")
+    if core is not None:
+        try:
+            core = (float(core[0]), float(core[1]))
+        except (TypeError, ValueError, IndexError) as e:
+            raise SolverInputError("options['vortex_core'] must be (VRCOREC, VRCOREW)") from e
+        for v, (lo, hi), nm in zip(core, _CORE_RANGE, ("VRCOREC", "VRCOREW"), strict=True):
+            if not lo <= v <= hi:
+                raise SolverInputError(f"{nm} = {v} outside [{lo}, {hi}] (aoper.f)")
     return AvlGeometry(title=aircraft.meta.name, mach=float(mach), reference=ref,
                        surfaces=surfaces, airfoil_files=afiles, control_names=control_names,
                        control_roles=control_roles, control_gain_sign=gain_sign,
-                       warnings=warnings)
+                       control_ids=control_ids, warnings=warnings, vortex_core=core)
 
 
 def mass_file_text(aircraft: Any) -> str:
@@ -654,6 +789,10 @@ class AvlCase:
     executable: Path
     version: str | None
     warnings: list[str] = field(default_factory=list)
+    #: lattice-study geometries, coarse → medium (the reported lattice is ``geometry``)
+    study: list[AvlGeometry] = field(default_factory=list)
+    #: study tolerances (:data:`CONVERGENCE_DEFAULTS`); None = study disabled
+    convergence: dict[str, Any] | None = None
 
 
 _DETECT_CACHE: dict[tuple[str, float], Availability] = {}
@@ -812,9 +951,17 @@ class AvlAdapter:
     # ---- translate -----------------------------------------------------------------------------
     def estimate(self, case: AvlCase) -> ResourceEstimate:
         """Pre-run resource estimate for a translated case (D-018; see :data:`COST_MODEL`)."""
-        return COST_MODEL.estimate(n_vortex=case.geometry.n_vortex,
-                                   n_mach=len({float(m) for m in case.mach}),
-                                   n_conditions=len(case.conditions))
+        n_mach = len({float(m) for m in case.mach})
+        ests = [COST_MODEL.estimate(n_vortex=g.n_vortex, n_mach=n_mach,
+                                    n_conditions=len(case.conditions))
+                for g in (case.geometry, *case.study)]
+        if len(ests) == 1:
+            return ests[0]
+        return ResourceEstimate(  # runs are sequential: CPU and disk add, memory is the peak
+            cpu_seconds=sum(e.cpu_seconds for e in ests),
+            peak_memory_bytes=max(e.peak_memory_bytes for e in ests),
+            disk_bytes=sum(e.disk_bytes for e in ests), basis=ests[0].basis
+            + f"; includes the lattice study ({len(case.study)} coarser lattices)")
 
     def translate(self, model_view: Any, settings: Mapping[str, Any]) -> AvlCase:
         """Build an :class:`AvlCase`.
@@ -854,6 +1001,22 @@ class AvlAdapter:
             n5 = naca_coordinates
         geom = aircraft_to_avl(aircraft, mref, options, xfoil_naca5=n5)
         _check_array_limits(geom)
+        conv_in = settings.get("convergence", True)
+        conv: dict[str, Any] | None = None
+        study: list[AvlGeometry] = []
+        if conv_in is not False:
+            conv = {**CONVERGENCE_DEFAULTS, **(dict(conv_in) if isinstance(conv_in, Mapping)
+                                               else {})}
+            unknown_c = set(conv) - set(CONVERGENCE_DEFAULTS) - {"not_assessed"}
+            if unknown_c:
+                raise SolverInputError(f"unknown convergence settings {sorted(unknown_c)}")
+            blockers = _study_blockers(options)
+            if blockers:
+                conv["not_assessed"] = ("lattice counts not divisible by 4 ("
+                                        + ", ".join(blockers) + ")")
+            else:
+                study = [aircraft_to_avl(aircraft, mref, _coarsened(options, f),
+                                         xfoil_naca5=n5) for f in (4, 2)]
 
         # Mach and dynamic pressure per condition
         mach_in = settings.get("mach")
@@ -881,10 +1044,8 @@ class AvlAdapter:
         keys: dict[str, list[str]] = {}
         for name, role in geom.control_roles.items():
             keys.setdefault(role, []).append(name)
-        surf_ids = {_safe_name(cid): cid for w in aircraft.geometry.wings.values()
-                    for cid in w.control_surfaces}
         for name in geom.control_names:
-            cid = surf_ids.get(name, name)
+            cid = geom.control_ids[name]
             if cid in CONTROL_ROLES and cid != geom.control_roles[name]:
                 raise SolverInputError(f"control id {cid!r} collides with role {cid!r}")
             if cid not in CONTROL_ROLES:
@@ -906,7 +1067,8 @@ class AvlAdapter:
             control_keys=keys, derivatives=bool(settings.get("derivatives", False)),
             derivative_vars=dvars, strips=bool(settings.get("strips", True)),
             hinge_moments=bool(settings.get("hinge_moments", True)), options=options,
-            executable=Path(av.location), version=av.version, warnings=list(geom.warnings))
+            executable=Path(av.location), version=av.version, warnings=list(geom.warnings),
+            study=study, convergence=conv)
 
     # ---- run -----------------------------------------------------------------------------------
     @staticmethod
@@ -947,6 +1109,19 @@ class AvlAdapter:
         ctx.check_deadline()
         t0 = time.perf_counter()
         wd = Path(ctx.workdir)
+        recs, log = self._run_lattice(case, wd, ctx)
+        study = []
+        for k, g in enumerate(case.study):  # coarse lattices: scalar outputs only
+            sub = wd / f"lattice_{k}"
+            sub.mkdir(exist_ok=True)
+            study.append(self._run_lattice(replace(case, geometry=g, strips=False, study=[]),
+                                           sub, ctx)[0])
+        return RawOutput(payload={"base": recs, "study": study},
+                         wall_time_s=time.perf_counter() - t0, log=log)
+
+    def _run_lattice(self, case: AvlCase, wd: Path, ctx: ExecutionContext
+                     ) -> tuple[list[dict[str, Any]], str]:
+        ctx.check_deadline()
         case.geometry.write(wd)
         script = self.command_script(case)
         (wd / "commands.txt").write_text(script)
@@ -958,12 +1133,7 @@ class AvlAdapter:
                                max_rss_bytes=limits.max_rss_bytes)
         res = run_subprocess([case.executable], cwd=wd, limits=limits, cancel=ctx.cancel,
                              stdin_text=script, env={**os.environ, "DISPLAY": ""})
-        if res.cancelled:
-            raise SolverCancelledError("AVL run cancelled (process group killed)")
-        if res.timed_out:
-            raise SolverTimeoutError(f"AVL exceeded {limits.timeout_s} s and was killed")
-        if res.returncode != 0:
-            raise SolverError(f"AVL exited with status {res.returncode}: {res.stderr[-2000:]}")
+        raise_for_subprocess(res, "AVL", limits)
         _check_avl_log(res.stdout)
         recs = []
         for i in range(len(case.conditions)):
@@ -977,7 +1147,7 @@ class AvlAdapter:
                 if p.is_file():
                     rec[ext] = p.read_text()
             recs.append(rec)
-        return RawOutput(payload=recs, wall_time_s=time.perf_counter() - t0, log=res.stdout)
+        return recs, res.stdout
 
     # ---- normalize -----------------------------------------------------------------------------
     def normalize(self, raw: RawOutput, case: AvlCase) -> AnalysisOutput:
@@ -987,7 +1157,7 @@ class AvlAdapter:
         vals: dict[str, Any] = {}
         units: dict[str, str] = {}
         per: list[dict[str, Any]] = []
-        for i, rec in enumerate(raw.payload):
+        for i, rec in enumerate(raw.payload["base"]):
             fc = case.conditions[i]
             per.append(_normalize_one(rec, fc, case, ref))
         for k in per[0]:
@@ -1014,6 +1184,12 @@ class AvlAdapter:
                     units.pop(k, None)
         warnings = list(case.warnings)
         warnings.append("AVL CD is inviscid near-field induced drag only")
+        flags = [ResultFlag(
+            code="avl.no_experimental_benchmark",
+            message="AVL has not been compared with experiment in AeroForge, so its model-form "
+                    "uncertainty is unknown (DECISIONS D-015); evidence so far is code-to-code "
+                    "(validation/reports/cross-validation-aero.md)")]
+        study_info = self._lattice_study(raw, case, vals, units, warnings, flags)
         dom = check_domain(self.manifest.valid_domain,
                            {"alpha": vals["alpha"], "beta": vals["beta"], "mach": vals["mach"]})
         assert len(vals["CL"]) == n
@@ -1026,7 +1202,9 @@ class AvlAdapter:
             wall_time_s=raw.wall_time_s,
             warnings=warnings,
             domain_warnings=dom,
+            flags=flags,
             settings={
+                "lattice_study": study_info,
                 "options": {k: v for k, v in case.options.items()},
                 "controls_rad": {k: v for k, v in case.controls.items()},
                 "control_keys": {k: list(v) for k, v in case.control_keys.items()},
@@ -1039,6 +1217,147 @@ class AvlAdapter:
                 "n_vortex": g.n_vortex,
             },
         )
+
+    def _lattice_study(self, raw: RawOutput, case: AvlCase, vals: dict[str, Any],
+                       units: dict[str, str], warnings: list[str], flags: list[ResultFlag]
+                       ) -> dict[str, Any]:
+        """Add ``<q>_num_err``, ``<q>_num_order`` and ``lattice_converged`` (D-015 §3a)."""
+        n = len(case.conditions)
+        if case.convergence is None or not raw.payload["study"]:
+            why = ("settings['convergence'] = False" if case.convergence is None
+                   else case.convergence.get("not_assessed", "no study lattices"))
+            msg = (f"AVL lattice convergence not assessed ({why}): no numerical error "
+                   "estimate; the lattice study needs nchord, nspan and nspan_by_surface "
+                   "divisible by 4")
+            warnings.append(msg)
+            flags.append(ResultFlag(code="avl.lattice_not_assessed", message=msg,
+                                    status="numerical_error_unknown"))
+            return {"enabled": False}
+        ref = case.geometry.reference
+        levels = []
+        for g, recs in zip(case.study, raw.payload["study"], strict=True):
+            levels.append([_normalize_one(r, fc, replace(case, geometry=g), g.reference)
+                           for r, fc in zip(recs, case.conditions, strict=True)])
+        cfg = case.convergence
+        conv_all = np.ones(n, dtype=bool)
+        bad: list[tuple[str, float, float, float]] = []
+        for k in [k for k in list(vals) if k in levels[0][0] and not k.startswith("strip_")]:
+            f4 = np.asarray(vals[k], dtype=float)
+            if f4.shape != (n,):
+                continue
+            f1 = np.array([lv[k] for lv in levels[0]], dtype=float)
+            f2 = np.array([lv[k] for lv in levels[1]], dtype=float)
+            if k.startswith("x_np"):
+                tol = np.full(n, cfg["xnp_tol_cbar"] * ref.cbar)
+            else:
+                tol = np.maximum(cfg["rel_tol"] * np.abs(f4), cfg["abs_floor"])
+            err, p, ok = lattice_error(f1, f2, f4, tol)
+            vals[f"{k}_num_err"], units[f"{k}_num_err"] = err, units.get(k, "1")
+            vals[f"{k}_num_order"], units[f"{k}_num_order"] = p, "1"
+            conv_all &= ok
+            if not np.all(ok):
+                j = int(np.argmin(ok))
+                bad.append((k, float(err[j]), float(abs(f2[j] - f4[j])), float(p[j])))
+        vals["lattice_converged"], units["lattice_converged"] = conv_all, "-"
+        lat = [_lattice_label(g) for g in (*case.study, case.geometry)]
+        if bad:
+            listed = "; ".join(f"{k} (error {e:.3g}, last change {d:.3g}, order {p:.2f})"
+                               for k, e, d, p in bad[:8])
+            more = f" and {len(bad) - 8} more" if len(bad) > 8 else ""
+            msg = (f"AVL lattice not converged for {len(bad)} quantities at the reported "
+                   f"lattice ({' → '.join(lat)}; refinement ratio 2): {listed}{more}. See "
+                   "<q>_num_err (NaN where the observed order is below 0.5, i.e. the error "
+                   "cannot be estimated). A slowly converging x_np, CL_alpha or Cm_q on a wing "
+                   "+ tail usually comes from AVL's inter-component vortex core (2 × strip "
+                   "width): refine nspan, or check sensitivity with options['vortex_core'] "
+                   "(avl_doc COMPONENT, CORE)")
+            warnings.append(msg)
+            flags.append(ResultFlag(code="avl.lattice_unconverged", message=msg,
+                                    quantities=tuple(b[0] for b in bad), status="unconverged"))
+        return {"enabled": True, "lattices": lat, "ratio": 2.0, **cfg,
+                "unconverged": [b[0] for b in bad]}
+
+
+def _lattice_label(g: AvlGeometry) -> str:
+    sizes = sorted({(s.nchord, s.nspan) for s in g.surfaces})
+    return "/".join(f"{c}x{n}" for c, n in sizes)
+
+
+def _study_blockers(options: Mapping[str, Any]) -> list[str]:
+    """Lattice counts that prevent the study (it halves every count twice, ratio exactly 2)."""
+    counts = {"nchord": options["nchord"], "nspan": options["nspan"],
+              **{f"nspan_by_surface[{k}]": v
+                 for k, v in dict(options.get("nspan_by_surface") or {}).items()}}
+    return [f"{k} = {v}" for k, v in counts.items() if int(v) % 4 != 0]
+
+
+def _coarsened(options: Mapping[str, Any], f: int) -> dict[str, Any]:
+    """Lattice options with ``nchord``, ``nspan`` and ``nspan_by_surface`` divided by ``f``
+    (callers check :func:`_study_blockers` first)."""
+    out = dict(options)
+    out["nchord"] = int(options["nchord"]) // f
+    out["nspan"] = int(options["nspan"]) // f
+    out["nspan_by_surface"] = {k: int(v) // f
+                               for k, v in dict(options.get("nspan_by_surface") or {}).items()}
+    return out
+
+
+def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarray
+                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Error estimate of ``f4`` from three lattices refined by r = 2 (coarse ``f1`` → ``f4``).
+
+    Returns ``(error, observed order, converged)`` elementwise:
+
+    * monotone (d1 = f1 − f2 and d2 = f2 − f4 of one sign): observed order
+      p = log2(d1/d2). For 0.5 ≤ p ≤ 4 the Richardson estimate |d2|/(2^p − 1); for p > 4 the
+      same with p = 4 (larger than the observed-order estimate); for p < 0.5 the sequence is
+      not in the asymptotic range and the error cannot be estimated: NaN, never converged.
+    * not monotone (a sign change or a zero difference): order NaN. If the change decays
+      (|d2| < |d1|) the error is bounded by |d2|: for an alternating sequence converging
+      geometrically, f_k − f* = C(−ρ)^k with ρ = |d2/d1| < 1, the error of ``f4`` is
+      |d2|·ρ/(1 + ρ) ≤ |d2|/2, so |d2| is a conservative estimate. If it does not decay
+      (|d2| ≥ |d1|) the sequence is not converging: NaN, never converged — unless both
+      changes are round-off (≤ 1e-10·(1 + |f4|); AVL's MRF files carry 16 digits), e.g. a
+      quantity that vanishes by symmetry; then the error is the larger change.
+
+    ``converged`` = error ≤ ``tol`` (False for NaN).
+    """
+    f1, f2, f4, tol = (np.asarray(v, dtype=float) for v in (f1, f2, f4, tol))
+    d1, d2 = f1 - f2, f2 - f4
+    a1, a2 = np.abs(d1), np.abs(d2)
+    mono = d1 * d2 > 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        p = np.where(mono, np.log2(np.where(mono, d1 / d2, 1.0)), np.nan)
+        p_eff = np.minimum(p, 4.0)
+        rich = np.where(p >= 0.5, a2 / (2.0**p_eff - 1.0), np.nan)
+        noise = np.maximum(a1, a2) <= 1e-10 * (1.0 + np.abs(f4))
+        alt = np.where(noise, np.maximum(a1, a2), np.where(a2 < a1, a2, np.nan))
+        err = np.where(mono, rich, alt)
+    ok = np.isfinite(err) & (err <= tol)
+    return err, p, ok
+
+
+def raise_for_subprocess(res: SubprocessResult, program: str, limits: RunLimits) -> None:
+    """Map an abnormal end of a solver subprocess to a structured error naming the cause."""
+    if res.cancelled:
+        raise SolverCancelledError(f"{program} run cancelled (process group killed)")
+    if res.timed_out:
+        raise SolverTimeoutError(f"{program} exceeded {limits.timeout_s} s and was killed")
+    if res.rss_exceeded:
+        raise SolverError(
+            f"{program} exceeded the memory limit (resident set size above "
+            f"RunLimits.max_rss_bytes = {limits.max_rss_bytes} bytes) and was killed by the "
+            "RSS watchdog; reduce the problem size or raise the limit")
+    if res.returncode != 0:
+        sig = res.killed_by_signal
+        hint = ""
+        if sig is not None and limits.cpu_seconds is not None:
+            hint = (f" (killed by signal {sig}; RunLimits.cpu_seconds = {limits.cpu_seconds} s "
+                    "may have been reached)")
+        elif sig is not None:
+            hint = f" (killed by signal {sig})"
+        raise SolverError(f"{program} exited with status {res.returncode}{hint}: "
+                          f"{res.stderr[-2000:]}")
 
 
 def _check_avl_log(log: str) -> None:
