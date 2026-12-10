@@ -850,3 +850,34 @@ commands:
 - No `web/` package-lock, so that step does not apply.
 
 This section changes only report text after that run.
+
+## 16. Round-4 re-check of the exact margin path (independent, 2026-12-10)
+Reviewer: independent round-4 verifier. I am not the implementer, and I did not write the
+earlier rounds' tests. Branch `verify/control-r4`, created from `origin/feat/control` at
+`0966ee5`: the fix round `33bdead` plus a merge of main. I did not change the implementation.
+My oracle `tests/control_r4_oracle.py` shares no method with `exact.py` or with the round-3
+oracle:
+- it forms the transfer function by exact determinants at n + 1 integer points, followed by
+  interpolation (not Berkowitz, and not Hessenberg);
+- it counts roots with Sturm sequences (not Descartes);
+- it tests stability with Hurwitz minors and Schur–Cohn (not a Routh array or the bilinear
+  map);
+- it confirms disputed crossings by exact resolvent solves at rational boundary points.
+
+### 16.1 Expectations and tolerances (written and committed before any check was run)
+| # | Expectation | Pass rule |
+|---|---|---|
+| E1 | Disputed test 1 (`phase_crossing_next_to_axis_zero`, the binary64 realisation of `5(s²+3.0000001)/(s+1)³` from `ct.ss`). Analytically, `L(j√3) = −5(a−3)/8 ≈ −6.25e-8`, with `Im L ∝ (a−ω²)(ω²−3)`. That is a transversal phase crossing at ω ≈ √3, distinct from the axis zero at √a, so it is not degenerate. I expect my oracle to find exactly one positive phase crossing there, with GM ≈ 1.6e7. | Implementer right if: one crossing in the module's bracket; my exact GM inside the module's enclosure; and two rational points on either side, evaluated exactly from the matrices, show a sign change of Im L with Re L < 0, plus a Sturm proof that Re L has no root between them. Otherwise the test stands. |
+| E2 | Disputed test 2 (`heading_hold-lateral`, rudder loop, order 7, ts 0.02). I expect a phase crossing at ≈ 1.9034e-8 rad/s, caused by a zero or pole of the exact transfer function of the binary64 data that lies very close to z = 1, so that it is real in the data, and the round-1 float oracle misses it. | Implementer right if my oracle's phase-crossing set equals the module's four (count exact, ω within 1e-9 relative) and the 1.9e-8 crossing has the same two-point and Sturm proof as E1. Otherwise the test stands. |
+| E3a | `RationalLoop.from_ss` / `charpoly` (Berkowitz, determinant lemma) are equal as rational functions to my interpolated transfer function. Tested on ≥ 300 realisations with n = 1…20, including exponent spreads up to 2^±300, subnormal entries and D ≠ 0. | 0 mismatches (exact equality `N₁D₂ = N₂D₁`). |
+| E3b | `_sqf` (Yun) and `_gcd` / `_coprime` are correct: the factors multiply back to f (up to a constant), each factor is square-free, and the factors are pairwise coprime. `isolate_positive` returns exactly the Sturm count of positive roots, one per interval. Tested on random, clustered (Mignotte-type) and multiple-root polynomials. | 0 failures. |
+| E3c | `_hurwitz` and `_schur` agree with Hurwitz minors and Schur–Cohn on random polynomials and on singular cases: zero first-column entries, zero rows (roots symmetric about the origin, imaginary-axis roots), and roots at z = ±1 and on the unit circle. A zero row must give "not strictly stable", never "stable". | 0 disagreements. |
+| E3d | Crossings: on ≥ 1000 loops in my own families (seeds 4 000 000+), n ≤ 20, continuous and discrete, the module's crossing set equals my oracle's odd-multiplicity set. The families include poles and zeros at z = ±1, |D| → 1, near-cancellation, clustered roots, dense similarity with cond 1e±8, and large exponent spreads. Every bracket contains the oracle's root. Every GM enclosure contains the exact GM. Every PM enclosure contains the PM computed from my exact L at the oracle's root refined to 2^-90 (with 1e-12° slack for libm). | 0 missed crossings (the completeness criterion), 0 spurious, 0 enclosure violations. |
+| E3e | Peaks: `value ≤ sup ≤ upper` for Ms, Mt and \|S − ½\| on ≥ 200 closed-loop-stable loops, proven by Sturm counts on `upper²V − U` and `value²V − U`. | 0 violations. |
+| E4 | Every "proven" in code, docs and report is either exact arithmetic or names its assumption (libm `atan2`/`atan` for the PM interval and the discrete ω brackets). grep for `certif`, `rigorous`, `proven`, `guarantee`. | Each unqualified overstatement is a finding. |
+| E5 | Degenerate sets are flagged `crossing_unresolved` with `reason`, status `unvalidated`: gain tangency, phase tangency, \|L\| ≡ 1 (continuous and discrete all-pass), and L real on the whole boundary (`k/s²`, `(s²+1)/(s²+4)`, discrete `(z²+1)/z`). | Each case flagged, with the right reason. |
+| E6 | Above order 20 (n = 21…24 state space; transfer function of degree 21), every result carries `unverified`. This covers `loop_margins` and `crossovers`, and every public path that returns margins or peaks: `disk_margin`, `analysis.analyse`, `robustness.monte_carlo`. | Any user-facing result for n > 20 without the flag is a defect. |
+| E7 | R3-D5: no raise on valid closed-loop-stable inputs: 400 near-boundary loops with n ≤ 20 (continuous and discrete), plus 100 loops with n > 20. `closed_loop_ill_posed` appears iff 1 + D = 0; `peak_failed` appears only on the float path. | 0 raises. |
+| E8 | Performance: §15.4's timings reproduce within 2× (interleaved, min of N, separate processes). I expect that a worst case at n = 20 exists (wide exponent spread, clustered roots) taking > 60 s or > 1 GB, because I see no time or bit-length guard in `exact.py`. | Timing reproduces within 2×. A case > 60 s or > 1 GB with no guard and no fallback is a defect. |
+| E9 | `git diff 4541217 33bdead -- tests/`: only xfail markers are removed from `verify_control_*`; the implementer-test changes are justified in their docstrings. | Anything else is a finding. |
+| E10 | The merge `0966ee5` kept both D-041 and D-042. The licence-policy union with #27 is compatible with #27's "exactly one override per pinned package" rule. | Both sections present; a combined policy text is given. |
