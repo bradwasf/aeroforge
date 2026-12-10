@@ -200,12 +200,27 @@ class AgentGateway:
             raise InvalidRequestError(
                 f"invalid arguments for {name}", details=e.errors(include_url=False)
             ) from None
+        # Project allow-list: every tool taking a project is checked here; the only tool
+        # addressing project data by another key (get_run) checks the job's project itself;
+        # list_projects filters; list_solvers / list_node_types hold no project data.
         if hasattr(args, "project"):
             self._project(args.project)
         with agent_scope():  # no session minting or approval inside an agent tool call
             return spec.handler(self, args)
 
     # --- handlers needing policy -------------------------------------------------------------
+    def _get_run(self, run_id: str) -> dict[str, Any]:
+        """A job, only if its project is within the agent's project allow-list. A job of a
+        disallowed project is reported as not found (its existence is not disclosed)."""
+        try:
+            job = self._svc.get_run(run_id)
+        except NotFoundError:
+            raise NotFoundError(f"no run {run_id!r}") from None
+        allowed = self.permissions.projects
+        if allowed is not None and job.get("project") not in allowed:
+            raise NotFoundError(f"no run {run_id!r}")
+        return job
+
     def _run(self, a: RunArgs) -> dict[str, Any]:
         svc = self._svc
         graph = svc.get_graph_definition(a.project)
@@ -302,7 +317,7 @@ def tool_catalog() -> list[ToolSpec]:
                  TargetsArg,
                  _h(lambda g, a: svc(g).estimate_run(a.project, a.revision, targets=a.targets))),
         ToolSpec("get_run", "read", "Status and progress of an analysis run started earlier.",
-                 RunIdArg, _h(lambda g, a: svc(g).get_run(a.run_id))),
+                 RunIdArg, _h(lambda g, a: g._get_run(a.run_id))),
         ToolSpec("propose_change", "propose",
                  "Propose model edits. Always creates a DRAFT revision authored by ai_agent; the "
                  "project head does not move and a human must review and approve it.",

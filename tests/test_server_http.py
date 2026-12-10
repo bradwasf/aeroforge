@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
-from fastapi.testclient import TestClient
+from api_client import api_client
 
 from aeroforge.server.app import ALLOWED_ORIGINS, create_app
 from aeroforge.server.openapi import render
@@ -23,7 +23,7 @@ def svc(tmp_path):
 
 @pytest.fixture
 def client(svc):
-    return TestClient(create_app(svc, session=svc.local_session("alice")))
+    return api_client(create_app(svc, session=svc.local_session("alice")))
 
 
 @pytest.fixture

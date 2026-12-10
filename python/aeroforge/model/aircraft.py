@@ -724,18 +724,63 @@ _ALLOWED_EXPR_NODES = (
     ast.Call,
 )
 _ALLOWED_FUNCS = {"abs": abs, "min": min, "max": max, "sqrt": math.sqrt}
+#: Argument counts: ``abs``/``sqrt`` take one, ``min``/``max`` two or more.
+_FUNC_ARITY = {"abs": (1, 1), "min": (2, 64), "max": (2, 64), "sqrt": (1, 1)}
+#: Size limits checked at validation time, so evaluation (recursive tree walks) can never
+#: exhaust the interpreter stack and no model can make compliance checks fail with a crash.
+#: Real constraints are one-liners; these limits are far above any engineering use.
+MAX_EXPRESSION_CHARS = 2000
+MAX_EXPRESSION_DEPTH = 64
+MAX_EXPRESSION_NODES = 400
+
+
+def _check_expression_size(expression: str) -> ast.Expression:
+    if not isinstance(expression, str):
+        raise ValueError("constraint expression must be a string")
+    if len(expression) > MAX_EXPRESSION_CHARS:
+        raise ValueError(
+            f"constraint expression is longer than {MAX_EXPRESSION_CHARS} characters"
+        )
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError as e:
+        raise ValueError(f"invalid constraint expression: {e.msg}") from None
+    except (RecursionError, MemoryError):
+        raise ValueError("constraint expression is nested too deeply") from None
+    # iterative depth/size count (no recursion on untrusted input)
+    stack: list[tuple[ast.AST, int]] = [(tree, 1)]
+    count = 0
+    while stack:
+        node, depth = stack.pop()
+        count += 1
+        if depth > MAX_EXPRESSION_DEPTH:
+            raise ValueError(
+                f"constraint expression is nested deeper than {MAX_EXPRESSION_DEPTH} levels"
+            )
+        if count > MAX_EXPRESSION_NODES:
+            raise ValueError(f"constraint expression has more than {MAX_EXPRESSION_NODES} terms")
+        stack.extend((c, depth + 1) for c in ast.iter_child_nodes(node))
+    return tree
+
+
+def parse_expression(expression: str) -> ast.Expression:
+    """Parse and validate a constraint expression; returns its AST.
+
+    Raises ``ValueError`` for disallowed syntax or an expression above the size limits
+    (``MAX_EXPRESSION_CHARS``, ``MAX_EXPRESSION_DEPTH``, ``MAX_EXPRESSION_NODES``).
+    """
+    output_names(expression)
+    return ast.parse(expression, mode="eval")
 
 
 def output_names(expression: str) -> list[str]:
     """Names ``"<analysis>.<output>"`` referenced by a constraint expression (sorted).
 
     Raises ``ValueError`` for disallowed syntax. Allowed: numbers, ``+ - * / **``, unary
-    minus, ``abs/min/max/sqrt`` calls and dotted names ``analysis.output``.
+    minus, ``abs/min/max/sqrt`` calls and dotted names ``analysis.output``, within the size
+    limits ``MAX_EXPRESSION_CHARS``, ``MAX_EXPRESSION_DEPTH`` and ``MAX_EXPRESSION_NODES``.
     """
-    try:
-        tree = ast.parse(expression, mode="eval")
-    except SyntaxError as e:
-        raise ValueError(f"invalid constraint expression: {e.msg}") from None
+    tree = _check_expression_size(expression)
     names: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_EXPR_NODES):
@@ -745,7 +790,15 @@ def output_names(expression: str) -> list[str]:
                 raise ValueError("only abs/min/max/sqrt may be called in constraint expressions")
             if node.keywords:
                 raise ValueError("keyword arguments are not allowed in constraint expressions")
-        if isinstance(node, ast.Constant) and not isinstance(node.value, int | float):
+            lo, hi = _FUNC_ARITY[node.func.id]
+            if not lo <= len(node.args) <= hi:
+                want = "one argument" if lo == hi else f"at least {lo} arguments"
+                raise ValueError(f"{node.func.id}() takes {want} in constraint expressions")
+            if any(isinstance(a, ast.Starred) for a in node.args):
+                raise ValueError("argument unpacking is not allowed in constraint expressions")
+        if isinstance(node, ast.Constant) and (
+            isinstance(node.value, bool) or not isinstance(node.value, int | float)
+        ):
             raise ValueError("only numeric constants are allowed in constraint expressions")
         if isinstance(node, ast.Attribute):
             if not isinstance(node.value, ast.Name):
@@ -766,7 +819,7 @@ def evaluate_expression(expression: str, outputs: dict[str, float]) -> float:
     missing = [n for n in names if n not in outputs]
     if missing:
         raise KeyError(f"missing analysis outputs: {missing}")
-    tree = ast.parse(expression, mode="eval")
+    tree = ast.parse(expression, mode="eval")  # size-checked by output_names
 
     def ev(n: ast.AST) -> float:
         if isinstance(n, ast.Expression):

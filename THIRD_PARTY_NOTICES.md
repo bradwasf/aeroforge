@@ -667,7 +667,7 @@ must include the full-text bundle produced by
 | jsonschema | 4.26.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | jsonschema-specifications | 2025.9.1 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | kiwisolver | 1.5.1 | extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
-| matplotlib | 3.11.2 | extra:report, group:notebooks, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | needs-review |
+| matplotlib | 3.11.2 | extra:report, group:notebooks, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | accepted |
 | mcp | 2.3.0 | extra:mcp | `MIT` |  | pass |
 | mcp-types | 2.3.0 | extra:mcp | `MIT` |  | pass |
 | numpy | 2.5.5 | group:notebooks, group:oracle, runtime | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` |  | pass |
