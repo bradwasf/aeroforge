@@ -152,6 +152,8 @@ def _clear_origin_caches() -> None:
     node_mod._identity_cache.clear()
     node_mod._links_cache.clear()
     node_mod._lib_info_cache.clear()
+    node_mod._project_ext_cache.clear()  # derived from origins (round 8)
+    node_mod._soname_cache.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -473,7 +475,7 @@ def test_v3_records_are_explained_and_not_reused(tmp_path):
 
     canon = Aircraft.model_validate(example_aircraft_dict()).model_dump(mode="json")
     cur = eng.compute_inputs(canon)[0]["n"].doc
-    assert cur["schema"] == "aeroforge.graph.key/8"  # O-R4-d: /5; round 5: /6; round 6: /7; round 7: /8
+    assert cur["schema"] == "aeroforge.graph.key/9"  # O-R4-d: /5; round 5: /6; round 6: /7; round 7: /8; round 8: /9
     # a /3 record: older schema and an implementation identity computed the /3 way
     prev = {**cur, "schema": "aeroforge.graph.key/3", "impl": {**cur["impl"], "code": "0" * 64}}
     assert "implementation" in [r.kind for r in explain(prev, cur)]

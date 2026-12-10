@@ -134,13 +134,6 @@ def test_a3_class_made_by_a_c_metaclass_inside_its_extension_rebuilt_reruns(tmp_
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R8-2: the metaclass of a reached class is not keyed; a project class whose "
-    "metaclass is a C type of a project extension (its tp_call runs on X()) keeps its key "
-    "when that extension is rebuilt",
-)
 def test_a3_project_class_with_a_c_metaclass_metaclass_rebuilt_reruns(tmp_path):
     got = _seq(
         tmp_path,
@@ -151,12 +144,6 @@ def test_a3_project_class_with_a_c_metaclass_metaclass_rebuilt_reruns(tmp_path):
     assert _ok(got), got
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R8-2: the metaclass of a reached class is not keyed; editing a project Python "
-    "metaclass's __call__ between processes serves the old result",
-)
 def test_a3_project_class_with_a_python_metaclass_edited_reruns(tmp_path):
     def write(v):
         return lambda e: (e / "r8pm.py").write_text(_PM.format(v=v))
@@ -218,26 +205,12 @@ def test_a6_control_extension_module_held_as_a_value_edited_helper_reruns(tmp_pa
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R8-1: a project extension's C (or Cython) function is keyed by its binary only; "
-    "the project Python function it calls through its module namespace (Cython's "
-    "`from helper import h`) is not in the key, and graph.md does not list the route",
-)
 def test_a6_c_function_calling_a_project_python_function_helper_edited_reruns(tmp_path):
     got = _seq(tmp_path, [_cb1, _cb2], "from r8cb import f", "f()")
     assert got == ["executed 1.0", "executed 2.0"]
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R8-1: a type()-made class claiming an extension (a Cython-compiled Python class) "
-    "holding a project Python function is keyed by the extension's binary; the function's "
-    "code is not in the key",
-)
 def test_a6_compiled_class_holding_a_project_python_function_helper_edited_reruns(tmp_path):
     got = _seq(tmp_path, [_cb1, _cb2], "from r8cb import K", "K.h()")
     assert got == ["executed 1.0", "executed 2.0"]
@@ -540,14 +513,6 @@ def test_c4_weak_library_present_rebuilt_reruns(tmp_path):
     assert got == ["executed 1.0", "executed 2.0"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R8-3: glibc binds DT_NEEDED 'libx.so.1' to a loaded object whose DT_SONAME is "
-    "'libx.so.1' (loaded first under another file name); when a different file named "
-    "'libx.so.1' is also loaded, _resolve_linked matches by file name only and keys that "
-    "other file, instead of reporting two candidates (checked in Docker gcc:14)",
-)
 def test_c5_soname_and_file_name_candidates_are_ambiguous(monkeypatch):
     bound, other = "/proj/build/libx.so.1.2", "/opt/other/libx.so.1"
     monkeypatch.setattr(node_mod, "_soname", lambda p: "libx.so.1")
@@ -603,7 +568,7 @@ def test_f2_key_is_stable_across_processes_and_hash_seeds(tmp_path):
             [sys.executable, "-c", STABLE], capture_output=True, text=True, env=env, check=True
         )
         schema, ident = json.loads(r.stdout.strip().splitlines()[-1])
-        assert schema == "aeroforge.graph.key/8"
+        assert schema == "aeroforge.graph.key/9"  # fix round 8: /9
         assert "links" in ident and "uncacheable" not in ident, ident[:300]
         keys.add(ident)
     assert len(keys) == 1

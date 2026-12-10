@@ -656,7 +656,7 @@ def test_v_schema_4_records_are_not_reused(tmp_path, monkeypatch):
     r4 = Engine(g, st, model_loader=None).run({"value": 1.0})
     k4 = r4.records["r"].key
     monkeypatch.undo()
-    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/8"  # fix round 5: /5 -> /6; round 6: /7; round 7: /8
+    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/9"  # fix round 5: /5 -> /6; round 6: /7; round 7: /8; round 8: /9
     eng = Engine(g, st, model_loader=None)
     state = eng.status({"value": 1.0})["r"]
     assert state.state == "stale" and state.key != k4

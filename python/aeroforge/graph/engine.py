@@ -65,7 +65,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/8"
+KEY_SCHEMA = "aeroforge.graph.key/9"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -109,7 +109,13 @@ binaries holding its slots, methods and members, the modules of its Cython metho
 extension module that exposes it; a C type's bases enter its key; the non-system shared
 libraries an extension links enter its key; a complex number is keyed by the bits of its two
 parts. ``/7`` keys could be shared by code that behaves differently, so no ``/7`` result may
-be reused.
+be reused. ``/9`` (2026-12-10, round-8 findings R8-1 to R8-3) changes what ``impl.code``
+hashes: compiled code of a project extension module carries the Python code its module
+namespace holds (functions, classes, modules: Cython's ``from helper import h``), and a
+compiled class the Python functions in its own namespace; every class reached carries its
+metaclass (``/8`` keyed only the node class's own); a linked library matched both by file
+name and by ``DT_SONAME`` to two files is ambiguous. ``/8`` keys could be shared by code that
+behaves differently, so no ``/8`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]

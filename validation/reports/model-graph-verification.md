@@ -2838,3 +2838,101 @@ commit changes only this report), macOS arm64, exit code 0. Copied from its outp
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
+
+## Implementer resolution of round 8 (fix round 8)
+
+Implementer: fix agent. Base: `verify/model-r8` at `9f66a64` merged into `feat/model-graph`.
+R8-1, R8-2 and R8-3 are fixed (none moved to "Still not covered"); key schema
+`aeroforge.graph.key/9`, because keys change. The five strict xfails of
+`verify_model_r8_keys.py` pass with only their markers removed (bodies unchanged). New tests:
+`tests/test_graph_fix8.py` (10).
+
+| Defect | Fix | Tests |
+|---|---|---|
+| R8-1 compiled code calling project Python code | `_compiled()` wraps every compiled-code identity (C functions, ufuncs, Cython functions, C types). It collects the modules the identity depends on, and for each *project* extension module among them (an extension file with no origin) adds `calls`: `_extension_namespace()`, every global of that module that is Python code (a function, or a method/`staticmethod`/`classmethod`/`property`/`partial` around one), a module, a Python class, or a compiled class holding Python code. Each is canonicalised as module globals are, functions as members (code, defaults, closures and their referenced globals, transitively); a project extension module held there is followed with its binary; cycles end at the module (stack guard). A compiled heap type also carries `python`: the Python functions in its own namespace (as members). Data and other compiled objects are left out (computed by the binary, whose code is keyed). | `verify_model_r8_keys.py::test_a6_c_function_calling_a_project_python_function_helper_edited_reruns`, `::test_a6_compiled_class_holding_a_project_python_function_helper_edited_reruns`; `test_graph_fix8.py::test_r8_1_*` (3: a helper of the helper edited changes `calls` but not `code`; numpy, `math`, `len` carry no `calls`; the predicate) |
+| R8-2 metaclass of a reached class | `_canon_class` adds `metaclass: _canon_class(type(v))` for every class whose metaclass is not `type` (C type: binary; project Python class: content; origin: origin); the node class's own stays in `_identity_doc`. Keyed once: not again when the class's origin has the same source (`_origin_source`: the origin without the module file's digest, e.g. pydantic's distribution for `ModelMetaclass`, the stdlib for `ABCMeta`) or a base already in the key has that metaclass (`_metaclass_keyed`). A C type's branch now has the stack guard too (a metaclass or a held function referring back ends in `recursive`). | `::test_a3_project_class_with_a_c_metaclass_metaclass_rebuilt_reruns`, `::test_a3_project_class_with_a_python_metaclass_edited_reruns`; `test_r8_2_*` (3: edited metaclass changes the key; a metaclass referring to its class terminates; keyed once) |
+| R8-3 `DT_SONAME` vs file-name candidates | `_resolve_linked` (ELF) collects file-name and `DT_SONAME` candidates together and tells them apart by the file they are (`os.stat` device and inode; the path if it cannot be stat'ed): two names of one file are one candidate, two files are ambiguous → uncacheable. `_soname` now reads only the dynamic section (cached per file version), since it runs for every non-system image. | `::test_c5_soname_and_file_name_candidates_are_ambiguous`; `test_r8_3_*` (2: a hard link is one candidate; the dynamic section is read once per file version); Docker below |
+
+**Observations.**
+* **O-R8-a** (in-place `staticmethod.__init__`): already "run-time patching of a compiled
+  type"; no change.
+* **O-R8-b** (bind mounts): documented in graph.md (the ELF-without-build-id bullet), with the
+  measured devices, as a false alarm (uncacheable), never a stale result; advice: link with
+  `--build-id` or keep binaries on the container's own file system.
+* **O-R8-c** (ctypes types): documented in graph.md with the reason (`_ctypes._CData` is an
+  unexposed heap type with only generic interpreter code; keying it by the interpreter would
+  also accept every other such type) and the census count with bases (26).
+* **O-R8-d** (memory): fixed. Identity-cache entries are dropped by a weak-reference
+  callback when their object is collected (lock-free; a race can only drop a live entry).
+  Namespace snapshots no longer hold the descriptors bound to the type (they refer to it):
+  `_Bound(id, type, name)` stands in, matched by id, exact type, `__objclass__ is t` and
+  name (Python code cannot create such a descriptor). Cython functions in the type-code cache
+  are held weakly where possible. 500 run-time compiled-claiming classes keyed and dropped
+  (`git archive` of `0fc58e0` vs this round, same script): round 7 kept all 500 alive with
+  500 entries; now 0 alive, 0 entries
+  (`test_o_r8_d_*`, 2). The remaining caches are bounded by loaded modules, images, files
+  and objects exposed in extension namespaces.
+* **O-R8-e** (`{"library"}` vs `{"binary"}` after a momentary `sys.modules` swap): a key miss
+  only, never stale; unchanged.
+* **O-R8-f** (cost): graph.md now states the verifier's 1.04–1.18 and the round-8
+  measurement below.
+
+**Linux (Docker `gcc:14`, linux/arm64, `--network none`, `--rm`, container `af-r8-fix-probe`).**
+The verifier's probe, copied to scratch with `_file_key`/`_soname_cache` added to its stub
+list (the committed probe is unchanged), on the fix-round-8 `node.py`/`_native.py`:
+`transitive` keyed both libraries with the right digests and gave "not the file on disk"
+after a rebuild in the same process; `soname` (`DT_NEEDED libr8leaf.so.1` bound by
+`DT_SONAME` to `libr8leaf.so.1.2`) keyed that file (`47dd59f8c275`, the bound digest);
+`soname_other_basename` is now **uncacheable** ("matches several loaded images") while
+`f() == 1.0` (round 7 keyed the other file, `403542ae2ee3`); `elf_nobuildid` unchanged
+(overlay: `elf-text`, new inode → `elf-stale`, in-place overwrite passes as documented; bind
+mount: devices `0:52`/`0:50`, uncacheable as documented). R8-1 and R8-2 are platform
+independent Python and were exercised on macOS only.
+
+**Cost.** graph.md now states the verifier's steady-state 1.04–1.18 (O-R8-f). Round 8
+adds per-call work (the namespace of project extensions, the metaclass check). A first
+measurement (r8 1.02–1.18 of round 7) traced the extra time by profile to two causes: the
+`ModelMetaclass`/`ABCMeta` entries duplicated what a base already keyed, and the module
+filter ran on every call. Both were removed. The metaclass is keyed once (not again when the
+class's origin has the same source, or a base in the key has it). The project-extension
+modules are stored with the cached identity, and the per-module test is cached. The key
+documents of the cost graph are now identical to round 7's (apart from the platform digest).
+Final measurement: 32 nodes, the round-7 method (interleaved fresh processes, min of 9 per
+variant per round, `b7d178a` = round 5, `0fc58e0` = round 7, same `_core` binary), load
+average 36–47:
+
+| round | steady r5 | r7 | r8 | r8/r5 | r7/r5 | r8/r7 | first key r5 / r7 / r8 |
+|---|---|---|---|---|---|---|---|
+| 1 | 13.91 ms | 13.93 | 15.44 | 1.110 | 1.001 | 1.108 | 39.3 / 42.8 / 47.0 ms |
+| 2 | 10.57 | 13.19 | 14.75 | 1.395 | 1.248 | 1.118 | 37.2 / 39.7 / 44.5 |
+| 3 | 11.56 | 11.37 | 11.75 | 1.016 | 0.983 | 1.033 | 38.4 / 40.2 / 42.2 |
+| 4 | 11.60 | 12.47 | 14.31 | 1.234 | 1.075 | 1.148 | 38.6 / 34.8 / 42.4 |
+| control 1 | 11.87 | 12.24 | 12.54 | 1.057 | 1.032 | 1.025 | 36.9 / 38.4 / 34.8 |
+| control 2 | 11.85 | 12.42 | 14.04 | 1.185 | 1.048 | 1.130 | 37.3 / 38.7 / 39.7 |
+
+In each triple r8 ran last. With the order alternated and min of 50 calls (12 r7/r8 process
+pairs, load average 39): r8/r7 is 0.888–1.144, median 1.034, and the best runs are 12.61 ms
+(r8) against 12.86 ms (r7). The round-8 increment is therefore about 0–4 %, and the
+steady-state cost against round 5 is the verifier's 1.04–1.18 plus that. Micro timings of
+one identity, round 7 → round 8 (µs, min of 7×2000):
+* `np.add`: 5.4 → 6.3
+* `math.sin`: 1.7 → 1.6
+* `len`: 1.4 → 1.6
+* `np.float64` (with its 5 C bases): 7.8 → 9.1
+* `np.ndarray`: 1.5 → 1.7
+
+**Test edits.** Markers removed: the five of `verify_model_r8_keys.py` (bodies unchanged).
+Schema literal `/8` → `/9`: `verify_model_r8_keys.py::test_f2_…` (the verifier's own
+schema assertion), `test_graph_key3.py`, `verify_model_r5_outputs.py:659`,
+`test_graph_fix4.py:476`, `verify_model_r6_keys.py:605`, `verify_recheck2_keys.py:690`
+(precedent of rounds 4–7). `test_graph_fix4d.py`: the schema test renamed `…_is_v9_…` and
+parametrised over `/5` to `/8`.
+
+**Still not covered (added).** Python code compiled code reaches other than through its own
+module's or a compiled class's own namespace: an import inside a compiled function at call
+time, an attribute of another object, a callable handed to it at run time (keyed only where
+the node reaches it); data globals of an extension replaced at run time (run-time patching).
+
+**Decision notes (for the orchestrator; local-only files not edited).** Key schema `/9`
+(every `/8` record re-runs once). Ambiguous ELF library resolution stays uncacheable rather
+than modelling glibc's load-order rule. ctypes types stay uncacheable (documented).
