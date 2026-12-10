@@ -180,6 +180,39 @@ class CostModel:
 
 
 @dataclass(frozen=True)
+class ModelFormUncertainty:
+    """Model-form error of one output metric against experiment, in one regime (D-015 §2).
+
+    ``rel_error_lo``/``rel_error_hi`` bound the observed relative error
+    ``solver / experiment − 1`` over the ``n_cases`` compared benchmark blocks (an empirical
+    envelope of what was measured, not a statistical confidence interval). ``regime`` lists the
+    bounds of the inputs that were compared; ``conditions`` names the non-numeric ones (airfoil,
+    solver settings). Outside the regime the uncertainty is unknown and the result is
+    ``unvalidated``.
+    """
+
+    metric: str
+    rel_error_lo: float
+    rel_error_hi: float
+    regime: tuple[DomainBound, ...]
+    conditions: tuple[str, ...]
+    benchmark: str
+    n_cases: int
+    note: str = ""
+
+    def applies(self, values: Mapping[str, float]) -> bool:
+        """True if every regime bound named in ``values`` contains its value."""
+        return all(b.contains(float(values[b.variable])) for b in self.regime
+                   if b.variable in values)
+
+    def to_json_dict(self) -> dict[str, Any]:
+        return {"metric": self.metric, "rel_error": [self.rel_error_lo, self.rel_error_hi],
+                "regime": {b.variable: [b.lo, b.hi, b.unit] for b in self.regime},
+                "conditions": list(self.conditions), "benchmark": self.benchmark,
+                "n_cases": self.n_cases, "note": self.note}
+
+
+@dataclass(frozen=True)
 class Manifest:
     """Static self-description of an adapter (ARCHITECTURE §4).
 
@@ -203,6 +236,9 @@ class Manifest:
     version_source: str = ""  # how ``detect`` finds the version, e.g. "importlib.metadata"
     #: Benchmark-fitted resource model (D-018); ``None`` until the adapter has been measured.
     cost_model: CostModel | None = None
+    #: Model-form uncertainty from comparisons with experiment (D-015 §2), per output metric and
+    #: regime. Empty = no benchmark has been compared, so every result is unvalidated.
+    model_form_uncertainty: tuple[ModelFormUncertainty, ...] = ()
 
     def output_units(self) -> dict[str, str]:
         return {q.name: q.unit for q in self.outputs}
@@ -247,6 +283,26 @@ class DomainWarning:
         )
 
 
+@dataclass(frozen=True)
+class ResultFlag:
+    """A structured caveat attached to a result (DECISIONS D-015).
+
+    ``status == "unvalidated"`` marks quantities that fall in a regime where the solver's model
+    form is known to be wrong or untested (not a validity-domain bound on the inputs, which is a
+    :class:`DomainWarning`). ``code`` is a stable machine-readable identifier,
+    ``quantities`` the output keys affected (empty = the whole result).
+    """
+
+    code: str
+    message: str
+    quantities: tuple[str, ...] = ()
+    status: str = "unvalidated"
+
+    def to_json_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "status": self.status, "quantities": list(self.quantities),
+                "message": self.message}
+
+
 @dataclass
 class RawOutput:
     """Unprocessed solver output plus execution facts (filled by ``run``)."""
@@ -278,6 +334,13 @@ class AnalysisOutput:
     inputs_hash: str | None = None
     #: translate + run + normalize wall time [s], set by :func:`aeroforge.solvers.registry.execute`
     total_wall_time_s: float | None = None
+    #: structured caveats (e.g. ``unvalidated`` model-form regimes, DECISIONS D-015)
+    flags: list[ResultFlag] = field(default_factory=list)
+
+    @property
+    def unvalidated(self) -> bool:
+        """True if any flag marks (part of) this result ``unvalidated``."""
+        return any(f.status == "unvalidated" for f in self.flags)
 
     def __getitem__(self, key: str) -> Any:
         return self.values[key]
@@ -308,6 +371,8 @@ class AnalysisOutput:
             "warnings": list(self.warnings) + [w.message for w in self.domain_warnings],
             "settings": conv(self.settings),
             "inputs_hash": self.inputs_hash,
+            "flags": [f.to_json_dict() for f in self.flags],
+            "unvalidated": self.unvalidated,
         }
 
 
