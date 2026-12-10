@@ -1118,9 +1118,16 @@ Where useful, a passing `…_evidence` test pins the current behaviour.
 | K5 installed distribution (`--target` directory, `RECORD`), static type, upgraded 1.0 → 2.0 | re-run | **pass** | `test_k5_installed_c_extension_static_type_upgraded_reruns` |
 | K5, C function, upgraded | re-run | **hole → R5-2**: `executed 1.0`, `cached 1.0` | `test_k5_installed_c_extension_function_upgraded_reruns` |
 | K7 a method patched from a third module; an `__init_subclass__` hook value; a metaclass-injected attribute; a `type()`-built class | re-run | **pass** (all four) | `test_k7_run_time_changes_in_other_project_modules_rerun` |
-| K8 `importlib.reload` after an on-disk edit | re-run | **pass** | `test_k8_reload_after_an_edit_reruns` |
+| K8 `importlib.reload` after an on-disk edit | re-run | **pass** (see the note below the table) | `test_k8_reload_after_an_edit_reruns` |
 | K9 `functools.cache` helper whose module constant changes | re-run | **pass** | `test_k9_functools_cache_helper_constant_changes_rerun` |
 | K10 validator module constant (0.3 → 0.3048), at run time and between processes | re-run | **pass**: `executed 3.0`, `executed 3.048` | `test_k10_*` (2 tests) |
+
+Note on K8 (a defect of the test, fixed). The first final-gate run failed once with
+`(1.0, 1.0, 'executed')`. The rewrite had the same length and the same mtime second, so
+`importlib.reload` loaded the stale `.pyc`: the import system checks only mtime and size. The
+key still changed, because the module digest is re-read, so the engine behaved correctly.
+The test now removes `__pycache__` and changes the length, and it passed 5 consecutive runs.
+The cross-process tests run with `PYTHONDONTWRITEBYTECODE=1`, so they are not exposed to this.
 
 Probes (key documents printed with `node._canon`): `math.fsum` → `{"builtin": "math.fsum"}`
 and `pydantic_core.to_json` → `{"builtin": "pydantic_core._pydantic_core.to_json"}`. Neither
@@ -1390,8 +1397,9 @@ fixes are internal to `graph/node.py`, `graph/engine.py` and `project/results.py
 The critical path is one small fix round on #18, then a targeted re-check of R5-1, R5-2 and
 R5-3a: the existing strict xfails become passing tests.
 
-**Gate.** `bash scripts/check.sh` (full, this branch, at `6c714b3`, the commit that completes
-the round-5 test suites) passed. Copied from its output:
+**Gate.** `bash scripts/check.sh` (full, this branch, at `6c714b3`) passed. A re-run at
+`37c6a48` failed once, on the K8 test defect described under K; it was fixed in the next
+commit. The final gate result is recorded in the commit that follows this report. Copied from its output:
 * cargo fmt, clippy and test ok;
 * ruff "All checks passed!";
 * pytest "723 passed, 14 xfailed in 50.79s": 647 + 76 new passed; the 13 new strict xfails

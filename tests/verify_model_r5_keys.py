@@ -402,8 +402,13 @@ def test_k8_reload_after_an_edit_reruns(importable):
             return V.Val(value=self.mod.Helper().get())
 
     def edit_and_reload():
+        # a different length and no __pycache__: a same-second, same-size rewrite would let
+        # the import system reuse the stale .pyc (its check is mtime + size)
+        import shutil
+
+        shutil.rmtree(importable / "__pycache__", ignore_errors=True)
         (importable / "k8m.py").write_text(
-            "class Helper:\n    def get(self):\n        return 2.0\n"
+            "class Helper:\n    def get(self):\n        return 2.0  # edited\n"
         )
         importlib.reload(sys.modules["k8m"])
 
