@@ -1105,5 +1105,8 @@ passed** (exit 0).
   * The skip is the live naca456 test; the binary is not built.
   * The 16 xfails are R1.8, VD-16 ×13, VD-17 and VD-18, all strict.
 * This report section is the only change after `ea5381d` (text only).
-* `git status --porcelain --ignored` was identical before and after the gate.
+* `git status --porcelain` (tracked and untracked) was clean after the gate. The ignored
+  listing gained only the gate's own outputs: `.pytest_cache/`, `.tools/req-audit.txt` (the
+  pip-audit step, check.sh l. 23–24) and `licenses/python-licenses.json` (the licence
+  step). Nothing else was written into the worktree.
 * XFOIL ran only in a scratch directory outside the repository.
