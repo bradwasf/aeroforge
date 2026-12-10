@@ -931,3 +931,152 @@ Full pytest on the merge:
   * pytest: 646 passed, 37 skipped, 5 xfailed.
   * ruff, cargo, cargo deny, licences, notices and pip-audit are clean.
   * Earlier, on 70c70e7 (N1–N6): 637 passed, 37 skipped, 6 xfailed.
+
+## Round-4 re-check (fix commits 382d353, 70c70e7, 277facb, 66e3572)
+
+Reviewer: independent re-verification agent (not the implementer, not an earlier reviewer).
+Branch `verify/aero-r4` from `origin/feat/adapters-aero` at 66e3572; scope is the commits
+since 717f4bf. The implementer's tests, scripts and numbers were read but are not used as
+evidence; each claim below is re-measured. New tests are in `tests/verify_aero_r4_*.py`, new
+scripts in `validation/scripts/verify_aero_r4_*.py`. Environment: macOS 27.2 arm64, CPython
+3.13.18, aerosandbox 4.2.10, a fresh `uv sync --locked --all-extras --all-groups` in this
+worktree. The host is loaded (load average 40–70), so timings are interleaved A/B runs,
+minimum of 9 copies, and only ratios are compared.
+
+### Expectations and tolerances (written and committed before any check was run)
+
+"Exact" means 1e-9 relative + 1e-12 absolute, as in round 3 (round-off of a dense solve).
+A "defect" needs a realistic input whose result is wrong beyond the stated tolerance with no
+flag, or a claim in the docs/report that the measurement contradicts.
+
+**N1: near-plane band (5 % c).**
+* E-N1.1: a mirrored fin whose LE trace lies within 1.01e-6 c … 4.9 % c of y = 0 raises
+  `SolverInputError` in all three solvers; at 5.1 % c it is mirrored with no near-plane
+  warning or flag.
+* E-N1.2 (is 5 % justified by error?): a leaning mirrored fin pair (root LE y = d/2, tip LE
+  y = d, 30 % lean-free chord 1 m, NACA 0012), d/c = 5.1, 6, 7.5, 10, 15, 25, 50 %. CY at
+  α 4°, β 4° and CL at α 4°, β 0 for AeroBuildup, LiftingLine and VLM (adapter defaults),
+  against a reference: the same geometry in VLM at spanwise 40 × chordwise 20, accepted only
+  if it is within 0.5 % of VLM 20 × 10. Expected: VLM and LiftingLine model the mutual
+  interference of the two close fins; AeroBuildup does not, so its CY is near 2× a single fin
+  and far above the reference at 5.1 % (≥ +30 %). Criterion for "5 % is justified by
+  measured error": for each solver, |error| at 5.1 % is ≤ 1.5 × |error| at 25 %, i.e. the
+  error does not grow sharply just outside the rejected band. If it fails for a solver, the
+  5 % edge is a heuristic for ambiguity, not an error bound, and the docs must not claim
+  otherwise.
+
+**N2: `inputs_hash` and the implementation fingerprint.** The fingerprint should change
+for every change that can change a result, and the hash should then change too. Checked by
+monkeypatching, one change at a time, with the aero table (VLM and AeroBuildup) and the
+result `settings`:
+* (a) method bytecode in `asb3d`: changes (expected yes);
+* (b) a default argument value of a function in the four fingerprinted modules
+  (`__defaults__`/`__kwdefaults__` are not in `co_code`/`co_consts`): expected **not**
+  detected;
+* (c) a module-level constant that is not a scalar/str/flat tuple (e.g. a numpy array or a
+  nested tuple): expected not detected;
+* (d) a function wrapped by `functools.lru_cache`/`wraps` (no `__code__`): expected not
+  detected;
+* (e) code in AeroForge modules outside the four (`aeroforge.solvers.base`,
+  `aeroforge.solvers.aero.neuralfoil`, `aeroforge.model`): expected not detected;
+* (f) AeroSandbox package files with an unchanged version (e.g. a patched kernel): expected
+  not detected (version string only);
+* (g) the NeuralFoil distribution version, which AeroBuildup and LiftingLine evaluate:
+  expected not in the hash unless `solver_version` contains it;
+* (h) options, steps, controls, grid and reference: in the hash (expected yes).
+A gap is a defect if it is reachable by an ordinary development or dependency change
+(b, e, g); (c), (d), (f) are recorded as limitations if they are not reachable in the
+current code. Comparison with #18 (`feat/model-graph`, key schema `/6`): expected the graph
+key covers (b)–(f) by its own mechanism; the two must not conflict at merge (no shared
+symbol, no textual conflict in the aero modules), and double counting is harmless
+(conservative cache miss).
+
+**N3: mirrored root unfolded tip to tip.**
+* E-N3.1: canonical mirrored vs canonical tip-to-tip (same geometry), VLM at spanwise 10,
+  20, 40, 80 and LL at 8, 16, 32, 64, for NACA 2412 AR 10 with dihedral 2°, 4°, 7°, 15°, a
+  root twist of +2°, and a 35° V-tail at −2° incidence: equal (exact).
+* E-N3.2: VLM CL is monotone and the successive differences shrink (|Δ₂| < |Δ₁|) for 10, 20,
+  40, 80, 160 strips (4° and 7° dihedral, NACA 2412).
+* E-N3.3 (gap above the weld tolerance): a canonical mirrored cambered wing whose root LE
+  is at y = 1e-6 m or 1e-3 m (not "on the plane", tol 1e-9 m) with 4° dihedral is not
+  unfolded, so its root sections still overlap. Expected: erratic or singular (D12 lattice
+  n × n 26–32) and unflagged → defect if CL differs from the on-plane wing by > 0.5 % at
+  any of those lattices, or the solve raises with no hint.
+* E-N3.4 AeroBuildup root wedge: flag present iff ¼ c_r² |sin θ_r| tan Γ / A_half ≥ 0.1 %;
+  absent for camber without twist; flag value recomputed by hand for the −2° V-tail (0.51 %).
+* E-N3.5 native input: `asb.mirrored_root_overlap` on VLM and LL for a native mirrored
+  cambered dihedral wing rooted on y = 0; absent for NACA 0012 untwisted, absent on
+  canonical input.
+
+**N4: LiftingLine sweep limit 1.5°.**
+* E-N4.1 reproduction: AR 6 λ 0.4 and AR 10 rectangular, quarter-chord sweep 0, 1.5, 2, 5°,
+  resolution 8 and 128 (and 256): the CL drift equals the study JSON to 1e-6 relative
+  (same code and inputs, deterministic).
+* E-N4.2 continued drift: at 1.5°, the drift from 128 to 256 and 256 to 512 is reported; if
+  it keeps growing like sin Λ ln N, the "≤ 0.86 % at 1.5°" bound holds only to resolution 128,
+  which must be stated.
+* E-N4.3 practical reach: a straight-LE tapered wing (AR 8, λ 0.5) has Λ_c/4 ≈ 2.4°, and
+  forward-swept or straight-TE wings and swept fins exceed 1.5° too. Expected: such wings are
+  flagged (abs sweep). Report which of the repository's example aircraft get the LL flag.
+* E-N4.4 the flag is carried: manifest `known_limitations`, result flag (unvalidated, six
+  coefficients), and an aero table built with LL has `provenance.unvalidated == true` and
+  lists the flag.
+
+**N5: mitre sections at kinks.**
+* E-N5.1: the round-3 winglet (κ 75°, θ −2°, α 4°) in AeroBuildup gives CL = 0.54127
+  (±5e-6) and equals the round-3 reference `_twist_at_kink_emulated` exactly.
+* E-N5.2: VLM CL at spanwise 8, 16, 32, 64, 128 is monotone with shrinking differences.
+* E-N5.3 (on the merge with feat/geometry): the adapter's VLM/LL stations equal the geometry
+  loft (`build_mesh`) LE/TE at the same spanwise stations within 1e-9 m.
+
+**N6: coplanar band 0.75 local chords.** Geometries outside the study (all unswept, so
+the N4 flag does not apply; LiftingLine, flap 5°, α 2°, ΔCm and ΔCL against resolution 128):
+(P) a 10°-dihedral wing with a flat tail; (Q) tandem, two equal wings, flap on the front;
+(R) canard (chord 0.4 m) with a flap ahead of a 1.5 m-chord wing, vertical offsets;
+(S) T-tail 1.5 c above the wing; (T) low tail behind a high wing (tail below). Offsets
+d/c_e ∈ {0.6, 0.75, 0.8, 0.9, 1, 1.25, 1.5, 2, 3}.
+* E-N6.1 (round-2 criterion): err(N) at every unflagged offset ≤ 2 × err(N) at 1 c_e,
+  N = 8, 16, 32.
+* E-N6.2 (absolute): err(8) at the first unflagged offset ≤ 5 % of |ΔC(128)|.
+* Expected to fail: (R), because the band scales with the leg's chord (small canard) while
+  the discretisation error is set by the downstream strip width (large wing).
+
+**D12.**
+* E-D12.1 root cause: at 717f4bf the canonical D12 wing (rectangular, c 1.3 m, b 10 m, 3°
+  dihedral, NACA 2412, α 2°) gives CL ≫ 1 at n × n 26–32, and the smallest distance from a
+  collocation point to another horseshoe's trailing leg in those lattices is ≥ 100× smaller
+  than in the regular lattices; on 66e3572 the same model is regular. NACA 0012 untwisted
+  (no overlap) is regular at 717f4bf.
+* E-D12.2 guard (no false rejection): NACA 6412 and 9412 AR-10 wings at α 10°, an AR-1 wing
+  at α 10°, a close biplane (gap 0.3 c), S_ref = 0.1 × wing area, a conventional aircraft at
+  p̂ = q̂ = r̂ = 0.1 (where VLM allows): no `SolverError`, and |CL| ≤ 0.5 × the bound.
+* E-D12.3 condition flag: look for regular lattices with κ₁ > 3e5: AR 0.5 and 1 with
+  spanwise 64–128, chordwise 64–100 (cosine), sweep 60°, the example aircraft at 32 × 32.
+  "Regular" = CL within 0.5 % of the next refinement. A regular lattice above 3e5 is a false
+  flag (minor defect). Conversely, a singular-type lattice (coplanar tail whose collocation
+  points sit on the wing's trailing legs) with κ₁ < 3e5 and an erratic CL is a missed flag.
+  dgecon vs the exact 1-norm condition (explicit inverse, N ≤ 3000): ratio reported; the
+  estimate is a lower bound, so the margin 3e5 vs the smallest singular value 4.3e5 matters.
+* E-D12.4 cost: `vlm.run()` vs `lattice_diagnostics` at N ≈ 1000, 2000, 4000, 8000,
+  interleaved, min of 9 (min of 3 at the largest N, stated), peak RSS. Expected: the
+  diagnostics cost about as much as AeroSandbox's own solve (one more dense build + LU);
+  `dgecon` itself is O(N²). Proposal written, not implemented.
+* E-D12.5 camber estimate: my own exact re-solve (AeroSandbox's lattice and kernel, normals
+  rotated to the camber slope at the ¾ point from the same `local_camber` the estimate uses,
+  full Kutta–Joukowski force with induced velocities; validated by reproducing AeroSandbox's
+  own CL to 1e-9 with unrotated normals). AR 10 NACA 2412, 4/16/64 chordwise. Expected:
+  |CL + ΔCL_est − CL_resolve| ≤ 0.1 % of CL_resolve.
+* E-D12.6: the AVL/XFOIL round-2 test still fails at 1.57 % (16 vs 32) and remains a
+  correct strict xfail.
+
+**Merge.** Throwaway merge of 66e3572 with `origin/feat/geometry` at its current tip
+(666356c), not pushed: aero tests and the cross-module tests pass. The 4 RC1 xfails on
+feat/geometry (`verify_geometry_recheck_orientation.py::test_e6_..._sigma_minus_one`):
+expected **not** to flip, because their `_asb_te` builds the AeroSandbox wing by hand
+instead of calling `translate.aircraft_to_asb`; checked on the merge.
+
+**Test edits (`git diff 717f4bf 66e3572 -- tests/`).** Each adjusted verifier test is
+judged against its original requirement. A requirement satisfied only through a flag raised
+for an unrelated reason is a weakening. The y = 0 in-plane fin: #20's model branch rejects it
+at validation; #34's AVL adapter writes an in-plane surface once. The same model must get the
+same treatment in both adapters; a mismatch is recorded.
