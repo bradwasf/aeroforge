@@ -130,7 +130,7 @@ equals the closed-form integral.
 | V1.3 | round trips (4 writable formats × 3 transforms, JSON definition) | raw points bit-identical in every case: PASS. Re-normalisation ≤ 1e-12 c: PASS for \|offset\|/scale ≤ 11; **FAIL vs the verifier's bound** at \|offset\|/scale = 1e5 (E-5: 3.8e-11 c) |
 | V1.4 | 18 public UIUC files (10 seligFmt, 8 coord) | PASS: all import; Selig and Lednicer copies of 7 sections give identical normalised coordinates (max \|Δ\| = 0) |
 | V2 | silent-misread probes | **FAIL**: VA-1, VA-2, VA-3, VA-4 (14 other probes pass; rotations 0–75° correct, 90–150° refused) |
-| V3.1 | own fuzzers (token lines, mutated airfoils, JSON, service requests) | PASS within the float range; **FAIL** at extreme magnitudes: VA-5, VA-6, VA-7 |
+| V3.1 | own fuzzers (token lines, mutated airfoils, JSON, service requests) | **FAIL**: untyped exceptions at extreme magnitudes (VA-5, VA-6, VA-7) and at ordinary magnitudes (VA-18, found in the first gate run by both the PR's fuzz test and the verifier's). Otherwise PASS. The fuzzers are now derandomised; they count hits on the six already-reproduced defect signatures (1 hit, VA-18) and fail on any other exception |
 | V3.2 | time and memory at the limits (7 cases) | PASS: worst 2.9 s and 194 MiB (9 999-vertex star polygon through the O(n²) sweep) |
 | V3.3 | symlinks, devices, FIFO, directory, sparse 10 GB file | PASS; **FAIL**: an unreadable file and a NUL in the path (VA-10) |
 | V3.4 | service maps every failure to `AirfoilServiceError` | **FAIL**: VA-5, VA-6, VA-8 |
@@ -169,6 +169,7 @@ Each defect is a strict `xfail` in `tests/verify_airfoil_import.py` (`test_va<n>
 | VA-14 | low (doc) | The report's TGAP error estimate \|Δgap\|·(½gφ)²/blend has the wrong blend dependence. The measured error equals ½\|Δg\|[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] (δ = ½g sin φ, k = 1/blend − 1) to 3 digits, and reaches 4.7e-6 c at blend 0.01 (NACA 9412), ~50× the stated formula. The behaviour itself matches XFOIL 6.99 TGAP. | `set_te_gap(gap=0.01, blend=0.01)` on NACA 9412 |
 | VA-15 | low (doc) | The extreme-section limitation "m ≥ 7, p = 1, t ≥ 18 %" is incomplete above t = 24 %: 5130 and 6125–6130 are refused too. | import NACA 6125 |
 | VA-16 | low (disclosure) | The legacy `parse_dat` is described as unchanged, but it now accepts `#`/`!` comment lines, inline comments, a single-number name line and a leading blank line that the pre-PR function refused. No previously accepted input changes its result. | `"NACA 2412\n# c\n" + rows` |
+| VA-18 | **high** | Untyped `ValueError` ("`x` must be strictly increasing sequence") from ordinary inputs. `LoopSpline` checks each segment length > 0, but a short segment after a long one is absorbed by round-off in the cumulative arc length. Triggers include one mistyped exponent (`0.03340D15`) or a point 1e-17 from the LE. The PR's own `test_mutated_corpus` found it in this gate run, and fails on 2 of 12 Hypothesis seeds from a clean database (≈ 17 % of gate runs). The PR's gate pass was therefore partly seed luck. The service maps it to `invalid_request`. | NACA 2412 Selig rows with row 11's y replaced by `0.03340D15` |
 | VA-17 | low | NUL padding after a DOS EOF byte makes a text file be refused as `binary_file`. The NUL test runs before the EOF strip, although text after 0x1A is documented as ignored. | `rows + "\x1a" + "\x00"*64` |
 
 Verifier-expectation failures (E-1 to E-4) are *not* PR defects. They are kept as strict xfails
@@ -225,6 +226,13 @@ with the pre-registered assertion, so the record cannot drift.
 - The extreme-section refusals match the documented list exactly for t ≤ 24 %.
 - The legacy `parse_dat`: see VA-16. `normalize_coordinates` keeps `le="sample"` as its
   default. The diff only adds the `le` keyword.
+
+### Gate
+First run of `bash scripts/check.sh` on 0aeecff: **failed** at pytest, 2 failed / 1412 passed / 5 skipped / 54 xfailed (587 s). Both failures were VA-18:
+- `tests/test_airfoil_import_fuzz.py::test_mutated_corpus` (the PR's own test);
+- `tests/verify_airfoil_import.py::test_v3_fuzz_mutated_airfoil` (then randomised).
+
+The steps before pytest passed: fmt, clippy, cargo test, uv sync, ruff. The second run is recorded below.
 
 ### Reproducing
 ```

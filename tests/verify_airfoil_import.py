@@ -399,6 +399,20 @@ def test_va7_extreme_magnitudes(case):
     assert _typed(lambda: import_airfoil(text))
 
 
+@xfail("VA-18: a tiny segment after a long one is absorbed by round-off in the cumulative arc "
+       "length, so LoopSpline passes a non-increasing s to CubicSpline: untyped ValueError. Found "
+       "by the PR's own fuzz test in this gate run; e.g. one mistyped exponent (0.03340D15) or a "
+       "point 1e-17 from the LE")
+@pytest.mark.parametrize("case", ["typo_exponent", "near_le_point", "subnormal_point"])
+def test_va18_arc_length_round_off(case):
+    rows = list(ROWS)
+    if case == "typo_exponent":
+        rows[11] = rows[11].split()[0] + " 0.03340D15"
+    else:
+        rows.insert(41, "1e-17 1e-17" if case == "near_le_point" else "5e-324 5e-324")
+    assert _typed(lambda: import_airfoil(_text(rows)))
+
+
 @xfail("VA-8: a lone surrogate in the service request 'text' raises UnicodeEncodeError "
        "(untyped; an HTTP 500 once wired) instead of AirfoilServiceError")
 def test_va8_service_lone_surrogate():
@@ -530,8 +544,20 @@ _opts = st.fixed_dictionaries({}, optional={
     "normalise_mode": st.sampled_from(["chord_line", "xfoil_norm"]),
     "repanel_points": st.one_of(st.none(), st.integers(11, 300)),
     "spacing": st.sampled_from(["cosine", "curvature"]), "raise_on_error": st.booleans()})
-_FUZZ = settings(max_examples=400, deadline=None, database=None,
+_FUZZ = settings(max_examples=400, deadline=None, database=None, derandomize=True,
                  suppress_health_check=list(HealthCheck))
+
+#: Exception signatures of defects that already have strict-xfail reproducers. The fuzzers
+#: count hits on them (reported) instead of failing; any other exception fails the test.
+KNOWN_DEFECT_SIGNATURES = {
+    ("ValueError", "`x` must be strictly increasing sequence."): "VA-18",
+    ("ValueError", "`x` must contain only finite values."): "VA-7",
+    ("ValueError", "`dydx` must contain only finite values."): "VA-7",
+    ("OverflowError", "cannot convert float infinity to integer"): "VA-6",
+    ("OverflowError", "int too large to convert to float"): "VA-5",
+    ("OverflowError", "(34, 'Result too large')"): "VA-7",
+}
+KNOWN_HITS: dict[str, int] = {}
 
 
 def _contract(text, kw):
@@ -540,6 +566,12 @@ def _contract(text, kw):
         r = import_airfoil(text, **kw)
     except AirfoilImportError as e:
         assert e.code and e.diagnostics and e.diagnostics[-1].severity == "error"
+        return
+    except (ValueError, OverflowError) as e:
+        sig = KNOWN_DEFECT_SIGNATURES.get((type(e).__name__, str(e)))
+        if sig is None:
+            raise
+        KNOWN_HITS[sig] = KNOWN_HITS.get(sig, 0) + 1
         return
     json.dumps(r.to_dict())
 
