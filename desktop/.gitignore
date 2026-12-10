@@ -5,3 +5,5 @@ src-tauri/gen/
 runtime/
 runtime-*/
 .cache/
+# per-installer notices/SBOM from desktop/scripts/installer_notices.py
+notices-out/

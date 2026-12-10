@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "updates-window",
-  "description": "The local Updates & Data window only. The IDE window (remote origin 127.0.0.1:47611) gets no capability at all, so web content cannot call native commands.",
-  "windows": ["updates"],
+  "description": "The local Updates & Data window only. The IDE window (the service-served page on 127.0.0.1:47610) gets no capability at all, so web content cannot call native commands.",
+  "windows": [
+    "updates"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -16,6 +18,7 @@
     "allow-updates-set-channel",
     "allow-updates-open-releases",
     "allow-data-backups",
-    "allow-data-restore"
+    "allow-data-restore",
+    "allow-components-status"
   ]
 }

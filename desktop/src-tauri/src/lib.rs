@@ -540,6 +540,37 @@ fn data_restore<R: Runtime>(
     }
 }
 
+/// Solvers the service can use, plus what this installation bundles (guided installation:
+/// the Updates & Data window shows how to add a missing one, docs/install/solvers.md).
+#[tauri::command]
+async fn components_status<R: Runtime>(
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+) -> Result<serde_json::Value, String> {
+    only_updates(&w)?;
+    let shell = shell.inner().clone();
+    let bundled = shell
+        .sidecar
+        .as_ref()
+        .and_then(|s| s.tools_dir.as_ref())
+        .and_then(|t| std::fs::read_to_string(t.join("SOLVERS.json")).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let token = shell.token.lock().unwrap().clone();
+    let solvers = match (&shell.sidecar, token) {
+        (Some(sc), Some(t)) => {
+            service::get_json(sc.port, "/api/solvers", Some(&t), Duration::from_secs(10)).await
+        }
+        _ => Err("the AeroForge service is not running".into()),
+    };
+    Ok(json!({
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "bundled": bundled,
+        "solvers": solvers.as_ref().ok(),
+        "error": solvers.err(),
+    }))
+}
+
 /// Entry point.
 pub fn run() {
     let app = tauri::Builder::default()
@@ -650,6 +681,7 @@ pub fn run() {
             updates_open_releases,
             data_backups,
             data_restore,
+            components_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the AeroForge desktop app");

@@ -103,3 +103,13 @@ def test_r3_strip_removes_only_the_listed_directory(tmp_path):
                      "removed": "aerosandbox/geometry/airfoil/airfoil_database", "files": 2,
                      "bytes": 19, "reason": done[0]["reason"]}]
     assert br.strip_package_data(site) == []  # idempotent
+
+
+def test_r4_solver_deployment_target_matches_the_app_minimum():
+    """Bundled solvers must not require a newer macOS than the app declares."""
+    conf = json.loads((REPO / "desktop" / "src-tauri" / "tauri.conf.json").read_text())
+    spec = importlib.util.spec_from_file_location(
+        "build_solvers", REPO / "desktop" / "scripts" / "build_solvers.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.MIN_MACOS == conf["bundle"]["macOS"]["minimumSystemVersion"]

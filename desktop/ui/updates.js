@@ -79,6 +79,7 @@ async function refresh() {
   $('data-status').textContent = [describeState(snap.settings_state, 'Desktop settings'), describeState(snap.home_state, 'Projects and settings'), svc].join(' · ');
   $('datadir').textContent = snap.data_dir;
   await refreshBackups();
+  await refreshSolvers();
 }
 
 async function refreshBackups() {
@@ -104,6 +105,42 @@ async function refreshBackups() {
   (b.settings || []).forEach((i) => add('settings', i, 'Desktop settings'));
   (Array.isArray(b.home) ? b.home : []).forEach((i) => add('home', i, 'Projects and settings'));
   if (!ul.children.length) ul.textContent = 'No backups yet (they are made before each data migration).';
+}
+
+// Guided installation for solvers that are not bundled on this platform (requirement docs:
+// docs/install/solvers.md). Plain text only; nothing here runs or downloads anything.
+const GUIDE = {
+  xfoil: {
+    macos: 'Install a Fortran compiler (e.g. Homebrew: brew install gcc), build XFOIL 6.99 with scripts/build_xfoil.sh from the AeroForge source, then set AEROFORGE_TOOLS_DIR to the tools folder it reports (or put xfoil on your PATH) and restart AeroForge.',
+    linux: 'Install gfortran and make from your distribution (e.g. sudo apt install gfortran make), build XFOIL with scripts/build_xfoil.sh from the AeroForge source, then set AEROFORGE_TOOLS_DIR or put xfoil on your PATH and restart AeroForge.',
+    windows: 'Install MSYS2, then in a UCRT64 shell: pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran; build with scripts/build_xfoil.sh and set AEROFORGE_TOOLS_DIR (user environment variable) before starting AeroForge.',
+  },
+};
+GUIDE.avl = Object.fromEntries(Object.entries(GUIDE.xfoil).map(([k, v]) => [k, v.replaceAll('XFOIL 6.99', 'AVL 3.52').replaceAll('xfoil', 'avl').replaceAll('XFOIL', 'AVL')]));
+
+async function refreshSolvers() {
+  const ul = $('solvers');
+  ul.replaceChildren();
+  let c;
+  try { c = await invoke('components_status'); } catch (e) { ul.textContent = String(e); return; }
+  if (!c.solvers) { ul.textContent = `Not available yet: ${c.error}`; return; }
+  for (const s of c.solvers) {
+    const li = document.createElement('li');
+    li.textContent = s.available ? `${s.name}${s.version ? ` ${s.version}` : ''}: available` : `${s.name}: not available (${s.reason})`;
+    const key = Object.keys(GUIDE).find((k) => s.id.toLowerCase().includes(k));
+    if (!s.available && key) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = GUIDE[key][c.platform] || GUIDE[key].linux;
+      li.append(p);
+    }
+    ul.append(li);
+  }
+  if (!c.solvers.length) ul.textContent = 'No solver adapters are installed in this build.';
+  const b = c.bundled;
+  $('bundled').textContent = b && b.bundled && b.bundled.length
+    ? `Bundled with this installation: ${b.bundled.map((x) => x.name).join(', ')} (licences and corresponding source in the app's runtime/tools folder).`
+    : (b && b.reason ? `No external solver binaries are bundled: ${b.reason}` : '');
 }
 
 async function act(cmd) {

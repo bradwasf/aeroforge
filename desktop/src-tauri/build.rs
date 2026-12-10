@@ -71,6 +71,7 @@ fn main() {
             "updates_open_releases",
             "data_backups",
             "data_restore",
+            "components_status",
         ]));
     tauri_build::try_build(attrs).expect("tauri-build failed");
 }

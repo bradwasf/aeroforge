@@ -90,10 +90,11 @@ impl Sidecar {
             }
         }
         c.env("OTEL_SDK_DISABLED", "true");
-        match &self.tools_dir {
-            Some(t) => c.env("AEROFORGE_TOOLS_DIR", t),
-            None => c.env_remove("AEROFORGE_TOOLS_DIR"),
-        };
+        // bundled solvers first; without them a user's own AEROFORGE_TOOLS_DIR (guided
+        // installation, docs/install/solvers.md) and PATH stay in effect
+        if let Some(t) = &self.tools_dir {
+            c.env("AEROFORGE_TOOLS_DIR", t);
+        }
         c
     }
 
