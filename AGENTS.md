@@ -26,7 +26,7 @@ Read first: `docs/conventions.md` (binding), `ARCHITECTURE.md` (contracts), `PRO
 - Python: 3.12+, ruff clean, type hints on public functions, NumPy-style docstrings with units.
 - Tests live next to the code (Rust `#[cfg(test)]` + `crates/*/tests/`), Python in `tests/`.
   Oracle cross-checks are marked `@pytest.mark.oracle`; long runs `@pytest.mark.slow`.
-- Build parallelism is capped (`.cargo/config.toml` jobs = 4). Do not raise it.
+- Build parallelism is capped per build (`.cargo/config.toml` jobs = 8) because several workers build concurrently.
 - Commits: atomic, imperative subject (`aero: add Trefftz-plane induced drag`), body explains why.
 
 ## Commands
