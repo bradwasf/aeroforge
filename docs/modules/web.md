@@ -55,10 +55,16 @@ web/src
   regenerate, run `npm run gen:api`. `npm run check:api` fails if the generated file is stale.
 - **Transport seams.** HTTP leaves through `http` (typed) or `rawFetch` (the OpenAPI document and
   discovered routes) in `api/client.ts`. The socket URL comes from `eventsUrl`, and the socket is
-  opened in `live.ts` `connect`. The per-start auth token planned on feat/service will go there: an
-  `http.use({ onRequest })` middleware, the same header in `rawFetch`, and a WebSocket auth step. **No
-  auth is implemented yet.** Report and export links are plain `<a href>` downloads and cannot carry
-  a header, so the token design must cover them too (for example a cookie or a signed URL).
+  opened in `live.ts` `connect`. The per-start API token (docs/api.md, "Web UI token bootstrap") is
+  implemented in `api/auth.ts` (added on feat/desktop, T21): at start-up `main.tsx` moves `#token=…`
+  from the URL fragment to `sessionStorage` and clears it from the address bar; an
+  `http.use({ onRequest })` middleware and `rawFetch` send `Authorization: Bearer`, and the socket
+  offers the subprotocols `aeroforge.v1, aeroforge.token.<token>`. **Still open:** the blocking 401
+  message, and report/export links, which are plain `<a href>` downloads that cannot carry a header
+  (docs/api.md item 5: fetch with the header and show a sandboxed `srcdoc` or a `blob:` download).
+- **Unsaved work.** `state/dirty.ts` reports staged, uncommitted parameter edits to
+  `PUT /api/activity/clients/{id}` (refreshed every 30 s, expiring after 120 s), so the desktop app
+  never installs an update that would lose them (docs/design/desktop-updater.md §3.8).
 - **Background jobs.** `POST …/reports` returns 202 with a job of kind `report`. `pollJob` polls
   `GET /api/runs/{id}` from 250 ms, doubling up to 2 s, until the job leaves `running`. The job's
   `result` is the report summary. The Report tab shows the job and its stage and can cancel it. The

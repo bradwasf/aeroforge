@@ -12,18 +12,26 @@
  * Transport seams. Every HTTP request leaves through `http` (typed) or `rawFetch` (discovered
  * routes, OpenAPI document), and the event socket URL comes from `eventsUrl`. Request-level
  * concerns (e.g. the per-start auth token planned on feat/service) belong in exactly these
- * places: an `http.use({ onRequest })` middleware plus the same header in `rawFetch`, and a
- * WebSocket auth step next to `eventsUrl`/`live.ts` `connect`. No auth is implemented yet.
+ * places: an `http.use({ onRequest })` middleware plus the same header in `rawFetch`, and the
+ * WebSocket subprotocol offer in `live.ts` `connect` (token bootstrap: `auth.ts`).
  */
 import createClient from 'openapi-fetch';
+import { apiToken, authHeaders } from './auth';
 import type { paths } from './schema.gen';
 import type { Edit, ErrorBody } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
+http.use({
+  onRequest({ request }) {
+    const t = apiToken();
+    if (t) request.headers.set('Authorization', `Bearer ${t}`);
+    return request;
+  },
+});
 
 /** Untyped same-origin GET (OpenAPI document, discovered routes); see "Transport seams". */
 function rawFetch(url: string): Promise<Response> {
-  return fetch(url);
+  return fetch(url, { headers: authHeaders() });
 }
 
 /** Project graph document (`<project>/graph.json`, aeroforge.service.graphdef). */
@@ -95,6 +103,9 @@ const revQ = (revision: string | null) => (revision ? { revision } : {});
 
 export const api = {
   health: () => call(http.GET('/api/health')),
+  /** Report whether this tab has unsaved work (desktop updates wait for it; expires in 120 s). */
+  reportClientState: (clientId: string, dirty: boolean, detail: string | null) =>
+    call(http.PUT('/api/activity/clients/{client_id}', { params: { path: { client_id: clientId } }, body: { dirty, detail } })),
   listSolvers: () => call(http.GET('/api/solvers')),
   listTemplates: () => call(http.GET('/api/graph-templates')),
 

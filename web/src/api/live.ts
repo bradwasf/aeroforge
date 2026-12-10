@@ -21,6 +21,7 @@
  */
 import { app, applyServerEvent, log, patch } from '../state/app';
 import { clearLiveNodes, emptyLive, invalidationsFor, splitType, type ServerEvent } from '../state/events';
+import { wsProtocols } from './auth';
 import { eventsUrl } from './client';
 import { queryCache } from './query';
 
@@ -94,7 +95,7 @@ function connect(s: Session) {
   const since = app.get().live.lastSeq;
   let sock: WebSocket;
   try {
-    sock = new WebSocket(eventsUrl(since));
+    sock = new WebSocket(eventsUrl(since), wsProtocols());
   } catch {
     schedule(s);
     return;
