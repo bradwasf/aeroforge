@@ -39,7 +39,7 @@ Local-first, localhost-only. No database server: experiment store is files (JSON
 Parquet) under `.aeroforge/` in the project. WebGPU not required; three.js (WebGL2) is sufficient
 for aircraft rendering and keeps compatibility.
 
-### D-008 — 2026-12-10 — Licence: undecided, repository private
+### D-008 — 2026-12-10 — Licence: undecided, repository private (superseded by D-016)
 Recommendation pending in `docs/licensing.md`; Cargo manifests say `UNLICENSED` until the owner
 approves a licence.
 
@@ -96,3 +96,77 @@ geometry, mass/inertia, flight-test stability derivatives with standard deviatio
 estimated derivatives and modes (CR-96008), and a full-scale wind-tunnel test (TN D-5857).
 Missing inputs (engine/propeller curves, fuselage stations, performance figures) are documented assumptions,
 labelled in model provenance. Next-phase multirotor reference: NASA GAMMA octocopter.
+
+### D-015 — 2026-12-10 — Accuracy policy: cross-validated, benchmarked, error-bounded results
+Owner directive: accuracy is the top priority. Consequences:
+1. Cross-validation by independent codes: every physics capability is checked against at least one
+   independent established implementation where one exists (AVL vs AeroSandbox VLM; XFOIL vs NeuralFoil;
+   JSBSim vs the Rust 6-DOF; python-control vs independent checks). Disagreements are reported, not hidden.
+2. Experimental benchmarks: a versioned benchmark database (`validation/benchmarks/`) of published
+   wind-tunnel and flight-test data. Every value is transcribed twice by independent agents, with
+   page/table references. Each solver is scored per benchmark case, and those errors define its validated
+   domain and model-form uncertainty in the adapter manifest.
+3. Error bars everywhere: analysis results carry (a) a numerical error estimate where computable
+   (refinement / Richardson extrapolation, integrator tolerance, finite-difference step study) and
+   (b) model-form uncertainty from the benchmark statistics for the solver × regime. A result outside any
+   validated domain is flagged `unvalidated`.
+4. Fidelity escalation: the platform recommends a higher-fidelity solver when a result is outside a
+   lower-fidelity solver's validated domain. CFD (SU2) is evaluated next for regimes no panel method covers.
+
+### D-016 — 2026-12-10 — Project licence: GPL-3.0-or-later (no additional permissions)
+The owner delegated the choice and required it to rest on evidence. The evidence was measured
+2026-12-10 with casadi 3.8.2 and aerosandbox 4.2.10 on macOS arm64, listing the dylibs mapped into
+the process with `lsof`:
+- The casadi wheel is LGPL-3.0-or-later. It bundles Ipopt and the MUMPS wrapper (EPL-2.0; the shipped
+  licence files contain only the generic "Secondary License" definition and designate no secondary
+  licence) and the METIS wrapper (EPL-1.0). Neither is combinable with the GPL.
+- Every AeroForge aero adapter path maps only casadi's own LGPL code: `libcasadi`,
+  `libcasadi_interpolant_bspline`, `libcasadi_linsol_lsqr`. The paths measured were the NeuralFoil
+  polar, VLM + stability derivatives, AeroBuildup + stability derivatives, and LiftingLine.
+- Ipopt, MUMPS and METIS load only when a CasADi NLP solve runs (AeroSandbox `Opti`). AeroForge does
+  not use that path; optimisation in AeroForge uses SciPy.
+
+Hence no AeroForge process combines GPL code with EPL code. Distributing the casadi wheel alongside
+AeroForge is aggregation. A §7 additional permission (option A in docs/research/licensing.md) is
+therefore unnecessary, and it would impose a permanent obligation on every file and contributor.
+OpenVSP (NASA-1.3) remains a separate program invoked through files, which the GPL also permits.
+
+Enforcement: a regression test asserts that AeroForge adapter runs never map GPL-incompatible casadi
+plugins. AeroForge code must not call casadi `nlpsol`/`Opti`. If optimisation through CasADi is ever
+wanted, this decision must be revisited first.
+Copyright line: "AeroForge contributors". The repository stays private until the owner authorises release.
+
+### D-017 — 2026-12-10 — Hosted CI removed for now; local quality gate
+Owner directive: CI is unneeded at this stage. `.github/workflows/` is removed. The same checks run
+locally via `scripts/check.sh`: fmt, clippy -D warnings, cargo test, ruff, pytest, cargo-deny
+(advisories, bans, sources, licences), Python licence audit, notices staleness, pip-audit, and web
+checks when present. The orchestrator runs it on every branch before merging to main. Dependabot
+alerts (a repository setting) stay on. Reinstate hosted CI before any public release.
+
+### D-018 — 2026-12-10 — Hardware scalability and cross-platform requirements
+Owner directive. Preliminary, aspirational workload tiers (not system requirements):
+- Minimum: 4 cores, 8 GB, integrated graphics, 10 GB disk.
+- Recommended: 8–12 cores, 32 GB, 100 GB.
+- Professional: 16–32 cores, 64–128 GB, optional GPU, 1 TB.
+- HPC: distributed CPU/GPU.
+
+Official requirements will be published only from measured benchmarks (`docs/system-requirements.md`,
+generated from `benchmarks/results`).
+
+Binding rules:
+- One edition. No capability is gated by tier, and fidelity or precision is never silently reduced.
+- Windows, macOS and Linux are all supported.
+- Nothing mandatory beyond CPU, local disk and free software: no GPU, local AI model or cloud service.
+- Heavy solvers are optional installs, and modules load on demand.
+- Every expensive analysis gets a pre-run resource estimate (time, memory, disk) from adapter cost
+  models calibrated by benchmarks.
+- Worker counts and memory/CPU budgets are configurable. Analyses support cancellation and checkpointing.
+- Remote compute workers are supported for CFD, FEA and optimisation.
+- The UI never blocks on computation.
+- Hardware acceleration only with CPU fallbacks; results must agree within stated tolerances.
+
+Consequences for existing code:
+- POSIX-only primitives (`fcntl.flock`, `resource.setrlimit`) need portable implementations (issue filed).
+- Shell scripts need Windows-compatible equivalents for anything a user must run.
+- Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
+  loaded by parallel builds are labelled as such and never used for requirements.
