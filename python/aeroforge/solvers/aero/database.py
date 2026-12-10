@@ -81,8 +81,9 @@ def build_aero_table(
     ----------
     adapter_id : str
         One of ``asb.vlm``, ``asb.aerobuildup``, ``asb.liftingline``.
-    airplane : aerosandbox.Airplane
-        Geometry in structural axes. (Phase 2 will accept the canonical model view.)
+    airplane : aeroforge.model.Aircraft or aerosandbox.Airplane
+        Canonical model (translated by :mod:`aeroforge.solvers.aero.translate`) or
+        AeroSandbox geometry in structural axes.
     alpha, beta : sequence of float
         Strictly increasing axes [rad].
     mach : sequence of float
@@ -92,8 +93,9 @@ def build_aero_table(
     moment_ref_struct : sequence of 3 floats, optional
         Moment reference (structural frame) [m]; defaults to ``airplane.xyz_ref``.
     controls : mapping, optional
-        ``{role: {"surfaces": [asb surface names], "delta": [rad, …]}}`` with role in
-        ``elevator, aileron, rudder, flap``.
+        ``{role: {"delta": [rad, …], "surfaces": [names]}}`` with role in ``elevator, aileron,
+        rudder, flap``. ``surfaces`` defaults to every canonical surface of that kind; it is
+        required for AeroSandbox input.
     damping : bool
         Compute rate derivatives on the (α, Mach) grid at β = 0.
     options, steps :
@@ -111,15 +113,33 @@ def build_aero_table(
     a_ax, b_ax, m_ax = _axis("alpha", alpha), _axis("beta", beta), _axis("mach", mach)
     if min(m_ax) <= 0:
         raise SolverInputError("mach axis values must be > 0 (airspeed is derived from Mach)")
-    ref = Reference.from_airplane(airplane, moment_ref_struct)
-    view = {"airplane": airplane, "moment_ref_struct": list(ref.moment_ref_struct)}
-    common = {"options": dict(options or {}), "steps": dict(steps or {})}
-    run_kw = {"limits": limits, "cancel": cancel}
+    from aeroforge.model import Aircraft
+
     controls = dict(controls or {})
     for role in controls:
         if role not in CONTROL_ROLES:
             raise SolverInputError(f"unknown control role {role!r}")
-    surfaces = {role: list(spec["surfaces"]) for role, spec in controls.items()}
+    if isinstance(airplane, Aircraft):
+        from aeroforge.model import sha256_hex
+        from aeroforge.solvers.aero.translate import aircraft_to_asb
+
+        tr = aircraft_to_asb(airplane, moment_ref_struct)
+        ref = tr.reference
+        view: dict[str, Any] = {"aircraft": airplane,
+                                "moment_ref_struct": list(ref.moment_ref_struct)}
+        geometry_key = "canonical:" + sha256_hex(airplane)
+        surfaces = {role: list(spec.get("surfaces") or tr.control_surfaces.get(role, []))
+                    for role, spec in controls.items()}
+        for role, names in surfaces.items():
+            if not names:
+                raise SolverInputError(f"the model has no {role} control surface")
+    else:
+        ref = Reference.from_airplane(airplane, moment_ref_struct)
+        view = {"airplane": airplane, "moment_ref_struct": list(ref.moment_ref_struct)}
+        geometry_key = "asb:" + airplane_fingerprint(airplane)
+        surfaces = {role: list(spec["surfaces"]) for role, spec in controls.items()}
+    common = {"options": dict(options or {}), "steps": dict(steps or {})}
+    run_kw = {"limits": limits, "cancel": cancel}
 
     notes: list[str] = [
         "provenance class: solver_output",
@@ -230,9 +250,7 @@ def build_aero_table(
         "damping": damping, "options": common["options"], "steps": common["steps"],
         "moment_ref_struct": list(ref.moment_ref_struct),
     }, sort_keys=True)
-    inputs_hash = hashlib.sha256(
-        (airplane_fingerprint(airplane) + settings_blob).encode()
-    ).hexdigest()
+    inputs_hash = hashlib.sha256((geometry_key + settings_blob).encode()).hexdigest()
 
     table: dict[str, Any] = {
         "schema": SCHEMA,

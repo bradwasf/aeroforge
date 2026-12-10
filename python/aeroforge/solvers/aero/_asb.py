@@ -72,6 +72,8 @@ class FlightCondition:
         Angle of attack and sideslip [rad] (``α = atan2(w, u)``, ``β = asin(v/V)``).
     p, q, r : float
         Body rates [rad/s] about the moment reference point.
+    delta_isa : float
+        Temperature offset from the standard atmosphere [K].
     """
 
     velocity: float
@@ -81,19 +83,21 @@ class FlightCondition:
     p: float = 0.0
     q: float = 0.0
     r: float = 0.0
+    delta_isa: float = 0.0
 
     def __post_init__(self) -> None:
         if not (self.velocity > 0 and math.isfinite(self.velocity)):
             raise SolverInputError(f"velocity must be finite and > 0, got {self.velocity}")
-        for k in ("altitude", "alpha", "beta", "p", "q", "r"):
+        for k in ("altitude", "alpha", "beta", "p", "q", "r", "delta_isa"):
             if not math.isfinite(getattr(self, k)):
                 raise SolverInputError(f"{k} must be finite")
 
     @classmethod
-    def from_mach(cls, mach: float, altitude: float = 0.0, **kw: float) -> FlightCondition:
-        """Build from Mach number using the ISA speed of sound at ``altitude`` (geometric)."""
-        a = atmosphere(altitude).speed_of_sound()
-        return cls(velocity=float(mach * a), altitude=altitude, **kw)
+    def from_mach(cls, mach: float, altitude: float = 0.0, delta_isa: float = 0.0,
+                  **kw: float) -> FlightCondition:
+        """Build from Mach number using the (ISA + ΔT) speed of sound at geometric ``altitude``."""
+        a = atmosphere(altitude, delta_isa).speed_of_sound()
+        return cls(velocity=float(mach * a), altitude=altitude, delta_isa=delta_isa, **kw)
 
     def with_nondim_rates(self, p_hat: float, q_hat: float, r_hat: float, b: float, c: float):
         """Return a copy with rates set from ``p̂ = p b/(2V)``, ``q̂ = q c̄/(2V)``, ``r̂ = r b/(2V)``."""
@@ -101,12 +105,12 @@ class FlightCondition:
         return replace(self, p=2 * V * p_hat / b, q=2 * V * q_hat / c, r=2 * V * r_hat / b)
 
 
-def atmosphere(altitude_geometric: float) -> asb.Atmosphere:
-    """AeroSandbox exact-ISA atmosphere at a geometric altitude [m]."""
+def atmosphere(altitude_geometric: float, delta_isa: float = 0.0) -> asb.Atmosphere:
+    """AeroSandbox exact-ISA atmosphere at a geometric altitude [m] with offset ΔT [K]."""
     import aerosandbox as asb
 
     h_geopotential = R0_US1976 * altitude_geometric / (R0_US1976 + altitude_geometric)
-    return asb.Atmosphere(altitude=h_geopotential, method="isa")
+    return asb.Atmosphere(altitude=h_geopotential, method="isa", temperature_deviation=delta_isa)
 
 
 def op_point(fc: FlightCondition) -> asb.OperatingPoint:
@@ -114,7 +118,7 @@ def op_point(fc: FlightCondition) -> asb.OperatingPoint:
     import aerosandbox as asb
 
     return asb.OperatingPoint(
-        atmosphere=atmosphere(fc.altitude),
+        atmosphere=atmosphere(fc.altitude, fc.delta_isa),
         velocity=fc.velocity,
         alpha=math.degrees(fc.alpha),
         beta=math.degrees(fc.beta),
@@ -264,7 +268,8 @@ def find_surfaces(airplane: asb.Airplane, name: str) -> list[tuple[asb.Wing, int
     return hits
 
 
-def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str]) -> ControlBinding:
+def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str]
+                  ) -> ControlBinding:
     """Infer the AeroSandbox ↔ AeroForge sign for a control role from the geometry.
 
     Positive AeroForge deflections (conventions.md): elevator/flap TE down (−z_struct); aileron
@@ -423,3 +428,4 @@ class AsbCase:
     derivative_vars: tuple[str, ...] = ("alpha", "beta", "p", "q", "r")
     steps: dict[str, float] = field(default_factory=dict)
     options: dict[str, Any] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)

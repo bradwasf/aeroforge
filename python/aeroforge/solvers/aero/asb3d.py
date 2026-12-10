@@ -95,6 +95,49 @@ def _coeff_outputs(extra: tuple[Quantity, ...] = ()) -> tuple[Quantity, ...]:
     return base + extra
 
 
+def _conditions(conds_in: Any, aircraft: Any) -> tuple[list[FlightCondition], dict[str, float]]:
+    """Flight conditions from settings; resolves canonical ``operating_condition`` names.
+
+    Fixed deflections of named operating conditions must be identical across the list (they are
+    applied once per case) and are returned keyed by canonical surface id.
+    """
+    conds: list[FlightCondition] = []
+    defl: dict[str, float] | None = None
+    for c in conds_in:
+        if isinstance(c, FlightCondition):
+            conds.append(c)
+            this: dict[str, float] = {}
+        else:
+            d = dict(c)
+            name = d.pop("operating_condition", None)
+            this = {}
+            if name is not None:
+                if aircraft is None:
+                    raise SolverInputError("'operating_condition' needs a canonical model")
+                oc = aircraft.operating_conditions.get(name)
+                if oc is None:
+                    raise SolverInputError(f"unknown operating condition {name!r}")
+                d.setdefault("altitude", oc.altitude)
+                d.setdefault("delta_isa", oc.delta_isa)
+                if "velocity" not in d:
+                    if oc.true_airspeed is not None:
+                        d["velocity"] = oc.true_airspeed
+                    else:
+                        conds.append(FlightCondition.from_mach(oc.mach, **d))
+                        d = {}
+                this = {k: float(v) for k, v in oc.deflections.items()}
+            if d:
+                try:
+                    conds.append(FlightCondition(**d))
+                except TypeError as e:
+                    raise SolverInputError(f"bad flight condition {c!r}: {e}") from e
+        if defl is None:
+            defl = this
+        elif this != defl:
+            raise SolverInputError("operating conditions in one run must share fixed deflections")
+    return conds, defl or {}
+
+
 def _scalar(x: Any) -> float:
     """AeroSandbox returns floats or size-1 arrays depending on the analysis; unwrap either."""
     a = np.asarray(x, dtype=float)
@@ -119,39 +162,66 @@ class _AsbAdapterBase:
     def translate(self, model_view: Any, settings: Mapping[str, Any]) -> AsbCase:
         """Build an :class:`AsbCase`.
 
-        Phase 1 accepts AeroSandbox-native input: ``model_view`` is an ``asb.Airplane`` or a
-        mapping ``{"airplane": asb.Airplane, "moment_ref_struct": [x, y, z]}``.
+        ``model_view`` is one of
 
-        Settings keys: ``conditions`` (list of :class:`FlightCondition` or dicts of its fields),
-        ``controls`` ({role: δ [rad]}), ``control_surfaces`` ({role: [asb surface names]}),
-        ``derivatives`` (bool), ``steps`` (dict), ``options`` (solver options).
+        * a canonical :class:`aeroforge.model.Aircraft` (translated by
+          :func:`aeroforge.solvers.aero.translate.aircraft_to_asb`), or
+          ``{"aircraft": Aircraft, "moment_ref_struct": [x, y, z]}``;
+        * an ``asb.Airplane`` or ``{"airplane": asb.Airplane, "moment_ref_struct": [...]}``.
+
+        Settings keys: ``conditions`` (list of :class:`FlightCondition` or dicts of its fields;
+        with a canonical model a dict may name ``"operating_condition"`` to take altitude, TAS
+        or Mach, ΔISA and fixed deflections from the model), ``controls`` ({role or canonical
+        surface id: δ [rad]}), ``control_surfaces`` ({role: [AeroSandbox surface names]};
+        derived automatically from a canonical model), ``derivatives`` (bool),
+        ``derivative_vars``, ``steps`` (dict), ``options`` (solver options).
         """
-        if isinstance(model_view, Mapping):
-            airplane = model_view.get("airplane")
-            mref = model_view.get("moment_ref_struct")
-        else:
-            airplane, mref = model_view, None
         try:
             import aerosandbox as asb
         except ImportError as e:  # pragma: no cover - detect() guards this
             raise SolverInputError(str(e)) from e
-        if not isinstance(airplane, asb.Airplane):
-            raise SolverInputError(
-                "phase-1 AeroSandbox adapters need an aerosandbox.Airplane "
-                f"(got {type(airplane).__name__})"
-            )
-        if not airplane.wings:
-            raise SolverInputError("airplane has no wings")
-        ref = Reference.from_airplane(airplane, mref)
+        from aeroforge.model import Aircraft
+
+        mref = None
+        aircraft = None
+        if isinstance(model_view, Aircraft):
+            aircraft = model_view
+        elif isinstance(model_view, Mapping):
+            aircraft = model_view.get("aircraft")
+            mref = model_view.get("moment_ref_struct")
+        warnings: list[str] = []
+        roles: dict[str, str] = {}
+        if aircraft is not None:
+            from aeroforge.solvers.aero.translate import aircraft_to_asb, surface_roles
+
+            if not isinstance(aircraft, Aircraft):
+                raise SolverInputError("'aircraft' must be an aeroforge.model.Aircraft")
+            tr = aircraft_to_asb(aircraft, mref)
+            airplane, ref, warnings = tr.airplane, tr.reference, list(tr.warnings)
+            surfaces = {**tr.control_surfaces, **dict(settings.get("control_surfaces", {}))}
+            roles = surface_roles(aircraft)
+        else:
+            airplane = model_view.get("airplane") if isinstance(model_view, Mapping) else (
+                model_view)
+            if not isinstance(airplane, asb.Airplane):
+                raise SolverInputError(
+                    "AeroSandbox adapters need an aeroforge.model.Aircraft or an "
+                    f"aerosandbox.Airplane (got {type(airplane).__name__})"
+                )
+            if not airplane.wings:
+                raise SolverInputError("airplane has no wings")
+            ref = Reference.from_airplane(airplane, mref)
+            surfaces = dict(settings.get("control_surfaces", {}))
         conds_in = settings.get("conditions")
         if not conds_in:
             raise SolverInputError("settings['conditions'] must list at least one flight condition")
-        conds = [c if isinstance(c, FlightCondition) else FlightCondition(**c) for c in conds_in]
-        surfaces = dict(settings.get("control_surfaces", {}))
+        conds, op_defl = _conditions(conds_in, aircraft)
         bindings: dict[str, ControlBinding] = {
-            role: infer_binding(airplane, role, names) for role, names in surfaces.items()
+            key: infer_binding(airplane, roles.get(key, key), names)
+            for key, names in surfaces.items()
         }
-        controls = {k: float(v) for k, v in dict(settings.get("controls", {})).items()}
+        controls = {**op_defl,
+                    **{k: float(v) for k, v in dict(settings.get("controls", {})).items()}}
         missing = set(controls) - set(bindings)
         if missing:
             raise SolverInputError(f"controls {sorted(missing)} have no 'control_surfaces' entry")
@@ -177,6 +247,7 @@ class _AsbAdapterBase:
             derivative_vars=dvars,
             steps=steps,
             options={**self.default_options(), **dict(settings.get("options", {}))},
+            warnings=warnings,
         )
         deflected = apply_controls(airplane, bindings, controls) if controls else airplane
         if not self.supports_controls and any_deflected(deflected):
@@ -247,7 +318,7 @@ class _AsbAdapterBase:
             units[k] = recs[0]["base"]["extras_units"][k]
         units.update(velocity="m/s", altitude="m", alpha="rad", beta="rad",
                      p="rad/s", q="rad/s", r="rad/s")
-        warnings = self._static_warnings(case)
+        warnings = list(case.warnings) + self._static_warnings(case)
         dom = check_domain(
             self.manifest.valid_domain,
             {"alpha": vals["alpha"], "beta": vals["beta"], "mach": vals["mach"],
