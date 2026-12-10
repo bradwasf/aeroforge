@@ -1,0 +1,169 @@
+# Module: `aeroforge.geometry` — airfoils, lofting, mesh properties, export
+
+Status: **implemented** (unit, analytic and convergence tests pass; not yet independently
+reviewed). Provenance class of all outputs: `analytical`.
+
+## Public API
+| Entry point | Purpose |
+|---|---|
+| `naca4(code, stations, closed_te=)`, `naca5(...)`, `naca(...)` | NACA 4-digit / 5-digit (simple mean line) sections at given chordwise stations |
+| `naca_thickness`, `naca4_camber`, `naca5_camber`, `NACA5_SIMPLE_MEAN_LINES` | defining equations and Table I constants |
+| `cosine_stations(n, insert=)` | `x = (1 − cos(πi/n))/2` plus inserted stations (hinge lines) |
+| `parse_dat`, `read_dat` | Selig and Lednicer `.dat` import (→ Selig order) |
+| `normalize_coordinates`, `validate_coordinates`, `sample_coordinates` | normalisation (LE (0,0), TE midpoint (1,0)), validation, spline resampling |
+| `airfoil_properties` | max thickness/camber and locations, area, TE gap |
+| `MeshSettings`, `build_mesh(aircraft)`, `build_geometry_mesh(geometry, airfoils)` | loft the canonical model into a `Mesh` |
+| `Mesh` | vertices (m, structural frame), triangles (CCW outward), per-triangle component index, `components`, `markers`, `lines`, `sections`; `area`, `volume`, `projected_area`, `topology`, `face_normals`, `vertex_normals`, `sha256` |
+| `component_properties`, `planform_checks` | wetted area, volume, watertightness; planform vs `aeroforge.model.derived` |
+| `stl_bytes`, `obj_text`, `glb_bytes`, `mesh_payload`, `export_mesh`, `export_geometry` | writers (NumPy only) and the on-demand export operation |
+| `GeometryMeshNode` (`geometry.mesh`), `GeometryPropertiesNode` (`geometry.properties`) | graph nodes |
+| `aeroforge.geometry.cad`: `cad_available`, `build_solids`, `write_step` | optional B-rep/STEP (`cad` extra) |
+
+## Airfoils
+Coordinates are chord-normalised, LE at (0, 0), TE midpoint at (1, 0), `y` up on the upper
+surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
+
+- **Thickness** [NACA-R460, p. 4]:
+  `±y_t = (t/0.20)(0.29690√x − 0.12600x − 0.35160x² + 0.28430x³ − 0.10150x⁴)`.
+  The report states the conditions it satisfies *approximately* (20 % section): maximum
+  ordinate 0.1 at x = 0.3 with dy/dx = 0; y(1) = 0.002; dy/dx(1) = −0.234; y(0.1) = 0.078.
+  Because the coefficients are rounded, the polynomial's maximum is at x* = 0.299828 and
+  2·y_t(x*) = 1.000288 t (measured, see the validation report). LE radius `1.10 t²` (p. 5).
+- **Four-digit mean line** [NACA-R460, p. 5]: `y_c = m/p²(2px − x²)` for `x ≤ p`,
+  `y_c = m/(1−p)²[(1 − 2p) + 2px − x²]` for `x ≥ p` (continuous slope, curvature jump at p).
+- **Five-digit simple mean line** [NACA-R537, p. 521]: `y_c = (k₁/6)[x³ − 3mx² + m²(3−m)x]`
+  for `0 ≤ x ≤ m`, `y_c = (k₁/6)m³(1 − x)` for `m ≤ x ≤ 1`, with (m, k₁) from Table I
+  (210: 0.0580/361.4; 220: 0.1260/51.64; 230: 0.2025/15.957; 240: 0.2900/6.643;
+  250: 0.3910/3.230). Designation `LPQTT`: design C_l = 0.15·L, camber scaled by L/2
+  relative to the 2P0 line [NACA-R824, p. 5]; P ∈ 1..5 → p = P/20. Reflexed lines (Q = 1)
+  raise `AirfoilError`.
+- **Combination** [NACA-R460 p. 5; NACA-R824 eqs. (1)–(4)]: thickness laid off normal to
+  the mean line, `x_U = x − y_t sin θ`, `y_U = y_c + y_t cos θ`, `x_L = x + y_t sin θ`,
+  `y_L = y_c − y_t cos θ`, `θ = atan(dy_c/dx)`.
+- **Closed TE option** (`closed_te=True`): `y_t(x) − x·y_t(1)`. This is an **AeroForge
+  construction, not a NACA definition** (the NACA trailing edge is open, gap
+  `2·y_t(1) = 0.0021·t/0.1`).
+- **.dat import**: Selig (name line, then TE upper → LE → TE lower) and Lednicer (name line,
+  `N_upper. N_lower.` line, upper block LE → TE, lower block LE → TE) are detected
+  automatically. Errors: non-numeric rows, count mismatch, < 5 points, non-finite values.
+- **Normalisation**: LE = input point farthest from the TE midpoint; translate, rotate and
+  scale so the LE is (0,0) and the TE midpoint (1,0). With discrete data the LE is the
+  nearest sample, not the true curve point (limitation).
+- **Validation**: duplicates, LE not interior, surfaces non-monotonic in x (beyond the nose
+  region x < 0.05), upper below lower (negative thickness) raise; TE gap > 2 % and x outside
+  [0, 1] warn.
+- **Resampling**: each surface is a cubic spline in cumulative chord length; stations are
+  located by Newton iteration on x(s) = x_target.
+- **Properties**: thickness and camber measured perpendicular to the chord at equal x
+  (`t = y_U − y_L`, `camber = (y_U + y_L)/2`) on a 4000-interval cosine resampling with
+  parabolic refinement of the maxima; area by the shoelace formula on the given points (TE
+  closed by a straight segment). For NACA cambered sections these vertical measures differ
+  slightly from the defining parameters (thickness is applied normal to the mean line).
+
+## Lofting (structural frame, metres)
+**Lifting surfaces.** Chord, LE point, twist and airfoil ordinates vary linearly in the y–z
+arc-length coordinate η between model sections (the model's convention). Each section lies
+in the plane spanned by x̂ and `û₀ = x̂ × ŝ`, where ŝ is the local spanwise direction
+(panel y–z direction; the normalised bisector at kinks; (0, 1, 0) at the root of a symmetric
+surface whose root LE lies on y = 0). Twist θ rotates the section about ŝ through the LE,
+positive LE up: `ĉ = cos θ x̂ − sin θ û₀`, `û = sin θ x̂ + cos θ û₀`, point
+`r = r_LE + c(X ĉ + Y û)`. Sections are not stretched at kinks (as in AVL). For a vertical
+tail (ŝ = +z) `û₀ = −y`, so the airfoil's upper side faces port. Symmetric surfaces are
+mirrored about y = 0; if the root LE is on y = 0 the halves form one closed shell (otherwise
+two shells, each with a root cap). The mirrored half uses the mirrored quad diagonal so the
+triangulation itself is mirror-symmetric. Tips are closed by planar caps; an open TE is
+closed by a TE-base strip.
+
+**Control surfaces.** The hinge station `x/c = 1 − chord_fraction` is inserted in the
+chordwise stations and `eta_start`, `eta_end` in the spanwise stations; skin quads aft of the
+hinge within the span range (plus the TE base) form a separate component
+`<wing>.<surface>[.starboard|.port]` with `parent = <wing>`. Hinge lines (`Polyline`,
+kind `hinge_line`) run through the midpoint of the upper and lower points at the hinge station.
+For cambered NACA sections the hinge station is the mean-line abscissa (surface x differs by
+`y_t sin θ`). Overlapping control surfaces: the first keeps the overlap (warning).
+
+**Bodies.** Linear loft of centre, width and height between stations (with optional
+`body_subdivisions`); sections `(y, z) = centre + (w/2·U(φ), h/2·V(φ))`, `φ_k = 2πk/K`, with
+ellipse `(cos, sin)`, superellipse `sgn·|·|^{2/n}`, rectangle `(cos, sin)/max(|cos|, |sin|)`
+(K ≡ 0 mod 8 places the corners exactly). Zero-size stations collapse to apex points (vertex
+welding at 1e-9 m and removal of degenerate triangles); end stations are closed by planar fans.
+
+**Rotors.** With blade `stations` and an airfoil, every blade is lofted like a wing along
+`ê_r`; chord direction at zero pitch opposite to the blade motion `sense·(â × ê_r)`; positive
+pitch moves the LE toward `+spin_axis`; **pitch axis at the quarter chord** (AeroForge
+assumption — the model has no pitch-axis field). Blade 0 lies along the projection of +z on
+the disk plane (+x when |spin_axis·z| ≥ 0.9). Rotors given by `solidity` only, or without an
+airfoil, become a **flagged disk** component (`representation = "disk"`, `closed = False`,
+`tags.reason`, a mesh warning), excluded from volumes and from `total_wetted_area`. Tilt
+rotors are drawn at tilt angle 0. Each rotor also gets a `rotor_hub` marker.
+
+**Landing gear** contact points become `gear_contact` markers.
+
+Components are emitted in sorted order (wings, bodies, rotors), so `Mesh.sha256()` depends
+only on the model slices and the settings (on one platform's floating-point library; libm
+`sin/cos` may differ in the last bit across platforms).
+
+## Properties
+- Wetted area: sum of triangle areas of a component and its patches — gross area of its own
+  shell; intersections with other components (wing–body junction) are **not** removed.
+- Volume: `V = (1/6) Σ v₀·(v₁ × v₂)` (divergence theorem), computed only for components that
+  pass the topology check (every edge shared by exactly two triangles, consistent
+  orientation, no degenerate triangles). Euler characteristic V − E + F is reported (2 per
+  closed genus-0 shell).
+- Planform: model `span`, `planform_area`, `mean_aerodynamic_chord`, `aspect_ratio` next to
+  the span measured on the lofted LE line and the area of the ruled LE–TE surface (equal to
+  round-off for untwisted wings). Bodies also report `aeroforge.model.body_volume` (exact
+  linear-loft volume); for circular sections the mesh volume equals it times
+  `K sin(2π/K)/(2π)` exactly. `geometry.properties` flags a body whose mesh volume differs
+  from the analytic loft volume by more than 5 %.
+
+## Export
+| Format | Content | Frame / units |
+|---|---|---|
+| STL (binary) | all triangles, face normals | structural, m (stated in the 80-byte header) |
+| OBJ | shared `v`, one `g` per component, `f` 1-based; markers as comments | structural, m (comment) |
+| glTF 2.0 `.glb` | root node `aircraft` with `matrix` = structural → glTF; one node + mesh per component (POSITION/NORMAL float32, uint32 indices, crease-split normals at 40°), one material per component kind; polylines as LINE_STRIP; markers as empty nodes with `translation` and `extras` | child coordinates structural m; root matrix maps to glTF (+Y up, +Z forward, −X right [GLTF2 §3.4]) |
+| JSON payload (`aeroforge.mesh-payload/1`) | per component base64 float32 positions + uint32 indices, tags; markers; lines; warnings; `mesh_sha256` | structural m, `frame.to_three_js` column-major 4×4 |
+
+**Y-up conversion.** `GLTF_FROM_STRUCTURAL = [[0, −1, 0], [0, 0, 1], [−1, 0, 0]]`:
+`X_g = −y`, `Y_g = z`, `Z_g = −x` (nose → +Z = glTF "front", up → +Y, starboard → −X = glTF
+"right"; det = +1). three.js uses the same axes, so the viewport applies the same matrix to
+its root object.
+
+**STEP (optional `cad` extra).** Evaluation 2026-12-10: `cadquery-ocp` 8.0.1.1.0 has macOS
+arm64 (and x86_64, manylinux, Windows) wheels for CPython 3.11–3.14; metadata licence
+Apache-2.0 (bindings); it bundles OpenCASCADE (no separate licence file in the wheel —
+`needs-review` in the licence audit) and hard-depends on `vtk` (BSD); installed size ≈ 237 MB
++ 591 MB. `cadquery` itself is not used (it adds numba, casadi, trame). Implementation: the
+mesh loft rings (`Mesh.sections`) become section wires — airfoils: one interpolating B-spline
+from upper TE through LE to lower TE plus a straight TE-base edge; smooth bodies: periodic
+interpolating B-splines; rectangles: polygons; zero-size end stations: vertices — joined
+with `BRepOffsetAPI_ThruSections` (solid, ruled) and written as AP214 in metres. Disks are
+not exported. Without OCP, `cad_available()` is False and `write_step` raises
+`CadUnavailableError`; the STEP tests are skipped.
+
+## Graph nodes
+| Type | Reads | Needs | Produces |
+|---|---|---|---|
+| `geometry.mesh` v1 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `mesh_sha256`, `payload_sha256`, counts, bounds (m), per-component kind/parent/representation/triangle count/watertight, marker count, echoed `MeshSettings` |
+| `geometry.properties` v1 | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic; planform checks; total wetted area |
+
+The mesh is not stored in the result store; it is rebuilt deterministically from the model
+and settings (`geometry.properties` rebuilds it and fails if the hash differs). Export is an
+on-demand operation (`export_geometry`) returning an `ExportRecord` (path, format, mesh and
+file hashes, settings, provenance `analytical`). Changing `/geometry/reference`,
+`/geometry/datum` or any non-geometry section does not invalidate the nodes.
+
+## Validity and limitations
+- Geometry is exactly the model's linear loft only at the stations; between stations twist
+  and airfoil blending are linear in the point coordinates (ruled quads, triangulated).
+- No surface–surface intersection: wetted areas are gross; overlapping components are not
+  trimmed; the mesh of a wing passes through the fuselage.
+- Body sections are normal to x; inclined or cambered bodies are represented by moving
+  centres only.
+- Rotor blades are drawn at zero collective, zero tilt, no coning/lag/flap; pitch axis at
+  c/4 is an assumption. Solidity-only rotors are disks (flagged).
+- LE of imported coordinates is the farthest sample; 5-digit reflexed lines not implemented.
+- Triangulated quads of non-planar strips: volumes and areas carry O(h²) discretisation
+  error (measured second-order convergence, see `validation/reports/geometry.md`).
+- `Mesh.sha256` is bit-level: identical on one platform, not guaranteed across libm versions.
