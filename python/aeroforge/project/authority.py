@@ -18,8 +18,12 @@ cannot authenticate callers on its own):
 
 Limits: this is a capability discipline inside one trusted codebase, not a cryptographic
 guarantee. Hostile code running in a human-facing process could still call the minting
-function; process separation (agents never run inside the HTTP/CLI process) is what makes
-the boundary hold. Approval records store the approver's identity, kind and session, and
+function (or forge an instance with ``object.__new__``); process separation (agents never
+run inside the HTTP/CLI process) is what makes the boundary hold. Agent context is a
+process flag plus an environment variable, so code executing inside the agent process can
+clear it; and an agent that can write files in the project directory can create
+``approvals/<rev>.json`` directly (approval records are not yet cross-checked against the
+log). Approval records store the approver's identity, kind and session, and
 approval events are part of the hash-chained ``log.jsonl``.
 """
 
@@ -69,7 +73,10 @@ class HumanApprovalCapability:
 
 
 def enter_agent_context() -> None:
-    """Irreversibly mark this process (and child processes) as hosting AI agents."""
+    """Mark this process (and child processes started afterwards) as hosting AI agents.
+
+    There is no API to leave agent context, but it is a flag, not a sandbox: code running in
+    this process can reset it."""
     global _agent_context
     _agent_context = True
     os.environ[AGENT_CONTEXT_ENV] = "1"

@@ -48,11 +48,16 @@ reads: {pattern: {concrete pointer: value}}, needs: {role: upstream key}, seed})
 * **Implementation identity (policy).** `impl.class` is the node class's `module.qualname`;
   `impl.code` hashes the source of the class and of its AnalysisNode-derived bases plus the
   JSON Schemas of `produces` and `settings_model`. Any edit to a node class body (even a
-  comment) therefore invalidates its results and its descendants — stale code can never
-  serve cached results. Code outside the class (helper modules) is *not* hashed: changing it
+  comment) therefore invalidates its results and its descendants. Code outside the class
+  (helper modules, mixins that do not derive from `AnalysisNode`) is *not* hashed: changing it
   still requires bumping `version`; solver changes are covered by the solver id/version.
   Classes without retrievable source (built with `type()`) hash their qualified name and own
   simple attributes.
+  **Not covered (open, see `validation/reports/model-graph-verification.md`):** classes made
+  by a factory function share qualname and source, so differing closure values collide;
+  `type()`-built classes that differ only in their methods collide; methods replaced after
+  class creation (monkeypatching) keep the old hash. Use `settings` for parameters, not
+  closures.
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -146,10 +151,17 @@ validity-domain flags (`ctx.flag_domain`), error info.
   Records store `approved_by`, `approver_kind`, `session`; the approval event (with the
   record's SHA-256) is part of the hash-chained log. This is a capability discipline enforced
   by process separation, not cryptography: hostile code inside a human-facing process is out
-  of scope.
+  of scope, agent context can be cleared by code running in the agent process (it is a flag,
+  not a sandbox), and an agent with write access to the project directory can still create
+  an approval file directly. The boundary therefore also requires that agent tools cannot run
+  arbitrary Python in the MCP process and cannot write inside `approvals/`.
 * **Tamper-evident log.** Each `log.jsonl` line carries `prev` = SHA-256 of the previous line;
   `log.head` holds the hash of the last line. `verify_log()` (run by `events()`) detects
   edited, removed, inserted or reordered events; a crash between appending and updating
-  `log.head` is also reported.
+  `log.head` is also reported. Limits: the hashes are unkeyed and not anchored outside the
+  project, so anyone with write access can recompute the chain; truncating the tail *and*
+  rewriting `log.head`, or deleting both files, is not detected. It detects accidental
+  corruption and naive edits, not a deliberate forger. Approval records are not yet
+  cross-checked against the log (a hand-written `approvals/<rev>.json` is honoured).
 * **Stray files** in `revisions/` (backups, sync-conflict copies) are skipped by `revisions()`
   and listed by `stray_revision_files()`.
