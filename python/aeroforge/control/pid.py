@@ -15,7 +15,7 @@ see docs/contracts/controller.md). Parallel form, error ``e = r - y`` (optionall
 
 with ``ad = tf/(tf + h)`` and ``bd = kd/(tf + h)``: the backward-Euler (``s -> (1 - z^-1)/h``)
 discretisation of ``kd s / (tf s + 1)``. The integrator is forward Euler. Derivation and
-sources are in docs/modules/control.md (Åström & Murray 2021, ch. 11, for the anti-windup
+sources are in docs/modules/control.md (Åström & Murray 2021, chapter on PID control, for the anti-windup
 structures).
 """
 

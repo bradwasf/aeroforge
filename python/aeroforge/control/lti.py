@@ -380,13 +380,15 @@ class Margins:
     Attributes
     ----------
     gain_margin, gain_margin_db : float
-        Smallest gain margin over all phase crossovers (``inf`` if none).
+        Gain margin of the phase crossover closest to 1 in log terms (``inf`` if none;
+        ``< 1`` / negative dB means a gain reduction destabilises).
     phase_margin_deg : float
-        Smallest phase margin over all gain crossovers, deg (``inf`` if none).
+        Phase margin of the gain crossover with the smallest ``|PM|``, wrapped to
+        ``(-180, 180]`` deg (``inf`` if none; negative = the destabilising rotation is a lead).
     omega_gc, omega_pc : float
         Gain- / phase-crossover frequencies of those margins, rad/s (``nan`` if none).
     delay_margin : float
-        ``min_i PM_i / w_gc,i`` over gain crossovers with ``PM_i > 0``, s.
+        ``min_i (PM_i mod 360 deg) / w_gc,i`` in s (0 if the closed loop is unstable).
     ms, mt : float
         Peaks of ``|S| = |1/(1+L)|`` and ``|T| = |L/(1+L)|``.
     disk : DiskMargin
