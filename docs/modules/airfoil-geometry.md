@@ -48,9 +48,17 @@ with `tan δ = dy_c/dx`.
 integer number of cosine intervals or an explicit station array (`resolve_stations`): it must be
 finite, strictly ascending, start at 0, end at 1 and hold at least 3 values, or it raises.
 
-**Input checks (VD-03).** `require_finite(**values)` raises `ValueError("<name> must be finite …")`
-for NaN or ±∞ in any scalar or array argument. Every public generator and fit entry point calls it
-on its numeric inputs, so no non-finite number reaches a section.
+**Input checks (VD-03, VD-13).** `require_finite(**values)` raises `ValueError("<name> must be
+finite …")` for NaN or ±∞ in any scalar or array argument, and also for any value that cannot be
+converted to a finite double (an integer beyond the double range, `Decimal('sNaN')`, a string or
+object). Every public generator and fit entry point calls it on its numeric inputs before using
+them, so no non-finite number reaches a section and every invalid input raises `ValueError`,
+never `OverflowError`, `TypeError` or `ZeroDivisionError`. The cached functions
+(`thickness_form`, `four_digit_modified`, `sixteen_te_blend_length`) use `finite_cache`, an
+`lru_cache` that runs the check (and a hashability check) before the cache lookup; `lru_cache`
+alone hashes the arguments first, so `Decimal('sNaN')` raised `TypeError` there in round 1.
+Integer station counts are limited to [2, 10⁷] (`MAX_STATIONS`, a memory guard), and family and
+designation arguments must be strings.
 
 **Surface warning (VD-06).** `monotonicity_warnings(stations, upper, lower)` adds a section warning
 when the x of either surface fails to increase strictly at stations aft of `NOSE_REGION` (x/c =
@@ -91,9 +99,11 @@ listing:
 
 The PHEP63A listing (I = 1–87) agrees within 2×10⁻⁵ (`tests/test_airfoil_naca6_data.py`).
 
-The 64–67 and 64A/65A arrays were extracted from naca456 and have no printed listing in hand, so
-for those families the naca456 comparison checks the algorithm and interpolation, **not** the data
-(D-031 amendment, VD-10). The independent evidence for them is the printed
+The 64–67 and 64A/65A arrays were extracted from naca456, so for those families the naca456
+comparison checks the algorithm and interpolation, **not** the data (D-031 amendment, VD-10). The
+round-2 verifier found and transcribed the TM X-3069 PHEP64 listing (ε only, I = 1–50) and
+confirmed the stored 64 ε array against it (§8 item 2); the 64 ψ and the other arrays have no
+printed check. The independent evidence for them is the printed
 [NACA-R824]/[NACA-R903] ordinate tables, with the exceedances recorded in §8. The verifier's own
 conformal-mapping oracle (separate code; ≤ 1.07×10⁻⁶ c) used the printed PHEP63 values for 63-012
 and 63-018 but the stored arrays for 64-010, so for the 64 family it checks the mapping only.
@@ -248,7 +258,8 @@ positive on 0 < x < 1. If it is not, it raises `ValueError` naming x_max, d₁, 
 crosses zero and its minimum. A negative thickness is never returned. The check is positivity,
 not "no curvature reversal": a strict curvature rule would reject the tabulated I = 9 forms at
 m = 0.5 and 0.6, which TM-4741 itself lists. Every tabulated combination (I = 0–9, m = 0.2–0.6)
-passes.
+passes. With x_max so close to 0 or 1 that the linear solve divides by zero or overflows (e.g.
+x_max = 10⁻³⁰⁰ with d₁), it also raises `ValueError` (round 1 raised `ZeroDivisionError`, VD-13).
 
 API: `four_digit_modified(t, le_index, x_max, a0=None, d1=None)`,
 `naca4_modified_section(t, le_index=6, x_max=0.3, *, a0=None, d1=None, stations=100)` (VD-08;
@@ -271,17 +282,48 @@ three references treat the end differently:
   to the chord only at x = 1 and leaves the reversal at the stations just ahead of it.
 
 None of them keeps x monotone, so AeroForge adopts its own convention and labels it as such. Over
-the last L of chord the thickness direction angle is blended linearly from the mean-line normal to
-the chord normal: `δ(x) = w·arctan(dy_c/dx)` with `w = min(1, (1−x)/L)`. Then:
+the last L of chord the thickness direction angle is blended from the mean-line normal to the
+chord normal (round 2, VD-11):
+
+    θ(x) = w(s)·arctan(dy_c/dx),   s = (1 − x)/L,   w(s) = 10s³ − 15s⁴ + 6s⁵ (s < 1), 1 (s ≥ 1)
+
+`te_blend_weight` is the quintic "smootherstep": w and its first two derivatives are continuous at
+s = 1 and s = 0, so the surfaces have continuous slope **and** curvature at x = 1 − L. Round 1
+used w = s, which left a corner there (2.19°/1.83° upper/lower on 16-212, up to 27.7° at
+t/c 0.30, c_li −1.5). The C1 smoothstep 3s² − 2s³ was also measured and rejected: it removes the
+corner but leaves a curvature jump of about y_t·6|δ|/L² at 1 − L (≈ 550 c⁻¹ on 16-212).
 
 * The TE points are (1, y_c(1) ± y_t(1)) = (1, ±y_t(1)), as for an uncambered section.
-* L is the smallest value `y_t(1)·1.1^k` (k = 0, 1, …) for which the analytic derivative of each
-  surface's x with respect to the station x is positive on a dense grid, so x is monotone on each
-  surface at any spacing. L is 1.00 to 1.95 times y_t(1) for t/c 0.02–0.39 and |c_li| ≤ 1.5
-  (16-212: L = 0.0012).
-* Ahead of x = 1 − L the section equals the exact normal combination bit for bit.
-* The blend moves the points by at most 2.4×10⁻⁴ c (16-212) to 3.3×10⁻³ c (t/c 0.39, c_li 1.5),
-  all inside the last 0.76 % of chord (the largest L, at t/c 0.39 and |c_li| 1.5).
+* **L** (`sixteen_te_blend_length`) is the smallest length for which both surfaces satisfy
+  dx_surface/dx ≥ 10⁻³ (`TE_BLEND_MARGIN`) for every x ≥ 0.05. It is computed per section, from the
+  analytic derivatives x_u′ = 1 − y_t′ sin θ − y_t cos θ θ′ and x_l′ = 1 + y_t′ sin θ + y_t cos θ θ′,
+  on 3600 points inside the blend (s log-spaced from 10⁻¹² plus uniform) and 3000 log-spaced points
+  ahead of it. Start at y_t(1); double or halve until the criterion changes; then bisect on log L
+  to a relative width of 10⁻⁹ and return the passing end. The margin keeps the computed x strictly
+  increasing in floating point: a station gap of 10⁻¹² c moves x by at least 10⁻¹⁵ c, several
+  units in the last place at x ≈ 1. Over t/c 0.001–0.3999 and 0.01 ≤ |c_li| ≤ 1.5 the criterion
+  was checked to hold at every length from L to 0.5 c (60 lengths per section) and to fail at
+  L·(1 − 10⁻⁶), so the bisection returns the minimum. L is symmetric in the sign of c_li and
+  shrinks with it: 0.13·y_t(1) at |c_li| = 0.1, 0.26·y_t(1) for 16-212 (3.10×10⁻⁴ c),
+  0.60·y_t(1) for 16-512 (7.22×10⁻⁴ c), and at most 3.04·y_t(1) = 0.0122 c (t/c → 0.4,
+  |c_li| = 1.5). Round 1 took the smallest of y_t(1)·1.1^k, up to 4.4 times longer than needed.
+* Ahead of x = 1 − L the section equals the exact normal combination bit for bit (w = 1 exactly).
+* **Displacement from the exact normal combination (VD-12).** The largest is at x = 1 itself,
+  where the exact normal (slope −∞) gives (1 ± y_t(1), 0) and the blend (1, ±y_t(1)): √2·y_t(1),
+  i.e. 1.70×10⁻³ c for t/c 0.12 and 5.52×10⁻³ c for t/c 0.39. Over x < 1 the supremum is
+  approached as x → 1, where w → 0, so it does not depend on the weight or on L: 6.28×10⁻⁴ c for
+  16-212, 1.12×10⁻³ c for 16-512 and 4.86×10⁻³ c for t/c 0.39, c_li 1.5 (measured on 1000 cosine
+  intervals plus 20 000 stations log-spaced down to 1 − x = 10⁻¹⁶). Round 1 documented 2.4×10⁻⁴
+  and 3.3×10⁻³ c, which were values at particular cosine station sets with x = 1 excluded.
+* **TE angle.** The last-panel included angle depends on the station count, because the a = 1
+  mean line's own slope diverges at x = 1. For 16-212 / 16-512 at 20, 100, 200 and 1000 cosine
+  intervals it is 30.87 / 49.80 / 33.72 / 29.89° and 30.63 / 40.70 / 28.24 / 24.43°, against
+  30.91 / 31.17 / 31.18 / 31.18° for 16-012 (round 1: 30.87 / 32.74 / 33.32 / 34.85° and
+  30.63 / 39.54 / 41.97 / 47.20°). The +60 % at 100 intervals on 16-212 arises because the last
+  panel (2.5×10⁻⁴ c) spans the whole blend; at fine spacing the angle shrinks with the mean-line
+  slope. No thickness direction held constant over the last panel gives more than 27.44° (−12 %)
+  for 16-512 at 1000 intervals, so no convention without a rotation-rate term stays within 10 % of
+  16-012 there (`test_vd11_te_angle_ceiling_of_any_constant_direction`).
 
 Uncambered 16-series sections are unaffected.
 
@@ -345,6 +387,27 @@ The original (Sobieczky 1999) is paywalled and was not read. The module follows
 
 `recover_parameters` inverts the map. `fit_parsec_surface` fits the coefficients by least squares.
 
+**Parameter domain (VD-14).** The code accepts any finite parameters with 0 < x_crest < 1 and
+le_radius ≥ 0, and raises `ValueError` if the coefficients or the ordinates overflow (round 1
+returned inf/NaN coordinates silently for z_crest ≥ 10³⁰⁵ and similar). The project schema states
+tighter, physically motivated bounds (chord units), so that every schema-valid PARSEC definition
+generates finite coordinates:
+
+| Parameter | Bound | Reason |
+|---|---|---|
+| x_crest | [0.05, 0.95] | outside the design §2.5 nose region and the last 5 % of chord; `M` is ill-conditioned near 0 and 1 (below) |
+| z_crest, z_te | [−1, 1] | an ordinate beyond one chord is not an airfoil |
+| le_radius | [0, 0.5] | a circle tangent at the LE (centre (r, 0)) reaches x = 2r, so r ≤ 0.5 keeps it within the chord |
+| slope_te | [−10, 10] | a surface angle within 84.3° of the chord |
+| curvature_crest | [−1000, 1000] | crest radius of curvature ≥ 0.001 c, about three orders beyond airfoil-like values (NACA 0012 ≈ 0.8) |
+
+Finiteness follows from linearity: each ordinate is `s(x) = g(x; x_crest)·p`, so over the box
+|s| ≤ Σ|g_i|·B_i. With the bounds above this is at most 4.25×10⁴ c (at x_crest = 0.95), finite
+but absurd; at x_crest = 0.01 a unit change of z_crest alone can move an ordinate by 1.2×10⁷ c,
+which is why the crest bound is 0.05 (`test_vd14_parsec_schema_box_gives_bounded_coordinates`).
+The bounds are generous outer limits; they do not make every schema-valid PARSEC shape an
+airfoil.
+
 **Limitation.** The source's eleven-parameter airfoil form (TE offset, TE thickness, wedge angle
 and direction) does not state how those quantities enter each surface's s(1) and s′(1), nor the
 angle units. AeroForge therefore takes the TE ordinate and slope **per surface** and does not
@@ -386,10 +449,13 @@ expected to represent it exactly.
    `tests/fixtures/airfoil/recorded_exceedances.json` and pinned exactly by the tests. Tolerances
    were not loosened. See the report §4.
 2. **Data independence (VD-10).** The ψ/ε arrays for 64–67 and 64A/65A come from naca456, so
-   agreement with naca456 on those thickness forms is not independent evidence for the data. Only
-   the 63 and 63A arrays are checked against a printed listing (PHEP63, PHEP63A). The printed
-   R824/R903 tables, with the exceedances of item 1, are the only independent check of the other
-   arrays. naca456 is still an independent implementation for the mean lines, 4-digit-modified,
+   agreement with naca456 on those thickness forms is not independent evidence for the data. The
+   63 and 63A arrays are checked against printed listings (PHEP63, PHEP63A). For the 64 family
+   the round-2 verifier transcribed ε for I = 1–50 from the TM X-3069 PHEP64 listing (PDF p. 43):
+   39 entries equal the stored values, 11 differ by one unit of the last digit, and re-gridding the
+   printed (φ, ε) onto iπ/200 reproduces all 50 (verification report C.B.7). The 64 ψ array and
+   the 65–67 and 64A/65A arrays have no printed check; the printed R824/R903 tables, with the
+   exceedances of item 1, are their only independent check. naca456 is still an independent implementation for the mean lines, 4-digit-modified,
    16-series and reflexed forms.
 3. **Mean-line tables.**
    * The a = 0.5 and a = 1.0 tables are printed in steps of 0.005 % c, so they miss the 1×10⁻⁵
@@ -404,21 +470,30 @@ expected to represent it exactly.
    The monotonicity warning reports it; the geometry is not altered (§2.4).
 5. **6A modified mean line** has a +5.908×10⁻⁴·c_li ordinate step at x = 0.874411 (listing
    behaviour). It is not blended; a warning states its size (§2.2).
-6. **16-series cambered TE is an AeroForge convention (VD-01).** None of TM-4741, TM X-3284 or
-   naca456 gives an end rule that keeps x monotone, so the last L ≤ 0.76 % c is blended to the
-   chord normal (§3.1). The points there differ from the exact normal combination by up to
-   3.3×10⁻³ c (t/c 0.39, c_li 1.5); 2.4×10⁻⁴ c for 16-212. No published 16-series ordinates were
-   available to compare in that region.
-7. **4-digit-modified with explicit d₁ or a₀.** Only positivity of the half-thickness is checked
+6. **16-series cambered TE is an AeroForge convention (VD-01, VD-11).** None of TM-4741,
+   TM X-3284 or naca456 gives an end rule that keeps x monotone, so the last L ≤ 0.0122 c is
+   blended to the chord normal with a C2 weight (§3.1). The largest displacement from the exact
+   normal combination is √2·y_t(1) at x = 1 (1.70×10⁻³ c at t/c 0.12, 5.52×10⁻³ c at 0.39); over
+   x < 1 it is at most 6.28×10⁻⁴ c for 16-212 and 4.86×10⁻³ c for t/c 0.39, c_li 1.5 (VD-12). The
+   last-panel TE angle varies with station count (16-212: +60 % at 100 intervals, −4 % at 1000)
+   because L is the smallest monotone length; a floor L ≥ y_t(1) would keep 16-212 within 4 % at
+   the cost of a longer blend (report §13). No published 16-series ordinates were available to
+   compare in that region.
+7. **16-series design lift (VD-15).** The schema bounds |c_li| ≤ 1.5, the measured and documented
+   range (L ≤ 0.0122 c). The generator accepts larger values while a monotone blend with L ≤ 0.5
+   exists (up to |c_li| ≈ 16 at t/c 0.39, 52 at 0.12, 315 at 0.02), but the blend then covers more
+   of the chord (0.091 c at t/c 0.39, c_li 5).
+8. **4-digit-modified with explicit d₁ or a₀.** Only positivity of the half-thickness is checked
    (§3.1). The JSON schema cannot express that check, so a schema-valid project can still be
    rejected by the generator (37 of the 138 schema-valid random draws in the contract tests). The
    schema does restrict x_max to the table values when d₁ is absent.
-8. **Extreme reflexed and 6A sections** can have non-monotone surfaces aft of the nose (TM-4741
+9. **Extreme reflexed and 6A sections** can have non-monotone surfaces aft of the nose (TM-4741
    p. 9: such profiles are "geometrically discontinuous and aerodynamically useless"). They are
    returned as defined, with the monotonicity warning. No self-intersection was found in the
    verifier's extreme cases.
-9. **No 4-digit or 5-digit standard mean lines here.** They live on feat/geometry
+10. **No 4-digit or 5-digit standard mean lines here.** They live on feat/geometry
    (`aeroforge.geometry.airfoil`). 4-digit-modified sections are therefore symmetric unless
    combined by the caller.
-10. **PARSEC** is per-surface only (§5).
-11. **LE radius** of 6/6A forms is the mapped value, not the hand-faired published one.
+11. **PARSEC** is per-surface only, and its schema bounds (§5) are generous outer limits: a
+    schema-valid PARSEC definition generates finite coordinates, not necessarily an airfoil.
+12. **LE radius** of 6/6A forms is the mapped value, not the hand-faired published one.
