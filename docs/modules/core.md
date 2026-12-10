@@ -62,7 +62,7 @@ Measured worst rotation round-trip error near and at lock: 2.0e-13 rad.
 `q̇ = ½ q ⊗ [0, ω_b]`. In components: `q̇0 = −½(q1p + q2q + q3r)`, `q̇1 = ½(q0p + q2r − q3q)`,
 `q̇2 = ½(q0q + q3p − q1r)`, `q̇3 = ½(q0r + q1q − q2p)` (tested against the Hamilton product).
 For constant ω_b the exact solution is `q(t) = q(0) ⊗ exp(ω_b t)`, with
-`exp(v) = [cos(|v|/2), v̂ sin(|v|/2)]`. Tests use this as the reference. `normalize_quat` is the
+`exp(v) = [cos(|v|/2), v̂ sin(|v|/2)]`. Tests use this as the reference. `normalize_quat` (norm via `hypot`, so large finite inputs are accepted) is the
 projection applied after each integrator step.
 
 Euler-angle rates: `φ̇ = p + tanθ (q sφ + r cφ)`, `θ̇ = q cφ − r sφ`, `ψ̇ = (q sφ + r cφ)/cθ`.
@@ -112,7 +112,8 @@ direction in body axes. `C_bw` is the transpose of the convention's passive `C_w
 (checked by test). `C_bs = Ry(−α)`, and `C_bw = C_bs Rz(β)`.
 `aero_angles([u,v,w])` returns `V = |v|`, `α = atan2(w,u)` and `β = atan2(v, √(u²+w²))`. The
 latter equals asin(v/V) for V > 0 but stays in domain under rounding. The function returns
-`OutOfDomain` for V < 1e-6 m/s.
+`OutOfDomain` for V < 1e-6 m/s. V is computed with `hypot` (no overflow for finite components);
+if V itself exceeds f64::MAX the result is `OutOfDomain`.
 
 ## 3. ODE integration (`integrate.rs`)
 
@@ -123,6 +124,7 @@ Euler (order 1), Heun / explicit trapezoid (order 2) and classical RK4 (order 4)
 `step_fixed` advances in place using a caller-owned `FixedWorkspace` (no allocation).
 `integrate_fixed` takes `n = ⌈|T|/h_max⌉` uniform steps of size `T/n` so that it lands exactly
 on `t_end`, and calls an observer at t0 and after each step. Backward integration is supported.
+More than 2^53 steps (`MAX_FIXED_STEPS`) is rejected with `InvalidInput` before any stepping.
 
 ### 3.2 Dormand–Prince 5(4)
 The tableau (`DP_C`, `DP_A`, `DP_B`, `DP_E`) is as tabulated in SciPy `rk.py` (RK45)
@@ -154,7 +156,10 @@ equal c, and row 7 equals b (FSAL).
 * Work vectors are held in the `Dopri5` struct and reused, so the step loop does not allocate.
   An observer receives a `DenseStep` after each accepted step and can stop the run
   (`ControlFlow::Break`), for example on a ground-contact event.
-* Errors: `StepSizeUnderflow` (h < max(h_min, 10ε|t|)), `MaxStepsExceeded`, `InvalidInput`.
+* Errors: `StepSizeUnderflow` (h < max(h_min, 10ε|t|, ε²·(t_end − t0)), or h is NaN),
+  `MaxStepsExceeded`, `InvalidInput`. The ε²·span floor (≈ 5e-32 of the span) only matters at
+  t = 0, where 10ε|t| = 0: without it a NaN right-hand side shrank h to exactly 0 and retried
+  until `max_steps` (defect D5).
 
 **Limitations.** Forward integration only (t_end > t0). There is no stiffness detection; the
 method is explicit and inefficient for stiff systems. There is no event root-finding beyond
@@ -173,6 +178,13 @@ The nodes are the roots of `P_n`. Each `P_n` comes from Bonnet's recurrence,
 results and were not re-derived here; correctness is established by the defining property,
 exactness for all monomials of degree ≤ 2n−1 for n = 1…20, and by the closed-form 2- and 3-point
 rules. 1 ≤ n ≤ 1000.
+*Precision.* `P_n`, `P_{n−1}`, `P_n'`, `1 − x²` and the weight are evaluated in double-double
+arithmetic (TwoSum, and TwoProduct via fused multiply-add; ≈ 106-bit significand). The plain
+f64 recurrence accumulates rounding ≈ n·ε: the independent verification measured 3.2e-14
+relative weight error at n = 500 (defect D7). With double-double the weights agree with a
+40-digit reference to within 0.028 of the verification tolerance
+`1e-14 + 2e-15·2|x|/(1−x²)` for every n ≤ 1000. The nodes are the nearest double obtained by
+f64 Newton steps on the accurate `P_n`.
 
 ### 4.2 Adaptive Gauss–Kronrod 7/15
 The constants are copied from QUADPACK `qk15.f` [QUADPACK-QK15] (16 significant digits) and
@@ -229,13 +241,15 @@ re-read here. Monotonicity is verified by a property test (500 random monotone d
 flat segments). The result is C¹, not C².
 
 ### 6.3 `GridInterp`
-N-D multilinear interpolation (N ≤ 8) on rectilinear axes. Each axis needs at least 2 points,
+N-D multilinear interpolation (N ≤ 8) on rectilinear axes. Each axis (as for `Interp1`) needs a span
+`x_last − x_0` that is finite in f64 (e.g. `[−1e308, 1e308]` is rejected). Each axis needs at least 2 points,
 strictly increasing and finite. The values are row-major (C order, last axis fastest), and the
 constructor checks their count against the product of the axis lengths. Evaluation is a
 per-axis binary search followed by a 2^N corner sum with stack arrays, so it **allocates
 nothing**. This holds by construction; no allocator-counting test exists, because the workspace
 forbids `unsafe`, which a counting `GlobalAlloc` would require.
-Extrapolation is one mode per grid: `Error`, `Clamp` (per-axis clamp) or `Linear`
+With `Linear` extrapolation an infinite query, or a result that overflows, returns `OutOfDomain`
+(both `Interp1` and `GridInterp`). Extrapolation is one mode per grid: `Error`, `Clamp` (per-axis clamp) or `Linear`
 (multilinear extension of the end cell).
 Verification: exact reproduction of an arbitrary trilinear function, inside the grid and under
 linear extrapolation, on 2 000 random points of a non-uniform 4×3×5 grid.
