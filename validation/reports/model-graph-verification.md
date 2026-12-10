@@ -826,7 +826,7 @@ output:
 * cargo fmt, clippy and test ok;
 * ruff "All checks passed!";
 * pytest "621 passed, 1 xfailed in 43.87s";
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
@@ -939,7 +939,7 @@ from its output:
 * cargo fmt, clippy and test ok;
 * ruff "All checks passed!";
 * pytest "647 passed, 1 xfailed in 51.34s";
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
@@ -1404,7 +1404,7 @@ commit. The final gate result is recorded in the commit that follows this report
 * ruff "All checks passed!";
 * pytest "723 passed, 14 xfailed in 50.79s": 647 + 76 new passed; the 13 new strict xfails
   plus the kept round-3 xfail;
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
@@ -1414,7 +1414,7 @@ its output:
 * cargo fmt, clippy and test ok;
 * ruff "All checks passed!";
 * pytest "723 passed, 14 xfailed in 41.87s";
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
@@ -1915,7 +1915,7 @@ later commits change only this report), macOS arm64, exit code 0. Copied from it
 * ruff "All checks passed!";
 * pytest "809 passed, 9 xfailed in 88.09s": 755 + 54 new passed; the 8 new strict xfails plus
   the kept round-3 xfail;
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed);
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
@@ -2020,7 +2020,7 @@ from its output:
 * ruff "All checks passed!";
 * pytest `829 passed, 3 xfailed in 104.50s`: the kept round-3 xfail, plus the two
   marked conflicts above;
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * notices up to date (69 crates, 17 Python packages);
 * pip-audit "No known vulnerabilities found";
@@ -2400,7 +2400,7 @@ commit changes only this report), macOS arm64, exit code 0. Copied from its outp
 * ruff "All checks passed!";
 * pytest "873 passed, 14 xfailed in 130.62s": 829 + 44 new passed; the 11 new strict xfails
   plus the 3 kept before;
-* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
