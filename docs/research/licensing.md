@@ -156,3 +156,8 @@ permission that lists the specific libraries or licences. Before adoption:
    wheel's own licence files.
 2. Have the exact permission wording reviewed. A licence text is legal language; this analysis is not
    legal advice.
+
+**Outcome (2026-12-10):** the owner delegated the choice. GPL-3.0-or-later **without** an additional
+permission was adopted (DECISIONS.md D-016) on measured evidence. AeroForge's adapter paths load only
+casadi's own LGPL libraries; the EPL components load only for CasADi NLP solves, which AeroForge does
+not use. So option B is sufficient, and that is enforced by a regression test.
