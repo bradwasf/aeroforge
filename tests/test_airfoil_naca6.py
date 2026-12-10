@@ -193,21 +193,14 @@ def test_recorded_oracle_output_is_reproduced_by_local_build() -> None:
     assert fresh["x"] == ORACLE["x"]
     assert len(fresh["cases"]) == len(ORACLE["cases"])
     for new, old in zip(fresh["cases"], ORACLE["cases"], strict=True):
-        assert {
-            k: v
-            for k, v in new.items()
-            if k not in ("upper", "lower", "combined", "mean_line", "achieved_toc")
-        } == {
-            k: v
-            for k, v in old.items()
-            if k not in ("upper", "lower", "combined", "mean_line", "achieved_toc")
-        }
-        assert new["achieved_toc"] == pytest.approx(old["achieved_toc"], abs=1e-12)
-        for key in ("upper", "lower", "combined", "mean_line"):
-            if key in old:
+        assert new.keys() == old.keys()
+        for key, value in old.items():
+            if isinstance(value, str):
+                assert new[key] == value
+            else:
                 a = np.array(new[key], dtype=float)
-                b = np.array(old[key], dtype=float)
-                np.testing.assert_allclose(a, b, rtol=0, atol=1e-10, equal_nan=True)
+                b = np.array(value, dtype=float)
+                np.testing.assert_allclose(a, b, rtol=0, atol=1e-10, equal_nan=True, err_msg=key)
 
 
 # ------------------------------------------------------------------------------------------

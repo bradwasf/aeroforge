@@ -189,6 +189,16 @@ SIX_CAMBERED = (
 
 
 MEAN_LINE_GAIN = 100.0
+# (leading-edge index, position of max thickness, t/c)
+FOUR_MODIFIED = (
+    (6.0, 0.4, 0.12),
+    (4.0, 0.5, 0.12),
+    (3.0, 0.3, 0.09),
+    (9.0, 0.4, 0.06),
+    (0.0, 0.5, 0.10),
+    (6.0, 0.2, 0.15),
+    (6.0, 0.6, 0.21),
+)
 
 
 def stations() -> np.ndarray:
@@ -244,6 +254,53 @@ def generate() -> dict:
                 "a": a,
                 "achieved_toc": tc(fam, toc),
                 "combined": res.combined.round(6).tolist(),
+                "mean_line": np.where(np.isnan(mean), None, mean.round(10)).tolist(),
+            }
+        )
+    # NACA 4-digit-modified thickness (16-series: I = 4, m = 0.5). naca456 uses its own a0 rule
+    # (LeadingEdgeRadius4M) and a polynomial fit for d1 (CalculateD1); both are recovered from
+    # its output by least squares on the two polynomial pieces and stored with the case.
+    x4 = np.linspace(0.0, 1.0, 401)
+    for index, xm, toc in FOUR_MODIFIED:
+        res = run("4M", toc, x4, le_index=index, xmaxt=xm)
+        y20 = res.upper[:, 1] * 0.2 / toc
+        fr, af = x4 < xm, x4 > xm
+        a = np.linalg.lstsq(
+            np.column_stack([np.sqrt(x4[fr]), x4[fr], x4[fr] ** 2, x4[fr] ** 3]),
+            y20[fr],
+            rcond=None,
+        )[0]
+        u = 1.0 - x4[af]
+        d = np.linalg.lstsq(np.column_stack([np.ones_like(u), u, u**2, u**3]), y20[af], rcond=None)[
+            0
+        ]
+        cases.append(
+            _case(
+                "four-modified",
+                "4M",
+                toc,
+                res,
+                le_index=index,
+                x_max=xm,
+                x=x4.tolist(),
+                oracle_a=a.tolist(),
+                oracle_d=d.tolist(),
+            )
+        )
+    for toc in (0.06, 0.12, 0.21):
+        res = run("4", toc, x4)
+        cases.append(_case("four-digit", "4", toc, res, x=x4.tolist()))
+    for line in ("221", "231", "241", "251", "331"):
+        cl, xp = 0.15 * int(line[0]), {"2": 0.10, "3": 0.15, "4": 0.20, "5": 0.25}[line[1]]
+        res = run("4", 0.12, x4, camber="3R", cl=MEAN_LINE_GAIN * cl, xmaxc=xp)
+        mean = res.table[:, 3:5] / MEAN_LINE_GAIN
+        cases.append(
+            {
+                "kind": "reflexed-mean-line",
+                "line": line,
+                "cl": cl,
+                "p": xp,
+                "x": x4.tolist(),
                 "mean_line": np.where(np.isnan(mean), None, mean.round(10)).tolist(),
             }
         )
