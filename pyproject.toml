@@ -7,7 +7,7 @@ name = "aeroforge"
 version = "0.1.0"
 description = "Open aerospace engineering computational platform: atmosphere, aerodynamics, 6-DOF flight dynamics, control and estimation."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
   "numpy>=2.1",
   "scipy>=1.14",
@@ -55,7 +55,7 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]

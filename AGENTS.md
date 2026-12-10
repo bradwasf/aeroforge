@@ -23,7 +23,7 @@ Read first: `docs/conventions.md` (binding), `ARCHITECTURE.md` (contracts), `PRO
 - Rust: edition 2024, `cargo fmt`, `cargo clippy --all-targets -- -D warnings` clean, no `unsafe`.
   Public items have doc comments stating units, frames and validity domain.
   Errors via `thiserror`; no panics on user-reachable input paths.
-- Python: 3.11+, ruff clean, type hints on public functions, NumPy-style docstrings with units.
+- Python: 3.12+, ruff clean, type hints on public functions, NumPy-style docstrings with units.
 - Tests live next to the code (Rust `#[cfg(test)]` + `crates/*/tests/`), Python in `tests/`.
   Oracle cross-checks are marked `@pytest.mark.oracle`; long runs `@pytest.mark.slow`.
 - Build parallelism is capped (`.cargo/config.toml` jobs = 4). Do not raise it.
