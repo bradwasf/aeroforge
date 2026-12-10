@@ -34,6 +34,8 @@ Read first: `docs/conventions.md` (binding), `ARCHITECTURE.md` (contracts), `PRO
 
 ## Commands
 ```
+scripts/check.sh                           # full local quality gate — must pass before merge (no hosted CI)
+scripts/check.sh --fast                    # quick subset while iterating
 uv sync                                    # create .venv, build Rust extension (editable)
 uv sync --group oracle                     # + independent oracle packages for validation tests
 cargo test --workspace                     # Rust tests

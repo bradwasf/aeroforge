@@ -35,6 +35,7 @@ from aeroforge.graph.node import (
 from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
 from aeroforge.model.canonical import normalize, sha256_hex
+from aeroforge.model.migrations import load_aircraft
 from aeroforge.project.diff import diff_documents
 
 __all__ = [
@@ -54,7 +55,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/1"
+KEY_SCHEMA = "aeroforge.graph.key/2"
 """Version of the cache-key document layout; changing the layout invalidates all keys."""
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -84,6 +85,11 @@ class AnalysisGraph:
                 raise GraphError(f"duplicate node name {s.name!r}")
             if not isinstance(s.node, type) or not issubclass(s.node, AnalysisNode):
                 raise GraphError(f"{s.name}: node must be an AnalysisNode subclass")
+            if getattr(s.node, "_duplicate_of", None):
+                raise GraphError(
+                    f"{s.name}: type_id {s.node.type_id!r} of {s.node._impl['class']} is already "
+                    f"declared by {s.node._duplicate_of}; type_ids must be unique"
+                )
             self.specs[s.name] = s
         self.settings: dict[str, dict[str, Any]] = {}
         self.patterns: dict[str, tuple[str, ...]] = {}
@@ -373,6 +379,7 @@ class _Running:
     started_at: str = ""
     deadline: float | None = None
     started_emitted: bool = False
+    input_hash: str = ""
 
 
 def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
@@ -429,14 +436,20 @@ def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[s
     msg: Any = None
     try:
         while True:
-            if recv.poll(0.02):
-                msg = recv.recv()
+            if recv.poll(0.02):  # also true at EOF (child died without sending)
+                try:
+                    msg = recv.recv()
+                except EOFError:
+                    msg = None
                 break
             if r.cancel.is_set():
                 raise NodeCancelledError(r.name)
             if not proc.is_alive():
                 if recv.poll(0):
-                    msg = recv.recv()
+                    try:
+                        msg = recv.recv()
+                    except EOFError:
+                        msg = None
                     break
                 raise RuntimeError(f"node process exited with code {proc.exitcode}")
     finally:
@@ -447,6 +460,8 @@ def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[s
                 proc.kill()
         proc.join()
         recv.close()
+    if msg is None:
+        raise RuntimeError(f"node process exited with code {proc.exitcode}")
     if msg[0] == "ok":
         return msg[1], msg[2], msg[3]
     raise NodeExecutionError(msg[1], msg[2], msg[3])
@@ -486,6 +501,9 @@ class Engine:
         Name under which the last computed key per node is remembered (for explanations).
     on_event
         Callback receiving :class:`GraphEvent`; exceptions in it are logged and ignored.
+    model_loader
+        Validates mapping inputs (default :func:`aeroforge.model.load_aircraft`); ``None``
+        accepts mappings as already-canonical documents.
     """
 
     def __init__(
@@ -500,6 +518,7 @@ class Engine:
         graph_id: str = "default",
         on_event: Callable[[GraphEvent], None] | None = None,
         poll_interval: float = 0.005,
+        model_loader: Callable[[dict[str, Any]], BaseModel] | None = load_aircraft,
     ) -> None:
         if max_workers < 1:
             raise ValueError("max_workers must be >= 1")
@@ -512,6 +531,7 @@ class Engine:
         self.graph_id = graph_id
         self.on_event = on_event
         self.poll_interval = poll_interval
+        self.model_loader = model_loader
 
     @classmethod
     def for_project(cls, project: Any, graph: AnalysisGraph, **kw: Any) -> Engine:
@@ -524,9 +544,21 @@ class Engine:
     def _heads_ref(self) -> str:
         return f"graph.{self.graph_id}.heads"
 
-    @staticmethod
-    def _model_dict(model: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
-        return model.model_dump(mode="json") if isinstance(model, BaseModel) else dict(model)
+    def _model_dict(self, model: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
+        """Canonical SI document of ``model``.
+
+        Pydantic models are dumped; mappings are validated (and migrated) through
+        ``model_loader`` so that nodes only ever see canonical SI values. With
+        ``model_loader=None`` the caller asserts that mappings are already canonical
+        (generic documents, tests).
+        """
+        if isinstance(model, BaseModel):
+            return model.model_dump(mode="json")
+        if not isinstance(model, Mapping):
+            raise TypeError(f"expected a model or a mapping, got {type(model).__name__}")
+        if self.model_loader is None:
+            return normalize(dict(model))
+        return self.model_loader(dict(model)).model_dump(mode="json")
 
     def compute_inputs(
         self, model: BaseModel | Mapping[str, Any]
@@ -557,6 +589,7 @@ class Engine:
                 "schema": KEY_SCHEMA,
                 "node_type": spec.node.type_id,
                 "version": spec.node.version,
+                "impl": spec.node._impl,
                 "solver": None
                 if solver is None
                 else {"id": solver.identity.id, "version": solver.identity.version},
@@ -685,8 +718,15 @@ class Engine:
         self._schedule(pending, inputs, outputs, report, new_heads, cancel)
 
         if new_heads:
-            heads.update(new_heads)
-            self.store.set_ref(self._heads_ref, {"heads": heads})
+            update = getattr(self.store, "update_ref", None)
+            if update is not None:  # merge under the store's lock (other engines may write)
+                update(
+                    self._heads_ref,
+                    lambda doc: {"heads": {**(doc or {}).get("heads", {}), **new_heads}},
+                )
+            else:
+                heads.update(new_heads)
+                self.store.set_ref(self._heads_ref, {"heads": heads})
         return report
 
     def _schedule(
@@ -767,7 +807,12 @@ class Engine:
             solver=ni.solver,
             workdir=_WorkdirFactory(self.workdir, name),
         )
-        r = _Running(name=name, payload=payload, timeout=spec.effective_timeout())
+        r = _Running(
+            name=name,
+            payload=payload,
+            timeout=spec.effective_timeout(),
+            input_hash=sha256_hex(ni.doc["reads"]),
+        )
         r.future = pool.submit(_worker, r, spec.node.executor)
         return r
 
@@ -782,7 +827,7 @@ class Engine:
             "provenance": node.provenance,
             "fidelity": node.fidelity,
             "solver": None if ni.solver is None else ni.solver.identity,
-            "input_hash": sha256_hex(ni.doc["reads"]),
+            "input_hash": r.input_hash or sha256_hex(ni.doc["reads"]),
             "inputs": ni.doc,
             "seed": ni.seed,
             "started_at": r.started_at or datetime.now(UTC).isoformat(timespec="microseconds"),

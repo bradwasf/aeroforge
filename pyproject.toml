@@ -7,6 +7,8 @@ name = "aeroforge"
 version = "0.1.0"
 description = "Open aerospace engineering computational platform: atmosphere, aerodynamics, 6-DOF flight dynamics, control and estimation."
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
 dependencies = [
   "numpy>=2.1",
@@ -30,6 +32,7 @@ dev = [
   "mypy>=1.13",
   "httpx>=0.28",
   "pip-audit>=2.7",
+  "cyclonedx-bom>=7",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
@@ -50,6 +53,9 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test_*.py", "verify_*.py"]
+# scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
+pythonpath = ["scripts"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",

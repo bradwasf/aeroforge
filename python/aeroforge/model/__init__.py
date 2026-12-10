@@ -16,7 +16,13 @@ from aeroforge.model.derived import (
     span,
 )
 from aeroforge.model.introspect import unit_at
-from aeroforge.model.migrations import MIGRATIONS, load_aircraft, migrate
+from aeroforge.model.migrations import (
+    MIGRATIONS,
+    load_aircraft,
+    load_aircraft_file,
+    load_aircraft_json,
+    migrate,
+)
 from aeroforge.model.quantity import Q, Quantity, parse_unit_expression
 from aeroforge.model.units import UnitError, parse_quantity, to_si
 
@@ -30,6 +36,8 @@ __all__ = [
     "body_volume",
     "canonical_json",
     "load_aircraft",
+    "load_aircraft_file",
+    "load_aircraft_json",
     "mac_leading_edge",
     "mean_aerodynamic_chord",
     "migrate",

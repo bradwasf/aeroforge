@@ -1,6 +1,8 @@
 # Dependencies
 
 All versions are pinned by lockfiles (`Cargo.lock`, `uv.lock`, `web/package-lock.json`).
+Licences are checked automatically against `licenses/policy.toml`; see
+`docs/licensing-compliance.md` and the generated `THIRD_PARTY_NOTICES.md`.
 
 ## Rust (runtime)
 | Crate | Purpose | Licence |
@@ -23,6 +25,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | pyarrow | `io` extra | Parquet export |
 | cadquery-ocp (OCP; bundles OpenCASCADE, pulls vtk) | `cad` extra | optional B-rep loft + STEP export (`aeroforge.geometry.cad`). Wheel metadata: cadquery-ocp Apache-2.0, vtk BSD. The bundled OpenCASCADE libraries carry no licence file in the wheel (only the Apache-2.0 bindings LICENSE) → licence audit `needs-review` before the extra is distributed. ≈ 0.9 GB installed (OCP 237 MB + vtk 591 MB) |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
+| cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
 | control (python-control) | oracle | independent cross-check of control results |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |
 | jupyterlab, matplotlib, nbconvert | notebooks | executable examples |

@@ -11,7 +11,7 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
 | Entry point | Purpose |
 |---|---|
 | `Aircraft` and section classes (`Wing`, `WingSection`, `ControlSurface`, `Fuselage`, `PistonEngine`, …) | validated model |
-| `load_aircraft(dict \| json_text \| path)` | migrate + validate |
+| `load_aircraft(mapping)`, `load_aircraft_json(text)`, `load_aircraft_file(Path)` | migrate + validate (text is never treated as a path) |
 | `migrate(doc)`, `MIGRATIONS` | schema-version upgrade hook |
 | `canonical_json(obj)`, `sha256_hex(obj)` | canonical text and hash |
 | `unit_at(pointer, data=None)` | SI unit declared at a JSON-pointer path |
@@ -50,6 +50,9 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
 - **Named collections are objects keyed by id** (`^[A-Za-z][A-Za-z0-9_-]{0,63}$`), so pointers
   like `/geometry/wings/main_wing/sections/0/chord` stay stable when other items are added and
   need no escaping. All lifting surfaces (including tails) live in `geometry.wings` with a `role`.
+- `Wing.symmetric` mirrors the starboard definition; a symmetric surface whose sections all
+  lie at y = 0 is rejected (it would mirror onto itself and double span/area — set
+  `symmetric: false` for a fin).
 - Twist: chord-line incidence about the section's local spanwise axis through the LE, positive
   LE up. Lofting between sections is linear in chord and LE position.
 
@@ -88,7 +91,9 @@ as `"160 cm"` and as `1.6` hash identically (both validate to the same float).
 (NIST SP 811 exact definitions); `tests/test_units.py` parses the Rust source, evaluates each
 `pub const` and asserts bit-equality, and fails if Rust gains a constant without a Python twin.
 Plane angle is a separate base dimension (so angles and ratios cannot be confused).
-Compound expressions (`"lbf*s^2/ft"`, `"rad/(rad/s)"`) are parsed from table atoms.
+Compound expressions (`"lbf*s^2/ft"`, `"rad/(rad/s)"`) are parsed from table atoms; a `/`
+must be the last operator at its parenthesis level (`kg/m*s`, `m/s/s` are rejected as
+ambiguous). JSON-pointer array indices are ASCII digits only (RFC 6901).
 
 ## Derived planform quantities (`derived.py`)
 `body_volume`: section area `k·w·h` (k = π/4 ellipse, 1 rectangle, Γ(1+1/n)²/Γ(1+2/n)
@@ -97,7 +102,9 @@ against elliptic frustum, cone, cylinder and box closed forms.
 
 With `s` the arc length of the LE trace projected on the y–z plane and `k = 2` for symmetric
 surfaces: `b = k·s_tip`, `S = k∫c ds`, `c̄ = ∫c² ds / ∫c ds`, MAC LE `= ∫c·r_LE ds / ∫c ds`
-(starboard half), `AR = b²/S`; per-panel integrals are exact for linear lofts (formulas in the
+(starboard half), `AR = b²/S`. `s` starts at the first section, so the centreline-to-root
+distance of a surface rooted at y > 0 is excluded from `b` and `S` (no carry-through; same as
+AeroSandbox's default); add a section at y = 0 to include it; per-panel integrals are exact for linear lofts (formulas in the
 module docstring). Tests: trapezoid closed forms (any sweep, dihedral offset) to 1e-12
 relative; panel-split and dihedral-rotation invariance (hypothesis); elliptic planform
 convergence with an a-priori truncation-error bound `|ΔS/S| ≤ 1/n²` (leading term `π²/(24n²)`)

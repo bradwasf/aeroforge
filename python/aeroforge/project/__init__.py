@@ -3,12 +3,20 @@
 See ARCHITECTURE.md §2 and ``docs/modules/graph.md`` (result store).
 """
 
+from aeroforge.project.authority import (
+    AGENT_CONTEXT_ENV,
+    HumanApprovalCapability,
+    enter_agent_context,
+    in_agent_context,
+    mint_human_approval_capability,
+)
 from aeroforge.project.diff import Change, diff_documents, diff_models
 from aeroforge.project.results import CorruptResultError, ResultStore
 from aeroforge.project.store import (
     Actor,
     Approval,
     HeadConflictError,
+    LogIntegrityError,
     PermissionDeniedError,
     Project,
     Revision,
@@ -16,11 +24,14 @@ from aeroforge.project.store import (
 )
 
 __all__ = [
+    "AGENT_CONTEXT_ENV",
     "Actor",
     "Approval",
     "Change",
     "CorruptResultError",
     "HeadConflictError",
+    "HumanApprovalCapability",
+    "LogIntegrityError",
     "PermissionDeniedError",
     "Project",
     "ResultStore",
@@ -28,4 +39,7 @@ __all__ = [
     "RevisionNotFoundError",
     "diff_documents",
     "diff_models",
+    "enter_agent_context",
+    "in_agent_context",
+    "mint_human_approval_capability",
 ]
