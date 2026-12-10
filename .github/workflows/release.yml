@@ -213,7 +213,9 @@ jobs:
           [[ -n "${WINDOWS_SIGN_CONFIG:-}" ]] && cfg+=(--config "$WINDOWS_SIGN_CONFIG")
           npx --no-install tauri build --target ${{ matrix.target }} --bundles nsis "${cfg[@]}"
           exe=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe)
-          cp "$exe" "../dist/$(basename "${exe%-setup.exe}")-offline-setup.exe"
+          # same naming as package_updates.py: AeroForge_<version>_<arch>-offline-setup.exe
+          target='${{ matrix.target }}'
+          cp "$exe" "../dist/AeroForge_${{ steps.v.outputs.version }}_${target%%-*}-offline-setup.exe"
       - name: Notices and SBOM next to the installers
         run: |
           cp desktop/notices-out/sbom.cdx.json dist/sbom-${{ matrix.target }}.cdx.json

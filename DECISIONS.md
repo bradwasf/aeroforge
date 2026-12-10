@@ -170,3 +170,49 @@ Consequences for existing code:
 - Shell scripts need Windows-compatible equivalents for anything a user must run.
 - Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
   loaded by parallel builds are labelled as such and never used for requirements.
+
+### D-022 — 2026-12-10 — PROPOSED — Desktop app: Tauri v2 shell, bundled Python service, signed updates
+Proposed by T21 (feat/desktop); the orchestrator/owner decides. Design and evidence:
+`docs/design/desktop-updater.md`.
+- Shell: Tauri 2.13 with the system webview, in its own Cargo workspace (`desktop/src-tauri`), so
+  the main workspace never builds it. The IDE is the existing web UI, served by the Python service
+  itself (`--ui-dir`) on 127.0.0.1:47610 and signed in with a one-time launch code that the shell
+  hands to the page in-page; the IDE window has no Tauri capabilities.
+- Service: python-build-standalone CPython 3.13 with the locked wheels of every extra, started as a
+  child process with `-I -B` and a sanitised environment (no `PYTHON*`, no `OTEL*`). Chosen over
+  PyInstaller because plugins (entry points), optional installs (D-018) and the native extension
+  work unchanged. AeroSandbox's UIUC coordinate files are removed (test-proven unused; recorded).
+- Updates: tauri-plugin-updater with minisign signatures bound to the version
+  (`requireSignedVersion`), HTTPS only (including the download URL and redirects, checked by
+  AeroForge), GitHub Releases as the only host, stable and beta channels, strict "newer only".
+  Release builds refuse a missing, test or placeholder key (`build.rs` and at run time).
+- Work is never interrupted: installs wait for `GET /api/activity` (no running job, no unsaved
+  client state) and always for the user's confirmation. Updates are opt-in (`ask`), at most daily,
+  silent on failure; the app works offline.
+- Data: desktop settings and the AeroForge home are versioned, migrated with verified backups,
+  restored automatically on failure, protected by downgrade guards; rollback = previous installer +
+  restore of the pre-migration backup.
+- Installers: conventional, per-user, no global changes; essential solvers bundled (XFOIL/AVL with
+  their source); per-installer notices and SBOM; uninstall keeps user data; component pre-seeding
+  only through T23's own bundle format.
+- No telemetry, enforced by `scripts/check_no_telemetry.py` and measured in the lifecycle test.
+Consequences: large installers (~166 MB DMG, ~500 MB installed; `docs/release/sizes.md`); the
+desktop crate graph is audited separately (cargo-deny on the release targets); Linux has no
+lifecycle driver yet; the Windows path is written but unexecuted until the workflow or a VM runs it.
+
+### D-023 — 2026-12-10 — PROPOSED — Release approval and signing keys
+Proposed by T21; the owner decides. Details: `docs/release/`.
+- Approval gate = **draft releases**: the tag-triggered workflow only creates a draft; the
+  maintainer verifies (`verify_release.py`) and publishes by hand; the beta pointer moves only by
+  the maintainer's `promote_beta.py`. Reason: required reviewers and environments are unavailable
+  for private repositories on GitHub Free (GitHub Docs, quoted in `docs/release/process.md`).
+  Add an environment with required reviewers when the plan allows (public repository/Enterprise).
+- The workflow runs only on version tags and `workflow_dispatch` (build and test only), with
+  `permissions: {}`, per-job least privilege, SHA-pinned actions and no caches. It is not CI;
+  D-017 stands for development.
+- The minisign private key is generated offline by the maintainer, backed up encrypted
+  (age/gpg) on two offline media, stored as repository secrets read only by the `sign` job, and
+  rotated through a transitional release. Agents never see, generate or store it; tests use
+  throwaway keys generated per run and deleted.
+- Platform code signing (Apple, Windows, Linux) is optional and secret-driven; unsigned builds are
+  the default until certificates exist (no purchases made).
