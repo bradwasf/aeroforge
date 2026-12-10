@@ -1,6 +1,6 @@
 # Progress and task ledger
 
-Owned by the orchestrator. Last updated: 2026-12-10.
+Owned by the orchestrator. Last updated: 2026-12-10 (late).
 
 ## State
 - Skeleton, conventions, revised architecture (D-009). Hosted CI removed (D-017); local gate `scripts/check.sh`.
@@ -11,23 +11,25 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 |---|---|---|---|---|---|---|
 | T01 | Skeleton, conventions, contracts, CI | orchestrator | — | done | main | builds; docs present |
 | T02 | Rust core math | worker | T01 | merged (#15); defect fixes merged (#24, incl. D10 weight correction); verified | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
-| T03 | Rust atmosphere/env | worker | T01 | PR #19: verified (physics correct; D1 Dryden round-off high, D2/D4/D5 low); fix round running | feat/atmos | US1976 tables; Dryden variance/PSD tests |
-| T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: re-check found C1/M5 gaps + log-chain crash defect; fix round 2 running | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
-| T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20: verified (D1 major twin-fin rudder, D2–D8); fix round running | feat/adapters-aero | analytic + oracle checks |
+| T03 | Rust atmosphere/env | worker | T01 | merged (#19, 129e109): Dryden rewrite, domain checks, ISA+ΔT 100–500 K (re-check R1, sourced); re-check verified | feat/atmos | US1976 tables; Dryden variance/PSD tests |
+| T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: fix round 3 done (de99880; announced-hash recovery accepted by owner, D-019); round-4 adversarial re-check running | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
+| T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20: re-check passed D1 (all tail layouts) + D2/D3/D7/D8; found R1 medium (centre-line fin doubled) + R2–R6 minor; fix round running; merges after #18 (carries its commits) | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | merged (#16), data independently re-transcribed | feat/research | verified citations only |
-| T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | PR #30; in verification (verify/dynamics); needs #19 first; core gaps → #26 | feat/dynamics | invariants; trim residual; linear≈nonlinear |
-| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | PR #29; in verification (verify/analyses) | feat/analyses | vertical-slice steps 1–7 |
-| T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | in progress | feat/service | every tool backed by real computation |
-| T10 | Web IDE | worker | T09 | PR #28; in verification (verify/web); e2e graph steps blocked until an analyses plugin merges; mesh route pending in T09 | feat/web | e2e test against live API |
+| T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | PR #30: re-check confirmed D1–D4; found R1 blade stall unflagged, R2 edgewise inflow ignored μ<0.1, R4 stability checked only at t=0 (medium), R3/R5/R6 low; R7 pytest skipped verify_*.py (fixed, also on main b9c6c67); fix round running (rate-clamp flag 0.25, sourced) | feat/dynamics | invariants; trim residual; linear≈nonlinear |
+| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | PR #29: re-check confirmed 10/11 fixes; R3 major (envelope uses polar outside fit range unflagged), R1 mission error estimates not bounds, R2/R4/R5/R6; fix round running | feat/analyses | vertical-slice steps 1–7 |
+| T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | PR #31: fixes done (4af2b20: Host allow-list, Origin check + token before body read, interval-arithmetic verdicts; gate 754 passed); independent re-check running | feat/service | every tool backed by real computation |
+| T10 | Web IDE | worker | T09 | PR #28: token bootstrap + WS origin allow-list + CSP running (feat/service merged in); combined re-check after | feat/web | e2e test against live API |
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
-| T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22, in verification | feat/control | ARE/margin cross-checks |
-| T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | PR #21: verified (equations correct; D1–D9 robustness); fix round running | feat/estimation | NEES/NIS consistency |
-| T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | in progress | feat/avl-xfoil | D-015 cross-validation report |
-| T17 | Experimental benchmark database + solver scoring | worker | — | in progress | feat/benchmarks | double transcription; per-solver error stats |
+| T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22: re-check found R1 high (phase crossover dropped at Im L = 0), R2–R7, R8 medium (engage ignores A3), nits; fix round running | feat/control | ARE/margin cross-checks |
+| T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | PR #21: re-check R1/R2 fixed by orchestrator (b2b8e59: scale-free PSD rule, exact UKF weights, α=1 from ANEES study); focused independent re-check of that commit running | feat/estimation | NEES/NIS consistency |
+| T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | PR #34: verified — D1 high (twin-fin rudder parity vs D-020), D2–D8 (XFOIL normalisation, AVL lattice convergence, Ladson model-form uncertainty, overstated cross-validation, licence evidence); fix round running incl. AVL check of geometry RC1 | feat/avl-xfoil | D-015 cross-validation report |
+| T17 | Experimental benchmark database + solver scoring | worker | — | PR #32: fixes done (31dcf65: wings at test Re, Mach bounds 0.06–0.25, schema v2 resolution vs uncertainty, Report 586 use classes); re-check running (incl. legitimacy of edited verifier tests) | feat/benchmarks | double transcription; per-solver error stats |
 | T18 | JSBSim cross-validation of 6-DOF | — | T07 | todo | feat/jsbsim | trajectory agreement report |
 | T19 | Execution layer: resource estimation, budgets, portable limits, checkpointing, remote worker | — | T04,T05 | todo (after #18,#20) | feat/execution | D-018 rules; tests on 3 OS where possible |
-| T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | in progress | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
-| T16 | Geometry: airfoils, lofting, mesh properties, STL/OBJ/glTF/STEP | worker | T04 | PR #27; in verification (verify/geometry, incl. `cad` extra licence review) | feat/geometry | analytic volume/area convergence; export round-trip |
+| T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | PR #33: harness + cost models done; all numbers host_loaded (load 10–32 from parallel agents) — quiet-host re-run pending before any requirement is published; workloads for unmerged modules stubbed | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
+| T16 | Geometry: airfoils, lofting, mesh properties, STL/OBJ/glTF/STEP | worker | T04 | PR #27: re-check confirmed D1/D2/D4; found RC1 (aero translation −y twist; → #20), RC2 major (error estimate 5.4× low on kinks), RC3–RC8 incl. RC4 regression, RC6 per-platform cad licence pin; fix round running | feat/geometry | analytic volume/area convergence; export round-trip |
+| T21 | Desktop app (Tauri), secure updater, release pipeline (owner request 2026-12-10) | worker | T09,T10 | design + implementation running; Actions runs and any publishing need owner authorisation; signing keys never handled by agents | feat/desktop | lifecycle tests (update, tamper, rollback, deferral); no telemetry |
+| T22 | Standalone 2D airfoil workspace (owner request 2026-12-10) | worker | T13,T16,T05,T32,T09,T10 | research + design running (databases licence check, solver ladder incl. CFD, optimisation, validation plan) | feat/airfoil-workspace | design doc with sources; then implementation waves |
 | T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | done (#17) | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
 
 ## Blockers / notes
