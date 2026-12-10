@@ -223,6 +223,7 @@ adapters.
 * D-036 to D-040: installation and component manager (T23, `feat/component-manager`; moved from D-030 to D-034).
 * D-035: noise-covariance acceptance rule (estimation fix round, `feat/estimation`).
 * D-041: exact crossover resolution for loop margins at order ≤ 20 (control fix round 3, `feat/control`).
+* D-042: redistribution verdicts for the T23 component catalogue (on main, below).
 * Numbers above D-035 are allocated on main by the orchestrator.
 
 Earlier text of this entry:
@@ -233,3 +234,44 @@ Earlier text of this entry:
   builds only**, meaning packaging, signing and draft releases. Development checks stay local
   under D-017.
 * No workflow is run, and no release is published, without the owner's explicit authorisation.
+
+### D-042 — 2026-12-10 — Redistribution verdicts for the component catalogue (T23 open items)
+Status: accepted by the orchestrator under the owner's delegation ("You make the choices. Based on
+data and hard evidence"). The owner may override any item. Each item is subject to the independent
+T23 verification (`verify/component-manager`). If the verifier finds contrary evidence, the item
+reverts to needs-review.
+
+1. **casadi (LGPL-3.0-only), redistributed as an unmodified upstream wheel inside the `neuralfoil`
+   component.** Verdict: accepted with conditions.
+   - Evidence: LGPL-3.0 §4 permits conveying a Combined Work. Python imports casadi as a separate
+     shared library that the user can replace, because the component store keeps it as its own
+     files. LGPL-3.0 is compatible with GPL-3.0-or-later.
+   - Conditions: ship the LGPL-3.0 and GPL-3.0 texts. Ship, or offer at a pinned URL, the
+     corresponding source: the upstream sdist and tag matching the wheel version, plus the build
+     recipe of any bundled native libraries. Do not modify it.
+2. **matplotlib (matplotlib licence, PSF-based, permissive).** Verdict: accepted. This is
+   consistent with D-021. Condition: ship the licence text and its bundled-font licences (DejaVu,
+   STIX, and the others listed in the wheel's `LICENSE/` directory).
+3. **Outbound licence of AeroForge's benchmark data compilations.** Verdict: GPL-3.0-or-later as
+   part of the project (D-016).
+   - Each value keeps its recorded provenance. Values transcribed from NACA/NASA reports are U.S.
+     Government works, and their public-domain status is stated per source in SOURCES.md.
+   - No third-party copyrighted tables are included. Digitised NTRS values are fixtures, as decided
+     in the T22 design.
+4. **`isa_table.csv` inside the AeroSandbox wheel.** Verdict: shipped unmodified, as facts. It holds
+   eight rows of the defining constants of the standard atmosphere.
+   - Evidence: the 84.852 km row's 186.87 K is the US76 *kinetic* temperature at 86 km geometric
+     altitude. 186.946 K is the *molecular-scale* temperature T_M,7 at H = 84.852 km. The file
+     mixes the two conventions in that one row.
+   - AeroForge never uses this file for computation; its atmosphere is `aeroforge-atmos`, verified
+     separately. The discrepancy is recorded in licenses/data-and-models.md. No upstream report is
+     filed without owner authorisation.
+5. **Xplot11 (in XFOIL/AVL), offered under GPL-2.0-or-later / LGPL-2.1-or-later.** Verdict: elect
+   LGPL-2.1-or-later for the library. Either election is compatible with the GPL-3.0-or-later
+   combination; LGPL is the less restrictive choice for a separately linked plotting library.
+6. **EISPACK routines inside AVL, which carry no licence statement.** Verdict: shipped as part of
+   AVL's GPL-2.0-or-later distribution, recorded as a residual risk.
+   - Evidence: the routines were distributed by their authors (Argonne/Netlib) without restriction
+     and have been redistributed within AVL by AVL's authors for decades.
+   - If a licence statement contradicting redistribution is ever found, AVL moves to guided
+     install.
