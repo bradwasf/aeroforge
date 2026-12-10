@@ -170,3 +170,45 @@ Consequences for existing code:
 - Shell scripts need Windows-compatible equivalents for anything a user must run.
 - Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
   loaded by parallel builds are labelled as such and never used for requirements.
+
+### D-035 — 2026-12-10 — Noise-covariance acceptance: strict by default, round-off declared via `atol`
+Number allocated by the orchestrator. Context: `validation/reports/estimation-verification.md`
+§13.2 (T2 vs T3) and §14.
+
+No acceptance rule that sees only the matrix `M` can reject every indefinite input in every
+unit system (T2) and also accept every computed `Φ P Φᵀ` that is PSD in exact arithmetic (T3).
+A product with cancellation can equal, bit for bit, an invalid input. Its round-off depends on
+how `M` was computed, not on `M`. Decision:
+
+- **Default rule (strict, unit-invariant).** `as_noise_covariance(M, n, name)` treats `M` as
+  exact up to a few ulps in its own units:
+  - Negative variances are rejected.
+  - A zero-variance component needs an exactly zero row and column.
+  - Asymmetry, |correlations| − 1 and −λ_min of the correlation form must each be
+    ≤ τ(n) = 2n(n+2)·u.
+  - An overflowing scaled intermediate is rejected.
+  - The verdict is invariant under `M → D M D`.
+  - A matrix accepted within the tolerance but numerically indefinite is replaced by a
+    Gram-form PSD projection. No returned matrix is indefinite beyond the rounding of one
+    product.
+- **Declared round-off.** `as_noise_covariance(M, n, name, atol=…)` and
+  `check_noise_covariance` (which also returns the projection size) accept `M` if one of a
+  documented list of PSD candidates (`M` itself and four eigenvalue-clip projections) passes the
+  strict rule and is within `atol` of `M` in every entry. This is a sufficient test, not a
+  necessary one.
+- **Computed matrices declare their error.** `congruence` / `congruence_bound` give a rigorous
+  bound for `fl(A B Aᵀ)`: γ_{2k+1}|A||B||A|ᵀ from the standard inner-product analysis, with
+  margins for the rounding of the bound and for underflow. `first_order_bounded` is rigorous.
+  `van_loan_bounded` is rigorous for its final product, but its expm part is a first-order
+  condition-number estimate, because no a-priori bound exists for SciPy's expm. Internal code
+  that passes a computed matrix to `as_noise_covariance` must use this path. Today no internal
+  path does: the filters validate only caller-supplied `Q`/`R`, and the ESKF's internal `Q_d`
+  is not re-validated.
+- An undeclared round-off on a cancellation-dominated matrix is rejected **on purpose**. The
+  verifier's T3 tests and the earlier `test_round_off_negative_eigenvalue_is_accepted` stay as
+  strict xfails ("by design: round-off must be declared via atol (DECISIONS D-035)"). Companion
+  tests accept the same matrices through `atol`.
+
+Consequences: callers who form `Q`/`R` by arithmetic with cancellation must pass `atol` or
+symmetrise and clean the matrix themselves. The previous 1e-9 tolerance (b2b8e59 and earlier)
+is gone.

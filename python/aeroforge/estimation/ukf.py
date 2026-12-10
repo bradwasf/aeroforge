@@ -11,30 +11,44 @@ Sigma points and weights (scaled unscented transform as parameterised by Wan & v
     Wᵢ^(m,c) = 1 / (2 (n + λ))
 
 where ``(√A)ᵢ`` is the i-th column of the lower Cholesky factor of ``A``. Defaults
-``α = 1, β = 2, κ = 0`` (chosen from measured consistency, see below). The weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and
+``α = 1e-3, β = 2, κ = 0``. The weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and
 covariance of the prior exactly; ``β = 2`` makes the fourth-order term exact for a Gaussian
 prior (shown analytically for ``y = x²`` in the tests).
 
-Numerics: weighted means are accumulated relative to the central point,
-``ȳ = 𝒴₀ + Σ Wᵢ^(m) (𝒴ᵢ − 𝒴₀)`` (identical in exact arithmetic because ``Σ W^(m) = 1``), which
-avoids cancelling the large ``|W₀|`` ≈ 1/α² against the other weights.
+Numerics (stable form; equal to the formulas above in exact arithmetic): with
+``Aᵢ = 𝒴ᵢ − 𝒴₀`` and ``m = ȳ − 𝒴₀ = Σ_{i≥1} Wᵢ Aᵢ``,
 
-Default α = 1 (not the commonly quoted 1e-3). Wan & van der Merwe (2000, §3) only say α is
-"usually set to a small positive value (e.g., 1e-3)" and give no consistency evidence for it.
-The independent re-check of PR #21 (validation/reports/estimation-verification.md §11,
-validation/scripts/ukf_alpha_study.py; 2000 Monte Carlo runs per setting, common random numbers,
-exact-moment oracle) measured first-update ANEES on a strongly nonlinear range–bearing case of
-101 [61, 142] at α = 1e-3 versus 5.90 [5.61, 6.19] at α = 1 (oracle 3.97, band [3.85, 4.15]);
-time-mean ANEES 17.2 vs 4.31; mildly nonlinear case 4.44 vs 4.06 (band [3.92, 4.20]); all α agree
-with the KF on a linear case. Small α also gives W₀ = −999 999 and a 600× higher covariance
-round-off floor. Trade-off: α = 1 has the larger RMS error at the first update of the strong case
-(19.7 m vs 16.1 m) and the smaller one from step 5 on. The study used n = 4; re-check for large n.
+    ȳ = 𝒴₀ + m,    P = Σ_{i≥1} Wᵢ Aᵢ Aᵢᵀ − s mᵀ − m sᵀ + (Σ W^(c)) m mᵀ,   s = Σ_{i≥1} Wᵢ Aᵢ,
+
+with ``Σ W^(c) = 2 − α² + β`` in closed form (cross-covariances alike). Only the outer weights
+``1/(2(n+λ))`` appear, so the central weight ``W₀ ≈ −1/α²`` no longer cancels against them.
+Measured against exact rational arithmetic (validation/scripts/ukf_ut_roundoff.py, report
+§14.3), the error at α = 1e-3 falls from 1.1e-11 to 2.2e-16 relative (``y = x²`` at mean 0) and
+from 2.4e-14 to 2.3e-15 (range–bearing, σ = 10 m). What remains is inherent: sigma points spaced
+``α√(n+κ)σ`` from a mean of size ``‖x‖`` carry ``u‖x‖`` absolute rounding, a relative
+``u‖x‖/(ασ)`` (7.3e-6 against J P Jᵀ at α = 1e-3, σ = 1e-6 m, r = 200 m; 5e-9 at α = 1).
+
+Default α = 1e-3 is the literature value (Wan & van der Merwe 2000, §3: α "is usually set to a
+small positive value (e.g., 1e-3)"). It was **not** shown to be best: the pre-registered study
+(report §14.4–14.5, validation/scripts/ukf_alpha_study3.py; Bayesian design; α ∈ {1e-3, 1e-2,
+0.1, 0.5, 1}; range–bearing at n = 4, 12, 40 and the UNGM benchmark of Arulampalam et al. 2002)
+found no α that is consistent within its CI of the best on every benchmark, so its fallback rule
+selected the literature default. The measured trade-off is large; **choose α for the problem**:
+
+* UNGM (n = 1): α = 1e-3 and 1e-2 diverge (time-averaged RMSE 1.1e6 and 1.4e4 against 7.8 at
+  α = 1), and α = 0.1 reaches 99.
+* Strong range–bearing at n = 40: α = 1 is the only consistent choice (ANEES/n 0.95, against
+  6.9 at 1e-3), but its first-update RMSE is 2.6× the best (32.4 m against 12.3 m).
+* Strong range–bearing at n = 4: every α is overconfident (time-averaged ANEES/n ≈ 2.8, first
+  update ≈ 12), and α = 1 is slightly worse (2.85, 12.6).
+* Mild and linear cases: all α within 1–2 % in RMSE.
 The measurement update uses ``P⁺ = P⁻ − K S Kᵀ`` (there is no Joseph form for the UKF, since no
 ``H`` exists); the result is symmetrised and Cholesky-checked at the next sigma-point draw.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -64,8 +78,8 @@ class MerweScaledSigmaPoints:
     n : int
         State dimension.
     alpha : float
-        Spread of the points about the mean, ``0 < α ≤ 1``. Default 1, chosen from measured
-        filter consistency (module docstring); the often-quoted 1e-3 is available explicitly.
+        Spread of the points about the mean, ``0 < α ≤ 1``. Default 1e-3, the literature value;
+        no α was best on every benchmark (module docstring): choose it for the problem.
     beta : float
         Prior-distribution parameter; 2 is optimal for a Gaussian prior.
     kappa : float
@@ -73,7 +87,7 @@ class MerweScaledSigmaPoints:
     """
 
     n: int
-    alpha: float = 1.0
+    alpha: float = 1e-3
     beta: float = 2.0
     kappa: float = 0.0
 
@@ -104,6 +118,12 @@ class MerweScaledSigmaPoints:
         wc[0] = self.lam / c + (1.0 - self.alpha**2 + self.beta)
         return wm, wc
 
+    @property
+    def wc_sum(self) -> float:
+        """``Σ W^(c) = 2 − α² + β`` in closed form (``W₀^(c)`` itself is only accurate to
+        ``u·|W₀^(c)| ≈ u/α²`` absolute, so summing the array would reintroduce that error)."""
+        return (1.0 - self.alpha**2) + 1.0 + self.beta
+
     def sigma_points(self, x: FloatArray, p: FloatArray) -> FloatArray:
         """Sigma points as rows, shape ``(2n + 1, n)``."""
         lower = checked_cholesky(
@@ -121,6 +141,40 @@ def _weighted_mean(points: FloatArray, wm: FloatArray) -> FloatArray:
     return points[0] + wm[1:] @ (points[1:] - points[0])
 
 
+def _split(dev: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """``(Aᵢ = devᵢ − dev₀ for i ≥ 1, m = −dev₀)`` so that ``devᵢ = Aᵢ − m`` (``A₀ = 0``)."""
+    return dev[1:] - dev[0], -dev[0]
+
+
+def _weighted_outer(
+    big_a: FloatArray,
+    m_a: FloatArray,
+    big_b: FloatArray,
+    m_b: FloatArray,
+    wc: FloatArray,
+    wc_sum: float | None = None,
+) -> FloatArray:
+    """``Σᵢ Wᶜᵢ aᵢ bᵢᵀ`` for ``aᵢ = Aᵢ − m_a``, ``A₀ = 0`` (likewise b), without the big weight.
+
+    Exactly, for any weights,
+
+        Σᵢ Wᶜᵢ aᵢ bᵢᵀ = Σ_{i≥1} Wᶜᵢ Aᵢ Bᵢᵀ − s_a m_bᵀ − m_a s_bᵀ + (Σᵢ Wᶜᵢ) m_a m_bᵀ,
+        s_a = Σ_{i≥1} Wᶜᵢ Aᵢ.
+
+    Only the outer weights ``Wᶜᵢ = 1/(2(n+λ))`` (i ≥ 1) and ``Σ Wᶜ = 2 − α² + β`` appear, so the
+    ``W₀ᶜ ≈ −1/α²`` term no longer cancels against the outer terms (module doc §1.4; measured in
+    validation/scripts/ukf_ut_roundoff.py). ``Σ Wᶜ`` is ``wc_sum`` if given (the UKF passes the
+    closed form ``2 − α² + β``), else the exactly rounded sum of ``wc`` (``math.fsum``).
+    """
+    w = wc[1:]
+    s_a = w @ big_a
+    s_b = w @ big_b
+    swc = math.fsum(wc.tolist()) if wc_sum is None else wc_sum
+    return (
+        (big_a.T * w) @ big_b - np.outer(s_a, m_b) - np.outer(m_a, s_b) + swc * np.outer(m_a, m_b)
+    )
+
+
 def unscented_transform(
     points: FloatArray,
     wm: FloatArray,
@@ -128,17 +182,22 @@ def unscented_transform(
     noise_cov: FloatArray | None = None,
     mean_fn: MeanFn | None = None,
     residual: Residual | None = None,
+    wc_sum: float | None = None,
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
     """Mean, covariance and deviations of transformed sigma points.
 
-    Returns ``(mean, cov, dev)`` where ``dev[i] = residual(points[i], mean)``.
+    Returns ``(mean, cov, dev)`` where ``dev[i] = residual(points[i], mean)``. The mean is
+    ``𝒴₀ + Σ_{i≥1} Wᵐᵢ (𝒴ᵢ − 𝒴₀)`` and the covariance ``Σ Wᶜᵢ devᵢ devᵢᵀ`` is evaluated in the
+    form of :func:`_weighted_outer` (equal in exact arithmetic; no large weights).
     """
     mean = mean_fn(points, wm) if mean_fn is not None else _weighted_mean(points, wm)
     if residual is None:
         dev = points - mean
+        big_a, m_a = points[1:] - points[0], mean - points[0]  # one rounding each
     else:
         dev = np.array([residual(pt, mean) for pt in points])
-    cov = (dev.T * wc) @ dev
+        big_a, m_a = _split(dev)
+    cov = _weighted_outer(big_a, m_a, big_a, m_a, wc, wc_sum)
     if noise_cov is not None:
         cov = cov + noise_cov
     return mean, symmetrize(cov), dev
@@ -154,7 +213,7 @@ class UnscentedKalmanFilter:
     p0 : (n, n) array_like
         Initial covariance (positive definite).
     points : MerweScaledSigmaPoints, optional
-        Sigma-point parameters; defaults to ``α=1, β=2, κ=0``.
+        Sigma-point parameters; defaults to ``α=1e-3, β=2, κ=0``.
     """
 
     def __init__(
@@ -189,7 +248,9 @@ class UnscentedKalmanFilter:
         q = as_noise_covariance(q, self.n, "Q")
         chi = self.points.sigma_points(self.x, self.P)
         prop = np.array([np.asarray(f(c, *args), dtype=np.float64).reshape(-1) for c in chi])
-        self.x, self.P, _ = unscented_transform(prop, self._wm, self._wc, q, mean_fn, residual)
+        self.x, self.P, _ = unscented_transform(
+            prop, self._wm, self._wc, q, mean_fn, residual, self.points.wc_sum
+        )
 
     def update(
         self,
@@ -209,12 +270,14 @@ class UnscentedKalmanFilter:
         r = as_noise_covariance(r, m, "R")
         chi = self.points.sigma_points(self.x, self.P)
         zs = np.array([np.asarray(h(c), dtype=np.float64).reshape(-1) for c in chi])
-        zhat, s, dz = unscented_transform(zs, self._wm, self._wc, r, z_mean_fn, residual)
+        zhat, s, dz = unscented_transform(
+            zs, self._wm, self._wc, r, z_mean_fn, residual, self.points.wc_sum
+        )
         if x_residual is None:
             dx = chi - self.x
         else:
             dx = np.array([x_residual(c, self.x) for c in chi])
-        pxz = (dx.T * self._wc) @ dz
+        pxz = _weighted_outer(*_split(dx), *_split(dz), self._wc, self.points.wc_sum)
         k, lower = kalman_gain(pxz, s)
         y = residual(z, zhat) if residual is not None else z - zhat
         self.x = self.x + k @ y

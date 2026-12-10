@@ -41,21 +41,54 @@ predict/update; the gain is formed from a Cholesky solve of `S` (never `S⁻¹`)
 factorisation goes through `checked_cholesky`, which reports the matrix name, the smallest
 eigenvalue and the relative asymmetry when it fails.
 
-**Noise-covariance validation.** Every `Q` passed to `predict` and every `R` passed to `update`
-(KF, EKF, UKF, and every GNSS/INS aiding measurement) goes through `as_noise_covariance`, which
-raises `CovarianceError` unless the matrix is finite, square, symmetric and positive
-**semi**-definite (a zero or singular `Q`/`R` is legal). Being a covariance does not depend on
-units (`M` is PSD iff `D M D` is, for positive diagonal `D`), so the checks are scale-free, with
-`NOISE_COV_RTOL = 1e-9`: (1) each variance `Mᵢᵢ ≥ −1e-9·max_j|Mᵢⱼ|`; (2) with `dᵢ = √Mᵢᵢ`,
-symmetry `|Mᵢⱼ − Mⱼᵢ| ≤ 1e-9·dᵢdⱼ` and `λ_min(C) ≥ −1e-9·max|C|` for the correlation matrix
-`Cᵢⱼ = Mᵢⱼ/(dᵢdⱼ)` over components with `dᵢ > 0`; (3) a zero-variance component must have zero
-covariances (up to `1e-9·max|M|`, since it has no scale of its own). An earlier version measured
-everything relative to the largest entry, which accepted `diag(1e6, −1e-4)` (the rejected
-`diag(1, −1e-4)` in other units; re-check defect R1). Rationale: forming a covariance from products (`G Qc Gᵀ`,
-`Φ P Φᵀ`, a matrix exponential) perturbs it by a few `kε ≈ 1e-14…1e-12` relative, so 1e-9
-leaves three orders of margin for round-off, while a modelling error (sign, typo) is O(1)
-relative. Before this check an indefinite `Q` or `R` silently produced a negative-definite `P`
-in the KF/EKF (verification defect D2). On failure the filter state is unchanged.
+**Noise-covariance validation** (decision D-035). Every `Q` passed to `predict` and every `R`
+passed to `update` (KF, EKF, UKF, and every GNSS/INS aiding measurement) goes through
+`as_noise_covariance`, which raises `CovarianceError` unless the matrix is a covariance:
+finite, square, symmetric positive **semi**-definite (a zero or singular `Q`/`R` is legal). On
+failure the filter state is unchanged. Before this check an indefinite `Q` or `R` silently
+produced a negative-definite `P` (verification defect D2).
+
+*Default (strict) rule.* The matrix is taken as exact up to a few ulps in its own units. With
+`S = (M + Mᵀ)/2`, `dᵢ = √Mᵢᵢ`, the correlation form `Cᵢⱼ = Sᵢⱼ/(dᵢdⱼ)` and
+`τ(n) = noise_cov_rtol(n) = 2n(n+2)·u` (u = 2⁻⁵³; 1.8e-15 at n = 2, 3.7e-13 at n = 40):
+(1) no negative variance (no tolerance); (2) a zero-variance component has an exactly zero row
+**and** column; (3) on the other components `|Mᵢⱼ − Mⱼᵢ|/(dᵢdⱼ) ≤ τ`, `|Cᵢⱼ| ≤ 1 + τ`,
+`λ_min(C) ≥ −τ`; (4) every scaled intermediate is finite (an overflow is rejected, never
+evaluated). Every quantity is invariant under a change of units `M → D M D`. τ(n) covers a matrix
+formed without cancellation: a Gram product `fl(G Gᵀ)` (G of size n × k) differs from the PSD
+`G Gᵀ` by ≤ `γ_k|G||G|ᵀ` [HIGHAMMARY2019], and `(|G||G|ᵀ)ᵢⱼ ≤ dᵢdⱼ` (Cauchy–Schwarz), so in
+correlation form by ≤ γ_k per entry and n·γ_k in the spectrum. Forming C (≤ 4u per entry) and
+the eigensolver (backward error p(n)·u·‖C‖₂, ‖C‖₂ ≤ n, *assuming* p(n) ≤ n) add the rest, so
+for k ≤ n the total is ≤ 2n(n+2)u. If the computed λ_min(C) is below the eigensolver
+resolution −n·u·‖C‖₂, the matrix is replaced by `fl(G Gᵀ)`, `G = D V₊ Λ₊^½`, the eigenvalue
+clip of C: it is PSD up to the rounding of that one product and passes the rule again. The
+clip is the Frobenius-nearest PSD matrix to a symmetric `A = V Λ Vᵀ`: for PSD `X`,
+`‖A − X‖_F = ‖Λ − Y‖_F` with `Y = VᵀXV ⪰ 0`, whose diagonal is ≥ 0, so
+`‖Λ − Y‖_F² ≥ Σ_{λᵢ<0} λᵢ²`, which is attained by `Y = Λ₊`.
+
+*Declared round-off.* A product with cancellation (`Φ P Φᵀ` where some component's variance is
+much smaller than the terms that form it) carries round-off relative to the terms, not to the
+result. The same matrix can be an invalid input, so no rule that sees only `M` can accept one
+and reject the other (verification §13.2, T2 vs T3). The caller declares the error instead:
+`as_noise_covariance(M, n, name, atol=e)` (`e` a scalar or an `(n, n)` array in M's units) accepts
+`M` if one of these candidates passes the strict rule and satisfies `fl(|candidate − M|) ≤ e`
+entrywise: `S` itself, then the eigenvalue-clip projections `fl(G Gᵀ)` of
+`S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`, `(0, diag(√eᵢᵢ))`,
+`(¼, diag(√|S′ᵢᵢ|))` and `(0, diag(√(|Sᵢᵢ| + eᵢᵢ)))`, in this order (§14.1 of the report shows
+why). This is sufficient, not necessary. `check_noise_covariance` returns the same matrix
+together with a `NoiseCovarianceInfo` (projected or not, the tested λ_min, `change = returned −
+M`, its maximum and its maximum ratio to `atol`).
+
+*Error bounds for computed matrices.* `congruence(A, B)` returns `sym(fl(fl(A B) Aᵀ))` and
+`congruence_bound(A, B, b_atol=None)` a rigorous entrywise bound
+`2γ_{2k+1}·fl(|A||B||A|ᵀ) + (1 + 2γ_{4k+2})·fl(|A| b_atol |A|ᵀ) + 2η(k(1 + ‖A‖_∞) + 1)` (k the
+inner dimension, η = 2⁻¹⁰⁷⁴). It is valid for the raw product and its symmetrisation, relative
+to `A B* Aᵀ` with `|B − B*| ≤ b_atol`. It follows from [HIGHAMMARY2019] eq. (3.5) and Lemma 2.2
+(an inner product of length k has relative factors `1 + ψᵢ`, `|ψᵢ| ≤ γ_k`, in any summation
+order) applied twice, with `(1 + γ_j)(1 + γ_k) ≤ 1 + γ_{j+k}`. The factor 2 and `γ_{4k+2}` cover
+the rounding of the bound itself, and η covers gradual underflow. It is checked against exact
+rational arithmetic in `tests/test_estimation_noise_cov_declared.py`. Typical use:
+`P, e = congruence(Φ, P0); as_noise_covariance(P, n, "P", atol=e)`.
 
 ### 1.1 Linear KF
 Predict `x⁻ = F x + B u`, `P⁻ = F P Fᵀ + Q`. Update `y = z − H x⁻`, `S = H P⁻ Hᵀ + R`,
@@ -74,6 +107,18 @@ let `M = [[−F, W], [0, Fᵀ]]`. Then `e^{Mt} = [[e^{−Ft}, X(t)], [0, e^{Fᵀ
 `X(t) = ∫₀^t e^{−F(t−s)} W e^{Fᵀs} ds = e^{−Ft} ∫₀^t e^{Fs} W e^{Fᵀs} ds`. Hence
 `Φ = (e^{MΔt})₂₂ᵀ` and `Q_d = Φ (e^{MΔt})₁₂`. Verified against the double-integrator closed
 form and adaptive quadrature (`scipy.integrate.quad_vec`).
+
+`van_loan_bounded` and `first_order_bounded` return the same `(Φ, Q_d)` plus an entrywise
+error `e` for `atol`. For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) it is the rigorous
+congruence bound, scaled and widened for the product with Δt; the O(Δt²) truncation error is
+not included. For `van_loan_bounded` it is rigorous for the final product `sym(Φ·E₁₂)`
+(`2(γ_n|Φ||E₁₂| + u|Q_d|)`), plus a **first-order estimate, not a bound**, of the error
+inherited from `scipy.linalg.expm`. No a-priori rounding bound is available for that
+scaling-and-squaring algorithm (Al-Mohy & Higham 2009, as cited by SciPy; not consulted).
+The estimate is `‖ΔE‖_F ≈ κ·δ·‖E‖_F`, with κ the Frobenius relative condition number
+(`scipy.linalg.expm_cond`) and δ = u + Δt‖e_W‖_F/‖MΔt‖_F. It enters as
+`‖ΔE‖_F(Σₗ|E₁₂|ₗⱼ + Σₗ|Φ|ᵢₗ)`. `expm_cond` costs O((2n)⁵), so use the bounded variant for
+set-up and validation, not inside a per-step loop of a large model.
 
 ### 1.3 EKF
 Jacobians are user-supplied or computed by central differences with step
@@ -96,22 +141,62 @@ for `y = x²`, `x ~ N(μ, σ²)`, `n = 1`, `κ = 0` the UT gives (using `n+λ = 
 * mean `W₀μ² + (1/(2α²))·2(μ² + α²σ²) = μ² + σ²` (exact), and
 * variance `W₀^(c)σ⁴ + (1/(2α²))·[8μ²α²σ² + 2σ⁴(1−α²)²] = 4μ²σ² + βσ⁴`,
 
-whereas the true variance is `4μ²σ² + 2σ⁴`; so β = 2 is exact for every α. Defaults:
-`α = 1, β = 2, κ = 0`. α = 1 replaced the often-quoted 1e-3 after the independent α study
-(verification report §11, `validation/scripts/ukf_alpha_study.py`, 2000 runs per setting, n = 4):
-first-update ANEES 5.90 vs 101 on the strong range–bearing case, 4.06 vs 4.44 on a mildly
-nonlinear case, identical on a linear case, and a 600× lower covariance round-off floor
-(W₀ = 0 instead of −999 999). Trade-off: the first-update RMS error of the strong case is larger
-(19.7 m vs 16.1 m), smaller from step 5 on. Re-check for large n. The square root is the lower Cholesky factor (columns).
-Weighted means are accumulated relative to the central point (`ȳ = 𝒴₀ + Σ Wᵢ(𝒴ᵢ − 𝒴₀)`) to
-avoid cancelling `|W₀| ≈ 1/α²`. The update is `P⁺ = P⁻ − K S Kᵀ` (no `H` → no Joseph form),
-followed by symmetrisation; loss of definiteness is reported at the next sigma-point draw.
-Residual round-off is O(ε‖x‖/α²), inherent to points spaced α√n·σ from the mean.
+whereas the true variance is `4μ²σ² + 2σ⁴`; so β = 2 is exact for every α. The square root
+is the lower Cholesky factor (columns).
+
+*Stable evaluation.* With `Aᵢ = 𝒴ᵢ − 𝒴₀` and `m = ȳ − 𝒴₀ = Σ_{i≥1} Wᵢ Aᵢ`, the UT moments are
+evaluated as `ȳ = 𝒴₀ + m` and
+`P = Σ_{i≥1} Wᵢ AᵢAᵢᵀ − s mᵀ − m sᵀ + (Σ W^(c)) m mᵀ`, with `s = Σ_{i≥1} Wᵢ Aᵢ` and
+`Σ W^(c) = 2 − α² + β` in closed form. Cross-covariances are evaluated the same way. Derivation:
+write each deviation as `aᵢ = Aᵢ − m_a` with `A₀ = 0`, expand `Σᵢ W^(c)ᵢ aᵢbᵢᵀ` and use
+`W^(c)ᵢ = Wᵢ` for i ≥ 1. The identity holds for any weights, so it is exactly the textbook form
+in exact arithmetic. Only the positive outer weights `1/(2(n+λ))` appear. The central weight
+`W₀ ≈ −1/α²` cancels against `Σ_{i≥1} Wᵢ ≈ 1/α²` in the textbook form, which costs
+`log₁₀(1/α²)` digits; that cancellation is gone. Measured against exact rational arithmetic on
+the same float points (`validation/scripts/ukf_ut_roundoff.py`, report §14.3):
+
+| case (n = 4) | α = 1e-3 before → after | α = 1 before → after |
+|---|---|---|
+| `y = x²`, mean 0, P = I | 1.1e-11 → 2.2e-16 | 0 → 0 |
+| range–bearing, σ = 10 m | 2.4e-14 → 2.3e-15 | 4.7e-21 → 1.4e-16 |
+| range–bearing, σ = 1e-6 m | 3.1e-21 → 0 | 2.0e-16 → 2.0e-16 |
+
+What remains is inherent in the points. Sigma points `α√(n+κ)σ` from a mean of size `‖x‖`
+are stored with `u‖x‖` absolute error, a relative `u‖x‖/(ασ)`. Against `J P Jᵀ` this is the
+floor of 7.3e-6 at α = 1e-3 and σ = 1e-6 m (r = 200 m), and 5.0e-9 at α = 1. The stable form
+does not change it, and no rearrangement of the sum can.
+
+*The α default* (decision process: report §14.4, pre-registered before the run; results §14.5).
+The default is **α = 1e-3, β = 2, κ = 0**, the literature value: Wan & van der Merwe (2000, §3)
+say α "is usually set to a small positive value (e.g., 1e-3)". It is the protocol's *fallback*,
+not a measured optimum. The study used the Bayesian design and α ∈ {1e-3, 1e-2, 0.1, 0.5, 1}
+on eight benchmarks: range–bearing strong/mild/linear at n = 4, strong/mild at n = 12 and
+n = 40 (stacked independent targets), and the univariate nonstationary growth model (UNGM) of
+[ARULAMPALAM2002] §VI with a prior of our choice, N(0, 10). It found no α whose time-averaged
+consistency is within its bootstrap CI of the best on every benchmark, so the pre-registered
+rule fell back to the literature default. The measured trade-off is large, so **set α for the
+problem and check NEES by Monte Carlo**:
+
+| benchmark | best RMSE (time-avg / first update) | consistency (time-avg ANEES/n) |
+|---|---|---|
+| UNGM, n = 1 | α = 1: 7.8 / 9.1. α = 1e-3 **diverges** (1.1e6); 1e-2: 1.4e4; 0.1: 99; 0.5: 10.5 | α = 0.1: 1.03; α = 1: 1.19; 1e-3: 0.019 |
+| strong range–bearing, n = 40 | α = 0.1: 2.94 m / α ≤ 0.1: 12.3 m. α = 1: 6.43 / 32.4 m (2.6×) | α = 1: 0.95 (only consistent one); 1e-3: 6.9 |
+| strong range–bearing, n = 12 | α = 0.1: 2.72 m / α ≤ 0.1: 11.9 m. α = 1: 3.34 / 15.9 m | α = 0.5: 2.8 (best, still overconfident); 1e-3: 4.5 |
+| strong range–bearing, n = 4 | α ≤ 0.1: 2.65 / 11.5 m. α = 1: 2.80 / 12.6 m | all ≈ 2.76; α = 1: 2.85 (significantly worse) |
+| mild range–bearing, linear | all α within 1–2 % (α = 1: up to 11 % at n = 40, first update) | all within a few % of 1 |
+
+This replaces the earlier α = 1 default (b2b8e59), which rested on the §11.4 replica-design
+study. Under the Bayesian design that advantage did not survive (§13.4, T5). The §11.4
+mild-case figure "4.06 [3.92, 4.20]" is the 95 % CI of the α = 1 value; the Bonferroni band of
+that study is [3.850, 4.153] (T6).
+
+The update is `P⁺ = P⁻ − K S Kᵀ` (no `H` → no Joseph form), followed by symmetrisation; loss of
+definiteness is reported at the next sigma-point draw.
 
 **Method limitation: the UKF is not consistent under strong nonlinearity.** The scaled UT gets
 the mean and covariance of a nonlinear map right only to second order; for a general quadratic in
 n > 1 dimensions it misses the off-diagonal Hessian contributions to the variance (derived in the
-verification report §1). With α = 1e-3 (the previous default) the sigma points sit at
+verification report §1). With α = 1e-3 (the default) the sigma points sit at
 ±α√n·σ ≈ ±2e-3σ, so the UT degenerates to a second-order Taylor expansion at the mean. The independent verification
 (§4 of `estimation-verification.md`, `tests/verify_estimation_nonlinear.py`) measured this on a
 2-D range–bearing tracking benchmark (target at 200 m, σ_pos,prior = 50 m, R = diag(1 m²,
@@ -120,15 +205,15 @@ verification report §1). With α = 1e-3 (the previous default) the sigma points
 | Filter | ANEES k = 1 | k = 5 | k = 30 | time-mean |
 |---|---|---|---|---|
 | EKF (analytic Jacobian) | 208.8 | 58.2 | 3.783 | 29.7 |
-| UKF α = 1e-3 (previous default), β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
-| UKF α = 1 (default), β = 2, κ = 0 | 5.807 | 4.476 | 3.779 | 4.25 |
+| UKF α = 1e-3 (default), β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
+| UKF α = 1, β = 2, κ = 0 | 5.807 | 4.476 | 3.779 | 4.25 |
 | Oracle: LMMSE update with exact moments, k = 1 | 4.088 | — | — | — |
 
 Both UKFs are overconfident at the first updates (the two `test_ukf_is_consistent_on_range_bearing_benchmark`
 cases are kept as strict xfails documenting this). The exact-moment oracle is consistent and the
 UKF reproduces the derived UT moments to round-off, so this is the method's moment error, not an
 implementation error. All three filters converge to consistency once the posterior is small
-relative to the range (k = 30). Even the α = 1 default is outside the band at the first update,
+relative to the range (k = 30). Even α = 1 is outside the band at the first update,
 so the guidance stands: always check NEES by Monte Carlo for the application; neither the EKF nor the UKF is a substitute for a
 particle or iterated filter in this regime.
 
@@ -327,6 +412,11 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
 * Additive Gaussian noise only (no augmented-state UKF); EKF/UKF accuracy is limited to mildly
   nonlinear problems — check NEES for each application. The UKF is measurably overconfident on a
   strongly nonlinear range–bearing benchmark (§1.4: ANEES 104 at α = 1e-3, 5.8 at α = 1, vs ≤ 4.50).
+* The UKF default α = 1e-3 is the literature value, not a measured optimum. It diverges on the
+  UNGM benchmark, where α = 1 is best, and α = 1 costs 2.6× first-update RMSE on strong
+  range–bearing at n = 40 (§1.4). Set α for the problem.
+* Noise covariances formed by arithmetic with cancellation are rejected unless their round-off
+  is declared with `atol` (§1, D-035). `van_loan_bounded`'s expm term is an estimate, not a bound.
 * GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
   disabled with `gate_probability=None`.
 * GNSS/INS: flat Earth, constant gravity, short horizons (§3.1); loosely coupled (no
@@ -338,5 +428,6 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   studies, not a real-time implementation.
 
 ## References
-See SOURCES.md: [SOLA2017], [WOODMAN2007], [WAN2000], [RILEY2008], [NIMA-TR8350.2], [NIST-SP811].
+See SOURCES.md: [SOLA2017], [WOODMAN2007], [WAN2000], [HIGHAMMARY2019], [ARULAMPALAM2002],
+[RILEY2008], [NIMA-TR8350.2], [NIST-SP811].
 Van Loan (1978) is cited for attribution only (not consulted; identity derived above).

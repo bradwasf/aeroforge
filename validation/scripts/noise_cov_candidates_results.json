@@ -1,0 +1,104 @@
+{
+ "t3-0": {
+  "cases": 200,
+  "strict_rejected": 200,
+  "declared_accepted": 200,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 191,
+   "0.0/white": 200,
+   "0.25/corr": 197,
+   "0.0/mixed": 154
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 52.48450961015244,
+   "0.0/white": 0.8878457168169344,
+   "0.25/corr": 1.1503709198651735,
+   "0.0/mixed": 298024.02216239437
+  }
+ },
+ "t3-1e-6": {
+  "cases": 200,
+  "strict_rejected": 200,
+  "declared_accepted": 200,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 172,
+   "0.0/white": 200,
+   "0.25/corr": 199,
+   "0.0/mixed": 96
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 1978.1817726340248,
+   "0.0/white": 0.77134436962844,
+   "0.25/corr": 1.0013898252293811,
+   "0.0/mixed": 394566605274.71893
+  }
+ },
+ "t3-1e-3": {
+  "cases": 200,
+  "strict_rejected": 194,
+  "declared_accepted": 200,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 169,
+   "0.0/white": 200,
+   "0.25/corr": 200,
+   "0.0/mixed": 106
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 15492.573031984333,
+   "0.0/white": 0.9696647601595165,
+   "0.25/corr": 0.9418865766055415,
+   "0.0/mixed": 2141818.3163142246
+  }
+ },
+ "general": {
+  "cases": 300,
+  "strict_rejected": 1,
+  "declared_accepted": 300,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 97,
+   "0.0/white": 284,
+   "0.25/corr": 285,
+   "0.0/mixed": 292
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 5.425889128006769e+18,
+   "0.0/white": 1.4008306543825029,
+   "0.25/corr": 1.3580495239081496,
+   "0.0/mixed": 2.1185377477627076
+  }
+ },
+ "user": {
+  "cases": 200,
+  "strict_rejected": 200,
+  "declared_accepted": 200,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 200,
+   "0.0/white": 200,
+   "0.25/corr": 200,
+   "0.0/mixed": 195
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 0.07166662469026974,
+   "0.0/white": 0.07166662455149186,
+   "0.25/corr": 0.2507003955543041,
+   "0.0/mixed": 17.93590382703769
+  }
+ },
+ "eig-1e-13": {
+  "cases": 100,
+  "strict_rejected": 100,
+  "declared_accepted": 88,
+  "candidate_alone_within_atol": {
+   "0.0/plain": 88,
+   "0.0/white": 0,
+   "0.25/corr": 0,
+   "0.0/mixed": 0
+  },
+  "candidate_alone_worst_ratio": {
+   "0.0/plain": 1.1506897442995005,
+   "0.0/white": 1.7931834866117748,
+   "0.25/corr": 2060.937659900553,
+   "0.0/mixed": 2739.240865060262
+  }
+ }
+}

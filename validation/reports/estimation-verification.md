@@ -754,6 +754,118 @@ Scope: the orchestrator's decisions on T1–T6 and F6 (noise-covariance rule, de
 are filled in after the work; **14.4 (the α protocol) was written and committed before the α
 study was first run**.
 
+### 14.0 Summary
+
+| Item | Resolution | Evidence | Test status |
+|---|---|---|---|
+| T1 (high) | Zero-variance components need an exactly zero row **and** column. `[[1, 5], [0, 0]]` is rejected | `verify_estimation_recheck2_noise_cov.py::test_a5b_*` (3) pass; `test_estimation_robustness.py::test_zero_variance_component_needs_exactly_zero_row_and_column` (6) | T1 strict xfails removed (they pass) |
+| T2 (medium) | Strict rule, unit-invariant: negative variances rejected outright; asymmetry, \|C\| − 1 and −λ_min(C) ≤ τ(n) = 2n(n+2)u on the correlation form | A1/A2: 0 verdict mismatches, 0 false acceptances over 300 matrices × 6 random D ∈ [1e-30, 1e30]; A6 matrices rejected in every unit system | T2 strict xfails removed (they pass); `test_a6_same_matrices_rejected_in_other_units` first assertion inverted (it encoded the defect) |
+| T3 (medium) | Decision **D-035**: undeclared round-off on a cancelling product is rejected by design; declared round-off (`atol`) accepted; rigorous `congruence_bound` | §14.1–14.2; T3 matrices: strict rule rejects 200/200 (δ = 0) and 200/200 (δ = 1e-6), declared path accepts 200/200 each | T3 strict xfails kept, reason "by design: round-off must be declared via atol (DECISIONS D-035)"; companion `test_estimation_noise_cov_declared.py::test_t3_cancelling_products_accepted_with_declared_atol` |
+| T4 (low) | Overflow guard: every scaled intermediate must be finite; symmetrisation cannot overflow | `test_a4_overflowing_correlation_indefinite_rejected`, `test_a4_huge_valid_matrix_returns_finite_or_is_rejected` pass | T4 strict xfails removed |
+| T5 (medium) | Stable UT form implemented and measured (§14.3); α chosen by the pre-registered protocol (§14.4–14.5): no admissible α, so **α = 1e-3** (literature fallback). The α = 1 rationale is removed from `ukf.py` and the docs | §14.3, §14.5 | T5 strict xfail kept (the α = 1 claim is false, and is no longer made) |
+| T6 (nit) | "[3.92, 4.20]" is now described as the 95 % CI of the α = 1 value; the band is [3.850, 4.153] | `docs/modules/estimation.md` §1.4; `ukf.py` docstring rewritten | — |
+| F6 | Edge tests cover zero-variance rows, columns and both; tiny (1e-300) covariances; in-row negative variances; units up to 1e±30; the declared path | `test_estimation_robustness.py` (4 new or rewritten tests) | pass |
+| earlier test | `verify_estimation_recheck_noise_cov.py::test_round_off_negative_eigenvalue_is_accepted` (λ_min = −1e-13 assumed to be round-off) contradicts D-035's few-ulp tolerance | companion `test_round_off_eigenvalue_accepted_when_declared` | made strict xfail with the D-035 reason |
+
+### 14.1 Noise covariance: the strict rule (T1, T2, T4, F6)
+
+`python/aeroforge/estimation/_linalg.py`: `as_noise_covariance` and `check_noise_covariance`.
+The rule is in the docstring and in `docs/modules/estimation.md` §1, with the derivation of
+τ(n). Measured:
+
+* **A1/A2** (`test_a1_a2_verdict_invariant_under_mixed_diagonal_scaling_1e30`, unchanged body):
+  0 mismatches and 0 false acceptances. Before the fix there were 29 mismatches.
+* **A3** (near-singular spectra down to 1e-12, rank-deficient `B Bᵀ`, 300 mixed-scale full-rank
+  `Φ P Φᵀ`): 0 rejections with the few-ulp tolerance.
+* **A4**: NaN/inf rejected. Subnormal and zero matrices are accepted, finite and idempotent.
+  `[[1e300, 1e300], [1e300, 5e-324]]` is rejected (overflowing correlation). `full(2, 1.7e308)`
+  is accepted and returned finite: symmetrisation halves first when `M + Mᵀ` would overflow.
+* **A5a** post-condition and **A5c** (super-unit correlations at every scale): pass.
+* **A6**: `[[1e12, 1e3], [1e3, 0]]` and `[[1e12, 1e3], [1e3, −1e-7]]` are rejected in every unit
+  system, so the KF never sees them.
+* **No indefinite output.** If the computed λ_min(C) is below the eigensolver resolution
+  −n·u·‖C‖₂, the returned matrix is the Gram projection `fl(G Gᵀ)`. It is PSD up to the rounding
+  of that product, and the rule accepts it again. Fuzz test
+  (`test_accepted_matrices_are_psd_and_harmless_in_the_kf`): 600 random matrices (PSD, slightly
+  and strongly indefinite, zero rows, D up to 1e±6, half with a declared atol). 327 were
+  accepted, 110 of them projected. Every accepted one is symmetric, has a non-negative diagonal
+  and λ_min(C) ≥ −τ(n), and the KF posterior has no negative variance.
+* **What the strict rule now rejects that b2b8e59 accepted:** anything indefinite by more than
+  τ(n) in correlation form, including undeclared round-off of cancelling products (T3, by
+  design) and the earlier verifier's −1e-13 eigenvalue. The full gate (§14.7) shows no other
+  test, example or internal path depends on the old 1e-9 tolerance.
+
+### 14.2 Declared round-off and error bounds (T3, decision D-035)
+
+* `congruence_bound(A, B, b_atol)` bounds `fl(fl(A B) Aᵀ)` and its symmetrisation:
+  `2γ_{2k+1}|A||B||A|ᵀ + (1 + 2γ_{4k+2})|A| b_atol |A|ᵀ + 2η(k(1 + ‖A‖_∞) + 1)`. The source is
+  [HIGHAMMARY2019] eq. (3.5) and Lemma 2.2, which I read; the derivation is in the docstring.
+  `test_congruence_bound_holds_against_exact_rationals` compares 400 random cases (mixed
+  magnitudes, half with forced cancellation) with the exact rational `A B Aᵀ` (`Fraction`). The
+  bound holds in every entry, for both the raw and the symmetrised product.
+  `test_congruence_bound_input_error_term` checks the `b_atol` term the same way.
+* `first_order_bounded`: rigorous for the rounding, checked against exact rationals (50 cases).
+  `van_loan_bounded`: rigorous for the final product, **estimated** (first order, via
+  `scipy.linalg.expm_cond`) for the exponential. It covers the double-integrator closed form at
+  q ∈ {1e-8, 1, 1e8}, Δt ∈ {1e-4 … 10}, and its `atol` is accepted. It is not claimed as a bound.
+* **The declared check.** The first plain eigenvalue clip in correlation scaling
+  (`|Sᵢᵢ| + atolᵢᵢ`) failed on the T3 family: its change to the large, well-determined components
+  exceeded their tight `atol` by up to 3e5×. It spreads the negative eigenvalue of the
+  error-dominated component across all entries. I therefore measured four PSD candidates on
+  six families (`validation/scripts/noise_cov_candidates.py`, raw output
+  `noise_cov_candidates_results.json`). Counts are the candidate alone being within `atol`;
+  the full rule tries them in order:
+
+  | family (cases) | strict rejects | declared accepts | plain | white | corr θ=¼ | mixed |
+  |---|---|---|---|---|---|---|
+  | T3, δ = 0 (200) | 200 | 200 | 191 | 200 | 197 | 154 |
+  | T3, δ = 1e-6 (200) | 200 | 200 | 172 | 200 | 199 | 96 |
+  | T3, δ = 1e-3 (200) | 194 | 200 | 169 | 200 | 200 | 106 |
+  | general Φ P Φᵀ with cancellation (300) | 1 | 300 | 97 | 284 | 285 | 292 |
+  | user scalar atol 1e-6 (200) | 200 | 200 | 200 | 200 | 200 | 195 |
+  | V diag(1, 0.3, −1e-13) Vᵀ, exact error declared (100) | 100 | **88** | 88 | 0 | 0 | 0 |
+
+  The last family declares an `atol` with no slack: it is exactly the true deviation plus the
+  product's rounding. The reconstruction's own rounding then exceeds it in 12/100 cases. This
+  is the "sufficient, not necessary" limit, documented in D-035; a caller should not declare an
+  error bound with zero margin. The order (plain, white, corr ¼, mixed) is fixed in
+  `_DECLARED_CANDIDATES`. It was chosen after these measurements and is not tuned per test.
+* **Where it is used.** No internal path currently passes a computed matrix to
+  `as_noise_covariance`. The filters validate caller-supplied `Q`/`R`, and the ESKF's own `Q_d`
+  (`van_loan`/`first_order` from validated scalar densities) is not re-validated. D-035 makes
+  the declared path mandatory for any future internal caller.
+
+### 14.3 Stable UT form and its round-off (T5, first part)
+
+`ukf.py`: `ȳ = 𝒴₀ + m` and `P = Σ_{i≥1} Wᵢ AᵢAᵢᵀ − s mᵀ − m sᵀ + (2 − α² + β) m mᵀ`
+(`Aᵢ = 𝒴ᵢ − 𝒴₀`, `m = ȳ − 𝒴₀`, `s = Σ_{i≥1} Wᵢ Aᵢ`; cross-covariance alike). This equals the
+textbook form in exact arithmetic for any weights; the derivation is in the docs §1.4. The mean
+was already in the stable form. Measurement (`validation/scripts/ukf_ut_roundoff.py`): relative
+error of the UT covariance against the exact rational UT of the same float points.
+`*_before.json` is the pre-change code; the script asserted that its legacy copy was
+bit-identical to the package then. `ukf_ut_roundoff_results.json` is after.
+
+| case (n = 4) | α = 1e-3 before | after | α = 1 before | after |
+|---|---|---|---|---|
+| range–bearing σ = 10 m | 2.4e-14 | 2.3e-15 | 4.7e-21 | 1.4e-16 |
+| range–bearing σ = 1e-2 m | 4.1e-21 | 1.4e-16 | 7.6e-24 | 6.3e-25 |
+| range–bearing σ = 1e-6 m | 3.1e-21 | 0 | 2.0e-16 | 2.0e-16 |
+| `y = x²`, mean 0 | **1.1e-11** | **2.2e-16** | 0 | 0 |
+| `y = x²`, mean 1e3 | 1.2e-16 | 1.2e-16 | 0 | 0 |
+| linear + offset 1e6 | 0 | 0 | 0 | 0 |
+
+At α = 1e-3 the cancellation cost up to five digits (`x²` case) and now costs none. Two parts
+were needed: removing the large central weight from the sum, and passing `Σ W^(c) = 2 − α² + β`
+in closed form (`MerweScaledSigmaPoints.wc_sum`). The float `W₀^(c) ≈ −1e6` alone is accurate
+only to 1.2e-10 absolute. With the array sum, the `x²` error was still 3.8e-12. The
+"before → after" rise from ~1e-21 to ~1e-16 in some rows is rounding at the level of u, not a
+loss. The **§11.4 floor against J P Jᵀ is unchanged**: 7.27e-6 at α = 1e-3 and 5.05e-9 at
+α = 1, σ = 1e-6 m. It comes from the sigma points themselves (spacing ασ√n around ‖x‖ = 200 m),
+not from the weighted sum, and no rearrangement removes it. Filter-level equivalence:
+UNGM run 0 with the textbook form and with the stable form agrees to ≤ 1.3e-4 relative in the
+squared error (the α = 1e-3 run is chaotic), and an independent plain-NumPy scalar UKF
+reproduces the UNGM RMSEs of §14.5 (1.18e6, 93.7 and 8.05 at α = 1e-3, 0.1 and 1).
+
 ### 14.4 Pre-registered protocol for the UKF α default (written before any run)
 
 Script: `validation/scripts/ukf_alpha_study3.py` (new; own truth and measurement generation,
@@ -805,3 +917,112 @@ over targets), the state for UNGM and LIN4 position.
 
 Nothing in this protocol is changed after the first run; any additional analysis is labelled
 "added after the run".
+
+### 14.5 Results of the pre-registered α protocol
+
+Run once, as registered: `uv run python validation/scripts/ukf_alpha_study3.py 10`, 67 s
+wall-clock on 10 workers. Raw output: `validation/scripts/ukf_alpha_study3_results.json`.
+No `CovarianceError` occurred in any run of any benchmark or α. Values below are copied from
+that file. "L − L* CI low" is the 2.5 % bootstrap quantile of L_b(α) − L_b(α*_b), where
+L = |ln(ANEES/n)|; α is admissible on b iff it is ≤ 0.
+
+| benchmark | α | RMSE₁ (ratio) | RMSE_T (ratio) | ANEES/n time-avg [95 % CI] | ANEES/n k = 1 | L − L* CI low | admissible |
+|---|---|---|---|---|---|---|---|
+| RB-S4 | 0.001 | 11.51 (1.000) | 2.652 (1) | 2.759 [2.256, 3.263] | 12.08 | -0.0003 | yes |
+|  | 0.01 | 11.51 (1.000) | 2.652 (1) | 2.759 [2.256, 3.263] | 12.08 | -0.0003 | yes |
+|  | 0.1 | 11.52 (1.001) | 2.653 (1) | 2.759 [2.255, 3.263] | 12.07 | +0.0000 | yes |
+|  | 0.5 | 11.72 (1.018) | 2.679 (1.01) | 2.759 [2.232, 3.286] | 12.04 | -0.0103 | yes |
+|  | 1 | 12.55 (1.091) | 2.798 (1.055) | 2.853 [2.275, 3.431] | 12.61 | +0.0036 | **no** |
+| RB-M4 | 0.001 | 1.783 (1.000) | 1.238 (1) | 1.003 [0.9922, 1.015] | 1.046 | -0.0030 | yes |
+|  | 0.01 | 1.783 (1.000) | 1.238 (1) | 1.003 [0.9922, 1.015] | 1.046 | -0.0030 | yes |
+|  | 0.1 | 1.783 (1.000) | 1.238 (1) | 1.003 [0.9921, 1.014] | 1.045 | -0.0029 | yes |
+|  | 0.5 | 1.784 (1.001) | 1.238 (1) | 1.001 [0.9894, 1.012] | 1.016 | +0.0000 | yes |
+|  | 1 | 1.789 (1.004) | 1.239 (1) | 0.9958 [0.9847, 1.007] | 0.9599 | -0.0052 | yes |
+| LIN4 | 0.001 | 0.9948 (1.000) | 0.7335 (1) | 0.9875 [0.9777, 0.9973] | 0.9905 | +0.0000 | yes |
+|  | 0.01 | 0.9948 (1.000) | 0.7335 (1) | 0.9875 [0.9777, 0.9973] | 0.9905 | -0.0000 | yes |
+|  | 0.1 | 0.9948 (1.000) | 0.7335 (1) | 0.9875 [0.9777, 0.9973] | 0.9905 | -0.0000 | yes |
+|  | 0.5 | 0.9948 (1.000) | 0.7335 (1) | 0.9875 [0.9777, 0.9973] | 0.9905 | -0.0000 | yes |
+|  | 1 | 0.9948 (1.000) | 0.7335 (1) | 0.9875 [0.9777, 0.9973] | 0.9905 | -0.0000 | yes |
+| RB-S12 | 0.001 | 11.85 (1.000) | 2.782 (1.022) | 4.517 [4.031, 5.003] | 26.59 | +0.3903 | **no** |
+|  | 0.01 | 11.85 (1.000) | 2.78 (1.022) | 4.441 [3.965, 4.917] | 25.97 | +0.3753 | **no** |
+|  | 0.1 | 11.87 (1.002) | 2.721 (1) | 3.036 [2.706, 3.367] | 15.04 | +0.0445 | **no** |
+|  | 0.5 | 12.55 (1.058) | 2.787 (1.024) | 2.809 [2.471, 3.148] | 12.98 | +0.0000 | yes |
+|  | 1 | 15.89 (1.341) | 3.341 (1.228) | 3.344 [2.971, 3.716] | 16.84 | +0.1313 | **no** |
+| RB-M12 | 0.001 | 1.799 (1.000) | 1.248 (1) | 1.013 [0.9992, 1.027] | 1.113 | -0.0130 | yes |
+|  | 0.01 | 1.799 (1.000) | 1.248 (1) | 1.013 [0.9992, 1.027] | 1.113 | -0.0130 | yes |
+|  | 0.1 | 1.8 (1.000) | 1.248 (1) | 1.012 [0.9981, 1.026] | 1.102 | -0.0127 | yes |
+|  | 0.5 | 1.803 (1.002) | 1.248 (1) | 0.9988 [0.9854, 1.012] | 0.9698 | +0.0000 | yes |
+|  | 1 | 1.828 (1.016) | 1.25 (1.002) | 0.9926 [0.9795, 1.006] | 0.8755 | -0.0071 | yes |
+| RB-S40 | 0.001 | 12.25 (1.000) | 3.072 (1.044) | 6.888 [4.532, 9.244] | 32.02 | +1.5537 | **no** |
+|  | 0.01 | 12.25 (1.000) | 3.06 (1.04) | 6.559 [4.234, 8.884] | 29.47 | +1.4935 | **no** |
+|  | 0.1 | 12.32 (1.006) | 2.943 (1) | 4.136 [2.501, 5.772] | 14.15 | +0.9923 | **no** |
+|  | 0.5 | 15.6 (1.274) | 3.463 (1.176) | 4.107 [2.833, 5.382] | 16.74 | +1.0989 | **no** |
+|  | 1 | 32.42 (2.647) | 6.434 (2.186) | 0.9453 [0.9389, 0.9517] | 0.9506 | +0.0000 | yes |
+| RB-M40 | 0.001 | 1.87 (1.000) | 1.245 (1) | 1.02 [1.013, 1.028] | 1.231 | +0.0003 | **no** |
+|  | 0.01 | 1.87 (1.000) | 1.245 (1) | 1.02 [1.013, 1.028] | 1.23 | +0.0003 | **no** |
+|  | 0.1 | 1.871 (1.000) | 1.245 (1) | 1.016 [1.008, 1.023] | 1.188 | -0.0042 | yes |
+|  | 0.5 | 1.889 (1.010) | 1.246 (1.001) | 0.993 [0.9861, 1] | 0.9408 | -0.0010 | yes |
+|  | 1 | 2.075 (1.109) | 1.258 (1.011) | 0.9945 [0.9875, 1.001] | 0.9104 | +0.0000 | yes |
+| UNGM | 0.001 | 10.66 (1.176) | 1.12e+06 (1.44e+05) | 0.01901 [0.01899, 0.01903] | 0.01749 | +3.7261 | **no** |
+|  | 0.01 | 10.66 (1.176) | 1.429e+04 (1835) | 0.02074 [0.02073, 0.02076] | 0.01752 | +3.6389 | **no** |
+|  | 0.1 | 10.65 (1.175) | 98.82 (12.69) | 1.029 [0.8214, 1.236] | 0.02105 | +0.0000 | yes |
+|  | 0.5 | 10.3 (1.137) | 10.48 (1.346) | 0.09804 [0.0766, 0.1195] | 0.1836 | +1.9647 | **no** |
+|  | 1 | 9.06 (1.000) | 7.787 (1) | 1.185 [1.001, 1.369] | 1.123 | -0.1140 | yes |
+
+Decision rule, step by step:
+
+| α | 0.001 | 0.01 | 0.1 | 0.5 | 1 |
+|---|---|---|---|---|---|
+| S(α) worst-case RMSE ratio | 1.44e+05 | 1835 | 12.69 | 1.346 | 2.647 |
+| admissible on all 8 | no | no | no | no | no |
+| inadmissible on | RB-S12, RB-S40, RB-M40, UNGM | RB-S12, RB-S40, RB-M40, UNGM | RB-S12, RB-S40 | RB-S40, UNGM | RB-S4, RB-S12 |
+
+1. No numerical failures.
+2. **No α is admissible on all eight benchmarks.** Small α (≤ 1e-2) is significantly less
+   consistent at n = 12 and n = 40 (strong) and on UNGM. α = 0.1 fails at n = 12 and 40
+   (strong). α = 0.5 fails at n = 40 (strong) and on UNGM. α = 1 is significantly less
+   consistent than the best on strong range–bearing at n = 4 (time-avg ANEES/n 2.85 vs 2.76;
+   L − L* CI low +0.0036) and n = 12.
+3. Worst-case RMSE ratio S(α): 1.44e5 (1e-3, the UNGM divergence), 1835 (1e-2), 12.7 (0.1),
+   **1.35 (0.5)**, 2.65 (1, the first update at n = 40).
+4. There is no admissible α, so step 4 does not apply.
+5. **Outcome: default α = 1e-3**, the literature fallback (Wan & van der Merwe 2000, §3).
+
+**What the data say** (reported, not part of the rule):
+* **UNGM** (n = 1): α = 1e-3 and 1e-2 **diverge**: time-averaged RMSE 1.12e6 and 1.43e4, with
+  ANEES/n ≈ 0.02 (vastly under-confident). α = 0.1 reaches 98.8 and α = 0.5 reaches 10.5.
+  α = 1 is best at 7.79 (ANEES/n 1.19). The independent scalar UKF of §14.3 gives the same
+  numbers, so this is the method at small α: the UT degenerates to a second-order Taylor
+  extrapolation of 25x/(1 + x²) with a large prior variance. It is not an implementation fault.
+* **Strong range–bearing, n = 40**: α = 1 is the only consistent choice (ANEES/n 0.945 against
+  6.9 at 1e-3), but its first-update RMSE is 2.6× the best (32.4 m against 12.3 m) and its
+  time-averaged RMSE 2.2× (6.43 m against 2.94 m at α = 0.1). This confirms §13.4's large-n
+  cost.
+* **Strong range–bearing, n = 4 and 12**: every α is overconfident (time-avg ANEES/n ≥ 2.8,
+  first update ≥ 12). α = 1 is slightly but significantly worse than α ≤ 0.5 at n = 4,
+  confirming §13.4's T5 finding, and clearly worse at n = 12 (RMSE₁ 1.34×).
+* **Mild and linear**: all α agree within 1–2 % in RMSE (11 % at the first update for α = 1 at
+  n = 40), and every ANEES/n is within a few % of 1.
+* No α is good everywhere. The minimax-RMSE α = 0.5 is inadmissible by consistency on UNGM
+  (ANEES/n 0.098) and at n = 40. α = 1e-3 is a poor default for UNGM-like problems with
+  strong curvature and a broad prior. Whether to require α explicitly instead of defaulting is
+  for the owner to decide (§14.7). I have not done that, because the protocol fixed the
+  fallback before the run.
+
+### 14.6 Documentation changes
+
+* `docs/modules/estimation.md` §1: rewritten noise-covariance paragraph (strict rule and τ(n)
+  derivation, Gram projection and the Frobenius-nearest-PSD derivation, declared path and its
+  candidate list, `congruence_bound` with source), §1.2 bounded discretisations, §1.4 stable
+  UT form with the before/after table, the α decision with the measured trade-off, and the T6
+  correction. §5 gains limitations for α and for declared round-off. The references list
+  [HIGHAMMARY2019] and [ARULAMPALAM2002].
+* `ukf.py` module docstring: the α = 1 rationale and the "[3.92, 4.20] band" text are removed.
+  It now has the stable form, the measured round-off, the α = 1e-3 default as the protocol's
+  fallback, and the trade-off. `_linalg.py` and `discretize.py` docstrings state exactly what is
+  checked and what is a bound or an estimate.
+* `SOURCES.md`: [HIGHAMMARY2019] (read: eq. 1.1, model 1.2, Lemma 2.2, eq. 3.5, the remark after
+  Theorem 3.4) and [ARULAMPALAM2002] (read: §VI eqs. 79–83 from the page image; the prior is not
+  stated). Higham 2002, Al-Mohy & Higham 2009 and the UNGM's earlier sources are cited as
+  attributions only and are marked as not consulted.
+* `DECISIONS.md`: D-035 (number allocated by the orchestrator).

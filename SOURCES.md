@@ -51,6 +51,32 @@ and how it was verified. Format:
   Eq. 15 (weights and λ) is an embedded image in this copy and could not be machine-read; the
   implemented weights are instead verified analytically (moment matching; β = 2 exact for x²
   under a Gaussian prior) in tests/test_estimation_filters.py.
+- [HIGHAMMARY2019] N. J. Higham, T. Mary, *A New Approach to Probabilistic Rounding Error
+  Analysis*, SIAM J. Sci. Comput. 41(5):A2815–A2835, 2019. Copy read (accessed 2026-12-10):
+  https://eprints.maths.manchester.ac.uk/2731/1/paper.pdf (MIMS EPrint)
+  — Used for: the floating-point model and the deterministic rounding bounds behind
+  `congruence_bound`, `noise_cov_rtol` and the bounded discretisations
+  (`aeroforge.estimation._linalg`, `discretize`).
+  — Verified (text extracted from the PDF): eq. (1.1) γ_n = nu/(1 − nu); model (1.2)
+  fl(a op b) = (a op b)(1 + δ), |δ| ≤ u; Lemma 2.2 (deterministic: ∏(1 + δᵢ)^{±1} = 1 + θ_n,
+  |θ_n| ≤ γ_n, attributed to Higham 2002 Lem. 3.1); eq. (3.5) (a computed inner product is
+  Σ aᵢbᵢ(1 + ψᵢ), each 1 + ψᵢ a product of at most n such factors, for any order of
+  evaluation); the remark after Theorem 3.4 that the matrix-product bounds hold for every loop
+  ordering, "as for standard error analysis [Higham 2002, sec. 3.5]". The deterministic
+  matrix-product bound |C − Ĉ| ≤ γ_n|A||B| follows from (3.5) and Lemma 2.2; Higham 2002 itself
+  (the cited textbook) was not consulted.
+- [ARULAMPALAM2002] M. S. Arulampalam, S. Maskell, N. Gordon, T. Clapp, *A Tutorial on Particle
+  Filters for Online Nonlinear/Non-Gaussian Bayesian Tracking*, IEEE Trans. Signal Processing
+  50(2):174–188, 2002. Copy read (accessed 2026-12-10):
+  https://www.csd.uoc.gr/~hy475/resources/particleFilterTutorial.pdf
+  — Used for: the univariate nonstationary growth model (UNGM) benchmark of the UKF α study
+  (`validation/scripts/ukf_alpha_study3.py`).
+  — Verified (page image of §VI, p. 183): eqs. (79)–(83), x_k = x_{k−1}/2 + 25x_{k−1}/(1 +
+  x²_{k−1}) + 8cos(1.2k) + v_{k−1}, z_k = x_k²/20 + n_k, "Q_{k−1} = 10 and R_k = 1"; the
+  exemplar run spans k = 0…100 (Figs. 1–2); Table I RMSE values are averages over 100 Monte Carlo
+  runs; the text says the model "has been analyzed before in many publications [5], [17], [25]"
+  (Carlin et al.; Gordon, Salmond & Smith 1993; Kitagawa 1996, not consulted) and that the EKF
+  fails on its bimodal posterior (§VI-A). The initial-state prior is not stated in the paper.
 
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
