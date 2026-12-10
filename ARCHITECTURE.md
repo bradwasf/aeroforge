@@ -1,7 +1,8 @@
 # AeroForge architecture
 
-AeroForge is an integrated, AI-native, multidisciplinary civilian aircraft engineering
-environment. Its value is **cohesion**, not new solvers. It provides:
+AeroForge is an integrated, AI-native, multidisciplinary air-vehicle engineering environment
+(fixed-wing, rotorcraft, multirotor/eVTOL, UAV, glider, lighter-than-air; weapon guidance/targeting
+excluded). Its value is **cohesion**, not new solvers. It provides:
 
 - one canonical aircraft model
 - adapters to established solvers
@@ -51,6 +52,12 @@ exported JSON Schema (`schemas/aircraft.schema.json`) and `schema_version` + mig
   declared datum). Lifting surfaces are defined by ordered cross-sections. Each cross-section
   has a leading-edge point, chord, twist and airfoil reference. Fuselages are defined by stations
   with cross-section dimensions. This maps directly to AVL, OpenVSP and AeroSandbox.
+- **Vehicle-agnostic**: `meta.vehicle_class` (fixed_wing | rotorcraft | multirotor | lift_cruise_evtol |
+  tiltrotor | glider | lighter_than_air | other). Components are optional and composable: lifting
+  surfaces, fuselages/bodies, **rotors/propellers** (first-class: hub position, spin axis, rotation sense,
+  radius, blade count, chord/twist distribution or solidity, airfoil), envelopes/hulls for LTA, landing
+  gear. The 6-DOF sums forces/moments from force elements (aero table, rotors/props, buoyancy,
+  gear), so a new vehicle class adds elements, not a new simulator.
 - **Top-level sections**:
   - `meta`: name, description, `source`/provenance
   - `requirements`: mission, payload, range, cruise speed and altitude, takeoff and landing
@@ -150,6 +157,32 @@ propulsion physics come from adapters.
 Project explorer, requirements, 3-D viewport (mesh from geometry analysis), parameter editor,
 analysis graph view with staleness, plots, results inspector with provenance, revision compare,
 experiment/optimisation workspaces, console, assistant panel. Every panel is backed by the API.
+
+## 8. Execution, resources and scaling (D-018)
+- **Resource estimation**: each adapter manifest provides `estimate(problem) -> {cpu_seconds, peak_memory,
+  disk, parallel_efficiency}`. These are fitted from `benchmarks/` measurements over problem size
+  (panels, grid points, time steps, Monte Carlo runs) and stored with the benchmark machine
+  description. The graph engine shows the estimate before running. It refuses to start a job that
+  exceeds the configured budget unless the user overrides; it never downgrades the job.
+- **Scheduler budgets**: `max_workers`, `memory_budget`, per-node CPU/memory limits. Limits are
+  enforced portably: psutil monitoring, plus OS mechanisms where available (setrlimit on POSIX, Job
+  Objects on Windows).
+- **Execution backends**:
+  - in-process thread
+  - local process pool
+  - subprocess solver
+  - remote worker: an `aeroforge-worker` agent that accepts content-addressed job specs and returns
+    content-addressed results with provenance, over an authenticated localhost/SSH-tunnelled channel.
+    It never listens publicly by default.
+- **Checkpointing**: long analyses (simulation, Monte Carlo, optimisation, sweeps) checkpoint to the
+  result store and resume deterministically.
+- **On-demand loading**: solver adapters import their third-party packages lazily. Optional extras
+  are per solver family (`aero`, `cad`, `jsbsim`, …). The base install is NumPy, SciPy, pydantic and the
+  Rust core.
+- **UI responsiveness**: all computation runs off the request thread (worker pool / processes). The UI
+  receives progress over WebSocket.
+- **Acceleration**: Rayon for CPU data parallelism. GPU paths are optional and must match the CPU
+  reference within stated tolerances.
 
 ## Ports and storage
 API `127.0.0.1:47610`; UI dev `127.0.0.1:47611`. Projects default to `<repo>/.aeroforge/projects`

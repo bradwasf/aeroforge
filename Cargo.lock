@@ -24,6 +24,7 @@ dependencies = [
  "nalgebra",
  "proptest",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 
