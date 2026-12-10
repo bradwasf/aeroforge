@@ -8,7 +8,7 @@ quaternion body → NED, SI units, explicit seeds.
 
 Status: **implemented** (all checks in [`validation/reports/estimation.md`](../../validation/reports/estimation.md)
 pass). The independent review ([`validation/reports/estimation-verification.md`](../../validation/reports/estimation-verification.md))
-found defects D1–D9; all nine are fixed on `feat/estimation` (§7 of that report lists each fix and
+found defects D1–D9; all nine are fixed on `feat/estimation` (§10 of that report lists each fix and
 its tests). A re-check by the verifier is pending before the module can be called *numerically
 verified*.
 
@@ -44,9 +44,14 @@ eigenvalue and the relative asymmetry when it fails.
 **Noise-covariance validation.** Every `Q` passed to `predict` and every `R` passed to `update`
 (KF, EKF, UKF, and every GNSS/INS aiding measurement) goes through `as_noise_covariance`, which
 raises `CovarianceError` unless the matrix is finite, square, symmetric and positive
-**semi**-definite (a zero or singular `Q`/`R` is legal). Tolerance `NOISE_COV_RTOL = 1e-9`,
-relative to the largest absolute entry `s`: `max|M − Mᵀ| ≤ 1e-9·s` and
-`λ_min((M + Mᵀ)/2) ≥ −1e-9·s`. Rationale: forming a covariance from products (`G Qc Gᵀ`,
+**semi**-definite (a zero or singular `Q`/`R` is legal). Being a covariance does not depend on
+units (`M` is PSD iff `D M D` is, for positive diagonal `D`), so the checks are scale-free, with
+`NOISE_COV_RTOL = 1e-9`: (1) each variance `Mᵢᵢ ≥ −1e-9·max_j|Mᵢⱼ|`; (2) with `dᵢ = √Mᵢᵢ`,
+symmetry `|Mᵢⱼ − Mⱼᵢ| ≤ 1e-9·dᵢdⱼ` and `λ_min(C) ≥ −1e-9·max|C|` for the correlation matrix
+`Cᵢⱼ = Mᵢⱼ/(dᵢdⱼ)` over components with `dᵢ > 0`; (3) a zero-variance component must have zero
+covariances (up to `1e-9·max|M|`, since it has no scale of its own). An earlier version measured
+everything relative to the largest entry, which accepted `diag(1e6, −1e-4)` (the rejected
+`diag(1, −1e-4)` in other units; re-check defect R1). Rationale: forming a covariance from products (`G Qc Gᵀ`,
 `Φ P Φᵀ`, a matrix exponential) perturbs it by a few `kε ≈ 1e-14…1e-12` relative, so 1e-9
 leaves three orders of margin for round-off, while a modelling error (sign, typo) is O(1)
 relative. Before this check an indefinite `Q` or `R` silently produced a negative-definite `P`
@@ -92,7 +97,12 @@ for `y = x²`, `x ~ N(μ, σ²)`, `n = 1`, `κ = 0` the UT gives (using `n+λ = 
 * variance `W₀^(c)σ⁴ + (1/(2α²))·[8μ²α²σ² + 2σ⁴(1−α²)²] = 4μ²σ² + βσ⁴`,
 
 whereas the true variance is `4μ²σ² + 2σ⁴`; so β = 2 is exact for every α. Defaults:
-`α = 1e-3, β = 2, κ = 0`. The square root is the lower Cholesky factor (columns).
+`α = 1, β = 2, κ = 0`. α = 1 replaced the often-quoted 1e-3 after the independent α study
+(verification report §11, `validation/scripts/ukf_alpha_study.py`, 2000 runs per setting, n = 4):
+first-update ANEES 5.90 vs 101 on the strong range–bearing case, 4.06 vs 4.44 on a mildly
+nonlinear case, identical on a linear case, and a 600× lower covariance round-off floor
+(W₀ = 0 instead of −999 999). Trade-off: the first-update RMS error of the strong case is larger
+(19.7 m vs 16.1 m), smaller from step 5 on. Re-check for large n. The square root is the lower Cholesky factor (columns).
 Weighted means are accumulated relative to the central point (`ȳ = 𝒴₀ + Σ Wᵢ(𝒴ᵢ − 𝒴₀)`) to
 avoid cancelling `|W₀| ≈ 1/α²`. The update is `P⁺ = P⁻ − K S Kᵀ` (no `H` → no Joseph form),
 followed by symmetrisation; loss of definiteness is reported at the next sigma-point draw.
@@ -101,8 +111,8 @@ Residual round-off is O(ε‖x‖/α²), inherent to points spaced α√n·σ fr
 **Method limitation: the UKF is not consistent under strong nonlinearity.** The scaled UT gets
 the mean and covariance of a nonlinear map right only to second order; for a general quadratic in
 n > 1 dimensions it misses the off-diagonal Hessian contributions to the variance (derived in the
-verification report §1). With the default α = 1e-3 the sigma points sit at ±α√n·σ ≈ ±2e-3σ, so
-the UT degenerates to a second-order Taylor expansion at the mean. The independent verification
+verification report §1). With α = 1e-3 (the previous default) the sigma points sit at
+±α√n·σ ≈ ±2e-3σ, so the UT degenerates to a second-order Taylor expansion at the mean. The independent verification
 (§4 of `estimation-verification.md`, `tests/verify_estimation_nonlinear.py`) measured this on a
 2-D range–bearing tracking benchmark (target at 200 m, σ_pos,prior = 50 m, R = diag(1 m²,
 (0.01 rad)²), N = 200 runs, ANEES with 4 dof; Bonferroni bounds [3.537, 4.495]):
@@ -110,17 +120,16 @@ the UT degenerates to a second-order Taylor expansion at the mean. The independe
 | Filter | ANEES k = 1 | k = 5 | k = 30 | time-mean |
 |---|---|---|---|---|
 | EKF (analytic Jacobian) | 208.8 | 58.2 | 3.783 | 29.7 |
-| UKF α = 1e-3 (default), β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
-| UKF α = 1, β = 2, κ = 0 | 5.807 | 4.476 | 3.779 | 4.25 |
+| UKF α = 1e-3 (previous default), β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
+| UKF α = 1 (default), β = 2, κ = 0 | 5.807 | 4.476 | 3.779 | 4.25 |
 | Oracle: LMMSE update with exact moments, k = 1 | 4.088 | — | — | — |
 
 Both UKFs are overconfident at the first updates (the two `test_ukf_is_consistent_on_range_bearing_benchmark`
 cases are kept as strict xfails documenting this). The exact-moment oracle is consistent and the
 UKF reproduces the derived UT moments to round-off, so this is the method's moment error, not an
 implementation error. All three filters converge to consistency once the posterior is small
-relative to the range (k = 30). Practical guidance: when the prior is large relative to the scale
-of the nonlinearity, prefer α ≈ 1 (first-update ANEES 5.8 vs 104 for α = 1e-3 here), and always
-check NEES by Monte Carlo for the application; neither the EKF nor the UKF is a substitute for a
+relative to the range (k = 30). Even the α = 1 default is outside the band at the first update,
+so the guidance stands: always check NEES by Monte Carlo for the application; neither the EKF nor the UKF is a substitute for a
 particle or iterated filter in this regime.
 
 ## 2. Sensor models (`sensors.py`)
@@ -188,7 +197,8 @@ and decayed it afterwards, while `Φ = exp(FΔt)` decays `δb` continuously; the
 (observed order 1.00). With the endpoint biases the scheme is second order again (the
 verification tests `test_nominal_mechanisation_second_order_with_gauss_markov_bias` and
 `test_linearised_error_propagation_matches_nonlinear_difference[20.0]` now pass; observed
-orders in `validation/reports/estimation-verification.md` §7). For τ = ∞ the arithmetic is
+orders in `validation/reports/estimation-verification.md` §10 and §11). The neglected terms are
+O(Δt³) per step in the nominal state (local order 3.00 measured), i.e. second order globally. For τ = ∞ the arithmetic is
 bit-for-bit the original scheme. `strapdown_step(..., gyro_bias_tau, accel_bias_tau)` exposes
 the same scheme; its default τ = ∞ keeps the biases constant.
 

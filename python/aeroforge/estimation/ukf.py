@@ -11,13 +11,24 @@ Sigma points and weights (scaled unscented transform as parameterised by Wan & v
     Wᵢ^(m,c) = 1 / (2 (n + λ))
 
 where ``(√A)ᵢ`` is the i-th column of the lower Cholesky factor of ``A``. Defaults
-``α = 1e-3, β = 2, κ = 0``. The weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and
+``α = 1, β = 2, κ = 0`` (chosen from measured consistency, see below). The weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and
 covariance of the prior exactly; ``β = 2`` makes the fourth-order term exact for a Gaussian
 prior (shown analytically for ``y = x²`` in the tests).
 
 Numerics: weighted means are accumulated relative to the central point,
 ``ȳ = 𝒴₀ + Σ Wᵢ^(m) (𝒴ᵢ − 𝒴₀)`` (identical in exact arithmetic because ``Σ W^(m) = 1``), which
 avoids cancelling the large ``|W₀|`` ≈ 1/α² against the other weights.
+
+Default α = 1 (not the commonly quoted 1e-3). Wan & van der Merwe (2000, §3) only say α is
+"usually set to a small positive value (e.g., 1e-3)" and give no consistency evidence for it.
+The independent re-check of PR #21 (validation/reports/estimation-verification.md §11,
+validation/scripts/ukf_alpha_study.py; 2000 Monte Carlo runs per setting, common random numbers,
+exact-moment oracle) measured first-update ANEES on a strongly nonlinear range–bearing case of
+101 [61, 142] at α = 1e-3 versus 5.90 [5.61, 6.19] at α = 1 (oracle 3.97, band [3.85, 4.15]);
+time-mean ANEES 17.2 vs 4.31; mildly nonlinear case 4.44 vs 4.06 (band [3.92, 4.20]); all α agree
+with the KF on a linear case. Small α also gives W₀ = −999 999 and a 600× higher covariance
+round-off floor. Trade-off: α = 1 has the larger RMS error at the first update of the strong case
+(19.7 m vs 16.1 m) and the smaller one from step 5 on. The study used n = 4; re-check for large n.
 The measurement update uses ``P⁺ = P⁻ − K S Kᵀ`` (there is no Joseph form for the UKF, since no
 ``H`` exists); the result is symmetrised and Cholesky-checked at the next sigma-point draw.
 """
@@ -53,8 +64,8 @@ class MerweScaledSigmaPoints:
     n : int
         State dimension.
     alpha : float
-        Spread of the points about the mean, ``0 < α ≤ 1`` (paper: "usually set to a small
-        positive value (e.g., 1e-3)").
+        Spread of the points about the mean, ``0 < α ≤ 1``. Default 1, chosen from measured
+        filter consistency (module docstring); the often-quoted 1e-3 is available explicitly.
     beta : float
         Prior-distribution parameter; 2 is optimal for a Gaussian prior.
     kappa : float
@@ -62,7 +73,7 @@ class MerweScaledSigmaPoints:
     """
 
     n: int
-    alpha: float = 1e-3
+    alpha: float = 1.0
     beta: float = 2.0
     kappa: float = 0.0
 
@@ -86,7 +97,7 @@ class MerweScaledSigmaPoints:
 
     def weights(self) -> tuple[FloatArray, FloatArray]:
         """Mean and covariance weights ``(W^(m), W^(c))``, each of length ``2n + 1``."""
-        c = self.n + self.lam
+        c = self.alpha**2 * (self.n + self.kappa)  # = n + λ, formed directly (no cancellation)
         wm = np.full(self.num_points, 0.5 / c)
         wc = wm.copy()
         wm[0] = self.lam / c
@@ -95,7 +106,9 @@ class MerweScaledSigmaPoints:
 
     def sigma_points(self, x: FloatArray, p: FloatArray) -> FloatArray:
         """Sigma points as rows, shape ``(2n + 1, n)``."""
-        lower = checked_cholesky((self.n + self.lam) * p, "(n+λ)P in sigma-point generation")
+        lower = checked_cholesky(
+            self.alpha**2 * (self.n + self.kappa) * p, "(n+λ)P in sigma-point generation"
+        )
         pts = np.empty((self.num_points, self.n))
         pts[0] = x
         pts[1 : self.n + 1] = x + lower.T
@@ -141,7 +154,7 @@ class UnscentedKalmanFilter:
     p0 : (n, n) array_like
         Initial covariance (positive definite).
     points : MerweScaledSigmaPoints, optional
-        Sigma-point parameters; defaults to ``α=1e-3, β=2, κ=0``.
+        Sigma-point parameters; defaults to ``α=1, β=2, κ=0``.
     """
 
     def __init__(

@@ -451,3 +451,22 @@ matrices of uniform scale; R1 remains.
 xfails into passing tests) or explicitly accepted and documented as a known limitation of
 `as_noise_covariance`. Neither R1 nor anything else found here affects the results of the PR's own benchmarks.
 R2 and F4/F5 can follow. The default-α decision (§11.4) is the owner's call, separate from the merge.
+
+## 12. Resolution of the re-check findings (coordinator, after §11)
+
+- **R1 fixed.** `as_noise_covariance` now checks scale-free quantities: a negative diagonal
+  entry is rejected unless it is within `rtol` of its own row's largest entry; symmetry and the
+  smallest eigenvalue are tested on the correlation form `Cᵢⱼ = Mᵢⱼ/(dᵢdⱼ)`; a zero-variance
+  component must have zero covariances (up to `rtol·max|M|`). The four R1 strict xfails in
+  `tests/verify_estimation_recheck_noise_cov.py` were removed unchanged and pass; the PR's own
+  `test_as_noise_covariance_tolerance_edges` encoded the old largest-entry tolerance and was
+  rewritten for the scale-free rule, now including a unit-invariance check on every case.
+- **R2 fixed.** `n + λ` is formed as `α²(n + κ)` in `weights()` and `sigma_points()`. The R2 xfail
+  was removed. The original verifier test `test_ukf_weights_closed_form` computed its reference
+  with the same cancellation; its reference now uses `α²(n + κ)` too (formulas unchanged).
+- **UKF default α = 1** (was 1e-3), adopted from the §11 α study (n = 4; re-check for large n).
+  Evidence and the first-update RMS trade-off are recorded in `ukf.py` and
+  `docs/modules/estimation.md`. The two range–bearing strict xfails remain: α = 1 is still
+  outside the band at the first update.
+- **F5 fixed** (section reference and the "second order" wording). **F4 open**: the INS Monte
+  Carlo false-rejection bound has no lower limit and no 1-D measurements.

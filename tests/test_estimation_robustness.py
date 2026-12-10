@@ -80,22 +80,34 @@ def _assert_unchanged(f, snap):
 
 
 def test_as_noise_covariance_tolerance_edges():
-    """Asymmetry / negative eigenvalue at 0.1× the documented tolerance pass, at 10× fail."""
-    base = np.diag([4.0, 1.0, 0.0])  # singular PSD is allowed; scale = 4
+    """Asymmetry / negative eigenvalue at 0.1x the documented tolerance pass, at 10x fail.
+
+    The tolerance is scale-free (re-check defect R1): it applies to the correlation form, so
+    every case is also run in other units (``D M D``) and must give the same verdict. A negative
+    variance on a component with no other scale is always rejected.
+    """
+    base = np.diag([4.0, 1.0, 0.0])  # singular PSD is allowed
     assert np.array_equal(as_noise_covariance(base, 3, "Q"), base)
     assert np.array_equal(as_noise_covariance(np.zeros((3, 3)), 3, "Q"), np.zeros((3, 3)))
+    units = [np.ones(3), np.array([1e3, 1e-3, 1.0]), np.array([1e-6, 1e6, 1.0])]
     for factor, ok in ((0.1, True), (10.0, False)):
-        a = base.copy()
-        a[0, 1] = factor * NOISE_COV_RTOL * 4.0
-        b = base.copy()
-        b[2, 2] = -factor * NOISE_COV_RTOL * 4.0
+        a = base.copy()  # asymmetry, measured against d0*d1 = 2
+        a[0, 1] = factor * NOISE_COV_RTOL * 2.0
+        c = 1.0 + factor * NOISE_COV_RTOL  # correlation just above 1: lambda_min = -factor*rtol
+        b = np.array([[1.0, c, 0.0], [c, 1.0, 0.0], [0.0, 0.0, 0.0]])
         for m, msg in ((a, "not symmetric"), (b, "not positive semi-definite")):
-            if ok:
-                out = as_noise_covariance(m, 3, "Q")
-                assert np.array_equal(out, out.T)
-            else:
-                with pytest.raises(CovarianceError, match=msg):
-                    as_noise_covariance(m, 3, "Q")
+            for d in units:
+                md = d[:, None] * m * d[None, :]
+                if ok:
+                    out = as_noise_covariance(md, 3, "Q")
+                    assert np.array_equal(out, out.T)
+                else:
+                    with pytest.raises(CovarianceError, match=msg):
+                        as_noise_covariance(md, 3, "Q")
+    neg = base.copy()
+    neg[2, 2] = -0.1 * NOISE_COV_RTOL * 4.0  # negative variance with no scale of its own
+    with pytest.raises(CovarianceError, match="negative variance"):
+        as_noise_covariance(neg, 3, "Q")
     with pytest.raises(ValueError, match="shape"):
         as_noise_covariance(np.eye(2), 3, "R")
     # scalars broadcast to a multiple of the identity, as before

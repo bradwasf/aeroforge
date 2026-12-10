@@ -263,11 +263,15 @@ def test_ukf_weights_closed_form():
     """Wan & van der Merwe scaled UT weights recomputed from the formulas in the brief."""
     for n, a, b, k in [(3, 1e-3, 2.0, 0.0), (7, 0.3, 2.0, 1.0), (2, 1.0, 0.0, 1.0)]:
         lam = a * a * (n + k) - n
+        # n + lam = a^2 (n + k) is formed directly: forming it as ((a^2 (n+k) - n) + n) cancels digits
+        # (2.9e-11 relative at a = 1e-3; re-check defect R2), which made this reference itself
+        # inexact. Changed by the coordinator when R2 was fixed; the formulas are unchanged.
+        n_plus_lam = a * a * (n + k)
         wm, wc = MerweScaledSigmaPoints(n, a, b, k).weights()
-        assert wm[0] == pytest.approx(lam / (n + lam), rel=1e-14)
-        assert wc[0] == pytest.approx(lam / (n + lam) + 1 - a * a + b, rel=1e-14)
-        np.testing.assert_allclose(wm[1:], 1 / (2 * (n + lam)), rtol=1e-14)
-        np.testing.assert_allclose(wc[1:], 1 / (2 * (n + lam)), rtol=1e-14)
+        assert wm[0] == pytest.approx(lam / n_plus_lam, rel=1e-14)
+        assert wc[0] == pytest.approx(lam / n_plus_lam + 1 - a * a + b, rel=1e-14)
+        np.testing.assert_allclose(wm[1:], 1 / (2 * n_plus_lam), rtol=1e-14)
+        np.testing.assert_allclose(wc[1:], 1 / (2 * n_plus_lam), rtol=1e-14)
 
 
 # --- 4. EKF Jacobian conventions ----------------------------------------------------------------

@@ -48,7 +48,7 @@ R2 = (
 
 @pytest.mark.parametrize(
     "alpha",
-    [pytest.param(1e-3, marks=pytest.mark.xfail(strict=True, reason=R2)), 1e-2, 0.1, 0.5, 1.0],
+    [1e-3, 1e-2, 0.1, 0.5, 1.0],
 )
 def test_central_weight_algebra(alpha):
     wm, wc = MerweScaledSigmaPoints(4, alpha=alpha).weights()

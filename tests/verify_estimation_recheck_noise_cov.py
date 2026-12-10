@@ -112,7 +112,6 @@ R1 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=R1)
 @pytest.mark.parametrize(
     "m",
     [np.diag([1e6, -1e-4]), np.array([[1e6, 1.0], [1.0, 1e-12]])],
@@ -123,7 +122,6 @@ def test_unit_rescaled_indefinite_covariance_is_rejected(m):
         as_noise_covariance(m, 2, "R")
 
 
-@pytest.mark.xfail(strict=True, reason=R1)
 def test_kf_does_not_silently_produce_negative_variance_from_rescaled_indefinite_r():
     kf = KalmanFilter(np.zeros(2), np.eye(2))
     try:
@@ -134,7 +132,6 @@ def test_kf_does_not_silently_produce_negative_variance_from_rescaled_indefinite
     assert np.linalg.eigvalsh(kf.P).min() >= 0.0, np.diag(kf.P)
 
 
-@pytest.mark.xfail(strict=True, reason=R1)
 def test_eskf_measurement_rejects_rescaled_indefinite_r():
     with pytest.raises(CovarianceError):
         PositionMeasurement(np.zeros(3), np.diag([1e6, 1.0, -1e-4]))

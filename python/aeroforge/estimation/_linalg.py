@@ -38,21 +38,33 @@ def as_square(m: ArrayLike, n: int, name: str) -> FloatArray:
     return a
 
 
-#: Relative tolerance of :func:`as_noise_covariance` (asymmetry and negative eigenvalues are
-#: measured relative to the largest absolute entry). Forming a covariance from products
-#: (``G Qc Gᵀ``, ``Φ P Φᵀ``, a matrix exponential) perturbs it by a few ``k·ε ≈ 1e-14…1e-12``
-#: relative; 1e-9 leaves ≥ 3 orders of margin for such round-off, while any modelling error
-#: (a sign error, a mistyped entry) is O(1) relative and is rejected.
+#: Relative tolerance of :func:`as_noise_covariance`. It is applied to the *correlation* form
+#: of the matrix (``D⁻¹ M D⁻¹`` with ``D = diag(√Mᵢᵢ)``), so acceptance does not depend on the
+#: units of the components. Forming a covariance from products (``G Qc Gᵀ``, ``Φ P Φᵀ``, a matrix
+#: exponential) perturbs it by a few ``k·ε ≈ 1e-14…1e-12`` relative; 1e-9 leaves ≥ 3 orders of
+#: margin for such round-off, while any modelling error (a sign error, a mistyped entry) is
+#: O(1) relative to its own component's scale and is rejected.
 NOISE_COV_RTOL = 1e-9
 
 
 def as_noise_covariance(m: ArrayLike, n: int, name: str) -> FloatArray:
     """Return a process/measurement noise covariance as a symmetric PSD ``(n, n)`` array.
 
-    Checks shape and finiteness (:func:`as_square`), then symmetry and positive
-    semi-definiteness with relative tolerance :data:`NOISE_COV_RTOL` (scale = largest absolute
-    entry): ``max|M − Mᵀ| ≤ rtol·scale`` and ``λ_min((M + Mᵀ)/2) ≥ −rtol·scale``. A singular
-    (e.g. zero) matrix is accepted. Returns the symmetrised matrix.
+    A matrix is a covariance iff it is symmetric positive semi-definite, and that property is
+    invariant under a change of units ``M → D M D`` (``D`` positive diagonal). The checks are
+    therefore made on scale-free quantities, with relative tolerance :data:`NOISE_COV_RTOL`:
+
+    1. shape and finiteness (:func:`as_square`);
+    2. each diagonal entry is non-negative up to ``rtol`` times the largest entry of its own
+       row (a negative variance is never round-off of a PSD matrix of its own scale);
+    3. with ``dᵢ = √max(Mᵢᵢ, 0)``: for components with ``dᵢ > 0``, symmetry
+       ``|Mᵢⱼ − Mⱼᵢ| ≤ rtol·dᵢdⱼ`` and positive semi-definiteness of the correlation matrix
+       ``Cᵢⱼ = Mᵢⱼ/(dᵢdⱼ)``: ``λ_min(C) ≥ −rtol·max|C|``;
+    4. a component with zero variance must have zero covariances. No unit-consistent tolerance
+       exists there (its scale is zero), so off-diagonal entries in its row are allowed only up
+       to ``rtol·max|M|`` (round-off of a product that should be exactly zero).
+
+    A singular (e.g. zero) matrix is accepted. Returns the symmetrised matrix.
 
     Raises
     ------
@@ -65,19 +77,47 @@ def as_noise_covariance(m: ArrayLike, n: int, name: str) -> FloatArray:
     scale = float(np.max(np.abs(a))) if a.size else 0.0
     if scale == 0.0:
         return a
-    asym = float(np.max(np.abs(a - a.T)))
-    if asym > NOISE_COV_RTOL * scale:
+    rtol = NOISE_COV_RTOL
+    diag = np.diag(a).copy()
+    row_scale = np.max(np.abs(a), axis=1)
+    bad = np.nonzero(diag < -rtol * row_scale)[0]
+    if bad.size:
+        i = int(bad[0])
         raise CovarianceError(
-            f"{name} is not symmetric: max |M - Mᵀ| = {asym:.3e} > {NOISE_COV_RTOL:g} x "
-            f"max |entry| ({scale:.3e})"
+            f"{name} is not positive semi-definite: diagonal entry [{i},{i}] = {diag[i]:.3e} is a "
+            f"negative variance (row scale {row_scale[i]:.3e})"
+        )
+    d = np.sqrt(np.clip(diag, 0.0, None))
+    pos = d > 0.0
+    zero = ~pos
+    if np.any(zero):
+        idx = np.nonzero(zero)[0]
+        off = np.abs(a[idx, :])
+        off[np.arange(idx.size), idx] = 0.0  # the (zero) variances themselves
+        worst = float(np.max(off))
+        if worst > rtol * scale:
+            raise CovarianceError(
+                f"{name} is not positive semi-definite: a component with zero variance has a "
+                f"non-zero covariance ({worst:.3e} > {rtol:g} x max |entry| {scale:.3e})"
+            )
+    ap = a[np.ix_(pos, pos)]
+    dp = d[pos]
+    outer = np.outer(dp, dp)
+    asym = float(np.max(np.abs(ap - ap.T) / outer)) if ap.size else 0.0
+    if asym > rtol:
+        raise CovarianceError(
+            f"{name} is not symmetric: max |M_ij - M_ji|/(d_i d_j) = {asym:.3e} > {rtol:g}"
         )
     s = symmetrize(a)
-    eig_min = float(np.min(np.linalg.eigvalsh(s)))
-    if eig_min < -NOISE_COV_RTOL * scale:
-        raise CovarianceError(
-            f"{name} is not positive semi-definite: smallest eigenvalue {eig_min:.3e} "
-            f"< -{NOISE_COV_RTOL:g} x max |entry| ({scale:.3e})"
-        )
+    if ap.size:
+        c = symmetrize(ap) / outer
+        cmax = float(np.max(np.abs(c)))
+        eig_min = float(np.min(np.linalg.eigvalsh(c)))
+        if eig_min < -rtol * cmax:
+            raise CovarianceError(
+                f"{name} is not positive semi-definite: smallest eigenvalue of its correlation "
+                f"form is {eig_min:.3e} < -{rtol:g} x max |C| ({cmax:.3e})"
+            )
     return s
 
 
