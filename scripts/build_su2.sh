@@ -330,16 +330,19 @@ if [[ ${#bundled[@]} -gt 0 ]]; then
   {
     echo "This SU2 build ships GCC runtime libraries in lib/ (found via RUNPATH \$ORIGIN/../lib):"
     for b in "${bundled[@]}"; do echo "  $b"; done
-    echo "They are part of GCC $gccver and are licensed GPL-3.0-or-later WITH GCC-exception-3.1"
-    echo "(texts: GPL-3.0.txt, GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt)."
+    echo "They are GCC runtime libraries, licensed GPL-3.0-or-later WITH GCC-exception-3.1"
+    echo "(texts: GPL-3.0.txt, GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt). They are the copies the"
+    echo "binaries were linked and run against in the build environment (compiler: GCC $gccver);"
+    echo "a distribution may ship a newer GCC's runtime than its default compiler."
     if [[ -n "$rtpkgs" ]]; then
       echo "They were copied from these distribution packages of the build environment:"
       printf '%s' "$rtpkgs"
-      echo "Their complete corresponding source is that source package (the distribution's GCC"
-      echo "source with its patches), e.g. from the distribution's source archive."
+      echo "Their complete corresponding source is the source package named above (that GCC"
+      echo "release with the distribution's patches), from the distribution's source archive."
     else
-      echo "Their complete corresponding source is the GCC $gccver source release,"
-      echo "https://ftp.gnu.org/gnu/gcc/gcc-$gccver/, plus any patches of the toolchain vendor."
+      echo "No package database was available to name their exact origin. If they belong to"
+      echo "the compiler, their source is https://ftp.gnu.org/gnu/gcc/gcc-$gccver/ plus any patches"
+      echo "of the toolchain vendor."
     fi
     echo "Anyone distributing these libraries must also distribute that source, or a written offer"
     echo "for it valid for three years (GPL-3.0 section 6). AeroForge's component manager (T23)"
