@@ -17,10 +17,10 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | merged (#16), data independently re-transcribed | feat/research | verified citations only |
 | T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | PR #30; in verification (verify/dynamics); needs #19 first; core gaps → #26 | feat/dynamics | invariants; trim residual; linear≈nonlinear |
 | T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | PR #29; in verification (verify/analyses) | feat/analyses | vertical-slice steps 1–7 |
-| T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | in progress | feat/service | every tool backed by real computation |
+| T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | PR #31; in verification (verify/service, security focus); lands after #18; mesh route after #27 | feat/service | every tool backed by real computation |
 | T10 | Web IDE | worker | T09 | PR #28; in verification (verify/web); e2e graph steps blocked until an analyses plugin merges; mesh route pending in T09 | feat/web | e2e test against live API |
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
-| T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22, in verification | feat/control | ARE/margin cross-checks |
+| T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22: verified (LQR/PID/sysid/signs ok; margins D1/D2 high, D3–D10); fix round running; python-control 0.10.2 margin bug documented, not relied on | feat/control | ARE/margin cross-checks |
 | T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | PR #21: verified (equations correct; D1–D9 robustness); fix round running | feat/estimation | NEES/NIS consistency |
 | T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | in progress | feat/avl-xfoil | D-015 cross-validation report |
 | T17 | Experimental benchmark database + solver scoring | worker | — | in progress | feat/benchmarks | double transcription; per-solver error stats |
