@@ -136,3 +136,20 @@ validity-domain flags (`ctx.flag_domain`), error info.
   (POSIX, local filesystems).
 * Resource limits (memory/CPU) for subprocess solvers are the adapter's responsibility; the
   engine provides `ctx.deadline` and cancellation.
+
+## Companion: project store trust and integrity (`aeroforge.project`)
+* **Approval boundary.** `Project.approve(rev, capability)` requires a
+  `HumanApprovalCapability` (`aeroforge.project.authority`). It cannot be constructed directly,
+  pickled to another process, or minted after `enter_agent_context()`. The HTTP API/CLI mints
+  it from the authenticated local user session (identity is never a request parameter); the
+  MCP server calls `enter_agent_context()` at start-up, so AI tools can never obtain one.
+  Records store `approved_by`, `approver_kind`, `session`; the approval event (with the
+  record's SHA-256) is part of the hash-chained log. This is a capability discipline enforced
+  by process separation, not cryptography: hostile code inside a human-facing process is out
+  of scope.
+* **Tamper-evident log.** Each `log.jsonl` line carries `prev` = SHA-256 of the previous line;
+  `log.head` holds the hash of the last line. `verify_log()` (run by `events()`) detects
+  edited, removed, inserted or reordered events; a crash between appending and updating
+  `log.head` is also reported.
+* **Stray files** in `revisions/` (backups, sync-conflict copies) are skipped by `revisions()`
+  and listed by `stray_revision_files()`.
