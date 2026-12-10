@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (69 crates)
-- [Part B — Python runtime dependencies](#part-b) (17 packages)
+- [Part B — Python runtime dependencies](#part-b) (21 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -648,13 +648,17 @@ must include the full-text bundle produced by
 | annotated-doc | 0.0.7 | extra:server | `MIT` |  | pass |
 | annotated-types | 0.8.0 | extra:server | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
+| cffi | 2.1.1 | group:notebooks, runtime | `MIT-0` |  | pass |
 | click | 8.5.1 | extra:server | `BSD-3-Clause` |  | pass |
+| cryptography | 51.0.1 | runtime | `Apache-2.0 OR BSD-3-Clause` | `BSD-3-Clause` | pass |
 | fastapi | 0.166.0 | extra:server | `MIT` |  | pass |
 | h11 | 0.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | idna | 3.21 | extra:server, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
+| installer | 1.1.0 | runtime | `MIT` |  | pass |
 | numpy | 2.5.5 | group:notebooks, group:oracle, runtime | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` |  | pass |
 | opentelemetry-api | 1.46.1 | extra:server | `Apache-2.0` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
+| pycparser | 3.12 | group:notebooks, runtime | `BSD-3-Clause` |  | pass |
 | pydantic | 2.14.4 | extra:server | `MIT` |  | pass |
 | pydantic_core | 2.50.5 | extra:server | `MIT` |  | pass |
 | scipy | 1.18.1 | group:oracle, runtime | `BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later` |  | pass |

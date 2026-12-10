@@ -1,0 +1,47 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://aeroforge.invalid/schemas/component-bundle.schema.json",
+ "title": "AeroForge offline bundle table of contents (bundle.json)",
+ "description": "Informational only and never trusted: authenticity comes from index.json.minisig and the artifact signatures inside the bundle (design §9.1).",
+ "type": "object",
+ "required": [
+  "format",
+  "bundle_version",
+  "created",
+  "source",
+  "index_version",
+  "contents"
+ ],
+ "properties": {
+  "format": {
+   "const": "aeroforge.components.bundle"
+  },
+  "bundle_version": {
+   "const": 1
+  },
+  "created": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$"
+  },
+  "source": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+  },
+  "index_version": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "contents": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   }
+  },
+  "excluded": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ }
+}

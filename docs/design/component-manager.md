@@ -436,8 +436,8 @@ T21 needs:
 - What a check sends: `GET <index URL>` and `GET <index URL>.minisig` with
   `User-Agent: aeroforge-components/1`, `Accept: */*`, and no query string, cookies, tokens,
   version, platform or identifier. Artifact downloads use `GET <artifact URL>` and optionally
-  `Range`. Redirects must stay on `https`, with at most 5 hops. Timeouts are 15 s to connect and
-  60 s between reads.
+  `Range`. Redirects must stay on `https`, with at most 5 hops. Socket timeouts are 15 s for the
+  index and signatures, and 60 s for artifact downloads.
 - Everything installed works without a network: resolution, activation and `verify` read only
   the store.
 

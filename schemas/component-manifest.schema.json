@@ -1,0 +1,701 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://aeroforge.invalid/schemas/component-manifest.schema.json",
+ "title": "AeroForge component manifest",
+ "description": "One component version (docs/design/component-manager.md §3). Cross-field rules that JSON Schema cannot express are enforced by aeroforge.components.model and listed in x-cross-field-rules.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "id",
+  "version",
+  "revision",
+  "kind",
+  "name",
+  "summary",
+  "validation_status",
+  "licence",
+  "upstream",
+  "provenance",
+  "requires",
+  "artifacts"
+ ],
+ "x-cross-field-rules": [
+  "artifact names are unique; at most one payload per platform",
+  "kind external: no artifacts, detect and guidance required",
+  "other kinds: at least one payload artifact",
+  "python-wheels: requires.python required; payloads are wheelset.tar",
+  "licence.redistribution upstream-only <=> every payload is upstream (and no artifact is upstream otherwise)",
+  "solver-binary + redistributable + GPL-family expression => a source artifact",
+  "solver-binary => entry_points.executables",
+  "licence.requires_acceptance => licence.terms"
+ ],
+ "properties": {
+  "id": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+  },
+  "version": {
+   "type": "string",
+   "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
+  },
+  "revision": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "kind": {
+   "enum": [
+    "solver-binary",
+    "python-wheels",
+    "dataset",
+    "model-weights",
+    "external"
+   ]
+  },
+  "name": {
+   "type": "string",
+   "minLength": 1
+  },
+  "summary": {
+   "type": "string",
+   "minLength": 1
+  },
+  "homepage": {
+   "type": "string"
+  },
+  "validation_status": {
+   "enum": [
+    "experimental",
+    "implemented",
+    "numerically verified",
+    "benchmark validated"
+   ]
+  },
+  "validation_evidence": {
+   "type": "string"
+  },
+  "licence": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expression",
+    "verdict",
+    "reasons",
+    "policy_sha256",
+    "evidence",
+    "redistribution",
+    "requires_acceptance"
+   ],
+   "properties": {
+    "expression": {
+     "type": "string",
+     "minLength": 1
+    },
+    "verdict": {
+     "enum": [
+      "pass",
+      "accepted",
+      "needs-review",
+      "violation"
+     ]
+    },
+    "reasons": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "policy_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "evidence": {
+     "type": "string",
+     "minLength": 1
+    },
+    "redistribution": {
+     "enum": [
+      "redistributable",
+      "upstream-only",
+      "not-applicable"
+     ]
+    },
+    "requires_acceptance": {
+     "type": "boolean"
+    },
+    "terms": {
+     "type": "string"
+    },
+    "notice_files": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "not": {
+       "anyOf": [
+        {
+         "pattern": "\\\\"
+        },
+        {
+         "pattern": "^/"
+        },
+        {
+         "pattern": "^[A-Za-z]:"
+        },
+        {
+         "pattern": "(^|/)\\.\\.(/|$)"
+        },
+        {
+         "pattern": "//"
+        },
+        {
+         "pattern": "/$"
+        },
+        {
+         "pattern": "\u0000"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "if": {
+    "properties": {
+     "requires_acceptance": {
+      "const": true
+     }
+    }
+   },
+   "then": {
+    "required": [
+     "terms"
+    ],
+    "properties": {
+     "terms": {
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "upstream": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "version"
+   ],
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1
+    },
+    "version": {
+     "type": "string",
+     "minLength": 1
+    },
+    "homepage": {
+     "type": "string"
+    },
+    "url": {
+     "type": "string",
+     "pattern": "^https://"
+    },
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "size": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "provenance": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "recipe",
+    "builder",
+    "built_at"
+   ],
+   "properties": {
+    "recipe": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "files"
+     ],
+     "properties": {
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "path",
+         "sha256"
+        ],
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+         },
+         "git_blob": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "git_commit": {
+       "type": "string"
+      },
+      "source_ref": {
+       "type": "string"
+      },
+      "description": {
+       "type": "string"
+      }
+     }
+    },
+    "builder": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "host"
+     ],
+     "properties": {
+      "host": {},
+      "tools": {},
+      "identity": {
+       "type": "string"
+      }
+     }
+    },
+    "built_at": {
+     "type": "string",
+     "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$"
+    },
+    "facts": {
+     "type": "object"
+    },
+    "inputs": {}
+   }
+  },
+  "requires": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "disk_bytes"
+   ],
+   "properties": {
+    "disk_bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "python": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "implementation",
+      "version",
+      "runtime_provides"
+     ],
+     "properties": {
+      "implementation": {
+       "const": "cpython"
+      },
+      "version": {
+       "type": "string",
+       "pattern": "^3\\.\\d+$"
+      },
+      "abi": {
+       "type": "string"
+      },
+      "runtime_provides": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  "dependencies": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "versions"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+     },
+     "versions": {
+      "type": "string",
+      "description": "comma-separated comparators (>=, <=, ==, !=, >, <) on SemVer, or *"
+     }
+    }
+   }
+  },
+  "conflicts": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "versions",
+     "reason"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+     },
+     "versions": {
+      "type": "string",
+      "description": "comma-separated comparators (>=, <=, ==, !=, >, <) on SemVer, or *"
+     },
+     "reason": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "artifacts": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/artifact"
+   }
+  },
+  "entry_points": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "executables": {
+     "type": "object",
+     "propertyNames": {
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+     },
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1,
+      "not": {
+       "anyOf": [
+        {
+         "pattern": "\\\\"
+        },
+        {
+         "pattern": "^/"
+        },
+        {
+         "pattern": "^[A-Za-z]:"
+        },
+        {
+         "pattern": "(^|/)\\.\\.(/|$)"
+        },
+        {
+         "pattern": "//"
+        },
+        {
+         "pattern": "/$"
+        },
+        {
+         "pattern": "\u0000"
+        }
+       ]
+      }
+     }
+    },
+    "python_paths": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "not": {
+       "anyOf": [
+        {
+         "pattern": "\\\\"
+        },
+        {
+         "pattern": "^/"
+        },
+        {
+         "pattern": "^[A-Za-z]:"
+        },
+        {
+         "pattern": "(^|/)\\.\\.(/|$)"
+        },
+        {
+         "pattern": "//"
+        },
+        {
+         "pattern": "/$"
+        },
+        {
+         "pattern": "\u0000"
+        }
+       ]
+      }
+     }
+    },
+    "data_root": {
+     "type": "string",
+     "minLength": 1,
+     "not": {
+      "anyOf": [
+       {
+        "pattern": "\\\\"
+       },
+       {
+        "pattern": "^/"
+       },
+       {
+        "pattern": "^[A-Za-z]:"
+       },
+       {
+        "pattern": "(^|/)\\.\\.(/|$)"
+       },
+       {
+        "pattern": "//"
+       },
+       {
+        "pattern": "/$"
+       },
+       {
+        "pattern": "\u0000"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "detect": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "executable",
+    "version_regex"
+   ],
+   "properties": {
+    "executable": {
+     "type": "string"
+    },
+    "version_regex": {
+     "type": "string"
+    },
+    "args": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "stdin": {
+     "type": "string"
+    },
+    "expected_version": {
+     "type": "string"
+    },
+    "timeout_s": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    }
+   }
+  },
+  "guidance": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
+   "description": "steps keyed by platform tag (macos-aarch64), OS (windows) or 'default'"
+  }
+ },
+ "$defs": {
+  "platform": {
+   "oneOf": [
+    {
+     "const": "any"
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "os",
+      "arch"
+     ],
+     "properties": {
+      "os": {
+       "enum": [
+        "macos",
+        "linux",
+        "windows"
+       ]
+      },
+      "arch": {
+       "enum": [
+        "x86_64",
+        "aarch64"
+       ]
+      },
+      "libc": {
+       "enum": [
+        "glibc",
+        "musl"
+       ]
+      },
+      "libc_min": {
+       "type": "string",
+       "pattern": "^\\d+(\\.\\d+)*$"
+      },
+      "macos_min": {
+       "type": "string",
+       "pattern": "^\\d+(\\.\\d+)*$"
+      }
+     }
+    }
+   ]
+  },
+  "artifact": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "role",
+    "platform",
+    "format",
+    "url",
+    "size",
+    "sha256",
+    "installed_size"
+   ],
+   "properties": {
+    "name": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$"
+    },
+    "role": {
+     "enum": [
+      "payload",
+      "source"
+     ]
+    },
+    "platform": {
+     "$ref": "#/$defs/platform"
+    },
+    "format": {
+     "enum": [
+      "tar.xz",
+      "wheelset.tar",
+      "file"
+     ]
+    },
+    "url": {
+     "type": "string",
+     "minLength": 1,
+     "description": "https:// URL or a file name relative to the index URL"
+    },
+    "size": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "installed_size": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "signature": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$"
+    },
+    "upstream": {
+     "type": "boolean"
+    },
+    "tree_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "files": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "upstream": {
+        "const": true
+       }
+      },
+      "required": [
+       "upstream"
+      ]
+     },
+     "then": {
+      "not": {
+       "required": [
+        "signature"
+       ]
+      },
+      "properties": {
+       "url": {
+        "pattern": "^https://"
+       }
+      }
+     },
+     "else": {
+      "required": [
+       "signature"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "format": {
+        "const": "tar.xz"
+       },
+       "role": {
+        "const": "payload"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "tree_sha256"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "url": {
+        "pattern": "://"
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "url": {
+        "pattern": "^https://"
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}
