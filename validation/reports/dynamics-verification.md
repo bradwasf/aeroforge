@@ -2407,3 +2407,364 @@ Expected gaps:
 3. unwatched position-gradient terms (`∂g/∂p`, `∂ρ/∂h`, `∂a/∂h`).
 
 Each of these is a nit.
+
+### 16.2 Sources read by this verifier
+
+- **[MCCROSKEY1987]**, NTRS 19880002254.
+  - Own download into its own empty directory in the session scratchpad, treated as untrusted
+    data. SHA-256 `9d392eb460a927dff295dda3d11f2a3042eba3b5a85e6b518be6e231fd5f99ef`, the
+    same file as in §14.2 and §15.7. Not committed.
+  - Page index 11 rendered at 300 dpi with pypdfium2
+    (`uv run --no-project --with pypdfium2 --with pillow python -I`, script outside the
+    download directory).
+  - Fig. 13 cropped and digitised by pixel analysis (§16.3, R5-R1).
+
+### 16.3 Results
+
+**Commands:**
+- `cargo test --release -p aeroforge-dynamics --test verify_r4_monitor -- --include-ignored
+  --nocapture`
+- `--test verify_r5_monitor -- --include-ignored --nocapture`
+- `--test verify_r5_fd -- --nocapture`
+- `--test verify_eom`, `--test verify_r4_rotor`, `--test round3_resolution`
+- the cost copies of §16.5
+
+Every value below is copied from those outputs. ln 4 = 1.386, ln √2 = 0.347.
+
+| ID | Result | Measured |
+|---|---|---|
+| R5-M0 | pass | The round-4 oracle suite at 60a77d0 reproduces §15.2 exactly. M0 (a): crate λ −9.6727e1, own −9.672705e1 (rel 4.97·10⁻⁷). M0b: refused at 3.525 s, E(k_r) 0.726 (crate: λ −114.08, \|R\| 1.1054, 58.80 m/s, as in docs §9). M1: refused at 0.300 s, E(k_r) 0.962. M2: refused at 0.143 s, E(k_r) 0.739 and 0.941; control Ok, E = 0. M3: 0.5 and 1 m/s² Ok, E = 0; 2 m/s² Ok, E 0.688; 4 m/s² refused at 2.925 s, E(k_r) 0.771. M4: 78 scenarios, 0 too late, 0 too early, E(k_r) 0.736–1.149 |
+| R5-M1 | pass | 18 runs: headwind ramps at 0.25–16 m/s² at trim z −2.418 (dt 0.025) and −2.700, plus four dives (elevator +0.02 … +0.10). 0 too late, 0 too early. 13 refusals with E(k_r) 0.719–0.890; accepted runs E ≤ 0.731. At z −2.418, 0.25–1 m/s² never reach the boundary (E = 0) and 2 m/s² is accepted with E 0.687 |
+| R5-M2 | pass | ±3 m/s sinusoids, T = 2, 5, 10 and 20 s, at trim z −2.70: 16 runs, all refused on the first crossing (E(k_r) 0.741–0.820; last accepted E ≤ 0.736). A sinusoid of 0.9 × the allowance (±0.069 m/s) at z −2.76 stays inside: Ok, E = 0 |
+| R5-M3 | pass | z −2.76, allowance 0.00305 (own; §16.1 predicted 0.00305). Airspeed, density, speed of sound alone and combined, each at 0.9 × the allowance, and airspeed up with density down: 12 runs, all Ok with E = 0. As derived, with λ ∝ ρV two sub-allowance changes move λ by at most 1.8 × the allowance, below the 3 × that would reach the boundary, so even an un-summed rule would hold. The summation is conservative (cost only) |
+| R5-M4 | pass | Short-period pair, Cm_α × 25 (Cm0 rebalanced, §16.8), λ = −3.392 + 20.07i, z at 99.6°, \|R\| 0.97 (dt 0.14469) and 0.995 (dt 0.14514). Attacks: density-only change at 0.9 × allowance and ×1.03 (non-radial), ramps 0.5, 2 and 8 m/s², 1 − cos gusts. 20 runs, 0 too late, 0 too early, E(k_r) 0.705–1.558, accepted E ≤ 0.693 |
+| R5-M5 | pass | Same model with Cl_p × 1.98: roll (−19.11) and the pair both at \|R\| 0.970, plus the Dutch roll at 0.920. 10 runs, 0 too late, 0 too early, E(k_r) 0.710–1.558, accepted E ≤ 0.693 |
+| R5-M6 | pass (oracle) | The suggested dt (printed 2.8795e-2, rel −1.37·10⁻⁵ against the own boundary 2.87954e-2) and the exact boundary dt: trimmed 10 s runs both Ok, E 0 and 4.2·10⁻⁵. Thrash: §16.5 |
+| R5-T1 | **FAIL, defect R5-1** | A trimmed run at the exact boundary dt costs 7.12 × the identical run at 0.999 × that dt (criterion ≤ 3). The scratch counter gives 302 of 347 steps re-linearised, against 6 |
+| R5-FD1 | pass | The own reimplementation of the forward scheme prints exactly the crate's message λ (`-9.6727e1`); own value −96.72704803 |
+| R5-FD2 | pass | Forward vs central, max relative λ error (\|λ\| > 10⁻³) and max \|Δ\|R\|\|: GA trim 1.30·10⁻⁸ and 6.0·10⁻¹⁰; RC-A4 dive at 3.5 s 5.39·10⁻⁷ and 5.4·10⁻¹⁰; quad hover 2.31·10⁻⁶ and 2.51·10⁻⁹; quad edgewise 8 m/s 6.26·10⁻⁷ and 6.9·10⁻¹⁰; quad axial descent 2 m/s 1.61·10⁻⁶ and 3.74·10⁻⁹. For scale, central against central(h/10) is ≤ 3.3·10⁻⁸. Stiffest-mode errors are ≤ 1.0·10⁻⁶ (dive: 1.9·10⁻¹⁴). **Kink** (GA on the α clamp, reported only): 0.906 relative on a pitch mode and \|Δ\|R\|\| 1.84·10⁻², while the stiffest mode is unaffected (1.7·10⁻¹³) |
+| R5-R1 | pass | Fig. 13 re-digitised (table below). The upper curve reaches 1.7/1.1 = 1.545 at **Re = 2.50·10⁶** (2.46–2.54·10⁶ within the calibration uncertainty). This confirms `CL_MAX_DEFAULT_MIN_RE` = 2.5·10⁶ and the implementer's table to within 0.005 |
+| R5-G1 | adjudicated, changed, pass | §16.6 |
+| R5-P1 | pass | §16.6 (c) |
+| R5-D1 | pass with nits | §16.9 |
+
+**R5-R1, own Fig. 13 reading.**
+
+Calibration:
+- **C_L axis:** eight printed ticks, 0 to 1.75. Linear fit 614.3 px per unit, largest residual
+  1.66 px (0.0027).
+- **Re axis:** 19 printed ticks, 2·10⁵ to 2·10⁷. Log fit 552.7 px per decade, largest residual
+  1.30 px.
+- **Curves:** centres of runs at most 7 px thick in columns where no symbol touches the curve.
+  The value at a target Re is interpolated linearly between the nearest clean columns.
+
+| Re | 2.5·10⁵ | 5·10⁵ | 10⁶ | 2·10⁶ | 2.5·10⁶ | 3·10⁶ | 4·10⁶ | 5·10⁶ | 7·10⁶ | 10⁷ | 2·10⁷ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| upper | 1.00 | 1.06 | 1.28 | 1.493 | **1.545** | 1.582 | 1.629 | 1.659 | 1.686 | 1.706 | 1.725 |
+| lower | 0.87 | — | — | — | ≈ 1.38 | — | 1.498 | 1.528 | 1.557 | 1.579 | 1.603 |
+
+(—: symbols overlap the curve and no clean column lies within ±10 px.)
+
+- Against the implementer (§15.7): the upper curve agrees within 0.005 at every listed Re, and
+  the lower curve agrees at 4·10⁶ and above.
+- Round 4's reading (§14.2: ≈ 1.4–1.55 at 3·10⁶) was low by ≈ 0.03 on the upper curve.
+- Below 2.5·10⁶ the default exceeds the upper curve by more than 10 %. Individual symbols just
+  below 2.5·10⁶ reach ≈ 1.50–1.53, which the default exceeds by 11–13 %. The highest
+  off-curve symbol below 10⁶ is Ladson's □ ≈ 1.40 at 10⁶ (+21 %). The source statement in
+  `rotor.rs` holds.
+- Fig. 13 is for M < 0.25. Docs §6 already say that higher tip Mach numbers stall earlier.
+
+### 16.4 R4-1 to R4-3: judgement
+
+**Is "a third" justified analytically?** Yes for RK4 (§16.1 A).
+- Near the boundary, `Δ ln|R| ≈ S·Δ ln|λ|`, with S = 4.199 on the real axis (the "≈ 4×" of
+  round 4). For any direction of motion the worst case is `|z R'/R|`, which is ≤ 8.89 at the
+  imaginary-axis crossing, where the radial S is 7.11.
+- The rule `δ = |ln g|/(3S)` therefore keeps a stable RK4 mode inside the region, and keeps the
+  held growth within the factor of 2 the oracle allows, as long as λ moves at most 3× the
+  watched relative change radially, or 2.40× in any direction.
+- The too-early side is tighter. The held value can exceed the truth by `1 − k/3`, so the
+  criterion `E(k_r) ≥ ln √2` holds for k ≤ 1.5. Measured minimum: 0.705 (R5-M4).
+- Every eigenvalue in the scenarios above scales like V, ρV or √ρ·V, so k ≤ 1. That is why the
+  oracle finds no failure.
+- The rule is a margin, not a proof. It fails for k > 3, for example a steep Mach table or a
+  clamp, which docs §9 lists. It also fails for non-radial motion under Euler or Heun, whose
+  boundary is tangent to the imaginary axis, so `3 cos θ` → 0 (O-R5-1).
+
+**R4-2.**
+- The gap is gone. `before_step` samples on every step after step 0 and re-linearises when
+  `r > allowed`, or when 64 steps have passed.
+- Remaining paths where growth is not counted (code reading; all documented):
+  1. a disturbance shorter than one step;
+  2. a failed Schur iteration, which holds `ln g = 0` and a 5 % allowance until the next
+     trigger;
+  3. unwatched inputs, which only the 64-step rule catches.
+- **Thrashing exists**:
+  - at the exact boundary dt, 302 of 347 trimmed steps re-linearise (R5-1);
+  - in the dive, 53 of 140 steps (by design);
+  - for the quad hovering in σ = 1.5 m/s wind, 768 of 2000 steps (O-R5-2). The modes are far
+    from the boundary there (|z| ≪ 1), but the speed floor `max(|v_r|, 1 m/s)` makes
+    0.05 m/s of wind change a 5 % change.
+
+  The cost is bounded at one re-linearisation per step.
+
+**R4-3, Jacobian inputs.** Own derivation from `model.rs::evaluate`, `aero.rs`,
+`propulsion.rs` and `rotor.rs`:
+
+| Input | Enters | Watched |
+|---|---|---|
+| wind w(t, p) | through v_r | yes |
+| ω | rate terms and gyroscopic terms | yes |
+| `C_bn·g(p)` | weight and buoyancy | yes, including magnitude |
+| ρ(h) | aerodynamics, rotor, buoyancy | yes |
+| a(h) | Mach axes and the validity clamp | yes |
+| h | propulsion tables (`propulsion.rs:154`) | yes |
+| temperature | rotor Re, which is a flag only (no force) | not needed |
+| effective controls | elements | yes |
+| `ctx.t` | read by no element | not needed |
+
+- The position columns also contain `∂w/∂p` (watched), and `∂g/∂p`, `∂ρ/∂h` and `∂a/∂h`
+  (not watched). These enter only slow position and height modes, and change only in custom
+  environments with layered atmospheres or gravity (O-R5-3).
+- **Altitude scale** (the minimum propulsion breakpoint spacing).
+  - It is conservative with respect to spacing: with uneven spacing the finest interval sets
+    the scale everywhere, which only adds cost.
+  - It does not measure how much the tabulated derivative changes between breakpoints.
+    Within an interval, `∂T/∂V` changes by `(Δh/Δh_i)·|T'_{i+1} − T'_i|/|T'|`, which exceeds
+    `Δh/Δh_i` when the breakpoint values differ by more than a factor of about 2.
+  - Thrust derivatives set only slow modes, so this is sound in practice (O-R5-4).
+- **Gravity magnitude:** sound.
+- **Wind gradient** `‖ΔG‖_F/|λ_crit|`: sound for the mode that sets the allowance.
+
+### 16.5 Cost (scratch copies, not committed)
+
+**Method.**
+- `git archive` copies under `target/r5ab/src/`:
+  - fc99253 ("old");
+  - 60a77d0 ("new");
+  - 60a77d0 with `filter(|_| false && n > 0)` ("off": the initial check is kept, the monitor
+    is off);
+  - 60a77d0 with a static counter in `relinearise` ("cnt").
+- Each copy is a release build in its own `CARGO_TARGET_DIR`. The MD5 sums of the four
+  binaries differ.
+- One scratch example runs every case 9 times and reports the minimum. Telemetry every 10
+  steps.
+- 4 rounds, with the order rotated: old-new-off, new-off-old, off-old-new, new-old-off.
+- Host load average 19.3–19.7 (1 min) and 37–39 (5 min). **Only the ranges of the ratios are
+  meaningful.**
+- The cases are mine. GA manoeuvre: elevator doublet 0.05 rad and aileron 3211. Gust: 1 − cos,
+  12 m/s over 2 s. These are not identical to the implementer's, so the gust and doublet rows
+  are not directly comparable.
+
+| Case (steps) | Re-linearisations (cnt, incl. t = 0) | off (ms) | old/off | **new/off** | new/old |
+|---|---|---|---|---|---|
+| GA trimmed 60 s, dt 0.01 (6000) | 94 | 3.43 | 1.28–1.34 | **1.24–1.39** | 0.93–1.05 |
+| GA doublet + 3211 60 s (6000) | 190 | 3.52 | 1.24–1.42 | **1.36–1.64** | 1.09–1.16 |
+| GA 1 − cos gust 12 m/s, 10 s (1000) | 22 | 0.57 | 1.25–1.46 | **1.26–1.47** | 0.95–1.05 |
+| GA sum-of-sines turbulence σ 1.5 m/s, 60 s (6000) | 219 | 5.17 | 1.35–1.57 | **1.64–1.81** | 1.12–1.21 |
+| Stiff-roll dive 3.5 s, dt 0.025 (140) | 53 | 0.09 | 1.81–2.08 | **5.00–5.59** | 2.45–2.87 |
+| Stiff-roll turbulence 30 s, dt 0.025 (1200) | 80 | 1.10 | 1.55–1.82 | **1.78–2.09** | 1.14–1.19 |
+| Stiff-roll trimmed, **exact boundary dt** (347) | **302** | 0.21 | 1.17–1.42 | **10.52–11.98** | 8.19–8.96 |
+| Stiff-roll trimmed, suggested dt 2.8795e-2 (347) | 14 | 0.21 | 1.15–1.42 | 1.53–1.75 | 1.23–1.33 |
+| Stiff-roll trimmed, 0.999 × boundary dt (347) | 6 | 0.21 | 1.16–1.33 | 1.25–1.35 | 0.98–1.08 |
+| Quad hover 10 s, dt 0.005 (2000) | 32 | 1.60 | 1.11–1.34 | **1.12–1.25** | 0.93–1.01 |
+| Quad rotor doublets 10 s (2000) | 124 | 10.15 | 1.28–1.35 | **1.29–1.34** | 0.99–1.01 |
+| Quad hover in turbulence 10 s (2000) | **768** | 8.00 | 1.78–1.89 | **2.47–2.60** | 1.37–1.39 |
+
+Microbenchmark, minimum of 9 × 1000, one re-linearisation:
+
+| Model | 14 RHS evaluations | Schur 13 × 13 + eigenvalues |
+|---|---|---|
+| GA | 1.58 µs | 4.52 µs (74 % of the total) |
+| quad | 7.18 µs (89 %) | 0.85 µs |
+
+**Against the implementer's claims (§15.6, docs §9).**
+
+| Case | Implementer | This re-check | Verdict |
+|---|---|---|---|
+| GA trimmed | ×1.13–1.40 | ×1.24–1.39 | reproduced |
+| GA manoeuvre | ×1.36–1.54 | ×1.36–1.64 | consistent |
+| quad hover | ×0.93–1.24 | ×1.12–1.25 | reproduced |
+| quad doublets | ×1.36–1.44 | ×1.29–1.34 | consistent, different inputs |
+| gust | ×1.71–2.24 | ×1.26–1.47 | not comparable: different gust |
+| stiff dive | ×3.68–4.57 | ×5.00–5.59 | **not reproduced** |
+
+On the dive, 0.09 ms of work at load 19–38 against ≈ 15 in §15.6. The cause is the same:
+53 re-linearisations in 140 steps. Docs nit O-R5-5.
+
+**Proportionate?**
+- **Yes on realistic runs.** The cost is +12–64 % on steady and manoeuvring GA and quad runs,
+  and +64–109 % in turbulence. Most of it is the per-step sampling (new/old ≈ 1 on the trimmed
+  runs) and the 64-step rule. That is acceptable for a check that guards the result.
+- **Not proportionate in two places:**
+  - **R5-1:** ×10.5–12 for a steady trimmed run whose critical mode sits on the boundary.
+    The run is benign, yet one re-linearisation happens per step, and the cost is bounded
+    only by that.
+  - **O-R5-2:** ×2.5 for a hovering quad in wind, whose modes are nowhere near the boundary,
+    because of the 1 m/s speed floor.
+
+**Cheaper methods with equal oracle coverage.** These are proposals and are not implemented.
+P1, P3 and P4 have not been run against the oracle.
+
+1. **P1: track the critical mode per step instead of re-linearising.**
+   - Keep the right and left eigenvectors `v`, `w` of the mode that sets the allowance.
+   - Every step, update `λ ≈ wᴴ J(x_k) v / wᴴ v` with one directional forward difference
+     `J v ≈ (f(x + h v) − f(x))/h`. The base `f(x_k)` is RK4's first stage, which is already
+     computed. A complex pair needs two real directions.
+   - Re-linearise fully only when the tracked λ has moved by more than the cap (5 %), or every
+     64 steps.
+   - Cost: 1–2 RHS per step (GA ≈ 0.1–0.2 µs) instead of 6.1 µs per triggered
+     re-linearisation.
+   - **Coverage is at least equal for the critical mode.** It measures λ directly, to first
+     order in ΔJ, and so also covers k > 3: steep tables and Mach.
+   - It removes R5-1 and most dive and gust re-linearisations. Other modes keep the
+     r-allowance.
+2. **P2: reuse RK4's `f(x_k)` as the base of the forward Jacobian.** This saves 1 of 14 RHS.
+   It is identical in coverage and trivial, but small: 7 % of the RHS part.
+3. **P3: speed floor from the vehicle.**
+   - Use `max(|v_r|, v_ref)` with `v_ref` = the rotors' hover induced velocity, or 5 % of the
+     trim speed, instead of 1 m/s.
+   - The rotor Jacobian varies on the scale of v_h, not of |v_r|.
+   - Expected to remove most of the 768 hover-in-wind triggers. Coverage needs an oracle run
+     on gusty hover before adoption.
+4. **P4: allowance floor at the boundary.** Fewer re-linearisations are possible only if the
+   uncounted growth inside the floor band is bounded and credited. Crediting
+   `S·3·δ_floor` per step refuses a run sitting on the boundary after about
+   `ln 2/(S·3δ_floor)` steps, which is too early. So P1 is the better fix for R5-1.
+
+### 16.6 Adjudications
+
+**(a) Gate conflict (item 7): the round-1 test is changed.**
+- `verify_eom::verify_linearisation_against_own_jacobian_body_and_wind_axes` now masks
+  `flags::ROTOR_CL_MAX_DEFAULT_LOW_RE` in its precondition, together with `ROTOR_VALIDITY`.
+- **Justification.**
+  - The precondition exists to exclude non-smooth operating points: clamps, switches and the
+    α̇ singularity, under which a finite-difference Jacobian comparison is meaningless.
+  - `ROTOR_CL_MAX_DEFAULT_LOW_RE` is set in `rotor.rs` (`evaluate`) as a bit only. Thrust and
+    torque come from `state_at` independently of it. `linear.rs` reads no flags, and the
+    verifier's own `ref_rhs` and `own_jacobians` read no flags.
+  - The failing case had exactly the flags `1 << 13`, that one bit and nothing else.
+  - The flag is new since round 1. The mask predates it, so the precondition is stale, not
+    violated in spirit.
+- **Strengthened, not only relaxed.** When the flag fires, the test now rebuilds the same
+  random model with `cl_max = Some(DEFAULT_CL_MAX)` and asserts:
+  - **bitwise-identical ẋ**;
+  - the same flags without that bit.
+
+  So the claim "advisory, no force change" is tested at the very operating point.
+- **Purpose preserved.** All 12 comparisons run (6 random models × body and wind axes), with
+  the 1·10⁻⁶ tolerances unchanged. Measured: max rel |ΔA| ≤ 1.20·10⁻⁹, |ΔB| ≤ 3.74·10⁻¹⁰,
+  eigenvalues ≤ 1.84·10⁻¹⁰.
+- **The alternatives are wrong:**
+  - lowering the threshold below 9.7·10⁵ would reintroduce R4-4;
+  - giving the random rotor a `cl_max` would weaken the round-1 coverage of the default path.
+
+**(b) R4-4.** The threshold is confirmed by the own digitisation (R5-R1).
+
+**(c) PHYSICS_REVISION = 2.**
+- **Branches.** `git grep -i physics_revision` over all 151 local and remote refs, excluding
+  `*.rs` and `*.md`, finds only:
+  - `python/aeroforge/dynamics.py`, where the field is read from the core;
+  - two test files.
+- **Working trees.** A search of every worktree's working tree (excluding `target`, `.venv`,
+  `node_modules`, `.git` and `.cache`) for files that mention it finds only
+  `.pytest_cache/v/cache/nodeids`. Those files hold test *names*, not results.
+- **Stored results.** No `*.json`, `*.csv`, `*.npz`, `*.parquet`, `*.pkl`, `*.jsonl` or
+  `*.h5` file carries it.
+- **Desktop app caches.** The caches under `~/Library/Caches` do not contain it (read-only
+  grep).
+- Conclusion: no stored result carries revision 2 with round-3 behaviour. Keeping 2 is safe.
+  It must become 3 for the first change after the merge, as `lib.rs` says.
+
+### 16.7 Defects and observations
+
+| ID | Severity | Location | Description | Test |
+|---|---|---|---|---|
+| R5-1 | low (cost only) | `src/sim.rs` `mode_allowance` / `StabilityMonitor::before_step` | The margin-scaled allowance has no floor. It is 0 at \|R\| = 1 and ≤ 6.3·10⁻⁴ within 0.2 % of the boundary on either side. A run whose critical mode sits at the boundary therefore re-linearises on nearly every step even when nothing happens: 302 of 347 steps on a trimmed run at the exact boundary dt, ×10.5–12 against monitor-off and ×8.2–9.0 against the same code at 0.999 dt. Coverage is unaffected (oracle E 4·10⁻⁵). The cost is bounded at one re-linearisation per step (14 RHS + Schur). **Fix:** P1 of §16.5 | `verify_r5_monitor.rs::r5_t1_no_thrashing_at_the_boundary_dt` (`#[ignore = "defect R5-1 …"]`) |
+
+Observations (no defect):
+- **O-R5-1.** For Euler and Heun the radial allowance gives no margin against non-radial
+  motion of lightly damped modes (`3 cos θ` → 0 near the imaginary axis). For RK4 the margin
+  is ≥ 2.40 in any direction. Docs §9 say "the factor 3 covers moderate deviations only".
+  Quantifying this per method would help (nit).
+- **O-R5-2.** A quad hovering in σ = 1.5 m/s wind re-linearises on 38 % of steps (×2.5 cost),
+  because of the 1 m/s speed floor. Cost only (P3).
+- **O-R5-3.** `∂g/∂p`, `∂ρ/∂h` and `∂a/∂h` are not watched (only their values are). Docs §9
+  lists position dependence "other than wind, gravity and atmosphere" as unwatched, which
+  slightly overstates coverage for custom layered environments. These terms enter slow modes
+  only. Nit.
+- **O-R5-4.** The altitude scale (minimum breakpoint spacing) is conservative in spacing but
+  not tied to the size of the change in the tabulated derivatives (§16.4). Propulsion sets
+  slow modes only.
+- **O-R5-5.** Docs §9 give the dive cost as "×3.7–4.6". Measured here: ×5.0–5.6, on the same
+  53 re-linearisations in 140 steps, at about twice the host load. Nit: state it as "≈ ×4–6"
+  or give the load.
+- **O-R5-6.** At a refusal the oracle's E(k_r) reaches 1.56 (R5-M4 and M5, an 8 m/s gust
+  over 8 steps). That refused step has |R| ≈ 2.4 in the oracle, but the monitor refuses
+  before taking it. The last accepted run has E 0.69. Not a defect.
+- **O-R5-7.** Environment: `uv sync` again put this worktree's `.venv` on a uv-managed CPython
+  inside `.worktrees/desktop/desktop/.cache/python/` (as O-R4-5).
+
+### 16.8 Corrections after the first run
+
+No tolerance or criterion was changed.
+
+1. **R5-M4 and R5-M5, test setup.**
+   - `Cm_alpha × 25` made the trim saturate the elevator (trim error, before any oracle
+     result).
+   - `Cm0` is now rebalanced at the unmodified trim α: `Cm0' = Cm0 − 24·Cm_α·α0`.
+2. **R5-M4, test bug.**
+   - The precondition "the pair is the critical mode" counted the near-neutral phugoid and
+     heading modes (|R| → 1 for any dt).
+   - It now ignores modes with |z| < 0.5, whose own allowance is the 5 % cap.
+3. **R5-T1 was written after the scratch measurement of §16.5.**
+   - §16.1 (E) predicted the thrash and called it a cost defect.
+   - The ≤ 3× criterion was set to separate "a few extra re-linearisations" from "one per
+     step".
+4. **Timing script.** The first interleaved run produced no data, because zsh does not split
+   words in `$ord`. It was re-run under bash. No numbers were taken from the failed run.
+
+### 16.9 Documentation (§9 and limitations)
+
+- **Accurate:**
+  - the trigger terms;
+  - the allowance formula;
+  - the immediate re-linearisation;
+  - the cost formula (14 RHS, four wind, one atmosphere and one gravity evaluation);
+  - the RC-A4 example (3.525 s, 58.8 m/s, λ −114.1, |R| 1.105, e^0.73, all reproduced in
+    R5-M0);
+  - the forward-difference error bounds (reproduced, R5-FD2);
+  - the list of what can still go uncounted (every case found here falls in it).
+- **Nits:**
+  - O-R5-1: quantify the non-radial margin, RK4 2.4×, and none for Euler or Heun near the
+    imaginary axis;
+  - O-R5-3: gradients of gravity and atmosphere are not watched;
+  - O-R5-5: the dive cost;
+  - mention R5-1, that the exact boundary dt re-linearises on every step;
+  - `verify_dynamics_r3_bindings.py` line 12 still says "strict xfail" (verifier-file nit
+    from §14.6 d, still open).
+
+### 16.10 Status and merge recommendation for PR #30
+
+| Component | Status |
+|---|---|
+| R4-1 margin-scaled allowance | **verified.** 0 too late and 0 too early in 79 new runs, plus the 99 runs of the round-4 suite. "A third" is justified for RK4 (radial k ≤ 3, any direction ≤ 2.40×) |
+| R4-2 immediate re-linearisation | **verified.** No undocumented deferral. Thrashing at the boundary is a cost defect (R5-1, low) |
+| R4-3 trigger inputs | **verified** for every value input. Gradients of gravity and atmosphere are unwatched (O-R5-3, nit) |
+| Forward differences | **verified:** ≤ 2.3·10⁻⁶ in λ and ≤ 3.7·10⁻⁹ in \|R\| on smooth states. Undefined at kinks for either scheme (documented) |
+| Cost | measured; proportionate except R5-1 and O-R5-2 |
+| R4-4 threshold 2.5·10⁶ | **verified** by own digitisation (1.545 at 2.50·10⁶) |
+| Gate conflict | **resolved by the verifier** (§16.6 a) |
+| PHYSICS_REVISION | no stored result anywhere; keeping 2 is safe |
+| Docs | accurate, with nits |
+
+**Recommendation: merge #30 together with this branch's verifier change (§16.6 a), which is
+needed for the gate. Open a follow-up issue for R5-1 (low, cost only; fix P1) and reference it
+from the `#[ignore]` reason. The docs nits can go with that issue.**
+
+Files added or changed by this re-check:
+- `crates/aeroforge-dynamics/tests/verify_r5_monitor.rs` (new);
+- `crates/aeroforge-dynamics/tests/verify_r5_fd.rs` (new);
+- `crates/aeroforge-dynamics/tests/verify_eom.rs` (precondition mask plus the bitwise
+  advisory check, §16.6 a);
+- this section.

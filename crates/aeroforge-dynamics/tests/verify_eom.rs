@@ -344,12 +344,34 @@ fn verify_linearisation_against_own_jacobian_body_and_wind_axes() {
         ];
         let u0 = vec![0.02, -0.01, 0.015, 0.6, 600.0];
         let ev = m.evaluate(&env, 0.0, &x0, &u0);
+        // Round-5 verifier (report §16.6): `ROTOR_CL_MAX_DEFAULT_LOW_RE` (added in round 3,
+        // threshold raised to Re_75 = 2.5·10⁶ in round 4) is advisory: it changes no force or
+        // moment, so it does not make this operating point non-smooth. This rotor (no
+        // `cl_max`, Re_75 ≈ 9.7·10⁵) carries it. The precondition still rejects every flag
+        // that marks a clamp, switch or singularity; the bitwise check below shows that the
+        // flag does not touch ẋ here.
         assert_eq!(
-            ev.flags & !flags::ROTOR_VALIDITY,
+            ev.flags & !(flags::ROTOR_VALIDITY | flags::ROTOR_CL_MAX_DEFAULT_LOW_RE),
             0,
             "case {case}: flags {:b}",
             ev.flags
         );
+        if ev.flags & flags::ROTOR_CL_MAX_DEFAULT_LOW_RE != 0 {
+            let mut explicit: ModelSpec = spec.clone();
+            for e in &mut explicit.elements {
+                if let aeroforge_dynamics::model::ElementSpec::Rotor(r) = e {
+                    r.cl_max = Some(aeroforge_dynamics::rotor::DEFAULT_CL_MAX);
+                }
+            }
+            let me = AircraftDynamicsModel::from_spec(explicit).unwrap();
+            let ee = me.evaluate(&env, 0.0, &x0, &u0);
+            assert_eq!(ee.xdot, ev.xdot, "case {case}: the advisory flag changed ẋ");
+            assert_eq!(
+                ee.flags,
+                ev.flags & !flags::ROTOR_CL_MAX_DEFAULT_LOW_RE,
+                "case {case}"
+            );
+        }
         for wind_axes in [false, true] {
             let opts = LinearizeOptions {
                 velocity: if wind_axes {
