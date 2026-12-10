@@ -63,7 +63,6 @@ fn v_quad_gauss_legendre_vs_40_digit_reference() {
 }
 
 #[test]
-#[ignore = "defect D10 (minor, accuracy): GL weights are evaluated at the rounded f64 node, so near ±1 they inherit the node rounding amplified by 2|x|/(1−x²): up to 1.65e-11 relative (1.45e5 ulp) at n = 1000 (see validation/reports/core-verification.md, re-check of #24)"]
 fn v_quad_gauss_legendre_weights_correctly_rounded() {
     // Re-check of #24. The D7 fix documents weights "correctly rounded to within a few ulp".
     // Reference: the same 40-digit weights as above (tests/data). Tolerance (set before

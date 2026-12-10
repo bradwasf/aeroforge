@@ -109,10 +109,11 @@ impl GaussLegendre {
     /// Weights `w_i = 2 / ((1 − x_i²) P_n'(x_i)²)`. Nodes are returned in increasing order.
     /// `P_n`, `P_{n−1}` and the weight expression are evaluated in double-double arithmetic
     /// (plain f64 recurrence error grows ≈ n·ε: 3.2e-14 relative at n = 500), so the nodes are
-    /// correctly rounded and each weight is within ½ ulp of the weight formula evaluated at
-    /// the rounded node. Relative to the exact weight, the node rounding δ (≤ ½ ulp) adds
-    /// `2|x|δ/(1 − x²)`, which matters only next to ±1 for large n (measured max 1.65e-11
-    /// relative at n = 1000; open defect D10, validation/reports/core-verification.md).
+    /// correctly rounded. Evaluating the weight at the rounded node x would add a relative
+    /// error `2|x|δ/(1 − x²)` (δ = node rounding, up to 1.65e-11 at n = 1000 next to ±1), so the
+    /// weight is corrected to first order to the exact root (`w·(1 + 2xδ/(1 − x²))`,
+    /// δ = P_n/P_n′); weights are then correctly rounded relative to the exact weights
+    /// (tested against 40-digit references; defect D10, validation/reports/core-verification.md).
     ///
     /// Errors: `InvalidInput` if `n` is out of range; `NoConvergence` if Newton fails.
     pub fn new(n: usize) -> Result<Self> {
@@ -147,7 +148,13 @@ impl GaussLegendre {
             }
             let (p, pm1) = legendre_pair(n, x);
             let (dp, one_minus_x2) = legendre_deriv(n, x, p, pm1);
-            let w = Dd::from(2.0).div(one_minus_x2.mul(dp).mul(dp)).hi;
+            let w0 = Dd::from(2.0).div(one_minus_x2.mul(dp).mul(dp));
+            // First-order correction from the rounded node x to the exact root x* = x − δ,
+            // δ = P_n(x)/P_n′(x). Using the Legendre ODE at a root, d ln w/dx = −2x/(1 − x²),
+            // so w(x*) = w(x)·(1 + 2xδ/(1 − x²)) + O(δ²); the O(δ²) term is ≈ 1e-22 relative.
+            let delta = p.div(dp).hi;
+            let corr = 2.0 * x * delta / one_minus_x2.hi;
+            let w = w0.add(w0.mul_f(corr)).hi;
             // i-th largest root x > 0 → positions n−1−i (positive) and i (negative).
             nodes[n - 1 - i] = x;
             nodes[i] = -x;
