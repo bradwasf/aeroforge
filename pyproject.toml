@@ -33,7 +33,7 @@ oracle = [
   "control>=0.10",
   "aerosandbox>=4.2",
 ]
-notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
+notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.17.2", "ipykernel>=6.29"]
 
 [tool.maturin]
 python-source = "python"
