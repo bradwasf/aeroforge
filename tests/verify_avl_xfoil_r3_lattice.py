@@ -112,10 +112,12 @@ def _run(ac, nc, ns):
     return {k: float(o.values[k][0]) for k in ("CL", "CDi_trefftz", "CY_r", "Cl_r")}
 
 
-# implementer's §15.1 table: (chord step, span step, coupled 6x12 → 12x24, true error)
+# implementer's §15.1 table: (chord step, span step, coupled 6x12 → 12x24, true error).
+# Round 4 (§18, R4-6): CY_r's coupled step follows the corrected §15.1 value, 1.442e-6 (was the
+# 1.40e-6 transcription slip, nit D9-r); the 1 % tolerance is unchanged.
 CLAIMED = {"CL": (-8.68e-4, 1.43e-3, 3.39e-4, -5.92e-4),
            "CDi_trefftz": (-1.71e-5, 2.38e-5, 2.28e-6, -1.23e-5),
-           "CY_r": (-6.62e-5, 6.99e-5, 1.40e-6, -7.95e-6),
+           "CY_r": (-6.62e-5, 6.99e-5, 1.442e-6, -7.95e-6),
            "Cl_r": (-1.59e-4, 2.14e-4, 3.20e-5, -1.21e-4)}
 
 
@@ -134,25 +136,23 @@ def _measured(L, q):
 @pytest.mark.slow
 @pytest.mark.parametrize("q", list(CLAIMED))
 def test_directional_table_reproduces(tapered_levels, q):
-    # R3-3: each entry within 1 % relative (pre-registered). CY_r's coupled step is measured at 1.442e-6 against
-    # 1.40e-6 claimed (3 %): recorded in §16.2 as a transcription slip that does not change the
-    # conclusion; the 1 % criterion is not relaxed, so that entry is excluded here and checked
-    # separately below.
+    # R3-3: each entry within 1 % relative (pre-registered). Round 3 excluded CY_r's coupled
+    # step (then claimed 1.40e-6, measured 1.442e-6); since the §15.1 correction (R4-6) it is
+    # checked here like every other entry, with the same 1 % criterion.
     got = _measured(tapered_levels, q)
     for i, (g, c) in enumerate(zip(got, CLAIMED[q], strict=True)):
-        if q == "CY_r" and i == 2:
-            continue
         assert abs(g - c) <= 0.01 * abs(c), (q, i, g, c)
 
 
 @needs_avl
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="report slip (nit, §16.2): §15.1 gives CY_r's coupled step "
-                          "6x12 → 12x24 as +1.40e-6; measured +1.442e-6 (3 %)")
 def test_cy_r_coupled_step_matches_the_claim(tapered_levels):
+    # Round 4 (R4-6): the claim is the corrected §15.1 value, 1.442e-6 (round 3 hard-coded the
+    # slipped 1.40e-6 and was a strict xfail). Same 1 % tolerance; measured 1.44204e-6.
+    claim = CLAIMED["CY_r"][2]
+    assert claim == 1.442e-6
     g = _measured(tapered_levels, "CY_r")[2]
-    assert abs(g - 1.40e-6) <= 0.01 * 1.40e-6, g
+    assert abs(g - claim) <= 0.01 * claim, g
 
 
 @needs_avl

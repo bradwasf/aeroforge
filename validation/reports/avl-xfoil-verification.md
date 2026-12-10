@@ -2289,3 +2289,346 @@ verifier files; no assertion, tolerance or input changed. The implementer's own
 this is acceptable only if the 1e-4 case is now covered by a test that requires a raise.
 
 **Gate:** `bash scripts/check.sh` exits 0 with the new tests included.
+
+### 18.2 Results
+
+Measured on macOS arm64 with this worktree's AVL 3.52 and XFOIL 6.99 builds. Scratch scripts
+are not committed. Every number below is reproduced by a committed test or was read from a
+command's output. Default lattice: 12 × 24, cosine spacing, lattice study on.
+
+**R4-1 — N1c detection: no false rejection of a plausible configuration. Two new detection
+defects (N1e medium, N1f low).**
+- False positives, translation only (17 configurations). Not flagged:
+  - biplanes at 0.10, 0.15 and 0.19 c, unstaggered and with 0.3 c stagger;
+  - close-coupled canard at 0.15 c, tandem, box wing, joined wing (tips joined, and rear
+    wing meeting the front wing at mid-span);
+  - slotted flap with 0.05 c plan overlap;
+  - winglets at 20°, 45°, 70° and 90°, ventral fin, fuselage-side strake ahead of the wing,
+    fin through a wing, cranked wing as two surfaces.
+
+  Flagged `avl.near_coincident_surfaces`, never rejected:
+  - biplane at 0.05 c (both staggers);
+  - canard at 0.05 c;
+  - slotted flap with 0.3 c overlap at 0.02 c gap;
+  - strake raised 0.05 c over the wing root.
+
+  End to end (α 5°, study on and off), every flagged case returns a result (CL 0.24–0.48),
+  and so do the joined wing, box wing and 20° winglet (CL 0.41–0.63). A strake lying *on*
+  the wing root raises "coincide", correctly.
+- Slow AVL tests (the 15 AVL-related files, `-m slow`: 51 passed, 6 xfailed). A recording
+  plugin wrapped `surface_overlaps` and `_check_coefficient_bounds`: **zero flags, zero
+  raises**. I first checked the plugin on `test_solvers_avl_round3.py`, where it recorded
+  4 raises and 7 flags.
+- **N1e (medium), false negatives.** A coplanar spanwise end overlap narrower than the sample
+  stride is invisible. Fixture: rectangular wing A y 0…2 and B y (2 − ov)…4, chord 1, mirrored,
+  α 5°, merged wing CL 0.400. The control (abutting at y = 2) gives CL 0.400.
+
+  | ov [m] | translation | CL | CD | reported |
+  |---|---|---|---|---|
+  | 0.001 | — | 0.317 | 0.0072 | nothing (study off); generic `lattice_unconverged` (on) |
+  | 0.01 | — | **0.976** | **−0.039** | same |
+  | 0.05 | — | 0.247 | 0.0008 | same |
+  | 0.1 / 0.2 / 0.3 / 0.45 | — | 0.290 / 0.319 / 0.302 / 0.308 | | same |
+  | 0.5, 0.6 | `SolverInputError` (coincide) | | | |
+
+  - With 3-section surfaces (overlap 0.2): CL 0.329, silent.
+  - With 8 × 8 strips: CL 0.035 against the single wing's 0.400.
+  - With B offset 1e-4 m vertically: CL 0.327, not even flagged.
+  - Cause: only the 0.25/0.5/0.75 rows of each section-to-section panel are tested. The
+    end strips of each surface are never sampled, and no row of either surface falls in
+    the overlap.
+- A chordwise LE/TE overlap of 0.15 c (A x 0…1, B x 0.85…1.85) is not detected either, but its
+  result is close to the chord-abutting control (CL 0.621 vs 0.607, Cm −0.152 vs −0.153). It
+  is not counted as a defect case.
+- **N1f (low), false positive.** Two surfaces crossing at less than 30° along a chordwise line:
+  - when the line passes through a sample row (mid-span of a two-section surface), d = 0
+    and `SolverInputError` says "interior points of one lie on the other" (10°, 20°, 29°);
+  - the same crossing shifted to 0.4 of the span solves normally (CL 0.411 at 10°,
+    0.420 at 20°; flag at 10°, none at 20°).
+
+  The classification is therefore a sampling artefact, and the message is wrong for a line
+  contact. Crossings at 31° and 40° are not counted. Contrived configuration → low.
+- Caught as predicted:
+  - fins 1e-12 m apart with `nspan` 23 or 25 on one fin: AVL prints no NaN (CL ≈ 2.6e9), and
+    the bound raises `SolverInputError`;
+  - coordinates collapsed by the `.12g` file format (2e-12 m and 5e-11 m at y = 2 m): flagged
+    in the translation; AVL sees coincident sheets (CL 1.3e29, 1.4e31), and the bound raises.
+
+**R4-2 — Output bound: physically sound, wide margins; the exception mapping is exact. It
+does not cover derivatives (part of N1d).**
+- The argument in §17.1 holds as stated: normal-force slope ≤ 2π /rad per unit planform area;
+  AVL is linear in incidence; ×10 margin.
+- Legitimate cases, study on, worst |coefficient| / bound:
+
+  | case | CL | worst ratio |
+  |---|---|---|
+  | AR 8 NACA 4412, 30 % flap 30°, α 15° | 2.88 | 1/21 (CL_trefftz) |
+  | same, flap 45°, α 20° | 3.76 | 1/16 |
+  | same, flap 60°, α 25° | **4.49** | **1/13** |
+  | AR 0.5, α 30° / 60° | 0.34 / 0.42 | 1/162 / 1/94 |
+  | conventional, α 15°, β 15°, elevator −25°, rudder 25° | 1.12 | 1/69 |
+  | conventional, α 10°, M 0.9 | 1.66 | 1/48 |
+  | rectangular wing, p̂ = 0.5 | 0.44 | 1/111 (Cl) |
+  | moment reference 20 m from the wing | 0.84 (Cm 16.4) | 1/75 |
+
+  The pre-registered ≤ 0.2 holds everywhere, so there is no false rejection.
+- Exception mapping: a real record with CYtot replaced by 1e6 raises exactly `SolverError` on
+  a single fin, and exactly `SolverInputError` on a 0.05 m flagged pair. CLtot itself is not
+  bounded (CL is derived from CXtot/CZtot); real AVL output cannot make the two disagree.
+- Gap: derivatives and hinge moments are not bounded. On the half-span pair at 1e-4 m with the
+  study off, the totals pass the bound but CY_β is +19.7 (single fin −2.87), Cl_β −8.83
+  (−2.15), Cn_β 4.81 (0.214) and CY_r −174 (+3.33). Reported under N1d.
+
+**R4-3 — Remaining gap: a sound separating rule exists, lattice alignment. New N1d (medium).**
+
+Round-2/3 fin pair, α 2°, β 2°, d = 1e-4 m, study off. The single fin's CY is −0.1003
+(cosine spacing) or −0.1038 (uniform).
+
+| case | lattices | CY | verdict |
+|---|---|---|---|
+| (d) full-span copy | identical | −0.1003 | regular |
+| (d) half-span copy | misaligned | **+0.284** | flagged only |
+| (a) full-span, `nspan` fin2 = 25 / 23 | misaligned, same extents | **−0.245 / −0.192** | flagged only |
+| (a) full-span, uniform, fin2 48 strips | nested but misaligned | **+120.8** (< bound 160) | flagged only |
+| (a) full-span, fin2 12 strips | misaligned | CY −5.2e4 | bound → `SolverInputError` |
+| (c) half-span, uniform, fin2 12 strips | **aligned** with the lower 12 of 24 | −0.1038 | regular |
+| (c′) half-span, uniform, fin2 24 strips | misaligned | **+36.9** | flagged only |
+
+- So "matching spanwise extents" does not separate the cases; (a) is irregular with
+  identical extents. **Lattice alignment does**: (c) is regular with different extents. This
+  is hypothesis H of §18.1.
+- **Default settings reach it.** A duplicated fin whose copy has one extra section (z = 0.6,
+  same planform) shifts AVL's strips. With the default lattice and the study on:
+
+  | d [m] | CY | Cl | reported |
+  |---|---|---|---|
+  | 1e-9 … 1e-4 | — | — | bound → `SolverInputError` |
+  | 3e-4 | **+21.7** | 2.46 | near-coincident + generic lattice flag only |
+  | 5e-4 | **+0.276** | 0.256 | same |
+  | 1e-3 | **+37.9** | 34.5 | same |
+  | 1.5e-3 … 0.05 | −0.117 … −0.118 | −0.088 | regular (separate COMPONENTs, cored) |
+  | 0.2 | −0.131 | | no flag |
+
+  The same extra section at z = 0.75 lands on a cosine strip boundary, and the pair is regular
+  (−0.1003).
+- Every irregular case lies in the **un-cored band**: both surfaces in one AVL COMPONENT
+  (`junction_components`, ≤ 1e-3 c). There AVL applies no vortex core between them, so each
+  control point sees the other sheet's vortices at d ≪ panel size. The result is right only
+  when the two lattices coincide in projection, by symmetry. From 1.5e-3 m (separate
+  components, cored) every probed case is regular.
+- **Rule (written as strict xfails `test_n1d_*`).** Inside the un-cored band (a
+  near-coincident pair with d ≤ 1e-3 c, the grouping distance), reject with
+  `SolverInputError` unless the two lattices coincide in projection. This can be checked
+  exactly from the strip table AVL already writes (FS: Xle, Yle, Zle, Chord per strip), or by
+  reproducing AVL's spacing before the run.
+
+  Simpler, and **my recommendation given D-015**: reject every pair in that band. The aligned
+  case is a duplicated surface whose correct answer is the single surface, so rejecting it
+  loses no legitimate configuration. An explicit opt-in (e.g.
+  `options["allow_coincident_surfaces"]`) can keep the old behaviour. If the implementer
+  chooses this, my round-3 control `test_n1c_nearly_coincident_full_span_pair_is_regular`
+  should accept `SolverInputError` naming both surfaces. I will make that edit as the test's
+  owner; the N1d tests accept a raise either way.
+- Outside the band (1e-3 c < d < 0.1 c), the flag is adequate. On these fixtures the results
+  are regular, and the 17 % CY change across the grouping distance (O3) is documented.
+- Optional, cheap second line: extend the bound to derivatives (force derivatives per rad by the
+  force bound, rate derivatives also × arm / reference length). The half-span 1e-4 m case's
+  CY_r −174 would then be caught (bound 160 for CY).
+
+**R4-4 — D8c: pass for every form AVL can print. Two nits.**
+- Fuzz on a real record (conventional aircraft, elevator/aileron/rudder, two conditions,
+  derivatives, strips, hinge moments). Every ES23.15 field of FT (33), ST (89), SB (87) and
+  HM (5), plus 300 sampled FS fields, was replaced in turn by NaN, Infinity, −Infinity,
+  `1.234000000000000+100` and `-1.500000000000000-120`: 2,570 mutations.
+  - Outcomes: `SolverError`, an unchanged output (the field is unused: ST stability-axis
+    lines, AVL's echo of the control deflections in FT, surface-total lines in FS), or a
+    correctly parsed finite change.
+  - No raw exception. No unflagged non-finite value.
+- Line deletion, every line of FT, ST, SB, HM and FS: no silent change and no raw exception,
+  except:
+  - **D8c-s (nit):** deleting the first `SURFACE` keyword line of FS.
+    - In every condition: that surface's 16 strips vanish silently (64 of 80 returned).
+      Rows before the first `SURFACE` are skipped, and the `5 | surfaces` header is never
+      cross-checked.
+    - In one condition only: raw `ValueError` (ragged arrays).
+    - AVL's fixed writes cannot produce this. Strict xfail.
+  - **D8c-m (nit):** a NaN, Infinity or missing `Xnp` in ST becomes `x_np_avl_struct` = NaN,
+    flagged `avl.neutral_point_undefined`. §17.2 says non-finite ST Xnp raises `SolverError`.
+    It does not, and the flag message ("|CN_alpha| ≤ 1e-6 … no surface lifts with alpha")
+    misdescribes the cause on a lifting model. The quantity is named, so it passes my
+    criterion.
+- Derivative-block completeness: all 36 SB entries required; deleting any SB line raises.
+  The control-derivative lines use `40(ES23.15)` with `ADVANCE='NO'`, so more than 40
+  controls would wrap. AVL's NDMAX is 30, and the count check would raise anyway. Strip
+  counts: every deleted strip row raises.
+
+**R4-5 — K1: pass for the AVL binary. New K1b (low, latent).**
+- `solver_identity` = {path run, SHA-256 of that file (equal to `hashlib`), banner, AVL
+  `TRANSLATION_VERSION` "1"}. XFOIL has the same fields without a translation version.
+- Cache: an in-place rewrite of a copied binary (same path, inode and size, mtime restored with
+  `os.utime`) changes ctime. The digest is recomputed, and `detect` re-probes.
+- Table key: `canonical:avl-translate/1:<sha>` (read). The settings blob carries {digest,
+  version, translation version} without the path. The implementer's copy-to-another-path test
+  passes (same `inputs_hash`).
+- **Rebuilt binary.** AVL rebuilt from the same tarball with `FC="gfortran -g"` in a scratch
+  tools directory: SHA-256 3793b45f… vs e57bb29d…, same banner. A 2 × 1 × 1 table gives
+  bit-identical CL and a **different** `inputs_hash`. So the invalidation is conservative, as
+  intended.
+- **K1b (low, latent).** For NACA 5-digit sections, an AVL result or table depends on the XFOIL
+  binary (`database._naca5_generator` → `xfoil.naca_coordinates`). Neither `solver_identity`
+  nor the table key includes XFOIL's digest: an XFOIL wrapper (digest 6e4cad0f…, same output)
+  gives the same `inputs_hash`. Strict xfail. Latent, because no consumer looks the hash up.
+- XFOIL: identity carried; no XFOIL translation/normalisation version (asked for in §16.2).
+  Latent: no XFOIL result is cached or keyed on this branch. This is noted with K1b, not a
+  separate defect.
+- Nits by reading: a wrapper script found on PATH is hashed as the wrapper, not the binary it
+  runs. The implementer's `test_avl_table_key_uses_the_avl_translation_version` asserts
+  `TRANSLATION_VERSION in notes`, which for "1" is almost vacuous (the hash assertion beside it
+  is the real check).
+
+**R4-6 — D9-r: corrected and passing.** §15.1 now gives +1.442e-6. I changed `CLAIMED["CY_r"]`
+in `verify_avl_xfoil_r3_lattice.py` to 1.442e-6 and removed the strict xfail on
+`test_cy_r_coupled_step_matches_the_claim`. I also removed the round-3 exclusion of that entry
+from `test_directional_table_reproduces`, so all 16 entries are now held to 1 %. Measured
+1.4420371e-6 (0.003 %). The tolerance is unchanged.
+
+Justification: the test asserts that the measurement matches the report's claim. The claim
+was corrected in the report, so the test's copy of it must follow. The criterion is the same
+or stricter, so this is not a loosening. The D9 tapered-wing xfail stays strict and cites
+issue #39.
+
+**R4-7 — O2: pass; the threshold is scale-aware in the sense that matters.**
+- CN_α is normalised by S_ref, so 1e-6 /rad is dimensionless. Fin alone at geometric scale
+  ×0.01, ×1 and ×100 (S_ref, c, b scaled alike), β 0°, 2° and 10°: CN_α ≤ 4.3e-19, both x_np
+  NaN, flagged, at every scale. My concern about the CD terms (§18.1) did not materialise:
+  they cancel to round-off on a pure fin.
+- At β = 0 a barely lifting surface keeps a defined, consistent neutral point. Fins canted
+  89.9° and 89° (CN_α 8.8e-6 and 8.8e-4) give x_np_struct = x_np_avl = 0.3562 m. A wing of
+  1e-2 S_ref gives CN_α 0.046 and a finite x_np. So the threshold cuts off round-off only.
+- Observation **O4** (pre-existing, nit, not a threshold defect). At β ≠ 0 on nearly vertical
+  surfaces, CN_α loses most of its value to cancellation: CL_α cos α against the
+  stability-axis CD terms (CD = −2.1e-3 at β 2°). For example, at 89.9° and β 2°, CN_α is
+  1.5e-5 while CL_α is 2.1e-3. Then x_np_struct = 10.74 m against AVL's 0.327 m (at 89°:
+  2.04 vs 0.79), unflagged. A relative test, |CN_α| small against |CL_α| or its terms,
+  would flag it.
+
+**R4-8 — Test edits: pass.**
+- `git diff 6697780 5009874 -- tests/` contains the round-3 verifier files, added by `efd5073`
+  inside the range, so `efd5073..5009874` was checked too. In the verifier files the only
+  changes are:
+  - strict-xfail markers removed: N1c ×9 (8 parametrised + 1), D8c ×18, K1 ×3;
+  - the D9 reason text now cites issue #39.
+
+  No assertion, tolerance or input changed. Round-1 and round-2 verifier files are unchanged
+  since `efd5073`, apart from that reason text.
+- The implementer's own `test_near_plane_flag_does_not_depend_on_the_lattice_study` changed its
+  input from 1e-4 to 0.01 c. This is acceptable: the 1e-4 c case now raises and is covered by
+  the new `test_near_plane_garbage_is_stopped_by_the_coefficient_bound`.
+
+**Merge check (no checkout touched; `git merge-tree`).**
+- `feat/avl-xfoil` with #20 (`origin/feat/adapters-aero` 66e3572): content conflicts in
+  `database.py`, `solvers/base.py`, `solvers/execution.py`, `solvers/__init__.py`,
+  `docs/modules/solvers.md` and `SOURCES.md`.
+- With #18 (`origin/feat/model-graph` 8d9a1f4): conflicts in `DECISIONS.md`,
+  `THIRD_PARTY_NOTICES.md` and `pyproject.toml`.
+
+### 18.3 Expectations that were wrong or incomplete (tolerances not changed)
+- R4-1: I expected the shallow-crossing false positive (confirmed, N1f) and between-sample
+  false negatives (confirmed, N1e). I did not expect the end-overlap error to be this large
+  (CL 0.976, negative CD at 0.01 m), or that a 1e-4 m vertical offset would remove even the
+  flag.
+- R4-1: the chordwise overlap was predicted to be a false negative. It is undetected, but its
+  result is close to the abutting control, so it is not a defect case.
+- R4-3: hypothesis H held. The "duplicate with one extra section" and "misaligned `nspan`" cases
+  are **added after measurement** (they are what shows that default settings reach N1d), as
+  are the derivative comparison and the cored-band controls.
+- R4-4: I predicted that unused ST values would be parsed and ignored (correct), and did not
+  anticipate D8c-s or the mismatch between §17.2's ST claim and the code (D8c-m).
+- R4-7: the predicted CD-term failure did not occur for a pure fin (O2 passes). The related
+  conditioning issue appears on canted surfaces at β ≠ 0 (O4), outside the O2 rule.
+- R4-5: XFOIL's missing translation version was expected. The NACA-5 dependency (K1b) was
+  found while reading `database.py`, after §18.1.
+
+### 18.4 Defects (round 4)
+
+| ID | severity | where | summary | test |
+|---|---|---|---|---|
+| N1d | **medium** | `surface_overlaps` / bound (no rule for the un-cored band) | Inside one AVL COMPONENT (d ≤ 1e-3 c) overlapping sheets are regular only if their lattices coincide. Otherwise the output is garbage below the bound, flagged only near-coincident. Default settings: a duplicate fin with one extra section gives CY +37.9 / +21.7 / +0.276 (single −0.100). Study off: half-span copy +0.284. Derivatives unbounded (CY_r −174). | `verify_avl_xfoil_r4_overlap.py::test_n1d_*` (strict xfail ×7) |
+| N1e | **medium** | `surface_overlaps` sampling (0.25/0.5/0.75 rows only) | A coplanar spanwise end overlap narrower than the sample stride is not detected: no error, no flag; CL 0.976 / CD −0.039 (0.01 m), 0.319 (0.2 m) vs 0.400. Generic lattice flag only with the study on. | `…r4_overlap.py::test_n1e_*` (strict xfail ×6) |
+| N1f | low | `surface_overlaps` coincidence test | A crossing at < 30° through a sample row is rejected as "coincide" (wrong message); shifted off the row it solves (CL 0.41). | `…r4_overlap.py::test_n1f_*` (strict xfail ×2) |
+| K1b | low (latent) | `database.py`, `solver_identity` | AVL results and tables for NACA 5-digit sections depend on the XFOIL binary, but carry no XFOIL digest; a different XFOIL gives the same `inputs_hash`. | `verify_avl_xfoil_r4_parse_identity.py::test_k1b_*` (strict xfail) |
+| D8c-s | nit | `parse_mrf_strips` | Strip rows before the first `SURFACE` are skipped, and the surface-count header is unchecked: silent loss or raw `ValueError` if that keyword line is missing (not producible by AVL). | `…r4_parse_identity.py::test_d8c_s_*` (strict xfail ×2) |
+| D8c-m | nit | `_normalize_one`, §17.2 | Non-finite ST `Xnp` → NaN with `avl.neutral_point_undefined`, whose message blames CN_α; §17.2 claims `SolverError`. | none (criterion met: quantity flagged) |
+| O4 | nit (pre-existing) | x_np_struct at β ≠ 0 | Cancellation in CN_α on nearly vertical surfaces gives x_np_struct 10.7 m vs AVL 0.33 m, unflagged. | none |
+| K1-n | nit | `executable_sha256`, round-3 implementer test | A PATH wrapper is hashed as itself; `TRANSLATION_VERSION in notes` is nearly vacuous. | none |
+
+**Closed in this round:** N1c for exact coincidence and every case the bound catches (no
+false rejections found, the slow suite clean), D8c (every printable form, every block),
+K1 for the AVL and XFOIL executables (rebuild invalidates conservatively), D9-r, O2, and the
+test-edit audit. D9 stays a documented known limitation (#39).
+
+### 18.5 Pass/fail summary (round 4)
+
+| item | result |
+|---|---|
+| R4-1 false positives (17 configs, end to end, slow suite) | **pass** (N1f: low, contrived) |
+| R4-1 false negatives | **fail**: **N1e** (medium) |
+| R4-2 bound justification and margins (worst 1/13 at CL 4.49) | **pass** |
+| R4-2 exception mapping | **pass** |
+| R4-2 coverage of derivatives | gap, part of N1d |
+| R4-3 separating rule | **found** (lattice alignment in the un-cored band): **N1d** (medium) |
+| R4-4 D8c fuzz (2,570 mutations, line deletions) | **pass**; nits D8c-s, D8c-m |
+| R4-5 K1 identity, cache, path-free key, rebuilt binary | **pass**; **K1b** (low, latent) |
+| R4-6 D9-r | **pass** (test corrected; strict xfail removed) |
+| R4-7 O2 | **pass**; O4 nit |
+| R4-8 test edits | **pass** |
+
+### 18.6 Merge recommendation for PR #34
+**Do not merge yet. Merge after #18 and #20, once N1d and N1e are fixed.** Both are medium by
+the rule fixed in §18.1: wrong coefficients, sign errors included, reachable with default
+settings (N1d) or silent (N1e). Accuracy is the top priority (D-015). Both fixes are local to
+`surface_overlaps` and cheap:
+1. **N1d:** reject near-coincident pairs inside the un-cored band (d ≤ 1e-3 c, the
+   junction-grouping distance), unless the lattices coincide in projection (checkable from the
+   FS strip table), or behind an explicit opt-in. Optionally bound the derivatives as well.
+2. **N1e:** test the section chord lines (LE, mid and TE points of every section, both halves)
+   in addition to the interior rows. Count a point that lies strictly inside the other surface
+   (barycentric margin > 0) within the tolerance as an overlap, so that abutting panels (points
+   on an edge) still pass. This catches every end overlap, since the end section of one surface
+   lies inside the other.
+3. **N1f** (low, with the same change): require the coincidence raise to come from points
+   spread over an area (not all on one line), or the normals to be parallel within a tight
+   angle. Otherwise flag instead of raising.
+
+If the orchestrator merges first, track N1d and N1e as release blockers with an issue, and keep
+the strict xfails.
+
+**Merge hazards (#34 after #18 and #20):**
+- **M1:** keep #20's `translate.py`, then un-mark the round-2 ventral-fin tripwire;
+  `test_rule_matches_the_live_aerosandbox_rule` (currently skipped) must then run and pass.
+- **M2:** `solvers/execution.py` conflicts with #20, which rewrote the process-group and
+  Windows Job Object handling. Keep #20's process control, and port #34's additions:
+  - the PATHEXT `.exe`-first `find_executable` (W2);
+  - the `_rss_bytes` parsing (W1);
+  - `executable_sha256` with its stat-tuple cache (K1).
+
+  `solvers/base.py` conflicts in the `ResultFlag` docstring. Keep #20's `status == "warning"`
+  text and #34's `Availability.executable_sha256` field.
+- **M3:** `database.py` conflicts with #20.
+  - Keep #34's `is_avl` branch: `aircraft_to_avl`, key
+    `canonical:avl-translate/<avl.TRANSLATION_VERSION>:<sha>`, and `solver_identity` (without
+    the path) in the settings blob.
+  - Keep #20's `canonical:translate/<translate.TRANSLATION_VERSION>:<sha>` for AeroSandbox,
+    and #20's deflection-limit checks for both.
+  - With K1b, the AVL key also needs XFOIL's digest when `_naca5_generator` is used.
+  - #18's `SolverIdentity` should take `Availability.executable_sha256` (and XFOIL's, when
+    used) before any resolver caches AVL/XFOIL.
+- Housekeeping: `SOURCES.md`, `docs/modules/solvers.md` and `solvers/__init__.py` conflict with
+  #20 (union of entries). `DECISIONS.md`, `THIRD_PARTY_NOTICES.md` and `pyproject.toml`
+  conflict with #18. The branch still tracks the local-only state files (AGENTS.md,
+  DECISIONS.md, etc.): `git rm --cached` them at the merge, and port D-entries by hand into the
+  local DECISIONS.md.
+
+**Follow-ups (track, not blocking):** K1b; D8c-s (cross-check the surface count); D8c-m (raise,
+or a specific message, for a non-finite AVL Xnp, and correct §17.2); O4; K1-n; an XFOIL
+translation/normalisation version before any XFOIL cache consumer lands.
