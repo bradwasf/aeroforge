@@ -6,7 +6,9 @@
  "conventions": {
   "as_printed": "Values are transcribed exactly as printed (source units). Conversion to SI and to AeroForge sign conventions (docs/conventions.md) must happen in the importer and be recorded.",
   "Teper_controls": "delta_a > 0 gives positive rolling moment (opposite to AeroForge); delta_e > 0 nose-down; delta_r > 0 gives negative N (Teper App. A p.A-4, PDF p.124).",
-  "Suit_controls": "Not stated explicitly in TN D-6643; signs consistent with Teper (inferred)."
+  "Suit_controls": "Not stated explicitly in TN D-6643; signs consistent with Teper (inferred).",
+  "Suit_units": "Suit p.2: measurements and calculations were made in U.S. Customary Units. The printed SI values differ from exact NIST SP 811 conversion of the printed US values by -0.11% to +0.30% (checked for all 17 dual-unit entries; largest: propeller diameter 2.14 m vs 84 in = 2.1336 m). Importer should use the US value ('as_printed_alt') with exact factors.",
+  "derivative_units": "Nondimensional derivatives are per radian; rate derivatives use p*b/(2V), q*c/(2V), r*b/(2V) (Suit symbols p.4-5, standard form; Teper App. A assumed, not re-read)."
  },
  "sources": {
   "SUIT-TND6643": {
