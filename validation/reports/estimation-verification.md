@@ -184,6 +184,7 @@ with small effect or misleading diagnostics.
 No fixes were committed: none of D1–D9 is a one-line, obviously-correct change (each alters filter
 numerics or the API's error behaviour and should be made and re-validated by the implementer).
 Only `pyproject.toml` `python_files` was changed so the verification tests are collected.
+*(Implementer's note: D1–D9 have since been fixed on `feat/estimation`; see §10.)*
 
 ## 8. Regression of the PR's own tests
 
@@ -191,9 +192,54 @@ Only `pyproject.toml` `python_files` was changed so the verification tests are c
 
 ## 9. Recommended status
 
+*(Written by the verifier before the fixes; see §10 for what changed.)*
+
 **implemented** → may become **numerically verified** for the generic KF/EKF/UKF, Van Loan
 discretisation, sensor models and the RW-bias GNSS/INS filter once D2–D5 are fixed (they are
 robustness defects; the equations themselves were verified correct). The Gauss–Markov bias
 path should stay **implemented** until D1 is fixed and the τ-finite perturbation test passes.
 The PR report's conservatism paragraph should be corrected (F1). Not **benchmark validated**:
 no published data or independent GNSS/INS implementation was compared.
+
+## 10. Fixes on `feat/estimation` (implementer) and open items
+
+Added after the verification by the implementation agent. Not independently re-checked yet. The
+strict-xfail markers of D1–D9 were removed; no verifier test was otherwise edited (assertions,
+tolerances and Monte Carlo sizes unchanged). Re-run, 2026-12-10, same machine:
+`uv run pytest -q -rA -s tests/verify_estimation_*.py tests/test_estimation_*.py` (slow
+included) → **157 passed, 2 xfailed** in 298 s. Of these, the `verify_estimation_*` files give
+**68 passed, 2 xfailed** (before: 56 passed, 14 xfailed). The 2 remaining xfails are H2 (F2).
+The PR's own tests give 46 passed, and the new regression file `tests/test_estimation_robustness.py`
+gives 43 passed. The full gate `scripts/check.sh` exits 0: cargo fmt, clippy and test, ruff, pytest
+**208 passed, 2 xfailed** in 313 s (whole repository), cargo deny, licence audit, notices and
+pip-audit. `origin/main` was merged into the branch first to obtain the gate.
+
+| ID | Fix | Evidence (measured) |
+|---|---|---|
+| D1 | `strapdown_step` evaluates the bias at **both** ends of the step: `b_{k+1} = e^{−Δt/τ} b_k`, which is the exact noise-free GM transition, applied in the trapezoid for ω and f. `F` is evaluated with the mid-step bias `b e^{−Δt/2τ}`. Φ, Q_d still come from Van Loan. For τ = ∞ the arithmetic is bit-for-bit unchanged (regression test). | τ = 20 s linear-part mismatch **2.241e-6 / 5.717e-7** (Δt 0.02/0.01), order **1.97**, even ratio 4.000 (before: 1.94e-4 / 9.67e-5, order 1.00). The τ = ∞ results are unchanged: 2.216e-6 / 5.652e-7. GM nominal position error **6.007e-4 / 1.502e-4 / 3.754e-5 m**, orders **2.000 / 2.000**; attitude orders 2.000 (before: order 1.00). Both D1 tests pass. |
+| D2 | New `as_noise_covariance` (`_linalg.py`) validates every Q and R in KF, EKF and UKF: finite, symmetric, PSD, relative tolerance `NOISE_COV_RTOL = 1e-9` of max\|entry\| (justified in the module doc). It raises `CovarianceError` and leaves the state unchanged. | `test_kf_rejects_indefinite_noise_covariances[Q,R]` pass. Regression tests check the tolerance edges at 0.1× / 10×. |
+| D3 | Each aiding measurement validates and copies its inputs in `__post_init__`; R goes through `as_noise_covariance`, and scalar variances must be ≥ 0. | `test_eskf_rejects_indefinite_measurement_covariance` passes. |
+| D4 | The delayed update is transactional. The new measurement is gated and applied against the prior at `t_valid`; the replay runs into scratch lists. The measurement is stored and the priors are committed only after success. Rejected measurements are never stored. | `test_rejected_delayed_measurement_does_not_poison_history` passes. Regression tests cover a failure before the replay and a failure *during* the replay (from a stored measurement): state and history are bit-identical. |
+| D5 | χ² innovation gate `scipy.stats.chi2.ppf(p, m)`, default **p = 0.9999** (`gate_probability`; `None` disables it). A rejected measurement returns `UpdateResult(accepted=False, gain=0, nis, threshold)` and appends a `MeasurementRejection` to `GnssInsEskf.rejections`. `run_gnss_ins` copies these into `InsRun.rejections`, and its NIS log holds applied updates only. | `test_eskf_does_not_silently_apply_gross_outlier` passes. PR Monte Carlo: **3 of 44 900** measurements gated (expected 4.49, test limit 12 = Binomial 99.9 %). ANEES at the 5 epochs 14.70, 13.35, 14.02, 14.17, 14.08, inside [13.03, 17.13]. ΣNIS 134 412.3 / 134 691 dof, inside [133 357.8, 136 031.7]. §3 run-level test: **14.294 ± 0.438**, z = −1.61 (before: 14.295 ± 0.437). The truncation bias of the applied-NIS mean is 0.16 / 0.092 / 0.067 % for m = 1/2/3 (exact). |
+| D6 | `InsNoise.from_sensor_params` rejects GM + constant turn-on bias. GM + RW was already rejected; constant + RW stays allowed. | `test_ins_noise_rejects_constant_plus_gauss_markov_bias` passes. |
+| D7 | `InsNoise.__post_init__`: densities must be finite and ≥ 0; τ must be > 0 (or `inf`); NaN is rejected. | `test_ins_noise_validates_parameters` passes. Seven regression cases. |
+| D8 | A future `t_valid`, an off-grid `t_valid` inside the window, or a non-finite `t_valid` raises `ValueError` with the state untouched. A stale `t_valid` is still dropped and counted, and is now also recorded (`reason="outside_history"`). | `test_eskf_rejects_future_or_off_grid_time_of_validity[5.0, 0.105]` pass. |
+| D9 | Non-finite measurement values raise `ValueError: <Class>.<field> contains non-finite values` at construction. | `test_eskf_nan_measurement_rejected_with_informative_error` passes. |
+
+Open items after the fixes:
+
+* **F2 / H2 (open, method limitation, not a defect):** the UKF is overconfident on the
+  range–bearing benchmark at k = 1. ANEES: EKF 208.8, UKF α = 1e-3 104.2, UKF α = 1 5.807, against
+  bounds [3.537, 4.495]; the exact-moment oracle gives 4.088. Both
+  `test_ukf_is_consistent_on_range_bearing_benchmark` cases stay strict xfails, unchanged. The
+  numbers and the guidance on α are now in `docs/modules/estimation.md` §1.4 and §5. The default
+  α = 1e-3 is kept: changing it would change every UKF result and is a separate decision.
+* **F1 (addressed in docs):** `validation/reports/estimation.md` now gives the run-level ANEES
+  analysis instead of the "mild conservatism / trapezoid" explanation.
+* **F3 (open):** scale-factor errors are still not states. `from_sensor_params` still ignores
+  `scale_factor_sigma` (as documented), so a run with scale-factor errors will be overconfident.
+* **Gate limitations (documented, by design):** a 99.99 % gate falsely rejects ≈ 1e-4 of
+  consistent measurements. It cannot tell a gross outlier from a filter that has become
+  overconfident. With `gate_probability=None` there is no outlier protection and no small-angle
+  check on the injected δθ̂.
+* **Re-check pending:** these fixes need the independent re-check before any status upgrade.

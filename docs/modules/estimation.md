@@ -7,7 +7,10 @@ follow [`docs/conventions.md`](../conventions.md): NED, body FRD, Hamilton scala
 quaternion body → NED, SI units, explicit seeds.
 
 Status: **implemented** (all checks in [`validation/reports/estimation.md`](../../validation/reports/estimation.md)
-pass; independent review pending before it can be called *numerically verified*).
+pass). The independent review ([`validation/reports/estimation-verification.md`](../../validation/reports/estimation-verification.md))
+found defects D1–D9; all nine are fixed on `feat/estimation` (§7 of that report lists each fix and
+its tests). A re-check by the verifier is pending before the module can be called *numerically
+verified*.
 
 | File | Contents |
 |---|---|
@@ -37,6 +40,17 @@ Noise is additive Gaussian in all three. Covariance numerics: `P` is symmetrised
 predict/update; the gain is formed from a Cholesky solve of `S` (never `S⁻¹`); every
 factorisation goes through `checked_cholesky`, which reports the matrix name, the smallest
 eigenvalue and the relative asymmetry when it fails.
+
+**Noise-covariance validation.** Every `Q` passed to `predict` and every `R` passed to `update`
+(KF, EKF, UKF, and every GNSS/INS aiding measurement) goes through `as_noise_covariance`, which
+raises `CovarianceError` unless the matrix is finite, square, symmetric and positive
+**semi**-definite (a zero or singular `Q`/`R` is legal). Tolerance `NOISE_COV_RTOL = 1e-9`,
+relative to the largest absolute entry `s`: `max|M − Mᵀ| ≤ 1e-9·s` and
+`λ_min((M + Mᵀ)/2) ≥ −1e-9·s`. Rationale: forming a covariance from products (`G Qc Gᵀ`,
+`Φ P Φᵀ`, a matrix exponential) perturbs it by a few `kε ≈ 1e-14…1e-12` relative, so 1e-9
+leaves three orders of margin for round-off, while a modelling error (sign, typo) is O(1)
+relative. Before this check an indefinite `Q` or `R` silently produced a negative-definite `P`
+in the KF/EKF (verification defect D2). On failure the filter state is unchanged.
 
 ### 1.1 Linear KF
 Predict `x⁻ = F x + B u`, `P⁻ = F P Fᵀ + Q`. Update `y = z − H x⁻`, `S = H P⁻ Hᵀ + R`,
@@ -83,6 +97,31 @@ Weighted means are accumulated relative to the central point (`ȳ = 𝒴₀ + Σ
 avoid cancelling `|W₀| ≈ 1/α²`. The update is `P⁺ = P⁻ − K S Kᵀ` (no `H` → no Joseph form),
 followed by symmetrisation; loss of definiteness is reported at the next sigma-point draw.
 Residual round-off is O(ε‖x‖/α²), inherent to points spaced α√n·σ from the mean.
+
+**Method limitation: the UKF is not consistent under strong nonlinearity.** The scaled UT gets
+the mean and covariance of a nonlinear map right only to second order; for a general quadratic in
+n > 1 dimensions it misses the off-diagonal Hessian contributions to the variance (derived in the
+verification report §1). With the default α = 1e-3 the sigma points sit at ±α√n·σ ≈ ±2e-3σ, so
+the UT degenerates to a second-order Taylor expansion at the mean. The independent verification
+(§4 of `estimation-verification.md`, `tests/verify_estimation_nonlinear.py`) measured this on a
+2-D range–bearing tracking benchmark (target at 200 m, σ_pos,prior = 50 m, R = diag(1 m²,
+(0.01 rad)²), N = 200 runs, ANEES with 4 dof; Bonferroni bounds [3.537, 4.495]):
+
+| Filter | ANEES k = 1 | k = 5 | k = 30 | time-mean |
+|---|---|---|---|---|
+| EKF (analytic Jacobian) | 208.8 | 58.2 | 3.783 | 29.7 |
+| UKF α = 1e-3 (default), β = 2, κ = 0 | 104.2 | 32.2 | 3.783 | 16.8 |
+| UKF α = 1, β = 2, κ = 0 | 5.807 | 4.476 | 3.779 | 4.25 |
+| Oracle: LMMSE update with exact moments, k = 1 | 4.088 | — | — | — |
+
+Both UKFs are overconfident at the first updates (the two `test_ukf_is_consistent_on_range_bearing_benchmark`
+cases are kept as strict xfails documenting this). The exact-moment oracle is consistent and the
+UKF reproduces the derived UT moments to round-off, so this is the method's moment error, not an
+implementation error. All three filters converge to consistency once the posterior is small
+relative to the range (k = 30). Practical guidance: when the prior is large relative to the scale
+of the nonlinearity, prefer α ≈ 1 (first-update ANEES 5.8 vs 104 for α = 1e-3 here), and always
+check NEES by Monte Carlo for the application; neither the EKF nor the UKF is a substitute for a
+particle or iterated filter in this regime.
 
 ## 2. Sensor models (`sensors.py`)
 
@@ -134,11 +173,24 @@ NED is treated as inertial with constant gravity `g_n = [0, 0, g]`, `g = 9.80665
 (standard gravity), exactly as the AeroForge flat-Earth 6-DOF. IMU samples at both ends of each
 interval are used:
 ```
-ω̄ = ½(ω_k + ω_{k+1}) − b_g,     q_{k+1} = q_k ⊗ Exp(ω̄ Δt)
-a_j = C(q_j)(f_j − b_a) + g_n,  v_{k+1} = v_k + ½(a_k + a_{k+1})Δt,  p_{k+1} = p_k + ½(v_k + v_{k+1})Δt
+b_{k+1} = e^{−Δt/τ} b_k                       (each bias; τ = ∞ → constant)
+ω̄ = ½[(ω_k − b_{g,k}) + (ω_{k+1} − b_{g,k+1})],     q_{k+1} = q_k ⊗ Exp(ω̄ Δt)
+a_j = C(q_j)(f_j − b_{a,j}) + g_n,  v_{k+1} = v_k + ½(a_k + a_{k+1})Δt,  p_{k+1} = p_k + ½(v_k + v_{k+1})Δt
 ```
 Each line is second order, so the global error is O(Δt²) (verified: observed order 2.000).
 For constant body rate the attitude update is exact (round-off only).
+
+**Gauss–Markov biases (fix of verification defect D1).** The bias estimate follows the
+noise-free model `ḃ = −b/τ` with its exact transition `e^{−Δt/τ}`, and it enters the trapezoid
+at **both** ends of the step. The earlier code held the start-of-step bias over the whole step
+and decayed it afterwards, while `Φ = exp(FΔt)` decays `δb` continuously; the per-step mismatch
+`½Δt²/τ·b` made both the nominal state and the linearisation first order in Δt when τ < ∞
+(observed order 1.00). With the endpoint biases the scheme is second order again (the
+verification tests `test_nominal_mechanisation_second_order_with_gauss_markov_bias` and
+`test_linearised_error_propagation_matches_nonlinear_difference[20.0]` now pass; observed
+orders in `validation/reports/estimation-verification.md` §7). For τ = ∞ the arithmetic is
+bit-for-bit the original scheme. `strapdown_step(..., gyro_bias_tau, accel_bias_tau)` exposes
+the same scheme; its default τ = ∞ keeps the biases constant.
 
 **Omitted Earth-model terms and their size.** Relative to a rotating ellipsoidal Earth the
 mechanisation omits (numbers from WGS 84 Ω_E = 7.292115×10⁻⁵ rad/s and a = 6 378 137 m,
@@ -169,10 +221,16 @@ bias terms added, `τ = ∞` → random walk):
 ```
 `Qc = diag(VRW² I, ARW² I, K_g² I, K_a² I)`; a GM bias of steady std σ has `K = σ√(2/τ)`, and the
 nominal GM bias decays as `b ← b e^{−Δt/τ}` so that `δb` obeys the model above.
-`InsNoise.from_sensor_params` builds this from the sensor-model parameters (scale factors have
-no state; a bias with both RW and GM parts is rejected because it needs two states per axis).
-Per IMU step, `F` is evaluated at the interval midpoint (mid-step attitude, averaged IMU) and
-discretised with Van Loan (default) or first order. The Jacobian is verified against the
+`InsNoise` validates its parameters (densities finite and ≥ 0, τ > 0 or `inf`; τ ≤ 0 would make
+the bias model unstable — defect D7). `InsNoise.from_sensor_params` builds it from the
+sensor-model parameters (scale factors have no state). It rejects a sensor whose bias has a
+Gauss–Markov part together with either a random-walk part or a constant turn-on bias: the GM
+state decays every bias estimate to zero, so the constant/RW part would need a second,
+non-decaying state per axis (defect D6). Constant + random walk remains allowed (the RW state
+carries `b₀` through `P₀`).
+Per IMU step, `F` is evaluated at the interval midpoint (mid-step attitude, mid-step GM bias
+estimates `b e^{−Δt/2τ}`, averaged IMU) and discretised with Van Loan (default, exact for the
+piecewise-constant F) or first order (`I + FΔt`, which is only first order globally). The Jacobian is verified against the
 nonlinear kinematics by finite differences, and the covariance propagation against a direct
 `solve_ivp` integration of the Lyapunov ODE (relative error 6.8×10⁻⁷, order 2.000).
 
@@ -184,11 +242,44 @@ q ← q ⊗ Exp(δθ), b += δb` (Solà eq. 283) and covariance reset `P ← G P
 (`∂ψ/∂δθ` derived from `C_true ≈ C(I + [δθ]×)`, see `heading_jacobian`), airspeed
 (`H_v = (v − w)ᵀ/|v − w|`, known wind).
 
+**Input validation (D3, D9).** Each measurement checks its inputs when constructed and keeps its
+own float64 copies: values must be finite (a NaN raises `ValueError: … non-finite …` instead of
+the former misleading quaternion-normalisation error) and `R` must pass `as_noise_covariance`
+(scalar variances must be ≥ 0), else `CovarianceError`.
+
+**Innovation gate (D5).** Before an update the filter computes the NIS `yᵀS⁻¹y` against the
+prior and rejects the measurement if `NIS > χ²_p(m)` (`scipy.stats.chi2.ppf(p, m)`), with
+`p = gate_probability`, default **0.9999** (`DEFAULT_GATE_PROBABILITY`). A rejected measurement is
+not applied and not stored; `update` returns an `UpdateResult` with `accepted=False`, the NIS,
+the `threshold` and a zero gain (the correction actually applied), and a `MeasurementRejection`
+(`t_valid`, `t_filter`, `kind`, `reason="innovation_gate"`, `nis`, `dof`, `threshold`) is appended
+to `GnssInsEskf.rejections`; `run_gnss_ins` copies a run's rejections into `InsRun.rejections` and
+logs only applied updates' NIS. Choice of 99.99 %: thresholds 15.14 / 18.42 / 21.11 for m = 1 / 2 / 3;
+a consistent measurement is rejected with probability 1e-4 (about once per 17 min of 5 Hz position
++ velocity GNSS), and the truncation lowers the expected NIS of applied updates by only
+`1 − F_{m+2}(χ²_p(m))/p` = 0.16 % / 0.092 % / 0.067 % (exact, from `E[X·1(X ≤ q)] = m F_{m+2}(q)`
+for `X ~ χ²(m)`), far below the resolution of the Monte Carlo NIS/NEES tests, which still pass. A
+gross outlier is never applied: before the gate a 1e5 m position outlier with position–attitude
+correlation injected an 891 rad attitude correction and inflated `P_θθ` from 1e-2 to 1.97e3 rad².
+`gate_probability=None` disables the gate; there is then no protection against outliers and no
+small-angle check on the injected `δθ̂`. A gate cannot tell a gross outlier from a filter that has
+become overconfident (e.g. after an unmodelled manoeuvre); a run of consecutive rejections in
+`rejections` is the signal to re-initialise.
+
 ### 3.4 Delayed measurements
-The filter keeps `history` seconds of epochs (prior state, prior covariance, applied
-measurements, IMU pair). A measurement valid at an earlier epoch is inserted there and the
-filter replays all later IMU steps and measurements; the result equals processing at the time of
-validity to round-off (tested). Measurements older than the history are dropped and counted.
+The filter keeps `history` seconds of epochs (prior state, prior covariance, accepted
+measurements, IMU pair). A measurement valid at an earlier epoch is gated against the prior at
+that epoch, inserted there, and the filter replays all later IMU steps and accepted measurements;
+the result equals processing at the time of validity to round-off (tested). Gate decisions are
+final: a measurement accepted earlier is re-applied on replay without re-gating, and a rejected
+one is never stored. The update is **transactional** (D4): the measurement is stored and the
+replayed priors are committed only after the whole replay succeeded, so a measurement that raises
+(invalid, degenerate geometry, non-PD `S`) leaves state and history untouched; previously it
+stayed in the history and broke every later delayed update in the window.
+`t_valid` must be finite and lie on an IMU epoch (relative tolerance 1e-9): a `t_valid` later than
+the filter time, or inside the history window but between IMU epochs, raises `ValueError` (D8;
+previously both were silently dropped). Measurements older than the history are still dropped,
+counted in `dropped_measurements` and recorded in `rejections` with `reason="outside_history"`.
 
 ### 3.5 Truth trajectories
 `AnalyticTrajectory` takes closed-form `p, v, a` and 3-2-1 Euler angles with their rates; body
@@ -224,7 +315,10 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
 
 ## 5. Validity domain and limitations
 * Additive Gaussian noise only (no augmented-state UKF); EKF/UKF accuracy is limited to mildly
-  nonlinear problems — check NEES for each application.
+  nonlinear problems — check NEES for each application. The UKF is measurably overconfident on a
+  strongly nonlinear range–bearing benchmark (§1.4: ANEES 104 at α = 1e-3, 5.8 at α = 1, vs ≤ 4.50).
+* GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
+  disabled with `gate_probability=None`.
 * GNSS/INS: flat Earth, constant gravity, short horizons (§3.1); loosely coupled (no
   pseudoranges); white GNSS errors; no lever arms; no scale-factor or misalignment states;
   aiding epochs on the IMU grid; |pitch| < 90° for the heading measurement.

@@ -6,7 +6,14 @@ the `slow` Monte Carlo tests, plus the existing smoke test). `uv run ruff check 
 clean. Numbers below are copied from the test output; where a test prints nothing, the entry
 states the assertion and its tolerance and that it passed.
 
-Status claim: **implemented** (no independent review yet).
+Status claim: **implemented**. Independent review:
+[`estimation-verification.md`](estimation-verification.md); its defects D1–D9 are fixed (see §10
+there). **Re-run after the fixes** (2026-12-10, same machine): `uv run pytest -q -rA -s
+tests/verify_estimation_*.py tests/test_estimation_*.py` (slow included) → **157 passed, 2
+xfailed** in 298 s (the 2 xfails are the refuted UKF hypothesis H2, a documented method
+limitation). The innovation gate added for D5 changed the GNSS/INS Monte Carlo numbers below
+slightly; they are updated from that run, with the pre-fix values in parentheses. All other
+numbers in this report were reproduced unchanged.
 
 All tolerances were fixed in the test source before the run; none was changed after a failure.
 Two test-design errors were found and corrected during development (not tolerance changes):
@@ -88,17 +95,20 @@ all runs and measurements inside the two-sided 99 % χ²(Σm) interval (1 %). To
 
 | Quantity | Measured | Bounds | Result |
 |---|---|---|---|
-| ANEES at 20/55/70/75/120 s | 14.70, 13.35, 14.02, 14.16, 14.06 | [13.03, 17.13] | pass |
-| ΣNIS / dof | 134 477.6 / 134 700 (mean NIS/dof 0.9983) | [133 366.8, 136 040.7] | pass |
+| ANEES at 20/55/70/75/120 s | 14.70, 13.35, 14.02, 14.17, 14.08 (pre-fix 14.70, 13.35, 14.02, 14.16, 14.06) | [13.03, 17.13] | pass |
+| ΣNIS / dof (applied updates) | 134 412.3 / 134 691 (mean NIS/dof 0.9979) (pre-fix 134 477.6 / 134 700, 0.9983) | [133 357.8, 136 031.7] | pass |
+| Innovation-gate rejections (p = 0.9999) | 3 of 44 900 measurements, 9 dof (expected 4.49) | ≤ 12 (Binomial 99.9 % quantile) | pass |
 | Fraction of all epochs with ANEES in the plain 95 % band [13.52, 16.56] (informational) | 0.9051 | — | — |
-| Time-mean ANEES (informational) | 14.295 (expected 15) | — | — |
+| Time-mean ANEES (informational) | 14.294 (pre-fix 14.295; expected 15) | — | — |
 | Mean RSS position σ at 39.8 / 55 / 70 / 90 s | 0.424 / 1.278 / 3.57 / 0.441 m | — | — |
 
-Observation (not a failure): the time-mean ANEES of 14.3 and band fraction 0.905 (vs 0.95 ideal)
-indicate the filter is slightly conservative. A likely contributor is that the trapezoidal
-mechanisation averages consecutive white-noise samples, which reduces the per-step noise variance
-relative to the continuous model while preserving it over long horizons; this has not been
-investigated further.
+Observation (corrected after independent review, finding F1): the time-mean ANEES of 14.3 and
+band fraction 0.905 were first read here as mild conservatism and attributed to the trapezoidal
+averaging of white noise. Both readings were wrong. With N = 1000 runs the time-mean ANEES is
+15.025 ± 0.115 (run-level SE), and every window and 3-state block is nominal. The 50-run value is
+1.6 SE low, which is an ordinary draw. The band fraction treats strongly correlated epochs as
+independent. The trapezoid effect is ≲ 1e-4 in ANEES (`estimation-verification.md` §3).
+Report time-averaged ANEES with its run-level SE.
 
 ## 5. Not verified / open items
 * No comparison against published benchmark data or an independent GNSS/INS implementation
