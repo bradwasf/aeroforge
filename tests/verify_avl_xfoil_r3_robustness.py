@@ -205,8 +205,8 @@ def test_d8c_routes_already_mapped(captured, route, token):
 
 @pytest.mark.parametrize("token", NAN_TOKENS)
 @pytest.mark.parametrize("route", [
-    pytest.param("SB_CXu", marks=_x()),         # raw KeyError('CXu')
-    pytest.param("ST_Xnp", marks=_x()),         # x_np_avl_struct NaN, no flag
+    pytest.param("SB_CXu"),         # raw KeyError('CXu')
+    pytest.param("ST_Xnp"),         # x_np_avl_struct NaN, no flag
 ])
 def test_d8c_derivative_blocks(captured, route, token):
     ok, why = _handled(captured, route, token)
@@ -214,16 +214,15 @@ def test_d8c_derivative_blocks(captured, route, token):
 
 
 @pytest.mark.parametrize("token", [
-    pytest.param("NaN", marks=_x()),            # hinge_coeff NaN, no flag
-    pytest.param("Infinity", marks=_x()),       # hinge_coeff inf, no flag
-    pytest.param("1.234000000000000+100", marks=_x()),  # raw ValueError from float()
+    pytest.param("NaN"),            # hinge_coeff NaN, no flag
+    pytest.param("Infinity"),       # hinge_coeff inf, no flag
+    pytest.param("1.234000000000000+100"),  # raw ValueError from float()
 ])
 def test_d8c_hinge_block(captured, token):
     ok, why = _handled(captured, "HM", token)
     assert ok, why
 
 
-@_x()
 @pytest.mark.parametrize("token", NAN_TOKENS)
 def test_d8c_strip_row_in_one_of_two_conditions(captured, token):
     # one condition loses a strip row → ragged arrays → raw ValueError from np.array
@@ -231,7 +230,6 @@ def test_d8c_strip_row_in_one_of_two_conditions(captured, token):
     assert ok, why
 
 
-@_x()
 @pytest.mark.parametrize("token", NAN_TOKENS)
 def test_d8c_strip_row_in_every_condition(captured, token):
     # every condition loses the same strip row → strip arrays silently one strip short
@@ -240,7 +238,7 @@ def test_d8c_strip_row_in_every_condition(captured, token):
 
 
 @pytest.mark.parametrize("token", NAN_TOKENS)
-@pytest.mark.parametrize("route", ["FT_CLtot", pytest.param("SB_CXu", marks=_x())])
+@pytest.mark.parametrize("route", ["FT_CLtot", pytest.param("SB_CXu")])
 def test_d8c_coarse_study_level(captured, route, token):
     ok, why = _handled(captured, route, token, level=0, conv=True)
     assert ok, why
@@ -272,7 +270,6 @@ _N1C = ("N1c: two separate surfaces that coincide exactly, or overlap partly wit
         "with no error and only the generic lattice flag")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1C)
 @pytest.mark.parametrize("convergence", [False, True])
 @pytest.mark.parametrize("dy,partial", [(0.0, False), (0.0, True), (1e-9, True),
                                         (1e-6, True)])
@@ -286,7 +283,6 @@ def test_n1c_coincident_surfaces_rejected_regular_or_named(single, dy, partial, 
     assert ok or named, (m, single, [f.code for f in r.flags])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1C)
 def test_n1c_partial_overlap_side_force(single):
     # Added after measurement (§16.3): at 1e-4 m the partial pair meets the pre-registered
     # CL/Cm criteria but its side force has the wrong sign (CY +0.28 vs single −0.100).

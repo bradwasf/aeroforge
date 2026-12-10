@@ -1259,8 +1259,11 @@ The verifier's ratio test stays xfail.**
   |---|---|---|---|---|
   | CL | −8.68e-4 | +1.43e-3 | +3.39e-4 | −5.92e-4 |
   | CDi_trefftz | −1.71e-5 | +2.38e-5 | +2.28e-6 | −1.23e-5 |
-  | CY_r | −6.62e-5 | +6.99e-5 | +1.40e-6 | −7.95e-6 |
+  | CY_r | −6.62e-5 | +6.99e-5 | +1.442e-6 ¹ | −7.95e-6 |
   | Cl_r | −1.59e-4 | +2.14e-4 | +3.20e-5 | −1.21e-4 |
+
+  ¹ Corrected in round 3 (nit D9-r): first given as +1.40e-6, a transcription slip; the
+  verifier measured +1.442e-6 (§16.2), and so does this worktree.
 
   The chordwise and spanwise errors have opposite signs and partly cancel in the coupled
   step, so d2 is small. The coupled triple 3×6/6×12/12×24 is also pre-asymptotic: CL has
@@ -1946,3 +1949,180 @@ Per file:
 Environment note: `uv sync` in this worktree resolved a uv-managed CPython 3.13.18 that lives
 in another worktree's cache (`.worktrees/desktop/desktop/.cache/python/`). If that worktree is
 removed, this `.venv` stops working. That does not affect the results.
+
+## 17. Implementer resolution of round 3
+
+Branch `feat/avl-xfoil`, on top of the verifier's round-3 merge (`efd5073`). Tolerances and
+thresholds below were chosen before the runs that test them; none of the verifier's
+tolerances was changed. The verifier's tests were edited only as allowed: strict-xfail
+markers removed for fixed defects (N1c ×9, D8c ×18, K1 ×3), and issue #39 added to the D9
+reason string in `verify_avl_xfoil_r2_lattice.py`.
+
+### 17.1 N1c (medium): coincident and near-coincident separate surfaces
+**Translation check** (`avl.surface_overlaps`, called in `aircraft_to_avl` after
+`junction_components`):
+- The check takes interior points of every AVL panel of one surface (chord and span fractions
+  0.25/0.5/0.75; both halves of YDUPLICATE surfaces) and projects them onto the other surface's
+  panels. This is the point-to-panel idea of `junction_components`, vectorised. Only
+  projections inside a panel whose plane is within 30° of parallel count, so shared edges
+  (junctions) and shared lines (a fin crossing a wing) are not overlaps. d is the smallest
+  such distance and c the larger of the two largest chords.
+- **d ≤ 1e-13 c → `SolverInputError`**, naming both surfaces and the number of sample points
+  that lie over the other surface.
+  - Justification: 1e-13 c is round-off in coordinates of order c (2⁻⁴⁴ ≈ 6e-14 ≈ 500 ulp of
+    1.0): two surfaces that close were entered as the same surface.
+  - Why not larger: the verifier's passing D8b tests (`test_d8b_nan_totals_from_coincident_fins_raise_solver_error`,
+    `test_d8b_avl_nan_output_maps_to_solver_error`) need two fins 1e-12 m apart (chord 1 m)
+    to reach AVL and come back as `SolverError` with "CXtot" and "singular or
+    ill-conditioned". A larger coincidence threshold would turn them into
+    `SolverInputError` and fail them. They still fail cleanly: AVL returns NaN, and the D8b
+    check raises.
+- **d < 0.1 c → warning and flag `avl.near_coincident_surfaces`** (`warning`), naming both
+  surfaces and d. 0.1 c = 2 × `NEAR_PLANE_REL` is the sheet separation at the edge of the
+  near-plane mirror band (a surface 0.05 c from y = 0 is 0.1 c from its image), so the two
+  cases are judged alike. The message also covers O3 (below).
+- Cost: 0.38 ms per translation of the two-fin model (100 translations, this machine).
+
+**Output bound** (second line of defence, `coefficient_bounds` / `_check_coefficient_bounds`,
+applied in every condition and every lattice-study level):
+- Linear lifting-surface theory gives at most 2π /rad of force slope per unit planform area,
+  and effective incidences stay below 1 rad. So |CL|, |CD|, |CY| and their Trefftz values
+  cannot exceed 2π ΣS_surf / S_ref; a factor 10 adds margin for interference and large
+  deflections. Moments get the force bound × (largest lattice distance from the moment
+  reference) / (c̄ or b).
+- Measured garbage: CL 546 … 1.3e29 against bounds of order 1e2. Regular runs at α = 10° and
+  at α = 5°, β = 10° reach 1/70 to 1/78 of their bounds (`rectangular_wing`,
+  `tapered_swept_wing`, `conventional`).
+- A violation raises `SolverInputError` when the geometry carries a near-coincident or
+  near-plane flag (the message cites it), otherwise `SolverError`. The geometric case must be
+  `SolverInputError`: the verifier's passing tests `test_n1_near_plane_side_force_not_doubled[1.1e-06]`
+  and `test_n1b_near_plane_mirrored_surface_regular_or_named[0.0001]` accept no other
+  exception, and the bound now catches their CL 602.5 and CL 1731 (coarse study level).
+
+**Measured outcome** on the verifier's `_fin_pair` (α 2°, β 2°; "study" = lattice study on):
+
+| dy [m] | full-span pair | partial (half-span) pair |
+|---|---|---|
+| 0 | `SolverInputError` (coincide), both | `SolverInputError` (coincide), both |
+| 1e-12 | `SolverError` (D8b NaN), both | `SolverInputError` (bound: CL 546), both |
+| 1e-9 | CY −0.1003, flagged; study: `SolverError` (NaN at a study level) | `SolverInputError` (bound: CL 546), both |
+| 1e-6 | CY −0.1003, flagged, both | `SolverInputError` (bound: CY 1.29e11), both |
+| 1e-4 | CY −0.1003, flagged, both | CY +0.284, flagged; study: `SolverInputError` (bound: CY 7.2e4) |
+| 1e-3 | CY −0.1004, flagged, both | CY −0.1193, flagged, both |
+| 2e-3 … 5e-2 | CY −0.117 … −0.118, flagged | CY −0.104, flagged |
+| 0.2 | CY −0.1309, no flag | CY −0.1086, no flag |
+
+The partial pair at 1e-4 m without the study is the one case where a wrong-signed CY
+(+0.284) passes the bound. It carries `avl.near_coincident_surfaces`, whose message says the
+result can be meaningless there. The translation cannot tell this from a regular
+near-coincident result: the full-span pair at 1e-4 m is regular, CY −0.1003. Raising
+for every near-coincident pair would reject the verifier's `test_n1c_nearly_coincident_full_span_pair_is_regular`.
+
+**False positives:** the check ran under every non-slow AVL test: `tests/test_solvers_avl*.py`,
+`verify_avl_xfoil*.py`, `test_cross_avl_asb.py` and `test_solvers_database.py`, 356 tests, with
+a scratch pytest plugin recording every flag and raise. Flags or raises came only from the
+tests that build coincident fins on purpose (D8b, N1c). The new tests add a T-tail, a fin
+through a wing, a winglet, a V-tail, a biplane at 0.2 c and a canard, all without a flag.
+
+### 17.2 D8c (low): every number form, every block
+- `_NUM` / `_f` accept gfortran's E-less three-digit exponents (`1.234000000000000+100` →
+  1.234e100), `NaN`, `Infinity` and `D` exponents. Any other token raises `SolverError`.
+- `parse_mrf_values`: a `|` line whose left side does not parse, or has more values than
+  names (or a different count), raises `SolverError`; nothing is dropped.
+  - Not changed: one value with several names is stored under the whole label, as before.
+    No such line occurs in AVL 3.52's FT/ST/SB/HM output (checked on a real run), and the
+    totals and SB required-name checks then raise.
+  - The AVL title is written with `|` replaced by `/`, so no free text reaches the parser
+    with a bar.
+- `parse_mrf_hinge` and `parse_mrf_strips` are strict. A strip row must have 15 numeric
+  tokens, and the rows of each surface must match the `# Spanwise` count in its header.
+- `_normalize_one`:
+  - every SB entry (CX…Cn × u, v, w, p, q, r) must be present;
+  - non-finite values in FT, SB, ST (Xnp), HM or FS raise `SolverError` naming the block and
+    the quantity;
+  - the same applies in every lattice-study level.
+- All 18 verifier D8c cases now raise `SolverError`. The 8 D8c controls still pass.
+
+### 17.3 K1 (low): executable digest and translation version
+- `execution.executable_sha256(path)`: SHA-256 of the file actually executed. It is cached
+  per process by (path, inode, device, size, mtime_ns, ctime_ns), the model-graph rule, so a
+  rebuilt, replaced or touched binary is hashed again. AVL 3.52 is 0.76 MB: 0.5 ms cold,
+  7 µs cached.
+- `Availability.executable_sha256` is filled by `_detect_exe`, the detection shared by AVL
+  and XFOIL. Its cache key also changed from (path, mtime) to the same stat tuple.
+- `avl.TRANSLATION_VERSION = "1"`, documented as bumped whenever the translation can change
+  a result.
+- Every AVL result has `settings["solver_identity"]` = {executable, executable_sha256,
+  version, translation_version}. XFOIL results have the same fields without
+  translation_version.
+  - The digest is taken at translate time. A binary replaced between translate and run, in
+    the same call, is not detected. The window is the translate → run interval of one
+    `execute`.
+- `database.py`, for AVL tables only:
+  - geometry key `canonical:avl-translate/<avl.TRANSLATION_VERSION>:<model sha>`;
+  - the settings blob includes the solver identity without the executable path (digest,
+    banner version, translation version), so the same build gives the same key in any
+    checkout;
+  - the provenance notes include the digest and translation version.
+  AeroSandbox tables are unchanged: key `canonical:<sha>`, no identity in the blob.
+- **M3 resolution**: AVL tables never use AeroSandbox's translation version.
+  - #20's `database.py` (`origin/feat/adapters-aero`) translates every canonical model with
+    `aircraft_to_asb` and keys it `canonical:translate/<translate.TRANSLATION_VERSION>:<sha>`.
+  - When merging it, keep #34's `is_avl` branch: AVL → `aircraft_to_avl` and
+    `canonical:avl-translate/<avl.TRANSLATION_VERSION>:<sha>`; AeroSandbox adapters → #20's
+    `aircraft_to_asb` and `canonical:translate/<translate.TRANSLATION_VERSION>:<sha>`.
+  - Keep the `solver_identity` entry in the settings blob, and both note lines.
+  - #18's `SolverIdentity` can take `Availability.executable_sha256` directly.
+- The 3 verifier K1 tests pass, including the wrapper-binary test (same banner, different
+  digest → different `inputs_hash`). `test_k1_no_graph_or_store_consumer_keys_avl_or_xfoil_yet`
+  still passes.
+
+### 17.4 Nits
+- **D9 / issue #39**: the strict xfail reason in `verify_avl_xfoil_r2_lattice.py` now cites
+  https://github.com/bradwasf/aeroforge/issues/39. The test body is unchanged.
+- **D9-w**: `avl.py` "lattice-refinement error estimate" → "error indicator"; module doc
+  "Numerical error" → "Numerical error indicator", and "whose error estimate exceeds" →
+  "whose error indicator exceeds".
+- **D9-r**: §15.1 table corrected to +1.442e-6 with a footnote. This worktree measures
+  1.44204e-6. `verify_avl_xfoil_r3_lattice.py::test_cy_r_coupled_step_matches_the_claim`
+  stays a strict xfail. It hard-codes the old 1.40e-6 and checks it against the measurement,
+  so no correction of the report can make it pass. It is left as the verifier wrote it,
+  because it records the slip.
+- **O2**: x_np_struct and x_np_avl_struct are NaN where |CN_α| ≤ 1e-6 /rad, with flag
+  `avl.neutral_point_undefined` (`warning`) naming them; a fin alone hits it.
+- **O3**: a module-doc note on the 17 % CY jump at the 1e-3 c component-grouping distance:
+  two parallel fins give −0.1004 at 1e-3 m and −0.1173 at 2e-3 m. Such pairs are inside 0.1 c
+  and carry `avl.near_coincident_surfaces`, whose message names the grouping switch.
+- **N1b-p**: belongs to #20. The AeroSandbox translation should add a structured flag for
+  the near-plane band, as AVL's `avl.near_plane_mirror` does; nothing on this branch.
+
+### 17.5 Defect → fix → test
+
+| defect | fix | tests |
+|---|---|---|
+| N1c | `surface_overlaps` (coincide → `SolverInputError` naming both; < 0.1 c → `avl.near_coincident_surfaces`) and the output bound | `verify_avl_xfoil_r3_robustness.py::test_n1c_*` (9, markers removed); `test_solvers_avl_round3.py` coincident ×5, near-coincident ×5, separated ×2, chord-relative, no-overlap ×6, bound formula, partial pair in AVL; `test_solvers_avl_round2.py::test_near_plane_garbage_is_stopped_by_the_coefficient_bound` |
+| D8c | strict `_NUM`/`_f`, finite checks on FT/SB/ST/HM/FS, SB completeness, strip counts | `…r3_robustness.py::test_d8c_*` (18, markers removed); `test_solvers_avl_round3.py` number forms ×6, non-finite ×6, bad tokens ×5, line not dropped, hinge, strip count |
+| K1 | `executable_sha256` + stat-tuple cache, `Availability.executable_sha256`, `solver_identity`, `avl.TRANSLATION_VERSION`, AVL table key | `verify_avl_xfoil_r3_build.py::test_k1_*` (3, markers removed); `test_solvers_avl_round3.py` cache, AVL identity, XFOIL identity, table key, path-independent key |
+| D9 (#39) | reason string | `verify_avl_xfoil_r2_lattice.py` (still strict xfail) |
+| D9-w / D9-r | wording; §15.1 value | inspection; D9-r test stays xfail (above) |
+| O2 | NaN + `avl.neutral_point_undefined` | `test_solvers_avl_round3.py::test_fin_alone_has_undefined_neutral_point_with_flag` |
+| O3 | doc note | inspection |
+| M3 | separate AVL key component | K1 table tests; PR description |
+
+With `--runxfail`, the r3 robustness, r3 mirroring and r2 geometry files, plus
+`test_solvers_avl_round2.py`: 111 passed, 1 skipped (post-#20 comparison).
+
+### 17.6 Gate
+`bash scripts/check.sh` on the round-3 code and tests: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **734 passed, 2 skipped, 13 xfailed** (§16.7: 656 passed, 2 skipped, 43 xfailed).
+  - −30 xfails: N1c ×9, D8c ×18 and K1 ×3 markers removed.
+  - +48 passing tests of my own: 47 in `test_solvers_avl_round3.py` and one bound test in
+    `test_solvers_avl_round2.py`.
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+Remaining strict xfails touched by this round:
+- D9 tapered ratio (issue #39);
+- D9-r (§17.4).
+
+Only this §17.6 text was written after the gate.

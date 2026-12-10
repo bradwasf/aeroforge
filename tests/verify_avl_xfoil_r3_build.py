@@ -123,7 +123,6 @@ _K1 = ("K1 (low, latent): AVL/XFOIL results carry only the banner version ('3.52
 
 
 @pytest.mark.skipif(not AvlAdapter().detect().available, reason="AVL binary not built")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_K1)
 def test_k1_avl_result_identifies_its_binary_and_translation():
     av = AvlAdapter().detect()
     o = execute(AvlAdapter(), _one_wing(), {
@@ -135,7 +134,6 @@ def test_k1_avl_result_identifies_its_binary_and_translation():
 
 
 @pytest.mark.skipif(not XfoilAdapter().detect().available, reason="XFOIL binary not built")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_K1)
 def test_k1_xfoil_result_identifies_its_binary():
     av = XfoilAdapter().detect()
     o = execute(XfoilAdapter(), {"naca": "0012"},
@@ -144,7 +142,6 @@ def test_k1_xfoil_result_identifies_its_binary():
 
 
 @pytest.mark.skipif(not AvlAdapter().detect().available, reason="AVL binary not built")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_K1)
 def test_k1_aero_table_hash_changes_with_the_binary(monkeypatch, tmp_path):
     # Two executables with the same banner and the same results (the second is a wrapper that
     # starts the first) must not share an inputs_hash, since the key cannot know they agree.

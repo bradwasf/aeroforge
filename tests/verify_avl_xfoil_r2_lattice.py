@@ -74,7 +74,8 @@ def test_no_false_converged_flag_on_single_wings(single_wing_tables, case):
     assert not bad, bad
 
 
-_D9 = ("defect D9 (known limitation; issue to be filed, §16.6): <q>_num_err is an indicator, "
+_D9 = ("defect D9 (known limitation, issue #39 "
+       "https://github.com/bradwasf/aeroforge/issues/39): <q>_num_err is an indicator, "
        "not a bound (num_err_kind). Since 6697780 (never better than first order) the "
        "tapered wing has 17 of 22 measurable quantities within [0.5, 5]x, worst CY_r 0.18x, "
        "CDi 0.19x, Cl_r 0.27x: chordwise and spanwise errors cancel in the coupled study "

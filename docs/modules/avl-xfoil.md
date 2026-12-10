@@ -133,20 +133,34 @@ test that needs it is skipped with that reason.
 - `<C>_<v>` for v ∈ {alpha, beta, p, q, r}: from AVL's body-axis `SB` matrix by the chain
   rule through (u, v, w)/V. They match central differences of AVL to 2e-8.
 - `<C>_delta_<key>` [1/rad] by role and surface id.
-- `x_np_struct = x_ref − Cm_α c̄/CN_α` and AVL's own `Xnp`.
+- `x_np_struct = x_ref − Cm_α c̄/CN_α` and AVL's own `Xnp`. Where |CN_α| ≤ 1e-6 /rad (no
+  surface lifts with α, e.g. a fin alone) both are NaN, with the flag
+  `avl.neutral_point_undefined`; the ratio would be round-off (round-3 nit O2).
 - `hinge_coeff_<id>` and `hinge_moment_<id>` [N·m], positive in the AeroForge
   positive-deflection sense.
 - Strip y, z, chord, area, width, cl, c·cn/c̄, cd and cm_c/4.
-- Numerical error (D-015 §3a): `<q>_num_err` and `<q>_num_order` for every scalar output,
+- Numerical error indicator (D-015 §3a): `<q>_num_err` and `<q>_num_order` for every scalar output,
   and `lattice_converged` per condition. `settings["lattice_study"]` lists the lattices, the
   tolerances and the unconverged quantities.
 - `flags` (`ResultFlag`, D-015):
   - `avl.no_experimental_benchmark` (`unvalidated`): always. AVL has only code-to-code
     evidence in AeroForge.
-  - `avl.lattice_unconverged` (`unconverged`): names the quantities whose error estimate
+  - `avl.lattice_unconverged` (`unconverged`): names the quantities whose error indicator
     exceeds the tolerance or cannot be estimated.
   - `avl.lattice_not_assessed` (`numerical_error_unknown`): study disabled, or lattice counts
     not divisible by 4.
+  - `avl.near_plane_mirror`, `avl.near_coincident_surfaces`, `avl.neutral_point_undefined`
+    (`warning`): see the sections below and the x_np entry above.
+- `settings["solver_identity"]` (round-3 defect K1): `executable` (path), `executable_sha256`
+  (SHA-256 of the binary actually run), `version` (banner) and, for AVL,
+  `translation_version` (`avl.TRANSLATION_VERSION`, bumped whenever the translation can change
+  a result). XFOIL results carry the same fields without `translation_version`. The digest is
+  computed once per process per file state: the cache key is (path, inode, device, size,
+  mtime_ns, ctime_ns), so a rebuilt or replaced binary is hashed again. The aero-table key of
+  an AVL table is `canonical:avl-translate/<TRANSLATION_VERSION>:<model sha>`, and the
+  identity without the path (digest, version, translation version) is part of its settings
+  blob. This is separate from the AeroSandbox translation
+  version that PR #20 adds.
 
 ### Sign conventions (derived, then pinned by tests)
 - **Axes.**
@@ -199,6 +213,11 @@ test that needs it is skipped with that reason.
   radius scales with the strip width, so wing + tail x_np, CL_α and Cm_q move with the lattice
   (below). AVL's defaults are kept; `options["vortex_core"]` lets the user check the
   sensitivity, as avl_doc's COMPONENT section advises.
+- The grouping is a threshold, so a result can jump where two separate surfaces cross the
+  1e-3 c distance (round-3 observation O3): two parallel fins of the verifier's model change CY
+  from −0.1004 (1e-3 m, one component) to −0.1173 (2e-3 m, two components), 17 %. Within
+  0.1 c such pairs carry `avl.near_coincident_surfaces` (below), whose message says so. The
+  separate-component value is the core-model one; neither side is more accurate.
 
 ### Mirrored surfaces on or near y = 0 (round-2 defects N1a, N1b)
 `mirroring` decides whether a canonical wing gets `YDUPLICATE 0.0`. It is a port of the
@@ -220,8 +239,42 @@ translation, so it does not depend on the lattice study.
   / 110 / 2.92 at 1e-6 / 1e-4 / 1e-3 c, against 0.0005 for the single fin).
 - If AVL still prints NaN totals (e.g. two separate surfaces 1e-12 m apart), the run raises
   `SolverError`, naming the missing totals and the likely cause (round-2 defect D8b).
-  Two *exactly* coincident separate surfaces give finite but meaningless numbers (CL 1.3e29)
-  and are **not** detected (AVL reports no singularity).
+
+### Coincident and overlapping surfaces (round-3 defect N1c)
+Two *separate* surfaces lying on each other form a singular or ill-conditioned lattice. AVL
+reports no singularity; it returns finite garbage (verifier: CL 1.3e29 for exact
+coincidence; for a half-span copy within 1e-4 m, CL 546, CY up to 1.3e11 or of the wrong
+sign). Two checks catch it.
+- **In the translation** (`surface_overlaps`, ≈ 0.4 ms for two fins): interior points of
+  every panel of one surface (chord and span fractions 0.25/0.5/0.75; both halves of mirrored
+  surfaces) are projected onto the panels of the other. Only projections that land inside a
+  panel whose plane is within 30° of parallel count, so a junction (shared edge) or a
+  crossing (fin through a wing, shared line) is not an overlap. With d the smallest distance
+  and c the larger of the two surfaces' largest chords:
+  - d ≤ 1e-13 c (`COINCIDENT_TOL_REL`, floating-point round-off of coordinates of order c):
+    `SolverInputError` naming both surfaces;
+  - d < 0.1 c (`NEAR_COINCIDENT_REL`, the sheet separation of the near-plane band above):
+    warning and flag `avl.near_coincident_surfaces` (`warning`) naming both surfaces and d.
+  Two parallel fins 1e-12 m apart (d = 1e-12 c, chord 1 m) are therefore not rejected here;
+  AVL returns NaN for them and the D8b check raises `SolverError`.
+- **On the output** (second line of defence): in linear lifting-surface theory the force
+  slope per unit planform area is at most 2π /rad and effective incidences stay below 1 rad,
+  so |CL|, |CD|, |CY| (and their Trefftz values) above 10 × 2π × ΣS_surf / S_ref, or a moment
+  coefficient above that × (largest lattice distance from the moment reference) / (c̄ or b),
+  is not a lifting-surface solution. Such a run raises `SolverInputError` when the geometry
+  already carries a near-coincident or near-plane flag (the message cites it), otherwise
+  `SolverError`. Measured garbage is 546 … 1.3e29 against bounds of order 1e2. Regular runs at
+  α = 10° and at α = 5°, β = 10° reach 1/70 to 1/78 of their bounds (rectangular, tapered-swept
+  and wing + tail fixtures).
+
+### Reading AVL output (round-3 defect D8c)
+AVL writes the MRF files with gfortran `ES23.15`. The parser accepts the three forms
+gfortran prints besides ordinary numbers: `NaN`, `Infinity`, and three-digit exponents
+without the `E` (`1.234000000000000+100`). Every block is checked: a line with a token that is
+not a number raises `SolverError` (never dropped), the strip rows of each surface must match
+the strip count in its header, the body-axis derivative block must hold every entry, and any
+non-finite value in the totals, derivatives (SB, ST), hinge moments or strips raises
+`SolverError` naming the block and the quantity.
 
 ### Lattice convergence study (D-015 §3a; verification defect D3)
 - Every run is also solved with `nchord`, `nspan` and `nspan_by_surface` divided by 2 and by 4
@@ -405,6 +458,10 @@ translation, so it does not depend on the lattice study.
   snapped; NaN totals → `SolverError` (synthetic file and two coincident fins in AVL);
   round-off floor in the monotone branch with the reference scale; indicator never better
   than first order.
+- `tests/test_solvers_avl_round3.py` (round-3 defects N1c, D8c, K1, O2): coincident
+  surfaces rejected with both names, near-coincident flagged, no false positives on junctions
+  and crossings; output bound; E-less exponents, NaN/Infinity in every block, strip-count
+  mismatch; neutral point undefined; executable digest, its cache and the AVL table key.
 - `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
   reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
   the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the
@@ -426,8 +483,8 @@ translation, so it does not depend on the lattice study.
 - The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
   `<q>_num_err` is an indicator, not a bound: it can under-estimate by ~5× where chordwise
   and spanwise errors cancel (tapered wing CY_r, CDi, Cl_r).
-- Two exactly coincident separate AVL surfaces are not detected (finite, meaningless output).
-  On configurations with separate components, the default core usually leaves the default
+- Separate AVL surfaces closer than 0.1 c are flagged, not corrected: AVL's result for them is
+  only as good as its core model (above). On configurations with separate components, the default core usually leaves the default
   lattice flagged unconverged.
 - Windows support is written and documented but not run on Windows. No CPU or memory rlimits
   exist on Windows.

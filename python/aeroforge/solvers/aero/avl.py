@@ -92,12 +92,23 @@ from aeroforge.solvers.execution import (
     ExecutionContext,
     RunLimits,
     SubprocessResult,
+    executable_sha256,
     find_executable,
     run_subprocess,
 )
 
 DEG = math.pi / 180.0
 EXECUTABLE = "avl"
+
+#: Version of the AeroForge → AVL translation (this module's geometry, lattice, control and
+#: reference-frame mapping and its output normalisation). Bump it whenever a change can alter
+#: the numbers a given model produces; it is part of every AVL result's ``solver_identity`` and
+#: of the AVL aero-table key (``database.py``: ``canonical:avl-translate/<version>:<model sha>``
+#: plus the executable SHA-256 in the settings blob). It is deliberately separate from the
+#: AeroSandbox translation version (``translate.TRANSLATION_VERSION``, added by PR #20), so
+#: that a change to one translation never invalidates, or silently reuses, tables of the other.
+#: History: ``"1"`` = PR #34 (verification rounds 1–3).
+TRANSLATION_VERSION = "1"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -112,7 +123,7 @@ DERIV_VARS = (("alpha", "1/rad"), ("beta", "1/rad"), ("p", "1"), ("q", "1"), ("r
 #: avl.f defaults), not the resolution of the loading: with a 1e-4 core x_np stays within
 #: 0.8489–0.8492 m from the 6 × 12 to the 16 × 48 and 8 × 96 lattices, while the default core
 #: gives 0.797 → 0.845 m over the same refinement (validation/reports/avl-xfoil-verification.md,
-#: implementer resolution D3). Every run therefore carries a lattice-refinement error estimate
+#: implementer resolution D3). Every run therefore carries a lattice-refinement error indicator
 #: (:data:`CONVERGENCE_DEFAULTS`). ``vortex_core`` = (VRCOREC, VRCOREW) overrides AVL's core
 #: scale factors (``CORE`` keyword); ``None`` keeps AVL's defaults (0, 2).
 DEFAULT_OPTIONS: dict[str, Any] = {
@@ -215,7 +226,7 @@ class AvlGeometry:
         r = self.reference
         xr, yr, zr = r.moment_ref_struct
         lines = [
-            self.title[:60] or "aeroforge",
+            self.title.replace("|", "/")[:60] or "aeroforge",
             f"{self.mach:.8g}                 | Mach",
             "0 0 0.0                 | iYsym iZsym Zsym",
             f"{r.S:.12g} {r.cbar:.12g} {r.b:.12g}  | Sref Cref Bref",
@@ -537,6 +548,133 @@ def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag])
     return True
 
 
+#: Two separate surfaces *coincide* (round-3 defect N1c) when interior points of one lie on
+#: the other within this × the larger of their largest chords: the same coordinates entered
+#: twice (a duplicated surface, a component imported twice, a strake entered on a wing),
+#: identical up to floating-point round-off. Coordinates in metres carry ~1e-16 relative
+#: round-off, a few ulp more through interpolation and the distance computation; 1e-13 leaves
+#: a factor of ~1000. Such a model is rejected with ``SolverInputError``.
+COINCIDENT_TOL_REL = 1e-13
+#: Two separate, nearly parallel surfaces (normals within :data:`PARALLEL_MAX_DEG`) whose
+#: interior points lie over each other closer than this × chord are *near-coincident*: flagged
+#: :data:`FLAG_NEAR_COINCIDENT`. 0.1 c is the sheet separation of the mirrored near-plane band
+#: (a surface within :data:`NEAR_PLANE_REL` = 0.05 c of y = 0 is 0.1 c from its image), so
+#: both cases are judged alike. Measured in it (verifier §16.2 R3-7): two coincident sheets
+#: give NaN (→ ``SolverError``), the single-sheet result, or garbage (CL 546, CY 1.3e11, or CY
+#: of the wrong sign at 1e-4 m), and AVL's COMPONENT grouping at 1e-3 c changes CY by 17 %
+#: across that distance (observation O3).
+NEAR_COINCIDENT_REL = 2.0 * NEAR_PLANE_REL
+#: Largest angle between the two sheets' normals for :data:`NEAR_COINCIDENT_REL` and
+#: :data:`COINCIDENT_TOL_REL`. A surface crossing another (a fin through a wing) meets it on a
+#: line, not over an area, and is not an overlap.
+PARALLEL_MAX_DEG = 30.0
+#: Structured warning: two separate surfaces nearly coincide (see :func:`surface_overlaps`).
+FLAG_NEAR_COINCIDENT = "avl.near_coincident_surfaces"
+#: Interior sample points per panel (fractions of chord and of panel span).
+_OVERLAP_SAMPLES = (0.25, 0.5, 0.75)
+
+
+def _lattice_quads(srf: AvlSurface) -> np.ndarray:
+    """(n, 4, 3) panels LE_i, TE_i, TE_i+1, LE_i+1 of an AVL surface as AVL lays them out
+    (chord along +x), both halves of a YDUPLICATE surface."""
+    les = np.array([sec.le for sec in srf.sections], dtype=float)
+    tes = les + np.outer([sec.chord for sec in srf.sections], [1.0, 0.0, 0.0])
+    out = []
+    for sgn in ((1.0, -1.0) if srf.duplicate else (1.0,)):
+        m = np.array([1.0, sgn, 1.0])
+        for i in range(len(les) - 1):
+            out.append(np.array([les[i], tes[i], tes[i + 1], les[i + 1]]) * m)
+    return np.asarray(out).reshape(-1, 4, 3)
+
+
+def _overlap_distance(qa: np.ndarray, qb: np.ndarray) -> tuple[float, int, int]:
+    """Smallest distance from interior points of panels ``qa`` to panels ``qb`` whose plane is
+    within :data:`PARALLEL_MAX_DEG` and whose triangle contains the point's projection.
+
+    Returns (smallest distance [m], or inf if no point projects onto ``qb``; number of sample
+    points that project onto ``qb``; number of sample points)."""
+    s = np.array(_OVERLAP_SAMPLES)
+    S, T = np.meshgrid(s, s, indexing="ij")
+    S, T = S.ravel(), T.ravel()
+    pts, nrm = [], []
+    for q in qa:
+        le0, te0, te1, le1 = q
+        n = np.cross(te1 - le0, le1 - te0)
+        if np.linalg.norm(n) < 1e-300:
+            continue
+        p = ((1 - T)[:, None] * ((1 - S)[:, None] * le0 + S[:, None] * te0)
+             + T[:, None] * ((1 - S)[:, None] * le1 + S[:, None] * te1))
+        pts.append(p)
+        nrm.append(np.repeat((n / np.linalg.norm(n))[None], len(p), axis=0))
+    tris = [t for q in qb for t in (q[[0, 1, 2]], q[[0, 2, 3]])]
+    if not pts or not tris:
+        return math.inf, 0, 0
+    P, NA = np.vstack(pts), np.vstack(nrm)
+    tri = np.asarray(tris)
+    a, e1, e2 = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    nb = np.cross(e1, e2)
+    nn = np.linalg.norm(nb, axis=1)
+    ok_t = nn > 1e-300
+    nb = nb / np.where(ok_t, nn, 1.0)[:, None]
+    d = P[:, None, :] - a[None]                      # (Np, Nt, 3)
+    h = np.einsum("ptk,tk->pt", d, nb)
+    q = d - h[..., None] * nb[None]
+    d00, d01, d11 = (np.einsum("tk,tk->t", e1, e1), np.einsum("tk,tk->t", e1, e2),
+                     np.einsum("tk,tk->t", e2, e2))
+    den = np.where(ok_t, d00 * d11 - d01 * d01, 1.0)
+    q0, q1 = np.einsum("ptk,tk->pt", q, e1), np.einsum("ptk,tk->pt", q, e2)
+    v = (d11 * q0 - d01 * q1) / den
+    w = (d00 * q1 - d01 * q0) / den
+    eps = 1e-9
+    inside = (v >= -eps) & (w >= -eps) & (v + w <= 1 + eps) & ok_t[None]
+    par = np.abs(NA @ nb.T) >= math.cos(math.radians(PARALLEL_MAX_DEG))
+    dist = np.where(inside & par, np.abs(h), np.inf).min(axis=1)
+    return float(dist.min()), int(np.isfinite(dist).sum()), len(P)
+
+
+def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[str],
+                     flags: list[ResultFlag]) -> None:
+    """Reject coincident and flag near-coincident separate surfaces (round-3 defect N1c).
+
+    For every pair of surfaces (both halves of mirrored ones), interior points of each panel
+    (chord and span fractions 0.25, 0.5, 0.75) of one are projected onto the panels of the
+    other. Only projections that fall inside a panel whose plane is within
+    :data:`PARALLEL_MAX_DEG` count, so a junction (shared edge) or a crossing (shared line)
+    is not an overlap. With d the smallest such distance and c the larger of the two largest
+    chords:
+
+    * d ≤ :data:`COINCIDENT_TOL_REL` · c → ``SolverInputError`` naming both surfaces;
+    * d < :data:`NEAR_COINCIDENT_REL` · c → warning and :data:`FLAG_NEAR_COINCIDENT` naming
+      both surfaces and d.
+
+    A surface and its own YDUPLICATE image are handled by :func:`mirroring`. Cost: O(sample
+    points × panels) per pair, well under a millisecond on the test fixtures.
+    """
+    quads = [(wid, _lattice_quads(srf), max(sec.chord for sec in srf.sections))
+             for wid, srf in surfaces]
+    for (wa, qa, ca), (wb, qb, cb) in itertools.combinations(quads, 2):
+        c = max(ca, cb)
+        dab, nab, tab = _overlap_distance(qa, qb)
+        dba, nba, tba = _overlap_distance(qb, qa)
+        d = min(dab, dba)
+        if d <= COINCIDENT_TOL_REL * c:
+            raise SolverInputError(
+                f"surfaces {wa!r} and {wb!r} coincide: interior points of one lie on the other "
+                f"(distance {d:.3g} m ≤ {COINCIDENT_TOL_REL:g} × chord; {nab} of {tab} sample "
+                f"points of {wa!r} lie over {wb!r}, {nba} of {tba} of {wb!r} over {wa!r}). Two "
+                "vortex sheets in the same place make AVL's system singular. Remove the "
+                "duplicate, or merge the surfaces into one")
+        if d < NEAR_COINCIDENT_REL * c:
+            msg = (f"{wa}, {wb}: separate surfaces nearly coincide ({d:.3g} m apart, "
+                   f"{d / c:.3g} of the larger chord, over part of their area). AVL then "
+                   "solves two nearly coincident vortex sheets: the result can be the "
+                   "single-sheet one, NaN or meaningless (checked against a coefficient bound), "
+                   "and it changes discontinuously where AVL's COMPONENT grouping (1e-3 chord) "
+                   "switches. Check that both surfaces are intended")
+            warnings.append(msg)
+            flags.append(ResultFlag(FLAG_NEAR_COINCIDENT, msg, (), status="warning"))
+
+
 def aircraft_to_avl(
     aircraft: Any,
     moment_ref_struct: Sequence[float] | None = None,
@@ -726,6 +864,7 @@ def aircraft_to_avl(
             nchord=int(opts["nchord"]), cspace=float(opts["cspace"]),
             nspan=int(by_surface.get(wid, opts["nspan"])), sspace=float(opts["sspace"]),
             component=comp))
+    surface_overlaps(list(zip(geo.wings, surfaces, strict=True)), warnings, flags)
     if geo.bodies:
         warnings.append(f"bodies {sorted(geo.bodies)} not modelled (lifting surfaces only)")
     if geo.rotors:
@@ -775,7 +914,14 @@ def mass_file_text(aircraft: Any) -> str:
 # ---------------------------------------------------------------------------------------------
 # MRF parsing
 # ---------------------------------------------------------------------------------------------
-_NUM = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eEdD][-+]?\d+)?$")
+#: One AVL MRF number. AVL writes every MRF value with the Fortran edit descriptor ``ES23.15``
+#: (``aoutmrf.f``). gfortran prints a value whose decimal exponent needs three digits *without*
+#: the exponent letter (``1.234000000000000+100``, ``1.5…-120``), prints NaN as ``NaN`` and
+#: infinities as ``Infinity`` (round-3 defect D8c, §16.2). All forms are numbers here; the
+#: non-finite ones are rejected where values are used (:func:`_require_finite`).
+_NUM = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eEdD][-+]?\d+|[-+]\d{3,})?$"
+                  r"|^[-+]?(nan|inf|infinity)$", re.IGNORECASE)
+_ELESS_EXP = re.compile(r"^([-+]?(?:\d+\.?\d*|\.\d+))([-+]\d{3,})$")
 
 
 def _is_num(tok: str) -> bool:
@@ -783,7 +929,28 @@ def _is_num(tok: str) -> bool:
 
 
 def _f(tok: str) -> float:
-    return float(tok.replace("D", "E").replace("d", "e"))
+    """Float of one MRF token (Fortran ``D`` exponents, E-less three-digit exponents, NaN,
+    Infinity). Raises :class:`SolverError` for anything else."""
+    t = tok.replace("D", "E").replace("d", "e")
+    m = _ELESS_EXP.match(t)
+    if m:
+        t = f"{m.group(1)}e{m.group(2)}"
+    try:
+        return float(t)
+    except ValueError:
+        raise SolverError(f"AVL output token {tok!r} is not a number") from None
+
+
+def _require_finite(block: str, values: Mapping[str, Any]) -> None:
+    """Raise :class:`SolverError` if any value (or list element) is NaN or infinite."""
+    bad = [k for k, v in values.items()
+           if not np.all(np.isfinite(np.asarray(v, dtype=float)))]
+    if bad:
+        raise SolverError(
+            f"AVL returned non-finite values in its {block} output: {', '.join(bad[:12])}"
+            + (f" and {len(bad) - 12} more" if len(bad) > 12 else "")
+            + ". The vortex-lattice system is singular or ill-conditioned (e.g. coincident "
+            "vortex sheets); no result is returned")
 
 
 def parse_mrf_values(text: str) -> dict[str, Any]:
@@ -792,6 +959,11 @@ def parse_mrf_values(text: str) -> dict[str, Any]:
     Returns ``{name: float}``; a name ending in ``*`` maps to the list of values (one per
     control or design variable). Later duplicates overwrite earlier ones (MRF files repeat the
     total-force block at the top of derivative files; the values are identical).
+
+    Every ``|`` line of an MRF file carries only numbers left of the bar (the title, the only
+    free text AVL echoes, is written without ``|``: :meth:`AvlGeometry.to_avl_text`). A line
+    whose left side does not parse, or whose value count does not match its names, raises
+    :class:`SolverError` instead of being dropped (round-3 defect D8c).
     """
     out: dict[str, Any] = {}
     for line in text.splitlines():
@@ -799,8 +971,10 @@ def parse_mrf_values(text: str) -> dict[str, Any]:
             continue
         left, right = line.split("|", 1)
         toks = left.split()
-        if not toks or not all(_is_num(t) for t in toks):
+        if not toks:
             continue
+        if not all(_is_num(t) for t in toks):
+            raise SolverError(f"unparseable AVL output line: {line.strip()!r}")
         label = right.split(":")[-1] if ":" in right else right
         names = [n.strip() for n in label.split(",") if n.strip()]
         vals = [_f(t) for t in toks]
@@ -810,6 +984,9 @@ def parse_mrf_values(text: str) -> dict[str, Any]:
             out.update(zip(names, vals, strict=True))
         elif len(vals) == 1:
             out[label.strip()] = vals[0]
+        else:
+            raise SolverError(f"AVL output line has {len(vals)} values for {len(names)} names: "
+                              f"{line.strip()!r}")
     return out
 
 
@@ -828,24 +1005,35 @@ def parse_mrf_controls(text: str) -> list[tuple[str, float]]:
 
 
 def parse_mrf_hinge(text: str) -> dict[str, float]:
-    """``HM`` file: control name → Chinge (referred to Sref·Cref)."""
+    """``HM`` file: control name → Chinge (referred to Sref·Cref). Non-finite → SolverError."""
     out: dict[str, float] = {}
     for line in text.splitlines():
         if "Hinge Moments" in line and "|" in line:
             t = line.split("|", 1)[0].split()
+            if len(t) != 2 or not _is_num(t[0]):
+                raise SolverError(f"unparseable AVL hinge-moment line: {line.strip()!r}")
             out[t[1]] = _f(t[0])
+    _require_finite("hinge-moment (HM)", out)
     return out
 
 
 STRIP_COLUMNS = ("j", "Xle", "Yle", "Zle", "Chord", "Area", "c_cl", "ai", "cl_perp", "cl", "cd",
                  "cdv", "cm_c/4", "cm_LE", "C.P.x/c")
+_STRIP_HEADER = re.compile(r"\|\s*Surface #, # Chordwise, # Spanwise, First strip")
 
 
 def parse_mrf_strips(text: str) -> dict[str, np.ndarray]:
-    """``FS`` file: strip table (all surfaces in order) plus the surface index of each strip."""
+    """``FS`` file: strip table (all surfaces in order) plus the surface index of each strip.
+
+    Each surface block states its spanwise strip count (``Surface #, # Chordwise,
+    # Spanwise, First strip``); a block with a different number of parsed rows, a strip row with
+    a token that is not a number, or a non-finite value raises :class:`SolverError` (round-3
+    defect D8c: a dropped row used to leave the strip arrays silently short).
+    """
     rows: list[list[float]] = []
     surf: list[int] = []
     names: list[str] = []
+    expected: list[int] = []
     lines = text.splitlines()
     i = 0
     cur = -1
@@ -854,17 +1042,28 @@ def parse_mrf_strips(text: str) -> dict[str, np.ndarray]:
         if s == "SURFACE":
             cur += 1
             names.append(lines[i + 1].strip())
+            expected.append(-1)
             i += 2
             continue
+        if cur >= 0 and _STRIP_HEADER.search(s):
+            expected[cur] = int(s.split("|", 1)[0].split()[2])
         toks = s.split()
-        if cur >= 0 and len(toks) == len(STRIP_COLUMNS) and all(_is_num(t) for t in toks):
+        if cur >= 0 and toks and re.fullmatch(r"\d+", toks[0]) and "|" not in s:
+            if len(toks) != len(STRIP_COLUMNS) or not all(_is_num(t) for t in toks):
+                raise SolverError(f"unparseable AVL strip-force row: {s!r}")
             rows.append([_f(t) for t in toks])
             surf.append(cur)
         i += 1
     if not rows:
         raise SolverError("AVL strip-force file has no strip rows")
+    counts = np.bincount(np.asarray(surf), minlength=len(names))
+    for k, (n_exp, n_got) in enumerate(zip(expected, counts, strict=True)):
+        if n_exp >= 0 and n_exp != n_got:
+            raise SolverError(f"AVL strip-force file: surface {names[k]!r} states {n_exp} "
+                              f"strips but {n_got} rows were read")
     a = np.asarray(rows)
     out = {c: a[:, k] for k, c in enumerate(STRIP_COLUMNS)}
+    _require_finite("strip-force (FS)", out)
     out["surface_index"] = np.asarray(surf)
     out["surface_names"] = np.asarray(names)  # type: ignore[assignment]
     return out
@@ -891,13 +1090,26 @@ class AvlCase:
     executable: Path
     version: str | None
     warnings: list[str] = field(default_factory=list)
+    #: SHA-256 of ``executable`` at translate time (K1)
+    executable_sha256: str | None = None
     #: lattice-study geometries, coarse → medium (the reported lattice is ``geometry``)
     study: list[AvlGeometry] = field(default_factory=list)
     #: study tolerances (:data:`CONVERGENCE_DEFAULTS`); None = study disabled
     convergence: dict[str, Any] | None = None
 
 
-_DETECT_CACHE: dict[tuple[str, float], Availability] = {}
+_DETECT_CACHE: dict[tuple[str, int, int, int, int, int], Availability] = {}
+
+
+def solver_identity(executable: Path | str, sha256: str | None, version: str | None,
+                    translation_version: str | None = None) -> dict[str, Any]:
+    """``settings["solver_identity"]`` of an external-solver result (K1): the executable path
+    and SHA-256 actually run, the banner version and (AVL) the translation version."""
+    ident: dict[str, Any] = {"executable": str(executable), "executable_sha256": sha256,
+                             "version": version}
+    if translation_version is not None:
+        ident["translation_version"] = translation_version
+    return ident
 
 
 def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0) -> Availability:
@@ -906,7 +1118,8 @@ def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0) -> Availabilit
         return Availability(False, reason=(
             f"{name} executable not found in <repo>/.tools/bin or PATH; build it with "
             f"scripts/build_{name}.sh"))
-    key = (str(exe), exe.stat().st_mtime)
+    st = exe.stat()
+    key = (str(exe), st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     if key in _DETECT_CACHE:
         return _DETECT_CACHE[key]
     with tempfile.TemporaryDirectory(prefix=f"aeroforge-detect-{name}-") as td:
@@ -918,7 +1131,8 @@ def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0) -> Availabilit
                           reason=f"{exe} did not print a version banner "
                                  f"(rc={res.returncode}, timed_out={res.timed_out})")
     else:
-        av = Availability(True, version=m.group(1), location=str(exe))
+        av = Availability(True, version=m.group(1), location=str(exe),
+                          executable_sha256=executable_sha256(exe))
     _DETECT_CACHE[key] = av
     return av
 
@@ -1170,7 +1384,7 @@ class AvlAdapter:
             derivative_vars=dvars, strips=bool(settings.get("strips", True)),
             hinge_moments=bool(settings.get("hinge_moments", True)), options=options,
             executable=Path(av.location), version=av.version, warnings=list(geom.warnings),
-            study=study, convergence=conv)
+            executable_sha256=av.executable_sha256, study=study, convergence=conv)
 
     # ---- run -----------------------------------------------------------------------------------
     @staticmethod
@@ -1292,6 +1506,15 @@ class AvlAdapter:
                     "uncertainty is unknown (DECISIONS D-015); evidence so far is code-to-code "
                     "(validation/reports/cross-validation-aero.md)")]
         flags += list(g.flags)
+        xnp = [k for k in ("x_np_struct", "x_np_avl_struct")
+               if k in vals and not np.all(np.isfinite(vals[k]))]
+        if xnp:
+            flags.append(ResultFlag(
+                code=FLAG_NP_UNDEFINED, quantities=tuple(xnp), status="warning",
+                message=f"neutral point undefined (set to NaN) where |CN_alpha| ≤ "
+                        f"{CN_ALPHA_MIN:g} /rad: no surface of the model lifts with alpha "
+                        "(e.g. a fin alone), so x_np = x_ref − Cm_alpha c̄ / CN_alpha is "
+                        "round-off"))
         study_info = self._lattice_study(raw, case, vals, units, warnings, flags)
         dom = check_domain(self.manifest.valid_domain,
                            {"alpha": vals["alpha"], "beta": vals["beta"], "mach": vals["mach"]})
@@ -1307,6 +1530,8 @@ class AvlAdapter:
             domain_warnings=dom,
             flags=flags,
             settings={
+                "solver_identity": solver_identity(case.executable, case.executable_sha256,
+                                                   case.version, TRANSLATION_VERSION),
                 "lattice_study": study_info,
                 "options": {k: v for k, v in case.options.items()},
                 "controls_rad": {k: v for k, v in case.controls.items()},
@@ -1516,6 +1741,68 @@ def _unit_of(k: str) -> str:
     return "1"
 
 
+#: Below this |CN_α| [1/rad] the neutral point is undefined (verifier observation O2): the
+#: normal-force slope is round-off, as on a model whose only surface is a fin (measured CN_α
+#: ~1e-17; x_np then came out NaN or as 6.83 m of round-off garbage). 1e-6 is the slope of a
+#: thin wing of 1.6e-7 S_ref (2π per radian per unit area), far below any real surface.
+CN_ALPHA_MIN = 1e-6
+#: Structured warning: x_np_struct / x_np_avl_struct are NaN (|CN_α| ≤ :data:`CN_ALPHA_MIN`).
+FLAG_NP_UNDEFINED = "avl.neutral_point_undefined"
+
+#: Output sanity bound (round-3 defect N1c, second line of defence). In linear lifting-surface
+#: theory the normal-force slope of a planar surface, per unit of its own planform area, is at
+#: most the thin-airfoil value 2π per radian (finite span only lowers it). The effective
+#: incidence of a run (α, β, rates, twist, camber, deflections) stays well below 1 rad. So a
+#: force coefficient above 2π · ΣS_surf / S_ref cannot be a lifting-surface solution, and a
+#: moment coefficient above that × (largest distance of the lattice from the moment reference)
+#: / (c̄ or b) cannot either. :data:`COEFF_BOUND_FACTOR` = 10 adds an order of magnitude of
+#: margin for interference and large deflections. Measured garbage from coincident sheets is
+#: 546 … 1.3e29 against bounds of order 1e2.
+COEFF_BOUND_FACTOR = 10.0
+
+
+def coefficient_bounds(g: AvlGeometry) -> tuple[float, float, float]:
+    """(force bound, Cm bound, Cl/Cn bound) for :func:`_check_coefficient_bounds`.
+
+    ΣS_surf is the planform area of every AVL surface measured in its own plane (mean chord ×
+    y–z arc length per panel), doubled for YDUPLICATE surfaces.
+    """
+    area = 0.0
+    arm = 0.0
+    xr = np.asarray(g.reference.moment_ref_struct, dtype=float)
+    for srf in g.surfaces:
+        les = np.array([sec.le for sec in srf.sections], dtype=float)
+        ch = np.array([sec.chord for sec in srf.sections], dtype=float)
+        ds = np.linalg.norm(np.diff(les[:, 1:], axis=0), axis=1)
+        area += float(np.sum(0.5 * (ch[:-1] + ch[1:]) * ds)) * (2.0 if srf.duplicate else 1.0)
+        for sgn in ((1.0, -1.0) if srf.duplicate else (1.0,)):
+            pts = np.vstack([les, les + np.outer(ch, [1.0, 0.0, 0.0])]) * [1.0, sgn, 1.0]
+            arm = max(arm, float(np.max(np.linalg.norm(pts - xr, axis=1))))
+    f = COEFF_BOUND_FACTOR * 2.0 * math.pi * area / g.reference.S
+    return f, f * arm / g.reference.cbar, f * arm / g.reference.b
+
+
+def _check_coefficient_bounds(out: Mapping[str, float], g: AvlGeometry) -> None:
+    """Raise :class:`SolverError` for non-physical force or moment coefficients."""
+    fb, mb, lb = coefficient_bounds(g)
+    lim = {"CL": fb, "CD": fb, "CY": fb, "CL_trefftz": fb, "CDi_trefftz": fb, "CY_trefftz": fb,
+           "Cm": mb, "Cl": lb, "Cn": lb}
+    bad = [(k, out[k], b) for k, b in lim.items() if abs(out[k]) > b]
+    if bad:
+        listed = ", ".join(f"{k} = {v:.4g} (bound {b:.3g})" for k, v, b in bad)
+        # When the translation already found (nearly) coincident sheets, the input is the
+        # cause: SolverInputError (a SolverError) naming it. Otherwise a solver failure.
+        cause = [f.message for f in g.flags
+                 if f.code in (FLAG_NEAR_COINCIDENT, FLAG_NEAR_PLANE_MIRROR)]
+        exc = SolverInputError if cause else SolverError
+        raise exc(
+            f"AVL returned non-physical coefficients: {listed}. Linear lifting-surface theory "
+            f"bounds them by {COEFF_BOUND_FACTOR:g} × 2π × (total surface area / S_ref) "
+            "(× moment arm / reference length for moments); the vortex-lattice system is "
+            "singular or ill-conditioned, typically because two vortex sheets (nearly) "
+            "coincide" + (f". Cause found in the geometry: {' '.join(cause)}" if cause else ""))
+
+
 #: Total-force (``FT``) values every condition must provide (aoutmrf.f).
 _FT_REQUIRED = ("Alpha", "Beta", "CXtot", "CYtot", "CZtot", "Cltot", "Cmtot", "Cntot",
                 "CLtot", "CDtot", "CLff", "CDff", "CYff", "e")
@@ -1528,6 +1815,8 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
     # vortex sheets). Those tokens are not numbers, so the parser drops the lines and the
     # totals are missing; report that as a solver failure rather than a KeyError.
     missing = [k for k in _FT_REQUIRED if k not in ft or not math.isfinite(ft[k])]
+    missing += [k for k, v in ft.items() if k not in missing
+                and not np.all(np.isfinite(np.asarray(v, dtype=float)))]
     if missing:
         nan_lines = [ln.strip() for ln in rec["ft"].splitlines()
                      if re.search(r"\bnan\b", ln, re.IGNORECASE)]
@@ -1555,11 +1844,17 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
         "CY_trefftz": float(ft["CYff"]), "span_efficiency": float(ft["e"]),
     }
     g = case.geometry
+    _check_coefficient_bounds(out, g)
     role_names = case.control_keys
     if "sb" in rec:
         sb = parse_mrf_values(rec["sb"])
         st = parse_mrf_values(rec["st"]) if "st" in rec else {}
         comps = ("CX", "CY", "CZ", "Cl", "Cm", "Cn")
+        need = [f"{c}{v}" for c in comps for v in ("u", "v", "w", "p", "q", "r")]
+        lost = [k for k in need if k not in sb]
+        if lost:
+            raise SolverError(f"AVL body-axis derivative (SB) output lacks {', '.join(lost)}")
+        _require_finite("body-axis derivative (SB)", sb)
         d_uvw = {c: np.array([sb[f"{c}u"], sb[f"{c}v"], sb[f"{c}w"]]) for c in comps}
         ca, sa, cb_, sbt = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
         dU_da = np.array([-sa * cb_, 0.0, ca * cb_])
@@ -1586,13 +1881,15 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
             out[f"Cn_{v}"] = body_d["Cn"][v]
         cn_a = (out["CL_alpha"] * ca - out["CL"] * sa + out["CD_alpha"] * sa + out["CD"] * ca)
         out["CN_alpha"] = float(cn_a)
+        # Neutral point (verifier observation O2): undefined when the normal-force slope is
+        # round-off (a model with no surface that lifts with alpha, e.g. a fin alone). Both
+        # neutral points are then NaN, and normalize() flags them avl.neutral_point_undefined.
+        defined = abs(cn_a) > CN_ALPHA_MIN
         out["x_np_struct"] = (float(ref.moment_ref_struct[0] - out["Cm_alpha"] * ref.cbar / cn_a)
-                              if cn_a != 0 else math.nan)
-        if "Xnp" in st:
-            out["x_np_avl_struct"] = float(st["Xnp"])
-        else:  # MRF label is "Neutral point  Xnp"
-            k = next((k for k in st if k.endswith("Xnp")), None)
-            out["x_np_avl_struct"] = float(st[k]) if k else math.nan
+                              if defined else math.nan)
+        k = "Xnp" if "Xnp" in st else next((k for k in st if k.endswith("Xnp")), None)
+        xnp = float(st[k]) if k else math.nan  # MRF label is "Neutral point  Xnp"
+        out["x_np_avl_struct"] = xnp if defined and math.isfinite(xnp) else math.nan
         # control derivatives: per AVL control (deg) → per rad, then by role / surface id
         if g.control_names:
             per_ctrl = {}

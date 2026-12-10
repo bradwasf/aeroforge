@@ -42,7 +42,12 @@ from typing import Any
 
 import numpy as np
 
-from aeroforge.solvers.aero.avl import BENCHMARK_MACHINE, _detect_exe, raise_for_subprocess
+from aeroforge.solvers.aero.avl import (
+    BENCHMARK_MACHINE,
+    _detect_exe,
+    raise_for_subprocess,
+    solver_identity,
+)
 from aeroforge.solvers.base import (
     AnalysisOutput,
     Availability,
@@ -113,6 +118,8 @@ class XfoilCase:
     warnings: list[str] = field(default_factory=list)
     #: what :func:`normalise_coordinates` did to coordinate input (None for NACA designations)
     normalisation: dict[str, Any] | None = None
+    #: SHA-256 of ``executable`` at translate time (K1)
+    executable_sha256: str | None = None
 
 
 #: |chord − 1|, |LE offset| [chord units] below which coordinate input counts as already
@@ -539,7 +546,8 @@ class XfoilAdapter:
             bunching=float(s["bunching"]), te_le_ratio=float(s["te_le_ratio"]),
             iter=int(s["iter"]), retry=bool(s["retry"]),
             retry_step_deg=float(s["retry_step_deg"]), executable=Path(av.location),
-            version=av.version, warnings=warns, normalisation=norm)
+            version=av.version, warnings=warns, normalisation=norm,
+            executable_sha256=av.executable_sha256)
 
     # ---- run -----------------------------------------------------------------------------------
     def _preamble(self, case: XfoilCase, wd: Path) -> list[str]:
@@ -662,7 +670,9 @@ class XfoilAdapter:
                 self.manifest.valid_domain,
                 {"alpha": vals["alpha"], "mach": vals["mach"],
                  **({"reynolds": vals["reynolds"]} if case.viscous else {})}),
-            settings={"airfoil": case.label, "npan": case.npan, "bunching": case.bunching,
+            settings={"solver_identity": solver_identity(case.executable,
+                                                         case.executable_sha256, case.version),
+                      "airfoil": case.label, "npan": case.npan, "bunching": case.bunching,
                       "te_le_ratio": case.te_le_ratio, "iter": case.iter,
                       "n_crit": case.n_crit, "xtr_upper": case.xtr_upper,
                       "xtr_lower": case.xtr_lower, "viscous": case.viscous,

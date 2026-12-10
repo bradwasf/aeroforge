@@ -144,7 +144,12 @@ def build_aero_table(
             by_role = tr.control_surfaces
         view: dict[str, Any] = {"aircraft": airplane,
                                 "moment_ref_struct": list(ref.moment_ref_struct)}
-        geometry_key = "canonical:" + sha256_hex(airplane)
+        if is_avl:  # K1: AVL tables are keyed by the AVL translation, never AeroSandbox's
+            from aeroforge.solvers.aero.avl import TRANSLATION_VERSION as AVL_TRANSLATION
+
+            geometry_key = f"canonical:avl-translate/{AVL_TRANSLATION}:" + sha256_hex(airplane)
+        else:
+            geometry_key = "canonical:" + sha256_hex(airplane)
         surfaces = {role: list(spec.get("surfaces") or by_role.get(role, []))
                     for role, spec in controls.items()}
         for role, names in surfaces.items():
@@ -191,6 +196,12 @@ def build_aero_table(
     for c in BASE_COEFFS:
         base_tbl[c] = _flat(np.asarray(base[c]).reshape(shape3))
     solver_version = base.solver_version
+    # K1: the digest of the executable actually run (external solvers); None in-process
+    solver_identity = base.settings.get("solver_identity")
+    if solver_identity:
+        notes.append("executable sha256 " + str(solver_identity.get("executable_sha256"))
+                     + (f"; AVL translation {solver_identity['translation_version']}"
+                        if "translation_version" in solver_identity else ""))
 
     # ---- zero-deflection reference at beta = 0 on (alpha, mach) --------------------------------
     grid2 = list(itertools.product(a_ax, m_ax))  # mach fastest
@@ -281,6 +292,10 @@ def build_aero_table(
             for r in controls},
         "damping": damping, "options": common["options"], "steps": common["steps"],
         "moment_ref_struct": list(ref.moment_ref_struct),
+        # the binary is identified by its digest; its path stays out of the key, so the same
+        # build gives the same key in any checkout
+        **({"solver_identity": {k: v for k, v in solver_identity.items() if k != "executable"}}
+           if solver_identity else {}),
     }, sort_keys=True)
     inputs_hash = hashlib.sha256((geometry_key + settings_blob).encode()).hexdigest()
 

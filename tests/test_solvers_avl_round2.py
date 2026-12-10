@@ -138,9 +138,18 @@ def test_mirrored_surface_away_from_the_plane_is_not_flagged(y_tip):
 
 @needs_avl
 def test_near_plane_flag_does_not_depend_on_the_lattice_study():
-    o = _run(_fin_aircraft(1e-4), convergence=False)
+    # 0.01 c: inside the band, output finite and bounded (CL 0.03), so a result is returned.
+    o = _run(_fin_aircraft(0.01), convergence=False)
     assert FLAG_NEAR_PLANE_MIRROR in {f.code for f in o.flags}
     assert "avl.lattice_not_assessed" in {f.code for f in o.flags}
+
+
+@needs_avl
+def test_near_plane_garbage_is_stopped_by_the_coefficient_bound():
+    # Round 3 (N1c second line of defence): at 1e-4 c on this 8 x 12 lattice AVL returns
+    # CL ≈ 332 for a fin whose bound is 10 · 2π · 2.55 / 1 ≈ 160 (measured).
+    with pytest.raises(SolverError, match="non-physical coefficients: CL"):
+        _run(_fin_aircraft(1e-4), convergence=False)
 
 
 def test_in_plane_tolerance_is_relative_to_the_largest_chord():

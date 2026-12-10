@@ -258,12 +258,16 @@ class Availability:
         Import path of the package or absolute path of the executable.
     reason : str
         Why it is unavailable (empty when available).
+    executable_sha256 : str | None
+        SHA-256 of the executable at ``location`` (external solvers only), so that results
+        identify the binary actually run and not only its version banner.
     """
 
     available: bool
     version: str | None = None
     location: str | None = None
     reason: str = ""
+    executable_sha256: str | None = None
 
 
 @dataclass(frozen=True)
