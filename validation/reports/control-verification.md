@@ -573,3 +573,158 @@ phase crossover at ω = 0 with L(0) ≈ −1.7e12 (exact L(0) is real negative),
 **Recommended next step:** an independent re-verification of R1–R8. In particular, R4 is
 detected rather than resolved, and the error model of 13.1 is an empirically checked
 first-order model.
+
+## 14. Round-3 re-check (independent, 2026-12-10)
+Reviewer: independent round-3 re-check agent. I am not the implementer and neither of the two
+earlier verifiers. Branch `verify/control-r3`, created from `origin/feat/control` at `4541217`.
+Scope: fix commits `c965490`, `294d36e`, `1022098`, `bb4956a` and `4541217`. I did not change the
+implementation. My oracles share no code with the module or with the earlier verifiers' oracles
+(`tests/control_verify_oracle.py`, `tests/control_recheck_oracle.py`).
+
+### 14.1 Expectations and tolerances (written before any check was run)
+| # | Expectation | Tolerance / pass rule |
+|---|---|---|
+| X1 | R1–R3: on my adversarial loops, every exact crossing (odd-multiplicity root) is reported, or it lies inside a flagged interval. Every reported crossing's verified bracket contains an exact crossing of the same kind, and no crossing is reported twice. Loop families: exact zeros of Im L, Nyquist plot exactly through −1, \|D\| → 1, repeated, clustered and near-cancelling crossings, high-order and lightly damped loops, discrete loops. | Frequency 1e-9 relative for unflagged crossings. PM 1e-6°. GM 1e-9 relative. |
+| X2 | R4: there are no **silent** misses, i.e. an exact crossing that is neither reported nor inside a flagged interval of its kind. This must hold for my own seeds and realisations: balanced, companion, modal, dense similarity with cond 1e±k, diagonal scaling 1e±k, near pole-zero cancellation, near-tangent bands, and discrete loops with poles at both z = ±1. | Any silent miss that changes the reported GM or PM is a defect. |
+| X3 | The evaluation-error model (`evaluate_with_error`) bounds the actual error \|G_float − G_exact\| at every probed point. | actual/estimate ≤ 1. |
+| X4 | R5: `value ≤ true sup ≤ upper` for Ms, Mt and the disk α on adversarial loops near the stability boundary: discrete and continuous, stiff and lightly damped, non-exact (> 20 states) and exact paths. | Any violation is a defect. |
+| X5 | D-015 wording: no doc, docstring, API name or report calls something "certified" or "rigorous" unless it is proven. Proven means exact arithmetic, or a bound derived without a first-order truncation. | Each overstatement is a finding. |
+| X6 | R6–R8: my reference executor, written from docs/contracts/controller.md only, matches `ControllerExecutor` bit for bit on fuzzed specs and signals. This covers overflow, NaN/inf, missing channels, engagement at any k and multi-rate blocks. On a fault, both raise, and the state after the fault is unchanged (continuation bitwise). | 0 differing bits; identical raise/no-raise. |
+| X7 | N1–N9 are resolved as §13 states. For N8, SOURCES.md says that the papers were not re-read, the bibliographic data matches Crossref, and no attribution goes beyond what is cited. | Each item pass/fail. |
+| X8 | Performance. `loop_margins` cost on a 12-loop set (8 autopilot actuator loops plus 4 analytic) is measured against `90c89d0` in separate processes, median of 5. | Acceptable if per-loop median ≤ 0.1 s and the ratio to `90c89d0` ≤ 3×. |
+| X9 | Between `03b4b0f` and `4541217`, the only changes to `tests/verify_control_*.py` are removed `xfail` decorators and `KNOWN_R1` emptied. | `git diff` shows nothing else. |
+
+### 14.2 Method and new files
+- `tests/control_r3_oracle.py`: the exact oracle (helper; not collected). It computes
+  `L = D + (χ_{A−BC} − χ_A)/χ_A`, with characteristic polynomials from an exact Hessenberg
+  reduction (determinant lemma), and cancels hidden modes with an exact gcd. Boundary
+  polynomials use `s = jω`, or `z = (1 + jt)/(1 − jt)`. Crossings are odd-multiplicity
+  positive roots of `|N|² − |Dn|²` and of `Im(N·conj Dn)` (with `Re < 0`; a common root with
+  `Re` means `L = 0` or a pole). Roots are isolated by Descartes/VCA bisection and refined
+  exactly. Exact peaks of |S|, |T| and |S − ½| come from the roots of `U′V − UV′`.
+- Oracle validation: the analytic loops listed in the test docstring; **0 disagreements**
+  with the round-2 oracle on 150 random loops (crossings, 1e-12); 0 disagreements on peaks
+  (9 stable loops); the R5 loop's exact Ms 1042.9138188497639 reproduced.
+- `tests/verify_control_r3_margins.py`: 25 tests pass and 10 strict xfails (R3-D1 … R3-D7).
+- `tests/verify_control_r3_contract.py`: a spec-only executor written from
+  docs/contracts/controller.md, plus a fault/engagement fuzz. 3 tests pass.
+- Large campaigns ran as scratch scripts with the same oracle, and their numbers are quoted
+  below. The tests pin deterministic reproducers and smaller seeded subsets. mpmath 1.3.0 was
+  used only for the R4 cost study (`uv run --no-project --with mpmath==1.3.0`).
+
+Every xfail was run with `--runxfail` and fails for the reason it states.
+
+### 14.3 Results (pass/fail against §14.1)
+| # | Check | Result | Measured |
+|---|---|---|---|
+| X1 | R1 exact zeros of Im L: `3(s²+4)/(s+1)³`, two axis zeros, discrete zeros at z = −1 and ±j | **PASS** | GM 8/3, 0.0245223534, 1.25, 1.2142857143 equal exact |
+| X1 | R2 Nyquist exactly through −1: `6/(s(s+1)(s+2))` at √2; `1.5/(z−0.5)` at z = −1 | **PASS** | PM 0, GM 1 (exact) |
+| X1 | R3 \|D\| → 1: `D = 1 − 1e-15`, `1 + 2⁻⁵²`, `−(1 − 2⁻⁵³)`; 150 random `±(1 ± 10⁻ᵏ)`, k = 3…15.9 | **PASS** | one crossover each, within its bracket (1e-9) |
+| X1 | tangency `2s/(s+1)²`, first-order all-pass, phase crossing 1e-7 from an axis zero | **PASS** (flagged) | `crossing_unresolved`, status `unvalidated` |
+| X1 | near-triple root (irrational coefficients), ζ = 1e-9 band, discrete r = 1 − 1e-12, order 20 with ζ = 1e-6 (12 gain crossovers) | **PASS** | all crossings within 1e-9 or inside a flagged bracket |
+| X1 | second-order all-pass `−(s−2)(s−3)/((s+2)(s+3))`, \|L\| ≡ 1 | **FAIL (R3-D4)** | 338 gain crossovers, status `ok` |
+| X2 | 1580 fuzz loops across 10 families (own seeds 9 000 000+) | see below | |
+| X2 | modal 300, continuous companion 100, diag-scaled 1e±6 100, near pole-zero dipoles 150, near-tangent bands (η 1e-3…1e-15) 200, order 14–24 with ζ ≥ 1e-9 60, \|D\| → 1 150 | **PASS** | 0 silent misses, 0 spurious, 0 inaccurate |
+| X2 | discrete companion (ts 0.005–0.05) 200 | **PASS** for crossings; 3 endpoint drops (R3-D2) | 78 `unvalidated`, 99 crossings covered only by flags |
+| X2 | dense similarity, cond 1e2–1e10, 200 | **FAIL (R3-D2, R3-D6)** | 12 loops with silent misses. 2 have status `ok` and a GM wrong by 7× / 1300×. The other 10 are `unvalidated`, but the missed crossing (mostly a ω = 0 endpoint) is covered by no flag of its kind |
+| X2 | discrete loops with poles at both z = 1 and z ≈ −1 ("grid only"), 120 | **FAIL (R3-D1)** | 27 loops silently miss a low-frequency crossover, all with status `ok`; \|PM\| wrong by ≈ 90° in 4, PM ∞ instead of 90° in 1 |
+| X3 | error model on modal (1040 points) / similarity (1040) / continuous companion (1040) | **PASS** | worst actual/estimate 0.030 / 0.012 / 0.67 |
+| X3 | discrete companion (1039) / all-pass realisations (1040) | **FAIL (R3-D4)** | worst ratio **26.7** / **1.1e14**; 5 / 54 points above 1 |
+| X4 | `value ≤ true sup`: Ms and Mt on 259 adversarial loops (near-boundary discrete and continuous, stiff, n = 22–26) | **PASS** | 0 violations |
+| X4 | `true ≤ upper` | **FAIL (R3-D3)** | 9 / 259 loops; 5 gross (> 1e-6 relative) (Ms = 1.0, `ms_upper` 1.0000000002 vs exact **6962.9955**; `ms_upper` 1118 vs 1473) |
+| X4 | disk `alpha_bounds` | **FAIL (R3-D3, R3-D7)** | `alpha_lo` above the true α in 8 loops; `alpha_hi` 1 ulp low in 4 |
+| X4 | `loop_margins` on near-boundary stable loops | **FAIL (R3-D5)** | 33 / 400 raise `ValueError` |
+| X5 | "certified" / "rigorous" wording | **FAIL (R3-D8)** | see the defects table |
+| X6 | spec-only executor vs `ControllerExecutor`, 3 seeds × 150 specs × 60 operations | **PASS** | 27 000 operations, 7 856 faults (NaN/inf/missing/overflow), 1 201 engagements at random k: **0 differing bits**, identical raise/no-raise, state bitwise unchanged after every fault |
+| X6 | R6 overflow mid-step in a second block: every block restored, continuation bitwise | **PASS** | — |
+| X6 | literal reading of "engage_from channels" (explicit only) | ambiguity (nit) | 80 / 150 specs differ: the module also rejects NaN in a block's own output (its default engage source) at every `step` |
+| X7 | N1 defaults rows; N2 start source; N3 clamp (−0.0 kept, NaN passes to the fault check); N4 `0.3/(z²−1)` → PM 81.373° at 1.5057 rad/s; N5 `(s²+4)²` → [2], `(s²+9)³` → [3]; N6 policy expression, evidence file on branch; N9 robust test now also uses the exact oracle | **PASS** | — |
+| X7 | N7 wording | **partial** | docs/modules/control.md and the docstrings are fixed; validation/reports/control.md lines 34 and 76 still call `are_residual` a "normwise backward error" |
+| X7 | N8: BBK1989, Bruinsma–Steinbuch, Kleinman (13(1) 114–115), Hewer (16(4) 382–384), Higham 2002 checked against Crossref by me (title, authors, journal, volume, issue, pages, year, DOI); Boyd's page abstract states the singular-value ↔ Hamiltonian-eigenvalue link credited to BBK | **PASS** | All match. SOURCES says honestly that the papers were not re-read. Remaining overstatement: Bruinsma–Steinbuch entry ("values are certified lower bounds"; R3-D8). The Higham theorem number (9.4) is not verifiable without the book; SOURCES says so. |
+| X8 | `loop_margins`, 12 loops (10 autopilot actuator loops + `2e4/(s(s+1))` + ζ = 1e-3 resonance), separate processes, median of 5, two runs each, host load 19–22 on 18 cores | **PASS** | `4541217` 0.523 / 0.558 s vs `90c89d0` 0.252 / 0.254 s (**2.1–2.2×**); slowest loop median 0.066 s; `crossovers` 0.40–0.42 s vs 0.17 s |
+| X9 | `git diff 03b4b0f..4541217 -- tests/verify_control_*.py` and the two earlier oracles | **PASS** | only the 8 `xfail` decorators (13 test instances) removed and `KNOWN_R1` emptied; no body, assertion or tolerance changed |
+
+Performance verdict: acceptable. The doubling comes from the adjoint solve; 66 ms per loop is
+small next to the rest of an `analyse` call.
+
+### 14.4 Defects (round 3)
+| ID | Severity | Location | Defect | New or pre-existing | Test |
+|---|---|---|---|---|---|
+| R3-D1 | **high** | `frequency.py:489` (no Cayley centre), `:691` (grid lower end) | A discrete loop with poles within 1e-8 of **both** z = 1 and z = −1 gets no pencil seeds, and its grid starts at `min|p|/100` with no gain-based lower bound (the D3 fix relied on seeds). A low-frequency gain crossover is missed with **no flag and status `ok`**. `g(z−b)/((z−1)²(z+1))`: true PM 0.566° (K = 1e-4) / 0.057° (K = 1e-6), reported −90.0°. Fuzz: 27 / 120 loops. A Tustin-discretised PID without derivative filter has exactly these poles. | pre-existing (same at `90c89d0`) | `test_r3_d1_…` |
+| R3-D2 | **high** | `frequency.py:971-978` | Endpoint phase crossings (ω = 0, Nyquist) are kept only if `Re L < −err` is verified. Otherwise they are **dropped without a flag**, unlike interior brackets (R4 follow-up). Example: `L(−1)` = −407.59 exactly, computed −411.87 ± 22612. GM 3.38e-4 is reported instead of 2.4534e-3, status `ok`, no flags. | **regression of `c965490`** (`90c89d0` reported 2.428e-3) | `test_r3_d2_…` |
+| R3-D3 | **high** | `frequency.py:1096-1101`, `:1122-1130`; `Margins.ms_upper/mt_upper`, `DiskMargin.alpha_bounds` | `upper` is accepted when the floating-point pencil shows no imaginary-axis eigenvalue. In stiff, dense realisations the pencil and the pole-based initial grid both miss a sharp resonance. Example: Ms = 1.0, `ms_upper` = 1.0000000002, **exact Ms 6962.9955** (disk α 5.13 reported vs true 1.4e-4). 9 / 259 loops violate `true ≤ upper` (5 by more than 1e-6 relative). `value` stays a valid lower bound in all 259, but can be useless (1.0 vs 6963). | the wrong peak is pre-existing (`90c89d0` gave Ms 1.0); the false "certified" upper is new | `test_r3_d3_…` |
+| R3-D4 | medium | `frequency.py:274-326` | The first-order error model is not a bound. Componentwise LU growth `\|L̂\|\|Û\|` ≫ `\|pI − A\|` (a small pivot-row entry, e.g. companion form at low frequency) is not covered by the factor 4. Worst actual/estimate ratios: 26.7 (discrete companion) and 1.1e14 (all-pass at p = 0: bound 1e-30, actual 1.1e-16). Consequence: wrong "verified" signs, e.g. 338 spurious crossovers with status `ok` on an all-pass. The fuzz found no spurious crossing on non-degenerate loops. | new (the model is new) | `test_r3_d4_…` |
+| R3-D5 | medium | `lti.py:576-579`, `frequency.py:1068-1072`, `:469`, `:480-481` | `loop_margins` raises on valid, closed-loop-stable inputs: (a) closed-loop damping below the 1e-10 boundary tolerance raises `ValueError` "pole on the stability boundary" (33/400 near-boundary loops); (b) closed-loop poles near both z = ±1 raise `ValueError`; (c) the TF realisation of `(z−1)²(z+1)` raises numpy `LinAlgError` in `cayley`, because the z = 1 test uses raw eigenvalues 1.7e-8 away instead of the N5 cluster mean. | pre-existing (same at `90c89d0`) | `test_r3_d5_…` ×3 |
+| R3-D6 | low | `lti.py:568-574` | GM and PM are float `\|L\|` and `arg L` at the crossing, with no per-margin error bar or flag. `eval_error` is only a loop-wide number. On a 2-state ill-conditioned loop GM is off by 5.7e-5 relative (eval_error 0.52) with status `ok`. Fuzz: 16 further unflagged GM mismatches above 1e-9 (besides the R3-D2 case), up to 5.7e-5. | pre-existing | `test_r3_d6_…` |
+| R3-D7 | nit | `lti.py:426` | `alpha = 1/value` is rounded to nearest, so the upper end of `alpha_bounds` can be 1 ulp below the true α (4 loops). Round up instead. | new | `test_r3_d7_…` |
+| R3-D8 | medium (D-015 wording) | lti.py:312, 451, 456, 550; frequency.py:117, 1000, 1004; docs/modules/control.md:150; SOURCES.md:124; validation/reports/control.md:65 | Text calls things "certified" or "rigorous" that are not proven. (a) `ms_upper` / `mt_upper` are documented as "**certified** upper bounds", but they come from a floating-point pencil test and are wrong in R3-D3. (b) `value` is called "the rigorous side" or "certified lower bound", but unless `exact=True` it rests on the first-order model, which R3-D4 shows is not a bound. (c) `PeakGain` "certified `value <= sup <= upper`". docs/modules/control.md describes `upper` honestly as "a computed bound"; the API docstrings do not. | new | — (docs) |
+
+Nits (no xfail):
+- **R3-N1** Contract "Faults" lists "engage_from channels". The Python executor also checks each
+  block's **default** engage source (its own output channel) at every `step`, so a NaN
+  actuator report fails a step that never reads it. The contract should say which.
+- **R3-N2** N7 is incomplete in validation/reports/control.md (lines 34, 76).
+- **R3-N3** The round-2 R4 test (`test_r4_ill_conditioned_realisation_is_flagged`) passes if
+  any warning text contains "condition". That is weak but unchanged, as required.
+
+### 14.5 R4: resolve instead of flag (study and recommendation)
+Data: the first 60 `unvalidated` loops of the fuzz (discrete companion, similarity, tangent;
+n ≤ 8), 77 exact crossings inside their `crossing_unresolved` intervals.
+
+| Approach | Cost (measured) | Crossings recovered | Rigorous |
+|---|---|---|---|
+| Current: flag | 0.043 s per loop (module) | 0 / 77 (flagged, status `unvalidated`) | — |
+| Exact rational re-evaluation of the module's own grid points in the flagged intervals (`frequency.exact_evaluate`), then bracketing | 13.6 s per loop on average (813.7 s for 60; 561 817 points; extrapolated from 20 timed points per loop) | **49 / 77**: the grid does not bracket every pair | signs yes, completeness no |
+| mpmath LU at 30 / 60 digits on the same points | 0.67 / 0.60 ms per point, ≈ 5 s per loop (12 loops: 59.4 / 53.2 s) | as above | no (fixed precision, no bound) |
+| **Exact transfer function + exact real-root isolation** (this oracle's method) | **median 0.016 s, max 0.037 s per loop** (n ≤ 8); companion n = 10 / 12 / 16 / 20 / 24: 0.07 / 0.14 / 0.32 / 0.49 / 1.40 s | **77 / 77** (complete by construction) | yes, for the given binary64 realisation |
+
+**Recommendation: resolve, do not merely flag, for n ≤ 20.** When `crossings` raises any
+`crossing_unresolved` flag (or `eval_error` exceeds about 1e-8), and the loop has at most 20
+states, recompute the crossings with exact polynomial arithmetic:
+- form the exact transfer function of the binary64 realisation;
+- isolate the real roots of the gain and phase boundary polynomials (Sturm or Descartes);
+- evaluate GM and PM at exactly refined points.
+
+For n ≤ 8 this is cheaper than the float search itself, and it is complete and rigorous. It
+would also close R3-D1 (no grid), R3-D2 (exact endpoints) and R3-D4 (no error model needed) on
+that path. Above 20 states, keep the flag. Re-evaluating the existing grid in exact or
+extended precision is **not** recommended: it costs 300× and still misses 28/77 crossings.
+Caveat: "exact" refers to the binary64 matrices handed in. If those already carry rounding
+from an upstream TF→SS conversion, that is a modelling error, outside this computation.
+
+### 14.6 Recommended status
+| Component | Status | Reason |
+|---|---|---|
+| Crossovers, GM/PM/delay margin (`frequency.crossings`, `loop_margins`) | **implemented** | R1, R2 and R3 are fixed on well-conditioned loops (0 silent misses in 1060 loops from 7 families). R3-D1 and R3-D2 are silent wrong margins with status `ok`. |
+| R4 conditioning flags | implemented | They work for interior brackets but not for endpoints (R3-D2), and the error model is not a bound (R3-D4). |
+| Ms, Mt, disk margin (`hinf_norm`) | **implemented** | The lower bound held in 259/259 loops, but the "certified" upper fails (R3-D3) and near-boundary loops crash (R3-D5). |
+| LQR/LQI with refinement | numerically verified (unchanged) | Only docstrings changed; the round-2 exact-Newton tests still pass. |
+| PID / contract executor (R6–R8, N1–N3) | **numerically verified** | Bitwise parity with a spec-only executor over 27 000 fuzzed operations, including 7 856 faults and 1 201 engagements. |
+| D-021 / licence (N6) | pass | — |
+| System identification | numerically verified (unchanged) | Untouched by these commits. |
+
+### 14.7 Merge recommendation for PR #22
+**Do not merge in the current state.** The executor work (R6–R8) is done and verified. The
+margin layer, however, now *labels* results more confidently than before ("certified",
+`status: ok`) while still returning silently wrong margins (R3-D1, R3-D2, R3-D3). R3-D2 is a
+regression introduced by this fix round. Minimum before merge:
+1. Fix R3-D2: an unverified endpoint must produce `crossing_unresolved`. This is a few lines.
+2. Fix R3-D8: stop calling `upper` "certified", and qualify "rigorous" for `value` unless
+   `exact`.
+3. Either fix R3-D1 (a gain-based lower grid bound for the no-Cayley-centre case, or the exact
+   path of §14.5) or flag that case as `unvalidated`.
+
+After that, merging with margins at **implemented** and R3-D3 … R3-D7 tracked as strict xfails
+is acceptable. The licence-policy overlap with #27 is left to the orchestrator, as briefed.
+
+### 14.8 Gate
+`bash scripts/check.sh` (full) on this branch **passed** (exit 0):
+- cargo fmt, clippy and test: OK.
+- ruff: clean.
+- pytest: **410 passed, 10 xfailed** (the round-3 strict xfails R3-D1 … R3-D7), 1 warning.
+- cargo deny: advisories, bans, licences and sources OK.
+- Python licence audit: 153 packages `{accepted: 1, needs-review: 1, not-installed: 2, pass: 149}`.
+- Notices: up to date (69 crates, 28 Python packages).
+- pip-audit: no known vulnerabilities.
+
+This section changes only report text after that run.
