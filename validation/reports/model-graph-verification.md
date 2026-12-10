@@ -943,3 +943,154 @@ from its output:
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
+
+## Round-5 re-check (fix round 4 and O-R4-d)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-graph-r5`,
+based on `feat/model-graph` at `7f84d08` (fix round 4: `327ee5a`, `5f55969`, `bcfac4e`,
+`604dae9`; O-R4-d: `cfc6dd6`). Date 2026-12-10. No implementation file is changed in this
+round. New suites: `tests/verify_model_r5_*.py` (helpers `tests/_verify_model_r5_*.py`).
+
+### Expectations (written before any check was run)
+
+All checks are exact: key equality, `executed`/`cached` outcomes, exception types, set
+equality of log lines, and `type()`/`repr()`/bit-pattern equality of values. No numerical
+tolerance applies, except the model's own in-plane tolerance of 1e-6 chord (`IN_PLANE_REL_TOL`),
+which is probed at 0.5e-6 and 2e-6 chord, a factor of 2 on each side. The factor 2 keeps
+both probes clear of rounding: chord × 1e-6 is exact to about 1e-22 m here.
+
+**K: cache keys, R4-1 (contract: graph.md "Cache key", key schema `/5`).** A node whose
+behaviour changes between two key computations (in-process change, or an edit between two
+processes sharing a persistent `ResultStore`) is `executed`, never `cached`. The only
+exceptions are routes graph.md lists under "Still not covered — bump `version`". Routes:
+* **K1 PEP 660 editable install:** a `.pth` path plus a dist-info whose `RECORD` lists only
+  the `.pth`. Expected: project code, so an edit of a sibling module between processes re-runs.
+* **K2 legacy `setup.py develop` layout:** `<pkg>.egg-info` with `SOURCES.txt` and no
+  `RECORD`, flat layout, the project root on `sys.path`. graph.md says editable installs and
+  "distributions whose metadata lists no files" are project code. Expected: re-run after an
+  edit of a sibling module between processes, and after a method is replaced at run time.
+* **K3 namespace package** (no `__init__.py`): a class in it, and the package held as a value.
+  Expected: project code, re-runs.
+* **K4 C extension built in the project:**
+  * a static type: "keyed by the digest of its binary", so a rebuild re-runs;
+  * a heap type (`PyType_FromSpec`, as PyO3, nanobind and pybind11 make): same expectation;
+  * a module-level C function: same expectation, because "upgrading an installed package that
+    a node reaches re-runs it" and project code is not keyed by name.
+* **K5 installed distribution** (a `--target` directory with `RECORD`), upgraded between
+  processes (version and `RECORD` change): its Python class re-runs, and so does its C function.
+* **K6 module on a `.pth`-added path** (no `RECORD`): project code, re-runs.
+* **K7 run-time changes in other project modules:** a method replaced on the class by a third
+  module; a method installed by an `__init_subclass__` hook; a `type()`-built class; a class
+  with a metaclass that injects an attribute. Each re-runs.
+* **K8 `importlib.reload`** of a project module after an on-disk edit, in the same process:
+  re-runs.
+* **K9 `functools.cache`:** a cached helper in another project module, reached through a
+  helper class, whose referenced module constant changes: re-runs.
+* **K10 pydantic validator:** a validator reading a module constant in the model's own module
+  (`M_PER_FT`-style), with the constant changed at run time and between processes: re-runs.
+
+**P: R4-2.** For a `produces` or helper pydantic model, each of the following changes the key:
+* the body of a `field_validator` / `model_validator`;
+* the body of a `field_serializer` / `model_serializer`;
+* a `default_factory`;
+* the body of a `computed_field`;
+* a `model_config` entry (`str_strip_whitespace`, `ser_json_inf_nan`, `frozen`,
+  `validate_assignment`);
+* a generic model's parameter (`M[int]` vs `M[float]`);
+* a validator of the type parameter of a generic model.
+
+For an enum: a method body and `_missing_` each change the key.
+
+**T: R4-3, exact-type tagging.** Each pair below gets different keys:
+* subclasses of `int`, `float`, `str`, `tuple`, `list`, `dict` vs their base;
+* a subclass of `numpy.float64` vs `numpy.float64`;
+* a subclass of `ndarray` vs `ndarray`;
+* `set` vs `frozenset`;
+* `dict` vs `types.MappingProxyType`;
+* the same dict with a different insertion order;
+* `0.0` vs `-0.0`, as a class attribute and inside a container;
+* `nan` vs `-nan` (`math.copysign` differs);
+* NaN payloads that `struct.pack` tells apart, inside a Python float.
+
+A pair is a defect when the node's output differs between the two values and the key does
+not. A NaN payload that changes no output the test can produce is reported as an
+observation, not a defect.
+
+**S: store integrity, R4-4 to R4-7 (contract: D-019).**
+* **S1 crash injection with my own fault points.** A new harness interposes on the real
+  `os` calls made by the unmodified `fsutil` and store code. The round-4 harness instead
+  re-implemented the primitives. Fault points:
+  * `os.replace`: before and after;
+  * `os.unlink` (the staged `log.creating`): before and after;
+  * `os.write` on the append descriptor: before, 1 byte, half, all but the newline, after.
+
+  Operations: `create`, `set_head`, `approve` and `reseal_log` (edited line). Also a second
+  crash at every fault point of the recovery of every `create` and `set_head` crash state.
+  Oracle: the round-4 C1–C4. Expected: no violation.
+* **S2 `log.creating`.** A staged record crafted by text edits (all its fields are readable
+  from `project.json`; no hash is computed) and dropped into a project:
+  * with a log: never changes an event, a head or an approval;
+  * in a project whose log and `log.head` were deleted: detected when the project has
+    revisions or a head; otherwise the existing Known limit (deleted log of a revision-less
+    project).
+* **S3 head in the announced window.** A file-edit attack that leaves `project.json` naming
+  the `previous` of the last `head_moved`, with `log.head` re-announcing that line (hashes
+  read from `prev` fields), is restored to the logged head with a `log_recovered` record
+  (noise, O-R4-a). It never moves the head without a `head_moved` event.
+* **S4 Known limits.** Every attack above, and the round-4 attacks re-run by the existing
+  suites, either is detected or is on D-019's "Known limits" list. Every listed limit is
+  undetected as described.
+
+**O: O-R4-d, validators run exactly once.**
+* **O1 call counts.** A value-transforming validator runs exactly once per produced output on
+  every path: fresh run (thread and process executors; mapping and instance returns), the
+  downstream input, a cache hit, a restart, a notebook (`python -c`), `result()`, and a
+  `model_loader=None` input instance. Consumers, cache hits and `result()` see the produced
+  value (`10 ft → 3.048 m`).
+* **O2 rebuild soundness.** For each `produces` variant, the outcome is one of two:
+  * the node fails at the boundary (`OutputRoundTripError` or pydantic `ValidationError`) and
+    no record is written;
+  * every later instance (consumer, cache hit in a new process, `result()`) is identical to
+    the instance the node returned, judged by a check stricter than the engine's `_same`:
+    `type()` at every level, `repr()`, `math.copysign` of floats, and `tzinfo` and
+    `utcoffset()` of datetimes after adding 180 days.
+
+  Variants:
+  * nested models; plain, smart and discriminated unions (string and callable
+    discriminators); `Optional`; aliases (`alias`, `validation_alias`, `serialization_alias`,
+    `serialize_by_alias`);
+  * `model_config` with `validate_assignment`, `frozen`, `extra="forbid"` and
+    `extra="allow"`;
+  * private attributes; non-invertible `field_serializer` / `model_serializer`;
+    `computed_field`; `Field(exclude=True)`;
+  * `datetime` (naive, UTC, fixed offset, `ZoneInfo`), `Decimal`, `Path`, `bytes`;
+  * float round-trip (`0.1 + 0.2`, `5e-324`, `1.7976931348623157e308`, `-0.0`);
+  * generic models.
+
+  A wrong value served without an error is a defect.
+* **O3 tampered results.** A record edited without re-hashing raises `CorruptResultError`. A
+  record edited and re-hashed with a schema-valid value is served: the documented limit in
+  graph.md "Limits". Any other undetected tamper that needs no hash computation, and so is
+  in scope by D-019's own criterion, is a defect.
+
+**V: key schema `/4` → `/5`.** A record stored by an engine keyed `/4`, in a persistent store,
+is never served to a `/5` engine: that engine executes the node. `status()` explains the
+record as stale.
+
+**M: model.**
+* A `vertical_tail` that omits `symmetric`, with every section within 1e-6 chord of y = 0
+  (probed at 0 and at 0.5e-6 chord), loads with `symmetric is False`: one fin with the
+  single-fin area.
+* Twin fins (y = 0.3 chord, and an outboard pair) keep `symmetric is True` and mirror.
+* An explicit `symmetric: true`:
+  * at 0.5e-6 chord emits exactly one `ModelWarning`;
+  * at 2e-6 chord emits none;
+  * at exactly y = 0 is rejected.
+* `v_tail` and `other` on the centre line without `symmetric` are not silently made single.
+* The canonical dump is a fixed point.
+* `docs/modules/model.md` carries the D-012 "schema only" paragraph.
+
+**E: test edits.** Each edit listed in "Edits to the reviewer's tests in this round" and in
+the O-R4-d "Edits to tests" matches `git diff 993f52e..7f84d08 -- tests`. No other verifier
+test changed. Each change follows from a fixed defect or a documented protocol change, and
+no assertion of a still-open limit was weakened.
