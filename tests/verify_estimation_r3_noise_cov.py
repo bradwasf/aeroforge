@@ -213,22 +213,21 @@ def _is_strict_ancestor(a, b):
     return r.returncode == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R3-D5: the claim that the slack rule was 'fixed before the measurement' (D-035 "
-    "addendum, module doc §1, report §14.8) is not evidenced in git: the rule and the slack "
-    "results first appear in the same commit, ba3866f",
-)
 def test_slack_rule_was_committed_before_its_results():
-    """3a: a pre-registration is verifiable only if a commit containing the rule is a strict
-    ancestor of the commit that first contains the results."""
+    """3a, retargeted in round 4 (report §17.1 item 5, §17.3). Originally a strict xfail
+    asserting ``_is_strict_ancestor(rule, results)``, which tests git history and could never
+    flip; the defect (an unsupported pre-registration claim) was fixed by correcting the wording
+    (round 3). The test now asserts the fact the corrected wording states: the rule and its
+    results first appear in the **same** commit (``ba3866f``), so neither is a strict ancestor
+    of the other. ``verify_estimation_r4_noise_cov.py`` checks that no tracked text repeats the
+    claim without the correction."""
     rule = _first_commit("smallest power of two")
     results = _first_commit(
         "required_slack_max", "validation/scripts/noise_cov_candidates_results.json"
     )
     assert rule is not None and results is not None
-    assert _is_strict_ancestor(rule, results)
+    assert rule == results and rule.startswith("ba3866f")
+    assert not _is_strict_ancestor(rule, results)
 
 
 # --- 5: diagonal Qc and R ----------------------------------------------------------------------
