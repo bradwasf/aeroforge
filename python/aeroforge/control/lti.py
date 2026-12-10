@@ -330,6 +330,11 @@ class DiskMargin:
     ``alpha_bounds = (1/upper, 1/value)`` from the H-infinity bounds, rounded outwards;
     proven for loops of at most 20 states (exact path), estimates above. ``alpha`` is
     ``1/value`` rounded to nearest (inside the bounds).
+
+    ``flags`` are D-015 findings as in :class:`Margins` (``unverified`` with a ``reason`` when
+    the floating-point path was used: more than 20 states, or the exact path's budget was
+    exhausted; ``closed_loop_ill_posed``); ``method`` is ``"exact"`` or ``"float"``
+    (R4-D2). ``status`` is ``"unvalidated"`` if any flag has severity ``"error"``.
     """
 
     alpha: float
@@ -338,6 +343,13 @@ class DiskMargin:
     phase_margin_deg: float
     omega: float
     alpha_bounds: tuple[float, float] = (math.nan, math.nan)
+    flags: tuple[dict[str, Any], ...] = ()
+    method: str = "exact"
+
+    @property
+    def status(self) -> str:
+        """``"unvalidated"`` if any flag has severity ``"error"`` (DECISIONS D-015), else ``"ok"``."""
+        return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
 
 def disk_gain_phase(alpha: float, skew: float = 0.0) -> tuple[float, float]:
@@ -410,13 +422,29 @@ def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin
     stable closed loop; an unstable or ill-posed one has ``alpha = 0``.
     """
     r = fr.realisation(L)
-    if not fr.closed_loop_stable(r):
-        return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"), (0.0, 0.0))
+    exact = r.rational() is not None
+    flags: list[dict[str, Any]] = [] if exact else [fr.unverified_flag("disk margin")]
+    stable = fr.closed_loop_stable(r)
+    if stable is None:
+        flags.append(_ill_posed_flag())
+    if not stable:
+        return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"), (0.0, 0.0), tuple(flags),
+                          "exact" if exact else "float")
     pk = fr.hinf_norm(_sensitivity(r, 0.5 * (skew - 1.0)), rtol=rtol)
+    if pk.fallback is not None:
+        flags.append(fr.unverified_flag("disk margin", pk.fallback, "peak"))
     alpha = 1.0 / pk.value if pk.value > 0 else math.inf
     lo, hi = _alpha_bounds(pk)
     gm_db, pm = disk_gain_phase(alpha, skew)
-    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega, (lo, hi))
+    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega, (lo, hi), tuple(flags),
+                      "exact" if pk.exact else "float")
+
+
+def _ill_posed_flag() -> dict[str, Any]:
+    return {"code": "closed_loop_ill_posed", "severity": "error", "kind": "all",
+            "interval": [0.0, math.inf],
+            "message": "1 + L(inf) = 0: the feedback loop is ill-posed (algebraic loop); Ms, "
+                       "Mt and the disk margin are not defined"}
 
 
 #: Two phase margins whose magnitudes differ by at most this (deg) are a tie (N4).
@@ -598,10 +626,7 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
         gain_margin, omega_pc, gm_b = float("inf"), float("nan"), (math.inf, math.inf)
     stable = fr.closed_loop_stable(r)
     if stable is None:
-        flags.append({"code": "closed_loop_ill_posed", "severity": "error", "kind": "all",
-                      "interval": [0.0, math.inf],
-                      "message": "1 + L(inf) = 0: the feedback loop is ill-posed (algebraic "
-                                 "loop); Ms, Mt and the disk margin are not defined"})
+        flags.append(_ill_posed_flag())
     if cr.omega_gc.size:
         pms = _wrap_pm(np.degrees(np.angle(cr.L_gc)) + 180.0)
         j = _pick(np.abs(pms), cr.omega_gc, PM_TIE_DEG)
@@ -618,7 +643,12 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
         phase_margin, omega_gc, delay = float("inf"), float("nan"), float("inf")
         pm_b = (math.inf, math.inf)
     ms = mt = ms_up = mt_up = math.inf
-    disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0))
+    exact_r = r.rational() is not None
+    dflags = [] if exact_r else [fr.unverified_flag("disk margin")]
+    if stable is None:
+        dflags.append(flags[-1])
+    disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0), tuple(dflags),
+                      "exact" if exact_r else "float")
     if stable:
         try:
             pk_s = fr.hinf_norm(_sensitivity(r))
@@ -629,11 +659,23 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
                           "interval": [0.0, math.inf],
                           "message": f"peak search failed ({exc}); Ms, Mt and the disk "
                                      "margin are not available"})
+            disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0),
+                              (*disk.flags, flags[-1]), disk.method)
         else:
             ms, mt, ms_up, mt_up = pk_s.value, pk_t.value, pk_s.upper, pk_t.upper
             alpha = 1.0 / pk_d.value if pk_d.value > 0 else math.inf
             gm_db_d, pm_d = disk_gain_phase(alpha, 0.0)
-            disk = DiskMargin(float(alpha), 0.0, gm_db_d, pm_d, pk_d.omega, _alpha_bounds(pk_d))
+            dfl: list[dict[str, Any]] = []
+            for name, pk in (("Ms", pk_s), ("Mt", pk_t), ("disk margin", pk_d)):
+                if pk.fallback is not None:  # exact path stopped on its budget (R4-D3)
+                    f = fr.unverified_flag(name, pk.fallback, "peak")
+                    flags.append(f)
+                    if name == "disk margin":
+                        dfl.append(f)
+            if not pk_d.exact and pk_d.fallback is None:  # more than 20 states
+                dfl.append(fr.unverified_flag("disk margin"))
+            disk = DiskMargin(float(alpha), 0.0, gm_db_d, pm_d, pk_d.omega, _alpha_bounds(pk_d),
+                              tuple(dfl), "exact" if pk_d.exact else "float")
     gm_db = 20 * np.log10(gain_margin) if np.isfinite(gain_margin) else float("inf")
     return Margins(gain_margin, float(gm_db), phase_margin, omega_gc, omega_pc, delay,
                    ms, mt, disk, ms_up, mt_up, cr.eval_error, tuple(flags), gm_b, pm_b,

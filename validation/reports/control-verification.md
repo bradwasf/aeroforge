@@ -1091,3 +1091,111 @@ Fuzz totals: 1230 loops, 257 of them closed-loop stable.
 - 0 missed or spurious crossings;
 - 0 enclosure violations;
 - 11 peak violations, all R4-D1 (`upper = 0`).
+
+## 17. Implementer resolution of round 4 (2026-12-10, branch `feat/control`)
+Implementer: fix agent for round 5. Base: `origin/verify/control-r4` (`5583c1c`), fast-forwarded
+into `feat/control`. Owner rule of this round: AGENTS/CLAUDE/DECISIONS/PROGRESS/ROADMAP/HANDOFF/
+ENVIRONMENT/VALIDATION are local-only. This branch does not edit them, and the D-041 amendment
+below is recorded here and in the PR description instead.
+
+### 17.1 Defects
+| Defect | Fix | Test status |
+|---|---|---|
+| R4-D1 (high) `upper = 0` "proven" | `exact_peak` seeds the search with exact samples at `x = 4^k`, `k = −12…12`, as well as `x = 0`, `x → ∞` and the pole hints. If every sample is 0, it tries one of any `deg U + 1` positive integers. The level-set proof is accepted only from `g > best > 0`, and `upper ≥ value > 0` is checked. The midpoint between level crossings is now refined to 1/64 of the hump width (`_between`), which keeps the iteration fast on resonances narrower than the bracket. | strict xfail removed, **passes**. New: `test_proven_peak_upper_bounds_dominate_exact_samples` (3 families × 12 stable loops; exact `\|S\|`, `\|T\|`, `\|S − ½\|` at ≈ 100 rational boundary points each, evaluated without `exact.py`), the analytic `0.2/(z²−1)` test, and an `exact_peak` unit test |
+| R4-D2 (medium) unflagged results | `DiskMargin` gains `flags`, `method` and `status`. `disk_margin` and `loop_margins` flag `unverified` (`reason = order_above_20` or `exact_budget`) and `closed_loop_ill_posed`. `UncertaintyResult` keeps every sample's flags (with `sample`), plus `sample_status`, `status` and `flag_counts()`. | strict xfail removed, **passes**; new `test_disk_margin_flags`, `test_monte_carlo_keeps_every_sample_flag` |
+| R4-D3 (medium) caps raise | (a) GM and PM are enclosed by the Taylor form at the bracket's end (`_ienc`). The monomial-basis enclosure needed hundreds of extra bisections on clustered loops, which caused the `glo` `UnboundLocalError`. (b) Every cap is adaptive: Mahler's root-separation bound of the product of the polynomials involved, plus the bracket's size. (c) Guards: `EXACT_TIME_BUDGET` = 20 s per exact computation and `EXACT_MAX_BITS` = 60 000 bits. (d) A guard or cap raises `ExactBudgetExceeded`, which `frequency.crossings` / `hinf_norm` catch, falling back to the float path with `unverified`/`exact_budget`. If the float path fails as well, the result is `crossing_unresolved`/`float_failed`, with no raise. (e) `isolate_positive` now splits geometrically at powers of two before VCA bisection. | both parametrized xfails removed, **pass** (method `exact`). New: size-guard, time-budget, float-failure and "budget does not change results" tests |
+| R4-D4 (medium) overflow | `f_down`/`f_up`/`sqrt_down`/`sqrt_up` work on the rational directly, with integer `isqrt` and no intermediate float. Above `DBL_MAX` they return `DBL_MAX` (down) and `inf` (up). `to_float` never raises. `to_w`, `_pm_enclosure` and the endpoints use the rational bounds. | 3 parametrized xfails removed, **pass**. New: directed-rounding property test on 9 extreme rationals; `1e155/(s+1)` and the Ms ≈ 5e156 loop |
+| R4-D5 (low) balancing underflow | `frequency._balance_exact` applies the power-of-two similarity only if every scaled entry stays finite and normal (zeros stay zero) and every scale is a power of two; otherwise the data are kept as handed in. A power-of-two product is exact under exactly these conditions, so the exact transfer function and the float evaluation are always those of the input. | strict xfail removed, **passes**; new tests for the underflow case (data kept, transfer function equal) and the exact-balancing case (transfer function equal) |
+
+Verifier tests: only the 5 strict-xfail decorators (8 parametrized cases) were removed from
+`tests/verify_control_r4_margins.py`; `git diff` shows 28 deleted lines, all decorator text.
+
+### 17.2 R4-D1 before and after
+`0.2/(z² − 1)`, dt 0.1: before (`5583c1c`) Ms = ms_upper = **0.0**, status ok. After: Ms =
+1.111111111111111, ms_upper = 1.1111111113333334. The analytic value is 1/0.9 =
+1.1111111111111112, so value ≤ 1/0.9 ≤ upper. Mt: 1 ≤ mt_upper.
+
+The verifier's 10 Tustin-PID fuzz loops are not in the repository (§16.3: the fuzz drivers were
+scratch scripts). I built my own Tustin-PID family: ZOH plants of order 1–3, a Tustin integrator
+(pole at z = 1), and a Tustin derivative either unfiltered (pole at z = −1) or filtered. I
+checked each stable loop's Ms and Mt bounds with the round-4 verifier's Sturm oracle
+(`O.attained`, `O.bound_holds`):
+
+| Family (seed) | Stable loops | Violations before (`5583c1c`) | Violations after |
+|---|---|---|---|
+| gains 10^[−1, 0.7] (7) | 60 | 1 (`upper = 0`) | 0 |
+| gains 10^[−2.5, −0.5] (11) | 120 | 13 (all `upper = 0`) | 0 |
+
+The verifier's own fuzz families in `verify_control_r4_margins._FAMILIES`, at 150 loops each
+(900 loops, seeds 5000000+) instead of the gate's 8, gave 0 crossing, enclosure, flag or
+stability mismatches. All 1053 peak bounds held under the oracle's Sturm proofs. Wall time: 20 s.
+
+### 17.3 Guard: measured worst cases
+`/usr/bin/time -l`, one process per loop, n = 20, host load 40–54 on 18 cores (the constructions
+are in docs/modules/control.md "Budgets"):
+- dense, entry exponents ±100: 0.59 s, 138 MB, exact.
+- dense, exponents ±120 and closed-loop stable: 0.76 s, 145 MB, exact.
+- dense, exponents ±300: 3.1 s, 142 MB, exact.
+- dense, exponents ±600: 8.0 s, 147 MB, exact.
+- dense, exponents ±1000: 2.8 s, 144 MB. The size guard trips; the float path then overflows,
+  and the result is `crossing_unresolved`/`unverified`.
+- transfer function with coefficients `2^±1000`: 0.75 s, 140 MB.
+- subnormal entries: 3.3 s, 146 MB.
+- light clusters (ζ = 2^−40, within 2^−40, 10 modes): 0.24 s.
+- phase crossing within 2^−600 of an axis pole: 0.07 s.
+
+The worst measured case is now **8.0 s and 147 MB, exact**. For comparison, the verifier
+measured 23.6 s followed by a raise, and up to 428 MB. On my ±100 construction, before
+geometric splitting, crossing isolation alone took 11 s and 1.7 GB. With the guards the runtime
+of one exact computation is bounded by 20 s plus the float fallback. The time budget depends on
+the host load; the size guard and the caps do not.
+
+### 17.4 Cost of `loop_margins` (re-measured)
+Interleaved per the timing-under-load method: min of 7 per process, 3 rounds alternating
+versions, exact-TF caches cleared before every call, host load 17–33.
+
+| Case | this branch | `5583c1c` |
+|---|---|---|
+| 12-loop verifier set, total | 0.083–0.088 s | 0.128–0.133 s |
+| slowest of the 12 | 11.4–13.4 ms (heading_hold:rudder; altitude_hold:elevator 11.7–12.3) | 27.8–28.7 ms (altitude_hold:elevator) |
+| largest per-loop ratio | 1.3× (ζ = 1e-3 resonance, 3.0 vs 2.3 ms) | — |
+| order-20 cascade (ζ = 2e-3) | 11.8–13.1 ms | 52.2–54.8 ms |
+| order-20 dense, cond 1e4 | 151–171 ms | 202–212 ms |
+
+### 17.5 D-041 amendment (proposed; DECISIONS.md is local-only)
+> D-041 amendment (round 5). The exact path has three guards: a wall-time budget of 20 s per
+> exact computation, a size guard of 60 000 bits on the boundary-polynomial coefficients, and
+> bisection caps from Mahler's root-separation bound. Exhausting any of them falls back to the
+> floating-point path, flagged `unverified` with `reason = "exact_budget"`. A failing fallback is
+> flagged `crossing_unresolved` with `reason = "float_failed"`. A valid loop never raises. The
+> exact transfer function is always formed from the data as handed in, and balancing is applied
+> only when it is exact. Peaks start from exact positive samples, and an upper bound is accepted
+> only above a positive attained sample.
+
+### 17.6 Licence (matplotlib)
+The `licenses/policy.toml` override stays `accepted = true`, for installation as a pip
+dependency only (D-021). Its notes, and a scope paragraph added to
+`licenses/evidence/matplotlib-3.11.2.md`, now say that redistribution in a desktop or installer
+bundle is **needs-review**, per the local D-042 amendment of 2026-12-10, item 2: the DejaVu
+fonts are not covered by the wheel's LICENSE, and 41 Adobe AFM files are marked "All Rights
+Reserved". They also say what would resolve it. The §16.8 policy union is the target for the #27
+merge and is not applied on this branch, which does not need it.
+
+### 17.7 Status
+- Crossovers, GM and PM for n ≤ 20: numerically verified (§16.9). This round changes their
+  internals (enclosures, isolation, balancing, overflow), so I ask for re-verification of these
+  changes.
+- Ms, Mt and the disk margin: **implemented**. All R4 xfails now pass, but they have not been
+  re-verified independently.
+- LQR/LQI, system identification and the executor: numerically verified (unchanged).
+
+### 17.8 Gate
+`bash scripts/check.sh` (full) **passed** (exit 0). Every stage passed: cargo fmt, clippy and
+test; uv sync; ruff; pytest; cargo deny; Python licences; notices; pip-audit.
+- pytest: **500 passed**, 0 xfailed, 0 failed.
+- Python licence audit: 153 packages `{accepted: 1, needs-review: 1, not-installed: 2, pass: 149}`
+  (unchanged).
+- Notices: up to date (69 crates, 28 Python packages).
+- pip-audit: no known vulnerabilities.
+
+This section changes only report text after that run.

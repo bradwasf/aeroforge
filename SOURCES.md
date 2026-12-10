@@ -170,6 +170,13 @@ and how it was verified. Format:
   — Used for: square-free decomposition (multiplicity parity of crossing roots) in `exact._sqf`.
   — Verified: title, author, proceedings, pages, year and DOI against the Crossref record on
   2026-12-10; paper not re-read; checked on a constructed polynomial with known multiplicities.
+- [MAHLER1964] K. Mahler, "An inequality for the discriminant of a polynomial", *Michigan
+  Mathematical Journal* 11(3), 257–262, 1964, doi:10.1307/mmj/1028999140. — Used for: the
+  root-separation bound that caps bisection loops in `exact._sep_bits` (R4-D3). It is a stopping
+  rule only: exhausting the cap triggers the flagged floating-point fallback, never a result.
+  — Verified: title, author, journal, volume, issue, pages, year and DOI against the Crossref
+  record on 2026-12-10; paper not re-read. The bound is quoted as commonly stated
+  (`sep > sqrt(3) d^-(d+2)/2 ||f||_2^-(d-1)` for square-free integer `f`).
 - [HURWITZ1895] A. Hurwitz, "Ueber die Bedingungen, unter welchen eine Gleichung nur Wurzeln mit
   negativen reellen Theilen besitzt", *Mathematische Annalen* 46(2), 273–284, 1895,
   doi:10.1007/BF01446812. — Used for: the stability criterion behind the exact Routh-array test

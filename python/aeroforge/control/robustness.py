@@ -10,7 +10,7 @@ poles and input-loop margins are recorded. Sampling uses NumPy's ``default_rng(s
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -59,6 +59,12 @@ class UncertaintyResult:
         ``actuator -> {"gm_db", "pm_deg", "delay_margin_s", "disk_alpha"}`` arrays; the
         gain margin is ``|GM|`` in dB (distance from 0 dB in either direction) and the phase
         margin ``|PM|`` in deg, so smaller is always worse.
+    flags : list of dict
+        Every D-015 flag of every sample's :func:`~aeroforge.control.analysis.analyse` (trim
+        flags and margin flags such as ``unverified`` or ``crossing_unresolved``), each with
+        the key ``sample`` (its index) added; none is dropped (R4-D2).
+    sample_status : numpy.ndarray
+        ``"ok"`` / ``"unvalidated"`` per sample (``analyse(...).status``).
     """
 
     params: dict[str, np.ndarray]
@@ -66,10 +72,24 @@ class UncertaintyResult:
     max_abs_pole_z: np.ndarray
     min_damping: np.ndarray
     margins: dict[str, dict[str, np.ndarray]]
+    flags: list[dict[str, Any]] = field(default_factory=list)
+    sample_status: np.ndarray = field(default_factory=lambda: np.array([], dtype=object))
 
     @property
     def n(self) -> int:
         return int(self.stable.size)
+
+    @property
+    def status(self) -> str:
+        """``"unvalidated"`` if any sample is (D-015), else ``"ok"``."""
+        return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
+
+    def flag_counts(self) -> dict[str, int]:
+        """Number of samples carrying each flag code (aggregate of :attr:`flags`)."""
+        seen: dict[str, set[int]] = {}
+        for f in self.flags:
+            seen.setdefault(f["code"], set()).add(int(f["sample"]))
+        return {k: len(v) for k, v in sorted(seen.items())}
 
     def _at(self, i: int) -> dict[str, float]:
         return {k: float(v[i]) for k, v in self.params.items()}
@@ -104,7 +124,8 @@ def monte_carlo(plant_fn: Callable[[Mapping[str, float]], LinearModel],
                 n: int, seed: int) -> UncertaintyResult:
     """Sample ``n`` plants and analyse the fixed controller ``spec`` on each.
 
-    Unstable samples get zero margins (``gm_db = pm_deg = delay = disk_alpha = 0``).
+    Unstable samples get zero margins (``gm_db = pm_deg = delay = disk_alpha = 0``). The
+    flags of every sample are kept (:attr:`UncertaintyResult.flags`, ``status``).
     """
     if n < 1:
         raise ValueError("n must be >= 1")
@@ -115,8 +136,12 @@ def monte_carlo(plant_fn: Callable[[Mapping[str, float]], LinearModel],
     rho = np.zeros(n)
     zmin = np.zeros(n)
     margins: dict[str, dict[str, np.ndarray]] = {}
+    flags: list[dict[str, Any]] = []
+    status = np.empty(n, dtype=object)
     for i in range(n):
         an = analyse(plant_fn({k: float(params[k][i]) for k in names}), spec)
+        flags.extend({**f, "sample": i} for f in an.flags)
+        status[i] = an.status
         stable[i] = an.stable
         rho[i] = float(np.max(np.abs(an.poles_z))) if an.poles_z.size else 0.0
         zmin[i] = float(min((m.zeta for m in an.modes), default=1.0))
@@ -128,4 +153,4 @@ def monte_carlo(plant_fn: Callable[[Mapping[str, float]], LinearModel],
                 d["pm_deg"][i] = abs(m.phase_margin_deg)
                 d["delay_margin_s"][i] = m.delay_margin
                 d["disk_alpha"][i] = m.disk.alpha
-    return UncertaintyResult(params, stable, rho, zmin, margins)
+    return UncertaintyResult(params, stable, rho, zmin, margins, flags, status)

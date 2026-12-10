@@ -303,6 +303,13 @@ path; FTL is incompatible only with GPLv2, not GPLv3. Elections: FreeType under
 GPL-2.0-or-later; fonts (OFL-1.1, BaKoMa, Bitstream-Charter, Bitstream-Vera, Arev, public-domain
 DejaVu changes) are separate data files shipped by matplotlib's own wheel (aggregation).
 Re-review on any version change.
+Scope of this acceptance: installation of the upstream wheel as a pip dependency (D-021) only.
+Redistribution of matplotlib inside a desktop or installer bundle (D-022) is NEEDS-REVIEW, per
+the DECISIONS D-042 amendment of 2026-12-10 (item 2): the wheel's single LICENSE does not cover
+the DejaVu fonts, and 41 Adobe AFM files in mpl-data say "All Rights Reserved" with no
+permission text in the wheel. Before bundling: locate the upstream licence texts for the bundled
+fonts and AFM metrics, or strip those files with evidence that the shipped code paths do not use
+them.
 """
 
 [[override]]

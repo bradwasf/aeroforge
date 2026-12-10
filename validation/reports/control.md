@@ -3,16 +3,20 @@
 Branch `feat/control`. Environment: python-control 0.10.2, SciPy 1.18.1, NumPy 2.5.5, CPython
 3.13.7 (uv.lock). Measured values below are copied from
 `uv run python validation/scripts/control_metrics.py` (run 2026-12-10); pass/fail from
-`uv run pytest -q` (all control tests pass except two verifier tests explained in
-control-verification.md §15). Tolerances are those stated (with justification)
+`uv run pytest -q` (all control tests pass; the two verifier tests disputed in §15 were
+retargeted by the round-4 verifier, §16.2). Tolerances are those stated (with justification)
 in the test files and were fixed before the checks were run. Plants are the **synthetic**
 models in `tests/control_models.py` (not data for any aircraft).
 
-Proposed status: margins and Ms/Mt **implemented** (two verifier oracle tests still fail; see
-control-verification.md §15); LQR/LQI, system identification and the executor **numerically
-verified** (control-verification.md rounds 1–3). The independent review is
-validation/reports/control-verification.md; its round-3 defects R3-D1…D8 are addressed on this
-branch (§ "Exact margins path" below and control-verification.md §15).
+Proposed status:
+- crossovers, GM and PM for n ≤ 20: numerically verified by the round-4 verifier (§16.9); this
+  round changes their internals, so re-verification is requested;
+- Ms, Mt and the disk margin: **implemented** (R4-D1…D5 fixed, not yet re-verified);
+- LQR/LQI, system identification and the executor: **numerically verified** (rounds 1–4).
+
+The independent review is validation/reports/control-verification.md. Its round-3 and round-4
+defects are addressed on this branch: § "Exact margins path" and § "Round-4 fixes" below, and
+control-verification.md §15 and §17.
 
 ## LTI layer — `tests/test_control_lti.py`
 | Check | Reference | Tolerance | Measured |
@@ -88,6 +92,25 @@ flagged `unverified`. Values below from `uv run python` on this branch (2026-12-
 | Order > 20, incl. poles at z = ±1 | — | flag, no raise | `unverified`; an endpoint not proven positive or negative → `crossing_unresolved` |
 | Verifier round-3 set (`verify_control_r3_margins.py`) | exact oracle | as stated there | 31 pass, 1 fail (`phase_crossing_next_to_axis_zero`: expects a flag the exact path no longer needs; see control-verification.md §15) |
 | `loop_margins` cost, 12 verifier loops | — | — | 0.131–0.152 s total (was 0.486–0.537 s at 4541217) |
+
+## Round-4 fixes (R4-D1…D5) — `tests/test_control_exact_r4.py`, `tests/verify_control_r4_margins.py`
+Method: docs/modules/control.md "Margins" (peak seeding, range, budgets, balancing). Oracle:
+exact rational evaluation in the test file (independent of `exact.py`), and the round-4
+verifier's Sturm oracle `tests/control_r4_oracle.py`. Values from runs on 2026-12-10.
+
+| Check | Reference | Tolerance | Measured |
+|---|---|---|---|
+| `0.2/(z²−1)` Ms (R4-D1) | 1/0.9 (analytic) | value ≤ 1/0.9 ≤ upper | 1.111111111111111 ≤ 1.1111111111111112 ≤ 1.1111111113333334 (was 0.0 / 0.0, status ok) |
+| Tustin-PID loops, Ms/Mt bounds (R4-D1) | verifier Sturm oracle | 0 violations | 0 / 180 stable loops (was 14 / 180, all `upper = 0`) |
+| Proven upper ≥ exact \|S\|, \|T\|, \|S − ½\| at ≈ 100 rational boundary points (36 stable loops, 3 families) | exact rationals in the test | no slack | pass |
+| Verifier fuzz families × 150 (900 loops) | verifier oracle | 0 mismatches | 0 mismatches; 1053 peak proofs hold |
+| Overflow: `1e155/(s+1)`, Ms ≈ 5e156, `sqrt`/`f_down` of `10^320`, `10^400` (R4-D4) | exact rationals | bracket property | pass, no raise |
+| Caps: 6 modes ζ = 2^−40 clustered within 2^−40; crossing 2^−600 from an axis pole (R4-D3) | — | method `exact`, no raise | pass |
+| Budget fallbacks (size, time, failing float path) | — | flagged, no raise, results unchanged under a budget | pass |
+| Balancing underflow (R4-D5) | data handed in | equal exact TF | pass; 0 spurious crossings |
+| `disk_margin` n = 21; `monte_carlo` flags (R4-D2) | — | flagged; every sample flag kept | pass |
+| Worst measured case at n = 20 (guard) | — | — | 8.0 s, 147 MB, exact (dense, exponents ±600) |
+| `loop_margins` cost, 12 verifier loops (interleaved, min of 7) | — | — | 0.083–0.088 s (`5583c1c`: 0.128–0.133 s) |
 
 ## Verification defects D4–D7, D10 — `tests/test_control_fixes.py`
 | Defect | Fix | Check | Measured |

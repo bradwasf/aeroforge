@@ -1,5 +1,12 @@
 # Licence evidence: matplotlib 3.11.2 (accepted, DECISIONS D-021)
 
+**Scope (2026-12-10).** The acceptance covers installation of the upstream wheel as a pip
+dependency (D-021). Redistribution inside a desktop or installer bundle is **needs-review**,
+per the DECISIONS D-042 amendment of 2026-12-10, item 2. The reasons: the wheel's single LICENSE
+does not cover the DejaVu fonts, and 41 Adobe AFM files say "All Rights Reserved" with no
+permission text in the wheel. The quoted reviews below predate that finding; their statement
+on the AFM files ("Adobe AFM notice") is superseded by it.
+
 This file collects, on the branch that uses matplotlib (`feat/control`, the `control` extra),
 the evidence behind the `matplotlib` override in `licenses/policy.toml`. Parts of it were
 produced on branches that are not merged here; those parts are **copied verbatim** below, with

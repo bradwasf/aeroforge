@@ -5,8 +5,9 @@ and **SciPy** (DECISIONS D-009). AeroForge adds named aircraft models, autopilot
 controller contract executed by the Rust simulator, system identification and uncertainty
 sweeps. Status: **implemented** (validation/reports/control.md). Independently reviewed in
 validation/reports/control-verification.md. The defects found there (D1–D10), in its re-check
-(R1–R8, N1–N9, §12) and in the round-3 re-check (R3-D1 … R3-D8, §14) are fixed on
-`feat/control` and await re-verification (implementer resolutions: §13 and §15 of that report). Scope: civilian and academic only — no guidance, targeting or
+(R1–R8, N1–N9, §12), in the round-3 re-check (R3-D1 … R3-D8, §14) and in the round-4 re-check
+(R4-D1 … R4-D5, §16) are fixed on `feat/control`. The round-4 fixes await re-verification
+(implementer resolutions: §13, §15 and §17 of that report). Scope: civilian and academic only — no guidance, targeting or
 interception.
 
 **Install.** python-control is an optional extra (DECISIONS D-021): `pip install 'aeroforge[control]'`
@@ -51,6 +52,9 @@ float TF→SS conversion) is a modelling error, outside this computation.
   [BERKOWITZ1984], and by the determinant lemma `L = D + (χ_{A−BC} − χ_A)/χ_A`. A transfer
   function is used through its own coefficients, never through a float realisation. Common
   factors (hidden modes) are cancelled by an exact gcd and kept for the internal-stability test.
+  `frequency.realisation` balances the matrices by powers of two for the float evaluation only
+  when that is exact, i.e. no entry overflows or becomes subnormal. Otherwise the data stay as
+  handed in, so the exact transfer function is always that of the input data (R4-D5).
 - **Crossings.** Continuous loops use `s = jv`. Discrete loops use `z = (1 + jv)/(1 − jv)` with
   `v = tan(w dt/2)` (`z = 1` ↔ `v = 0`, `z = −1` ↔ `v → ∞`), applied to integer polynomials.
   Writing `N(jv) = E_N(x) + jv O_N(x)` with `x = v²` (likewise for `Dn`):
@@ -61,8 +65,10 @@ float TF→SS conversion) is a modelling error, outside this computation.
     boundary) are divided out first.
 
   Square-free decomposition uses Yun's algorithm [YUN1976], skipped when a modular gcd proves
-  `gcd(f, f')` constant. Root isolation uses Descartes / Vincent–Collins–Akritas bisection
-  [COLLINS-AKRITAS1976], with exact bisection to refine. **No crossing can be missed:** every
+  `gcd(f, f')` constant. Root isolation uses Descartes' rule of signs [COLLINS-AKRITAS1976] on
+  `(2^−k₁, 2^k₂)` (Cauchy bounds). It splits geometrically at powers of two first, so roots
+  spread over thousands of binades cost a logarithmic number of steps, and then bisects each
+  octave dyadically (Vincent–Collins–Akritas). Roots are refined by exact bisection. **No crossing can be missed:** every
   real root of the polynomial is isolated. `w = 0` and the Nyquist frequency are phase
   crossings when `L` is finite, real and negative there, decided exactly. Boundary poles
   (`Crossovers.axis_poles`) are excluded (Nyquist indentation).
@@ -70,8 +76,11 @@ float TF→SS conversion) is a modelling error, outside this computation.
   - Frequency brackets are `√x` of the isolating interval, rounded outwards. This is proven
     for continuous loops. For discrete loops it is `2 atan(√x)/dt`, widened by 4 ulps; libm
     `atan` is assumed accurate to within those 4 ulps, not proven.
-  - GM at a phase crossing is `|Dn|²/(−R)`, enclosed by exact interval evaluation on the
-    isolating interval and rounded outwards (proven).
+  - GM at a phase crossing is `|Dn|²/(−R)`, enclosed exactly on the isolating interval and
+    rounded outwards (proven). The enclosure uses the Taylor form at the interval's left end,
+    which is tight once the bracket is narrower than the distance to the nearest root of `R`
+    (R4-D3; the earlier monomial-basis enclosure needed hundreds of extra bisections on
+    clustered loops).
   - PM is `atan2(−vH, −R)`. The box of `(−R, −vH)` is exact; its corner angles are taken in
     binary64 and widened by `1e-12°` (libm `atan2` assumed).
 
@@ -101,11 +110,58 @@ float TF→SS conversion) is a modelling error, outside this computation.
   3. Stop when `g = best·(1 + 2·10⁻¹⁰)²` has no such root. This proves `U/V ≤ g` everywhere;
      `x = 0` and `x → ∞` are compared directly.
 
+  Step 3 is a proof only if `gV − U > 0` at a known point, which holds because `g > best` and
+  `best` is an attained sample. So `best` must be positive (R4-D1). Up to `5583c1c` the start
+  was `U/V` at `x = 0` and `x → ∞` plus float pole hints. An integrator gives `S(0) = 0`, a
+  pole at `z = −1` gives 0 at Nyquist, and real discrete closed-loop poles give no hint, so
+  `0/(1+…) = 0` was accepted as a "proven" upper bound: `0.2/(z²−1)` returned Ms = ms_upper = 0
+  instead of 1/0.9. The search now also starts from exact samples at `x = 4^k`
+  (`k = −12…12`). If all samples are 0, it uses one of any `deg U + 1` positive integers, and it
+  checks `upper ≥ value > 0`.
+
   `value` (`Margins.ms`, `mt`) is `√best` rounded down, attained at an exact boundary point;
   `upper` (`ms_upper`, `mt_upper`) is `√g` rounded up. Both are **proven**. Float pole
   frequencies are only starting points, so a resonance they miss is found by the exact test
   (R3-D3: true Ms 6962.9955, previously reported as 1.0). `DiskMargin.alpha_bounds` is
   `(1/upper, 1/value)` rounded outwards (R3-D7).
+- **Range** (R4-D4). Rationals are converted to binary64 by directed rounding with no
+  intermediate float (integer square roots for `√`). A value above `DBL_MAX` gets the bounds
+  `[DBL_MAX, inf]`, never an exception or a false lower bound of `inf`. Crossovers up to `DBL_MAX`
+  rad/s and peaks up to `DBL_MAX` are handled (`1e155/(s+1)`; a closed-loop damping of 1e-160
+  gives Ms ≈ 5e156).
+- **Budgets** (R4-D3). Exact arithmetic has no fixed cost, so three guards apply:
+  - each exact computation (a loop's crossing set, or one peak) has a wall-time budget
+    `exact.EXACT_TIME_BUDGET` = 20 s;
+  - a size guard `exact.EXACT_MAX_BITS` = 60 000 bits applies to the boundary-polynomial
+    coefficients;
+  - bisection loops are capped by Mahler's root-separation bound [MAHLER1964].
+
+  When any guard is exhausted, `ExactBudgetExceeded` is raised internally. The result then comes
+  from the floating-point path and carries the flag `unverified` with `reason = "exact_budget"`
+  (and `kind = "peak"` for a peak). If the float path itself fails, for example by overflow in
+  its pencils, the result has no crossings and the flag `crossing_unresolved` with
+  `reason = "float_failed"`. Valid loops never raise. A budget never changes a result that is
+  returned. The time budget depends on the host load, so a loop near it can come back exact on
+  one run and flagged on another.
+
+  Worst cases measured 2026-12-10, one process each, `/usr/bin/time -l`, host load 40–54 on
+  18 cores:
+
+  | n = 20 loop | Time | Max RSS | Result |
+  |---|---|---|---|
+  | dense, entries `N(0,1)·2^k`, `k ∈ [−100, 100]` | 0.59 s | 138 MB | exact |
+  | dense, `k ∈ [−120, 120]`, closed-loop stable | 0.76 s | 145 MB | exact |
+  | dense, `k ∈ [−300, 300]` | 3.1 s | 142 MB | exact |
+  | dense, `k ∈ [−600, 600]` (num/den 24 019 bits) | 8.0 s | 147 MB | exact |
+  | dense, `k ∈ [−1000, 1000]` (num/den 39 298 bits) | 2.8 s | 144 MB | size guard → float, which fails (overflow) → `crossing_unresolved` / `unverified` |
+  | TF, coefficients `2^±1000` | 0.75 s | 140 MB | exact |
+  | subnormal dense entries | 3.3 s | 146 MB | exact |
+  | 10 modes, ζ = 2^−40, clustered within 2^−40 | 0.24 s | 139 MB | exact |
+  | phase crossing within 2^−600 of an axis pole | 0.07 s | 137 MB | exact |
+
+  Before this round, the round-4 verifier's worst case was 23.6 s and then a raise, and the
+  largest RSS was 428 MB. My `k ∈ [−100, 100]` construction took 11 s and 1.7 GB in the
+  crossing isolation before geometric splitting was added.
 - **Evaluation error** (`frequency.evaluate_with_error`, used by the float path and as an API).
   For at most 20 states the returned error is the actual error against the exact value of the
   same realisation at the same binary64 point, rounded up, plus `2u|G|` (proven; R3-D4). For a
@@ -133,8 +189,10 @@ stability, Higham 2002 Thm 9.4 [HIGHAM2002]), and polished with Brent's method. 
 dropped. Failures of the float peak search (no Cayley centre, a singular Cayley map) are
 returned as the flag `peak_failed`, not raised (R3-D5).
 
-- **Flags and status** (D-015). `Crossovers` and `Margins` carry `flags` (each with `code`,
-  `severity`, `kind`, `interval`, `message`; exact-path degeneracies also have `reason`).
+- **Flags and status** (D-015). `Crossovers`, `Margins` and `DiskMargin` carry `flags` (each
+  with `code`, `severity`, `kind`, `interval`, `message`; exact-path degeneracies and
+  `unverified` also have `reason`: `order_above_20` or `exact_budget`). `DiskMargin` also has
+  `method` and `status` (R4-D2).
   `Margins.status` is `"unvalidated"` if any flag has severity `error`. `crossovers` emits a
   `NumericalConditioningWarning` per flag; `analyse` merges the flags with `channel` set to the
   broken actuator, appends the messages to `warnings` and reports `status` per loop in
@@ -162,7 +220,8 @@ returned as the flag `peak_failed`, not raised (R3-D5).
     that is degenerate in the data is flagged, but a nearly degenerate one is not: a phase
     crossing `1e-7` from a passage through the origin is reported exactly, with its GM
     (1.6e7).
-  - Above 20 states, every result is `unvalidated`.
+  - Above 20 states, or when a budget is exhausted, every result is `unvalidated`.
+  - Values above `DBL_MAX` are reported as `inf`, with lower bound `DBL_MAX`.
   - The discrete frequency brackets and the PM interval rely on libm `atan` / `atan2`
     accuracy.
 - **Cost** (measured 2026-12-10). The run used separate processes, median of 5, two runs, host
@@ -354,8 +413,10 @@ Monte Carlo over user parameter distributions (`Normal`, `Uniform`), `numpy.rand
 parameters drawn in sorted-name order. For each sample: closed-loop stability, spectral radius,
 minimum damping, and per-actuator `|GM|` dB, `|PM|` deg, delay margin and disk α (zero for
 unstable samples). `worst_case()` gives the extreme sample and its parameters; `percentiles()`
-the spread. Runs serially in Python (~0.1–0.2 s per sample for a 5-state plant); large sweeps
-belong in the Rust Monte Carlo once linearisation is available there.
+the spread. Every D-015 flag of every sample's `analyse` is kept in `UncertaintyResult.flags`,
+each with its `sample` index. `sample_status`, `status` and `flag_counts()` aggregate them, and
+none is dropped (R4-D2). Runs serially in Python (~0.1–0.2 s per sample for a 5-state plant);
+large sweeps belong in the Rust Monte Carlo once linearisation is available there.
 
 ## Validity and limitations
 - Linear, time-invariant, small-perturbation analysis about one trim point; limits, wrap and
@@ -368,4 +429,4 @@ belong in the Rust Monte Carlo once linearisation is available there.
 ## Sources
 [PYCONTROL], [ASTROM-MURRAY2021], [SEILER2020], [BBK1989], [BRUINSMA-STEINBUCH1990],
 [KLEINMAN1968], [HEWER1971], [HIGHAM2002], [LJUNG1999], [BOX-PIERCE1970], [WELCH1967], [VANLOAN1978],
-[BERKOWITZ1984], [YUN1976], [COLLINS-AKRITAS1976], [HURWITZ1895] — see SOURCES.md.
+[BERKOWITZ1984], [YUN1976], [COLLINS-AKRITAS1976], [HURWITZ1895], [MAHLER1964] — see SOURCES.md.

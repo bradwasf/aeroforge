@@ -172,7 +172,14 @@ class Realisation:
             return None
         cached = getattr(self, "_rational", None)
         if cached is None:
-            cached = ex.RationalLoop.from_ss(self.A, self.B, self.C, self.D, self.dt)
+            key = (self.A.shape, self.A.tobytes(), self.B.tobytes(), self.C.tobytes(),
+                   float(self.D), self.dt)
+            cached = _SS_CACHE.get(key)
+            if cached is None:
+                if len(_SS_CACHE) > 64:
+                    _SS_CACHE.clear()
+                cached = _SS_CACHE[key] = ex.RationalLoop.from_ss(self.A, self.B, self.C,
+                                                                  self.D, self.dt)
             object.__setattr__(self, "_rational", cached)
         return cached
 
@@ -182,6 +189,11 @@ class Realisation:
         if lp is not None:
             return lp.value(re, im)
         return exact_evaluate(self.A, self.B, self.C, self.D, re, im)
+
+
+#: Exact transfer functions of recently seen realisations (the data bytes are the key; a
+#: ``RationalLoop`` is immutable apart from its result cache).
+_SS_CACHE: dict[tuple[Any, ...], ex.RationalLoop] = {}
 
 
 def realisation(sys: object) -> Realisation:
@@ -215,12 +227,46 @@ def realisation(sys: object) -> Realisation:
     if not math.isfinite(d):
         raise ValueError("system matrices must be finite")
     if n:
-        _, sc = sla.matrix_balance(A, permute=False, separate=True)
-        s = sc[0]
-        A = A * (1.0 / s)[:, None] * s[None, :]
-        B = B / s[:, None]
-        C = C * s[None, :]
+        A, B, C = _balance_exact(A, B, C)
     return Realisation(A, B, C, d, dt, tf)
+
+
+def _scaled_exactly(x: np.ndarray, y: np.ndarray) -> bool:
+    """``y`` is ``x`` times powers of two with no rounding (R4-D5).
+
+    A product by a power of two is exact unless it overflows or lands in the subnormal range
+    (or flushes to zero); this checks, conservatively, that every nonzero entry stays finite
+    and normal and that zeros stay zeros.
+    """
+    nz = x != 0
+    ay = np.abs(y)
+    return bool(np.all(np.isfinite(y)) and np.all((ay >= _TINY) == nz) and np.all(y[~nz] == 0))
+
+
+_TINY = np.finfo(float).tiny
+
+
+def _balance_exact(A: np.ndarray, B: np.ndarray, C: np.ndarray
+                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Diagonal power-of-two balancing (``scipy.linalg.matrix_balance``) only if it is exact.
+
+    A similarity by a diagonal of powers of two leaves the transfer function unchanged exactly
+    as long as no entry overflows or underflows. When one would, the data are kept unbalanced,
+    so the exact transfer function and the floating-point evaluation both refer to the data
+    handed in (R4-D5).
+    """
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, sc = sla.matrix_balance(A, permute=False, separate=True)
+        s = np.asarray(sc[0], float)
+        A1 = A * (1.0 / s)[:, None]
+        A2 = A1 * s[None, :]
+        B2 = B / s[:, None]
+        C2 = C * s[None, :]
+    ok = (np.all(np.isfinite(s)) and np.all(s > 0) and np.all(np.frexp(s)[0] == 0.5)
+          and _scaled_exactly(A, A1) and _scaled_exactly(A1, A2)
+          and _scaled_exactly(B, B2) and _scaled_exactly(C, C2))
+    return (A2, B2, C2) if ok else (A, B, C)
 
 
 def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
@@ -842,14 +888,21 @@ def _probe_bounds(x: float, lo: float, hi: float, s_lo: int, s_hi: int,
             float(right[ri[0]]) if ri.size else float(hi))
 
 
-def unverified_flag(what: str) -> dict[str, Any]:
-    """D-015 flag on every floating-point-path result (``n > EXACT_MAX_STATES``)."""
-    return {"code": "unverified", "severity": "error", "kind": "all",
+def unverified_flag(what: str, reason: str | None = None, kind: str = "all") -> dict[str, Any]:
+    """D-015 flag on every floating-point-path result.
+
+    ``reason`` is ``None`` for ``n > EXACT_MAX_STATES``; otherwise why the exact path stopped
+    (:class:`aeroforge.control.exact.ExactBudgetExceeded`, R4-D3).
+    """
+    why = (f"the loop has more than {EXACT_MAX_STATES} states" if reason is None
+           else f"the exact path stopped ({reason})")
+    return {"code": "unverified", "severity": "error", "kind": kind,
             "interval": [0.0, math.inf],
-            "message": f"{what}: the loop has more than {EXACT_MAX_STATES} states, so the "
-                       "floating-point path was used; its sign decisions rest on a first-order "
-                       "error estimate that is not a bound, so crossings or peaks may be "
-                       "missed (DECISIONS D-041; D-015 flag)"}
+            "reason": "order_above_20" if reason is None else "exact_budget",
+            "message": f"{what}: {why}, so the floating-point path was used; its sign "
+                       "decisions rest on an error estimate that is not a bound above 20 "
+                       "states, so crossings or peaks may be missed (DECISIONS D-041; D-015 "
+                       "flag)"}
 
 
 def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
@@ -859,13 +912,29 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
     ``unverified`` (module docstring). ``n_grid`` only affects the floating-point path.
     """
     lp = r.rational()
+    reason = None
     if lp is not None:
-        return _exact_crossings(lp)
-    cs = _float_crossings(r, n_grid)
+        try:
+            return _exact_crossings(lp)
+        except ex.ExactBudgetExceeded as exc:  # R4-D3: degrade to the flagged float path
+            reason = exc.reason
+    try:
+        cs = _float_crossings(r, n_grid)
+    except (ValueError, np.linalg.LinAlgError, OverflowError, FloatingPointError) as exc:
+        # the floating-point search itself failed (e.g. overflow in the pencil): no crossing
+        # information at all, flagged -- never raised from a valid loop (R4-D3)
+        e = np.zeros((0, 2))
+        fail = {"code": "crossing_unresolved", "severity": "error", "kind": "all",
+                "reason": "float_failed", "interval": [0.0, r.nyquist],
+                "message": f"crossovers and margins: the floating-point search failed ({exc}); "
+                           "no crossing is reported, and none is excluded (D-015 flag)"}
+        return CrossingSet(np.zeros(0), np.zeros(0), (0.0, r.nyquist), np.zeros(0), 0, e, e,
+                           (fail, unverified_flag("crossovers and margins", reason)), math.inf,
+                           np.zeros(0, complex), np.zeros(0, complex), e, e, "float")
     return CrossingSet(cs.gain, cs.phase, cs.omega_range, cs.axis_poles, cs.n_points,
                        cs.gain_bounds, cs.phase_bounds,
-                       (*cs.flags, unverified_flag("crossovers and margins")), cs.eval_error,
-                       cs.L_gain, cs.L_phase, cs.pm_bounds, cs.gm_bounds, "float")
+                       (*cs.flags, unverified_flag("crossovers and margins", reason)),
+                       cs.eval_error, cs.L_gain, cs.L_phase, cs.pm_bounds, cs.gm_bounds, "float")
 
 
 def _exact_crossings(lp: ex.RationalLoop) -> CrossingSet:
@@ -1090,7 +1159,9 @@ class PeakGain:
     ``value`` is ``|G|`` at the reported frequency minus its error estimate and ``upper`` the
     level at which the floating-point pencil shows no imaginary-axis eigenvalue plus that
     estimate; neither is proven and a sharp resonance can be missed entirely (R3-D3).
-    ``eval_error`` is the error estimate at the peak (0 on the exact path).
+    ``eval_error`` is the error estimate at the peak (0 on the exact path). ``fallback`` is
+    the reason the exact path stopped (budget, R4-D3) when a loop of at most 20 states was
+    handled by the floating-point path, else ``None``.
     """
 
     value: float
@@ -1099,6 +1170,7 @@ class PeakGain:
     iterations: int
     eval_error: float = 0.0
     exact: bool = False
+    fallback: str | None = None
 
 
 def _boundary_value(r: Realisation, nu: float, flip: bool) -> tuple[float, float]:
@@ -1128,7 +1200,12 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
     """
     lp = r.rational()
     if lp is not None:
-        pk = ex.exact_peak(list(lp.num), list(lp.den), lp.dt, rtol=rtol)
+        try:
+            pk = ex.exact_peak(list(lp.num), list(lp.den), lp.dt, rtol=rtol)
+        except ex.ExactBudgetExceeded as exc:  # R4-D3: degrade to the flagged float path
+            fpk = _float_hinf_norm(r, rtol, max_iter)
+            return PeakGain(fpk.value, fpk.upper, fpk.omega, fpk.iterations, fpk.eval_error,
+                            False, exc.reason)
         return PeakGain(pk.value, pk.upper, pk.omega, pk.iterations, 0.0, True)
     return _float_hinf_norm(r, rtol, max_iter)
 

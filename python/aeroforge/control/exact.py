@@ -45,9 +45,10 @@ test is proven: if a prime ``p`` does not divide the leading coefficient of ``f`
 ``gcd(f mod p, g mod p)`` is constant, then ``gcd(f, g)`` over ``Q`` is constant, because the
 primitive integer gcd ``h`` divides ``f`` and ``g`` with ``p`` not dividing its leading
 coefficient, so ``h mod p`` has the same degree and divides both reductions. Positive real roots
-of each square-free factor are isolated by the Descartes / Vincent-Collins-Akritas bisection
-[COLLINS-AKRITAS1976] on ``(0, B)``, ``B`` a power-of-two Cauchy bound, and refined by exact
-bisection. Roots of even multiplicity of ``F`` (``|L|`` touching 1) or of ``H`` with ``R < 0``
+of each square-free factor are isolated with Descartes' rule of signs [COLLINS-AKRITAS1976] on
+``(2^-k1, 2^k2)`` (power-of-two Cauchy bounds of the polynomial and of its reversal): that range
+is first split geometrically at powers of two, then octaves with two or more sign variations
+are bisected dyadically (Vincent-Collins-Akritas). Roots are refined by exact bisection. Roots of even multiplicity of ``F`` (``|L|`` touching 1) or of ``H`` with ``R < 0``
 (``L`` touching the negative real axis), ``F = 0`` identically (all-pass ``|L| = 1``) and
 ``H = 0`` identically (``L`` real on the whole boundary) are *degenerate*: the crossing set
 changes under an arbitrarily small perturbation of the data, so the margin is not a continuous
@@ -58,8 +59,9 @@ crossings.
 Margins
 -------
 Each crossing is bracketed by an isolating interval ``[a, b]`` in ``x``. ``R``, ``H`` and
-``|Dn|^2`` are enclosed on it by exact interval evaluation (``x >= 0``: positive and negative
-coefficients take their extremes at opposite ends). GM ``= |Dn|^2 / (-R)`` at a phase
+``|Dn|^2`` are enclosed on it exactly by their Taylor form at ``a`` (coefficients of
+``p(a + (b - a) y)``, ``y in [0, 1]``), which becomes tight once the bracket is narrower than the
+distance to the nearest root of the enclosed polynomial. GM ``= |Dn|^2 / (-R)`` at a phase
 crossing, so its interval is an exact rational enclosure rounded outwards (proven). PM
 ``= atan2(-v H, -R)`` at a gain crossing: the enclosure of ``(-R, -v H)`` is exact, the angle
 of its corners is evaluated in binary64 and the interval widened by ``1e-12`` deg for the
@@ -81,16 +83,41 @@ multiplicity (Descartes' rule of signs, then exact isolation); ``U/V`` is evalua
 the midpoints of the intervals where ``g V - U < 0``, and the largest value becomes the new
 lower bound. The iteration stops when ``g = best (1 + 2 rtol)^2`` has no such root, which
 proves ``U/V <= g`` on the whole boundary (``x = 0`` and ``x -> inf`` are compared directly).
+The proof needs ``g V - U > 0`` at one known point, which holds because ``g > best`` and
+``best`` is an attained sample; so ``best`` must be positive. The search starts from exact
+samples at ``x = 0``, ``x -> inf``, ``x = 4^k`` (``k = -12 ... 12``) and the boundary
+frequencies of the poles; if all are 0, from one of any ``deg U + 1`` positive integers (R4-D1:
+an integrator makes ``S(0) = 0`` and a pole at ``z = -1`` makes ``S(-1) = 0``).
 ``value = sqrt(best)`` rounded down is attained at an exact boundary point; ``upper =
-sqrt(g)`` rounded up is a proven upper bound.
+sqrt(g)`` rounded up is a proven upper bound, and ``upper >= value > 0`` is checked.
+
+Rounding and range
+------------------
+Rationals are converted to binary64 by directed rounding without any intermediate float
+(integer square roots for ``sqrt``): ``f_down`` of a value above ``DBL_MAX`` is ``DBL_MAX``,
+``f_up`` is ``inf``, so huge crossovers, margins and peaks are bounded correctly (R4-D4).
+
+Budgets (R4-D3)
+---------------
+Exact arithmetic has no fixed cost. Each exact computation (the crossing set of a loop, or one
+peak) runs under a wall-time budget ``EXACT_TIME_BUDGET`` and a size guard ``EXACT_MAX_BITS`` on
+the boundary-polynomial coefficients; bisection loops are capped by Mahler's root-separation
+bound. Exhausting any of them raises :class:`ExactBudgetExceeded`; the callers in
+:mod:`aeroforge.control.frequency` then use the floating-point path and flag the result
+``unverified`` with ``reason = "exact_budget"``. A budget never changes a returned result.
 
 References: [BERKOWITZ1984], [YUN1976], [COLLINS-AKRITAS1976], [HURWITZ1895],
-[BRUINSMA-STEINBUCH1990] in SOURCES.md.
+[BRUINSMA-STEINBUCH1990], [MAHLER1964] in SOURCES.md.
 """
 
 from __future__ import annotations
 
+import contextvars
 import math
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
@@ -105,6 +132,70 @@ Poly = list[int]  # integer coefficients, lowest degree first; [] is the zero po
 _PRIMES = ((1 << 61) - 1, (1 << 31) - 1, 1_000_000_007, 998_244_353)
 #: PM intervals are widened by this (deg) for the binary64 atan2 / degrees conversion.
 _PM_ROUND_DEG = 1e-12
+
+#: Wall-time budget (s) of one exact computation (the crossing set of a loop, or one peak).
+#: When it is exceeded, :class:`ExactBudgetExceeded` is raised and the caller falls back to
+#: the flagged floating-point path (R4-D3). The budget never changes a result that is returned.
+EXACT_TIME_BUDGET = 20.0
+#: Size guard: largest coefficient bit length of the boundary polynomials handled exactly.
+EXACT_MAX_BITS = 60_000
+
+
+class ExactBudgetExceeded(ArithmeticError):
+    """The exact computation stopped (time / size budget or a root-separation-based cap).
+
+    ``reason`` says which. Callers fall back to the floating-point path and flag the result.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "aeroforge_exact_deadline", default=None)
+
+
+@contextmanager
+def budget(seconds: float | None = None) -> Iterator[None]:
+    """Run the enclosed exact computation under a wall-time budget (nested: the outer wins)."""
+    if _DEADLINE.get() is not None:
+        yield
+        return
+    tok = _DEADLINE.set(time.monotonic() + (EXACT_TIME_BUDGET if seconds is None else seconds))
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(tok)
+
+
+def _tick() -> None:
+    d = _DEADLINE.get()
+    if d is not None and time.monotonic() > d:
+        raise ExactBudgetExceeded(f"time budget of {EXACT_TIME_BUDGET:g} s exceeded")
+
+
+def _bits(*polys: Poly) -> int:
+    return max((abs(c).bit_length() for p in polys for c in p), default=0)
+
+
+def _check_size(*polys: Poly) -> None:
+    b = _bits(*polys)
+    if b > EXACT_MAX_BITS:
+        raise ExactBudgetExceeded(
+            f"size guard: boundary-polynomial coefficients of {b} bits (> {EXACT_MAX_BITS})")
+
+
+def _sep_bits(*polys: Poly) -> int:
+    """Bisection cap from Mahler's root-separation bound of the product of ``polys``.
+
+    ``-log2 sep <= (d - 1) log2 ||f||_2 + (d + 2)/2 log2 d`` for a square-free integer ``f`` of
+    degree ``d`` [MAHLER1964]; ``||f||_2 <= prod ||p||_1``. It is used only as a stopping rule:
+    exhausting it raises :class:`ExactBudgetExceeded` (never a wrong result).
+    """
+    d = sum(max(len(p) - 1, 0) for p in polys)
+    lg = sum(max(sum(abs(c) for c in p), 1).bit_length() for p in polys)
+    return int((d + 1) * lg + (d + 2) * max(d, 1).bit_length()) + 256
 
 
 # -----------------------------------------------------------------------------------
@@ -450,6 +541,7 @@ class Root:
             lo = self.lo
             if lo > 0 and self.hi - lo <= rel * lo:
                 break
+            _tick()
             self.bisect()
         return self
 
@@ -461,16 +553,59 @@ def _cauchy_exp(p: Poly) -> int:
     return max(m, 0) + 1
 
 
+def _shrink(q: Poly) -> Poly:
+    """Divide out the common power of two of the coefficients (keeps node sizes bounded)."""
+    acc = 0
+    for c in q:
+        acc |= c
+    tz = (acc & -acc).bit_length() - 1 if acc else 0
+    return [c >> tz for c in q] if tz > 0 else q
+
+
+def _pow2(e: int) -> Fraction:
+    return Fraction(1 << e) if e >= 0 else Fraction(1, 1 << -e)
+
+
 def isolate_positive(p: Poly) -> list[Root]:
-    """Positive real roots of a square-free ``p`` with ``p(0) != 0``, sorted, isolated."""
+    """Positive real roots of a square-free ``p`` with ``p(0) != 0``, sorted, isolated.
+
+    The positive roots lie in ``(2^-k1, 2^k2)`` (Cauchy bounds of ``p`` and of its reversal).
+    That range is first split geometrically, at powers of two, with Descartes' rule on each
+    interval (so roots spread over thousands of binades cost a logarithmic number of steps,
+    R4-D3/E8); octaves ``[2^e, 2^(e+1)]`` with two or more sign variations are then bisected
+    dyadically (Vincent-Collins-Akritas). A split point that is a root is recorded exactly and
+    divided out.
+    """
     p = _trim(p)
     if len(p) <= 1 or _var(p) == 0:
         return []
-    k = _cauchy_exp(p)
-    stack: list[tuple[Poly, Fraction, Fraction]] = [
-        ([c << (k * i) for i, c in enumerate(p)], Fraction(0), Fraction(1 << k))]
+    cur = p
     out: list[Root] = []
+    stack: list[tuple[Poly, Fraction, Fraction]] = []
+    estack = [(-_cauchy_exp(p[::-1]), _cauchy_exp(p))]
+    while estack:
+        _tick()
+        lo, hi = estack.pop()
+        a, b = _pow2(lo), _pow2(hi)
+        q = _shrink(_affine(cur, a, b - a))
+        v = _var01(q)
+        if v == 0:
+            continue
+        if v == 1:
+            out.append(Root(a, b - a, q))
+            continue
+        if hi - lo == 1:
+            stack.append((q, a, b - a))
+            continue
+        mid = (lo + hi) // 2
+        m = _pow2(mid)
+        if _sign_at(cur, m) == 0:
+            out.append(Root(m, Fraction(0), None))
+            cur = _div(cur, [-m.numerator, m.denominator])
+        estack.append((mid, hi))
+        estack.append((lo, mid))
     while stack:
+        _tick()
         q, a, w = stack.pop()
         if len(q) <= 1:
             continue
@@ -481,14 +616,14 @@ def isolate_positive(p: Poly) -> list[Root]:
             out.append(Root(a, w, q))
             continue
         d = len(q) - 1
-        ql = [c << (d - i) for i, c in enumerate(q)]  # 2^d q(y/2)
+        ql = _shrink([c << (d - i) for i, c in enumerate(q)])  # 2^d q(y/2)
         qr = _taylor1(ql)  # 2^d q((y + 1)/2)
         h = w / 2
         if qr[0] == 0:  # the midpoint is a root
             out.append(Root(a + h, Fraction(0), None))
             qr = qr[1:]
             ql = _div_y_minus_1(ql)
-        stack.append((qr, a + h, h))
+        stack.append((_shrink(qr), a + h, h))
         stack.append((ql, a, h))
     out.sort(key=lambda r: r.lo)
     return out
@@ -503,65 +638,112 @@ def _no_root_on(p: Poly, lo: Fraction, hi: Fraction) -> bool:
     return _var01(_affine(p, lo, hi - lo)) == 0
 
 
-def _sign_near(p: Poly, r: Root) -> int:
-    """Sign of ``p`` at the root ``r`` (``p(r) != 0`` required), refining ``r`` as needed."""
-    for _ in range(4000):
+def _sign_near(p: Poly, r: Root, f: Poly | None = None) -> int:
+    """Sign of ``p`` at the root ``r`` (``p(r) != 0`` required), refining ``r`` as needed.
+
+    The number of bisections is capped by the root-separation bound of ``p q`` (``q`` the
+    root's polynomial) plus the bracket's size; hitting it raises :class:`ExactBudgetExceeded`.
+    """
+    cap = _sep_bits(p, f if f is not None else (r.q or [1])) + _width_bits(r)
+    for _ in range(cap):
         if r.exact:
             return _sign_at(p, r.lo)
         if _no_root_on(p, r.lo, r.hi):
             return _sign_at(p, r.lo)
+        _tick()
         r.bisect()
-    raise ArithmeticError("sign not resolved")  # pragma: no cover - p(r) != 0 guarantees exit
+    raise ExactBudgetExceeded("sign of a polynomial at an isolated root not resolved within "
+                              f"the root-separation cap ({cap} bisections)")
+
+
+def _width_bits(r: Root) -> int:
+    w = r.hi - r.lo
+    return max(w.numerator.bit_length() - w.denominator.bit_length() + 2, 0) if w else 0
+
+
+def _ienc(p: Poly, a: Fraction, w: Fraction) -> tuple[Fraction, Fraction]:
+    """Exact enclosure of ``p`` on ``[a, a + w]`` (``w >= 0``) by its Taylor form at ``a``.
+
+    ``p(a + w y) = sum q_i y^i`` with ``y in [0, 1]``, so ``p in [q_0 + sum_{q_i < 0} q_i,
+    q_0 + sum_{q_i > 0} q_i]``. The overestimation is of the order of ``w |p'|``, so the
+    enclosure becomes tight as soon as the bracket is narrower than the distance to the
+    nearest root of ``p`` (unlike a monomial-basis evaluation, R4-D3).
+    """
+    if not p:
+        return Fraction(0), Fraction(0)
+    if w == 0:
+        v = _fval(p, a)
+        return v, v
+    den = math.lcm(a.denominator, w.denominator)
+    q = _affine(p, a, w)
+    lo = q[0] + sum(c for c in q[1:] if c < 0)
+    hi = q[0] + sum(c for c in q[1:] if c > 0)
+    s = den ** (len(p) - 1)
+    return Fraction(lo, s), Fraction(hi, s)
 
 
 # -----------------------------------------------------------------------------------
-# float rounding helpers (directed)
+# float rounding helpers (directed; exact for every rational, no overflow)
 # -----------------------------------------------------------------------------------
-def f_down(q: Fraction) -> float:
-    """Largest binary64 ``<= q``."""
+_MAXF = sys.float_info.max
+
+
+def to_float(q: Fraction) -> float:
+    """Nearest binary64 to ``q`` (``+-inf`` beyond the binary64 range; never raises)."""
     try:
-        x = float(q)
+        return float(q)
     except OverflowError:
         return math.inf if q > 0 else -math.inf
-    if math.isfinite(x) and Fraction(x) > q:
+
+
+def f_down(q: Fraction) -> float:
+    """Largest binary64 ``<= q`` (``DBL_MAX`` for ``q > DBL_MAX``; ``-inf`` below ``-DBL_MAX``)."""
+    x = to_float(q)
+    if math.isinf(x):
+        return x if x < 0 else _MAXF
+    if Fraction(x) > q:
         x = math.nextafter(x, -math.inf)
     return x
 
 
 def f_up(q: Fraction) -> float:
-    """Smallest binary64 ``>= q``."""
-    try:
-        x = float(q)
-    except OverflowError:
-        return math.inf if q > 0 else -math.inf
-    if math.isfinite(x) and Fraction(x) < q:
+    """Smallest binary64 ``>= q`` (``inf`` above ``DBL_MAX``; ``-DBL_MAX`` below ``-DBL_MAX``)."""
+    x = to_float(q)
+    if math.isinf(x):
+        return x if x > 0 else -_MAXF
+    if Fraction(x) < q:
         x = math.nextafter(x, math.inf)
     return x
 
 
+def sqrt_bounds(q: Fraction, bits: int = 64) -> tuple[Fraction, Fraction]:
+    """Rationals ``lo <= sqrt(q) <= hi`` with ``hi - lo <= 2^-bits sqrt(q)`` (integer sqrt)."""
+    if q <= 0:
+        return Fraction(0), Fraction(0)
+    nd = q.numerator * q.denominator  # sqrt(n/d) = sqrt(n d)/d
+    k = max(0, (2 * bits + 4 - nd.bit_length()) // 2 + 1)
+    s = math.isqrt(nd << (2 * k))
+    den = q.denominator << k
+    return Fraction(s, den), Fraction(s + 1, den)
+
+
 def sqrt_down(q: Fraction) -> float:
-    """Largest binary64 ``x >= 0`` with ``x^2 <= q``."""
+    """Largest binary64 ``x >= 0`` with ``x^2 <= q`` (``DBL_MAX`` if ``sqrt(q) > DBL_MAX``)."""
     if q <= 0:
         return 0.0
-    try:
-        x = math.sqrt(float(q))
-    except OverflowError:
-        return math.inf
+    x = f_down(sqrt_bounds(q)[0])
     while x > 0 and Fraction(x) * Fraction(x) > q:
         x = math.nextafter(x, 0.0)
-    while math.isfinite(x) and Fraction(math.nextafter(x, math.inf)) ** 2 <= q:
+    while x < _MAXF and Fraction(math.nextafter(x, math.inf)) ** 2 <= q:
         x = math.nextafter(x, math.inf)
     return x
 
 
 def sqrt_up(q: Fraction) -> float:
-    """Smallest binary64 ``x >= 0`` with ``x^2 >= q``."""
+    """Smallest binary64 ``x >= 0`` with ``x^2 >= q`` (``inf`` if ``sqrt(q) > DBL_MAX``)."""
     if q <= 0:
         return 0.0
-    try:
-        x = math.sqrt(float(q))
-    except OverflowError:
-        return math.inf
+    x = f_up(sqrt_bounds(q)[1])
     while math.isfinite(x) and Fraction(x) * Fraction(x) < q:
         x = math.nextafter(x, math.inf)
     while x > 0 and Fraction(math.nextafter(x, 0.0)) ** 2 >= q:
@@ -573,6 +755,8 @@ def recip_up(v: float) -> float:
     """Smallest binary64 ``>= 1/v`` (``v > 0``)."""
     if v <= 0:
         return math.inf
+    if math.isinf(v):
+        return 0.0
     return f_up(1 / Fraction(v))
 
 
@@ -645,16 +829,24 @@ def _hurwitz(p: Poly) -> bool:
     a = p[::-1]
     if any(c == 0 for c in a) or not (all(c > 0 for c in a) or all(c < 0 for c in a)):
         return False
+    # Fraction-free Routh array: each new row is (cur_0 prev_{i+1} - prev_0 cur_{i+1}) times
+    # sign(cur_0), i.e. the classical row times the positive factor |cur_0|; rows are then
+    # divided by their (positive) content. Positive row scalings leave every first-column sign,
+    # and hence the test, unchanged.
     width = (d + 2) // 2
-    prev = [Fraction(c) for c in a[0::2]] + [Fraction(0)] * width
-    cur = [Fraction(c) for c in a[1::2]] + [Fraction(0)] * width
-    prev, cur = prev[:width], cur[:width]
+    prev = (list(a[0::2]) + [0] * width)[:width]
+    cur = (list(a[1::2]) + [0] * width)[:width]
     col = [prev[0], cur[0]]
     for _ in range(d - 1):
+        _tick()
         if cur[0] == 0:
             return False
-        nxt = [(cur[0] * prev[i + 1] - prev[0] * cur[i + 1]) / cur[0] for i in range(width - 1)]
-        nxt.append(Fraction(0))
+        sg = 1 if cur[0] > 0 else -1
+        nxt = [sg * (cur[0] * prev[i + 1] - prev[0] * cur[i + 1]) for i in range(width - 1)]
+        g = _content(nxt)
+        if g > 1:
+            nxt = [c // g for c in nxt]
+        nxt.append(0)
         prev, cur = cur, nxt
         col.append(cur[0])
     s = _sign(col[0])
@@ -782,7 +974,7 @@ class RationalLoop:
 
     def to_w(self, x: Fraction) -> float:
         """Frequency (rad/s) of the boundary parameter ``x = v^2`` (rounded)."""
-        v = math.sqrt(float(x))
+        v = sqrt_down(x)
         return 2.0 * math.atan(v) / self.dt if self.dt else v
 
     def w_bounds(self, lo: Fraction, hi: Fraction) -> tuple[float, float]:
@@ -835,7 +1027,8 @@ class RationalLoop:
     def crossings(self) -> ExactCrossings:
         """All gain / phase crossings with enclosures and degeneracy flags."""
         if "cr" not in self._cache:
-            self._cache["cr"] = _crossings(self)
+            with budget():
+                self._cache["cr"] = _crossings(self)
         return self._cache["cr"]
 
 
@@ -864,28 +1057,41 @@ def _atan2q(y: Fraction, x: Fraction) -> float:
     return math.atan2(float(y / m), float(x / m))
 
 
-def _pm_enclosure(lp: RationalLoop, r: Root, R: Poly, H: Poly
+def _pm_enclosure(lp: RationalLoop, r: Root, R: Poly, H: Poly, f: Poly
                   ) -> tuple[float, float, float, complex]:
-    """PM (deg) at a gain crossing in ``r``: (value, lo, hi, L rounded)."""
-    corners = [-math.pi, math.pi]
-    for _ in range(256):
+    """PM (deg) at a gain crossing in ``r`` (a root of ``f``): (value, lo, hi, L rounded).
+
+    ``(-R, -v H)`` is enclosed exactly on the bracket (Taylor form, :func:`_ienc`); the bracket
+    is bisected until the box excludes the origin and its corner angles agree to 1e-13 rad.
+    The number of bisections is capped by the root-separation bound (R4-D3); hitting the cap
+    raises :class:`ExactBudgetExceeded`.
+    """
+    cap = _sep_bits(f, R, H) + _width_bits(r) + 64
+    corners: list[float] | None = None
+    for _ in range(cap):
         lo, hi = r.lo, r.hi
-        Rl, Rh = _ieval(R, lo, hi)
-        Hl, Hh = _ieval(H, lo, hi)
-        vl, vh = Fraction(sqrt_down(lo)), Fraction(sqrt_up(hi))
+        Rl, Rh = _ienc(R, lo, hi - lo)
+        Hl, Hh = _ienc(H, lo, hi - lo)
+        vl, vh = sqrt_bounds(lo)[0], sqrt_bounds(hi)[1]
         prods = [vl * Hl, vl * Hh, vh * Hl, vh * Hh]
         X = (-Rh, -Rl)
         Y = (-max(prods), -min(prods))
         if not (X[0] <= 0 <= X[1] and Y[0] <= 0 <= Y[1]):
             corners = [_atan2q(y, x) for x in X for y in Y]
-            spread = max(corners) - min(corners)
-            if r.exact or spread <= 1e-13 or spread > math.pi:
+            # the box excludes the origin, so its angular extent is below pi: unwrap first
+            un = [corners[0] + math.remainder(a - corners[0], 2 * math.pi) for a in corners]
+            if r.exact or max(un) - min(un) <= 1e-13:
                 break
         if r.exact:
             break
+        _tick()
         r.bisect()
+    else:
+        raise ExactBudgetExceeded(f"phase-margin enclosure not resolved within {cap} bisections")
+    if corners is None:  # pragma: no cover - |L| = 1 there, so (-R, -vH) != 0 at the root
+        raise ExactBudgetExceeded("phase-margin enclosure does not exclude the origin")
     mid = (r.lo + r.hi) / 2
-    vm = Fraction(math.sqrt(float(mid)))
+    vm = sqrt_bounds(mid)[0]
     Rm, Hm = _fval(R, mid), _fval(H, mid)
     c = _atan2q(-Hm * vm, -Rm)
     # unwrap the corner angles around the centre
@@ -900,22 +1106,35 @@ def _pm_enclosure(lp: RationalLoop, r: Root, R: Poly, H: Poly
     return pm, lo_d, hi_d, L
 
 
-def _gm_enclosure(r: Root, R: Poly, V: Poly) -> tuple[float, float, float, complex]:
-    """GM at a phase crossing in ``r`` (``R < 0`` there): (value, lo, hi, L rounded)."""
-    for _ in range(400):
+def _gm_enclosure(r: Root, R: Poly, V: Poly, f: Poly) -> tuple[float, float, float, complex]:
+    """GM at a phase crossing in ``r`` (a root of ``f``; ``R < 0`` there): (value, lo, hi, L).
+
+    ``V = |Dn|^2 > 0`` and ``R < 0`` are enclosed exactly on the bracket (Taylor form); the
+    bracket is bisected until ``V / (-R)`` is enclosed to 2^-52 relative. The cap comes from
+    the root-separation bound; hitting it raises :class:`ExactBudgetExceeded` (R4-D3).
+    """
+    cap = _sep_bits(f, R, V) + _width_bits(r) + 64
+    enc: tuple[Fraction, Fraction] | None = None
+    for _ in range(cap):
         lo, hi = r.lo, r.hi
-        Vl, Vh = _ieval(V, lo, hi)
-        Rl, Rh = _ieval(R, lo, hi)
+        Vl, Vh = _ienc(V, lo, hi - lo)
+        Rl, Rh = _ienc(R, lo, hi - lo)
         if Vl > 0 and Rh < 0:
-            glo, ghi = Vl / (-Rl), Vh / (-Rh)
-            if r.exact or ghi - glo <= glo * Fraction(1, 1 << 52):
+            enc = (Vl / (-Rl), Vh / (-Rh))
+            if r.exact or enc[1] - enc[0] <= enc[0] * Fraction(1, 1 << 52):
                 break
+        if r.exact:
+            break
+        _tick()
         r.bisect()
+    if enc is None or (not r.exact and enc[1] - enc[0] > enc[0] * Fraction(1, 1 << 52)):
+        raise ExactBudgetExceeded(f"gain-margin enclosure not resolved within {cap} bisections")
+    glo, ghi = enc
     mid = (r.lo + r.hi) / 2
     Lm = _fval(R, mid) / _fval(V, mid)
-    gm = float(-1 / Lm)
     lo_g, hi_g = f_down(glo), f_up(ghi)
-    return min(max(gm, lo_g), hi_g), lo_g, hi_g, complex(float(Lm), 0.0)
+    gm = to_float(-1 / Lm)
+    return min(max(gm, lo_g), hi_g), lo_g, hi_g, complex(to_float(Lm), 0.0)
 
 
 def _crossings(lp: RationalLoop) -> ExactCrossings:
@@ -926,6 +1145,7 @@ def _crossings(lp: RationalLoop) -> ExactCrossings:
     F = _sub(N2, V)
     R = _add(_mul(EN, ED), _mul(xr, _mul(ON, OD)))
     H = _sub(_mul(ON, ED), _mul(EN, OD))
+    _check_size(F, R, H, V)
     wmax = lp.nyquist
     rel = Fraction(1, 1 << 64)
     flags: list[dict[str, Any]] = []
@@ -961,7 +1181,7 @@ def _crossings(lp: RationalLoop) -> ExactCrossings:
                         f"(root of multiplicity {mult}): an arbitrarily small change of the "
                         "loop creates or removes gain crossovers there"))
                     continue
-                pm, plo, phi, L = _pm_enclosure(lp, r, R, H)
+                pm, plo, phi, L = _pm_enclosure(lp, r, R, H, fac)
                 lo, hi = lp.w_bounds(r.lo, r.hi)
                 w = min(max(lp.to_w((r.lo + r.hi) / 2), lo), hi)
                 gain.append({"w": w, "lo": lo, "hi": hi, "L": L, "margin": pm,
@@ -985,7 +1205,7 @@ def _crossings(lp: RationalLoop) -> ExactCrossings:
                 gg = _gcd(H0, gg)
         for mult, fac in _sqf(H0):
             for r in isolate_positive(fac):
-                if _sign_near(R, r) > 0:
+                if _sign_near(R, r, fac) > 0:
                     continue
                 r.refine(rel)
                 lo, hi = lp.w_bounds(r.lo, r.hi)
@@ -996,7 +1216,7 @@ def _crossings(lp: RationalLoop) -> ExactCrossings:
                         f"without crossing (root of multiplicity {mult}): an arbitrarily small "
                         "change of the loop creates or removes phase crossovers there"))
                     continue
-                gm, glo, ghi, L = _gm_enclosure(r, R, V)
+                gm, glo, ghi, L = _gm_enclosure(r, R, V, fac)
                 lo, hi = lp.w_bounds(r.lo, r.hi)
                 w = min(max(lp.to_w((r.lo + r.hi) / 2), lo), hi)
                 phase.append({"w": w, "lo": lo, "hi": hi, "L": L, "margin": gm,
@@ -1004,8 +1224,8 @@ def _crossings(lp: RationalLoop) -> ExactCrossings:
     for w, val in lp.endpoint_values():
         if val is not None and val < 0:
             gmq = -1 / val
-            phase.append({"w": w, "lo": w, "hi": w, "L": complex(float(val), 0.0),
-                          "margin": float(gmq), "margin_lo": f_down(gmq),
+            phase.append({"w": w, "lo": w, "hi": w, "L": complex(to_float(val), 0.0),
+                          "margin": to_float(gmq), "margin_lo": f_down(gmq),
                           "margin_hi": f_up(gmq)})
     gain.sort(key=lambda c: c["w"])
     phase.sort(key=lambda c: c["w"])
@@ -1054,9 +1274,19 @@ def exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float = 1e-10,
     """Proven bounds of ``sup |P/Q|`` on the stability boundary (module docstring).
 
     ``P``, ``Q`` integer polynomials in ``s`` (``dt is None``) or ``z``. Raises ``ValueError``
-    if ``Q`` has a root on the boundary (the peak is infinite).
+    if ``Q`` has a root on the boundary (the peak is infinite), and
+    :class:`ExactBudgetExceeded` if the time / size budget or ``max_iter`` is exhausted.
     """
-    P, Q = _trim(P), _trim(Q)
+    with budget():
+        return _exact_peak(_trim(P), _trim(Q), dt, rtol, max_iter)
+
+
+#: Exact seed points ``x = v^2 = 4^k`` of the peak search (R4-D1), besides ``x = 0``, the
+#: ``x -> inf`` limit and the boundary frequencies of the poles.
+_PEAK_SEED_EXP = range(-12, 13)
+
+
+def _exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float, max_iter: int) -> ExactPeak:
     if not Q:
         raise ValueError("zero denominator")
     if not P:
@@ -1068,12 +1298,13 @@ def exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float = 1e-10,
     xr = [0, 1]
     U = _add(_mul(EP, EP), _mul(xr, _mul(OP, OP)))
     V = _add(_mul(EQ, EQ), _mul(xr, _mul(OQ, OQ)))
+    _check_size(U, V)
     nyq = math.pi / dt if dt else math.inf
 
     def to_w(x: Fraction | None) -> float:
         if x is None:
             return nyq
-        v = math.sqrt(float(x))
+        v = sqrt_down(x)
         return 2.0 * math.atan(v) / dt if dt else v
 
     # boundary poles: V(0) = 0, a positive common root of EQ and OQ, or deg U > deg V
@@ -1081,6 +1312,7 @@ def exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float = 1e-10,
         raise ValueError("system has a pole on the stability boundary: peak gain is infinite")
     if _boundary_roots(EQ, OQ):
         raise ValueError("system has a pole on the stability boundary: peak gain is infinite")
+    # From here V > 0 for every x >= 0, so every x >= 0 is a valid (non-pole) sample point.
 
     def f(x: Fraction) -> Fraction:
         return _fval(U, x) / _fval(V, x)
@@ -1089,35 +1321,58 @@ def exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float = 1e-10,
     end = Fraction(U[-1], V[-1]) if len(U) == len(V) else Fraction(0)
     if end > best:
         best, bx = end, None
-    # starting points: boundary frequencies of the poles (float estimates; only hints)
+
+    def seed(x: Fraction) -> None:
+        nonlocal best, bx
+        fx = f(x)
+        if fx > best:
+            best, bx = fx, x
+
+    # Exact samples at strictly positive frequencies (R4-D1): |S| or |T| at x = 1 and on a
+    # power-of-4 grid. The level-set test below is a proof only from a level above a positive
+    # attained sample, so the start must not rest on x = 0 / x -> inf alone (an integrator
+    # gives S(0) = 0; a pole at z = -1 gives 0 at the Nyquist end).
+    for k in _PEAK_SEED_EXP:
+        seed(Fraction(4) ** k)
+    # boundary frequencies of the poles (float estimates; only hints)
     for lam in _float_poly_roots(Q):
         if dt:
             ang = abs(np.angle(lam))
-            if not ang < math.pi * (1 - 1e-12):
+            if not 0.0 < ang < math.pi * (1 - 1e-12):
                 continue
-            t = math.tan(ang / 2.0)
+            ts = (math.tan(ang / 2.0),)
         else:
-            t = abs(lam.imag)
-        for v in (t, abs(lam) if not dt else t):
+            ts = (abs(lam.imag), abs(lam))
+        for v in ts:
             if math.isfinite(v) and v > 0:
-                x = Fraction(v) ** 2
-                fx = f(x)
-                if fx > best:
-                    best, bx = fx, x
+                seed(Fraction(v) ** 2)
+    if best == 0:
+        # U is not the zero polynomial (P != 0), so it is positive at one of any deg U + 1
+        # distinct points
+        for k in range(1, len(U) + 1):
+            seed(Fraction(k))
+            if best > 0:
+                break
+    if not best > 0:  # pragma: no cover - excluded by the loop above
+        raise ArithmeticError("no positive sample of a nonzero |P/Q|")
     grow = Fraction(1.0 + 2.0 * rtol) ** 2
     it = 0
     while True:
+        _tick()
         it += 1
         lev = best * grow
+        # lev > best >= every sample so far: lev V - U > 0 at bx (and at x = 0)
         Pg = _sub(_scale(V, lev.numerator), _scale(U, lev.denominator))
         if _var(Pg) == 0:
             break
         roots = isolate_positive(_strip0(_odd_part(Pg))) if len(Pg) > 1 else []
         if not roots:
             break
-        for r in roots:
-            r.refine(Fraction(1, 1 << 30))
-        pts = [(roots[i].hi + roots[i + 1].lo) / 2 for i in range(0, len(roots) - 1, 2)]
+        if it >= max_iter:
+            raise ExactBudgetExceeded(f"peak level-set iteration cap ({max_iter}) reached")
+        pts = []
+        for i in range(0, len(roots) - 1, 2):
+            pts.append(_between(roots[i], roots[i + 1]))
         if len(roots) % 2:
             pts.append(roots[-1].hi * 2)
         improved = False
@@ -1125,6 +1380,30 @@ def exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float = 1e-10,
             fx = f(x)
             if fx > best:
                 best, bx, improved = fx, x, True
-        if not improved or it >= max_iter:  # pragma: no cover - Pg < 0 at every pt
-            return ExactPeak(sqrt_down(best), math.inf, to_w(bx), it)
-    return ExactPeak(sqrt_down(best), sqrt_up(lev), to_w(bx), it)
+        if not improved:  # pragma: no cover - lev V - U < 0 strictly inside each interval
+            raise ArithmeticError("level-set iteration did not improve")
+    up = sqrt_up(lev)
+    val = sqrt_down(best)
+    if not up >= val or not lev > best:  # pragma: no cover - lev = best (1 + 2 rtol)^2 > best
+        raise ArithmeticError("upper bound below an attained sample")
+    return ExactPeak(val, up, to_w(bx), it)
+
+
+def _between(r0: Root, r1: Root) -> Fraction:
+    """Midpoint of the interval between two isolated roots, accurate to 1/64 of its width.
+
+    Both brackets are refined until together they are narrower than 1/64 of the gap, so the
+    point is close to the middle of the hump (quadratic convergence of the level-set
+    iteration even for resonances much narrower than the brackets).
+    """
+    for _ in range(4000):
+        g = r1.lo - r0.hi
+        w0, w1 = r0.hi - r0.lo, r1.hi - r1.lo
+        if 64 * (w0 + w1) <= g:
+            break
+        _tick()
+        if w0 >= w1:
+            r0.bisect()
+        else:
+            r1.bisect()
+    return (r0.hi + r1.lo) / 2

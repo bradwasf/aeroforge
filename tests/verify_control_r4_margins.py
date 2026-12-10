@@ -346,11 +346,6 @@ def test_e6_order_above_20_flagged_unverified(dt):
     assert any(f["code"] == "unverified" for f in _quiet(lti.loop_margins, tf21).flags)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R4-D2 (medium): above 20 states, results that leave "
-                   "the module through lti.disk_margin (DiskMargin has no flags/method field) or "
-                   "robustness.monte_carlo (UncertaintyResult keeps margins only; every analyse() "
-                   "flag, including 'unverified' and 'crossing_unresolved', is dropped) carry no "
-                   "D-015 flag: a silent path for the float path")
 def test_r4_d2_every_public_result_above_20_states_is_flagged():
     dm = _quiet(lti.disk_margin, _order21(None))
     assert any(f["code"] == "unverified" for f in getattr(dm, "flags", ()))
@@ -409,12 +404,6 @@ def test_r3_n3_round2_r4_loop_agrees_without_the_warning_disjunct():
 # ------------------------------------------------------------------------------------------
 # round-4 defects
 # ------------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="defect R4-D1 (high): exact_peak starts from best = U(0)/V(0) "
-                   "(0 when L has a pole at z = 1 / s = 0) and the x -> inf limit (0 when the "
-                   "boundary polynomial of P drops degree, a pole at z = -1). Float pole hints are "
-                   "skipped for real closed-loop poles (angle 0 or pi). Then lev = best * grow = 0, "
-                   "Pg = -U has no sign variation, and 0 is returned as a 'proven' upper bound "
-                   "(exact.py:1088-1114): Ms = ms_upper = 0.0 with status 'ok'. True Ms = 2/1.8")
 def test_r4_d1_peak_upper_bound_zero_for_real_closed_loop_poles():
     # L = 0.2/(z^2 - 1), ts 0.1: closed loop z^2 - 0.8, poles +-0.894 (stable).
     # S = (z^2 - 1)/(z^2 - 0.8); with u = z^2 on the unit circle |S| = |u - 1|/|u - 0.8| is
@@ -423,12 +412,6 @@ def test_r4_d1_peak_upper_bound_zero_for_real_closed_loop_poles():
     assert m.ms <= 2 / 1.8 <= m.ms_upper
 
 
-@pytest.mark.xfail(strict=True, reason="defect R4-D3 (medium): fixed iteration caps raise instead of "
-                   "flagging: _gm_enclosure stops after 400 bisections and then reads unbound "
-                   "'glo' (UnboundLocalError, exact.py:905-917); _sign_near raises ArithmeticError "
-                   "after 4000 (exact.py:507-514). loop_margins raises on valid loops: 6 modes, "
-                   "damping 2^-40, clustered within 2^-40 (n = 12), and a phase crossing within "
-                   "2^-600 of an imaginary-axis pole")
 @pytest.mark.parametrize("case", ["cluster", "near_axis_pole"])
 def test_r4_d3_iteration_caps_raise_on_valid_loops(case):
     from scipy.linalg import block_diag
@@ -449,12 +432,6 @@ def test_r4_d3_iteration_caps_raise_on_valid_loops(case):
     assert m.method == "exact"
 
 
-@pytest.mark.xfail(strict=True, reason="defect R4-D4 (medium): the directed-rounding helpers convert "
-                   "to float first (exact.py:520-569): sqrt_down/sqrt_up(q) return inf for "
-                   "q > DBL_MAX although sqrt(q) is representable, and f_down returns inf (not "
-                   "DBL_MAX) as a lower bound. A gain crossover above 1.34e154 rad/s or a peak above "
-                   "1.34e154 raises OverflowError (Fraction(inf)) in loop_margins; a peak value of "
-                   "inf would be a false 'proven lower bound'")
 @pytest.mark.parametrize("case", ["crossover_1e155", "peak_1e156", "helpers"])
 def test_r4_d4_overflow_in_directed_rounding(case):
     if case == "helpers":
@@ -470,11 +447,6 @@ def test_r4_d4_overflow_in_directed_rounding(case):
     assert math.isfinite(m.phase_margin_deg) or math.isfinite(m.ms)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R4-D5 (low): the exact transfer function is formed "
-                   "from the *balanced* matrices (frequency.realisation, matrix_balance by powers of "
-                   "two), which is exact only without underflow/overflow. Here B/s underflows to "
-                   "0.0, so the exact path analyses another system: two gain crossovers (PM 180, "
-                   "status 'ok') where the data handed in has none")
 def test_r4_d5_balancing_underflow_changes_the_data():
     from scipy.linalg import block_diag
     main = ct.parallel(ct.ss(2 * s / (s + 1) ** 2),
