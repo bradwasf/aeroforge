@@ -51,10 +51,15 @@ A validity-domain flag of severity warning or error forces `unvalidated`. Result
 `fresh` have no values: stale values are never returned.
 
 Constraint compliance (`check_constraints`) evaluates every constraint expression in SI, with
-these rules:
-- The uncertainty U of the constraint function is propagated by central secants over the inputs' total half-widths.
-- The outcome is `met` if margin − U ≥ 0, `violated` if margin + U < 0, and otherwise `indeterminate`.
+these rules (`aeroforge.service.constraint_math`, `service.evaluate_constraint`):
+- **Range bound.** Each input `x_i ± u_i` (total half-width) spans the interval `[x_i − u_i, x_i + u_i]`. The expression is evaluated with interval arithmetic over that box: Moore, R. E., Kearfott, R. B. & Cloud, M. J., *Introduction to Interval Analysis*, SIAM, 2009 (ch. 2–4; inclusion property, Thm 5.1). The enclosure contains every value the expression takes over the box; it can be wider than the true range (dependency problem: `x*x` over `[−1, 1]` gives `[−1, 1]`), never narrower.
+- **Rounding.** Endpoints are exact rationals (every float is one), so the box, `+ − × ÷` and integer powers are exact. Rounding happens only where needed and always outward (`math.nextafter`): `sqrt` (correctly rounded IEEE result, direction checked exactly), endpoints above 4096 bits, the float endpoints reported, and non-integer powers (platform `pow` widened by 4 ulp, an assumption on the libm documented in the module).
+- **Special cases.** `abs` and even powers over intervals containing 0 are exact (`[0, max(|lo|, |hi|)ⁿ]`). Division by an interval containing 0, `sqrt` of an interval reaching below 0 and non-integer powers of intervals reaching 0 have no finite enclosure: the status is `indeterminate`, never `met`.
+- **Verdict.** `met` if the whole margin enclosure is ≥ 0, `violated` if it is entirely < 0, otherwise `indeterminate`. The reported `uncertainty` is the half-width of the smallest interval centred on the nominal value that contains the enclosure.
+- **Linearised estimate.** The first-order secant sum `Σ|f(x + u_i e_i) − f(x − u_i e_i)|/2` (the method used before the D6 fix) is reported only as `linearised_estimate`, labelled "not a bound", and never decides a verdict. It is 0 for `abs(x)` or `x²` at `x = 0`, which is why it cannot be used as a bound.
 - If any input is unquantified, the result is the nominal comparison with basis `nominal_only`.
+- **Units (D8).** The dimension of every `analysis.output` (from its unit, via the unit registry) is propagated through the expression tree; `+`, `−`, `min`, `max` need equal dimensions, `×`/`÷` combine them, `**` needs a constant dimensionless exponent and integer resulting exponents, `sqrt` even exponents. Bare numbers are SI values. A mismatch, inside the expression or against the bound, gives status `error` with a readable reason.
+- **Limits (D11).** Expressions are limited at validation time to 2000 characters, depth 64 and 400 syntax nodes; `abs`/`sqrt` take one argument, `min`/`max` two to 64. Evaluation also maps `RecursionError`/`TypeError` to status `error`, so no stored model can make compliance fail with HTTP 500.
 
 Requirements aggregate the statuses of their constraints.
 
@@ -112,7 +117,7 @@ The evidence covers:
 - the derived configuration (provenance `analytical`);
 - compliance, with the requirement → constraint → output → value ± U chain;
 - each analysis, with its error bars, validity, solver and seed;
-- **validation evidence**: each solver used, linked to the files in `validation/benchmarks/results` that name it (by sha256), or "no benchmark evidence";
+- **validation evidence**: each solver used, linked (by sha256) to the JSON files in `validation/benchmarks/results` whose structured metadata names exactly that solver id (`solver`, `solver_id`, `adapter` or `adapter_id`, a string or `{id}`), or "no benchmark evidence". File and directory names are never used for attribution (D7);
 - reproducibility: git commit and dirty state, Python, platform, package versions, seeds and rerun commands.
 
 `content_sha256` hashes everything except the `volatile` block (generation time, author and timings). Regenerating a report from the same inputs therefore gives identical content, which is tested.
@@ -120,7 +125,8 @@ The evidence covers:
 ## Paths and safety
 - Project and report ids match `[a-z0-9][a-z0-9_-]{0,63}`.
 - Every resolved path is checked to lie inside `<home>/projects`.
-- Report files are served from an allow-list: `report.html`, `report.md`, `evidence.json` and `plots/<slug>.svg`.
+- Report files are served from an allow-list: `report.html`, `report.md`, `evidence.json` and `plots/<slug>.svg`, with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin` (D10).
+- The HTTP layer (Host and Origin allow-lists, per-start token, JSON-only bodies, body-size limit) is described in [docs/api.md](../api.md#authentication).
 
 ## Limits
 - Estimates are advisory. No OS-level memory or CPU limit is applied to in-process nodes, and ARCHITECTURE §8 psutil/Job Objects enforcement is not implemented here.

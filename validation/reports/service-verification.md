@@ -9,6 +9,9 @@
   Result: **165 passed, 20 xfailed (strict)**. Each xfail is a confirmed defect, and I re-ran each
   one with `--runxfail` to check that it fails for the stated reason.
 - **I made no changes to the implementation.**
+- **Fix status (added by the implementer after verification, 2026-12-10):** every defect
+  D1–D11 and D13 is fixed on `feat/service`; see §8. All 20 strict xfails were removed and pass.
+  Test adaptations required by the fixes are listed in §8.2; none weakens an assertion.
 - Threat model: the one in the verification brief. D-019 is cited for it, but I could not find
   D-019 in `DECISIONS.md` on any branch: `git log --all -S"D-019"` returns nothing.
 
@@ -199,3 +202,61 @@ Housekeeping:
 - **Server I started:** `aeroforge-server --port 47640` (PID 9656, under `uv run` PID 9647) with a scratch home. I stopped it with `kill 9656`; afterwards 47640 was free and both PIDs were gone.
 - **Ports I did not touch:** 47610 and 47611 were held by processes I did not start (PIDs 8555 and 8781). I did not touch them.
 - **Probe environment:** the FastAPI 0.115.x probe ran in a throwaway `uv run --isolated` environment.
+
+## 8. Fix status (implementer, after verification)
+Added by the implementing agent on `feat/service`. The verifier's text above is unchanged. The
+fixes were checked by the verifier's own tests (xfail markers removed) plus new regression
+tests (`tests/test_server_security.py`, `tests/test_constraint_math.py`).
+
+### 8.1 Defects
+| ID | Status | Fix | Evidence |
+|---|---|---|---|
+| D2 | **fixed** | `aeroforge.server.security.LocalApiGuard`: exact `Host` allow-list (`127.0.0.1`, `localhost`, `[::1]` on the configured port, plus the UI origin hosts that the vite proxy forwards), HTTP and WebSocket, 421 (400 if missing/repeated) | `test_foreign_host_header_is_rejected`, `test_dns_rebinding_cannot_read_and_approve`, `test_foreign_hosts_get_421_even_with_the_token`, `test_lookalike_host_values_get_421`, `test_ws_rebinding_host_is_denied_421`; live: rebinding GET and approve → 421 |
+| D1 | **fixed** | `Origin` allow-list on every non-public request and the WebSocket (403; `null` refused; missing `Origin` only with the token); non-empty bodies must be `application/json` (415); FastAPI floor raised to the tested `>=0.166` | `test_foreign_origin_state_change_is_refused_server_side`, `test_bodies_must_be_json`, `test_csrf_untyped_body_*`; live: untyped and `text/plain` cross-site approve → 403 |
+| D3 | **fixed** | per-start `secrets.token_urlsafe(32)` token, `Authorization: Bearer` (WebSocket: subprotocol `aeroforge.token.<t>` or the header), `hmac.compare_digest`; token file `<state dir>/server/api-token-<port>` created 0600 with `O_CREAT\|O_EXCL\|O_NOFOLLOW`, removed at shutdown; one-time launch URL with the token in the fragment; `aeroforge ui`; never reachable by agent tools | `test_approval_needs_a_credential_not_just_loopback_access`, `test_every_non_public_endpoint_needs_the_token`, `test_token_file_*`, `test_agent_tools_never_return_the_token_or_its_path`; live: no-token approve → 401, file mode 0600 |
+| D4 | **fixed** | body limit in the guard (`Content-Length` and streamed bodies), default 10 MiB, `--max-body-bytes`, 413 | `test_oversized_body_is_refused_with_413`, `test_declared_oversized_body_is_413_before_reading`, `test_streamed_oversized_body_is_413`; live: 64 MiB declared → 413 |
+| D5 | **fixed** | `get_run` checks the job's project against `projects`; a foreign run is `not_found`, identical to a missing one. Audit: all other project-scoped tools take `project` and are checked centrally; `list_projects` filters; `list_solvers`/`list_node_types` hold no project data | `test_get_run_respects_project_allowlist`, `test_get_run_allowlist_and_no_disclosure` |
+| D6 | **fixed** | verdicts from interval arithmetic with exact rational endpoints and outward rounding (`aeroforge.service.constraint_math`; Moore, Kearfott & Cloud 2009); `abs`, even powers, division by intervals containing 0 (→ `indeterminate`) handled; the secant sum is kept only as the labelled `linearised_estimate` | `test_nonlinear_constraints_are_not_reported_met_when_range_crosses_bound` (5 cases), `test_linear_constraints_match_exact_interval` (8), `test_interval_verdicts` (15), property test `test_enclosure_contains_every_exact_value` (exact rational oracle) |
+| D8 | **fixed** | dimensional analysis through the whole expression tree with the unit registry; mismatches (inside the expression or against the bound) → `error` with a clear reason | `test_compound_expression_with_inconsistent_units_is_an_error`, `test_inconsistent_expressions_are_rejected_with_a_clear_message`, `test_compound_unit_check_in_compliance` |
+| D7 | **fixed** | evidence attributed only by an exact solver id in JSON metadata (`solver`, `solver_id`, `adapter`, `adapter_id`; string or `{id}`); paths never used | `test_validation_evidence_does_not_attribute_other_solvers_results`, `test_benchmark_attribution_uses_exact_ids_only` |
+| D9 | **fixed** | `--memory-budget` parse errors (also `inf`, `nan`, negative) → message on stderr, exit 2 | `test_cli_malformed_memory_budget_is_a_clean_error`, `test_cli_memory_budget_errors_exit_2` |
+| D10 | **fixed** | report files served with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin` | `test_report_responses_are_sandboxed`, `test_report_files_are_sandboxed_and_nosniff` |
+| D11 | **fixed** | limits at validation time (2000 chars, depth 64, 400 nodes; function arity); evaluation also maps `RecursionError`/`TypeError` to `error` | `test_deeply_nested_constraint_from_agent_draft_is_contained` (adapted, §8.2), `test_expression_limits` |
+| D13 | **fixed** | `aeroforge-server` binds the socket itself (POSIX `SO_REUSEADDR`, Windows `SO_EXCLUSIVEADDRUSE`, never `SO_REUSEPORT`) and hands it to uvicorn; clean error only if a listener really holds the port | `test_bind_listener_survives_time_wait_and_refuses_a_real_listener` (control shows the old bind fails in TIME_WAIT), live immediate restart on the same port, `test_live_server_refuses_a_port_with_a_real_listener` |
+
+Licence housekeeping (§5): `licenses/policy.toml` now accepts matplotlib 3.11.2 for the `report`
+extra (`status = "resolved"`, `accepted = true`), citing §5 as evidence; the custom licence ids
+found only in the matplotlib wheel are on the review list so they stay blocked for any other
+package. `scripts/license_audit.py` reports matplotlib `accepted`; `THIRD_PARTY_NOTICES.md` was
+regenerated (status column). D-019 now exists on `feat/model-graph`; the residual risk in §3
+("an agent with a shell under the user's account") is stated in `docs/mcp.md` against it.
+
+### 8.2 Test adaptations (verifier tests)
+Needed because the fixes add layers in front of the behaviour the tests probed. No assertion was
+loosened; every security assertion about state (head unchanged, nothing created) is kept.
+- All HTTP tests use `tests/api_client.py`: loopback `Host` (`127.0.0.1:47610`) and the app's
+  token. Starlette's `websocket_connect` hard-codes `ws://testserver`, so the helper joins WS
+  URLs with `base_url`. `raw_get` and the runtime script send the token header.
+- `test_csrf_untyped_body_cannot_chat_with_assistant`, `test_text_plain_body_is_not_parsed_as_json`,
+  `test_form_urlencoded_body_is_not_parsed`: expected status 422 → **403**, because the Origin
+  check now refuses these cross-site requests before any parsing (and independent of FastAPI).
+  `test_bodies_must_be_json` covers the content-type rule itself (415).
+- `test_approval_needs_a_credential_not_just_loopback_access`: sends from a client without the
+  token (the shared fixture now carries one).
+- `test_dns_rebinding_cannot_read_and_approve`, `test_foreign_host_header_is_rejected`: the
+  attacker client carries the valid token too, which makes them stricter (the Host check alone
+  must stop them); token-less variants are in the new tests and the live test.
+- `test_deeply_nested_constraint_from_agent_draft_is_contained`: the verifier's version stored the
+  5000-level draft and expected compliance `error`. The required fix rejects it at validation, so
+  the test now asserts `invalid_request`, no new revision, compliance 200, and `error` for the same
+  expression evaluated without validation (`model_construct`).
+
+### 8.3 Still open / not verified
+- Real browsers were not driven (Chrome Private Network Access, Firefox, Safari). The web UI
+  bootstrap (`docs/api.md`, "Web UI token bootstrap") is not implemented yet; it belongs to
+  `feat/web`. Until then the web IDE gets 401 from this branch.
+- Windows: token-file ACL reliance and `SO_EXCLUSIVEADDRUSE` restart behaviour are documented but
+  untested.
+- FastAPI versions other than 0.166.0 were not tested; the floor is that version. The guard's
+  content-type rule does not depend on FastAPI.
+

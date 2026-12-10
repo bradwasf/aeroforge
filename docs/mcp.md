@@ -5,6 +5,8 @@ MCP server (`aeroforge-mcp`) and the built-in assistant (`/api/assistant/chat`) 
 - The agent acts as an `ai_agent` principal, so every revision it creates is a **draft**.
 - **There is no approval tool.** The agent cannot approve revisions, move the head, change the analysis graph, change execution settings, or override the memory budget.
 - Every tool call runs inside `agent_scope()`. The `aeroforge-mcp` process calls `aeroforge.project.enter_agent_context()` at start-up, so no human session or `HumanApprovalCapability` can be minted in it or in its child processes. Both guards are tested, including against a tool that tries to mint a session itself.
+- **Agents never get the HTTP API token** ([api.md](api.md#authentication)). No tool returns the token or the path of its file: the file lives in the per-user state directory, outside the project home that tools read, and no tool reads arbitrary files. `aeroforge.server.security.read_token()` refuses to run in an agent-context process, and `aeroforge-server` refuses to start in one. A test runs every tool at the `execute` tier with a token file present and checks that neither the token nor its path appears in any output.
+- Residual risk (D-019 threat model): an agent that also has a shell under the user's own OS account can read the token file, like any other file of that user. Run agents under a separate OS user for real separation (D-019, "Deployment").
 
 ## Running the MCP server
 The MCP server uses the official `mcp` SDK (MIT) and runs over stdio. Install it with `uv sync --extra mcp`, then:
@@ -44,7 +46,7 @@ Policy is set in `<home>/config.json`; the command-line flags override it:
                 "permissions": {"tier": "propose"}}
 }
 ```
-`projects` restricts which projects the agent can see; `null` means all.
+`projects` restricts which projects the agent can see; `null` means all. It applies to every tool: tools taking a `project` are checked before they run, `list_projects` is filtered, and `get_run` reports a run of a disallowed project as `not_found` (exactly like a missing run, so its existence is not disclosed). `list_solvers` and `list_node_types` hold no project data.
 
 Every tool has a typed JSON input schema (pydantic, extra keys rejected). Results are returned both
 as JSON text and as `structured_content`. Errors come back as `is_error` results carrying `{"error": {code, message, details}}`.
