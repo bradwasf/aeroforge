@@ -564,8 +564,9 @@ impl Dopri5 {
                 });
             }
             let h_min = self.opts.h_min.max(10.0 * f64::EPSILON * t.abs());
-            // Hit t_end exactly; avoid leaving a sliver shorter than 1 % of a step.
-            let last = t + 1.01 * h >= t_end;
+            // Hit t_end exactly; avoid leaving a sliver shorter than 1 % of a step (never
+            // exceeding h_max).
+            let last = t + 1.01 * h >= t_end && t_end - t <= self.opts.h_max;
             if last {
                 h = t_end - t;
             } else if h < h_min {
