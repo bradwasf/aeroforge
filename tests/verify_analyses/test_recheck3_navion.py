@@ -55,12 +55,15 @@ def test_section_8_states_the_terms_and_sources_the_power_state() -> None:
 
 
 def test_report_bound_reproduces_from_its_stated_terms() -> None:
-    """3.5 % / 6.4 % of C_Lα and 0.5 / 0.9 %MAC, from the three terms the report lists."""
-    pct = {c: 100 * _report_three_terms(c) / SUIT[c]["cla"] for c in ("I", "II")}
-    assert round(pct["I"], 1) == 3.5 and round(pct["II"], 1) == 6.4
-    mac = {c: _shift_mac(c, _report_three_terms(c)) for c in ("I", "II")}
-    assert round(mac["I"], 1) == 0.5 and round(mac["II"], 1) == 0.9
-    assert "at most 3.5 % / 6.4 %" in _section() and "0.5 / 0.9 %MAC" in _section()
+    """The §8 bound reproduces from the four terms the report now lists (T1 fix): the printed
+    values are the exact bound rounded UP to the printed digit (4.1 % / 7.0 % of C_Lα,
+    0.6 / 1.0 %MAC). Before T1 this pinned the three-term 3.5 % / 6.4 % and 0.5 / 0.9."""
+    up = lambda x: math.ceil(10 * x - 1e-9) / 10  # noqa: E731
+    pct = {c: up(100 * _full_bound(c) / SUIT[c]["cla"]) for c in ("I", "II")}
+    assert (pct["I"], pct["II"]) == (4.1, 7.0)
+    mac = {c: up(_shift_mac(c, _full_bound(c))) for c in ("I", "II")}
+    assert (mac["I"], mac["II"]) == (0.6, 1.0)
+    assert "at most 4.1 % / 7.0 %" in _section() and "0.6 / 1.0 %MAC" in _section()
 
 
 def _full_bound(c: str, alpha: float = ALPHA) -> float:
@@ -84,13 +87,8 @@ def test_conclusion_holds_with_every_neglected_term_and_a_larger_alpha() -> None
         assert _shift_mac(c, _full_bound(c, max(a, ALPHA))) < gap[c]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect T1 (nit, report wording): §8 says C_Lα ≈ −C_Zα neglects 'the last three "
-    "terms', but it also replaces cos α by 1 in −C_Zα cos α. That fourth term, |C_Zα|(1 − cos α) "
-    "≈ 0.5 % of C_Lα at α = 0.1, is omitted from the bound: with it the bound is 4.0 % / 6.9 % "
-    "of C_Lα and 0.6 / 1.0 %MAC, not 3.5 % / 6.4 % and 0.5 / 0.9 (conclusion unchanged)",
-)
+# T1 fixed by the orchestrator (report §8 now includes the −C_Zα(cos α − 1) term); strict
+# xfail removed because the test passes unchanged.
 def test_report_bound_covers_every_neglected_term() -> None:
     sec = _section()
     m = re.search(

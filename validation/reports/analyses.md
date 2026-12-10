@@ -211,17 +211,19 @@ neutral point lies 2.1 to 2.6 %MAC forward of Teper's estimate.
   (1σ), so the difference is about 15σ / 7σ (14.9σ / 7.4σ). Matching Teper would need Suit's
   C_mα to be −0.86 / −0.97 instead of −0.77 / −0.84 (≈ 15σ / 11σ), or C_Lα to be 11 % / 13 %
   lower.
-- **Not the C_Lα ≈ −C_Zα approximation.** The neglected terms are `C_Z sin α`,
-  `C_Xα sin α` and the first-order `C_X cos α`. A change δC_Lα moves x_np by
+- **Not the C_Lα ≈ −C_Zα approximation.** The neglected terms are `−C_Zα (cos α − 1)` (the
+  approximation also sets cos α = 1), `C_Z sin α`, `C_Xα sin α` and the first-order `C_X cos α`. A change δC_Lα moves x_np by
   `C_mα,test δC_Lα / C_Lα²`. The trim α and C_X are not transcribed, so the terms are bounded,
   not computed. Assumptions: trim α ≤ 0.1 rad, and |C_X| ≤ 0.1, the order of a light
   aircraft's drag coefficient (an assumed bound, not a Suit value). Then:
-  - |C_Z sin α| ≤ 0.027 / 0.075, using C_Z ≈ −C_L and Suit's trim C_L of 0.271 / 0.753;
+  - |C_Zα (cos α − 1)| ≤ 0.022 / 0.024 (C_Zα ≈ −C_Lα);
+  - |C_Z sin α| ≤ 0.028 / 0.076, using |C_Z| ≤ C_L + |C_X| sin α and Suit's trim C_L of
+    0.271 / 0.753;
   - |C_Xα sin α| ≤ 0.026 / 0.137 (Suit's C_Xα 0.262 / 1.37);
   - |C_X cos α| ≤ 0.10.
 
-  Even with all three adding, C_Lα changes by at most 3.5 % / 6.4 %, which moves x_np by at
-  most 0.5 / 0.9 %MAC. That is less than the 2.1 / 2.6 %MAC gap, so the approximation cannot
+  Even with all four adding, C_Lα changes by at most 4.1 % / 7.0 %, which moves x_np by at
+  most 0.6 / 1.0 %MAC (round-3 re-check T1 added the cos α term). That is less than the 2.1 / 2.6 %MAC gap, so the approximation cannot
   explain it.
 
 Plausible causes. None can be tested with the public data, because Teper states no method and
