@@ -626,3 +626,130 @@ were wrong and were corrected; none is an accuracy tolerance:
   test).
 - **Not addressed:** the minor Windows notes in §9 (tasklist RSS parsing, extensionless
   `avl` lookup, plotlib config on MinGW).
+
+## 14. Round-2 re-check (independent verifier, fix round `1b77c63`)
+
+- Verifier: an independent review agent, neither the implementer nor the round-1 verifier's
+  session. Branch `verify/avl-xfoil-r2`, created from `origin/feat/avl-xfoil` at `1b77c63`.
+  **No implementation code was changed.**
+- Environment: a fresh worktree; `uv sync --all-extras --all-groups`; AVL and XFOIL built with
+  this branch's `scripts/build_{avl,xfoil}.sh` into this worktree's `.tools/`. Nothing was
+  copied from other worktrees.
+- Tests: `tests/verify_avl_xfoil_r2_*.py`.
+
+### 14.1 Expectations and tolerances (written 2026-12-10T19:13Z, before any measurement)
+Nothing below had been run when this section was written. Where an expectation turns out
+to be wrong, §14.3 says so; the tolerance is not changed.
+
+**R2-1 — D1 control parity (in AVL, D-020, Stevens & Lewis signs).**
+- Fixture: wing + mirrored horizontal tail + twin fins (mirrored; vertical and canted 20°),
+  plus a flying wing with elevons and a 35° V-tail with ruddervators. AVL derivatives from
+  `ST` (analytic, 16 digits).
+- Signs: +δe → Cm_δe < 0 and CL_δe > 0; +δf → CL_δf > 0; +δa → Cl_δa < 0; +δr → Cn_δr < 0
+  and CY_δr > 0. Each per channel, including elevon and ruddervator channels.
+- Parity: a symmetric channel leaves CY, Cl, Cn derivatives zero; an antisymmetric channel
+  leaves CL, Cm derivatives zero. Tolerance 1e-8 absolute (mirror-exact lattice; AVL prints
+  16 digits).
+- A rudder with the schema default `mirror="symmetric"`: one warning naming D-020, SgnDup −1,
+  and every output equal to the explicit `"antisymmetric"` run to 1e-12.
+- Twin fins: Cn_δr(twin) / Cn_δr(one fin of the pair alone) in [1.7, 2.3] (2 ± 15 %, as in
+  round 1). The implementer's 1.95 is reproduced within ±0.02 on their fixture.
+- σ = −1 surfaces: the same signs hold for a mirrored wing entered toward −y, for mirrored
+  ventral twin fins, and for single −y surfaces (aileron on a left half-wing gives
+  Cl_δa < 0; elevator on a left half-tail gives Cm_δe < 0). Finite ±5° deflections agree in
+  sign with the derivatives.
+
+**R2-2 — RC1 section order.**
+- Source: confirm by reading `src/amake.f` that the strip normal is x̂ × ŝ with ŝ from the
+  section written first to the next (the bound-leg direction RV2 − RV1).
+- Mirror equality (tolerance 1e-9 absolute on coefficients and on control derivatives):
+  - a mirrored aircraft entered toward −y equals the one entered toward +y;
+  - a +y surface entered tip → root equals the one entered root → tip;
+  - a single −y half-wing (cambered, twisted, aileron) gives CL, CD, Cm equal and CY, Cl, Cn
+    opposite to the +y one; Cl_δa equal and CL_δa opposite;
+  - dorsal vs ventral cambered fin over a z-symmetric flat wing at α = 0: CY and Cn equal,
+    Cl opposite.
+- Hinge after reversal: AVL's default hinge vector runs from the written section i to i+1
+  (`amake.f`). The adapter must compute its gain from the written order. Check: a
+  finite-deflection sign check on each σ = −1 control, and hinge moments restoring
+  (Ch(+5°) − Ch(0) < 0).
+- AeroSandbox comparison (feat/adapters-aero `ee98a56`, which flips σ = −1 sections about the
+  chord line), on a trial merge in a scratch worktree:
+  - both codes satisfy the mirror identities above, to 1e-6 relative for AeroSandbox;
+  - on the same σ = −1 geometry, the AVL/ASB ratio of CL (wing) or CY (fin) equals the
+    ratio on the σ = +1 mirror to 1e-6;
+  - signs agree.
+
+**R2-3 — D2 coordinate normalisation.**
+- Source: `NORM` and `LEFIND` in `src/xgeom.f`, read before writing the checks.
+- Oracle: XFOIL itself, with its `NORM` toggle on, loading the raw (un-normalised)
+  coordinates. Cases: NACA 2412 ordinates ×2; shifted (+0.3, −0.1); both; reversed; rotated
+  3° about the LE.
+- Adapter vs oracle: cl and cm within 2e-4, cd within 2e-5 (two counts of the polar-file
+  resolution).
+- XFOIL's own normalised ordinates (saved after `NORM`) vs `normalise_coordinates`: within
+  2e-5 chord (LEFIND's convergence tolerance DSEPS = 1e-5 of arc length ≈ 2e-5 chord).
+- Pass-through: an input offset by 0.9e-5 chord, or scaled by 1 + 0.9e-5, is passed
+  unchanged. Its polar differs from the normalised one by at most one count (cl, cm 1e-4;
+  cd 1e-5).
+
+**R2-4 — D3 lattice study.**
+- Single wings (rectangular, tapered): reference = 24 × 96 per half.
+  - Every quantity flagged converged must have a true error (|f_default − f_ref|) within its
+    tolerance. A false "converged" is a defect.
+  - Where the true error exceeds 1e-4·|f|, estimate/true lies in [0.5, 5] for at least 80 %
+    of the quantities. The ratio is reported for all of them.
+- wing + tail, default core:
+  - The study must flag x_np, CL_α and Cm_q unconverged (true behaviour p ≈ 0.14).
+  - x_np refinement over wing strips (per half) 24, 48, 96, 192; tail and fin 24; nchord 8.
+    The gap to 0.8499 m must shrink monotonically.
+  - The 3-point Richardson limit of the three finest must lie within 0.003 m (0.23 % c̄) of
+    the core-free value 0.8499 m. Otherwise the "discretisation effect, converges to the
+    core-free limit" explanation is not shown.
+- Core-free (`vortex_core = (0, 1e-4)`) wing + tail:
+  - x_np levels 1/2/4 as claimed (0.8496/0.8499/0.8499 m, ±1e-4);
+  - the study flags x_np, CL_α, Cm_q converged.
+
+**R2-5 — D4 Ladson.**
+- PDF from NTRS into a fresh empty temp directory. SHA-256 compared with the benchmark
+  record.
+- Table I (M 0.15, free transition) read by me from the rendered pages: every row used by the
+  three metrics. Rows must equal the benchmark JSON. Any difference is reported and my reading
+  is used.
+- My own XFOIL runs (keystroke scripts written here, not the adapter): NACA 0012 from the
+  generator, 160 nodes, Ncrit 9, M 0.15, ITER 100, sweeps outward from 0° in a fresh process.
+  - The 17 errors must equal the values in `xfoil.MODEL_FORM`'s docstring within
+    0.15 percentage points.
+  - All 28 band checks (each block in its envelope and its sub-band) must hold with my numbers.
+- Regime: M = 0 flagged unvalidated. I quantify XFOIL's own cl_α, cd_min and cl_max change
+  from M 0.15 to M 0 at Re 6e6 and judge against the band widths. Whether TM-4074 contains
+  other Mach numbers is read from the report.
+
+**R2-6 — D5 wing + tail CL_α (2.2 % unexplained).**
+- Decomposition, all at the finest lattice of the cross-validation (AVL core-free and
+  default; AeroSandbox VLM via this branch's adapter):
+  - wing alone;
+  - tail alone;
+  - wing + tail;
+  - wing + tail with NACA 0012 wing;
+  - wing + tail with the fin removed;
+  - wing + tail with the tail raised by +1 m and +3 m (out of the wake);
+  - AeroSandbox with `align_trailing_vortices_with_wind` True and False.
+- A factor is "attributed" when changing it alone changes the AVL–ASB gap by ≥ 50 % of the
+  2.2 % gap, reproduced in both directions where possible. Otherwise it stays unexplained.
+
+**R2-7 — D6, D7, D8.**
+- D6: my own scan of the AVL and XFOIL tarballs for compiled files without a GPL/LGPL header
+  must equal the policy record's list exactly. `matrix-lapacksubs.f` must identify itself as
+  LAPACK 3.10, and the BSD-3-Clause text must be cited.
+- D7: `git check-attr` gives `eol=lf` on the build scripts and `-text` on patches. A clone
+  with `core.autocrlf=true` yields no CR in `scripts/build_*.sh` and a byte-identical patch.
+- D8: AVL and XFOIL runs with a tiny `max_rss_bytes` raise `SolverError` naming
+  `RunLimits.max_rss_bytes`.
+
+**R2-8 — Windows notes (inspection plus unit tests of the pure functions).**
+- `_rss_bytes` with "12,345 K", "12.345 K", "12 345 K" and "12 345 K" (no-break space).
+- `find_executable` lookup order with an extensionless `avl` and `avl.exe` both present.
+- Plotlib config on MinGW.
+- Must-fix-before-merge if a defect silently disables a safety limit or runs the wrong binary
+  on a default install. Otherwise follow-up.
