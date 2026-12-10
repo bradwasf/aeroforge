@@ -360,3 +360,230 @@ Open MPI and Construct2D builds. Answers for packaging those binaries as compone
 | D7: glibc 2.38 and GLIBCXX_3.4.32 floors | **glibc: made honest. GLIBCXX: only indirectly** | The highest `GLIBC_x.y` across all ELF files is measured, and the declared `libc_min` must be ≥ it (a lower one is refused); the floor itself is not refused, so it just ships as 2.38 (bookworm 2.36 hosts get exit 3, as measured in the Linux run). `GLIBCXX_*` versions are **not measured** (only `GLIBC_`, `binscan.py:178`). An unbundled `libstdc++.so.6` is reported (it is not in `GLIBC_SONAMES`), so the build must bundle it via `$ORIGIN`; the bundled copy then satisfies GLIBCXX_3.4.32 and is itself scanned for its glibc floor. Undetected if section headers are stripped (VC-06). |
 | D8: libquadmath statically linked into Construct2D, no LGPL text | **No (binscan); partly (catalogue)** | Static linking leaves no load command, so binscan cannot see it. The manifest parser and the licence gate trust the declared licence expression and do not inspect payload notices. Static-runtime detection (`nm` for quadmath) and the NOTICE text exist only in `build_solver.py`, which accepts `--solver xfoil|avl` only. What *would* fire: `test_components_build.py::test_catalogue_manifest_is_valid` requires every copyleft `solver-binary` platform to carry a `toolchain: true` source artifact (GCC source, which contains libquadmath's source) plus a platform-independent source artifact. But it checks presence of source, not the LGPL text or notice, and `test_every_definition_has_measured_fragments` would first need the new definitions added. So a Construct2D component missing the LGPL text would pass every gate. |
 | D9: Windows / MS-MPI untested | **No** | binscan does not parse PE. A Windows payload of PE files yields **no binaries and no problems** (measured: `MZ` stub → `problems == []`); the "native files in a windows payload are not checked" message fires only for Mach-O/ELF files in such a payload. So a Windows artifact would pass the scan silently. Today no Windows artifacts are built (guided install), so this matters only once a release build produces them. |
+
+---
+
+# Round 2: re-verification of the fix round (`ec0a095`)
+
+Verifier: independent review agent, branch `verify/components-r2` from `feat/component-manager`
+at `ec0a095`. Own `.venv` built in this worktree with `uv sync --all-extras --all-groups`; no
+`.venv` or `target/` was copied. As in round 1, **Part A2** was written and committed *before any
+test, build or experiment*, after reading only the code, the PR description, the reports, the
+design and D-036..D-040 / D-042 (+ amendment). **Part B2** records the measurements; Part A2 is
+not edited afterwards.
+
+## Part A2 — expectations and pass/fail criteria (written before running anything)
+
+### Criteria
+- A round-1 finding is **fixed** only if (a) a test I write independently passes, and (b) reverting
+  the fix locally makes the implementer's/round-1 guard test fail (mutation check). A guard that
+  still passes with the fix reverted is a **weak guard**.
+- Every new defect gets a strict `xfail` test with a minimal reproducer in
+  `tests/verify_components_r2_*.py`, checked with `--runxfail` to fail for the stated reason.
+- Severity: **Medium** = a trust, licence or portability claim is defeated by a realistic input or
+  build; **Low** = needs a crafted/adversarial input, or robustness / documentation accuracy.
+- Only `ValueError` may escape `binscan.read_binary`; a fuzz case is a **hang** if it takes
+  longer than 5 s (per-case timeout in a child process).
+
+### A2.1 Round-1 findings
+- VC-01, VC-03..VC-07, VC-09, VC-10, VC-12, VC-13, VC-16: expect fixed; each guard fails when the
+  fix is reverted.
+- VC-02: expect fixed (stale source reported and skipped); the rule "older-keyset index usable if
+  it meets the *current* threshold" is sound because retired keys no longer count.
+- VC-08: expect no crash/hang in ordinary mutation fuzzing. **Expected gap**: the verneed walk is
+  bounded per loop (4 096 × 4 096) but not in product; a crafted 128 KiB ELF can make
+  `_verneed` produce ~16.7 M entries (memory in GB, tens of seconds) — a hang under the
+  5 s criterion.
+- VC-11: expect per-component recording and display. **Expected weakness**: with the CLI the
+  decision (`--accept-licence`) precedes the display; the terms are printed and recorded in the
+  same step without a chance to decline. Classified as an observation unless a claim says
+  otherwise.
+- The rewritten test `test_dependency_terms_are_accepted_by_the_dependants_flag`: expect the
+  rewrite to be **legitimate in substance** (the original asserted the defect without an xfail,
+  so it had to change) but its **name now contradicts its body**.
+- **Expected weak guard**: `test_bundle_import_skips_dependant_of_blocked_dependency` claims
+  in a comment that the dependant is not installed but asserts only on `openmpi`.
+- VC-15: expect fixed (pax/long-name > 1 MiB refused before allocation), but no pytest guard
+  exists (script only).
+- VC-14: expect CL 0.7146 to be the converged value by my own check (last iteration rms < 1e-4,
+  CL change between the last two iterations < 1e-4, same value with a higher `ITER` limit).
+
+### A2.2 Trust
+- Distinct-key thresholds, rotation across sources, rollback, equivocation, expired index for
+  install, mixed old/new-keyset signatures not combining: expect **pass**.
+- **Expected new defect (Low)**: `refresh()` reads `keyset_version` from the *unverified* index and
+  fetches every transition record from the trusted version up to it *before* verifying anything;
+  a hostile mirror can name keyset version 10⁹ and keep the client fetching (unbounded requests).
+
+### A2.3 binscan (expected false negatives beyond round 1)
+- H-B1: Mach-O `LC_LOAD_DYLINKER` (non-system `dyld` path) is not read: a non-system loader passes.
+- H-B2: `LC_DYLD_ENVIRONMENT` is a load command (statically visible), yet the module and the
+  design call it "not detectable statically"; a `DYLD_LIBRARY_PATH=/abs` entry makes dyld load a
+  library from an absolute directory while the scan is clean.
+- H-B3: a universal header with 20..204 slices (or 0) is treated as "not native" (`0 < n < 20`),
+  so the file is not scanned at all.
+- H-B4: in a payload without executables, `@executable_path` is resolved against the payload root
+  although at run time it is the host process's directory.
+- H-E1: ELF `DT_AUXILIARY` / `DT_FILTER` strings (absolute paths) are not read; also called
+  "not detectable statically", which is inaccurate.
+- H-P1: PE import names are not normalised: `c:\windows\system32\..\..\x\evil.dll` passes as a
+  System32 import.
+- Cross-checks: expect full agreement with `otool -l`/`-L` (macOS) and `readelf -d -l -V`
+  (gcc:14, offline). Fuzzing: expect no exception other than `ValueError`.
+- GLIBCXX/CXXABI: expect a need not defined by the bundled `libstdc++` to be reported.
+
+### A2.4 Dependency closure, licences, build
+- Nothing downloaded before the closure is checked; acceptance per component; a mapping that
+  covers only the dependant is refused: expect **pass**.
+- **Expected new defect (Medium)**: `check_static_links` recognises static linking only by
+  `-static*`/`-Bstatic` flags and `*.a` arguments. A `-lfoo` that resolves to `libfoo.a` (no
+  shared library in the search path; ld64 and GNU ld both fall back silently) and GNU
+  `-l:libfoo.a` are not recognised, so an undeclared static library passes the D8 check.
+- `NOTICES.json` of rebuilt XFOIL/AVL payloads: expect complete (Xplot11, EISPACK for AVL,
+  libgfortran, libgcc, libquadmath when linked) with every licence file present.
+- EISPACK: expect `NOASSERTION` wording, no licence claimed, item left for the owner.
+- Observation expected: `check_release` scans only `tar.xz` payloads with binscan; wheel sets
+  are not scanned.
+
+### A2.5 Store
+- Crash injection at every filesystem step of install/remove/scratch: expect pass.
+- Concurrent processes: expect consistent store and no raw `OSError` escaping.
+- NFC/NFD and case collisions: expect `UnsafeArchiveError` on APFS (and in a Linux container).
+- Oversized pax/GNU long-name headers: expect refusal with small peak RSS.
+- TOCTOU: `remove` now reads records under the lock (pass). **Expected new defect (Low)**:
+  `lock_component` reads the install records *before* taking the store lock and does not
+  re-check, so a concurrent remove leaves a project lock pinning a version that is gone.
+
+### A2.6 F-1 confirmation
+- Token one-time, bound to the exact request digest, expiring after 300 s; replay and reuse for
+  another request fail: expect **pass**.
+- **Expected gap (Low)**: the plan shown at confirmation is resolved from the index at that time;
+  for an `install` without a version, a newer index accepted between confirmation and the action
+  installs a version the human was not shown (licence terms stay bound by SHA-256).
+- Threat-model wording: expect honest ("not a boundary against same-user code").
+
+### A2.7 Open MPI
+- Expect labelled design-only everywhere. **Expected design gap**: §11.1 says `su2-mpi` finds
+  `libmpi` "through its own run path pointing into the `openmpi` object"; binscan refuses any run
+  path that leaves the payload, so that mechanism cannot pass the enforced scan (the design must
+  bundle `libmpi`, or define a sanctioned cross-component reference).
+
+## Part B2 — results (measured after Part A2 was committed in `c76abd4`)
+
+Host: macOS 27.2 arm64; Linux checks offline in the existing `gcc:14` image (`--network none`).
+Tests: `tests/verify_components_r2_{trust,licence,store,binscan,service}.py`. Scripts and raw
+results: `validation/scripts/verify_components_r2_*.{py,sh}`,
+`validation/reports/components-verification-r2-*.json`. Throwaway minisign keys were made with
+`rsign generate -E` inside pytest temp directories and deleted in `finally` blocks; no real key
+was used.
+
+### B2.1 Pass/fail by area
+
+| Area (brief item) | Result | Evidence |
+|---|---|---|
+| 1. Round-1 fixes VC-01..VC-13, VC-15, VC-16 | **PASS** (all fixed) | independent r2 tests pass; mutation check (revert fix → guard fails) in `components-verification-r2-mutations.json`: 19 real guards |
+| 1. Round-1 guard quality | **3 weak guards** | VC-08a (round-1 hang test still passes with two of the three loop guards reverted: the `nxt == 0` break saves it; reverting all three fails it), VC-10 `test_bundle_import_skips_dependant_of_blocked_dependency` (asserts only on `openmpi`; the implementer's `test_components_closure.py` and my r2 test do cover it), VC-13 round-1 test (passes on APFS through the generic `O_EXCL` "collides" path; my r2 test is a real guard) |
+| 1. Rewritten `test_dependency_terms_are_accepted_by_the_dependants_flag` | **Legitimate**, name misleading | The original asserted the defect without an xfail, so it had to change; the body now pins per-component acceptance (mutation VC-11b: real guard). The name still says the opposite of what it checks: rename it |
+| 1. VC-14 XFOIL CL | **PASS** | e2e re-run over HTTPS from a test release of my rebuilt (bit-identical) payloads: `CL = 0.7146`, 6 iterations, final rms 1.564e-6. My check: CL unchanged between the last two iterations (ΔCL = 0), same 6 iterations and CL with `ITER 100` and `ITER 200`; iteration 1 is 0.7606 (`components-verification-r2-e2e.json`) |
+| 2. Distinct-key thresholds (VC-01) | **PASS** | same key under two ids or comments refused; relabelled key id in a signature does not count |
+| 2. Rotation across sources (VC-02) | **PASS** | old-only source reported stale, others usable; a stored old-keyset index counts only keys still trusted; going back to keyset v1 refused |
+| 2. Rollback / freeze / mixed keysets | **PASS** | older index replayed online, after remove/add of the source, and from a bundle: refused; equivocation refused; expired index refused for refresh and install, listing still works; old+new signatures do not combine; a transition signed by only one side refused; artifact signed only by a retired key refused; rsign-made 2-of-3 keyset and rotation verify |
+| 2. Transition fetching | **FAIL — R2-T1** | 398 requests before the first verification |
+| 3. Fuzz (own structure-aware fuzzer) | **PASS** | 3 × 50 000 cases (Mach-O thin/fat/fat64, ELF, PE seeds from real binaries), 5 s per-case timeout: 0 non-`ValueError` exceptions, 0 timeouts, slowest 2.2 s |
+| 3. Oracle agreement | **PASS** | 1 448 ELF files vs `readelf`/`objdump` in `gcc:14` (also with section headers stripped): 0 disagreements. 2 233 Mach-O files vs `otool -arch all -l`: only my crafted >16-slice fat files differ (dyld refuses them too) and one real file (debugpy `attach.dylib`) whose `LC_ID_DYLIB` differs per slice; binscan keeps the first (harmless) |
+| 3. Portability rules (abs paths, `@rpath` escapes, loader, CPU, OS floor vs policy, GLIBCXX/CXXABI) | **PASS** for the listed rules | `verify_components_r2_binscan.py` (18 rule cases, floor declared/measured/max-over-files, GLIBCXX and CXXABI) |
+| 3. False negatives beyond the listed rules | **FAIL — R2-B1..B4, R2-P1** | see B2.2 |
+| 4. Closure checked before any download (VC-09) | **PASS** | 3-level closure, 7 refusal kinds: 0 artifact requests; expired index and total disk checked first |
+| 4. Per-component acceptance of displayed terms (VC-11) | **PASS** | mapping must cover every component with the exact terms SHA; `True` without a display callback is a usage error; CLI prints each component's terms, dependency first |
+| 4. Bundle closure (VC-10) | **PASS** | dependant never installed without its closure (3 cases) |
+| 4. ccwrap / undeclared static libraries (D8) | **FAIL — R2-L2** | path-form `.a` refused; `-L. -lfoo` → `libfoo.a` and `-l:libfoo.a` pass undeclared (real link, `nm` proof) |
+| 4. NOTICES.json complete | **FAIL — R2-L1** | Xplot11, EISPACK, libgfortran, libgcc, libquadmath present with texts; LAPACK 3.10 (BSD-3-Clause) in AVL has no notice |
+| 4. EISPACK | **Flagged for the owner, not decided** | entry is `NOASSERTION` with no licence claimed (test passes); D-042 item 6 stands as recorded |
+| 5. Crash injection | **PASS** | audit-hook kill at every mutating syscall: install 48, remove 29, bundle import 96, verify 23, lock 18, gc 31 points; store consistent and recoverable after each |
+| 5. Concurrent processes | **PASS with defects** | 6 processes × 12 s: store consistent; raw errors / wrong status only from R2-S4, R2-S5 |
+| 5. NFC/NFD and case collisions (VC-13) | **PASS** on APFS | 5 cases incl. KELVIN SIGN; not re-run in a Linux container this round |
+| 5. Oversized tar/pax headers (VC-15) | **PASS**, bypass found | 4 MiB pax header refused before `tarfile` reads it (new pytest guard, real by mutation); **R2-S1** hides one behind a pax size override |
+| 5. TOCTOU on remove (VC-16) | **PASS** | concurrent remove → clean not-found; related races R2-S3..S5 |
+| 6. F-1 confirmation | **PASS** (one gap) | default TTL 300 s on `time.monotonic` (299.999 s ok, 300 s refused); single use after success and after a mismatch; 8 concurrent consumers → exactly one wins (50 rounds); forged/missing tokens, decline, no broker → 403; arguments changed after confirmation (`accept_licence` added) → 403; every human tool refused to the agent principal; **R2-F1**: bound to the request, not to the displayed plan |
+| 6. Threat-model wording | **PASS** | module docstring and design §8.4 both say it is not a security boundary against same-user code |
+| 7. Open MPI labelled design-only | **PASS**, wording nits | design §11.1 "(design; not built on this branch)", components.md §6 "not built, packaged or scanned here", fix table "design only", modules doc "planned". Nits: components.md §1 "Variants: `su2-mpi` installs its `openmpi` dependency" describes fake test payloads without saying so; the proposed D-038 text "Open MPI is relocated with `OPAL_PREFIX`…" reads as present tense. Design gap **R2-D1** |
+| Rebuild reproducibility | **PASS** | XFOIL and AVL macOS rebuilt in this worktree: `binary_sha256` and payload SHA unchanged (only `built_at`/`build_seconds` differ) |
+
+### B2.2 Defects (all new IDs; each a strict xfail checked with `--runxfail` to fail for its reason)
+
+"New" = introduced by the fix round (`ec0a095`); "pre-existing" = present at round 1 (`2ed1aa1`)
+and missed by round 1.
+
+| ID | Severity | Defect | Reproducer (test) | New / pre-existing |
+|---|---|---|---|---|
+| R2-L1 | Medium | AVL links LAPACK 3.10 routines (`src/matrix-lapacksubs.f`, "LAPACK and BLAS routines from lapack-release-lapack-3.10", Univ. of Tennessee; `nm`: `_dgetrf_`, `_dgetrs_`, `_dtrsm_`, `_idamax_`, `_ilaenv_` …). `licenses/policy.toml` lists BSD-3-Clause for it, but the payload, `NOTICE.txt` and `NOTICES.json` carry no LAPACK copyright or BSD text, which BSD-3-Clause requires for binary redistribution | `verify_components_r2_licence.py::test_every_licence_in_the_avl_expression_has_a_notice_entry_and_text` | pre-existing (no notices at round 1; the D8 fix did not cover it) |
+| R2-L2 | Medium | `check_static_links` misses static archives reached through `-L<dir> -lfoo` when only `libfoo.a` exists (ld64 and GNU ld fall back silently) and GNU `-l:libfoo.a`: an undeclared static library passes D8 | `…licence.py::test_static_archive_found_through_dash_l_is_refused_unless_declared`, `…::test_gnu_colon_archive_form_is_refused_unless_declared` | new (incomplete D8 fix) |
+| R2-B2 | Medium | `LC_DYLD_ENVIRONMENT` is ignored. A real app built with `-Wl,-dyld_env,DYLD_LIBRARY_PATH=<abs>` loads its `@rpath` library from outside the payload (exit 99) while the scan is clean. The binscan docstring calls the command "not detectable statically"; it is a plain load command | `verify_components_r2_binscan.py::test_dyld_environment_command_is_reported` (3 cases); impact: `…::test_dyld_environment_really_loads_a_library_from_outside_the_payload` (oracle, passes) | pre-existing gap; the inaccurate doc claim is new |
+| R2-B3 | Medium | ELF `DT_AUXILIARY` / `DT_FILTER` are ignored; in `gcc:14`, ld.so loads a filtee by absolute path and runs its constructor (exit 99) while the scan is clean. Same inaccurate "not detectable statically" claim | `…binscan.py::test_elf_filtee_is_checked_like_a_needed_entry` (4 cases); run-time: `validation/scripts/verify_components_r2_elf_filter.sh` | pre-existing gap; doc claim new |
+| R2-B1 | Low | `_verneed` bounds records and aux entries at 4 096 each but not their product: a 128 KiB ELF gives 16 777 216 entries (20.1 s, 798 MB RSS), a hang under the 5 s criterion. VC-08 is incomplete | `…binscan.py::test_verneed_product_is_bounded`; shape: `…::test_small_verneed_bomb_shows_the_product_shape` | new finding against the VC-08 fix |
+| R2-B4 | Low | With no executable in the payload, `@executable_path` is resolved against the payload root; dyld uses the host program's directory. A library-only payload passes the scan and then fails to load (measured with `ctypes`) | `…binscan.py::test_executable_path_without_an_executable_is_reported`; impact: `…::test_executable_path_library_only_payload_fails_to_load_from_a_host` (oracle, passes) | pre-existing |
+| R2-P1 | Low | PE import `C:\Windows\System32\..\..\evil\x.dll` passes the "System32 only" rule by prefix (the Mach-O rule is canonical-only since VC-05). Run-time effect not confirmed (no Windows host) | `…binscan.py::test_pe_system32_path_with_dotdot_is_reported` (2 cases) | new (PE scan is new) |
+| R2-S1 | Low | `_precheck_headers` walks ustar size fields; a small pax header with `size=…` makes `tarfile` skip a different span than the precheck, so a hidden 4 MiB pax header reaches `tarfile` (bypass of the VC-15 guard; local, human-chosen bundle) | `verify_components_r2_store.py::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck` | new |
+| R2-S2 | Low | Archive with a file `x` then member `x/y` (or `X/y` on APFS) raises a raw `NotADirectoryError` instead of `UnsafeArchiveError` (nothing escapes) | `…store.py::test_file_then_member_below_it_is_an_unsafe_archive_error` | pre-existing |
+| R2-S3 | Low | `lock_component` reads the install record before taking the store lock and does not re-check: a concurrent remove leaves a project lock pinning a removed version | `…store.py::test_lock_component_rechecks_the_record_under_the_lock` | pre-existing |
+| R2-S4 | Low | `verify` hashes trees and runs smoke tests without the lock: a component removed meanwhile is reported `failed`, or a raw `FileNotFoundError` escapes | `…store.py::test_verify_does_not_report_a_concurrently_removed_component_as_failed`, `…::test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears` | pre-existing |
+| R2-S5 | Low | `install` re-reads the record after releasing the lock: a concurrent remove makes a successful install raise a raw `FileNotFoundError` | `…store.py::test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove` | new (install rewrite) |
+| R2-T1 | Low | `refresh()` takes `keyset_version` from the unverified index and fetches every transition record up to it before verifying the first: a hostile mirror naming version 200 caused 398 requests; the count is unbounded | `verify_components_r2_trust.py::test_refresh_does_not_fetch_an_unbounded_transition_chain` | pre-existing |
+| R2-F1 | Low | The confirmation is bound to the request, not to the plan displayed: `install X` confirmed while 1.2.0 was shown installs 2.0.0 if a refresh lands before the action (licence terms stay SHA-bound, so only same-terms or no-terms changes slip through) | `verify_components_r2_service.py::test_install_executes_the_plan_the_prompt_displayed` | new |
+| R2-D1 | Low (design) | Design §11.1 says `su2-mpi` finds `libmpi` "through its own run path pointing into the `openmpi` object", but binscan refuses any run path that leaves the payload, and §6 says shared runtimes are copied into `lib/`. As written the mechanism cannot pass the enforced scan; the design must bundle `libmpi` or define a sanctioned cross-component reference | documentation (no code exists) | new (§11.1 text added in the fix round) |
+
+### B2.3 Hypotheses refuted by measurement
+- H-B1 (`LC_LOAD_DYLINKER`): the macOS 27 kernel kills any main executable whose dylinker is not
+  `/usr/lib/dyld` (relative and absolute copies: exit 137; control rewritten to `/usr/lib/dyld`:
+  runs). Not a gap on current macOS.
+- H-B3 (fat with ≥ 20 slices): dyld refuses more than 16 slices ("fat file has too many slices
+  (17)"), so binscan's `< 20` bound leaves no loadable file unscanned; zero-slice files are
+  reported as unreadable (fail closed).
+
+### B2.4 For the owner (not decided here)
+- **EISPACK in AVL**: `NOASSERTION`, no licence claimed; D-042 item 6 records it as a residual risk.
+- **Numerical Recipes**: XFOIL `src/sort.f` (`HSORT`, "Stolen from Numerical Recipes.") and AVL
+  `src/matrix.f` (`LUDCMP`, same comment) are compiled into the shipped binaries (`nm`:
+  `_hsort_`, `_ludcmp_`, `_baksub_`). Numerical Recipes code carries its own restrictive licence;
+  whether these routines are copies or re-implementations is not assessed here. Not mentioned in
+  the repository or DECISIONS.md.
+
+### B2.5 Observations (not defects)
+- CLI `--accept-licence`: the decision precedes the display; terms are printed and recorded in one
+  step with no chance to decline (as expected in A2.1; no claim says otherwise).
+- `check_release.py` runs binscan on `tar.xz` payloads only; wheel sets are not scanned.
+- `rsign2` 0.7 generates SLH-DSA keys by default; the maintainer must use `minisign -G` or
+  `rsign generate -E` to get Ed25519 keys AeroForge accepts.
+- Export-bundle `contents` lists the shared toolchain source `gcc-16.2.0.tar.xz` twice; the
+  bundle size (114 MB with a 107 MB GCC tarball) shows it is stored once.
+- binscan's fat merge keeps the first slice's `LC_ID_DYLIB` when slices differ (debugpy
+  `attach.dylib`).
+
+### B2.6 Differences from Part A2
+- Every expected defect was confirmed: VC-08 product (R2-B1), H-B2 (R2-B2), H-B4 (R2-B4), H-E1
+  (R2-B3), H-P1 (R2-P1, static only), R2-T1, R2-L2, `lock_component` (R2-S3), the plan gap
+  (R2-F1), the Open MPI design gap (R2-D1), the weak VC-10 guard and the rewritten test's name.
+- Refuted: H-B1, H-B3 (B2.3).
+- Not expected: R2-L1 (LAPACK notice), R2-S1 (VC-15 bypass), R2-S2, R2-S4, R2-S5, two more weak
+  guards (VC-08a, VC-13), the Numerical Recipes item.
+- A2.1 said VC-15 had no pytest guard; that was true, and this round adds one
+  (`test_oversized_pax_header_is_refused_before_tarfile_reads_it`, a real guard by mutation).
+- A2.5 planned the collision check in a Linux container as well; this round ran it on APFS only.
+
+### B2.7 Status and merge recommendation
+- **Status**: the fix round holds. Every round-1 finding is fixed and guarded; trust, closure,
+  store crash-safety and F-1 pass. The new defects are 4 Medium (R2-L1, R2-L2, R2-B2, R2-B3) and
+  11 Low.
+- **Recommendation**: *changes requested, small*. Before merge: add the LAPACK BSD-3-Clause
+  notice and text to AVL (R2-L1); detect `-l` resolving to an archive and `-l:` (R2-L2); report
+  `LC_DYLD_ENVIRONMENT` and `DT_AUXILIARY`/`DT_FILTER` entries under the same rules as load
+  paths and correct the "not detectable statically" text (R2-B2, R2-B3). Each has a strict xfail
+  that becomes an XPASS (strict failure) when fixed. The Low items can follow in a later PR. The
+  Numerical Recipes item goes to the owner before any public release of XFOIL/AVL payloads; it
+  does not block merging code that is not yet released.
+
+### B2.8 Gate
+`bash scripts/check.sh` (full) on `2c3900e`: **All checks passed** (exit 0). cargo fmt, clippy,
+cargo test, uv sync, ruff, pytest (**420 passed, 23 xfailed**: the 23 strict xfails are the
+R2-* reproducers above), cargo deny, licence audit, notices up to date, pip-audit (no known
+vulnerabilities). The commit adding this section changes only this report.

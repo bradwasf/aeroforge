@@ -1,0 +1,147 @@
+{
+ "cases": 50000,
+ "seed": 3,
+ "timeout_s": 5.0,
+ "seconds": 338.0,
+ "outcomes": {
+  "ValueError": 19780,
+  "not-native": 5860,
+  "parsed": 19300,
+  "scanned": 5060
+ },
+ "per_seed": {
+  "libSDL2-2.0.0.dylib+FAT": {
+   "ValueError": 918,
+   "parsed": 498,
+   "not-native": 586,
+   "scanned": 207
+  },
+  "libstdc++.so.6": {
+   "ValueError": 896,
+   "scanned": 229,
+   "parsed": 1138,
+   "not-native": 15
+  },
+  "w64-arm.exe": {
+   "ValueError": 922,
+   "parsed": 994,
+   "scanned": 256,
+   "not-native": 75
+  },
+  "fat64src+FAT64": {
+   "not-native": 622,
+   "ValueError": 941,
+   "parsed": 518,
+   "scanned": 226
+  },
+  "ls": {
+   "parsed": 1216,
+   "scanned": 233,
+   "ValueError": 782,
+   "not-native": 12
+  },
+  "true_fat": {
+   "parsed": 552,
+   "scanned": 223,
+   "not-native": 607,
+   "ValueError": 873
+  },
+  "libgfortran.so.5": {
+   "parsed": 1074,
+   "ValueError": 923,
+   "scanned": 212,
+   "not-native": 16
+  },
+  "xfoil+FAT": {
+   "ValueError": 872,
+   "not-native": 634,
+   "parsed": 529,
+   "scanned": 223
+  },
+  "libSDL2-2.0.0.dylib+FAT64": {
+   "not-native": 596,
+   "ValueError": 885,
+   "parsed": 500,
+   "scanned": 239
+  },
+  "t64.exe": {
+   "parsed": 1059,
+   "not-native": 71,
+   "ValueError": 876,
+   "scanned": 222
+  },
+  "fat64src": {
+   "parsed": 1018,
+   "ValueError": 972,
+   "scanned": 259,
+   "not-native": 2
+  },
+  "python3": {
+   "parsed": 1184,
+   "scanned": 211,
+   "ValueError": 899,
+   "not-native": 15
+  },
+  "libSDL2-2.0.0.dylib": {
+   "ValueError": 981,
+   "parsed": 1042,
+   "scanned": 223
+  },
+  "xfoil": {
+   "scanned": 237,
+   "ValueError": 1026,
+   "parsed": 1049
+  },
+  "_cffi_backend.cpython-313-darwin.so": {
+   "parsed": 1000,
+   "scanned": 267,
+   "ValueError": 1019
+  },
+  "fat64src+FAT": {
+   "parsed": 555,
+   "ValueError": 923,
+   "not-native": 629,
+   "scanned": 218
+  },
+  "libm.so.6": {
+   "parsed": 1305,
+   "scanned": 247,
+   "ValueError": 728,
+   "not-native": 10
+  },
+  "_cffi_backend.cpython-313-darwin.so+FAT64": {
+   "not-native": 609,
+   "parsed": 518,
+   "ValueError": 875,
+   "scanned": 224
+  },
+  "libc.so.6": {
+   "parsed": 1420,
+   "ValueError": 669,
+   "scanned": 219,
+   "not-native": 15
+  },
+  "t32.exe": {
+   "ValueError": 953,
+   "parsed": 1048,
+   "not-native": 97,
+   "scanned": 217
+  },
+  "xfoil+FAT64": {
+   "parsed": 530,
+   "ValueError": 942,
+   "not-native": 613,
+   "scanned": 235
+  },
+  "_cffi_backend.cpython-313-darwin.so+FAT": {
+   "not-native": 636,
+   "ValueError": 905,
+   "parsed": 553,
+   "scanned": 233
+  }
+ },
+ "slowest_case_s": 2.018,
+ "slowest_case": 49408,
+ "findings": [],
+ "n_findings": 0
+}
