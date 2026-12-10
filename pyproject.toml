@@ -30,6 +30,8 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
+  # Benchmark harness (benchmarks/): process-tree RSS/CPU sampling. BSD-3-Clause (allowed).
+  "psutil>=7.2",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
@@ -50,8 +52,9 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# benchmarks/ holds the benchmark harness (aeroforge_bench), tested in tests/test_bench_*.py.
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "benchmarks"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",
