@@ -3,14 +3,14 @@
 Owned by the orchestrator. Last updated: 2026-12-10.
 
 ## State
-- Skeleton, conventions, revised architecture (D-009), CI/security workflows on `main`.
+- Skeleton, conventions, revised architecture (D-009). Hosted CI removed (D-017); local gate `scripts/check.sh`.
 - Rust workspace: core, atmos, dynamics, sim, py (stubs). Python ext builds; 1 smoke test.
 
 ## Ledger
 | ID | Task | Owner | Deps | Status | Branch | Acceptance |
 |---|---|---|---|---|---|---|
 | T01 | Skeleton, conventions, contracts, CI | orchestrator | — | done | main | builds; docs present |
-| T02 | Rust core math | worker | T01 | PR #15 verified (merge pending CI); minor defects #23 being fixed | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
+| T02 | Rust core math | worker | T01 | PR #15 verified; minor defects #23 being fixed | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
 | T03 | Rust atmosphere/env | worker | T01 | PR #19, in verification | feat/atmos | US1976 tables; Dryden variance/PSD tests |
 | T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: fixing C1, M1–M5 from verification | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
 | T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20, in verification | feat/adapters-aero | analytic + oracle checks |
@@ -30,7 +30,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 
 ## Blockers / notes
 - GitHub secret scanning is unavailable for this private repository on the current plan (API 422);
-  mitigation: no secrets used anywhere; CI needs none.
+  mitigation: no secrets used anywhere.
 - Integration rule since #17: any PR that changes dependencies must regenerate THIRD_PARTY_NOTICES.md
   (`uv run python scripts/generate_notices.py`) and pass `scripts/license_audit.py`; the orchestrator
   does this when merging branches that predate #17. npm licence checks are still to be added (with web/).
