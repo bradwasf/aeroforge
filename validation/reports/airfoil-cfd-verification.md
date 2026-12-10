@@ -212,7 +212,7 @@ compared (paths differ). Behaviour:
 |---|---|---|---|---|---|
 | macOS serial (52.97 s, 30.9 MB) | 1.005132282 | 0.03608808199 | −10.04288902 | identical to every digit | pass |
 | macOS omp, 2 threads | 1.005133587 | 0.03608811903 | −10.02656065 | identical | pass |
-| macOS mpi, 2 ranks (in the gate run, B8) | see B8 | | | | |
+| macOS mpi, 2 ranks (28.83 s, 31.3 MB) | 1.00513286 | 0.03608809937 | −10.04249785 | identical | pass |
 | Linux serial (57.55 s, 29.9 MB) | 1.005132282 | 0.03608808199 | −10.04288901 | identical to the implementer's Linux row | pass |
 | macOS serial rebuilt **from the corresponding-source tar** (B5) | 1.005132282 | 0.03608808199 | −10.04288902 | identical | pass |
 
@@ -345,3 +345,148 @@ No rank is empty. The ParMETIS path is absent from the log.
 Construct2D's wall spacing formula (surface_util.f90 `wall_distance`):
 y₀ = y⁺·cfrac/(Re·√(cf/2)) with cf = (2 log₁₀ Re − 0.65)^−2.3. That gives
 0.9·0.5/(10⁶·0.043284) = 1.0397×10⁻⁵, which confirms the printed value analytically.
+
+### B4a. Independent TMR comparison, 897×257 (A8)
+Run setup:
+- SU2 **mpi** build (0001 + 0002), 8 ranks, linear partition: 230 336 points, 242 908 including
+  ghosts.
+- Grid: SU2 TestCases `n0012_897-257.su2`, sha256 `2588fe11…337e`, equal to the design's
+  record. TMR's own 897×257 `.p2dfmt.gz` is linked from its grids page but is not in the TMBWG
+  repository at commit `20a39f5`; only the `.nmf` is.
+- `SU2_CFG` with `CONV_RESIDUAL_MINVAL= -10` and a 6 000-iteration cap.
+- The run stopped at log₁₀ rms[ρ] −10.010 after 2 886 iterations ("Exit Success"): 668 s wall,
+  4 153 s user, 189 MB peak, load 18.6 → 59.8. It was slowed for about 2 minutes by my own
+  concurrent runs (see B7).
+
+| Quantity | SU2 (this run) | TMR CFL3D (data file) | TMR FUN3D | Δ vs CFL3D | Δ vs FUN3D | Band (A8) | Result |
+|---|---|---|---|---|---|---|---|
+| cl | 1.097763 | 1.0909146672 | 1.0983 | +0.63 % | −0.05 % | 1.07821 … 1.11100 | **pass** |
+| cd | 0.012761 | 0.012310544747 | 0.01242 | +3.66 % | +2.74 % | 0.011760 … 0.012948 | **pass** |
+
+**Caveat:** the forces had not settled when the residual criterion stopped the run. Over the last
+500 iterations cl rose from 1.095116 to 1.097763 and cd fell from 0.012908 to 0.012761. The
+design's serial probe, run to 10⁻¹¹ (A.4), ended at cl 1.0966 and cd 0.01256, which is also inside
+the band. So this is a pass as registered, with an iteration error of about ±2×10⁻³ in cl. SU2
+uses SA-noft2 and no point-vortex correction (CFL3D's file has PV on), so this is a code-to-code
+indication, not the like-for-like §7.1 check that resolution 9 asks for (T22-09).
+
+This is the only external check of the SU2 build's correctness in this verification. It also
+shows the MPI linear-partition build working at scale: 0.21–0.24 s per iteration with 8 ranks,
+against the design's 0.62 s per iteration serial on a similarly loaded host. That is roughly 2.6–3×
+on 8 ranks, an indication only.
+
+
+### B5. Licence compliance (A5)
+| Check | Result |
+|---|---|
+| ParMETIS/METIS absent | **pass**. `nm` on all three SU2_CFD variants: no `METIS_*`, `ParMETIS_*` or `libmetis__*` symbols. The only `*Metis*` symbols are SU2's own `CFEMStandard*::WorkEstimateMetis*` members. The MPI build compiled no metis/parmetis unit and passed no `-DHAVE_(PAR)METIS` (B3). `strings` hits are SU2 option names and messages only (`PARMETIS_TOLERANCE`, "Distributing ParMETIS coloring.") |
+| TecIO absent | **pass**. No `TECINI*`/`TECZNE*`/`TECDAT*` symbols. The only strings are SU2's message "SU2 was built without TecIO support" and SU2's own ASCII Tecplot writer, which is native SU2 code |
+| TreeMatch, ROMIO absent | **pass**. `ompi_info`: `MCA io: ompio` only. The configure line has `--without-treematch --disable-io-romio`. There are no `tm_*`, `ADIOI_*` or `MPIOI_*` symbols, and no `treematch`/`romio` string, in any Open MPI dylib |
+| Compiled-in third-party code | Measured from the serial build's ninja dependency database: 1 382 files. SU2's own files (673 under Common/ and SU2_*/) all carry the LGPL-2.1-or-later header; none carries another licence notice. The externals are CGNS (513 files, including the bundled HDF5, which is compiled in: 5 036 `H5*` symbols), Eigen (184), MEL (2) and CLI11 (1). This matches the implementer's scan (1 376 files; the difference is generated headers) |
+| Licence texts installed | **pass** for SU2-LICENSE.md (LGPL-2.1), Eigen COPYING.{MPL2, README, APACHE, BSD, LGPL, MINPACK}, MEL-LICENSE (LGPL-3.0), CLI11, CGNS (zlib), HDF5 COPYING, and Open MPI LICENSE plus openpmix, prrte, hwloc and libevent. **Gaps:** (i) no GPL-3.0 text for the LGPL-3.0 component (D4); (ii) HDF5 COPYING points to `COPYING_LBNL_HDF5`, which SU2's bundled HDF5 does not contain (D12); (iii) Construct2D ships `gpl.txt` + README only, although its binary contains statically linked **libquadmath** (LGPL-2.1-or-later): 21 `quadmath` symbols, e.g. `_quadmath_snprintf`, on macOS arm64 (D8). On Linux aarch64, `nm` finds 0 quadmath symbols |
+| Corresponding source is complete enough to rebuild | **pass**. The serial tar was extracted into a fresh directory, `upstream/*` copied into `<tools>/dl/su2/`, and the build run with a fresh `AEROFORGE_TOOLS_DIR`. The log shows `verified (cached)` for all three source inputs and no source download (PyPI only for meson/ninja). The rebuilt SU2_CFD reproduces the smoke result exactly (B2). Construct2D was rebuilt from its tar with HTTPS **blocked** (dead `https_proxy`) and succeeded. The mpi tar contains both patches and the Open MPI tarball. **But:** the README does not say how to rebuild (where `upstream/*` must go), and the tars are not bit-reproducible: my serial tar sha256 `43c3acaf…860e` against the reported `9f50d5dc…837c` (D11). The tar does not contain libquadmath's source (D8) |
+| GPL-compatibility claims | **Correct.** Two of the components only combine under version 3: Eigen's `BFloat16.h` (Apache-2.0) and MEL (LGPL-3.0-or-later). So the SU2 binary as built is usable under (L)GPL-3 terms only, which is fine for AeroForge (GPL-3.0-or-later) and consistent with the policy expression. Open MPI's family is BSD-3/ISC/MIT/mpich2, all permissive |
+| Construct2D GPL-3 / XFOIL claim | **Correct** for the Construct2D side. All 13 `src/` files carry the "either version 3 … or (at your option) any later version" header. `xfoil_deps.f` says "Contains xfoil paneling subroutine (pangen) and dependencies … Original copyright (C) 2000 Mark Drela". `license/gpl.txt` is the GPL-3.0 text (674 lines). XFOIL's own or-later grant was **not re-read** by me (taken from the design's reading of XFOIL 6.99) |
+
+### B6. Portability (A6)
+| Item | Measured | Class |
+|---|---|---|
+| macOS minimum OS | `LC_BUILD_VERSION minos`: SU2 serial/mpi 27.2, SU2 omp 27.0, Construct2D 27.0. No deployment target is set | **release-blocking** (D5) |
+| Absolute load paths | omp: `/opt/homebrew/opt/gcc/lib/gcc/current/libstdc++.6.dylib` and `…/libgomp.1.dylib`; mpi: `<worktree>/.tools/opt/openmpi-5.0.11/lib/libmpi.40.dylib`. libmpi in turn loads libopen-pal, libpmix, libevent* and libhwloc by absolute `.tools` path. `build-info.json` records the worktree path | **release-blocking** (D6) |
+| Linux glibc floor | Ubuntu 24.04 build: `GLIBC_2.38` (from `__isoc23_sscanf` and `__isoc23_strtoll`) for SU2_CFD and construct2d; SU2_CFD also needs `GLIBCXX_3.4.32` (GCC 13 libstdc++). This excludes Ubuntu 22.04 (2.35), Debian 12 (2.36) and RHEL/Rocky 9 (2.34) | **release-blocking** (D7) |
+| Windows plan | Serial/omp via MSYS2 UCRT64 is plausible: the scripts handle `.exe`, `Scripts/` and `-static`, and SU2's release workflow cross-builds `win64-*`. **MPI is not implemented**: `MPI_HOME` without `mpicc` dies by design and the MS-MPI wiring is listed as open work. Nothing has been run on Windows. Static `-static` linking on MinGW x86_64 will pull in libquadmath (D8). The documentation is honest ("untested, not unsupported"), consistent with resolution 8 | **release-blocking** (D9); not merge-blocking |
+
+### B7. Gate cost (A7)
+- **Skips are honest: pass.** `test_binary_dependent_tests_skip_not_pass_when_builds_are_absent`
+  runs `tests/test_cfd_builds.py` with `AEROFORGE_TOOLS_DIR` pointing to an empty directory.
+  The result is 12 skipped, 0 passed among the binary-dependent tests, and every skip reason
+  names `scripts/build_…`. This test runs in every gate.
+- **`--fast` excludes the slow tests: pass.** `scripts/check.sh --fast` runs `pytest -m "not slow"`.
+  That deselects exactly the six slow CFD tests: the implementer's three SU2 smoke runs and my three
+  parallel tests (`--collect-only`: 51 of 57 tests collected in the three CFD files).
+- **Measured durations of the slow tests.** These are run alone, from 14:54 to 15:01 (load 10.6 → 13.1),
+  with `pytest --durations=0`:
+
+  | Test | Owner | Duration |
+  |---|---|---|
+  | `test_su2_serial_matches_probe_on_tmr_113x33` | implementer | 52.1 s |
+  | `test_su2_openmp_two_threads_matches_probe_on_tmr_113x33` | implementer | 94.3 s |
+  | `test_su2_mpi_linear_partition_matches_probe_on_tmr_113x33` | implementer | 28.4 s |
+  | `agreement_runs` fixture: 2 waves, serial + 4 MPI cases at 10 000 iterations and OpenMP 4 threads at 5 000 | verifier | 222.8 s |
+  | the partition map (8 one-iteration runs: 1–4 ranks × 2 grids) and the two agreement checks | verifier | < 1 s |
+  | total (6 passed) | | 399.1 s |
+
+  The implementer's three slow tests cost about 175 s run serially on this loaded host. The claim
+  was "about 2 min". The overrun comes from the omp test, which took 94 s for 2 threads against
+  52 s serial, so it is load-sensitive.
+- **Additional verifier cost.** My verifier suite adds about 225 s of slow-test time to every full
+  gate. If that is too much for routine gates, the orchestrator may move
+  `verify_airfoil_cfd_parallel.py` behind an opt-in marker. I have not done so, because the brief
+  requires new tests to run in the gate.
+- **Full gate.** At 4ef2a5e, `bash scripts/check.sh` took 423.42 s real, of which pytest took
+  317.22 s. The implementer reported 266 s and 158 s. Not comparable: the load was 33.1 → 14.2 and
+  more tests run.
+
+### B8. Gate result and summary
+`bash scripts/check.sh` at `4ef2a5e` (the test files are unchanged since then; this commit adds
+report text only):
+- result: `All checks passed.`, rc 0, 423.42 s real;
+- pytest: **102 passed, 6 xfailed, 0 skipped** in 317.22 s;
+- pip-audit: "No known vulnerabilities found".
+
+The six xfails are strict and each names its defect: D3, D4, D5 × 2 and D6 × 2.
+
+| Area (brief item) | Result |
+|---|---|
+| 1. Supply chain: pins vs upstream, submodules, no unpinned fetch | **pass** (D13 minor: toolchain fetches) |
+| 2. Reproducibility: clean macOS arm64 + Linux aarch64; behaviour vs implementer | **pass**: every cl/cd/residual identical to every digit, binary sizes identical |
+| 3. Patch 0001: METIS/ParMETIS excluded | **pass** |
+| 3. Patch 0002: linear partition correct, no empty rank (1–4 ranks, even/odd) | **pass** |
+| 3. Halo exchange: MPI vs serial | **pass** at 10 000 iterations (Δcl ≤ 1e-5). The 5 000-iteration pre-registered check missed at 4 ranks (iteration error, shown to vanish at 15 000: Δcl 2.8e-8); disclosed in B3 |
+| 3. Patch 0002 minimal + documented as LGPL modification | minimal: **pass**; dated notice: **fail** (D3) |
+| 4. SU2 113×33 vs "TMR" references | the references are **self-referential** (D1); build reproduces them: pass |
+| 4. Independent TMR check, 897×257 (A8) | **pass** (cl −0.05 % vs FUN3D, cd +2.7 %; caveat on settling) |
+| 4. Residual criterion | **weak** (D2): −11 never met, SA residual stalls |
+| 4. OpenMP / MPI agreement with serial | **pass** |
+| 4. Construct2D quality: orthogonality, skew, y⁺ at Re 1e6, surface | **pass**; far-field band unsourced (D10) |
+| 5. Excluded components absent (ParMETIS/METIS, TecIO, TreeMatch, ROMIO) | **pass** |
+| 5. Licence texts installed | **partial**: D4 (GPL-3 for MEL), D8 (libquadmath), D12 (LBNL HDF5) |
+| 5. Corresponding source rebuilds | **pass** (D11: README, reproducibility) |
+| 5. GPL-compatibility and Construct2D GPL-3/XFOIL claims | **correct** |
+| 6. Portability | D5, D6, D7, D9: all release-blocking, none merge-blocking |
+| 7. Gate cost; skips honest | **pass** |
+
+
+
+## Defects
+Severity: **merge-blocking**, **release-blocking** (blocks distributing binaries, T23; does not
+block merging scripts that build git-ignored local tools), **minor**, **claims** (wrong or
+circular description of evidence).
+
+| ID | Severity | Where | Defect | Test |
+|---|---|---|---|---|
+| D1 | **claims** (not merge-blocking: the branch itself labels the values "probe") | `tests/test_cfd_builds.py` CL_REF/CD_REF; design §4.4.4/A.4; this verification's brief | The SU2 smoke reference cl 1.0051 / cd 0.03609 is the implementer's own earlier SU2 8.6.0 probe run, not TMR data. TMR publishes no SA result for a 113×33 grid (B4). The three SU2 smoke tests therefore prove that the build reproduces the probe, not that SU2 is right. They must not be cited as TMR validation. The independent TMR check is B4a (897×257) | B4 / B4a (report) |
+| D2 | minor | `tests/test_cfd_builds.py` (residual check), `SU2_CFG` | log₁₀ rms[ν̃] (SA) is flat at −8.4896 from about iteration 500 to 15 000, and `CONV_RESIDUAL_MINVAL= -11` is never reached (−10.55 at 15 000). The runs are iteration-capped, the turbulence equation stalls, and only rms[ρ] is checked. Fine for a smoke test; T22-09 must not mark such a point `converged` (D-028) | report B4 |
+| D3 | release-blocking (2-line fix; fixing before merge recommended) | `patches/su2/mpi/0001`, `0002` | LGPL-2.1 §2(b): modified files must carry prominent notices that they were changed **and the date**. 0002 adds an "AeroForge build" comment without a date; 0001 has none; neither patch has a header | `verify_airfoil_cfd_builds.py::test_su2_patches_carry_dated_modification_notices` (xfail strict) |
+| D4 | release-blocking | `scripts/build_su2.sh` licence copy | MEL (LGPL-3.0-or-later) is compiled into SU2_CFD. LGPL-3.0 §3(b)/§4(b) require the GNU GPL text to accompany the object code. No GPL-3.0 text is installed in `share/licenses/su2/` | `…::test_lgpl3_component_is_accompanied_by_the_gpl3_text` (xfail strict) |
+| D5 | release-blocking | both build scripts | No `MACOSX_DEPLOYMENT_TARGET`: minos 27.0/27.2, so the binaries will not start on any older macOS | `…::test_macos_binaries_target_a_supported_older_macos` (2 × xfail strict) |
+| D6 | release-blocking | omp/mpi variants | Absolute non-system load paths (Homebrew GCC libgomp/libstdc++; `.tools/opt/openmpi-5.0.11/lib/*` throughout Open MPI) | `…::test_parallel_variants_have_no_absolute_non_system_load_paths` (2 × xfail strict) |
+| D7 | release-blocking | `scripts/docker/cfd-build.Dockerfile` (Ubuntu 24.04) | Linux floor GLIBC_2.38 + GLIBCXX_3.4.32: excludes Ubuntu 22.04, Debian 12, RHEL 9 | report B6 (needs a Linux host; measured in my container) |
+| D8 | release-blocking | `scripts/build_construct2d.sh` (`-static-libquadmath`), `docs/modules/airfoil-cfd-builds.md` §3 ("exactly what is needed") | The macOS arm64 construct2d contains statically linked libquadmath (LGPL-2.1-or-later; 21 symbols). The same is expected on Linux x86_64 and on Windows `-static`. Neither the LGPL-2.1 text nor libquadmath's source (or a written offer) ships with the binary or in the source tar; LGPL-2.1 §6 requires one of them. Fix: link libquadmath dynamically and ship it with its text and an offer, or add GCC's libquadmath source and the LGPL text | report B5 |
+| D9 | release-blocking (documented as such; consistent with resolution 8) | Windows route | Nothing has run on Windows. The MS-MPI branch is not implemented (by design the script dies) | report B6 |
+| D10 | minor | `tests/test_cfd_builds.py::test_construct2d_generates_default_o_grid` far-field band | The 11.95–13.65 c band comes only from the implementer's probe. Construct2D's documented default is `radi = 15` c; the realised boundary is 12.1–13.6 c (10–19 % short of the request). The check is a self-referential regression band, not a sourced bound | `…::test_construct2d_default_far_field_is_the_documented_15_chords` (passes; documents the source value) |
+| D11 | minor | `dist/*-source.tar` | The README does not tell a recipient how to rebuild (that `upstream/*` goes into `<tools>/dl/<name>/`, and which command to run). The tars are not bit-reproducible (mtimes and owners), so their sha256 changes on every build: mine `43c3acaf…860e` vs the reported `9f50d5dc…837c` for the serial tar | report B5 |
+| D12 | minor | SU2 licence copy | HDF5's COPYING refers to `COPYING_LBNL_HDF5` ("in this directory or at …"), which is not in SU2's bundled HDF5 and is not installed | report B5 |
+| D13 | minor | Dockerfile, `build_su2.sh` | Toolchain fetches not pinned by AeroForge: the `apt-get install` packages float with the Ubuntu archive; `uv venv --python 3.12` uses (and may download) a uv-managed CPython (here `~/.local/share/uv/python/cpython-3.12-macos-aarch64-none`); the PyPI `ninja` wheel's prebuilt binary is executed. All are hash-checked by their own tools (uv, pip `--require-hashes`), but the report's "No upstream binaries executed" holds only for the solver upstreams | report B1 |
+| D14 | minor | patch 0002 | Unlike upstream's FEM fallback, the FVM linear partition prints no run-time notice. A user of the mpi variant gets no signal of the weaker partition. Measured on 897×257 with 8 ranks: 0.21–0.24 s/iteration (loaded host) | report B4a |
+
+No merge-blocking defect was found in the implementation.
+
+## Recommendation
+**Merge** T22-05 (PR #37). The builds are reproducible, the supply chain is pinned and verified,
+patch 0002 partitions correctly and gives MPI results that agree with serial, and the
+SU2 build matches TMR's 897×257 SA data within the registered band. Conditions:
+1. Before or immediately after merge, fix D3: two dated header lines in the patches.
+2. Correct the D1 wording wherever the 113×33 values are called TMR reference data. The branch's
+   own files are already honest.
+3. Carry D4–D9 into T23 as release blockers before any binary is distributed.
