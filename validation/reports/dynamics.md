@@ -290,7 +290,30 @@ momentum-theory value P = T^1.5/√(2ρA) to rounding (tolerance 1e-12 relative)
 
 Thrust decreases with climb speed, as expected.
 
-**Validity flags.** Vortex-ring descent, μ = 0.2 and Ω = 0 behave as specified; pass.
+**Validity flags.** Vortex-ring descent, μ = 0.2 and Ω = 0 behave as specified; pass. Since the
+re-check resolution (verification report §11), μ = 0.2 is still flagged (above `mu_max` = 0.1),
+but its thrust now includes the edgewise inflow.
+
+**Edgewise flight and blade stall (`tests/rotor_edgewise.rs`, re-check findings R1–R3).**
+Tolerances were set before the run. Two test expectations were corrected after the first run;
+the corrections are documented in the test header.
+
+| Test | Check | Result | Tolerance |
+|---|---|---|---|
+| E1 | Johnson's c re-derived from the match at V_x = 1, V_z = −1.5 | 0.598020 (printed 0.598) | 5e-4 |
+| E2 | crate inflow G(x, y) vs the reference roots (`verify_ref::johnson_g_ff`), 271 201 points | max 4.87e-15 | 1e-12 |
+| E3 | jump of G at the edge of Johnson's ellipse (inherent in his model) | max 0.0625 at (−1.94, 0.40) | ≤ 0.07 |
+| E4 | operating point vs the reference BET-quadrature + Glauert/Johnson solver (`verify_ref::bemt_ff`), 7085 samples; regimes [normal, VRS-momentum, turbulent wake, windmill] = [778, 921, 702, 4658] | max rel ΔT 2.03e-13; momentum residual 4.84e-13; 26 roots on a law jump, all flagged | 1e-9 / 1e-10 |
+| E5 | continuity in μ at μ → 0 | 2.88e-15 | 1e-12 |
+| E6 | edgewise vortex-ring flag (V_x < 0.95 v_h) | 1823 unflagged / 637 flagged, as specified | exact |
+| E6 | translational lift, same collective | 6106.6 N at hover → 9982.6 N at μ = 0.1 | sign |
+| E7 | stall flag 6C_T/σ or a·α_75 > cl_max | at cl_max 1.7: 242 attached / 58 flagged; at 1.2: 191 / 109; serde field and rejection of cl_max ≤ 0 | exact |
+| E8 | thrust continuous in collective across θe = 0 in descent (R3) | relative jumps ≤ 4e-4 over a 1e-6 step | 1e-3 |
+| E9 | positive-thrust root exists iff θe − λ_c/2 > 0 | right margin 0.5798; left margin → 0 | sign |
+
+The verifier's RC-R8, RC-R9 and RC-R10 now pass. RC-R2/R3 compares against the verifier's
+reference, which the implementer extended to forward flight. That extension needs re-checking
+(verification report §11).
 
 **Moment signs and quadrotor balance.**
 - Reaction torque: a right-handed rotor with its thrust axis up gives +N, and the value equals
@@ -327,10 +350,30 @@ for true/estimate is [0.5, 2].
 | α | 6.297e-8 | 6.287e-8 | 0.998 |
 | altitude | 3.656e-7 | 3.657e-7 | 1.000 |
 
-The ratio is between 0.990 and 1.000 for all 20 channels. These values were re-measured after
-the D2 fix (§11): the lagged actuators are now advanced exactly instead of by RK4, which removed
-their integration error from the rigid-body response, so the errors are 2–60× smaller than in
-the first version of this table (w 1.593e-5 → 3.154e-6, q 6.633e-6 → 1.077e-7).
+The ratio is between 0.990 and 1.000 for all 20 channels. These values were measured after the
+D2 fix (§11), and re-measured on the R1–R6 resolution branch (dynamics-verification.md §11)
+with identical results to the printed digits.
+
+**Effect of the D2 change on the errors (corrected, finding R5).** An earlier version of this
+paragraph claimed that the errors became "2–60× smaller". That is false for altitude. The
+lagged actuators are now advanced exactly instead of by RK4. This removes their integration
+error from the rigid-body response for w, q, p, θ and α, but the altitude error **grew**.
+Per state, from the first version of this table (db38a29) to the current one:
+
+| Channel | Estimate before → after | True error before → after | before/after (true) |
+|---|---|---|---|
+| w | 1.593e-5 → 3.154e-6 | 1.577e-5 → 3.148e-6 | 5.0 |
+| q | 6.633e-6 → 1.077e-7 | 6.566e-6 → 1.075e-7 | 61 |
+| p | 6.691e-6 → 3.393e-7 | 6.620e-6 → 3.361e-7 | 19.7 |
+| θ | 3.398e-7 → 5.576e-8 | 3.364e-7 → 5.570e-8 | 6.0 |
+| α | 3.186e-7 → 6.297e-8 | 3.154e-7 → 6.287e-8 | 5.0 |
+| altitude | 1.576e-7 → 3.656e-7 | 1.555e-7 → 3.657e-7 | **0.43** (2.4× larger) |
+
+The re-check verifier's own comparison at dt = 1/64 s (old scheme reproduced by an independent
+full-state RK4; `verify_recheck_eom.rs::rc_e2`, re-run on this branch) gives old/new = 4.80 (w),
+58.2 (q), 19.8 (p), 5.73 (θ), 4.81 (α) and **0.39** (altitude). Why the altitude error grew
+was not investigated. In both versions the error estimate tracks the true altitude error
+(true/estimate 0.987 before, 1.000 after).
 
 ## 8. Python (`tests/test_dynamics.py`, `uv run pytest`)
 
@@ -384,6 +427,23 @@ a like-for-like comparison and the slowdown cannot be attributed to the code cha
 | Derivative aero, no telemetry | 0.0358 s | **16 783** | 0.596 |
 | Aero table 30×11×3 plus 3 control tables plus damping, telemetry every step | 0.1218 s | **4 925** | 2.031 |
 | Aero table, no telemetry | 0.0827 s | **7 254** | 1.378 |
+
+Re-measured after the re-check resolution (verification report §11). Load average 4.6–9.2,
+falling during the run. This is fixed-step RK4, so it includes the along-trajectory stability
+monitor (one 13-column Jacobian every 8–64 steps) and the rate-validity flag. Their costs were
+not measured separately: with different host loads, the difference from the table above cannot
+be attributed to them.
+
+| Case | Wall time (median) | Simulated s per wall s | µs per step |
+|---|---|---|---|
+| Derivative aero, telemetry recorded every step | 0.0632 s | **9 499** | 1.053 |
+| Derivative aero, no telemetry | 0.0435 s | **13 782** | 0.726 |
+| Aero table 30×11×3 plus 3 control tables plus damping, telemetry every step | 0.1239 s | **4 842** | 2.065 |
+| Aero table, no telemetry | 0.0922 s | **6 510** | 1.536 |
+
+Rotor operating point (same run, 200 000 calls over V_c from −30 to +10 m/s, median of 5):
+- axial flight, closed forms: 0.011 µs per call;
+- edgewise flight at V_x = 10 m/s, iterative inflow solve: 0.321 µs per call.
 
 ## 10. Corrections after a first run
 

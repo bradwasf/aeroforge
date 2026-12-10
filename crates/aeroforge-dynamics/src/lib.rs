@@ -25,6 +25,15 @@ pub mod rotor;
 pub mod sim;
 pub mod trim;
 
+/// Revision of the physics and numerics of this crate: bumped whenever an unchanged model and
+/// input produce different outputs (values, flags or errors). Analysis-graph nodes and caches
+/// must include it in their version (ARCHITECTURE.md §3). History:
+/// * 1 — up to commit ce9ded2 (verifier fixes D1–D4).
+/// * 2 — re-check resolution R1–R4 (docs/modules/dynamics.md §6, §9): edgewise rotor inflow
+///   and blade-element μ² terms; blade-stall flag; positive thrust for θe ≤ 0 < θe − λ_c/2;
+///   along-trajectory fixed-step stability monitor; `nondim_rate_unvalidated` flag.
+pub const PHYSICS_REVISION: u32 = 2;
+
 pub use element::{ElementOutput, EvalContext, ForceElement, flags};
 pub use environment::{Environment, StandardEnvironment};
 pub use error::{DynamicsError, Result};

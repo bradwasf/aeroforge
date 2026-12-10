@@ -29,7 +29,7 @@ the trait and register it with `AircraftDynamicsModel::push_element`.
 | `aero_table` | `AeroTableElement` | contract `aeroforge.aero_table/1` (docs/contracts/aero-table.md) |
 | `derivatives` | `DerivativeElement` | classical linear stability derivatives |
 | `propulsion_table` | `PropulsionElement` | contract `aeroforge.propulsion_table/1` |
-| `rotor` | `RotorElement` | blade element + uniform-inflow momentum theory, hover/axial flight (§6) |
+| `rotor` | `RotorElement` | blade element + uniform-inflow momentum theory (Glauert/Johnson inflow), hover, axial and edgewise flight (§6) |
 | `buoyancy` | `BuoyancyElement` | Archimedes buoyancy (§7) |
 
 **Controls are generic and named.** A model declares a list of controls, for example
@@ -140,14 +140,31 @@ that axis".
 **Validity.** α, β and Mach are clamped to the element's `validity` box for coefficient lookup,
 and the sample is flagged. The force transform always uses the true α.
 
-The nondimensional rates `p̂, q̂, r̂, α̇̂` are clamped the same way to `±validity.nondim_rate_max`
-(optional field, default 0.5) for the rate terms, flagged `nondim_rate_clamped` (D3). The
-default is an engineering choice, not a sourced value: `p̂` is the tangent of the wing-tip helix
-angle, i.e. the rate-induced incidence change at the tip, and `q̂`, `α̇̂` scale the incidence
-change at the tail (by `2l_t/c̄`). At 0.5 the tip incidence change is 27°, beyond the linear-lift
-range any linear rate derivative assumes. Set it from the data source when the rate range of the
-data is known (e.g. a forced-oscillation test). A very large value reproduces the unclamped
-linear model.
+**Rate terms: validated range and numerical clamp.** Two optional fields bound the
+nondimensional rates `p̂, q̂, r̂, α̇̂`.
+
+`validity.nondim_rate_validated` (default 0.25, sourced) marks the end of validated data.
+Beyond it the sample is flagged `nondim_rate_unvalidated`, i.e. D-015 `unvalidated`, and the
+value is used unchanged.
+- Linear damping derivatives come from forced-oscillation tests. Those are run at
+  `|p̂| ≤ 0.113` (transport model) and `≤ 0.238` (fighter model) [BRANDON2004, Table 2], and at
+  `|p̂| ≤ 0.098`, `|r̂| ≤ 0.133` [HOE-FASER-FO].
+- Brandon et al. note "large variation in the linear damping derivatives with oscillation
+  amplitude and frequency, especially near stall".
+- Rotary-balance data become nonlinear at higher rates at high α [DENHAM-FASER-RB].
+- 0.25 lies just above the largest of these ranges. Normal manoeuvres stay below it: a
+  full-aileron roll of the test aircraft reaches `|p̂| = 0.119` (re-check RC-C1), and the
+  classical roll requirement is `pb/2V ≥ 0.07` [NACA-R755].
+- `q̂` and `α̇̂` share the bound, because pitch forced-oscillation tests measure the q and α̇
+  terms together. That is a reasoned extension, not a separately sourced value.
+
+`validity.nondim_rate_max` (default 0.5) is the **numerical clamp**. Beyond it the rate terms
+are evaluated at the bound and flagged `nondim_rate_clamped` (D3). It is an unsourced numerical
+safeguard, and it is needed: without it the α̇ force tends to a V-independent value as V → 0
+(D3). With it every aero force is q̄S × a bounded coefficient. 0.5 leaves the linear model
+unchanged throughout the validated range. A very large value reproduces the unclamped model.
+
+Producers should set both fields from the rate range of their own data.
 
 **Forces.** CL and CD are in stability axes and CY is along body y. Stability → body
 (`C_bs = R_y(−α)`, [SLJ2016] ch. 2):
@@ -183,117 +200,184 @@ reaction about the thrust axis; positive means a moment on the airframe along +a
 and power draw are reported. Queries are clamped and flagged `propulsion_clamped`. Throttle
 mapping: `throttle_controls` maps engine id → control name (default `throttle`).
 
-## 6. Rotor element (BEMT, hover and axial flight)
+## 6. Rotor element (BEMT: hover, axial and edgewise flight)
 **Geometry and parameters.** Hub position; unit thrust axis `u`; rotation sense s = ±1
 (right-handed spin vector +Ω·u); R, number of blades N, chord c; solidity σ = Nc/(πR); lift
-slope a; linear twist θ_tw; profile drag cd0; induced-power factor κ. Collective θ0 and rotor
-speed Ω are each a fixed value or a named control (for example rpm control for multirotors,
-collective for helicopters).
+slope a (symmetric section, `c_l = aα`); linear twist θ_tw; profile drag cd0; induced-power
+factor κ; optional `cl_max` (stall flag, default 1.7) and `mu_max` (default 0.1). Collective θ0
+and rotor speed Ω are each a fixed value or a named control (for example rpm control for
+multirotors, collective for helicopters).
 
-**Derivation**, following the classical hover/axial combined blade-element momentum theory
-[LEISHMAN2006] (ch. 2–3; not opened, every relation re-derived here):
+**Blade element** (uniform inflow, rectangular blade with θ(r) = θ0 + r θ_tw, no flapping,
+no reverse-flow correction; derived here — [LEISHMAN2006] and Johnson's *Helicopter Theory* were
+not opened). The section at radius r (fraction of R) and azimuth ψ sees the tangential velocity
+`ΩR(r + μ sin ψ)` and the normal velocity `λΩR`. Its lift per unit span is
+`½ρc a ΩR²[θ(r)(r + μ sin ψ)² − λ(r + μ sin ψ)]` (small angles). Averaging over ψ
+(`⟨(r + μ sin ψ)²⟩ = r² + μ²/2`, `⟨r + μ sin ψ⟩ = r`) and integrating over r ∈ [0, 1]:
 
-- Blade element, uniform inflow, rectangular blade with θ(r) = θ0 + r θ_tw:
-  `C_T = (σa/2)(θe − λ/2)`, `θe = θ0/3 + θ_tw/4`, with `λ = λ_c + λ_i`, `λ_c = V_c/ΩR`,
-  `λ_i = v_i/ΩR`.
+`C_T = (σa/2)(θe − λ/2)`, `θe = θ0/3·(1 + 3μ²/2) + θ_tw/4·(1 + μ²)`,
+
+with `λ = λ_c + λ_i`, `λ_c = V_c/ΩR`, `λ_i = v_i/ΩR` and `μ = V_x/ΩR`. `V_c` is the component
+of the hub's air-relative velocity `v_r + ω × r_hub` along `u`, and `V_x` its in-plane
+magnitude. At μ = 0 this is the hover/axial result `θe = θ0/3 + θ_tw/4`. The verifier's test
+`rc_r9` and the implementer's reference (`verify_ref::bet_ff_quadrature`, which evaluates the
+same double integral by Gauss–Legendre and rectangle-rule quadrature) check the closed form.
+
 - `T = C_T ρA(ΩR)²`, `v_i = λ_iΩR`, `P = T(V_c + κ v_i) + ρA(ΩR)³σ cd0/8`, `Q = P/Ω`.
 - The airframe receives force `T u_b` at the hub, the reaction torque `−s Q u_b`, and the
   gyroscopic moment `−ω_b × (I_p Ω s u_b)` (rotor speed treated as quasi-constant).
-- `V_c` is the axial component of the hub's air-relative velocity `v_r + ω × r_hub`. The edgewise
-  component gives μ.
 
-**Axial inflow law (D1).** Write `v_h = √(T/(2ρA))` for the **same** thrust (`λ_h = √(C_T/2)`),
-`x = V_c/v_h`, and `G(x) = (V_c + v_i)/v_h`, the total flow through the disk. Axial momentum
-theory [JOHNSON2004] distinguishes the flow states by the signs of `V_c`,
+**Inflow law ([JOHNSON2004]).** Scale the velocities by `v_h = √(T/(2ρA))` of the **same**
+thrust (`λ_h = √(C_T/2)`): `x = V_c/v_h`, `y = V_x/v_h`, and `G(x, y) = (V_c + v_i)/v_h`, the
+total flow through the disk. In axial flow the flow states are defined by the signs of `V_c`,
 `V_c + v_i` (disk) and `V_c + 2v_i` (far wake): normal working (`V_c > 0`), vortex ring
 (`V_c < 0`, `V_c + v_i > 0`), turbulent wake (`V_c + v_i < 0 < V_c + 2v_i`) and windmill brake
-(`V_c + 2v_i < 0`). Momentum theory is valid only in the normal-working and windmill-brake states.
-The element uses:
+(`V_c + 2v_i < 0`). Momentum theory is valid only in the normal-working and windmill-brake
+states (Johnson p. 3). The element uses:
 
-| x = V_c/v_h | G(x) | Source | Flag |
+| Region | G(x, y) | Source | Regime label |
 |---|---|---|---|
-| x ≥ 0 | `x/2 + √(x²/4 + 1)` | momentum, `T = 2ρA v_i(V_c + v_i)` | — |
-| −1 ≤ x < 0 | same root | momentum root kept as the small-descent estimate; Johnson (2004) notes that for small descent rates it still gives a reasonable power estimate, and that test data support momentum theory down to about x = −1.5 | `rotor_validity` |
-| −2 < x < −1 | `x(a x² − b)`, `a = √5/6 ≈ 0.373`, `b = (4√5 − 3)/6 ≈ 0.991` | Johnson (2004) p. 14, "simpler baseline model" for the vortex-ring and turbulent-wake states, axial case `V_x = 0` | `rotor_validity` |
-| x ≤ −2 | `x/2 − √(x²/4 − 1)` | windmill-brake momentum, `T = −2ρA v_i(V_c + v_i)` with `V_c + v_i < 0` | — |
+| x ≥ 0 | momentum root, branch from x → +∞ | Glauert's forward-flight momentum theory, `v = v_h²/√(V_x² + (V_c + v)²)` (Johnson p. 3); at y = 0 `x/2 + √(x²/4 + 1)` | `NormalWorking` |
+| x < 0, outside the ellipse, x > −1.5 | same branch | Johnson notes that for small descent rates the momentum solution "still gives a reasonable estimate of the power" | `VortexRingMomentum` |
+| `1.5y² + (2x + 3)² < 1` | `x(a x² − b + c y²)`, `a = √5/6 ≈ 0.373`, `b = (4√5 − 3)/6 ≈ 0.991`, `c = 0.598` | Johnson p. 14, "simpler baseline model" for the vortex-ring and turbulent-wake states | `TurbulentWakeEmpirical` |
+| outside the ellipse, x ≤ −1.5 | momentum root, branch from x → −∞; at y = 0 `x/2 − √(x²/4 − 1)` | windmill-brake momentum theory | `WindmillBrake` |
 
-*The coefficients a and b* are the unique cubic of the form `x(a x² − b)` that matches momentum
-theory at both ends: at x = −2 the windmill-brake root gives G = −1, so `−2(4a − b) = −1`; at x = −1
-the normal-working root gives `G = (√5 − 1)/2`, so `b − a = (√5 − 1)/2`. Solving gives the values
-above, which reproduce Johnson's printed 0.373 and 0.991 (test
-`d1_baseline_curve_coefficients_and_continuity`). Johnson's full model also has a forward-speed
-term `c V_x²` and a separate, more complex VRS model fitted to flight-test boundaries; neither is
-implemented (this element is axial-only). **Leishman's empirical induced-velocity polynomial
-(ch. 2) is not used**: its coefficients could not be checked against a source that was actually
-read, so Johnson's baseline curve, whose coefficients follow from momentum theory, is used
-instead.
+In axial flow (y = 0) the ellipse is `−2 < x < −1`, and the table reduces to the axial law of the
+D1 fix: momentum for x ≥ −1, Johnson's cubic for −2 < x < −1 and windmill brake for x ≤ −2.
 
-*Existence and uniqueness.* With `λ = λ_h G(λ_c/λ_h)` the BET gives the scalar equation
-`R(λ_h) = 2λ_h² − (σa/2)(θe − λ_h G(λ_c/λ_h)/2) = 0`. On every branch
-`d/dλ_h[λ_h G(λ_c/λ_h)] = G(x) − xG'(x) > 0`: it equals `1/√(x²/4 + 1)` (normal working),
-`−2ax³ > 0` for x < 0 (cubic), and `1/√(x²/4 − 1)` (windmill brake). G is continuous (the branch
-values agree at x = −1 and x = −2), so R is continuous and strictly increasing in λ_h, with
-`R(0+) = −(σa/2)(θe − λ_c/2) < 0` in descent and `R → +∞`. There is exactly one solution.
+*The coefficients.* `a` and `b` are the unique cubic of the form `x(a x² − b)` that matches
+axial momentum theory at both ends. At x = −2 the windmill-brake root gives G = −1, so
+`−2(4a − b) = −1`. At x = −1 the normal-working root gives `G = (√5 − 1)/2`, so
+`b − a = (√5 − 1)/2`. Solving gives the values above, which reproduce Johnson's printed 0.373 and
+0.991 (tests `d1_baseline_curve_coefficients_and_continuity`, `rc_r1`). Johnson obtains `c` by
+"matching to the forward-flight momentum theory result at V_x = 1, V_z = −1.5". Solving the
+momentum equation there (one root, since y = 1 > y*) gives G = −0.66875 and c = 0.598020, which
+rounds to the printed 0.598 (test `rotor_edgewise::e1`). The printed value is used.
 
-*Solution.* Each branch has a closed form:
+*The momentum equation in forward flight.* With `u = G`, momentum theory reads
+`x = u − 1/√(y² + u²)`. `dx/du = 1 + u/(y² + u²)^{3/2}` is positive for u ≥ 0. For u < 0 it
+vanishes where `s^{2/3} − s² = y²` (`s = −u`). The left side has the maximum `2/(3√3)` at
+`s = 3^{−3/4}`, so for `y ≥ y* = √(2/(3√3)) = 0.6204` x(u) is monotone and every x has one root.
+For `y < y*` there are two turning points `u_lo < u_up < 0`; x(u) increases on `(−∞, u_lo]`
+(windmill-brake branch) and on `[u_up, ∞)` (normal-working branch), and between them three roots
+exist. The element computes the turning points by Newton's method on the concave
+`g(s) = s^{2/3} − s² − y²` (monotone convergence from `s = y³/2` and from `s = 1`, where g ≤ 0),
+brackets the root on the required branch, and solves it by a safeguarded Newton iteration. Both
+branches exist where they are used. A scan of y ∈ (0, 0.8165) (test `e9`) shows that the right
+edge of the ellipse lies at least 0.58 to the right of the upper turning point. The left edge
+lies at or to the left of the lower turning point, with a margin that tends to 0 as y → 0: at
+y = 0 the left edge x = −2 is the turning point itself. The implementer's reference instead finds all roots of the quartic
+`v²(y² + (x + v)²) = 1` between its closed-form critical points
+`v = (−3x ± √(x² − 8y²))/4` and takes the largest (right of the ellipse) or smallest (left);
+the two agree to 4.3e-15 on 271 201 grid points (`rotor_edgewise::e2`).
 
-- normal working (x ≥ −1): `λ² + (σa/8 − λ_c)λ − (σa/4)θe = 0`, positive root (evaluated as
-  `2c/(b + √(b² + 4c))` when `b = σa/8 − λ_c > 0`);
-- cubic (−2 < x < −1): with `x² = 2λ_c²/C_T`, `λ = λ_c(a x² − b)` and the BET give
-  `C_T² − (σa/2)(θe + bλ_c/2) C_T + (σa/2) a λ_c³ = 0`, whose single positive root (λ_c³ < 0) is
-  taken;
-- windmill brake (x ≤ −2): `λ² − (λ_c + σa/8)λ + (σa/4)θe = 0`, root with `λ ≤ λ_c/2` (i.e.
-  `V_c + 2v_i ≤ 0`).
+*Continuity.* At y = 0 the law is continuous (the branch values agree at x = −1 and x = −2). For
+y > 0 the baseline curve does not meet momentum theory on the ellipse; Johnson states "there are
+small jumps at the transitions from this curve to momentum theory for V_x > 0". The largest jump
+is |ΔG| = 0.0625, at (x, y) = (−1.94, 0.40) (test `e3`). His more complex model (Table 3: a
+cubic matched to momentum theory in v and dv/dV_z at a point A and in v at a point B, with A and
+B moving with V_x up to V_xC = 0.75) avoids these jumps for V_x < V_xC. It is **not**
+implemented: it changes the axial law that two independent verifications checked (momentum down
+to x = −1.5 instead of −1), and it would itself jump at V_x = V_xC. All jumps lie inside the
+flagged vortex-ring range (−2 ≤ x < 0, y < 0.95).
 
-The branch whose solution has its x in its own range is accepted (tolerance 1e-9 on x). A
-bisection on λ_h of R is the fallback for rounding at a boundary; a unit test checks that it
-agrees with the closed forms over a sweep covering all descent branches.
+*Existence and uniqueness.* With `λ = λ_h G(λ_c/λ_h, μ/λ_h)`, the BET gives the scalar equation
+`R(λ_h) = 2λ_h² − (σa/2)(θe − λ/2) = 0`. On every piece `λ` is strictly increasing in `λ_h`:
+- momentum (both branches): `λ − λ_c = C_T/(2√(μ² + λ²))` gives
+  `dλ/dC_T = [2√(μ² + λ²)]^{−1} / (1 + C_T λ/(2(μ² + λ²)^{3/2}))`. The denominator is
+  `dx/du > 0` on the branch used;
+- cubic: `λ = aλ_c³/λ_h² − bλ_c + cλ_cμ²/λ_h²`, so `dλ/dλ_h = −2λ_c(aλ_c² + cμ²)/λ_h³ > 0` for
+  λ_c < 0.
 
-*Monotone thrust.* G is strictly increasing in x on every branch (`G' > 0`), so at fixed λ_h a
-faster descent lowers λ and R; the root λ_h, and hence the thrust, rises monotonically with
-descent rate at fixed collective and rotor speed (checked in a test).
+R is therefore strictly increasing between the jumps of the law. `R(0+) = −(σa/2)(θe − λ_c/2)`
+(as λ_h → 0, y → ∞ and λ → λ_c), and R > 0 for `λ_h ≥ √((σa/4)(θe − λ_c/2))` because λ > λ_c.
+In axial flow G is continuous, so the solution is unique when `θe − λ_c/2 > 0`. In axial
+descent, `d/dλ_h[λ_h G] = G − xG'` equals `1/√(x²/4 + 1)`, `−2ax³ > 0` and `1/√(x²/4 − 1)` on
+the three branches (re-check RC-R5: one sign change in 300 random cases). In edgewise flow a
+downward jump of G can create up to three roots, or none (the bracket then closes on the jump).
+The element returns the root its safeguarded regula falsi finds. When the bracket closes on a
+jump, `RotorState::root_on_law_jump` is set and the sample is flagged. This happened in 26 of
+7085 samples of the `e4` sweep, all inside the flagged range.
 
-*Which v_h.* The inflow curves are functions of `V_c/v_h` with `v_h` of the actual thrust; that
-is how momentum theory and Johnson's model normalise, and using any other v_h would make the
-momentum relation `T = ±2ρA v_i(V_c + v_i)` false. The element therefore solves with `v_h` of
-the self-consistent thrust. The old defect was that this v_h came from the thrust of the wrong
-(normal-working) root, which is inflated in fast descent. For the low-confidence flag the
-element also tests `V_c/v_h,hover`, with `v_h,hover` the hover induced velocity at the same ρ, Ω
-and collective (reported as `RotorState::v_hover`). Because thrust rises with descent rate,
-`|V_c/v_h(T)| ≤ |V_c/v_h,hover|`, so the hover-based test never flags more than the thrust-based
-one; it is kept as an explicit guard.
+*Solution.* Axial flow (μ = 0): the closed form of each branch as before (normal working:
+`λ² + (σa/8 − λ_c)λ − (σa/4)θe = 0`; cubic: `C_T² − (σa/2)(θe + bλ_c/2)C_T + (σa/2)aλ_c³ = 0`;
+windmill brake: `λ² − (λ_c + σa/8)λ + (σa/4)θe = 0`, root with λ ≤ λ_c/2), with a bisection on
+λ_h as the fallback, and also for θe ≤ 0. Edgewise flow (μ > 0): regula falsi (Illinois) on λ_h
+in the bracket above, safeguarded by bisection, to 4ε relative width. The implementer's
+reference (`verify_ref::bemt_ff`: BET by quadrature, quartic roots, bisection on C_T) agrees to
+4.5e-14 in thrust over 7085 samples covering all four regimes, μ = 1e-7 … 0.4 and
+λ_c = −0.5 … 0.1 (`e4`). The verifier reference RHS now calls it for edgewise hub flow, and T-RHS
+and RC-E1 pass at their unchanged 1e-10 tolerance.
 
-**Outputs.** `RotorState` reports `regime` (`NormalWorking`, `VortexRingMomentum`,
-`TurbulentWakeEmpirical`, `WindmillBrake`, `NoThrust`), `descent_ratio` x, `v_hover`, and
-`alpha_75 = θ0 + 0.75θ_tw − λ/0.75`, the small-angle blade-section angle of attack at 0.75 R.
+*Translational lift.* At fixed collective the thrust rises with edgewise speed, as the induced
+inflow falls. For the 4-blade test rotor it rises from 6107 N in hover to 9983 N at μ = 0.1
+(`e6`). The old axial-only model gave 21.7 % too little thrust at μ = 0.05 (finding R2).
+
+*Monotone thrust in descent.* In axial flow G is strictly increasing in x on every branch, so
+the thrust rises monotonically with descent rate at fixed collective (tested; RC-R7).
+
+*Which v_h.* The inflow curves are functions of `V/v_h` with v_h of the actual thrust, as in
+momentum theory and Johnson's model. For the low-confidence flag the element also tests against
+`v_h,hover`, the hover induced velocity at the same ρ, Ω and collective (`RotorState::v_hover`).
+
+**Thrust at θe ≤ 0 (R3).** The positive-thrust solution exists if and only if
+`θe − λ_c/2 > 0`: R(0+) < 0 needs only this, not θe > 0. In descent a blade with θe ≤ 0 still
+produces positive thrust, and the element returns it, so the thrust is continuous in collective
+across θe = 0 (RC-R10: 2125.0 N at θe = +1e-6 and 2124.8 N at −1e-6, matching the verifier's own
+solution). Where `θe − λ_c/2 ≤ 0`, the BET gives no positive thrust even without induced flow.
+The thrust is then set to zero and the sample flagged. This is continuous because C_T → 0 at the
+boundary. The negative-thrust state (reversed flow through the disk) is not modelled.
+
+**Outputs.** `RotorState` reports `regime`, `descent_ratio` x, `edgewise_ratio` y, `v_hover`,
+`alpha_75 = θ0 + 0.75θ_tw − λ/0.75` (the small-angle section angle of attack at 0.75 R),
+`cl_mean = 6C_T/(σ(1 + 3μ²/2))`, `stall` and `root_on_law_jump`.
+
+**Validity** (flag `rotor_validity`, i.e. D-015 `unvalidated`; the element is still evaluated):
+
+- *Vortex-ring range:* descent with `−2 ≤ V_c/v_h < 0` at edgewise speed `V_x < 0.95 v_h`,
+  tested with v_h of the solved thrust and with v_h,hover. The edgewise limit 0.95 is Johnson's
+  `V_xM` (Table 4), the forward speed at which his VRS stability boundary closes; that boundary
+  was built from helicopter and tiltrotor flight tests (his Fig. 2). Above it momentum theory is
+  used unflagged. Inside the range the model is an empirical or extrapolated mean-inflow
+  estimate. It is low confidence, and its D-015 model-form uncertainty is not quantified. It
+  reproduces neither the thrust fluctuations nor the VRS instability itself: Johnson notes that
+  "with the baseline model, the helicopter is stable in vortex ring state".
+- *Blade stall (R1):* the mean lift coefficient `c̄_l = 6C_T/(σ(1 + 3μ²/2))` or the 0.75 R
+  section value `a|α_75|` above `cl_max`.
+  - `c̄_l` is the uniform section c_l that gives the thrust: with `c_l` constant,
+    `C_T = (σc_l/2)∫⟨(r + μ sin ψ)²⟩dr = (σc_l/6)(1 + 3μ²/2)`. In hover it is the classical
+    `6C_T/σ`.
+  - The default `cl_max` = 1.7 is the highest NACA 0012 C_l,max in [MCCROSKEY1987] Fig. 13
+    (Re = 2·10⁵ … 2·10⁷, M < 0.25; read from the figure by the re-check verifier and by the
+    implementer). It flags only loadings that no conventional section reaches. Real sections at
+    rotor tip Mach numbers stall earlier, so producers should supply their own value.
+  - The windmill-brake state itself is **not** flagged: Johnson p. 3 states momentum theory is
+    valid there, and RC-R8b shows it can be entered with attached flow (c̄_l = 0.53).
+  - Example: at V_c = −6 v_h,hover the test rotor gives 49.8 kN with c̄_l = 1.81 and is now
+    flagged (RC-R8). That thrust is linear-lift extrapolation; real blades stall.
+- *Edgewise flight:* μ > `mu_max` (default 0.1). The inflow and the μ² thrust terms are
+  modelled. Not modelled: blade flapping (for an articulated or teetering rotor, the tilt of the
+  tip-path plane changes the inflow relative to the disk and tilts the thrust), H-force,
+  non-uniform (skewed) inflow, rolling and pitching hub moments, and reverse flow. The default
+  0.1 is an engineering limit, not a sourced value. A rigid propeller has no flapping hinge.
+- *No positive-thrust solution* (`θe − λ_c/2 ≤ 0`; thrust 0).
+- *A root on a jump of the law* (`root_on_law_jump`).
+
+**Not flagged, documented:** the blade-element theory is small-angle (|λ| ≪ 1). Very fast
+descent or climb at low rotor speed violates that. Power and torque use `P = T(V_c + κv_i) + P_0`
+with the hover profile power. The μ² terms of the profile power and of the induced torque, and
+the H-force contribution, are not included; they are flagged above mu_max.
 
 **Verification:**
 
-- With κ = 1 and cd0 = 0 in hover, `P = T v_i = T^{3/2}/√(2ρA)` must hold.
-- In climb, `v_i = −V_c/2 + √(V_c²/4 + v_h²)` must hold.
-- In descent, each sample satisfies the BET, the inflow law `λ = λ_h G(x)`, and in the
-  momentum branches the momentum relation, to 1e-12; the thrust is continuous across x = −1 and
-  x = −2 (analytic boundary points); the windmill-brake flow is upward at the disk and in the
-  far wake.
-
-All are tested (`tests/rotor.rs`, `tests/verification_fixes.rs`, `verify_elements.rs`).
-
-**Validity** (flag `rotor_validity`; the element is still evaluated):
-
-- descent with `−2 ≤ V_c/v_h < 0` (vortex-ring and turbulent-wake states), tested with v_h of
-  the solved thrust and with v_h,hover. The model there is an empirical or extrapolated
-  estimate: low confidence, D-015 model-form uncertainty not quantified. Real rotors in this
-  range also show unsteady thrust and power fluctuations, which a mean-inflow model cannot
-  represent;
-- edgewise advance ratio μ > `mu_max` (default 0.1). Forward-flight inflow, H-force, flapping
-  and inflow skew are **not** modelled;
-- non-positive effective pitch, in which case thrust is set to 0.
-
-**Not flagged, documented:** the blade-element theory is linear and small-angle (no stall,
-|λ| ≪ 1). In fast windmill-brake descent at positive collective the inflow angle and the blade
-angle of attack become large (`alpha_75` reports it), and real blades stall; the computed thrust
-then keeps rising with descent rate. The rotor spec carries no stall data, so this is reported
-rather than flagged.
+- Hover and climb: the closed-form momentum relations hold to 1e-12 (`tests/rotor.rs`).
+- Axial descent: the BET, the inflow law, the momentum relations of the momentum branches and
+  continuity at x = −1 and −2 hold (`verification_fixes.rs`, `verify_elements.rs`).
+- The re-check verifier's own descent solver agrees to 5e-14 (`verify_recheck_rotor.rs`).
+- Edgewise flight: the implementer's independent-algorithm reference agrees to 4.5e-14, the
+  forward-flight momentum identity `C_T = 2λ_i√(μ² + λ²)` holds to 1e-12 on the momentum
+  branches, and the edgewise flag, stall flag and collective continuity are tested
+  (`rotor_edgewise.rs`).
 
 Rotor speed dynamics (motor/engine) are not modelled beyond the control's first-order lag.
 
@@ -491,9 +575,32 @@ run is refused (`InvalidInput`) if a decaying eigenvalue λ (Re λ < 0) satisfie
 number of steps: a mode that physically decays would grow by more than a factor of 2. The
 message gives the largest stable dt along that eigenvalue's ray and suggests Dopri5. The growth
 threshold avoids refusing runs where FD noise puts a neutral oscillatory mode slightly into the
-left half-plane. This is checked at the initial state only; stiffness that develops later in the
-run is not detected (the Richardson error estimate would expose it). Dopri5 is not checked: its
-step-size control keeps it stable.
+left half-plane. Dopri5 is not checked: its step-size control keeps it stable.
+
+**Along the trajectory (R4).** The same check runs during a fixed-step run, because the
+eigenvalues change with the state. For example, roll subsidence scales with ρV and grows as
+speed builds up in a dive. The monitor linearises again:
+- after at least 8 steps, when the speed |v_b| changed by more than 5 % (floor 1 m/s) or the
+  altitude by more than 500 m since its last linearisation;
+- in any case every 64 steps.
+
+It holds `ln|R(dt·λ)|` of the worst decaying mode constant between linearisations and
+accumulates it over the steps; contraction is not credited. Once the accumulated growth of a
+physically decaying mode exceeds a factor 2, the run fails with `DynamicsError::Simulation`.
+The message gives the time, the mode, |R| per step and the largest stable dt. This is the
+initial-state criterion applied piecewise along the run.
+
+Cost: one 13-column central-difference Jacobian (26 right-hand-side evaluations) and a 13 × 13
+eigenvalue problem per linearisation, i.e. at least about 0.4 extra evaluations per step against
+4 for RK4. The eigenvalues use a bounded Schur iteration (`Schur::try_new`, 100·13 sweeps).
+nalgebra's unbounded `complex_eigenvalues` did not converge on a torque-free Jacobian met during
+the rigid-body tests; if the bounded iteration fails, no check is made at that point.
+
+Example (re-check RC-A4): a stiff-roll GA dives with RK4 at dt = 0.025 s, which is accepted at
+t = 0 (dt·λ = −2.5). The run is refused at t = 3.925 s (V = 60.5 m/s, λ = −112 s⁻¹,
+|R| = 1.026 per step). Before the change it returned `Ok` with p wrong by up to 4.5 rad/s. A run
+ending at 2.925 s is accepted and agrees with Dopri5 to 3.6e-4 rad/s (test
+`rates_and_stability_monitor::f5`).
 
 **Telemetry at input switches (O4).** The sample at `t_k` reports `x(t_k)` with the commands
 sampled at `t_k` — the value held over the next step — and the effective controls, forces,
@@ -545,8 +652,14 @@ the sim crate.
   "elements": [{"type":"aero_table","table":{…contract…},"control_map":{}},
                {"type":"derivatives","derivatives":{…}},
                {"type":"propulsion_table","table":{…contract…},"throttle_controls":{}},
-               {"type":"rotor", …}, {"type":"buoyancy","volume":…,"center_struct":[…]}] }
+               {"type":"rotor", …, "mu_max":0.1, "cl_max":1.7},
+               {"type":"buoyancy","volume":…,"center_struct":[…]}] }
 ```
+
+Optional fields added without a schema change (older files load unchanged, with the defaults):
+rotor `cl_max` (default 1.7, §6) and aero `validity.nondim_rate_validated` (default 0.25, §4).
+Outputs for unchanged inputs did change; that is tracked by `PHYSICS_REVISION` (§12), not by
+the input schema id.
 
 JSON floats round-trip exactly, because `serde_json` is built with `float_roundtrip`.
 
@@ -565,7 +678,10 @@ vehicles; they are labelled as such and have no source.**
   step study);
 - `modes(A, kind)`;
 - `simulate(model, scenario) → Telemetry` (a dict of NumPy channels, plus units, flags and meta);
-- `flag_bits()`.
+- `flag_bits()`;
+- `PHYSICS_REVISION`, the core's physics/numerics revision (`aeroforge_dynamics::PHYSICS_REVISION`,
+  currently 2). It is bumped whenever an unchanged model and input give different outputs, and
+  belongs in cache keys of derived results.
 
 Inputs can be JSON strings, paths or dicts. Errors raise `ValueError`. The GIL is released during
 trim, linearise and simulate.
@@ -582,12 +698,23 @@ trim, linearise and simulate.
 - α̇ assumes a wind that is constant along the path.
 - Turning trims are steady only in still air. Climbs are exactly steady only in a uniform
   atmosphere, because density varies with altitude.
-- Rotor element: hover and axial flight only (μ ≤ 0.1 flagged); no flapping, H-force, inflow skew
-  or ground effect. Descent through −2 ≤ V_c/v_h < 0 uses an extrapolated momentum root or
-  Johnson's empirical baseline curve and is flagged as low confidence; no stall (see §6).
-- Rate derivatives are clamped at `nondim_rate_max` (default 0.5, an engineering choice).
-- Fixed-step runs are refused when a decaying mode of the initial-state linearisation is outside
-  the method's stability region; later stiffness is not detected.
+- Rotor element: uniform-inflow BEMT with Glauert/Johnson inflow in hover, axial and edgewise
+  flight.
+  - Not modelled: flapping, H-force, inflow skew, hub moments, reverse flow and ground effect.
+    μ > `mu_max` (default 0.1) is flagged.
+  - Descent through −2 ≤ V_c/v_h < 0 at V_x < 0.95 v_h uses a momentum root or Johnson's
+    empirical baseline curve, and is flagged as low confidence. That curve jumps at its edge for
+    V_x > 0 (as printed by Johnson).
+  - Linear lift with no stall. Blade loadings above `cl_max` (default 1.7) are flagged. There is
+    no negative-thrust state.
+  - See §6.
+- Rate derivatives: rates above `nondim_rate_validated` (default 0.25, sourced) are flagged
+  `nondim_rate_unvalidated`. They are clamped at `nondim_rate_max` (default 0.5, an unsourced
+  numerical safeguard).
+- Fixed-step runs are refused when a decaying mode of the linearisation at the initial state,
+  or at the monitor's re-linearisation points along the run, is outside the method's stability
+  region with an accumulated growth above a factor 2 (§9). Between re-linearisations (up to
+  64 steps) the eigenvalues are held constant.
 - Buoyancy has no added mass.
 - No ground contact or landing gear yet.
 - Euler-based linearisation is singular at θ = ±90°.
@@ -596,4 +723,6 @@ trim, linearise and simulate.
 
 ## 14. Performance
 `cargo bench -p aeroforge-dynamics --bench sim_throughput` runs a 17-state model with RK4 at
-dt = 0.01 s. The measured numbers are in `validation/reports/dynamics.md` §9.
+dt = 0.01 s. The same bench times one rotor operating point in axial and in edgewise flight
+(`rotor_operating_point_axial`, `rotor_operating_point_edgewise`). Edgewise flight needs the
+edgewise inflow solve of §6. The measured numbers are in `validation/reports/dynamics.md` §9.

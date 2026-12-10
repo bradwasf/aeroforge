@@ -373,7 +373,6 @@ fn stiff_roll_ga() -> AircraftDynamicsModel {
 }
 
 #[test]
-#[ignore = "defect R4: fixed-step stability checked at the initial state only; a run that leaves the stability region later is silent (validation/reports/dynamics-verification.md §10)"]
 fn rc_a4_step_size_instability_entered_after_start_is_not_silent() {
     let m = stiff_roll_ga();
     let env = std_env();
@@ -497,7 +496,18 @@ fn rc_a4b_requested_error_estimate_exposes_late_instability() {
     );
     let mut o = opts(0.025, 6.0, Integrator::Rk4, true);
     o.error_estimate = true;
-    let tel = simulate_with(&m, &env, &s, &tr.state, &o).unwrap();
+    // IMPLEMENTER CHANGE (R4 resolution, dynamics-verification.md §11): the along-trajectory
+    // stability monitor now refuses this run (RC-A4), so the instability cannot be hidden
+    // whether or not an estimate is requested. A refusal satisfies the purpose of this check
+    // ("the late instability is exposed"); an Ok run must still carry an estimate that exposes
+    // it, with the original bound.
+    let tel = match simulate_with(&m, &env, &s, &tr.state, &o) {
+        Err(e) => {
+            println!("RC-A4b: run refused (instability exposed): {e}");
+            return;
+        }
+        Ok(tel) => tel,
+    };
     let dp = Integrator::Dopri5 {
         rtol: 1e-9,
         atol: 1e-11,

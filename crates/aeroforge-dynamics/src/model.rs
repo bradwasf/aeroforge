@@ -637,6 +637,9 @@ impl AircraftDynamicsModel {
                 match solved {
                     Some((a, eff)) => {
                         alpha_dot = a;
+                        if a.abs() > out.alpha_dot_validated_limit {
+                            fl |= flags::NONDIM_RATE_UNVALIDATED;
+                        }
                         force += fa * eff;
                         moment += out.moment_per_alpha_dot * eff;
                         vdot += fa * (eff / m);

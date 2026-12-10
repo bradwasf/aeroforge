@@ -740,3 +740,202 @@ Each correction is also recorded in the header of its test.
   3. the R7 collection fix is merged with it, so the verifier's Python tests run in the gate.
 - R1 and R2 should be fixed before the rotor element is used for any VTOL, multirotor or
   helicopter analysis that reports results to users.
+
+## 11. Implementer resolution of §10 (added by the implementer, not by a verifier)
+
+This section answers §10 finding by finding. Physics was changed where a sourced model exists.
+Where none exists, the output is flagged. Tolerances in new tests were set before the first run;
+the two corrections made after the first run are listed in 11.4.
+
+Outputs of unchanged models and inputs change, so `aeroforge_dynamics::PHYSICS_REVISION` was
+introduced at **2**. It is exposed in Python as `aeroforge.dynamics.PHYSICS_REVISION`.
+Revision 1 is the state verified in §10. No input schema id changed: the new fields `cl_max`
+and `nondim_rate_validated` are optional with defaults, and older files load unchanged.
+
+### 11.1 Per finding
+
+**R1, blade stall: fixed as recommended in 10.5.**
+- `RotorSpec.cl_max` is optional. The default is 1.7 (`rotor::DEFAULT_CL_MAX`), from
+  [MCCROSKEY1987] Fig. 13, which I read from the page image (upper curve ≈ 1.72, highest point
+  ≈ 1.69). Non-finite or non-positive values are rejected.
+- `RotorState` reports `cl_mean`, the mean blade lift coefficient 6C_T/(σ(1 + 1.5μ²)); at μ = 0
+  this is the 6C_T/σ of §10. It also reports `stall`.
+- `rotor_validity` (D-015 `unvalidated`) is set when `cl_mean > cl_max` or a·|α_75| > cl_max.
+- The windmill-brake regime is **not** flagged as such ([JOHNSON2004] p. 3, momentum valid).
+- Evidence:
+  - RC-R8 passes: −6 v_h gives c̄_l = 1.808 and is flagged.
+  - RC-R8b passes: windmill brake at c̄_l = 0.528 is not flagged.
+  - `rotor_edgewise::e7`: 242 attached / 58 flagged at 1.7, and 191 / 109 at 1.2; serde round
+    trip and rejection.
+- Thrust is still linear-lift. Post-stall thrust is not modelled, and the flag is the only
+  safeguard there.
+
+**R2, edgewise inflow: fixed by implementing forward-flight momentum (Glauert), continuously in μ.**
+- Blade-element thrust with edgewise flow (uniform inflow, no flapping):
+  C_T = (σa/2)(θe − λ/2) with θe = θ0/3·(1 + 1.5μ²) + θ_tw/4·(1 + μ²). This is the standard
+  ψ-averaged BET result. It was re-derived in module doc §6 and checked against the 3-point ×
+  8-point quadrature in `verify_ref::bet_ff_quadrature`.
+- Inflow uses Glauert's relation v = v_h²/√(V_x² + (V_z + v)²) ([JOHNSON2004] printed p. 3) in
+  the normal-working and windmill-brake states. Johnson's simpler baseline model
+  `V_z + v = V_z(aV_z² − b + cV_x²)` for 1.5V_x² + (2V_z + 3)² < 1 (p. 14, c = 0.598) covers the
+  rest. In between, outside the ellipse with −2 < V_z < −1.5, the momentum root is used, as in
+  the axial law.
+- At V_x = 0 every branch reduces exactly to the twice-verified axial law: RC-R1 to RC-R7 are
+  unchanged and pass.
+- Uniqueness: the momentum root on the normal branch is unique for V_x ≥ y* v_h
+  (y* = √(2/(3√3))). Below that, the turning points are computed and the branch is chosen as in
+  Johnson (largest root for x > −1.5, smallest otherwise). The thrust solve is a bracketed
+  Illinois iteration with a bisection safeguard. Its fast path is Newton on a strictly
+  monotone residual, valid whenever λ_c ≥ 0 or 3μ² ≥ λ_c².
+- **Where no valid model exists, the result is flagged:**
+  - vortex ring (V_c < 0 with −2 ≤ V_z/v_h and V_x < 0.95 v_h, [JOHNSON2004] Table 4 V_xM);
+  - μ > `mu_max`;
+  - stall;
+  - a solution that lands on Johnson's own jump at the ellipse edge (`root_on_law_jump`). The
+    jump is at most 0.0625 v_h and is inherent in the printed model ("small jumps at transitions
+    for V_x > 0"); measured in E3.
+- Evidence:
+  - RC-R9 passes. Its own Glauert reference agrees with the crate to the printed digits at
+    μ = 0.02, 0.05 and 0.09. The test's "axial-only" label now refers to the crate output.
+  - `rotor_edgewise` E1–E9 (report §6 table): inflow vs reference 4.87e-15 on 271 201 points;
+    operating point vs reference 2.03e-13 on 7085 samples over all four regimes; continuity in
+    μ 2.9e-15.
+  - Translational lift: 6106.6 N at hover → 9982.6 N at μ = 0.1, same collective.
+- **The reference is implementer-written and must be re-checked.** `verify_ref::ff_momentum_roots`,
+  `johnson_g_ff`, `bet_ff_quadrature` and `bemt_ff` were added to the verifier's reference
+  module by the implementer, marked as such in a header comment. They use a different method
+  from the crate:
+  - the momentum roots come from the quartic's critical points (−3x ± √(x² − 8y²))/4 plus
+    bisection, not Newton;
+  - the BET is by numerical quadrature, not closed form;
+  - the outer solve is bisection on C_T, not on λ.
+  They were not written independently of the crate's design, so the next verifier should
+  re-derive or replace them.
+- Not modelled: Johnson's continuous Table 3 baseline model (it would change the verified axial
+  law and his own tests), flapping, H-force, inflow skew, the μ² profile-power terms, reverse
+  flow and ground effect. These are documented in module doc §13.
+
+**R3, thrust at θe ≤ 0 in descent: fixed.**
+- The positive-thrust solution exists if and only if θe − λ_c/2 > 0. This is proved in module
+  doc §6 and tested in E9: the residual at λ = 0⁺ is −(σa/2)(θe − λ_c/2), and it grows without
+  bound.
+- The old `θe ≤ 0` cut-off was not physical. It is replaced by that condition, and below it the
+  thrust is zero and flagged (no negative-thrust state is modelled).
+- Hover v_h for the flags uses θe at V = 0. When that is ≤ 0, v_h = 0 and the sample is flagged.
+- Evidence:
+  - RC-R10 passes: 2125.0 N → 2124.8 N across θe = 0.
+  - E8: relative jumps ≤ 4e-4 per 1e-6 rad.
+- `verify_ref::bemt` was changed accordingly. It had the same cut-off, `te <= 0.0 ||`, which was
+  removed; marked R3 in the code.
+
+**R4, instability entered after the start: fixed by an along-trajectory monitor that errors.**
+- Fixed-step runs re-linearise:
+  - every 64 steps;
+  - or after ≥ 8 steps if the speed changed by > 5 % or the altitude by > 500 m.
+- The monitor holds ln|R(dt·λ)| of the worst decaying mode and accumulates its positive part.
+  Above ln 2 the run fails with `DynamicsError::Simulation`, naming the time, mode, |R| and the
+  largest stable dt. An error was chosen over a flag, consistent with the existing initial-state
+  check.
+- Evidence:
+  - RC-A4 passes. Every t_end ≥ 4 s is refused at t = 3.925 s, with V = 60.5 m/s,
+    λ = −112.1 s⁻¹ and |R| = 1.026, and "use dt ≤ 2.4846e-2 s".
+  - RC-A4b: see 11.3.
+  - `rates_and_stability_monitor::f5`: the run to 2.925 s is accepted and matches Dopri5 within
+    3.6e-4 rad/s; dt = 0.0125 runs to the end within 6.4e-6.
+- Eigenvalues now use a bounded Schur iteration. nalgebra's `complex_eigenvalues` hung, at 100 %
+  CPU, on a torque-free Jacobian in `rigid_body.rs` once the monitor started re-linearising.
+- Limitation: the eigenvalues are frozen between re-linearisations, so instability entered and
+  left within fewer than 8 steps is missed. The Richardson error estimate remains the backstop.
+
+**R5, the "2–60× smaller" claim: withdrawn and replaced.**
+- Report §7 now gives the per-state table, altitude included. The estimate before → after, and
+  the true ratio of errors:
+
+  | State | Before | After | True ratio |
+  |---|---|---|---|
+  | w | 1.593e-5 | 3.154e-6 | 5.0 |
+  | q | 6.633e-6 | 1.077e-7 | 61 |
+  | p | 6.691e-6 | 3.393e-7 | 19.7 |
+  | θ | 3.398e-7 | 5.576e-8 | 6.0 |
+  | α | 3.186e-7 | 6.297e-8 | 5.0 |
+  | **altitude** | 1.576e-7 | 3.656e-7 | **0.43, i.e. 2.4× larger** |
+
+  It also gives RC-E2's own ratios (4.80 / 58.2 / 19.8 / 5.73 / 4.81 / 0.39).
+- Why the altitude error grew was not investigated. RC-E2 still asserts the false claim; it
+  stays `#[ignore]` with its reason updated to "R5 resolved by withdrawing the claim … fails by
+  design; kept as evidence". **It needs a PROGRESS.md entry** (orchestrator).
+
+**R6, trim notes in Python: fixed.**
+- `TrimResult` has typed `warnings: list[str]`, `seed_attempts: int` and
+  `initial_alpha_used: float`.
+- `test_rc_py3_trim_notes_are_typed_fields` passes, and its strict xfail was removed.
+- `tests/test_dynamics_recheck_resolution.py` checks that the fields equal `raw`.
+
+**R7:** already fixed by the verifier. Not touched.
+
+**Rate clamp (10.5): fixed as recommended.**
+- The new `validity.nondim_rate_validated` (default 0.25, `aero::DEFAULT_NONDIM_RATE_VALIDATED`)
+  sets the new flag `nondim_rate_unvalidated` (bit 12, D-015 `unvalidated`). It applies when
+  |p̂|, |q̂| or |r̂| exceeds the limit, and when |α̇̂| exceeds it (checked in the α̇ solve).
+  Values are unchanged.
+- Sources: [BRANDON2004] Table 2 and [HOE-FASER-FO].
+- `nondim_rate_max` = 0.5 is kept as the D3 clamp and documented as an unsourced numerical
+  safeguard.
+- Evidence (`rates_and_stability_monitor`):
+  - f1: p̂ 0.2 → no flag; 0.3 → UNVALIDATED only, with forces bit-identical to the unflagged
+    evaluation; 0.6 → both flags.
+  - f2: α̇̂ flag (184 within / 17 above).
+  - f3: contract field and rejection of ≤ 0.
+  - f4: a GA doublet raises no rate flags.
+
+**Error-estimate ratios (10.6: "not re-measured").** I re-measured them on this branch:
+true/estimate lies in **0.990–1.000 for all 20 channels**, the same as before. Examples: p 0.990,
+pN 0.993, q1 0.994, φ 0.994, w 0.998, altitude 1.000.
+
+**Observations.** O8 (C_T cancellation at tiny collective) and O9 (unknown `validity` keys
+accepted) were not addressed. O10 is unchanged and documented.
+
+### 11.2 Verifier tests changed by the implementer, and why
+- `verify_recheck_rotor.rs`:
+  - `cl_max: None` added to the struct literal.
+  - `#[ignore]` removed from RC-R8, RC-R9 and RC-R10, which pass.
+  - RC-R2/R3: the expected flag was extended from `x ≥ −2` to `x ≥ −2 || stall`. The stall value
+    is computed from the reference solution itself: c_l = 6C_T,ref/σ and
+    a·|θ0 + 0.75θ_tw − λ_ref/0.75| against 1.7, with a 1e-9 band at the threshold excluded. This
+    is the R1 flag the verifier asked for. The thrust comparison is unchanged.
+- `verify_recheck_actuator.rs`:
+  - `#[ignore]` removed from RC-A4, which passes.
+  - RC-A4b asserted that the user-requested error estimate exposes the late instability. With
+    R4 the run now returns `Err` before that, so `Err` is accepted as "instability exposed";
+    otherwise the original assertion applies unchanged.
+- `verify_recheck_eom.rs`: RC-E2 is still ignored, with the reason text updated (R5).
+- `verify_elements.rs`: `cl_max: None`.
+- `verify_ref/mod.rs`: R3 cut-off removed; `ref_rhs` passes the edgewise speed; forward-flight
+  reference added (R2, see above).
+- `tests/verify_dynamics_recheck_bindings.py`: strict xfail removed from RC-PY3.
+
+No tolerance in a verifier test was loosened.
+
+### 11.3 Tests added
+- `crates/aeroforge-dynamics/tests/rotor_edgewise.rs` (E1–E9)
+- `crates/aeroforge-dynamics/tests/rates_and_stability_monitor.rs` (F1–F5)
+- `tests/test_dynamics_recheck_resolution.py`
+- `verification_fixes.rs` D1 test extended with the stall flag.
+
+### 11.4 Corrections to my own test expectations after the first run
+- E3, at y = 0: the continuity bound was 1e-6 for a 1e-9 step. That ignores the square-root
+  singularity of the windmill-brake root at x = −2, where G' is unbounded. The bound is now
+  10h + √(2h), the one RC-R1 uses for the same check. This was a test-design error, not a model
+  change.
+- F5: the pre-refusal run was expected to match Dopri5 to 1e-6. At dt·λ ≈ −2.5 RK4 is stable but
+  not accurate for the fast roll mode, so the bound became 1e-2. Measured: 3.64e-4. The
+  accuracy claim is carried by the dt = 0.0125 run (6.35e-6).
+
+### 11.5 Open items for the orchestrator
+- PROGRESS.md: RC-E2 is still `#[ignore]` (R5, kept as evidence). R1–R4 and R6 no longer have
+  ignored or xfail tests.
+- Not modelled: post-stall rotor thrust, negative thrust, Johnson's Table 3 VRS model,
+  flapping, H-force and μ² power terms.
+- O8 and O9 are open.
+- The forward-flight reference in `verify_ref` is implementer-written and should be re-checked
+  independently.

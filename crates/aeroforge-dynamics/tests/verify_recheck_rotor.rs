@@ -86,6 +86,7 @@ fn rotor(
         omega: Param::Value(om),
         polar_inertia: 0.0,
         mu_max: 0.1,
+        cl_max: None,
     };
     RotorElement::new(&s, &|_| unreachable!(), &Vec3::zeros()).unwrap()
 }
@@ -228,8 +229,23 @@ fn rc_r2_r3_operating_point_matches_own_reference_in_all_regimes() {
                             assert!(e <= 1e-12, "windmill momentum {e}");
                             assert!(st.lambda < 0.0 && lc + 2.0 * li <= 1e-15, "flow must be up");
                             // flagged only if a hover-based guard applies (x_hover ≥ −2)
+                            // IMPLEMENTER CHANGE (R1 resolution, dynamics-verification.md §11):
+                            // … or the blade loading is above c_l,max = 1.7 (the stall flag
+                            // this file's RC-R8 requires), evaluated here from the reference
+                            // solution: mean c_l = 6C_T/σ or the 0.75 R section a·|α_75|,
+                            // α_75 = θ0 + 0.75θ_tw − λ/0.75. A band of 1e-9 around 1.7 is left
+                            // undecided (the two solutions agree to 1e-10).
                             let xh = lc * vt / st.v_hover;
-                            assert_eq!(st.invalid, xh >= -2.0, "WB flag, x_hover {xh}");
+                            let cl_ref = 6.0 * ct_ref / r.solidity();
+                            let a75_ref = 5.73 * (th0 + 0.75 * tw - lam_ref / 0.75).abs();
+                            let stall_ref = cl_ref.max(a75_ref);
+                            if (stall_ref - 1.7).abs() > 1e-9 {
+                                assert_eq!(
+                                    st.invalid,
+                                    xh >= -2.0 || stall_ref > 1.7,
+                                    "WB flag, x_hover {xh}, c_l {stall_ref}"
+                                );
+                            }
                         }
                         InflowRegime::NoThrust => panic!("unexpected NoThrust at λc {lc}"),
                     }
@@ -447,7 +463,6 @@ fn flags_at(r: &RotorElement, v_c: f64, v_edge: f64) -> u32 {
 }
 
 #[test]
-#[ignore = "defect R1: windmill-brake thrust beyond any NACA 0012 c_l,max is not flagged (validation/reports/dynamics-verification.md §10)"]
 fn rc_r8_blade_stall_region_is_flagged() {
     let r = test_rotor();
     let vh = r.operating_point(RHO, OM, TH0, 0.0, 0.0).v_induced;
@@ -503,7 +518,6 @@ fn rc_r8b_windmill_brake_at_low_collective_is_attached_flow() {
 }
 
 #[test]
-#[ignore = "defect R3 (pre-existing): thrust set to 0 for θe ≤ 0 in descent although a unique positive-thrust solution exists (validation/reports/dynamics-verification.md §10)"]
 fn rc_r10_thrust_continuous_in_collective_across_zero_pitch_in_descent() {
     let r = rotor(5.0, 4, 0.3, 5.73, 0.0, 0.0, OM);
     let vt = OM * 5.0;
@@ -547,7 +561,6 @@ fn glauert_ct(sa: f64, th0: f64, tw: f64, mu: f64) -> f64 {
 }
 
 #[test]
-#[ignore = "defect R2 (pre-existing): edgewise flight below mu_max uses axial inflow without a flag (validation/reports/dynamics-verification.md §10)"]
 fn rc_r9_edgewise_inflow_error_is_flagged_below_mu_max() {
     let r = test_rotor();
     let sa = r.solidity() * 5.73;

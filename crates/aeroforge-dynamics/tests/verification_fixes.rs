@@ -56,6 +56,7 @@ fn rotor() -> RotorElement {
         omega: Param::Value(OM),
         polar_inertia: 0.0,
         mu_max: 0.1,
+        cl_max: None,
     };
     RotorElement::new(&s, &|_| unreachable!(), &aeroforge_core::Vec3::zeros()).unwrap()
 }
@@ -143,8 +144,11 @@ fn d1_descent_branches_satisfy_their_equations() {
         if !st.invalid {
             counts[3] += 1;
         }
-        // flagged exactly on the vortex-ring / turbulent-wake range (−2 ≤ x < 0)
-        assert_eq!(st.invalid, x >= -2.0, "V_c = {vc}: x = {x}");
+        // flagged exactly on the vortex-ring / turbulent-wake range (−2 ≤ x < 0), or when the
+        // blade loading exceeds c_l,max = 1.7 (R1: mean c_l 6C_T/σ or a·|α_75|)
+        let cl = (6.0 * st.ct / r.solidity()).max(5.73 * st.alpha_75.abs());
+        assert_eq!(st.stall, cl > 1.7, "V_c = {vc}: c_l {cl}");
+        assert_eq!(st.invalid, x >= -2.0 || cl > 1.7, "V_c = {vc}: x = {x}");
         // thrust rises with descent rate at fixed collective, so |x(T)| ≤ |V_c/v_h,hover|
         assert!(st.thrust >= prev_t * (1.0 - 1e-12));
         assert!(x >= vc / vh0 - 1e-12);

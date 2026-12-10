@@ -118,6 +118,7 @@ fn table() -> AeroTable {
             beta: [-0.35, 0.35],
             mach: [0.0, 0.4],
             nondim_rate_max: aeroforge_dynamics::aero::DEFAULT_NONDIM_RATE_MAX,
+            nondim_rate_validated: aeroforge_dynamics::aero::DEFAULT_NONDIM_RATE_VALIDATED,
         },
         provenance: None,
     }
@@ -191,4 +192,49 @@ fn main() {
     bench("derivative aero, no telemetry", &deriv, false);
     bench("aero table 30x11x3, telemetry every step", &tab, true);
     bench("aero table 30x11x3, no telemetry", &tab, false);
+    rotor_bench();
+}
+
+/// Cost of one rotor operating point: axial flow (closed forms) vs edgewise flow (iterative
+/// inflow solve, re-check resolution R2), over a sweep of descent/climb rates.
+fn rotor_bench() {
+    use aeroforge_dynamics::rotor::{Param, RotationSense, RotorElement, RotorSpec};
+    let s = RotorSpec {
+        id: "r".into(),
+        hub_struct: [0.0; 3],
+        axis_struct: [0.0, 0.0, 1.0],
+        rotation: RotationSense::RightHanded,
+        radius: 5.0,
+        blades: 4,
+        chord: 0.3,
+        lift_slope: 5.73,
+        cd0: 0.01,
+        kappa: 1.15,
+        twist: -0.14,
+        collective: Param::Value(0.2),
+        omega: Param::Value(30.0),
+        polar_inertia: 0.0,
+        mu_max: 0.1,
+        cl_max: None,
+    };
+    let r = RotorElement::new(&s, &|_| unreachable!(), &aeroforge_core::Vec3::zeros()).unwrap();
+    for (label, ve) in [("axial (V_x = 0)", 0.0), ("edgewise (V_x = 10 m/s)", 10.0)] {
+        let n = 200_000;
+        let mut times = Vec::new();
+        for _ in 0..5 {
+            let t0 = Instant::now();
+            let mut acc = 0.0;
+            for k in 0..n {
+                let vc = -30.0 + 40.0 * (k % 1000) as f64 / 1000.0;
+                acc += r.operating_point(1.225, 30.0, 0.2, vc, ve).thrust;
+            }
+            std::hint::black_box(acc);
+            times.push(t0.elapsed().as_secs_f64());
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        println!(
+            "rotor operating point, {label:<24} median {:.3} µs/call (V_c −30 … +10 m/s)",
+            times[2] / n as f64 * 1e6
+        );
+    }
 }

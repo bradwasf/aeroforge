@@ -230,6 +230,12 @@ fn dynamics_flag_bits(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     Ok(d)
 }
 
+/// Physics/numerics revision of the dynamics core (`aeroforge_dynamics::PHYSICS_REVISION`).
+#[pyfunction]
+fn dynamics_physics_revision() -> u32 {
+    dy::PHYSICS_REVISION
+}
+
 /// Register the dynamics functions on the extension module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dynamics_validate_model, m)?)?;
@@ -238,5 +244,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dynamics_modes, m)?)?;
     m.add_function(wrap_pyfunction!(dynamics_simulate, m)?)?;
     m.add_function(wrap_pyfunction!(dynamics_flag_bits, m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics_physics_revision, m)?)?;
     Ok(())
 }

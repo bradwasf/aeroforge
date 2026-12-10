@@ -29,8 +29,10 @@ pub mod flags {
     pub const ATMOSPHERE_OUT_OF_DOMAIN: u32 = 1 << 5;
     /// Airspeed below `V_MIN_AERO`: α, β set to 0, airspeed-normalised aero terms omitted.
     pub const LOW_AIRSPEED: u32 = 1 << 6;
-    /// Rotor outside the validity of uniform-inflow axial momentum theory (descent through the
-    /// vortex-ring range, edgewise advance ratio above the limit, or non-positive blade pitch).
+    /// Rotor outside the validity of its blade-element / momentum model: descent through the
+    /// vortex-ring range, blade stall (mean or 0.75 R lift coefficient above `cl_max`), edgewise
+    /// advance ratio above `mu_max`, no positive-thrust solution, or a root on a jump of the
+    /// empirical inflow law (module `rotor`).
     pub const ROTOR_VALIDITY: u32 = 1 << 7;
     /// α̇ terms were dropped for this sample: the implicit α̇ equation was (near-)singular, or
     /// α is undefined because the air velocity has (almost) no component in the symmetry plane
@@ -44,8 +46,13 @@ pub mod flags {
     /// `validity.nondim_rate_max`; the rate term was evaluated at the bound.
     pub const NONDIM_RATE_CLAMPED: u32 = 1 << 11;
 
+    /// A nondimensional rate (`p̂`, `q̂`, `r̂` or `α̇̂`) exceeded the aero model's
+    /// `validity.nondim_rate_validated` (default 0.25): outside the rate range of validated
+    /// damping data (D-015 `unvalidated`); the value is used unchanged up to the clamp.
+    pub const NONDIM_RATE_UNVALIDATED: u32 = 1 << 12;
+
     /// `(name, bit)` pairs for telemetry consumers.
-    pub const ALL: [(&str, u32); 12] = [
+    pub const ALL: [(&str, u32); 13] = [
         ("alpha_clamped", ALPHA_CLAMPED),
         ("beta_clamped", BETA_CLAMPED),
         ("mach_clamped", MACH_CLAMPED),
@@ -58,6 +65,7 @@ pub mod flags {
         ("control_position_limit", CONTROL_POSITION_LIMIT),
         ("control_rate_limit", CONTROL_RATE_LIMIT),
         ("nondim_rate_clamped", NONDIM_RATE_CLAMPED),
+        ("nondim_rate_unvalidated", NONDIM_RATE_UNVALIDATED),
     ];
 }
 
@@ -117,6 +125,10 @@ pub struct ElementOutput {
     /// (flag `NONDIM_RATE_CLAMPED`). With several elements the smallest bound applies to all
     /// (conservative). `+∞` when no element limits it.
     pub alpha_dot_limit: f64,
+    /// Largest |α̇| (rad/s) inside the validated rate range of the α̇ data
+    /// (`nondim_rate_validated·2V/c̄`, smallest over the elements); beyond it the sample is
+    /// flagged `NONDIM_RATE_UNVALIDATED`. `+∞` when no element limits it.
+    pub alpha_dot_validated_limit: f64,
     /// Validity flags ([`flags`]).
     pub flags: u32,
     /// Fuel mass flow (kg/s); mass is *not* depleted by the 6-DOF (constant-mass model).
@@ -135,6 +147,7 @@ impl Default for ElementOutput {
             force_per_alpha_dot: Vec3::zeros(),
             moment_per_alpha_dot: Vec3::zeros(),
             alpha_dot_limit: f64::INFINITY,
+            alpha_dot_validated_limit: f64::INFINITY,
             flags: 0,
             fuel_flow: 0.0,
             power: 0.0,

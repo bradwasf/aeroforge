@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 from aeroforge import dynamics as dyn
 
 GA = Path(__file__).resolve().parents[1] / "crates/aeroforge-dynamics/tests/data/academic_ga.json"
@@ -53,10 +52,6 @@ def test_rc_py2_rate_clamp_flag_exposed_and_old_contract_loads() -> None:
     assert r.residual_norm <= 1e-10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R6: trim warnings/seed info only in TrimResult.raw (report §10)",
-)
 def test_rc_py3_trim_notes_are_typed_fields() -> None:
     r = dyn.trim(GA, _spec())
     assert hasattr(r, "warnings") and any("ignored" in w for w in r.warnings)

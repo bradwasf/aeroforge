@@ -252,7 +252,10 @@ pub fn bemt(
     let vt = omega * radius;
     let lc = v_c / vt;
     let te = theta0 / 3.0 + twist / 4.0;
-    if te <= 0.0 || te - lc / 2.0 <= 0.0 {
+    // IMPLEMENTER CHANGE (R3 resolution, §11): the condition `te <= 0.0 ||` was removed. For
+    // te ≤ 0 < te − λc/2 (descent only) the re-check verifier's `descent_ct_lambda` below has
+    // the unique positive-thrust solution (finding R3, test RC-R10), which the crate now returns.
+    if te - lc / 2.0 <= 0.0 {
         return (0.0, 0.0, 0.0, 0.0);
     }
     let f = |l: f64| 2.0 * l * (l - lc) - sigma * a / 2.0 * (te - l / 2.0);
@@ -336,6 +339,166 @@ pub fn descent_ct_lambda(sa: f64, te: f64, lc: f64) -> (f64, f64) {
     }
     let ct = 0.5 * (lo + hi);
     (ct, lam_of(ct))
+}
+
+// ---------------------------------------------------------------------------------------------
+// IMPLEMENTER ADDITION (R2 resolution, 2026-12-10; validation/reports/dynamics-verification.md
+// §11). Written by the implementer, NOT by a verifier, so it is not independent of the
+// implementer; it is independent of the crate's *algorithm*, and should be re-checked by the
+// next reviewer. Edgewise (forward-flight) reference used by `ref_rhs` when the hub has an
+// in-plane velocity; the axial path above (the verifiers' code) is unchanged.
+// * Blade-element thrust by numerical quadrature (not the crate's closed form): C_T(λ) =
+//   (σa/2)·mean_ψ ∫₀¹ [θ(r)(r + μ sin ψ)² − λ(r + μ sin ψ)] dr, 3-point Gauss–Legendre in r
+//   (exact for the cubic integrand) and the 8-point rectangle rule in ψ (exact for the
+//   trigonometric polynomial of degree 2).
+// * Inflow law ([JOHNSON2004] p. 3 forward-flight momentum and p. 14 baseline curve with
+//   c = 0.598): all positive roots v of the quartic P(v) = v²(y² + (x + v)²) − 1 are bracketed
+//   between the closed-form critical points v = (−3x ± √(x² − 8y²))/4 of P and found by
+//   bisection; to the right of the ellipse (x > −1.5) the LARGEST root is taken, to its left
+//   the SMALLEST (the crate instead follows the branches through their turning points in
+//   u = x + v).
+// * Outer solve: bisection on C_T (the crate uses a regula falsi on λ_h).
+// ---------------------------------------------------------------------------------------------
+
+/// Positive real roots of `P(v) = v²(y² + (x + v)²) − 1`, ascending (y > 0).
+pub fn ff_momentum_roots(x: f64, y: f64) -> Vec<f64> {
+    let p = |v: f64| v * v * (y * y + (x + v) * (x + v)) - 1.0;
+    let mut pts = vec![0.0];
+    let disc = x * x - 8.0 * y * y;
+    if disc >= 0.0 {
+        for s in [-1.0, 1.0] {
+            let w = (-3.0 * x + s * disc.sqrt()) / 4.0;
+            if w > 0.0 && w < 1.0 / y {
+                pts.push(w);
+            }
+        }
+    }
+    pts.push(1.0 / y);
+    pts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mut roots = Vec::new();
+    for k in 0..pts.len() - 1 {
+        let (mut lo, mut hi) = (pts[k], pts[k + 1]);
+        let (plo, phi) = (p(lo), p(hi));
+        if plo == 0.0 && lo > 0.0 {
+            roots.push(lo);
+            continue;
+        }
+        if (plo < 0.0) == (phi < 0.0) {
+            continue;
+        }
+        let rising = plo < 0.0;
+        for _ in 0..2000 {
+            let mid = 0.5 * (lo + hi);
+            if mid <= lo || mid >= hi {
+                break;
+            }
+            if (p(mid) < 0.0) == rising {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        roots.push(0.5 * (lo + hi));
+    }
+    roots
+}
+
+/// Johnson inflow law with edgewise speed, `G(x, y) = (V_z + v)/v_h` (y ≥ 0).
+pub fn johnson_g_ff(x: f64, y: f64) -> f64 {
+    if y == 0.0 {
+        return johnson_g(x);
+    }
+    let r5 = 5f64.sqrt();
+    let (ja, jb, jc) = (r5 / 6.0, (4.0 * r5 - 3.0) / 6.0, 0.598);
+    if x < 0.0 && 1.5 * y * y + (2.0 * x + 3.0).powi(2) < 1.0 {
+        return x * (ja * x * x - jb + jc * y * y);
+    }
+    let roots = ff_momentum_roots(x, y);
+    let v = if x > -1.5 {
+        *roots.last().expect("a momentum root exists")
+    } else {
+        roots[0]
+    };
+    x + v
+}
+
+/// Blade-element `C_T(λ) = A − Bλ` by quadrature: returns `(A, B)`.
+pub fn bet_ff_quadrature(sa: f64, theta0: f64, twist: f64, mu: f64) -> (f64, f64) {
+    let g = [
+        (0.5 - 0.5 * (0.6f64).sqrt(), 5.0 / 18.0),
+        (0.5, 8.0 / 18.0),
+        (0.5 + 0.5 * (0.6f64).sqrt(), 5.0 / 18.0),
+    ];
+    let (mut a, mut b) = (0.0, 0.0);
+    for k in 0..8 {
+        let s = (2.0 * std::f64::consts::PI * k as f64 / 8.0).sin();
+        for &(r, w) in &g {
+            let ut = r + mu * s;
+            a += w * (theta0 + twist * r) * ut * ut / 8.0;
+            b += w * ut / 8.0;
+        }
+    }
+    (sa / 2.0 * a, sa / 2.0 * b)
+}
+
+/// Edgewise BEMT reference: `(T, v_i, P, Q)` for axial speed `v_c` and in-plane speed
+/// `v_edge`. Falls back to the verifiers' axial [`bemt`] when `v_edge == 0`.
+pub fn bemt_ff(
+    rho: f64,
+    omega: f64,
+    theta0: f64,
+    twist: f64,
+    radius: f64,
+    blades: u32,
+    chord: f64,
+    a: f64,
+    cd0: f64,
+    kappa: f64,
+    v_c: f64,
+    v_edge: f64,
+) -> (f64, f64, f64, f64) {
+    if v_edge == 0.0 {
+        return bemt(
+            rho, omega, theta0, twist, radius, blades, chord, a, cd0, kappa, v_c,
+        );
+    }
+    if omega <= 0.0 || rho <= 0.0 {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let sigma = f64::from(blades) * chord / (std::f64::consts::PI * radius);
+    let area = std::f64::consts::PI * radius * radius;
+    let vt = omega * radius;
+    let (lc, mu) = (v_c / vt, v_edge / vt);
+    let (ca, cb) = bet_ff_quadrature(sigma * a, theta0, twist, mu);
+    if ca - cb * lc <= 0.0 {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let lam_of = |ct: f64| {
+        let lh = (ct / 2.0).sqrt();
+        lh * johnson_g_ff(lc / lh, mu / lh)
+    };
+    let f = |ct: f64| ct - (ca - cb * lam_of(ct));
+    let (mut lo, mut hi) = (0.0f64, ca - cb * lc);
+    while f(hi) <= 0.0 {
+        hi *= 2.0;
+    }
+    for _ in 0..3000 {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            break;
+        }
+        if f(mid) > 0.0 {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let lam = lam_of(0.5 * (lo + hi));
+    let ct = ca - cb * lam;
+    let t = ct * rho * area * vt * vt;
+    let vi = (lam - lc) * vt;
+    let p = t * (v_c + kappa * vi) + rho * area * vt.powi(3) * sigma * cd0 / 8.0;
+    (t, vi, p, p / omega)
 }
 
 /// Independent flat-Earth 6-DOF right-hand side for models made of `derivatives`,
@@ -487,7 +650,9 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
                 let th0 = getp(&rs.collective, &names, u);
                 let vhub = add(vr, cross(w, r));
                 let vc = dot(vhub, ub);
-                let (t, _vi, _p, qq) = bemt(
+                // IMPLEMENTER CHANGE (R2 resolution, §11): edgewise speed passed to `bemt_ff`
+                let ve = norm(sub(vhub, scl(ub, vc)));
+                let (t, _vi, _p, qq) = bemt_ff(
                     atm.density,
                     om,
                     th0,
@@ -499,6 +664,7 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
                     rs.cd0,
                     rs.kappa,
                     vc,
+                    ve,
                 );
                 let f = scl(ub, t);
                 f0 = add(f0, f);

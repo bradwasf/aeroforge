@@ -1,40 +1,45 @@
-//! Rotor / propeller force element: blade-element + uniform-inflow momentum theory (BEMT) for
-//! hover and axial flight.
+//! Rotor / propeller force element: blade-element + uniform-inflow momentum theory (BEMT) in
+//! hover, axial flight and edgewise (forward) flight.
 //!
 //! Geometry: hub at `hub_struct`; unit thrust axis `axis_struct` (direction of positive
 //! thrust); rotation sense `right_handed` (spin vector `+Ω·axis`) or `left_handed`
 //! (`−Ω·axis`). Rectangular blades: `blades` × chord `c`, radius `R`, solidity
-//! `σ = N c/(πR)`, lift-curve slope `a` (1/rad), linear twist `θ_tw` (tip minus root, rad),
-//! root collective `θ0` (rad), profile drag `cd0`, induced-power factor `κ`.
+//! `σ = N c/(πR)`, lift-curve slope `a` (1/rad, symmetric section `c_l = aα`), linear twist
+//! `θ_tw` (tip minus root, rad), root collective `θ0` (rad), profile drag `cd0`, induced-power
+//! factor `κ`.
 //!
-//! Equations (derived in docs/modules/dynamics.md §6, following the classical hover/axial
-//! BEMT of Leishman 2006, ch. 2–3; that text was not opened — every relation is re-derived in
-//! the module doc):
-//! * blade element, uniform inflow, untapered blade with linear twist:
-//!   `C_T = (σa/2)(θ0/3 + θ_tw/4 − λ/2)`, `λ = λ_c + λ_i`, `λ_c = V_c/(ΩR)`, `λ_i = v_i/(ΩR)`;
-//!   `V_c` = component of the hub's air-relative velocity along the thrust axis (positive = climb).
-//! * induced velocity from an axial inflow law written with `x = V_c/v_h`,
-//!   `v_h = √(T/(2ρA))` of the **same** thrust (`λ_h = √(C_T/2)`), and
-//!   `G(x) = (V_c + v_i)/v_h` (total flow through the disk):
-//!   - `x ≥ −1`: momentum theory, normal-working root, `G = x/2 + √(x²/4 + 1)`
-//!     (equivalently `C_T = 2λ_i λ`, solved in closed form with the BET as
-//!     `λ² + (σa/8 − λ_c) λ − (σa/4)(θ0/3 + θ_tw/4) = 0`, positive root). For `−1 ≤ x < 0`
-//!     (vortex-ring state) momentum theory is not valid; the root is kept as the estimate used
-//!     by Johnson (2004) for small descent rates and the sample is **flagged**.
-//!   - `−2 < x < −1` (vortex-ring / turbulent-wake states): the empirical baseline curve
-//!     `G = x(a x² − b)`, `a = √5/6 ≈ 0.373`, `b = (4√5 − 3)/6 ≈ 0.991` (Johnson 2004, p. 14,
-//!     "simpler baseline model", axial-flow case `V_x = 0`). The two coefficients are the unique
-//!     cubic of that form matching momentum theory at `x = −1` (normal-working root) and
-//!     `x = −2` (windmill-brake root); this is re-derived in the module doc and checked in a
-//!     test. **Flagged** (empirical, low confidence; D-015 model-form uncertainty).
-//!   - `x ≤ −2`: windmill-brake branch of momentum theory, flow upward everywhere:
-//!     `C_T = −2λ_i λ` (`λ < 0`), `G = x/2 − √(x²/4 − 1)`; with the BET
-//!     `λ² − (λ_c + σa/8) λ + (σa/4)(θ0/3 + θ_tw/4) = 0`, root with `λ ≤ λ_c/2`.
+//! Equations (derived in docs/modules/dynamics.md §6):
+//! * blade element, uniform inflow, untapered blade with linear twist, no flapping, averaged
+//!   over the azimuth with tangential velocity `ΩR(r + μ sin ψ)`:
+//!   `C_T = (σa/2)(θe − λ/2)`, `θe = θ0/3·(1 + 3μ²/2) + θ_tw/4·(1 + μ²)`,
+//!   `λ = λ_c + λ_i`, `λ_c = V_c/(ΩR)`, `λ_i = v_i/(ΩR)`, `μ = V_x/(ΩR)`;
+//!   `V_c` = component of the hub's air-relative velocity along the thrust axis (positive =
+//!   climb), `V_x` = its component in the disk plane (edgewise speed).
+//! * induced velocity from the inflow law of W. Johnson (2004), written with the velocities
+//!   scaled by `v_h = √(T/(2ρA))` of the **same** thrust (`λ_h = √(C_T/2)`):
+//!   `x = V_c/v_h`, `y = V_x/v_h`, `G(x, y) = (V_c + v_i)/v_h` (total flow through the disk):
+//!   - momentum theory (Glauert; Johnson 2004 p. 3): `v = v_h²/√(V_x² + (V_c + v)²)`, i.e.
+//!     `u − 1/√(y² + u²) = x` for `u = G`. It has one root for `y > y* = 0.6204` and up to
+//!     three for smaller `y` in descent; the root on the branch connected to `x → +∞`
+//!     (normal working) is used to the right of the empirical region and the root connected
+//!     to `x → −∞` (windmill brake) to its left. At `y = 0` these are the closed forms
+//!     `G = x/2 + √(x²/4 + 1)` and `G = x/2 − √(x²/4 − 1)`.
+//!   - inside `1.5y² + (2x + 3)² < 1` (vortex-ring / turbulent-wake states): Johnson's
+//!     "simpler baseline model" (2004, p. 14) `G = x(a x² − b + c y²)`, `a = √5/6 ≈ 0.373`,
+//!     `b = (4√5 − 3)/6 ≈ 0.991`, `c = 0.598`. `a` and `b` are the unique cubic matching axial
+//!     momentum theory at `x = −1` and `x = −2` (re-derived in the module doc and in a test);
+//!     `c` matches forward-flight momentum theory at `y = 1, x = −1.5` (re-derived in a test).
+//!     At `y = 0` the law is continuous; for `y > 0` it jumps at the edge of the ellipse
+//!     (Johnson: "there are small jumps at the transitions from this curve to momentum theory
+//!     for V_x > 0"; at most 0.063 in `G`, measured in a test).
 //!
-//!   `G` is continuous and strictly increasing, and `λ_h·G(λ_c/λ_h)` is strictly increasing in
-//!   `λ_h` on every branch, so the BET/inflow system has exactly one solution (module doc §6).
-//!   The closed form of each branch is tried and accepted if its `x` lies in that branch;
-//!   a bisection on `λ_h` is the fallback (rounding at a branch boundary).
+//!   On every piece `λ = λ_h G(λ_c/λ_h, μ/λ_h)` is strictly increasing in `λ_h`, so the
+//!   residual `2λ_h² − (σa/2)(θe − λ/2)` is strictly increasing between jumps, negative as
+//!   `λ_h → 0` (when `θe − λ_c/2 > 0`) and positive for large `λ_h`. In axial flow (`μ = 0`) the
+//!   law is continuous and the solution unique; the closed form of each branch is used, with a
+//!   bisection fallback. In edgewise flow the root is bracketed and found by a safeguarded
+//!   regula falsi; when the root falls on a jump of the law (only possible inside the flagged
+//!   vortex-ring range) the sample is flagged.
 //! * `T = C_T ρ A (ΩR)²`, `A = πR²`; `v_i = λ_i ΩR`;
 //!   power `P = T (V_c + κ v_i) + ρ A (ΩR)³ σ cd0/8`; shaft torque `Q = P/Ω`.
 //! * On the airframe: force `T·u_b` at the hub; reaction torque `−s·Q·u_b`
@@ -42,13 +47,18 @@
 //!   given (rotor speed treated as constant in that term).
 //!
 //! Validity (flagged with `ROTOR_VALIDITY`, model still evaluated):
-//! * descent in the vortex-ring / turbulent-wake range `−2 ≤ V_c/v_h < 0`, tested with `v_h`
-//!   of the solved thrust **and** with `v_h,hover` of the hover solution at the same ρ, Ω and
-//!   collective (the second test is implied by the first because thrust rises monotonically
-//!   with descent rate at fixed collective, and is kept as an explicit guard);
-//! * edgewise advance ratio `μ > mu_max` (forward-flight inflow, H-force and flapping are not
-//!   modelled);
-//! * effective pitch `θ0/3 + θ_tw/4 − λ_c/2 ≤ 0` (thrust set to zero).
+//! * descent in the vortex-ring / turbulent-wake range `−2 ≤ V_c/v_h < 0` at edgewise speed
+//!   `V_x < 0.95 v_h` (Johnson 2004, Table 4: `V_xM = 0.95`, the forward speed at which his
+//!   flight-test-based VRS boundary closes), tested with `v_h` of the solved thrust **and**
+//!   with `v_h,hover` of the hover solution at the same ρ, Ω and collective;
+//! * blade stall: mean lift coefficient `c̄_l = 6C_T/(σ(1 + 3μ²/2))` or the 0.75 R section
+//!   value `a|α_75|` above `cl_max` (default 1.7, the highest NACA 0012 `C_l,max` of
+//!   McCroskey 1987, Fig. 13). The model is linear-lift (no stall);
+//! * edgewise advance ratio `μ > mu_max` (flapping, H-force, inflow non-uniformity and reverse
+//!   flow are not modelled);
+//! * `θe − λ_c/2 ≤ 0` (the BET gives no positive thrust even without induced inflow; thrust is
+//!   set to zero — the negative-thrust state is not modelled);
+//! * a root that falls on a jump of the inflow law (see above).
 //!
 //! The uniform-inflow BET is a small-inflow-angle model (`|λ| ≪ 1`) in every regime; very fast
 //! descent or climb at low rotor speed violates that without a flag.
@@ -86,6 +96,23 @@ pub enum RotationSense {
     LeftHanded,
 }
 
+/// Default blade-section maximum lift coefficient used for the stall flag when the rotor spec
+/// gives none: 1.7, the highest NACA 0012 `C_l,max` in W. J. McCroskey, NASA TM-100019 (1987),
+/// Fig. 13 (Re = 2·10⁵ … 2·10⁷, M < 0.25; read from the figure). It flags only blade loadings
+/// that no conventional section reaches; at rotor Mach numbers the real value is lower, so
+/// producers should supply the section- and Mach-specific value.
+pub const DEFAULT_CL_MAX: f64 = 1.7;
+
+/// Coefficient `c` of the forward-speed term of Johnson's (2004, p. 14) baseline inflow curve
+/// `(V_c + v_i)/v_h = x(a x² − b + c y²)` (printed value; it matches forward-flight momentum
+/// theory at `y = 1`, `x = −1.5`).
+pub const VRS_BASELINE_C: f64 = 0.598;
+
+/// Edgewise speed `V_x/v_h` at and above which descent with `−2 ≤ V_c/v_h < 0` is not flagged:
+/// `V_xM = 0.95` of Johnson (2004), Table 4, where the VRS stability boundary built from
+/// helicopter and tiltrotor flight tests (his Fig. 2) closes.
+pub const VRS_EDGEWISE_LIMIT: f64 = 0.95;
+
 /// Rotor specification.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,9 +149,15 @@ pub struct RotorSpec {
     /// Polar moment of inertia of the rotating parts (kg·m²) for gyroscopic moments.
     #[serde(default)]
     pub polar_inertia: f64,
-    /// Edgewise advance-ratio validity limit (default 0.1).
+    /// Edgewise advance-ratio validity limit (default 0.1): above it flapping, H-force and
+    /// non-uniform inflow, which the element does not model, are flagged as significant.
     #[serde(default = "mu_max_default")]
     pub mu_max: f64,
+    /// Blade-section maximum lift coefficient for the stall flag (> 0; default
+    /// [`DEFAULT_CL_MAX`] = 1.7). Supply the value of the actual section at the rotor's Mach
+    /// and Reynolds numbers when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_max: Option<f64>,
 }
 
 fn one() -> f64 {
@@ -170,37 +203,49 @@ pub struct RotorState {
     pub mu: f64,
     /// True when outside the validity domain (see module docs).
     pub invalid: bool,
-    /// Axial inflow regime used.
+    /// Inflow regime used. In edgewise flight `VortexRingMomentum` means "descent, momentum
+    /// root on the normal-working branch" and `WindmillBrake` "momentum root on the
+    /// windmill-brake branch"; whether the sample is flagged follows the module-doc rules.
     pub regime: InflowRegime,
     /// `x = V_c/v_h` with `v_h = √(T/(2ρA))` of this sample's thrust (0 if no thrust).
     pub descent_ratio: f64,
+    /// `y = V_x/v_h` with the same `v_h` (0 if no thrust).
+    pub edgewise_ratio: f64,
     /// Hover induced velocity `v_h,hover` (m/s) at the same ρ, Ω and collective (0 if none).
     pub v_hover: f64,
     /// Blade-section angle of attack at 0.75 R, `θ0 + 0.75 θ_tw − λ/0.75` (rad; small-angle
-    /// inflow). Diagnostic only: the model has no stall, so a large value (e.g. in fast
-    /// windmill-brake descent at positive collective) means the linear-lift BET is outside
-    /// its domain; it is reported, not flagged, because the rotor spec carries no stall data.
+    /// inflow, azimuth-averaged tangential velocity).
     pub alpha_75: f64,
+    /// Mean blade lift coefficient `c̄_l = 6C_T/(σ(1 + 3μ²/2))`: the uniform section `c_l`
+    /// that produces this thrust (module docs).
+    pub cl_mean: f64,
+    /// True when `c̄_l` or `a|α_75|` exceeds the spec's `cl_max` (stall flag; the model itself
+    /// has no stall).
+    pub stall: bool,
+    /// True when the edgewise solve closed on a jump of the inflow law instead of a root
+    /// (possible only inside the flagged vortex-ring range; the sample is flagged).
+    pub root_on_law_jump: bool,
 }
 
-/// Axial inflow regime of the rotor model (see module docs for the equations).
+/// Inflow regime of the rotor model (see module docs for the equations).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InflowRegime {
-    /// No thrust solution (zero rotor speed or density, or non-positive blade pitch).
+    /// No thrust solution (zero rotor speed or density, or `θe − λ_c/2 ≤ 0`).
     #[default]
     NoThrust,
     /// Climb or hover (`V_c ≥ 0`): momentum theory, normal working state.
     NormalWorking,
-    /// Slow descent `−1 ≤ V_c/v_h < 0`: momentum normal-working root (flagged).
+    /// Descent, momentum root on the normal-working branch (axial: `−1 ≤ V_c/v_h < 0`).
     VortexRingMomentum,
-    /// `−2 < V_c/v_h < −1`: Johnson (2004) empirical baseline curve (flagged).
+    /// Inside Johnson's (2004) empirical baseline region `1.5y² + (2x + 3)² < 1`
+    /// (axial: `−2 < V_c/v_h < −1`).
     TurbulentWakeEmpirical,
-    /// `V_c/v_h ≤ −2`: windmill-brake branch of momentum theory.
+    /// Momentum root on the windmill-brake branch (axial: `V_c/v_h ≤ −2`).
     WindmillBrake,
 }
 
 /// Coefficients `(a, b)` of the empirical baseline inflow curve
-/// `(V_c + v_i)/v_h = x(a x² − b)`, `x = V_c/v_h` (Johnson 2004, p. 14): `a = √5/6`,
+/// `(V_c + v_i)/v_h = x(a x² − b + c y²)`, `x = V_c/v_h` (Johnson 2004, p. 14): `a = √5/6`,
 /// `b = (4√5 − 3)/6`. Derivation: matching momentum theory at `x = −2` (windmill-brake root,
 /// `G = −1`) gives `4a − b = 1/2`; at `x = −1` (normal-working root, `G = (√5 − 1)/2`) gives
 /// `b − a = (√5 − 1)/2`.
@@ -210,7 +255,7 @@ pub fn vrs_baseline_coefficients() -> (f64, f64) {
 }
 
 /// Total axial flow through the disk scaled by `v_h`, `G(x) = (V_c + v_i)/v_h`, of the inflow
-/// law used by the rotor element (`x = V_c/v_h`; see module docs).
+/// law used by the rotor element in axial flow (`x = V_c/v_h`, `V_x = 0`; see module docs).
 pub fn axial_inflow_ratio(x: f64) -> f64 {
     if x >= -1.0 {
         x / 2.0 + (x * x / 4.0 + 1.0).sqrt()
@@ -222,10 +267,150 @@ pub fn axial_inflow_ratio(x: f64) -> f64 {
     }
 }
 
+/// `y*²`: for `y² ≥ y*² = 2/(3√3)` (`y* = 0.6204`) the scaled momentum curve
+/// `x(u) = u − 1/√(y² + u²)` is monotone (one momentum root for every `x`).
+const Y_STAR_SQ: f64 = 0.384_900_179_459_750_5; // 2/(3√3)
+
+/// Edgewise ratios below this are treated as axial flow (the law differs from its `y = 0`
+/// value by `O(y²)`, i.e. below 1e-200).
+const Y_AXIAL: f64 = 1e-100;
+
+/// Turning point of `x(u) = u − 1/√(y² + u²)` for `0 < y < y*`: `u_up` (`upper = true`) or
+/// `u_lo` (`u_lo < u_up < 0`; `x` increases on `(−∞, u_lo]` and `[u_up, ∞)`). With `s = −u`,
+/// `x'(u) = 0` is `s^{2/3} − s² = y²`; `g(s) = s^{2/3} − s² − y²` is concave, so Newton
+/// converges monotonically from `s = y³/2` (left root, `u_up`) and from `s = 1` (right root,
+/// `u_lo`), where `g ≤ 0`.
+fn momentum_turning_point(y: f64, upper: bool) -> f64 {
+    let y2 = y * y;
+    let s_peak = 3f64.powf(-0.75);
+    let mut s: f64 = if upper { 0.5 * y2 * y } else { 1.0 };
+    for _ in 0..200 {
+        let c = s.cbrt();
+        let g = c * c - s * s - y2;
+        let dg = 2.0 / (3.0 * c) - 2.0 * s;
+        let step = g / dg;
+        if !step.is_finite() {
+            break;
+        }
+        let sn = (s - step).clamp(0.0, 1.0);
+        let done = (sn - s).abs() <= 2.0 * f64::EPSILON * s.abs();
+        s = sn;
+        if done {
+            break;
+        }
+    }
+    if upper {
+        -s.min(s_peak)
+    } else {
+        -s.max(s_peak)
+    }
+}
+
+/// Root `u` of `u − 1/√(y² + u²) = x` (`y > 0`) on the branch connected to `x → +∞`
+/// (`upper = true`, normal working) or to `x → −∞` (windmill brake). The caller guarantees
+/// that the branch exists at `x` (module docs; checked in a test over the whole range).
+fn momentum_root(x: f64, y: f64, upper: bool) -> f64 {
+    let y2 = y * y;
+    let monotone = y2 >= Y_STAR_SQ;
+    // v = 1/√(y² + u²) ∈ (0, 1/y], so x < u ≤ x + 1/y; h increases on the chosen branch.
+    // The normal-working branch needs the turning point only when x < 0 (u_up < 0 ≤ x else).
+    let (mut lo, mut hi) = if upper {
+        let lo = if monotone || x >= 0.0 {
+            x
+        } else {
+            momentum_turning_point(y, true).max(x)
+        };
+        (lo, x + 1.0 / y)
+    } else {
+        let hi = if monotone {
+            x + 1.0 / y
+        } else {
+            momentum_turning_point(y, false).min(x + 1.0 / y)
+        };
+        (x, hi)
+    };
+    let guess = if upper {
+        x / 2.0 + (x * x / 4.0 + 1.0).sqrt()
+    } else {
+        x / 2.0 - (x * x / 4.0 - 1.0).max(0.0).sqrt()
+    };
+    let mut u = if guess > lo && guess < hi {
+        guess
+    } else {
+        0.5 * (lo + hi)
+    };
+    for _ in 0..200 {
+        let r2 = y2 + u * u;
+        let r = r2.sqrt();
+        let f = u - 1.0 / r - x;
+        if f == 0.0 {
+            return u;
+        }
+        if f > 0.0 {
+            hi = u;
+        } else {
+            lo = u;
+        }
+        let mut un = u - f / (1.0 + u / (r2 * r));
+        if !(un > lo && un < hi) {
+            un = 0.5 * (lo + hi);
+        }
+        if (un - u).abs() <= 2.0 * f64::EPSILON * u.abs().max(f64::MIN_POSITIVE)
+            || hi - lo <= 2.0 * f64::EPSILON * u.abs()
+        {
+            return un;
+        }
+        u = un;
+    }
+    u
+}
+
+/// Inflow law `G(x, y) = (V_c + v_i)/v_h` and the regime it uses (module docs).
+fn inflow(x: f64, y: f64) -> (f64, InflowRegime) {
+    if y <= Y_AXIAL {
+        let g = axial_inflow_ratio(x);
+        let rg = if x >= 0.0 {
+            InflowRegime::NormalWorking
+        } else if x >= -1.0 {
+            InflowRegime::VortexRingMomentum
+        } else if x > -2.0 {
+            InflowRegime::TurbulentWakeEmpirical
+        } else {
+            InflowRegime::WindmillBrake
+        };
+        return (g, rg);
+    }
+    if x >= 0.0 {
+        return (momentum_root(x, y, true), InflowRegime::NormalWorking);
+    }
+    let e = 1.5 * y * y + (2.0 * x + 3.0) * (2.0 * x + 3.0);
+    if e < 1.0 {
+        let (a, b) = vrs_baseline_coefficients();
+        (
+            x * (a * x * x - b + VRS_BASELINE_C * y * y),
+            InflowRegime::TurbulentWakeEmpirical,
+        )
+    } else if x > -1.5 {
+        (momentum_root(x, y, true), InflowRegime::VortexRingMomentum)
+    } else {
+        (momentum_root(x, y, false), InflowRegime::WindmillBrake)
+    }
+}
+
+/// Inflow law `G(x, y) = (V_c + v_i)/v_h` of the rotor element for `x = V_c/v_h`,
+/// `y = V_x/v_h ≥ 0` (module docs; equals [`axial_inflow_ratio`] at `y = 0`).
+pub fn inflow_ratio(x: f64, y: f64) -> f64 {
+    inflow(x, y).0
+}
+
 /// Solution `(λ, C_T, regime)` of the BET + axial inflow law for `sa = σa`,
-/// `te = θ0/3 + θ_tw/4 > λ_c/2`, `te > 0`.
+/// `te = θ0/3 + θ_tw/4 > λ_c/2` (any sign of `te` in descent).
 fn solve_axial(sa: f64, te: f64, lc: f64) -> (f64, f64, InflowRegime) {
     const TOL: f64 = 1e-9;
+    if te <= 0.0 {
+        // only reachable in descent (te > λ_c/2); the closed forms below assume te > 0
+        return solve_axial_bisection(sa, te, lc);
+    }
     let ct_of = |lam: f64| sa / 2.0 * (te - lam / 2.0);
     // 1. normal-working root (closed form; exact for climb/hover)
     let bq = sa / 8.0 - lc;
@@ -280,11 +465,11 @@ fn solve_axial(sa: f64, te: f64, lc: f64) -> (f64, f64, InflowRegime) {
 
 /// Descent (`λ_c < 0`) solution by bisection on `λ_h` of
 /// `R(λ_h) = 2λ_h² − (σa/2)(te − λ_h G(λ_c/λ_h)/2)`, which is strictly increasing with
-/// `R(0+) < 0` (module doc §6), so the root is unique. Fallback of [`solve_axial`]; also used
-/// by the unit test that cross-checks the closed forms.
+/// `R(0+) = −(σa/2)(te − λ_c/2) < 0` (module doc §6), so the root is unique; `te` may be ≤ 0.
+/// Fallback of [`solve_axial`]; also used by the unit test that cross-checks the closed forms.
 fn solve_axial_bisection(sa: f64, te: f64, lc: f64) -> (f64, f64, InflowRegime) {
     let r = |lh: f64| 2.0 * lh * lh - sa / 2.0 * (te - lh * axial_inflow_ratio(lc / lh) / 2.0);
-    let mut hi = (sa * te).sqrt().max(-lc).max(1e-12);
+    let mut hi = (sa * te.max(0.0)).sqrt().max(-lc).max(1e-12);
     while r(hi) <= 0.0 && hi < 1e6 {
         hi *= 2.0;
     }
@@ -312,6 +497,137 @@ fn solve_axial_bisection(sa: f64, te: f64, lc: f64) -> (f64, f64, InflowRegime) 
     (lh * axial_inflow_ratio(x), 2.0 * lh * lh, regime)
 }
 
+/// Edgewise-flight solution `(λ, C_T, regime, exact)` of the BET + inflow law for `μ > 0`,
+/// `sa = σa`, `te = θe(μ) > λ_c/2`: root in `λ_h` of
+/// `f(λ_h) = 2λ_h² − (σa/2)(te − λ_h G(λ_c/λ_h, μ/λ_h)/2)` by a regula falsi (Illinois)
+/// safeguarded by bisection. `f(0+) = −(σa/2)(te − λ_c/2) < 0` (as `λ_h → 0`, `y → ∞` and
+/// `λ → λ_c`) and, since `λ > λ_c`, `f > 0` for `λ_h ≥ √((σa/4)(te − λ_c/2))`. `exact` is
+/// false when the bracket closed on a jump of the law instead of a root.
+fn solve_edgewise(sa: f64, te: f64, lc: f64, mu: f64) -> (f64, f64, InflowRegime, bool) {
+    if lc >= 0.0 || 3.0 * mu * mu >= lc * lc {
+        return solve_edgewise_momentum(sa, te, lc, mu);
+    }
+    let eval = |lh: f64| {
+        let (g, rg) = inflow(lc / lh, mu / lh);
+        let lam = lh * g;
+        (2.0 * lh * lh - sa / 2.0 * (te - lam / 2.0), lam, rg)
+    };
+    let (mut a, mut fa) = (0.0, -sa / 2.0 * (te - lc / 2.0));
+    let mut b = (sa / 4.0 * (te - lc / 2.0)).sqrt() * 1.01 + 1e-300;
+    let mut fb = eval(b).0;
+    while (fb.is_nan() || fb <= 0.0) && b < 1e6 {
+        b *= 2.0;
+        fb = eval(b).0;
+    }
+    let mut side = 0i8;
+    let mut since_halving = 0u8;
+    let mut width = b - a;
+    for _ in 0..400 {
+        if b - a <= 4.0 * f64::EPSILON * b {
+            break;
+        }
+        let mut c = (a * fb - b * fa) / (fb - fa);
+        if !(c > a && c < b) || since_halving >= 3 {
+            c = 0.5 * (a + b);
+        }
+        let (fc, lam_c, _) = eval(c);
+        // residual at rounding level of the terms it is the difference of: c is a root
+        let scale_c = sa / 2.0 * (te.abs() + lam_c.abs() / 2.0) + 2.0 * c * c;
+        if fc.abs() <= 8.0 * f64::EPSILON * scale_c {
+            a = c;
+            b = c;
+            break;
+        }
+        if fc < 0.0 {
+            a = c;
+            fa = fc;
+            if side == -1 {
+                fb *= 0.5;
+            }
+            side = -1;
+        } else {
+            b = c;
+            fb = fc;
+            if side == 1 {
+                fa *= 0.5;
+            }
+            side = 1;
+        }
+        if b - a <= 0.5 * width {
+            width = b - a;
+            since_halving = 0;
+        } else {
+            since_halving += 1;
+        }
+    }
+    // a == b (> 0) after an exact root: the midpoint is a itself
+    let lh = if a > 0.0 { 0.5 * (a + b) } else { b };
+    let (f, lam, rg) = eval(lh);
+    let ct = sa / 2.0 * (te - lam / 2.0);
+    let scale = sa / 2.0 * (te.abs() + lam.abs() / 2.0) + 2.0 * lh * lh;
+    (lam, ct, rg, f.abs() <= 1e-9 * scale)
+}
+
+/// Fast path of [`solve_edgewise`] when `λ_c ≥ 0` or `3μ² ≥ λ_c²`. Then the ray
+/// `(x, y) = (λ_c, μ)/λ_h`, `λ_h > 0`, never enters the ellipse `1.5y² + (2x + 3)² < 1` (it
+/// does iff `(1.5μ² + 4λ_c²)t² + 12λ_c t + 8 < 0` has real roots for `t > 0`, i.e. `λ_c < 0`
+/// and `μ² < λ_c²/3`), and every point of it with `x ≤ −1.5` has `y ≥ 0.866 > y*`, where the
+/// momentum root is unique: the law along the ray is the momentum root of the normal-working
+/// branch, continuous. The solution is the root of
+/// `F(λ) = 2(λ − λ_c)√(μ² + λ²) − (σa/2)(te − λ/2)` with
+/// `F' = 2(μ² + 2λ² − λ_cλ)/√(μ² + λ²) + σa/4 > 0` (for `λ_c < 0` the quadratic has the
+/// discriminant `λ_c² − 8μ² < 0`; for `λ_c ≥ 0` it is ≥ 0 on `λ ≥ λ_c`), so the root is unique
+/// in `[λ_c, 2te]` (`F(λ_c) < 0 < F(2te)`); safeguarded Newton.
+fn solve_edgewise_momentum(sa: f64, te: f64, lc: f64, mu: f64) -> (f64, f64, InflowRegime, bool) {
+    let mu2 = mu * mu;
+    let (mut lo, mut hi) = (lc, 2.0 * te);
+    // start from the axial normal-working closed form (an upper estimate of λ)
+    let bq = sa / 8.0 - lc;
+    let cq = sa / 4.0 * te;
+    let lam0 = if bq > 0.0 {
+        2.0 * cq / (bq + (bq * bq + 4.0 * cq).sqrt())
+    } else {
+        (-bq + (bq * bq + 4.0 * cq).sqrt()) / 2.0
+    };
+    let mut lam = if lam0 > lo && lam0 < hi {
+        lam0
+    } else {
+        0.5 * (lo + hi)
+    };
+    for _ in 0..200 {
+        let r = (mu2 + lam * lam).sqrt();
+        let f = 2.0 * (lam - lc) * r - sa / 2.0 * (te - lam / 2.0);
+        if f == 0.0 {
+            break;
+        }
+        if f > 0.0 {
+            hi = lam;
+        } else {
+            lo = lam;
+        }
+        let df = 2.0 * (mu2 + 2.0 * lam * lam - lc * lam) / r + sa / 4.0;
+        let mut ln = lam - f / df;
+        if !(ln > lo && ln < hi) {
+            ln = 0.5 * (lo + hi);
+        }
+        let done = (ln - lam).abs() <= 2.0 * f64::EPSILON * lam.abs().max(f64::MIN_POSITIVE)
+            || hi - lo <= 2.0 * f64::EPSILON * lam.abs();
+        lam = ln;
+        if done {
+            break;
+        }
+    }
+    let ct = sa / 2.0 * (te - lam / 2.0);
+    let regime = if lc >= 0.0 {
+        InflowRegime::NormalWorking
+    } else if lc / (ct / 2.0).sqrt() > -1.5 {
+        InflowRegime::VortexRingMomentum
+    } else {
+        InflowRegime::WindmillBrake
+    };
+    (lam, ct, regime, true)
+}
+
 /// Compiled rotor element.
 #[derive(Debug, Clone)]
 pub struct RotorElement {
@@ -321,6 +637,7 @@ pub struct RotorElement {
     sense: f64,
     sigma: f64,
     area: f64,
+    cl_max: f64,
     collective: CParam,
     omega: CParam,
 }
@@ -349,6 +666,10 @@ impl RotorElement {
         {
             return bad("cd0, polar_inertia, mu_max must be ≥ 0, kappa ≥ 1, finite twist/hub");
         }
+        let cl_max = s.cl_max.unwrap_or(DEFAULT_CL_MAX);
+        if !(cl_max.is_finite() && cl_max > 0.0) {
+            return bad("cl_max must be finite and > 0");
+        }
         let cp = |p: &Param| -> Result<CParam> {
             Ok(match p {
                 Param::Value(v) if v.is_finite() => CParam::Value(*v),
@@ -370,6 +691,7 @@ impl RotorElement {
             },
             sigma: s.blades as f64 * s.chord / (PI * s.radius),
             area: PI * s.radius * s.radius,
+            cl_max,
             collective: cp(&s.collective)?,
             omega: cp(&s.omega)?,
             spec: s.clone(),
@@ -391,9 +713,14 @@ impl RotorElement {
         self.sigma
     }
 
+    /// Blade-section maximum lift coefficient used for the stall flag.
+    pub fn cl_max(&self) -> f64 {
+        self.cl_max
+    }
+
     /// Operating point for density `rho`, rotor speed `omega` (rad/s), collective `theta0`
     /// (rad), axial velocity `v_c` (m/s, positive in the thrust direction = climb) and edgewise
-    /// speed `v_edge` (m/s). See module docs for the equations.
+    /// speed `v_edge` (m/s, ≥ 0). See module docs for the equations.
     pub fn operating_point(
         &self,
         rho: f64,
@@ -411,13 +738,15 @@ impl RotorElement {
         }
         let vt = omega * s.radius;
         let lc = v_c / vt;
-        let mu = v_edge / vt;
+        let mu = v_edge.abs() / vt;
         let sa = self.sigma * s.lift_slope;
-        let theta_eff = theta0 / 3.0 + s.twist / 4.0;
+        let mu2 = mu * mu;
+        let theta_eff = theta0 / 3.0 * (1.0 + 1.5 * mu2) + s.twist / 4.0 * (1.0 + mu2);
         let mut invalid = mu > s.mu_max;
-        if theta_eff <= 0.0 || theta_eff - lc / 2.0 <= 0.0 {
-            // Non-positive pitch, or BET thrust ≤ 0 even without induced inflow: the
-            // positive-thrust momentum branch does not apply; thrust set to zero and flagged.
+        let margin = theta_eff - lc / 2.0;
+        if margin.is_nan() || margin <= 0.0 {
+            // BET thrust ≤ 0 even without induced inflow: the positive-thrust solution does
+            // not exist; thrust set to zero (continuous: C_T → 0 at the boundary) and flagged.
             return RotorState {
                 v_climb: v_c,
                 mu,
@@ -425,19 +754,38 @@ impl RotorElement {
                 ..Default::default()
             };
         }
-        let (lambda, ct, regime) = solve_axial(sa, theta_eff, lc);
+        let (lambda, ct, regime, exact) = if mu <= 0.0 {
+            let (l, c, r) = solve_axial(sa, theta_eff, lc);
+            (l, c, r, true)
+        } else {
+            solve_edgewise(sa, theta_eff, lc, mu)
+        };
         let li = lambda - lc;
         let thrust = ct * rho * self.area * vt * vt;
         let vi = li * vt;
         let vh = (thrust.max(0.0) / (2.0 * rho * self.area)).sqrt();
-        // hover reference at the same ρ, Ω and collective (closed form, λ_c = 0)
-        let (bq0, cq0) = (sa / 8.0, sa / 4.0 * theta_eff);
-        let v_hover = 2.0 * cq0 / (bq0 + (bq0 * bq0 + 4.0 * cq0).sqrt()) * vt;
-        let descent_ratio = if vh > 0.0 { v_c / vh } else { 0.0 };
-        if v_c < 0.0 && (descent_ratio >= -2.0 || v_c >= -2.0 * v_hover) {
+        // hover reference at the same ρ, Ω and collective (closed form, λ_c = μ = 0)
+        let te0 = theta0 / 3.0 + s.twist / 4.0;
+        let v_hover = if te0 > 0.0 {
+            let (bq0, cq0) = (sa / 8.0, sa / 4.0 * te0);
+            2.0 * cq0 / (bq0 + (bq0 * bq0 + 4.0 * cq0).sqrt()) * vt
+        } else {
+            0.0
+        };
+        let (descent_ratio, edgewise_ratio) = if vh > 0.0 {
+            (v_c / vh, v_edge.abs() / vh)
+        } else {
+            (0.0, 0.0)
+        };
+        let vrs_thrust = descent_ratio >= -2.0 && edgewise_ratio < VRS_EDGEWISE_LIMIT;
+        let vrs_hover = v_c >= -2.0 * v_hover && v_edge.abs() < VRS_EDGEWISE_LIMIT * v_hover;
+        if v_c < 0.0 && (vrs_thrust || vrs_hover) {
             invalid = true;
         }
-        if ct <= 0.0 || li < 0.0 {
+        let alpha_75 = theta0 + 0.75 * s.twist - lambda / 0.75;
+        let cl_mean = 6.0 * ct / (self.sigma * (1.0 + 1.5 * mu2));
+        let stall = cl_mean > self.cl_max || s.lift_slope * alpha_75.abs() > self.cl_max;
+        if stall || !exact || ct <= 0.0 || li < 0.0 {
             invalid = true;
         }
         let p0 = rho * self.area * vt * vt * vt * self.sigma * s.cd0 / 8.0;
@@ -454,8 +802,12 @@ impl RotorElement {
             invalid,
             regime,
             descent_ratio,
+            edgewise_ratio,
             v_hover,
-            alpha_75: theta0 + 0.75 * s.twist - lambda / 0.75,
+            alpha_75,
+            cl_mean,
+            stall,
+            root_on_law_jump: !exact,
         }
     }
 

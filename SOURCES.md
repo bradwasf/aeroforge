@@ -76,6 +76,20 @@ and how it was verified. Format:
   "a = √5/6 = 0.373 and b = (4√5–3)/6 = 0.991", and "the measured data suggest that it is
   appropriate to use momentum theory down to V_z = –1.5"). Used for the verifier's own reference
   (`tests/verify_ref/mod.rs::johnson_g`) and the Glauert forward-flight check (defect R2).
+  — Re-read by the implementer for the §10 resolution (2026-12-10). The same public PDF was
+  downloaded again and text-extracted per page with pdfminer.six `extract_text` in a throw-away
+  environment. Read:
+  - printed p. 3: Glauert's forward-flight momentum relation `v = v_h²/√(V_x² + (V_z + v)²)`,
+    with momentum theory valid only in the normal-working and windmill-brake states. The verifier
+    located the momentum branches on "p. 2"; in this copy the relation is on printed page 3.
+  - p. 14: the simpler baseline model with its edgewise term `c V_x²`, `c = 0.598`, obtained by
+    matching at V_x = 1, V_z = −1.5 (re-derived as 0.598020, test `rotor_edgewise::e1`), and the
+    remark that it gives "small jumps at transitions for V_x > 0".
+  - Table 3: the more elaborate baseline model (V_zA = −1.5, V_zB = −2.1, V_xC = 0.75). Read
+    but **not** used: it would change the twice-verified axial law.
+  - Table 4: V_xM = 0.95, used as the edgewise end of the vortex-ring flag.
+  These are now **used for edgewise flight** in `aeroforge_dynamics::rotor` (finding R2,
+  docs/modules/dynamics.md §6), together with the momentum-validity statement for the flags.
 
 - [MCCROSKEY1987] W. J. McCroskey, *A Critical Assessment of Wind Tunnel Results for the NACA 0012
   Airfoil*, NASA TM-100019 (USAAVSCOM TM-87-A-5), 1987. Public: NTRS 19880002254,
@@ -87,6 +101,11 @@ and how it was verified. Format:
   M < 0.25": all data and both bounding curves lie at or below C_L,max ≈ 1.7 for Re = 2·10⁵ to
   2·10⁷ (upper curve ≈ 1.7 at Re ≥ 10⁷). Read from the figure, not a printed number: used only
   as an upper bound, with the model's mean c_l (1.81) clearly above it.
+  — Checked by the implementer (2026-12-10): page images extracted with pypdf, and Fig. 13 viewed
+  directly. The upper bounding curve is ≈ 1.72 at Re = 2·10⁷, and the highest data point
+  ≈ 1.69. Now **used for** the default `RotorSpec.cl_max = 1.7`
+  (`rotor::DEFAULT_CL_MAX`, finding R1). It is a NACA 0012, low-Mach, steady value, so it serves
+  as a generic flag threshold. Blades with other sections should set their own `cl_max`.
 
 - [BRANDON2004] J. M. Brandon, J. V. Foster, G. H. Shah (NASA Langley), W. Gato, J. E. Wilborn
   (Boeing), *Comparison of Rolling Moment Characteristics During Roll Oscillations for a Low and a
@@ -98,6 +117,8 @@ and how it was verified. Format:
   0.018 – 0.113, fighter model 0.005 – 0.238; p. 2: "Forced oscillation results for many
   configurations often show large variation in the linear damping derivatives with oscillation
   amplitude and frequency, especially near stall angles of attack."
+  Now also **used for** the default `validity.nondim_rate_validated = 0.25`
+  (`aero::DEFAULT_NONDIM_RATE_VALIDATED`): just above the largest tested |p̂| (0.238).
 
 - [HOE-FASER-FO] G. Hoe (Boeing), D. B. Owens (NASA Langley), C. Denham, *Forced Oscillation Wind
   Tunnel Testing for FASER Flight Research Aircraft*, AIAA paper. Public: NTRS 20120014506,
@@ -106,6 +127,7 @@ and how it was verified. Format:
   verifier, text extracted): "non-dimensional roll rates between p̂ = ±0.1 for most flights while
   some flights pushed it to p̂ = ±0.22" (sub-scale UltraStick flight data); test ranges
   |p̂| 0.01 → 0.098 and |r̂| 0.01 → 0.133, "dictated by balance load limits".
+  Now also **used for** `DEFAULT_NONDIM_RATE_VALIDATED` (supporting [BRANDON2004]).
 
 - [DENHAM-FASER-RB] C. Denham (Virginia Tech), D. B. Owens (NASA Langley), *Rotary Balance Wind
   Tunnel Testing for the FASER Flight Research Aircraft*, AIAA paper. Public: NTRS 20160010112,

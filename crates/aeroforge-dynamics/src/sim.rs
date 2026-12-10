@@ -768,6 +768,60 @@ pub fn stability_function(m: FixedMethod, z: nalgebra::Complex<f64>) -> nalgebra
     sum
 }
 
+/// Largest amplification `|R(h·λ)|` over the decaying modes (`Re λ < 0`) of the rigid-body
+/// linearisation at `(t, x)` with the commands `cmd` held (actuators advanced exactly, as in the
+/// integration), and that `λ`. `None` when there is no decaying mode or the Jacobian is not
+/// finite (no check possible).
+#[allow(clippy::too_many_arguments)]
+fn max_amplification(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    method: FixedMethod,
+    cmd: &[f64],
+    t: f64,
+    x: &[f64],
+    h: f64,
+) -> Option<(f64, nalgebra::Complex<f64>)> {
+    let sys = RigidExactActuators {
+        model,
+        env,
+        cmd,
+        t_start: t,
+        x_start: x,
+    };
+    let jac = aeroforge_core::numdiff::jacobian(
+        |z: &[f64], out: &mut [f64]| sys.rhs(t, z, out),
+        &x[..N_RIGID],
+        N_RIGID,
+    );
+    if jac.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    // bounded Schur iteration: nalgebra's `complex_eigenvalues` iterates without limit and
+    // can fail to converge for some (e.g. torque-free, defective) Jacobians
+    let schur = nalgebra::linalg::Schur::try_new(jac, f64::EPSILON, 100 * N_RIGID)?;
+    schur
+        .complex_eigenvalues()
+        .iter()
+        .filter(|lam| lam.re < 0.0)
+        .map(|lam| (stability_function(method, lam * h).norm(), *lam))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Largest stable step along the ray of `lam` (bisection; `|R| ≤ 1` near 0).
+fn largest_stable_step(method: FixedMethod, lam: nalgebra::Complex<f64>, h: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, h);
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        if stability_function(method, lam * mid).norm() <= 1.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
 /// Refuse a fixed-step run whose step size makes a decaying mode of the initial-state
 /// linearisation grow (module docs). Returns `Ok` when the check passes or cannot be made
 /// (non-finite Jacobian).
@@ -788,51 +842,140 @@ fn check_fixed_step_stability(
     let nc = model.controls().len();
     let mut cmd = vec![0.0; nc];
     commands.commands(0.0, &mut cmd);
-    let sys = RigidExactActuators {
-        model,
-        env,
-        cmd: &cmd,
-        t_start: 0.0,
-        x_start: x0,
-    };
-    let jac = aeroforge_core::numdiff::jacobian(
-        |z: &[f64], out: &mut [f64]| sys.rhs(0.0, z, out),
-        &x0[..N_RIGID],
-        N_RIGID,
-    );
-    if jac.iter().any(|v| !v.is_finite()) {
-        return Ok(());
-    }
     let h = opts.dt;
-    let ln2 = std::f64::consts::LN_2;
-    for lam in jac.complex_eigenvalues().iter() {
-        if lam.re >= 0.0 {
-            continue;
-        }
-        let g = stability_function(method, lam * h).norm();
-        if g > 1.0 && n_steps as f64 * g.ln() > ln2 {
-            // largest stable step along this eigenvalue's ray (bisection, |R| ≤ 1 near 0)
-            let (mut lo, mut hi) = (0.0, h);
-            for _ in 0..100 {
-                let mid = 0.5 * (lo + hi);
-                if stability_function(method, lam * mid).norm() <= 1.0 {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            return Err(DynamicsError::InvalidInput(format!(
-                "step size dt = {h} s is outside the {method:?} stability region for the decaying \
-                 mode λ = {:.4e} {:+.4e}i of the initial-state linearisation: |R(dt·λ)| = {g:.4} \
-                 per step, so a mode that physically decays would grow by e^{:.1} over {n_steps} \
-                 steps. Use dt ≤ {lo:.4e} s or the adaptive Dopri5 integrator",
-                lam.re,
-                lam.im,
-                n_steps as f64 * g.ln()
-            )));
-        }
+    if let Some((g, lam)) = max_amplification(model, env, method, &cmd, 0.0, x0, h)
+        && g > 1.0
+        && n_steps as f64 * g.ln() > std::f64::consts::LN_2
+    {
+        let lo = largest_stable_step(method, lam, h);
+        return Err(DynamicsError::InvalidInput(format!(
+            "step size dt = {h} s is outside the {method:?} stability region for the decaying \
+             mode λ = {:.4e} {:+.4e}i of the initial-state linearisation: |R(dt·λ)| = {g:.4} \
+             per step, so a mode that physically decays would grow by e^{:.1} over {n_steps} \
+             steps. Use dt ≤ {lo:.4e} s or the adaptive Dopri5 integrator",
+            lam.re,
+            lam.im,
+            n_steps as f64 * g.ln()
+        )));
     }
     Ok(())
+}
+
+/// Re-linearisation interval of the along-trajectory stability monitor (steps): the check is
+/// repeated at least every `MONITOR_MAX_GAP` steps, and after `MONITOR_MIN_GAP` steps when the
+/// speed changed by more than 5 % or the altitude by more than 500 m since the last check
+/// (aerodynamic eigenvalues scale with ρV). Cost: one 13-column central-difference Jacobian
+/// (26 right-hand-side evaluations) and a 13 × 13 eigenvalue problem per check.
+const MONITOR_MAX_GAP: usize = 64;
+const MONITOR_MIN_GAP: usize = 8;
+
+/// Along-trajectory fixed-step stability monitor (R4; module docs §9). It accumulates the
+/// growth `Σ ln|R(dt·λ)|` that the step size imposes on the worst decaying mode of the current
+/// linearisation (held piecewise constant between checks; contraction is not credited), and
+/// the run fails once the accumulated growth exceeds a factor 2 — the criterion the
+/// initial-state check applies to the whole run.
+struct StabilityMonitor {
+    method: FixedMethod,
+    last_step: usize,
+    speed: f64,
+    altitude: f64,
+    ln_g: f64,
+    lam: nalgebra::Complex<f64>,
+    exposure: f64,
+}
+
+impl StabilityMonitor {
+    fn speed_alt(x: &[f64]) -> (f64, f64) {
+        ((x[3] * x[3] + x[4] * x[4] + x[5] * x[5]).sqrt(), -x[2])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        model: &AircraftDynamicsModel,
+        env: &dyn Environment,
+        method: FixedMethod,
+        cmd: &[f64],
+        x: &[f64],
+        h: f64,
+    ) -> Self {
+        let (speed, altitude) = Self::speed_alt(x);
+        let mut m = Self {
+            method,
+            last_step: 0,
+            speed,
+            altitude,
+            ln_g: 0.0,
+            lam: nalgebra::Complex::new(0.0, 0.0),
+            exposure: 0.0,
+        };
+        m.relinearise(model, env, cmd, 0.0, x, h, 0);
+        m
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn relinearise(
+        &mut self,
+        model: &AircraftDynamicsModel,
+        env: &dyn Environment,
+        cmd: &[f64],
+        t: f64,
+        x: &[f64],
+        h: f64,
+        step: usize,
+    ) {
+        (self.speed, self.altitude) = Self::speed_alt(x);
+        self.last_step = step;
+        match max_amplification(model, env, self.method, cmd, t, x, h) {
+            Some((g, lam)) => {
+                self.ln_g = g.ln();
+                self.lam = lam;
+            }
+            None => self.ln_g = 0.0,
+        }
+    }
+
+    /// Called before step `step` (state `x` at time `t`, commands `cmd` held over the step).
+    #[allow(clippy::too_many_arguments)]
+    fn before_step(
+        &mut self,
+        model: &AircraftDynamicsModel,
+        env: &dyn Environment,
+        cmd: &[f64],
+        t: f64,
+        x: &[f64],
+        h: f64,
+        step: usize,
+    ) -> Result<()> {
+        let gap = step - self.last_step;
+        let (v, alt) = Self::speed_alt(x);
+        let moved = (v - self.speed).abs() > 0.05 * self.speed.max(1.0)
+            || (alt - self.altitude).abs() > 500.0;
+        if step > 0 && (gap >= MONITOR_MAX_GAP || (gap >= MONITOR_MIN_GAP && moved)) {
+            self.relinearise(model, env, cmd, t, x, h, step);
+        }
+        if self.ln_g > 0.0 {
+            self.exposure += self.ln_g;
+            if self.exposure > std::f64::consts::LN_2 {
+                let lo = largest_stable_step(self.method, self.lam, h);
+                return Err(DynamicsError::Simulation {
+                    t,
+                    reason: format!(
+                        "fixed step dt = {h} s left the {:?} stability region along the \
+                         trajectory: the decaying mode λ = {:.4e} {:+.4e}i of the linearisation \
+                         at t = {t} s (speed {v:.4} m/s) is amplified by |R(dt·λ)| = {:.4} per \
+                         step, and the accumulated growth of a physically decaying mode has \
+                         exceeded a factor 2. Results would be numerically wrong. Use \
+                         dt ≤ {lo:.4e} s or the adaptive Dopri5 integrator",
+                        self.method,
+                        self.lam.re,
+                        self.lam.im,
+                        self.ln_g.exp()
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 fn simulate_once(
@@ -895,12 +1038,19 @@ fn simulate_once(
     let mut steps = 0usize;
     let mut stopped = false;
     let mut held = vec![0.0; nc];
+    let mut monitor = fixed_method(opts.integrator).filter(|_| n > 0).map(|m| {
+        commands.commands(0.0, &mut held);
+        StabilityMonitor::new(model, env, m, &held, &x, opts.dt)
+    });
     for i in 0..n {
         let t = i as f64 * opts.dt;
         let t1 = (i + 1) as f64 * opts.dt;
         // Zero-order hold: commands sampled at the step start and held over the step, so the
         // right-hand side is smooth within every step (no input discontinuity inside a step).
         commands.commands(t, &mut held);
+        if let Some(mon) = monitor.as_mut() {
+            mon.before_step(model, env, &held, t, &x, opts.dt, i)?;
+        }
         x_start.copy_from_slice(&x);
         let rsys = RigidExactActuators {
             model,

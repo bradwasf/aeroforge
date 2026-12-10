@@ -314,7 +314,7 @@ fn chans(x: &[f64]) -> [f64; 6] {
 }
 
 #[test]
-#[ignore = "defect R5 (report): the claimed 2–60× error reduction does not hold for every channel (validation/reports/dynamics-verification.md §10)"]
+#[ignore = "R5 resolved by withdrawing the claim (validation/reports/dynamics.md §7, dynamics-verification.md §11): the claim '2–60× smaller' is false for altitude (old/new 0.39), so this check of the claim fails by design; kept as evidence"]
 fn rc_e2_claimed_error_reduction_from_exact_actuators() {
     let m = common::ga();
     let env = common::std_env();

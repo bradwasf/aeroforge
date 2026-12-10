@@ -24,6 +24,7 @@ import numpy as np
 from aeroforge import _core
 
 __all__ = [
+    "PHYSICS_REVISION",
     "LinearModel",
     "Telemetry",
     "TrimResult",
@@ -37,6 +38,10 @@ __all__ = [
 ]
 
 JsonLike = str | Path | Mapping[str, Any]
+
+#: Physics/numerics revision of the Rust dynamics core. It changes whenever an unchanged model
+#: and input give different outputs; include it in cache keys of derived results.
+PHYSICS_REVISION: int = int(_core.dynamics_physics_revision())
 
 
 def _to_json(obj: JsonLike) -> str:
@@ -114,6 +119,14 @@ class TrimResult:
         Free controls outside their position limits.
     unknown_error_estimate, unknown_tolerance_sensitivity : dict[str, float]
         Numerical error estimates of the trim unknowns (D-015).
+    warnings : list[str]
+        Notes from the solver that the user should read, e.g. an initial guess ignored for a
+        control that is not free, or convergence from a fallback alpha seed other than the
+        requested one (check that it is the intended equilibrium).
+    seed_attempts : int
+        Number of alpha seeds tried (1 when the requested or default seed converged).
+    initial_alpha_used : float
+        The alpha seed (rad) from which the solver converged.
     raw : dict
         The complete result as returned by the core.
     """
@@ -134,6 +147,9 @@ class TrimResult:
     saturated: list[str]
     unknown_error_estimate: dict[str, float]
     unknown_tolerance_sensitivity: dict[str, float]
+    warnings: list[str]
+    seed_attempts: int
+    initial_alpha_used: float
     raw: dict[str, Any] = field(repr=False)
 
     @classmethod
@@ -155,6 +171,9 @@ class TrimResult:
             saturated=list(d["saturated"]),
             unknown_error_estimate=dict(d["unknown_error_estimate"]),
             unknown_tolerance_sensitivity=dict(d["unknown_tolerance_sensitivity"]),
+            warnings=[str(w) for w in d["warnings"]],
+            seed_attempts=int(d["seed_attempts"]),
+            initial_alpha_used=float(d["initial_alpha_used"]),
             raw=d,
         )
 

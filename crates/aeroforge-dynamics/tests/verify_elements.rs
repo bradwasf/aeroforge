@@ -250,6 +250,7 @@ fn rotor(kappa: f64, cd0: f64) -> RotorElement {
         omega: Param::Value(30.0),
         polar_inertia: 0.0,
         mu_max: 0.1,
+        cl_max: None,
     };
     RotorElement::new(&s, &|_| unreachable!(), &aeroforge_core::Vec3::zeros()).unwrap()
 }
