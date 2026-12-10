@@ -16,6 +16,13 @@
 #
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
+#
+# Windows (D-018; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
+# "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
+# (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
+# <tools>/bin/avl.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA
+# defaults to -static (passed on the link line) so the .exe does not need the MinGW runtime
+# DLLs on PATH when Python starts it.
 set -euo pipefail
 
 VERSION="3.52"
@@ -26,8 +33,11 @@ TOPDIR="AVL3.52rel09032025"   # top-level directory inside the tarball
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="${AEROFORGE_TOOLS_DIR:-$ROOT/.tools}"
 FC="${FC:-gfortran}"
-CC="${CC:-cc}"
+CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
+EXE=""
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -79,14 +89,14 @@ t0=$(date +%s)
 # 3) AVL. The Fortran module avl_heap_inc must exist before files that USE it compile; the
 #    upstream Makefile does not declare that dependency, so build it first, then in parallel.
 ( cd "$src/bin"
-  mk=(make -f Makefile.gfortranDP FC="$FC" PLTLIB= )
+  mk=(make -f Makefile.gfortranDP FC="$FC" PLTLIB="$LDFLAGS_EXTRA" )
   "${mk[@]}" avl_heap_inc.o avl_heap.o
   "${mk[@]}" -j"$JOBS" avl )
 t1=$(date +%s)
 
-install -m 0755 "$src/bin/avl" "$TOOLS/bin/avl"
-echo "AVL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/avl"
+install -m 0755 "$src/bin/avl$EXE" "$TOOLS/bin/avl$EXE"
+echo "AVL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/avl$EXE"
 
 # Smoke test: start, print the banner, quit (no display server needed).
-banner="$(printf 'quit\n' | "$TOOLS/bin/avl" 2>&1 || true)"
+banner="$(printf 'quit\n' | "$TOOLS/bin/avl$EXE" 2>&1 || true)"
 grep -i "Athena Vortex Lattice" <<<"$banner" | head -n1

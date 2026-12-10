@@ -18,6 +18,13 @@ by POSIX semantics on Linux):
   kills the whole process group (``start_new_session=True`` → ``os.killpg``) with ``SIGTERM``
   and, after ``kill_grace_s``, ``SIGKILL``.
 
+Windows (DECISIONS D-018, issue #25; **not yet exercised on a Windows machine**): the child is
+started with ``CREATE_NEW_PROCESS_GROUP`` and killed with ``taskkill /F /T`` (whole process
+tree); ``timeout_s``, cancellation and the RSS watchdog (``tasklist``) work the same way;
+``cpu_seconds`` and ``address_space_bytes`` are not applied (Job Objects not implemented) and
+this is recorded in :attr:`SubprocessResult.limit_notes`. Executables are found with their
+``PATHEXT`` suffix (``avl.exe``).
+
 In-process adapters cannot be pre-empted safely; they must call
 :meth:`CancelToken.raise_if_cancelled` between solver invocations (e.g. between sweep points)
 and check :meth:`ExecutionContext.check_deadline`.
@@ -128,20 +135,33 @@ def tools_dir() -> Path | None:
     return root / ".tools" if root is not None else None
 
 
+_IS_WINDOWS = sys.platform == "win32"
+
+
+def _exe_names(name: str) -> list[str]:
+    """``name`` plus, on Windows, ``name`` with each ``PATHEXT`` suffix (``avl.exe``)."""
+    if not _IS_WINDOWS or Path(name).suffix:
+        return [name]
+    exts = os.environ.get("PATHEXT", ".EXE;.BAT;.CMD").split(os.pathsep)
+    return [name] + [name + e.lower() for e in exts if e]
+
+
 def find_executable(name: str, *, extra_dirs: Sequence[Path] = ()) -> Path | None:
     """Find an external solver executable.
 
     Search order: ``extra_dirs``; ``<tools>/bin``; ``<tools>/<name>/bin``; ``<tools>/<name>``;
-    then ``PATH``. Only regular executable files are returned.
+    then ``PATH``. Only regular executable files are returned. On Windows the ``PATHEXT``
+    suffixes are tried as well.
     """
     candidates: list[Path] = list(extra_dirs)
     td = tools_dir()
     if td is not None:
         candidates += [td / "bin", td / name / "bin", td / name]
     for d in candidates:
-        p = d / name
-        if p.is_file() and os.access(p, os.X_OK):
-            return p.resolve()
+        for nm in _exe_names(name):
+            p = d / nm
+            if p.is_file() and os.access(p, os.X_OK):
+                return p.resolve()
     found = shutil.which(name)
     return Path(found).resolve() if found else None
 
@@ -207,15 +227,30 @@ def _make_preexec(cpu_seconds: int | None, address_space_bytes: int | None, note
 
 def _rss_bytes(pid: int) -> int | None:
     try:
+        if _IS_WINDOWS:
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            # "avl.exe","1234","Console","1","12,345 K"
+            field_ = out.splitlines()[0].rsplit('","', 1)[-1].strip('" K\r')
+            return int(field_.replace(",", "").replace(".", "")) * 1024
         out = subprocess.run(
             ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=2
         ).stdout.strip()
         return int(out) * 1024 if out else None  # ps reports KiB on macOS and Linux
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return None
 
 
 def _kill_group(proc: subprocess.Popen[str], grace_s: float) -> None:
+    if _IS_WINDOWS:  # pragma: no cover - exercised only on Windows
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                       timeout=30)
+        try:
+            proc.wait(timeout=grace_s)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        return
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -243,70 +278,66 @@ def run_subprocess(
 ) -> SubprocessResult:
     """Run an external solver in ``cwd`` with timeout, cancellation and resource limits.
 
-    The child is started in a new session so the whole process group can be killed. stdout and
-    stderr are captured to files inside ``cwd`` (``stdout.txt``/``stderr.txt``) to avoid pipe
-    dead-locks for chatty solvers, then read back.
+    The child is started in a new session (POSIX) or process group (Windows) so the whole
+    process tree can be killed. ``stdin_text`` is written to ``cwd/stdin.txt`` and connected as
+    the child's standard input, and stdout/stderr are captured to ``stdout.txt``/``stderr.txt``
+    in ``cwd``, so no pipe can dead-lock and the timeout always applies.
 
     Returns a :class:`SubprocessResult`; it does not raise on non-zero exit, timeout or cancel —
     the adapter decides how to map those (typically to :class:`SolverTimeoutError` /
     :class:`SolverCancelledError`).
     """
-    if sys.platform == "win32":  # pragma: no cover - project targets macOS/Linux
-        raise NotImplementedError("run_subprocess supports POSIX only")
     limits = limits or RunLimits()
     cancel = cancel or CancelToken()
     cwd = Path(cwd)
     argv = [os.fspath(a) for a in args]
-    notes_r, notes_w = os.pipe()
     out_path, err_path = cwd / "stdout.txt", cwd / "stderr.txt"
+    in_path = cwd / "stdin.txt"
+    if stdin_text is not None:
+        # newline="" keeps "\n" line ends on every platform (the solvers read LF fine).
+        with open(in_path, "w", newline="") as fi:
+            fi.write(stdin_text)
     t0 = time.monotonic()
     timed_out = cancelled = rss_exceeded = False
-    with open(out_path, "w") as fo, open(err_path, "w") as fe:
-        proc = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-            stdout=fo,
-            stderr=fe,
-            text=True,
-            env=dict(env) if env is not None else None,
-            start_new_session=True,
-            preexec_fn=_make_preexec(limits.cpu_seconds, limits.address_space_bytes, notes_w),
-        )
-        os.close(notes_w)
-        if stdin_text is not None:
-            assert proc.stdin is not None
-            try:
-                proc.stdin.write(stdin_text)
-                proc.stdin.close()
-            except BrokenPipeError:
-                pass
-        next_rss_check = t0
-        while True:
-            try:
-                proc.wait(timeout=poll_interval_s)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            now = time.monotonic()
-            if cancel.cancelled:
-                cancelled = True
-                _kill_group(proc, kill_grace_s)
-                break
-            if limits.timeout_s is not None and now - t0 > limits.timeout_s:
-                timed_out = True
-                _kill_group(proc, kill_grace_s)
-                break
-            if limits.max_rss_bytes is not None and now >= next_rss_check:
-                next_rss_check = now + max(poll_interval_s, 0.1)
-                rss = _rss_bytes(proc.pid)
-                if rss is not None and rss > limits.max_rss_bytes:
-                    rss_exceeded = True
-                    _kill_group(proc, kill_grace_s)
-                    break
+    win_notes: list[str] = []
+    notes_r = notes_w = -1
+    if _IS_WINDOWS:  # pragma: no cover - exercised only on Windows
+        popen_kw: dict = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}  # type: ignore[attr-defined]
+        for label, val in (("RLIMIT_CPU", limits.cpu_seconds),
+                           ("RLIMIT_AS", limits.address_space_bytes)):
+            if val is not None:
+                win_notes.append(f"{label} not applied: not available on Windows "
+                                 "(Job Objects not implemented, issue #25)")
+    else:
+        notes_r, notes_w = os.pipe()
+        popen_kw = {"start_new_session": True,
+                    "preexec_fn": _make_preexec(limits.cpu_seconds, limits.address_space_bytes,
+                                                notes_w)}
+    stdin_f = open(in_path) if stdin_text is not None else None
+    try:
+        with open(out_path, "w") as fo, open(err_path, "w") as fe:
+            proc = subprocess.Popen(
+                argv,
+                cwd=cwd,
+                stdin=stdin_f if stdin_f is not None else subprocess.DEVNULL,
+                stdout=fo,
+                stderr=fe,
+                text=True,
+                env=dict(env) if env is not None else None,
+                **popen_kw,
+            )
+            if notes_w >= 0:
+                os.close(notes_w)
+            timed_out, cancelled, rss_exceeded = _supervise(
+                proc, t0, limits, cancel, poll_interval_s, kill_grace_s)
+    finally:
+        if stdin_f is not None:
+            stdin_f.close()
     wall = time.monotonic() - t0
-    with os.fdopen(notes_r) as fn:
-        notes = [line.strip() for line in fn.read().splitlines() if line.strip()]
+    notes = list(win_notes)
+    if notes_r >= 0:
+        with os.fdopen(notes_r) as fn:
+            notes += [line.strip() for line in fn.read().splitlines() if line.strip()]
     return SubprocessResult(
         args=argv,
         returncode=proc.returncode,
@@ -318,3 +349,33 @@ def run_subprocess(
         rss_exceeded=rss_exceeded,
         limit_notes=notes,
     )
+
+
+def _supervise(proc: subprocess.Popen[str], t0: float, limits: RunLimits, cancel: CancelToken,
+               poll_interval_s: float, kill_grace_s: float) -> tuple[bool, bool, bool]:
+    """Poll the child; kill its process tree on cancel, timeout or RSS excess."""
+    timed_out = cancelled = rss_exceeded = False
+    next_rss_check = t0
+    while True:
+        try:
+            proc.wait(timeout=poll_interval_s)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        if cancel.cancelled:
+            cancelled = True
+            _kill_group(proc, kill_grace_s)
+            break
+        if limits.timeout_s is not None and now - t0 > limits.timeout_s:
+            timed_out = True
+            _kill_group(proc, kill_grace_s)
+            break
+        if limits.max_rss_bytes is not None and now >= next_rss_check:
+            next_rss_check = now + max(poll_interval_s, 0.1)
+            rss = _rss_bytes(proc.pid)
+            if rss is not None and rss > limits.max_rss_bytes:
+                rss_exceeded = True
+                _kill_group(proc, kill_grace_s)
+                break
+    return timed_out, cancelled, rss_exceeded

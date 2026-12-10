@@ -20,6 +20,13 @@
 #
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
+#
+# Windows (D-018; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
+# "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
+# (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
+# <tools>/bin/xfoil.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA
+# defaults to -static (passed on the link line) so the .exe does not need the MinGW runtime
+# DLLs on PATH when Python starts it.
 set -euo pipefail
 
 VERSION="6.99"
@@ -30,8 +37,11 @@ TOPDIR="Xfoil"   # top-level directory inside the tarball
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="${AEROFORGE_TOOLS_DIR:-$ROOT/.tools}"
 FC="${FC:-gfortran}"
-CC="${CC:-cc}"
+CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
+EXE=""
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -79,13 +89,13 @@ t0=$(date +%s)
 # 2) XFOIL. gfortran >= 10 rejects the legacy argument-type mismatches without
 #    -fallow-argument-mismatch (passed through the Makefile's CHK hook).
 ( cd "$src/bin"
-  make -j"$JOBS" -f Makefile_gfortran xfoil FC="$FC" CC="$CC" PLTLIB= \
+  make -j"$JOBS" -f Makefile_gfortran xfoil FC="$FC" CC="$CC" PLTLIB="$LDFLAGS_EXTRA" \
        OSOBJ=frplot0.o CHK=-fallow-argument-mismatch INSTALLCMD=true )
 t1=$(date +%s)
 
-install -m 0755 "$src/bin/xfoil" "$TOOLS/bin/xfoil"
-echo "XFOIL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/xfoil"
+install -m 0755 "$src/bin/xfoil$EXE" "$TOOLS/bin/xfoil$EXE"
+echo "XFOIL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/xfoil$EXE"
 
 # Smoke test: start, print the banner, quit (no display server needed).
-banner="$(printf 'quit\n' | "$TOOLS/bin/xfoil" 2>&1 || true)"
+banner="$(printf 'quit\n' | "$TOOLS/bin/xfoil$EXE" 2>&1 || true)"
 grep -i "XFOIL.*Version" <<<"$banner" | head -n1
