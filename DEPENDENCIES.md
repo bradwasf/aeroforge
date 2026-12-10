@@ -23,7 +23,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | numpy, scipy | runtime | arrays; ARE solvers, signal processing, optimisation, statistics |
 | fastapi, uvicorn, pydantic | `server` extra | local API for the web UI |
 | pyarrow | `io` extra | Parquet export |
-| cadquery-ocp (OCP; bundles OpenCASCADE, pulls vtk) | `cad` extra | optional B-rep loft + STEP export (`aeroforge.geometry.cad`). Wheel metadata: cadquery-ocp Apache-2.0, vtk BSD. The bundled OpenCASCADE libraries carry no licence file in the wheel (only the Apache-2.0 bindings LICENSE) → licence audit `needs-review` before the extra is distributed. ≈ 0.9 GB installed (OCP 237 MB + vtk 591 MB) |
+| cadquery-ocp (OCP; bundles OpenCASCADE, pulls vtk) | `cad` extra | optional B-rep loft + STEP export (`aeroforge.geometry.cad`). Wheel metadata: cadquery-ocp Apache-2.0, vtk BSD. The bundled OpenCASCADE and VTK third-party libraries carry no licence files in the wheels → reviewed: accepted with conditions, pinned to these versions and to the reviewed wheels (macOS arm64/x86_64; vtk also Linux cp313). Other wheels (cadquery-ocp Linux/Windows, vtk Windows) are `needs-review`; see docs/licensing-compliance.md §9. ≈ 0.9 GB installed (OCP 237 MB + vtk 591 MB) |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
 | cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
 | control (python-control) | oracle | independent cross-check of control results |

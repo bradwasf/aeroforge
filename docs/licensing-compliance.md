@@ -221,11 +221,31 @@ app, or any archive that contains the OCP or vtk binaries):
   Open CASCADE Technology (https://dev.opencascade.org), licensed under LGPL-2.1 with the Open
   CASCADE exception 1.0."
 
-**3. Pinned review.** The `cadquery-ocp` and `vtk` overrides are `pinned` to 8.0.1.1.0 and
-9.6.2. If `uv.lock` resolves any other version, `scripts/license_audit.py` (and so
-`scripts/check.sh`) fails until the new wheels are inspected the same way and the overrides are
+**3. Pinned review (version and wheel).** The `cadquery-ocp` and `vtk` overrides are `pinned`
+to 8.0.1.1.0 and 9.6.2, and to the reviewed wheels (`wheels`: tag and sha256 from `uv.lock`).
+The bundled native libraries differ per platform, so a review of one wheel says nothing about
+another. If `uv.lock` resolves another version, or the installed wheel's `WHEEL` tag is not
+listed, `scripts/license_audit.py` (and so `scripts/check.sh`) reports an unacknowledged
+needs-review and fails until those wheels are inspected the same way and the override is
 updated. The extra's range (`cadquery-ocp>=7.9.3.1,<9`) is wider than the review on purpose:
 the lock decides what is installed, and the audit catches the change.
+
+Platform coverage (implementer, 2026-12-10; geometry-verification.md §10, RC6). Wheels were
+downloaded from the `uv.lock` URLs into an empty temporary directory and checked against the
+lock's sha256. They were read as zip archives only (`WHEEL` tags, and the name, size and CRC-32
+of each native file), never installed or executed.
+
+| Wheel | cadquery-ocp 8.0.1.1.0 | vtk 9.6.2 |
+|---|---|---|
+| macOS arm64 cp313 (verifier's review) | accepted | accepted |
+| macOS arm64 cp312, cp314 | accepted: 78/79 native files byte-identical, only the OCP extension module differs | accepted: same third-party set; byte-identical except libvtknetcdf (same name) |
+| macOS x86_64 cp312–cp314 | accepted: same library file names and versions as the reviewed wheel | accepted: same library set |
+| manylinux x86_64 / aarch64 | **needs-review**: a different library set (adds libgomp, jasper, fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2, fmt 6.2.1, LibRaw 0.19.2, older jpeg/png/tiff/webp; lacks libc++, zstd, libdeflate, Lerc, OpenJPH) | cp313 accepted: same library set, all under `vtkmodules/`, no grafted system libraries; other interpreters not inspected → needs-review |
+| win_amd64 | **needs-review**: adds the MSVC runtime (msvcp140.dll, vcomp140.dll); library names carry no versions | **needs-review**: adds msvcp140.dll and openxr_loader.dll |
+
+To accept a needs-review wheel, identify its bundled libraries and versions (and the licence of
+each, as in obligation 2), record the result in the override's evidence, and add the wheel's
+tag and sha256 to `wheels`.
 
 **4. Known gaps** (from the verification): the bundled libraries were identified from
 upstream sources and recipes read at feedstock `main`, not from per-version licence files; the
@@ -235,4 +255,14 @@ these when obligation 2 is first exercised.
 **5. Detector correction.** vtk's `licenses/LICENSE` is the three-clause VTK BSD text ("Neither
 name of Ken Martin, … may be used to endorse or promote …"); the BSD-3-Clause fingerprint used
 to require the words "neither the name" and misread it as BSD-2-Clause. It now keys on the
-non-endorsement clause itself.
+non-endorsement clause itself. Texts wrapped in C, C++, shell or Lisp comments (`/* … */`, leading
+`*`, `//`, `#`, `;`, `--`) are normalised before fingerprinting (geometry-verification.md §9,
+RC7). Over the 247 licence texts installed on 2026-12-10, only two detections changed, both
+from unrecognised to correct: numpy `ma/LICENSE` to BSD-3-Clause, and pyzmq
+`LICENSE.libsodium.txt` to ISC.
+
+**6. Policy errors.** Malformed or bypassing overrides fail the audit (geometry-verification.md
+§9, RC5). A blank `conditions` entry and a malformed `wheels` entry are rejected when the policy
+loads. A second override for a pinned package (a `versions = ["*"]` wildcard, an unpinned
+entry, or a duplicate version) is dropped so the pin still applies, and is reported as a
+`policy-error` failure.

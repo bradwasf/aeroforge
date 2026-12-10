@@ -17,7 +17,11 @@ or environment errors. ``--strict`` additionally fails on acknowledged
 in their wheels, see the ``bundled`` override field) pass, and their ``conditions`` are
 printed and written to the report: they bind only when AeroForge itself distributes the
 package. Their review is ``pinned`` to exact versions; any other installed version is an
-unacknowledged needs-review and fails the audit until re-reviewed.
+unacknowledged needs-review and fails the audit until re-reviewed. An override may also pin
+the review to specific wheels (``wheels``: ``{tag, sha256}``; bundled native libraries differ
+per platform): an installed wheel whose ``WHEEL`` tags are not listed is likewise an
+unacknowledged needs-review. Malformed or bypassing overrides (blank conditions, a second
+override for a pinned package) are policy errors and fail the audit.
 
 This module is also imported by ``scripts/generate_notices.py``; keep it standard
 library only (Python >= 3.11 for :mod:`tomllib`).
@@ -242,6 +246,16 @@ class Override:
     pinned: bool = False
     """The review holds only for ``versions``: any other installed version is reported as
     needs-review (not acknowledged) so the gate fails until it is re-reviewed."""
+    wheels: list[dict[str, str]] = field(default_factory=list)
+    """Platform pin: the wheel files the review actually covers, each ``{tag, sha256}`` (the
+    dist-info ``WHEEL`` ``Tag:`` and the file hash in uv.lock). When non-empty, an installed
+    distribution whose wheel tags are not listed (another platform or interpreter, or no
+    ``WHEEL`` file) is needs-review, not acknowledged: bundled native libraries differ per
+    wheel, so a review of one wheel says nothing about another."""
+
+    @property
+    def wheel_tags(self) -> set[str]:
+        return {w["tag"] for w in self.wheels}
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         return (
@@ -249,6 +263,37 @@ class Override:
             and normalize_name(self.name) == normalize_name(name)
             and ("*" in self.versions or version in self.versions)
         )
+
+
+def _check_pins(overrides: list[Override]) -> tuple[list[Override], list[str]]:
+    """Reject overrides that would bypass a pin. Returns (kept overrides, errors).
+
+    If any override of a package is pinned, every override of that package must be pinned to
+    exact versions, and no version may be reviewed twice; otherwise a second entry (e.g.
+    ``versions = ["*"]``) would accept versions the pinned review never saw. Rejected entries
+    are dropped (so the pin applies) and reported as policy errors, which fail the audit.
+    """
+    pinned_pkgs = {(o.ecosystem, normalize_name(o.name)) for o in overrides if o.pinned}
+    kept: list[Override] = []
+    errors: list[str] = []
+    seen: dict[tuple[str, str], set[str]] = {}
+    for o in overrides:
+        key = (o.ecosystem, normalize_name(o.name))
+        if key in pinned_pkgs:
+            if not o.pinned or "*" in o.versions:
+                errors.append(
+                    f"override {o.name!r} versions {o.versions}: rejected, the package has a "
+                    "pinned review, so every override of it must be pinned to exact versions "
+                    "(this entry would bypass the pin)"
+                )
+                continue
+            dup = seen.setdefault(key, set()) & set(o.versions)
+            if dup:
+                errors.append(f"override {o.name!r}: version(s) {sorted(dup)} reviewed twice")
+                continue
+            seen[key] |= set(o.versions)
+        kept.append(o)
+    return kept, errors
 
 
 @dataclass
@@ -261,6 +306,9 @@ class Policy:
     overrides: list[Override]
     rust_targets: list[str]
     raw: dict[str, Any] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    """Policy entries rejected at load time (see :func:`_check_pins`). They are not applied,
+    and the audit fails while any is present."""
 
     @classmethod
     def load(cls, path: Path = DEFAULT_POLICY) -> Policy:
@@ -293,7 +341,27 @@ class Policy:
                         f"override {o['name']!r}: {ACCEPTED_WITH_CONDITIONS} needs `bundled`, "
                         "`conditions`, `pinned = true` and exact `versions`"
                     )
+            conditions = o.get("conditions", [])
+            if not isinstance(conditions, list) or any(
+                not isinstance(c, str) or not c.strip() for c in conditions
+            ):
+                raise ValueError(
+                    f"override {o['name']!r}: every condition must be a non-blank string"
+                )
+            for w in o.get("wheels", []):
+                if (
+                    set(w) != {"tag", "sha256"}
+                    or not str(w["tag"]).strip()
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(w["sha256"]))
+                ):
+                    raise ValueError(
+                        f"override {o['name']!r}: each wheel needs exactly a `tag` and a "
+                        f"64-hex `sha256`, got {w!r}"
+                    )
+            if o.get("wheels") and not o.get("pinned"):
+                raise ValueError(f"override {o['name']!r}: `wheels` requires `pinned = true`")
             overrides.append(Override(**o))
+        overrides, errors = _check_pins(overrides)
         return cls(
             categories=categories,
             exceptions=exceptions,
@@ -303,6 +371,7 @@ class Policy:
             overrides=overrides,
             rust_targets=list(data.get("rust", {}).get("release_targets", [])),
             raw=data,
+            errors=errors,
         )
 
     # -- identifier helpers ----------------------------------------------------------
@@ -405,17 +474,22 @@ class Policy:
         return None
 
     def find_pinned_elsewhere(self, ecosystem: str, name: str, version: str) -> Override | None:
-        """A pinned override for ``name`` whose reviewed versions exclude ``version``."""
-        if self.find_override(ecosystem, name, version) is not None:
+        """A pinned override for ``name`` whose reviewed versions exclude ``version``.
+
+        Only pinned overrides can cover a version of a pinned package: an unpinned (or
+        wildcard) entry for the same package never lifts the pin (the loader also rejects
+        such policies, see :func:`_check_pins`).
+        """
+        pinned = [
+            o
+            for o in self.overrides
+            if o.pinned
+            and o.ecosystem == ecosystem
+            and normalize_name(o.name) == normalize_name(name)
+        ]
+        if not pinned or any(version in o.versions for o in pinned):
             return None
-        for o in self.overrides:
-            if (
-                o.pinned
-                and o.ecosystem == ecosystem
-                and normalize_name(o.name) == normalize_name(name)
-            ):
-                return o
-        return None
+        return pinned[0]
 
 
 @dataclass
@@ -720,8 +794,19 @@ _LICENSE_FILE_RE = re.compile(r"^(licen[cs]e|copying|notice|copyright|unlicense)
 _QUOTES = str.maketrans({0x201C: '"', 0x201D: '"', 0x2018: "'", 0x2019: "'"})
 
 
+_COMMENT_PREFIX = re.compile(r"^[ \t]*(?:/\*+|\*+/|\*+|//+|#+|;+|--)?", re.M)
+
+
 def normalize_text(text: str) -> str:
+    """Whitespace-normalised, lower-cased text with line-leading comment markers removed.
+
+    Licence texts are often wrapped in source comments (``/* … * … */``, ``#``, ``//``); the
+    markers at the start of each line would otherwise split the fingerprint phrases (numpy's
+    ``ma/LICENSE``: "promote products * derived"). Only markers at a line start are removed,
+    so the words of the text are unchanged.
+    """
     text = text.translate(_QUOTES)
+    text = _COMMENT_PREFIX.sub("", text).replace("*/", " ")
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
@@ -760,6 +845,7 @@ class DistInfo:
     license_field: str | None = None
     classifiers: list[str] = field(default_factory=list)
     license_files: dict[str, str] = field(default_factory=dict)  # relative path → text
+    wheel_tags: list[str] = field(default_factory=list)  # dist-info WHEEL "Tag:" lines
 
 
 def _field_candidates(policy: Policy, value: str) -> tuple[frozenset[str] | None, str]:
@@ -927,8 +1013,12 @@ def judge(
     detection: Detection,
     policy: Policy,
     distributed: bool,
+    wheel_tags: Iterable[str] | None = None,
 ) -> Verdict:
     """Combine detection, overrides and policy into a verdict for one package.
+
+    ``wheel_tags`` are the installed distribution's ``WHEEL`` ``Tag:`` values (None: unknown).
+    An override with a platform pin (``wheels``) covers only the listed tags.
 
     ``distributed`` is False for packages that only appear in development, oracle or
     notebook groups. Such packages are never shipped, so GPL-linking restrictions and
@@ -945,6 +1035,18 @@ def judge(
         )
         return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
     ov = policy.find_override(ecosystem, name, version)
+    if ov is not None and ov.wheels:
+        tags = set(wheel_tags or ())
+        if not tags & ov.wheel_tags:
+            reasons.append(
+                f"licence review pinned to the wheel(s) {', '.join(sorted(ov.wheel_tags))} "
+                "(bundled native libraries differ per wheel); installed wheel tag(s) "
+                f"{', '.join(sorted(tags)) or 'unknown'} not reviewed: review that wheel's "
+                "bundled libraries and add it to `wheels` in licenses/policy.toml"
+            )
+            if ov.notes:
+                reasons.append(" ".join(ov.notes.split()))
+            return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
     expression = detection.expression
     if ov is not None:
         ov_expr = policy.canonicalize(parse_spdx(ov.expression)).render()
@@ -1073,6 +1175,8 @@ def read_dist_info(dist: Any) -> DistInfo:
             rel = p.relative_to(base)
             if p.is_file() and (rel.parts[0] == "licenses" or _LICENSE_FILE_RE.match(p.name)):
                 files[rel.as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+    wheel = dist.read_text("WHEEL") or ""
+    tags = [ln.split(":", 1)[1].strip() for ln in wheel.splitlines() if ln.startswith("Tag:")]
     return DistInfo(
         name=md["Name"],
         version=md["Version"],
@@ -1080,6 +1184,7 @@ def read_dist_info(dist: Any) -> DistInfo:
         license_field=md.get("License"),
         classifiers=list(md.get_all("Classifier") or []),
         license_files=files,
+        wheel_tags=tags,
     )
 
 
@@ -1175,7 +1280,7 @@ def audit_environment(
         if not pkg_scopes:
             pkg_scopes = ["environment-only"]
         det = detect(info, policy)
-        v = judge("python", info.name, info.version, det, policy, distributed)
+        v = judge("python", info.name, info.version, det, policy, distributed, info.wheel_tags)
         packages.append(
             {
                 "name": info.name,
@@ -1192,12 +1297,14 @@ def audit_environment(
                 "bundled": v.bundled,
                 "conditions": v.conditions,
                 "license_files": sorted(info.license_files),
+                "wheel_tags": info.wheel_tags,
                 "reasons": v.reasons,
             }
         )
     return {
         "schema": 1,
         "policy": "licenses/policy.toml",
+        "policy_errors": list(policy.errors),
         "project_licence_candidate": policy.raw.get("project_licence_candidate"),
         "summary": summarize(packages),
         "packages": packages,
@@ -1223,7 +1330,10 @@ def summarize(packages: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def failures(report: dict[str, Any], strict: bool) -> list[dict[str, Any]]:
-    out = []
+    out: list[dict[str, Any]] = [
+        {"name": "licenses/policy.toml", "status": "policy-error", "reasons": [e]}
+        for e in report.get("policy_errors", [])
+    ]
     for p in report["packages"]:
         if p["status"] == VIOLATION:
             out.append(p)
@@ -1272,6 +1382,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 for r in p["reasons"]:
                     print(f"      - {r}")
+        for e in report.get("policy_errors", []):
+            print(f"  [policy-error] {e}")
         print(f"report written to {args.output}")
     if fails:
         print(

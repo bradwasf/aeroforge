@@ -6,7 +6,7 @@
   removed.
 * **Volume**: divergence theorem on the closed, consistently oriented shell
   (``V = (1/6) Σ v₀·(v₁ × v₂)``), reported only for components that pass the watertightness
-  check — except degenerate bodies (every station of zero width or height), which are empty,
+  check — except degenerate bodies (no segment encloses volume), which are empty,
   flagged, never watertight, and report the exact volume 0.
 * **Planform**: span, area, MAC and aspect ratio from ``aeroforge.model.derived`` (exact for
   the linear loft), compared with the same quantities measured on the lofted leading/trailing
@@ -24,11 +24,25 @@
   gives the error of the reported value ``Q(h) − Q* ≈ (Q(h) − Q(h/2)) · r^p / (r^p − 1)``,
   ``r = 2`` (factor 4/3). The reported magnitude adds the floating-point summation bound
   ``N ε Σ|terms|`` (``N`` triangles, ``ε`` = 2.2e-16), so it is never 0 for a non-empty
-  component. Cost: one extra loft and property pass at ``h/2`` (≈ 4× the triangles of the
-  base mesh; ≈ 10 ms for the example aircraft at default settings). Validity: the estimate
-  assumes the asymptotic O(h²) range; sections with non-smooth points (rectangle corners,
-  superellipse exponents ≠ 2, sharp trailing edges) are still second order in the tests but
-  coarse meshes outside the asymptotic range can be mis-estimated.
+  component. Validity on piecewise-smooth geometry: the area and volume integrands are
+  smooth inside every refinement cell except at kinks, and kinks never lie inside a cell —
+  wing sections (kinks, the symmetric root) are always loft stations at every resolution,
+  each panel is a smooth surface trimmed by its joints' mitre planes (``loft.py``), body
+  stations are always rings, and rectangle corners are always ring points (K ≡ 0 mod 8).
+  So both levels discretise the same piecewise-smooth surface and the O(h²) expansion
+  holds per smooth piece; measured estimate/true-error ratios are 0.99–1.00 on kinked wings
+  (80° winglet, 36° kink with 28.6° twist, symmetric V with a kink; validation/reports/
+  geometry-verification.md §10). Reported as ``unquantified`` (null, with the reason)
+  instead of a number: components without triangles or missing from the refined mesh,
+  wings whose mitre trim exceeds half a panel (``mitre_fold_risk``: the surface may fold,
+  and the asymptotic range is not established), and everything when
+  ``numerical_error = "off"``. Coarse meshes outside the asymptotic range can still be
+  mis-estimated (coarsest allowed settings: ratio 0.86 for a smooth wing).
+  Cost: one extra loft and property pass on a mesh with every resolution count doubled
+  (≈ 3–4× the triangles). Measured on macOS arm64 (18 cores, load average ≈ 10): +17 ms
+  for ``geometry.properties`` in the graph (median of 15; 15 ms → 32 ms) and +20 ms
+  isolated for the example aircraft at default settings (5 678 → 18 118 triangles); +207 ms
+  on a 54 594-triangle mesh (total wall time 4.2× that of the base loft and properties).
 """
 
 from __future__ import annotations
@@ -233,8 +247,21 @@ def richardson_errors(
         mask = mesh.group(p.name)
         n = int(np.sum(mask))
         f = fine_props.get(p.name)
-        if n == 0 or f is None:
-            reason = "no triangles" if n == 0 else "component missing from the refined mesh"
+        comp = next(c for c in mesh.components if c.name == p.name)
+        reason = None
+        if n == 0:
+            reason = "no triangles"
+        elif f is None:
+            reason = "component missing from the refined mesh"
+        elif comp.tags.get("mitre_fold_risk"):
+            # a joint trims more than half of a panel: the trimmed surface may fold back on
+            # itself, and the asymptotic O(h²) behaviour that the estimate relies on is not
+            # established for that case
+            reason = (
+                "mitre trim exceeds half a panel at section(s) "
+                f"{comp.tags['mitre_fold_risk']} (surface may fold)"
+            )
+        if reason is not None:
             out.append(NumericalError(p.name, None, None, None, None, f"unquantified: {reason}"))
             continue
         d_area = (p.wetted_area - f.wetted_area) * factor

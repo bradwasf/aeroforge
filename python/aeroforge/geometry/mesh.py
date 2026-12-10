@@ -261,13 +261,17 @@ class Mesh:
         """Edge-based closedness / manifoldness / orientation check of selected triangles."""
         tri = self.triangles if mask is None else self.triangles[mask]
         m = len(tri)
-        e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]])
-        und = np.sort(e, axis=1)
-        _, cnt = np.unique(und, axis=0, return_counts=True)
-        _, dcnt = np.unique(e, axis=0, return_counts=True)
+        e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]).astype(np.int64)
+        # each (directed / undirected) edge as one int64 key: 1-D unique is ~10× faster than
+        # np.unique(axis=0) on pairs and gives the same counts (nv² < 2⁶³ for nv < 3e9)
+        nv_all = np.int64(max(len(self.vertices), 1))
+        lo, hi = np.minimum(e[:, 0], e[:, 1]), np.maximum(e[:, 0], e[:, 1])
+        _, cnt = np.unique(lo * nv_all + hi, return_counts=True)
+        _, dcnt = np.unique(e[:, 0] * nv_all + e[:, 1], return_counts=True)
         deg = (tri[:, 0] == tri[:, 1]) | (tri[:, 1] == tri[:, 2]) | (tri[:, 0] == tri[:, 2])
         if m:
-            area = self.triangle_areas if mask is None else self.triangle_areas[mask]
+            v = self.vertices[tri]
+            area = 0.5 * np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)
             scale = float(np.ptp(self.vertices, axis=0).max()) or 1.0
             deg |= area <= (1e-14 * scale) ** 2
         nv = len(np.unique(tri)) if m else 0

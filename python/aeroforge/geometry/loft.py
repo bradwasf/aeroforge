@@ -5,21 +5,36 @@ Conventions (structural frame, metres; see ``docs/modules/geometry.md`` for figu
 Lifting surfaces
     Between model sections chord, leading-edge (LE) point, twist and the airfoil ordinates are
     interpolated **linearly** in the y–z arc-length coordinate η (``aeroforge.model.section_eta``),
-    as in the canonical model. Each section lies in the plane spanned by the structural x axis
-    and the section "up" vector ``û₀ = σ (x̂ × ŝ)``, where ``ŝ`` is the local spanwise direction
-    (the panel's y–z direction, root → tip; the normalised bisector at a kink; ``(0, 1, 0)`` at
-    the root of a symmetric surface whose root LE lies on ``y = 0``) and ``σ = ±1`` is fixed per
-    surface so that the up vector does not depend on the sign of the span direction:
-    ``σ = sign(ŝ_y)`` of the first panel that is not vertical (``|ŝ_y| > 1e-12``), so ``û₀``
-    has a positive z component there (dihedral, anhedral and canted panels, toward +y or −y,
-    including the mirror image of any starboard surface); for a surface whose panels are all
-    vertical ``σ = sign(ŝ_z)``, which gives ``û₀ = −ŷ`` (airfoil upper surface faces port) for
-    fins pointing up or down. ``σ`` is constant along the surface, so a surface that folds past
-    the vertical keeps a continuous section orientation. Twist θ rotates the section about
-    ``σŝ`` through the LE, positive LE up (toward ``û₀``): chord direction
-    ``ĉ = cos θ x̂ − sin θ û₀``, up ``û = sin θ x̂ + cos θ û₀``. A section point ``(X, Y)``
-    (chord units) maps to ``r = r_LE + c (X ĉ + Y û)``. Sections are not stretched at kinks
-    (as in AVL).
+    as in the canonical model. Each panel (between two model sections) is lofted in its own
+    frame: every section lies in the plane spanned by the structural x axis and the section
+    "up" vector ``û₀ = σ (x̂ × ŝ)``, where ``ŝ`` is the panel's y–z direction (root → tip) and
+    ``σ = ±1`` is fixed per surface so that the up vector does not depend on the sign of the
+    span direction: ``σ = sign(ŝ_y)`` of the first panel that is not vertical
+    (``|ŝ_y| > 1e-12``), so ``û₀`` has a positive z component there (dihedral, anhedral and
+    canted panels, toward +y or −y, including the mirror image of any starboard surface); for
+    a surface whose panels are all vertical ``σ = sign(ŝ_z)``, which gives ``û₀ = −ŷ``
+    (airfoil upper surface faces port) for fins pointing up or down. ``σ`` is constant along
+    the surface, so a surface that folds past the vertical keeps a continuous section
+    orientation. Twist θ rotates the section about ``σŝ`` through the LE, positive LE up
+    (toward ``û₀``): chord direction ``ĉ = cos θ x̂ − sin θ û₀``, up
+    ``û = sin θ x̂ + cos θ û₀``. A section point ``(X, Y)`` (chord units) maps to
+    ``r = r_LE + c (X ĉ + Y û)``.
+    **Joints (mitre trim).** At an interior section (kink) the two panels are joined in the
+    mitre plane through the section LE whose normal is the bisector of the two panels' y–z
+    directions; at the root of a symmetric surface whose root LE lies on ``y = 0`` (and whose
+    first panel runs toward +y) the joint plane is ``y = 0``. Each chordwise point's spanwise
+    curve is cut where it crosses the plane (Newton's method on the exact loft formula):
+    points on the inside of the bend are cut back, points on the outside are extended, so the
+    panels meet without overlap and the surface is continuous and piecewise smooth, with the
+    joints always loft stations. For panels whose sections do not change along the span this
+    is the exact mitre of the two prisms (section stretched by ``1/cos(κ/2)`` along û₀ of the
+    bisector, κ the turn between the panels). Otherwise the two cuts differ slightly
+    (different sweep or taper), and a planar step face in the mitre plane closes the gap.
+    The LE/TE/hinge lines carry, at a joint, that mitre section ``M``. A trim of more than
+    half a panel is warned (``mitre_fold_risk``), and the numerical error is then
+    unquantified. Earlier versions put the joint section in the bisector plane unstretched
+    while the neighbouring stations used the panel frames, so the loft did not converge under
+    spanwise refinement at kinks (verification RC3).
     Symmetric surfaces are mirrored about ``y = 0``; if the root LE lies on ``y = 0`` both
     halves form one closed shell, otherwise two shells with root caps.
 
@@ -36,8 +51,10 @@ Bodies
     ``U, V = cos φ, sin φ`` (ellipse), ``sgn(cos φ)|cos φ|^{2/n}, sgn(sin φ)|sin φ|^{2/n}``
     (superellipse) or ``(cos φ, sin φ)/max(|cos φ|, |sin φ|)`` (rectangle, corners at
     ``φ = π/4 + jπ/2`` require ``K ≡ 0 mod 8``). Zero-size stations collapse to apex points.
-    A body whose stations *all* have zero width or zero height encloses no volume: it becomes
-    an empty, open component tagged ``degenerate`` with a mesh warning (never watertight).
+    A body none of whose segments encloses volume (each segment has zero width at both ends
+    or zero height at both ends) becomes an empty, open component tagged ``degenerate``
+    with a mesh warning (never watertight). The test is per segment: a segment from a
+    vertical knife edge to a horizontal one has zero-area end stations but encloses volume.
 
 Rotors
     With blade ``stations`` and an airfoil, each blade is lofted like a wing along the radial
@@ -70,7 +87,17 @@ from aeroforge.geometry.airfoil import (
     sample_coordinates,
 )
 from aeroforge.geometry.mesh import Component, Marker, Mesh, MeshBuilder, Polyline, SectionSet
-from aeroforge.model import Aircraft, Airfoil, Body, Geometry, Rotor, Wing, section_eta
+from aeroforge.model import (
+    Aircraft,
+    Airfoil,
+    Body,
+    BodyStation,
+    Geometry,
+    Rotor,
+    Wing,
+    WingSection,
+    section_eta,
+)
 
 __all__ = [
     "ROTOR_PITCH_AXIS_ASSUMPTION",
@@ -304,6 +331,120 @@ def _cap_triangles(n: int, first: bool) -> np.ndarray:
     return t if first else t[:, ::-1]
 
 
+class _PanelGeometry:
+    """Section rings of one wing panel as a function of the panel parameter ``u ∈ [0, 1]``.
+
+    Chord, LE, twist and airfoil ordinates are linear in ``u``; the section frame is the
+    panel's (``û₀ = σ (x̂ × ŝ)``, ``ŝ`` = the panel's y–z direction) at every ``u``.
+    The formula is also evaluated (and differentiated) at the panel ends for the mitre trim.
+    """
+
+    def __init__(
+        self,
+        le0: np.ndarray,
+        le1: np.ndarray,
+        s0: WingSection,
+        s1: WingSection,
+        f0: AirfoilSection,
+        f1: AirfoilSection,
+        s_hat: np.ndarray,
+        sigma: float,
+    ) -> None:
+        self.le0, self.le1, self.dle = le0, le1, le1 - le0
+        self.c0, self.c1 = float(s0.chord), float(s1.chord)
+        self.t0, self.t1 = float(s0.twist), float(s1.twist)
+        self.dc, self.dt = self.c1 - self.c0, self.t1 - self.t0
+        p0 = np.vstack([f0.upper[::-1], f0.lower[1:]])  # Selig ring order, chord units
+        p1 = np.vstack([f1.upper[::-1], f1.lower[1:]])
+        self.p0, self.p1, self.dp = p0, p1, p1 - p0
+        self.s_hat, self.sigma = s_hat, sigma
+
+    def _at(self, u: float) -> tuple[np.ndarray, float, float, np.ndarray]:
+        # (1 − u)·a + u·b reproduces the end values exactly at u = 0 and u = 1
+        return (
+            (1 - u) * self.le0 + u * self.le1,
+            (1 - u) * self.c0 + u * self.c1,
+            (1 - u) * self.t0 + u * self.t1,
+            (1 - u) * self.p0 + u * self.p1,
+        )
+
+    def ring(self, u: float) -> np.ndarray:
+        le, ch, tw, p = self._at(u)
+        chat, uhat = _section_frame(self.s_hat, tw, self.sigma)
+        return le + ch * (p[:, :1] * chat + p[:, 1:2] * uhat)
+
+    def points(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Ring points with chordwise point ``i`` at its own ``u[i]``, and ``∂/∂u`` of them."""
+        w = u[:, None]
+        le = (1 - w) * self.le0 + w * self.le1
+        ch = (1 - w) * self.c0 + w * self.c1
+        tw = (1 - w) * self.t0 + w * self.t1
+        p = (1 - w) * self.p0 + w * self.p1
+        x = np.array([1.0, 0.0, 0.0])
+        u0 = self.sigma * np.cross(x, self.s_hat)
+        chat = np.cos(tw) * x - np.sin(tw) * u0
+        uhat = np.sin(tw) * x + np.cos(tw) * u0
+        X, Y = p[:, :1], p[:, 1:2]
+        dX, dY = self.dp[:, :1], self.dp[:, 1:2]
+        r = le + ch * (X * chat + Y * uhat)
+        dr = (
+            self.dle
+            + self.dc * (X * chat + Y * uhat)
+            + ch * (dX * chat + dY * uhat)
+            + ch * self.dt * (-X * uhat + Y * chat)
+        )
+        return r, dr
+
+
+class _Trimmed:
+    def __init__(self, rings: np.ndarray, max_trim: float) -> None:
+        self.rings, self.max_trim = rings, max_trim
+
+
+def _trim_panel_end(
+    rings: np.ndarray,
+    geo: _PanelGeometry,
+    origin: np.ndarray,
+    normal: np.ndarray,
+    end: str,
+) -> _Trimmed:
+    """Trim one end of a panel's rings by the mitre plane ``(r − origin)·normal = 0``.
+
+    Each chordwise point's spanwise curve (generator, ``u ↦ geo.points``) is cut where it
+    crosses the plane; the crossing is found by Newton's method on ``u`` from the panel end,
+    so it lies on the panel surface (extended beyond the end for points outside the bend).
+    The end ring is replaced by the crossings, and interior points beyond the plane are moved
+    to their crossing. Points outside the bend are extended to the plane and points inside
+    it are cut back, so the two panels of a kink meet in the plane without overlap.
+    ``max_trim`` is the largest |Δu| between the end and a crossing.
+    """
+    out = rings.copy()
+    k = -1 if end == "hi" else 0
+    u_end = 1.0 if end == "hi" else 0.0
+    R = rings.shape[1]
+    _, d_end = geo.points(np.full(R, u_end))
+    # orient n toward increasing u (along the panel at the LE), then outward at a "lo" end
+    n = normal if float(np.dot(d_end[R // 2], normal)) >= 0.0 else -normal
+    if end == "lo":
+        n = -n
+    u = np.full(R, u_end)
+    scale = max(1.0, float(np.abs(rings).max()))
+    for _ in range(30):
+        r, dr = geo.points(u)
+        f = (r - origin) @ n
+        fp = dr @ n
+        ok = np.abs(fp) > 1e-12 * max(1.0, float(np.abs(dr).max()))
+        step = np.where(ok, f / np.where(ok, fp, 1.0), 0.0)
+        u = u - step
+        if float(np.max(np.abs(f))) <= 1e-15 * scale and float(np.max(np.abs(step))) <= 1e-15:
+            break
+    cross, _ = geo.points(u)
+    beyond = ((rings - origin) @ n) > 0.0  # (m, R): beyond the plane, outside the panel
+    beyond[k] = True
+    out[beyond] = np.broadcast_to(cross, rings.shape)[beyond]
+    return _Trimmed(out, float(np.max(np.abs(u - u_end))) if R else 0.0)
+
+
 def loft_wing(
     wid: str,
     wing: Wing,
@@ -328,65 +469,118 @@ def loft_wing(
         d = np.array([0.0, b[1] - a[1], b[2] - a[2]])
         dirs.append(_unit(d))
     sigma = _up_sign(dirs)
-    root_on_plane = wing.symmetric and abs(les[0][1]) <= _WELD
-    sec_dir = []
-    for i in range(len(secs)):
-        if i == 0:
-            d = dirs[0]
-            if root_on_plane and d[1] > 0:
-                d = np.array([0.0, 1.0, 0.0])
-        elif i == len(secs) - 1:
-            d = dirs[-1]
-        else:
-            d = _unit(dirs[i - 1] + dirs[i])
-        sec_dir.append(d)
+    root_on_plane = wing.symmetric and abs(les[0][1]) <= _WELD and dirs[0][1] > 0.0
+    x_hat = np.array([1.0, 0.0, 0.0])
 
-    # spanwise loft stations (η) including control-surface limits
+    # spanwise loft stations (η) of each panel, including control-surface limits. Every
+    # panel is lofted in its own frame (ŝ = its y–z direction) at all of its stations; the
+    # ends at a joint (interior section, or the root of a symmetric surface on y = 0) are
+    # then trimmed by the joint's mitre plane (_trim_panel_end).
     breaks = {float(e) for cs in wing.control_surfaces.values() for e in (cs.eta_start, cs.eta_end)}
-    st_eta: list[float] = []
-    st_rings: list[np.ndarray] = []
-    st_le: list[np.ndarray] = []
-    st_te: list[np.ndarray] = []
-    st_hinge: list[dict[float, np.ndarray]] = []
-    for i in range(len(secs) - 1):
+    P = len(secs) - 1
+    pan_eta: list[list[float]] = []
+    pan_rings: list[np.ndarray] = []
+    pan_geo: list[_PanelGeometry] = []
+    for i in range(P):
         e0, e1 = eta[i], eta[i + 1]
         es = set(np.linspace(e0, e1, settings.spanwise_subdivisions + 1).tolist())
         es |= {e for e in breaks if e0 < e < e1}
+        es_sorted: list[float] = []
         for e in sorted(es):
-            if st_eta and abs(e - st_eta[-1]) <= 1e-12:
+            if es_sorted and abs(e - es_sorted[-1]) <= 1e-12:
                 continue
-            u = (e - e0) / (e1 - e0)
-            if e == e0:
-                d = sec_dir[i]
-            elif e == e1:
-                d = sec_dir[i + 1]
-            else:
-                d = dirs[i]
-            le = (1 - u) * les[i] + u * les[i + 1]
-            ch = (1 - u) * secs[i].chord + u * secs[i + 1].chord
-            tw = (1 - u) * secs[i].twist + u * secs[i + 1].twist
-            up = (1 - u) * foils[i].upper + u * foils[i + 1].upper
-            lo = (1 - u) * foils[i].lower + u * foils[i + 1].lower
-            chat, uhat = _section_frame(d, tw, sigma)
-            st_eta.append(e)
-            st_rings.append(_ring(le, ch, chat, uhat, up, lo))
-            st_le.append(le)
-            st_te.append(
-                le
-                + ch * (0.5 * (up[-1] + lo[-1]))[0] * chat
-                + ch * (0.5 * (up[-1] + lo[-1]))[1] * uhat
+            es_sorted.append(e)
+        es_sorted[0], es_sorted[-1] = float(e0), float(e1)
+        geo = _PanelGeometry(
+            les[i], les[i + 1], secs[i], secs[i + 1], foils[i], foils[i + 1], dirs[i], sigma
+        )
+        pan_eta.append(es_sorted)
+        pan_rings.append(np.array([geo.ring((e - e0) / (e1 - e0)) for e in es_sorted]))
+        pan_geo.append(geo)
+
+    pan_nominal = [r.copy() for r in pan_rings]
+    # joints: mitre plane through the section LE, normal to the bisector of the adjacent
+    # panels' y–z directions (ŷ at the root of a symmetric surface on y = 0)
+    joint_m: dict[int, np.ndarray] = {}
+    fold_risk: list[int] = []
+    for k in range(P + 1):
+        if 0 < k < P:
+            nb = _unit(dirs[k - 1] + dirs[k])
+            lo_side: tuple[int, str] | None = (k - 1, "hi")
+            hi_side = (k, "lo")
+        elif k == 0 and root_on_plane:
+            nb = np.array([0.0, 1.0, 0.0])
+            lo_side = None
+            hi_side = (0, "lo")
+        else:
+            continue
+        # mitre section M (line points only): the section in the mitre plane. Offsets along û₀
+        # of the adjacent panel's end section are stretched by 1/cos(κ/2) and laid along û₀
+        # of the bisector (κ: turn between the panels; at a symmetric root κ/2 = dihedral).
+        # For panels whose sections do not change along the span, M = C₁ = C₂.
+        pi_ref = k - 1 if k > 0 else 0
+        nom = pan_nominal[pi_ref][-1 if k > 0 else 0]
+        u_in = sigma * np.cross(x_hat, dirs[pi_ref])
+        u_b = sigma * np.cross(x_hat, nb)
+        rel = nom - les[k]
+        joint_m[k] = (
+            les[k]
+            + np.outer(rel @ x_hat, x_hat)
+            + np.outer((rel @ u_in) / float(np.dot(dirs[pi_ref], nb)), u_b)
+        )
+        for side in (lo_side, hi_side):
+            if side is None:
+                continue
+            pi, end = side
+            trimmed = _trim_panel_end(
+                pan_rings[pi],
+                pan_geo[pi],
+                les[k],
+                nb,
+                end,
             )
-            st_hinge.append(
-                {
-                    h: le
-                    + ch * (0.5 * (up[j] + lo[j]))[0] * chat
-                    + ch * (0.5 * (up[j] + lo[j]))[1] * uhat
-                    for h, j in st_index.items()
-                }
-            )
-    rings = np.array(st_rings)  # (S, R, 3)
+            pan_rings[pi] = trimmed.rings
+            if trimmed.max_trim > 0.5:
+                fold_risk.append(k)
+                mb.warnings.append(
+                    f"{wid}: the mitre at section {k} trims a panel by {trimmed.max_trim:.2f} of "
+                    "its length (thick section, short panel or sharp kink); the surface may fold"
+                )
+
+    # assemble the half-surface ring sequence: panel 0, panel 1, … A joint contributes two
+    # rings at its η, the crossings C₁ (end of the inboard panel) and C₂ (start of the
+    # outboard one), both in the mitre plane; where they differ (different sweep or taper of
+    # the two panels) the C₁ → C₂ quads form the planar step face between the panels.
+    ring_list: list[np.ndarray] = []
+    ring_eta: list[float] = []
+    ring_side: list[int] = []  # −1: inboard end of a joint, +1: outboard end, 0: other
+    # line points (LE, TE, hinge midpoints): the mesh ring at every plain station, and the
+    # mitre section M at joints (the section's own definition; its TE and hinge points lie
+    # in the mitre plane, within the panel's sweep × trim length of the mesh's C points)
+    line_rings: list[np.ndarray] = []
+    line_eta: list[float] = []
+    for i in range(P):
+        m = len(pan_eta[i])
+        for j in range(m):
+            ring_list.append(pan_rings[i][j])
+            ring_eta.append(pan_eta[i][j])
+            inb = j == m - 1 and i < P - 1
+            outb = j == 0 and i > 0
+            ring_side.append(-1 if inb else (1 if outb else 0))
+            if j == 0 and (i > 0 or 0 in joint_m):
+                line_rings.append(joint_m[i])
+                line_eta.append(pan_eta[i][0])
+            elif not inb:
+                line_rings.append(pan_rings[i][j])
+                line_eta.append(pan_eta[i][j])
+    rings = np.array(ring_list)  # (S, R, 3)
     S, R = rings.shape[:2]
-    etas = np.array(st_eta)
+    etas = np.array(ring_eta)
+    st_le = [r[n] for r in line_rings]
+    st_te = [0.5 * (r[0] + r[-1]) for r in line_rings]
+    st_hinge = [
+        {h: 0.5 * (r[n - jj] + r[n + jj]) for h, jj in st_index.items()} for r in line_rings
+    ]
 
     # component ids
     wcomp = mb.add_component(
@@ -394,7 +588,8 @@ def loft_wing(
             wid,
             "lifting_surface",
             source,
-            tags={"role": wing.role, "symmetric": wing.symmetric},
+            tags={"role": wing.role, "symmetric": wing.symmetric}
+            | ({"mitre_fold_risk": sorted(set(fold_risk))} if fold_risk else {}),
         )
     )
     sides = ["starboard", "port"] if wing.symmetric else ["single"]
@@ -426,9 +621,18 @@ def loft_wing(
     cs_list = list(wing.control_surfaces.items())
     lab = np.zeros((S - 1, R), dtype=np.int64)
     eps = 1e-12
+    side_lo = np.array(ring_side[:-1])
+    side_hi = np.array(ring_side[1:])
     for ci, (cid, cs) in enumerate(cs_list):
         hx = 1.0 - cs.chord_fraction
         span_ok = (etas[:-1] >= cs.eta_start - eps) & (etas[1:] <= cs.eta_end + eps)
+        # the zero-length joint quads (C₁ → C₂, the step face in the mitre plane) belong to
+        # the control surface only if it extends on both sides of the kink
+        zero = np.abs(etas[1:] - etas[:-1]) <= eps
+        inboard = zero & (side_lo == -1)
+        outboard = zero & (side_hi == 1)
+        span_ok &= ~(inboard & ~(cs.eta_start < etas[:-1] - eps))
+        span_ok &= ~(outboard & ~(cs.eta_end > etas[1:] + eps))
         chord_ok = edge_min_x >= hx - 1e-12
         sel = span_ok[:, None] & chord_ok[None, :]
         overlap = sel & (lab != 0)
@@ -444,7 +648,7 @@ def loft_wing(
         sfx = "" if side == "single" else f".{side}"
         for cid, cs in cs_list:
             hx = 1.0 - cs.chord_fraction
-            js = [j for j, e in enumerate(etas) if cs.eta_start - eps <= e <= cs.eta_end + eps]
+            js = [j for j, e in enumerate(line_eta) if cs.eta_start - eps <= e <= cs.eta_end + eps]
             pts = np.array([st_hinge[j][hx] for j in js]) * f
             mb.lines.append(
                 Polyline(
@@ -545,16 +749,31 @@ def _shape_uv(shape: str, exponent: float | None, phi: np.ndarray) -> np.ndarray
     raise ValueError(f"unknown body shape {shape!r}")
 
 
+def _segment_degenerate(a: BodyStation, b: BodyStation) -> bool:
+    """True if the body segment between stations ``a`` and ``b`` encloses no volume.
+
+    Width and height are linear and non-negative along the segment, and the section area is
+    ``w·h`` times a positive shape factor, so it vanishes identically iff ``w ≡ 0`` or
+    ``h ≡ 0`` on the segment, i.e. both widths or both heights are zero.
+    """
+    return (a.width == 0.0 and b.width == 0.0) or (a.height == 0.0 and b.height == 0.0)
+
+
 def loft_body(
     bid: str, body: Body, settings: MeshSettings, mb: MeshBuilder, source: str | None = None
 ) -> None:
     """Add the closed shell of one body (fuselage, nacelle, hull, envelope…)."""
     source = source or f"/geometry/bodies/{bid}"
-    if all(st.width == 0.0 or st.height == 0.0 for st in body.stations):
-        # every cross-section has zero area: there is no enclosed volume to loft. Keep a
-        # flagged, empty, open component (never reported watertight) instead of an empty
-        # "closed" shell.
-        reason = "every station has zero width or zero height (no cross-section area)"
+    if all(_segment_degenerate(a, b) for a, b in itertools.pairwise(body.stations)):
+        # no segment encloses volume: there is nothing to loft. Keep a flagged, empty, open
+        # component (never reported watertight) instead of an empty "closed" shell. The test
+        # is per segment, not per station: w and h are interpolated linearly, so a segment
+        # from a vertical knife edge (w = 0) to a horizontal one (h = 0) has zero-area end
+        # stations but encloses volume (∫ w·h ≠ 0).
+        reason = (
+            "every segment has zero width at both ends or zero height at both ends "
+            "(no enclosed volume)"
+        )
         mb.add_component(
             Component(
                 bid,
@@ -571,6 +790,15 @@ def loft_body(
         )
         mb.warnings.append(f"body {bid}: degenerate, not lofted ({reason})")
         return
+    flat = [
+        i for i, (a, b) in enumerate(itertools.pairwise(body.stations)) if _segment_degenerate(a, b)
+    ]
+    if flat:
+        mb.warnings.append(
+            f"body {bid}: segment(s) {flat} enclose no volume (zero width or zero height at both "
+            "ends); the lofted shell is flat there and not a closed 2-manifold, so no volume is "
+            "reported"
+        )
     K = settings.body_segments
     phi = 2.0 * math.pi * np.arange(K) / K
     uv = [_shape_uv(s.shape, s.exponent, phi) for s in body.stations]

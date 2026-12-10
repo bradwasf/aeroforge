@@ -73,11 +73,11 @@ surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
 
 ## Lofting (structural frame, metres)
 **Lifting surfaces.** Chord, LE point, twist and airfoil ordinates vary linearly in the y–z
-arc-length coordinate η between model sections (the model's convention). Each section lies
-in the plane spanned by x̂ and the section up vector `û₀ = σ (x̂ × ŝ)`, where ŝ is the local
-spanwise direction, root → tip (panel y–z direction; the normalised bisector at kinks;
-(0, 1, 0) at the root of a symmetric surface whose root LE lies on y = 0), and σ = ±1 is fixed
-once per surface so that "up" does **not** depend on the sign of the span direction:
+arc-length coordinate η between model sections (the model's convention). Each panel (between
+two model sections) is lofted in its own frame: every section of the panel lies in the plane
+spanned by x̂ and the section up vector `û₀ = σ (x̂ × ŝ)`, where ŝ is the panel's y–z
+direction, root → tip, and σ = ±1 is fixed once per surface so that "up" does **not** depend
+on the sign of the span direction:
 
 - σ = sign(ŝ_y) of the first panel that is not vertical (|ŝ_y| > 1e-12). Then `û₀` has a
   positive z component on that panel for dihedral, anhedral and canted (V-tail) panels,
@@ -93,13 +93,53 @@ once per surface so that "up" does **not** depend on the sign of the span direct
 Twist θ (model: "positive leading edge up, about the section's local spanwise axis") rotates
 the section about σŝ through the LE, so positive twist moves the LE toward `û₀`:
 `ĉ = cos θ x̂ − sin θ û₀`, `û = sin θ x̂ + cos θ û₀`, point `r = r_LE + c(X ĉ + Y û)`, and
-`(r_LE − r_TE)·û₀ = c sin θ`. Sections are not stretched at kinks (as in AVL). Before the fix
-of verification defect D1, σ was implicitly +1, which built −y-defined single surfaces upside
+`(r_LE − r_TE)·û₀ = c sin θ`. Before the fix of verification defect D1, σ was implicitly +1, which built −y-defined single surfaces upside
 down (camber down; positive twist lowered the LE). Symmetric surfaces are
 mirrored about y = 0; if the root LE is on y = 0 the halves form one closed shell (otherwise
 two shells, each with a root cap). The mirrored half uses the mirrored quad diagonal so the
 triangulation itself is mirror-symmetric. Tips are closed by planar caps; an open TE is
 closed by a TE-base strip.
+
+**Joints: mitre trim (kinks and the symmetric root).** Where two panels meet — an interior
+model section (kink), or the root of a symmetric surface whose root LE lies on y = 0 and whose
+first panel runs toward +y (the joint with the mirrored half) — the panels are cut by the
+**mitre plane** through the section LE: its normal is the normalised bisector of the two
+panels' y–z directions (ŷ at the symmetric root). Each chordwise point's spanwise curve
+(generator) is cut where it crosses the plane, found by Newton's method on the exact loft
+formula (extended beyond the panel end for points on the outside of the bend); station points
+beyond the plane are moved to the crossing. So the inside of the bend is cut back and the
+outside extended, the panels meet in the plane without overlapping, and the surface is
+continuous and **piecewise smooth with the joints always at loft stations** — the property the
+Richardson estimate relies on. Properties of the construction:
+
+- For panels whose sections do not change along the span (constant chord and twist, no
+  sweep), it is the exact mitre of two prisms: a surface point at section offset `b` along
+  `û₀` gets the spanwise length `L − σ b tan(κ/2)` on each side (κ: signed turn from the
+  inboard to the outboard panel about +x̂; at the symmetric root κ/2 = the dihedral Γ). The
+  joint section is the panel section with its û₀ offsets stretched by `1/cos(κ/2)` and laid
+  along û₀ of the bisector (`M`). Mesh area and volume equal the closed-form mitre formulas to
+  7e-16 (`tests/test_geometry_kinks.py`, 56 cases: both kink directions, σ = ±1, fold-over,
+  vertical first panel, symmetric V, cambered and twisted sections).
+- With taper, sweep or varying twist, the two panels' cuts differ slightly; the gap between
+  them is closed by a planar **step face** in the mitre plane (the C₁ → C₂ quads).
+- The LE, TE and hinge lines carry, at a joint, the mitre section `M` (the section's own
+  definition). Its TE and hinge points are within (sweep × trim length) of the mesh's cut
+  points; the LE point is exact.
+- A trim longer than half a panel (thick section on a short panel after a sharp kink) is
+  warned ("the mitre at section k trims a panel by …"), tagged `mitre_fold_risk`, and the
+  numerical error of that wing is reported as `unquantified`.
+- Before this change (verification RC3), the joint section lay in the bisector plane
+  unstretched while the neighbouring stations used the panel frames. With twist the TE stepped
+  by `2 c sin θ sin(κ/2)` within one spanwise step, and without twist the inside folded once
+  `h < t c tan(κ/2)`. The wetted area did not converge under spanwise refinement (80° winglet:
+  22.951 → 23.021 m² for 50 → 800 subdivisions), and the Richardson estimate was ≥ 5.4× too
+  small (RC2).
+- Effect on existing models (compared with the previous loft): wings without kinks whose
+  root is not a symmetric root on y = 0, and symmetric roots on y = 0 without dihedral, give
+  bit-identical vertices and triangles. Their line points differ by ≤ 9e-16 m, because they
+  are now taken from the mesh rings. A symmetric root on y = 0 with dihedral Γ now has its
+  section stretched by `1/cos Γ` in z (+0.75 % of the root thickness at 7°), the cut of the
+  two halves by y = 0. The example aircraft's vertices move by ≤ 1.1e-4 m.
 
 **Control surfaces.** The hinge station `x/c = 1 − chord_fraction` is inserted in the
 chordwise stations and `eta_start`, `eta_end` in the spanwise stations; skin quads aft of the
@@ -114,10 +154,15 @@ For cambered NACA sections the hinge station is the mean-line abscissa (surface 
 ellipse `(cos, sin)`, superellipse `sgn·|·|^{2/n}`, rectangle `(cos, sin)/max(|cos|, |sin|)`
 (K ≡ 0 mod 8 places the corners exactly). Zero-size stations collapse to apex points (vertex
 welding at 1e-9 m and removal of degenerate triangles); end stations are closed by planar fans.
-A body whose stations **all** have zero width or zero height encloses no volume: it becomes an
+A body none of whose **segments** encloses volume (every segment has zero width at both ends or
+zero height at both ends; `w` and `h` are linear, so `w·h ≡ 0` on a segment exactly then) is
+degenerate: it becomes an
 empty component with `closed = False` and `tags.degenerate = True`, plus the mesh warning
 "body <id>: degenerate, not lofted (…)"; it is never reported watertight (an empty triangle
-set is not watertight), and its volume is reported as exactly 0.
+set is not watertight), and its volume is reported as exactly 0. The test is per segment, not
+per station: a body from a vertical knife edge (`w = 0`) to a horizontal one (`h = 0`) has
+zero-area stations but encloses `∫ w h π/4 dx` (π/12 m³ for the 2 m example in the tests) and is
+lofted watertight (RC4).
 
 **Rotors.** With blade `stations` and an airfoil, every blade is lofted like a wing along
 `ê_r`; chord direction at zero pitch opposite to the blade motion `sense·(â × ê_r)`; positive
@@ -165,12 +210,30 @@ only on the model slices and the settings (on one platform's floating-point libr
   ellipse and superellipse (exponent 1.5, 4, 8) bodies at K = 16…64 (exact `body_volume`),
   0.984–1.023 for the example aircraft (vs an h/8 mesh, whose own error is 1/64 of h's).
   At default settings the example aircraft's estimated relative errors are 1.5e-4–2.9e-3
-  (wetted area) and 4.7e-4–6.5e-3 (volume; fuselage 0.65 %, matching the verifier's 0.64 %). It is an estimate, not a bound: it assumes
-  the asymptotic O(h²) range, which very coarse meshes may not reach. Cost: one extra loft at
-  ≈ 4× the base triangle count (≈ 10 ms for the example aircraft at default settings);
-  `geometry.properties` setting `numerical_error = "off"` skips it, and every error is then
-  reported as `unquantified` (null), never 0. Empty (degenerate) components are reported
-  `unquantified: no triangles`.
+  (wetted area) and 4.7e-4–6.5e-3 (volume; fuselage 0.65 %, matching the verifier's 0.64 %).
+  **Piecewise-smooth geometry.** The expansion needs a smooth integrand inside every
+  refinement cell. Kinks never lie inside a cell: wing sections (kinks, the symmetric root)
+  are loft stations at every resolution, and each panel's trimmed surface is smooth (mitre
+  trim above). Body stations are always rings, and rectangle corners and the airfoil LE/TE
+  are always mesh points. So the estimate holds per smooth piece. Measured on kinked wings
+  (`tests/test_geometry_kinks.py`; validation/reports/geometry-verification.md §10):
+  ratio 1.0002–1.0003 (area) and 0.9999 (volume) against the analytic limit (prismatic
+  NACA 2412, 80° kink and symmetric 35° V with a kink, observed order 2.000), and
+  0.990–1.000 (area) and 0.995–0.998 (volume) on the verifier's tapered, swept 80° winglet
+  and 36° kink with −28.6° twist (before the RC2/RC3 fix: ≤ 0.19 and 0.04).
+  It is an estimate, not a bound: it assumes the asymptotic O(h²) range, which very coarse
+  meshes may not reach (coarsest allowed settings: ratio 0.86, §9 item 11).
+  **Unquantified** (null, with the reason; never 0): `numerical_error = "off"`; components
+  without triangles (`unquantified: no triangles`) or missing from the refined mesh; wings
+  tagged `mitre_fold_risk`.
+  **Cost** (RC8, measured on macOS arm64, 18 cores, load average ≈ 10): one extra loft and
+  property pass on a mesh with every count doubled (≈ 3–4× the triangles). For the example
+  aircraft at default settings (5 678 → 18 118 triangles) the extra cost is 17 ms in the
+  graph (`geometry.properties`: 15 → 32 ms, median of 15) and 20 ms isolated. On a
+  54 594-triangle mesh it is 207 ms (total wall time 4.2× that of the base loft and
+  properties). The earlier "≈ 10 ms" counted only the refined loft. The measured extra was 47–55 ms, mostly `Mesh.topology`, whose edge
+  counting now uses 1-D int64 keys (identical reports on 240 meshes, 33 → 5.5 ms on the
+  refined example mesh). `numerical_error = "off"` skips the extra pass.
 
 ## Export
 | Format | Content | Frame / units |
@@ -190,8 +253,11 @@ arm64 (and x86_64, manylinux, Windows) wheels for CPython 3.11–3.14; metadata 
 Apache-2.0 (bindings); it bundles OpenCASCADE and 77 other libraries without licence files
 in the wheel, and hard-depends on `vtk` (BSD-3-Clause, also with bundled third-party
 libraries). Licence status: **accepted with conditions**, pinned to cadquery-ocp 8.0.1.1.0 and
-vtk 9.6.2 (verifier evidence; obligations for any bundled distribution in
-`docs/licensing-compliance.md` §9); installed size ≈ 237 MB
+vtk 9.6.2 and to the reviewed wheels: macOS arm64 and x86_64 for both packages, plus Linux cp313
+for vtk. The cadquery-ocp Linux and Windows wheels, and the vtk Windows wheel, bundle other
+libraries and stay **needs-review**, so the licence audit fails on those platforms until they
+are reviewed. Evidence and obligations for any bundled distribution are in
+`docs/licensing-compliance.md` §9; installed size ≈ 237 MB
 + 591 MB. `cadquery` itself is not used (it adds numba, casadi, trame). Implementation: the
 mesh loft rings (`Mesh.sections`) become section wires — airfoils: one interpolating B-spline
 from upper TE through LE to lower TE plus a straight TE-base edge; smooth bodies: periodic
@@ -203,14 +269,15 @@ not exported. Without OCP, `cad_available()` is False and `write_step` raises
 ## Graph nodes
 | Type | Reads | Needs | Produces |
 |---|---|---|---|
-| `geometry.mesh` v2 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
-| `geometry.properties` v2 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area and its error (sum of component errors) |
+| `geometry.mesh` v3 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
+| `geometry.properties` v3 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area and its error (sum of component errors) |
 
 A valid model with no lofted geometry (empty geometry, only degenerate bodies, only rotor
 disks) gives `status = "no_lofted_geometry"` and a node warning instead of an error;
 `geometry.properties` then reports a total wetted area of 0 with an `unquantified` error.
-Node versions were bumped to 2 with these output changes (and the D1 loft fix), so cached v1
-results are not reused.
+Node versions were bumped to 2 with these output changes (and the D1 loft fix), and to 3 with
+the mitre trim at joints, the per-segment degeneracy test and the `mitre_fold_risk`
+unquantified case (re-check RC2–RC4), so cached results of older versions are not reused.
 
 The mesh is not stored in the result store; it is rebuilt deterministically from the model
 and settings (`geometry.properties` rebuilds it and fails if the hash differs). Export is an
@@ -221,8 +288,9 @@ file hashes, settings, provenance `analytical`). Changing `/geometry/reference`,
 ## Validity and limitations
 - Geometry is exactly the model's linear loft only at the stations; between stations twist
   and airfoil blending are linear in the point coordinates (ruled quads, triangulated).
-- No surface–surface intersection: wetted areas are gross; overlapping components are not
-  trimmed; the mesh of a wing passes through the fuselage.
+- No surface–surface intersection between components: wetted areas are gross; overlapping
+  components are not trimmed; the mesh of a wing passes through the fuselage. (Panels of the
+  same wing are trimmed at their joints, see above.)
 - Body sections are normal to x; inclined or cambered bodies are represented by moving
   centres only.
 - Rotor blades are drawn at zero collective, zero tilt, no coning/lag/flap; pitch axis at

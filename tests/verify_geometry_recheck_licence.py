@@ -103,22 +103,14 @@ def test_e15_cddl_is_not_elected_and_review_ids_are_accepted_only_inside_the_ove
     assert v2.status == la.NEEDS_REVIEW and not v2.acknowledged
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC5 (minor): Policy.from_dict accepts conditions = [''] (or whitespace) for "
-    "accepted-with-conditions (scripts/license_audit.py:290 checks only truthiness of the list)",
-)
+# RC5 fixed (license_audit.py: blank conditions rejected at load); strict xfail marker removed.
 def test_rc5_blank_condition_is_rejected(policy):
     with pytest.raises(ValueError):
         _policy(policy, {**_COND, "conditions": ["  "]})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC5 (minor): a second override for the same package with versions = ['*'] "
-    "silently bypasses the pin — find_pinned_elsewhere returns None whenever any override "
-    "matches (scripts/license_audit.py:409), so an unreviewed 2.0 passes",
-)
+# RC5 fixed (license_audit.py: _check_pins drops and reports bypassing overrides; pins apply);
+# strict xfail marker removed.
 def test_rc5_wildcard_override_cannot_bypass_a_pin(policy):
     p = _policy(policy, _COND, {**_BASE, "versions": ["*"]})
     v = la.judge("python", "some-pkg", "2.0", la.Detection("Apache-2.0", "metadata", []), p, True)
@@ -126,15 +118,8 @@ def test_rc5_wildcard_override_cannot_bypass_a_pin(policy):
 
 
 # ------------------------------------------------------------------------------- E16
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC6 (moderate, licence evidence): the cadquery-ocp review is pinned by "
-    "VERSION only, but its evidence is the macOS arm64 wheel; the manylinux and win_amd64 "
-    "wheels of 8.0.1.1.0 in uv.lock bundle libraries outside the reviewed `bundled` expression "
-    "(libgomp, jasper, fontconfig, libuuid, bzip2, FreeImage 3.17.0, LibRaw 0.19; "
-    "msvcp140/vcomp140) and the audit accepts them on those platforms (D-018: Windows, macOS, "
-    "Linux supported)",
-)
+# RC6 fixed (policy.toml `wheels` platform pin on cadquery-ocp and vtk; license_audit.py judges
+# unlisted wheel tags needs-review); strict xfail marker removed.
 def test_rc6_conditional_review_does_not_cover_an_unreviewed_platform_wheel(policy, tmp_path):
     di = tmp_path / "cadquery_ocp-8.0.1.1.0.dist-info"
     di.mkdir()
@@ -174,13 +159,8 @@ BSD3_C_COMMENT = """/*
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC7 (nit, regression of the BSD fingerprint fix): a BSD-3-Clause text "
-    "wrapped in C comment markers ('promote products * derived') is no longer recognised; "
-    "installed instance: numpy 2.5.5 licenses/numpy/ma/LICENSE (BSD-3-Clause → unrecognised). "
-    "No audit outcome changes (numpy declares License-Expression)",
-)
+# RC7 fixed (license_audit.py: normalize_text strips line-leading comment markers);
+# strict xfail marker removed.
 def test_rc7_bsd3_in_c_comment_still_recognised():
     assert la.fingerprint(BSD3_C_COMMENT) == {"BSD-3-Clause"}
 

@@ -143,15 +143,8 @@ def _winglet(kink_deg=80.0, twist_kink_deg=0.0):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC2 (D-015 §3a): on a wing with an 80° winglet kink, the default two-level "
-    "Richardson wetted-area estimate (1.29e-2 m²) is 5.4× smaller than |A(default) − "
-    "A(80 intervals, 200 spanwise)| = 7.0e-2 m², a lower bound since A keeps growing with "
-    "spanwise refinement (RC3) — 8–14× against 800 spanwise at 160 intervals; "
-    "because the loft does not converge at kinks (RC3); properties.py assumes p = 2 without "
-    "checking the observed order",
-)
+# RC2 fixed (loft.py: panels trimmed at mitre planes; kinks are refinement stations);
+# strict xfail marker removed.
 def test_rc2_richardson_does_not_underestimate_on_kinked_wing_at_default_settings():
     ac = _winglet()
     p, e = _estimate(ac, MeshSettings(), "w")
@@ -162,14 +155,8 @@ def test_rc2_richardson_does_not_underestimate_on_kinked_wing_at_default_setting
     assert e.wetted_area >= 0.5 * abs(p.wetted_area - ref.wetted_area)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC3 (pre-existing loft defect, exposed by D5): at a kink the section ring "
-    "uses the bisector frame while the adjacent loft stations use the panel frames "
-    "(loft.py:332-342 sec_dir, :364 d = dirs[i], :370), so the surface has an O(1) pleat whose shape depends on the "
-    "spanwise step; wetted area does not converge under spanwise refinement (80° winglet: "
-    "successive differences 0.0165, 0.0172 m² for 50→100→200 subdivisions)",
-)
+# RC3 fixed (loft.py: panels lofted in their own frame and trimmed at the mitre plane);
+# strict xfail marker removed.
 def test_rc3_wetted_area_converges_under_spanwise_refinement_at_a_kink():
     ac = _winglet()
     a = [
@@ -310,15 +297,7 @@ def test_e12_apex_body_still_lofted_and_watertight():
     assert p.topology.watertight and p.volume > 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC4 (regression from the D3 fix): a body whose stations each have zero "
-    "area but whose segments enclose volume (vertical knife edge → horizontal knife edge; "
-    "analytic body_volume = π/12 = 0.2618 m³) is flagged degenerate and reported with volume "
-    "exactly 0.0; before the fix it lofted watertight, V = 0.26012 (polygon factor 0.99359). "
-    "loft.py:553 tests each station instead of each segment; one-line fix: degenerate iff "
-    "every consecutive pair has both widths 0 or both heights 0",
-)
+# RC4 fixed (loft.py: degeneracy is tested per segment); strict xfail marker removed.
 def test_rc4_knife_edge_body_enclosing_volume_is_not_degenerate():
     ac = doc({"bodies": {"b": {"role": "other", "stations": [
         {"center": [0, 0, 0], "width": 0, "height": 1.0}, {"center": [2, 0, 0], "width": 1.0, "height": 0}]}}})  # fmt: skip
@@ -360,4 +339,7 @@ def test_e13_assumption_in_node_result_and_glb_extras_equal_the_record():
 
 # ------------------------------------------------------------------------------- E14
 def test_e14_node_versions_bumped():
-    assert GeometryMeshNode.version == "2" and GeometryPropertiesNode.version == "2"
+    # Implementer, RC2–RC4 fix: the loft (mitre trim at joints, per-segment degeneracy) and the
+    # properties (unquantified fold-risk wings) changed the outputs again, so both nodes were
+    # bumped from "2" to "3" (graph/node.py: helper-module changes require a version bump).
+    assert GeometryMeshNode.version == "3" and GeometryPropertiesNode.version == "3"

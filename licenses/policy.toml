@@ -242,6 +242,11 @@ release_targets = [
 #   status      "resolved" (default) | "needs-review"
 #   accepted    true to accept a licence on the review list after review
 #   aggregate   true when a linking_only-denied component is used only as a separate program
+#   pinned      true: the review covers only `versions`; other overrides for the package are policy
+#               errors, other installed versions are needs-review
+#   conditions  non-blank obligations (status = "accepted-with-conditions" only)
+#   wheels      platform pin, list of { tag, sha256 } (requires pinned): the review covers only
+#               these wheels; another installed wheel tag is needs-review (unacknowledged)
 # If automated detection yields a definite expression that differs from the override, the
 # package is reported as needs-review (metadata changed — re-verify).
 # --------------------------------------------------------------------------------------------
@@ -335,14 +340,38 @@ libraries and 57 vtk libraries (OCP links vtk). No GPL-incompatible or non-free 
 the elections below are made. Caveat recorded by the verifier: libraries were identified from
 upstream sources and recipes at feedstock main (versions matched from strings), not from
 per-version licence files.
+Platforms (implementer, 2026-12-10; wheels downloaded from the uv.lock URLs into an empty temp
+directory, sha256 checked against uv.lock, read as zip archives only, never installed or run;
+WHEEL 'Tag:' lines and the zip directory's name, size and CRC-32 per native file): the
+macOS arm64 cp312 and cp314 wheels hold 79 native files each, 78 byte-identical (size and CRC-32)
+to the reviewed cp313 wheel; only the OCP extension module differs. The macOS x86_64 cp312,
+cp313 and cp314 wheels bundle libraries with the same file names (which carry the library
+versions, e.g. libfreeimage-3.18.0, libpng16.16) as the reviewed wheel (78 of 79 byte-identical between the three x86_64 wheels). The only licence
+file in every wheel is cadquery_ocp/LICENSE. NOT covered (no `wheels` entry, so the audit reports
+them needs-review): manylinux_2_28 x86_64/aarch64 (78 native files; adds libgomp, jasper,
+fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2 Half/Iex/IexMath/IlmImf/IlmThread/
+Imath, fmt 6.2.1, LibRaw 0.19.2 and older jpeg/png/tiff/webp builds; lacks libc++, zstd,
+libdeflate, Lerc, OpenJPH) and win_amd64 (73 native files; adds the Microsoft Visual C++
+runtime msvcp140.dll and vcomp140.dll; library names carry no versions). Those wheels need
+their own review before acceptance.
 """
+wheels = [
+  # Reviewed wheel (verifier, 2026-12-10):
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "244d5a60b79a3df5104e898b73ce0e9624844c6c73ebef037fe1b514926e4754" },
+  # Same bundled third-party set, see `platforms` in the evidence (implementer, 2026-12-10):
+  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "e2ba6c29cc4a67736f5fe5386cc3b82891ad84a668386a22409ff8990689617b" },
+  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "706a57dd2f6504189b0c25b388aa213b184ea1793b2d33301a7d999480e42465" },
+  { tag = "cp312-cp312-macosx_11_0_x86_64", sha256 = "24d2beabb3ad0fa9366a3532a08beecf210280c5f39fe1ef80a9e0f4f3e5b800" },
+  { tag = "cp313-cp313-macosx_11_0_x86_64", sha256 = "a77284e442c34cc7e25292e481b42d9aa0c348376d67a9b18c5bc07db47a2168" },
+  { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58" },
+]
 conditions = [
   "Keep `cad` an optional extra that users install from PyPI themselves (uv sync --extra cad); AeroForge artefacts do not redistribute these binaries, and GPL/LGPL obligations attach only to distribution.",
   "Before any AeroForge bundle (installer, container, frozen app) contains the extra: ship licence and notice texts for all 78 bundled libraries (docs/licensing-compliance.md §9).",
   "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1 (not CDDL-1.0); FreeType under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
   "Provide the corresponding source, or a written offer, for the LGPL/GPL parts: OCCT 8.0.1, LibRaw, FreeImage 3.18.0, FreeType.",
   "Include the Open CASCADE exception notice: the software makes use of Open CASCADE Technology.",
-  "Review pinned to cadquery-ocp 8.0.1.1.0: any other version fails the licence audit until re-reviewed.",
+  "Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64): any other version or wheel is needs-review in the licence audit until re-reviewed.",
 ]
 notes = """
 Optional `cad` extra only (aeroforge.geometry.cad, STEP export); not a runtime dependency.
@@ -377,13 +406,35 @@ Zlib. Shipped but not loaded: gl2ps LGPL-2.0-or-later OR GL2PS License (verified
 hdf5, libharu, libproj, libxml2, netcdf, ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut,
 jsoncpp, vpic, viskores BSD/MIT/Zlib/public domain. Caveat: the loaded third-party libraries
 were identified from upstream knowledge, without per-file notices in the wheel.
+Platforms (implementer, 2026-12-10; same method as for cadquery-ocp): the macOS arm64 cp312/cp314
+and macOS x86_64 cp312/cp313/cp314 wheels, and the cp313 manylinux2014/manylinux_2_17 x86_64 and
+manylinux_2_28 aarch64 wheels, bundle the same library set (same names, ignoring the platform
+suffix and the Python ABI in VTK's own Python modules) as the reviewed wheel; the third-party
+code is VTK's vendored ThirdParty tree of the same 9.6.2 release; the Linux wheels hold every
+native file under vtkmodules/ (no auditwheel-grafted system libraries). Between macOS wheels of
+the same architecture the third-party libraries are byte-identical except libvtknetcdf and
+libvtkioss (same names). The only licence file in every wheel is licenses/LICENSE. NOT covered
+(needs-review): win_amd64 (adds the Microsoft Visual C++ runtime msvcp140.dll and
+openxr_loader.dll) and Linux wheels for other interpreters (not inspected).
 """
+wheels = [
+  # Reviewed wheel (verifier, 2026-12-10):
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "f7055447d36914ed8b39c5738defe467566ef2d7a75ca92a3023aefc269e1f06" },
+  # Same bundled third-party set, see `platforms` in the evidence (implementer, 2026-12-10):
+  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "d1eb5368039dd6a88e8102bee1db50e6f1e5a12945887ea1025069a99fb8088e" },
+  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "da01ec70cdfef3fddf659fd35a0258e820065d5331b3c43d5f7e3548351118ea" },
+  { tag = "cp312-cp312-macosx_10_10_x86_64", sha256 = "2adcaed1cc4d3411a6b19834d6ed7d480f9ad9252e56546ea9930e66beae84e8" },
+  { tag = "cp313-cp313-macosx_10_10_x86_64", sha256 = "155a09485a9efcbb0afb0214159bb920cf437fe4d897a6f945f6d66a533d863c" },
+  { tag = "cp314-cp314-macosx_10_10_x86_64", sha256 = "8a3edd56b63d1ab4ff022e70dac50dd54a66019462c37734e288c9e222809624" },
+  { tag = "cp313-cp313-manylinux_2_17_x86_64", sha256 = "fb85c7fbad59209a08e428479defbdf96f974a9f39d4212960fb1a24a919613c" },
+  { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c" },
+]
 conditions = [
   "Keep vtk reachable only through the optional `cad` extra installed by the user from PyPI; AeroForge artefacts do not redistribute it.",
   "Before any AeroForge bundle contains it: ship licence and notice texts for the ~35 bundled VTK third-party libraries (the wheel carries only the VTK BSD-3-Clause text; docs/licensing-compliance.md §9).",
   "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); FreeType (vtkfreetype) under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
   "Provide the corresponding source, or a written offer, for gl2ps and FreeType when bundled.",
-  "Review pinned to vtk 9.6.2: any other version fails the licence audit until re-reviewed.",
+  "Review pinned to vtk 9.6.2 and to the wheels listed in `wheels` (macOS arm64/x86_64, Linux cp313): any other version or wheel is needs-review in the licence audit until re-reviewed.",
 ]
 notes = """
 Hard dependency of cadquery-ocp (the OCP extension module links vtk). The metadata 'BSD' alone

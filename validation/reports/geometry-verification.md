@@ -470,3 +470,67 @@ acceptance to the reviewed platform).**
   one. Neither is on main yet.
 - Resolve the policy merge with `feat/control` as described in §9.5, then regenerate
   `THIRD_PARTY_NOTICES.md` and `uv.lock`.
+
+## 10. Implementer resolution of §9
+
+Implementer: the geometry implementation agent (not a verifier). Branch `feat/geometry`
+(PR #27), after merging `origin/verify/geometry-fixes` (464d9c9). Platform: macOS arm64,
+CPython 3.13. RC1 is cross-module (`feat/adapters-aero`, `feat/avl-xfoil`) and is **not**
+addressed here; it stays open for those branches.
+
+### 10.1 Changes to verifier tests (disclosed)
+
+- The strict-xfail decorators of RC2, RC3, RC4, RC5 (×2), RC6 and RC7 were replaced by a
+  comment naming the fix. No assertion, tolerance or input of those tests was changed, and
+  each one now passes.
+- **E14** (`test_e14_node_versions…`, `verify_geometry_recheck_numerics.py`) asserted version
+  "2". The RC2–RC4 fixes change the outputs of both nodes again, and the graph cache keys
+  only the node class source (helper-module changes need a version bump). Both nodes are
+  therefore at **"3"**, and the assertion now reads "3", with a comment.
+- R-1 and R-2 (first verification) and the four RC1 xfails are unchanged and still strict
+  xfail.
+
+### 10.2 Tolerances, fixed before the runs
+
+- Exact mitre identity for prismatic panels: 1e-11 relative.
+- Observed order of chordwise refinement against an analytic limit: 1.8–2.2. Richardson
+  ratio ρ = estimate/|true error|: [0.9, 1.1] against the quadrature reference.
+- Non-prismatic kinks: spanwise differences at least halve per doubling, and ρ ∈ [0.8, 1.25]
+  against a reference extrapolated from the h/4 and h/8 levels.
+- Knife-edge volume: within 1 % of `body_volume`. The K = 32 polygon factor is 0.99359.
+- Topology: reports identical (integers) to the pair-based reference.
+
+### 10.3 Resolution per finding
+
+| ID | Fix | Evidence (measured) | Tests |
+|---|---|---|---|
+| RC2 | Fixed at the cause: the RC3 fix makes every wing piecewise smooth, with kinks always at loft stations at every resolution, so the O(h²) estimate holds per smooth piece. Wings whose mitre trim exceeds half a panel (fold risk) are tagged `mitre_fold_risk` and reported `unquantified` (null plus reason, never a number). | Verifier's 80° winglet: ρ_A = 1.0002, ρ_V = 0.9982 (verifier: estimate ≥ 5.4× too small). 36° kink with −28.6° twist: ρ_A = 0.9896, ρ_V = 0.9954 (verifier: 0.04). Against analytic limits: prismatic 80° kink ρ_A = 1.0003, ρ_V = 0.9999; symmetric V35 with a kink ρ_A = 1.0002, ρ_V = 0.9999. | `test_rc2_…` (verifier); `test_kinked_loft_converges_…`, `test_tapered_twisted_kink_…`, `test_fold_risk_wing_is_unquantified_not_a_number` |
+| RC3 | `loft.py`: each panel is lofted in its own section frame and cut at each joint's mitre plane (bisector normal at a kink; ŷ at a symmetric root on y = 0). The crossing of each chordwise generator is found by Newton's method on the exact loft formula. Taper, sweep or twist leave a gap, closed by a planar step face. The LE, TE and hinge lines carry the mitre section at joints. | Prismatic panels match the closed-form mitre area and volume to 7.25e-16 relative over 56 cases (both kink directions, σ = ±1, fold-over, vertical first panel, symmetric V, NACA 0012/2412, twist 0°/10°). Convergence to the analytic limit (80° kink, n = 40/80/160): \|A − A*\| = 1.226e-3, 3.063e-4, 7.655e-5, orders 2.001 and 2.000; volume orders 2.0. Spanwise-only refinement of the verifier's 80° winglet, 25 → 800 subdivisions: successive differences −1.94e-7, −4.60e-8, −9.94e-9, −2.98e-9, −1.08e-9 m² (before: +0.07 m² growth from 50 → 800). 36° kink with twist: 1.66e-5, 4.55e-6, 8.68e-7, 9.54e-8, −3.52e-8 m². The quadrature reference was checked against a 20 000-interval polygon to 1e-8. Effect on existing models: non-kinked wings (other than a symmetric root on y = 0 with dihedral) give bit-identical vertices and triangles; a dihedral root is stretched by 1/cos Γ; the example aircraft's vertices move by ≤ 1.1e-4 m. | `test_rc3_…` (verifier); `tests/test_geometry_kinks.py` (36 tests) |
+| RC4 | `loft.py`: a body is degenerate iff **every segment** has both widths 0 or both heights 0. A partially flat body is lofted with a warning naming the flat segments; its flat part is not a closed 2-manifold, so no volume is reported. | Verifier's knife-edge body: watertight, V = 0.26012 m³ (π/12 × the polygon factor). Vertical-edge → ellipse → horizontal-edge body: watertight, within 1 % of π/4. | `test_rc4_…` (verifier); `test_body_with_knife_edges_…`, `test_partially_flat_body_…`, `test_body_with_no_volume_segment_is_degenerate` (×3) |
+| RC5 | `license_audit.py`: every condition must be a non-blank string (rejected at load). For a pinned package, any second override (wildcard, unpinned, or a duplicate version) is dropped, so the pin applies, and reported in `Policy.errors`. Policy errors are audit failures (`policy-error`). | The real policy loads with no errors. A wildcard bypass now gives an unacknowledged needs-review, and `failures()` is non-empty. | `test_rc5_…` ×2 (verifier); `test_malformed_conditional_override_rejected` (×8), `test_second_override_for_pinned_package_is_a_policy_error` (×3), `test_real_policy_has_no_errors` |
+| RC6 | Platform pin: new override field `wheels = [{tag, sha256}]` (requires `pinned`). An installed distribution whose dist-info `WHEEL` `Tag:` values are not listed is an **unacknowledged needs-review**. cadquery-ocp and vtk list only the wheels covered by evidence. Wheels were downloaded from the `uv.lock` URLs into an empty temporary directory, sha256-checked against the lock, and read as zip archives only (never installed or run). | cadquery-ocp: macOS arm64 cp312/cp314 have 78/79 native files byte-identical (size and CRC-32) to the reviewed cp313 wheel, and only the OCP extension module differs; macOS x86_64 cp312–314 have the same library names and versions → **accepted**. manylinux x86_64/aarch64 bundle a different set (libgomp, jasper, fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2, fmt 6.2.1, LibRaw 0.19.2, …), and win_amd64 adds msvcp140/vcomp140 → **needs-review** (not listed). vtk: macOS arm64/x86_64 cp312–314 and Linux cp313 x86_64/aarch64 have the same library set as the reviewed wheel (Linux: all under `vtkmodules/`, no grafted system libraries) → **accepted**; win_amd64 adds msvcp140 and openxr_loader → **needs-review**. Every licence file in the wheels: only `cadquery_ocp/LICENSE` and vtk `licenses/LICENSE`. Every listed sha256 and tag is checked against `uv.lock` by a test. | `test_rc6_…` (verifier); `test_conditional_reviews_are_pinned_to_locked_wheels`, `test_cad_extra_unreviewed_platforms_are_not_pinned`, `test_wheel_pin` (×5), `test_wheel_tags_are_read_from_the_installed_dist` |
+| RC7 | `normalize_text` strips line-leading comment markers (`/*`, `*/`, `*`, `//`, `#`, `;`, `--`) and inline `*/` before fingerprinting. | Over the 247 licence texts installed in this environment, old vs new detection: only two changed, both from unrecognised to correct: numpy `ma/LICENSE` → BSD-3-Clause, and pyzmq `LICENSE.libsodium.txt` → ISC. vtk stays BSD-3-Clause. | `test_rc7_…` (verifier) |
+| RC8 | Both corrected and reduced. `Mesh.topology` counts edges with 1-D int64 keys instead of `np.unique(axis=0)` on pairs, and computes areas only for the selected triangles. The cost statement in `properties.py` and `docs/modules/geometry.md` is replaced by measurements; the `nodes.py` settings doc points to them. | Topology reports identical to the old implementation on 240 meshes, including corrupted ones; 33 → 5.5 ms on the refined example mesh. Extra cost of `geometry.properties` for the example aircraft at default settings (5 678 → 18 118 triangles): +17 ms in the graph (15 → 32 ms, median of 15), +20 ms isolated (before this change, on the same host: 43 ms and 46 ms). 54 594-triangle mesh: +207 ms, total wall time 4.2× the base loft and properties. Host: macOS arm64, 18 cores, load ≈ 10. Not gated (timing). | `test_topology_equals_the_pair_based_reference` |
+
+### 10.4 Notices and SBOM
+
+`scripts/generate_notices.py` was regenerated after the policy change. `THIRD_PARTY_NOTICES.md`
+is unchanged, because the `cad` extra is not distributed and the changed condition texts do not
+appear in it. `scripts/generate_sbom.sh` was run, with cargo-cyclonedx 0.5.10 installed into the
+git-ignored `.tools/` as documented; the SBOMs are generated output and not committed.
+
+**Gate.** `scripts/check.sh` (full) on the committed tree: **All checks passed**. pytest:
+748 passed, 7 xfailed (R-1, R-2 ×2, RC1 ×4), 0 failed. cargo fmt, clippy, cargo test,
+cargo deny, the licence audit (156 packages: 150 pass, 2 accepted-with-conditions,
+2 acknowledged needs-review, 2 not installed), the notices check and pip-audit all pass.
+
+### 10.5 Recommended status after the fixes (implementer's view; for re-verification)
+
+| Component | Status |
+|---|---|
+| Wing lofting with kinks | numerically verified by the implementer against closed-form mitre references (pending independent re-check) |
+| Numerical error estimates (D5) | valid on piecewise-smooth geometry, including kinks; unquantified on fold-risk wings |
+| Bodies (RC4) | fixed |
+| Licence tooling (RC5–RC7) | fixed |
+| `cad` extra licence | accepted with conditions for macOS arm64/x86_64 (both packages) and Linux cp313 (vtk); needs-review for cadquery-ocp on Linux and Windows, and for vtk on Windows |
+| RC1 | open (cross-module) |

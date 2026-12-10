@@ -126,7 +126,7 @@ class GeometryMeshNode(AnalysisNode):
     """Loft the canonical geometry into a triangle mesh (hashes, counts, topology)."""
 
     type_id = "geometry.mesh"
-    version = "2"
+    version = "3"
     reads = _READS
     produces = MeshOut
     settings_model = MeshSettings
@@ -240,7 +240,8 @@ class PropertiesSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     numerical_error: Literal["richardson", "off"] = "richardson"
-    """``richardson``: one extra loft at doubled resolution (≈ 4× the base triangle count)
+    """``richardson``: one extra loft at doubled resolution (≈ 3–4× the base triangles;
+    measured cost in :mod:`aeroforge.geometry.properties`)
     for the error estimate; ``off``: skip it and report errors as unquantified."""
 
 
@@ -248,7 +249,7 @@ class GeometryPropertiesNode(AnalysisNode):
     """Wetted areas, volumes and planform cross-checks of the lofted geometry."""
 
     type_id = "geometry.properties"
-    version = "2"
+    version = "3"
     reads = _READS
     needs = ("mesh",)
     produces = PropertiesOut
