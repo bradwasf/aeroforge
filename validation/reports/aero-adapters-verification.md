@@ -1080,3 +1080,295 @@ judged against its original requirement. A requirement satisfied only through a 
 for an unrelated reason is a weakening. The y = 0 in-plane fin: #20's model branch rejects it
 at validation; #34's AVL adapter writes an in-plane surface once. The same model must get the
 same treatment in both adapters; a mismatch is recorded.
+
+### Results (round 4)
+
+All numbers are copied from runs on 2026-12-10 on this branch (66e3572 code) unless marked
+"merge" (throwaway local merge with `origin/feat/geometry` 666356c, not pushed) or "717f4bf"
+(a `git archive` of 717f4bf on the import path, run with this venv). Tests:
+`tests/verify_aero_r4_flags.py`, `tests/verify_aero_r4_hash.py`, `tests/verify_aero_r4_d12.py`.
+Scripts and raw data: `validation/scripts/verify_aero_r4_*.py`,
+`validation/reports/aero-r4-*.json`.
+
+| ID | Check | Result |
+|---|---|---|
+| E-N1.1 | Rejection at 1.01e-6 c, 1e-3 c, 4.9 % c (AB, LL, VLM); none at 5.1 % c | **pass** (9 + 3 cases) |
+| E-N1.2 | Error just outside the band (table below) | AB **fail → Q4**: CY +97 % against converged VLM at 5.1 % c, unflagged. LL +70 % but N4-flagged. Pre-set ratio criterion (error at 5.1 % ≤ 1.5 × error at 25 %) passes for all three, because the error is large everywhere, not because 5 % bounds it |
+| N2 (a) | Bytecode change of an adapter method | **pass**: hash changes |
+| N2 (h) | Options, grid | **pass** |
+| N2 (c) | Manifest `valid_domain` (feeds the table's `validity`) | **fail → Q1**: validity [0, 0.05] → [0, 0.04], hash equal |
+| N2 (b) | Default-argument edit | **fail → Q2** (latent): fingerprint unchanged |
+| N2 (e) | `aeroforge.solvers.base` change | not covered (recorded with Q2) |
+| N2 (f) | AeroSandbox kernel patched, same version | not covered (limitation; graph key /6 covers installed files by RECORD hash) |
+| N2 (g) | NeuralFoil version and outputs | **fail → Q3**: CL 0.23425 → 0.23659 with NeuralFoil "9.9.9" and +1 % CL, hash equal |
+| N2 cost | `implementation_fingerprint` | 2.5 ms (min of 9) per call |
+| E-N3.1 | Mirrored = tip-to-tip, VLM 10–160, LL 8–64, Γ 2/4/7/15°, root twist 0/+2°, −2° V-tail | **pass**: max relative difference 9.6e-16 (often bit-identical) |
+| E-N3.2 | Monotone, shrinking increments | **pass** for all 16 AR-10 rows; **fail** for the −2° V-tail (VLM 0.07271 / 0.07208 / 0.07194 / 0.07193 / 0.07177 at 10–160) → **Q6** |
+| E-N3.3 | Root LE 2e-9 m, 1e-6 m, 1e-4 m off y = 0 | **fail → Q5**: not unfolded, not flagged; CL +0.9 % (16²), +2.3 % (32²) against the on-plane wing, still rising |
+| E-N3.4 | AB root-wedge flag: present at θ −2° (message 0.51 %), absent at −0.2° (0.051 %), absent for camber alone | **pass** |
+| E-N3.5 | Native overlap flag (VLM, LL): 2412 yes, 0012 + 2° twist yes, 0012 untwisted no, canonical no | **pass** |
+| E-N4.1 | 24 rows of the study's `limit` grid re-run | **pass**: identical (max relative difference 0.0) |
+| E-N4.2 | Drift beyond 128 at 1.5° | 128→256 −0.28 % (AR 6) / −0.18 % (AR 10); 256→512 −0.07 % / −0.06 %. Decelerating; unbounded growth is not visible at 1.5° up to 512 (at 5°: −1.04 % then −0.61 %) |
+| E-N4.3 | Reach | straight-LE AR-8 λ 0.5 wing flagged; the example aircraft is flagged (htail Λ_c/4 4.2°, fin 15°), all six coefficients |
+| E-N4.4 | Manifest, result flag (unvalidated, six), table provenance | **pass** |
+| E-N5.1 | Winglet AB CL | **pass**: 0.5412741700128151, equal to the round-3 reference (relative difference 0.0) |
+| E-N5.2 | Winglet VLM 8/16/32/64/128 | **pass** to 128 (0.46525 / 0.46267 / 0.46152 / 0.46113 / 0.46089); **fail** at 200 (0.34161, flagged) and 256 (`SolverError`) → **Q6** |
+| E-N5.3 | Adapter stations vs geometry loft (merge) | implementer's `verify_geometry_recheck_orientation_aero.py`: **42 passed** (re-run, not independent evidence) |
+| E-N6 | Five new geometries (table below) | relative criterion: fails P (2.26), Q (2.56 / 4.90), R (2.52); absolute criterion: **fails R ΔCL → Q7** (27.5 %) |
+| E-D12.1 | Root cause (verifier's exact wing) | **confirmed** (table below) |
+| E-D12.2 | Guard, 8 legitimate high-lift cases | **pass**: no `SolverError`, worst |CL|/bound 0.127 |
+| E-D12.3 | Regular lattices above 3e5 | **none found**: 12 lattices, max κ₁ 1.25e4 (AR 10, 200 × 4). Coplanar-tail scan (41 spans): κ₁ ≤ 2.4e3, CL smooth. **Missed onset**: Q6 V-tail at 200 strips, κ₁ 4.08e4, CL −2.7 % |
+| E-D12.3 | dgecon vs exact κ₁ | 0.64 × exact at N 1024–4096 (147.5/230.9, 276.2/434.2, 490.7/770.8) |
+| E-D12.4 | Cost (table below) | diagnostics 0.33–0.83 × AeroSandbox's own `run()`; dgecon ≤ 2 % of it |
+| E-D12.5 | Estimate vs reviewer's exact re-solve | **pass**: +0.0058 % / +0.0021 % / −0.0007 % at 4 / 16 / 64 chordwise; re-solve reproduces AeroSandbox to < 1e-9 with unrotated normals |
+| E-D12.6 | AVL r2 criterion replayed on its exact wing | **pass** (still fails as specified): 0.30119 / 0.33306 / 0.33828, 16→32 +1.57 %; flat control 0.1645 / 0.1645; every cambered result carries the camber flag |
+| Merge | `verify_geometry_recheck_orientation_aero.py`, `verify_aero_r3_orientation.py`, this round's tests (merge) | 42 passed; 93 passed + 1 xfailed; 232 passed + 10 xfailed for the combined set |
+| Merge | 4 RC1 xfails on #27 (`test_e6_aero_translation_agrees_for_sigma_minus_one`) | **do not flip** (still XFAIL on the merge) → **Q8** |
+
+**N1: error against offset** (fin pair, α 4°, β 4°; reference VLM 80 × 20; see the reviewer
+correction below). AB = AeroBuildup, LL = LiftingLine.
+
+| offset d / c | reference CY (VLM 80 × 20) | AB CY error | LL CY error | VLM default CY error | CY / single fin: ref, AB, LL |
+|---|---|---|---|---|---|
+| 5.1 % | −0.21881 | +97.0 % | +71.6 % | +6.3 % | 1.054, 1.940, 1.368 |
+| 6 % | −0.22124 | +94.9 % | +70.5 % | +6.3 % | 1.060, 1.929, 1.367 |
+| 7.5 % | −0.22504 | +91.7 % | +68.8 % | +6.4 % | 1.068, 1.912, 1.365 |
+| 10 % | −0.23087 | +87.1 % | +66.4 % | +6.5 % | 1.079, 1.884, 1.360 |
+| 15 % | −0.24111 | +79.7 % | +62.3 % | +6.5 % | 1.093, 1.834, 1.347 |
+| 25 % | −0.25780 | +69.8 % | +55.8 % | +6.4 % | 1.105, 1.749, 1.311 |
+| 50 % | −0.28530 | +59.3 % | +45.1 % | +6.1 % | 1.083, 1.603, 1.206 |
+
+Reviewer correction: the expectation named VLM 40 × 20 checked against 20 × 10 with 0.5 %
+acceptance. That check failed (1.75 %), so the reference was moved to 80 × 20 and checked
+against 40 × 20 (0.84–0.93 % at every offset; acceptance relaxed to 1 %, stated here). The
+errors judged are 6–100 times larger. The VLM default-resolution error (+6 %) is the adapter's
+ordinary discretisation error at its default panelling, flat in d, so the VLM path is fine.
+
+* The physics: two fins 0.1 c apart act almost like one (VLM: 1.05 × a single fin). AeroBuildup
+  analyses each surface without interference, so it doubles. LiftingLine is in between and is
+  flagged anyway (N4: the fin's quarter chord is swept 8.5°).
+* With the fin rooted on y = 0 the pair is a narrow V; at larger d it is a V-tail, where
+  AeroBuildup's error stays +58 % at d = c and +40 % at d = 4 c (same script, spot values), which
+  is a general AeroBuildup limitation for surfaces near their own mirror image.
+* Verdict: rejecting below 5 % c removes the ambiguity (one fin or two?), but 5 % is not
+  justified by measured error. Just outside it, AeroBuildup's side force is still almost doubled,
+  and nothing marks it. The manifest's interference limitation only names wing→tail downwash.
+
+**N4: is 1.5° right?** On the implementer's own measure (sweep-induced excess of the drift
+from resolution 8 to 128) 1.5° reproduces: AR 6 λ 0.4 excess +0.64 % at 1.5°, +0.91 % at 2°,
++1.51 % at 3°. A user-facing measure, LL(8)/VLM(80) against the same ratio unswept, gives
+−0.16 / −0.24 / −0.42 / −0.92 % at 1.5 / 2 / 3 / 5° (AR 6) and −0.03 / −0.06 / −0.14 / −0.42 %
+(AR 10). So at the default resolution the sweep effect is below 1 % up to 5°, and the cut-off
+is conservative there; it is right only if users refine to 128. No defect. Two observations for
+the owner:
+* the flag covers all six coefficients for any swept panel, so every LiftingLine result for
+  the example aircraft (swept fin) is unvalidated, including CL, which the fin does not carry;
+* unswept, LiftingLine converges to about +5 % above VLM (AR 10, NACA 0012, α 4°: 0.35609 at
+  512 vs VLM 0.33754 at 80 × 12), a model-form difference with no error bar on the result.
+
+**N6: band against geometries outside the study** (LiftingLine, flap 5°, α 2°; reference 128;
+first unflagged offset in c_e; "worst ratio" is the round-2 criterion, the error at any
+unflagged offset over the error at 1 c_e, N = 8/16/32).
+
+| geometry | first unflagged | ΔCm: worst ratio / err(8) there | ΔCL: worst ratio / err(8) there |
+|---|---|---|---|
+| P 10° dihedral wing, flat tail | 0.80 | 2.26 (at 3 c_e) / 4.30 % | 1.05 / 2.42 % |
+| Q tandem, flap on the front wing | 0.75 | 2.56 / 0.46 % | 4.90 / 0.50 % |
+| R canard (c 0.4 m) ahead of a 1.5 m wing | 0.75 | 2.52 / 0.28 % | 1.25 / **27.5 %** |
+| S T-tail | 0.80 | 1.19 / 4.82 % | 1.13 / 2.09 % |
+| T high wing, 3° anhedral, low tail | 0.75 | 1.23 / 2.97 % | 1.14 / 1.62 % |
+
+* P's failure of the relative criterion comes from the far field: the error grows with
+  distance (4.30 % at 0.8 c_e, 7.60 % at 3 c_e) while ΔCm shrinks. Q's comes from tiny errors at
+  1 c_e (0.21 % / 0.11 %). Neither is a proximity problem; the relative criterion is ill-posed
+  there.
+* R is a proximity problem the band does not cover. The canard flap's ΔCL error decays only
+  slowly with offset (27.5 / 26.5 / 20.9 / 15.9 / 9.6 % at 0.75 / 1 / 1.5 / 2 / 3 c_e). The band
+  scales with the leg's own chord (0.4 m), but the error is set by the downstream wing's strip
+  width (about 0.75 m at resolution 8). ΔCL is small (0.0065) because the wing cancels most of
+  the canard's lift; the absolute error is 0.0018. → **Q7** (minor).
+* The prediction that R fails was right for ΔCL and wrong for ΔCm (0.28 %).
+
+**D12.1: root cause.** The verifier's exact wing (`doc(tail=False, fin=False, taper=False)` on
+verify/avl-xfoil-r2: three sections, c 1.3 m, 3° dihedral, NACA 2412, α 2°), n × n panels per
+section. "ratio" is the smallest distance from a collocation point to a trailing leg of
+another horseshoe, over the smallest strip width (0.5 on a regular lattice).
+
+| n | 16 | 26 | 28 | 30 | 32 |
+|---|---|---|---|---|---|
+| 717f4bf, NACA 2412: CL | 0.32946 | 629.58 | 897.39 | 223.20 | 8856.5 |
+| 717f4bf, NACA 2412: ratio | 0.39 | 0.20 | 0.16 | 0.10 | 0.05 |
+| 717f4bf, NACA 0012: CL (ratio) | 0.16005 (0.50) | 0.15939 (0.50) | 0.15931 (0.50) | 0.15924 (0.50) | 0.15919 (0.50) |
+| 66e3572, NACA 2412: CL (ratio) | 0.32512 (0.50) | 0.32802 (0.50) | 0.32836 (0.50) | 0.32867 (0.50) | 0.32894 (0.50) |
+
+Confirmed: the singular CL needs camber, appears where a collocation point approaches a foreign
+trailing leg, and is gone after the N3 unfolding. The CL values are 1.0014 × the implementer's
+(reference area of this replay vs the derived area; the ratio is the same at n = 16).
+The same metric does **not** detect Q6 (ratios 0.65–4.7): there the defect is a strip that
+is a sliver at the trailing edge, not a collocation point on a foreign leg.
+
+**D12.4: cost** (AR-10 wing, NACA 2412; min of 9 copies, 3 at N 8192; interleaved run/diagnostics
+in one process per size; host load 40–70).
+
+| N | `run()` | diagnostics | ratio | kernel build / LU / dgecon | peak RSS run / run + diagnostics |
+|---|---|---|---|---|---|
+| 1024 | 0.117 s | 0.039 s | 0.33 | 0.026 / 0.005 / 0.001 s | 0.43 / 0.43 GiB |
+| 2048 | 0.405 s | 0.239 s | 0.59 | 0.135 / 0.084 / 0.010 s | 1.21 / 1.21 GiB |
+| 4096 | 1.42 s | 1.18 s | 0.83 | 0.539 / 0.515 / 0.037 s | 4.31 / 4.32 GiB |
+| 8192 | 7.74 s | 6.35 s | 0.82 | 2.67 / 3.22 / 0.14 s | 16.70 / 16.71 GiB |
+
+* How κ₁ is computed: `scipy.linalg.lu_factor` followed by LAPACK `dgecon` (Hager–Higham
+  1-norm estimate, O(N²)). There is no SVD and no inverse, so the requested fallback (gecon on an
+  LU) is already in place.
+* The cost is the second dense kernel build and the second LU. AeroSandbox's `run()` keeps
+  neither: the AIC is a local and `np.linalg.solve` discards its factors
+  (`vortex_lattice_method.py` 4.2.10 `run`), so there is nothing to reuse without changing
+  AeroSandbox.
+* Peak memory is AeroSandbox's own: about 30 N² float64 temporaries in `run()` (16.7 GiB at
+  N 8192). The diagnostics add nothing on top. At N 15 296 `run()` alone would need about
+  58 GiB, more than this 48 GB host. The documented "123 s at N 15 296" therefore measures
+  swapping, not the diagnostics, and the manifest's attribution ("each base solve builds and
+  factorises it once more … 123 s at N 15 296") overstates their share. N 15 296 was not run
+  here (memory).
+* **Proposal (not implemented).** (1) Let the adapter own the solve: build the AIC once with
+  AeroSandbox's kernel, `lu_factor` once, solve Γ with `lu_solve`, run `dgecon` on the same
+  factors, and evaluate forces with AeroSandbox's formula. This saves the second build + LU
+  (≈ 45 % of the total at N ≥ 4096). Acceptance test: Γ and all coefficients equal AeroSandbox's
+  `run()` to 1e-10 on the existing test aircraft. (2) Build the kernel in row blocks to cap
+  temporaries at one N² matrix plus a block. (3) Keep the 1-norm estimate: it reads 0.64 × the
+  exact value consistently, it is a lower bound, and the threshold was calibrated with it. A
+  2-norm estimate would not separate the groups better.
+* **Is the threshold sound?** No regular lattice found above 1.25e4 (the implementer's maximum
+  5.65e4), so there are no false flags. But it misses the onset of near-singularity: Q6's V-tail
+  at 200 strips is −2.7 % with κ₁ 4.08e4, inside the regular range. Recommendation: treat the
+  flag as a detector of gross singularity only, and give convergence claims an explicit
+  refinement check (or the geometric sliver check of Q6).
+
+**D12.5: camber estimate; opt-in corrected method?**
+* The root-cause analysis matches the source. `run()` takes the panel normal from the cross
+  product of the diagonals (lines 219–223), which is the mean camber slope over the panel. It
+  places the collocation point at ¾ of the panel (lines 231–233), and the boundary condition
+  applies that normal there.
+* The estimate is within 0.006 % of an exact re-solve with the ¾-point slope (reviewer's code).
+  The implementer's re-solve values (0.36546 / 0.36221 / 0.36182) are 0.04 % above mine
+  (0.36531 / 0.36207 / 0.36169). Theirs uses the analytic NACA slope, mine the
+  coordinate-derived `local_camber` that the estimate uses.
+* **Threshold** (1 % of CL or 0.002 Cm): reasonable. It equals the 1 % convergence tolerance
+  the AVL verifier applied, and the estimate is accurate to < 0.01 %. At the default 10
+  chordwise panels every 2 %-cambered wing is flagged, which is the honest outcome.
+* **Recommendation: yes, as an explicit opt-in method** with its own manifest id (e.g.
+  `aeroforge.vlm_camber_bc`). The description must say it is AeroForge's correction of
+  AeroSandbox's lattice (normals from the camber slope at the ¾ point, as in Katz & Plotkin's
+  standard VLM) and not AeroSandbox's method.
+  * Why: it converges at second order (re-solve 0.36254 / 0.36221 / 0.36185 / 0.36182 at
+    8 / 16 / 32 / 64 per the implementer; mine 0.36531 / 0.36207 / 0.36169 at 4 / 16 / 64), so it
+    removes the flag at default cost.
+  * Conditions before it is called numerically verified: an independent oracle (AVL #34 on the
+    same cambered wing, and thin-airfoil theory in the high-AR limit); it must report its own
+    status, never AeroSandbox's; the default `asb.vlm` stays AeroSandbox's result plus the flag.
+
+**Test edits since 717f4bf** (verifier tests).
+* Legitimate, with the requirement unchanged or adapted to an intended behaviour change:
+  * N1 ×3, N2, N3 VLM (both dihedrals and the R3 tip-to-tip parameters) and N4: strict xfails
+    removed, test bodies unchanged.
+  * R1.1: "not unvalidated" ignores the N4 flag. Unrelated to R1, documented, acceptable.
+  * R1.2 / R1.3 near-plane tests: now expect the rejection. Acceptable: N1 allowed "flagged
+    or rejected".
+  * Table-provenance test: falls back to 0.9e-6 c when the model rejects y = 0. Acceptable.
+  * R4 band edges, `verify_aero_recheck_table`: follow the new band.
+  * N3 characterisation: now asserts equality and monotone decrease (true to 40 strips; Q6 is
+    beyond).
+  * `_twist_at_kink_emulated(…, sections)` and the zero kink-TE prediction: correct; they avoid
+    applying the mitre twice.
+* **Weakened (T1):** `test_n5_twisted_kink_matches_geometry_or_is_flagged[asb.vlm]` now passes
+  only through `asb.vlm_camber_discretisation`, a chordwise-camber flag unrelated to kinks. With
+  this rule any cambered model passes. Without it the test fails by +5.2 % (adapter 0.46417 vs
+  reference 0.44133). The implementer attributes that to a leak in the reference (AeroSandbox
+  interpolates the mitre twist θ′ = −2.52° into both panels). A chord-weighted estimate of that
+  over-twist (−0.52° at the kink, linear to 0 at the root and tip: −0.24° mean, CL_α ≈ 4.5/rad)
+  gives −4 % to −5 % CL. That supports the leak explanation, so the adapter is probably right,
+  but the test no longer shows it. Fix: exclude the camber flag from "flagged", and either keep
+  `_N5_REF_LEAK` or replace the reference with one lofted from the geometry module's stations.
+* **Obsolete (T1):**
+  * `test_n6_first_unflagged_offset_meets_round2_criterion` is still a strict xfail named N6.
+    It measures 0.6 c_e, which is now flagged, so it tracks no unflagged error and keeps N6
+    "open" in the ledger forever. Move it to the first unflagged offset (0.9 c_e) or retire it
+    with a note.
+  * `_N5_REF_LEAK` on the N3-twisted VLM test is a strict xfail that names no defect (the
+    reference is wrong, not the code). It is test debt.
+* **Model rejection vs #34.** The y = 0 tests now assert the model's rejection (#18
+  934b878: "symmetric surface lies entirely in the symmetry plane"). That rejection happens in
+  the model, before any adapter, so for an exactly in-plane surface both adapters behave the
+  same once #18 is merged. For 0 < |y| ≤ 1e-6 c both write the surface once with
+  `translate.symmetric_ignored_in_plane` (consistent). **Mismatch for 1e-6 c < max |y_LE| <
+  5 % c:**
+  * #20 raises `SolverInputError` (N1).
+  * #34 (`feat/avl-xfoil` 5009874, `avl.mirroring`) mirrors the surface with
+    `avl.near_plane_mirror` at status "warning" and empty quantities, although its own message
+    says CL and Cm are "meaningless below about 1e-3 chord".
+  * #34's docstring ("Same threshold as the AeroSandbox translation's warning") is stale.
+  * The same model is rejected by one adapter and accepted, unvalidated in fact but not in
+    status, by the other. → **Q9**.
+  * Also: #34's tests that build an exactly-y = 0 mirrored fin
+    (`test_solvers_avl_round2.py`) will raise `ValidationError` once #18 is merged.
+
+### Defects (round 4)
+
+| # | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| Q1 | minor | `database.build_aero_table`, `_asb.implementation_fingerprint` | The manifest `valid_domain` (which sets the table's `validity`) is not in the fingerprint (`_member_key` skips the `Manifest` and the `DomainBound` tuples) or the hash. A domain edit changes the table with an equal `inputs_hash` | `verify_aero_r4_hash.py::test_q1_*` (strict xfail) |
+| Q2 | minor (latent) | `_asb._code_key` | Default arguments (`__defaults__`/`__kwdefaults__`) are not in the fingerprint, nor is code outside the four modules (`aeroforge.solvers.base`, the model). No current result-affecting default is reached; #18's key /6 hashes both | `::test_q2_*` (strict xfail) |
+| Q3 | **medium** | `database` `solver_version`; also #18's key ("solver internals covered by the solver id/version") | NeuralFoil, evaluated by AeroBuildup and LiftingLine, is a separate distribution (0.3.3) that can move without AeroSandbox; its version is in neither key. A NeuralFoil change gives a different table under the same hash, and in the graph a stale cache hit | `::test_q3_*` (strict xfail) |
+| Q4 | **medium** | `translate.NEAR_PLANE_REL`; AeroBuildup | The 5 % c edge is a heuristic, not an error bound. At 5.1 % c AeroBuildup's CY is +97 % against converged VLM (doubling without mutual interference), +70 % at 25 % c, unflagged. LiftingLine is flagged through N4 | `verify_aero_r4_flags.py::test_q4_*` (strict xfail) |
+| Q5 | minor | `asb3d.ROOT_ON_PLANE_TOL` (1e-9 m) | A mirrored cambered dihedral root 2e-9 m … ~1e-4 m off y = 0 is neither unfolded nor flagged, and its root sections still overlap (by up to c·y_c·sin Γ ≈ 1.4 mm on the D12 wing): VLM CL +0.9 % (16²) → +2.3 % (32²) against the on-plane wing, rising. Use an overlap-based test (crossing distance) instead of a fixed 1e-9 m | `::test_q5_*` (strict xfail) |
+| Q6 | **medium** | `asb3d.presubdivided_wing` (trim rule) for twisted kinks and twisted unfolded roots (N3/N5) | Stations are dropped only up to the mitre trim length, so the first kept station's TE lies arbitrarily close to the kink section's TE (V-tail −2°: TE gap 2.4 / 1.9 / 1.05 mm at 128 / 200 / 240 strips, LE gap ≈ 21 mm). The resulting sliver strips make the lattice singular under refinement. V-tail CL 0.07191 (128) → 0.06997 (200, −2.7 %, κ₁ 4.1e4, unflagged) → 0.04745 (240, flagged) → `SolverError` (320). Winglet 0.46089 (128) → 0.34161 (200, flagged) → `SolverError` (256). Untwisted kinks converge. AeroSandbox's own subdivision of the same mitre wing is worse (sign changes from 160). Default resolution unaffected; the "monotone convergence" claims hold only to 64–128 | `verify_aero_r4_d12.py::test_q6_*` (strict xfail) |
+| Q7 | minor | `asb3d.COPLANAR_WAKE_BAND_CHORD` (band ∝ the leg's own chord) | A canard flap's ΔCL in LiftingLine is 27.5 % off resolution 128 at the first unflagged offset (0.75 c_e) at the default resolution, and 9.6 % at 3 c_e. The band scales with the small canard chord, but the error with the large downstream wing's strip width. ΔCm is fine (0.28 %) | data: `aero-r4-band.json` (geometry R) |
+| Q8 | integration | #27 `verify_geometry_recheck_orientation.py::test_e6_aero_translation_agrees_for_sigma_minus_one` ×4 | The 4 RC1 strict xfails build the AeroSandbox wing by hand (`_asb_te`), emulating the pre-RC1 translation. They stay XFAIL on the merge, so they will never flip and RC1 stays "open" there. Rewrite them to call `translate.aircraft_to_asb` (they then pass, as `verify_geometry_recheck_orientation_aero.py` shows) | merge run |
+| Q9 | integration | #20 `translate.mirroring` vs #34 `avl.mirroring` | Same model, different treatment for 1e-6 c < max \|y_LE\| < 5 % c: #20 rejects, #34 mirrors with a "warning"-status flag (no quantities) whose own text says CL/Cm are meaningless below 1e-3 c. #34's docstring claims the same threshold as #20's "warning" (stale) | inspection |
+| T1 | test hygiene | `verify_aero_r3_orientation.py`, `verify_aero_r3_flags.py` | The N5 VLM test passes through an unrelated flag (camber); the N6 strict xfail tests a flagged offset (obsolete); `_N5_REF_LEAK` names no defect | inspection |
+
+Documentation notes (not defects):
+* Manifest/docs attribute "123 s at N 15 296" to the diagnostics. Measured: 0.82 × AeroSandbox's
+  own `run()` at N 8192, and the large-N time is memory (AeroSandbox's `run()` ≈ 58 GiB at 15 296).
+* The docs' winglet VLM sequence 0.46033 / 0.45779 / 0.45664 / 0.45626 (8–64 strips) does not
+  reproduce at chordwise 10 (0.46525 / 0.46267 / 0.46152 / 0.46113) or 4; the default value
+  0.46417 does. State the chordwise resolution.
+* N4's "grows without bound ∝ sin Λ ln N" is not visible at 1.5° up to resolution 512
+  (increments decelerate); it is plausible at large sweep.
+
+### Regression runs (round 4)
+
+* This branch (66e3572 + the round-4 tests): the full suite runs in the gate (`bash scripts/check.sh`, result in the commit message and the final report).
+* Throwaway merge (66e3572 + `origin/feat/geometry` 666356c, conflicts resolved locally,
+  not pushed), full `pytest`: **1625 passed, 18 xfailed, 1 failed** in 332 s.
+  * The failure is `verify_geometry_recheck_licence.py::test_e19_notices_show_vtk_bsd3_and_the_conditions_note`.
+    It is a product of my conflict resolution, not a defect: I kept #20's THIRD_PARTY_NOTICES.md, and that drops #27's `vtk 9.6.2` row. The real merge must regenerate the notices from both extras.
+  * The 18 xfails are the 8 round-4 strict xfails (Q1–Q6), 2 round-3 xfails (N6, `_N5_REF_LEAK`), 3 translate xfails (upstream model), 3 geometry reference findings (R-1, R-2 ×2), and the 4 RC1 xfails of #27 (Q8). No XPASS.
+
+### Recommended status (after round 4)
+
+| Component | Recommendation |
+|---|---|
+| Translation | **numerically verified** for orientation, N1 rejection and N5 mitre sections (AB winglet exact). Open: Q5, Q9 (consistency with #34) |
+| `asb.vlm` | **numerically verified** for canonical models at default and moderate resolution: N3 exact and monotone to 160 strips on cambered and twisted AR-10 roots; D12 guard and estimate verified. Open: Q6 at fine spanwise resolution on twisted kinks/roots (do not use refinement studies there until fixed) |
+| `asb.aerobuildup` | **implemented**. Q4 (surfaces close to their mirror image) |
+| `asb.liftingline` | **implemented**. N4 flag carried and conservative; Q7 |
+| Aero-table builder | **implemented** until Q1 and Q3 are fixed (numerically verified otherwise) |
+
+### Merge recommendation for PR #20 (merges right after #18)
+
+* **What is fixed.** N1–N6 and D12 are fixed or flagged as described. The two round-3 majors are
+  resolved: N3 (exact unfolding, no singular canonical lattices at default and moderate
+  resolution) and N4 (flag carried everywhere). The D12 singular-lattice root cause is
+  confirmed on the verifier's exact wing, and the camber estimate is accurate to < 0.01 %.
+* **Regressions.** None found against round 3 at default settings.
+* **Merge.** Textual conflicts only: with #18 in DECISIONS.md (local-only), THIRD_PARTY_NOTICES
+  and pyproject.toml (extras); with #27 in pyproject.toml, uv.lock and THIRD_PARTY_NOTICES. The
+  notices must be regenerated from both extras, not taken from one side (the licence test fails
+  otherwise; see the regression runs). No conflict in solver, model or graph code. The two keys do not interact: the aero `inputs_hash`
+  is a table field and the graph key is separate, so double counting only costs a cache miss.
+* **Recommendation: merge after #18** (regenerate uv.lock and the notices), with issues filed
+  for Q1–Q9 and T1. Q3 and Q6 should be fixed before cached aero tables are trusted across
+  dependency updates, and before any VLM refinement or Richardson error estimate is reported on
+  a twisted kink or root. After #27 merges, rewrite its 4 RC1 xfails (Q8). Align #34's
+  near-plane rule with #20 (Q9) before #34 merges.

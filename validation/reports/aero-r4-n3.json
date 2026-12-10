@@ -1,0 +1,751 @@
+{
+ "pairs": [
+  {
+   "case": "AR10 2412 dih 2.0 tw 0.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.5150712437252384,
+     "tip_to_tip": 0.5150712437252384,
+     "rel": 0.0
+    },
+    {
+     "res": 20,
+     "mirrored": 0.5092612392104399,
+     "tip_to_tip": 0.5092612392104399,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.5063334093572022,
+     "tip_to_tip": 0.5063334093572022,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.50513750312574,
+     "tip_to_tip": 0.50513750312574,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.504676184826965,
+     "tip_to_tip": 0.504676184826965,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 2.0 tw 0.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.5607360050165454,
+     "tip_to_tip": 0.5607360050165454,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.555054530437368,
+     "tip_to_tip": 0.555054530437368,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.5519436799461843,
+     "tip_to_tip": 0.5519436799461843,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.5503736684176413,
+     "tip_to_tip": 0.5503736684176413,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 2.0 tw 2.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.607566983292101,
+     "tip_to_tip": 0.6075669832921012,
+     "rel": 3.654652261087046e-16
+    },
+    {
+     "res": 20,
+     "mirrored": 0.6015925349076008,
+     "tip_to_tip": 0.6015925349076009,
+     "rel": 1.8454734063408494e-16
+    },
+    {
+     "res": 40,
+     "mirrored": 0.5986229848082298,
+     "tip_to_tip": 0.5986229848082298,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.5974197965661205,
+     "tip_to_tip": 0.5974197965661208,
+     "rel": 3.7167265999772744e-16
+    },
+    {
+     "res": 160,
+     "mirrored": 0.5969039501300129,
+     "tip_to_tip": 0.5969039501300131,
+     "rel": 3.719938607822368e-16
+    }
+   ],
+   "max_rel": 3.719938607822368e-16,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 2.0 tw 2.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.6564441947461679,
+     "tip_to_tip": 0.656444194746168,
+     "rel": 1.6912679455630717e-16
+    },
+    {
+     "res": 16,
+     "mirrored": 0.6507185420853738,
+     "tip_to_tip": 0.6507185420853738,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.6476455604880348,
+     "tip_to_tip": 0.6476455604880349,
+     "rel": 1.7142447850465387e-16
+    },
+    {
+     "res": 64,
+     "mirrored": 0.6461615533501327,
+     "tip_to_tip": 0.6461615533501325,
+     "rel": 3.4363636117593795e-16
+    }
+   ],
+   "max_rel": 3.4363636117593795e-16,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 4.0 tw 0.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.5139006134738328,
+     "tip_to_tip": 0.5139006134738328,
+     "rel": 0.0
+    },
+    {
+     "res": 20,
+     "mirrored": 0.5081330801203303,
+     "tip_to_tip": 0.5081330801203303,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.5052365038357415,
+     "tip_to_tip": 0.5052365038357415,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.5040689523163295,
+     "tip_to_tip": 0.5040689523163295,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.5036154252587209,
+     "tip_to_tip": 0.5036154252587209,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 4.0 tw 0.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.55957869123503,
+     "tip_to_tip": 0.55957869123503,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.5540524414843416,
+     "tip_to_tip": 0.5540524414843416,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.551091540930148,
+     "tip_to_tip": 0.551091540930148,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.5496677241468716,
+     "tip_to_tip": 0.5496677241468716,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 4.0 tw 2.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.6064760329835456,
+     "tip_to_tip": 0.6064760329835456,
+     "rel": 0.0
+    },
+    {
+     "res": 20,
+     "mirrored": 0.6005715144708662,
+     "tip_to_tip": 0.6005715144708662,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.5976503110457946,
+     "tip_to_tip": 0.5976503110457946,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.5964345854339632,
+     "tip_to_tip": 0.5964345854339632,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.595942199221548,
+     "tip_to_tip": 0.595942199221548,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 4.0 tw 2.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.6555385410430237,
+     "tip_to_tip": 0.6555385410430237,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.6500980812856328,
+     "tip_to_tip": 0.6500980812856328,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.6473084699092481,
+     "tip_to_tip": 0.6473084699092481,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.6460932984543939,
+     "tip_to_tip": 0.6460932984543939,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 7.0 tw 0.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.5103261095324084,
+     "tip_to_tip": 0.5103261095324084,
+     "rel": 0.0
+    },
+    {
+     "res": 20,
+     "mirrored": 0.5046559531888333,
+     "tip_to_tip": 0.5046559531888333,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.5018259764772329,
+     "tip_to_tip": 0.5018259764772329,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.500646328547795,
+     "tip_to_tip": 0.500646328547795,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.500226137052413,
+     "tip_to_tip": 0.500226137052413,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 7.0 tw 0.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.5557953656648479,
+     "tip_to_tip": 0.5557953656648479,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.5505222306399857,
+     "tip_to_tip": 0.5505222306399857,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.5477961060796264,
+     "tip_to_tip": 0.5477961060796264,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.5465951477675088,
+     "tip_to_tip": 0.5465951477675088,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 7.0 tw 2.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.6028485352320991,
+     "tip_to_tip": 0.6028485352320995,
+     "rel": 5.524885405242208e-16
+    },
+    {
+     "res": 20,
+     "mirrored": 0.5970888419184598,
+     "tip_to_tip": 0.5970888419184598,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.5942613890997469,
+     "tip_to_tip": 0.5942613890997471,
+     "rel": 3.7364804276012114e-16
+    },
+    {
+     "res": 80,
+     "mirrored": 0.5930716177805213,
+     "tip_to_tip": 0.5930716177805213,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.5926057027546143,
+     "tip_to_tip": 0.5926057027546142,
+     "rel": 1.8734599067550261e-16
+    }
+   ],
+   "max_rel": 5.524885405242208e-16,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 7.0 tw 2.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.6519349716547219,
+     "tip_to_tip": 0.6519349716547219,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.6469475738214184,
+     "tip_to_tip": 0.6469475738214184,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.6445950622865565,
+     "tip_to_tip": 0.6445950622865567,
+     "rel": 3.444714642047951e-16
+    },
+    {
+     "res": 64,
+     "mirrored": 0.6431215832032726,
+     "tip_to_tip": 0.6431215832032728,
+     "rel": 3.4526069521577415e-16
+    }
+   ],
+   "max_rel": 3.4526069521577415e-16,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 15.0 tw 0.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.4904094004512514,
+     "tip_to_tip": 0.4904094004512514,
+     "rel": 0.0
+    },
+    {
+     "res": 20,
+     "mirrored": 0.4851896535467334,
+     "tip_to_tip": 0.4851896535467334,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.4826533520300231,
+     "tip_to_tip": 0.4826533520300231,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.48158933532234743,
+     "tip_to_tip": 0.48158933532234743,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.48118226131111563,
+     "tip_to_tip": 0.48118226131111563,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 15.0 tw 0.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.5340258891032069,
+     "tip_to_tip": 0.5340258891032069,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.5295259544995162,
+     "tip_to_tip": 0.5295259544995162,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.5274650264113544,
+     "tip_to_tip": 0.5274650264113544,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.5268617737834106,
+     "tip_to_tip": 0.5268617737834106,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 15.0 tw 2.0",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.5817791580729355,
+     "tip_to_tip": 0.5817791580729355,
+     "rel": 0.0
+    },
+    {
+     "res": 20,
+     "mirrored": 0.5766330612751166,
+     "tip_to_tip": 0.5766330612751166,
+     "rel": 0.0
+    },
+    {
+     "res": 40,
+     "mirrored": 0.573997818602539,
+     "tip_to_tip": 0.573997818602539,
+     "rel": 0.0
+    },
+    {
+     "res": 80,
+     "mirrored": 0.5729871363954184,
+     "tip_to_tip": 0.5729871363954184,
+     "rel": 0.0
+    },
+    {
+     "res": 160,
+     "mirrored": 0.572568852123571,
+     "tip_to_tip": 0.572568852123571,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "AR10 2412 dih 15.0 tw 2.0",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.629429822909126,
+     "tip_to_tip": 0.629429822909126,
+     "rel": 0.0
+    },
+    {
+     "res": 16,
+     "mirrored": 0.6257718406050982,
+     "tip_to_tip": 0.6257718406050982,
+     "rel": 0.0
+    },
+    {
+     "res": 32,
+     "mirrored": 0.6246334841506377,
+     "tip_to_tip": 0.6246334841506377,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.6235613241883528,
+     "tip_to_tip": 0.6235613241883528,
+     "rel": 0.0
+    }
+   ],
+   "max_rel": 0.0,
+   "monotone_shrinking": true
+  },
+  {
+   "case": "V-tail 35 inc -2",
+   "method": "asb.vlm",
+   "rows": [
+    {
+     "res": 10,
+     "mirrored": 0.07271303735680414,
+     "tip_to_tip": 0.07271303735680418,
+     "rel": 5.725708199912997e-16
+    },
+    {
+     "res": 20,
+     "mirrored": 0.07207879045398664,
+     "tip_to_tip": 0.07207879045398671,
+     "rel": 9.626817903301032e-16
+    },
+    {
+     "res": 40,
+     "mirrored": 0.07193566016359763,
+     "tip_to_tip": 0.07193566016359766,
+     "rel": 3.858388948194341e-16
+    },
+    {
+     "res": 80,
+     "mirrored": 0.07193042618444367,
+     "tip_to_tip": 0.07193042618444369,
+     "rel": 1.9293348509056646e-16
+    },
+    {
+     "res": 160,
+     "mirrored": 0.07176831755179232,
+     "tip_to_tip": 0.07176831755179226,
+     "rel": 7.734771153189937e-16
+    }
+   ],
+   "max_rel": 9.626817903301032e-16,
+   "monotone_shrinking": false
+  },
+  {
+   "case": "V-tail 35 inc -2",
+   "method": "asb.liftingline",
+   "rows": [
+    {
+     "res": 8,
+     "mirrored": 0.07524283576865623,
+     "tip_to_tip": 0.07524283576865627,
+     "rel": 5.533199672517723e-16
+    },
+    {
+     "res": 16,
+     "mirrored": 0.07340883075383427,
+     "tip_to_tip": 0.07340883075383423,
+     "rel": 5.671438026721164e-16
+    },
+    {
+     "res": 32,
+     "mirrored": 0.07127958400435751,
+     "tip_to_tip": 0.07127958400435751,
+     "rel": 0.0
+    },
+    {
+     "res": 64,
+     "mirrored": 0.07026625042412106,
+     "tip_to_tip": 0.07026625042412102,
+     "rel": 5.925086819368895e-16
+    }
+   ],
+   "max_rel": 5.925086819368895e-16,
+   "monotone_shrinking": false
+  }
+ ],
+ "gap": [
+  {
+   "y0": 0.0,
+   "cl": {
+    "10": 0.32360736179877314,
+    "16": 0.3268129214075792,
+    "26": 0.328768014357843,
+    "32": 0.32938320574021995
+   },
+   "flags": {
+    "10": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "16": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "26": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "32": [
+     "asb.vlm_camber_discretisation"
+    ]
+   }
+  },
+  {
+   "y0": 2e-09,
+   "cl": {
+    "10": 0.3251582378582724,
+    "16": 0.32976325130011197,
+    "26": 0.33371654843774035,
+    "32": 0.3369277227489704
+   },
+   "flags": {
+    "10": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "16": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "26": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "32": [
+     "asb.vlm_camber_discretisation"
+    ]
+   }
+  },
+  {
+   "y0": 1e-06,
+   "cl": {
+    "10": 0.3251565707661822,
+    "16": 0.32975979777799524,
+    "26": 0.33370989225793124,
+    "32": 0.3369086738352781
+   },
+   "flags": {
+    "10": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "16": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "26": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "32": [
+     "asb.vlm_camber_discretisation"
+    ]
+   }
+  },
+  {
+   "y0": 0.0001,
+   "cl": {
+    "10": 0.32499214998022374,
+    "16": 0.3294212460675037,
+    "26": 0.33307042859349095,
+    "32": 0.3353891196111315
+   },
+   "flags": {
+    "10": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "16": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "26": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "32": [
+     "asb.vlm_camber_discretisation"
+    ]
+   }
+  },
+  {
+   "y0": 0.001,
+   "cl": {
+    "10": 0.32357876810640784,
+    "16": 0.3266692906517294,
+    "26": 0.32849507818042883,
+    "32": 0.32908363880984554
+   },
+   "flags": {
+    "10": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "16": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "26": [
+     "asb.vlm_camber_discretisation"
+    ],
+    "32": [
+     "asb.vlm_camber_discretisation"
+    ]
+   }
+  }
+ ]
+}
