@@ -2027,3 +2027,131 @@ from its output:
 * final line "All checks passed.".
 
 This commit changes only this report.
+
+## Round-7 re-check (fix round 6)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-r7`,
+based on `feat/model-graph` at `9614990` (fix round 6: `8471636`; gate record `9614990`),
+compared against `b7d178a` (round-6 verifier tip, the code before fix round 6). Date
+2026-12-10. No implementation file is changed in this round. New suites:
+`tests/verify_model_r7_*.py` (helpers `tests/_verify_model_r7_*.py`).
+
+### Expectations (written and committed before any check was run)
+
+Rule, as in rounds 5 and 6: a route that serves a result the code now loaded would not
+produce, without an error, is a **defect** unless graph.md lists it under "Still not covered"
+(then: documented). A route that makes a node uncacheable is **safe**. Every check is exact
+(outcome strings, key equality, exception types); no numerical tolerance applies except in
+the cost section (G), whose thresholds are stated there. Each defect gets a strict xfail
+(`strict=True, raises=AssertionError`) with a minimal reproducer.
+
+Unless stated otherwise, "rebuilt" means: a project extension built with value 1.0, a node
+run in process 1 (`executed 1.0`), the binary rebuilt with value 2.0 (new inode, as
+compilers write), the node run in process 2 against the same `ResultStore`. Pass:
+`executed 2.0` or uncacheable. Fail: `cached 1.0`.
+
+**A: R6-1, compiled code keyed by the binary that holds its code.**
+* A1 controls (expected pass): module function `f`, method descriptor `amod.U.get`, bound
+  C method `amod.U().get`, class attribute `f = amod.f`, `functools.partial(amod.f)`,
+  `functools.partial(amod.U().get)`, a builtin function whose `__module__` is reassigned to
+  `"math"`, a static type and a heap type named `builtins.X` (PyO3's default), a type
+  re-exported by a second extension under another name. All re-run after a rebuild.
+* A2 **a C type defined in extension A and subclassed in extension B**
+  (`PyType_FromSpecWithBases`, B adds code of its own; the node calls a method B inherits
+  from A); A rebuilt, B not. Expected: re-run or uncacheable. Hypothesis from reading
+  `_canon_class` (a C type is keyed by `_c_code_identity` alone; bases are not walked):
+  `cached 1.0` (defect).
+* A3 **a heap type whose own code pointers all lie in the interpreter** (e.g.
+  `Py_tp_getattro = PyObject_GenericGetAttr`, as the CPython tutorial writes it) while its
+  behaviour comes from A's `tp_new` and `PyMemberDef` entries, which `_code_files` does not
+  read (`__new__` is a `builtin_function_or_method` bound to `tp_new_wrapper`; member
+  descriptors are not read). Expected: re-run or uncacheable. Hypothesis: keyed by the
+  interpreter only, `cached 1.0` (defect).
+* A4 **two images of one path in one process**: a multi-phase (PEP 489) extension imported,
+  a function of it kept in a project global, the binary rebuilt, the module re-imported
+  (`importlib.reload` or `del sys.modules[...]; import`), then the node reaching the *old*
+  function makes its first key computation. Expected: uncacheable, or keyed by the old
+  image's file version. Hypothesis: `_binary_identity` maps the path to the new module and
+  ignores the image base, so the key names the new binary while the old code runs
+  (defect, not documented).
+* A5 **a project extension that calls a separately built project shared library**
+  (`amod.so` linked to `libcore`); only `libcore` rebuilt. Expected: re-run, or the route
+  listed in "Still not covered". Hypothesis: `cached 1.0` and not listed (defect).
+* A6 ufuncs: `np.add` keyed by numpy's binary (pass); a ufunc made by a project extension
+  and exposed by it, rebuilt: re-run; the same ufunc exposed only by a Python module:
+  uncacheable with exactly one `CacheWarning` per process, never served.
+* A7 the 25 unattributable `numpy.dtypes.*DType` classes: a node reaching one is
+  uncacheable (`executed` in two processes), never mis-keyed. Census: every compiled
+  object whose identity is the interpreter alone is either exposed by a builtin or stdlib
+  module or has every code pointer in the interpreter's image (otherwise a defect).
+* A8 Cython: covered by the implementer for scipy; re-run only the `__module__` lie on a
+  second Cython function from another scipy binary (pass expected). No project Cython
+  build if Cython is not installed (reported as not run).
+
+**B: R6-2, owners and the per-directory index.**
+* B1 two owners, each upgraded in turn between processes: re-run both times.
+* B2 an owner installed (new `*.dist-info`) mid-process, after the index of that directory
+  was built, then a module of the package first imported: its origin lists both owners
+  (the directory's `mtime_ns` changed).
+* B3 a `RECORD` rewritten in place mid-process (directory `mtime_ns` unchanged; no common
+  installer does this): stale index. Judged on whether a stale result can be served; at
+  most an observation.
+
+**C: R6-3 / R6-6.**
+* C1 NaN payloads keyed distinctly: alone, in a list/dict/tuple, as a code constant, in a
+  float subclass, as the real or imaginary part of a `complex`, signalling NaN
+  (`0x7ff0000000000001`), negative payload NaN. Same bits, same key.
+* C2 corrupt records raise `CorruptResultError` from `ResultStore.get`: `NaN`, `Infinity`,
+  `-Infinity` tokens, `1e999` (parses to infinity without a constant token), a 5000-digit
+  integer (int-parsing limit), invalid UTF-8, and a record nested 100 000 levels deep.
+  Hypothesis for the last: `RecursionError` escapes (wrong type; loud).
+
+**D: R6-5, the loaded-image check.**
+* D1 project extension rebuilt between import and first use, **both directions**: upgrade
+  (1.0 → 2.0, store empty) and downgrade (2.0 → 1.0 when the store already holds the 1.0
+  build's result under the 1.0 key). Expected: `executed <loaded value> cw=1` in the
+  rebuilding process; never `cached <other value>`.
+* D2 rebuild *after* first use in the same process: the key stays the old binary's and the
+  value stays consistent with the loaded code (old value, cached or executed).
+* D3 Mach-O: `LC_UUID` of two builds differing only in a writable global (`__DATA`) and
+  only in a constant differ; two builds of identical source give identical files.
+* D4 ELF on linux/arm64 (Docker `gcc:14`, offline, `--network none`, own container name,
+  nothing else touched), with `_native.py` alone: with a build-id, a data-only change gives
+  a different id (pass). **Without a build-id** the executable segment is compared:
+  hypothesis: a change confined to `.data` (and, with `-z separate-code`, to `.rodata`)
+  gives an equal id, so the check passes a stale image (defect if reachable; severity by
+  how common build-id-less ELF builds are). Also `--build-id=0x…` fixed ids collide
+  (deliberate configuration: observation).
+* D5 graph.md's remaining window ("a Python module keyed by origin …") is stated
+  precisely, and A4/A5 are the only undocumented windows found (any other is a defect).
+
+**E: key schema `/7`.**
+* E1 a `/5` and a `/6` record, under their own key and copied to the `/7` key's file, are
+  never served.
+* E2 completeness: each input class changes the key: a setting/parameter, node code, a
+  reached project extension's bytes, an owning distribution's `RECORD`, `KEY_SCHEMA`.
+* E3 stability: one node graph reaching sets, frozensets, dicts, NaNs, C functions, numpy
+  and a project extension gives the same key in 3 fresh processes with `PYTHONHASHSEED`
+  0, 1 and random.
+
+**F: test-edit decisions.**
+* F1 `verify_model_r6_keys.py::test_b7_…_documented` (strict xfail added): legitimate if
+  its body pins only the defect and it now fails on its first assertion with
+  `executed 1.0 cw=1`.
+* F2 `verify_model_r5_keys.py::test_t_behaviour_of_the_shared_pairs` (strict xfail added):
+  legitimate only if the conflicting assertion is the last one and the other assertions
+  are still guarded somewhere that runs; otherwise coverage was lost (defect in the tests,
+  minor).
+* F3 mutation check: reverting each fix locally (never committed) makes at least one test of
+  `tests/test_graph_fix6.py` or a former xfail fail: R6-1 (trust a builtin/stdlib
+  `__module__` again), R6-2 (only the first owner), R6-3 (NaN by sign only), R6-4
+  (`t.__module__`), R6-5 (no image check), R6-6 (no `parse_constant`, no conversion),
+  schema `/7` → `/6`.
+
+**G: cost.** Interleaved min-of-9 A/B, `b7d178a` vs `9614990`, 4 rounds, fresh processes,
+ratios only. Thresholds (set now): first key computation reaching `np.add` costs at most
+40 ms more than before (claim: about 11–15 ms more); steady-state `compute_inputs` on the
+32-node test graph within ratio 1.10 (claim: unchanged). Above either: a finding (cost
+disproportionate), not a correctness defect.
+
+**H: gate.** `bash scripts/check.sh` on this branch, exit 0.
