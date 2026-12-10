@@ -204,15 +204,30 @@ def test_r2_ui_origins_and_no_origin_work_with_the_token(app, tok, origin):
     assert asgi(app, "GET", "/api/projects", H(tok=tok, origin=origin))["status"] == 200
 
 
-@pytest.mark.xfail(strict=True, reason="RS4: docs/api.md says to use Swagger UI on /docs "
-                   "with Authorize, but a same-origin POST/PUT from /docs carries Origin "
-                   "http://127.0.0.1:<API port>, which the guard refuses (403)")
-def test_r3_swagger_try_it_out_post_from_docs_page_works(app, tok, good, pid):
-    r = asgi(app, "POST", f"/api/projects/{pid}/impact",
-             H(tok=tok, origin=f"http://127.0.0.1:{P}",
-               extra=[("content-type", "application/json")]),
-             [json.dumps({"edits": []}).encode()])
-    assert r["status"] != 403, r
+# RS4 retargeted in the combined web + service re-check (web-verification.md §6.4). Its premise
+# (docs/api.md recommending Swagger UI on /docs with Authorize, from where a same-origin POST got
+# 403) no longer exists: RS1 removed the page (docs_url=None) and the advice. What is still worth
+# pinning: no Swagger page is served, the docs no longer advise it, the API's own origin stays
+# refused while it serves no UI, and becomes a UI origin exactly when it serves one (--ui-dir).
+def test_r3_rs4_swagger_page_and_its_advice_are_gone(good):
+    for path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+        assert good.get(path).status_code == 404, path
+    api_md = (ROOT / "docs" / "api.md").read_text()
+    assert "Authorize" not in api_md
+    assert "**disabled**" in api_md
+
+
+def test_r3_rs4_api_origin_post_refused_unless_the_api_serves_the_ui(app, tok, pid, svc, tmp_path):
+    body = [json.dumps({"edits": []}).encode()]
+    hdr = H(tok=tok, origin=f"http://127.0.0.1:{P}", extra=[("content-type", "application/json")])
+    assert asgi(app, "POST", f"/api/projects/{pid}/impact", hdr, list(body))["status"] == 403
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<!doctype html><title>ui</title>")
+    served = create_app(svc, session=svc.local_session("alice"), token=tok, ui_dir=dist)
+    r = asgi(served, "POST", f"/api/projects/{pid}/impact", hdr, list(body))
+    # past the guard: the route itself answers (422: an empty edit list is invalid)
+    assert r["status"] not in (401, 403, 421) and b"forbidden_origin" not in r["body"], r
 
 
 # =========================================================================================
@@ -750,7 +765,8 @@ def test_live_r5_token_absent_from_access_log_and_error_bodies(live):
     access = [ln for ln in log.splitlines() if '"GET ' in ln or '"POST ' in ln]
     assert access, "uvicorn access log expected at log level info"
     assert not any(live.token in ln for ln in access)
-    assert log.count(live.token) <= 1  # at most the start-up launch line (RS2)
+    # RS2 is fixed: tightened in the combined re-check (was "<= 1", the launch line)
+    assert log.count(live.token) == 0
 
 
 def test_live_r6_token_not_printed_on_stdout(live):
@@ -759,10 +775,18 @@ def test_live_r6_token_not_printed_on_stdout(live):
 
 
 
-@pytest.mark.xfail(strict=True, reason="RS2: the 'one-time' launch URL token is the bearer "
-                   "token itself and stays valid for the server's lifetime")
-def test_live_r6_launch_url_token_is_one_time(live):
-    m = re.search(r"#token=([A-Za-z0-9_-]+)", live.log.read_text())
-    assert m and m.group(1) == live.token
-    assert live.req("GET", "/api/projects", tok=m.group(1))[0] == 200  # first use
-    assert live.req("GET", "/api/projects", tok=m.group(1))[0] == 401  # "one-time"
+# RS2 retargeted in the combined web + service re-check (web-verification.md §6.4). The original
+# test looked for ``#token=`` in the log. The URL now carries a launch code, so the old assertion
+# failed for a reason unrelated to RS2 (no match at all), which would have kept the strict xfail
+# "passing" forever. The "one-time" claim is now tested on what the server really prints.
+def test_live_r6_launch_link_is_one_time(live):
+    log = live.log.read_text()
+    assert "#token=" not in log
+    m = re.search(r"#launch=([A-Za-z0-9_-]+)", log)
+    assert m and m.group(1) != live.token and live.token not in m.group(1)
+    code = m.group(1)
+    assert live.req("GET", "/api/projects", tok=code)[0] == 401  # a code is not a bearer token
+    hdr = b"Origin: " + UI.encode() + b"\r\n"
+    st, out = live.req("POST", "/api/auth/exchange", tok=False, body={"code": code}, extra=hdr)
+    assert st == 200 and json.loads(out.split(b"\r\n\r\n", 1)[1]) == {"token": live.token}
+    assert live.req("POST", "/api/auth/exchange", tok=False, body={"code": code}, extra=hdr)[0] == 401
