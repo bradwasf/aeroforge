@@ -1,0 +1,14 @@
+.git
+target/
+**/target/
+.venv/
+.tools/
+.worktrees/
+.claude/
+benchmarks/results/
+web/node_modules/
+**/__pycache__/
+**/*.so
+**/*.dylib
+.env
+.env.*
