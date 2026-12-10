@@ -1825,3 +1825,10 @@ blocking: the behaviour is flagged `not_excluded` and documented as "not exact".
 
 None of the defects produces a false certificate, a `within_atol` label on an infeasible
 matrix, a wrong rigorous bound for valid inputs, or a state change after a failed step.
+
+**Gate** (`bash scripts/check.sh`, full, on `fb9f17b`): all checks passed (cargo fmt, clippy,
+test, ruff, pytest, cargo deny, licences, notices, pip-audit).
+- pytest: **935 passed, 11 xfailed** (2,698 s at load ≈ 110).
+- 935 = 846 + 1 (R3-D5 retargeted, now passing) + 88 new passing tests.
+- 11 = the 6 by-design strict xfails + 5 new strict xfails: R4-D1 ×2, R4-D2, R4-D3, R4-D4.
+- After the gate, only this paragraph was added.
