@@ -21,6 +21,12 @@ appended under gfortran ≥ 10). Behaviour described below was read from the 6.9
   in a fresh process approached in 0.25° steps from the nearest converged α on its branch.
 * **Precision**: the polar file has fixed formats (α 3 decimals, CL/CM 4, CD 5); requested α
   are rounded to 0.001° and the rounded values are reported.
+* **Coordinates** are normalised before they are written (:func:`normalise_coordinates`):
+  leading edge at the origin, unit chord, Selig order. The transformation is recorded in the
+  result settings and a warning is issued when it changed anything.
+* **Model-form uncertainty** (DECISIONS D-015): :data:`MODEL_FORM` holds the measured XFOIL
+  vs experiment errors (Ladson, NASA TM-4074, NACA 0012); results outside that compared regime
+  carry an ``unvalidated`` flag.
 """
 
 from __future__ import annotations
@@ -36,7 +42,7 @@ from typing import Any
 
 import numpy as np
 
-from aeroforge.solvers.aero.avl import BENCHMARK_MACHINE, _detect_exe
+from aeroforge.solvers.aero.avl import BENCHMARK_MACHINE, _detect_exe, raise_for_subprocess
 from aeroforge.solvers.base import (
     AnalysisOutput,
     Availability,
@@ -46,13 +52,13 @@ from aeroforge.solvers.base import (
     DomainBound,
     Fidelity,
     Manifest,
+    ModelFormUncertainty,
     Quantity,
     RawOutput,
     ResourceEstimate,
-    SolverCancelledError,
+    ResultFlag,
     SolverError,
     SolverInputError,
-    SolverTimeoutError,
     ValidationStatus,
     check_domain,
 )
@@ -105,6 +111,92 @@ class XfoilCase:
     executable: Path
     version: str | None
     warnings: list[str] = field(default_factory=list)
+    #: what :func:`normalise_coordinates` did to coordinate input (None for NACA designations)
+    normalisation: dict[str, Any] | None = None
+
+
+#: |chord − 1|, |LE offset| [chord units] below which coordinate input counts as already
+#: normalised and is passed through unchanged: 1e-5, the resolution of XFOIL's own LE search
+#: (LEFIND stops at DSEPS = 1e-5 of the arc length, xgeom.f, ≈ 2e-5 chord). The spline LE of XFOIL-paneled
+#: NACA ordinates lies within 1.5e-6 of (0, 0); a 1e-5 shift changes cm by ≈ 1e-5·cl, far below
+#: the polar file's 1e-4 resolution.
+_NORM_TOL = 1e-5
+
+
+def _spline_leading_edge(xy: np.ndarray) -> np.ndarray:
+    """Leading edge as XFOIL's LEFIND (xgeom.f) defines it: the point of the arc-length spline
+    where ``(r − r_TE) · r′ = 0``, searched next to the coordinate point farthest from the TE
+    midpoint (paneled ordinates usually have no node exactly at the LE)."""
+    from scipy.interpolate import CubicSpline
+    from scipy.optimize import brentq
+
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    keep = np.concatenate([[True], np.diff(s) > 0.0])  # drop repeated points
+    s, pts = s[keep], xy[keep]
+    te = 0.5 * (pts[0] + pts[-1])
+    i = int(np.argmax(np.hypot(*(pts - te).T)))
+    if i in (0, len(pts) - 1):
+        raise SolverInputError("leading edge (farthest point from the TE midpoint) is an end "
+                               "point; coordinates must run TE → upper → LE → lower → TE")
+    sx, sy = CubicSpline(s, pts[:, 0]), CubicSpline(s, pts[:, 1])
+
+    def g(t: float) -> float:
+        return float((sx(t) - te[0]) * sx(t, 1) + (sy(t) - te[1]) * sy(t, 1))
+
+    a, b = s[i - 1], s[i + 1]
+    if g(a) * g(b) < 0.0:
+        t = brentq(g, a, b, xtol=1e-12 * s[-1])
+        return np.array([float(sx(t)), float(sy(t))])
+    return pts[i].copy()  # sharp LE or no sign change: the farthest point itself
+
+
+def normalise_coordinates(xy: Any) -> tuple[np.ndarray, dict[str, Any]]:
+    """Leading edge at the origin, unit chord, Selig order (TE → upper → LE → lower → TE).
+
+    Definitions follow XFOIL's own ``NORM`` (xgeom.f): the trailing edge is the midpoint of
+    the first and last points, the leading edge the spline point where the surface tangent is
+    perpendicular to the line to the TE (LEFIND), and the chord is the x-extent
+    ``x_TE − x_LE``; coordinates are shifted by the LE and divided by the chord. Like XFOIL's
+    NORM, the shape is not rotated: α stays referred to the x axis of the given coordinates,
+    and an inclined LE–TE line is reported (``chord_line_angle_deg``). Clockwise input is
+    reversed. Input within :data:`_NORM_TOL` of normalised is returned unchanged.
+
+    Returns
+    -------
+    (ndarray (N, 2), dict)
+        The (possibly) normalised coordinates and a record: input chord, LE point, chord-line
+        angle, whether the order was reversed, and ``changed``.
+
+    Raises
+    ------
+    SolverInputError
+        Fewer than 10 points, non-finite values, zero enclosed area, a leading edge at the
+        first or last point (not a TE → LE → TE loop), or a non-positive chord.
+    """
+    xy = np.asarray(xy, dtype=float)
+    if xy.ndim != 2 or xy.shape[1] != 2 or xy.shape[0] < 10:
+        raise SolverInputError("coordinates must be an (N≥10, 2) array")
+    if not np.all(np.isfinite(xy)):
+        raise SolverInputError("coordinates contain non-finite values")
+    x, y = xy[:, 0], xy[:, 1]
+    area2 = float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))  # shoelace, closed loop
+    if area2 == 0.0:
+        raise SolverInputError("coordinates enclose no area")
+    reversed_ = area2 < 0.0  # Selig order is counter-clockwise (positive area)
+    if reversed_:
+        xy = xy[::-1].copy()
+    te = 0.5 * (xy[0] + xy[-1])
+    le = _spline_leading_edge(xy)
+    chord = float(te[0] - le[0])
+    if not chord > 0.0:
+        raise SolverInputError(f"coordinates have non-positive x-chord {chord!r}")
+    angle = math.degrees(math.atan2(float(te[1] - le[1]), float(te[0] - le[0])))
+    shift = bool(abs(chord - 1.0) > _NORM_TOL or float(np.max(np.abs(le))) > _NORM_TOL)
+    out = (xy - le) / chord if shift else xy
+    rec = {"input_chord": chord, "input_leading_edge": le.tolist(),
+           "chord_line_angle_deg": angle, "reversed": reversed_,
+           "changed": bool(reversed_ or shift)}
+    return out, rec
 
 
 def _airfoil_spec(model_view: Any) -> tuple[tuple[str, Any], str]:
@@ -176,12 +268,7 @@ def _run_xfoil(exe: Path, script: str, workdir: Path, limits: RunLimits, cancel:
     res = run_subprocess([exe], cwd=workdir, limits=limits, cancel=cancel, stdin_text=script,
                          env={**os.environ, "DISPLAY": ""})
     (workdir / log_name).write_text(res.stdout)
-    if res.cancelled:
-        raise SolverCancelledError("XFOIL run cancelled (process group killed)")
-    if res.timed_out:
-        raise SolverTimeoutError(f"XFOIL exceeded {limits.timeout_s} s and was killed")
-    if res.returncode != 0:
-        raise SolverError(f"XFOIL exited with status {res.returncode}: {res.stderr[-2000:]}")
+    raise_for_subprocess(res, "XFOIL", limits)
     for bad in ("File OPEN error", "Unrecognized", "not recognized"):
         if bad in res.stdout:
             k = res.stdout.index(bad)
@@ -239,6 +326,111 @@ COST_MODEL = CostModel(
 )
 
 
+_LADSON = ("Ladson, NASA TM-4074 (1988) Table I [LADSON-TM4074], benchmark case "
+           "ladson1988.naca0012.m015.free (validation/benchmarks, feat/benchmarks); comparison: "
+           "validation/reports/avl-xfoil-verification.md §5.3, reproduced by the implementer "
+           "(tests/test_solvers_xfoil_model_form.py)")
+_COND = ("NACA 0012 from XFOIL's NACA generator", "viscous, npan 160, bunching 1, TE/LE 0.15",
+         "free transition, n_crit 9")
+_M015 = DomainBound("mach", 0.15, 0.15, "1", "TM-4074 Table I average free-stream Mach number")
+_LIN = DomainBound("alpha", -4.3 * DEG, 4.3 * DEG, "rad",
+                   "tabulated |α| ≤ 4.25° (slope fit and cd_min range)")
+_STALL = DomainBound("alpha", 0.0, 24.0 * DEG, "rad", "sweep 0…24° through the peak")
+_NOTE_EXP = ("experiment: repeatability cl ±0.004, cd ±0.0002 at α = 0, wall corrections "
+             "applied (TM-4074 pp. 2-3); elevated tunnel turbulence (TM-4074 p. 2)")
+
+
+def _re(lo: float, hi: float) -> DomainBound:
+    return DomainBound("reynolds", lo, hi, "1", "TM-4074 Table I test Reynolds numbers")
+
+
+#: Model-form uncertainty of XFOIL 6.99 against experiment (DECISIONS D-015 §2): relative
+#: error ``XFOIL / experiment − 1`` per metric, as the envelope of the compared Reynolds blocks
+#: (min and max rounded outward to 0.1 %), with Reynolds sub-bands where the error changes
+#: with Re. Measured values (2026-12-10; Re 2.0/3.94/5.97/8.86/11.9/18.9 e6):
+#: cl_α +7.34/+10.09/+6.64/+5.93/+4.23/+3.56 %; cd_min −16.29/−19.18/−21.69/−19.37/−17.02/
+#: −17.99 %; cl_max +7.75/+12.72/+5.53/(8.86e6 not resolved in the experiment)/+15.40/+17.09 %.
+#: cl_α: least-squares slope over the tabulated |α| ≤ 4.3°; cd_min: minimum over |α| ≤ 4.3°
+#: (XFOIL in 0.25° steps); cl_max: tabulated maximum, XFOIL in 0.25° steps (peaks 1.2–2.2° late).
+MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
+    ModelFormUncertainty("cl_alpha", 0.035, 0.101, (_re(2.0e6, 18.9e6), _M015, _LIN), _COND,
+                         _LADSON, 6, "XFOIL over-predicts the lift-curve slope; " + _NOTE_EXP),
+    ModelFormUncertainty("cl_alpha", 0.066, 0.101, (_re(2.0e6, 5.97e6), _M015, _LIN), _COND,
+                         _LADSON, 3, "lower Reynolds band; the 3.94e6 block has only 3 points "
+                         "in the fit range (slope repeatability ≈ ±0.7 %)"),
+    ModelFormUncertainty("cl_alpha", 0.035, 0.060, (_re(8.86e6, 18.9e6), _M015, _LIN), _COND,
+                         _LADSON, 3, "upper Reynolds band"),
+    ModelFormUncertainty("cd_min", -0.217, -0.162, (_re(2.0e6, 18.9e6), _M015, _LIN), _COND,
+                         _LADSON, 6, "XFOIL under-predicts minimum drag at Ncrit 9; consistent "
+                         "with the elevated turbulence of the tunnel (earlier transition in "
+                         "the experiment); " + _NOTE_EXP),
+    ModelFormUncertainty("cl_max", 0.055, 0.171, (_re(2.0e6, 18.9e6), _M015, _STALL), _COND,
+                         _LADSON, 5, "XFOIL over-predicts cl_max and stalls 1.2–2.2° late; the "
+                         "8.86e6 block is excluded (experiment table ends at its maximum)"),
+    ModelFormUncertainty("cl_max", 0.055, 0.128, (_re(2.0e6, 5.97e6), _M015, _STALL), _COND,
+                         _LADSON, 3, "lower Reynolds band"),
+    ModelFormUncertainty("cl_max", 0.154, 0.171, (_re(11.9e6, 18.9e6), _M015, _STALL), _COND,
+                         _LADSON, 2, "upper Reynolds band: the error grows with Re"),
+)
+
+#: Solver settings and airfoil of the compared runs (validation/reports/avl-xfoil-verification.md
+#: §5.3: XFOIL's NACA generator, adapter defaults, free transition, Ncrit 9). A run that differs
+#: in any of them is outside the benchmarked regime.
+BENCHMARK_SETTINGS = {"airfoil": ("naca", "0012"), "viscous": True, "npan": 160,
+                      "bunching": 1.0, "te_le_ratio": 0.15, "n_crit": 9.0, "xtr_upper": 1.0,
+                      "xtr_lower": 1.0}
+
+#: Outputs never compared with experiment.
+NOT_BENCHMARKED = ("cm", "cdp", "top_xtr", "bot_xtr")
+
+
+def model_form_flags(case: XfoilCase) -> tuple[list[ResultFlag], list[ModelFormUncertainty]]:
+    """D-015 flags for one polar: which outputs lie outside the benchmarked regime.
+
+    Returns the flags and the :data:`MODEL_FORM` entries whose regime contains the run (the
+    metric-level uncertainties that apply). Everything outside the compared regime — another
+    airfoil or coordinate input, other solver settings, Reynolds or Mach outside the compared
+    values — is ``unvalidated``; inside it, cm, cdp and transition (never compared) are
+    ``unvalidated``, and cl/cd at |α| beyond the compared linear range are covered only by the
+    cl_max metric and flagged.
+    """
+    outs = ("cl", "cd", "cdp", "cm", "top_xtr", "bot_xtr")
+    why = []
+    have = {"airfoil": case.airfoil if case.airfoil[0] == "naca" else ("coordinates", None),
+            "viscous": case.viscous, "npan": case.npan, "bunching": case.bunching,
+            "te_le_ratio": case.te_le_ratio, "n_crit": case.n_crit,
+            "xtr_upper": case.xtr_upper, "xtr_lower": case.xtr_lower}
+    for k, want in BENCHMARK_SETTINGS.items():
+        if have[k] != want:
+            why.append(f"{k} = {have[k]!r} (compared: {want!r})")
+    point = {"reynolds": case.reynolds, "mach": case.mach}
+    applicable = [m for m in MODEL_FORM if m.applies(point)]
+    if not applicable:
+        why.append(f"Re = {case.reynolds:.4g}, M = {case.mach:.4g} outside the compared regime")
+    if why or not MODEL_FORM:
+        reason = "; ".join(why) or "no benchmark has been compared"
+        return [ResultFlag(
+            code="xfoil.outside_benchmark_regime", quantities=outs,
+            message=f"XFOIL result outside the regime compared with experiment ({reason}); "
+                    "model-form uncertainty unknown (DECISIONS D-015; compared regime: "
+                    "Manifest.model_form_uncertainty)")], []
+    flags = [ResultFlag(code="xfoil.quantity_not_benchmarked", quantities=NOT_BENCHMARKED,
+                        message="cm, cdp and transition locations have not been compared with "
+                                "experiment; model-form uncertainty unknown")]
+    lin = [m for m in applicable if m.metric in ("cl_alpha", "cd_min")]
+    lo = min(b.lo for m in lin for b in m.regime if b.variable == "alpha")
+    hi = max(b.hi for m in lin for b in m.regime if b.variable == "alpha")
+    a = np.radians(case.alpha_deg)
+    out_a = case.alpha_deg[(a < lo - 1e-12) | (a > hi + 1e-12)]
+    if out_a.size:
+        flags.append(ResultFlag(
+            code="xfoil.alpha_outside_benchmarked_range", quantities=("cl", "cd"),
+            message=f"cl, cd at α = {', '.join(f'{v:g}' for v in out_a)}° lie outside the "
+                    f"compared linear range [{math.degrees(lo):g}°, {math.degrees(hi):g}°]; "
+                    "only the cl_max metric was compared there"))
+    return flags, applicable
+
+
 class XfoilAdapter:
     """XFOIL 6.99 airfoil polars (subprocess, project-local binary)."""
 
@@ -280,6 +472,7 @@ class XfoilAdapter:
         ),
         homepage="https://web.mit.edu/drela/Public/web/xfoil/",
         cost_model=COST_MODEL,
+        model_form_uncertainty=MODEL_FORM,
         version_source="banner of the executable ('XFOIL Version 6.99')",
     )
 
@@ -301,6 +494,22 @@ class XfoilAdapter:
         if not av.available or av.location is None:
             raise SolverInputError(f"XFOIL unavailable: {av.reason}")
         spec, label = _airfoil_spec(model_view)
+        norm: dict[str, Any] | None = None
+        warns: list[str] = []
+        if spec[0] == "coords":
+            xy, norm = normalise_coordinates(spec[1])
+            spec = ("coords", xy)
+            if norm["changed"]:
+                warns.append(
+                    "airfoil coordinates normalised before the run: LE "
+                    f"{tuple(round(v, 9) for v in norm['input_leading_edge'])} → origin, chord "
+                    f"{norm['input_chord']:.9g} → 1"
+                    + (", order reversed to TE → upper → LE → lower → TE" if norm["reversed"]
+                       else ""))
+            if abs(math.radians(norm["chord_line_angle_deg"])) > _NORM_TOL:
+                warns.append(f"airfoil LE–TE line is inclined {norm['chord_line_angle_deg']:.6g}° "
+                             "to the x axis; not rotated (as XFOIL's NORM), so α is measured "
+                             "from the x axis of the given coordinates")
         s = {**DEFAULTS, **dict(settings)}
         if "alpha" not in s:
             raise SolverInputError("settings need 'alpha' [rad]")
@@ -330,7 +539,7 @@ class XfoilAdapter:
             bunching=float(s["bunching"]), te_le_ratio=float(s["te_le_ratio"]),
             iter=int(s["iter"]), retry=bool(s["retry"]),
             retry_step_deg=float(s["retry_step_deg"]), executable=Path(av.location),
-            version=av.version)
+            version=av.version, warnings=warns, normalisation=norm)
 
     # ---- run -----------------------------------------------------------------------------------
     def _preamble(self, case: XfoilCase, wd: Path) -> list[str]:
@@ -427,7 +636,7 @@ class XfoilAdapter:
         }
         units = {k: "1" for k in vals}
         units.update(alpha="rad", converged="-", retried="-")
-        warnings: list[str] = []
+        warnings: list[str] = list(case.warnings)
         nf = int((~conv).sum())
         if nf:
             bad = ", ".join(f"{v:g}" for v in case.alpha_deg[~conv])
@@ -439,6 +648,7 @@ class XfoilAdapter:
                             f"{case.retry_step_deg}° steps from a converged neighbour)")
         if not case.viscous:
             warnings.append("inviscid run: cd = 0")
+        flags, applicable = model_form_flags(case)
         return AnalysisOutput(
             adapter_id=self.manifest.id,
             solver_version=case.version,
@@ -447,6 +657,7 @@ class XfoilAdapter:
             units=units,
             wall_time_s=raw.wall_time_s,
             warnings=warnings,
+            flags=flags,
             domain_warnings=check_domain(
                 self.manifest.valid_domain,
                 {"alpha": vals["alpha"], "mach": vals["mach"],
@@ -455,7 +666,9 @@ class XfoilAdapter:
                       "te_le_ratio": case.te_le_ratio, "iter": case.iter,
                       "n_crit": case.n_crit, "xtr_upper": case.xtr_upper,
                       "xtr_lower": case.xtr_lower, "viscous": case.viscous,
-                      "retry": case.retry, "alpha_deg_rounded": case.alpha_deg.tolist()},
+                      "retry": case.retry, "alpha_deg_rounded": case.alpha_deg.tolist(),
+                      "coordinate_normalisation": case.normalisation,
+                      "model_form_uncertainty": [m.to_json_dict() for m in applicable]},
         )
 
 

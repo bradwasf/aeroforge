@@ -126,10 +126,6 @@ def test_naca_keyword_and_coordinates_and_order_agree():
 
 
 @needs_xfoil
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="defect D2: coordinates are passed to XFOIL without "
-                   "normalisation or a unit-chord check; chord 2 doubles cl/cd and corrupts cm, "
-                   "a shifted LE corrupts cm (moment about x = 0.25 of the raw coordinates), "
-                   "with no error or warning (xfoil.py:128-134, 144-148)")
 def test_unnormalised_coordinates_are_normalised_or_rejected():
     # The canonical model documents (x/c, y/c) but does not enforce it; direct dict input is
     # unchecked. Expected: the same result as unit-chord ordinates (cl to 1e-4, the polar
