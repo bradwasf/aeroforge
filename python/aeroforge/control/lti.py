@@ -14,8 +14,11 @@ rad/s. Phase margins are reported in degrees (an I/O boundary, suffixed ``_deg``
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Any
 
 import control as ct
 import numpy as np
@@ -305,9 +308,10 @@ def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     """Peak ``sup_w |G|`` of a SISO system with no pole on the stability boundary.
 
     Returns ``(peak, omega)`` with ``omega`` in rad/s (``inf`` when the peak is ``|D|`` at
-    infinite frequency of a continuous system). Computed by the Bruinsma-Steinbuch level-set
-    iteration (:func:`aeroforge.control.frequency.hinf_norm`); ``peak`` is a value of
-    ``|G|`` actually attained, within relative ``2 rtol`` below the true supremum.
+    infinite frequency of a continuous system). Computed by the level-set iteration of
+    :func:`aeroforge.control.frequency.hinf_norm`; ``peak`` is its certified lower bound
+    (``PeakGain.value``): it never exceeds the true supremum, and the supremum is at most
+    ``PeakGain.upper`` (about ``(1 + 2 rtol)`` times larger for a well-conditioned system).
     """
     pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
     return pk.value, pk.omega
@@ -322,6 +326,8 @@ class DiskMargin:
     ``20 log10(min(1/gamma_min, gamma_max))`` of the disk's real-axis intercepts (``inf`` when
     the disk contains every positive gain); ``phase_margin_deg`` is the largest phase
     variation the disk contains (``arccos((1 + gamma_min gamma_max)/(gamma_min + gamma_max))``).
+    ``alpha_bounds = (1/upper, 1/value)`` from the H-infinity certificate; ``alpha`` is the
+    upper end (computed from the certified lower bound of the peak).
     """
 
     alpha: float
@@ -329,6 +335,7 @@ class DiskMargin:
     gain_margin_db: float
     phase_margin_deg: float
     omega: float
+    alpha_bounds: tuple[float, float] = (math.nan, math.nan)
 
 
 def disk_gain_phase(alpha: float, skew: float = 0.0) -> tuple[float, float]:
@@ -359,17 +366,35 @@ def disk_gain_phase(alpha: float, skew: float = 0.0) -> tuple[float, float]:
 
 
 def _sensitivity(r: fr.Realisation, shift: float = 0.0) -> fr.Realisation:
-    """``S + shift`` with ``S = 1/(1 + L)`` (requires ``1 + D != 0``)."""
+    """``S + shift`` with ``S = 1/(1 + L)`` (requires ``1 + D != 0``).
+
+    The realisation is formed in floating point; its exact evaluator evaluates the loop ``r``
+    itself, ``1/(1 + L(p)) + shift``, so H-infinity certificates refer to the loop.
+    """
     k = 1.0 + r.D
     if k == 0:
         raise ValueError("1 + L(inf) = 0: sensitivity is improper")
-    return fr.Realisation(r.A - r.B @ r.C / k, r.B / k, -r.C / k, 1.0 / k + shift, r.dt)
+    sh = Fraction(shift)
+
+    def exact(re: Fraction, im: Fraction) -> tuple[Fraction, Fraction]:
+        lr, li = r.exact_value(re, im)
+        dr = 1 + lr
+        d = dr * dr + li * li
+        return dr / d + sh, -li / d
+
+    return fr.Realisation(r.A - r.B @ r.C / k, r.B / k, -r.C / k, 1.0 / k + shift, r.dt,
+                          exact=exact)
 
 
 def _complementary(r: fr.Realisation) -> fr.Realisation:
     """``T = L/(1 + L) = 1 - S``."""
     s = _sensitivity(r)
-    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt)
+
+    def exact(re: Fraction, im: Fraction) -> tuple[Fraction, Fraction]:
+        sr, si = s.exact_value(re, im)
+        return 1 - sr, -si
+
+    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt, exact=exact)
 
 
 def _rstable(r: fr.Realisation) -> bool:
@@ -392,8 +417,14 @@ def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin
         return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"))
     pk = fr.hinf_norm(s, rtol=rtol)
     alpha = 1.0 / pk.value if pk.value > 0 else math.inf
+    alpha_lo = 1.0 / pk.upper if pk.upper > 0 else math.inf
     gm_db, pm = disk_gain_phase(alpha, skew)
-    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega)
+    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega,
+                      (float(alpha_lo), float(alpha)))
+
+
+#: Two phase margins whose magnitudes differ by at most this (deg) are a tie (N4).
+PM_TIE_DEG = 1e-9
 
 
 @dataclass(frozen=True)
@@ -404,18 +435,30 @@ class Margins:
     ----------
     gain_margin, gain_margin_db : float
         Gain margin of the phase crossover closest to 1 in log terms (``inf`` if none;
-        ``< 1`` / negative dB means a gain reduction destabilises).
+        ``< 1`` / negative dB means a gain reduction destabilises). Ties: lowest frequency.
     phase_margin_deg : float
         Phase margin of the gain crossover with the smallest ``|PM|``, wrapped to
         ``(-180, 180]`` deg (``inf`` if none; negative = the destabilising rotation is a lead).
+        ``|PM|`` within ``PM_TIE_DEG`` of the smallest are ties, resolved to the lowest
+        crossover frequency.
     omega_gc, omega_pc : float
         Gain- / phase-crossover frequencies of those margins, rad/s (``nan`` if none).
     delay_margin : float
         ``min_i (PM_i mod 360 deg) / w_gc,i`` in s (0 if the closed loop is unstable).
     ms, mt : float
-        Peaks of ``|S| = |1/(1+L)|`` and ``|T| = |L/(1+L)|``.
+        Peaks of ``|S| = |1/(1+L)|`` and ``|T| = |L/(1+L)|``: certified lower bounds
+        (:class:`aeroforge.control.frequency.PeakGain` ``value``).
     disk : DiskMargin
         Balanced (skew 0) disk margin.
+    ms_upper, mt_upper : float
+        Certified upper bounds of the two peaks (``inf`` if not certified or unstable).
+    eval_error : float
+        Largest evaluation-error bound of ``L`` on the crossover grid, relative to
+        ``max(|L|, 1)`` (the conditioning of the realisation; module ``frequency``).
+    flags : tuple of dict
+        D-015 conditioning findings (``code``, ``severity``, ``kind``, ``interval``,
+        ``message``): ``crossing_ill_conditioned`` (warning) and ``crossing_unresolved``
+        (error). ``status`` is ``"unvalidated"`` if any has severity ``"error"``.
     """
 
     gain_margin: float
@@ -427,6 +470,15 @@ class Margins:
     ms: float
     mt: float
     disk: DiskMargin
+    ms_upper: float = math.inf
+    mt_upper: float = math.inf
+    eval_error: float = 0.0
+    flags: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def status(self) -> str:
+        """``"unvalidated"`` if any flag has severity ``"error"`` (DECISIONS D-015), else ``"ok"``."""
+        return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
 
 @dataclass(frozen=True)
@@ -434,7 +486,9 @@ class Crossovers:
     """Gain and phase crossovers of a SISO loop (rad/s), with ``L`` evaluated there.
 
     ``axis_poles`` are the frequencies of poles of ``L`` on the stability boundary that were
-    excluded from bracketing (Nyquist-contour indentation).
+    excluded from bracketing (Nyquist-contour indentation). ``omega_gc_bounds`` /
+    ``omega_pc_bounds`` (``(k, 2)``) are the verified brackets of each crossing; ``flags`` and
+    ``eval_error`` are as in :class:`Margins`.
     """
 
     omega_gc: np.ndarray
@@ -442,6 +496,10 @@ class Crossovers:
     omega_pc: np.ndarray
     L_pc: np.ndarray
     axis_poles: np.ndarray = field(default_factory=lambda: np.array([]))
+    omega_gc_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    omega_pc_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    flags: tuple[dict[str, Any], ...] = ()
+    eval_error: float = 0.0
 
 
 def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
@@ -450,17 +508,31 @@ def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
     Algorithm in :mod:`aeroforge.control.frequency`: a log grid whose upper end is bounded
     by the loop gain (``||A|| + ||B|| ||C|| / |1 - |D||``), refined around every lightly
     damped pole and zero in proportion to its bandwidth and around every grid-free pencil
-    candidate (Boyd-Balakrishnan-Kabamba Hamiltonian test, Cayley-mapped for discrete
-    loops); each sign change is polished with Brent's method on re-evaluated ``L``.
-    ``w = 0`` and (discrete) the Nyquist frequency are checked exactly for real negative
+    candidate (the SISO Hamiltonian test of Boyd, Balakrishnan & Kabamba, Cayley-mapped for
+    discrete loops). Each sign change between points whose sign exceeds the evaluation-error
+    bound of ``L`` is polished with Brent's method on re-evaluated ``L``. ``w = 0`` and
+    (discrete) the Nyquist frequency (``z = -1`` exactly) are checked for real negative
     ``L``. Poles of ``L`` on the stability boundary are excluded (contour indentation).
     ``n_grid`` is the size of the base log grid.
+
+    Emits :class:`aeroforge.control.frequency.NumericalConditioningWarning` for every flag
+    (a crossing located only to a wide interval, or an interval where crossings cannot be
+    resolved in binary64).
     """
     r = fr.realisation(L)
     cs = fr.crossings(r, n_grid)
+    for f in cs.flags:
+        warnings.warn(f["message"], fr.NumericalConditioningWarning, stacklevel=2)
     return Crossovers(cs.gain, r(cs.gain) if cs.gain.size else np.array([], complex),
                       cs.phase, r(cs.phase) if cs.phase.size else np.array([], complex),
-                      cs.axis_poles)
+                      cs.axis_poles, cs.gain_bounds, cs.phase_bounds, cs.flags, cs.eval_error)
+
+
+def _pick(key: np.ndarray, omega: np.ndarray, tie: float) -> int:
+    """Index of the smallest ``key``; values within ``tie`` of it go to the lowest ``omega``."""
+    best = float(np.min(key))
+    cand = np.nonzero(key <= best + tie)[0]
+    return int(cand[np.argmin(omega[cand])])
 
 
 def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
@@ -469,18 +541,21 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
     * Gain margin: ``1/|L(w_pc)|`` at each phase crossover; the one closest to 1 in log
       terms is reported (``< 1`` means a gain *reduction* destabilises).
     * Phase margin: ``180 + arg L(w_gc)`` wrapped to ``(-180, 180]`` deg; the crossover with
-      the smallest ``|PM|`` is reported (negative = destabilising rotation is a lead).
+      the smallest ``|PM|`` is reported (negative = destabilising rotation is a lead); ties
+      within ``PM_TIE_DEG`` go to the lowest frequency.
     * Delay margin: ``min_i lag_i / w_gc,i`` with ``lag_i = PM_i mod 360`` (rad) — the pure
       delay that rotates some crossover onto -1; ``0`` if the closed loop is unstable.
-    * Ms, Mt: H-infinity norms of ``1/(1+L)`` and ``L/(1+L)``; disk margin (skew 0). These
-      need a stable closed loop (``inf``/0 otherwise).
+    * Ms, Mt: H-infinity norms of ``1/(1+L)`` and ``L/(1+L)`` (certified lower bounds, with
+      ``ms_upper`` / ``mt_upper``); disk margin (skew 0). These need a stable closed loop
+      (``inf``/0 otherwise).
+    * ``flags`` / ``status``: conditioning findings of the crossover search (D-015).
     """
     if L.ninputs != 1 or L.noutputs != 1:
         raise ValueError("loop_margins requires a SISO loop")
     cr = crossovers(L, n_grid)
     if cr.omega_pc.size:
         gms = 1.0 / np.abs(cr.L_pc)
-        i = int(np.argmin(np.abs(np.log(gms))))
+        i = _pick(np.abs(np.log(gms)), cr.omega_pc, 0.0)
         gain_margin, omega_pc = float(gms[i]), float(cr.omega_pc[i])
     else:
         gain_margin, omega_pc = float("inf"), float("nan")
@@ -491,22 +566,23 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
         pms = np.degrees(np.angle(cr.L_gc)) + 180.0
         pms = (pms + 180.0) % 360.0 - 180.0
         pms[pms == -180.0] = 180.0
-        j = int(np.argmin(np.abs(pms)))
+        j = _pick(np.abs(pms), cr.omega_gc, PM_TIE_DEG)
         phase_margin, omega_gc = float(pms[j]), float(cr.omega_gc[j])
         lag = np.deg2rad(pms % 360.0)
         delay = float(np.min(lag / cr.omega_gc)) if stable else 0.0
     else:
         phase_margin, omega_gc, delay = float("inf"), float("nan"), float("inf")
     if stable:
-        ms = fr.hinf_norm(S).value
-        mt = fr.hinf_norm(_complementary(r)).value
+        pk_s = fr.hinf_norm(S)
+        pk_t = fr.hinf_norm(_complementary(r))
+        ms, mt, ms_up, mt_up = pk_s.value, pk_t.value, pk_s.upper, pk_t.upper
         disk = disk_margin(L)
     else:
-        ms = mt = float("inf")
-        disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"))
+        ms = mt = ms_up = mt_up = float("inf")
+        disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0))
     gm_db = 20 * np.log10(gain_margin) if np.isfinite(gain_margin) else float("inf")
     return Margins(gain_margin, float(gm_db), phase_margin, omega_gc, omega_pc, delay,
-                   ms, mt, disk)
+                   ms, mt, disk, ms_up, mt_up, cr.eval_error, cr.flags)
 
 
 def _is_stable(sys: ct.LTI) -> bool:
@@ -571,9 +647,11 @@ def place_poles(model: LinearModel, poles: Sequence[complex]) -> np.ndarray:
 class LQRResult:
     """``u = -K x``; ``P`` solves the (continuous or discrete) algebraic Riccati equation.
 
-    ``backward_error`` is :func:`are_residual` of the returned ``P`` (normwise backward
-    error); ``backward_error_initial`` is that of the solver's Schur-method solution before
-    Newton refinement; ``refinement_steps`` is the number of accepted Newton corrections.
+    ``backward_error`` is :func:`are_residual` of the returned ``P`` -- a scaled residual,
+    not a rigorous structured backward error (the field name is kept for compatibility);
+    ``backward_error_initial`` is that of the solver's Schur-method solution before Newton
+    refinement; ``refinement_steps`` is the number of accepted Newton corrections. The forward
+    error of ``P`` is roughly the Riccati condition number times this residual.
     """
 
     K: np.ndarray
@@ -599,13 +677,17 @@ def _are_terms(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: np
 
 def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
                  N: np.ndarray | None = None) -> float:
-    """Normwise backward error of ``P`` for the CARE/DARE (independent of python-control).
+    """Scaled residual of ``P`` for the CARE/DARE (independent of python-control).
 
     ``||res||_F / sum_i ||T_i||_F`` where ``res = sum_i T_i`` and the terms are
     ``A'P, PA, -(PB + N) R^-1 (B'P + N'), Q`` (continuous) or
-    ``A'PA, -P, -(A'PB + N)(R + B'PB)^-1 (B'PA + N'), Q`` (discrete). A value of order
-    ``n eps`` means ``P`` is the exact solution of a nearby equation; unlike ``||res||/||Q||``
-    it is not inflated by ``||P|| >> ||Q||`` on ill-conditioned problems.
+    ``A'PA, -P, -(A'PB + N)(R + B'PB)^-1 (B'PA + N'), Q`` (discrete). It is invariant to
+    scaling the whole equation and, unlike ``||res||/||Q||``, not inflated by
+    ``||P|| >> ||Q||``. It is **not** a rigorous structured backward error (re-check nit N7): a
+    small value does not by itself prove that ``P`` solves a nearby Riccati equation with the
+    same structure, and the forward error of ``P`` is roughly the Riccati condition number
+    times this value (DARE example in docs/modules/control.md: 8.4e-12 here, forward error
+    3.6e-7).
     """
     A, B = model.A, model.B
     Q, R = np.atleast_2d(Q), np.atleast_2d(R)
@@ -623,7 +705,7 @@ def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: n
     ``Ac' Delta + Delta Ac = -res`` (continuous) or ``Ac' Delta Ac - Delta = -res``
     (discrete), where ``res`` is the Riccati residual at ``P``; this is one Newton step on
     the Riccati map, whose Frechet derivative is that Lyapunov/Stein operator. A step is
-    accepted only if it lowers the backward error; iteration stops otherwise.
+    accepted only if it lowers the scaled residual; iteration stops otherwise.
     """
     import scipy.linalg as sla
 
@@ -657,10 +739,11 @@ def lqr(model: LinearModel, Q: np.ndarray, R: np.ndarray,
     """LQR via python-control ``lqr`` (continuous) or ``dlqr`` (discrete), Newton-refined.
 
     python-control's Schur-method solution is refined by Newton steps in defect-correction
-    form (:func:`_refine_are`) while the normwise backward error decreases; ``K`` and the
-    closed-loop poles are recomputed from the refined ``P``. On the ill-conditioned
-    altitude-weighted CARE of the verification report (cond P ~ 1e8) this lowers the
-    backward error from 1.7e-7 to ~1e-12 (validation/reports/control.md).
+    form (:func:`_refine_are`) while the scaled residual (:func:`are_residual`) decreases;
+    ``K`` and the closed-loop poles are recomputed from the refined ``P``. On the
+    ill-conditioned altitude-weighted CARE of the verification report (cond P ~ 1e8) this lowers
+    the scaled residual from 1.7e-7 to ~1e-12 and the forward error from 1.05e-7 to 5.5e-15
+    against an exact reference (validation/reports/control-verification.md §12.3).
     """
     Q, R = np.atleast_2d(Q), np.atleast_2d(R)
     fn = ct.dlqr if model.is_discrete else ct.lqr

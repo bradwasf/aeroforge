@@ -202,6 +202,10 @@ class ClosedLoopAnalysis:
         ``"<output>/<input>"`` -> :class:`~aeroforge.control.lti.StepMetrics` (stable loops only).
     system : control.StateSpace
         Closed-loop system (inputs: references and undriven actuators).
+    flags : list of dict
+        D-015 findings: trim flags (:func:`trim_flags`) and the conditioning flags of each
+        margin computation (:attr:`~aeroforge.control.lti.Margins.flags`, with ``channel``
+        set to the actuator where the loop is broken).
     """
 
     ts: float
@@ -229,7 +233,9 @@ class ClosedLoopAnalysis:
             "min_damping": float(min((m.zeta for m in self.modes), default=1.0)),
             "margins": {k: {"gm_db": m.gain_margin_db, "pm_deg": m.phase_margin_deg,
                             "delay_margin_s": m.delay_margin, "disk_alpha": m.disk.alpha,
-                            "ms": m.ms, "mt": m.mt} for k, m in self.margins.items()},
+                            "ms": m.ms, "mt": m.mt, "ms_upper": m.ms_upper,
+                            "mt_upper": m.mt_upper, "eval_error": m.eval_error,
+                            "status": m.status} for k, m in self.margins.items()},
             "step": {k: vars(v) for k, v in self.step.items()},
             "warnings": list(self.warnings),
             "pruned_states": list(self.pruned_states),
@@ -291,6 +297,9 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
             t = None if t_final is None else np.arange(0.0, t_final + ts / 2, ts)
             step[f"{out}/{inp}"] = step_metrics(g, t)
     for a, m in margins.items():
+        for f in m.flags:  # conditioning of the margin computation (D-015)
+            flags.append({**f, "block": None, "channel": a})
+            warnings.append(f"{a}: {f['message']}")
         if abs(m.phase_margin_deg) < 30.0:
             warnings.append(f"{a}: phase margin {m.phase_margin_deg:.1f} deg < 30 deg")
         if abs(m.gain_margin_db) < 6.0:

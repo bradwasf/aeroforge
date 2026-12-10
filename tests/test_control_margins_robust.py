@@ -1,9 +1,14 @@
 """Regression tests for the robust margin algorithms (defects D1-D3, D8, D9 and D2).
 
-References are analytic (derived in each test) or the reviewer's grid-free oracle in
-tests/control_verify_oracle.py (pencil eigenvalues + Brent; shares no code with
-aeroforge.control.frequency). The oracle can return the same root twice when two pencil
-eigenvalues converge to it, so its output is de-duplicated at 1e-10 relative here.
+References are analytic (derived in each test), the re-check reviewer's exact-arithmetic
+oracle in tests/control_recheck_oracle.py (rational Faddeev-LeVerrier transfer function and
+Sturm-sequence root isolation; it shares no method with aeroforge.control.frequency), and the
+first reviewer's grid-free oracle in tests/control_verify_oracle.py (pencil eigenvalues +
+Brent). The implementation adopted the pencil oracle's method, so agreement with it is a
+consistency check only, **not independent evidence** (re-check nit N9); the independent
+reference for the adversarial and random loops is the exact oracle. The pencil oracle can
+return the same root twice when two pencil eigenvalues converge to it, so its output is
+de-duplicated at 1e-10 relative here.
 
 Tolerances (fixed before running):
 * crossing count: exact. Crossing frequency: 1e-9 relative (both sides Brent-refine a simple
@@ -24,6 +29,7 @@ import numpy as np
 import pytest
 from aeroforge.control import frequency as fr
 from aeroforge.control.lti import crossovers, disk_gain_phase, disk_margin, loop_margins
+from control_recheck_oracle import ExactLoop, classical
 from control_verify_oracle import crossings, evaluate
 
 s = ct.tf("s")
@@ -47,10 +53,21 @@ def _uniq(x):
     return np.array(out)
 
 
+def _same_as_exact_oracle(L, cr):
+    """Independent check: crossing counts exact, frequencies 1e-9 relative (REL_W)."""
+    lp = ExactLoop.from_ss(*_abcd(L), _dt(L))
+    o = classical(lp)
+    assert cr.omega_gc.size == o["w_gc"].size, (cr.omega_gc, o["w_gc"])
+    np.testing.assert_allclose(np.sort(cr.omega_gc), np.sort(o["w_gc"]), rtol=REL_W, atol=0)
+    assert cr.omega_pc.size == len(o["w_pc"]), (cr.omega_pc, o["w_pc"])
+    np.testing.assert_allclose(np.sort(cr.omega_pc), np.sort(o["w_pc"]), rtol=REL_W, atol=0)
+
+
 def _same_as_oracle(L):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cr = crossovers(L)
+    _same_as_exact_oracle(L, cr)
     o = crossings(*_abcd(L), _dt(L))
     ogc, opc = _uniq(o["gc"]), _uniq(o["pc"])
     assert cr.omega_gc.size == ogc.size, (cr.omega_gc, ogc)
@@ -61,7 +78,7 @@ def _same_as_oracle(L):
 
 
 # --------------------------------------------------------------------------------------
-# adversarial loops vs the grid-free oracle
+# adversarial loops vs the exact oracle (independent) and the pencil oracle (consistency)
 # --------------------------------------------------------------------------------------
 _ADVERSARIAL = {
     # D1: crossover two decades above the largest pole
@@ -93,7 +110,8 @@ def test_adversarial_crossovers_match_grid_free_oracle(name):
 
 def test_random_loops_match_grid_free_oracle():
     # 120 seeded random loops (orders 1-7, continuous and discrete, gains over 6 decades,
-    # some with feedthrough). Deterministic per seed.
+    # some with feedthrough). Deterministic per seed. Each is compared with the exact oracle
+    # (independent) and with the pencil oracle (consistency only, N9).
     rng = np.random.default_rng(7)
     for k in range(120):
         n = int(rng.integers(1, 8))

@@ -229,9 +229,11 @@ def modal_loop(rng):
     return A, B, C, D, dt
 
 
-# Loop 98 of seed 7 hits defect R1 (phase crossover dropped because Im L evaluates to exactly
+# Loop 98 of seed 7 hit defect R1 (phase crossover dropped because Im L evaluated to exactly
 # 0.0 at two adjacent grid points); it is pinned in test_r1_phase_crossover_on_exact_zero.
-KNOWN_R1 = {98}
+# R1 is fixed (implementer resolution, validation/reports/control-verification.md), so no loop
+# is exempt any more.
+KNOWN_R1: set[int] = set()
 
 
 def test_120_random_loops_match_exact_oracle():
@@ -271,11 +273,6 @@ def test_random_stable_peaks_match_exact_oracle():
 # --------------------------------------------------------------------------------------
 # confirmed defects
 # --------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="defect R1: frequency.py:440-446 brackets phase "
-                   "crossings only on strict sign changes of Im L; a grid point where Im L "
-                   "evaluates to exactly 0.0 (a pencil seed placed exactly on the crossing, or "
-                   "underflow) is dropped, so the phase crossover is lost and GM reads inf "
-                   "(gain crossings handle g == 0 at line 437; phase crossings do not)")
 @pytest.mark.parametrize("case", ["axis_zero", "random_seed7_loop98"])
 def test_r1_phase_crossover_on_exact_zero(case):
     if case == "axis_zero":
@@ -290,11 +287,6 @@ def test_r1_phase_crossover_on_exact_zero(case):
         _compare(ct.ss(A, B, C, D))
 
 
-@pytest.mark.xfail(strict=True, reason="defect R2: the Nyquist endpoint is evaluated at "
-                   "exp(1j*pi) = -1 + 1.2e-16j, not at z = -1 (frequency.py:104, 453-457); "
-                   "near a pole at z = -1 + delta the imaginary part is amplified by 1/delta and "
-                   "the 1e-12 realness test rejects the crossover (any delta < ~1e-4). "
-                   "L = 0.5/(z + 0.999999): GM 2e-6 at Nyquist is reported as inf")
 def test_r2_nyquist_crossover_near_minus_one():
     S = _ss(ct.tf([0.5], [1, 0.999999], 0.02))
     # analytic: L(-1) = 0.5/(-1 + 0.999999) = -5e5 (exact rational arithmetic in the oracle)
@@ -302,11 +294,6 @@ def test_r2_nyquist_crossover_near_minus_one():
     assert m.gain_margin == pytest.approx(2e-6, rel=1e-6)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3: as |D| -> 1 the gain crossing is "
-                   "ill-conditioned (|L| - 1 has slope O(w^-3)) and float noise in |L| creates "
-                   "many sign changes; each is Brent-polished and reported as a distinct "
-                   "crossover (13 for D = 1 - 1e-9, 10 for D = 1, 29 for D = 1 + 1e-13); no "
-                   "clustering or ill-conditioning flag")
 @pytest.mark.parametrize("case", ["D=1-1e-9", "D=-(1-1e-9)", "D=1+1e-13", "D=1 exactly"])
 def test_r3_biproper_near_unit_feedthrough_single_crossover(case):
     L = {"D=1-1e-9": (1 - 1e-9) * (s + 2) / (s + 1),
@@ -319,11 +306,6 @@ def test_r3_biproper_near_unit_feedthrough_single_crossover(case):
     assert lti.crossovers(S).omega_gc.size == 1
 
 
-@pytest.mark.xfail(strict=True, reason="defect R4: no detection of an ill-conditioned "
-                   "realisation. A discrete TF with poles clustered within 4e-3 of z = 1 "
-                   "(companion form via ct.ss) is evaluated with relative error up to ~1; the "
-                   "module reports 202 spurious gain crossovers (the exact loop has none) and "
-                   "misses 2 of 3 phase crossovers, with no warning (D-015: flag, don't hide)")
 def test_r4_ill_conditioned_realisation_is_flagged():
     # Loop 17 of the reviewer's random companion-form generator (seed 20261210), printed
     # with repr (exact binary64 values).
@@ -341,11 +323,6 @@ def test_r4_ill_conditioned_realisation_is_flagged():
     assert agrees or any("condition" in str(w.message) for w in rec)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R5: hinf_norm's 'value' is documented as a "
-                   "lower bound ('never exceeds the true peak') certified by 'upper'; on a "
-                   "loop with closed-loop poles 1e-9 from the unit circle the float evaluation "
-                   "error (~eps/1e-9) makes value exceed the exact peak by 2.0e-8 relative, so "
-                   "the certificate interval [value, upper] excludes the true Ms")
 def test_r5_peak_certificate_contains_true_value():
     L = _ss(ct.tf([1e-6, 0], [1, -2 * (1 - 1e-9) * math.cos(0.5), (1 - 1e-9) ** 2], 0.01))
     lp = ExactLoop.from_ss(L.A, L.B, L.C, L.D, 0.01)
