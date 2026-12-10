@@ -17,7 +17,9 @@ On one publicly documented civilian reference aircraft, end-to-end and reproduci
 Delivered through Python API, HTTP API, MCP tools and the web IDE.
 
 ## Milestone M3 — Breadth and fidelity
-- Rotor force element (momentum theory + blade-element), multirotor/eVTOL example vehicle, rotorcraft analyses
+- Scope (D-012 amendment): airplanes, civil and military, and quadcopters. Other vehicle types come later.
+- Rotor force element (momentum theory + blade-element) and a quadcopter reference vehicle with public measured data; quadcopter analyses (hover, endurance, forward flight, control allocation)
+- Military airplane reference (public data, e.g. an F-16 class aero model as in Stevens & Lewis / NASA TP 1538), analysis only (no weapons functionality)
 - AVL / XFOIL subprocess adapters (if buildable locally), JSBSim cross-validation of the 6-DOF
 - Control design workspace (python-control), state estimation (KF/EKF/UKF, GNSS/INS)
 - Monte Carlo and parameter sweeps through the graph; optimisation workspace (SciPy / OpenMDAO)
@@ -26,6 +28,6 @@ Delivered through Python API, HTTP API, MCP tools and the web IDE.
 - AI assistant panel (OpenAI-compatible endpoint, user-configured, off by default)
 
 ## Later (extension points only for now)
-Higher-fidelity CFD (SU2/OpenFOAM), FEA (CalculiX), aeroelasticity, thermal, electrical, hydraulics,
+Multi-element (high-lift) airfoil sections and transonic coupled section solvers; other vehicle types (helicopters, tiltrotors, eVTOL lift+cruise, lighter-than-air), higher-fidelity CFD (SU2/OpenFOAM), FEA (CalculiX), aeroelasticity, thermal, electrical, hydraulics,
 landing gear, manufacturing, cost, airworthiness requirements management, collaboration,
 distributed execution.

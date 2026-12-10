@@ -28,3 +28,26 @@ deliberately omitted.
 - Runtime data: `.aeroforge/` inside the project (git-ignored).
 - Shared caches reused read/write: `~/.cargo/registry`, uv cache, npm cache (standard package caches,
   no global installs).
+
+## Windows testing via UTM (owner request 2026-12-10)
+* UTM 5.0.9 is installed in `/Applications/UTM.app`.
+  * Source: the utmapp/UTM GitHub release v5.0.9-2, `UTM.dmg`.
+  * SHA-256 `1a76ddcf61ab424a5ae1d1b68a16a9b2e84b748716afce905ee77740d8e86127` matched GitHub's
+    published digest.
+  * codesign verified. Gatekeeper reports "Notarized Developer ID", Turing Software, LLC (WDNLXAD4W8).
+  * It is installed as an app only: no helper tools, no LaunchAgents, no VM created.
+* **No VM is running.** The owner asked to wait, because host RAM is shared (48 GB total). The VM
+  starts only when Windows tests are actually due, and is shut down after each session.
+* The planned VM is Windows 11 on ARM64 (QEMU backend with hardware virtualisation):
+  * 4 vCPU, 8 GB RAM and a 64 GB sparse disk. These are starting values, adjusted from measurements.
+  * Native ARM64 builds run directly. x64 builds run under Windows' own x64 emulation, so x64
+    timings from the VM are not representative.
+  * True x86_64 performance still needs the release workflow's hosted Windows runner (D-018).
+* Obtaining Windows means accepting Microsoft's licence terms. Which image and licence to use
+  (evaluation edition or the owner's own licence) is the owner's decision, made when the VM is
+  first needed.
+* What runs in it:
+  * the T21 installer and update lifecycle (install, upgrade, rollback, uninstall);
+  * T23 component install, verify and remove;
+  * Windows path and process-limit tests (the AVL/XFOIL Windows notes, `.gitattributes`);
+  * the SU2 and Construct2D Windows build route (T22-05).
