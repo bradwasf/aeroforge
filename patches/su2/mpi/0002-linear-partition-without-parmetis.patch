@@ -1,0 +1,22 @@
+--- a/Common/src/geometry/CPhysicalGeometry.cpp
++++ b/Common/src/geometry/CPhysicalGeometry.cpp
+@@ -7441,6 +7441,19 @@
+   decltype(xadj)().swap(xadj);
+   decltype(adjacency)().swap(adjacency);
+ 
++#elif defined(HAVE_MPI)
++
++  /*--- AeroForge build without ParMETIS (licence, DECISIONS.md D-011): keep the linear (block)
++   distribution in which the mesh reader loaded the points. Each rank holds the contiguous
++   global range CLinearPartitioner assigns it, so colouring every local point with this rank
++   makes that range its partition. Without this, all colours stay 0 and rank 0 owns the whole
++   grid (the other ranks then hold empty matrices). ---*/
++
++  if (size == SINGLE_NODE) return;
++  for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
++    nodes->SetColor(iPoint, rank);
++  }
++
+ #endif
+ }
+ 

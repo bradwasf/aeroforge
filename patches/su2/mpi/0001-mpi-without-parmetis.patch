@@ -1,0 +1,26 @@
+--- a/meson.build
++++ b/meson.build
+@@ -205,19 +205,10 @@
+   su2_deps += mpi_dep
+   su2_cpp_args += '-DHAVE_MPI'
+ 
+-  # compile metis
+-  subdir('externals/metis')
+-
+-  # add metis dependency
+-  su2_deps     += metis_dep
+-  su2_cpp_args += '-DHAVE_METIS'
+-
+-  # compile parmetis
+-  subdir('externals/parmetis')
+-
+-  # add parmetis dependency
+-  su2_deps     += parmetis_dep
+-  su2_cpp_args += '-DHAVE_PARMETIS'
++  # AeroForge build: METIS/ParMETIS are NOT compiled in. The bundled ParMETIS 4.0.3 is under
++  # the University of Minnesota ParMETIS licence (non-commercial / evaluation use only), which
++  # AeroForge excludes (DECISIONS.md D-011). Without HAVE_PARMETIS no point is recoloured;
++  # patch 0002 keeps SU2's linear (block) point distribution as the partition instead.
+ 
+   # add medi dependency
+   if get_option('enable-autodiff') or get_option('enable-directdiff')
