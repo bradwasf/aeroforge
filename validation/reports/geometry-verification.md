@@ -255,3 +255,218 @@ implementer is still outstanding.
 
 Gate: `scripts/check.sh` (full) on the fix branch: **All checks passed** — pytest 570 passed, 3 xfailed (R-1, R-2 ×2), 0 skipped (`cad` extra installed); cargo test, clippy, cargo deny, licence audit, notices check and pip-audit pass.
 
+
+## 9. Re-check of fixes (second independent verifier, 2026-12-10)
+
+Verifier: an independent agent that is neither the implementer nor the first verifier. Branch
+`verify/geometry-fixes`, created from `feat/geometry` at `3f2fc49` (PR #27). Platform: macOS
+arm64, CPython 3.13, aerosandbox 4.2.10 (oracle group), cadquery-ocp 8.0.1.1.0.
+
+The implementation was **not modified**; no fix was trivial enough to make without
+re-review. New tests are in `tests/verify_geometry_recheck_{orientation,numerics,licence}.py`:
+108 passed and 11 strict xfail, each executed with `--runxfail` to confirm that it fails on its
+intended assertion. Exploratory probe scripts and wheel listings were kept outside the
+repository. Their results are quoted below.
+
+Gate: `scripts/check.sh` (full) on this branch: **All checks passed**. pytest: 678 passed, 14 xfailed (R-1, R-2 ×2 and the 11 RC xfails below), 0 skipped. cargo fmt, clippy, cargo test, cargo deny, the licence audit, the notices check and pip-audit all pass.
+
+### 9.1 Expectations and tolerances (written before any check was run)
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| E1 | û₀, measured from the LE/TE lines (NACA 0012, θ = 10°) and from the hinge line (NACA 4412, 50 % flap, θ = 0), against the verifier's oracle σ·(x̂ × ŝ) | 1e-12 (exact construction, about 10 flops) |
+| E2 | y-mirrored definition → exact mirror (no exactly vertical panel) | vertex sets equal on the 1e-9 weld grid; sorted coordinates 1e-12 m |
+| E3 | every shell watertight and outward | exact topology; V > 0 |
+| E4 | no flip inside a surface: ∠(û₀ₖ, û₀ₖ₊₁) ≤ ∠(ŝₖ, ŝₖ₊₁) | + 1e-9 rad |
+| E5 | vertical threshold (|ŝ_y| ≤ 1e-12) | inherent, one-sided jump exactly at vertical; a jump elsewhere is a defect |
+| E6 | AeroSandbox translation (`translate.py` on `origin/feat/adapters-aero`) describes the same sections | TE points 1e-12 m |
+| E7 | Richardson ratio ρ = estimate/|true| (true from analytic Q*; otherwise a 5-level reference) | ρ ∈ [0.95, 1.05] on smooth shapes at K ≥ 16 (reproduces the claim); a **defect** if ρ < 0.5 at default settings on a valid model |
+| E8 | round-off floor vs `fractions.Fraction` evaluation of the same float vertices | |float − exact| ≤ floor |
+| E9 | `numerical_error = "off"` | null, never 0; method "unquantified…" |
+| E10 | cost claim "≈ 10 ms" | example within 3× of 10 ms (host loaded); not gated (timing) |
+| E11–E14 | D2 status/bounds/warnings; D3 flags; D4 node + GLB; node versions | exact |
+| E15–E20 | licence: conditional status soundness, per-wheel evidence, fingerprint side effects, allow/review lists vs FSF, notices, merge with `origin/feat/control` | see §9.6 |
+| E21 | original verifier tests changed only by xfail-marker removal; R-1/R-2 stay strict xfail; full gate passes | exact |
+
+**Corrections after the first run (disclosed).** E4 was first evaluated with `acos` of a dot
+product. acos is ill-conditioned near 1: it returns 2.6e-8 rad for vectors that are equal to
+round-off. The measurement was changed to `atan2(|a × b|, a · b)`, and the 1e-9 rad tolerance
+was kept. This was a verifier error, not an implementation issue. No tolerance was loosened.
+
+### 9.2 Pass / fail table
+
+| # | Area | Check | Evidence (measured) | Result |
+|---|---|---|---|---|
+| 1 | D1 | 36 configurations: ±y planar, dihedral 7°, anhedral −15°; canted ±10/45/80/89.9° on both sides; vertical up and ventral; V-tail and inverted V (root on and off y = 0); twin vertical fins; winglet folding through vertical (0/60/90/120/150°) ±y; first panel vertical (up or down) then ±y; symmetric surface running inboard | max \|û₀ − oracle\| = 5.3e-15 (twist **and** camber); positive twist moves the LE toward û₀ everywhere; all shells watertight with V > 0; turns of û₀ equal the turns of ŝ (fold-over winglet: 30° per kink, no flip) | **pass** (E1, E3, E4) |
+| 2 | D1 | mirror equivariance, canted ±10…±89.9°, 7°, −15° | identical vertex sets; 0 m after sorting | **pass** (E2) |
+| 3 | D1 | vertical threshold | upward fin: δ = +1e-6, +1e-11, ±1e-13, 0 → port; δ = −1e-11, −1e-6 → starboard. Ventral fin mirrored. A jump only at \|ŝ_y\| = 1e-12 | **pass** (E5; inherent, see §9.3) |
+| 4 | D1 | surface along x | model rejects ("zero y–z separation") | **pass** |
+| 5 | D1 | STEP of σ = −1 surfaces (−y planar, −y dihedral, ventral, −y fold) | OCCT adaptive volume > 0, mesh + 1.02e-3 rel (spline vs polygon, as item 36) | **pass** |
+| 6 | D1 × aero | geometry vs AeroSandbox frame (`WingXSec(xyz_le, chord, twist=deg)`) | σ = +1 cases: 0 m. σ = −1 cases: **0.347 / 0.345 / 0.246 / 0.347 m** (= 2c sin θ: opposite twist and camber) | **fail: RC1** |
+| 7 | D1 × D-020 | rudder sign | geometry û₀ = −ŷ on dorsal and ventral fins, so +δr ("TE left") is "TE toward +û₀" on both, uniform (before the fix the ventral sense was reversed). D-020 infers the aero sign from the absolute TE direction, and geometry has no deflection model (no "deflect" in geometry or `origin/feat/web`) | **pass** (consistent) |
+| 8 | D5 | superellipse prisms n = 1.05…50, K = 16/32/64 vs Γ closed form | ρ = 0.978–1.014 (K = 8: 0.934–1.029) | **pass** (E7) |
+| 9 | D5 | elliptic cylinder area (4aE(e²)) and volume, K = 16…64 | ρ = 0.9981–0.9999 | **pass** |
+| 10 | D5 | wing with taper 0.05 and sweep; rotor blade; example aircraft (5-level reference) | ρ = 1.000 / 1.000 / 0.975–1.025; observed orders 2.00 (main wing 1.64 at the finest levels) | **pass** |
+| 11 | D5 | coarsest allowed settings (4 intervals, 1 spanwise) | area ρ = 0.855, volume ρ = 0.990 | pass (observation: pre-asymptotic, but not < 0.5) |
+| 12 | D5 | **kinked surfaces** | 80° winglet, default: estimate 1.29e-2 m² vs \|A(def) − A(80 int, 200 span)\| = 7.02e-2 m² (and A keeps growing); 36° kink with −28.6° twist: ρ = 0.04; areas under spanwise-only refinement diverge (§9.4) | **fail: RC2, RC3** |
+| 13 | D5 | round-off floor vs exact rational evaluation (at origin, x = 100 m, small body at 60 m with 26 k triangles) | \|A − A_exact\| ≤ 8.9e-16 vs floor ≥ 2.2e-13; \|V − V_exact\| ≤ 2.2e-16 vs floor ≥ 1.4e-14 | **pass** (E8) |
+| 14 | D5 | `numerical_error = "off"` | every error field null, methods "unquantified: numerical_error = off", total null | **pass** (E9) |
+| 15 | D5 | cost | refined loft alone 10.4 ms (cProfile), but the extra work of `geometry.properties` is 47 ms (graph, median of 5) or 55 ms (isolated), dominated by `topology` on the fine mesh. 0.24 M triangles: +2.6 s (×2.84); 0.48 M: +7.0 s (×3.17). Host load average 14–18 on 18 cores | **fail (doc): RC8** |
+| 16 | D2 | empty geometry, all-zero body, rotor disks only | `no_lofted_geometry`, null bounds (disk case: bounds of the disk), warning, both nodes execute, properties total null, method "unquantified: no lofted geometry" | **pass** (E11) |
+| 17 | D3 | all-zero and flat-plate bodies; apex bodies | degenerate, not watertight, warning; apex body watertight | **pass** (E12) |
+| 18 | D3 | knife-edge body (vertical edge → horizontal edge) | analytic π/12 = 0.2618 m³. **Now: degenerate, volume 0.0. Before the fix: watertight, 0.26012** | **fail: RC4 (regression)** |
+| 19 | D4 | node result + GLB extras | `assumptions == [ROTOR_PITCH_AXIS_ASSUMPTION]` in both, only on the rotor | **pass** (E13) |
+| 20 | D2–D5 | node versions | `geometry.mesh` and `geometry.properties` are both at "2" | **pass** (E14) |
+| 21 | Licence | conditional override loader | missing bundled, conditions or pin, wildcard version, unknown status all rejected; blank conditions accepted; a second `versions = ["*"]` override bypasses the pin | **partial: RC5** |
+| 22 | Licence | other version → audit fails | needs-review, unacknowledged, `failures()` non-empty | **pass** |
+| 23 | Licence | evidence per wheel | the cadquery-ocp 8.0.1.1.0 manylinux and win_amd64 wheels bundle unreviewed libraries; the audit accepts them | **fail: RC6** |
+| 24 | Licence | BSD fingerprint over all 320 installed licence texts (old vs new) | vtk BSD-2 → BSD-3 (fixed); jsonpointer BSD-2 → BSD-3 (fixed; matches its metadata); numpy `licenses/numpy/ma/LICENSE` BSD-3 → **unrecognised** (C-comment `*` breaks the new phrase) | **partial: RC7** |
+| 25 | Licence | LGPL-2.0-or-later allowed; OCCT-exception-1.0; FTL, IJG, libtiff, libpng-2.0 on the review list | consistent with D-016 and the FSF list (§9.6) | **pass** |
+| 26 | Licence | notices | `generate_notices.py --check` up to date; vtk row BSD-3-Clause; conditions note present | **pass** (cosmetic: duplicated ids in the Elected column) |
+| 27 | Regression | original verifier tests | `git diff b65a270 HEAD`: only the five xfail decorators were replaced by comments; R-1/R-2 strict xfail unchanged | **pass** (E21) |
+
+### 9.3 Defects
+
+| ID | Severity | Location | Expected | Actual | Test |
+|---|---|---|---|---|---|
+| **RC1** | **major** (cross-module; blocks `feat/adapters-aero`) | `origin/feat/adapters-aero` `python/aeroforge/solvers/aero/translate.py:117` (also `avl.py:451` on `origin/feat/avl-xfoil`, which passes twist through unchanged; not run) | Aero and geometry describe the same surface. | For every σ = −1 surface (single surfaces whose first non-vertical panel runs toward −y; ventral fins), AeroSandbox's frame `zg = x̂ × ŝ` (no σ) gives opposite twist and camber to the fixed geometry. The TE differs by 2c sin θ. Fix, verified exactly (0 m on all four cases): emit the xsecs in reverse order (and remap control-surface η → 1 − η) when σ = −1. | `verify_geometry_recheck_orientation.py::test_e6_aero_translation_agrees_for_sigma_minus_one` ×4 |
+| **RC2** | **major** (D-015 §3a error bars) | `python/aeroforge/geometry/properties.py:221-252` (p = 2 assumed, never checked) | ρ ≥ 0.5 at default settings | Kinked surfaces (winglets, gull wings): the area estimate is ≥ 5.4× too small (80° winglet), and ρ = 0.04 for a 36° kink with large twist. Realistic dihedral breaks (6°) still give ρ ≈ 0.98, because the chordwise error dominates there. | `verify_geometry_recheck_numerics.py::test_rc2_…` |
+| **RC3** | moderate (pre-existing loft defect, exposed by D5) | `python/aeroforge/geometry/loft.py:332-342, 364, 370` | The loft converges as the spanwise step h → 0. | The kink ring uses the bisector frame, while the adjacent loft stations use the panel frames. With twist, the section's û₀ component jumps at the kink, so the TE steps by c sin θ·2 sin(κ/2) within 2h. Without twist, the inner side folds through the kink ring once h < t·c·tan(κ/2). Spanwise-only refinement: 80° winglet A = 22.951 → 22.968 → 22.985 → 23.006 → 23.021 m² (50 → 800). 36° kink with twist: +3.3 % (4 → 128). Suggested fix: interpolate the section frame between the end-section frames within each panel, as AeroSandbox does; or stretch the kink section by 1/cos(κ/2). | `test_rc3_wetted_area_converges_under_spanwise_refinement_at_a_kink` |
+| **RC4** | minor (regression from the D3 fix) | `python/aeroforge/geometry/loft.py:553` | A body is degenerate only if it encloses no volume. | Each station has zero area, but a segment can still enclose volume: w·h is linear × linear. The knife-edge body has π/12 m³ (analytic, `body_volume`). It is now reported as exactly 0.0 and flagged degenerate. Before the fix it was watertight with 0.26012 m³. One-line fix: degenerate iff every consecutive pair has both widths 0 or both heights 0. | `test_rc4_knife_edge_body_enclosing_volume_is_not_degenerate` |
+| **RC5** | minor | `scripts/license_audit.py:290`, `:409` | The conditional status requires real conditions, and the pin cannot be bypassed. | `conditions = ["  "]` is accepted. A second override for the same package with `versions = ["*"]` makes an unreviewed version **pass**. | `verify_geometry_recheck_licence.py::test_rc5_…` ×2 |
+| **RC6** | moderate (licence evidence; D-018 cross-platform) | `licenses/policy.toml` cadquery-ocp override; `scripts/license_audit.py:404-418` | A pinned review covers only the bytes that were reviewed. | The evidence is the macOS arm64 wheel, but the pin is by version only. Other wheels of 8.0.1.1.0 in `uv.lock`, listed from their zip central directories: **manylinux_2_28_x86_64** adds libgomp (GPL-3.0-or-later WITH GCC-exception-3.1), libjasper, libfontconfig, libuuid and libbz2, and has FreeImage **3.17.0**, LibRaw **0.19.2**, OpenEXR **2.2** (IlmImf) and fmt 6.2.1. **win_amd64** adds `msvcp140.dll` and `vcomp140.dll` (Microsoft Visual C++ runtime, a proprietary redistributable). The audit accepts all of them, and the policy's statement "no … non-free component" holds only for macOS arm64. Fix: pin to wheel tags (the dist-info `WHEEL` `Tag:`) or to file hashes from `uv.lock`, and review the other wheels or mark them needs-review. | `test_rc6_conditional_review_does_not_cover_an_unreviewed_platform_wheel` |
+| **RC7** | nit (regression of the fingerprint fix) | `scripts/license_audit.py:674-682` | The fingerprint fix changes only misdetections. | A BSD-3 text inside C comments (`promote products * derived`) is no longer recognised: numpy 2.5.5 `licenses/numpy/ma/LICENSE`. No audit outcome changes, because numpy declares `License-Expression`. Fix: strip leading comment markers in `normalize_text`. | `test_rc7_bsd3_in_c_comment_still_recognised` |
+| **RC8** | minor (documentation honesty) | `python/aeroforge/geometry/properties.py:27-29`, `nodes.py` (PropertiesSettings doc), `docs/modules/geometry.md` | The cost statement matches the measured extra cost. | "≈ 10 ms for the example aircraft" counts only the refined loft (10.4 ms). The measured extra of `geometry.properties` is 47–55 ms, dominated by `Mesh.topology` on every fine component (plus `triangle_areas` recomputed per component). Large models: ×2.8–3.2 wall time. Not gated: timing tests would be flaky on a shared host. | — (measurement in item 15) |
+
+Observations (no defect raised):
+
+* **Inherent discontinuity.** Any rule with û₀·ẑ > 0 for every non-vertical panel must jump at
+  ŝ = ±ẑ. The mirror M = diag(1, −1, 1) fixes ẑ, so mirror equivariance would need
+  f(ẑ) = M f(ẑ), with no y component, but f(ẑ) ⟂ x̂, ẑ forces f(ẑ) = ±ŷ. The fix puts the jump
+  exactly at vertical. Dorsal fins belong to the +y branch, and ventral fins to the −y branch.
+  Consequences, documented and tested: two *single* vertical fins at y = ±2 both face port,
+  while a *symmetric* twin-fin pair faces inboard on both sides. A vertical first panel faces
+  starboard if a later panel runs toward −y.
+* **Tolerance 1e-12 on |ŝ_y|** is far below realistic input noise. A fin entered with a 3e-6
+  rad cant, for example from inch rounding, flips its camber and twist side. An angular
+  tolerance of about 1e-6 rad would be more robust, but any threshold keeps an
+  (inherent) jump.
+* **Root of a symmetric surface on y = 0 with dihedral and root twist.** Geometry rotates the
+  root section about ŷ, while AeroSandbox rotates it about the panel direction. The TE differs
+  by c sin θ sin Γ (1.5 cm at 5°/10°). This is pre-existing and arguably the geometry is right,
+  because the two halves must close. It matters for the same cross-module comparison as RC1.
+* The round-off floor (N ε Σ|terms|) is a conservative heuristic rather than a rigorous bound:
+  it omits the per-term evaluation error of the triple products. Its N ε factor covers that by
+  10²–10⁴× in every measured case.
+* `span_mesh` and `chord_surface_area` (planform cross-checks) carry no error estimate. They
+  are exact for the linear loft except for the twisted chord surface. Low priority.
+
+### 9.4 Answers to the specific questions
+
+**D1, exhaustively.** Twist sense, camber side and continuity agree with the documented
+convention in every configuration listed in item 1. For each panel-interior station they were
+measured independently from the exported lines, to 5e-15.
+
+*Is "first non-vertical panel" robust?* Yes as a rule: σ is constant per surface, so
+fold-over surfaces stay continuous (E4). The threshold is |ŝ_y| ≤ 1e-12 (absolute, on a unit
+vector). The jump either side of it is the inherent one and is one-sided (item 3).
+
+*Do ventral fins agree with D-020?* Yes, for control parity. D-020 fixes +δr as "TE toward −y"
+in absolute terms, and the aero sign is inferred from the actual TE direction. After the fix,
+geometry's û₀ = −ŷ for dorsal and ventral fins, so "+δr = TE toward +û₀" holds uniformly.
+Before the fix it was reversed on ventral fins. **But the section shape does not agree (RC1):**
+AeroSandbox lofts a ventral fin's camber and twist toward +y. A twisted or cambered rudder fin
+is therefore analysed as a different surface from the one geometry displays and exports.
+
+**D5.**
+
+*Asymptotic range.* Valid on smooth geometry, including bodies with sharp features
+(superellipse n = 1.05…50, apex ends, rectangles, which are exact) and rotors, with
+ρ = 0.978–1.014 at K ≥ 16. It is not valid on kinked lifting surfaces (RC2, RC3), where it
+under-estimates badly. A three-level observed-order check (16× triangles) or a kink guard
+("unquantified: kinked surface") would make the failure visible.
+
+*Rounding floor.* Conservative, but not rigorous (§9.3 observations).
+
+*`off`.* Reports unquantified as null, never 0.
+
+*Cost.* The "≈ 10 ms" figure is not the cost a user pays (RC8).
+
+**D2–D4.** D2 and D4 are fixed as claimed, and both node versions are bumped to 2. D3 is fixed
+for the reported case but over-broad (RC4).
+
+### 9.5 Licence: policy merge with `origin/feat/control` (90c89d0)
+
+`git merge-tree --write-tree 3f2fc49 origin/feat/control` reports **conflicts** in:
+
+- `licenses/policy.toml`, two hunks:
+  - the review-list additions, both inserted after `Python-2.0`;
+  - the matplotlib `notes`, rewritten on both sides.
+- `pyproject.toml`: the `cad` vs `control` extras, plus a comment.
+- `uv.lock`.
+- `THIRD_PARTY_NOTICES.md`: generated, so regenerate it rather than merging by hand.
+
+`scripts/license_audit.py` merges cleanly, because control does not change it.
+
+The two branches are **semantically consistent**:
+
+- FTL on the review list (here) does not change matplotlib's `FTL OR GPL-2.0-or-later`
+  election (there). An allowed option outranks a review-list option, so GPL-2.0-or-later is
+  elected for matplotlib, vtkfreetype and the OCP FreeType alike.
+- Both branches put "component" licence ids on the review list behind per-package acceptance
+  with evidence (D-021).
+
+**Combined policy:**
+
+- the union of the review lists: FTL, IJG, libtiff, libpng-2.0, plus LicenseRef-Matplotlib,
+  LicenseRef-BaKoMa-Fonts, LicenseRef-Gist-Yorick, Bitstream-Charter, MIT-Modern-Variant and
+  Qhull;
+- LGPL-2.0-or-later and OCCT-exception-1.0 allowed (here);
+- matplotlib from control: `status = "resolved"`, `accepted = true`, with the control note,
+  plus one sentence from this branch: reachable through `cad` via vtk, not loaded by STEP
+  export. Drop this branch's sentence "stays needs-review … identifiers are not yet in this
+  policy's lists", which becomes false after the merge;
+- the cadquery-ocp and vtk overrides from this branch, with RC6 fixed.
+
+Built that way, the merged policy loads and the audit passes on this venv: 156 packages,
+`accepted` 1, `accepted-with-conditions` 2, `needs-review` 1 (casadi, acknowledged), `pass`
+150, exit 0.
+
+Optional: give matplotlib `pinned = true` as well. Its acceptance is per version (D-021: "re-review on any version change").
+
+**Allow-list check (E18).**
+
+- LGPL-2.0-or-later is GPL-compatible per the FSF list. The "or later" reaches LGPL-2.1, and
+  LGPL §3 permits conversion to GPL v2 or later.
+- OCCT-exception-1.0 is an SPDX exception that only adds permissions, conditioned on a usage
+  notice (docs/licensing-compliance.md §9).
+- IJG, FTL (GPLv3-compatible) and libpng-2.0/libtiff (permissive notices) are GPL-3.0-compatible.
+  Keeping them on the review list is conservative and consistent with D-021.
+
+### 9.6 Recommended status per component
+
+| Component | Recommended status |
+|---|---|
+| Wing lofting: section orientation (D1), all orientations | **numerically verified** |
+| Wing lofting: surfaces with kinks | **implemented** until RC3 (no convergence under spanwise refinement) |
+| Bodies | numerically verified; RC4 open (knife-edge bodies) |
+| Rotor blades, pitch-axis assumption surfaced (D4) | numerically verified |
+| Graph nodes: D2 status, D4 surfacing, versions | numerically verified |
+| Numerical error estimates (D5) | numerically verified on smooth/unkinked geometry; **implemented** overall until RC2 |
+| Licence tooling: `accepted-with-conditions` | implemented; RC5/RC6 open |
+| `cad` extra licence | accepted-with-conditions **for the macOS arm64 wheels only**; needs-review on Linux and Windows (RC6) |
+
+### 9.7 Merge recommendation
+
+**Merge PR #27 after RC4 (one line) and RC6 (pin by wheel tag or hash, or restrict the
+acceptance to the reviewed platform).**
+
+- For RC2, either add a guard that reports kinked surfaces as "unquantified", or state the
+  limitation in `properties.py` and `docs/modules/geometry.md` before claiming error bars on
+  kinked wings.
+- File RC3, RC5, RC7 and RC8 as issues.
+- **RC1 blocks `feat/adapters-aero`** (and should be checked on `feat/avl-xfoil`). Its
+  translation must adopt σ (fix verified above) before either branch is merged alongside this
+  one. Neither is on main yet.
+- Resolve the policy merge with `feat/control` as described in §9.5, then regenerate
+  `THIRD_PARTY_NOTICES.md` and `uv.lock`.
