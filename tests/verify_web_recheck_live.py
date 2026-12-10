@@ -223,12 +223,18 @@ def test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential(server):
     # RW2 retarget (implementer, §7): the code is looked up in the log itself. The original
     # called printed_code(), which asserted that the log holds a code; after the fix it holds
     # none, so a code that is not there cannot be redeemed from it.
+    #
+    # Tightened by the verifier (web-verification.md §8.4): the `documented` branch below used
+    # to make this pass if the risk was documented instead of fixed. The docs now say the server
+    # "never writes a live launch code to a log or pipe", which contains every keyword the branch
+    # looked for, so the old `assert not redeemable or documented` held even with a live code
+    # in the log (shown in §8.4 with a server forced to print). The docs promise the fix, so the
+    # test now pins the fix itself.
     code = server.log_code()
     redeemable = code is not None and server.exchange(code, "http://127.0.0.1:47611")[0] == 200
+    assert code is None and not redeemable
     text = _residual_text()
-    documented = ("log" in text and re.search(r"other (os )?users?", text) is not None
-                  and "launch" in text)
-    assert not redeemable or documented
+    assert "never writes a live launch code to a log" in text
 
 
 # =========================================================================================

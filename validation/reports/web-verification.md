@@ -501,3 +501,127 @@ suspected defect.
 | F12 | **Absolute-form and other target forms (h11 as deployed).** With a served UI and no token: absolute-form (`http://h/api/…`, `HTTP://`, `https://`, a foreign authority) for every API route and every method → 401 (OPTIONS excepted, see below); `OPTIONS *`, authority-form `CONNECT h:p` → no data; percent-encoded (`/api%2Fprojects`, `/%61pi/…`), `//api/…`, `/./api/…`, `/x/../api/…`, backslashes, `;` → never project data (401, or a static 404); the guard on a raw ASGI scope with a path without a leading slash (`api/projects`, `""`, `*`) → 401. WebSocket absolute-form → refused without the token. The router never matches a path the guard treated as public, because the only non-`/api` route is `/openapi.json`. `OPTIONS` skips the Origin and token checks for every path but no route answers `OPTIONS` (405, or the CORS preflight with no data). Expected PASS. | 0 responses carrying project data |
 | F13 | **Test retargets (§7.2).** `launch_link()`/`printed_code()`/`log_code()`, C10/C11/C17, `Live --no-serve-ui`, R6. Expected: no assertion weakened, **except** that `test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential` now passes on its `documented` branch alone: the new docs contain "log", "other users" and "launch", so the test would still pass if the server wrote the code to the log again. Expected **FAIL** (vacuous); I tighten it (§8.4). `Live --no-serve-ui` drops served-mode coverage from R1/R2; F12 restores it. | review + mutation |
 | F14 | **Docs.** AGENTS.md, web.md "Running", api.md and SECURITY.md describe the new defaults (served UI when built, `--no-serve-ui`/`--ui-origin` for dev mode, the link file). Expected PASS. | review |
+
+### 8.2 Results against the expectations
+
+Tests:
+- `tests/verify_web_r3_unit.py`: in-process (the property test and its mutants, memory,
+  `default_ui_dir` on synthetic checkouts, the guard on raw ASGI scopes);
+- `tests/verify_web_r3_live.py`: real `aeroforge-server` subprocesses on 47760–47779, raw
+  sockets, a pseudo-terminal for F6.
+
+Python result for the two new files: **190 passed, 5 xfailed (strict)**: 167 + 3 in-process, 23 + 2 live. I re-ran each strict xfail with
+`--runxfail`; each fails with the message quoted in §8.3. Full gate `bash scripts/check.sh` (full, after `npm run build` had produced `web/dist`): **All checks passed**, exit 0. That covers cargo fmt, clippy and test; ruff; web typecheck, lint and unit tests (**22 files, 209 passed**); pytest **1396 passed, 5 xfailed** (exactly RW7 ×2 and RW8 ×3; §7.3 had 1206 passed, and the difference is the 190 new tests); cargo-deny; licences; notices; pip-audit; API types; npm licences; build. e2e: `npm run e2e` with `AEROFORGE_E2E_API_PORT=47790 AEROFORGE_E2E_UI_PORT=47791`, 28 tests: **26 passed, 1 failed, 1 skipped**, the same as §6.2 and §7.3. The failure is `workflow.spec.ts:57` (`[data-testid^="node-"]` not found; C22, no analyses plugin). The skip is B7 in `dev`, by design. B9 (no token and no `#launch=` in the log) and RC1–RC5 pass.
+
+| # | Outcome | Evidence |
+|---|---|---|
+| F1 | **PASS** | The safety argument holds by construction: an entry leaves `_used` only in `_retire`, which raises `_floor` to at least its expiry, and `_floor` never decreases. Nothing in the replay decision depends on clock values being sane. Sleep (wall +1 h, monotonic paused) retires nothing; a later wall step back into the used code's window still refuses it (`test_f1_replay_refused_after_sleep_with_paused_monotonic_clock`). On this host `time.get_clock_info('monotonic')` is `mach_absolute_time()`, which does not advance during sleep, so a pause only delays retirement. |
+| F2 | **PASS** | `test_f2_property_no_code_is_accepted_twice`: 2000 seeded random programs of 80 steps, no double acceptance in `LaunchCodes`. The same programs catch every mutant (`test_f2_property_test_catches_each_weaker_fix`). Programs with a double acceptance, out of 2000: no floor **29**; floor off by one (`expiry < floor`) **25**; wall-only purge (the original RW1) **58**; monotonic-only purge without a floor **334**. For comparison, I ran the implementer's `test_rw1_invariant_under_random_clock_steps` with each mutant patched into `LaunchCodes._retire`: it caught only the monotonic-only mutant. It missed the floor's removal, the off-by-one and **the original RW1 defect itself**. Its steps rarely produce "used → retired on both clocks → wall stepped back into the code's live window → replay"; my generator biases ticks to around 305 s, wall steps to within ±610 s, and replays to codes already accepted. |
+| F3 | **PASS** | 10 000 junk, foreign-token and forged-MAC codes: `_used` stays empty and the floor 0. 2000 valid codes: the set holds 2000; after the wall is stepped back 1000 s and one lifetime passes on both clocks it holds 2001 (held up to D + 305 s, as documented); after the wall catches up it holds 1. Only a token holder can mint, so growth is bounded by the token holder's own rate. `_retire` is O(n) per redeem; not a concern at that rate. |
+| F4 | **PASS** | Live, same port and state directory: after a restart, the previous server's unused start-up code, a code minted offline from its token (as `aeroforge ui` does) and a used code all get 401; the new server's own code gets 200. The replay set is in memory only, but each start mints a new token and the MAC key derives from it. |
+| F5 | **PASS** | The log holds neither `#launch=` nor the token, only the file's path. `launch-url-<port>` is 0600, owned by the user, one link, in a 0700 directory, and holds exactly `http://127.0.0.1:47611/#launch=<75 chars>\n`. It is removed at shutdown with the token and origin files. A planted **symlink** or **hardlink** at the path is replaced: the target keeps its content and its link count goes back to 1. A pre-existing 0777 `server/` directory is tightened to 0700. A **directory** planted at the path makes the server exit non-zero before serving, and it leaves no token file (fail closed). Another OS user cannot plant anything in the user's 0700 directory. "A pre-created file owned by someone else" therefore needs a `--state-dir` in a shared location. Then `chmod` of a directory owned by someone else fails, and so does the start, which fails closed. I did not test this, because it needs a second account (sudo). |
+| F6 | **PASS** | On a pseudo-terminal (what `script` gives), the link is printed, no file is written, and the code works once. Fooling the TTY check needs the launcher to point stdout at someone else's terminal. Terminal devices are not writable by other users without group `tty`, and the launcher chooses its own stdout, so this is outside the threat model. A recorded session (`script file`, tmux logging) holds the code, as documented in web.md and SECURITY.md. |
+| F7 | **PASS** | After SIGKILL, the token and link files stay (no cleanup can run). The stale link's code gets 401 from the next server on that port (new token). A next server on a terminal does not rewrite the stale file, so it stays until that server's shutdown removes it (observation: harmless, a dead code). Two servers on two ports keep separate files. Stopping one leaves the other's file, and each code works only on its own server. |
+| F8 | **FAIL as expected** → **RW7** | Server A (served UI) gets SIGTERM while a client **without a token** holds an unfinished UI-`Origin` `POST /api/auth/exchange`. uvicorn closes A's listener at once, but A stays alive. Measured: still alive 45 s after SIGTERM, and it exits only when the client closes (`timeout_graceful_shutdown` is unset). B starts on the same port with the same state directory. When A finishes, its `remove_token_file` deletes B's `ui-origin-<port>` and `launch-url-<port>` (B's token file survives, because it is content-checked). `aeroforge ui --port P` then falls back to `http://127.0.0.1:47611`. B serves its own UI but still accepts 47611 as a UI origin, so the code from that link is redeemed at B with `Origin: http://127.0.0.1:47611` → 200 with the token. |
+| F9 | **FAIL as expected** → **RW8**; the rest PASS | A normal build (0755/0644) is served. A group- or world-writable `dist` or `index.html` is refused. A symlinked `dist` or `index.html` is judged by its target (refused when the target is world-writable). **Accepted although they defeat the check's purpose:** a world-writable `dist/assets/` (0777), a world-writable `dist/assets/app.js` (0666), and a world-writable parent `web/` (0777). With a writable `web/`, renaming `dist` after the start-up check and planting another one makes the running server serve the planted `index.html` on its own origin, the launch origin (`test_f9_fact_…`, in-process). |
+| F10 | **PASS** | `choose_ui_dir`: `--ui-dir` wins (also over `--ui-origin`); `--no-serve-ui` and any `--ui-origin` give dev mode; otherwise the default. Live, with this worktree's `web/dist` built and qualifying: no flags → `Serving the built web UI from …/web/dist`, link `http://127.0.0.1:<port>/#launch=`, `/` is 200 with the UI CSP and `/api/projects` is 401. `--no-serve-ui` → link to `http://127.0.0.1:47611` and the "separate UI server" notice; `--ui-origin http://127.0.0.1:5173` → link to that origin; in both, `/` is 401. `--no-serve-ui --ui-dir` exits 2 before creating the state directory. The squatting residual (another OS user, `--strictPort`) is in web.md and SECURITY.md. |
+| F11 | **PASS** | All carry the CSP ending in `frame-ancestors 'none'`, nosniff, `no-referrer`, COOP and CORP, and errors carry `Cache-Control: no-cache`. Covered: 404 (missing file, HEAD, `/../`, NUL, a 300-character name), 401 (a directory without search permission), 405 (lower-case `get` without a token; POST/PUT/DELETE/PATCH with the token), 400 (malformed `Range`), 416, the 307 directory redirect, and 304. RW5: the strict xfails now pass (`:05173`, `:0080`). RW6: passes. Observations: (a) the guard's own 401 for a token-less non-GET on a static path is the guard's JSON without UI headers; that is outside the static mount, and the body is inert. (b) A file the server cannot read (mode 000) returns 200 with headers, then the connection drops mid-body (StaticFiles only `stat`s before answering). That is not a leak. |
+| F12 | **PASS** | No token. **1435** absolute-form requests: 41 API paths, every route, × 5 forms (`http://127.0.0.1:P`, `HTTP://`, `https://`, `http://localhost:P`, a foreign authority `http://evil.example`) × 7 methods. None returned project data or the token, and every non-OPTIONS request got 401. With h11 the absolute target arrives as `scope["path"]` verbatim (`http://…`), which no route matches and which the guard no longer treats as public. 26 other target forms × GET/HEAD/POST/OPTIONS returned no data: percent-encoded `/api%2Fprojects`, `/%61pi/…`, `//api/…`, `///api/…`, `/./api/…`, `/x/../api/…`, `%2e%2e`, backslashes, `;`, upper case, no leading slash, NUL, `%20`, `//`, `/.`. `OPTIONS *`, `CONNECT 127.0.0.1:P` and `CONNECT evil.example:443` returned no 2xx and no data. On raw ASGI scopes, the guard refuses (401, app not called) 14 path shapes × 10 methods (`api/projects`, `""`, `*`, `http://…`, `HTTP://…`, `https://…`, authority-form, backslashes, `http:/api…`, `/api`, `/api/`, `/api/…`, including `get`, `Get`, `CONNECT`, `TRACE`). WebSocket handshakes without a token never get 101, absolute-form included. With the token, origin-form gets 101 and absolute-form does not. **Other routes to a public-path bypass:** none found. Besides the static mount, every route is `/openapi.json` or under `/api/` (`test_f12_only_openapi_and_api_routes_…`), so a path the guard calls public can reach only the mount, which serves files. `OPTIONS` skips the Origin and token checks for every path (pre-existing, by design for CORS preflights), but no route answers `OPTIONS`. `root_path` is empty, and uvicorn's proxy-header handling changes only the client and scheme. `httptools` (absent here) would normalise an absolute target to its path; the guard would then see `/api/…` and require the token. |
+| F13 | **FAIL as expected** (one test vacuous), fixed on the verifier side | See §8.4. The other retargets are not weakened. |
+| F14 | **PASS** | AGENTS.md: `aeroforge-server` "serves web/dist if built; `--no-serve-ui` for the Vite dev UI on 47611". web.md "Running": dev mode with `--no-serve-ui`, the built UI "the default once web/dist exists", `--ui-origin` for another dev port. api.md: the default, dev mode, origin-form-only public paths, and the link file. SECURITY.md: the token-free list includes the default served UI, and the dev-mode residual. All match the code (F10). The one claim that RW7 qualifies is web.md's "The served UI … has no such hop": true of the start-up link, but a served-UI server still honours 47611. |
+
+### 8.3 Defects found in this round
+
+No Critical or High. Each test below is a strict xfail; with `--runxfail` each fails with the
+message quoted.
+
+| ID | Sev. | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|
+| RW7 | **Low** (Medium impact, low likelihood) | `python/aeroforge/server/security.py:158-171` (`remove_token_file`); `python/aeroforge/server/cli.py:235-239`; `python/aeroforge/cli.py:92` (`_open_ui` fallback); `python/aeroforge/server/app.py:158-163` (served mode keeps `ALLOWED_ORIGINS`) | uvicorn closes the listener at the start of shutdown, and then waits without limit for open requests. A local client **without a token** can hold that wait open indefinitely with an unfinished UI-`Origin` exchange. A second server can bind the port meanwhile. When the first one finishes, its cleanup unlinks `ui-origin-<port>`, `launch-url-<port>` and `open-ui-<port>.html` unconditionally (only the token file is content-checked), so it deletes the **new** server's files. Then (1) a non-terminal user loses the start-up link, and (2) `aeroforge ui` silently falls back to `http://127.0.0.1:47611`, which a served-UI server (now the default) still accepts as a UI origin. Whoever holds 47611 (another OS user can bind it) receives the code and redeems it for the token: "`aeroforge ui` sent the code to http://127.0.0.1:47611, and B redeemed it". Preconditions: the user starts a second server on the same port while the first is still draining, and later signs in with `aeroforge ui`, while the attacker holds 47611. **Fix (any one breaks the chain; all three recommended):** remove each extra file only if it still holds this server's content (as for the token file), or clean up before uvicorn closes the listener; make `aeroforge ui` refuse (exit 2) when the origin file is missing, instead of guessing; drop the default 47611 origins when the server serves its own UI and no `--ui-origin` is given. Also set `timeout_graceful_shutdown` and a body-read timeout on the token-free exchange. | `verify_web_r3_live.py::test_f8_rw7_old_cleanup_spares_the_newer_servers_files`, `::test_f8_rw7_aeroforge_ui_never_hands_a_squattable_code` |
+| RW8 | Low | `python/aeroforge/server/cli.py:71-89` (`default_ui_dir`) | The ownership and mode check covers `web/dist` and `index.html` only. Its stated purpose is "so another user cannot plant the UI that receives the launch code". It accepts a world-writable `dist/assets/`, a world-writable script in it (the code the page runs), and a world-writable parent `web/`, through which `dist` can be swapped after the one-time start-up check (TOCTOU, shown in-process). A build under umask 022 or 002 does not create these modes, so this needs a mis-set permission, which is exactly what the check exists to catch. **Fix:** walk `dist` (no symlinks out, every entry owned by the user and not group- or world-writable), and check `web/` and the checkout root the same way; or copy the checked tree into a private directory at start-up and serve that copy. | `verify_web_r3_unit.py::test_f9_rw8_writable_scripts_or_parent_are_refused` (×3) |
+
+Observations (no test, not defects): the stale `launch-url-<port>` file after a SIGKILL (F7);
+`OPTIONS` passing the guard on every path (F12); the guard's 401 without UI headers, and the
+mid-body drop for an unreadable file (F11).
+
+### 8.4 Verifier-side test changes (justification) and review of the §7.2 retargets
+
+Reviewed with `git diff 5bf15f4 775e293 -- tests web/e2e`:
+
+- **`Server.launch_link()`, `printed_code()`, `log_code()`** (`verify_web_recheck_live.py`):
+  not weakened. `launch_link()` takes a link from the log if there is one, otherwise it follows
+  the printed path and asserts the file is 0600. So `printed_code()` would also pass if a
+  regression printed the code again. That regression is pinned elsewhere: the C10 fact test
+  (`log_code() is None`), R6, the implementer's live test and e2e B9 (`#launch=` not in the
+  log), and now the tightened RW2 test below.
+- **`test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential`: vacuous, tightened.**
+  It asserted `not redeemable or documented`. The new SECURITY.md sentence "The server never
+  writes a live launch code to a log or pipe, because a log may be readable by other users"
+  contains every keyword of `documented`, which now evaluates to True. **Mutation check:** I ran
+  a server with `_is_terminal` patched to return True and stdout redirected to a file. The log
+  then held a live, redeemable code, and the old assertion still held (`True`). The docs now
+  promise the fix rather than documenting the risk, so the test asserts the fix:
+  `log_code() is None`, not redeemable, and the promise present in the docs. Against the same
+  mutant the new assertion is False; against the real server it passes.
+- **C10 fact, C11 fact, C17 launch origin:** the original assertions are kept. Reading the link
+  through `launch_link()` is equivalent; the C11 "no warning / in use" checks on the log are
+  unchanged.
+- **`Live` with `--no-serve-ui`** (`verify_service_recheck_http.py`): it is justified, because R1
+  and R2 assert dev-mode facts. But R1 is the test that caught the absolute-form bypass, and it
+  no longer runs against a served UI. F12 restores that coverage more thoroughly (every route,
+  method and form, with a served UI).
+- **R6:** stronger than before. It adds "no `#launch=` in the log" and "the log names the file",
+  and keeps the one-time assertions.
+- **Implementer-owned tests** (`test_server_security.py`, e2e B9): stronger (file and directory
+  modes, the file removed at shutdown). `_start_server` pins dev mode for the same reason as
+  `Live`.
+
+### 8.5 Status and merge recommendation
+
+| ID | Status after this round |
+|---|---|
+| RW1 | **fixed, verified**: unconditional by construction, and a mutation-sensitive property test (F1–F4) |
+| RW2 | **fixed, verified** (F5–F7); the RW2 test was tightened so that it pins the fix |
+| RW3 | **fixed for the default path, verified** (F10); residual check-depth gap **RW8** (Low) |
+| RW4 | **fixed, verified** on every static error status (F11) |
+| RW5, RW6 | **fixed, verified** |
+| Absolute-form bypass | **fixed, verified** (F12); no other public-path bypass found |
+| RW7, RW8 | **new, open, Low** |
+
+**Merge recommendation: merge #31, then #28 back to back, right after #18.**
+- No Critical, High or Medium defect is open. RW7 and RW8 are Low, have narrow preconditions,
+  and do not regress anything that worked before.
+- RW7's chain uses the same fallback and the same kept 47611 origin as the `--ui-dir` mode that
+  #28 already had, but the default served UI makes that mode common.
+- Fix RW7 first, in a follow-up: content-checked cleanup plus no silent fallback in
+  `aeroforge ui`, a few lines each. Then fix RW8.
+- The order constraint from §6.6 stands: #31 without #28 leaves the IDE unable to sign in.
+
+### 8.6 What I could not verify
+
+- A real second OS account (sudo): the other-user cases of F5 (a file or directory owned by
+  someone else in a shared `--state-dir`) and of RW7/RW8 (a squatter on 47611 run by another
+  user, a world-writable `assets/` written by another user). I played the other process in one
+  account. I did not bind 47611, which another session may need: the RW7 test shows that the
+  code is sent to that origin and is redeemable with its `Origin`.
+- Linux and Windows: `time.monotonic` behaviour across suspend (Linux `CLOCK_MONOTONIC` also
+  stops in suspend), the 0600/0700 modes, and Windows ACLs.
+- `httptools` (not installed here). Its absolute-form handling was reasoned from uvicorn's
+  source, not run.
+
+### 8.7 Process hygiene
+
+- I started:
+  - `aeroforge-server` subprocesses on 47760–47779 (the new tests, and three one-off probes on
+    47765 and 47766 for the §8.4 mutation check and the shutdown-hold measurement), each
+    stopped by SIGTERM or SIGKILL in a `finally`;
+  - the existing verifier and implementer live suites inside the gate (their own ranges);
+  - Playwright's API and Vite on 47790/47791.
+
+  I checked the ports free before use. 47610 and 47611 were never bound. Afterwards
+  `lsof -iTCP -sTCP:LISTEN` shows no listener of mine on 477xx, and `pgrep` for
+  `aeroforge.server` or `vite` is empty.
+- Environment: a fresh `uv sync --locked --all-extras --all-groups` and `npm ci` in this
+  worktree. Chromium is in the project-local `web/.cache`. No sudo, no global install, no
+  global config change.
+- No implementation file changed: `git diff 775e293 -- python web/src web/csp.ts web/vite.config.ts web/index.html docs AGENTS.md SECURITY.md` is empty. Changed: this report, the two new test files, and the one verifier test in `tests/verify_web_recheck_live.py` (§8.4).
