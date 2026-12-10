@@ -30,7 +30,10 @@ from pathlib import Path
 DESKTOP = Path(__file__).resolve().parent.parent
 REPO = DESKTOP.parent
 PYTHON_VERSION = "3.13.18"  # python-build-standalone build offered by the pinned uv
-EXTRAS = ("server", "report")
+# Every optional-dependency extra declared in pyproject.toml is bundled ("download, install,
+# start engineering": no feature or solver may need a later pip install). Only extras listed
+# here are left out, each with a reason. Today: none.
+EXCLUDED_EXTRAS: dict[str, str] = {}
 # Removed from the bundle: GUI toolkit (Tcl/Tk), the test suite and IDLE, none of which
 # AeroForge uses; this also keeps Tcl/Tk's licence out of the distribution.
 STRIP = ("tkinter", "idlelib", "turtledemo", "test", "turtle.py", "_tkinter")
@@ -71,6 +74,49 @@ def strip(root: Path) -> None:
             shutil.rmtree(p) if p.is_dir() else p.unlink()
 
 
+def runtime_extras() -> list[str]:
+    import tomllib
+
+    declared = tomllib.loads((REPO / "pyproject.toml").read_text())["project"].get(
+        "optional-dependencies", {})
+    return sorted(e for e in declared if e not in EXCLUDED_EXTRAS)
+
+
+# Package data removed from the bundle (modifications of the packages, recorded in RUNTIME.json
+# and the installer notices). AeroSandbox (MIT) ships UIUC airfoil coordinates without a licence:
+# "needs-review", never redistributed by AeroForge (T22 resolution 6, D-025). AeroForge reads
+# them nowhere (tests/test_desktop_runtime_policy.py); users fetch UIUC data themselves.
+STRIP_PACKAGE_DATA: dict[str, list[tuple[str, str]]] = {
+    "aerosandbox": [("aerosandbox/geometry/airfoil/airfoil_database",
+                     "UIUC airfoil coordinate files (.dat) carry no licence (needs-review); "
+                     "not redistributed (T22 resolution 6, D-025)")],
+}
+
+
+def strip_package_data(site: Path) -> list[dict]:
+    """Remove STRIP_PACKAGE_DATA paths and their RECORD lines; return what was removed."""
+    done = []
+    for dist, items in STRIP_PACKAGE_DATA.items():
+        infos = list(site.glob(f"{dist}-*.dist-info"))
+        if not infos:
+            continue
+        version = infos[0].name[len(dist) + 1:-len(".dist-info")]
+        for rel, reason in items:
+            target = site / rel
+            if not target.exists():
+                continue
+            files = [f for f in target.rglob("*") if f.is_file()]
+            size = sum(f.stat().st_size for f in files)
+            shutil.rmtree(target)
+            record = infos[0] / "RECORD"
+            if record.is_file():
+                keep = [ln for ln in record.read_text().splitlines() if not ln.startswith(rel + "/")]
+                record.write_text("\n".join(keep) + "\n")
+            done.append({"package": dist, "version": version, "licence": "MIT (modification permitted)",
+                         "removed": rel, "files": len(files), "bytes": size, "reason": reason})
+    return done
+
+
 def sha256(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -104,7 +150,8 @@ def main() -> int:
     req = cache / "runtime-requirements.txt"
     cmd = ["uv", "export", "--locked", "--no-dev", "--no-emit-project", "--format",
            "requirements-txt", "-o", str(req)]
-    for e in EXTRAS:
+    extras = runtime_extras()
+    for e in extras:
         cmd += ["--extra", e]
     run(cmd, cwd=REPO, stdout=subprocess.DEVNULL)
     run(["uv", "pip", "install", "--python", str(py), "--require-hashes", "--no-deps",
@@ -120,15 +167,27 @@ def main() -> int:
         run(["uv", "pip", "install", "--python", str(py), "--no-deps", "--link-mode", "copy",
              str(extra.resolve())])
 
-    # 4. smoke test the runtime exactly as the shell runs it (isolated mode)
-    run([str(py), "-I", "-c", "import aeroforge, aeroforge.server.app, aeroforge.project.datastore;"
+    site = (out / "Lib" / "site-packages") if os.name == "nt" else next((out / "lib").glob("python3.*")) / "site-packages"
+    modifications = strip_package_data(site)
+
+    # 4. precompile every module. The shell runs Python with -B (never write bytecode): the
+    #    installed bundle must stay byte-identical (code signature, read-only /Applications,
+    #    update integrity). unchecked-hash .pyc files are used without stat-ing the sources.
+    lib = out / "Lib" if os.name == "nt" else next((out / "lib").glob("python3.*"))
+    run([str(py), "-I", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode",
+         "unchecked-hash", str(lib)], stdout=subprocess.DEVNULL)
+
+    # 5. smoke test the runtime exactly as the shell runs it (isolated mode, no bytecode writes)
+    run([str(py), "-I", "-B", "-c", "import aeroforge, aeroforge.server.app, aeroforge.project.datastore;"
          " print('aeroforge', aeroforge.__version__)"])
     pkgs = json.loads(run([str(py), "-I", "-m", "pip", "list", "--format", "json"],
                           capture_output=True, text=True).stdout)
     manifest = {
         "python": PYTHON_VERSION,
         "source": "python-build-standalone via uv python install (checksum-verified)",
-        "extras": list(EXTRAS),
+        "extras": extras,
+        "excluded_extras": EXCLUDED_EXTRAS,
+        "package_modifications": modifications,
         "aeroforge_wheel": {"file": wheel.name, "sha256": sha256(wheel)},
         "test_only_extra_packages": [str(p) for p in args.extra_package],
         "packages": sorted(({"name": p["name"], "version": p["version"]} for p in pkgs),

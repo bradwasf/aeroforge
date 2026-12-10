@@ -9,7 +9,13 @@
 //!   restart (same environment) the new version logs its state and, finding no newer update,
 //!   exits;
 //! * `check` — check and download only, log the outcome and exit (signature-rejection tests);
-//! * `restore-settings-latest` — restore the newest desktop-settings backup and exit.
+//! * `restore-settings-latest` — restore the newest desktop-settings backup and exit;
+//! * `idle` — do nothing for `AEROFORGE_TEST_IDLE_S` seconds (default 5) while the normal
+//!   scheduled auto-check runs (its delay shortened by `AEROFORGE_TEST_AUTO_CHECK_DELAY_MS`),
+//!   then log the state and exit (offline / auto-check-off test).
+//!
+//! `AEROFORGE_TEST_GO_FILE=<file>` makes the scenario wait (up to 10 min) until that file
+//! exists, so the test can first start a job or mark a client dirty.
 
 #[cfg(feature = "throwaway-test-key")]
 mod imp {
@@ -61,13 +67,42 @@ mod imp {
         app.state::<Updates>().phase()
     }
 
+    pub fn auto_check_delay() -> Option<Duration> {
+        std::env::var("AEROFORGE_TEST_AUTO_CHECK_DELAY_MS")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .map(Duration::from_millis)
+    }
+
+    async fn wait_go_file() {
+        let Some(go) = std::env::var_os("AEROFORGE_TEST_GO_FILE") else {
+            return;
+        };
+        log("waiting_go", serde_json::json!({}));
+        for _ in 0..6000 {
+            if std::path::Path::new(&go).exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     /// Run the selected scenario once the service is up (or failed).
     pub fn run<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
         let Some(mode) = mode() else { return };
         tauri::async_runtime::spawn(async move {
             log("started", shell.snapshot_json(&app));
+            wait_go_file().await;
             match mode.as_str() {
                 "report" => {}
+                "idle" => {
+                    let secs = std::env::var("AEROFORGE_TEST_IDLE_S")
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(5);
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                    log("idle_done", shell.snapshot_json(&app));
+                }
                 "check" => match updater::check(&app, &shell).await {
                     Ok(Some(v)) => {
                         log("check", serde_json::json!({"found": v}));
@@ -132,13 +167,18 @@ mod imp {
 }
 
 #[cfg(feature = "throwaway-test-key")]
-pub use imp::{log, mode, run};
+pub use imp::{auto_check_delay, log, mode, run};
 
 #[cfg(not(feature = "throwaway-test-key"))]
 pub fn log(_event: &str, _data: serde_json::Value) {}
 
 #[cfg(not(feature = "throwaway-test-key"))]
 pub fn mode() -> Option<String> {
+    None
+}
+
+#[cfg(not(feature = "throwaway-test-key"))]
+pub fn auto_check_delay() -> Option<std::time::Duration> {
     None
 }
 

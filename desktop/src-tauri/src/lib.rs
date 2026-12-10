@@ -1,5 +1,6 @@
-//! AeroForge desktop shell (Tauri v2): starts the local service as a sidecar, serves the web
-//! IDE on its allowed origin, and updates itself securely.
+//! AeroForge desktop shell (Tauri v2): starts the local service as a sidecar (which serves the
+//! web IDE on its own origin), signs the IDE window in with a one-time launch code, and
+//! updates itself securely.
 //! Design: `docs/design/desktop-updater.md`; module doc: `docs/modules/desktop.md`.
 
 pub mod automation;
@@ -7,7 +8,6 @@ pub mod endpoints;
 pub mod pubkey;
 pub mod service;
 pub mod settings;
-pub mod uiserver;
 pub mod updater;
 
 use std::path::PathBuf;
@@ -28,7 +28,10 @@ use settings::{AutoCheck, Channel, LoadState};
 pub static APP_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 pub fn app_version() -> &'static str {
-    APP_VERSION.get().map(String::as_str).unwrap_or(env!("CARGO_PKG_VERSION"))
+    APP_VERSION
+        .get()
+        .map(String::as_str)
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 const AUTO_CHECK_INTERVAL_S: u64 = 24 * 3600;
 const AUTO_CHECK_DELAY: Duration = Duration::from_secs(30);
@@ -40,13 +43,15 @@ pub struct Shell {
     pub settings: Mutex<settings::Settings>,
     pub settings_state: LoadState,
     pub read_only: bool,
+    /// None when the bundled runtime or web IDE is missing (`missing` says which).
     pub sidecar: Option<service::Sidecar>,
-    pub web_root: Option<PathBuf>,
+    pub missing: Option<String>,
     pub home_state: Mutex<Option<service::HomeState>>,
     pub child: Mutex<Option<Child>>,
     pub token: Mutex<Option<String>>,
     pub service_error: Mutex<Option<String>>,
-    pub ui_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// One-time launch code waiting to be handed to the IDE page once it has loaded.
+    pub pending_launch: Mutex<Option<String>>,
 }
 
 impl updater::Host for Shell {
@@ -70,9 +75,7 @@ impl updater::Host for Shell {
 
 impl Shell {
     pub fn stop_service_now(&self) {
-        if let Some(t) = self.ui_task.lock().unwrap().take() {
-            t.abort();
-        }
+        *self.pending_launch.lock().unwrap() = None;
         if let Some(mut c) = self.child.lock().unwrap().take() {
             service::stop(&mut c, Duration::from_secs(10));
         }
@@ -178,7 +181,7 @@ fn allowed_navigation(url: &tauri::Url) -> bool {
         || url.host_str() == Some("tauri.localhost")
         || (url.scheme() == "http"
             && url.host_str() == Some("127.0.0.1")
-            && url.port() == Some(service::UI_PORT))
+            && url.port() == Some(service::API_PORT))
 }
 
 fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
@@ -194,11 +197,11 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
             }
             show_updates_window(&app, true);
             let _ = app.emit_to("updates", "updates://refresh", ());
+            // test builds: run the scenario anyway (it logs the failure and exits)
+            automation::run(app.clone(), shell.clone());
         };
         let Some(sidecar) = shell.sidecar.clone() else {
-            return fail(
-                "The bundled AeroForge service runtime is missing from this installation.".into(),
-            );
+            return fail(shell.missing.clone().unwrap_or_default());
         };
         let home = sidecar.migrate_home();
         automation::log(
@@ -241,35 +244,25 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
             return fail("The AeroForge service started but does not answer.".into());
         }
         *shell.token.lock().unwrap() = Some(token.clone());
-        if let Some(web) = shell.web_root.clone() {
-            let cfg = uiserver::Config {
-                web_root: web,
-                upstream_port: sidecar.port,
-                port: service::UI_PORT,
-            };
-            match tauri::async_runtime::block_on(uiserver::bind(cfg)) {
-                Ok((_addr, task)) => {
-                    *shell.ui_task.lock().unwrap() =
-                        Some(tauri::async_runtime::JoinHandle::Tokio(task));
-                }
-                Err(e) => {
-                    return fail(format!(
-                        "Cannot serve the IDE on 127.0.0.1:{} ({e}). Is another AeroForge or a \
-                         development server running?",
-                        service::UI_PORT
-                    ));
-                }
+        // Sign the IDE window in: a one-time code (never the token, never in a URL), handed to
+        // the page by `hand_over_launch_code` when the IDE has loaded.
+        match tauri::async_runtime::block_on(service::launch_code(sidecar.port, &token)) {
+            Ok(code) => *shell.pending_launch.lock().unwrap() = Some(code),
+            Err(e) => {
+                shell.stop_service_now();
+                return fail(format!(
+                    "The AeroForge service refused to sign in the IDE ({e})."
+                ));
             }
-            if let Some(w) = app.get_webview_window("main") {
-                // the token travels in the fragment, which is never sent to any server
-                if let Ok(url) =
-                    format!("http://127.0.0.1:{}/#token={token}", service::UI_PORT).parse()
-                {
-                    let _ = w.navigate(url);
-                }
+        }
+        if let Some(w) = app.get_webview_window("main") {
+            if let Ok(url) = format!("{}/", sidecar.origin()).parse() {
+                let r = w.navigate(url);
+                automation::log(
+                    "navigate",
+                    json!({"ok": r.is_ok(), "error": r.err().map(|e| e.to_string())}),
+                );
             }
-        } else {
-            return fail("The bundled web IDE is missing from this installation.".into());
         }
         automation::log("service_ready", json!({}));
         let _ = app.emit_to("updates", "updates://refresh", ());
@@ -277,8 +270,46 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
     });
 }
 
+/// The IDE page finished loading: give it the pending launch code, once, by dispatching the
+/// in-page `aeroforge:launch` event (web `api/auth.ts`). Only the main window on the service's
+/// origin receives it; the code is single-use and expires after 300 s.
+fn hand_over_launch_code<R: Runtime>(w: &WebviewWindow<R>, url: &tauri::Url) {
+    let Some(shell) = w.try_state::<Arc<Shell>>() else {
+        return;
+    };
+    let Some(port) = shell.sidecar.as_ref().map(|s| s.port) else {
+        return;
+    };
+    if w.label() != "main"
+        || url.scheme() != "http"
+        || url.host_str() != Some("127.0.0.1")
+        || url.port() != Some(port)
+    {
+        return;
+    }
+    let Some(code) = shell.pending_launch.lock().unwrap().take() else {
+        automation::log("launch_handoff", json!({"pending": false}));
+        return;
+    };
+    // the code matches [A-Za-z0-9_-]; JSON-encode it anyway. WebKit reports "finished" while
+    // the document is still `interactive`, before the IDE's module script has installed its
+    // listener (measured, lifecycle L0): dispatch only once the page's `load` event has fired.
+    let lit = serde_json::to_string(&code).unwrap_or_default();
+    let r = w.eval(format!(
+        "(() => {{ const go = () => window.dispatchEvent(new CustomEvent('aeroforge:launch', \
+         {{detail: {lit}}})); if (document.readyState === 'complete') go(); \
+         else window.addEventListener('load', go, {{once: true}}); }})();"
+    ));
+    automation::log(
+        "launch_handoff",
+        json!({"pending": true, "eval_ok": r.is_ok(), "error": r.err().map(|e| e.to_string())}),
+    );
+}
+
 fn schedule_auto_check<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
-    if automation::mode().is_some() {
+    // automation scenarios drive the updater themselves; only `idle` (L10) keeps the real
+    // scheduled check so the test can observe exactly what it does
+    if automation::mode().is_some_and(|m| m != "idle") {
         return;
     }
     let s = shell.settings.lock().unwrap().clone();
@@ -292,7 +323,7 @@ fn schedule_auto_check<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(AUTO_CHECK_DELAY).await;
+        tokio::time::sleep(automation::auto_check_delay().unwrap_or(AUTO_CHECK_DELAY)).await;
         // failures are silent (shown only inside the Updates window); never a dialog
         if let Ok(Some(v)) = updater::check(&app, &shell).await {
             set_menu_update_label(&app, Some(&v));
@@ -538,13 +569,26 @@ pub fn run() {
                 "settings_state",
                 serde_json::to_value(&loaded.state).unwrap_or_default(),
             );
-            let sidecar = locate_runtime(&handle).map(|python| service::Sidecar {
+            let (runtime, web) = (locate_runtime(&handle), locate_web(&handle));
+            let missing = match (&runtime, &web) {
+                (None, _) => Some(
+                    "The bundled AeroForge service runtime is missing from this installation."
+                        .to_string(),
+                ),
+                (_, None) => {
+                    Some("The bundled web IDE is missing from this installation.".to_string())
+                }
+                _ => None,
+            };
+            let sidecar = runtime.zip(web).map(|(python, web_root)| service::Sidecar {
+                tools_dir: service::bundled_tools(&python),
                 python,
                 home: data.join("home"),
                 state_dir: data.join("state"),
                 home_backups: data.join("backups").join("home"),
                 port: service::API_PORT,
                 app_version: app_version().into(),
+                web_root,
             });
             let ask = loaded.settings.auto_check == AutoCheck::Ask;
             let needs_attention = !matches!(
@@ -558,12 +602,12 @@ pub fn run() {
                 settings_state: loaded.state,
                 read_only: loaded.read_only,
                 sidecar,
-                web_root: locate_web(&handle),
+                missing,
                 home_state: Mutex::new(None),
                 child: Mutex::new(None),
                 token: Mutex::new(None),
                 service_error: Mutex::new(None),
-                ui_task: Mutex::new(None),
+                pending_launch: Mutex::new(None),
             });
             app.manage(shell.clone());
 
@@ -576,6 +620,16 @@ pub fn run() {
                 .title(title)
                 .inner_size(1440.0, 900.0)
                 .on_navigation(allowed_navigation)
+                .on_page_load(|w, payload| {
+                    automation::log(
+                        "page_load",
+                        json!({"url": payload.url().as_str().split('#').next(),
+                               "finished": payload.event() == tauri::webview::PageLoadEvent::Finished}),
+                    );
+                    if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                        hand_over_launch_code(&w, payload.url());
+                    }
+                })
                 .build()?;
             if (ask || needs_attention) && automation::mode().is_none() {
                 show_updates_window(&handle, needs_attention);
@@ -617,12 +671,14 @@ mod tests {
         let ok = [
             "tauri://localhost/starting.html",
             "http://tauri.localhost/x",
-            "http://127.0.0.1:47611/#token=x",
+            "http://127.0.0.1:47610/",
+            "http://127.0.0.1:47610/projects/x",
         ];
         let bad = [
             "https://evil.example/",
-            "http://127.0.0.1:47610/api",
-            "http://localhost:47611/",
+            "http://127.0.0.1:47611/",
+            "http://localhost:47610/",
+            "https://127.0.0.1:47610/",
             "file:///etc/passwd",
         ];
         for u in ok {

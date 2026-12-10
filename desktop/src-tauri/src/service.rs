@@ -4,7 +4,12 @@
 //! The shell talks to the service like any non-browser client of `docs/api.md`: loopback
 //! only, `Host: 127.0.0.1:<port>`, no `Origin`, `Authorization: Bearer <per-start token>`
 //! read from the owner-only token file. The token is never logged and never given to any
-//! webview other than through the IDE's own launch fragment.
+//! webview: the IDE window signs in with a one-time launch code (`POST /api/auth/launch-code`)
+//! that the shell hands to the page by script (lib.rs `hand_over_launch_code`).
+//!
+//! The service serves the built IDE itself (`--ui-dir`) on its own origin, and
+//! `--ui-origin http://127.0.0.1:<port>` replaces the default UI origins, so that origin is the
+//! only one allowed (feat/web security model, docs/api.md).
 
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -12,12 +17,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use http_body_util::{BodyExt as _, Empty};
+use http_body_util::{BodyExt as _, Full};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 
 pub const API_PORT: u16 = 47610;
-pub const UI_PORT: u16 = 47611;
 
 /// Exit code of `python -m aeroforge.project.datastore` for a home newer than supported.
 pub const EXIT_DOWNGRADE: i32 = 3;
@@ -31,6 +35,11 @@ pub struct Sidecar {
     pub home_backups: PathBuf,
     pub port: u16,
     pub app_version: String,
+    /// Built web UI the service serves on its own origin (`--ui-dir`).
+    pub web_root: PathBuf,
+    /// Bundled external solvers (`<runtime>/tools`, from `build_solvers.py`), given to the
+    /// service as `AEROFORGE_TOOLS_DIR`; None when the runtime has none.
+    pub tools_dir: Option<PathBuf>,
 }
 
 /// Result of `datastore migrate` (the home's data-format step, run before the service).
@@ -41,6 +50,17 @@ pub enum HomeState {
     NewerThanSupported { message: String },
     MigrationFailed { message: String, restored: bool },
     Error { message: String },
+}
+
+/// The bundled solver directory next to the interpreter, if it holds any binaries.
+pub fn bundled_tools(python: &Path) -> Option<PathBuf> {
+    let runtime = if cfg!(windows) {
+        python.parent()?
+    } else {
+        python.parent()?.parent()?
+    };
+    let t = runtime.join("tools");
+    t.join("bin").is_dir().then_some(t)
 }
 
 /// Locate the interpreter inside the bundled runtime directory.
@@ -56,8 +76,24 @@ impl Sidecar {
     fn python_cmd(&self) -> Command {
         let mut c = Command::new(&self.python);
         // -I: isolated (ignore PYTHON* variables and the user site); the runtime is complete.
-        c.arg("-I");
+        // -B: never write bytecode: the installed bundle stays byte-identical (its signature,
+        // read-only install locations, update integrity); the runtime ships precompiled .pyc.
+        c.args(["-I", "-B"]);
         c.env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+        // No telemetry (docs/release/privacy.md): FastAPI >= 0.166 can export OpenTelemetry
+        // data when FASTAPI_OTEL_AUTO_CONFIGURE/OTEL_* are set and an SDK is installed (none
+        // is bundled). Never inherit such settings from the user's environment.
+        for (k, _) in std::env::vars_os() {
+            let k = k.to_string_lossy().to_string();
+            if k.starts_with("OTEL_") || k.starts_with("FASTAPI_OTEL") {
+                c.env_remove(&k);
+            }
+        }
+        c.env("OTEL_SDK_DISABLED", "true");
+        match &self.tools_dir {
+            Some(t) => c.env("AEROFORGE_TOOLS_DIR", t),
+            None => c.env_remove("AEROFORGE_TOOLS_DIR"),
+        };
         c
     }
 
@@ -163,7 +199,8 @@ impl Sidecar {
         }
         let logf = std::fs::File::create(log)?;
         let _ = std::fs::remove_file(self.token_file()); // never read a stale token
-        self.python_cmd()
+        let mut child = self
+            .python_cmd()
             .args([
                 "-m",
                 "aeroforge.server.cli",
@@ -174,10 +211,26 @@ impl Sidecar {
             .arg(&self.home)
             .arg("--state-dir")
             .arg(&self.state_dir)
+            .arg("--ui-dir")
+            .arg(&self.web_root)
+            .arg("--ui-origin")
+            .arg(self.origin())
             .stdin(Stdio::null())
-            .stdout(logf.try_clone()?)
-            .stderr(logf)
-            .spawn()
+            .stdout(Stdio::piped())
+            .stderr(logf.try_clone()?)
+            .spawn()?;
+        // stdout carries uvicorn's access log and the start-up banner, whose launch URL holds a
+        // live one-time code: copy it to the log line by line, dropping any line with a code
+        // (the shell mints its own code; no usable code ever lands in a log)
+        if let Some(out) = child.stdout.take() {
+            std::thread::spawn(move || copy_without_launch_codes(out, logf));
+        }
+        Ok(child)
+    }
+
+    /// The service's (and the IDE's) origin.
+    pub fn origin(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
     }
 
     /// Wait for the token file written by the freshly started server.
@@ -201,6 +254,24 @@ impl Sidecar {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+}
+
+/// Copy the service's stdout to `log`, dropping lines that carry a launch code.
+fn copy_without_launch_codes(out: impl std::io::Read, mut log: std::fs::File) {
+    use std::io::{BufRead as _, Write as _};
+    for line in std::io::BufReader::new(out).lines() {
+        let Ok(line) = line else { break };
+        let line = if line_has_launch_code(&line) {
+            "[a line with a one-time launch code was removed]".to_string()
+        } else {
+            line
+        };
+        let _ = writeln!(log, "{line}");
+    }
+}
+
+fn line_has_launch_code(line: &str) -> bool {
+    line.contains("launch=")
 }
 
 /// True when something accepts TCP connections on 127.0.0.1:`port`.
@@ -243,6 +314,28 @@ pub async fn get_json(
     token: Option<&str>,
     timeout: Duration,
 ) -> Result<serde_json::Value, String> {
+    request_json(hyper::Method::GET, port, path, token, None, timeout).await
+}
+
+/// POST a JSON body (no `Origin`; the service's guard treats the shell as a script client).
+pub async fn post_json(
+    port: u16,
+    path: &str,
+    token: Option<&str>,
+    body: &serde_json::Value,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
+    request_json(hyper::Method::POST, port, path, token, Some(body), timeout).await
+}
+
+async fn request_json(
+    method: hyper::Method,
+    port: u16,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&serde_json::Value>,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
     let fut = async {
         let stream = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
@@ -251,14 +344,23 @@ pub async fn get_json(
             .await
             .map_err(|e| e.to_string())?;
         tokio::spawn(conn);
-        let mut req = hyper::Request::get(path)
+        let mut req = hyper::Request::builder()
+            .method(method)
+            .uri(path)
             .header(hyper::header::HOST, format!("127.0.0.1:{port}"))
             .header(hyper::header::ACCEPT, "application/json");
         if let Some(t) = token {
             req = req.header(hyper::header::AUTHORIZATION, format!("Bearer {t}"));
         }
+        let payload = match body {
+            Some(b) => {
+                req = req.header(hyper::header::CONTENT_TYPE, "application/json");
+                Bytes::from(serde_json::to_vec(b).map_err(|e| e.to_string())?)
+            }
+            None => Bytes::new(),
+        };
         let resp = sender
-            .send_request(req.body(Empty::<Bytes>::new()).map_err(|e| e.to_string())?)
+            .send_request(req.body(Full::new(payload)).map_err(|e| e.to_string())?)
             .await
             .map_err(|e| e.to_string())?;
         let status = resp.status();
@@ -276,6 +378,22 @@ pub async fn get_json(
     tokio::time::timeout(timeout, fut)
         .await
         .map_err(|_| "service timed out".to_string())?
+}
+
+/// Mint a one-time IDE launch code (valid 300 s, single use; `docs/api.md`).
+pub async fn launch_code(port: u16, token: &str) -> Result<String, String> {
+    let v = post_json(
+        port,
+        "/api/auth/launch-code",
+        Some(token),
+        &serde_json::json!({}),
+        Duration::from_secs(10),
+    )
+    .await?;
+    v["code"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "no launch code in the answer".into())
 }
 
 /// `GET /api/activity` body (see `aeroforge.service.activity`).
@@ -378,6 +496,22 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_codes_never_reach_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("service.log");
+        let banner = "AeroForge API on http://127.0.0.1:47610\n\
+            Open the web IDE with this link (single use, valid 300 s; it holds a launch code, not the token):\n  \
+            http://127.0.0.1:47610/#launch=AbC_dEf-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012\n\
+            INFO:     127.0.0.1:50000 - \"POST /api/auth/exchange HTTP/1.1\" 200 OK\n";
+        copy_without_launch_codes(banner.as_bytes(), std::fs::File::create(&path).unwrap());
+        let log = std::fs::read_to_string(&path).unwrap();
+        assert!(!log.contains("launch="), "{log}");
+        assert!(!log.contains("AbC_dEf"));
+        assert!(log.contains("POST /api/auth/exchange HTTP/1.1\" 200"));
+        assert!(log.contains("AeroForge API on http://127.0.0.1:47610"));
+    }
 
     fn busy(jobs: usize, dirty: bool) -> Gate {
         Gate::Busy {
