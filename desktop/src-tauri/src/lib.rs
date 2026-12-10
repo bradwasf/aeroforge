@@ -596,6 +596,7 @@ async fn components_status<R: Runtime>(
     Ok(json!({
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "user_tools_dir": service::user_tools_dir(&shell.data_dir),
         "bundled": bundled,
         "solvers": solvers.as_ref().ok(),
         "error": solvers.err(),
@@ -643,7 +644,7 @@ pub fn run() {
                 _ => None,
             };
             let sidecar = runtime.zip(web).map(|(python, web_root)| service::Sidecar {
-                tools_dir: service::bundled_tools(&python),
+                tools_dir: service::choose_tools(&python, &data),
                 python,
                 home: data.join("home"),
                 state_dir: data.join("state"),

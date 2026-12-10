@@ -1,0 +1,59 @@
+# Installing a missing solver (guided installation)
+
+The desktop installers bundle the essential solvers, so normally there is nothing to do:
+AeroSandbox and NeuralFoil are in the app's Python runtime, and XFOIL and AVL are bundled on
+macOS and Linux. **Updates & Data → Solvers** lists what this installation has.
+
+When a solver shows "not available" there (today: XFOIL and AVL on Windows, and any build made
+before the solver adapters were merged), build it once into your personal tools folder. The app
+looks there whenever the installation bundles no solvers; it changes nothing outside that folder
+and needs no administrator rights.
+
+| | Your tools folder |
+|---|---|
+| macOS | `~/Library/Application Support/org.aeroforge.desktop/tools` |
+| Windows | `%APPDATA%\org.aeroforge.desktop\tools` |
+| Linux | `~/.local/share/org.aeroforge.desktop/tools` |
+
+(The Solvers section shows the exact path for your installation.)
+
+## 1. Prerequisites
+
+- **macOS**: a Fortran compiler — `brew install gcc` (Homebrew), or any gfortran.
+- **Linux**: `gfortran` and `make` from your distribution (`sudo apt install gfortran make`,
+  `sudo dnf install gcc-gfortran make`).
+- **Windows**: MSYS2 (https://www.msys2.org, per-user install possible). In a *UCRT64* shell:
+  `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`.
+
+And the AeroForge source of your version (the release's source archive, or `git clone` and
+`git checkout v<version>`).
+
+## 2. Build into the tools folder
+
+In the source folder (macOS/Linux terminal, or the MSYS2 UCRT64 shell on Windows):
+
+```
+AEROFORGE_TOOLS_DIR="<your tools folder>" bash scripts/build_xfoil.sh
+AEROFORGE_TOOLS_DIR="<your tools folder>" bash scripts/build_avl.sh
+```
+
+The scripts download the official MIT tarballs, check their SHA-256, apply the project's patches
+(headless plotting) and install `bin/xfoil` and `bin/avl` (`.exe` on Windows) into the folder.
+Windows: in the MSYS2 shell, for example
+`AEROFORGE_TOOLS_DIR="$(cygpath -u "$APPDATA")/org.aeroforge.desktop/tools"`. (The Windows
+steps follow the build scripts' documented MSYS2 support; this guided path has not yet been
+tried end to end on Windows — please report problems.)
+
+## 3. Restart AeroForge
+
+The Solvers section should now list XFOIL and AVL as available.
+
+## Notes
+
+- XFOIL and AVL are GPL-2.0-or-later (M. Drela, H. Youngren, MIT). Built this way they are
+  yours, on your machine; nothing is redistributed.
+- Bundled solvers take precedence over the tools folder. To use your own build instead, remove
+  nothing from the app; ask on the issue tracker for a per-solver override if you need one.
+- Advanced: without the desktop app (Python package or source checkout), the scripts' default
+  `<repo>/.tools` or an `AEROFORGE_TOOLS_DIR` environment variable work as described in the
+  solver adapter documentation.

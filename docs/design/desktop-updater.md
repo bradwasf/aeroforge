@@ -266,8 +266,11 @@ Guard: `scripts/check_no_telemetry.py`, run in the gate, does the following:
   deny-list of known crates and packages, for example `sentry*`, `posthog*`, `segment`,
   `mixpanel`, `amplitude`, `bugsnag`, `datadog`, `opentelemetry` exporters, `tauri-plugin-aptabase`);
 - fails on updater URL templates (`{{current_version}}`, `{{target}}`, `{{arch}}`,
-  `{{bundle_type}}`), and on any `.header(` call on the updater builder;
-- allows outbound URLs in desktop code only from an allow-list.
+  `{{bundle_type}}`);
+- allows outbound URLs in desktop code only from an allow-list, and fails on beacon/analytics
+  APIs or external fetches in the web IDE sources.
+- (Custom request headers are not scanned for; the measured request in L10b is the check that
+  none are added.)
 
 A Rust unit test asserts that the configured endpoints contain no template variables and no query
 string.

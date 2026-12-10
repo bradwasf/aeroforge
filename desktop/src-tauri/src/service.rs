@@ -63,6 +63,22 @@ pub fn bundled_tools(python: &Path) -> Option<PathBuf> {
     t.join("bin").is_dir().then_some(t)
 }
 
+/// The per-user folder for solvers the user builds (guided installation,
+/// docs/install/solvers.md): `<app data>/tools`, with binaries in `bin/`. Used when the
+/// installation bundles none, because apps started from the Dock, Finder or Start menu do not
+/// see shell variables such as a user's `AEROFORGE_TOOLS_DIR`.
+pub fn user_tools_dir(data: &Path) -> PathBuf {
+    data.join("tools")
+}
+
+/// Bundled solvers if the installation has them, else the user's tools folder if it exists.
+pub fn choose_tools(python: &Path, data: &Path) -> Option<PathBuf> {
+    bundled_tools(python).or_else(|| {
+        let u = user_tools_dir(data);
+        u.join("bin").is_dir().then_some(u)
+    })
+}
+
 /// T23 adapter (docs/design/component-manager.md §9.2 on feat/component-manager): the installer
 /// ships an official components bundle as `<resources>/components/components.tar`; on the first
 /// start of each installed version the shell imports it into the user's default component store
@@ -141,8 +157,8 @@ impl Sidecar {
             }
         }
         c.env("OTEL_SDK_DISABLED", "true");
-        // bundled solvers first; without them a user's own AEROFORGE_TOOLS_DIR (guided
-        // installation, docs/install/solvers.md) and PATH stay in effect
+        // bundled solvers first, else `<app data>/tools` (choose_tools); with neither, a user's
+        // own AEROFORGE_TOOLS_DIR and PATH stay in effect
         if let Some(t) = &self.tools_dir {
             c.env("AEROFORGE_TOOLS_DIR", t);
         }
@@ -574,6 +590,23 @@ mod tests {
             components_marker(&state, &bundle, "1.1.0"),
             "a new version seeds again"
         );
+    }
+
+    #[test]
+    fn tools_bundled_first_then_the_users_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let rt = d.path().join("runtime");
+        let python = if cfg!(windows) {
+            rt.join("python.exe")
+        } else {
+            rt.join("bin").join("python3")
+        };
+        let data = d.path().join("data");
+        assert_eq!(choose_tools(&python, &data), None);
+        std::fs::create_dir_all(data.join("tools").join("bin")).unwrap();
+        assert_eq!(choose_tools(&python, &data), Some(data.join("tools")));
+        std::fs::create_dir_all(rt.join("tools").join("bin")).unwrap();
+        assert_eq!(choose_tools(&python, &data), Some(rt.join("tools")));
     }
 
     #[test]

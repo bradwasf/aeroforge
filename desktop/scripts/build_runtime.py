@@ -103,12 +103,20 @@ def strip_package_data(site: Path) -> list[dict]:
         version = infos[0].name[len(dist) + 1:-len(".dist-info")]
         for rel, reason in items:
             target = site / rel
+            record = infos[0] / "RECORD"
             if not target.exists():
-                continue
+                recorded = record.is_file() and any(
+                    ln.startswith(rel + "/") for ln in record.read_text().splitlines())
+                if recorded:  # listed but absent: inconsistent install
+                    raise SystemExit(f"{dist} {version}: RECORD lists {rel} but it is missing")
+                if not any(site.glob(f"{dist}/**/airfoil_database")):
+                    continue  # already stripped (RECORD edited by an earlier run)
+                # fail closed: the data moved somewhere this rule does not cover
+                raise SystemExit(f"{dist} {version}: {rel} not found but an airfoil_database "
+                                 "exists elsewhere; update STRIP_PACKAGE_DATA before building")
             files = [f for f in target.rglob("*") if f.is_file()]
             size = sum(f.stat().st_size for f in files)
             shutil.rmtree(target)
-            record = infos[0] / "RECORD"
             if record.is_file():
                 keep = [ln for ln in record.read_text().splitlines() if not ln.startswith(rel + "/")]
                 record.write_text("\n".join(keep) + "\n")

@@ -7,3 +7,5 @@ runtime-*/
 .cache/
 # per-installer notices/SBOM from desktop/scripts/installer_notices.py
 notices-out/
+# T23 components bundle placed by desktop/scripts/components_bundle.py
+bundle-extra/

@@ -104,6 +104,13 @@ def test_r3_strip_removes_only_the_listed_directory(tmp_path):
                      "bytes": 19, "reason": done[0]["reason"]}]
     assert br.strip_package_data(site) == []  # idempotent
 
+    # fail closed: if upstream moves the database, the build stops instead of shipping it
+    moved = site / "aerosandbox" / "data" / "airfoil_database"
+    moved.mkdir(parents=True)
+    (moved / "naca0012.dat").write_text("NACA0012\n1 0\n")
+    with pytest.raises(SystemExit, match="update STRIP_PACKAGE_DATA"):
+        br.strip_package_data(site)
+
 
 def test_r4_solver_deployment_target_matches_the_app_minimum():
     """Bundled solvers must not require a newer macOS than the app declares."""

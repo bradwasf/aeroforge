@@ -193,7 +193,17 @@ def main() -> int:
             problems.append(f"{s['name']}: no corresponding source next to the binary")
 
     py_licence = next(iter(runtime.glob("lib/python3.*/LICENSE.txt")), None) or runtime / "LICENSE.txt"
-    extra = ["## Python interpreter", "",
+    extra = ["## AeroForge source code", "",
+             f"AeroForge {args.app_version} is free software under the GNU General Public License,",
+             "version 3 or later (`LICENSE`). Its complete corresponding source is the commit tagged",
+             f"`v{args.app_version}` of https://github.com/bradwasf/aeroforge. If that repository is",
+             "not accessible to you, this is a written offer, valid for three years from the release",
+             "date and to anyone who received this installer: the AeroForge maintainers will provide",
+             "the complete corresponding source of this release on request, for no more than the cost",
+             "of physically performing the distribution. Ask through the contact named in the",
+             "repository's README. The bundled solvers' source is already in this installation (below).",
+             "",
+             "## Python interpreter", "",
              f"CPython {rmanifest.get('python')} from python-build-standalone ({rmanifest.get('source')}).",
              "Its licence file, which also covers the libraries CPython includes, follows verbatim.", "",
              gn._fence(py_licence.read_text(errors="replace")) if py_licence.is_file() else "(licence file missing)", ""]

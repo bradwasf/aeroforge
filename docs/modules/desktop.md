@@ -1,0 +1,77 @@
+# Module: desktop app (`desktop/`)
+
+Status: **experimental**. The macOS arm64 build passes its unit tests and the full update
+lifecycle test (L0–L11) on this machine. Windows, Linux and macOS x86_64 builds, real code signing
+and the release workflow have **not been run** (`docs/release/testing.md`). Not independently
+verified.
+
+Design and evidence: `docs/design/desktop-updater.md`; decisions D-022 and D-023 (proposed);
+maintainer procedures: `docs/release/`.
+
+## Layout
+
+```
+desktop/
+  src-tauri/          Tauri v2 shell; its own Cargo workspace, lock and target (D-022)
+    src/lib.rs        start-up (settings → home migration → components → service → IDE window),
+                      menu, commands of the Updates & Data window
+    src/service.rs    the Python sidecar: environment hardening, spawn, token, launch codes,
+                      log filtering, home migration CLI, solver tools folder, T23 import
+    src/updater.rs    tauri-plugin-updater: channels, HTTPS/redirect policy, deferral, install
+    src/settings.rs   versioned desktop settings with backup, migration, downgrade guard
+    src/endpoints.rs  update URLs per channel and the transport allow-list
+    src/pubkey.rs     updater public-key validation (shared with build.rs)
+    src/automation.rs test-only automation hook (compiled only with throwaway-test-key)
+    build.rs          refuses a release build without a valid production key
+    tauri.conf.json, tauri.bundle.conf.json, tauri.windows-offline.conf.json
+  ui/                 the local Updates & Data window (the only window with Tauri capabilities)
+  updater/            pubkey.txt (production public key; maintainer only; absent until then)
+  scripts/            build_runtime, build_solvers, installer_notices, components_bundle,
+                      package_updates, make_release, verify_release, promote_beta, testkeys,
+                      lifecycle_test
+  tests/              lifecycle test plugin (test only)
+```
+
+## How it runs
+
+1. Desktop settings are loaded (migrated with a backup, or protected by the downgrade guard).
+2. The AeroForge home is migrated with a backup (`python -m aeroforge.project.datastore migrate`).
+3. On the first start of an installer that ships a T23 components bundle, it is imported.
+4. The bundled Python runs `aeroforge.server.cli` on 127.0.0.1:47610 with `--ui-dir` (the bundled
+   IDE) and `--ui-origin` (its own origin) under `-I -B`, without `PYTHON*`/`OTEL*` variables.
+5. The shell mints a one-time launch code with the service token and hands it to the IDE page
+   in-page after `load`; the IDE exchanges it. No code or token in URLs or logs.
+6. Updates: off until the user allows checks (`ask`), at most daily; install deferred while the
+   service reports running jobs or unsaved work, and always confirmed by the user.
+
+## Building locally
+
+```
+cd desktop && npm ci                              # project-local Tauri CLI
+uv run python desktop/scripts/build_runtime.py   # desktop/runtime (python-build-standalone + wheels)
+(cd web && npm ci && npm run build)
+uv run python desktop/scripts/installer_notices.py --runtime desktop/runtime \
+    --target aarch64-apple-darwin --out desktop/notices-out
+# a release build needs desktop/updater/pubkey.txt; for a local test build use a throwaway key:
+tk=$(mktemp -d)
+export AEROFORGE_TEST_UPDATER_PUBKEY=$(uv run python desktop/scripts/testkeys.py --dir "$tk")
+(cd desktop && npx tauri build --features throwaway-test-key --config src-tauri/tauri.bundle.conf.json)
+rm -rf "$tk"    # the throwaway private key
+```
+
+## Tests
+
+- `scripts/check.sh`: version consistency, no-telemetry guard, desktop fmt/clippy/tests; full mode
+  also cargo-deny on the release targets and clippy with the test features.
+- Python: `tests/test_activity.py`, `test_datastore.py`, `test_version.py`,
+  `test_no_telemetry.py`, `test_desktop_runtime_policy.py`, `test_verify_release.py`.
+- Web: `web/tests/unit/auth.test.ts` (launch event), `web/src/state/verify_dirty.test.ts`.
+- Lifecycle: `desktop/scripts/lifecycle_test.py` (`docs/release/testing.md`).
+
+## Limits
+
+- Ports 47610 fixed; a running development service blocks the app (it says so).
+- Windows bundles no XFOIL/AVL yet (guided install, `docs/install/solvers.md`).
+- No Linux lifecycle driver; Windows driver written but not yet executed.
+- Unsigned installers until certificates exist (`docs/release/code-signing.md`).
+- Private repository: update checks cannot reach GitHub (`docs/release/README.md`).

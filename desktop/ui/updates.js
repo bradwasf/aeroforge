@@ -109,14 +109,18 @@ async function refreshBackups() {
 
 // Guided installation for solvers that are not bundled on this platform (requirement docs:
 // docs/install/solvers.md). Plain text only; nothing here runs or downloads anything.
-const GUIDE = {
-  xfoil: {
-    macos: 'Install a Fortran compiler (e.g. Homebrew: brew install gcc), build XFOIL 6.99 with scripts/build_xfoil.sh from the AeroForge source, then set AEROFORGE_TOOLS_DIR to the tools folder it reports (or put xfoil on your PATH) and restart AeroForge.',
-    linux: 'Install gfortran and make from your distribution (e.g. sudo apt install gfortran make), build XFOIL with scripts/build_xfoil.sh from the AeroForge source, then set AEROFORGE_TOOLS_DIR or put xfoil on your PATH and restart AeroForge.',
-    windows: 'Install MSYS2, then in a UCRT64 shell: pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran; build with scripts/build_xfoil.sh and set AEROFORGE_TOOLS_DIR (user environment variable) before starting AeroForge.',
-  },
+// Guided installation (docs/install/solvers.md): build the solver from the AeroForge source
+// into this user's tools folder, which the app uses when the installation bundles no solvers.
+const PREREQ = {
+  macos: 'Install a Fortran compiler (Homebrew: brew install gcc) and get the AeroForge source.',
+  linux: 'Install gfortran and make (e.g. sudo apt install gfortran make) and get the AeroForge source.',
+  windows: 'Install MSYS2 and, in a UCRT64 shell, pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran; get the AeroForge source.',
 };
-GUIDE.avl = Object.fromEntries(Object.entries(GUIDE.xfoil).map(([k, v]) => [k, v.replaceAll('XFOIL 6.99', 'AVL 3.52').replaceAll('xfoil', 'avl').replaceAll('XFOIL', 'AVL')]));
+function guide(solver, platform, dir) {
+  const pre = PREREQ[platform] || PREREQ.linux;
+  return `${pre} Then, in the source folder: AEROFORGE_TOOLS_DIR="${dir}" bash scripts/build_${solver}.sh — and restart AeroForge. See docs/install/solvers.md.`;
+}
+const GUIDED = ['xfoil', 'avl'];
 
 async function refreshSolvers() {
   const ul = $('solvers');
@@ -127,11 +131,11 @@ async function refreshSolvers() {
   for (const s of c.solvers) {
     const li = document.createElement('li');
     li.textContent = s.available ? `${s.name}${s.version ? ` ${s.version}` : ''}: available` : `${s.name}: not available (${s.reason})`;
-    const key = Object.keys(GUIDE).find((k) => s.id.toLowerCase().includes(k));
+    const key = GUIDED.find((k) => s.id.toLowerCase().includes(k));
     if (!s.available && key) {
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = GUIDE[key][c.platform] || GUIDE[key].linux;
+      p.textContent = guide(key, c.platform, c.user_tools_dir);
       li.append(p);
     }
     ul.append(li);
