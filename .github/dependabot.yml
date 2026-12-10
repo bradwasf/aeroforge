@@ -3,11 +3,11 @@ updates:
   - package-ecosystem: cargo
     directory: "/"
     schedule: { interval: weekly }
+    ignore:
+      # approx must match the version nalgebra depends on (trait impls).
+      - dependency-name: approx
   - package-ecosystem: pip
     directory: "/"
-    schedule: { interval: weekly }
-  - package-ecosystem: npm
-    directory: "/web"
     schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: "/"
