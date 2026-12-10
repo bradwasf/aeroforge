@@ -42,8 +42,7 @@ __all__ = ["PRESERVED_TOLERANCES", "RepanelResult", "repanel"]
 
 #: Stated a-priori tolerances for repaneling a smooth, normalised airfoil to ≥ 121 nodes
 #: (chord units unless noted). Rationale in docs/modules/airfoil-import.md (cubic-spline
-#: interpolation error (5/384)h⁴|r⁗| on the output spacing; LE radius from the spline second
-#: derivative, relative error O((h/r)²)).
+#: interpolation error (5/384)h⁴|r⁗| on the output spacing; LE radius: derived bound below).
 PRESERVED_TOLERANCES: dict[str, float] = {
     "max_thickness": 1e-5,
     "max_camber": 1e-5,
@@ -54,14 +53,28 @@ PRESERVED_TOLERANCES: dict[str, float] = {
     "le_radius_rel": 0.02,
 }
 
-#: The LE-radius comparison is meaningful only when both point sets resolve the nose: the
-#: mean length h of the two panels at the leading-edge node must satisfy h/r_LE ≤ 0.2. For a
-#: circle sampled at spacing h the cubic-spline curvature error is ≈ (h/r)²/12 relative
-#: (second derivative error h²|r⁗|/12 with |r⁗| = 1/r³), i.e. 0.33 % at h/r = 0.2, a 6×
-#: margin to the 2 % tolerance for the non-circular, non-uniformly sampled nose. This domain
-#: was added after the first test run (NACA 0006, 100-interval input, 121 cosine nodes:
-#: h/r = 0.36 in and out, LE radius changed by 2.9 %); see validation/reports/airfoil-import.md.
+#: The LE-radius comparison is claimed only where both point sets resolve the nose. With h the
+#: mean length of the two panels at the leading-edge node and r the LE radius
+#: (:func:`~aeroforge.airfoil.checks.le_radius_fit`), the radius error has two parts
+#: (derivation in docs/modules/airfoil-import.md, "LE radius"):
+#:
+#: * the |y|³ kink of a NACA-type nose, E_k = G·|b/a|·h/a = 0.509·h/√(2r) (G = 1.2,
+#:   b/a = −0.4244, a = √(2r)); always an underestimate, so it cancels partly between input
+#:   and output and adds at most max(E_k,in, E_k,out) to the change;
+#: * the smooth-nose error E_s of the 7-node interpolant, worst case a circle:
+#:   1.4e-3 at h/r = 0.2 (2.2e-4 at 0.15, 6.6e-3 at 0.25), for each point set.
+#:
+#: |Δr/r| ≤ max(E_k) + E_s,in + E_s,out ≤ 0.0172 + 2·0.0014 ≤ 2 % needs h/r ≤ 0.2 and
+#: 0.509·h/√(2r) ≤ 0.0172, i.e. h ≤ :data:`LE_KINK_RESOLUTION`·√(2r), for both point sets.
+#: (Fix round 1, VA-11: the first claim, h/r ≤ 0.2 with the spline's curvature, failed inside
+#: its own domain by up to 2.57 %.)
 LE_RESOLUTION = 0.2
+LE_KINK_RESOLUTION = 0.0338
+
+
+def _le_resolved(h_over_r: float, radius: float) -> bool:
+    return bool(h_over_r <= LE_RESOLUTION
+                and h_over_r * radius <= LE_KINK_RESOLUTION * math.sqrt(2.0 * radius))
 
 
 def _le_h_over_r(p: np.ndarray, radius: float) -> float:
@@ -88,8 +101,11 @@ class RepanelResult:
 
     @property
     def preserved(self) -> dict[str, dict[str, Any]]:
-        """``{quantity: {before, after, delta, tolerance, ok}}`` (LE radius: relative delta,
-        plus ``resolved``: both h/r ≤ :data:`LE_RESOLUTION`; ``ok`` needs ``resolved``)."""
+        """``{quantity: {before, after, delta, tolerance, ok}}`` (x of max camber: not compared,
+        ``compared`` False, when either camber is at or below ``CAMBER_RESOLUTION``; LE radius:
+        relative delta,
+        plus ``resolved``: both point sets inside the derived domain (:data:`LE_RESOLUTION`,
+        :data:`LE_KINK_RESOLUTION`); ``ok`` needs ``resolved``)."""
         out: dict[str, dict[str, Any]] = {}
         for k, tol in PRESERVED_TOLERANCES.items():
             q = k.removesuffix("_rel")
@@ -97,7 +113,11 @@ class RepanelResult:
             d = (a - b) / b if k.endswith("_rel") and b else a - b
             out[q] = {"before": b, "after": a, "delta": d, "tolerance": tol,
                       "ok": bool(abs(d) <= tol)}
-        res = max(self.le_h_over_r) <= LE_RESOLUTION
+        if not (self.before.x_max_camber_defined and self.after.x_max_camber_defined):
+            # camber at or below CAMBER_RESOLUTION: its position is noise and not compared
+            out["x_max_camber"].update(compared=False, ok=True)
+        res = (_le_resolved(self.le_h_over_r[0], self.before.le_radius)
+               and _le_resolved(self.le_h_over_r[1], self.after.le_radius))
         out["le_radius"].update(resolved=res, h_over_r=list(self.le_h_over_r),
                                 ok=bool(res and out["le_radius"]["ok"]))
         return out

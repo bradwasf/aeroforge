@@ -292,35 +292,78 @@ def _combine(
 # ----------------------------------------------------------------------------------------
 # coordinate files
 # ----------------------------------------------------------------------------------------
-def parse_dat(text: str) -> tuple[str, np.ndarray, str]:
-    """Parse a Selig- or Lednicer-format ``.dat`` airfoil file (strict legacy behaviour).
+_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?"
 
-    Thin wrapper over :func:`aeroforge.airfoil.parse_text` with ``strict=True``. Returns
-    ``(name, coords, fmt)`` with ``coords`` in Selig order (TE upper → LE → TE lower) and
-    ``fmt`` ∈ {``"selig"``, ``"lednicer"``}. No repairs are made and coordinates are *not*
-    normalised; for diagnostics, repairs, other formats and normalisation use
-    :func:`aeroforge.airfoil.import_airfoil`. Lednicer files are recognised by a second line
-    holding two integer-valued point counts (≥ 2) followed by the upper (LE → TE) and lower
-    (LE → TE) blocks; a lower block starting at the upper block's first point drops it.
+
+def _floats(line: str) -> list[float] | None:
+    toks = line.replace(",", " ").split()
+    if not toks or not all(re.fullmatch(_NUM, t) for t in toks):
+        return None
+    return [float(t.replace("d", "e").replace("D", "e")) for t in toks]
+
+
+def parse_dat(text: str) -> tuple[str, np.ndarray, str]:
+    """Parse a Selig- or Lednicer-format ``.dat`` airfoil file (legacy grammar, unchanged).
+
+    Returns ``(name, coords, fmt)`` with ``coords`` in Selig order (TE upper → LE → TE lower)
+    and ``fmt`` ∈ {``"selig"``, ``"lednicer"``}. Coordinates are *not* normalised here (see
+    :func:`normalize_coordinates`). Lednicer files are recognised by a second line holding two
+    point counts (> 1) followed by the upper (LE → TE) and lower (LE → TE) blocks.
+
+    This is the pre-T22-06 grammar, kept exactly (fix round 1 of PR #41, VA-16): comment
+    lines, inline comments, a numeric name line, leading blank lines, extra columns and
+    trailing text are refused. The only change is that a count line of non-finite values
+    (``1e999 1e999``), which crashed with ``OverflowError``, is refused as non-finite. For
+    comments, other formats, diagnostics, repairs and normalisation use
+    :func:`aeroforge.airfoil.import_airfoil`.
 
     Raises
     ------
     AirfoilError
-        Malformed content (non-numeric rows, extra columns, wrong counts, too few points,
-        non-finite values).
+        Malformed content (non-numeric rows, wrong counts, too few points, non-finite values).
     """
-    from aeroforge.airfoil.importer import parse_text, sniff_format
-
-    fmt = "lednicer" if sniff_format(text) == "lednicer" else "selig"
-    pf = parse_text(text, fmt, strict=True)
-    if pf.format == "lednicer":
-        up, lo = pf.blocks
+    lines = [ln.strip() for ln in text.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    if not lines:
+        raise AirfoilError("empty airfoil file")
+    name = lines[0] if _floats(lines[0]) is None else ""
+    body = lines[1:] if name else lines
+    rows: list[list[float]] = []
+    for i, ln in enumerate(body):
+        if not ln:
+            continue
+        v = _floats(ln)
+        if v is None or len(v) != 2:
+            raise AirfoilError(f"line {i + 1 + bool(name)}: expected two numbers, got {ln!r}")
+        rows.append(v)
+    if not rows:
+        raise AirfoilError("no coordinates")
+    first = rows[0]
+    if (
+        math.isfinite(first[0])
+        and math.isfinite(first[1])
+        and first[0] > 1.5
+        and first[1] > 1.5
+        and first[0] == int(first[0])
+        and first[1] == int(first[1])
+    ):
+        nu, nl = int(first[0]), int(first[1])
+        rest = rows[1:]
+        if len(rest) != nu + nl:
+            raise AirfoilError(f"Lednicer header announces {nu}+{nl} points, found {len(rest)}")
+        up = np.array(rest[:nu])
+        lo = np.array(rest[nu:])
         coords = np.vstack([up[::-1], lo[1:] if np.allclose(lo[0], up[0]) else lo])
+        fmt = "lednicer"
     else:
-        coords = np.vstack(pf.blocks)
+        coords = np.array(rows)
+        fmt = "selig"
     if len(coords) < 5:
         raise AirfoilError("need at least 5 coordinate points")
-    return pf.name, coords, "lednicer" if pf.format == "lednicer" else "selig"
+    if not np.all(np.isfinite(coords)):
+        raise AirfoilError("non-finite coordinate")
+    return name, coords, fmt
 
 
 def read_dat(path: str | Path) -> tuple[str, np.ndarray, str]:

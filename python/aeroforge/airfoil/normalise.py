@@ -23,7 +23,7 @@ scale by ``1/(x_TE − x_LE)``, **without rotation**. It exists for cross-checki
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -61,6 +61,16 @@ class LoopSpline:
             )
         self.pts = p
         self.s = np.concatenate([[0.0], np.cumsum(seg)])
+        # A short segment after long ones can vanish in the cumulative sum (round-off): the
+        # parameter must be strictly increasing, checked exactly.
+        if not (np.all(np.diff(self.s) > 0.0) and math.isfinite(float(self.s[-1]))):
+            k = int(np.argmin(np.diff(self.s)))
+            raise AirfoilImportError(
+                "degenerate_spacing",
+                f"segment {k} (length {seg[k]:.3g}) is below the round-off of the arc length "
+                f"{self.s[k]:.3g} accumulated before it: the points are not resolvable as one "
+                "curve (an outlier point or a near-duplicate)",
+                data={"segment": k, "length": float(seg[k]), "arc_length": float(self.s[k])})
         self.length = float(self.s[-1])
         self.cx = CubicSpline(self.s, p[:, 0])
         self.cy = CubicSpline(self.s, p[:, 1])
@@ -231,10 +241,19 @@ def normalise_coordinates(
         ``zero_chord`` when the leading edge coincides with the trailing-edge midpoint.
     """
     p = np.asarray(pts, dtype=float)
-    sp = LoopSpline(p)
-    le = find_leading_edge(p, sp, method=le_method)
-    te = 0.5 * (p[0] + p[-1])
-    v = te - np.asarray(le.point)
+    # Work in a frame centred on the first point. A floating-point difference is rounded
+    # relative to its result, so ``q`` carries no error from a large offset, and the spline
+    # and LE root see O(size) coordinates. Evaluated at the raw coordinates instead, a file
+    # placed |offset|/size = 6.6e4 from the origin put the re-found LE 1.4e-10 c from the
+    # origin (fix round 1 of PR #41; the same conditioning is the verifier's E-5).
+    ref = p[0].copy() if p.ndim == 2 and len(p) and p.shape[1] == 2 else np.zeros(2)
+    q = p - ref
+    sp = LoopSpline(q)
+    le_q = find_leading_edge(q, sp, method=le_method)
+    le = replace(le_q, point=(float(le_q.point[0] + ref[0]), float(le_q.point[1] + ref[1])))
+    te_q = 0.5 * (q[0] + q[-1])
+    te = te_q + ref
+    v = te_q - np.asarray(le_q.point)
     if mode == "xfoil_norm":
         chord = float(v[0])
         ang = 0.0
@@ -248,7 +267,11 @@ def normalise_coordinates(
     ca, sa = math.cos(ang), math.sin(ang)
     m = np.array([[ca, -sa], [sa, ca]]) / chord
     b = -m @ np.asarray(le.point)
-    out = p @ m.T + b
+    d = q - np.asarray(le_q.point)
+    # elementwise, not a BLAS matmul: BLAS kernels may round rows differently, and identical
+    # input points (a closed TE) must map to identical output points
+    out = np.column_stack([d[:, 0] * m[0, 0] + d[:, 1] * m[0, 1],
+                           d[:, 0] * m[1, 0] + d[:, 1] * m[1, 1]])
     rec = NormalisationRecord(
         mode=mode,
         leading_edge=le.point,

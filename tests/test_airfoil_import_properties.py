@@ -28,7 +28,7 @@ from aeroforge.airfoil import (
 )
 from aeroforge.airfoil.checks import geometry_properties
 from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge
-from aeroforge.airfoil.repanel import LE_RESOLUTION
+from aeroforge.airfoil.repanel import _le_resolved
 from aeroforge.geometry.airfoil import naca, naca4, naca_thickness
 
 HYP = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -190,7 +190,8 @@ def test_repanel_preserves_quantities(code, spacing, n):
     """Stated tolerances (``PRESERVED_TOLERANCES``, fixed in repanel.py before this test)
     for ≥ 121 nodes from a 100-interval NACA input. The LE radius tolerance applies inside
     its resolution domain (``LE_RESOLUTION``, h/r ≤ 0.2 for input and output, added after
-    the first run, see repanel.py); outside it the comparison must be flagged unresolved."""
+    the first run, see repanel.py; derived and extended by the kink condition in fix round 1,
+    VA-11); outside it the comparison must be flagged unresolved."""
     c = normalise_coordinates(naca(code, 100).selig())[0]
     rp = repanel(c, n, spacing)
     assert rp.n_points == n and len(rp.coordinates) == n
@@ -201,8 +202,10 @@ def test_repanel_preserves_quantities(code, spacing, n):
     le = pres["le_radius"]
     if le["resolved"]:
         assert le["ok"], le
-    else:
-        assert max(rp.le_h_over_r) > LE_RESOLUTION and not le["ok"]
+    else:  # outside the derived domain (fix round 1, VA-11): never claimed
+        assert not (_le_resolved(rp.le_h_over_r[0], rp.before.le_radius)
+                    and _le_resolved(rp.le_h_over_r[1], rp.after.le_radius))
+        assert not le["ok"]
     assert np.max(np.abs(rp.coordinates[rp.le_index])) <= 1e-9  # LE node on the spline LE
 
 

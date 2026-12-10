@@ -56,7 +56,12 @@ from typing import Any
 import numpy as np
 from scipy.optimize import brentq
 
-from aeroforge.airfoil.checks import SurfaceCurve, geometry_properties, self_intersections
+from aeroforge.airfoil.checks import (
+    CAMBER_RESOLUTION,
+    SurfaceCurve,
+    geometry_properties,
+    self_intersections,
+)
 from aeroforge.airfoil.diagnostics import Diagnostic, jsonable
 from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge
 
@@ -391,8 +396,10 @@ def move_highpoints(p: np.ndarray, x_t: float | None, x_c: float | None,
                              ("camber", x_c, pr.x_max_camber)):
         if target is None:
             continue
-        if key == "camber" and abs(pr.max_camber) < 1e-12:
-            raise _err("invalid_edit", "move_highpoints: the section has no camber high point")
+        if key == "camber" and not pr.x_max_camber_defined:
+            raise _err("invalid_edit", "move_highpoints: the section has no resolved camber "
+                       f"high point (|max camber| {abs(pr.max_camber):.3g} ≤ "
+                       f"{CAMBER_RESOLUTION:g} c)")
         if not 0.0 < target < x_end:
             raise _err("invalid_edit", f"move_highpoints: x_{key} must be in (0, {x_end:.6g})")
         m = _splina_map(0.0, old, target, x_end)

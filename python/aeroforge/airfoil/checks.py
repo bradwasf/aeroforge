@@ -23,11 +23,14 @@ from aeroforge.airfoil.diagnostics import Diagnostic, jsonable
 from aeroforge.airfoil.normalise import LeadingEdge, LoopSpline, find_leading_edge
 
 __all__ = [
+    "CAMBER_RESOLUTION",
     "CheckSettings",
     "GeometryProperties",
     "SurfaceCurve",
     "check_geometry",
+    "end_wedges",
     "geometry_properties",
+    "le_radius_fit",
     "self_intersections",
     "thickness_camber",
 ]
@@ -56,6 +59,19 @@ class CheckSettings:
     max_reversals: int = 2
     monotonic_tol: float = 1e-9
     thickness_tol: float = 1e-9
+    max_te_gap: float | None = 0.25
+    """*Policy*: a trailing-edge gap above a quarter chord is refused (``te_gap_implausible``):
+    such a "gap" is far more often a misread file (a numeric name line taken as the first
+    point) than a real base. ``None`` disables the check for very blunt sections."""
+    max_end_wedge_ratio: float | None = 1.6
+    """Refuse (``backwards_section``) when the wedge angle at the trailing-edge end exceeds this
+    multiple of the wedge angle at the leading-edge end (:func:`end_wedges`). Measured
+    (fix round 1 of PR #41): ratio ≤ 0.42 for 146 forward sections (NACA 4/5-digit 6–30 %,
+    open/closed TE, 12–120 stations, flatbacks to gap 0.2 c), ≥ 2.43 for the same sections
+    mirrored in x or rotated 165–195°, and 1.0 for fore-aft symmetric shapes (diamond,
+    biconvex), where geometry cannot tell the ends apart and the x-based order rule stands.
+    1.6 is the geometric mean of 1 and 2.43, rounded down. ``None`` disables the check (a
+    section whose trailing edge really is blunter than its nose)."""
 
 
 @dataclass(frozen=True)
@@ -69,12 +85,16 @@ class GeometryProperties:
     le_point: tuple[float, float]
     le_method: str
     le_radius: float
-    """Radius of the osculating circle of the spline at the leading edge (0 for a corner)."""
+    """Leading-edge radius of curvature (0 for a corner), from :func:`le_radius_fit` (the
+    degree-6 interpolant of x(y) through the 7 nodes nearest the LE, evaluated at the spline
+    LE); the spline's own curvature only when that stencil is unavailable
+    (``le_radius_method``)."""
     max_thickness: float
     x_max_thickness: float
     max_camber: float
     """Signed: negative for a section whose mean line lies mostly below the chord."""
     x_max_camber: float
+    """0 when undefined (``x_max_camber_defined``)."""
     area: float
     """Area enclosed by the spline and the straight TE closure."""
     te_gap: float
@@ -85,6 +105,12 @@ class GeometryProperties:
     min_panel: float
     curvature_reversals_upper: int
     curvature_reversals_lower: int
+    le_radius_method: str = "poly6"
+    """``poly6`` (:func:`le_radius_fit`), ``spline`` (fallback) or ``corner``."""
+    x_max_camber_defined: bool = True
+    """False when |max camber| ≤ :data:`CAMBER_RESOLUTION`: the position of a camber that small
+    is discretisation noise (a symmetric section repanelled to an even node count has
+    |camber| ~1e-6 at an arbitrary x, VA-12), so ``x_max_camber`` is reported as 0."""
 
     def to_dict(self) -> dict[str, Any]:
         return jsonable(asdict(self))
@@ -324,6 +350,111 @@ def _cfd_te_hint(props: GeometryProperties) -> Diagnostic:
     return Diagnostic("cfd_te_topology", "info", msg, data=data)
 
 
+#: |max camber| at or below which its x position is undefined (chord units): the stated
+#: preservation tolerance of the maximum camber under repaneling (repanel
+#: ``PRESERVED_TOLERANCES["max_camber"]``), below which camber is not resolved.
+CAMBER_RESOLUTION = 1e-5
+
+
+def le_radius_fit(coords: np.ndarray, le: LeadingEdge) -> float | None:
+    """Leading-edge radius from the degree-6 polynomial x(y) interpolating the 7 nodes
+    ``le.index − 3 … le.index + 3`` in the chord frame (x along LE → TE midpoint, origin at
+    the spline LE), evaluated at the LE: R = (1 + x'²)^{3/2} / |x''| at y = 0.
+
+    Why not the spline's curvature: a NACA-type nose y = a√x + b x + … inverts to
+    x(y) = y²/a² − (2b/a⁴)|y|³ + …, whose third derivative jumps at the LE. Every smooth
+    interpolant is biased by that kink at first order in the node spacing h; the arc-length
+    spline's bias is larger and of either sign (VA-11). For this stencil the bias is
+    G·|b/a|·h/a with G = 1.2 (the interpolant's second derivative at 0 for |y|³ at unit
+    spacing), i.e. 0.509·h/√(2r) for the NACA 4/5-digit nose (b/a = −0.126/0.2969), always an
+    underestimate of the radius; the smooth-nose (circle) error is ≤ 1.4e-3 for h/r ≤ 0.2.
+    Derivation and measurements: ``docs/modules/airfoil-import.md`` (LE radius).
+
+    Returns ``None`` (caller falls back to the spline) when the stencil does not fit in the
+    loop, y is not strictly monotonic across it, or the fit is ill-conditioned."""
+    p = np.asarray(coords, dtype=float)
+    j = le.index
+    if j < 3 or j + 3 >= len(p):
+        return None
+    te = 0.5 * (p[0] + p[-1])
+    o = np.asarray(le.point, dtype=float)
+    u = te - o
+    nu = float(np.hypot(*u))
+    if not nu > 0:
+        return None
+    u = u / nu
+    q = p[j - 3 : j + 4] - o
+    x = q @ u
+    y = q @ np.array([-u[1], u[0]])
+    dy = np.diff(y)
+    if not (np.all(dy > 0) or np.all(dy < 0)):
+        return None
+    sc = float(np.max(np.abs(y)))
+    t = y / sc
+    a = np.vander(t, 7, increasing=True)
+    if not np.linalg.cond(a) < 1e8:
+        return None
+    c = np.linalg.solve(a, x)
+    x1, x2 = float(c[1]) / sc, 2.0 * float(c[2]) / sc**2
+    r = (1.0 + x1 * x1) ** 1.5 / abs(x2) if x2 != 0 else math.inf
+    return r if math.isfinite(r) and r > 0 else None
+
+
+#: Arc length (fraction of the half perimeter) of the end-wedge secants (:func:`end_wedges`).
+END_WEDGE_ARC = 0.03
+
+
+def _point_at_arc(b: np.ndarray, d: float) -> np.ndarray:
+    seg = np.hypot(*np.diff(b, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    if len(b) < 2 or d >= s[-1]:
+        return b[-1]
+    i = int(np.searchsorted(s, d, side="right")) - 1
+    return b[i] + (d - s[i]) / seg[i] * (b[i + 1] - b[i])
+
+
+def _angle_deg(u: np.ndarray, v: np.ndarray) -> float:
+    return math.degrees(math.atan2(abs(float(u[0] * v[1] - u[1] * v[0])), float(u @ v)))
+
+
+def _wedge(a: np.ndarray, b: np.ndarray, length: float) -> float:
+    """Angle between the secants at arc length ``length``…``2·length`` along branches ``a``
+    and ``b``, each starting at its own end point (so a gap between them does not count)."""
+    return _angle_deg(_point_at_arc(a, 2 * length) - _point_at_arc(a, length),
+                      _point_at_arc(b, 2 * length) - _point_at_arc(b, length))
+
+
+def end_wedges(coords: np.ndarray) -> tuple[float, float]:
+    """Wedge angles (degrees) of a Selig loop at its trailing-edge end (the loop's two end
+    points) and at its far end (the point farthest from the trailing-edge midpoint).
+
+    Each is the angle between the two surfaces' secants over arc length L…2L from that end,
+    L = :data:`END_WEDGE_ARC` × half perimeter. At the trailing edge each surface is measured
+    from its own end point, so the gap does not count; at the far end, an adjacent segment
+    that runs across the chord direction (steepness |Δ·ĉ|/|Δ| < 0.5 and less than half of the
+    other side's) is taken as a gap in the same way. A trailing edge is a wedge or a cut and
+    the leading edge is round, so for an airfoil the first angle is the smaller (VA-3)."""
+    p = np.asarray(coords, dtype=float)
+    length = END_WEDGE_ARC * 0.5 * float(np.sum(np.hypot(*np.diff(p, axis=0).T)))
+    w_te = _wedge(p, p[::-1], length)
+    mid = 0.5 * (p[0] + p[-1])
+    f = int(np.argmax(np.hypot(*(p - mid).T)))
+    c = p[f] - mid
+    c = c / max(float(np.hypot(*c)), 1e-300)
+
+    def steep(i: int, j: int) -> float:
+        d = p[j] - p[i]
+        n = float(np.hypot(*d))
+        return abs(float(d @ c)) / n if n > 0 else 0.0
+
+    a, b = p[f::-1], p[f:]
+    if 0 < f < len(p) - 1:
+        gp, gn = steep(f - 1, f), steep(f, f + 1)
+        if min(gp, gn) < 0.5 and min(gp, gn) < 0.5 * max(gp, gn):
+            a, b = (p[f::-1], p[f + 1:]) if gn <= gp else (p[f - 1::-1], p[f:])
+    return w_te, _wedge(a, b, length)
+
+
 def geometry_properties(
     coords: np.ndarray, settings: CheckSettings | None = None, n_dense: int = 2000
 ) -> GeometryProperties:
@@ -341,7 +472,15 @@ def geometry_properties(
     cmax, xc = _polish_max(sp, le, xs, sign * cam, "camber", sign)
     if abs(cmax) < 1e-12:
         cmax, xc = 0.0, 0.0
-    le_r = 0.0 if le.method == "sharp_corner" else float(1.0 / abs(sp.curvature(le.s)))
+    xc_defined = abs(cmax) > CAMBER_RESOLUTION
+    if not xc_defined:
+        xc = 0.0
+    if le.method == "sharp_corner":
+        le_r, le_how = 0.0, "corner"
+    else:
+        fit = le_radius_fit(p, le)
+        le_r, le_how = ((fit, "poly6") if fit is not None
+                        else (float(1.0 / abs(sp.curvature(le.s))), "spline"))
     gap = float(np.hypot(*(p[0] - p[-1])))
     tu = sp(0.0, 1)
     tl = -sp(sp.length, 1)
@@ -368,6 +507,8 @@ def geometry_properties(
         min_panel=float(np.min(np.hypot(*np.diff(p, axis=0).T))),
         curvature_reversals_upper=_reversals(sp, le.s, 0.0, cs.curvature_tol, nose_s),
         curvature_reversals_lower=_reversals(sp, le.s, sp.length, cs.curvature_tol, nose_s),
+        le_radius_method=le_how,
+        x_max_camber_defined=xc_defined,
     )
 
 
@@ -404,6 +545,29 @@ def check_geometry(
             data={"pairs": hits},
         ))
         return None, out
+    gap = float(np.hypot(*(p[0] - p[-1])))
+    if cs.max_te_gap is not None and gap > cs.max_te_gap:
+        out.append(Diagnostic(
+            "te_gap_implausible", "error",
+            f"trailing-edge gap {gap:.3g} c (> {cs.max_te_gap:g} c): the first or last point is "
+            "probably not on the airfoil (a plain file whose name line is two numbers, e.g. "
+            "'1 2', has it read as a coordinate, XFOIL's rule); give a text name line, or raise "
+            "CheckSettings.max_te_gap for a section this blunt",
+            data={"gap": gap, "first_point": p[0].tolist(), "last_point": p[-1].tolist()},
+        ))
+    if cs.max_end_wedge_ratio is not None:
+        w_te, w_le = end_wedges(p)
+        if w_te > cs.max_end_wedge_ratio * w_le:
+            out.append(Diagnostic(
+                "backwards_section", "error",
+                f"the trailing-edge end is blunter than the leading-edge end (wedge "
+                f"{w_te:.3g}° vs {w_le:.3g}°): the leading edge is probably at +x (section "
+                "mirrored in x, or rotated ≈ 180°). Mirroring and rotating back give different "
+                "airfoils (opposite camber), so the points cannot say which is meant: refused. "
+                "Fix the source, or set CheckSettings.max_end_wedge_ratio=None for a section "
+                "whose trailing edge really is blunter than its nose",
+                data={"te_wedge_deg": w_te, "le_wedge_deg": w_le},
+            ))
     for nm, s in (("upper", p[j::-1]), ("lower", p[j:])):
         dx = np.diff(s[:, 0])
         bad = np.nonzero(dx < -cs.monotonic_tol)[0]
@@ -487,7 +651,9 @@ def check_geometry(
     out.append(_cfd_te_hint(props))
     out.append(Diagnostic(
         "leading_edge", "info",
-        f"leading edge by {le.method}; radius {props.le_radius:.6g} c",
-        data={"method": le.method, "radius": props.le_radius, "point": props.le_point},
+        f"leading edge by {le.method}; radius {props.le_radius:.6g} c "
+        f"({props.le_radius_method})",
+        data={"method": le.method, "radius": props.le_radius, "point": props.le_point,
+              "radius_method": props.le_radius_method},
     ))
     return props, out

@@ -8,11 +8,15 @@ Entry point: :func:`import_airfoil`. Supported formats (``format=`` ids; sniffed
 ``xfoil_plain`` the same without a name line (XFOIL *plain* file)
 ``lednicer``    name line, ``N_upper N_lower`` counts (reals, e.g. ``61. 61.``), upper block
                 LE → TE, lower block LE → TE, blocks usually separated by blank lines
-``ises``        name, a line of 4–5 grid-domain numbers, one element (XFOIL "ISES file")
+``ises``        name, a grid-domain line ``XINL XOUT YBOT YTOP [extra]`` (exactly 4 or 5
+                finite numbers, XINL < XOUT, YBOT < YTOP), one element (XFOIL "ISES file")
 ``mses``        as ``ises`` with elements separated by ``999.0 999.0``; read-only: element 1
                 (or ``element=``) is imported, the others are reported
-``table``       CSV/TSV/whitespace table with an optional header (``x,y`` or ``x,yu,yl``)
-                and ``#`` comments; surface order detected by the stated rule (below)
+``table``       CSV/TSV/whitespace table with an optional header and ``#`` comments.
+                Headers: ``x y``; ``x yu yl`` / ``x yl yu`` (shared x); ``x yu x yl``,
+                ``x yl x yu``, ``xu yu xl yl``, ``xl yl xu yu`` (each surface with its own
+                x). Other headers are refused (``table_header_unknown``); every row must
+                have the header's column count. Surface order by the stated rule (below)
 ``json``        an AeroForge ``AirfoilDefinition`` (family ``coordinates``, ``naca4`` or
                 ``naca5``) or a canonical-model ``{"coordinates": [...]}`` airfoil
 ==============  ==========================================================================
@@ -20,9 +24,11 @@ Entry point: :func:`import_airfoil`. Supported formats (``format=`` ids; sniffed
 Aliases: ``xfoil`` / ``xfoil_labelled`` → sniffed between ``selig`` and ``xfoil_plain``;
 ``csv``, ``tsv``, ``whitespace`` → ``table``.
 
-Untrusted input: byte, line, line-length and point limits (:class:`ImportLimits`); only
-regular files are read; nothing is executed. Every repair is a named diagnostic
-(``docs/modules/airfoil-import.md`` lists the codes).
+Untrusted input: byte, line, line-length, point and coordinate-magnitude limits
+(:class:`ImportLimits`); only regular files are read; nothing is executed. Every repair is a
+named diagnostic and every failure an :class:`AirfoilImportError` with a named code
+(``docs/modules/airfoil-import.md`` lists them). An unlabelled coordinate row with more than
+two numbers is refused (``extra_columns``), never reinterpreted.
 
 **Surface-order rule** (point lists from every format except ``lednicer`` and 3-column
 tables). The chord must lie roughly along +x (leading edge at smaller x). With ``x_min``,
@@ -44,7 +50,11 @@ is ≤ 0.02E (nose wiggles). The data are
    ``"split"`` states the order explicitly instead of detecting it.
 
 After assembly the loop is made counter-clockwise (TE → upper → LE → lower → TE): a clockwise
-loop is reversed (``order_reversed``).
+loop is reversed (``order_reversed``). Consecutive duplicates are removed and points closer
+than ``NEAR_DUPLICATE_REL`` × size merged. The x-based result is then checked geometrically
+(:func:`~aeroforge.airfoil.checks.check_geometry`): a TE end blunter than the LE end is refused
+(``backwards_section``; a mirrored or 180°-rotated file), as is a TE gap above a quarter chord
+(``te_gap_implausible``).
 """
 
 from __future__ import annotations
@@ -103,6 +113,9 @@ class ImportLimits:
     max_elements: int = 64
     max_name_length: int = 200
     max_json_depth: int = 32
+    max_abs_coordinate: float = 1e12
+    """Largest accepted |x| or |y| in input units (``coordinate_out_of_range``): far beyond any
+    airfoil in any unit, small enough that squares and spline sums stay finite."""
 
 
 @dataclass(frozen=True)
@@ -135,6 +148,16 @@ def _decode(data: bytes, diags: list[Diagnostic]) -> str:
                                      diagnostics=diags) from None
         diags.append(Diagnostic("encoding_utf16", "info", f"decoded as {enc} (byte-order mark)"))
         return _strip_eof(text, diags)
+    if b"\x00" in data and b"\x1a" in data and b"\x00" not in data.partition(b"\x1a")[0]:
+        # 8-bit text ended by a DOS EOF byte and padded (e.g. with NULs): the padding is after
+        # the end of the text, which is documented as ignored
+        head, _, tail = data.partition(b"\x1a")
+        diags.append(Diagnostic("dos_eof", "info", "DOS end-of-file byte (0x1A): text after it "
+                                "ignored", data={"ignored_chars": len(tail)}))
+        if tail.strip(b" \t\r\n\x1a\x00"):
+            diags.append(Diagnostic("junk_after_eof", "warning",
+                                    "non-blank content after the DOS end-of-file byte ignored"))
+        data = head
     if b"\x00" in data:
         odd, even = data[1::2], data[0::2]
         if len(data) % 2 == 0 and odd.count(0) > 0.9 * len(odd) and even.count(0) == 0:
@@ -179,9 +202,17 @@ def _strip_eof(text: str, diags: list[Diagnostic]) -> str:
 # ----------------------------------------------------------------------------------------
 _NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?")
 _NONFINITE_RE = re.compile(r"[-+]?(?:nan|inf|infinity)", re.IGNORECASE)
-_COMMA_DECIMAL_RE = re.compile(
-    r"^[-+]?\d+,\d+(?:[eEdD][-+]?\d+)?(?:\s*[;\t]\s*|\s+)[-+]?\d+,\d+(?:[eEdD][-+]?\d+)?$"
-)
+_COMMA_NUM_RE = re.compile(r"[-+]?\d+,\d+(?:[eEdD][-+]?\d+)?")
+
+
+def _comma_decimal_line(raw: str) -> bool:
+    """Two or more decimal-comma numbers (``0,5 0,1``; ``;``-, tab- or space-separated),
+    ignoring an inline ``#`` comment and allowing further columns."""
+    s = raw.split("#", 1)[0].strip()
+    toks = [t for t in re.split(r"\s*[;\t]\s*|\s+", s) if t]
+    return len(toks) >= 2 and all(_COMMA_NUM_RE.fullmatch(t) for t in toks)
+
+
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -258,6 +289,16 @@ _HEADER_Y = {"y", "y/c", "yc", "y_c", "yoc", "z", "z/c", "zc", "z_c"}
 _HEADER_YU = {"yu", "y_u", "y_upper", "yupper", "upper", "ytop", "y_top", "top", "zu", "z_upper"}
 _HEADER_YL = {"yl", "y_l", "y_lower", "ylower", "lower", "ybot", "y_bot", "bottom", "zl",
               "z_lower"}
+_HEADER_XU = {"xu", "x_u", "x_upper", "xupper", "xtop", "x_top"}
+_HEADER_XL = {"xl", "x_l", "x_lower", "xlower", "xbot", "x_bot"}
+#: Accepted header layouts (column roles). Anything else that looks like a header is refused
+#: (``table_header_unknown``): a header that is misread moves points silently.
+_LAYOUTS = {
+    ("x", "y"): "xy",
+    ("x", "yu", "yl"): "x_yu_yl", ("x", "yl", "yu"): "x_yu_yl",
+    ("x", "yu", "x", "yl"): "xy_xy", ("x", "yl", "x", "yu"): "xy_xy",
+    ("xu", "yu", "xl", "yl"): "xy_xy", ("xl", "yl", "xu", "yu"): "xy_xy",
+}
 
 
 def _header_columns(line: _Line) -> list[str] | None:
@@ -270,6 +311,10 @@ def _header_columns(line: _Line) -> list[str] | None:
             continue
         if k in _HEADER_X:
             roles.append("x")
+        elif k in _HEADER_XU:
+            roles.append("xu")
+        elif k in _HEADER_XL:
+            roles.append("xl")
         elif k in _HEADER_Y:
             roles.append("y")
         elif k in _HEADER_YU:
@@ -278,9 +323,19 @@ def _header_columns(line: _Line) -> list[str] | None:
             roles.append("yl")
         else:
             roles.append("?")
-    if not roles or roles[0] != "x" or not ({"y", "yu", "yl"} & set(roles)):
+    if not roles or roles[0] not in ("x", "xu", "xl") or not ({"y", "yu", "yl"} & set(roles)):
         return None
     return roles
+
+
+def _layout(roles: list[str], line: int, diags: list[Diagnostic]) -> str:
+    lay = _LAYOUTS.get(tuple(roles))
+    if lay is None:
+        raise AirfoilImportError(
+            "table_header_unknown", f"table header columns {roles} are not a supported layout; "
+            "accepted: 'x y', 'x yu yl', 'x yu x yl', 'xu yu xl yl' (any of the listed "
+            "spellings, e.g. x/c, y_upper)", line=line, diagnostics=diags)
+    return lay
 
 
 def _clean_name(s: str, limits: ImportLimits) -> str:
@@ -297,7 +352,7 @@ def _lines(text: str, decimal_comma: bool, limits: ImportLimits,
     out = [_classify(i + 1, r, decimal_comma, limits) for i, r in enumerate(raw)]
     if not decimal_comma:
         for ln in out:
-            if ln.kind in ("data", "text") and _COMMA_DECIMAL_RE.match(ln.raw.strip()):
+            if ln.kind in ("data", "text") and _comma_decimal_line(ln.raw):
                 raise AirfoilImportError(
                     "comma_decimal_suspected",
                     "numbers appear to use a decimal comma (e.g. '0,5 0,1'); pass "
@@ -323,8 +378,7 @@ def sniff_format(text: str, *, decimal_comma: bool = False,
     if first.kind == "text":
         if _header_columns(first) is not None:
             return "table"
-        if len(sig) > 1 and sig[1].kind == "data" and len(sig[1].values) + len(
-                [t for t in sig[1].extra if _NUM_RE.fullmatch(t)]) >= 4:
+        if len(sig) > 2 and _domain_values(sig[1]) is not None and _plain_point(sig[2]):
             return _mses_or_ises(sig)
         if len(sig) > 1 and _looks_like_counts(sig[1], sig[2:]):
             return "lednicer"
@@ -332,6 +386,26 @@ def sniff_format(text: str, *, decimal_comma: bool = False,
     if _looks_like_counts(first, sig[1:]):
         return "lednicer"
     return "table" if _delimited(sig) else "xfoil_plain"
+
+
+def _num(t: str) -> float:
+    return float(t.replace("d", "e").replace("D", "e"))
+
+
+def _domain_values(ln: _Line) -> list[float] | None:
+    """The ISES/MSES grid-domain line ``XINL XOUT YBOT YTOP`` (optionally a fifth number): a
+    line of exactly 4 or 5 numbers and nothing else, finite, with XINL < XOUT and YBOT < YTOP.
+    Anything else is not a domain line (a data row with extra columns is never read as one)."""
+    if ln.kind != "data" or not all(_NUM_RE.fullmatch(t) for t in ln.extra):
+        return None
+    v = ln.values + [_num(t) for t in ln.extra]
+    if len(v) not in (4, 5) or not all(math.isfinite(a) for a in v):
+        return None
+    return v if v[0] < v[1] and v[2] < v[3] else None
+
+
+def _plain_point(ln: _Line) -> bool:
+    return ln.kind == "data" and not ln.extra
 
 
 def _mses_or_ises(sig: list[_Line]) -> str:
@@ -353,7 +427,8 @@ def _looks_like_counts(ln: _Line, rest: list[_Line] | None = None) -> bool:
     if ln.kind != "data" or ln.extra:
         return False
     a, b = ln.values[:2]
-    if not (a >= 2 and b >= 2 and a == int(a) and b == int(b) and a <= 1e6 and b <= 1e6):
+    if not (math.isfinite(a) and math.isfinite(b) and 2 <= a <= 1e6 and 2 <= b <= 1e6
+            and a == int(a) and b == int(b)):
         return False
     if rest is None:
         return True
@@ -376,7 +451,6 @@ def _data_points(lines: list[_Line], strict: bool, diags: list[Diagnostic],
     data line are ignored with a warning (non-strict); text between data lines is an error."""
     blocks: list[list[tuple[int, float, float]]] = [[]]
     trailing: list[_Line] = []
-    extra_cols: list[int] = []
     n = 0
     for ln in lines:
         if ln.kind == "comment":
@@ -393,14 +467,12 @@ def _data_points(lines: list[_Line], strict: bool, diags: list[Diagnostic],
             raise AirfoilImportError("malformed_line", f"expected two numbers, got {bad.raw.strip()[:80]!r}",
                                      line=bad.no, diagnostics=diags)
         if ln.extra:
-            if strict:
-                raise AirfoilImportError("malformed_line", f"expected two numbers, got "
-                                         f"{ln.raw.strip()[:80]!r}", line=ln.no, diagnostics=diags)
-            extra_cols.append(ln.no)
+            raise AirfoilImportError(
+                "extra_columns", f"expected two numbers (x y), got {ln.raw.strip()[:80]!r}: "
+                "extra columns are not read (their meaning is unknown); remove them, or give "
+                "a table header naming the columns", line=ln.no, diagnostics=diags)
         x, y = ln.values[0], ln.values[1]
-        if not (math.isfinite(x) and math.isfinite(y)):
-            raise AirfoilImportError("non_finite", "non-finite coordinate (NaN or infinity)",
-                                     line=ln.no, diagnostics=diags)
+        _check_value(x, y, ln.no, limits, diags)
         blocks[-1].append((ln.no, x, y))
         n += 1
         if n > limits.max_points:
@@ -414,12 +486,19 @@ def _data_points(lines: list[_Line], strict: bool, diags: list[Diagnostic],
         diags.append(Diagnostic("trailing_lines_ignored", "warning",
                                 f"{len(trailing)} non-numeric line(s) after the coordinates ignored",
                                 line=trailing[0].no, data={"lines": [t.no for t in trailing][:20]}))
-    if extra_cols:
-        diags.append(Diagnostic("extra_columns_ignored", "warning",
-                                f"{len(extra_cols)} line(s) have more than two columns; only the "
-                                "first two (x, y) are used", line=extra_cols[0],
-                                data={"lines": extra_cols[:20]}))
     return [b for b in blocks if b], trailing
+
+
+def _check_value(x: float, y: float, line: int | None, limits: ImportLimits,
+                 diags: list[Diagnostic]) -> None:
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise AirfoilImportError("non_finite", "non-finite coordinate (NaN or infinity)",
+                                 line=line, diagnostics=diags)
+    if max(abs(x), abs(y)) > limits.max_abs_coordinate:
+        raise AirfoilImportError("coordinate_out_of_range", f"coordinate magnitude "
+                                 f"{max(abs(x), abs(y)):.3g} exceeds {limits.max_abs_coordinate:g}"
+                                 " (input units); a mistyped exponent?", line=line,
+                                 diagnostics=diags)
 
 
 def _as_blocks(blocks: list[list[tuple[int, float, float]]]
@@ -445,15 +524,18 @@ def parse_text(
 
     * starts with ``{`` → ``json``;
     * first line is a recognised column header (``x`` then ``y`` or ``yu``/``yl``) → ``table``;
-    * first line is text (a name, XFOIL's rule: it does not start with two numbers) and the
-      second has ≥ 4 numbers → ``mses`` if a later line is ``999 999``, else ``ises``;
+    * first line is text (a name, XFOIL's rule: it does not start with two numbers), the
+      second is a grid-domain line (exactly 4 or 5 finite numbers, XINL < XOUT,
+      YBOT < YTOP) and the third is exactly two numbers → ``mses`` if a later line is
+      ``999 999``, else ``ises``. Any other line of ≥ 3 numbers is never a domain line: as
+      a coordinate row it is refused (``extra_columns``);
     * second line (or first, without a name) holds exactly two integer-valued reals ≥ 2 →
       ``lednicer``;
     * comma/semicolon/tab-delimited data → ``table``; otherwise ``selig`` (with a name) or
       ``xfoil_plain`` (without).
 
-    ``strict=True`` keeps the feat/geometry ``parse_dat`` behaviour: extra columns and
-    trailing text are errors instead of warnings.
+    ``strict=True`` makes trailing text an error instead of a warning (extra columns are
+    always an error).
     """
     lim = limits or ImportLimits()
     diags = diagnostics if diagnostics is not None else []
@@ -496,7 +578,7 @@ def parse_text(
     if format in ("ises", "mses"):
         return _parse_mses(format, name, body, element, strict, lim, diags)
     if format == "table":
-        return _parse_table(lines, sig, strict, lim, diags)
+        return _parse_table(lines, sig, strict, lim, diags, decimal_comma)
     if format == "xfoil_plain" and sig[0].kind == "text":
         raise AirfoilImportError("format_mismatch", "xfoil_plain files have no name line; "
                                  f"first line is text: {sig[0].raw.strip()[:60]!r}",
@@ -542,10 +624,12 @@ def _parse_mses(fmt: str, name: str, body: list[_Line], element: int, strict: bo
         raise AirfoilImportError("format_mismatch", f"{fmt} file needs a grid-domain line",
                                  diagnostics=diags)
     dom_line = sig[0]
-    domain = dom_line.values + [float(t) for t in dom_line.extra if _NUM_RE.fullmatch(t)]
-    if len(domain) < 4:
-        raise AirfoilImportError("format_mismatch", f"{fmt} grid-domain line needs 4 or 5 "
-                                 "numbers", line=dom_line.no, diagnostics=diags)
+    domain = _domain_values(dom_line)
+    if domain is None:
+        raise AirfoilImportError("format_mismatch", f"{fmt} grid-domain line must be exactly "
+                                 "'XINL XOUT YBOT YTOP' (4 or 5 numbers, XINL < XOUT, YBOT < "
+                                 f"YTOP), got {dom_line.raw.strip()[:80]!r}", line=dom_line.no,
+                                 diagnostics=diags)
     rest = [ln for ln in body if ln.no > dom_line.no]
     elems: list[list[_Line]] = [[]]
     for ln in rest:
@@ -582,7 +666,7 @@ def _parse_mses(fmt: str, name: str, body: list[_Line], element: int, strict: bo
 
 
 def _parse_table(lines: list[_Line], sig: list[_Line], strict: bool, lim: ImportLimits,
-                 diags: list[Diagnostic]) -> ParsedFile:
+                 diags: list[Diagnostic], decimal_comma: bool = False) -> ParsedFile:
     roles: list[str] | None = None
     name = ""
     body = lines
@@ -602,19 +686,15 @@ def _parse_table(lines: list[_Line], sig: list[_Line], strict: bool, lim: Import
             if ln.kind == "comment":
                 r = _header_columns(ln)
                 if r is not None:
-                    roles = r
+                    roles, hdr_at = r, max(hdr_at, ln.no)
                     break
             elif ln.kind != "blank":
                 break
     body = [ln for ln in lines if ln.no > hdr_at]
-    if roles is not None and ("yu" in roles or "yl" in roles):
-        if not ("yu" in roles and "yl" in roles):
-            raise AirfoilImportError("table_columns", "table header names only one of the upper/"
-                                     "lower columns", line=hdr_at, diagnostics=diags)
-        return _parse_table3(name, roles, body, lim, diags)
-    if roles is not None and roles.index("y") != 1:
-        raise AirfoilImportError("table_columns", f"x and y must be the first two columns "
-                                 f"(header roles {roles})", line=hdr_at, diagnostics=diags)
+    lay = _layout(roles, hdr_at, diags) if roles is not None else "xy"
+    if lay != "xy":
+        assert roles is not None
+        return _parse_table_surfaces(name, roles, lay, body, lim, diags, decimal_comma)
     blocks, _ = _data_points(body, strict, diags, lim)
     if not blocks:
         raise AirfoilImportError("no_coordinates", "no coordinate lines", diagnostics=diags)
@@ -623,24 +703,31 @@ def _parse_table(lines: list[_Line], sig: list[_Line], strict: bool, lim: Import
     return ParsedFile("table", name, b, bl, extras=ex)
 
 
-def _parse_table3(name: str, roles: list[str], body: list[_Line], lim: ImportLimits,
-                  diags: list[Diagnostic]) -> ParsedFile:
-    ix, iu, il = roles.index("x"), roles.index("yu"), roles.index("yl")
+def _parse_table_surfaces(name: str, roles: list[str], lay: str, body: list[_Line],
+                          lim: ImportLimits, diags: list[Diagnostic],
+                          decimal_comma: bool) -> ParsedFile:
+    """``x yu yl`` (shared x) or ``x yu x yl`` / ``xu yu xl yl`` (separate x per surface):
+    every row has exactly the header's number of columns."""
+    if lay == "x_yu_yl":
+        cu, cl = (roles.index("x"), roles.index("yu")), (roles.index("x"), roles.index("yl"))
+    else:  # xy_xy: the y column follows its x column
+        iu, il = roles.index("yu"), roles.index("yl")
+        cu, cl = (iu - 1, iu), (il - 1, il)
     up: list[tuple[int, float, float]] = []
     lo: list[tuple[int, float, float]] = []
     for ln in body:
         if ln.kind in ("blank", "comment"):
             continue
-        toks, _ = _tokens(ln.raw.split("#", 1)[0], False)
-        if len(toks) < len(roles) or not all(_NUM_RE.fullmatch(t) for t in toks[: len(roles)]):
-            raise AirfoilImportError("malformed_line", f"expected {len(roles)} numbers, got "
-                                     f"{ln.raw.strip()[:80]!r}", line=ln.no, diagnostics=diags)
-        v = [float(t.replace("d", "e").replace("D", "e")) for t in toks[: len(roles)]]
-        if not all(math.isfinite(a) for a in v):
-            raise AirfoilImportError("non_finite", "non-finite coordinate", line=ln.no,
-                                     diagnostics=diags)
-        up.append((ln.no, v[ix], v[iu]))
-        lo.append((ln.no, v[ix], v[il]))
+        toks, _ = _tokens(ln.raw.split("#", 1)[0], decimal_comma)
+        if len(toks) != len(roles) or not all(_NUM_RE.fullmatch(t) for t in toks):
+            raise AirfoilImportError("malformed_line", f"expected exactly {len(roles)} numbers "
+                                     f"({' '.join(roles)}), got {ln.raw.strip()[:80]!r}",
+                                     line=ln.no, diagnostics=diags)
+        v = [_num(t) for t in toks]
+        for i, j in (cu, cl):
+            _check_value(v[i], v[j], ln.no, lim, diags)
+        up.append((ln.no, v[cu[0]], v[cu[1]]))
+        lo.append((ln.no, v[cl[0]], v[cl[1]]))
         if 2 * len(up) > lim.max_points:
             raise AirfoilImportError("limit_exceeded", f"more than {lim.max_points} points",
                                      diagnostics=diags)
@@ -648,8 +735,13 @@ def _parse_table3(name: str, roles: list[str], body: list[_Line], lim: ImportLim
         raise AirfoilImportError("no_coordinates", "no coordinate lines", diagnostics=diags)
     if up[0][1] > up[-1][1]:
         up, lo = up[::-1], lo[::-1]
-    diags.append(Diagnostic("table_upper_lower_columns", "info",
-                            "three-column table (x, y_upper, y_lower): surfaces share x"))
+    if lay == "x_yu_yl":
+        diags.append(Diagnostic("table_upper_lower_columns", "info",
+                                "three-column table (x, y_upper, y_lower): surfaces share x"))
+    else:
+        diags.append(Diagnostic("table_upper_lower_xy_columns", "info",
+                                "four-column table (x, y upper; x, y lower): each surface has "
+                                "its own x"))
     b, bl = _as_blocks([up, lo])
     return ParsedFile("table", name, b, bl, split_surfaces=True, extras={"header": roles})
 
@@ -716,7 +808,19 @@ def _naca_points(fam: str, params: dict[str, Any], diags: list[Diagnostic]) -> l
 
     try:
         if fam == "naca4":
-            m, p, t = (float(params[k]) for k in ("m", "p", "t"))
+            vals = [params[k] for k in ("m", "p", "t")]
+            if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in vals):
+                raise AirfoilImportError("invalid_definition", "naca4 parameters m, p, t must be "
+                                         "numbers", diagnostics=diags)
+            try:
+                m, p, t = (float(v) for v in vals)
+            except OverflowError:
+                raise AirfoilImportError("invalid_definition", "naca4 parameter out of range",
+                                         diagnostics=diags) from None
+            if not (0.0 <= m <= 0.095 and 0.0 <= p <= 0.9 and 0.0 < t <= 0.99):
+                raise AirfoilImportError("invalid_definition", "naca4 parameters out of range "
+                                         "(0 ≤ m ≤ 0.095, 0 ≤ p ≤ 0.9, 0 < t ≤ 0.99)",
+                                         diagnostics=diags)
             code = f"{round(m * 100):d}{round(p * 10):d}{round(t * 100):02d}"
             if not math.isclose(round(m * 100) / 100, m, abs_tol=1e-12) or not math.isclose(
                     round(p * 10) / 10, p, abs_tol=1e-12) or not math.isclose(
@@ -727,7 +831,7 @@ def _naca_points(fam: str, params: dict[str, Any], diags: list[Diagnostic]) -> l
             sec = naca4(code, 100)
         else:
             sec = naca(str(params["designation"]), 100)
-    except (KeyError, TypeError, ValueError, AirfoilError) as e:
+    except (KeyError, TypeError, ValueError, OverflowError, AirfoilError) as e:
         if isinstance(e, AirfoilImportError):
             raise
         raise AirfoilImportError("invalid_definition", f"bad NACA parameters: {e}",
@@ -750,9 +854,12 @@ def _json_points(data: Any, lim: ImportLimits, diags: list[Diagnostic]) -> np.nd
                 or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in p)):
             raise AirfoilImportError("invalid_definition", f"point {k} is not [x, y]",
                                      diagnostics=diags)
-        x, y = float(p[0]), float(p[1])
-        if not (math.isfinite(x) and math.isfinite(y)):
-            raise AirfoilImportError("non_finite", f"point {k} is not finite", diagnostics=diags)
+        try:
+            x, y = float(p[0]), float(p[1])
+        except OverflowError:  # JSON integers beyond the float range
+            raise AirfoilImportError("coordinate_out_of_range", f"point {k} is beyond the float "
+                                     "range", diagnostics=diags) from None
+        _check_value(x, y, None, lim, diags)
         out.append((x, y))
     return np.array(out, dtype=float)
 
@@ -1094,6 +1201,8 @@ def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
             isinstance(source, str) and "\n" not in source and "\r" not in source
             and not source.lstrip().startswith(("{", "[")) and len(source) < 4096):
         p = Path(source)
+        if "\x00" in str(p):
+            raise AirfoilImportError("invalid_source", "path contains a NUL character")
         try:
             st = p.stat()
         except OSError as e:
@@ -1106,8 +1215,11 @@ def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
         if st.st_size > limits.max_bytes:
             raise AirfoilImportError("limit_exceeded", f"file is {st.st_size} bytes "
                                      f"(limit {limits.max_bytes})")
-        with p.open("rb") as fh:
-            data = fh.read(limits.max_bytes + 1)
+        try:
+            with p.open("rb") as fh:
+                data = fh.read(limits.max_bytes + 1)
+        except OSError as e:
+            raise AirfoilImportError("file_unreadable", f"cannot read {p}: {e.strerror}") from None
         name = p.name
     elif isinstance(source, str):
         data = source.encode("utf-8")
@@ -1119,19 +1231,32 @@ def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
     return data, name
 
 
+#: Consecutive points closer than this fraction of the bounding-box size are one point (far
+#: below the precision of any coordinate file; such pairs break the arc-length parameter).
+NEAR_DUPLICATE_REL = 1e-12
+
+
 def _dedupe(pts: np.ndarray, lines: list[int], diags: list[Diagnostic]
             ) -> tuple[np.ndarray, list[int]]:
     if len(pts) < 2:
         return pts, lines
-    same = np.all(pts[1:] == pts[:-1], axis=1)
-    if np.any(same):
-        drop = np.nonzero(same)[0] + 1
-        diags.append(Diagnostic("duplicate_points_removed", "warning",
-                                f"{drop.size} consecutive duplicate point(s) removed",
-                                line=lines[int(drop[0])],
-                                data={"lines": [lines[int(i)] for i in drop][:50]}))
+    seg = np.hypot(*np.diff(pts, axis=0).T)
+    same = seg == 0.0
+    size = float(np.max(np.ptp(pts, axis=0)))
+    near = (~same) & (seg <= NEAR_DUPLICATE_REL * size)
+    for mask, code, sev, what in ((same, "duplicate_points_removed", "warning",
+                                   "consecutive duplicate point(s) removed"),
+                                  (near, "near_duplicate_points_merged", "warning",
+                                   f"consecutive point(s) closer than {NEAR_DUPLICATE_REL:g} × "
+                                   "the airfoil size merged (the first of each pair is kept)")):
+        if np.any(mask):
+            drop = np.nonzero(mask)[0] + 1
+            diags.append(Diagnostic(code, sev, f"{drop.size} {what}", line=lines[int(drop[0])],
+                                    data={"lines": [lines[int(i)] for i in drop][:50]}))
+    drop_all = np.nonzero(same | near)[0] + 1
+    if drop_all.size:
         keep = np.ones(len(pts), bool)
-        keep[drop] = False
+        keep[drop_all] = False
         pts = pts[keep]
         lines = [n for n, k in zip(lines, keep, strict=True) if k]
     return pts, lines
@@ -1235,8 +1360,9 @@ def import_airfoil(
             bad = [k for k, v in pres.items() if not v["ok"]]
             note = ""
             if not pres["le_radius"]["resolved"]:
-                note = (f"; LE radius not resolved (h/r = {max(rp.le_h_over_r):.2g} > "
-                        "0.2): use more points")
+                note = (f"; LE radius change not claimed: the nose is not resolved (h/r = "
+                        f"{max(rp.le_h_over_r):.2g}; needs h/r ≤ 0.2 and h ≤ 0.0338·√(2r) "
+                        "for input and output): use more points")
             diags.append(Diagnostic(
                 "repaneled", "info" if not bad else "warning",
                 f"repanelled to {rp.n_points} points ({spacing})" + (

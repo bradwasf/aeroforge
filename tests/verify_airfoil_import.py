@@ -165,10 +165,11 @@ def test_v1_corpus_bitwise_and_normalisation(name):
 @pytest.mark.parametrize("fmt", ["selig", "xfoil_plain", "lednicer", "table"])
 @pytest.mark.parametrize("transform", [
     (1, 0, (0, 0)), (3.7, -12, (40, -7)),
-    pytest.param((0.01, 9, (1e3, 2)), marks=pytest.mark.xfail(strict=True, reason=(
-        "E-5 (verifier expectation): with |offset|/scale = 1e5 re-normalisation moves points by "
-        "3.8e-11 c (bound 1e-12 ignored the conditioning; the implementer's stated <= 1e-11 is "
-        "also exceeded, their 1e-10 test tolerance holds)"))),
+    # E-5 marker removed in fix round 1 of PR #41 (implementer; recorded in
+    # validation/reports/airfoil-import.md): normalisation now runs in a frame centred on the
+    # first point, so re-normalisation at |offset|/scale = 1e5 moves points by ~1e-14 c and
+    # the verifier's 1e-12 bound holds; the strict xfail would otherwise fail as XPASS.
+    (0.01, 9, (1e3, 2)),
 ])
 def test_v1_round_trip_exact(fmt, transform):
     """V1.3: export(17 digits) → import(normalise=False) is bit-identical; re-import of the
@@ -279,15 +280,11 @@ def test_v2_rotations_correct_or_refused(deg):
     assert float(np.max(np.abs(r.coordinates - _own_norm(raw)))) <= 1e-10
 
 
-@xfail("VA-1: a Selig file whose rows carry ≥ 2 extra numeric columns is sniffed as ISES; the "
-       "first coordinate row is silently consumed as the grid-domain line")
 def test_va1_four_column_selig_is_not_ises():
     text = _text([r + " 0.0 0.0" for r in ROWS])
     assert _correct_or_refused(text, TRUTH) != "MISREAD"
 
 
-@xfail("VA-2: header 'x yu x yl' (upper and lower x columns) is read as a 3-column table using "
-       "the first x column for the lower surface; the lower surface is silently moved")
 def test_va2_x_yu_x_yl_header():
     text = "x yu x yl\n" + "\n".join(
         f"{a:.8f} {b:.8f} {c:.8f} {d:.8f}" for (a, b), (c, d) in zip(UP, LO, strict=True)) + "\n"
@@ -295,9 +292,6 @@ def test_va2_x_yu_x_yl_header():
     assert _correct_or_refused(text, truth) != "MISREAD"
 
 
-@xfail("VA-3: a section with the LE at +x (mirrored in x, or rotated 165–180°) imports ok=True "
-       "as a backwards airfoil (sharp 'LE', round 'TE'; LE radius 0.0025 vs 0.0157, max "
-       "thickness at x 0.70 vs 0.30) with only order warnings")
 @pytest.mark.parametrize("kind", ["mirror_x", "rot165", "rot180"])
 def test_va3_backwards_section_refused(kind):
     pts = {"mirror_x": np.column_stack([1 - TRUTH[:, 0], TRUTH[:, 1]]),
@@ -311,8 +305,6 @@ def test_va3_backwards_section_refused(kind):
         r.properties.le_radius, r.properties.x_max_thickness)
 
 
-@xfail("VA-4: a first line of two numbers ('1 2', '1.0 0.5') is read as a coordinate (XFOIL's "
-       "rule), and the resulting spike contour (TE gap ≈ 2 c) passes every check (ok=True)")
 @pytest.mark.parametrize("first", ["1 2", "1.0 0.5"])
 def test_va4_two_number_first_line(first):
     r = None
@@ -321,16 +313,11 @@ def test_va4_two_number_first_line(first):
     assert r is None
 
 
-@xfail("VA-17: NUL padding after a DOS end-of-file byte makes a valid text file be refused as "
-       "'binary_file' (the NUL test runs before the EOF strip; text after 0x1A is documented as "
-       "ignored)")
 def test_va17_nul_padding_after_dos_eof():
     r = import_airfoil((_text(ROWS) + "\x1a").encode() + b"\x00" * 64)
     assert r.ok and np.array_equal(r.raw_coordinates, TRUTH)
 
 
-@xfail("VA-13a: decimal commas followed by an inline comment or a third column are refused "
-       "with the misleading code 'zero_chord' instead of 'comma_decimal_suspected'")
 @pytest.mark.parametrize("suffix", [" # c", " 0,0"])
 def test_va13a_decimal_comma_code(suffix):
     with pytest.raises(AirfoilImportError) as e:
@@ -338,8 +325,6 @@ def test_va13a_decimal_comma_code(suffix):
     assert e.value.code == "comma_decimal_suspected"
 
 
-@xfail("VA-13b: decimal_comma=True is ignored by the 3-column (x, yu, yl) table parser; a valid "
-       "file is refused with 'too_few_points'")
 def test_va13b_decimal_comma_three_column_table():
     xs = UP[:, 0]
     ylo = np.interp(xs, LO[:, 0], LO[:, 1])
@@ -363,8 +348,6 @@ def _typed(f) -> bool:
 BIG = "1" + "0" * 400
 
 
-@xfail("VA-5: JSON integers beyond the float range, or NACA parameters such as m = 1e308, raise "
-       "OverflowError (untyped) from import_airfoil and from the service use-case")
 @pytest.mark.parametrize("doc", [
     '{"coordinates": [[' + BIG + ', 0], [0, 0], [1, 1]]}',
     '{"generator": {"family": "naca4", "params": {"m": ' + BIG + ', "p": 0.4, "t": 0.12}}}',
@@ -375,8 +358,6 @@ def test_va5_json_overflow(doc):
     assert _typed(lambda: import_airfoil_use_case({"text": doc}))
 
 
-@xfail("VA-6: a two-number line whose values are integer-valued and ≥ 1e309 (e.g. '1e999 1e999') "
-       "raises OverflowError in the Lednicer-count sniff (int(inf)); reachable from the service")
 @pytest.mark.parametrize("name", [True, False])
 def test_va6_huge_integer_line(name):
     text = ("N\n" if name else "") + "1e999 1e999\n" + "\n".join(ROWS) + "\n"
@@ -384,9 +365,6 @@ def test_va6_huge_integer_line(name):
     assert _typed(lambda: import_airfoil_use_case({"text": text}))
 
 
-@xfail("VA-7: finite but extreme coordinates (|x| ≳ 1e154) overflow inside the spline or the "
-       "order rule (ValueError / OverflowError), and a non-numeric token before a Fortran-D "
-       "number on an ISES domain line raises ValueError")
 @pytest.mark.parametrize("case", ["selig_1e200", "split_1e300", "ises_domain_D"])
 def test_va7_extreme_magnitudes(case):
     if case == "selig_1e200":
@@ -399,10 +377,6 @@ def test_va7_extreme_magnitudes(case):
     assert _typed(lambda: import_airfoil(text))
 
 
-@xfail("VA-18: a tiny segment after a long one is absorbed by round-off in the cumulative arc "
-       "length, so LoopSpline passes a non-increasing s to CubicSpline: untyped ValueError. Found "
-       "by the PR's own fuzz test in this gate run; e.g. one mistyped exponent (0.03340D15) or a "
-       "point 1e-17 from the LE")
 @pytest.mark.parametrize("case", ["typo_exponent", "near_le_point", "subnormal_point"])
 def test_va18_arc_length_round_off(case):
     rows = list(ROWS)
@@ -413,15 +387,10 @@ def test_va18_arc_length_round_off(case):
     assert _typed(lambda: import_airfoil(_text(rows)))
 
 
-@xfail("VA-8: a lone surrogate in the service request 'text' raises UnicodeEncodeError "
-       "(untyped; an HTTP 500 once wired) instead of AirfoilServiceError")
 def test_va8_service_lone_surrogate():
     assert _typed(lambda: import_airfoil_use_case({"text": "N\ud800\n" + "\n".join(ROWS)}))
 
 
-@xfail("VA-9: edit and constraint values are not fully validated: a huge integer factor, "
-       "set_thickness 1e300, a string or huge x in a constraint, or edits=None raise untyped "
-       "OverflowError/ValueError/TypeError")
 @pytest.mark.parametrize("case", ["scale_bigint", "set_thickness_1e300", "constraint_str",
                                   "constraint_bigx", "edits_none"])
 def test_va9_edit_validation(case):
@@ -438,8 +407,6 @@ def test_va9_edit_validation(case):
     assert _typed(f)
 
 
-@xfail("VA-10: local path errors escape untyped: an unreadable file (PermissionError) and a "
-       "path with a NUL byte (ValueError)")
 @pytest.mark.parametrize("case", ["mode000", "nul"])
 def test_va10_path_errors(case, tmp_path):
     if case == "mode000":
@@ -816,19 +783,12 @@ def test_e3_repanel_vs_exact_camber():
 
 
 @pytest.mark.slow
-@xfail("VA-12: x of max camber of a symmetric section is round-off noise (|camber| ~1e-6 > the "
-       "1e-12 zero threshold): the 2e-3 claim fails by up to 0.055 c (even node counts), and the "
-       "import's 'repaneled' diagnostic reports a spurious tolerance failure")
 def test_va12_symmetric_x_max_camber():
     for code, nin, sp, n, r in _rep_cases(SYMMETRIC):
         assert abs(r.preserved["x_max_camber"]["delta"]) <= 2e-3, (code, nin, sp, n)
 
 
 @pytest.mark.slow
-@xfail("VA-11: the LE-radius claim (2 % whenever h/r ≤ 0.2 in and out) is false inside its own "
-       "domain: e.g. NACA 4406 from 180-interval input, 122 cosine nodes, h/r = 0.198/0.167, "
-       "change 2.57 %; NACA 0006 from 200 intervals, 121 nodes: 2.04 %. The (h/r)²/12 error "
-       "model underestimates the spline's LE curvature error ~4–6×")
 def test_va11_le_radius_domain():
     bad = []
     for code in ["0004", "0006", "4406"]:
@@ -873,16 +833,26 @@ def test_v5_tgap_error_follows_verifier_derivation(code):
             assert err == pytest.approx(pred, rel=0.01, abs=1e-15), (target, blend)
 
 
-@xfail("VA-14 (documentation): the report's TGAP error estimate |Δgap|·(½gφ)²/blend has the "
-       "wrong blend scaling; at blend 0.01 it is ~50× below the measured 4.7e-6 c (NACA 9412)")
 def test_va14_tgap_stated_estimate():
+    """VA-14 fixed in the documentation (fix round 1 of PR #41). Re-pointed by the implementer
+    (recorded in validation/reports/airfoil-import.md): the original assertion encoded the old,
+    wrong estimate |Δgap|·(½gφ)²/blend, which the fix removes. It now checks that the module doc
+    and the report state the verifier's formula, and that this formula bounds the measured miss
+    at blend 0.01 on NACA 9412 (equality to 1 % is test_v5_tgap_error_follows_verifier_derivation)."""
     p = normalise_coordinates(O.selig(O.Naca.parse("9412"), 100))[0]
     g0 = float(np.hypot(*(p[0] - p[-1])))
     dn = p[0] - p[-1]
-    phi = abs(math.atan2(dn[0], dn[1]))
+    d = 0.5 * g0 * math.sin(abs(math.atan2(dn[0], dn[1])))
     q = apply_edit(p, {"op": "set_te_gap", "gap": 0.01, "blend": 0.01})
     err = abs(float(np.hypot(*(q[0] - q[-1]))) - 0.01)
-    assert err <= 3 * abs(0.01 - g0) * (0.5 * g0 * phi) ** 2 / 0.01
+    k = 1 / 0.01 - 1
+    pred = 0.5 * abs(0.01 - g0) * ((1 + d) * math.exp(d * k) + (1 - d) * math.exp(-d * k) - 2)
+    assert err <= 1.01 * pred
+    for f in (REPO / "docs" / "modules" / "airfoil-import.md",
+              REPO / "validation" / "reports" / "airfoil-import.md"):
+        text = f.read_text()
+        assert "(1+δ)e^{δk} + (1−δ)e^{−δk} − 2" in text, f
+        assert "(½gφ)²/blend" not in text, f
 
 
 @pytest.mark.oracle
@@ -964,11 +934,18 @@ def test_e4_refined_input_restores_order(sp):
     {"op": "smooth", "x_from": 0.1, "x_to": 0.5, "surface": "upper"},
 ])
 def test_v6_unimplemented_edits_refused(edit):
-    from aeroforge.airfoil.edits import EditRejectedError
+    """Changed in fix round 1 of PR #41 (implementer, recorded in
+    validation/reports/airfoil-import.md): these three ops were unimplemented at the verified
+    commit and were implemented in 753ff98 (follow-up). The test now asserts the honest
+    counterpart: no ``edit_not_implemented`` refusal, finite coordinates, and the op's own
+    diagnostic."""
+    from aeroforge.airfoil.edits import edit_coordinates
 
-    with pytest.raises(EditRejectedError) as e:
-        apply_edit(SEL, edit)
-    assert e.value.code == "edit_not_implemented"
+    r = edit_coordinates(SEL, edit)
+    assert np.all(np.isfinite(r.coordinates)) and r.coordinates.shape[1] == 2
+    own = {"deflect_flap": "flap_deflected", "move_highpoints": "highpoints_moved",
+           "smooth": "smoothed"}[edit["op"]]
+    assert own in [d.code for d in r.diagnostics]
 
 
 def test_v6_section_26_not_claimed():
@@ -1005,11 +982,18 @@ def test_v6_extreme_naca_refusals_match_documented_list():
     assert refused == DOCUMENTED_REFUSED
 
 
-@xfail("VA-15 (documentation): beyond t = 24 % sections with m = 5 and 6 are also refused "
-       "(5130, 6125–6130); the documented rule 'm ≥ 7, p = 1, t ≥ 18 %' is incomplete")
 def test_va15_extreme_rule_beyond_24():
+    """VA-15 fixed in the documentation (fix round 1 of PR #41). Re-pointed by the implementer
+    (recorded in validation/reports/airfoil-import.md): the original body asserted that these
+    sections *import*, but they are correctly refused (lower surface curls back past x = 0.05);
+    the defect was the incomplete documented list. It now checks that they are refused with
+    non_monotonic_surface and that the module doc lists them."""
     for code in ["5130", "6125", "6130"]:
-        import_airfoil(export_text(O.selig(O.Naca.parse(code), 60), code))
+        with pytest.raises(AirfoilImportError) as e:
+            import_airfoil(export_text(O.selig(O.Naca.parse(code), 60), code))
+        assert e.value.code == "non_monotonic_surface", code
+    doc = (REPO / "docs" / "modules" / "airfoil-import.md").read_text()
+    assert "6125–6130 and 5130" in doc
 
 
 # legacy parse_dat of feat/geometry 666356c, copied verbatim (differential oracle)
@@ -1116,9 +1100,6 @@ def test_v6_legacy_parse_dat_never_changes_an_accepted_result(key):
         assert b == a
 
 
-@xfail("VA-16 (disclosure): the legacy parse_dat is not 'unchanged': it now accepts '#'/'!' "
-       "comment lines, inline comments, a single-number name line and a leading blank line that "
-       "the pre-PR function refused (no previously accepted input changes its result)")
 @pytest.mark.parametrize("key", ["selig/comment", "selig/bang", "selig/inline", "selig/numname",
                                  "selig/leading_blank", "lednicer/comment", "plain/comment"])
 def test_va16_legacy_newly_accepts(key):

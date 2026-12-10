@@ -224,7 +224,7 @@ the LE radius should import finer data.
 | `scale_camber` 2 on NACA 2412 | exact at equal x | rel 1e-6 | ratio − 2 = 2.8e-08; thickness rel change −4.1e-09 |
 | `set_thickness` 0.15, `set_camber` 0.035 (2412) | target | 1e-9 | errors 2.8e-17, −1.8e-14 |
 | `set_te_gap` 0.01 on symmetric 0012 | exact (gap normal to chord) | 1e-14 | 0.0 |
-| `set_te_gap` 0.01 on 2412 | second-order tilted-gap error ≈ \|Δgap\|·(½gφ)²/blend ≈ 1e-11 | 1e-10 | 1.41e-11 |
+| `set_te_gap` 0.01 on 2412 | tilted-gap error ½\|Δg\|·[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] ≈ ½\|Δg\|δ²k(k+2), δ = ½g·sin φ, k = 1/blend − 1 (corrected in fix round 1, VA-14: the first version stated an estimate scaling as 1/blend, wrong for small blend) ≈ 1e-11 | 1e-10 | 1.41e-11 |
 | `set_te_gap` 0 (closing) on 2412 | same | 1e-10 | 2.53e-11 |
 | Opening a closed 4415 to 0.005: gap and direction ⟂ TE bisector | XFOIL `TGAP` | 1e-14; cos ≤ 1e-9 | 1.2e-17; cos = 4.0e-11 |
 | `set_le_radius` factor 2 (0012, 200 intervals) | LERSCL: r ∝ (thickness scale)² as x → 0 | rel 1 % | ratio 2.0029 |
@@ -478,6 +478,161 @@ Not a test change: `SurfaceCurve.s_at_x` now stops its Newton iteration at conve
 ≤ 1e-15·length), because every import computes the estimates. Import time for a 200-point file
 fell from 0.41 s to 0.21 s.
 
+## Fix round 1: verifier defects VA-1…VA-18 (PR #41)
+The independent verification (`validation/reports/airfoil-import-verification.md`,
+`origin/verify/airfoil-import` f1a151b, merged as e252c6e) found 18 defects, each pinned by a
+strict xfail in `tests/verify_airfoil_import.py`. Every one is fixed below. Its marker is
+removed in the fixing commit, so each is now a passing test. The verifier's E-1…E-4 are
+unchanged. E-5 is discussed under "Deviations".
+
+| Defect | Fix | Test(s) |
+|---|---|---|
+| VA-1 (high) extra numeric columns sniffed as ISES | A domain line must be exactly 4 or 5 finite numbers with XINL < XOUT and YBOT < YTOP, followed by a two-number line. An unlabelled row with more than two numbers is refused (`extra_columns`, replacing the `extra_columns_ignored` warning) | `test_va1_…`, `test_v2_no_silent_misread[selig_3_columns]`, `test_extra_columns_refused_never_reinterpreted`, `test_ises_domain_line_needs_its_exact_form`, corpus `extra_columns.dat` |
+| VA-2 (high) `x yu x yl` read as 3 columns | Headers map to explicit layouts: `x y`; `x yu yl`/`x yl yu`; `x yu x yl`, `x yl x yu`, `xu yu xl yl`, `xl yl xu yu` (new info `table_upper_lower_xy_columns`). Any other header is refused (`table_header_unknown`). Rows must have exactly the header's column count | `test_va2_…`, `test_four_column_headers_read_each_surface_with_its_x`, `test_unknown_or_ambiguous_header_refused` |
+| VA-18 (high) arc-length round-off crash | `LoopSpline` checks that the cumulative arc length is strictly increasing, exactly (`degenerate_spacing`). The importer merges consecutive points closer than 1e-12 × size (`near_duplicate_points_merged`). Coordinates beyond 1e12 are refused (`coordinate_out_of_range`) | `test_va18_…` (3 cases), `test_near_duplicate_points_merged`, `test_loop_spline_refuses_non_increasing_arc_length`, `test_mutated_corpus` (stress below) |
+| VA-3 backwards sections | New check `backwards_section` (error): the wedge angle at the TE end exceeds 1.6 × the wedge angle at the far end (`end_wedges`, measurement below). Refused, not corrected: a mirror and a 180° rotation need different corrections | `test_va3_…` (3), `test_backwards_section_refused` (16), `test_end_wedge_ratio_separates_forward_and_backward` (27), `test_backwards_check_can_be_disabled_and_spares_symmetric_shapes` |
+| VA-4 two-number first line → spike | New check `te_gap_implausible` (error, gap > 0.25 c, policy; `CheckSettings.max_te_gap`). The message names the numeric-name-line cause | `test_va4_…` (2), `test_two_number_first_line_spike_refused` (3) |
+| VA-5 JSON/NACA overflow | JSON floats that overflow → `coordinate_out_of_range`; NACA parameters must be non-bool numbers in range (m ≤ 0.095, p ≤ 0.9, 0 < t ≤ 0.99); `OverflowError` → `invalid_definition` | `test_va5_…` (3), `test_extreme_values_raise_typed_errors` |
+| VA-6 `int(inf)` in the Lednicer count test | finiteness checked first | `test_va6_…` (2) |
+| VA-7 extreme magnitudes; text before a D-number on a domain line | `coordinate_out_of_range` (> 1e12, `ImportLimits.max_abs_coordinate`); domain values parsed only when all tokens are numbers | `test_va7_…` (3) |
+| VA-8 lone surrogate in service text | encoding error → `AirfoilServiceError` (`invalid_request`) | `test_va8_…`, `test_service_lone_surrogate_typed` |
+| VA-9 edit/constraint validation | Parameters must be finite non-bool reals with magnitude ≤ 1e6. Coordinates (n, 2) finite, ≥ 5 points, ≤ 1e12. `edits` and `constraints` must be lists; `thickness_at` x must lie in [0, 1]. Arithmetic failure or non-finite output → `edit_failed` | `test_va9_…` (5), `test_edit_and_constraint_validation_typed` (8) |
+| VA-10 path errors | NUL in a path → `invalid_source`; open/read `OSError` → `file_unreadable` | `test_va10_…` (2), `test_path_errors_typed` |
+| VA-11 LE-radius claim false in its domain | New estimator (degree-6 x(y) through the 7 LE nodes) and a derived domain h/r ≤ 0.2 and h ≤ 0.0338·√(2r). Derivation below | `test_va11_le_radius_domain`, `test_v46_…`, `test_le_radius_kink_error_matches_derivation` (12), `test_le_radius_claim_holds_in_the_derived_domain`, `test_le_resolved_domain_is_both_conditions` |
+| VA-12 x of max camber of a symmetric section | Undefined below `CAMBER_RESOLUTION` = 1e-5 c (the stated camber tolerance): reported as 0, flagged `x_max_camber_defined=False`, not compared by repanel (`compared: false`). `camber_max_x` constraints fail; `move_highpoints` refuses a camber move | `test_va12_…`, `test_symmetric_x_max_camber_undefined_and_not_compared` |
+| VA-13 decimal-comma code; flag ignored by 3-column tables | Decimal-comma detection tolerates inline comments and more columns; `decimal_comma` applies to every table layout | `test_va13a_…` (2), `test_va13b_…`, `test_decimal_comma_three_column_table` |
+| VA-14 wrong TGAP error formula | Corrected in the module doc and in the table above to ½\|Δg\|·[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2], δ = ½g·sin φ, k = 1/blend − 1 (≈ 1/blend²; 4.7e-6 c at blend 0.01 on NACA 9412, as XFOIL) | `test_va14_…` (re-pointed, below), `test_v5_tgap_error_follows_verifier_derivation` |
+| VA-15 extreme-section list incomplete above 24 % | Exhaustive scan to t = 30 % (open and closed TE, 60 intervals). Refusals occur only for p = 1, with t ≥ 18 (m = 9), 19 (m = 8; 8119 open TE only), 22 (m = 7), 25 (m = 6) and 30 (m = 5), always `non_monotonic_surface`. Documented | `test_va15_…` (re-pointed), `test_v6_extreme_naca_refusals_match_documented_list` |
+| VA-16 legacy `parse_dat` acceptance changed | The pre-T22-06 grammar is restored verbatim. The only change: a non-finite count line (`1e999 1e999`), which crashed with `OverflowError`, is refused as non-finite | `test_va16_…` (7), `test_v6_legacy_parse_dat_never_changes_an_accepted_result` (54), `test_legacy_parse_dat_refusals` (6) |
+| VA-17 NUL padding after DOS EOF | The EOF byte is honoured before the NUL test (NULs after it are ignored, as the rest of the tail) | `test_va17_…`, `test_dos_eof_then_nul_padding_is_text` |
+
+### VA-11: derivation of the LE-radius error and the resolution domain
+Full text in `docs/modules/airfoil-import.md` ("LE radius: estimator and resolution domain").
+In short:
+
+1. **Why the spline was wrong.** A NACA-type nose y = a√x + b·x + … inverts to
+   x(y) = y²/a² − (2b/a⁴)|y|³ + …. The |y|³ term makes the third derivative jump at the LE,
+   so any smooth interpolant is biased at first order in h, not O((h/r)²) as first assumed.
+   The arc-length spline's bias had either sign and reached ~1 % per point set, so the
+   change between two point sets reached 2.57 % inside the old domain.
+2. **Estimator.** Interpolate x(y) by a degree-6 polynomial through the 7 nodes nearest the
+   LE (chord frame) and evaluate R = (1 + x'²)^{3/2}/|x''| at the spline LE. A higher-order
+   local fit, as preferred in the brief. Two-sided fits, an |y|³ basis and Richardson
+   extrapolation were tried and rejected: unstable on cambered sections, where the kink is not
+   at the LEFIND point.
+3. **Kink error.** The interpolant of |y|³ on nodes −3…3 is (3/5)y² + (5/12)y⁴ − (1/60)y⁶
+   (exact rational solve), so its second derivative at 0 is G = 6/5 per unit spacing. The
+   relative radius error is E_k = G·|b/a|·h/a = 0.509·h/√(2r) for b/a = −0.126/0.2969, always
+   an underestimate. Measured/predicted on NACA 0006–0030 at 100–800 intervals: 0.973–0.999,
+   independent of t.
+4. **Smooth-nose error.** E_s is the interpolation error with no kink. Its worst case is a
+   circle: 1.7e-5 / 2.2e-4 / 1.4e-3 / 6.6e-3 / 2.5e-2 / 0.26 at h/r = 0.10 / 0.15 / 0.20 /
+   0.25 / 0.30 / 0.40. It is < 1e-6 for elliptic noses.
+5. **Domain.** The kink bias has the same sign in both point sets, so
+   |Δr/r| ≤ max(E_k) + E_s,in + E_s,out. Requiring ≤ 2 % gives h/r ≤ 0.2 (E_s ≤ 1.4e-3) and
+   0.509·h/√(2r) ≤ 0.0172, i.e. h ≤ 0.0338·√(2r). The claim is made only then.
+   Accuracy against the exact radius in the same domain: ≤ 1.86 %.
+6. **Measured.** The sweep covered 24 sections (NACA 0004–0030, cambered 4-digit and 5-digit
+   up to 9412 and 23021), 10 input resolutions (40–400 intervals), 11 output counts (61–401)
+   and both spacings: 5 280 cases, with exact radii from the verifier's independent oracle.
+   3 253 are resolved. Their worst change is 1.19 % and their worst error against the exact
+   radius is 1.40 %; none exceeds 2 %. Unresolved cases are never `ok` (worst unresolved
+   change 26 %, NACA 6409 from 40 intervals).
+7. **Domain of validity.** NACA-type noses (|b/a| ≤ 0.4244) and smooth noses. A nose with a
+   larger |b/a| has a proportionally larger kink term and is not covered.
+
+Values in this report that the new estimator changes: NACA 0012 (200 intervals) r/t² = 1.0975
+(was 1.0990; 1.1019 analytic, 1 % test). `set_le_radius` factor 2 gives ratio 2.0000038 (was
+2.0029). The 30-case preservation table above has 24 resolved cases, worst change 0.53 %
+(was 1.69 %). The 6 NACA 0006 cases remain unresolved and are flagged.
+
+### VA-3: end-wedge measurement
+The wedge at each end is the angle between the two surfaces' secants over arc length L…2L,
+with L = 3 % of the half perimeter. At the TE, each surface is measured from its own end point.
+At the far end, an adjacent segment across the chord direction (steepness < 0.5 and less than
+half of the other side's) is treated as a gap.
+
+The measurement covered 146 sections: NACA 4-digit 0006–0030 and cambered sections up to
+9412 and 6424, open and closed TE, at 12, 40 and 120 stations; 5-digit 23012–44012; a diamond;
+biconvex 5 % and 10 %; and `set_te_gap` flatbacks at gaps 0.02–0.2 c. Each was put through the
+real assembly path.
+
+| Input | TE/far-end wedge ratio |
+|---|---|
+| forward (as written, or rotated 30°) | ≤ 0.42 (worst 9412 and 6412 at 12 stations) |
+| fore-aft symmetric (diamond, biconvex) | 1.0 in every frame: the x rule decides |
+| mirrored in x, rotated 165°, 180°, 195° | ≥ 2.43 |
+
+The threshold is 1.6, the geometric mean of 1 and 2.43, rounded down. The first version of the
+far-end gap test used XFOIL-like steepness < 0.2. It missed the tilted 0.2 c flatback gap
+(steepness 0.22: ratio 0.78, a misread), so the test was made relative before the threshold
+was fixed.
+
+### Robustness stress (`test_mutated_corpus` deterministic-green)
+The three fuzz strategies of `tests/test_airfoil_import_fuzz.py` (mutated corpus, numeric
+text, random bytes) were run outside pytest with 3 000 examples each per seed, no database, and
+the same contract (`_check`). With all fixes up to VA-18 in place, seeds 0–11 gave 0 failures in
+108 000 examples. On the final code (all fixes, centred normalisation), seeds 100–111 gave 0 failures in another 108 000 examples. The verifier measured 2 of 12 seeds failing
+before the fix.
+
+### Found during this round: normalisation conditioning (code fix)
+The full suite's Hypothesis run found a pre-existing failure in
+`test_normalisation_invariants`: NACA section scaled by 0.0117 and offset 771 (|offset|/scale
+= 6.6e4), re-found LE 1.40e-10 c from the origin against the 1e-10 bound. The cause was that
+the LE root was solved on a spline evaluated at coordinates near 771. The evaluation round-off
+(ε·771) was amplified by the root's sensitivity, which the test's derivation ignored. The
+tolerance was not changed. Instead, `normalise_coordinates` now works in a frame centred on the
+first point. A floating-point difference is rounded relative to its result, so centring loses
+nothing. The map is also applied elementwise (a BLAS matmul rounded two identical closed-TE
+points differently, by 4e-19). Over 3 000 random transforms (scale 0.01–1000, offset ≤ 1000)
+the worst re-found LE went from 9.9e-11 c to 3.9e-16 c, and re-normalisation moved points by
+≤ 1.1e-14 c instead of 9.9e-11 c.
+
+### Deviations from the brief, and tests changed after their first run
+1. **E-5 marker removed** (the brief said to leave E-1…E-5 as they are). The centring fix makes
+   E-5's assertion hold (re-normalisation moves ≤ 1e-12 c at |offset|/scale = 1e5). A strict
+   xfail that passes fails the gate, so the marker was removed and the case now runs as a
+   normal test, with a comment in the test file. E-1…E-4 are unchanged.
+2. **Verifier tests re-pointed** (their premise changed; assertions in their docstrings):
+   - `test_v6_unimplemented_edits_refused`: the three ops were implemented in 753ff98, so it
+     now asserts finite coordinates and each op's diagnostic.
+   - `test_va14_tgap_stated_estimate`: it asserted the old, wrong formula. It now checks that
+     the doc and this report state the corrected formula and that the formula bounds the
+     measured miss.
+   - `test_va15_extreme_rule_beyond_24`: it asserted that 5130/6125/6130 import, but they are
+     correctly refused. It now checks the refusal code and the documented list.
+3. **Corpus.** `trailing_junk.dat` carried a `0.000 flag` column (expected
+   `extra_columns_ignored`). It is split into a clean trailing-text case and a new refusal
+   case `extra_columns.dat`.
+4. **`test_repanel_preserves_quantities`.** The "unresolved" branch now uses the derived
+   domain (h/r and the kink condition) instead of h/r alone. The tolerance is unchanged.
+5. **New tests (`tests/test_airfoil_import_fixround1.py`).** Five test-construction errors
+   were corrected after the first run; no tolerance changed:
+   - `x z` and `a b` name no y column, so they are titles, not headers; replaced by real
+     unsupported layouts;
+   - the near-duplicate was inserted before its twin, so the kept point was the shifted one;
+   - 1e16 + 1 is not representable, so that segment was really zero (`degenerate_points` was
+     correct); the absorbed-segment case now uses a y-step;
+   - a mirrored *loop* still has its TE at the ends; the backward case is now cut at the nose,
+     as the importer's assembly cuts it;
+   - the first line `0.5 1` is already refused by the order rule (`ambiguous_order`).
+
+   Two tolerances were set from same-day exploratory measurements and are disclosed as such:
+   kink measured/predicted within 5 % (measured 0.973–0.999), and end-wedge margins forward
+   ≤ 0.5 and backward ≥ 2.0 (measured ≤ 0.42 and ≥ 2.43).
+6. **Doc correction (follow-up, not a VA).** `move_highpoints` and `smooth` keep the LE
+   *sample*, but the spline LE can move through the spline's non-locality (8.5e-8 c and
+   7e-10 c measured). The doc said "the LE point is kept exactly"; it now says which point,
+   and that the move is reported (`leading_edge_moved`).
+
+Behaviour changes users will see:
+- Unlabelled extra columns, unknown table headers, backwards sections and TE gaps over 0.25 c
+  are refused.
+- The legacy `parse_dat` refuses comments again.
+- `le_radius` values change (new estimator, ≤ ~1 % at usual resolutions).
+- `x_max_camber` is 0 and flagged for |camber| ≤ 1e-5 c.
+- Normalised coordinates of offset or scaled inputs change by ≤ ~1e-10 c (centring).
+
 ## Not done (T22-06 scope from design §2)
 - Verify/avl-xfoil defect D2 (the XFOIL adapter passes un-normalised coordinates) is not fixed
   here. The adapter lives on the solver branches; this branch provides the normaliser they
@@ -510,9 +665,24 @@ fell from 0.41 s to 0.21 s.
   spline-normalised geometry (closing verify/avl-xfoil D2), is a separate change that
   re-verifies those results.
 * Repaneling claims preserved thickness, camber and area to 1e-5 c, their x positions to
-  2e-3 c, and the TE gap to 1e-12 (for ≥ 121 nodes from smooth data). It claims the LE radius to
-  2 % only when the LE spacing satisfies h/r ≤ 0.2 for input and output; otherwise the radius is
-  reported unresolved.
+  2e-3 c (x of max camber only where |max camber| > 1e-5 c; below that it is undefined and
+  flagged), and the TE gap to 1e-12 (for ≥ 121 nodes from smooth data).
+* LE radius (revised in fix round 1, VA-11): measured by the degree-6 interpolant of x(y)
+  through the 7 nodes nearest the LE. It is claimed to 2 % (preservation) and 1.86 % (accuracy)
+  only where both point sets satisfy h/r ≤ 0.2 and h ≤ 0.0338·√(2r). These bounds are derived
+  from the |y|³ kink of NACA-type noses (error 0.509·h/√(2r), an underestimate) plus the
+  smooth-nose interpolation error. Elsewhere the radius is reported unresolved and not
+  claimed. Measured worst: 1.19 % and 1.40 % over 3 253 resolved cases.
+* Refusals added in fix round 1: unlabelled extra columns (`extra_columns`), unknown table
+  headers, sections whose TE end is blunter than the LE end (`backwards_section`; mirrored or
+  180°-rotated files cannot be corrected unambiguously), TE gaps over 0.25 c
+  (`te_gap_implausible`), and coordinates beyond 1e12. Every failure raises a typed error with
+  a named code.
+* `set_te_gap` follows XFOIL `TGAP` exactly, including its gap miss
+  ½|Δg|·[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] (δ = ½g·sin φ, k = 1/blend − 1; ≈ 1/blend², 4.7e-6 c
+  at blend 0.01 on NACA 9412). Users who need the gap closer to the target at small blend can
+  apply the edit again: the miss is proportional to |Δg|, and a second application gave
+  4.7e-8 c on 9412, measured.
 
 ### Proposed addendum to D-044 (follow-up; text for `DECISIONS.md`, not edited on this branch)
 * `deflect_flap` re-implements XFOIL GDES `FLAP`:

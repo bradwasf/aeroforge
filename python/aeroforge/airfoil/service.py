@@ -107,7 +107,11 @@ def import_airfoil_use_case(
         except (binascii.Error, ValueError) as e:
             raise AirfoilServiceError(f"invalid base64: {e}") from None
     elif req.text is not None:
-        source = req.text.encode("utf-8")
+        try:
+            source = req.text.encode("utf-8")
+        except UnicodeEncodeError as e:  # lone surrogates from JSON escapes
+            raise AirfoilServiceError(f"text is not valid Unicode ({e.reason} at position "
+                                      f"{e.start})") from None
     else:
         from pathlib import Path
 

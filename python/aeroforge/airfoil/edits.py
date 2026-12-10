@@ -50,7 +50,12 @@ from typing import Any
 import numpy as np
 
 from aeroforge.airfoil import shape_edits
-from aeroforge.airfoil.checks import SurfaceCurve, geometry_properties, thickness_camber
+from aeroforge.airfoil.checks import (
+    CAMBER_RESOLUTION,
+    SurfaceCurve,
+    geometry_properties,
+    thickness_camber,
+)
 from aeroforge.airfoil.diagnostics import AirfoilImportError, Diagnostic, jsonable
 from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge, normalise_coordinates
 
@@ -101,11 +106,25 @@ CONSTRAINT_KINDS = ("thickness_max", "thickness_max_x", "thickness_at", "camber_
                     "camber_max_x", "te_gap", "te_angle", "le_radius", "area", "closure")
 
 
+#: Largest accepted magnitude of a numeric edit or constraint parameter (chord units, radians
+#: or a factor): beyond any meaningful edit, and small enough to keep the results finite.
+MAX_PARAMETER = 1e6
+
+
+def _finite(v: Any, what: str, code: str = "invalid_edit") -> float:
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        raise EditRejectedError(code, f"{what} must be a number")
+    try:
+        f = float(v)
+    except OverflowError:
+        f = math.inf
+    if not math.isfinite(f) or abs(f) > MAX_PARAMETER:
+        raise EditRejectedError(code, f"{what} must be finite with magnitude ≤ {MAX_PARAMETER:g}")
+    return f
+
+
 def _num(edit: dict[str, Any], k: str) -> float:
-    v = edit[k]
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
-        raise EditRejectedError("invalid_edit", f"{edit['op']}: '{k}' must be a finite number")
-    return float(v)
+    return _finite(edit[k], f"{edit['op']}: '{k}'")
 
 
 def _validate(edit: Any) -> dict[str, Any]:
@@ -337,12 +356,18 @@ def edit_coordinates(coords: np.ndarray, edit: dict[str, Any]) -> EditResult:
     if e["op"] == "move_control_point":
         raise EditRejectedError("edit_not_applicable", "move_control_point applies to "
                                 "parametric (CST/B-spline/PARSEC) definitions, not coordinates")
-    p = np.asarray(coords, dtype=float)
-    res = _OPS[e["op"]](p, e)
+    p = _coords(coords)
+    try:
+        res = _OPS[e["op"]](p, e)
+    except AirfoilImportError:
+        raise
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError) as err:
+        raise EditRejectedError("edit_failed", f"{e['op']}: numerical failure ({err})") from None
     out, diags = (res if isinstance(res, tuple) else (res, []))
     diags = list(diags)
-    if not np.all(np.isfinite(out)):
-        raise EditRejectedError("invalid_edit", f"{e['op']} produced non-finite coordinates")
+    if not np.all(np.isfinite(out)) or float(np.max(np.abs(out))) > 1e12:
+        raise EditRejectedError("edit_failed", f"{e['op']} produced non-finite or out-of-range "
+                                "coordinates (|x|, |y| > 1e12)")
     g0, le0 = _te_le(p)
     g1, le1 = _te_le(out)
     scale = max(1.0, float(np.max(np.abs(p))))
@@ -356,6 +381,19 @@ def edit_coordinates(coords: np.ndarray, edit: dict[str, Any]) -> EditResult:
                                 f"({le1[0]:.6g}, {le1[1]:.6g})",
                                 data={"before": le0.tolist(), "after": le1.tolist()}))
     return EditResult(out, dict(e), tuple(diags))
+
+
+def _coords(coords: Any) -> np.ndarray:
+    try:
+        p = np.asarray(coords, dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        raise EditRejectedError("invalid_edit", "coordinates must be an (n, 2) array of numbers") \
+            from None
+    if p.ndim != 2 or p.shape[1] != 2 or len(p) < 5 or not np.all(np.isfinite(p)) or float(
+            np.max(np.abs(p))) > 1e12:
+        raise EditRejectedError("invalid_edit", "coordinates must be ≥ 5 finite (x, y) points "
+                                "with magnitude ≤ 1e12")
+    return p
 
 
 def apply_edit(coords: np.ndarray, edit: dict[str, Any]) -> np.ndarray:
@@ -383,9 +421,12 @@ def evaluate_constraints(
     coords: np.ndarray, constraints: Sequence[dict[str, Any]], *, eq_tol: float = EQ_TOL
 ) -> list[ConstraintResult]:
     """Measure each constraint on the normalised geometry (contract kinds; module docstring)."""
+    if constraints is None or isinstance(constraints, str | bytes | dict) or not isinstance(
+            constraints, Sequence):
+        raise EditRejectedError("invalid_constraint", "constraints must be a list")
     if not constraints:
         return []
-    q = normalise_coordinates(np.asarray(coords, dtype=float))[0]
+    q = normalise_coordinates(_coords(coords))[0]
     pr = geometry_properties(q)
     out = []
     for c in constraints:
@@ -396,7 +437,10 @@ def evaluate_constraints(
             if "x" not in c:
                 raise EditRejectedError("invalid_constraint", "thickness_at needs 'x'")
             sp = LoopSpline(q)
-            yu, yl, _ = thickness_camber(sp, find_leading_edge(q, sp), np.array([float(c["x"])]))
+            x = _finite(c["x"], "thickness_at: 'x'", "invalid_constraint")
+            if not 0.0 <= x <= 1.0:
+                raise EditRejectedError("invalid_constraint", "thickness_at: 'x' must be in [0, 1]")
+            yu, yl, _ = thickness_camber(sp, find_leading_edge(q, sp), np.array([x]))
             v = float(yu[0] - yl[0])
         elif k == "te_angle":
             v = math.radians(pr.te_angle_deg)
@@ -411,20 +455,26 @@ def evaluate_constraints(
         if k == "closure":
             ok = v <= CLOSED_TE_GAP
             msg = f"closure: TE gap {v:.3g} (closed if ≤ {CLOSED_TE_GAP:g})"
+        elif k == "camber_max_x" and not pr.x_max_camber_defined:
+            ok = False
+            msg = (f"camber_max_x: undefined (|max camber| {abs(pr.max_camber):.3g} ≤ "
+                   f"{CAMBER_RESOLUTION:g} c), so the constraint cannot be met")
         else:
             if not any(b in c for b in ("value", "min", "max")):
                 raise EditRejectedError("invalid_constraint", f"{k} needs value, min or max")
             ok = True
             parts = []
-            if "value" in c:
-                ok &= abs(v - float(c["value"])) <= eq_tol
-                parts.append(f"= {c['value']} ± {eq_tol:g}")
-            if "min" in c:
-                ok &= v >= float(c["min"]) - eq_tol
-                parts.append(f"≥ {c['min']}")
-            if "max" in c:
-                ok &= v <= float(c["max"]) + eq_tol
-                parts.append(f"≤ {c['max']}")
+            lim = {b: _finite(c[b], f"{k}: '{b}'", "invalid_constraint")
+                   for b in ("value", "min", "max") if b in c}
+            if "value" in lim:
+                ok &= abs(v - lim["value"]) <= eq_tol
+                parts.append(f"= {lim['value']:g} ± {eq_tol:g}")
+            if "min" in lim:
+                ok &= v >= lim["min"] - eq_tol
+                parts.append(f"≥ {lim['min']:g}")
+            if "max" in lim:
+                ok &= v <= lim["max"] + eq_tol
+                parts.append(f"≤ {lim['max']:g}")
             msg = f"{k}: measured {v:.6g}, required {' and '.join(parts)}"
         out.append(ConstraintResult(k, v, bool(ok), bool(c.get("hard", True)), msg))
     return out
@@ -444,7 +494,9 @@ def apply_edits(
     EditRejectedError
         ``constraint_violated`` naming the edit index, op and constraint.
     """
-    p = np.asarray(coords, dtype=float)
+    if edits is None or isinstance(edits, str | bytes | dict) or not isinstance(edits, Iterable):
+        raise EditRejectedError("invalid_edit", "edits must be a list of edit objects")
+    p = _coords(coords)
     before = evaluate_constraints(p, constraints)
     log = []
     for i, e in enumerate(edits):

@@ -169,10 +169,12 @@ def _cases() -> list[Case]:
         note="decimal commas without the flag are refused")
     add("comma_decimal_flag.dat", cd.encode(), "table", reference=n0012,
         kwargs={"decimal_comma": True}, note="… and read with decimal_comma=True")
-    junk = "NACA 2412\n" + "\n".join(f"{fmt8(x)} {fmt8(y)}  0.000  flag" for x, y in a)
-    junk += "\nEND OF FILE\ncreated by hand\n"
-    add("trailing_junk.dat", junk.encode(), "selig", ("extra_columns_ignored",
-        "trailing_lines_ignored"), reference=n2412)
+    junk = f"NACA 2412\n{rows(a)}\nEND OF FILE\ncreated by hand\n"
+    add("trailing_junk.dat", junk.encode(), "selig", ("trailing_lines_ignored",),
+        reference=n2412, note="text after the last data line (fix round 1: no extra columns)")
+    xc = "NACA 2412\n" + "\n".join(f"{fmt8(x)} {fmt8(y)}  0.000  flag" for x, y in a) + "\n"
+    add("extra_columns.dat", xc.encode(), error="extra_columns",
+        note="unlabelled extra columns are refused (VA-1; were ignored before fix round 1)")
     pct = f"NACA 2412 in percent\n{rows(100 * a)}\n"
     add("percent_chord.dat", pct.encode(), "selig", ("units_percent_suspected",),
         reference=n2412)
