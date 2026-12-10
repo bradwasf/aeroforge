@@ -85,11 +85,6 @@ def test_A5_1_open_te_of_four_digit_families(t: float) -> None:
     assert abs(sec.te_gap - 2 * yt1) <= 1e-15
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-01: cambered 16-series (a = 1 line, slope -inf at x = 1, open TE) lays the TE "
-    "thickness along the chord: TE points (1 ± y_t(1), 0), lower surface x reverses",
-)
 def test_A5_1_A5_2_cambered_sixteen_series_te_is_well_formed() -> None:
     t, cl = 0.12, 0.2
     sec = nm.naca16_section(t, cl, stations=100)
@@ -100,14 +95,26 @@ def test_A5_1_A5_2_cambered_sixteen_series_te_is_well_formed() -> None:
 
 
 def test_A5_1_cambered_sixteen_series_te_measured() -> None:
-    """Records the VD-01 geometry exactly, so any change is noticed."""
+    """Records the VD-01 resolution exactly (implementer, fix round): the TE points are
+    (1, y_c(1) ± y_t(1)) (naca456's end-station convention), x is monotone on both surfaces, and
+    the thickness direction departs from the mean-line normal only over the last
+    L = sixteen_te_blend_length(t, c_li) of chord (L = y_t(1) = 0.0012 here)."""
     t, cl = 0.12, 0.2
     sec = nm.naca16_section(t, cl, stations=100)
     ytte = 0.002 * t / 0.2
-    np.testing.assert_allclose(sec.upper[-1], [1 + ytte, 0.0], atol=1e-15)
-    np.testing.assert_allclose(sec.lower[-1], [1 - ytte, 0.0], atol=1e-15)
-    assert sec.lower[-2, 0] > sec.lower[-1, 0]  # x reverses on the last lower panel
+    np.testing.assert_allclose(sec.upper[-1], [1.0, ytte], atol=1e-15)
+    np.testing.assert_allclose(sec.lower[-1], [1.0, -ytte], atol=1e-15)
+    assert monotone_beyond_nose(sec) and sec.warnings == ()
     assert self_intersections(closed_polygon(sec)) == 0
+    length = nm.sixteen_te_blend_length(t, cl)
+    assert length == pytest.approx(ytte, rel=1e-12)
+    x = sec.stations
+    keep = x <= 1.0 - length  # outside the blend: the exact normal combination (R824 eqs. 1-4)
+    yt = nm.four_digit_modified(t, 4.0, 0.5).half_thickness(x)[0]
+    yc, dyc = n6.mean_line_a(x, 1.0, cl)
+    up, lo = n6.combine_normal(x[keep], yt[keep], yc[keep], dyc[keep])
+    np.testing.assert_array_equal(sec.upper[keep], up)
+    np.testing.assert_array_equal(sec.lower[keep], lo)
 
 
 # --------------------------------------------------------------------------------------------
@@ -243,22 +250,12 @@ def test_A5_8_degenerate_inputs_handled() -> None:
     assert np.all(c.surfaces(np.linspace(0, 1, 11))[0] == 0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-03: non-finite design lift (NaN/inf c_li) is accepted and yields NaN/inf "
-    "coordinates without an error; every other generator parameter is range-checked",
-)
 @pytest.mark.parametrize("cl", [float("nan"), float("inf")])
 def test_A5_8_non_finite_design_lift_rejected(cl: float) -> None:
     with pytest.raises(ValueError):
         n6.naca6_section("64", 0.12, [(0.5, cl)], stations=20)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-04: reflexed 5-digit thickness digits are not range-checked (e.g. 23199 -> "
-    "t/c = 0.99, 23100 -> t/c = 0) while every other family rejects t/c outside (0, 0.4)",
-)
 @pytest.mark.parametrize("des", ["23100", "23145", "23199"])
 def test_A5_8_reflexed_thickness_range_checked(des: str) -> None:
     with pytest.raises(ValueError):
@@ -337,13 +334,15 @@ def _reflexed(rng):
 
 
 # Fuzz results measured on the first run (counts). They are recorded, not tolerated: a change
-# in either direction fails. Analysis in the report §B.5.
+# in either direction fails. Analysis in the report §B.5. Updated by the implementer's fix round
+# (report, "Implementer resolution of verification"): naca6 and naca16 re-measured after the
+# VD-02 and VD-01 fixes; the other three are unchanged.
 FUZZ_RECORDED: dict[str, dict[str, int]] = {
-    # 292 non-finite: VD-02 (opposite-sign lines). 0 self-intersections, 0 non-monotone.
+    # was 1708 ok / 292 non-finite (VD-02, opposite-sign lines); 0 after the fix
     "naca6": {
-        "ok": 1708,
+        "ok": 2000,
         "value_error": 0,
-        "nonfinite": 292,
+        "nonfinite": 0,
         "self_intersection": 0,
         "non_monotone": 0,
     },
@@ -354,13 +353,13 @@ FUZZ_RECORDED: dict[str, dict[str, int]] = {
         "self_intersection": 0,
         "non_monotone": 0,
     },
-    # 1331 non-monotone: VD-01 (every cambered 16-series section, TE)
+    # was 669 ok / 1331 non-monotone (VD-01, every cambered 16-series section); 0 after the fix
     "naca16": {
-        "ok": 669,
+        "ok": 2000,
         "value_error": 0,
         "nonfinite": 0,
         "self_intersection": 0,
-        "non_monotone": 1331,
+        "non_monotone": 0,
     },
     # 209 ValueError: le_index in (8, 9), which the schema allows (VD-08)
     "naca4_modified": {
@@ -370,7 +369,8 @@ FUZZ_RECORDED: dict[str, dict[str, int]] = {
         "self_intersection": 0,
         "non_monotone": 0,
     },
-    # 36 non-monotone: thick, highly cambered reflexed sections (VD-06 note)
+    # 36 non-monotone: thick, highly cambered reflexed sections (VD-06 note; they now carry a
+    # warning, see test_A5_3_extreme_reflexed_sections_are_non_monotone_with_warning)
     "naca5_reflexed": {
         "ok": 1964,
         "value_error": 0,
@@ -395,17 +395,11 @@ FUZZ_RECORDED: dict[str, dict[str, int]] = {
 def test_A5_9_fuzz(name: str, make) -> None:
     with np.errstate(invalid="ignore"):
         res = _fuzz(make, np.random.default_rng(20261210))
-    # A5.9 expected nonfinite == 0 everywhere; naca6 fails it (VD-02, strict xfail above). The
-    # counts are pinned so any change in either direction is noticed.
+    # A5.9 expects nonfinite == 0 everywhere (naca6 failed it before the VD-02 fix). The counts
+    # are pinned so any change in either direction is noticed.
     assert res == FUZZ_RECORDED[name], res
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-02: summing a-series lines whose end slopes are infinite with opposite signs "
-    "(c_li of opposite sign) gives inf - inf = NaN slope and NaN LE (and, for two a = 1 lines, "
-    "TE) coordinates; only a NumPy RuntimeWarning is emitted",
-)
 @pytest.mark.parametrize(
     "lines", [[(0.5, 0.4), (1.0, -0.1)], [(1.0, 0.4), (1.0, -0.1)], [(0.0, -0.2), (0.8, 0.5)]]
 )
@@ -433,15 +427,18 @@ def test_A5_3_no_self_intersection_found_for_naca6_and_6a_extremes() -> None:
     assert self_intersections(closed_polygon(sec)) == 0
     assert not monotone_beyond_nose(sec)
     assert sec.upper[:, 0].max() - 1.0 == pytest.approx(1.6635e-4, abs=1e-8)
+    # VD-06 fix: the non-monotone surface is reported, not silent
+    assert any("upper surface x is not monotonic" in w for w in sec.warnings)
 
 
-def test_A5_3_extreme_reflexed_sections_are_non_monotone_without_warning() -> None:
+def test_A5_3_extreme_reflexed_sections_are_non_monotone_with_warning() -> None:
     """Thick, highly cambered reflexed sections (e.g. 82137: c_li = 1.2, t/c = 0.37) have a
-    non-monotone surface beyond the nose region. TM-4741 p. 9 acknowledges such profiles; the
-    code attaches no warning (no geometry checks exist yet, design §2.5; VD-06 in the report)."""
+    non-monotone surface beyond the nose region. TM-4741 p. 9 acknowledges such profiles. Before
+    the fix round the code attached no warning (VD-06); it now reports the largest reversal."""
     sec = nm.naca5_reflexed_section("82137", stations=60)
     assert not monotone_beyond_nose(sec)
-    assert sec.warnings == ()
+    assert any("not monotonic beyond the nose region" in w for w in sec.warnings)
+    assert nm.naca5_reflexed_section("23112", stations=60).warnings == ()
 
 
 def test_A5_cosine_and_explicit_stations_agree() -> None:

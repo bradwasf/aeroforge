@@ -22,7 +22,12 @@ from math import comb
 
 import numpy as np
 
-from aeroforge.airfoil.types import NumericalError, SectionCoordinates, cosine_stations
+from aeroforge.airfoil.types import (
+    NumericalError,
+    SectionCoordinates,
+    require_finite,
+    resolve_stations,
+)
 
 SOURCES = ("KULFAN-2008",)
 
@@ -86,6 +91,20 @@ class CSTAirfoil:
     n1: float = 0.5
     n2: float = 1.0
 
+    def __post_init__(self) -> None:
+        require_finite(
+            upper=self.upper,
+            lower=self.lower,
+            te_upper=self.te_upper,
+            te_lower=self.te_lower,
+            n1=self.n1,
+            n2=self.n2,
+        )
+        if len(self.upper) == 0 or len(self.lower) == 0:
+            raise ValueError("each surface needs at least one weight")
+        if self.n1 < 0.0 or self.n2 < 0.0:
+            raise ValueError("class-function exponents must be >= 0")
+
     @property
     def leading_edge_radius(self) -> tuple[float, float]:
         """``A_0^2/2`` of each surface (N1 = 0.5; [KULFAN-2008]: S(0) = sqrt(2 R_LE/c))."""
@@ -102,11 +121,7 @@ class CSTAirfoil:
 
     def section(self, stations: np.ndarray | int = 100, name: str = "CST") -> SectionCoordinates:
         """Coordinates at the given stations (upper and lower share x)."""
-        x = (
-            cosine_stations(stations)
-            if isinstance(stations, (int, np.integer))
-            else np.asarray(stations, float)
-        )
+        x = resolve_stations(stations)
         zu, zl = self.surfaces(x)
         return SectionCoordinates(
             name, x, np.column_stack([x, zu]), np.column_stack([x, zl]), sources=SOURCES
@@ -147,6 +162,7 @@ def fit_cst_surface(
     """
     psi = np.asarray(psi, dtype=float)
     zeta = np.asarray(zeta, dtype=float)
+    require_finite(psi=psi, zeta=zeta, te_offset=te_offset, n1=n1, n2=n2)
     basis = cst_basis(psi, order, n1, n2)
     rhs = zeta.copy()
     if te_offset is None:

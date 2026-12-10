@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.interpolate import BSpline
 
-from aeroforge.airfoil.types import SectionCoordinates, cosine_stations
+from aeroforge.airfoil.types import SectionCoordinates, require_finite, resolve_stations
 
 SOURCES = ("SAMAREH-1999",)
 
@@ -42,6 +42,13 @@ class BSplineSurface:
     control: tuple[float, ...]
     degree: int = 3
 
+    def __post_init__(self) -> None:
+        require_finite(control=self.control)
+        if isinstance(self.degree, bool) or int(self.degree) != self.degree or self.degree < 1:
+            raise ValueError("degree must be an integer >= 1")
+        if len(self.control) <= self.degree:
+            raise ValueError("need more control points than the degree")
+
     def spline(self) -> BSpline:
         c = np.asarray(self.control, dtype=float)
         return BSpline(clamped_knots(c.size, self.degree), c, self.degree)
@@ -59,11 +66,7 @@ class BSplineAirfoil:
     def section(
         self, stations: np.ndarray | int = 100, name: str = "B-spline"
     ) -> SectionCoordinates:
-        x = (
-            cosine_stations(stations)
-            if isinstance(stations, (int, np.integer))
-            else np.asarray(stations, float)
-        )
+        x = resolve_stations(stations)
         return SectionCoordinates(
             name,
             x,
@@ -77,6 +80,7 @@ def fit_bspline_surface(
     x: np.ndarray, z: np.ndarray, n_control: int, degree: int = 3
 ) -> tuple[BSplineSurface, float]:
     """Least-squares control ordinates for one surface; returns (surface, max residual)."""
+    require_finite(x=x, z=z)
     b = basis_matrix(np.sqrt(np.asarray(x, dtype=float)), n_control, degree)
     c, *_ = np.linalg.lstsq(b, np.asarray(z, dtype=float), rcond=None)
     return BSplineSurface(tuple(map(float, c)), degree), float(np.max(np.abs(b @ c - z)))

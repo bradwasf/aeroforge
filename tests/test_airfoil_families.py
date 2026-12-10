@@ -106,7 +106,13 @@ def test_le_index_rule_and_scaling() -> None:
 def test_four_modified_matches_naca456_with_its_a0_d1(case: dict) -> None:
     x = np.array(case["x"])
     a, d = case["oracle_a"], case["oracle_d"]
-    f = four_digit_modified(case["toc"], case["le_index"], case["x_max"], a0=a[0], d1=d[1])
+    a0 = a[0]
+    if case["le_index"] == 0:
+        # naca456's a0 is linear in I, so 0 for I = 0; the least-squares recovery leaves rounding
+        # noise (-1.8e-8), which the positivity check (VD-09) rightly rejects as a negative a0.
+        assert abs(a0) < 1e-6
+        a0 = 0.0
+    f = four_digit_modified(case["toc"], case["le_index"], case["x_max"], a0=a0, d1=d[1])
     y = f.half_thickness(x)[0]
     assert np.max(np.abs(y - np.array(case["upper"])[:, 1])) <= TOL_ORACLE
     # its remaining constants follow from the same conditions

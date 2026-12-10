@@ -63,7 +63,9 @@ from aeroforge.airfoil.types import (
     NumericalError,
     SectionCoordinates,
     combine_normal,
-    cosine_stations,
+    monotonicity_warnings,
+    require_finite,
+    resolve_stations,
 )
 
 FAMILIES: tuple[str, ...] = _data.FAMILIES
@@ -302,6 +304,7 @@ def thickness_form(
         Unknown family, thickness outside (0, 0.4), or the iteration did not converge.
     """
     fam = _check_family(family)
+    require_finite(thickness=thickness)
     if not (0.0 < thickness < 0.4):
         raise ValueError("thickness ratio must be in (0, 0.4)")
     mapping = _mapping(fam)
@@ -399,6 +402,7 @@ def mean_line_a(x: np.ndarray | float, a: float, cl_i: float) -> tuple[np.ndarra
         The slope is +inf at x = 0 and, for a = 1, -inf at x = 1.
     """
     x = np.atleast_1d(np.asarray(x, dtype=float))
+    require_finite(x=x, a=a, cl_i=cl_i)
     if np.any((x < 0.0) | (x > 1.0)):
         raise ValueError("x/c must lie in [0, 1]")
     if not (0.0 <= a <= 1.0):
@@ -445,6 +449,11 @@ def _six_a_switch() -> float:
 SIX_A_SWITCH_X = _six_a_switch()
 """x/c (about 0.8744) aft of which the 6A mean line is the straight line 0.24521 c_li (1 - x)."""
 
+SIX_A_ORDINATE_STEP = SIX_A_TE_SLOPE * (1.0 - SIX_A_SWITCH_X) - SIX_A_MODIFIED_FACTOR * float(
+    mean_line_a(SIX_A_SWITCH_X, 0.8, 1.0)[0][0]
+)
+"""Jump in y/c per unit c_li at :data:`SIX_A_SWITCH_X` (straight line minus scaled curve)."""
+
 
 def mean_line_6a_modified(x: np.ndarray | float, cl_i: float) -> tuple[np.ndarray, np.ndarray]:
     """The 6A-series "a = 0.8 (modified)" mean line: ordinate y/c and slope dy/dx.
@@ -453,14 +462,19 @@ def mean_line_6a_modified(x: np.ndarray | float, cl_i: float) -> tuple[np.ndarra
     ``y = 0.24521 c_li (1 - x)`` with slope ``-0.24521 c_li`` where the slope is <= -0.24521 c_li.
     The scaled a = 0.8 slope reaches that value at x = :data:`SIX_A_SWITCH_X` (~0.8744), has a
     minimum of about -0.2511 near x = 0.913 and rises again above -0.24521 aft of x ~ 0.95. The
-    straight line is used from :data:`SIX_A_SWITCH_X` **to the trailing edge**: [NASA-TM4741] p. 8
-    describes the modification as "holding the slope of the mean line constant from about the
-    85-percent-chord station to the trailing edge", and the [NACA-R903] Table IV ordinates of the
-    NACA 64A210 (p. 9) follow the line at x = 0.90 and 0.95 (a point-by-point application of the
-    listing's test would return to the curve aft of 0.95). The ordinate is discontinuous at the
-    switch by about 6e-4 c_li, as in the listing (no blending is specified). The rule is applied
-    to the c_li = 1 line and scaled linearly.
+    straight line is used from :data:`SIX_A_SWITCH_X` **to the trailing edge**, as the listing
+    itself does: once a station has switched, line A3420 sets the flag ``IF6XA(L) = 1`` and line
+    A3170 then sets ``TANTH = -5`` at every later station, so the test at A3390-A3410 holds to the
+    trailing edge (printed pp. 20-21; verified on the page images). This agrees with
+    [NASA-TM4741] p. 8 ("holding the slope of the mean line constant from about the
+    85-percent-chord station to the trailing edge") and with the [NACA-R903] Table IV ordinates of
+    the NACA 64A210 (p. 9) at x = 0.90 and 0.95. The ordinate is discontinuous at the switch by
+    :data:`SIX_A_ORDINATE_STEP` ``* c_li`` (+5.908e-4 c_li: y jumps up), as in the listing; the scaled
+    a = 0.8 curve lies below the straight line on [0.5, 1) and meets it only at x = 1, so every
+    switch point allowed by the published constants produces a step (no blending is specified).
+    The rule is applied to the c_li = 1 line and scaled linearly.
     """
+    require_finite(cl_i=cl_i)
     y1, s1 = mean_line_a(x, 0.8, 1.0)
     y1 = SIX_A_MODIFIED_FACTOR * y1
     s1 = SIX_A_MODIFIED_FACTOR * s1
@@ -476,6 +490,73 @@ def mean_line_6a_modified(x: np.ndarray | float, cl_i: float) -> tuple[np.ndarra
 # --------------------------------------------------------------------------------------------
 MeanLineSpec = tuple[float, float]
 """``(a, c_li)`` of one a-series mean line; several are summed ([NASA-TMX3069] p. 6)."""
+
+
+def _end_slope_terms(a: float, cl_i: float) -> tuple[float, float, float, float]:
+    """Asymptotic end behaviour of one a-series slope: ``(c0, f0, c1, f1)``.
+
+    ``dy/dx = -c0 ln x + f0 + o(1)`` as x -> 0 and ``dy/dx = c1 ln(1 - x) + f1 + o(1)`` as x -> 1,
+    read off the closed-form slope of :func:`mean_line_a`:
+    ``f [((x-a) ln|a-x| + (1-x) ln(1-x))/(1-a) - ln x - 1 - h]`` with ``f = c_li/(2π(a+1))``
+    (a < 1; at x = 0 the bracket is ``-a ln a/(1-a) - 1 - h``, at x = 1 it is
+    ``ln(1-a) - 1 - h``, both finite), and ``(c_li/4π)(ln(1-x) - ln x)`` for a = 1.
+    """
+    if a == 1.0:
+        f1 = cl_i / (4.0 * math.pi)
+        return f1, 0.0, f1, 0.0
+    f = cl_i / (2.0 * math.pi * (a + 1.0))
+    oma = 1.0 - a
+    if a == 0.0:
+        h = -0.5
+        at0 = -1.0 - h
+    else:
+        g = -(a * a * (0.5 * math.log(a) - 0.25) + 0.25) / oma
+        h = (0.5 * oma * oma * math.log(oma) - 0.25 * oma * oma) / oma + g
+        at0 = -a * math.log(a) / oma - 1.0 - h
+    at1 = math.log(oma) - 1.0 - h
+    return f, f * at0, 0.0, f * at1
+
+
+def _limit(coef: float, scale: float, finite: float, divergence: float) -> float:
+    """Limit of ``coef * D + finite`` where ``D -> divergence * inf``.
+
+    ``coef`` is a sum of terms whose magnitudes add up to ``scale``; a sum at rounding level
+    (``|coef| <= 1e-12 scale``) is an exact cancellation of the logarithms, so the limit is
+    ``finite``.
+    """
+    if abs(coef) <= 1e-12 * scale:
+        return finite
+    return math.copysign(math.inf, coef * divergence)
+
+
+def mean_lines_combined(
+    x: np.ndarray | float, mean_lines: Sequence[MeanLineSpec]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sum of a-series mean lines: ordinate y/c and slope dy/dx, with the end limits analytic.
+
+    Ordinates and slopes are summed ([NASA-TMX3069] p. 6; [NASA-TM4741] p. 8). At x = 0 and
+    x = 1 single lines have infinite slopes, and lines of opposite-sign c_li would give
+    ``inf - inf``. There the slope is the limit of the sum (verification VD-02): with
+    ``C0 = Σ c_li/(2π(a+1))`` (all lines) the slope tends to ``+inf·sign(C0)`` at x -> 0, and with
+    ``C1 = Σ_{a=1} c_li/(4π)`` to ``-inf·sign(C1)`` at x -> 1; when such a coefficient is zero (to
+    1e-12 of the sum of its terms' magnitudes) the logarithms cancel and the finite limit is used
+    (:func:`_end_slope_terms`). The
+    ordinate is 0 at both ends for every line, so the sum is finite there.
+    """
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    y = np.zeros_like(x)
+    slope = np.zeros_like(x)
+    c0 = f0 = c1 = f1 = s0 = s1_ = 0.0
+    with np.errstate(invalid="ignore"):
+        for a, cl in mean_lines:
+            y1, s1 = mean_line_a(x, float(a), float(cl))
+            y, slope = y + y1, slope + s1
+            t = _end_slope_terms(float(a), float(cl))
+            c0, f0, c1, f1 = c0 + t[0], f0 + t[1], c1 + t[2], f1 + t[3]
+            s0, s1_ = s0 + abs(t[0]), s1_ + abs(t[2])
+    slope = np.where(x == 0.0, _limit(c0, s0, f0, 1.0), slope)  # -ln x -> +inf
+    slope = np.where(x == 1.0, _limit(c1, s1_, f1, -1.0), slope)  # ln(1 - x) -> -inf
+    return y, slope
 
 
 def naca6_section(
@@ -504,16 +585,15 @@ def naca6_section(
         Label stored in the result.
     """
     fam = _check_family(family)
-    x = _stations(stations)
-    tf = thickness_form(fam, float(thickness))
-    yt, _ = tf.half_thickness(x)
-    yc = np.zeros_like(x)
-    dyc = np.zeros_like(x)
     if isinstance(mean_lines, str):
         raise ValueError("use naca6a_section() for the 6A modified mean line")
+    require_finite(thickness=thickness)
     for a, cl in mean_lines:
-        y1, s1 = mean_line_a(x, float(a), float(cl))
-        yc, dyc = yc + y1, dyc + s1
+        require_finite(a=a, cl_i=cl)
+    x = resolve_stations(stations)
+    tf = thickness_form(fam, float(thickness))
+    yt, _ = tf.half_thickness(x)
+    yc, dyc = mean_lines_combined(x, mean_lines)
     return _assemble(name or f"NACA {fam} t/c={thickness:g}", x, yt, yc, dyc, tf)
 
 
@@ -529,11 +609,21 @@ def naca6a_section(
     fam = _check_family(family)
     if not fam.endswith("A"):
         raise ValueError("the 6A modified mean line is defined for the 6A families only")
-    x = _stations(stations)
+    require_finite(thickness=thickness, cl_i=cl_i)
+    x = resolve_stations(stations)
     tf = thickness_form(fam, float(thickness))
     yt, _ = tf.half_thickness(x)
     yc, dyc = mean_line_6a_modified(x, float(cl_i))
-    return _assemble(name or f"NACA {fam} t/c={thickness:g} cli={cl_i:g}", x, yt, yc, dyc, tf)
+    extra = ()
+    if cl_i != 0.0:
+        extra = (
+            f"6A a = 0.8 (modified) mean line: ordinate step of {SIX_A_ORDINATE_STEP * cl_i:.3e} c "
+            f"(= {SIX_A_ORDINATE_STEP:.4e} c_li) at x/c = {SIX_A_SWITCH_X:.6f}, where the line "
+            "switches to y = 0.24521 c_li (1 - x) (NASA TM X-3284 listing A3390-A3420; forced by "
+            "the published constants)",
+        )
+    name = name or f"NACA {fam} t/c={thickness:g} cli={cl_i:g}"
+    return _assemble(name, x, yt, yc, dyc, tf, extra)
 
 
 _SIX = re.compile(r"^6([3-7])(?:(?:_|,)?([0-9₀-₉]))?-([0-9])([0-9]{2})(?:\s+A\s*=\s*([0-9.]+))?$")
@@ -563,20 +653,17 @@ def naca6(designation: str, *, stations: np.ndarray | int = 100) -> SectionCoord
     raise ValueError(f"not a NACA 6- or 6A-series designation: {designation!r}")
 
 
-def _stations(stations: np.ndarray | int) -> np.ndarray:
-    if isinstance(stations, (int, np.integer)):
-        return cosine_stations(int(stations))
-    x = np.asarray(stations, dtype=float)
-    if x.ndim != 1 or x.size < 3 or x[0] != 0.0 or x[-1] != 1.0 or np.any(np.diff(x) <= 0.0):
-        raise ValueError("stations must be ascending from 0 to 1 with at least 3 values")
-    return x
-
-
 def _assemble(
-    name: str, x: np.ndarray, yt: np.ndarray, yc: np.ndarray, dyc: np.ndarray, tf: ThicknessForm
+    name: str,
+    x: np.ndarray,
+    yt: np.ndarray,
+    yc: np.ndarray,
+    dyc: np.ndarray,
+    tf: ThicknessForm,
+    extra_warnings: tuple[str, ...] = (),
 ) -> SectionCoordinates:
     upper, lower = combine_normal(x, yt, yc, dyc)
-    warnings: list[str] = []
+    warnings: list[str] = list(extra_warnings)
     lo, hi = R824_THICKNESS_RANGE
     if not (lo <= tf.thickness <= hi):
         warnings.append(
@@ -589,6 +676,7 @@ def _assemble(
             "ordinates near the leading edge (TM X-3069: 3.5e-4 c) and that the computed profiles "
             "are not useful aft of x/c = 0.95"
         )
+    warnings.extend(monotonicity_warnings(x, upper, lower))
     return SectionCoordinates(
         name=name,
         stations=x,

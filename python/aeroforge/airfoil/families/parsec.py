@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aeroforge.airfoil.types import SectionCoordinates, cosine_stations
+from aeroforge.airfoil.types import SectionCoordinates, require_finite, resolve_stations
 
 SOURCES = ("GREY-CONSTANTINE-2017",)
 _EXP = np.arange(1, 7) - 0.5  # j - 1/2
@@ -66,6 +66,16 @@ class ParsecSurface:
     slope_te: float
     le_radius: float
     upper: bool = True
+
+    def __post_init__(self) -> None:
+        require_finite(
+            x_crest=self.x_crest,
+            z_crest=self.z_crest,
+            curvature_crest=self.curvature_crest,
+            z_te=self.z_te,
+            slope_te=self.slope_te,
+            le_radius=self.le_radius,
+        )
 
     def coefficients(self) -> np.ndarray:
         """Solve ``M a = p`` (App. A row order: s(l_int), s(1), s'(l_int), s'(1), s''(l_int), a_1)."""
@@ -113,11 +123,7 @@ class ParsecAirfoil:
             raise ValueError("upper must have upper=True and lower upper=False")
 
     def section(self, stations: np.ndarray | int = 100, name: str = "PARSEC") -> SectionCoordinates:
-        x = (
-            cosine_stations(stations)
-            if isinstance(stations, (int, np.integer))
-            else np.asarray(stations, float)
-        )
+        x = resolve_stations(stations)
         return SectionCoordinates(
             name,
             x,
@@ -157,6 +163,7 @@ def recover_parameters(coefficients: np.ndarray, *, upper: bool = True) -> Parse
 
 def fit_parsec_surface(x: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, float]:
     """Linear least-squares fit of the six coefficients to one surface; returns (a, max residual)."""
+    require_finite(x=x, z=z)
     b = basis(np.asarray(x, dtype=float))
     a, *_ = np.linalg.lstsq(b, np.asarray(z, dtype=float), rcond=None)
     return a, float(np.max(np.abs(b @ a - z)))

@@ -38,7 +38,14 @@ from functools import lru_cache
 import numpy as np
 
 from aeroforge.airfoil.naca6 import mean_line_a
-from aeroforge.airfoil.types import SectionCoordinates, combine_normal, cosine_stations
+from aeroforge.airfoil.types import (
+    SectionCoordinates,
+    combine_normal,
+    cosine_stations,  # noqa: F401  (part of this module's namespace; used by callers)
+    monotonicity_warnings,
+    require_finite,
+    resolve_stations,
+)
 
 SOURCES_4M = ("NACA-R492", "NASA-TM4741", "NASA-TMX3284")
 SOURCES_16 = (*SOURCES_4M, "NACA-R824")
@@ -143,6 +150,7 @@ def four_digit_modified(
         Explicit values instead of the index rule and the d1 table (as the TM X-3284 program's
         inputs LER and D1 allow).
     """
+    require_finite(thickness=thickness, le_index=le_index, x_max=x_max, a0=a0, d1=d1)
     if not (0.0 < thickness < 0.4):
         raise ValueError("thickness ratio must be in (0, 0.4)")
     m = float(x_max)
@@ -168,12 +176,48 @@ def four_digit_modified(
         np.array([[m, m * m, m**3], [1.0, 2.0 * m, 3.0 * m * m], [0.0, 2.0, 6.0 * m]]),
         np.array([0.1 - a0v * sm, -0.5 * a0v / sm, ypp + 0.25 * a0v / (m * sm)]),
     )
-    return FourDigitModified(
+    form = FourDigitModified(
         thickness=float(thickness),
         x_max=m,
         a=(a0v, float(a1), float(a2), float(a3)),
         d=(D0, float(d1), float(d2), float(d3)),
     )
+    _check_positive(form)
+    return form
+
+
+def _check_positive(form: FourDigitModified) -> None:
+    """Raise if the half-thickness is not positive on (0, 1] (verification VD-09).
+
+    The defining conditions fix the constants for any ``0 < m < 1``, ``d1``, ``a0``, but only the
+    tabulated ``d1(m)`` (m = 0.2-0.6) were "chosen ... to avoid reversals of curvature"
+    ([NASA-TM4741] p. 4). With other values the solved polynomials can cross zero. The test is
+    exact: front part, ``y/√x = a0 + a1 s + a2 s^3 + a3 s^5`` with ``s = √x`` must have no root
+    in ``(0, √m)``; aft part, ``d0 + d1 u + d2 u^2 + d3 u^3`` (``u = 1 - x``) none in
+    ``[0, 1 - m)``. Both are positive at ``x = m`` (y = 0.1), so no root means ``y > 0``.
+    """
+    a0, a1, a2, a3 = form.a
+    d0, d1, d2, d3 = form.d
+    m = form.x_max
+
+    def roots_in(coeffs_low_first: list[float], lo: float, hi: float) -> list[float]:
+        r = np.roots(coeffs_low_first[::-1])
+        r = r[np.abs(r.imag) <= 1e-12 * max(1.0, float(np.max(np.abs(r))))].real
+        return [float(v) for v in r if lo < v < hi]
+
+    bad = [v * v for v in roots_in([a0, a1, 0.0, a2, 0.0, a3], 0.0, math.sqrt(m))]
+    bad += [1.0 - v for v in roots_in([d0, d1, d2, d3], 0.0, 1.0 - m)]
+    if bad:
+        x = np.linspace(0.0, 1.0, 2001)
+        y = form.half_thickness(x)[0]
+        i = int(np.argmin(y))
+        raise ValueError(
+            f"NACA 4-digit-modified form with x_max = {m:g}, d1 = {d1:g}, a0 = {a0:g} has a "
+            f"half-thickness that crosses zero near x/c = {min(bad):.4f} (min y/c = {y[i]:.4g} "
+            f"at x/c = {x[i]:.4f} for t/c = {form.thickness:g}); outside the domain of the "
+            "TM-4741 form, whose tabulated d1(m), m = 0.2-0.6, were chosen to avoid reversals "
+            "of curvature (NASA TM-4741 p. 4)"
+        )
 
 
 def naca4_half_thickness(x: np.ndarray | float, thickness: float) -> tuple[np.ndarray, np.ndarray]:
@@ -183,6 +227,7 @@ def naca4_half_thickness(x: np.ndarray | float, thickness: float) -> tuple[np.nd
     ``aeroforge.geometry`` (feat/geometry).
     """
     x = np.atleast_1d(np.asarray(x, dtype=float))
+    require_finite(x=x, thickness=thickness)
     s = thickness / 0.2
     sq = np.sqrt(x)
     y = s * (0.2969 * sq - 0.1260 * x - 0.3516 * x**2 + 0.2843 * x**3 - 0.1015 * x**4)
@@ -215,6 +260,7 @@ def reflexed_mean_line(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Reflexed 5-digit mean line ordinate and slope ([NACA-R537] p. 522)."""
     x = np.atleast_1d(np.asarray(x, dtype=float))
+    require_finite(x=x, p=p, m=m, k1=k1)
     r = k2_over_k1(p, m)
     om3 = (1.0 - m) ** 3
     nose = x < m
@@ -241,31 +287,33 @@ def reflexed_line_from_designation(digits: str) -> tuple[float, float, float]:
 # ------------------------------------------------------------------------------------------
 # Sections
 # ------------------------------------------------------------------------------------------
-def _stations(stations: np.ndarray | int) -> np.ndarray:
-    if isinstance(stations, (int, np.integer)):
-        return cosine_stations(int(stations))
-    x = np.asarray(stations, dtype=float)
-    if x.ndim != 1 or x.size < 3 or x[0] != 0.0 or x[-1] != 1.0 or np.any(np.diff(x) <= 0.0):
-        raise ValueError("stations must be ascending from 0 to 1 with at least 3 values")
-    return x
-
-
 def naca4_modified_section(
     thickness: float,
     le_index: float = 6.0,
     x_max: float = 0.3,
     *,
+    a0: float | None = None,
+    d1: float | None = None,
     stations: np.ndarray | int = 100,
     name: str | None = None,
 ) -> SectionCoordinates:
-    """Symmetric NACA 4-digit-modified section (e.g. 0012-64: t = 0.12, I = 6, m = 0.4)."""
-    x = _stations(stations)
-    form = four_digit_modified(float(thickness), float(le_index), float(x_max))
+    """Symmetric NACA 4-digit-modified section (e.g. 0012-64: t = 0.12, I = 6, m = 0.4).
+
+    ``a0`` and ``d1`` override the LE-index rule and the d1 table, as in
+    :func:`four_digit_modified` (the TM X-3284 program takes them as inputs).
+    """
+    x = resolve_stations(stations)
+    form = four_digit_modified(float(thickness), float(le_index), float(x_max), a0=a0, d1=d1)
     yt, _ = form.half_thickness(x)
     zero = np.zeros_like(x)
     upper, lower = combine_normal(x, yt, zero, zero)
-    label = name or f"NACA 00{round(100 * thickness):02d}-{le_index:g}{round(10 * x_max):d}"
-    return SectionCoordinates(label, x, upper, lower, sources=SOURCES_4M)
+    if name is None:
+        name = f"NACA 00{round(100 * thickness):02d}-{le_index:g}{round(10 * x_max):d}"
+        if a0 is not None or d1 is not None:
+            name += f" (a0={form.a[0]:g}, d1={form.d[1]:g})"
+    return SectionCoordinates(
+        name, x, upper, lower, sources=SOURCES_4M, warnings=monotonicity_warnings(x, upper, lower)
+    )
 
 
 def naca16_section(
@@ -275,13 +323,81 @@ def naca16_section(
     stations: np.ndarray | int = 100,
     name: str | None = None,
 ) -> SectionCoordinates:
-    """NACA 16-series section: 4-digit-modified (I = 4, m = 0.5) plus the a = 1.0 mean line."""
-    x = _stations(stations)
-    yt, _ = four_digit_modified(float(thickness), 4.0, 0.5).half_thickness(x)
+    """NACA 16-series section: 4-digit-modified (I = 4, m = 0.5) plus the a = 1.0 mean line.
+
+    The thickness is laid off normal to the mean line ([NASA-TM4741] p. 9) except over the last
+    :func:`sixteen_te_blend_length` of chord, where the direction is blended linearly to the
+    chord normal (AeroForge convention, verification VD-01). Reason: the a = 1 line's slope is
+    infinite at the trailing edge (``(c_li/4π) ln(1 - x)``) and the 16-series TE is open
+    (``y_t(1) = 0.002 (t/c)/0.2``), so the exact normal puts the TE points at
+    ``(1 ± y_t(1), 0)``, the TE base along the chord, and folds the lower surface (its radius of
+    curvature falls below ``y_t``). The [NASA-TMX3284] listing does the same (label 330,
+    ``Z1 = -10**10`` at x = 1). The PDAS naca456 program instead takes the slope as 0 at the end
+    stations (``MeanLine6``, ``|1 - x| < 1e-7``), i.e. lays the TE thickness perpendicular to the
+    chord; the blend gives the same TE points, ``(1, y_c(1) ± y_t(1))``, and keeps x strictly
+    monotone on both surfaces between the nose region and the TE.
+    """
+    require_finite(thickness=thickness, cl_i=cl_i)
+    x = resolve_stations(stations)
+    form = four_digit_modified(float(thickness), 4.0, 0.5)
+    yt, _ = form.half_thickness(x)
     yc, dyc = mean_line_a(x, 1.0, float(cl_i))
-    upper, lower = combine_normal(x, yt, yc, dyc)
+    if cl_i == 0.0:
+        upper, lower = combine_normal(x, yt, yc, dyc)
+    else:
+        length = sixteen_te_blend_length(float(thickness), float(cl_i))
+        delta = np.clip((1.0 - x) / length, 0.0, 1.0) * np.arctan(dyc)
+        sd, cd = np.sin(delta), np.cos(delta)
+        upper = np.column_stack([x - yt * sd, yc + yt * cd])
+        lower = np.column_stack([x + yt * sd, yc - yt * cd])
     label = name or f"NACA 16-{round(10 * cl_i):d}{round(100 * thickness):02d}"
-    return SectionCoordinates(label, x, upper, lower, sources=SOURCES_16)
+    return SectionCoordinates(
+        label, x, upper, lower, sources=SOURCES_16, warnings=monotonicity_warnings(x, upper, lower)
+    )
+
+
+_TE_GRID = np.unique(
+    np.concatenate(
+        [1.0 - np.logspace(-13.0, math.log10(0.95), 6000), np.linspace(0.05, 1.0, 4001)[:-1]]
+    )
+)
+
+
+@lru_cache(maxsize=1024)
+def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
+    """Chord length L over which the 16-series thickness direction is blended (VD-01).
+
+    The direction angle is ``w(x) δ(x)`` with ``tan δ = dy_c/dx`` and ``w = min(1, (1 - x)/L)``.
+    L is the smallest of ``y_t(1)·1.1^k`` (k = 0, 1, ...) for which both surfaces satisfy
+    ``dx_surface/dx > 0`` on a dense grid (log-spaced down to 1 - x = 1e-13), evaluated from the
+    analytic derivatives: ``x_u' = 1 - y_t' sin δ_e - y_t cos δ_e δ_e'`` and
+    ``x_l' = 1 + y_t' sin δ_e + y_t cos δ_e δ_e'``, with ``δ' = y_c''/(1 + y_c'^2)`` and
+    ``y_c'' = -(c_li/4π)/(x(1 - x))``. Monotone derivatives make the surfaces monotone at any
+    stations. For t/c = 0.12, c_li = 0.2, L = y_t(1) = 0.0012.
+    """
+    require_finite(thickness=thickness, cl_i=cl_i)
+    form = four_digit_modified(thickness, 4.0, 0.5)
+    x = _TE_GRID
+    yt, dyt = form.half_thickness(x)
+    k = cl_i / (4.0 * math.pi)
+    yp = k * (np.log1p(-x) - np.log(x))
+    ypp = -k / (x * (1.0 - x))
+    d = np.arctan(yp)
+    dd = ypp / (1.0 + yp * yp)
+    length = form.te_half_thickness
+    while length < 0.5:
+        inside = (1.0 - x) < length
+        w = np.where(inside, (1.0 - x) / length, 1.0)
+        de = w * d
+        dde = np.where(inside, -d / length, 0.0) + w * dd
+        sd, cd = np.sin(de), np.cos(de)
+        if (
+            np.min(1.0 - dyt * sd - yt * cd * dde) > 0.0
+            and np.min(1.0 + dyt * sd + yt * cd * dde) > 0.0
+        ):
+            return float(length)
+        length *= 1.1
+    raise ValueError(f"no monotone TE blend found for t/c = {thickness:g}, c_li = {cl_i:g}")
 
 
 def naca5_reflexed_section(
@@ -291,12 +407,25 @@ def naca5_reflexed_section(
     d = designation.strip().upper().replace("NACA", "").strip()
     if not re.fullmatch(r"[0-9]{5}", d) or d[2] != "1":
         raise ValueError("expected a reflexed 5-digit designation L P 1 T T, e.g. '23112'")
+    thickness = int(d[3:]) / 100.0
+    if not (0.0 < thickness < 0.4):
+        raise ValueError(
+            f"thickness digits {d[3:]!r} give t/c = {thickness:g}; must be in (0, 0.4) as for the "
+            "other families (VD-04)"
+        )
     p, m, k1 = reflexed_line_from_designation(d[:3])
-    x = _stations(stations)
-    yt, _ = naca4_half_thickness(x, int(d[3:]) / 100.0)
+    x = resolve_stations(stations)
+    yt, _ = naca4_half_thickness(x, thickness)
     yc, dyc = reflexed_mean_line(x, p, m, k1)
     upper, lower = combine_normal(x, yt, yc, dyc)
-    return SectionCoordinates(f"NACA {d}", x, upper, lower, sources=SOURCES_5R)
+    return SectionCoordinates(
+        f"NACA {d}",
+        x,
+        upper,
+        lower,
+        sources=SOURCES_5R,
+        warnings=monotonicity_warnings(x, upper, lower),
+    )
 
 
 _FOUR_MOD = re.compile(r"^00([0-9]{2})-([0-9])([0-9])$")
