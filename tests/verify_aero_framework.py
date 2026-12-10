@@ -1,0 +1,259 @@
+"""Independent verification of the solver framework: timeouts, cancellation, subprocess kill,
+resource limits, domain warnings, units/provenance on every output.
+
+Reviewer-written (PR #20). Every subprocess started here is a short-lived Python/`sleep` child
+created by the test itself; any survivor is killed by PID at the end of the test that made it.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import textwrap
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from _verify_aero_common import DEG, conventional, fc, run
+
+PY = sys.executable
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # pragma: no cover
+        return True
+    # a zombie still answers kill(0); check its state with ps
+    import subprocess
+
+    st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
+                        text=True).stdout.strip()
+    return bool(st) and not st.startswith("Z")
+
+
+def _reap(pid: int) -> None:
+    if _alive(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
+# ---- subprocess runner ---------------------------------------------------------------------
+def test_timeout_escalates_to_sigkill_and_kills_grandchild(tmp_path: Path):
+    """Child ignores SIGTERM and spawns a grandchild; timeout 0.5 s, grace 0.5 s. Both must be
+    dead and the call must return well before the 30 s the child would sleep (bound 5 s)."""
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    pidfile = tmp_path / "gc.pid"
+    code = textwrap.dedent(f"""
+        import signal, subprocess, time
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        p = subprocess.Popen(["sleep", "30"])
+        open({str(pidfile)!r}, "w").write(str(p.pid))
+        time.sleep(30)
+    """)
+    t0 = time.monotonic()
+    r = run_subprocess([PY, "-c", code], cwd=tmp_path, limits=RunLimits(timeout_s=0.5),
+                       kill_grace_s=0.5)
+    wall = time.monotonic() - t0
+    gc = int(pidfile.read_text())
+    try:
+        assert r.timed_out and wall < 5.0
+        assert r.returncode == -signal.SIGKILL  # SIGTERM was ignored → escalated
+        time.sleep(0.2)
+        assert not _alive(gc)
+    finally:
+        _reap(gc)
+
+
+def test_cancel_from_other_thread(tmp_path: Path):
+    from aeroforge.solvers.execution import CancelToken, RunLimits, run_subprocess
+
+    tok = CancelToken()
+    threading.Timer(0.3, tok.cancel).start()
+    t0 = time.monotonic()
+    r = run_subprocess(["sleep", "30"], cwd=tmp_path, cancel=tok, limits=RunLimits(timeout_s=None))
+    assert r.cancelled and not r.timed_out
+    assert time.monotonic() - t0 < 5.0
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "defect: run_subprocess writes stdin_text synchronously before the poll loop "
+    "(execution.py:277-283); a child that does not read stdin blocks the parent once the pipe "
+    "buffer (~64 KiB) is full, so timeout_s/cancel are not enforced during that time"))
+def test_timeout_enforced_with_large_stdin(tmp_path: Path):
+    """Child sleeps 6 s without reading stdin; 1 MiB stdin; timeout 1 s. Required: return
+    within 3 s with timed_out = True. Run in a thread so the test itself cannot hang."""
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    box: dict = {}
+
+    def go():
+        t0 = time.monotonic()
+        box["r"] = run_subprocess(["sleep", "6"], cwd=tmp_path, stdin_text="x" * (1 << 20),
+                                  limits=RunLimits(timeout_s=1.0))
+        box["wall"] = time.monotonic() - t0
+
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    th.join(20)
+    assert "r" in box
+    assert box["r"].timed_out and box["wall"] < 3.0
+
+
+def test_cpu_limit(tmp_path: Path):
+    """RLIMIT_CPU = 1 s on a busy loop: killed by SIGXCPU (macOS/Linux)."""
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    r = run_subprocess([PY, "-c", "while True: pass"], cwd=tmp_path,
+                       limits=RunLimits(timeout_s=20, cpu_seconds=1))
+    assert not r.timed_out
+    assert r.returncode in (-signal.SIGXCPU, -signal.SIGKILL)
+    assert r.wall_time_s < 10
+
+
+def test_address_space_limit_platform_behaviour(tmp_path: Path):
+    """Claim under test (execution.py docstring): macOS rejects RLIMIT_AS and the runner records
+    it in limit_notes; Linux enforces it (allocation fails in the child)."""
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    code = "b = bytearray(1 << 30); print('allocated')"
+    r = run_subprocess([PY, "-c", code], cwd=tmp_path,
+                       limits=RunLimits(timeout_s=30, address_space_bytes=512 << 20))
+    if sys.platform == "darwin":
+        assert any("RLIMIT_AS not applied" in n for n in r.limit_notes)
+    else:  # pragma: no cover - CI on Linux
+        assert r.returncode != 0 and "allocated" not in r.stdout
+
+
+def test_rss_watchdog(tmp_path: Path):
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    code = ("import time\nb = bytearray(400 << 20)\n"
+            "for i in range(0, len(b), 4096): b[i] = 1\ntime.sleep(30)")
+    r = run_subprocess([PY, "-c", code], cwd=tmp_path,
+                       limits=RunLimits(timeout_s=20, max_rss_bytes=100 << 20))
+    assert r.rss_exceeded and not r.timed_out
+
+
+def test_orphan_left_after_normal_exit(tmp_path: Path):
+    """Characterisation (minor): if the solver's process-group leader exits normally while a
+    grandchild is still running, the runner returns without killing the group, so the
+    grandchild escapes timeout/RSS/cancel control."""
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    pidfile = tmp_path / "gc.pid"
+    code = (f"import subprocess; p = subprocess.Popen(['sleep', '20']); "
+            f"open({str(pidfile)!r}, 'w').write(str(p.pid))")
+    run_subprocess([PY, "-c", code], cwd=tmp_path, limits=RunLimits(timeout_s=10))
+    gc = int(pidfile.read_text())
+    try:
+        assert _alive(gc)
+    finally:
+        _reap(gc)
+
+
+# ---- in-process adapters -------------------------------------------------------------------
+def test_inprocess_timeout_bounded():
+    """VLM over 60 conditions with a 0.3 s budget must raise SolverTimeoutError and stop within
+    the budget plus a few solves (bound 3 s)."""
+    from aeroforge.solvers.base import SolverTimeoutError
+    from aeroforge.solvers.execution import RunLimits
+
+    conds = [fc(alpha_deg=a) for a in np.linspace(-5, 5, 60)]
+    t0 = time.monotonic()
+    with pytest.raises(SolverTimeoutError):
+        run_limits = RunLimits(timeout_s=0.3)
+        from aeroforge.solvers.registry import default_registry, execute
+
+        execute(default_registry().get("asb.vlm"), conventional(),
+                {"conditions": conds, "derivatives": True}, limits=run_limits)
+    assert time.monotonic() - t0 < 3.0
+
+
+def test_inprocess_cancel_mid_run():
+    from aeroforge.solvers.base import SolverCancelledError
+    from aeroforge.solvers.execution import CancelToken
+    from aeroforge.solvers.registry import default_registry, execute
+
+    tok = CancelToken()
+    threading.Timer(0.3, tok.cancel).start()
+    conds = [fc(alpha_deg=a) for a in np.linspace(-5, 5, 200)]
+    t0 = time.monotonic()
+    with pytest.raises(SolverCancelledError):
+        execute(default_registry().get("asb.vlm"), conventional(),
+                {"conditions": conds, "derivatives": True}, cancel=tok)
+    assert time.monotonic() - t0 < 3.0
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "defect: build_aero_table passes RunLimits to every execute() call (database.py:142, 163, 183, 200); "
+    "each call gets a fresh ExecutionContext, so timeout_s bounds each sub-run, not the table "
+    "build — a build may run N_executes × timeout_s"))
+def test_table_build_respects_total_timeout():
+    """Wrap AeroBuildup so every execute sleeps 0.4 s; timeout 0.7 s; the build needs 4
+    executes (base, zero, 2 deflections) ≈ 1.7 s → must raise SolverTimeoutError."""
+    from aeroforge.solvers.aero.asb3d import AsbAeroBuildupAdapter
+    from aeroforge.solvers.aero.database import build_aero_table
+    from aeroforge.solvers.base import SolverTimeoutError
+    from aeroforge.solvers.execution import RunLimits
+    from aeroforge.solvers.registry import Registry
+
+    class Slow(AsbAeroBuildupAdapter):
+        def run(self, case, ctx):
+            time.sleep(0.4)
+            return super().run(case, ctx)
+
+    reg = Registry()
+    reg.register(Slow.manifest, Slow)
+    with pytest.raises(SolverTimeoutError):
+        build_aero_table("asb.aerobuildup", conventional(), alpha=[0.0], beta=[0.0],
+                         mach=[0.1], damping=False, registry=reg,
+                         controls={"elevator": {"delta": [-0.1, 0.1]}},
+                         limits=RunLimits(timeout_s=0.7))
+
+
+# ---- validity domain & units/provenance ------------------------------------------------------
+def test_domain_warnings_fire_when_expected():
+    from aeroforge.solvers.aero._asb import FlightCondition
+
+    ac = conventional()
+    inside = run("asb.vlm", ac, [fc(alpha_deg=5)])
+    assert inside.domain_warnings == []
+    hi_a = run("asb.vlm", ac, [fc(alpha_deg=12)])
+    assert {w.variable for w in hi_a.domain_warnings} == {"alpha"}
+    hi_m = run("asb.vlm", ac, [FlightCondition.from_mach(0.35, alpha=2 * DEG)])
+    assert {w.variable for w in hi_m.domain_warnings} == {"mach"}
+    neg_b = run("asb.aerobuildup", ac, [fc(beta_deg=-25)])
+    assert "beta" in {w.variable for w in neg_b.domain_warnings}
+    # Re_c̄ = V c̄/ν < 311 → NeuralFoil training-domain warning (V 3e-3 m/s, c̄ 1 m)
+    low_re = run("asb.aerobuildup", ac, [fc(V=3e-3, alpha_deg=2)])
+    assert "reynolds_cref" in {w.variable for w in low_re.domain_warnings}
+    # warnings travel with the JSON view
+    assert any("alpha" in w for w in hi_a.to_json_dict()["warnings"])
+
+
+@pytest.mark.parametrize("aid", ["asb.vlm", "asb.aerobuildup", "asb.liftingline"])
+def test_units_and_provenance_on_every_output(aid):
+    o = run(aid, conventional(), [fc(alpha_deg=3), fc(alpha_deg=5, beta_deg=2)],
+            derivatives=True)
+    assert o.provenance == "solver_output"
+    assert o.solver_version and o.adapter_id == aid
+    missing = set(o.values) - set(o.units)
+    assert not missing, missing
+    for k, v in o.values.items():
+        assert np.asarray(v).shape[0] == 2, k  # leading axis = condition
+
+
+def test_units_and_provenance_neuralfoil():
+    from aeroforge.solvers.registry import default_registry, execute
+
+    o = execute(default_registry().get("neuralfoil"), {"naca": "2412"},
+                {"alpha": [0.0, 2 * DEG], "reynolds": 1e6})
+    assert o.provenance == "solver_output" and o.solver_version
+    assert not set(o.values) - set(o.units)
+    assert o.units["alpha"] == "rad"
