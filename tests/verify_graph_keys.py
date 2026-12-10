@@ -158,7 +158,8 @@ def test_key_changes_iff_a_covered_leaf_changes(leaf, delta):
     """(b): perturbing a numeric leaf changes exactly the keys of nodes whose patterns cover
     it (value perturbation keeps the matched pointer set unchanged)."""
     ptr, val = leaf
-    eng = Engine(AnalysisGraph(SPECS))
+    # key mechanics on raw documents (perturbations need not be valid aircraft)
+    eng = Engine(AnalysisGraph(SPECS), model_loader=None)
     a, _ = eng.compute_inputs(CANON)
     m2 = copy.deepcopy(CANON)
     set_at(m2, ptr, val + delta)
@@ -169,7 +170,8 @@ def test_key_changes_iff_a_covered_leaf_changes(leaf, delta):
 
 
 def test_structural_change_under_wildcard_invalidates():
-    eng = Engine(AnalysisGraph(SPECS))
+    # key mechanics on raw documents (perturbations need not be valid aircraft)
+    eng = Engine(AnalysisGraph(SPECS), model_loader=None)
     a, _ = eng.compute_inputs(CANON)
     m2 = copy.deepcopy(CANON)
     m2["geometry"]["wings"]["canard"] = copy.deepcopy(m2["geometry"]["wings"]["htail"])
@@ -260,12 +262,6 @@ def test_key_independent_of_node_name_and_spec_order_but_not_settings_order():
     assert a.compute_inputs(CANON)[0]["a"].key == b.compute_inputs(CANON)[0]["b"].key
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (critical): node identity in the cache key is only (type_id, version); two "
-    "different node classes sharing a type_id silently serve each other's cached results "
-    "(engine.py:563-575, no type_id uniqueness check in node.py:228)",
-)
 def test_distinct_node_classes_never_share_cached_results():
     class First(AnalysisNode):
         type_id = "verify.collide"
@@ -292,12 +288,6 @@ def test_distinct_node_classes_never_share_cached_results():
     assert rep.records["b"].outputs == {"value": 2.0}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major): Engine accepts an unvalidated Mapping; reads slices are then not "
-    "canonical SI ('80 kg' strings reach the node and the key differs from the same aircraft "
-    "passed as a model) (engine.py:536-537)",
-)
 def test_same_aircraft_as_dict_or_model_gives_same_keys_and_si_values():
     raw = example_aircraft_dict()  # contains unit strings such as "80 kg"
     eng = Engine(AnalysisGraph([NodeSpec("m", V.ReadPilotMass)]))
@@ -440,7 +430,8 @@ def test_ctx_read_with_escaped_keys_in_declared_subtree():
                 ctx.read("/data/a")  # prefix of the *escaped* key must not match
             return V.Val(value=ctx.read("/data/a~1b/m~0n"))
 
-    rep = Engine(AnalysisGraph([NodeSpec("e", Esc)])).run(doc)
+    # a generic (non-aircraft) document: the caller asserts it is canonical
+    rep = Engine(AnalysisGraph([NodeSpec("e", Esc)]), model_loader=None).run(doc)
     assert rep.ok, rep.records["e"].error
     assert rep.records["e"].outputs == {"value": 3.0}
     # the record's input hash covers exactly the declared slice

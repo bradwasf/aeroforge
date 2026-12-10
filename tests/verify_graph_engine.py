@@ -219,13 +219,6 @@ def test_tampered_result_is_never_served(tmp_path: Path):
 
 
 # --- record integrity ----------------------------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major): thread nodes receive the cache-key document's own dicts "
-    "(engine.py:772 + node.py:319 shallow copy); a node mutating ctx.read() output "
-    "rewrites the stored record's `inputs`/`input_hash`, so provenance no longer matches "
-    "the key or the model",
-)
 def test_record_inputs_cannot_be_altered_by_node():
     rep = Engine(AnalysisGraph([NodeSpec("x", V.MutatesReadSlice)])).run(CANON)
     rec = rep.records["x"]
@@ -233,12 +226,6 @@ def test_record_inputs_cannot_be_altered_by_node():
     assert rec.inputs["reads"]["/mass/items/pilot"]["/mass/items/pilot"]["mass"] == 80.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major): upstream outputs are shared mutable pydantic objects "
-    "(engine.py:773); one consumer mutating ctx.input() changes what sibling consumers see, "
-    "and their (persisted) results no longer correspond to their cache keys",
-)
 def test_consumers_cannot_corrupt_shared_upstream_outputs():
     g = AnalysisGraph(
         [
