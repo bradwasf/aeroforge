@@ -461,3 +461,115 @@ would be honest for this set. Rate of the exact oracle on the same work: 120 ran
 **Merge recommendation:** do not merge PR #22 with the claim "D1–D10 fixed, numerically
 verified". R1 is a one-site fix with a regression test already in place. It is acceptable to merge
 after R1 and R8 are fixed (or with margins at **implemented** and R1–R8 tracked as open xfails).
+
+## 13. Implementer resolution of the re-check (2026-12-10, branch `feat/control`)
+Author: the implementer, so this is **not** independent evidence. Every number below comes from
+a run on this branch. Base: `90c89d0`, then merged `verify/control-fixes` (`03b4b0f`, merge
+`32df3b3`) and `origin/main` (merge `3d72fc5`, which brings D-021). Fix commits:
+
+| Commit | Content |
+|---|---|
+| `bb4956a` | N6: matplotlib licence evidence (DejaVu fonts, evidence file citable on this branch) |
+| `c965490` | R1–R5, N4, N5, N7, N9: error-aware crossover search, H∞ certificate |
+| `294d36e` | R6–R8, N1–N3: contract faults on internal overflow, engagement reads, clamp |
+| `1022098` | R4 follow-up: phase crossings whose side of the real axis cannot be verified are flagged |
+| docs commit containing this section | N8 (SOURCES), docs/modules/control.md, this report |
+
+**Verifier tests.** All 13 strict xfails of §12.4 were removed, because each test now passes
+unchanged (`tests/verify_control_recheck_margins.py`: R1 ×2, R2, R3 ×4, R4, R5;
+`tests/verify_control_recheck_contract.py`: R6, R7, R8 ×2). The only other edit to a verifier
+file sets `KNOWN_R1 = set()` in `verify_control_recheck_margins.py`: the reviewer's own
+exception list for R1 is now empty, so nothing is excused. No verifier assertion or tolerance
+was changed, and no verifier test is left xfailed.
+
+**New implementer tests**: `tests/test_control_recheck_margins_resolution.py` and
+`tests/test_control_recheck_contract_resolution.py`. Each states its tolerances in the
+module docstring, fixed before the runs. References are the reviewer's exact rational oracle
+(`tests/control_recheck_oracle.py`), the reviewer's spec-only executor and analytic values.
+
+### 13.1 Common basis for R1–R5: an evaluation-error model
+The re-check showed that the module had no idea how accurate its own `L` was (R4). Every
+evaluation now returns `G = C(pI − A)⁻¹B` together with a first-order rounding-error bound:
+`err = γ(|y|ᵀ(|A| + |p|I)|x| + |y|ᵀ|B| + |C||x|) + 2u|G|`, `γ = 4(3n + 4)u`. Here `x` is the
+LU solve and `yᵀ = C(pI − A)⁻¹` the adjoint solve. The bound follows from LU backward
+stability (Higham 2002, Thm 9.4) and componentwise perturbation theory (Higham ch. 7);
+[HIGHAM2002] was added to SOURCES.md. It is a model, not interval arithmetic, so it is checked
+against the exact oracle at 25 points per loop:
+- 60 random modal loops: bound held at > 1000 points;
+- 40 random companion-form loops (the R4 regime, relative error up to O(1)): bound held at
+  > 800 points;
+- worst actual/estimate ratio measured during development: 0.23 (modal), 0.028 (companion).
+
+(`test_evaluation_error_bound_holds_on_modal_loops`, `…_on_companion_loops`.) A sign is used only
+if it is **verified** (`|value| > err`). Brackets run between verified points, so unverified points
+(exact zeros, noise) can neither split nor drop a crossing.
+
+### 13.2 Findings
+| ID | Status | What changed | Evidence (measured) |
+|---|---|---|---|
+| R1 | **fixed** | Phase crossings are bracketed between *verified* signs of Im L. An exact `0.0` is an unverified point inside a bracket, not a gap. | `5(s²+4)/(s+1)³`: GM **1.6** at ω = √3 (exact 8/k for k = 2, 5, 7 to 1e-12). Verifier `test_r1_…` ×2 pass; `KNOWN_R1` is empty and the 120 random modal loops all match. |
+| R2 | **fixed** | `Realisation.points` maps ω = π/dt to exactly `−1 + 0j`. The Nyquist endpoint is checked with the error bound. | `0.5/(z + 0.999999)`: GM 2.0000000000575e-6 at 314.159…; for δ = 1e-3 … 1e-10 GM equals the exact `1/|L(−1)|` to 1e-12 (`test_nyquist_crossover_next_to_minus_one_pole`). Verifier `test_r2_…` passes. |
+| R3 | **fixed** | Gain function `f = (D−1)(D+1) + 2D Re G + |G|²`, which keeps `G` when `|D| ≈ 1`. Verified bracketing gives one crossing per verified sign change. For `|D| = 1` exactly, a second-order bound (Markov parameters `h₁, h₂`) gives the sign of `f` beyond a computed `w`. A crossing whose bracket is wider than 1e-6 relative, or whose PM varies by more than 1e-4° across it, is flagged `crossing_ill_conditioned` (warning). | `−(1−1e-9)(s+2)/(s+1)`: one crossover at 38729.83396779 (exact 38729.83396779411), bracket width 6e-10 relative, no flag. `(1+1e-13)(s+1)/(s+2)`: 3874532.06954077 (exact …0695407726). `D = 1` exactly: one crossover at 100000.185 (exact 100000.105), bracket [45243.8, ∞), flagged warning, PM spread 2.2e-4°. 1 ± 10⁻ᵏ for k = 3 … 14, both signs: one crossover, bracket contains the exact root (`test_near_unit_feedthrough_single_bracketed_crossover`). Verifier `test_r3_…` ×4 pass. |
+| R4 | **fixed (flagged, not resolved)** | Error model (13.1); `crossing_unresolved` flag (severity error) on intervals where the sign cannot be verified; `Crossovers`/`Margins` carry `flags` and `eval_error`; `Margins.status`; `NumericalConditioningWarning`; flags propagate to `analyse` (`flags`, `warnings`, `summary()['margins'][…]['status']`). Follow-up `1022098` (below). | Reviewer's loop 17: no gain crossover (correct); the Nyquist phase crossover is reported, and the two missed ones (0.0571, 0.3675 rad/s) lie inside flagged intervals [0, 1.19] (gain) and [0, 1.53] (phase); `eval_error` 1.04e5; status `unvalidated`. Property "every reported crossing brackets an exact one; every exact one is reported or lies in a flagged interval": **1200/1200** companion-form loops (10 seeds × 120, 374 flagged), 360/360 modal loops (0 flagged). The test runs seeds 31, 20261210 and 7 (360 loops) plus 60 modal loops. Verifier `test_r4_…` passes. |
+| R5 | **fixed** | `hinf_norm` returns `value ≤ sup ≤ upper`. `value` is `|G| − err`; when `err > 1e-12 |G|` and n ≤ 20, it is instead the exact rational `|G|` at an exactly representable boundary point, rounded down. `upper` is the accepted level plus `err`, and the level-set candidates near the peak are checked with the error bound or exactly. Exposed as `Margins.ms_upper`, `mt_upper`, `DiskMargin.alpha_bounds`, `PeakGain.eval_error`, `.exact`. | R5 loop: value 1042.913818849674 (exact) ≤ true 1042.9138188497639 ≤ upper 1042.9416 (`err` 0.028 dominates the gap). Discrete δ = 1e-3 … 1e-10 and continuous ζ = 1e-3 … 1e-9: Ms, Mt and α contain the exact values (`test_peak_certificate_*`). Verifier `test_r5_…` passes. |
+| R6 | **fixed** | Non-finite internal values (outputs or state) after a block's update are faults (`_check_internal`). `step` and `engage` restore **every** block's snapshot on `KeyError` or `ValueError` and re-raise with "rejected, controller state unchanged". | Integrator overflow mid-step: state bitwise equal to before; next valid step bitwise equal to a controller that never saw the faulty step (`test_overflow_mid_step_rolls_back_every_block_and_continues_bitwise`); same for an overflowing integrator under a saturated output. Verifier `test_r6_…` passes. |
+| R7 | **fixed** | After every block update, NaN or ∞ in a state-space block's state or (clamped) output is a fault, with full rollback as in R6 (`_check_internal`; a NaN passes the clamp unchanged, so it is caught there). | `rudder = nan` no longer reaches the output; `ValueError` with rollback (`test_state_space_overflow_is_a_fault`, `test_engagement_overflow_is_a_fault`). Verifier `test_r7_…` passes. |
+| R8 | **fixed** | `engage(signals, read, t)`: every read follows A3 (set earlier in this call, then the controller's own held value, then the argument). The bumpless **start value** comes only from the argument (contract text, N2). | 200 random specs engaged at k = 1 … 39 match the reviewer's spec-only executor bitwise for 80 steps, ≥ 150 engagements (`test_random_specs_engagement_at_any_step_matches_spec_executor`). Verifier `test_r8_…` passes. |
+| N1 | **fixed** | Contract defaults table: `derivative.source = error`, `anti_windup.method = none`. | docs/contracts/controller.md |
+| N2 | **fixed** | Contract and code: the start source counts only if present in the `engage()` argument; a value set by a block engaged earlier in the same call does not. | `test_engage_from_value_engaged_in_same_call_does_not_count` |
+| N3 | **fixed** | Clamp pinned: `a = lo if lo > v else v; hi if hi < a else a` (first argument on ties, so signed zero is preserved; a NaN passes unchanged and is then rejected as a fault, R6/R7). Used in PID update, engage, `__init__` and state-space outputs; stated in the contract. | `test_clamp_signed_zero_semantics` (bit patterns) |
+| N4 | **fixed** | `loop_margins`: PM ties within `PM_TIE_DEG = 1e-9` go to the lowest frequency; GM exact ties too. | `0.3/(z² − 1)`: PM 81.373° at the lower crossover 1.5057 rad/s (`test_pm_tie_resolves_to_lowest_frequency`) |
+| N5 | **fixed** | Boundary poles are tested for each eigenvalue *and* for the mean of each eigenvalue cluster (multiplicity ≤ 4, radius `10 u^(1/m) max(‖A‖, |λ|)`), reported once at the mean. | `(s²+4)²`, `(s²+4)²(s+1)`, `(s²+9)³`, `(s²+4)²(s²+9)`: `axis_poles` = [2], [2], [3], [2, 3] to 1e-12. A double pole 1e-6 off the axis is not reported. `peak_gain` now raises its documented `ValueError` (pole on the boundary) where it used to return a large finite value. |
+| N6 | **fixed** | `licenses/policy.toml`: the matplotlib expression adds `Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` (from `mpl-data/fonts/ttf/LICENSE_DEJAVU`; Arev is not on the SPDX list, so it is a LicenseRef). The review list is extended; the `report`-extra remark is removed. The service/geometry evidence is copied verbatim, with source commits `c1f3154` and `b65a270`, into `licenses/evidence/matplotlib-3.11.2.md`, which is what the policy now cites. Notices regenerated. | `test_matplotlib_override_covers_dejavu_and_cites_files_on_this_branch`; licence audit and notices check in the gate |
+| N7 | **fixed** | `are_residual`, `LQRResult` and `lqr` docstrings and docs/modules/control.md say "scaled residual, not a rigorous structured backward error". Field names are unchanged for compatibility. | docs |
+| N8 | **fixed** | SOURCES.md: BBK1989 is credited only for the singular-value/Hamiltonian level test, and the real-axis pencil `L(s) − L(−s)` is described as a direct construction. BRUINSMA-STEINBUCH1990: "level-set iteration in the style of", with no convergence-rate claim; the "quadratically convergent" wording is removed from code and docs. Bibliographic data for BBK, Bruinsma–Steinbuch, Kleinman (now with 13(1), 114–115, doi 10.1109/TAC.1968.1098829), Hewer and Higham was checked against Crossref records; the papers were not re-read, and SOURCES says so. | SOURCES.md |
+| N9 | **fixed** | `test_control_margins_robust.py` labels the pencil oracle a consistency check only, and every one of its random-loop comparisons is now also made against the reviewer's exact oracle (`_same_as_exact_oracle`). | that file |
+| §7 `retune` nit | not changed | Outside this re-check's list of findings. | — |
+
+### 13.3 R4 follow-up found while writing this section
+Running the R4 property test on the reviewer's own seed (20261210) instead of my seed 31 found two
+loops (42 and 87) where a verified Im L bracket was dropped silently. The fixed realness test
+`|Im L| ≤ 1e-6 |L|` at the Brent root ignored the evaluation error: `|Im L|/|L|` was 4.8e-6
+and 2.0e-6, while L was known only to 4 % and 14 %. It is now `max(1e-6 |L|, err)`. A wider sweep
+(10 seeds) found a third case (seed 7, loop 83): `Re L` = −1.15e12 with `err` 2.5e12 at the root,
+which was dropped. A crossing whose side of the real axis cannot be verified is now flagged
+`crossing_unresolved`, unless the root lies on an invariant zero of `L` on the boundary (`L`
+passes through the origin there: `boundary_zero_frequencies`; the R1 loop is checked to stay
+unflagged). After `1022098`: 1200/1200 companion loops and 360/360 modal loops satisfy the
+property.
+
+A second difference in that sweep was not a module defect: for 2 loops the module reports a
+phase crossover at ω = 0 with L(0) ≈ −1.7e12 (exact L(0) is real negative), which the oracle's
+`classical()` omits by its `|L(0)| < 1e12` cut-off. My test helper applies the definition
+(finite real negative L(0) is a phase crossover); the reviewer's tests are untouched.
+
+### 13.4 Remaining limitations (not hidden)
+- R4 is **detected, not resolved**. In a flagged interval, crossings may be missing, and the
+  result is `unvalidated`. Resolving them would need a better-conditioned realisation (for
+  example modal form) or exact or interval evaluation of the crossing search; neither is
+  implemented. Exact rational evaluation is used only for single boundary points of systems
+  with at most 20 states (about 55 ms at n = 16, 1 s at n = 32).
+- `|D| = 1` with `c₂ = h₁² − 2D h₂ = 0` (for example an all-pass) has no tail bound. The tail is
+  flagged `crossing_unresolved`.
+- The error bound is first order with a safety factor of 4, checked empirically, not proven.
+  `upper` relies on a floating-point pencil test; `value` is the rigorous side.
+- Cost: `loop_margins` on 12 benchmark loops takes 0.55 s against 0.28 s at `90c89d0`, and
+  `crossovers` 0.48 s against 0.19 s (median of 5, host load 9–11). The adjoint solve dominates.
+
+### 13.5 Gate
+`bash scripts/check.sh` (full) on the tree of this commit **passed** (exit 0):
+- cargo fmt, clippy and test: OK (185 passed, 0 failed, 2 ignored: the `print_error_table`
+  diagnostic in `aeroforge-atmos` and an `ignore` doc block in `aeroforge-core`, both from
+  `main`; no crate is touched by these fixes).
+- ruff: clean.
+- pytest: **385 passed, 0 xfailed, 0 skipped**. One warning: the expected
+  `NumericalConditioningWarning` for the `D = 1 exactly` loop (R3).
+- cargo deny: advisories, bans, licences and sources OK.
+- Python licence audit: 153 packages `{accepted: 1, needs-review: 1 (casadi, oracle group only),
+  not-installed: 2, pass: 149}`.
+- Notices: up to date (69 crates, 28 Python packages).
+- pip-audit: no known vulnerabilities.
+
+**Recommended next step:** an independent re-verification of R1–R8. In particular, R4 is
+detected rather than resolved, and the error model of 13.1 is an empirically checked
+first-order model.

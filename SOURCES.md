@@ -102,30 +102,51 @@ and how it was verified. Format:
   (tests/test_control_margins_robust.py).
 - [BBK1989] S. Boyd, V. Balakrishnan, P. Kabamba, "A bisection method for computing the H∞ norm
   of a transfer matrix and related problems", *Mathematics of Control, Signals, and Systems*
-  2(3), 207–219, 1989. — Used for: Hamiltonian characterisation of `|G(jw)| = γ` as
-  imaginary-axis eigenvalues, the basis of the grid-free crossover seeds and the H∞ test in
-  `aeroforge.control.frequency`. — Verified: bibliographic data checked against the author's
-  publication page (stanford.edu/~boyd/papers/bisection_hinfty.html) on 2026-12-10; paper not
-  re-read. The SISO pencil form is derived in the module docstring, and its use is checked against
-  the independent reviewer oracle and analytic loops (tests/test_control_margins_robust.py).
+  2(3), 207–219, 1989, doi:10.1007/BF02551385. — Used for: the connection between the singular
+  values of a transfer matrix on the imaginary axis and the imaginary eigenvalues of a related
+  Hamiltonian matrix, i.e. `|G(jw)| = γ` as imaginary-axis eigenvalues. In
+  `aeroforge.control.frequency` this is the SISO pencil of `1 − G(−s)G(s)/γ²` behind the
+  gain-crossover seeds and the level-set test of `hinf_norm`. **Not** used for the phase-crossing
+  pencil `G(s) − G(−s)`, which is a direct construction derived in the module docstring.
+  — Verified: title, authors, journal, volume, issue, pages, year and DOI against the Crossref
+  record and the author's publication page (stanford.edu/~boyd/papers/bisection_hinfty.html,
+  whose abstract states that connection) on 2026-12-10; paper body not re-read. The SISO pencil
+  form is derived in the module docstring, and its use is checked against the exact rational
+  oracle (tests/control_recheck_oracle.py) and analytic loops.
 - [BRUINSMA-STEINBUCH1990] N. A. Bruinsma, M. Steinbuch, "A fast algorithm to compute the
   H∞-norm of a transfer function matrix", *Systems & Control Letters* 14(4), 287–293, 1990,
-  doi:10.1016/0167-6911(90)90049-Z. — Used for: the level-set (midpoint) iteration of
-  `frequency.hinf_norm` (Ms, Mt, disk margin). — Verified: bibliographic data checked against
-  catalogue records (MaRDI portal, citing arXiv:1707.02497) on 2026-12-10; paper not re-read.
-  Results are certified per test by the reviewer oracle (no level crossing at 1 + 1e-8 times
-  the peak) plus a dense pole-centred scan.
+  doi:10.1016/0167-6911(90)90049-Z. — Used for: the idea of the level-set (midpoint) iteration
+  in `frequency.hinf_norm` (Ms, Mt, disk margin). The implemented variant differs (it also
+  evaluates the level-set frequencies themselves and the interval `[0, ν₁]`, and maps discrete
+  systems by the Cayley transform), and **no convergence-rate property of the paper is claimed
+  for it**. — Verified: authors, journal, volume, issue, pages, year and DOI against the Crossref
+  record on 2026-12-10 (the record has no abstract, so the paper's convergence claims were not
+  checked); paper not re-read. The results do not rest on the paper: values are certified lower
+  bounds (exact rational evaluation near the stability boundary) and are checked against the
+  exact peak of the rational oracle.
 - [KLEINMAN1968] D. L. Kleinman, "On an iterative technique for Riccati equation computations",
-  *IEEE Trans. Automatic Control*, 1968. — Used for: Newton iteration on the CARE (refinement
-  in `lti.lqr`). — Verified: title, journal and year checked via citing records on 2026-12-10;
-  volume/pages not verified; paper not re-read. The Newton step is derived in
-  docs/modules/control.md (Fréchet derivative of the Riccati map), and its effect is measured by
-  backward error in tests/test_control_fixes.py.
+  *IEEE Trans. Automatic Control* 13(1), 114–115, 1968, doi:10.1109/TAC.1968.1098829. — Used
+  for: Newton iteration on the CARE (refinement in `lti.lqr`). — Verified: title, author,
+  journal, volume, issue, pages, year and DOI against the Crossref record on 2026-12-10; paper
+  not re-read. The Newton step is derived in docs/modules/control.md (Fréchet derivative of the
+  Riccati map), and its effect is measured against an exact Newton reference in
+  tests/verify_control_recheck_riccati.py.
 - [HEWER1971] G. A. Hewer, "An iterative technique for the computation of the steady state gains
   for the discrete optimal regulator", *IEEE Trans. Automatic Control* 16(4), 382–384, 1971,
   doi:10.1109/TAC.1971.1099755. — Used for: Newton iteration on the DARE. — Verified:
-  bibliographic data checked against the IEEE/Scilit record on 2026-12-10; paper not re-read.
-  Effect measured by backward error in tests/test_control_fixes.py.
+  bibliographic data against the Crossref record on 2026-12-10; paper not re-read. Effect
+  measured against an exact Newton reference in tests/verify_control_recheck_riccati.py.
+- [HIGHAM2002] N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., SIAM,
+  2002, doi:10.1137/1.9780898718027. — Used for: the rounding-error model behind
+  `frequency.evaluate_with_error`: backward stability of LU with partial pivoting
+  (`(A + ΔA) x̂ = b`, `|ΔA| ≤ γ₃ₙ |L̂||Û|`, Thm 9.4) and first-order componentwise perturbation
+  of a linear system (ch. 7), applied to `C (pI − A)⁻¹ B` through an adjoint solve. These are
+  standard textbook results. — Verified: bibliographic data against the Crossref record on
+  2026-12-10; the theorem number is cited from the implementer's knowledge of the book and was
+  not re-read. The model is a first-order estimate, not a rigorous bound, so it is **checked
+  empirically** against exact rational evaluation (tests/test_control_recheck_margins_resolution.py:
+  60 random modal and 40 companion-form loops; the worst actual/estimate ratio measured during
+  development was 0.23).
 - [BOX-PIERCE1970] G. E. P. Box, D. A. Pierce, "Distribution of Residual Autocorrelations in
   Autoregressive-Integrated Moving Average Time Series Models", *J. American Statistical
   Association* 65(332), 1509–1526, 1970. — Used for: portmanteau whiteness statistic.
