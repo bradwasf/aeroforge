@@ -14,7 +14,16 @@ The web UI: with ``--ui-dir`` the server serves a built UI from its own origin, 
 the launch origin. Without ``--ui-dir`` and without ``--ui-origin``, a built UI in the source
 checkout (``<repo>/web/dist``, see :func:`default_ui_dir`) is served the same way, so the
 launch link targets a port this server holds (RW3). ``--ui-origin`` without ``--ui-dir`` (or
-``--no-serve-ui``) is the dev mode: the link targets a separate UI server (Vite).
+``--no-serve-ui``) is the dev mode: the link targets a separate UI server (Vite). A served UI
+is checked and pinned (:mod:`aeroforge.server.uitree`, RW8), and without ``--ui-origin`` the
+server then accepts only its own origin as a UI origin, not the dev defaults on 47611 (RW7).
+
+Shutdown: uvicorn closes the listener first and then waits for open requests, at most
+:data:`SHUTDOWN_GRACE_S` seconds (RW7: an unauthenticated client could otherwise hold the
+exit open indefinitely). Analysis, experiment and report jobs are not requests (they run on
+the service's job threads and answer 202 at once), so the limit never cuts a job short.
+At the end the server removes only the state files it wrote that are still its own, so a
+newer server on the same port keeps its files (RW7).
 
 Binding: on POSIX the socket gets ``SO_REUSEADDR`` (as uvicorn's own binding does), so
 connections left in TIME_WAIT by a previous server do not block a restart, while a socket
@@ -38,9 +47,15 @@ from typing import Any
 
 from aeroforge.server import HOST, PORT
 
-__all__ = ["PortInUseError", "bind_listener", "choose_ui_dir", "default_ui_dir", "main"]
+__all__ = ["SHUTDOWN_GRACE_S", "PortInUseError", "bind_listener", "choose_ui_dir",
+           "default_ui_dir", "default_ui_problem", "main"]
 
 _ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
+#: Longest wait for open HTTP requests and WebSockets at shutdown (uvicorn
+#: ``timeout_graceful_shutdown``), in seconds. Every API request is short: long work runs as
+#: a background job (202), and the event WebSocket is closed by uvicorn at shutdown. A second
+#: Ctrl+C still forces an immediate exit.
+SHUTDOWN_GRACE_S = 10
 
 
 class PortInUseError(OSError):
@@ -68,25 +83,41 @@ def bind_listener(port: int, host: str = HOST, backlog: int = 2048) -> socket.so
     return sock
 
 
+def _checkout_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _pin_default(root: Path | None = None) -> tuple[Path | None, Any, str | None]:
+    """``(dist, pinned, reason)`` for the checkout's ``web/dist`` (see :func:`default_ui_dir`)."""
+    from aeroforge.server.uitree import UnsafeUiDirError, pin_ui_dir
+
+    root = _checkout_root() if root is None else root
+    dist = root / "web" / "dist"
+    if not (root / "pyproject.toml").is_file() or not (dist / "index.html").is_file():
+        return None, None, None
+    try:
+        return dist, pin_ui_dir(dist, root=root, full_tree=True), None
+    except UnsafeUiDirError as e:
+        return None, None, str(e)
+
+
 def default_ui_dir(root: Path | None = None) -> Path | None:
     """The built web UI of a source checkout, ``<repo>/web/dist``, or None.
 
     ``root`` defaults to the checkout that holds this module (``python/aeroforge/server``);
-    an installed wheel has no ``web/dist`` beside it, so it gets None. On POSIX the directory
-    and its ``index.html`` must belong to the user running the server and must not be group-
-    or world-writable, so another user cannot plant the UI that receives the launch code.
+    an installed wheel has no ``web/dist`` beside it, so it gets None. On POSIX the whole tree
+    (every directory and file under ``dist``, no symlinks inside), ``web/`` and the checkout
+    root must belong to the user running the server and must not be group- or world-writable,
+    and the ancestors above the root must belong to the user or root and not be writable by
+    others (unless sticky), so another user can neither plant the UI that receives the launch
+    code nor swap it (RW8; :func:`aeroforge.server.uitree.pin_ui_dir`).
     """
-    root = Path(__file__).resolve().parents[3] if root is None else root
-    dist = root / "web" / "dist"
-    index = dist / "index.html"
-    if not (root / "pyproject.toml").is_file() or not index.is_file():
-        return None
-    if os.name != "nt":
-        for p in (dist, index):
-            st = p.stat()
-            if st.st_uid != os.getuid() or st.st_mode & 0o022:
-                return None
-    return dist
+    return _pin_default(root)[0]
+
+
+def default_ui_problem(root: Path | None = None) -> str | None:
+    """Why a built ``web/dist`` in the checkout is not served by default, or None."""
+    return _pin_default(root)[2]
 
 
 def choose_ui_dir(ui_dir: Path | None, ui_origins: list[str] | None, *, no_serve_ui: bool,
@@ -177,7 +208,23 @@ def main(argv: list[str] | None = None) -> None:
             ap.error(f"--ui-origin: {e}")
     if args.ui_dir is not None and not (args.ui_dir / "index.html").is_file():
         ap.error(f"--ui-dir: {args.ui_dir} has no index.html (cd web && npm run build)")
-    ui_dir = choose_ui_dir(args.ui_dir, args.ui_origin, no_serve_ui=args.no_serve_ui)
+    from aeroforge.server.uitree import UnsafeUiDirError, pin_ui_dir
+
+    ui_dir: Path | None = None
+    pinned: Any = None
+    refused: str | None = None
+    if args.ui_dir is not None:
+        try:
+            pinned = pin_ui_dir(args.ui_dir)
+        except UnsafeUiDirError as e:
+            ap.error(f"--ui-dir: {e}")
+        ui_dir = args.ui_dir
+    elif not args.no_serve_ui and args.ui_origin is None:  # as choose_ui_dir
+        # The check and the pin are one step: the inode served is the one checked (RW8).
+        ui_dir, pinned, refused = _pin_default()
+    # A served UI and no --ui-origin: accept only this server's own origin. The dev defaults
+    # on 47611 would let whoever holds that port redeem a code meant for this server (RW7).
+    ui_origins = args.ui_origin if args.ui_origin is not None or pinned is None else []
     from aeroforge.project.authority import in_agent_context
 
     if in_agent_context():
@@ -190,12 +237,14 @@ def main(argv: list[str] | None = None) -> None:
 
     from aeroforge.server.app import create_app
     from aeroforge.server.security import (
+        FileStamp,
         LaunchCodes,
+        launch_link_file,
+        launch_origin_file,
         launch_url,
         new_token,
         remove_token_file,
         token_file,
-        write_launch_link,
         write_launch_origin,
         write_token_file,
     )
@@ -204,26 +253,33 @@ def main(argv: list[str] | None = None) -> None:
     token = new_token()
     tfile = token_file(args.port, args.state_dir)
     codes = LaunchCodes(token)
+    # What this server wrote (path -> stamp, text): the shutdown cleanup removes a file only
+    # while it is still this one, so a newer server on the same port keeps its files (RW7).
+    written: dict[Path, tuple[FileStamp, str]] = {}
     try:
         app = create_app(
             AeroForgeService(args.home, max_workers=args.workers),
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
-            ui_origins=args.ui_origin, ui_dir=ui_dir, launch_codes=codes,
+            ui_origins=ui_origins, ui_dir=pinned, launch_codes=codes,
         )
-        write_token_file(tfile, token)
+        written[tfile] = (write_token_file(tfile, token), token)
         origin = app.state.launch_origin
-        write_launch_origin(tfile, origin)
+        written[launch_origin_file(tfile)] = (write_launch_origin(tfile, origin), origin)
         url = launch_url(origin, codes.mint())
         own = origin in (f"http://{HOST}:{args.port}", f"http://localhost:{args.port}")
         lines = [f"AeroForge API on http://{HOST}:{args.port}"]
-        if ui_dir is not None:
+        if pinned is not None:
             lines.append(f"Serving the built web UI from {ui_dir} on this origin")
+        elif refused is not None:
+            lines.append(f"Not serving the built web UI: {refused}. Fix the permissions "
+                         "(e.g. chmod go-w) or pass --ui-dir; using dev mode.")
         life = f"single use, valid {codes.ttl_s:.0f} s; it holds a launch code, not the token"
         if _is_terminal(sys.stdout):
             lines += [f"Open the web IDE with this link ({life}):", f"  {url}"]
         else:
             # Never a live code in a log: it may be readable by other users (RW2).
-            lfile = write_launch_link(tfile, url)
+            lfile = launch_link_file(tfile)
+            written[lfile] = (write_token_file(lfile, url), url)
             lines += ["Output is not a terminal, so the launch link is not printed. It is in "
                       f"this owner-only file ({life}):", f"  {lfile}"]
         if not own:
@@ -232,11 +288,13 @@ def main(argv: list[str] | None = None) -> None:
         lines += [f"Later or in another tab: run `aeroforge ui --port {args.port}`.",
                   f"Token file for scripts (owner-only): {tfile}"]
         print("\n".join(lines), flush=True)
-        config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info")
-        _Server(config, cleanup=lambda: remove_token_file(tfile, token)).run(sockets=[sock])
+        config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info",
+                                timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
+        _Server(config, cleanup=lambda: remove_token_file(tfile, token, written)) \
+            .run(sockets=[sock])
     finally:
         sock.close()
-        remove_token_file(tfile, token)
+        remove_token_file(tfile, token, written)
 
 
 if __name__ == "__main__":  # pragma: no cover

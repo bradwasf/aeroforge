@@ -17,8 +17,24 @@ web IDE obtains it by exchanging a single-use, five-minute launch code (from the
 `aeroforge-server` prints to a terminal, or writes to an owner-only file when its output is not a
 terminal, or that `aeroforge ui` opens) in a same-origin `POST`. It then keeps the token in
 `sessionStorage` (one origin, one tab) and sends it only as a header. AI agents never receive it.
-The UI origins are exact loopback origins (`--ui-origin`, no wildcards). The served UI and report
-files carry a strict Content-Security-Policy. Details: `docs/api.md` ("Authentication") and
+The UI origins are exact loopback origins (`--ui-origin`, no wildcards). A server that serves its
+own UI accepts only its own origin as a UI origin unless `--ui-origin` adds others; the dev
+defaults on port 47611 apply only in dev mode. `aeroforge ui` opens the origin the running server
+recorded and refuses when there is none, rather than guessing one. The served UI and report
+files carry a strict Content-Security-Policy.
+
+The served UI receives the launch code, so on POSIX the server refuses a UI that another OS user
+could change. The whole default `web/dist` tree (no symlinks inside), `web/` and the checkout root
+must belong to the user and must not be group- or world-writable; the ancestors above must belong
+to the user or root and must not be writable by others unless sticky (as `/tmp`). An explicit
+`--ui-dir` gets the same ancestor rule, and the directory itself must be the user's. A refused
+default UI falls back to dev mode with the reason printed; a refused `--ui-dir` stops the start.
+The server pins the directory it checked (resolved path and inode) and checks every file again
+before serving it: a replaced directory gets 503, a file another user could write 403.
+
+At shutdown the server waits at most 10 s for open requests (analysis jobs are not requests and
+are not affected), and it removes only the state files it wrote that are still its own, so a newer
+server on the same port keeps its token, origin and launch-link files. Details: `docs/api.md` ("Authentication") and
 `docs/modules/web.md` ("Token bootstrap").
 
 Known limits:
@@ -35,6 +51,15 @@ Known limits:
   security surface.
 - For everyday use, serve the built UI from the API's own origin: the server does this by
   default when `web/dist` is built, or with `aeroforge-server --ui-dir web/dist`.
+- Served UI: the per-request check and the file's `open` are separate system calls. Only a
+  process that can write a directory in the checked chain could swap a file between them, and the
+  check has just shown that other users cannot, so only the user's own processes and root can
+  (outside the threat model). On Windows the owner and mode checks do not apply (ACLs are not
+  inspected); only the inode pin does.
+- Shutdown cleanup compares each state file with what the server wrote (inode, mtime, content)
+  and then unlinks it. A same-user server that replaces the file in the microseconds between the
+  last comparison and the unlink would lose it; the state directory is 0700, so no other user
+  can.
 
 Report vulnerabilities privately via GitHub Security Advisories on this repository rather than in
 public issues. Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny, pip-audit) and GitHub Dependabot alerts.

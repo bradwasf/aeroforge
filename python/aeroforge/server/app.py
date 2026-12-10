@@ -34,6 +34,7 @@ from aeroforge.server.security import (
     new_token,
     validate_ui_origin,
 )
+from aeroforge.server.uitree import PinnedUiDir, UiDirReplacedError, UnsafeUiDirError, pin_ui_dir
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ServiceError
 from aeroforge.service.identity import HumanSession
@@ -74,12 +75,36 @@ def ui_csp(host: str) -> str:
 
 
 class _UiFiles:
-    """The built web UI (``web/dist``) as static files, with security headers."""
+    """The built web UI (``web/dist``) as static files, with security headers.
 
-    def __init__(self, directory: Path) -> None:
+    Serves the pinned, resolved directory, and checks every file before serving it
+    (:meth:`~aeroforge.server.uitree.PinnedUiDir.check`, RW8): a replaced directory gets 503,
+    a file or directory another user could write gets 403."""
+
+    def __init__(self, pinned: PinnedUiDir) -> None:
+        from starlette.exceptions import HTTPException
         from starlette.staticfiles import StaticFiles
 
-        self.files = StaticFiles(directory=directory, html=True)
+        class _PinnedFiles(StaticFiles):
+            def lookup_path(self, path: str) -> tuple[str, Any]:
+                full, st = super().lookup_path(path)
+                if st is not None:
+                    try:
+                        pinned.check(full)
+                    except UiDirReplacedError:
+                        raise HTTPException(503, "the web UI directory was replaced; restart "
+                                            "aeroforge-server") from None
+                    except UnsafeUiDirError:
+                        raise HTTPException(403, "not served: this file or a directory "
+                                            "above it could be written by other users") \
+                            from None
+                    except OSError:
+                        raise HTTPException(503, "the web UI directory cannot be checked") \
+                            from None
+                return full, st
+
+        self.pinned = pinned
+        self.files = _PinnedFiles(directory=pinned.path, html=True)
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "websocket":  # only /api/events is a WebSocket: refuse the rest
@@ -132,7 +157,7 @@ def create_app(
     port: int = PORT,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     ui_origins: Iterable[str] | None = None,
-    ui_dir: Path | str | None = None,
+    ui_dir: Path | str | PinnedUiDir | None = None,
     launch_codes: LaunchCodes | None = None,
 ) -> FastAPI:
     """Build the app. ``session`` defaults to the OS user of this process;
@@ -146,7 +171,12 @@ def create_app(
     check of HTTP requests and of the WebSocket, and the ``Host`` allow-list. ``ui_dir``
     serves a built web UI (``web/dist``) from this app's own origin
     (``http://127.0.0.1:<port>``, ``http://localhost:<port>``), which then joins the UI
-    origins and becomes the launch origin. ``launch_codes`` issues the one-time codes that
+    origins and becomes the launch origin. A path is checked and pinned with
+    :func:`~aeroforge.server.uitree.pin_ui_dir` (``ValueError`` if another user could write it
+    or an ancestor); a :class:`~aeroforge.server.uitree.PinnedUiDir` is used as pinned (the
+    server CLI pins the checkout's default ``web/dist`` with the stricter checkout rules). Pass
+    ``ui_origins=[]`` with ``ui_dir`` to accept only the app's own origin, as the server CLI
+    does when no ``--ui-origin`` is given (RW7). ``launch_codes`` issues the one-time codes that
     the UI exchanges for the token (``POST /api/auth/exchange``)."""
     import aeroforge
 
@@ -155,8 +185,10 @@ def create_app(
     if not origins and ui_dir is None:
         raise ValueError("at least one UI origin is required")
     ui_path: Path | None = None
+    pinned: PinnedUiDir | None = None
     if ui_dir is not None:
-        ui_path = Path(ui_dir).resolve()
+        pinned = ui_dir if isinstance(ui_dir, PinnedUiDir) else pin_ui_dir(ui_dir)
+        ui_path = pinned.path
         if not (ui_path / "index.html").is_file():
             raise ValueError(f"{ui_path} has no index.html (build the UI: cd web && npm run build)")
         own = [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
@@ -561,9 +593,9 @@ def create_app(
             unsubscribe()
             closed.cancel()
 
-    if ui_path is not None:
+    if pinned is not None:
         # Last, so every API route (and /openapi.json, /docs) matches first.
-        app.mount("/", _UiFiles(ui_path), name="ui")
+        app.mount("/", _UiFiles(pinned), name="ui")
 
     del run
     return app

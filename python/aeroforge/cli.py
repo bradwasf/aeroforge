@@ -67,12 +67,16 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
     offline (``mint_launch_code``: an HMAC under a key derived from the token, so no network
     client is needed and the code does not reveal the token), and points the browser at an
     owner-only local redirect page holding the launch URL (other users can read process
-    arguments). The UI exchanges the code for the token once; a copy is then worthless."""
+    arguments). The UI exchanges the code for the token once; a copy is then worthless.
+
+    The page targets the origin the server recorded (``ui-origin-<port>``). Without that file
+    it refuses (exit 2) instead of guessing a default origin: a guess could hand the code to
+    whatever process holds that port (RW7)."""
     import os
     import webbrowser
 
-    from aeroforge.server.app import ALLOWED_ORIGINS
     from aeroforge.server.security import (
+        launch_origin_file,
         launch_url,
         mint_launch_code,
         read_launch_origin,
@@ -89,7 +93,13 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
     except PermissionError as e:
         print(f"aeroforge: {e}", file=sys.stderr)
         return 2
-    origin = read_launch_origin(port, state_dir) or ALLOWED_ORIGINS[0]
+    origin = read_launch_origin(port, state_dir)
+    if origin is None:
+        print(f"aeroforge: the server on port {port} has not recorded its web UI origin "
+              f"({launch_origin_file(token_file(port, state_dir))} is missing or invalid), so "
+              "no launch link was made. Restart aeroforge-server and run `aeroforge ui` again.",
+              file=sys.stderr)
+        return 2
     url = launch_url(origin, mint_launch_code(token))
     page = token_file(port, state_dir).with_name(f"open-ui-{port}.html")
     page.unlink(missing_ok=True)

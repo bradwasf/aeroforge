@@ -162,7 +162,21 @@ read it.
 API's own origin, which becomes the launch origin. The server adds a CSP header (below) to every
 static response, error pages included. Without `--ui-dir` and without `--ui-origin`, the server
 does this by itself with the source checkout's `web/dist` once it is built (`cd web && npm run
-build`), so the launch link targets a port the server holds.
+build`), so the launch link targets a port the server holds. A server that serves its own UI
+accepts only its own origin as a UI origin (not the dev defaults on 47611) unless `--ui-origin`
+adds others (RW7).
+
+The served tree is checked on POSIX (`aeroforge.server.uitree`, RW8). For the default
+`web/dist`, every directory and file under it (no symlinks inside), `web/` and the checkout root
+must belong to the user and must not be group- or world-writable, and every ancestor above the
+root must belong to the user or root and must not be writable by others unless it is sticky. An
+explicit `--ui-dir` must itself be the user's, and its ancestors follow the same rule. A
+refused default falls back to dev mode and prints why (fix with `chmod go-w`); a refused
+`--ui-dir` exits 2. The server serves the resolved directory it checked and pins its inode:
+before each file is served, the directory must still be that inode, and the ancestors and every
+path component down to the file must still pass. A replaced `dist` gets 503 (restart the server
+after replacing it); a rebuild in place (`npm run build` empties `dist` and writes into it) is
+served; a file another user could write gets 403.
 
 **Dev mode** (`npm run dev`, 127.0.0.1:47611): start the server with `--no-serve-ui`, or with
 `--ui-origin` for the dev server's origin, or before `web/dist` exists. The launch URL then points
@@ -192,6 +206,16 @@ unchanged. `vite preview` on 47611 works the same way.
   `--strictPort`, so it exits with "Port 47611 is already in use" when another process holds
   the port. Before this design, the same squatter received the token itself; now it receives a
   5-minute single-use code (RW3).
+- **`aeroforge ui` and a second server on the same port.** uvicorn closes the listener at the
+  start of shutdown and then waits for open requests, so a newer server can start on the port
+  while the old one drains. The old server's cleanup removes a state file only while it is still
+  the file it wrote (same inode, mtime and content), so the newer server keeps its origin and
+  launch-link files. The drain is bounded (10 s), and `aeroforge ui` refuses when the origin file
+  is missing instead of falling back to 47611 (RW7).
+- **The served tree.** The per-request check and the file's `open` are separate calls; between
+  them only a directory in the checked chain could change, which other users cannot write. So
+  only the user's own processes and root could swap a file (outside the threat model). On
+  Windows only the inode pin applies (RW8).
 
 Covered by `tests/test_server_ui_auth.py`, the adapted live test in `tests/test_server_security.py`,
 `tests/unit/auth.test.ts` and `e2e/security.spec.ts`.
