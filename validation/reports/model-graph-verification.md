@@ -1532,3 +1532,11 @@ NaN payloads share a key, which matches the sign-only choice for R5-5.
 
 The item "a distribution whose metadata lists no files … is hashed as project code" was
 reworded: R5-1 showed it held only without any file list.
+
+**Gate (fix round 5).** `bash scripts/check.sh` on `6fda45c`, macOS arm64, exit code 0:
+cargo fmt clean; clippy clean with `-D warnings`; cargo test 92 passed, 0 failed, 8 ignored
+(the documented core defects); ruff "All checks passed!"; pytest
+`755 passed, 1 xfailed in 92.30s`; cargo deny "advisories ok, bans ok, licenses ok, sources
+ok"; licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
+notices up to date (69 crates, 17 Python packages); pip-audit "No known vulnerabilities
+found"; final line "All checks passed." This commit changes only this report.
