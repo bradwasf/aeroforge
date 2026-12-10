@@ -301,3 +301,27 @@ def test_input_errors():
     with pytest.raises(SolverInputError):
         ADAPTER.translate(conventional(), {"conditions": []})
 
+
+@needs_avl
+def test_aero_table_from_avl():
+    from aeroforge.solvers.aero.database import build_aero_table, validate_aero_table
+
+    ac = conventional()
+    alpha, mach = np.radians([0.0, 4.0]), [0.1]
+    tab = build_aero_table("avl", ac, alpha=alpha, beta=np.radians([-4.0, 0.0, 4.0]),
+                           mach=mach, controls={"elevator": {"surfaces": ["elev"],
+                                                             "delta": list(np.radians([-5, 0, 5]))}})
+    validate_aero_table(tab)
+    assert tab["provenance"]["solver"] == "avl" and tab["provenance"]["solver_version"] == "3.52"
+    assert "SB matrix" in tab["provenance"]["notes"]
+    # base entry (α = 4°, β = 0, M = 0.1) equals a direct run at the same Mach (same path).
+    fc = FlightCondition.from_mach(0.1, 0.0, alpha=R(4.0))
+    out = run(ac, [fc])
+    flat = (1 * 3 + 1) * 1 + 0
+    assert tab["base"]["Cm"][flat] == pytest.approx(out["Cm"][0], rel=1e-9, abs=1e-12)
+    # elevator increment sign: δe > 0 → ΔCm < 0
+    dcm = np.asarray(tab["controls"]["elevator"]["dCm"]).reshape(2, 1, 3)
+    assert dcm[1, 0, 2] < 0 < dcm[1, 0, 0]
+    # damping from AVL's analytic rate derivatives: Cm_q < 0, Cl_p < 0, Cn_r < 0
+    for k in ("Cm_q", "Cl_p", "Cn_r"):
+        assert np.all(np.asarray(tab["damping"][k]) < 0)

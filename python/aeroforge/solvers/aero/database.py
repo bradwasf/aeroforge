@@ -1,8 +1,8 @@
 """Aerodynamic database builder → ``aeroforge.aero_table/1`` (docs/contracts/aero-table.md).
 
 Sweeps α, β, Mach (base), control deflections (increments at β = 0) and body rates (damping
-derivatives at β = 0) through one of the AeroSandbox 3-D adapters and emits the contract JSON
-consumed by the Rust 6-DOF. Coefficient definitions and signs:
+derivatives at β = 0) through one of the AeroSandbox 3-D adapters or AVL and emits the contract
+JSON consumed by the Rust 6-DOF. Coefficient definitions and signs:
 
 * ``CL``, ``CD``: stability axes (``CD = −F_s,x/qS``; identical to wind-axis drag at β = 0).
   With body ``CY`` the decomposition is orthogonal: ``F_b = qS·C_sbᵀ[−CD, CY, −CL]``.
@@ -11,7 +11,8 @@ consumed by the Rust 6-DOF. Coefficient definitions and signs:
   a geometry-inferred :class:`~aeroforge.solvers.aero._asb.ControlBinding` (sign recorded in
   ``provenance.notes``).
 * Damping derivatives are per unit non-dimensional rate (``p̂ = pb/2V``, ``q̂ = qc̄/2V``,
-  ``r̂ = rb/2V``) by central differences. ``CL_alphadot``/``Cm_alphadot`` are never produced
+  ``r̂ = rb/2V``): central differences for the AeroSandbox adapters, AVL's analytic body-axis
+  stability derivatives (``SB`` matrix) for ``avl``. ``CL_alphadot``/``Cm_alphadot`` are never produced
   (all three methods are quasi-steady) and are therefore omitted (= zero per the contract);
   the notes say so.
 
@@ -42,7 +43,7 @@ from aeroforge.solvers.registry import Registry, default_registry, execute
 SCHEMA = "aeroforge.aero_table/1"
 BASE_COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
 DAMPING_KEYS = ("CL_q", "Cm_q", "CY_p", "Cl_p", "Cn_p", "CY_r", "Cl_r", "Cn_r")
-TABLE_ADAPTERS = ("asb.vlm", "asb.aerobuildup", "asb.liftingline")
+TABLE_ADAPTERS = ("asb.vlm", "asb.aerobuildup", "asb.liftingline", "avl")
 
 
 def _axis(name: str, values: Sequence[float]) -> list[float]:
@@ -80,10 +81,11 @@ def build_aero_table(
     Parameters
     ----------
     adapter_id : str
-        One of ``asb.vlm``, ``asb.aerobuildup``, ``asb.liftingline``.
+        One of ``asb.vlm``, ``asb.aerobuildup``, ``asb.liftingline``, ``avl``.
     airplane : aeroforge.model.Aircraft or aerosandbox.Airplane
-        Canonical model (translated by :mod:`aeroforge.solvers.aero.translate`) or
-        AeroSandbox geometry in structural axes.
+        Canonical model (translated by :mod:`aeroforge.solvers.aero.translate` or
+        :func:`aeroforge.solvers.aero.avl.aircraft_to_avl`) or AeroSandbox geometry in
+        structural axes (AeroSandbox adapters only).
     alpha, beta : sequence of float
         Strictly increasing axes [rad].
     mach : sequence of float
@@ -119,20 +121,40 @@ def build_aero_table(
     for role in controls:
         if role not in CONTROL_ROLES:
             raise SolverInputError(f"unknown control role {role!r}")
+    is_avl = adapter_id == "avl"
+    if is_avl and not isinstance(airplane, Aircraft):
+        raise SolverInputError("AVL tables need a canonical aeroforge.model.Aircraft")
     if isinstance(airplane, Aircraft):
         from aeroforge.model import sha256_hex
-        from aeroforge.solvers.aero.translate import aircraft_to_asb
 
-        tr = aircraft_to_asb(airplane, moment_ref_struct)
-        ref = tr.reference
+        if is_avl:
+            from aeroforge.solvers.aero.avl import aircraft_to_avl
+
+            geom = aircraft_to_avl(airplane, moment_ref_struct, options,
+                                   xfoil_naca5=_naca5_generator(airplane))
+            ref = geom.reference
+            by_role: dict[str, list[str]] = {}
+            for name, role in geom.control_roles.items():
+                by_role.setdefault(role, []).append(name)
+        else:
+            from aeroforge.solvers.aero.translate import aircraft_to_asb
+
+            tr = aircraft_to_asb(airplane, moment_ref_struct)
+            ref = tr.reference
+            by_role = tr.control_surfaces
         view: dict[str, Any] = {"aircraft": airplane,
                                 "moment_ref_struct": list(ref.moment_ref_struct)}
         geometry_key = "canonical:" + sha256_hex(airplane)
-        surfaces = {role: list(spec.get("surfaces") or tr.control_surfaces.get(role, []))
+        surfaces = {role: list(spec.get("surfaces") or by_role.get(role, []))
                     for role, spec in controls.items()}
         for role, names in surfaces.items():
             if not names:
                 raise SolverInputError(f"the model has no {role} control surface")
+        if is_avl:
+            for role, names in surfaces.items():
+                if sorted(names) != sorted(by_role.get(role, [])):
+                    raise SolverInputError(
+                        f"AVL tables drive every {role} surface together; got surfaces {names}")
     else:
         ref = Reference.from_airplane(airplane, moment_ref_struct)
         view = {"airplane": airplane, "moment_ref_struct": list(ref.moment_ref_struct)}
@@ -158,9 +180,11 @@ def build_aero_table(
                 warnings.append(w)
 
     # ---- base f(alpha, beta, mach) -------------------------------------------------------------
+    surf_kw: dict[str, Any] = {} if is_avl else {"control_surfaces": surfaces}
+    if is_avl:  # AVL: no strip/hinge output in table sweeps
+        common = {**common, "strips": False, "hinge_moments": False}
     grid = list(itertools.product(a_ax, b_ax, m_ax))  # row-major, mach fastest
-    base = execute(adapter, view, {**common, "conditions": conds(grid),
-                                   "control_surfaces": surfaces}, **run_kw)
+    base = execute(adapter, view, {**common, "conditions": conds(grid), **surf_kw}, **run_kw)
     collect(base)
     shape3 = (len(a_ax), len(b_ax), len(m_ax))
     base_tbl: dict[str, Any] = {"axes": {"alpha": a_ax, "beta": b_ax, "mach": m_ax}}
@@ -177,7 +201,7 @@ def build_aero_table(
         zero = execute(adapter, view, {
             **common,
             "conditions": conds([(a, 0.0, m) for a, m in grid2]),
-            "control_surfaces": surfaces,
+            **surf_kw,
             "derivatives": damping and adapter_id != "asb.liftingline",
             "derivative_vars": ["p", "q", "r"],
         }, **run_kw)
@@ -195,7 +219,7 @@ def build_aero_table(
             out = execute(adapter, view, {
                 **common,
                 "conditions": conds([(a, 0.0, m) for a, m in grid2]),
-                "control_surfaces": surfaces,
+                **surf_kw,
                 "controls": {role: d},
             }, **run_kw)
             collect(out)
@@ -207,7 +231,12 @@ def build_aero_table(
         for c in BASE_COEFFS:
             ent["d" + c] = _flat(incs[c])
         ctrl_tbl[role] = ent
-        if gain is not None:
+        if gain is not None and is_avl:
+            signs = out.settings["avl_control_gain"]
+            notes.append(
+                f"{role}: AVL control variables {surfaces[role]} = delta in degrees, AVL "
+                f"section gains {[signs[n] for n in surfaces[role]]} (sign from hinge geometry)")
+        elif gain is not None:
             notes.append(
                 f"{role}: AeroSandbox surfaces {surfaces[role]} driven with "
                 f"deflection_deg = {gain:+.6f} * delta_rad (sign inferred from geometry)"
@@ -224,6 +253,9 @@ def build_aero_table(
             assert zero is not None
             for k in DAMPING_KEYS:
                 damp_tbl[k] = _flat(np.asarray(zero[k]).reshape(shape2))
+            if is_avl:
+                notes.append("damping derivatives from AVL's analytic body-axis stability "
+                             "derivatives (SB matrix), per unit p_hat, q_hat, r_hat")
         notes.append("CL_alphadot and Cm_alphadot omitted (= 0): quasi-steady method")
     else:
         notes.append("damping not computed: all damping entries are zero")
@@ -269,6 +301,15 @@ def build_aero_table(
         "notes": "; ".join(notes),
     }
     return table
+
+
+def _naca5_generator(aircraft: Any):
+    """XFOIL ordinate generator when the model uses NACA 5-digit sections (AVL needs it)."""
+    if any(af.naca is not None and len(af.naca) == 5 for af in aircraft.airfoils.values()):
+        from aeroforge.solvers.aero.xfoil import naca_coordinates
+
+        return naca_coordinates
+    return None
 
 
 def validate_aero_table(t: Mapping[str, Any]) -> None:
