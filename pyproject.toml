@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
   "numpy>=2.1",
   "scipy>=1.14",
+  "control>=0.10.1",
 ]
 
 [project.optional-dependencies]
@@ -30,7 +31,6 @@ dev = [
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
-  "control>=0.10",
   "aerosandbox>=4.2",
 ]
 notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]

@@ -22,7 +22,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | fastapi, uvicorn, pydantic | `server` extra | local API for the web UI |
 | pyarrow | `io` extra | Parquet export |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
-| control (python-control) | oracle | independent cross-check of control results |
+| control (python-control) | runtime | LTI tooling (margins, LQR, discretisation, interconnection) for aeroforge.control (D-009) |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |
 | jupyterlab, matplotlib, nbconvert | notebooks | executable examples |
 

@@ -18,6 +18,7 @@ name = "aeroforge"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "control" },
     { name = "numpy" },
     { name = "scipy" },
 ]
@@ -51,11 +52,11 @@ notebooks = [
 ]
 oracle = [
     { name = "aerosandbox" },
-    { name = "control" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "control", specifier = ">=0.10.1" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "pyarrow", marker = "extra == 'io'", specifier = ">=18" },
@@ -82,10 +83,7 @@ notebooks = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "nbconvert", specifier = ">=7.16" },
 ]
-oracle = [
-    { name = "aerosandbox", specifier = ">=4.2" },
-    { name = "control", specifier = ">=0.10" },
-]
+oracle = [{ name = "aerosandbox", specifier = ">=4.2" }]
 
 [[package]]
 name = "aerosandbox"
