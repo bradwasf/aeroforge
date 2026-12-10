@@ -336,10 +336,9 @@ def test_validate_infinite_ts_is_value_error():
         validate(spec)
 
 
-@pytest.mark.xfail(strict=True, reason="defect: engage() reads the measured channel before "
-                   "checking the start source, so a missing channel raises KeyError instead "
-                   "of ValueError (contract: missing input channels are a ValueError)")
 def test_engage_missing_channel_is_value_error():
+    # Was a defect (KeyError, and inputs read before checking the start source); fixed in
+    # the reviewer's separate commit "control: engage only blocks whose start source ...".
     ex = ControllerExecutor(json.loads(json.dumps(_KITCHEN)))
     with pytest.raises(ValueError):
         ex.engage({"elevator": 0.0})

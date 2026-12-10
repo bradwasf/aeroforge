@@ -185,8 +185,8 @@ class _PIDBlock:
 
     def engage(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
         src = self.b.get("engage_from", self.out)
-        r, y, rate = self._inputs(sig, t)
-        if src in sig:
+        if src in sig:  # contract: only blocks whose start source is present engage
+            r, y, rate = self._inputs(sig, t)
             u0 = float(sig[src])
             self.pid.engage(u0, r, y, rate)
             return {self.out: u0}
@@ -248,7 +248,10 @@ class ControllerExecutor:
         """
         sig = dict(signals)
         for _, blk in self.blocks:
-            init = blk.engage(sig, self.time)
+            try:
+                init = blk.engage(sig, self.time)
+            except KeyError as exc:
+                raise ValueError(f"missing channel {exc.args[0]!r} at engagement") from None
             sig.update(init)
             self.held.update(init)
 
