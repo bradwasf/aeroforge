@@ -631,6 +631,7 @@ impl DerivativeElement {
             d.CL_q,
             d.CL_alphadot,
             d.CD0,
+            d.CD_alpha,
             d.CD_k,
             d.CY_beta,
             d.CY_p,
