@@ -24,8 +24,11 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | in progress | feat/estimation | NEES/NIS consistency |
 | T13 | JSBSim cross-check, AVL/XFOIL adapters | — | T07,T05 | todo | feat/adapters-2 | — |
 | T16 | Geometry: airfoils, lofting, mesh properties, STL/OBJ/glTF/STEP | worker | T04 | in progress | feat/geometry | analytic volume/area convergence; export round-trip |
-| T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | PR #17, CI pending | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
+| T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | done (#17) | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
 
 ## Blockers / notes
 - GitHub secret scanning is unavailable for this private repository on the current plan (API 422);
   mitigation: no secrets used anywhere; CI needs none.
+- Integration rule since #17: any PR that changes dependencies must regenerate THIRD_PARTY_NOTICES.md
+  (`uv run python scripts/generate_notices.py`) and pass `scripts/license_audit.py`; the orchestrator
+  does this when merging branches that predate #17. npm licence checks are still to be added (with web/).
