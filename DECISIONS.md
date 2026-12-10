@@ -244,7 +244,10 @@ manifest (`schemas/component-manifest.schema.json`, enforced in code by
 `aeroforge.components.model`) with per-platform artifacts, licence verdict and evidence, upstream
 and build provenance, measured sizes, entry points, a detection smoke test and guidance. GPL-family
 binaries must carry their corresponding source, including the GCC runtime source when it is linked
-statically (`toolchain: true`). Design: `docs/design/component-manager.md` §2–§3.
+statically (`toolchain: true`). Builds that differ in capability (SU2 serial/OpenMP/MPI) are
+separate components sharing a `variant` family, installed side by side and chosen by the user;
+large shared runtimes (Open MPI) are dependency components. Design:
+`docs/design/component-manager.md` §2–§3.1.
 
 ### D-037 — 2026-12-10 — Signatures and trust: minisign format, threshold keysets
 Decision: artifacts and the index are signed in the minisign format (Ed25519 over BLAKE2b-512,
@@ -263,7 +266,10 @@ Decision: one per-user, content-addressed store outside `AEROFORGE_HOME` (Tauri
 inter-process lock, with crash recovery on every locked entry; garbage collection only on request.
 Tools are found by absolute path from the store, never through PATH; wheel sets are installed with
 pypa `installer` and activated into the single pinned runtime with conflict checks; projects pin
-exact versions and artifact hashes in `components.lock.json`. Design §5–§6.
+exact versions and artifact hashes in `components.lock.json`. Native payloads must be
+relocatable (only OS libraries or payload files via `@rpath`/`@loader_path`/`$ORIGIN`; no
+absolute run paths) and declare macOS/glibc floors at least as high as measured; a pure-Python
+scanner enforces both at build and release time. Design §5–§6.
 
 ### D-039 — 2026-12-10 — Licence gating for redistributed components
 Decision: component distribution is redistribution, so only `pass` and `accepted` verdicts from

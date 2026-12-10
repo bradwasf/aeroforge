@@ -1,0 +1,152 @@
+{
+ "release": "/rel",
+ "steps": [
+  {
+   "step": "refresh",
+   "components": [
+    [
+     "aeroforge-benchmarks",
+     "0.1.0"
+    ],
+    [
+     "avl",
+     "3.52.0"
+    ],
+    [
+     "neuralfoil",
+     "0.3.3"
+    ],
+    [
+     "xfoil",
+     "6.99.0"
+    ]
+   ]
+  },
+  {
+   "step": "install aeroforge-benchmarks",
+   "seconds": 0.02,
+   "ref": "0.1.0+1",
+   "artifact": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "download_bytes": 33316,
+   "installed_bytes": 586222,
+   "installed_files": 22
+  },
+  {
+   "step": "install avl",
+   "seconds": 0.05,
+   "ref": "3.52.0+1",
+   "artifact": "avl-3.52.0-r1-linux-aarch64.tar.xz",
+   "download_bytes": 470632,
+   "installed_bytes": 1341113,
+   "installed_files": 4
+  },
+  {
+   "step": "install neuralfoil",
+   "skipped": "no artifact for linux-aarch64 (guided path)"
+  },
+  {
+   "step": "install xfoil",
+   "seconds": 0.06,
+   "ref": "6.99.0+1",
+   "artifact": "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
+   "download_bytes": 467004,
+   "installed_bytes": 1337308,
+   "installed_files": 4
+  },
+  {
+   "step": "verify aeroforge-benchmarks",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "run xfoil",
+   "ok": true,
+   "exe": "objects/sha256/8c39faa843b8558bc811616d8f942994d4194fcbecf1c97f5731f7707cbb7f2b/bin/xfoil",
+   "seconds": 0.02,
+   "result": "a =  4.000      CL =  0.7606"
+  },
+  {
+   "step": "run avl",
+   "ok": true,
+   "exe": "objects/sha256/829de90d80d2f3ba97e60172a8e289aa162aa87fede13a8bf7df0f78b5fe93d5/bin/avl",
+   "seconds": 0.02,
+   "result": "CLtot =   0.33720"
+  },
+  {
+   "step": "export-bundle",
+   "seconds": 0.74,
+   "bytes": 98918400,
+   "contents": [
+    "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
+    "gcc-14.4.0.tar.xz",
+    "xfoil-6.99.0-r1-source.tar.xz",
+    "avl-3.52.0-r1-linux-aarch64.tar.xz",
+    "avl-3.52.0-r1-source.tar.xz",
+    "gcc-14.4.0.tar.xz",
+    "aeroforge-benchmarks-0.1.0-r1.tar.xz"
+   ]
+  },
+  {
+   "step": "import-bundle offline",
+   "seconds": 0.44,
+   "installed": [
+    "aeroforge-benchmarks",
+    "avl",
+    "xfoil"
+   ],
+   "skipped": []
+  },
+  {
+   "step": "verify offline aeroforge-benchmarks",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify offline avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify offline xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "remove all (store)",
+   "ok": true,
+   "leftovers": []
+  },
+  {
+   "step": "remove all (store-offline)",
+   "ok": true,
+   "leftovers": []
+  }
+ ],
+ "ok": true,
+ "downloaded_requests": 12,
+ "store_bytes_after_install": 10616257,
+ "objects": {
+  "8c39faa843b8558bc811616d8f942994d4194fcbecf1c97f5731f7707cbb7f2b": 1337308,
+  "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222,
+  "829de90d80d2f3ba97e60172a8e289aa162aa87fede13a8bf7df0f78b5fe93d5": 1341113
+ },
+ "artifact_cache_bytes": 7267121
+}

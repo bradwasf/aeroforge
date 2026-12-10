@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "113d78df51a4e2aa0074fac475e59be4bda504d0e893150000eb9d2e04475dfc",
-   "size": 470540,
-   "tree_sha256": "0f35141e27ea0c1d589c0c1afd20e89b4b2b2063089242580838cdacf3e774d6"
+   "sha256": "829de90d80d2f3ba97e60172a8e289aa162aa87fede13a8bf7df0f78b5fe93d5",
+   "size": 470632,
+   "tree_sha256": "35a31194ecf877f016d65e97e11af27e86a9eeaca5fcf5946d7b3face462378c"
   },
   {
-   "files": 8,
+   "files": 9,
    "format": "tar.xz",
-   "installed_size": 1825844,
+   "installed_size": 1842117,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "9e3c747873888988ee0b81dc5648f4c467ea43d52ded0d3caf4e3c41ebd0928a",
-   "size": 1782348,
-   "tree_sha256": "b1ed4fc537469b4dae60d3f2d014e40f41088ea5dc7f94e7022808f7660e899d"
+   "sha256": "20979b23209fe337ae082d03806729cda0db49b751688fa73f45e31170ffb95b",
+   "size": 1786712,
+   "tree_sha256": "c55c6b3c3d7d082a7d0d236afda74b330becfbaf044ec5d819b5f25554df7a05"
   },
   {
    "format": "file",
@@ -41,11 +41,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T19:46:29Z",
+ "built_at": "2026-12-10T20:16:25Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "ef2a3b1dd7c5160711059d9c1d1a456ec39761e145fc22916ce5dbe74927694b",
+  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" avl 3.52 on feat/avl-xfoil (avl3.52.tgz sha256 0b588ece\u2026849b: 83 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause, EISPACK without a licence statement; validation/reports/avl-xfoil-verification.md D6). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary (validation/reports/components.md). Redistribution follows GPL-2.0 \u00a73(a): every payload is published with its source artifact, and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -70,13 +70,13 @@
   "facts": {
    "binary_sha256": "2161af01420be8216af629a4a46f25f48b71bb80c9774d0f0940485cb3f9e867",
    "binary_size": 1296080,
-   "build_seconds": 11.5,
+   "build_seconds": 8.2,
    "compiler_wrapper": "scripts/components/nom64: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP)",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffaad28000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffaac30000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffaaa70000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffaace0000)"
+    "linux-vdso.so.1 (0x0000ffffa015b000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffa0060000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff9fea0000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffa0110000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -87,6 +87,15 @@
    "glibc_min": "2.38",
    "ldflags_extra": "-static-libgfortran -static-libgcc",
    "libquadmath_symbols_present": false,
+   "relocation_scan": {
+    "measured_glibc_min": "2.38",
+    "measured_macos_min": null,
+    "native_files": 1,
+    "references": [
+     "libc.so.6",
+     "libm.so.6"
+    ]
+   },
    "smoke_test": "Athena Vortex Lattice  Program      Version  3.52",
    "static_runtime": {
     "libgcc": "GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -108,15 +117,19 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "fe74692cab98148b45329a8cccee79853035cee73dfad3fc361902c01e1e47e7"
+     "sha256": "30ed8c50a70664d30214e3f4a1cfe4aa874deda704e2ff47480f5a6a6e24f99a"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "4a9ed947037c019dcad9a51429d115d13e42505e776521f56459766dc4b93071"
+     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
     },
     {
      "path": "scripts/components/nom64",
      "sha256": "bbc41801181e4db4bacc91afde5a9c19b05ee25e2e61baa423d43e1415f89eb1"
+    },
+    {
+     "path": "scripts/components/binscan.py",
+     "sha256": "550308fbc9e5997f15218804bfea3041a4c2472720b9bc4b1b105609ece3bb36"
     }
    ],
    "git_commit": "1b77c63d8869b9d2800ba469fee2b987345519d7",

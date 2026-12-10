@@ -55,13 +55,18 @@ manager has no source configured, `update` says so and exits 0, and components a
 
 | Component | Platforms built | Download (B) | Licence verdict |
 |---|---|---|---|
-| xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38) | 399 492 / 467 012 | pass |
-| avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38) | 403 712 / 470 540 | pass |
+| xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38) | 393 112 / 467 004 | pass |
+| avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38) | 397 172 / 470 632 | pass |
 | neuralfoil 0.3.3 r1 | macos-aarch64 cp313 | 97 771 520 | needs-review (casadi, matplotlib) — not installable |
 | aeroforge-benchmarks 0.1.0 r1 | any | 33 316 | pass |
 
-SU2 and JSBSim are not available (not built or verified here). UIUC airfoil coordinates are never
-bundled.
+SU2 and JSBSim are not available yet. SU2 (serial, OpenMP and MPI variants, with Open MPI as a
+dependency component) and Construct2D are planned from the T22-05 builds (design §3.1, §11.1).
+UIUC airfoil coordinates are never bundled.
+
+Every native payload must be relocatable and declare an OS floor at least as high as the
+measured one; `scripts/components/binscan.py` enforces this in the build and again in
+`check_release.py` (design §6).
 
 ## Limits
 

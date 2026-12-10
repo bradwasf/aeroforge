@@ -43,6 +43,7 @@ ARTIFACT_FORMATS = ("tar.xz", "wheelset.tar", "file")
 ROLES = ("payload", "source")
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
 _COPYLEFT = re.compile(r"\b(A|L)?GPL-")
@@ -229,6 +230,10 @@ class Manifest:
     entry_points: dict[str, Any]
     validation_status: str
     raw: dict[str, Any] = field(repr=False)
+    # Builds of one program that differ in capability (e.g. SU2 serial / OpenMP / MPI). Each
+    # variant is its own component id with its own dependencies; the UI offers the family and
+    # the user chooses (design §3.1). Variants install side by side.
+    variant: dict[str, str] | None = None
 
     @property
     def key(self) -> tuple[Version, int]:
@@ -260,7 +265,7 @@ class Manifest:
             {"id", "version", "revision", "kind", "name", "summary", "validation_status",
              "licence", "upstream", "provenance", "requires", "artifacts"},
             {"validation_evidence", "dependencies", "conflicts", "entry_points", "detect",
-             "guidance", "homepage"},
+             "guidance", "homepage", "variant"},
         )
         cid = _str(d["id"], f"{what}.id")
         if not ID_RE.match(cid):
@@ -327,6 +332,13 @@ class Manifest:
                 raise ManifestError(f"{what}.dependencies[{i}].id invalid")
             parse_range(dep["versions"])
             deps.append(dict(dep))
+        variant = None
+        if "variant" in d:
+            variant = dict(_obj(d["variant"], f"{what}.variant", {"family", "name", "summary"}))
+            if not ID_RE.match(str(variant["family"])) or not VARIANT_RE.match(str(variant["name"])):
+                raise ManifestError(f"{what}.variant needs an id-like family and a short lower-case name")
+            if not str(_str(variant["summary"], f"{what}.variant.summary")).strip():
+                raise ManifestError(f"{what}.variant.summary must not be empty")
         confs: list[dict[str, str]] = []
         for i, c in enumerate(d.get("conflicts", [])):
             c = _obj(c, f"{what}.conflicts[{i}]", {"id", "versions", "reason"})
@@ -401,6 +413,7 @@ class Manifest:
             entry_points=dict(ep),
             validation_status=vstat,
             raw=d,
+            variant=variant,
         )
 
 
@@ -444,6 +457,12 @@ class Index:
         keys = [(c.id, c.version, c.revision) for c in comps]
         if len(set(keys)) != len(keys):
             raise ManifestError("index lists a component version twice")
+        variants: dict[tuple[str, str], str] = {}
+        for c in comps:
+            if c.variant:
+                k = (c.variant["family"], c.variant["name"])
+                if variants.setdefault(k, c.id) != c.id:
+                    raise ManifestError(f"variant {k[0]}/{k[1]} is claimed by {variants[k]} and {c.id}")
         revoked = []
         for i, r in enumerate(d.get("revoked", [])):
             r = _obj(r, f"index.revoked[{i}]", {"id", "version", "revision", "reason"})

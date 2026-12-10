@@ -3,7 +3,7 @@
   {
    "files": 4,
    "format": "tar.xz",
-   "installed_size": 1147533,
+   "installed_size": 1141253,
    "name": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
    "platform": {
     "arch": "aarch64",
@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "9985ecda1a97443068308f3f99254f13210ca8caad1049aab9b507478a41b4a9",
-   "size": 399492,
-   "tree_sha256": "23403a3879e76f440d9d34920d44bb8a6ba13461969dbaacef67bf4e36d88af0"
+   "sha256": "5c0d4d2f5001604db6ad02870944d231355ade1a87a63dd4262259b07f78f345",
+   "size": 393112,
+   "tree_sha256": "0bde296e22c385a1ef1b7d43a2c2474d05a2d7f384c1adaa18d315806c6e654c"
   },
   {
-   "files": 9,
+   "files": 10,
    "format": "tar.xz",
-   "installed_size": 4572678,
+   "installed_size": 4588951,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "8a35704192f8e798375aeb8cdbcd4fdd87ed7480340aa5eebc07a88accca21ab",
-   "size": 4503528,
-   "tree_sha256": "ed9d6024f5d4a640c679867bfc4cf5ce2e3f2e75adfd409eb7dc98722a7f483a"
+   "sha256": "f7072463b2ff9eef9cc6e0fc5dac281e69edce237ddf979c08406c7ce29e5826",
+   "size": 4507632,
+   "tree_sha256": "d49d15cedb724456064f3fbc74e1df8669d4f6b30104e73fd5ab59569fb39f70"
   },
   {
    "format": "file",
@@ -40,11 +40,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T19:45:54Z",
+ "built_at": "2026-12-10T20:15:58Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "ef2a3b1dd7c5160711059d9c1d1a456ec39761e145fc22916ce5dbe74927694b",
+  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py, validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -65,9 +65,14 @@
   },
   "facts": {
    "binary_minos": "11.0",
-   "binary_sha256": "060ce278149419f23ad7de196520d43afd2457cb598b74faf7f9694d103465d6",
-   "binary_size": 1102488,
-   "build_seconds": 3.0,
+   "binary_sha256": "ba902fd5d5a929768b2575e2497633a009cbfc6fc1aaff30c86fd367787f0e44",
+   "binary_size": 1096208,
+   "build_seconds": 1.6,
+   "deleted_rpaths": [
+    "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
+    "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
+    "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current"
+   ],
    "dynamic_libraries": [
     "/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
    ],
@@ -80,6 +85,14 @@
    "ldflags_extra": "-static-libgfortran -static-libgcc -static-libquadmath",
    "libquadmath_symbols_present": true,
    "macos_min": "26.0",
+   "relocation_scan": {
+    "measured_glibc_min": null,
+    "measured_macos_min": "11.0.0",
+    "native_files": 1,
+    "references": [
+     "/usr/lib/libSystem.B.dylib"
+    ]
+   },
    "runtime_minos": {
     "libgcc.a": "11.0",
     "libgfortran.a": "26.0",
@@ -112,15 +125,19 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "fe74692cab98148b45329a8cccee79853035cee73dfad3fc361902c01e1e47e7"
+     "sha256": "30ed8c50a70664d30214e3f4a1cfe4aa874deda704e2ff47480f5a6a6e24f99a"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "4a9ed947037c019dcad9a51429d115d13e42505e776521f56459766dc4b93071"
+     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
     },
     {
      "path": "scripts/components/nom64",
      "sha256": "bbc41801181e4db4bacc91afde5a9c19b05ee25e2e61baa423d43e1415f89eb1"
+    },
+    {
+     "path": "scripts/components/binscan.py",
+     "sha256": "550308fbc9e5997f15218804bfea3041a4c2472720b9bc4b1b105609ece3bb36"
     }
    ],
    "git_commit": "1b77c63d8869b9d2800ba469fee2b987345519d7",

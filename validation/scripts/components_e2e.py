@@ -33,6 +33,17 @@ sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
+try:
+    import aeroforge  # noqa: F401
+except ImportError:
+    # The compiled core in the checkout was built for another platform (the Linux container run
+    # mounts the macOS checkout read-only). The component library is pure Python and never uses
+    # the core, so load the package without its __init__.
+    import types
+
+    _pkg = types.ModuleType("aeroforge")
+    _pkg.__path__ = [str(ROOT / "python" / "aeroforge")]
+    sys.modules["aeroforge"] = _pkg
 from _common import runtime_python  # noqa: E402
 from aeroforge.components import ComponentManager, find_executable  # noqa: E402
 from aeroforge.components.bundle import export_bundle, import_bundle  # noqa: E402

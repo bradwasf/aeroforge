@@ -436,6 +436,7 @@ class ComponentManager:
                 "licence": m.licence, "upstream": m.raw["upstream"],
                 "provenance": m.raw["provenance"], "requires": m.requires,
                 "dependencies": list(m.dependencies), "conflicts": list(m.conflicts),
+                "variant": m.variant,
                 "artifacts": [{"name": a.name, "role": a.role, "platform": a.platform_tag,
                                "size": a.size, "installed_size": a.installed_size,
                                "sha256": a.sha256, "upstream": a.upstream} for a in m.artifacts],

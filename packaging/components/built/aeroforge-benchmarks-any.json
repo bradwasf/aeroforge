@@ -12,7 +12,7 @@
    "tree_sha256": "b9c5707313dc8df18d9766402108fb937f709c96d66f0bb82c40886161726cfa"
   }
  ],
- "built_at": "2026-12-10T19:50:16Z",
+ "built_at": "2026-12-10T20:05:04Z",
  "component": "aeroforge-benchmarks",
  "licence": {
   "expression": "GPL-3.0-or-later",
@@ -143,11 +143,11 @@
     },
     {
      "path": "scripts/components/build_dataset.py",
-     "sha256": "bc45de917f0aea6c09d8712ff41ab74f64a1466a9fe34a330e4d27c59f9ca9a8"
+     "sha256": "cd569d6b197423d3c029ee8a6414b456ff774e5f459b6f530097cb87401ad675"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "4a9ed947037c019dcad9a51429d115d13e42505e776521f56459766dc4b93071"
+     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
     }
    ],
    "git_commit": "404d5b7c385d6aec1a735d23d8b829747ea7b513",

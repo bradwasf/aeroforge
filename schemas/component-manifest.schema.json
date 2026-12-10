@@ -27,7 +27,8 @@
   "licence.redistribution upstream-only <=> every payload is upstream (and no artifact is upstream otherwise)",
   "solver-binary + redistributable + GPL-family expression => a source artifact",
   "solver-binary => entry_points.executables",
-  "licence.requires_acceptance => licence.terms"
+  "licence.requires_acceptance => licence.terms",
+  "variant (family, name) pairs are unique within an index"
  ],
  "properties": {
   "id": {
@@ -366,6 +367,31 @@
      "reason": {
       "type": "string"
      }
+    }
+   }
+  },
+  "variant": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "One of several builds of the same program that differ in capability (e.g. SU2 serial / OpenMP / MPI). Each variant is its own component id with its own dependencies; the user chooses.",
+   "required": [
+    "family",
+    "name",
+    "summary"
+   ],
+   "properties": {
+    "family": {
+     "type": "string",
+     "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "summary": {
+     "type": "string",
+     "minLength": 1,
+     "pattern": "\\S"
     }
    }
   },

@@ -26,9 +26,11 @@ from aeroforge.components.signing import generate_keypair
 
 
 def allowed(d: Path) -> bool:
+    """Only ``<repo>/.tools/…`` and the system temporary directory (existing or not yet)."""
     d = d.resolve()
-    roots = [ROOT / ".tools", Path(tempfile.gettempdir()).resolve(), Path("/private/tmp"), Path("/tmp")]
-    return any(d.is_relative_to(r.resolve()) for r in roots if r.exists())
+    roots = {(ROOT / ".tools").resolve(), Path(tempfile.gettempdir()).resolve(),
+             Path("/tmp").resolve(), Path("/private/tmp")}
+    return any(d.is_relative_to(r) for r in roots)
 
 
 def main(argv: list[str] | None = None) -> int:

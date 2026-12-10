@@ -3,7 +3,9 @@
 
 Checks, with the production code paths: the keyset chain (``keyset-<N>.json`` transition records
 in DIR), the index's threshold signature, schema and expiry; then for every artifact its
-presence, size, SHA-256 and threshold signature. ``--keyset`` is the trust root to check
+presence, size, SHA-256 and threshold signature. Each ``tar.xz`` payload is also unpacked
+(with the client's safe extractor) and scanned by ``binscan``: it must be relocatable and its
+declared macOS/glibc floor must be at least the measured one. ``--keyset`` is the trust root to check
 against; unless ``--test`` it must pass the release checks (no throwaway test keys, no
 placeholders). Exit 0 when everything verifies.
 """
@@ -17,7 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common  # noqa: F401  (sets sys.path)
-from aeroforge.components.archive import file_sha256
+import binscan
+from aeroforge.components.archive import extract_tar, file_sha256
 from aeroforge.components.errors import ComponentError
 from aeroforge.components.keysets import read_keyset_file, verify_threshold
 from aeroforge.components.manager import ComponentManager
@@ -64,7 +67,13 @@ def main(argv: list[str] | None = None) -> int:
                     if f.stat().st_size != a.size or file_sha256(f) != a.sha256:
                         raise ComponentError("size or SHA-256 differs from the index")
                     verify_threshold(f.read_bytes(), (d / (a.signature or "")).read_bytes(), ks, a.name)
-                except (ComponentError, OSError) as e:
+                    if a.role == "payload" and a.format == "tar.xz":
+                        with tempfile.TemporaryDirectory() as xd:
+                            extract_tar(f, Path(xd), max_bytes=a.installed_size)
+                            scan = binscan.scan(Path(xd), a.platform)
+                        if scan.problems:
+                            raise ComponentError("; ".join(scan.problems))
+                except (ComponentError, OSError, ValueError) as e:
                     problems.append(f"{a.name}: {e}")
                     continue
                 print(f"  {man.label} {a.name}: ok ({a.size} B, {a.role}, {a.platform_tag})")

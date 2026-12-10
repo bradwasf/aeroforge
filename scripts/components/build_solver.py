@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import binscan
 from _common import (
     ROOT,
     WORK,
@@ -58,7 +59,7 @@ from aeroforge.components.publish import make_tar_xz
 RELEASE = WORK / "release"
 STATIC_FLAGS = ["-static-libgfortran", "-static-libgcc"]
 BUILD_SCRIPTS = ["scripts/components/build_solver.py", "scripts/components/_common.py",
-                 "scripts/components/nom64"]
+                 "scripts/components/nom64", "scripts/components/binscan.py"]
 
 
 def _gfortran_lib_has(fc: str, name: str, env: dict[str, str] | None = None, docker: list[str] | None = None) -> bool:
@@ -151,6 +152,15 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         run(["bash", str(recipe / b["script"])], env=env, cwd=work)
         seconds = time.monotonic() - t0
         exe = work / "tools" / b["binary"]
+        # The gfortran driver adds LC_RPATHs into its Homebrew Cellar. Nothing is loaded through
+        # them (the runtime is static), but a relocatable payload must not point into the build
+        # machine: delete them and re-sign ad hoc (arm64 needs a valid signature).
+        deleted_rpaths = [rp for rp in re.findall(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (\S+)",
+                                                   out(["otool", "-l", str(exe)])) if rp.startswith("/")]
+        for rp in deleted_rpaths:
+            run(["install_name_tool", "-delete_rpath", rp, str(exe)])
+        if deleted_rpaths:
+            run(["codesign", "--force", "--sign", "-", str(exe)])
         loadcmds = out(["otool", "-l", str(exe)])
         minos = re.search(r"LC_BUILD_VERSION.*?minos ([0-9.]+)", loadcmds, re.S)
         # The static GCC runtime objects carry their own deployment target; the binary needs
@@ -169,7 +179,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
                  "macos": out(["sw_vers", "-productVersion"]).strip()}
         facts = {"dynamic_libraries": [ln.strip() for ln in out(["otool", "-L", str(exe)]).splitlines()[1:]],
                  "binary_minos": minos.group(1) if minos else None, "runtime_minos": runtime_minos,
-                 "ldflags_extra": env["LDFLAGS_EXTRA"]}
+                 "ldflags_extra": env["LDFLAGS_EXTRA"], "deleted_rpaths": deleted_rpaths}
         floor = max([args.macos_min, *([minos.group(1)] if minos else []), *runtime_minos.values()],
                     key=lambda v: tuple(int(x) for x in v.split(".")))
         facts["macos_min"] = floor
@@ -237,6 +247,10 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     for name, p in texts.items():
         shutil.copy2(p, tree / name)
     (tree / "NOTICE.txt").write_text(_notice(defn, verdict, src_name, src_facts["sha256"], facts, tools))
+    scan = binscan.scan(tree, plat)
+    if scan.problems:
+        raise SystemExit("payload is not relocatable or its OS floor is wrong:\n  " + "\n  ".join(scan.problems))
+    facts["relocation_scan"] = scan.facts()
     pay_name = f"{stem}-{plat_tag}.tar.xz"
     pay_facts = make_tar_xz(tree, RELEASE / pay_name)
 

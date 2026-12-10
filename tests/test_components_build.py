@@ -159,14 +159,18 @@ def test_recorded_override_verdicts_still_hold(cid: str) -> None:
 def test_neuralfoil_strict_verdict_and_data_exclusions() -> None:
     f = _fragments()["neuralfoil"][0]
     assert f["test_policy"] is None
-    # Strict semantics with the policy as committed: the set is blocked by exactly the
-    # needs-review overrides it contains (design §7), and make_index leaves it out.
+    # Strict semantics (design §7): the component verdict is the worst wheel verdict.
+    rank = {"pass": 0, "accepted": 1, "needs-review": 2, "violation": 3}
+    worst = max((w["verdict"] for w in f["licence"]["wheels"]), key=rank.__getitem__)
+    assert f["licence"]["verdict"] == worst
+    # A recorded verdict may be stricter than the current policy (a later acceptance needs a
+    # rebuild to take effect, which is safe), never more permissive: a wheel recorded as
+    # installable must not be under a needs-review override now.
     policy = _common.la.Policy.load(_common.POLICY)
-    blocked = sorted(w["name"].lower() for w in f["licence"]["wheels"] if w["verdict"] not in ("pass", "accepted"))
-    expected = sorted(w["name"].lower() for w in f["licence"]["wheels"]
-                      if (o := policy.find_override("python", w["name"], w["version"])) is not None
-                      and o.status == "needs-review")
-    assert blocked == expected and f["licence"]["verdict"] == ("needs-review" if blocked else f["licence"]["verdict"])
+    for w in f["licence"]["wheels"]:
+        o = policy.find_override("python", w["name"], w["version"])
+        if w["verdict"] in ("pass", "accepted") and o is not None:
+            assert o.status != "needs-review", f"{w['name']} is needs-review now: rebuild the wheel set"
     # UIUC coordinates and the other unlicensed data are removed from the AeroSandbox wheel.
     asb = next(i for i in f["provenance"]["inputs"] if i["file"].startswith("aerosandbox-"))
     assert asb["modified"] and asb["upstream"]["sha256"] != asb["sha256"]

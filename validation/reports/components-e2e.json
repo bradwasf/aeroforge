@@ -33,16 +33,16 @@
   },
   {
    "step": "install avl",
-   "seconds": 0.1,
+   "seconds": 0.05,
    "ref": "3.52.0+1",
    "artifact": "avl-3.52.0-r1-macos-aarch64.tar.xz",
-   "download_bytes": 403712,
-   "installed_bytes": 1184394,
+   "download_bytes": 397172,
+   "installed_bytes": 1177930,
    "installed_files": 4
   },
   {
    "step": "install neuralfoil",
-   "seconds": 8.56,
+   "seconds": 3.23,
    "ref": "0.3.3+1",
    "artifact": "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
    "download_bytes": 97771520,
@@ -51,11 +51,11 @@
   },
   {
    "step": "install xfoil",
-   "seconds": 0.25,
+   "seconds": 0.04,
    "ref": "6.99.0+1",
    "artifact": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
-   "download_bytes": 399492,
-   "installed_bytes": 1147533,
+   "download_bytes": 393112,
+   "installed_bytes": 1141253,
    "installed_files": 4
   },
   {
@@ -85,15 +85,15 @@
   {
    "step": "run xfoil",
    "ok": true,
-   "exe": "objects/sha256/9985ecda1a97443068308f3f99254f13210ca8caad1049aab9b507478a41b4a9/bin/xfoil",
+   "exe": "objects/sha256/5c0d4d2f5001604db6ad02870944d231355ade1a87a63dd4262259b07f78f345/bin/xfoil",
    "seconds": 0.02,
    "result": "a =  4.000      CL =  0.7606"
   },
   {
    "step": "run avl",
    "ok": true,
-   "exe": "objects/sha256/7a7770f05e0224b02bf98c9894d001ab0e356ac0dd84c115235e534bf81d323b/bin/avl",
-   "seconds": 0.02,
+   "exe": "objects/sha256/b648f6f69753630939db3918c5a8a7dffca93e6007e5eea3b1b4434cac8cffdb/bin/avl",
+   "seconds": 0.01,
    "result": "CLtot =   0.33720"
   },
   {
@@ -104,8 +104,8 @@
   },
   {
    "step": "export-bundle",
-   "seconds": 1.75,
-   "bytes": 213022720,
+   "seconds": 1.12,
+   "bytes": 212162560,
    "contents": [
     "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
     "gcc-16.2.0.tar.xz",
@@ -119,7 +119,7 @@
   },
   {
    "step": "import-bundle offline",
-   "seconds": 8.08,
+   "seconds": 3.43,
    "installed": [
     "aeroforge-benchmarks",
     "avl",
@@ -165,12 +165,12 @@
  ],
  "ok": true,
  "downloaded_requests": 14,
- "store_bytes_after_install": 396596825,
+ "store_bytes_after_install": 394888292,
  "objects": {
   "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222,
-  "7a7770f05e0224b02bf98c9894d001ab0e356ac0dd84c115235e534bf81d323b": 1184394,
-  "9985ecda1a97443068308f3f99254f13210ca8caad1049aab9b507478a41b4a9": 1147533,
-  "580c173bbc78d2bcf6597de7265311fe74f1c6dfbc53e8f0fbc383399cf14858": 286988502
+  "5c0d4d2f5001604db6ad02870944d231355ade1a87a63dd4262259b07f78f345": 1141253,
+  "580c173bbc78d2bcf6597de7265311fe74f1c6dfbc53e8f0fbc383399cf14858": 286988502,
+  "b648f6f69753630939db3918c5a8a7dffca93e6007e5eea3b1b4434cac8cffdb": 1177930
  },
- "artifact_cache_bytes": 104896106
+ "artifact_cache_bytes": 104891654
 }
