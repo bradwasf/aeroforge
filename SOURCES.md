@@ -121,9 +121,11 @@ and how it was verified. Format:
   systems by the Cayley transform), and **no convergence-rate property of the paper is claimed
   for it**. — Verified: authors, journal, volume, issue, pages, year and DOI against the Crossref
   record on 2026-12-10 (the record has no abstract, so the paper's convergence claims were not
-  checked); paper not re-read. The results do not rest on the paper: values are certified lower
-  bounds (exact rational evaluation near the stability boundary) and are checked against the
-  exact peak of the rational oracle.
+  checked); paper not re-read. The results do not rest on the paper's analysis. For loops of at
+  most 20 states (D-041) the iteration is carried out in exact arithmetic (`exact.exact_peak`),
+  and `value <= peak <= upper` is proven by that computation itself, not by the paper. Above 20
+  states it runs in floating point, and neither bound is proven (results flagged `unverified`).
+  Both paths are checked against the exact peaks of the round-3 rational oracle.
 - [KLEINMAN1968] D. L. Kleinman, "On an iterative technique for Riccati equation computations",
   *IEEE Trans. Automatic Control* 13(1), 114–115, 1968, doi:10.1109/TAC.1968.1098829. — Used
   for: Newton iteration on the CARE (refinement in `lti.lqr`). — Verified: title, author,
@@ -143,10 +145,39 @@ and how it was verified. Format:
   of a linear system (ch. 7), applied to `C (pI − A)⁻¹ B` through an adjoint solve. These are
   standard textbook results. — Verified: bibliographic data against the Crossref record on
   2026-12-10; the theorem number is cited from the implementer's knowledge of the book and was
-  not re-read. The model is a first-order estimate, not a rigorous bound, so it is **checked
-  empirically** against exact rational evaluation (tests/test_control_recheck_margins_resolution.py:
-  60 random modal and 40 companion-form loops; the worst actual/estimate ratio measured during
-  development was 0.23).
+  not re-read. The model is a first-order estimate, not a bound: the round-3 re-check measured
+  actual/estimate ratios up to 26.7 (companion form) and 1.1e14 (all-pass) (R3-D4). Since D-041
+  it is used only for loops of more than 20 states, whose results are flagged `unverified`.
+  Below that, `evaluate_with_error` returns the actual error against an exact evaluation.
+- [BERKOWITZ1984] S. J. Berkowitz, "On computing the determinant in small parallel time using a
+  small number of processors", *Information Processing Letters* 18(3), 147–150, 1984,
+  doi:10.1016/0020-0190(84)90018-8. — Used for: the division-free characteristic-polynomial
+  algorithm in `exact.charpoly` (integer arithmetic). — Verified: title, author, journal, volume,
+  issue, pages, year and DOI against the Crossref record on 2026-12-10; paper not re-read (the
+  algorithm was implemented from its standard textbook form). Its output is checked against
+  NumPy on small integer matrices, where NumPy is exact after rounding
+  (tests/test_control_exact_margins.py), and end to end against two independent exact oracles.
+- [COLLINS-AKRITAS1976] G. E. Collins, A. G. Akritas, "Polynomial real root isolation using
+  Descarte's rule of signs", *Proc. 3rd ACM Symposium on Symbolic and Algebraic Computation
+  (SYMSAC '76)*, 272–275, 1976, doi:10.1145/800205.806346. — Used for: real-root isolation by
+  Descartes' rule of signs with interval bisection in `exact.isolate_positive`. — Verified:
+  title, authors, proceedings, pages, year and DOI against the Crossref record on 2026-12-10;
+  paper not re-read. Completeness does not rest on the paper: each interval with one sign
+  variation holds exactly one root by Descartes' rule, an interval with none holds no root, and
+  the bisection covers `(0, B)` with `B` a Cauchy root bound.
+- [YUN1976] D. Y. Y. Yun, "On square-free decomposition algorithms", *Proc. 3rd ACM Symposium
+  on Symbolic and Algebraic Computation (SYMSAC '76)*, 26–35, 1976, doi:10.1145/800205.806320.
+  — Used for: square-free decomposition (multiplicity parity of crossing roots) in `exact._sqf`.
+  — Verified: title, author, proceedings, pages, year and DOI against the Crossref record on
+  2026-12-10; paper not re-read; checked on a constructed polynomial with known multiplicities.
+- [HURWITZ1895] A. Hurwitz, "Ueber die Bedingungen, unter welchen eine Gleichung nur Wurzeln mit
+  negativen reellen Theilen besitzt", *Mathematische Annalen* 46(2), 273–284, 1895,
+  doi:10.1007/BF01446812. — Used for: the stability criterion behind the exact Routh-array test
+  `exact._hurwitz` (closed-loop stability; discrete loops after the bilinear map). The Routh
+  array is the standard equivalent form of Hurwitz's determinant conditions. — Verified: title,
+  author, journal, volume, issue, pages, year and DOI against the Crossref record on 2026-12-10;
+  paper not re-read. The implementation is checked against NumPy roots on 300 random integer
+  polynomials whose roots are far from the boundary (tests/test_control_exact_margins.py).
 - [BOX-PIERCE1970] G. E. P. Box, D. A. Pierce, "Distribution of Residual Autocorrelations in
   Autoregressive-Integrated Moving Average Time Series Models", *J. American Statistical
   Association* 65(332), 1509–1526, 1970. — Used for: portmanteau whiteness statistic.

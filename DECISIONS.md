@@ -206,3 +206,52 @@ adapters.
   builds only**, meaning packaging, signing and draft releases. Development checks stay local
   under D-017.
 * No workflow is run, and no release is published, without the owner's explicit authorisation.
+
+### D-041 — 2026-12-10 — Exact margins for loops of order ≤ 20; stdlib integer arithmetic
+Context: the round-3 re-check of PR #22 (validation/reports/control-verification.md §14) found
+silent wrong margins in the floating-point crossover search:
+- R3-D1: a discrete loop with poles at both `z = ±1` gets no seeds;
+- R3-D2: an unverified endpoint crossing was dropped;
+- R3-D4: the first-order evaluation-error model is not a bound;
+- R3-D3: the H∞ `upper` came from a floating-point pencil, and missed a resonance with
+  Ms = 6963.
+
+Its measured study (§14.5) found that an exact transfer function plus exact real-root isolation
+is complete by construction (77/77 crossings recovered), with a median of 0.016 s for n ≤ 8 and
+0.49 s at n = 20.
+
+Decision (orchestrator, round 4):
+- Loops of at most 20 states (or a transfer function of degree ≤ 20) are analysed exactly
+  (`aeroforge.control.exact`):
+  - the binary64 data become an exact rational transfer function (Berkowitz characteristic
+    polynomials and the determinant lemma for state space; the coefficients themselves for a
+    transfer function);
+  - crossings are the real roots of the gain and phase boundary polynomials (continuous `s = jw`;
+    discrete via the bilinear map), isolated by Descartes / VCA bisection;
+  - closed-loop stability uses an exact Routh test;
+  - Ms, Mt and the disk margin come from an exact level-set test with proven
+    `value ≤ peak ≤ upper`;
+  - margins carry enclosures.
+- Above 20 states, the floating-point path is kept and every result is flagged `unverified`
+  (severity error, status `unvalidated`).
+
+Tool choice, by evidence: neither sympy nor python-flint (nor mpmath) is in `uv.lock`. The exact
+path therefore uses only the Python standard library (`int`, `fractions.Fraction`, `math`), so
+there is no new dependency and no licence change. The cost was measured on this machine
+(validation/reports/control-verification.md §15; host load 9–31 on 18 cores):
+- 0.13–0.15 s for the 12-loop benchmark set (4541217: 0.49–0.54 s; 90c89d0: 0.23–0.27 s);
+- 53–61 ms for an order-20 cascade loop;
+- 0.24 s for a dense, closed-loop-stable order-20 loop.
+
+python-flint (MIT, FLINT LGPL-3.0-or-later, both GPL-3.0-compatible) would be faster but is not
+needed at these costs. It can be revisited, with a licence record, if larger loops must be exact.
+
+Consequences:
+- On the exact path no crossing can be missed and no float sign decision is made.
+- Degenerate crossing sets (tangency, `|L| ≡ 1`, `L` real everywhere) are flagged
+  `crossing_unresolved` with a `reason`.
+- "Exact" refers to the binary64 data handed in; upstream rounding (for example a float TF→SS
+  conversion) remains a modelling error.
+- No result is called "certified". On the exact path, bounds are called "proven" only where the
+  computation proves them. The PM interval and discrete frequency brackets assume libm
+  `atan2` / `atan` accuracy, and say so.

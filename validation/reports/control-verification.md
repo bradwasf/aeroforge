@@ -728,3 +728,125 @@ is acceptable. The licence-policy overlap with #27 is left to the orchestrator, 
 - pip-audit: no known vulnerabilities.
 
 This section changes only report text after that run.
+
+## 15. Implementer resolution of round 3 (2026-12-10, branch `feat/control`)
+Implementer: fix agent for round 4. Base: `origin/verify/control-r3` (`0b6e200`) merged into
+`feat/control`. The orchestrator decision for this round was: for loops of order ≤ 20, find the
+crossings exactly, with an exact rational L and rigorous real-root isolation; above order 20, keep
+the binary64 path and flag every result `unverified`. The tool choice is recorded as **D-041**.
+
+### 15.1 Tool choice (D-041)
+- `uv.lock` contains no exact-arithmetic package: no sympy, no python-flint, no mpmath.
+- The integer and rational kernels needed are small: Berkowitz characteristic polynomial,
+  primitive-PRS gcd, Yun square-free decomposition, Descartes/VCA isolation, and Routh/Schur
+  tests. So `python/aeroforge/control/exact.py` implements them with the standard library
+  (`int`, `fractions.Fraction`).
+- This avoids adding a dependency, and with it any licence-record or pinning change.
+- Cost is measured in §15.4. python-flint (MIT; it bundles FLINT, LGPL-3.0-or-later; both GPL-compatible) is noted in D-041 as
+  a later option if order > 20 ever has to be exact.
+
+Method (docs/modules/control.md "Margins"):
+- **Exact data.** Every binary64 entry is a dyadic rational. `L = D + (χ_{A−BC} − χ_A)/χ_A` is
+  formed exactly. A transfer-function input uses its own coefficients, not a realisation. Common
+  factors are cancelled with an exact gcd and kept as `hidden` for the internal-stability test.
+- **Boundary.** s = jv, or the bilinear map z = (1+w)/(1−w), w = jt, for discrete loops. With
+  x = v², this gives the integer polynomials `F` (|L|² − 1), `H` (Im L) and `R` (Re L).
+- **Roots and margins.** Square-free parts of F and H are isolated on (0, B) by Descartes
+  bisection. GM is `|L|` from the exact interval enclosure of `R` and `|L|²`. PM is `atan2` over
+  the exact box, with corners in binary64, widened by 1e-12°.
+- **Degenerate cases are flagged, not resolved:** tangency (even multiplicity), `F ≡ 0`
+  (all-pass) and `H ≡ 0`.
+- **Peaks.** Ms, Mt and |S − ½|: an exact Bruinsma–Steinbuch level-set iteration on `|N|² − g|D|²`.
+  `value` is attained at an exact frequency. `upper` is a level proven to have no crossing, with
+  the iteration stopped at `upper ≤ value·(1 + 2·rtol)`.
+- **Modular gcd test.** It only skips exact gcds when a prime proves coprimality. Its proof is in
+  the `exact.py` docstring: reduction modulo a prime that does not divide the leading
+  coefficients can only raise the gcd degree.
+
+### 15.2 Defects
+| Defect | Fix | Test status |
+|---|---|---|
+| R3-D1 (high) missed low-frequency crossover, poles at z = ±1 | Order ≤ 20: no grid; exact isolation on the whole boundary, poles at z = ±1 handled by the bilinear map with common degree. Order > 20: unchanged grid, flagged `unverified`. | strict xfail removed; **passes** |
+| R3-D2 (high) endpoint crossing dropped | Exact path: `Re L` at ω = 0 / Nyquist is evaluated exactly. Float path: an endpoint not proven negative or positive is reported as `crossing_unresolved` over [ω, ω]. | strict xfail removed; **passes**; new `test_float_path_flags_unresolved_endpoint` |
+| R3-D3 (high) `upper` below the true peak | Order ≤ 20: exact level-set peak, so `upper` is proven. Order > 20: `upper` is documented as a float-pencil estimate, and the result carries `unverified`. `alpha_bounds` = (1/upper rounded down, 1/value rounded up). | strict xfails removed; **pass**; ζ = 1e-7 Mt within 1.3e-15 of the closed form |
+| R3-D4 (medium) error model not a bound | Order ≤ 20: `evaluate_with_error` returns a proven bound, computed from the exact TF at the binary64 point (`sqrt_up(|d|²) + 2u|g|`). Order > 20: documented as a first-order estimate, "not a bound", and no longer called verified. | strict xfail removed; **passes** |
+| R3-D5 (medium) `loop_margins` raises on stable inputs | Exact Routh/Schur stability; peaks on the exact path need no Cayley centre; `cayley` `LinAlgError` returns None. Any remaining `ValueError`/`LinAlgError` in a peak becomes the flag `peak_failed`. 1 + D = 0 gives `closed_loop_ill_posed`. | strict xfail removed; **passes** (all 3 sub-cases) |
+| R3-D6 (low) no per-margin error bar | `Margins.gain_margin_bounds`, `phase_margin_bounds` (exact enclosures on the exact path; float-path bounds from the error estimate, with `unverified`) and `method`. | strict xfail removed; **passes** |
+| R3-D7 (nit) `alpha` rounding | `recip_down` / `recip_up` (directed rounding). | strict xfail removed; **passes** |
+| R3-D8 (medium) "certified"/"rigorous" | Removed or qualified in lti.py, frequency.py, docs/modules/control.md, SOURCES.md (BRUINSMA-STEINBUCH, HIGHAM) and validation/reports/control.md (lines 34, 65 and 76). "Proven" is used only for exact-arithmetic results. | grep for `certif`/`rigorous` finds only negations ("not a rigorous …", "not certified tuning", "not a certification criterion") |
+| R3-N1 | docs/contracts/controller.md "Faults": start sources (`engage_from`, else the block's own output) are checked at every step. | doc only |
+| R3-N2 (= N7) | validation/reports/control.md lines 34 and 76: "scaled residual … not a structured backward error". | doc only |
+| R3-N3 | Not changed. The weak test is a verifier test and may not be edited. The stronger check is the implementer test `test_reviewer_r4_loop_is_resolved_exactly`: method `exact`, eval_error 0, status ok, no silent error. | — |
+
+Implementer tests changed, with the justification in the test docstring:
+`tests/test_control_recheck_margins_resolution.py`. Its error-model check now compares against the
+exact value at the binary64 point, which is what the bound refers to, and not against the ideal
+unit-circle point. The R4 loop and the companion loops are now expected to be resolved exactly
+(no flags) rather than flagged. New: `tests/test_control_exact_margins.py` (18 tests).
+
+### 15.3 Verifier tests I believe are wrong (left unmodified)
+1. **`verify_control_r3_margins.py::test_unresolvable_cases_are_flagged_not_hidden[phase_crossing_next_to_axis_zero]`**
+   - Loop: `5(s² + 3.0000001)/(s+1)³`. The test requires a `crossing_unresolved` flag, because
+     on the float path |Re L| is below the evaluation-error bound.
+   - On the exact path the crossing is resolved without ambiguity: GM = 16000000.040396117, with
+     a proven enclosure [16000000.040396117, 16000000.040396119] (2 ulp), and PM 16.320489945542°
+     ± 1e-12°.
+   - The test's own first two assertions (no silent miss, no spurious crossing against the
+     round-3 exact oracle) pass. Only the expectation of a flag fails, and that expectation is
+     specific to the float path. Flagging a crossing that is proven would be a false
+     "unresolved".
+   - Suggested change for the verifier: require a flag *or* `method == "exact"` with the
+     crossing inside its enclosure.
+2. **`verify_control_margins.py::test_autopilot_loop_crossovers_match_oracle[heading_hold-lateral]`**
+   (round 1)
+   - On the rudder loop (order 7, ts 0.02 s) the module reports 4 phase crossings: 0,
+     **1.9033947863235308e-08**, 0.5562270235710955 and 157.07963267948966 rad/s.
+   - The round-1 float pencil oracle reports 3; it misses the one at 1.9e-8 rad/s.
+   - The round-3 exact oracle (`tests/control_r3_oracle.py`, `ExactLoop.crossings()`) reports
+     the same 4 frequencies as the module, so the crossing is real. It is a phase crossover with
+     |L| ≈ 3e-17 (GM ≈ 3.08e16), so it does not change the reported margins: GM 11.57, PM −38.47°,
+     status ok, method exact.
+   - The test compares crossing counts against an oracle that is not exact at that frequency.
+     Suggested change: use the round-3 exact oracle there.
+
+### 15.4 Cost of `loop_margins`
+Separate processes, median of 5, each measured twice (run 1 / run 2). The host was shared (load
+9–31 on 18 cores), so absolute numbers vary by about 15 %.
+
+| Case | this branch (exact) | `4541217` (round 3) | `90c89d0` (round 2) |
+|---|---|---|---|
+| 12-loop verifier set, total | 0.131 / 0.152 s | 0.486 / 0.537 s | 0.234 / 0.269 s |
+| slowest of the 12 (altitude_hold:elevator) | 28 / 31 ms | 59–68 ms | 27–31 ms |
+| order 20, cascade of resonances (ζ = 2e-3) | 0.053 / 0.061 s | 0.176 / 0.182 s | 0.088 / 0.090 s |
+| order 20, dense similarity cond 1e4, gain 1e-4 (closed-loop stable, Ms 1.16895) | 0.242 / 0.240 s | 1.881 / 1.891 s | 0.248 / 0.206 s |
+| order 20, discrete companion (closed-loop unstable, so no peaks) | 16 ms | 198 ms | 3.37 s |
+
+Against X8 (per-loop median ≤ 0.1 s, ratio to `90c89d0` ≤ 3×): pass. The worst ratio is 1.17×
+(order-20 dense, run 2). The order-20 cases are over 0.1 s per loop only for the dense
+realisation, at 0.24 s; that case is outside the 12-loop set.
+
+### 15.5 Status
+- Margins (crossovers, GM, PM, delay margin) and Ms/Mt/disk margin: **implemented**. All round-3
+  strict xfails now pass, but two verifier oracle tests fail (§15.3), so "numerically verified"
+  is not claimed.
+- LQR/LQI, system identification and the executor: **numerically verified** (unchanged by this
+  round, apart from the R3-N1 contract wording).
+
+### 15.6 Gate
+`bash scripts/check.sh` (full) on this branch **exited 1**, at the pytest step:
+- cargo fmt, clippy and test: OK.
+- uv sync: OK.
+- ruff: clean.
+- pytest: **436 passed, 2 failed**. The two failures are the verifier tests in §15.3. No xfails
+  remain.
+
+Because `set -e` stopped the script at pytest, I ran the remaining steps by hand with the same
+commands:
+- cargo deny: advisories, bans, licences and sources OK.
+- Python licence audit: 153 packages `{accepted: 1, needs-review: 1, not-installed: 2, pass: 149}`
+  (unchanged; no new dependency).
+- Notices: up to date (69 crates, 28 Python packages).
+- pip-audit: no known vulnerabilities.
+- No `web/` package-lock, so that step does not apply.
+
+This section changes only report text after that run.

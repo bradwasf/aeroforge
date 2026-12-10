@@ -204,9 +204,16 @@ outputs. Blocks whose start source is absent are not engaged and keep their stat
 
 ### Faults: non-finite or missing input, internal overflow (A9)
 Before step `k` (and before engagement), every channel the controller reads is checked. That
-means measured, reference, rate and `engage_from` channels, and state-space inputs. A value that
-is NaN or ±∞ makes the call fail: Python raises `ValueError`, Rust returns `Err`. Channels the
-controller does not read are not checked.
+means:
+- measured, reference and rate channels;
+- state-space inputs;
+- the engagement start source of every PID block, which is `engage_from` if given, else the
+  block's own `output` channel (round-3 nit R3-N1).
+
+The start sources are checked at **every** `step`, not only at engagement. A non-finite actuator
+report in `signals` (a block's own output channel) therefore fails a step that does not
+otherwise read it. A value that is NaN or ±∞ makes the call fail: Python raises `ValueError`,
+Rust returns `Err`. Channels in none of these sets are not checked.
 
 A value produced **inside** the controller is checked too. After each block update (and each
 PID engagement), every value the block writes and every state it keeps must be finite: PID `I`,

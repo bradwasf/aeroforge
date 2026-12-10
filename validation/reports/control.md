@@ -3,13 +3,16 @@
 Branch `feat/control`. Environment: python-control 0.10.2, SciPy 1.18.1, NumPy 2.5.5, CPython
 3.13.7 (uv.lock). Measured values below are copied from
 `uv run python validation/scripts/control_metrics.py` (run 2026-12-10); pass/fail from
-`uv run pytest -q` (all control tests pass). Tolerances are those stated (with justification)
+`uv run pytest -q` (all control tests pass except two verifier tests explained in
+control-verification.md §15). Tolerances are those stated (with justification)
 in the test files and were fixed before the checks were run. Plants are the **synthetic**
 models in `tests/control_models.py` (not data for any aircraft).
 
-Proposed status: **implemented**. The independent review is
-validation/reports/control-verification.md. Its defects D1–D10 are fixed on this branch (§
-"Verification defects" below), and re-verification is needed before "numerically verified".
+Proposed status: margins and Ms/Mt **implemented** (two verifier oracle tests still fail; see
+control-verification.md §15); LQR/LQI, system identification and the executor **numerically
+verified** (control-verification.md rounds 1–3). The independent review is
+validation/reports/control-verification.md; its round-3 defects R3-D1…D8 are addressed on this
+branch (§ "Exact margins path" below and control-verification.md §15).
 
 ## LTI layer — `tests/test_control_lti.py`
 | Check | Reference | Tolerance | Measured |
@@ -31,7 +34,7 @@ validation/reports/control-verification.md. Its defects D1–D10 are fixed on th
 | Crossovers on pitch-hold discrete loop | 10⁶-point brute-force count, \|L\| at each crossover via NumPy | count exact, \|\|L\|−1\| ≤ 1e-9 | pass (1 crossover) |
 | Controllability/observability + PBH | constructed uncontrollable/unobservable modes | exact | pass |
 | Pole placement | requested poles | 1e-8 rel | pass |
-| LQR (CARE) / DLQR (DARE) | normwise backward error (`are_residual`, after Newton refinement), `K = R⁻¹BᵀP`, stability, P ≻ 0 | 1e-9 | 4.73e-17 / 5.81e-17 |
+| LQR (CARE) / DLQR (DARE) | scaled residual `are_residual` (‖ΣTᵢ‖/Σ‖Tᵢ‖; not a structured backward error, N7), after Newton refinement; `K = R⁻¹BᵀP`, stability, P ≻ 0 | 1e-9 | 4.73e-17 / 5.81e-17 |
 | LQI continuous / discrete | DC gain r → θ = 1 (integral action) | 1e-10 abs | pass |
 | ZOH discretisation (lateral, h = 0.05) | eigendecomposition `V e^{Λh} V⁻¹`; `quad_vec` of `∫e^{Aτ}dτ B` | `1e3 cond(V) eps`; 1e-12 | Ad err 5.05e-15 |
 
@@ -62,9 +65,29 @@ reviewer's grid-free `tests/control_verify_oracle.py`.
 | `K/(z²−1)` (poles at z = ±1, grid-only path) | ωgc = asin(K/2)/h, (π − asin(K/2))/h; ωpc = (π/2)/h, GM = 2/K | 1e-9 rel | pass |
 | \|D\| = 0.999 loop: crossover at 38.7 rad/s found via the gain bound | `ω² = (4 − c)/(c − 1)`, c = 1/0.999² | 1e-9 rel | pass |
 | Gain-crossover bound ≥ every oracle crossover (60 random loops) | oracle | — | pass |
-| H∞ peaks (Ms, disk α) on 6 adversarial loops + 60 random stable systems | attained value (LU) 1e-12 rel; oracle finds no \|G\| = (1+1e-8)·peak crossing; pole-centred dense scan ≤ (1+1e-9)·peak | as stated | pass; certified upper bound ≤ (1 + 1e-6)·value on all |
+| H∞ peaks (Ms, disk α) on 6 adversarial loops + 60 random stable systems | attained value (LU) 1e-12 rel; oracle finds no \|G\| = (1+1e-8)·peak crossing; pole-centred dense scan ≤ (1+1e-9)·peak | as stated | pass (round 2; superseded for n ≤ 20 by the exact level-set peak below, whose upper bound is proven) |
 | Disk gain/phase conversion | closed form (σ = 0); sampled disk boundary (σ ≠ 0) | 1e-12 / 1e-6 rel, 0.05° | pass |
 | `loop_margins` cost, pitch-hold loop | — | — | 18 ms per call (was 197 ms) |
+
+## Exact margins path (round-3 fixes R3-D1…D8, D-041) — `tests/test_control_exact_margins.py`, `tests/verify_control_r3_margins.py`
+Method: docs/modules/control.md "Margins" — for loops of order ≤ 20 an exact rational L from the
+binary64 data (Berkowitz [BERKOWITZ1984]), square-free boundary polynomials (Yun [YUN1976]),
+Descartes/VCA isolation [COLLINS-AKRITAS1976], exact Routh/Schur stability [HURWITZ1895], exact
+level-set H∞ [BRUINSMA-STEINBUCH1990]. Above order 20 the binary64 path is kept and every result is
+flagged `unverified`. Values below from `uv run python` on this branch (2026-12-10).
+
+| Check | Reference | Tolerance | Measured |
+|---|---|---|---|
+| Mt of `wn²/(s(s + 2ζwn))`, ζ = 0.3, 0.1, 1e-3, 1e-7 | `1/(2ζ√(1−ζ²))` | value ≤ analytic·(1+1e-12) ≤ upper·(1+1e-12); upper ≤ value·(1+1e-9) | rel err ≤ 1.3e-15; upper − value = 2.0e-10 rel (set by `rtol` 1e-10) |
+| Enclosure width and oracle agreement, 5 loops (through −1, conditionally stable, ζ = 1e-3, discrete, Tustin PID without filter) | round-3 exact oracle (`ExactLoop`) | width ≤ 1e-9 rel; ω inside enclosure ± 1e-12 rel | pass |
+| `5(s²+3.0000001)/(s+1)³` (phase crossing 1e-7 from an axis zero) | exact | — | GM 16000000.040396117, enclosure 2 ulp; PM 16.320489945542° ± 1e-12° |
+| `2e4/(s(s+1))` PM | `90° − atan ωgc` | inside enclosure | 0.4051406541586289° ∈ [0.4051406541576, 0.4051406541596] |
+| `6/(s(s+1)(s+2))` (Nyquist through −1) | GM 1, PM 0 | exact | GM 1.0 [1, 1]; PM 0 ± 1e-12° |
+| Tangency `2s/(s+1)²`; all-pass `(s−1)/(s+1)` | — | flagged, not hidden | `crossing_unresolved` (tangency / identically_one), status `unvalidated` |
+| Ill-posed loop (1 + D = 0) | — | flag, no raise | `closed_loop_ill_posed` |
+| Order > 20, incl. poles at z = ±1 | — | flag, no raise | `unverified`; an endpoint not proven positive or negative → `crossing_unresolved` |
+| Verifier round-3 set (`verify_control_r3_margins.py`) | exact oracle | as stated there | 31 pass, 1 fail (`phase_crossing_next_to_axis_zero`: expects a flag the exact path no longer needs; see control-verification.md §15) |
+| `loop_margins` cost, 12 verifier loops | — | — | 0.131–0.152 s total (was 0.486–0.537 s at 4541217) |
 
 ## Verification defects D4–D7, D10 — `tests/test_control_fixes.py`
 | Defect | Fix | Check | Measured |
@@ -73,7 +96,7 @@ reviewer's grid-free `tests/control_verify_oracle.py`.
 | D5 pole at z = 0 | `s = −∞`, ωn = ∞, ζ = 1, τ = 0 (limit from any direction) | `min_damping` finite; ζ(z = ±1e-300, 1e-300j) → 1 | pass |
 | D6 trim on a limit | structured `trim_flags` → `flags`, `status = "unvalidated"`, warning; `trim_policy="raise"` | default altitude hold: `trim_at_limit` on throttle; with `trim={"throttle": 0.5}` no flags | pass |
 | D7 NaN telemetry | `ValueError`, state (incl. k) unchanged; also for a missing channel found mid-step | continuation bit-identical to an executor that never saw the fault | pass |
-| D10 ill-conditioned CARE | Newton refinement (defect correction), backward error reported | backward error ≤ 1e-11 (CARE, DARE, CARE with N) | CARE 1.69e-7 → 9.1e-13 (1 step, correction 1.05e-7 rel); DARE 8.4e-12 → 6.3e-17 (3 steps, correction 3.6e-7 rel) |
+| D10 ill-conditioned CARE | Newton refinement (defect correction), scaled residual `are_residual` reported (not a structured backward error, N7) | scaled residual ≤ 1e-11 (CARE, DARE, CARE with N) | CARE 1.69e-7 → 9.1e-13 (1 step, correction 1.05e-7 rel); DARE 8.4e-12 → 6.3e-17 (3 steps, correction 3.6e-7 rel) |
 | A5 summation order | contract "Arithmetic" | `1e16 + 1 − 1e16` cases in SS and PID | exact 0.0 |
 | A7 hold breakpoint / clamping; linear formula | contract "Schedules" | hand values | bitwise |
 | A8 engage beyond limit | start value clamped | integrator = limit | bitwise |

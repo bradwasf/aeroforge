@@ -230,12 +230,6 @@ def _gridonly_loop(K):
     return A, np.array([[1.0], [0], [0]]), np.array([[0.0, g, g * (c - b)]]), np.array([[0.0]]), dt
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D1 (high): a discrete loop with poles at both "
-                   "z = 1 and z = -1 (within 1e-8) has no Cayley centre (frequency.py:489), so no "
-                   "pencil seeds; the grid starts at min(|p|)/100 (frequency.py:691) with no "
-                   "gain-based lower bound. The decisive low-frequency gain crossover (PM 0.566 "
-                   "deg for K = 1e-4, 0.057 deg for K = 1e-6) is missed with no flag; loop_margins "
-                   "reports PM -90.0 deg, status 'ok'")
 @pytest.mark.parametrize("K", [1e-6, 1e-4])
 def test_r3_d1_grid_only_loop_misses_decisive_crossover(K):
     A, B, C, D, dt = _gridonly_loop(K)
@@ -258,11 +252,6 @@ _D2_LOOP = (
     [[0.0]], 0.02)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D2 (high, regression of c965490): an endpoint "
-                   "phase crossover (w = 0 or Nyquist) whose sign is not verified is dropped "
-                   "without a flag (frequency.py:971-978). Here L(-1) = -407.59 exactly, computed "
-                   "-411.87 with error bound 22612: the decisive GM 0.002453 is lost and GM "
-                   "0.000338 is reported with status 'ok' and no flags (90c89d0 gave 0.002428)")
 def test_r3_d2_unverified_endpoint_crossing_dropped_silently():
     A, B, C, D, dt = (np.array(x) if isinstance(x, list) else x for x in _D2_LOOP)
     res, _cr, ex, sys_ = _classify(A, B, C, D, dt)
@@ -297,12 +286,6 @@ _D3_LOOP = (
     [[0.0]], None)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D3 (high): hinf_norm's 'upper' (Margins.ms_upper, "
-                   "documented as a certified upper bound) is below the true peak. The level-set "
-                   "test accepts a level when the float pencil shows no imaginary-axis eigenvalue "
-                   "(tol 1e-6, frequency.py:1099-1101), but in a stiff dense realisation the pencil "
-                   "and the pole-based initial grid miss a resonance with damping 7e-8: "
-                   "Ms = 1.0, ms_upper = 1.0000000002, exact Ms = 6962.9955")
 def test_r3_d3_peak_upper_bound_below_true_peak():
     A, B, C, D, dt = (np.array(x) if isinstance(x, list) else x for x in _D3_LOOP)
     m = _quiet(lti.loop_margins, ct.ss(A, B, C, D, 0))
@@ -315,13 +298,6 @@ def test_r3_d3_peak_upper_bound_below_true_peak():
 _ALLPASS = -(s - 2) / (s + 2) * (s - 3) / (s + 3)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D4 (medium): the first-order error bound of "
-                   "evaluate_with_error is not a bound: componentwise LU growth |L^||U^| >> "
-                   "|pI - A| (small diagonal entry, companion form at low frequency) is not "
-                   "covered by the safety factor 4. For this all-pass (|L| = 1 identically) the "
-                   "actual error is 1.1e-16 against a bound of 1.0e-30 at w = 0 and 1.8e-16 "
-                   "against 1.1e-16 at w = 0.0030036; wrong 'verified' signs give 338 gain "
-                   "crossovers with status 'ok'")
 def test_r3_d4_error_model_and_allpass_spurious_crossings():
     A, B, C, D, dt = _ss(_ALLPASS)
     r = fr.realisation((A, B, C, D, dt))
@@ -334,13 +310,6 @@ def test_r3_d4_error_model_and_allpass_spurious_crossings():
     assert cr.omega_gc.size == 0 or any(f["severity"] == "error" for f in cr.flags)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D5 (medium): loop_margins raises on valid, "
-                   "closed-loop-stable inputs: (a) closed-loop damping below the 1e-10 boundary "
-                   "tolerance -> hinf_norm ValueError 'pole on the stability boundary' (lti.py:578; "
-                   "33/400 near-boundary fuzz loops); (b) closed-loop poles near both z = +-1 -> "
-                   "ValueError 'poles at both z = 1 and z = -1'; (c) TF realisation of "
-                   "(z-1)^2 (z+1) -> numpy LinAlgError in cayley (frequency.py:469: the near-z=1 "
-                   "test uses raw eigenvalues 1.7e-8 away, not the N5 cluster mean)")
 @pytest.mark.parametrize("case", ["near_boundary_cl", "cl_poles_near_pm1", "double_int_at_nyq"])
 def test_r3_d5_loop_margins_raises_on_valid_loops(case):
     if case == "near_boundary_cl":
@@ -361,10 +330,6 @@ _D6_LOOP = ([[-15677.19576455845, 13939.352044421074], [-17633.947532999675, 156
             [[-61.263174711117216, 54.46857550895918]], [[0.0]], 0.02)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D6 (low): margins are |L| / arg L evaluated in "
-                   "float at the crossing with no per-margin error bar; on this ill-conditioned "
-                   "2-state loop GM is off by 5.7e-5 relative while status is 'ok' and no flag is "
-                   "raised (eval_error 0.52 is reported only as a loop-wide number)")
 def test_r3_d6_margin_value_error_not_flagged():
     A, B, C, D, dt = (np.array(x) if isinstance(x, list) else x for x in _D6_LOOP)
     _res, _cr, ex, sys_ = _classify(A, B, C, D, dt)
@@ -390,9 +355,6 @@ _D7_LOOP = (
       -0.004695736164887368]], [[0.0]], 0.1)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R3-D7 (nit): DiskMargin.alpha = 1/value is rounded "
-                   "to nearest, so the 'upper end' of alpha_bounds can be 1 ulp below the true "
-                   "1/||S - 1/2||_inf (lti.py:426)")
 def test_r3_d7_alpha_upper_end_rounding():
     A, B, C, D, dt = (np.array(x) if isinstance(x, list) else x for x in _D7_LOOP)
     m = _quiet(lti.loop_margins, ct.ss(A, B, C, D, dt))

@@ -1,122 +1,78 @@
 """Frequency-domain numerics for SISO loops: crossover location and H-infinity peaks.
 
-Used by :func:`aeroforge.control.lti.loop_margins` and friends. No polynomial (transfer-
-function coefficient) arithmetic is used anywhere: ``L`` is always evaluated from a balanced
-state-space realisation by a dense complex LU solve, together with an estimate of the
-rounding error of that evaluation, and every reported crossover is a sign change of
-``|L|^2 - 1`` or ``Im L`` between two points where the sign is *verified* (larger than the
-error estimate), polished with Brent's method on freshly evaluated ``L``.
+Used by :func:`aeroforge.control.lti.loop_margins` and friends. Two paths (DECISIONS D-041):
+
+* **Exact path, loop order ``n <= EXACT_MAX_STATES`` (20).** The binary64 data (matrices, or
+  transfer-function coefficients when a transfer function is handed in) are converted to an
+  exact rational transfer function, and crossings, margins, closed-loop stability and peaks are
+  computed in integer arithmetic (:mod:`aeroforge.control.exact`). Crossings come from real-root
+  isolation of the gain and phase boundary polynomials, so none can be missed; margins carry
+  enclosures; ``value <= peak <= upper`` is proven. Degenerate crossing sets (tangency, ``|L|``
+  or ``Im L`` identically constant) are flagged ``crossing_unresolved``.
+* **Floating-point path, ``n > 20``.** The grid / pencil / Brent search described below. Every
+  result of this path carries the flag ``unverified`` (severity error, so ``status`` is
+  ``unvalidated``): the evaluation-error model below is a first-order estimate, not a bound, so
+  sign decisions based on it are not proven, and the peak's ``upper`` is a computed estimate.
 
 Evaluation error (:func:`evaluate_with_error`)
 ----------------------------------------------
-``G(p) = C (pI - A)^-1 B`` is computed by LU with partial pivoting. LU is backward stable:
-the computed solution solves ``(M + dM) x = B`` with ``|dM| <= gamma_3n |L^||U^|`` (Higham
-2002, Thm 9.4) [HIGHAM2002]. With ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve), the
-first-order change of ``G`` under componentwise perturbations ``dM, dB, dC`` is
-``-y' dM x + y' dB + dC x`` (Higham 2002, ch. 7, componentwise perturbation theory), so
+``G(p) = C (pI - A)^-1 B`` is computed by LU with partial pivoting. For ``n <= 20`` the returned
+error is a proven bound: ``|G_float - G_exact|`` rounded up, with ``G_exact`` the exact rational
+value of the same realisation at the same binary64 point. For ``n > 20`` it is the first-order
+estimate
 
     err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|) + 2 u |G|,
-    gamma  = 4 (3n + 4) u,  u = 2^-53.
+    gamma  = 4 (3n + 4) u,  u = 2^-53,
 
-``|A| + |p| I`` bounds ``|pI - A|``; the ``|p|`` term also covers the rounding of the
-evaluation point itself (``e^{jw dt}`` is not exactly on the unit circle); the factor 4
-covers ``|L^||U^|`` exceeding ``|M|`` by a small growth factor. This is a first-order model,
-not interval arithmetic. It was checked against exact rational evaluation of the same
-realisation (``tests/test_control_recheck_margins_resolution.py``, 60 random modal loops and
-40 companion-form loops with clustered poles); the largest actual/estimate ratio measured
-during development was 0.23. When ``err`` is comparable to the quantity whose sign is needed, the sign is
-**unverified** and the result is flagged (D-015) rather than guessed.
+with ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve), from LU backward stability
+(Higham 2002, Thm 9.4 [HIGHAM2002]) and first-order componentwise perturbation theory. It is
+**not** a bound: componentwise growth ``|L^||U^|`` much larger than ``|pI - A|`` is not covered
+(round-3 re-check R3-D4: actual/estimate up to 26.7 on companion forms, 1.1e14 on an all-pass).
 
-Crossover location (:func:`crossings`)
---------------------------------------
+Floating-point crossover search (:func:`crossings`, ``n > 20``)
+---------------------------------------------------------------
 1. **Realisation.** ``(A, B, C, D)`` is diagonally balanced by powers of two
    (``scipy.linalg.matrix_balance``, exact in floating point).
 2. **Gain function.** ``f = |L|^2 - 1`` is evaluated as ``(D - 1)(D + 1) + 2 D Re G + |G|^2``
-   with ``G = L - D``. Unlike ``|D + G| - 1`` this does not lose the information in ``G``
-   when ``|D|`` is close to 1 (the crossover then sits at large ``w`` where ``|G|`` is small).
-   Its error bound is ``2 (|D| + |G|) err + err^2`` plus the rounding of the three terms.
+   with ``G = L - D``, with error estimate ``2 (|D| + |G|) err + err^2`` plus the rounding of
+   the three terms.
 3. **Range.** For a continuous loop, ``|L(jw) - D| <= ||C|| ||B|| / (w - ||A||)`` for
    ``w > ||A||`` (Neumann series of the resolvent), so no gain crossover lies above
-   ``w_max = ||A|| + ||B|| ||C|| / | 1 - |D| |`` when ``|D| != 1``. For ``|D| = 1`` exactly a
-   second-order bound is used (:func:`gain_crossover_bound`). The base log grid always
-   extends to ``max(2 w_max, 100 max|p|, 100 max|z|)``; beyond it the sign of ``f`` is known
-   analytically (``sign(D^2 - 1)``, or ``sign(h1^2 - 2 D h2)`` when ``|D| = 1``) and serves as
-   the right-hand flank. For discrete loops the grid ends at the Nyquist frequency ``pi/dt``,
-   which is evaluated at exactly ``z = -1``. ``w = 0`` (``s = 0`` / ``z = 1``) is evaluated
-   exactly too and is the left-hand flank, unless ``L`` has a pole there.
-4. **Seeds (grid-free).** All imaginary-axis zeros of ``1 - L(-s)L(s)`` (gain crossings)
-   and of ``L(s) - L(-s)`` (real-axis crossings) are computed as finite generalised
-   eigenvalues of Rosenbrock pencils of the SISO realisations given in
-   :func:`unit_level_frequencies` and :func:`real_axis_frequencies`. The first is the SISO
-   case of the Hamiltonian test of Boyd, Balakrishnan & Kabamba (1989), whose
-   imaginary-axis eigenvalues are the frequencies where a singular value of ``G`` equals the
-   level; the second is a direct construction (the zeros of ``G(s) - G(-s)`` on the axis are
-   the points where ``G(jw)`` is real) and is not taken from that paper. Discrete loops use
-   the exact Cayley map ``z = (1+s)/(1-s)`` (or ``z = -(1+s)/(1-s)`` if ``L`` has a pole at
-   ``z = -1``). Each seed adds grid points at relative offsets ``1e-2 ... 1e-10`` around it.
-   Seeds are never reported as crossings themselves.
-5. **Resonance refinement.** Around each lightly damped (``zeta < 0.5``) pole and zero
-   ``lambda`` of ``L`` (continuous equivalent ``ln(z)/dt`` for discrete loops) grid points
-   are added at ``|Im lambda| + |Re lambda| u`` for ``|u|`` in ``[0, 1e-2 ... 1e4]``.
-6. **Verified bracketing.** A grid point's sign is verified when ``|f| > err_f`` (``|Im L| >
-   err`` for phase). Consecutive verified points with opposite signs bracket an odd number of
-   crossings; the unverified points between them (exact zeros, float noise near a crossing)
-   cannot split it into several. **One** crossing is reported, polished with Brent's method,
-   and its uncertainty interval is the closest pair of verified points of the right signs
-   found by probing at relative offsets ``1e-15 ... 1``. A crossing is flagged
-   ``crossing_ill_conditioned`` (severity warning) when that interval is wider than
-   ``CROSSING_RTOL = 1e-6`` relative, or when the margin it defines changes across the
-   interval by more than ``1e-4`` deg (PM) or ``1e-6`` relative (GM). Verified flanks of
-   *equal* sign with unverified points of both computed signs between them may hide an even
-   number of crossings: that interval is flagged
-   ``crossing_unresolved`` (severity error) and nothing is reported in it.
-7. **Phase crossings.** At the polished root of a verified ``Im L`` bracket, ``|Im L| <=
-   max(1e-6 |L|, err)`` is required (a consistency check: the bracket already proves a zero of
-   ``Im L``). The crossing is reported if ``Re L < -err`` and ignored if ``Re L > err``
-   (positive real axis). If neither is verified, it is ignored only when the root lies within
-   ``1e-6`` relative of a finite invariant zero of ``L`` on the boundary
-   (:func:`boundary_zero_frequencies`): there ``L`` passes through the origin, which is not a
-   crossing of the negative real axis. Otherwise the bracket is flagged
-   ``crossing_unresolved``.
-8. **Poles on the stability boundary** of ``L`` (``|Re lambda| <= 1e-10 |lambda|``, or
-   ``||z| - 1|`` for discrete loops, for an eigenvalue or for the mean of a cluster of
-   eigenvalues -- a pole of multiplicity ``m`` is perturbed by ``O(u^(1/m))`` -- and
-   controllable and observable by the PBH test) are *excluded*: no bracket may contain one.
-   This corresponds to indenting the Nyquist contour around the pole with an infinitesimal
-   semicircle, on which ``|L| = inf``. ``w = 0`` with a pole there is treated the same way.
-
-Limitations: a tangency (``|L|`` touching 1 without crossing) is not a crossover; if it is
-within the evaluation error it is flagged ``crossing_unresolved``.
+   ``w_max = ||A|| + ||B|| ||C|| / | 1 - |D| |`` when ``|D| != 1``; for ``|D| = 1`` exactly a
+   second-order bound is used (:func:`gain_crossover_bound`). For discrete loops the grid ends
+   at the Nyquist frequency, evaluated at exactly ``z = -1``. ``w = 0`` is evaluated exactly
+   too, unless ``L`` has a pole there.
+4. **Seeds.** Imaginary-axis zeros of ``1 - L(-s)L(s)`` and of ``L(s) - L(-s)`` from Rosenbrock
+   pencils (the SISO case of the Hamiltonian test of Boyd, Balakrishnan & Kabamba (1989) for the
+   first; a direct construction for the second), Cayley-mapped for discrete loops. Each seed
+   adds grid points at relative offsets ``1e-2 ... 1e-10``. A discrete loop with poles at both
+   ``z = 1`` and ``z = -1`` has no Cayley centre and gets no seeds (R3-D1; exact path only
+   below 21 states).
+5. **Resonance refinement** around every lightly damped (``zeta < 0.5``) pole and zero.
+6. **Bracketing.** A grid point's sign is *resolved* when ``|f| > err_f`` (``|Im L| > err``
+   for phase), relative to the error *estimate*. Consecutive resolved points of opposite sign
+   bracket an odd number of crossings; one is reported, polished with Brent's method. Brackets
+   wider than ``CROSSING_RTOL`` or with a margin spread above the tolerances below are flagged
+   ``crossing_ill_conditioned``; equal-sign flanks with unresolved points of both computed signs
+   between them are flagged ``crossing_unresolved`` and nothing is reported there.
+7. **Phase crossings** need ``Re L < -err`` at the root; an undecidable side is flagged
+   ``crossing_unresolved`` (endpoints ``w = 0`` and Nyquist included, R3-D2), except within
+   ``1e-6`` of a boundary zero of ``L``.
+8. **Poles on the stability boundary** (``|Re lambda| <= 1e-10 |lambda|`` or ``||z| - 1| <=
+   1e-10``, eigenvalue or cluster mean, PBH-minimal) are excluded (Nyquist indentation).
 
 H-infinity norm (:func:`hinf_norm`)
 -----------------------------------
-Level-set iteration in the style of Bruinsma & Steinbuch (1990): with a lower bound ``g``, the
-frequencies where ``|G(jw)| = (1 + 2 rtol) g`` are the imaginary-axis zeros of
-``1 - G~G/g^2`` (pencil eigenvalues as above, the test of Boyd, Balakrishnan & Kabamba 1989);
-``|G|`` is evaluated at the midpoints between consecutive ones (including ``[0, nu_1]``) and at
-the ``nu`` themselves, and the largest value becomes the new lower bound. When no
-imaginary-axis zero remains, the peak lies below ``(1 + 2 rtol) g``. This variant differs from
-the published algorithm (extra candidate points, Cayley-mapped discrete case); the published
-convergence-rate analysis is not claimed for it. Discrete systems are mapped by the Cayley
-transform, which preserves the set of values on the boundary.
+``n <= 20``: exact level-set iteration (:func:`aeroforge.control.exact.exact_peak`);
+``value`` and ``upper`` are proven bounds. ``n > 20``: the floating-point level-set iteration in
+the style of Bruinsma & Steinbuch (1990) [BRUINSMA-STEINBUCH1990] with pencil eigenvalues (the
+test of [BBK1989]); ``value`` is ``|G|`` at the reported frequency minus its error estimate and
+``upper`` the level at which the floating-point pencil shows no imaginary-axis eigenvalue (tol
+``1e-6``), plus the estimate. Neither is proven, and a sharp resonance missed by the pencil and
+the initial grid makes ``value`` far too low (R3-D3), which is why this path is flagged.
 
-**Certificate.** ``value`` is a lower bound of the peak: ``|G|`` at the reported frequency
-minus its evaluation-error bound, or -- when that bound exceeds ``1e-12`` relative (closed-loop
-poles very close to the stability boundary) and the system has at most
-``EXACT_MAX_STATES`` states -- ``|G|`` evaluated in exact rational arithmetic at an exactly
-representable boundary point (``s = j nu`` with ``nu`` a binary64 number, or
-``z = (1 + j nu)/(1 - j nu)``, which lies exactly on the unit circle), rounded down.
-``upper`` is the level at which the pencil has no imaginary-axis eigenvalue, plus the
-evaluation-error bound at the peak. Close to the peak that pencil is numerically degenerate;
-the iteration then tries the levels ``peak (1 + gap)``, ``gap = 1e-8, 1e-6, 1e-4``, and accepts
-one only if every pencil frequency ``nu`` it returns is verifiably not a crossing of that level:
-``|G(nu)|`` plus its error bound below ``level (1 - gap/2)`` in floating point, or, when that
-cannot decide (same size limit), in exact rational arithmetic. ``upper`` is ``inf`` if no level
-is accepted. The absence of pencil eigenvalues is decided in floating point (tolerance
-``1e-6`` on the real part), so ``upper`` is a computed, not an interval-arithmetic, bound;
-``value`` is the rigorous side.
-
-References: [BBK1989], [BRUINSMA-STEINBUCH1990], [HIGHAM2002] in SOURCES.md.
+References: [BBK1989], [BRUINSMA-STEINBUCH1990], [HIGHAM2002] in SOURCES.md; the exact path's
+references are listed in :mod:`aeroforge.control.exact`.
 """
 
 from __future__ import annotations
@@ -133,6 +89,8 @@ import numpy as np
 import scipy.linalg as sla
 import scipy.optimize as sopt
 
+from aeroforge.control import exact as ex
+
 _EPS = np.finfo(float).eps
 _U = _EPS / 2.0  # unit roundoff of binary64
 # Seed acceptance: |Re lambda| <= _SEED_TOL |lambda| (generous: seeds only add grid points).
@@ -144,21 +102,17 @@ _AXIS_TOL = 1e-10
 _SEED_OFFSETS = 10.0 ** -np.arange(2.0, 10.5, 0.5)
 # Resonance refinement: offsets in units of the pole/zero's |Re lambda|.
 _FAN = np.concatenate([[0.0], np.geomspace(1e-2, 1e4, 121)])
-# Relative offsets probed around a polished crossing to find its verified bracket.
+# Relative offsets probed around a polished crossing to find its resolved bracket.
 _PROBE = 10.0 ** -np.arange(15.0, -0.25, -0.5)
 #: Safety factor on the first-order rounding-error model of :func:`evaluate_with_error`.
 ERR_SAFETY = 4.0
-#: A crossing is flagged when its verified bracket is wider than this (relative), or when
+#: A crossing is flagged when its resolved bracket is wider than this (relative), or when
 #: the margin it defines changes across the bracket by more than the next two tolerances.
 CROSSING_RTOL = 1e-6
 CROSSING_PM_TOL_DEG = 1e-4
 CROSSING_GM_RTOL = 1e-6
-#: Largest state dimension for which a peak value is certified in exact arithmetic.
-EXACT_MAX_STATES = 20
-# Relative evaluation-error bound above which the peak value is certified exactly.
-_EXACT_TRIGGER = 1e-12
-
-ExactEvaluator = Callable[[Fraction, Fraction], tuple[Fraction, Fraction]]
+#: Largest loop order handled by the exact path (DECISIONS D-041).
+EXACT_MAX_STATES = ex.EXACT_MAX_STATES
 
 
 class NumericalConditioningWarning(UserWarning):
@@ -170,11 +124,11 @@ class Realisation:
     """Balanced SISO realisation ``(A, B, C, D)`` with sample time ``dt`` (``None`` = continuous).
 
     ``B`` is ``(n, 1)``, ``C`` is ``(1, n)``, ``D`` a float. Frequencies are rad/s.
-    ``exact`` optionally evaluates the transfer function this realisation stands for in exact
-    rational arithmetic at a complex point ``(re, im)``; by default the realisation's own
-    binary64 matrices are evaluated exactly. A realisation formed in floating point from
-    another one (e.g. the sensitivity ``1/(1 + L)``) passes an evaluator of the original, so a
-    certificate refers to the original loop.
+    ``tf`` is the exact rational transfer function this realisation stands for. By default
+    (``None``) it is formed from the realisation's own binary64 matrices on first use, for
+    ``n <= EXACT_MAX_STATES``. A realisation formed in floating point from another one (the
+    sensitivity ``1/(1 + L)``, or a realisation of a transfer function) passes the exact
+    transfer function of the original, so exact results refer to the data handed in.
     """
 
     A: np.ndarray
@@ -182,7 +136,7 @@ class Realisation:
     C: np.ndarray
     D: float
     dt: float | None
-    exact: ExactEvaluator | None = field(default=None, compare=False, repr=False)
+    tf: ex.RationalLoop | None = field(default=None, compare=False, repr=False)
 
     @property
     def n(self) -> int:
@@ -205,28 +159,51 @@ class Realisation:
         return evaluate(self.A, self.B, self.C, self.D, self.points(np.atleast_1d(w)))
 
     def with_error(self, w: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:
-        """``(G, err)``: ``G = L - D`` at ``w`` and its first-order rounding-error bound."""
+        """``(G, err)``: ``G = L - D`` at the binary64 points ``points(w)`` and its error there
+        (a proven bound for ``n <= 20``, an estimate above). For a discrete loop the point is
+        the rounded ``e^{j w dt}``; its distance to the unit circle is not part of ``err``."""
         return evaluate_with_error(self.A, self.B, self.C, self.points(np.atleast_1d(w)))
+
+    def rational(self) -> ex.RationalLoop | None:
+        """Exact transfer function (``None`` above ``EXACT_MAX_STATES`` states)."""
+        if self.tf is not None:
+            return self.tf
+        if self.n > EXACT_MAX_STATES:
+            return None
+        cached = getattr(self, "_rational", None)
+        if cached is None:
+            cached = ex.RationalLoop.from_ss(self.A, self.B, self.C, self.D, self.dt)
+            object.__setattr__(self, "_rational", cached)
+        return cached
 
     def exact_value(self, re: Fraction, im: Fraction) -> tuple[Fraction, Fraction]:
         """Transfer function at ``re + j im`` in exact rational arithmetic."""
-        if self.exact is not None:
-            return self.exact(re, im)
+        lp = self.rational()
+        if lp is not None:
+            return lp.value(re, im)
         return exact_evaluate(self.A, self.B, self.C, self.D, re, im)
 
 
 def realisation(sys: object) -> Realisation:
     """Balanced realisation of a SISO python-control LTI object (or ``(A, B, C, D, dt)``)."""
+    tf: ex.RationalLoop | None = None
     if isinstance(sys, tuple):
         A, B, C, D, dt = sys
     else:
         import control as ct
 
-        ss = ct.ss(sys)
-        if ss.ninputs != 1 or ss.noutputs != 1:
+        if sys.ninputs != 1 or sys.noutputs != 1:
             raise ValueError("SISO system required")
+        dt = None if sys.dt in (0, None) or sys.dt is True else float(sys.dt)
+        if isinstance(sys, ct.TransferFunction):
+            # exact path: the coefficients as given, not a floating-point realisation of them
+            num, den = np.ravel(sys.num[0][0]), np.ravel(sys.den[0][0])
+            if np.all(np.isfinite(num)) and np.all(np.isfinite(den)):
+                nz = np.nonzero(den)[0]
+                if nz.size and den.size - 1 - nz[0] <= EXACT_MAX_STATES:
+                    tf = ex.RationalLoop.from_tf(num, den, dt)
+        ss = ct.ss(sys)
         A, B, C, D = ss.A, ss.B, ss.C, ss.D
-        dt = None if ss.dt in (0, None) or ss.dt is True else float(ss.dt)
     A = np.atleast_2d(np.asarray(A, float)) if np.size(A) else np.zeros((0, 0))
     n = A.shape[0]
     B = np.asarray(B, float).reshape(n, 1)
@@ -243,7 +220,7 @@ def realisation(sys: object) -> Realisation:
         A = A * (1.0 / s)[:, None] * s[None, :]
         B = B / s[:, None]
         C = C * s[None, :]
-    return Realisation(A, B, C, d, dt)
+    return Realisation(A, B, C, d, dt, tf)
 
 
 def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
@@ -273,14 +250,19 @@ def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
 
 def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
                         pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """``G = C (pI - A)^-1 B`` (no feedthrough) at ``pts`` and a first-order error bound.
+    """``G = C (pI - A)^-1 B`` (no feedthrough) at ``pts`` and its evaluation error.
 
-    See the module docstring ("Evaluation error"). A point on a pole gives ``inf`` for both.
+    For ``n <= EXACT_MAX_STATES`` the error is a proven bound (the actual error against the exact
+    rational value, rounded up); above, a first-order estimate that is not a bound (module
+    docstring, "Evaluation error"). A point on a pole gives ``inf`` for both.
     """
     pts = np.asarray(pts, complex).ravel()
     n = A.shape[0]
     if n == 0:
         return np.zeros(pts.shape, complex), np.zeros(pts.shape)
+    if n <= EXACT_MAX_STATES:
+        G = evaluate(A, B, C, 0.0, pts)
+        return G, _exact_errors(A, B, C, pts, G)
     G = np.empty(pts.shape, complex)
     err = np.empty(pts.shape)
     eye = np.eye(n)
@@ -324,6 +306,40 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
     G[bad] = complex(math.inf, 0.0)
     err[bad] = math.inf
     return G, err
+
+
+_TF_CACHE: dict[tuple[Any, ...], ex.RationalLoop] = {}
+
+
+def _strictly_proper_tf(A: np.ndarray, B: np.ndarray, C: np.ndarray) -> ex.RationalLoop:
+    key = (A.shape, A.tobytes(), np.asarray(B, float).tobytes(), np.asarray(C, float).tobytes())
+    lp = _TF_CACHE.get(key)
+    if lp is None:
+        if len(_TF_CACHE) > 256:
+            _TF_CACHE.clear()
+        lp = _TF_CACHE[key] = ex.RationalLoop.from_ss(A, B, C, 0.0, None)
+    return lp
+
+
+def _exact_errors(A: np.ndarray, B: np.ndarray, C: np.ndarray, pts: np.ndarray,
+                  G: np.ndarray) -> np.ndarray:
+    """``|G - G_exact|`` rounded up, plus ``2 u |G|`` (so the bound also covers rounding
+    ``G_exact`` itself to binary64); ``G_exact`` is the exact value of the realisation."""
+    lp = _strictly_proper_tf(A, B, C)
+    err = np.empty(pts.shape)
+    for k, (p, g) in enumerate(zip(pts, G, strict=True)):
+        if not np.isfinite(g):
+            err[k] = math.inf
+            continue
+        try:
+            gr, gi = lp.value(Fraction(float(p.real)), Fraction(float(p.imag)))
+        except ZeroDivisionError:
+            err[k] = math.inf
+            continue
+        dr, di = Fraction(float(g.real)) - gr, Fraction(float(g.imag)) - gi
+        err[k] = ex.sqrt_up(dr * dr + di * di) + 2.0 * _U * abs(g)
+    G[~np.isfinite(err)] = complex(math.inf, 0.0)
+    return err
 
 
 def exact_evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
@@ -381,14 +397,7 @@ def exact_evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
     return gr, gi
 
 
-def _sqrt_down(q: Fraction) -> float:
-    """Largest binary64 ``x >= 0`` with ``x^2 <= q`` (a rigorous lower bound of ``sqrt q``)."""
-    if q <= 0:
-        return 0.0
-    x = math.sqrt(float(q))
-    while x > 0 and Fraction(x) * Fraction(x) > q:
-        x = math.nextafter(x, 0.0)
-    return x
+_sqrt_down = ex.sqrt_down
 
 
 # -----------------------------------------------------------------------------------
@@ -480,12 +489,15 @@ def _continuous_form(r: Realisation) -> tuple[tuple, Any, bool] | None:
     near_m1 = np.any(np.abs(eig + 1.0) < 1e-8) if n else False
     near_p1 = np.any(np.abs(eig - 1.0) < 1e-8) if n else False
     dt = r.dt
-    if not near_m1:
-        return (cayley(r.A, r.B, r.C, r.D), (lambda nu: 2.0 * np.arctan(np.abs(nu)) / dt),
-                False)
-    if not near_p1:
-        return (cayley(r.A, r.B, r.C, r.D, flip=True),
-                (lambda nu: (math.pi - 2.0 * np.arctan(np.abs(nu))) / dt), True)
+    try:
+        if not near_m1:
+            return (cayley(r.A, r.B, r.C, r.D),
+                    (lambda nu: 2.0 * np.arctan(np.abs(nu)) / dt), False)
+        if not near_p1:
+            return (cayley(r.A, r.B, r.C, r.D, flip=True),
+                    (lambda nu: (math.pi - 2.0 * np.arctan(np.abs(nu))) / dt), True)
+    except np.linalg.LinAlgError:  # A + I (or I - A) singular: a pole at z = -1 (z = 1)
+        return None
     return None  # poles at both z = 1 and z = -1: no real Cayley centre; grid only
 
 
@@ -574,11 +586,13 @@ def axis_pole_frequencies(r: Realisation) -> np.ndarray:
 class CrossingSet:
     """Located crossings (rad/s) and the frequency data used to find them.
 
-    ``gain_bounds`` / ``phase_bounds`` are ``(k, 2)`` arrays: the verified bracket of each
-    crossing (an odd number of crossings lies inside; ``[w, w]`` for an exact endpoint).
+    ``gain_bounds`` / ``phase_bounds`` are ``(k, 2)`` arrays: the bracket of each crossing
+    (exact path: proven to contain it; float path: resolved against the error estimate).
     ``flags`` are D-015 findings (``code``, ``severity``, ``kind``, ``interval``,
-    ``message``). ``eval_error`` is the largest evaluation-error bound of ``L`` on the grid,
-    divided by ``max(|L|, 1)``.
+    ``message``). ``eval_error`` is the largest evaluation-error estimate of ``L`` on the grid,
+    divided by ``max(|L|, 1)`` (0 on the exact path). ``L_gain`` / ``L_phase`` are ``L`` at the
+    crossings and ``pm_bounds`` (deg) / ``gm_bounds`` the per-crossing margin intervals
+    (exact path: enclosures; float path: estimates). ``method`` is ``"exact"`` or ``"float"``.
     """
 
     gain: np.ndarray
@@ -590,6 +604,11 @@ class CrossingSet:
     phase_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
     flags: tuple[dict[str, Any], ...] = ()
     eval_error: float = 0.0
+    L_gain: np.ndarray | None = None
+    L_phase: np.ndarray | None = None
+    pm_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    gm_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    method: str = "float"
 
 
 def _markov2(r: Realisation) -> tuple[float, float, float, float]:
@@ -752,7 +771,7 @@ def _gain_fn(D: float, G: np.ndarray, eG: np.ndarray) -> tuple[np.ndarray, np.nd
     return f, ef
 
 
-def _verified(v: np.ndarray, e: np.ndarray) -> np.ndarray:
+def _resolved(v: np.ndarray, e: np.ndarray) -> np.ndarray:
     return np.where(np.abs(v) > e, np.sign(v), 0.0).astype(int)
 
 
@@ -762,14 +781,14 @@ def _mixed(cs: np.ndarray) -> bool:
 
 def _scan(v: np.ndarray, e: np.ndarray, cut: np.ndarray, right_sign: int = 0
           ) -> tuple[list[tuple[int, int | None]], list[tuple[int, int | None]]]:
-    """Brackets of verified sign changes and unresolved index ranges (module docstring, 6).
+    """Brackets of resolved sign changes (against the error estimate) and unresolved index ranges (module docstring, 6).
 
     ``cut[i]`` forbids a bracket across ``(i, i + 1)`` (axis pole, non-finite value).
     ``right_sign`` is the analytically known sign beyond the last point (0 if unknown);
     ``None`` as a right index means "up to infinity".
     """
     n = v.size
-    s = _verified(v, e)
+    s = _resolved(v, e)
     cs = np.sign(np.where(np.isfinite(v), v, 0.0))
     brackets: list[tuple[int, int | None]] = []
     unresolved: list[tuple[int, int | None]] = []
@@ -805,7 +824,7 @@ def _scan(v: np.ndarray, e: np.ndarray, cut: np.ndarray, right_sign: int = 0
 def _probe_bounds(x: float, lo: float, hi: float, s_lo: int, s_hi: int,
                   fe: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
                   ) -> tuple[float, float]:
-    """Closest verified points of sign ``s_lo`` below and ``s_hi`` above ``x`` (within ``[lo, hi]``)."""
+    """Closest resolved points of sign ``s_lo`` below and ``s_hi`` above ``x`` (within ``[lo, hi]``)."""
     if not x > 0:
         return lo, hi
     left = x * (1.0 - _PROBE)
@@ -816,15 +835,72 @@ def _probe_bounds(x: float, lo: float, hi: float, s_lo: int, s_hi: int,
     if pts.size == 0:
         return lo, hi
     v, e = fe(pts)
-    sv = _verified(v, e)
+    sv = _resolved(v, e)
     li = np.nonzero(sv[:left.size] == s_lo)[0]
     ri = np.nonzero(sv[left.size:] == s_hi)[0]
     return (float(left[li[0]]) if li.size else float(lo),
             float(right[ri[0]]) if ri.size else float(hi))
 
 
+def unverified_flag(what: str) -> dict[str, Any]:
+    """D-015 flag on every floating-point-path result (``n > EXACT_MAX_STATES``)."""
+    return {"code": "unverified", "severity": "error", "kind": "all",
+            "interval": [0.0, math.inf],
+            "message": f"{what}: the loop has more than {EXACT_MAX_STATES} states, so the "
+                       "floating-point path was used; its sign decisions rest on a first-order "
+                       "error estimate that is not a bound, so crossings or peaks may be "
+                       "missed (DECISIONS D-041; D-015 flag)"}
+
+
 def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
-    """Gain crossings ``|L| = 1`` and negative-real-axis crossings of ``L`` (rad/s)."""
+    """Gain crossings ``|L| = 1`` and negative-real-axis crossings of ``L`` (rad/s).
+
+    Exact path for ``n <= EXACT_MAX_STATES``, otherwise the floating-point path with the flag
+    ``unverified`` (module docstring). ``n_grid`` only affects the floating-point path.
+    """
+    lp = r.rational()
+    if lp is not None:
+        return _exact_crossings(lp)
+    cs = _float_crossings(r, n_grid)
+    return CrossingSet(cs.gain, cs.phase, cs.omega_range, cs.axis_poles, cs.n_points,
+                       cs.gain_bounds, cs.phase_bounds,
+                       (*cs.flags, unverified_flag("crossovers and margins")), cs.eval_error,
+                       cs.L_gain, cs.L_phase, cs.pm_bounds, cs.gm_bounds, "float")
+
+
+def _exact_crossings(lp: ex.RationalLoop) -> CrossingSet:
+    xc = lp.crossings()
+
+    def arr(c: list[dict[str, Any]], *keys: str) -> np.ndarray:
+        return np.array([[d[k] for k in keys] for d in c], float).reshape(-1, len(keys))
+
+    return CrossingSet(
+        arr(xc.gain, "w")[:, 0], arr(xc.phase, "w")[:, 0], (0.0, lp.nyquist),
+        np.array(xc.axis_poles, float), 0, arr(xc.gain, "lo", "hi"),
+        arr(xc.phase, "lo", "hi"), tuple(xc.flags), 0.0,
+        np.array([d["L"] for d in xc.gain], complex),
+        np.array([d["L"] for d in xc.phase], complex),
+        arr(xc.gain, "margin_lo", "margin_hi"), arr(xc.phase, "margin_lo", "margin_hi"),
+        "exact")
+
+
+def _float_margin_bounds(L: np.ndarray, err: np.ndarray, kind: str) -> np.ndarray:
+    """Per-crossing margin intervals from the error *estimate* (float path; not proven)."""
+    out = np.empty((L.size, 2))
+    for k, (v, e) in enumerate(zip(L, err, strict=True)):
+        a = abs(v)
+        if kind == "gain":
+            pm = math.degrees(np.angle(-v))
+            d = 180.0 if not (e < a) else math.degrees(math.asin(min(e / a, 1.0)))
+            out[k] = (pm - d, pm + d)
+        else:
+            out[k] = (1.0 / (a + e) if a + e > 0 else math.inf,
+                      1.0 / (a - e) if a > e else math.inf)
+    return out
+
+
+def _float_crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
+    """Floating-point crossover search (module docstring); results are not proven."""
     w, axis, rng = frequency_grid(r, n_grid)
     D = r.D
     nyq = r.nyquist
@@ -865,7 +941,7 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
     flags: list[dict[str, Any]] = []
 
     def flag_bracket(kind: str, x: float, lo: float, hi: float) -> None:
-        # Margin at the crossing vs at the ends of its verified bracket (L(inf) = D).
+        # Margin at the crossing vs at the ends of its resolved bracket (L(inf) = D).
         ends = np.array([lo, hi])
         Le = np.where(np.isinf(ends), complex(D),
                       r(np.where(np.isinf(ends), 0.0, ends)))
@@ -911,9 +987,9 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
             right_sign = int(np.sign(_markov2(r)[2]))
     gc: list[tuple[float, float, float]] = []
     brackets, unresolved = _scan(f, ef, cut, right_sign)
-    sv = _verified(f, ef)
+    sv = _resolved(f, ef)
     for a, b in brackets:
-        if b is None:  # crossing beyond the last verified point, below the bound
+        if b is None:  # crossing beyond the last resolved point, below the bound
             cand = np.nonzero(np.sign(f[a + 1:]) == right_sign)[0]
             if cand.size == 0:
                 flag_unresolved("gain", float(W[a]), math.inf)
@@ -935,14 +1011,14 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
     eim = np.where(finite, eG, math.inf)
     pc: list[tuple[float, float, float]] = []
     brackets, unresolved = _scan(im, eim, cut, 0)
-    si = _verified(im, eim)
+    si = _resolved(im, eim)
     for a, b in brackets:
         assert b is not None
         x = _brent(imsc, W[a], W[b])
         g, e = r.with_error(x)
         v = g[0] + D
         ev = e[0] + _U * abs(v)
-        # The verified bracket proves a zero of Im L (continuous between the flanks:
+        # The resolved bracket shows a zero of Im L (relative to the error estimate) (continuous between the flanks:
         # non-finite points and boundary poles are cut). At the root, Im L must be zero within
         # 1e-6 |L| or within its own error bound (ill-conditioned evaluation), and Re L must be
         # verifiably negative.
@@ -954,7 +1030,7 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
         elif any(abs(x - z) <= _ZERO_MATCH * z for z in zero_w):
             continue  # passage through the origin at an imaginary-axis zero of L
         else:
-            # the side of the real axis cannot be verified: report, do not drop silently
+            # the side of the real axis cannot be resolved: report, do not drop silently
             flag_unresolved("phase", float(W[a]), float(W[b]))
             continue
         lo, hi = _probe_bounds(x, W[a], W[b], si[a], si[b], im_err)
@@ -976,6 +1052,10 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
         ev = e[0] + _U * abs(v)
         if np.isfinite(v) and abs(v.imag) <= ev and v.real < -ev:
             pc.append((x, x, x))
+        elif not (np.isfinite(v) and v.real > ev):
+            # L is real at the endpoint, but the side of the origin is not resolved: flag,
+            # never drop silently (round-3 R3-D2)
+            flag_unresolved("phase", float(x), float(x))
     gc.sort()
     pc.sort()
 
@@ -989,7 +1069,12 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
 
     g_x, g_b = pack(gc)
     p_x, p_b = pack(pc)
-    return CrossingSet(g_x, p_x, rng, axis, int(W.size), g_b, p_b, tuple(flags), eval_error)
+    Lg, eg = r.with_error(g_x) if g_x.size else (np.array([], complex), np.array([]))
+    Lp, ep = r.with_error(p_x) if p_x.size else (np.array([], complex), np.array([]))
+    Lg, Lp = Lg + D, Lp + D
+    return CrossingSet(g_x, p_x, rng, axis, int(W.size), g_b, p_b, tuple(flags), eval_error,
+                       Lg, Lp, _float_margin_bounds(Lg, eg, "gain"),
+                       _float_margin_bounds(Lp, ep, "phase"), "float")
 
 
 # -----------------------------------------------------------------------------------
@@ -997,12 +1082,15 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
 # -----------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class PeakGain:
-    """``sup_w |G|``: certified ``value <= sup <= upper``, at frequency ``omega``.
+    """``sup_w |G|`` with ``value <= sup <= upper``, at frequency ``omega``.
 
-    ``value`` is a lower bound: ``|G(omega)|`` minus its evaluation-error bound, or ``|G|`` in
-    exact rational arithmetic at an exact boundary point (``exact = True``), rounded down.
-    ``upper`` is the level certified by the level-set test plus the evaluation-error bound
-    ``eval_error`` at the peak (``inf`` if no level could be certified).
+    ``exact = True`` (``n <= EXACT_MAX_STATES``): both bounds are proven -- ``value`` is ``|G|``
+    at an exact boundary point rounded down, ``upper`` the level of the exact level-set test
+    rounded up (:func:`aeroforge.control.exact.exact_peak`). ``exact = False`` (``n > 20``):
+    ``value`` is ``|G|`` at the reported frequency minus its error estimate and ``upper`` the
+    level at which the floating-point pencil shows no imaginary-axis eigenvalue plus that
+    estimate; neither is proven and a sharp resonance can be missed entirely (R3-D3).
+    ``eval_error`` is the error estimate at the peak (0 on the exact path).
     """
 
     value: float
@@ -1014,7 +1102,7 @@ class PeakGain:
 
 
 def _boundary_value(r: Realisation, nu: float, flip: bool) -> tuple[float, float]:
-    """Float ``|G|`` at the boundary point of Cayley parameter ``nu`` and its error bound."""
+    """Float ``|G|`` at the boundary point of Cayley parameter ``nu`` and its error estimate."""
     if not r.dt:
         if math.isinf(nu):
             return abs(r.D), 0.0
@@ -1031,54 +1119,32 @@ def _boundary_value(r: Realisation, nu: float, flip: bool) -> tuple[float, float
     return float(abs(v)), float(e[0] + 2.0 * _U * abs(v))
 
 
-def _exact_point(r: Realisation, nu: float, flip: bool) -> tuple[Fraction, Fraction] | None:
-    """Exact rational boundary point for ``nu`` (``None`` at infinite continuous frequency)."""
-    if not r.dt:
-        return None if math.isinf(nu) else (Fraction(0), Fraction(nu))
-    if math.isinf(nu):
-        return (Fraction(1 if flip else -1), Fraction(0))
-    t = Fraction(nu)
-    d = 1 + t * t
-    re, im = (1 - t * t) / d, 2 * t / d
-    return (-re, -im) if flip else (re, im)
-
-
-def _below(r: Realisation, nu: float, flip: bool, thr: float, float_hi: float) -> bool:
-    """``|G| < thr`` at the boundary point of ``nu``: from the float value plus its error
-    bound (``float_hi``) or, when that cannot decide and ``r`` is small, exactly."""
-    if float_hi < thr:
-        return True
-    if r.n > EXACT_MAX_STATES:
-        return False
-    pt = _exact_point(r, float(nu), flip)
-    if pt is None:
-        return abs(r.D) < thr
-    try:
-        gr, gi = r.exact_value(*pt)
-    except ZeroDivisionError:
-        return False
-    return gr * gr + gi * gi < Fraction(thr) * Fraction(thr)
-
-
 def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGain:
     """Peak gain ``sup_w |G(jw)|`` (``|G(e^{jw dt})|``) of a SISO system with no boundary poles.
 
-    Level-set iteration and certificate as described in the module docstring.
+    Exact level-set iteration with proven bounds for ``n <= EXACT_MAX_STATES``, otherwise the
+    floating-point iteration (module docstring). Raises ``ValueError`` if ``G`` has a pole on
+    the stability boundary (the peak is infinite).
     """
+    lp = r.rational()
+    if lp is not None:
+        pk = ex.exact_peak(list(lp.num), list(lp.den), lp.dt, rtol=rtol)
+        return PeakGain(pk.value, pk.upper, pk.omega, pk.iterations, 0.0, True)
+    return _float_hinf_norm(r, rtol, max_iter)
+
+
+def _float_hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGain:
+    """Floating-point level-set iteration (``n > 20``); bounds are estimates, not proven."""
     if r.n and axis_pole_frequencies(r).size:
         raise ValueError("system has a pole on the stability boundary: peak gain is infinite")
     cf = _continuous_form(r)
     if cf is None:
-        raise ValueError("system has poles at both z = 1 and z = -1")
+        raise ValueError("system has poles at (or within 1e-8 of) both z = 1 and z = -1: the "
+                         "floating-point peak search has no Cayley centre")
     (A, B, C, D), to_w, flip = cf
 
     def gabs(nu: np.ndarray) -> np.ndarray:
         return np.abs(evaluate(A, B, C, D, 1j * np.asarray(nu, float)))
-
-    def gabs_hi(nu: np.ndarray) -> np.ndarray:
-        g, e = evaluate_with_error(A, B, C, 1j * np.asarray(nu, float))
-        v = np.abs(g + D)
-        return v + e + 2.0 * _U * v
 
     # initial lower bound: nu = 0, nu = inf, and the refinement grid of poles/zeros
     rc = Realisation(A, B, C, D, None)
@@ -1114,34 +1180,41 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
         if -res.fun > best:
             best, best_nu = float(-res.fun), float(res.x)
     if not math.isfinite(level):
-        # Near the peak the level set is numerically degenerate (a pair of near-axis
-        # eigenvalues whose real parts are O(sqrt(gap))). Certify at a wider level instead:
-        # a candidate counts only if |G| there, plus its error bound, is within half the gap
-        # of the level (a genuine crossing has |G| = level; a spurious near-peak eigenvalue
-        # has |G| ~ peak).
+        # Near the peak the level set is numerically degenerate; try wider levels and accept
+        # one only if every pencil frequency is (by the float estimate) below the level.
         for gap in (1e-8, 1e-6, 1e-4):
             lev = best * (1.0 + gap)
             nus = unit_level_frequencies(A, B / math.sqrt(lev), C / math.sqrt(lev), D / lev,
                                          tol=1e-6)
-            thr = lev * (1.0 - 0.5 * gap)
-            if nus.size == 0 or all(_below(r, nu, flip, thr, hi) for nu, hi in
-                                    zip(nus, gabs_hi(nus), strict=True)):
+            if nus.size == 0:
+                level = lev
+                break
+            g, e = evaluate_with_error(A, B, C, 1j * np.asarray(nus, float))
+            hi = np.abs(g + D) + e
+            if np.all(hi < lev * (1.0 - 0.5 * gap)):
                 level = lev
                 break
     omega = float(to_w(np.array([best_nu]))[0])  # nu = inf -> w = inf / Nyquist (or 0, flip)
-    # certificate on the original realisation, at the boundary point of best_nu
     g_val, g_err = _boundary_value(r, best_nu, flip)
     value = max(g_val - g_err, 0.0)
-    exact = False
-    if g_err > _EXACT_TRIGGER * g_val and r.n <= EXACT_MAX_STATES:
-        pt = _exact_point(r, best_nu, flip)
-        if pt is not None:
-            try:
-                gr, gi = r.exact_value(*pt)
-            except ZeroDivisionError:
-                pass
-            else:
-                value, exact = _sqrt_down(gr * gr + gi * gi), True
     upper = level + g_err if math.isfinite(level) else math.inf
     upper = max(upper, value)
-    return PeakGain(value, upper, omega, it, g_err, exact)
+    return PeakGain(value, upper, omega, it, g_err, False)
+
+
+def closed_loop_stable(r: Realisation) -> bool | None:
+    """Stability of the unity negative-feedback loop around ``r`` (internal, all states).
+
+    Exact (Routh / bilinear map) for ``n <= EXACT_MAX_STATES``; above, floating-point
+    eigenvalues of ``A - B C / (1 + D)``. ``None`` if ``1 + D = 0`` (ill-posed loop).
+    """
+    lp = r.rational()
+    if lp is not None:
+        return lp.closed_loop_stable()
+    k = 1.0 + r.D
+    if k == 0:
+        return None
+    if r.n == 0:
+        return True
+    p = np.linalg.eigvals(r.A - r.B @ r.C / k)
+    return bool(np.all(np.abs(p) < 1.0)) if r.dt else bool(np.all(p.real < 0.0))

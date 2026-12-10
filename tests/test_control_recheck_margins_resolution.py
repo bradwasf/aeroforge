@@ -6,9 +6,16 @@ the implementation's method:
 * analytic values derived in each test;
 
 Tolerances (fixed before running):
-* Evaluation-error model: the actual error of a float evaluation of ``L`` (against the exact
-  value rounded once, hence ``+ u|L|``) must not exceed the bound. This is the claim made in
-  ``aeroforge.control.frequency`` and nothing is loosened.
+* Evaluation-error bound: the actual error of a float evaluation of ``L`` at the binary64
+  evaluation point (against the exact value there rounded once, hence ``+ u|L|``) must not
+  exceed the bound. Since round 4 (D-041) the bound for ``n <= 20`` is computed from an exact
+  evaluation, and the claim is stated at the binary64 point ``Realisation.points(w)``: for a
+  discrete loop that point is the rounded ``e^{j w dt}``, and the difference to the ideal
+  unit-circle point is not part of the claim. The test now evaluates the oracle at that same
+  point (round 3 compared against the ideal point, which the first-order model's ``|p|`` term
+  was meant to absorb).
+* Round 4: loops of at most 20 states take the exact path, so the R4 loops below are resolved,
+  not flagged; the tests now require exact agreement and no flags.
 * Crossings: counts exact where no flag is raised; a reported crossing's verified bracket must
   contain an exact crossing (slack 1e-9 relative, the oracle refines roots to 2^-100 but
   reports them through ``float``); an exact crossing the module does not report must lie in a
@@ -85,15 +92,27 @@ def _check_error_model(S, n_t=25) -> int:
     for t in ts:
         t = float(t)
         w = 2 * math.atan(t) / dt if dt else t
-        try:
-            exact = lp.L(Fraction(t))
-        except ZeroDivisionError:
+        p = complex(r.points(np.array([w]))[0])
+        pr, pi = Fraction(p.real), Fraction(p.imag)
+        nr, ni = _cpeval(lp.num, pr, pi)
+        dr, di = _cpeval(lp.den, pr, pi)
+        dd = dr * dr + di * di
+        if dd == 0:
             continue
+        exact = complex(float((nr * dr + ni * di) / dd), float((ni * dr - nr * di) / dd))
         g, e = r.with_error(np.array([w]))
         v = g[0] + r.D
         assert abs(v - exact) <= e[0] + U * abs(v) + U * abs(exact), (w, v, exact, e[0])
         checked += 1
     return checked
+
+
+def _cpeval(a: list, re: Fraction, im: Fraction) -> tuple[Fraction, Fraction]:
+    """Oracle polynomial (lowest degree first) at ``re + j im``, exactly."""
+    ar = ai = Fraction(0)
+    for c in reversed(a):
+        ar, ai = ar * re - ai * im + c, ar * im + ai * re
+    return ar, ai
 
 
 def _modal(rng):
@@ -226,17 +245,17 @@ def _no_silent_error(S) -> bool:
     return bool(cr.flags)
 
 
-def test_reviewer_r4_loop_is_flagged_not_silent():
+def test_reviewer_r4_loop_is_resolved_exactly():
     num = [4.822679925613544, -23.90746147672677, 47.403694476271, -46.993113232973364,
            23.291589316183053, -4.617389008367435]
     den = [1.0, -5.997451305154103, 14.987582225765774, -19.97581580907634,
            14.976467129624982, -5.988559209313424, 0.997776968153128]
     S = _ss(ct.tf(num, den, 0.01))
-    assert _no_silent_error(S)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", fr.NumericalConditioningWarning)
-        mg = lti.loop_margins(S)
-    assert mg.status == "unvalidated" and mg.eval_error > 1.0
+    # round 3: flagged (float path, eval_error > 1); round 4: 6 states -> exact path, every
+    # crossing reported with a proven bracket and nothing flagged
+    assert not _no_silent_error(S)
+    mg = lti.loop_margins(S)
+    assert mg.status == "ok" and mg.method == "exact" and mg.eval_error == 0.0
 
 
 @pytest.mark.parametrize("seed", [31, 20261210, 7])
@@ -249,7 +268,8 @@ def test_random_companion_loops_never_silently_wrong(seed):
     n_flagged = 0
     for _ in range(120):
         n_flagged += _no_silent_error(companion_loop(rng))
-    assert n_flagged >= 1  # the regime is exercised (measured: see the report)
+    # round 3 flagged some of these on the float path; round 4 resolves all of them exactly
+    assert n_flagged == 0
 
 
 def test_random_modal_loops_unflagged_and_exact():
@@ -292,7 +312,8 @@ def test_peak_certificate_continuous_near_axis(zeta):
 def test_peak_value_exact_when_ill_conditioned():
     L = _ss(ct.tf([1e-6, 0], [1, -2 * (1 - 1e-9) * math.cos(0.5), (1 - 1e-9) ** 2], 0.01))
     pk = fr.hinf_norm(lti._sensitivity(fr.realisation(L)))
-    assert pk.exact and pk.eval_error > 1e-12 * pk.value
+    # round 4: the exact path (proven bounds, no evaluation error involved)
+    assert pk.exact and pk.eval_error == 0.0 and pk.value <= pk.upper <= pk.value * (1 + 1e-9)
 
 
 # --------------------------------------------------------------------------------------

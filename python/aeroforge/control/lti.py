@@ -23,6 +23,7 @@ from typing import Any
 import control as ct
 import numpy as np
 
+from aeroforge.control import exact as ex
 from aeroforge.control import frequency as fr
 
 #: Telemetry channel names of the 6-DOF simulator (docs/contracts/controller.md).
@@ -300,20 +301,18 @@ def step_metrics(sys: ct.LTI, t: np.ndarray | None = None,
 # margins
 # ---------------------------------------------------------------------------------------
 # Margins never use python-control's ``stability_margins`` (see docs/modules/control.md,
-# "python-control 0.10.2 stability_margins defect"): crossovers come from
-# :mod:`aeroforge.control.frequency` (grid bracketing seeded by pencil eigenvalues and
-# polished with Brent's method on re-evaluated L), and Ms / Mt / disk margins from its
-# Bruinsma-Steinbuch H-infinity iteration.
+# "python-control 0.10.2 stability_margins defect"). Loops of order <= 20 use the exact path of
+# :mod:`aeroforge.control.exact` (DECISIONS D-041); larger loops use the floating-point search
+# of :mod:`aeroforge.control.frequency` and are flagged ``unverified``.
 def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     """Peak ``sup_w |G|`` of a SISO system with no pole on the stability boundary.
 
     Returns ``(peak, omega)`` with ``omega`` in rad/s (``inf`` when the peak is ``|D|`` at
-    infinite frequency of a continuous system). Computed by the level-set iteration of
-    :func:`aeroforge.control.frequency.hinf_norm`; ``peak`` is its certified lower bound
-    (``PeakGain.value``): it never exceeds the true supremum, and the supremum is at most
-    ``PeakGain.upper`` (about ``(1 + 2 rtol)`` times larger for a well-conditioned system).
-    Raises ``ValueError`` if ``sys`` has a pole on the stability boundary (the peak is then
-    infinite); repeated boundary poles are detected too (re-check N5).
+    infinite frequency of a continuous system). ``peak`` is ``PeakGain.value`` of
+    :func:`aeroforge.control.frequency.hinf_norm`: for at most 20 states a proven lower bound
+    (the supremum is at most ``PeakGain.upper``, about ``(1 + 2 rtol)`` times larger); above
+    20 states an unproven floating-point estimate. Raises ``ValueError`` if ``sys`` has a pole
+    on the stability boundary (the peak is then infinite).
     """
     pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
     return pk.value, pk.omega
@@ -328,8 +327,9 @@ class DiskMargin:
     ``20 log10(min(1/gamma_min, gamma_max))`` of the disk's real-axis intercepts (``inf`` when
     the disk contains every positive gain); ``phase_margin_deg`` is the largest phase
     variation the disk contains (``arccos((1 + gamma_min gamma_max)/(gamma_min + gamma_max))``).
-    ``alpha_bounds = (1/upper, 1/value)`` from the H-infinity certificate; ``alpha`` is the
-    upper end (computed from the certified lower bound of the peak).
+    ``alpha_bounds = (1/upper, 1/value)`` from the H-infinity bounds, rounded outwards;
+    proven for loops of at most 20 states (exact path), estimates above. ``alpha`` is
+    ``1/value`` rounded to nearest (inside the bounds).
     """
 
     alpha: float
@@ -370,59 +370,53 @@ def disk_gain_phase(alpha: float, skew: float = 0.0) -> tuple[float, float]:
 def _sensitivity(r: fr.Realisation, shift: float = 0.0) -> fr.Realisation:
     """``S + shift`` with ``S = 1/(1 + L)`` (requires ``1 + D != 0``).
 
-    The realisation is formed in floating point; its exact evaluator evaluates the loop ``r``
-    itself, ``1/(1 + L(p)) + shift``, so H-infinity certificates refer to the loop.
+    The matrices are formed in floating point (used by the floating-point path only); the exact
+    transfer function is formed from the loop's own exact transfer function, so exact results
+    refer to the loop.
     """
     k = 1.0 + r.D
     if k == 0:
         raise ValueError("1 + L(inf) = 0: sensitivity is improper")
-    sh = Fraction(shift)
-
-    def exact(re: Fraction, im: Fraction) -> tuple[Fraction, Fraction]:
-        lr, li = r.exact_value(re, im)
-        dr = 1 + lr
-        d = dr * dr + li * li
-        return dr / d + sh, -li / d
-
-    return fr.Realisation(r.A - r.B @ r.C / k, r.B / k, -r.C / k, 1.0 / k + shift, r.dt,
-                          exact=exact)
+    lp = r.rational()
+    tf = None
+    if lp is not None:
+        P, Q = lp.feedback_tf("S", Fraction(shift))
+        tf = ex.RationalLoop.from_polys(P, Q, r.dt, r.n)
+    return fr.Realisation(r.A - r.B @ r.C / k, r.B / k, -r.C / k, 1.0 / k + shift, r.dt, tf)
 
 
 def _complementary(r: fr.Realisation) -> fr.Realisation:
     """``T = L/(1 + L) = 1 - S``."""
     s = _sensitivity(r)
+    lp = r.rational()
+    tf = None
+    if lp is not None:
+        P, Q = lp.feedback_tf("T")
+        tf = ex.RationalLoop.from_polys(P, Q, r.dt, r.n)
+    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt, tf)
 
-    def exact(re: Fraction, im: Fraction) -> tuple[Fraction, Fraction]:
-        sr, si = s.exact_value(re, im)
-        return 1 - sr, -si
 
-    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt, exact=exact)
-
-
-def _rstable(r: fr.Realisation) -> bool:
-    if r.n == 0:
-        return True
-    p = np.linalg.eigvals(r.A)
-    return bool(np.all(np.abs(p) < 1.0)) if r.dt else bool(np.all(p.real < 0.0))
+def _alpha_bounds(pk: fr.PeakGain) -> tuple[float, float]:
+    """``(1/upper, 1/value)`` rounded outwards (R3-D7)."""
+    return (ex.recip_down(pk.upper) if pk.upper > 0 else math.inf,
+            ex.recip_up(pk.value) if pk.value > 0 else math.inf)
 
 
 def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin:
     """SISO disk margin of loop ``L`` (negative-feedback convention).
 
-    ``alpha = 1/||S + (skew - 1)/2||_inf`` with the H-infinity norm computed by the
-    Bruinsma-Steinbuch iteration (no frequency range or grid to choose). Requires a stable
-    closed loop; an unstable one has ``alpha = 0``.
+    ``alpha = 1/||S + (skew - 1)/2||_inf`` with the H-infinity norm of
+    :func:`aeroforge.control.frequency.hinf_norm` (exact for at most 20 states). Requires a
+    stable closed loop; an unstable or ill-posed one has ``alpha = 0``.
     """
     r = fr.realisation(L)
-    s = _sensitivity(r, 0.5 * (skew - 1.0))
-    if not _rstable(s):
-        return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"))
-    pk = fr.hinf_norm(s, rtol=rtol)
+    if not fr.closed_loop_stable(r):
+        return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"), (0.0, 0.0))
+    pk = fr.hinf_norm(_sensitivity(r, 0.5 * (skew - 1.0)), rtol=rtol)
     alpha = 1.0 / pk.value if pk.value > 0 else math.inf
-    alpha_lo = 1.0 / pk.upper if pk.upper > 0 else math.inf
+    lo, hi = _alpha_bounds(pk)
     gm_db, pm = disk_gain_phase(alpha, skew)
-    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega,
-                      (float(alpha_lo), float(alpha)))
+    return DiskMargin(float(alpha), float(skew), gm_db, pm, pk.omega, (lo, hi))
 
 
 #: Two phase margins whose magnitudes differ by at most this (deg) are a tie (N4).
@@ -448,19 +442,30 @@ class Margins:
     delay_margin : float
         ``min_i (PM_i mod 360 deg) / w_gc,i`` in s (0 if the closed loop is unstable).
     ms, mt : float
-        Peaks of ``|S| = |1/(1+L)|`` and ``|T| = |L/(1+L)|``: certified lower bounds
-        (:class:`aeroforge.control.frequency.PeakGain` ``value``).
+        Peaks of ``|S| = |1/(1+L)|`` and ``|T| = |L/(1+L)|`` (``PeakGain.value``): proven lower
+        bounds for loops of at most 20 states, unproven estimates above.
     disk : DiskMargin
         Balanced (skew 0) disk margin.
     ms_upper, mt_upper : float
-        Certified upper bounds of the two peaks (``inf`` if not certified or unstable).
+        Upper bounds of the two peaks: proven for at most 20 states (exact level-set test),
+        unproven estimates above (``inf`` if none was found or the loop is unstable).
     eval_error : float
-        Largest evaluation-error bound of ``L`` on the crossover grid, relative to
-        ``max(|L|, 1)`` (the conditioning of the realisation; module ``frequency``).
+        Largest evaluation-error estimate of ``L`` on the crossover grid relative to
+        ``max(|L|, 1)`` (floating-point path; 0 on the exact path).
     flags : tuple of dict
-        D-015 conditioning findings (``code``, ``severity``, ``kind``, ``interval``,
-        ``message``): ``crossing_ill_conditioned`` (warning) and ``crossing_unresolved``
-        (error). ``status`` is ``"unvalidated"`` if any has severity ``"error"``.
+        D-015 findings (``code``, ``severity``, ``kind``, ``interval``, ``message``):
+        ``crossing_ill_conditioned`` (warning), ``crossing_unresolved`` (error; on the exact
+        path a degenerate crossing set, see :mod:`aeroforge.control.exact`), ``unverified``
+        (error; floating-point path, more than 20 states), ``closed_loop_ill_posed`` and
+        ``peak_failed`` (error). ``status`` is ``"unvalidated"`` if any has severity
+        ``"error"``.
+    gain_margin_bounds, phase_margin_bounds : tuple of float
+        Interval of the reported GM / PM (deg). Exact path: an enclosure of the margin at the
+        exact crossing (GM proven; PM proven up to the binary64 ``atan2``, widened by 1e-12
+        deg). Floating-point path: from the error estimate, not proven. ``(inf, inf)`` when the
+        margin is infinite.
+    method : str
+        ``"exact"`` (at most 20 states) or ``"float"``.
     """
 
     gain_margin: float
@@ -476,6 +481,9 @@ class Margins:
     mt_upper: float = math.inf
     eval_error: float = 0.0
     flags: tuple[dict[str, Any], ...] = ()
+    gain_margin_bounds: tuple[float, float] = (math.inf, math.inf)
+    phase_margin_bounds: tuple[float, float] = (math.inf, math.inf)
+    method: str = "exact"
 
     @property
     def status(self) -> str:
@@ -488,9 +496,10 @@ class Crossovers:
     """Gain and phase crossovers of a SISO loop (rad/s), with ``L`` evaluated there.
 
     ``axis_poles`` are the frequencies of poles of ``L`` on the stability boundary that were
-    excluded from bracketing (Nyquist-contour indentation). ``omega_gc_bounds`` /
-    ``omega_pc_bounds`` (``(k, 2)``) are the verified brackets of each crossing; ``flags`` and
-    ``eval_error`` are as in :class:`Margins`.
+    excluded (Nyquist-contour indentation). ``omega_gc_bounds`` / ``omega_pc_bounds``
+    (``(k, 2)``) bracket each crossing (proven on the exact path). ``pm_bounds`` (deg) and
+    ``gm_bounds`` are per-crossing margin intervals; ``flags``, ``eval_error`` and ``method``
+    are as in :class:`Margins`.
     """
 
     omega_gc: np.ndarray
@@ -502,32 +511,41 @@ class Crossovers:
     omega_pc_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
     flags: tuple[dict[str, Any], ...] = ()
     eval_error: float = 0.0
+    pm_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    gm_bounds: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    method: str = "exact"
+
+
+def _crossovers(r: fr.Realisation, n_grid: int) -> Crossovers:
+    cs = fr.crossings(r, n_grid)
+    Lg = cs.L_gain if cs.L_gain is not None else r(cs.gain)
+    Lp = cs.L_phase if cs.L_phase is not None else r(cs.phase)
+    return Crossovers(cs.gain, np.asarray(Lg, complex), cs.phase, np.asarray(Lp, complex),
+                      cs.axis_poles, cs.gain_bounds, cs.phase_bounds, cs.flags, cs.eval_error,
+                      cs.pm_bounds, cs.gm_bounds, cs.method)
 
 
 def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
     """Locate ``|L| = 1`` and ``Im L = 0, Re L < 0`` crossings (rad/s).
 
-    Algorithm in :mod:`aeroforge.control.frequency`: a log grid whose upper end is bounded
-    by the loop gain (``||A|| + ||B|| ||C|| / |1 - |D||``), refined around every lightly
-    damped pole and zero in proportion to its bandwidth and around every grid-free pencil
-    candidate (the SISO Hamiltonian test of Boyd, Balakrishnan & Kabamba, Cayley-mapped for
-    discrete loops). Each sign change between points whose sign exceeds the evaluation-error
-    bound of ``L`` is polished with Brent's method on re-evaluated ``L``. ``w = 0`` and
-    (discrete) the Nyquist frequency (``z = -1`` exactly) are checked for real negative
-    ``L``. Poles of ``L`` on the stability boundary are excluded (contour indentation).
-    ``n_grid`` is the size of the base log grid.
+    Loops of at most 20 states (``frequency.EXACT_MAX_STATES``): the exact path of
+    :mod:`aeroforge.control.exact` -- the binary64 data as an exact rational transfer function,
+    every crossing found by real-root isolation (none can be missed), brackets and margin
+    enclosures proven. Degenerate crossing sets (tangency; ``|L| = 1`` or ``L`` real at every
+    frequency) are flagged ``crossing_unresolved``.
 
-    Emits :class:`aeroforge.control.frequency.NumericalConditioningWarning` for every flag
-    (a crossing located only to a wide interval, or an interval where crossings cannot be
-    resolved in binary64).
+    Larger loops: the floating-point search of :mod:`aeroforge.control.frequency` (log grid
+    bounded by the loop gain, pencil seeds, resonance refinement, Brent polishing of sign
+    changes resolved against an error estimate), flagged ``unverified``. ``n_grid`` is the size
+    of its base log grid. ``w = 0`` and (discrete) the Nyquist frequency are checked for real
+    negative ``L``; poles of ``L`` on the stability boundary are excluded (contour indentation).
+
+    Emits :class:`aeroforge.control.frequency.NumericalConditioningWarning` for every flag.
     """
-    r = fr.realisation(L)
-    cs = fr.crossings(r, n_grid)
-    for f in cs.flags:
+    cr = _crossovers(fr.realisation(L), n_grid)
+    for f in cr.flags:
         warnings.warn(f["message"], fr.NumericalConditioningWarning, stacklevel=2)
-    return Crossovers(cs.gain, r(cs.gain) if cs.gain.size else np.array([], complex),
-                      cs.phase, r(cs.phase) if cs.phase.size else np.array([], complex),
-                      cs.axis_poles, cs.gain_bounds, cs.phase_bounds, cs.flags, cs.eval_error)
+    return cr
 
 
 def _pick(key: np.ndarray, omega: np.ndarray, tie: float) -> int:
@@ -535,6 +553,12 @@ def _pick(key: np.ndarray, omega: np.ndarray, tie: float) -> int:
     best = float(np.min(key))
     cand = np.nonzero(key <= best + tie)[0]
     return int(cand[np.argmin(omega[cand])])
+
+
+def _wrap_pm(pm: np.ndarray) -> np.ndarray:
+    pm = (pm + 180.0) % 360.0 - 180.0
+    pm[pm == -180.0] = 180.0
+    return pm
 
 
 def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
@@ -545,46 +569,75 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
     * Phase margin: ``180 + arg L(w_gc)`` wrapped to ``(-180, 180]`` deg; the crossover with
       the smallest ``|PM|`` is reported (negative = destabilising rotation is a lead); ties
       within ``PM_TIE_DEG`` go to the lowest frequency.
-    * Delay margin: ``min_i lag_i / w_gc,i`` with ``lag_i = PM_i mod 360`` (rad) — the pure
+    * Delay margin: ``min_i lag_i / w_gc,i`` with ``lag_i = PM_i mod 360`` (rad) -- the pure
       delay that rotates some crossover onto -1; ``0`` if the closed loop is unstable.
-    * Ms, Mt: H-infinity norms of ``1/(1+L)`` and ``L/(1+L)`` (certified lower bounds, with
-      ``ms_upper`` / ``mt_upper``); disk margin (skew 0). These need a stable closed loop
-      (``inf``/0 otherwise).
-    * ``flags`` / ``status``: conditioning findings of the crossover search (D-015).
+    * Ms, Mt: H-infinity norms of ``1/(1+L)`` and ``L/(1+L)`` with ``ms_upper`` / ``mt_upper``;
+      disk margin (skew 0). These need a stable closed loop (``inf``/0 otherwise).
+    * ``flags`` / ``status``: D-015 findings; per-margin intervals in ``gain_margin_bounds`` /
+      ``phase_margin_bounds``.
+
+    At most 20 states: exact path (crossings complete, closed-loop stability exact, peak bounds
+    proven; see :mod:`aeroforge.control.exact`). Above: floating-point path, flagged
+    ``unverified``. Valid loops never raise: a failure of the floating-point peak search is
+    returned as the flag ``peak_failed``, an ill-posed loop (``1 + L(inf) = 0``) as
+    ``closed_loop_ill_posed``.
     """
     if L.ninputs != 1 or L.noutputs != 1:
         raise ValueError("loop_margins requires a SISO loop")
+    r = fr.realisation(L)
     cr = crossovers(L, n_grid)
+    flags = list(cr.flags)
     if cr.omega_pc.size:
         gms = 1.0 / np.abs(cr.L_pc)
+        if cr.method == "exact":  # keep the rounded value inside its proven enclosure
+            gms = np.clip(gms, cr.gm_bounds[:, 0], cr.gm_bounds[:, 1])
         i = _pick(np.abs(np.log(gms)), cr.omega_pc, 0.0)
         gain_margin, omega_pc = float(gms[i]), float(cr.omega_pc[i])
+        gm_b = (float(cr.gm_bounds[i, 0]), float(cr.gm_bounds[i, 1]))
     else:
-        gain_margin, omega_pc = float("inf"), float("nan")
-    r = fr.realisation(L)
-    S = _sensitivity(r)
-    stable = _rstable(S)
+        gain_margin, omega_pc, gm_b = float("inf"), float("nan"), (math.inf, math.inf)
+    stable = fr.closed_loop_stable(r)
+    if stable is None:
+        flags.append({"code": "closed_loop_ill_posed", "severity": "error", "kind": "all",
+                      "interval": [0.0, math.inf],
+                      "message": "1 + L(inf) = 0: the feedback loop is ill-posed (algebraic "
+                                 "loop); Ms, Mt and the disk margin are not defined"})
     if cr.omega_gc.size:
-        pms = np.degrees(np.angle(cr.L_gc)) + 180.0
-        pms = (pms + 180.0) % 360.0 - 180.0
-        pms[pms == -180.0] = 180.0
+        pms = _wrap_pm(np.degrees(np.angle(cr.L_gc)) + 180.0)
         j = _pick(np.abs(pms), cr.omega_gc, PM_TIE_DEG)
         phase_margin, omega_gc = float(pms[j]), float(cr.omega_gc[j])
+        lo, hi = (float(x) for x in cr.pm_bounds[j])
+        # the enclosure is unwrapped around the reported value
+        shift = 360.0 * round((0.5 * (lo + hi) - phase_margin) / 360.0)
+        pm_b = (lo - shift, hi - shift)
+        if cr.method == "exact":
+            phase_margin = min(max(phase_margin, pm_b[0]), pm_b[1])
         lag = np.deg2rad(pms % 360.0)
         delay = float(np.min(lag / cr.omega_gc)) if stable else 0.0
     else:
         phase_margin, omega_gc, delay = float("inf"), float("nan"), float("inf")
+        pm_b = (math.inf, math.inf)
+    ms = mt = ms_up = mt_up = math.inf
+    disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0))
     if stable:
-        pk_s = fr.hinf_norm(S)
-        pk_t = fr.hinf_norm(_complementary(r))
-        ms, mt, ms_up, mt_up = pk_s.value, pk_t.value, pk_s.upper, pk_t.upper
-        disk = disk_margin(L)
-    else:
-        ms = mt = ms_up = mt_up = float("inf")
-        disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0))
+        try:
+            pk_s = fr.hinf_norm(_sensitivity(r))
+            pk_t = fr.hinf_norm(_complementary(r))
+            pk_d = fr.hinf_norm(_sensitivity(r, -0.5))
+        except (ValueError, np.linalg.LinAlgError) as exc:  # floating-point path only
+            flags.append({"code": "peak_failed", "severity": "error", "kind": "peak",
+                          "interval": [0.0, math.inf],
+                          "message": f"peak search failed ({exc}); Ms, Mt and the disk "
+                                     "margin are not available"})
+        else:
+            ms, mt, ms_up, mt_up = pk_s.value, pk_t.value, pk_s.upper, pk_t.upper
+            alpha = 1.0 / pk_d.value if pk_d.value > 0 else math.inf
+            gm_db_d, pm_d = disk_gain_phase(alpha, 0.0)
+            disk = DiskMargin(float(alpha), 0.0, gm_db_d, pm_d, pk_d.omega, _alpha_bounds(pk_d))
     gm_db = 20 * np.log10(gain_margin) if np.isfinite(gain_margin) else float("inf")
     return Margins(gain_margin, float(gm_db), phase_margin, omega_gc, omega_pc, delay,
-                   ms, mt, disk, ms_up, mt_up, cr.eval_error, cr.flags)
+                   ms, mt, disk, ms_up, mt_up, cr.eval_error, tuple(flags), gm_b, pm_b,
+                   cr.method)
 
 
 def _is_stable(sys: ct.LTI) -> bool:
