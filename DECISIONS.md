@@ -135,3 +135,38 @@ Enforcement: a regression test asserts that AeroForge adapter runs never map GPL
 plugins. AeroForge code must not call casadi `nlpsol`/`Opti`. If optimisation through CasADi is ever
 wanted, this decision must be revisited first.
 Copyright line: "AeroForge contributors". The repository stays private until the owner authorises release.
+
+### D-017 — 2026-12-10 — Hosted CI removed for now; local quality gate
+Owner directive: CI is unneeded at this stage. `.github/workflows/` is removed. The same checks run
+locally via `scripts/check.sh`: fmt, clippy -D warnings, cargo test, ruff, pytest, cargo-deny
+(advisories, bans, sources, licences), Python licence audit, notices staleness, pip-audit, and web
+checks when present. The orchestrator runs it on every branch before merging to main. Dependabot
+alerts (a repository setting) stay on. Reinstate hosted CI before any public release.
+
+### D-018 — 2026-12-10 — Hardware scalability and cross-platform requirements
+Owner directive. Preliminary, aspirational workload tiers (not system requirements):
+- Minimum: 4 cores, 8 GB, integrated graphics, 10 GB disk.
+- Recommended: 8–12 cores, 32 GB, 100 GB.
+- Professional: 16–32 cores, 64–128 GB, optional GPU, 1 TB.
+- HPC: distributed CPU/GPU.
+
+Official requirements will be published only from measured benchmarks (`docs/system-requirements.md`,
+generated from `benchmarks/results`).
+
+Binding rules:
+- One edition. No capability is gated by tier, and fidelity or precision is never silently reduced.
+- Windows, macOS and Linux are all supported.
+- Nothing mandatory beyond CPU, local disk and free software: no GPU, local AI model or cloud service.
+- Heavy solvers are optional installs, and modules load on demand.
+- Every expensive analysis gets a pre-run resource estimate (time, memory, disk) from adapter cost
+  models calibrated by benchmarks.
+- Worker counts and memory/CPU budgets are configurable. Analyses support cancellation and checkpointing.
+- Remote compute workers are supported for CFD, FEA and optimisation.
+- The UI never blocks on computation.
+- Hardware acceleration only with CPU fallbacks; results must agree within stated tolerances.
+
+Consequences for existing code:
+- POSIX-only primitives (`fcntl.flock`, `resource.setrlimit`) need portable implementations (issue filed).
+- Shell scripts need Windows-compatible equivalents for anything a user must run.
+- Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
+  loaded by parallel builds are labelled as such and never used for requirements.
