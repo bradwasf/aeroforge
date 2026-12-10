@@ -509,3 +509,67 @@ reverted (table above), except DV-11's caps, which only the opt-in live test gua
 - Merge: **merge after #28**, in the stated order (#18 → #31 → #28 → #36), applying the port
   note: on that tree DV-14 and DV-15 are fixed (measured). Do not merge #36 before #28: on its own
   it ships DV-15. Fix DV-18 before the first Windows build, and DV-13/DV-16/DV-17 at leisure.
+
+## 4. Round 3 re-check (verify/desktop-r3; feat/desktop `4ad6e88`: D-045 minimums and fix round 3)
+
+Independent verifier, fresh worktree, own `.venv`, `target/`, `node_modules` and app builds. Keys:
+throwaway only, in a temporary directory, deleted afterwards. No workflow run, nothing published,
+no sudo, nothing installed globally; only processes started by this verifier are signalled, by
+PID; every CPU-heavy command runs under the shared `cpu-slot.sh` semaphore. Another session may
+run its own app on port 47610: my live tests use other ports and never touch it.
+
+### 4.1 Expectations and tolerances (committed BEFORE any test was run)
+
+Written after reading the code, the PR #36 description (fix round 3, D-045, the rewritten #28
+port note), D-022/D-023/D-045 and §1–§3; only `uv sync` had run. Severity scale as in §2.3.
+"Mutation check" = revert the fix locally (never committed), run the guarding test(s), expect a
+FAIL, restore with `git checkout`; a fix whose tests still pass when it is reverted is a weak
+guard (Low). Tolerances (from the code, not from measurements): `SHUTDOWN_GRACE_S` = 10 s,
+`STOP_GRACE` = 15 s, shell fallback `T_sig` = 2 + 15 + 3 = 20 s, orphan bound
+`T_orphan` = 10 s + 5 s = 15 s (+ 1 s watchdog poll where the watchdog is the trigger).
+
+**A. Fix round 3**
+
+| ID | Expectation (pass criterion) | Mutation check |
+|---|---|---|
+| R3-15a | L13a (SIGTERM to the real app) repeated **25×** on my builds: every run app exit 0, service PID gone and port free within `T_sig`, none of `api-token-`/`launch-url-`/`ui-origin-`/`open-ui-` left. Any run > `STOP_GRACE` (= the shell's kill) or with a file left = FAIL. Expected distribution: most < 3 s, the rest ≤ `SHUTDOWN_GRACE_S` + 1 s (bounded path) | — |
+| R3-15b | Service level: a held request (incomplete body), a held keep-alive connection, and an open event WebSocket each delay shutdown by at most `SHUTDOWN_GRACE_S` + 1 s after SIGTERM, pipe EOF or parent death; the cleanup runs (no file left), exit 0 | drop `timeout_graceful_shutdown` → round-2 `test_o6`/`test_o9` and my tests fail |
+| R3-15c | An orphaned service whose analysis job is still running (graph nodes run in a `ThreadPoolExecutor`, whose non-daemon workers Python joins at exit) is gone within `T_orphan` **or** the report states how long it outlives the shell. A service process that outlives the shell by more than `T_orphan` while holding the home is recorded as a defect (severity by impact: a second app start would run a second service on the same home) | — |
+| R3-13 | With `--parent-pid`: a parent that dies at any moment of the start-up (swept 0–3 s after spawn, with the pipe's write end held by a grandchild so only the PID watch can fire) is noticed: the server is gone within `T_orphan` + 1 s, no file left, never left serving. A wrong `--parent-pid` fails safe (stops). `--parent-pid` without `--exit-with-parent-pipe` → exit 2. The shell passes `--parent-pid <its own pid>` (L13 + live `ps`) | arm the watch after the imports again, or ignore `parent_pid` → round-2 `test_o5b` and the implementer's start-up tests fail |
+| R3-14 | Cleanup removes only what this server wrote: (a) every file of a newer server on the same port survives the older server's cleanup; (b) a same-text replacement (new inode, same origin text) survives; (c) its own files are removed even if the token file was removed first; (d) a populated state directory (other ports, unrelated names, a symlink) is byte-identical after start/stop apart from the server's own files | unconditional unlink → round-2 `test_o8` fails |
+| R3-18 | By reading: every child-process start in non-test shell code goes through `service::command()` (I list each call site); no plugin path starts a *console* program on Windows (tauri-plugin-updater 2.14.1 and tauri 2.13.0 sources read as untrusted data); the guard test fails when a direct `Command::new(` is added. A spawn that compiles but evades the textual guard (alias import) = weak guard (Nit). The `cfg(windows)` test is not run (no Windows host): "written, not run" is not a pass | add a direct spawn in `lib.rs` → guard fails |
+| R3-16 | Fuzzing the Rust lexer: generated token streams with raw strings (`r`, `br`, `cr`, 0–3 `#`), byte/C strings, escaped quotes, nested block comments, lifetimes and labels vs char/byte literals (including `'{'`, `'}'`, `'\u{7d}'`), raw identifiers, number suffixes and braces inside every literal form, placed in `#[cfg(test)] mod tests { … }` and followed by a non-test URL. Oracle: `rustc` (edition 2024) accepts the file (the stream inside a `macro_rules!` sink, so lexical validity and delimiter balance are what rustc checks). Pass: for **every** rustc-accepted case the URL after the module is flagged. Also: the text `#[cfg(test)] mod x {` inside a comment, doc comment or string of non-test code must not hide later non-test code. Any miss = defect (Low, the DV-7/DV-16 class) | old matcher → round-2 `test_dv16` ×3 fail |
+| R3-17 | `TAG_RE` rejects every Unicode decimal digit other than ASCII 0–9 in every numeric position, accepts ASCII tags; non-SemVer ASCII forms (leading zeros, empty pre-release identifiers) are recorded as observations, not defects (the client's SemVer parser refuses them) | `\d` → round-2 tag test fails |
+| R3-11 | Cap unit tests run in the gate (not only opt-in live) and hold at the boundary | remove the streamed cap → unit tests fail |
+
+**B. D-045 minimums**
+
+| ID | Expectation |
+|---|---|
+| M-1 | `otool -l` on **every** Mach-O file in my freshly built `AeroForge.app` (thin and every fat slice): max `minos` ≤ 26.0 = `LSMinimumSystemVersion`; `os_floor.py` agrees with `otool` on every file (same value). I tabulate the floor per component (shell, Python runtime, wheels, native extension, solvers if bundled) |
+| M-2 | The 26.0 solver floor: `otool -l` on the members of the host's Homebrew GCC runtime archives (`libgfortran.a`, `libquadmath.a`, `libgcc.a`), read only; the PR's "all members 26.0" must hold |
+| M-3 | Linux ELF `GLIBC_` needs of a Linux build made by me in my own container from the existing `aeroforge-desktop-linux-test:22.04` image with `--network none` (container removed afterwards): highest need ≤ 2.38, and the PR's 2.34 (deb) / 2.35 (AppImage) reproduced. If an offline build is impossible, recorded as **not measured** with the reason (no network fetch) |
+| M-4 | Drift: each stated minimum, changed alone (json value; `tauri.conf.json`; one occurrence in the release notes; one in the design doc; a runner label; the Dockerfile `FROM`; `process.md`, `testing.md`, `code-signing.md`), makes `tests/test_platform_minimums.py` FAIL. A statement the PR says is kept equal whose drift passes = weak guard (Low) |
+| M-5 | Runners: `macos-26` (arm64) and `macos-26-intel` are real GitHub-hosted labels whose OS is ≥ 26.0 (checked against GitHub's public documentation, read only; unverifiable = recorded as such); Linux `ubuntu-22.04`/`-arm` (glibc 2.35 ≤ 2.38); docs (design §3.15, process, testing, notes) agree with the workflow |
+| M-6 | #38's `platform-policy.json` at `b6d7b39` says 26.0 / 2.38 = `desktop/platform-minimums.json`; the PR #36 "Port note for #38" that says it is still 15.0 / 2.35 is stale and is recorded as such |
+
+**C. Lifecycle L0–L14** on fresh builds by me (N = 0.0.1, N+1 = 0.0.2, throwaway keys): every
+check PASS (28/28); L13 service command lines carry `--parent-pid <app pid>`; L14 highest macOS
+= 26.0.
+
+**D. #28 port note (three steps).** Throwaway local merge of `4ad6e88` with origin/feat/web
+`66559df` in a scratch worktree (never pushed): conflicts exactly `cli.py`, `security.py`,
+`docs/api.md` (+ `DECISIONS.md` modify/delete); applying steps 1–4 verbatim gives a tree where
+`tests/test_parent_watch.py`, the server/security/activity tests, round-2 orphan tests and the
+desktop `stop_grace_matches_the_server_contract` pass. A needed change the note does not mention
+= note incomplete (Low).
+
+**E. Privacy.** Exact updater request headers: manifest GET `{host, accept: application/json,
+user-agent: tauri-plugin-updater/2.14.1}`, artifact GET `{host, accept: application/octet-stream,
+user-agent: …}` (plus transport headers only if the plugin's own code sends them); no cookie, no
+query, no body; zero requests with auto-check `ask`/`off`; sidecar env allow-listed (+
+`OTEL_SDK_DISABLED`), and `--parent-pid` is the only new argument (a PID, not an identifier
+sent anywhere).
+
+**Gate.** `bash scripts/check.sh` exit 0 on verify/desktop-r3 with every new defect a strict xfail
+or `#[ignore = "defect …"]`.
