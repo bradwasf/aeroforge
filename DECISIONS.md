@@ -224,6 +224,8 @@ adapters.
 * D-035: noise-covariance acceptance rule (estimation fix round, `feat/estimation`).
 * D-041: exact crossover resolution for loop margins at order ≤ 20 (control fix round 3, `feat/control`).
 * D-042: redistribution verdicts for the T23 component catalogue (on main, below).
+* D-043: geometry model file import tiers (T24, `feat/geometry-import`).
+* D-044: airfoil file import (T22-06, `feat/airfoil-import`), if needed.
 * Numbers above D-035 are allocated on main by the orchestrator.
 
 Earlier text of this entry:

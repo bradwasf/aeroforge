@@ -25,6 +25,8 @@ Delivered through Python API, HTTP API, MCP tools and the web IDE.
 - Monte Carlo and parameter sweeps through the graph; optimisation workspace (SciPy / OpenMDAO)
 - Preliminary structures: wing-box beam sizing; OpenAeroStruct evaluation
 - Geometry export: STL/OBJ/glTF (native), STEP via CadQuery (optional adapter)
+- Geometry import (T24, D-043): parametric OpenVSP / AVL / XFLR5 / CPACS → canonical model; CAD/mesh (STEP, IGES, STL, OBJ, glTF) as reference geometry
+- Airfoil file import (T22-06): Selig, Lednicer, XFOIL, MSES (element 1), CSV/TSV, AirfoilDefinition JSON
 - AI assistant panel (OpenAI-compatible endpoint, user-configured, off by default)
 
 ## Later (extension points only for now)
