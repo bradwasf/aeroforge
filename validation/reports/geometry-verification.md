@@ -839,3 +839,66 @@ identical to the commit except for this subsection's text.
   packages: 150 pass, 2 accepted-with-conditions with installed files verified against the
   reviewed wheels, 2 acknowledged needs-review, 2 not installed), the notices check and
   pip-audit.
+
+## 13. Round-4 re-check (fourth independent verifier, 2026-12-10)
+
+Verifier: an independent agent that is not the implementer and was not an earlier verifier.
+Branch `verify/geometry-r4`, created from `origin/feat/geometry` at `666356c` (PR #27). Scope:
+`3ace7c4` (licence audit, R3-L1–L3) and `666356c` (geometry, R3-G1, R3-G2, RC8), compared with
+`91f0a4a`. Platform: macOS arm64, CPython 3.13, a fresh `uv sync --locked --all-extras
+--all-groups` in this worktree (no copied `.venv` or `target/`). The implementation is **not
+modified**. New tests are in `tests/verify_geometry_r4_*.py`.
+
+### 13.1 Expectations and tolerances (written and committed before any check was run)
+
+Reading `loft.py`, `properties.py`, `nodes.py` and `license_audit.py` at `666356c` (code read,
+nothing run) gives the expectations below. A row's tolerance is fixed here and is not changed
+after the run.
+
+R3-G1, joint validity:
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| V1 | The "proved curvature bound" (`_PanelGeometry.curvature_bound`, `_certify`), re-derived step by step: (a) `g = (r − o)·n = (r_LE − o)·n + Re[N̄ e^{−iθ} c W]`, `N = n·x̂ + i n·û₀`; (b) `g'' = Re[N̄ e^{−iθ}(Z'' − 2iθ'Z' − θ'²Z)]` with θ'' = c'' = W'' = 0; (c) sup of \|c\| and \|W\| on an interval is at an end (convex); (d) the three interval upper bounds (chord interpolant + MΔ²/8, and the two one-sided Taylor bounds); (e) the certified range is the whole trimmed range, extension included; (f) units (twist in rad) and the round-off margin | Each step holds, or it is a defect (major if a bound can be exceeded on a reported shell). Numerical check: on every generator of every model in V2 that reaches `_certify`, \|g''\| sampled densely (5-point finite differences of the loft formula, independent code) ≤ M (ratio ≤ 1 + 1e-6) |
+| V2 | My own seeded random search (seeds disjoint from the implementer's), validity judged by **my own oracle**: (i) exact topology (watertight, oriented, V > 0); (ii) a mesh self-intersection test (every edge against every non-incident triangle, independent of any loft formula); (iii) the r3 ring checks G2/G3/G4 at 1e-9 / −1e-12 m; (iv) every trimmed generator sampled at 8 193 points of the oracle's exact panel (`_Panel`, the r3 NACA-equation surface), g ≤ 1e-9 m. Families: extreme (twist changes to ±90°, 3–10× inverse taper, panels 0.01–3 chords, kinks to ±179°), high camber (NACA 6–9 % camber), realistic, and targeted cases straddling the certificate's decision (bisection on one parameter between "valid" and "invalid") | **No shell that fails (i)–(iv) reports an estimate.** One such case = **major** defect. Invalid shells that the loft flags are fine; valid shells flagged invalid are reported as conservatism (counted, not a defect) |
+| V3 | Fallback of an invalid joint | `closed = false`, `mitre_invalid` tag, warning, volume None, area/volume error None with `unquantified: invalid mitre …` in `richardson_errors` **and** in the `geometry.properties` node row; total wetted-area error None. Expectation from reading `nodes.py:314-326`: `total_wetted_area` still **includes** the invalid wing's (self-overlapping) area, and the result-level `numerical_error_method` stays `richardson`; the `geometry.mesh` row shows the wing as not watertight, with no field naming the invalid joint (warnings only). Judged: clear if a caller reading only structured fields can tell the wing is invalid; otherwise a minor defect. Downstream: no node on the open branches (`feat/analyses`, `feat/service`, `feat/web`) consumes `geometry.properties` volume (checked by `git grep`), so no downstream mass/volume path exists to break |
+
+R3-G2, Richardson gate:
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| R1 | Theory | For Q(h) = Q* + C h² + D h^q, R = (Q(2h) − Q(h))/(Q(h) − Q(h/2)) → 4, and ρ = estimate / true error is a function of R alone for each q. Derived before running: q = 3 ⇒ R ∈ [3, 5] ↔ ρ ∈ [0.966, 1.037]; q = 4 ⇒ ρ ∈ [0.984, 1.017]; but a first-order contamination (q = 1) gives ρ ∈ [0.80, 1.33] on [3, 5], and ρ ∈ [0.95, 1.05] needs R ∈ [3.79, 4.19]. So [3, 5] is defensible **iff** the leading discretisation error is O(h²) with higher-order corrections only. Checked numerically in a test (pure algebra) |
+| R2 | My pre-registered criterion, on wings **not** in the implementer's sweep (new seeded realistic and moderately extreme valid wings, plus odd/unbalanced settings), ρ against the r3 oracle (documented surface) | Every estimate the gate accepts has ρ ∈ [0.95, 1.05] for area and volume. ρ < 0.5 on an accepted estimate: major; otherwise outside the band: minor. Also reported: how many estimates [3.79, 4.19] would reject that [3, 5] accepts |
+| R3 | Unquantified when the gate fails | `richardson_errors` row, node row and node total all null with the reason; no number anywhere |
+| R4 | `richardson_errors(mesh, props, fine)` without `coarse` | Expected from the code: the unchecked two-level estimate, returned with `method = "richardson"`, identical to the gated one. Classified as a trap (minor) if a caller cannot tell an unchecked estimate from a checked one by the returned value |
+
+Oracle dispute (§12.4):
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| O1 | A4 step-face area re-derived independently: the step face is the ruled strip P(s, t) = (1 − s) C₁(t) + s C₂(t) in the mitre plane, so its area is ∫∫ \|α(t) + β(t) s\| ds dt with α = n·(C₁' × D), β = n·((C₂' − C₁') × D), D = C₂ − C₁. The inner integral is done **in closed form** (\|α + β/2\| without a root in [0, 1], (α² + (α + β)²)/(2\|β\|) with one), the outer by Gauss–Legendre on pieces split at every root of α and α + β (where the integrand has a kink), increasing the order until the value is stable | Self-convergence ≤ 1e-12 relative. If my value agrees with the implementer's dense polygon (0.3437269 m²) and not with the oracle (0.3437184 m²), the r3 oracle is wrong: I fix it on my side, say so, and re-check A4's ρ. If it agrees with the oracle, A4 is a defect |
+
+Node versions and test changes:
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| N1 | Wings without trimmed joints vs `91f0a4a` (old `loft.py` loaded as a separate module) | Bit-identical `Mesh.sha256`, rings and line points for rectangular, symmetric rectangular (root on y = 0 without dihedral), swept, tapered, twisted single-panel wings, at 40/4, 12/3 and 64/8. Expectation from the code: a **multi-panel wing whose panels are collinear in y–z** (crank in sweep or taper only) has interior joints whose crossings are at u = 1 ± round-off; if that moves a generator off [0, 1], it takes the remap path and is not bit-identical. Reported (not a defect if differences ≤ 1e-15 m and documented as such) |
+| N2 | E14 ("3" → "4") | Legitimate iff outputs of both nodes changed between `91f0a4a` and `666356c` on some model and nothing else in the test changed |
+| N3 | `git diff 91f0a4a 666356c -- tests/` | Verifier tests: only xfail decorators replaced by comments, E14, nothing else. Implementer tests: no test asserts nothing; the joint-refinement test can fail (checked by running it on an input where it must fail) |
+
+Licence (R3-L1–L3):
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| L1 | `record` digests vs the reviewed wheels | All 14 wheels downloaded from the `uv.lock` URLs to an empty temporary directory, sha256 equal to the lock, read as zip only; digest recomputed by **my own** implementation of the documented definition; equal to the policy's `record` (exact). Installed cadquery-ocp/vtk RECORD digests equal to the macOS arm64 cp313 entries |
+| L2 | Exactly one override per pinned package; exact version lists | Second override in any form, `versions` not a list or containing a glob or blank → policy error, package needs-review, audit fails |
+| L3 | Attacks on a **copy** of the installed package (never the real venv): tampered file, same-version other build, symlink in the package directory (to a file and to a directory), `.pth` injection, namespace package sharing a top-level directory | Tampered file and other build: caught. Expectation from reading `check_installed_record`: a **symlinked directory** inside the package is not descended by `rglob` and its files are not reported; a file in `__pycache__` is never examined; `.pth` and files outside the package's directories are out of scope (documented). A namespace directory shared with another distribution gives false "not in RECORD" problems. Each confirmed hole: minor (licence evidence, not runtime safety) |
+| L4 | Merge with #22's policy | Build the combined policy of §9.5 on top of `666356c`; it must load with no policy error and pass the audit. If the "exactly one override" rule rejects it, specify the combination |
+
+Other:
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| C1 | RC8 cost at the stated settings | Median of 15, isolated; within 2× of the documented figures (host load stated) |
+| X1 | RC1 ×4 xfails | Still strict xfail, failing on the σ orientation assertion; with `ee98a56` (#20) applied to a scratch copy of the adapter, all four pass |
+| G | Gate | `bash scripts/check.sh` passes |
