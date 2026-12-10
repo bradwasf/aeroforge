@@ -188,12 +188,15 @@ build_openmpi() {
   # no network-fabric plugins (UCX/OFI), no Fortran bindings, no OpenSHMEM, no docs build.
   # Not built: TreeMatch (3rd-party/treematch, CeCILL-B; topology-aware rank mapping) and ROMIO
   # (3rd-party/romio341, MPICH-derived MPI-IO); Open MPI's own OMPIO provides MPI-IO.
+  # --disable-cairo (passed through to the bundled hwloc): otherwise hwloc's lstopo links the
+  # host's cairo when one is installed (Homebrew's, minos 27.0 here). That is a host-dependent
+  # dependency that MPI does not need, and it raised the macOS floor above D-045's 26.0.
   ( cd "$ob/build"
     "$ob/src/openmpi-$OMPI_VERSION/configure" --prefix="$OMPI_PREFIX" \
       --disable-mpi-fortran --disable-oshmem --disable-sphinx \
       --with-hwloc=internal --with-libevent=internal --with-pmix=internal --with-prrte=internal \
       --without-ucx --without-ofi --without-cuda --without-rocm \
-      --without-treematch --disable-io-romio \
+      --without-treematch --disable-io-romio --disable-cairo \
       > "$ob/configure.log" 2>&1 || { tail -n 40 "$ob/configure.log" >&2; exit 1; }
     make -j"$JOBS" > "$ob/make.log" 2>&1 || { tail -n 40 "$ob/make.log" >&2; exit 1; }
     rm -rf "$OMPI_PREFIX"
