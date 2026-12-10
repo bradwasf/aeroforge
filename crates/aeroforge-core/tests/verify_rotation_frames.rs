@@ -209,7 +209,6 @@ fn v_rot_wrap_pi_range_and_congruence() {
 }
 
 #[test]
-#[ignore = "defect D1: quat_from_array/normalize_quat reject finite quaternions whose squared norm overflows (e.g. [1e200,0,0,0]) (see validation/reports/core-verification.md)"]
 fn v_rot_quat_from_array_large_but_finite_input() {
     // A quaternion scaled by 1e200 represents the same rotation; the docs only reject
     // non-finite input or norm < 1e-12. Squaring overflows to inf in the naive norm.
@@ -450,7 +449,6 @@ fn v_frames_aero_angle_signs_from_flight_geometry() {
 }
 
 #[test]
-#[ignore = "defect D3: aero_angles returns Ok(V = inf) for finite velocities whose squared norm overflows (see validation/reports/core-verification.md)"]
 fn v_frames_aero_angles_extreme_magnitudes() {
     // Finite input whose squared norm overflows: V must be finite (≈ 1.414e200) or an Err;
     // Ok(inf) is a silently wrong airspeed.
@@ -463,5 +461,41 @@ fn v_frames_aero_angles_extreme_magnitudes() {
             assert!((a - 0.0).abs() < 1e-15 && (b - FRAC_PI_2 / 2.0).abs() < 1e-15);
         }
         Err(e) => eprintln!("[verify] aero_angles(1e200,1e200,0) → Err({e})"),
+    }
+}
+
+#[test]
+fn v_norms_ordinary_magnitudes_use_plain_euclidean_norm() {
+    // Re-check of #24: the overflow fixes for D1/D3 must not change results for ordinary
+    // magnitudes. Reference: the plain formula √(Σx²) (the pre-#24 implementation), which a
+    // 60-digit mpmath oracle measured at ≤ 1.29 ulp (quaternion norm) and ≤ 1.32 ulp
+    // (airspeed) over 20 000 samples, versus ≤ 1.77 / 2.0 ulp for chained hypot (report,
+    // "Re-check of #24"). Tolerance: 0 (bit-identical), because the plain formula is the
+    // documented path whenever Σx² is a finite normal number, which holds for every sample
+    // here (components in [1e-3, 1e6]).
+    let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut r = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    for _ in 0..5000 {
+        let sc = 10f64.powf(-3.0 + 9.0 * r());
+        let q = [0, 1, 2, 3].map(|_| (2.0 * r() - 1.0) * sc);
+        let plain = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        let mut qq = q;
+        let n = normalize_quat(&mut qq).unwrap();
+        assert_eq!(n, plain, "quaternion {q:?}");
+        for k in 0..4 {
+            assert_eq!(qq[k], q[k] / plain, "quaternion {q:?} component {k}");
+        }
+        let v = Vec3::new(
+            (2.0 * r() - 1.0) * sc,
+            (2.0 * r() - 1.0) * sc,
+            (2.0 * r() - 1.0) * sc,
+        );
+        let (vt, _, _) = aero_angles(&v).unwrap();
+        assert_eq!(vt, v.norm(), "velocity {v:?}");
     }
 }
