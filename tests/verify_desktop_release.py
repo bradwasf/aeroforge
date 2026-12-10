@@ -121,7 +121,10 @@ def test_verify_release_rejects_a_prerelease_signature_for_the_stable_version(tm
     k = ThrowawayKey()
     d, base = release_dir(tmp_path, k, file_version="x", signed_version="0.1.0-beta.1",
                           manifest_version="0.1.0", name="update.app.tar.gz")
-    assert verify_release.verify_dir(d, "0.1.0", base, k.pubkey_text())
+    errs = verify_release.verify_dir(d, "0.1.0", base, k.pubkey_text())
+    # round 2 (report §3.2, T-1): since the platform/file-name binding, this release also fails
+    # for its name, so a bare `assert errs` no longer guards DV-3; check the version error itself
+    assert any("does not name version 0.1.0" in e for e in errs), errs
 
 
 # ---------------------------------------------------------------------------------------------
