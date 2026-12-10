@@ -6,6 +6,14 @@ Every value in the data file was read from a rendered page image and cross-check
 text layer. Where they disagreed, the image reading was kept and the disagreement is recorded.
 A human must review the file before any test uses it as a reference.
 
+**Transcription cross-check (executed):**
+[`consistency_check.py`](../../data/reference/navion/consistency_check.py) rebuilds the
+longitudinal and lateral state matrices from the transcribed Teper dimensional derivatives
+(stability axes, level flight). Its eigenvalues reproduce all 8 printed Teper mode quantities to
+≤ 0.11 % relative (tolerance 0.5 %, set before running). This confirms the medium-confidence
+reading ζ_sp = 0.6957. Output on 2026-12-10: max rel. error 1.13e-3 (phugoid ζ), exit 0. This
+checks mutual consistency only; it validates no physics.
+
 ## Recommendation: North American / Ryan Navion
 
 The Navion is the only candidate examined for which public NASA documents give all four of:
