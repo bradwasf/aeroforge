@@ -43,7 +43,7 @@ function DeltaRow({ node, o }: { node: string; o: OutputDelta }) {
       <td className="num">{scalar || o.a === null ? fmtVal(o.a ?? undefined, o.unit) : <span className="faint">array[{(o.a as number[]).length}]</span>}</td>
       <td className="num">{scalar || o.b === null ? fmtVal(o.b ?? undefined, o.unit) : <span className="faint">array[{(o.b as number[]).length}]</span>}</td>
       <td className="num">
-        {typeof o.delta === 'number' && o.unit ? <QuantityText valueSi={o.delta} unit={o.unit} /> : o.max_abs_delta != null && o.unit ? <>max |Δ| <QuantityText valueSi={o.max_abs_delta} unit={o.unit} /></> : <span className="faint">{o.note ?? '—'}</span>}
+        {typeof o.delta === 'number' && o.unit ? <QuantityText valueSi={o.delta} unit={o.unit} /> : o.max_abs_delta != null && o.unit ? <>max |Δ| <QuantityText valueSi={o.max_abs_delta} unit={o.unit} /></> : <span className="faint">—</span>}
       </td>
       <td className="num">{formatPercent(o.rel_delta ?? null)}</td>
       <td>
@@ -112,7 +112,7 @@ export function Compare() {
                 {d.changes.map((c, i) => (
                   <tr key={i}>
                     <td className="mono">{c.path}</td>
-                    <td className={c.kind === 'added' || c.kind === 'add' ? 'diff-add' : c.kind === 'removed' || c.kind === 'remove' ? 'diff-del' : 'diff-chg'}>{c.kind}</td>
+                    <td className={c.kind === 'added' ? 'diff-add' : c.kind === 'removed' ? 'diff-del' : 'diff-chg'}>{c.kind}</td>
                     <td className="num">{fmtVal(c.old, c.unit)}</td>
                     <td className="num">{fmtVal(c.new, c.unit)}</td>
                   </tr>

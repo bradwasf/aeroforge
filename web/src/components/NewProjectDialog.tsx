@@ -24,6 +24,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     if (!f) return setModel(null);
     try {
       const doc: unknown = JSON.parse(await f.text());
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('top level must be a JSON object');
       setModel({ file: f.name, doc });
       const n = (doc as { meta?: { name?: string } }).meta?.name;
       if (!name && n) setName(n);
@@ -40,7 +41,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     try {
       const p = await api.createProject({
         name: name.trim(),
-        model: model?.doc,
+        model: (model?.doc as Record<string, unknown> | undefined) ?? null,
         template: model && template !== 'none' ? template : null,
         message: model ? `import ${model.file}` : undefined,
       });

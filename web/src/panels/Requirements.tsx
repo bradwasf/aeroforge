@@ -18,6 +18,17 @@ function Target({ t }: { t: unknown }) {
   return <span className="mono">{t == null ? '—' : JSON.stringify(t)}</span>;
 }
 
+/** Propagated uncertainty: "± x" or an explicit "± unquantified" (D-015: null is never zero). */
+function Pm({ u, unit }: { u: number | null | undefined; unit: string }) {
+  return u == null ? (
+    <div className="faint" style={{ fontSize: 'var(--fs-xs)' }}>± unquantified</div>
+  ) : (
+    <div className="dim" style={{ fontSize: 'var(--fs-xs)' }}>
+      ± <QuantityText valueSi={u} unit={unit} />
+    </div>
+  );
+}
+
 export function Requirements() {
   const project = useApp((s) => s.project);
   const revision = useApp((s) => s.revision);
@@ -65,7 +76,10 @@ export function Requirements() {
                   {r.comparator && <span className="dim">{r.comparator} </span>}
                   <Target t={r.target} />
                 </td>
-                <td className={`cs-${r.status}`}>{r.status.replace('_', ' ')}</td>
+                <td className={`cs-${r.status}`}>
+                  {r.status.replace('_', ' ')}
+                  {r.basis && <div className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{r.basis.replace(/_/g, ' ')} · {r.validity}</div>}
+                </td>
                 <td className="mono">{r.constraints.join(', ') || <span className="faint">none — add a constraint to verify this requirement</span>}</td>
               </tr>
             ))}
@@ -92,13 +106,20 @@ export function Requirements() {
                 <td className="mono">
                   {c.expression} {c.comparator}
                 </td>
-                <td className="num">{c.value ? <QuantityText valueSi={c.value.value} unit={c.value.unit} /> : <span className="faint">unknown</span>}</td>
+                <td className="num">
+                  {c.value ? <QuantityText valueSi={c.value.value} unit={c.value.unit} /> : <span className="faint">unknown</span>}
+                  {c.value && <Pm u={c.value.uncertainty} unit={c.value.unit} />}
+                </td>
                 <td className="num">
                   <QuantityText valueSi={c.bound.value} unit={c.bound.unit} />
                 </td>
-                <td className="num">{c.margin ? <QuantityText valueSi={c.margin.value} unit={c.margin.unit} /> : <span className="faint">—</span>}</td>
-                <td className={`cs-${c.status}`} title={c.reason}>
+                <td className="num">
+                  {c.margin ? <QuantityText valueSi={c.margin.value} unit={c.margin.unit} /> : <span className="faint">—</span>}
+                  {c.margin && <Pm u={c.margin.uncertainty} unit={c.margin.unit} />}
+                </td>
+                <td className={`cs-${c.status}`} title={c.reason ?? undefined}>
                   {c.status}
+                  {c.basis && <div className="faint" style={{ fontSize: 'var(--fs-xs)' }}>{c.basis.replace(/_/g, ' ')}{c.validity ? ` · ${c.validity}` : ''}</div>}
                   {c.reason && <div className="faint" style={{ fontSize: 'var(--fs-xs)', whiteSpace: 'normal' }}>{c.reason}</div>}
                 </td>
                 <td>

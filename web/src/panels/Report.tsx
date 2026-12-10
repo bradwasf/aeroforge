@@ -8,6 +8,9 @@ import { useCommands } from '../lib/commands';
 import { shortHash } from '../lib/format';
 import { log, patch, useApp } from '../state/app';
 
+/** Files every generated report contains (aeroforge.service.report: report.html, report.md, evidence.json). */
+const REPORT_FILES = ['report.html', 'report.md', 'evidence.json'];
+
 export function Report() {
   const project = useApp((s) => s.project);
   const revision = useApp((s) => s.revision);
@@ -67,10 +70,11 @@ export function Report() {
             {reports.data?.map((r) => (
               <tr key={r.id} data-testid={`report-${r.id}`}>
                 <td className="mono">{r.id}</td>
-                <td className="dim mono">{typeof r.revision === 'string' ? shortHash(r.revision, 7) : ''}</td>
-                <td className="dim">{typeof r.created === 'string' ? r.created : ''}</td>
+                <td className="dim mono">{shortHash(r.revision, 7)}</td>
+                <td className="dim mono">{r.compare_to ? `vs ${shortHash(r.compare_to, 7)}` : ''}</td>
+                <td className="dim">{r.generated_at}</td>
                 <td>
-                  {(r.files ?? []).map((f) => (
+                  {REPORT_FILES.map((f) => (
                     <a key={f} className="btn ghost" href={api.reportFileUrl(project, r.id, f)} target="_blank" rel="noreferrer">
                       {f}
                     </a>

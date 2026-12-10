@@ -1,42 +1,38 @@
 /**
- * AeroForge HTTP API facade. Every request the UI makes goes through this module, so route
- * strings exist in exactly one place.
+ * AeroForge HTTP API client.
+ *
+ * Typed by `openapi-typescript` (types-only generation from schemas/openapi.json, no generated
+ * runtime code) + `openapi-fetch` (≈6 kB runtime, MIT): every path, path/query parameter,
+ * request body and response body below is checked against the service's OpenAPI document at
+ * compile time, so an API change surfaces as a type error after `npm run gen:api`.
  *
  * All calls go to same-origin `/api/...`; in development Vite proxies `/api` (HTTP and
  * WebSocket) to the service on 127.0.0.1:47610.
  */
-import type {
-  CommitResult,
-  Comparison,
-  ConstraintReport,
-  Edit,
-  GraphStatus,
-  Health,
-  ImpactPreview,
-  ModelDoc,
-  ProjectSummary,
-  ReportInfo,
-  Results,
-  RevisionInfo,
-  RunInfo,
-  SolverInfo,
-  Template,
-} from './types';
+import createClient from 'openapi-fetch';
+import type { paths } from './schema.gen';
+import type { Edit, ErrorBody } from './types';
+
+const http = createClient<paths>({ baseUrl: '' });
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    /** Structured error body from the service (e.g. validation details). */
+    /** Structured error body from the service (`{"error": {code, message, details}}`). */
     readonly body: unknown,
   ) {
     super(message);
   }
 
-  /** Field-level validation messages, if the service returned any (pydantic-style `details`). */
+  get code(): string | null {
+    return (this.body as { error?: ErrorBody } | null)?.error?.code ?? null;
+  }
+
+  /** Field-level validation messages (service `details` or FastAPI 422 `detail`). */
   get details(): { loc: string; msg: string }[] {
-    const b = this.body as { error?: { details?: unknown }; details?: unknown; detail?: unknown } | null;
-    const raw = (b?.error as { details?: unknown } | undefined)?.details ?? b?.details ?? (Array.isArray(b?.detail) ? b?.detail : null);
+    const b = this.body as { error?: ErrorBody; detail?: unknown } | null;
+    const raw = b?.error?.details ?? (Array.isArray(b?.detail) ? b?.detail : null);
     if (!Array.isArray(raw)) return [];
     return raw.map((d: { loc?: unknown[]; msg?: string; message?: string }) => ({
       loc: Array.isArray(d.loc) ? d.loc.join('/') : '',
@@ -45,121 +41,107 @@ export class ApiError extends Error {
   }
 }
 
-function messageOf(status: number, body: unknown, fallback: string): string {
+function messageOf(status: number, body: unknown): string {
   if (body && typeof body === 'object') {
-    const b = body as Record<string, unknown>;
-    const err = b.error;
-    if (err && typeof err === 'object' && typeof (err as Record<string, unknown>).message === 'string') return (err as { message: string }).message;
-    if (typeof b.message === 'string') return b.message;
+    const b = body as { error?: ErrorBody; detail?: unknown };
+    if (b.error?.message) return b.error.message;
     if (typeof b.detail === 'string') return b.detail;
+    if (Array.isArray(b.detail)) return 'request validation failed';
   }
-  return `${status} ${fallback}`;
+  return `HTTP ${status}`;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, query?: Record<string, string | undefined>): Promise<T> {
-  const qs = query
-    ? Object.entries(query)
-        .filter((e): e is [string, string] => e[1] !== undefined)
-        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
-        .join('&')
-    : '';
-  let res: Response;
+/** Unwrap an openapi-fetch result, throwing ApiError on failure. */
+async function call<T>(p: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  let r: { data?: T; error?: unknown; response: Response };
   try {
-    res = await fetch(`/api${path}${qs ? `?${qs}` : ''}`, {
-      method,
-      headers: body === undefined ? { Accept: 'application/json' } : { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    r = await p;
   } catch (e) {
     throw new ApiError(0, `API unreachable (${e instanceof Error ? e.message : String(e)})`, null);
   }
-  const text = await res.text();
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
-    }
-  }
-  if (!res.ok) throw new ApiError(res.status, messageOf(res.status, parsed, res.statusText), parsed);
-  return parsed as T;
+  if (!r.response.ok || r.error !== undefined) throw new ApiError(r.response.status, messageOf(r.response.status, r.error), r.error ?? null);
+  return r.data as T;
 }
 
-export interface AssistantStatus {
-  kind: 'ok' | 'missing';
-  configured: boolean;
-  model?: string | null;
-  reason?: string | null;
-}
-
-const enc = encodeURIComponent;
-
-/** FastAPI's default 404 for an unknown route is `{"detail": "Not Found"}`. */
-function isRouteMissing(e: ApiError): boolean {
-  const b = e.body as { detail?: unknown } | null;
-  return !!b && b.detail === 'Not Found';
-}
-const rev = (r: string | null) => r ?? 'head';
+const revQ = (revision: string | null) => (revision ? { revision } : {});
 
 export const api = {
-  health: () => request<Health>('GET', '/health'),
+  health: () => call(http.GET('/api/health')),
+  listSolvers: () => call(http.GET('/api/solvers')),
+  listTemplates: () => call(http.GET('/api/graph-templates')),
 
-  listProjects: () => request<ProjectSummary[]>('GET', '/projects'),
-  createProject: (b: { name: string; model?: unknown; template?: string | null; message?: string }) =>
-    request<ProjectSummary>('POST', '/projects', b),
-  openProject: (p: string) => request<ProjectSummary>('GET', `/projects/${enc(p)}`),
+  listProjects: () => call(http.GET('/api/projects')),
+  createProject: (body: { name: string; model?: Record<string, unknown> | null; template?: string | null; message?: string }) =>
+    call(http.POST('/api/projects', { body: { ...body, message: body.message ?? 'initial model' } })),
+  openProject: (project: string) => call(http.GET('/api/projects/{project}', { params: { path: { project } } })),
 
-  listRevisions: (p: string) => request<RevisionInfo[]>('GET', `/projects/${enc(p)}/revisions`),
-  getModel: (p: string, r: string | null) => request<ModelDoc>('GET', `/projects/${enc(p)}/revisions/${enc(rev(r))}/model`),
-  proposeChange: (p: string, b: { edits: Edit[]; message: string; base?: string | null }) =>
-    request<CommitResult>('POST', `/projects/${enc(p)}/changes`, b),
-  impactPreview: (p: string, b: { edits: Edit[]; base?: string | null }) =>
-    request<ImpactPreview>('POST', `/projects/${enc(p)}/impact`, b),
-  approveRevision: (p: string, r: string, note = '') =>
-    request<RevisionInfo>('POST', `/projects/${enc(p)}/revisions/${enc(r)}/approve`, { note }),
-  setHead: (p: string, r: string) => request<RevisionInfo>('POST', `/projects/${enc(p)}/head`, { revision: r }),
+  listRevisions: (project: string) => call(http.GET('/api/projects/{project}/revisions', { params: { path: { project } } })),
+  getModel: (project: string, revision: string | null) =>
+    call(http.GET('/api/projects/{project}/model', { params: { path: { project }, query: revQ(revision) } })),
+  proposeChange: (project: string, body: { edits: Edit[]; message: string; base?: string | null }) =>
+    call(http.POST('/api/projects/{project}/changes', { params: { path: { project } }, body })),
+  impactPreview: (project: string, body: { edits: Edit[]; base?: string | null }) =>
+    call(http.POST('/api/projects/{project}/impact', { params: { path: { project } }, body })),
+  approveRevision: (project: string, revision: string, note = '') =>
+    call(http.POST('/api/projects/{project}/revisions/{revision}/approve', { params: { path: { project, revision } }, body: { note, set_head: true, force: false } })),
+  setHead: (project: string, revision: string) => call(http.PUT('/api/projects/{project}/head', { params: { path: { project } }, body: { revision } })),
 
-  graphStatus: (p: string, r: string | null) => request<GraphStatus>('GET', `/projects/${enc(p)}/revisions/${enc(rev(r))}/status`),
-  listTemplates: () => request<Template[]>('GET', '/templates'),
-  applyTemplate: (p: string, template: string) => request<unknown>('POST', `/projects/${enc(p)}/graph/template`, { template }),
-  listSolvers: () => request<SolverInfo[]>('GET', '/solvers'),
+  graphStatus: (project: string, revision: string | null) =>
+    call(http.GET('/api/projects/{project}/graph/status', { params: { path: { project }, query: revQ(revision) } })),
+  applyTemplate: (project: string, template: string) =>
+    call(http.POST('/api/projects/{project}/graph/template', { params: { path: { project } }, body: { template } })),
 
-  getResults: (p: string, r: string | null) => request<Results>('GET', `/projects/${enc(p)}/revisions/${enc(rev(r))}/results`),
-  runAnalyses: (p: string, b: { revision: string | null; targets: string[] | null }) =>
-    request<RunInfo>('POST', `/projects/${enc(p)}/runs`, b),
-  listRuns: (p: string) => request<RunInfo[]>('GET', `/projects/${enc(p)}/runs`),
-  cancelRun: (runId: string) => request<RunInfo>('POST', `/runs/${enc(runId)}/cancel`),
+  getResults: (project: string, revision: string | null) =>
+    call(http.GET('/api/projects/{project}/results', { params: { path: { project }, query: revQ(revision) } })),
+  runAnalyses: (project: string, body: { revision: string | null; targets: string[] | null }) =>
+    call(http.POST('/api/projects/{project}/runs', { params: { path: { project } }, body })),
+  listRuns: (project: string) => call(http.GET('/api/projects/{project}/runs', { params: { path: { project } } })),
+  cancelRun: (run_id: string) => call(http.POST('/api/runs/{run_id}/cancel', { params: { path: { run_id } } })),
 
-  checkConstraints: (p: string, r: string | null) =>
-    request<ConstraintReport>('GET', `/projects/${enc(p)}/revisions/${enc(rev(r))}/constraints`),
-  compare: (p: string, a: string, b: string) => request<Comparison>('GET', `/projects/${enc(p)}/compare`, undefined, { a, b }),
+  checkConstraints: (project: string, revision: string | null) =>
+    call(http.GET('/api/projects/{project}/compliance', { params: { path: { project }, query: revQ(revision) } })),
+  compare: (project: string, a: string, b: string) =>
+    call(http.GET('/api/projects/{project}/compare', { params: { path: { project }, query: { a, b } } })),
 
-  generateReport: (p: string, b: { revision: string | null; compare_to: string | null }) =>
-    request<ReportInfo>('POST', `/projects/${enc(p)}/reports`, b),
-  listReports: (p: string) => request<ReportInfo[]>('GET', `/projects/${enc(p)}/reports`),
+  generateReport: (project: string, body: { revision: string | null; compare_to: string | null }) =>
+    call(http.POST('/api/projects/{project}/reports', { params: { path: { project } }, body })),
+  listReports: (project: string) => call(http.GET('/api/projects/{project}/reports', { params: { path: { project } } })),
+  reportFileUrl: (project: string, id: string, name: string) =>
+    `/api/projects/${encodeURIComponent(project)}/reports/${encodeURIComponent(id)}/${name.split('/').map(encodeURIComponent).join('/')}`,
+  exportUrl: (project: string, what: 'model' | 'results', revision: string | null, format?: 'json' | 'csv') => {
+    const q = new URLSearchParams({ ...(revision ? { revision } : {}), ...(format ? { format } : {}) }).toString();
+    return `/api/projects/${encodeURIComponent(project)}/export/${what}${q ? `?${q}` : ''}`;
+  },
+
   /**
-   * Triangulated geometry of a revision (structural frame, metres), from the geometry analysis.
-   * `null` when the service has no mesh endpoint (404) — the viewport then says so.
+   * Capability discovery for routes this client does not know at compile time (e.g. the
+   * geometry mesh, delivered by the geometry module): reads the live service's OpenAPI
+   * document and returns the GET path template matching `test`, or null if none exists.
    */
-  getMesh: async (p: string, r: string | null): Promise<unknown | null> => {
-    try {
-      return await request<unknown>('GET', `/projects/${enc(p)}/revisions/${enc(rev(r))}/mesh`);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404 && isRouteMissing(e)) return null;
-      throw e;
-    }
+  findRoute: async (test: (path: string) => boolean): Promise<string | null> => {
+    const r = await fetch('/openapi.json');
+    if (!r.ok) throw new ApiError(r.status, `cannot read the service OpenAPI document (HTTP ${r.status})`, null);
+    const doc = (await r.json()) as { paths?: Record<string, Record<string, unknown>> };
+    return Object.entries(doc.paths ?? {}).find(([p, ops]) => 'get' in ops && test(p))?.[0] ?? null;
   },
-  /** AI assistant status; `kind: 'missing'` when the service has no such endpoint (404). */
-  assistantStatus: async (): Promise<AssistantStatus> => {
+  /** GET a discovered route template (`{project}` substituted, revision as a query parameter). */
+  getDiscovered: async (template: string, project: string, revision: string | null): Promise<unknown> => {
+    const url = template.replace('{project}', encodeURIComponent(project)) + (revision ? `?revision=${encodeURIComponent(revision)}` : '');
+    const r = await fetch(url);
+    const text = await r.text();
+    let body: unknown = text;
     try {
-      return { kind: 'ok', ...(await request<{ configured: boolean; model?: string | null; reason?: string | null }>('GET', '/assistant')) };
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return { kind: 'missing', configured: false };
-      throw e;
+      body = JSON.parse(text);
+    } catch {
+      /* keep text */
     }
+    if (!r.ok) throw new ApiError(r.status, messageOf(r.status, body), body);
+    return body;
   },
-  reportFileUrl: (p: string, id: string, name: string) => `/api/projects/${enc(p)}/reports/${enc(id)}/${enc(name)}`,
+
+  assistantStatus: () => call(http.GET('/api/assistant')),
+  assistantChat: (body: { messages: { role: 'user' | 'assistant'; content: string }[]; project: string | null }) =>
+    call(http.POST('/api/assistant/chat', { body })),
 };
 
 /** WebSocket URL of the event stream (same origin; proxied in dev). */

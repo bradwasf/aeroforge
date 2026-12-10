@@ -11,10 +11,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { structBufferToThree, structToThree } from '../lib/frames';
 
 export interface ComponentMesh {
-  /** Stable id, typically the model JSON pointer of the component (e.g. /geometry/wings/main_wing). */
+  /** Unique component name within the mesh. */
   id: string;
   label: string;
   kind: string;
+  /** JSON pointer of the model object it was built from (selection target), if known. */
+  path: string | null;
+  parent: string | null;
   /** Packed xyz vertex positions, structural frame, metres. */
   positions: ArrayLike<number>;
   /** Triangle vertex indices. */
@@ -25,6 +28,7 @@ export interface SceneColors {
   bg: string;
   grid: string;
   surface: string;
+  control: string;
   selected: string;
   edge: string;
 }
@@ -114,7 +118,8 @@ export class ViewportScene {
 
   private applyColors() {
     this.renderer.setClearColor(new THREE.Color(this.colors.bg), 1);
-    for (const [id, m] of this.meshes) (m.material as THREE.MeshStandardMaterial).color.set(id === this.selected ? this.colors.selected : this.colors.surface);
+    for (const m of this.meshes.values()) (m.material as THREE.MeshStandardMaterial).color.set(this.surfaceColor(m));
+    this.setSelected(this.selected);
     for (const e of this.edges.values()) (e.material as THREE.LineBasicMaterial).color.set(this.colors.edge);
     this.rebuildGrid();
     this.dirty = true;
@@ -160,7 +165,7 @@ export class ViewportScene {
       g.computeVertexNormals();
       tris += c.indices.length / 3;
       const mat = new THREE.MeshStandardMaterial({
-        color: c.id === this.selected ? this.colors.selected : this.colors.surface,
+        color: c.kind === 'control_surface' ? this.colors.control : this.colors.surface,
         metalness: 0.05,
         roughness: 0.75,
         side: THREE.DoubleSide,
@@ -170,6 +175,8 @@ export class ViewportScene {
       });
       const mesh = new THREE.Mesh(g, mat);
       mesh.userData.id = c.id;
+      mesh.userData.path = c.path;
+      mesh.userData.kind = c.kind;
       this.root.add(mesh);
       this.meshes.set(c.id, mesh);
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: this.colors.edge, transparent: true, opacity: 0.55 }));
@@ -178,20 +185,28 @@ export class ViewportScene {
     }
     this.bounds.setFromObject(this.root);
     this.rebuildGrid();
+    this.setSelected(this.selected);
     if (refit) this.fit();
     this.dirty = true;
     return tris;
   }
 
-  setSelected(id: string | null): void {
-    this.selected = id;
-    for (const [mid, m] of this.meshes) {
+  /** Highlight every component built from `path` or from an object below it. */
+  setSelected(path: string | null): void {
+    this.selected = path;
+    for (const m of this.meshes.values()) {
+      const p = m.userData.path as string | null;
+      const on = !!path && !!p && (p === path || p.startsWith(path + '/'));
       const mat = m.material as THREE.MeshStandardMaterial;
-      mat.color.set(mid === id ? this.colors.selected : this.colors.surface);
-      mat.emissive.set(mid === id ? this.colors.selected : '#000000');
-      mat.emissiveIntensity = mid === id ? 0.25 : 0;
+      mat.color.set(on ? this.colors.selected : this.surfaceColor(m));
+      mat.emissive.set(on ? this.colors.selected : '#000000');
+      mat.emissiveIntensity = on ? 0.25 : 0;
     }
     this.dirty = true;
+  }
+
+  private surfaceColor(m: THREE.Mesh): string {
+    return m.userData.kind === 'control_surface' ? this.colors.control : this.colors.surface;
   }
 
   setProjection(p: Projection): void {
@@ -230,7 +245,7 @@ export class ViewportScene {
     if (dir.lengthSq() < 1e-12) dir.set(1, 0.6, 1).normalize();
     const dist = radius / Math.sin(THREE.MathUtils.degToRad(this.persp.fov / 2));
     this.camera.up.set(0, 1, 0);
-    if (Math.abs(dir.y) > 0.999) this.camera.up.set(0, 0, -1); // top view: nose up on screen
+    if (Math.abs(dir.y) > 0.999) this.camera.up.set(...structToThree([-1, 0, 0])); // top view: nose up on screen
     this.camera.position.copy(center).addScaledVector(dir, dist * 1.05);
     this.controls.target.copy(center);
     this.persp.near = dist / 100;
@@ -267,7 +282,7 @@ export class ViewportScene {
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = this.raycaster.intersectObjects([...this.meshes.values()], false)[0];
-    this.onPick?.((hit?.object.userData.id as string | undefined) ?? null);
+    this.onPick?.((hit?.object.userData.path as string | null | undefined) ?? null);
   }
 
   /** Axes indicator: structural +x (aft), +y (right), +z (up), drawn with the frame mapping. */

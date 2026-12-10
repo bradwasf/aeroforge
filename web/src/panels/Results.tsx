@@ -118,7 +118,7 @@ function NodeResult({ r }: { r: ResultEntry }) {
             <dt>wall time</dt>
             <dd className="num">{r.wall_time_s ? formatDuration(r.wall_time_s.value) : '—'}</dd>
             <dt>inputs hash</dt>
-            <dd className="mono faint" title={r.input_hash}>
+            <dd className="mono faint" title={r.input_hash ?? undefined}>
               {shortHash(r.input_hash, 16)}
             </dd>
             {r.seed != null && (

@@ -17,6 +17,7 @@ function colors(): SceneColors {
     bg: v('--vp-bg'),
     grid: v('--vp-grid'),
     surface: resolvedTheme() === 'dark' ? '#9aa3b2' : '#b8bfca',
+    control: resolvedTheme() === 'dark' ? '#c89a5a' : '#d9a35f',
     selected: v('--accent'),
     edge: resolvedTheme() === 'dark' ? '#1a1d22' : '#59606b',
   };
@@ -32,13 +33,19 @@ export function Viewport() {
   const [proj, setProj] = useState<'perspective' | 'orthographic'>('perspective');
   const [webglError, setWebglError] = useState<string | null>(null);
   const [tris, setTris] = useState(0);
-  const mesh = useQuery(project ? `mesh:${project}:${revision ?? 'head'}` : null, () => api.getMesh(project as string, revision));
+  // The mesh route is provided by the geometry module; discover it from the live OpenAPI doc.
+  const route = useQuery('route:mesh', () => api.findRoute((p) => p.startsWith('/api/projects/{project}') && /mesh/.test(p) && !p.includes('{revision}')));
+  const meshRoute = route.data ?? null;
+  const mesh = useQuery(project && meshRoute ? `mesh:${project}:${revision ?? 'head'}` : null, () =>
+    api.getDiscovered(meshRoute as string, project as string, revision),
+  );
   const parsed = useMemo(() => {
-    if (!mesh.data) return { comps: null, error: null as string | null };
+    if (!mesh.data) return { comps: null, warnings: [] as string[], error: null as string | null };
     try {
-      return { comps: normalizeMesh(mesh.data), error: null };
+      const m = normalizeMesh(mesh.data);
+      return { comps: m.components, warnings: m.warnings, error: null };
     } catch (e) {
-      return { comps: null, error: e instanceof Error ? e.message : String(e) };
+      return { comps: null, warnings: [], error: e instanceof Error ? e.message : String(e) };
     }
   }, [mesh.data]);
 
@@ -108,7 +115,7 @@ export function Viewport() {
     [],
   );
 
-  const missing = project && mesh.status === 'success' && mesh.data === null;
+  const missing = project && route.status === 'success' && meshRoute === null;
   return (
     <div className="viewport" data-testid="viewport">
       <div ref={host} style={{ position: 'absolute', inset: 0 }} />
@@ -122,15 +129,20 @@ export function Viewport() {
       {!project && <div className="hud tl dim" style={{ padding: 12 }}>Select or create a project.</div>}
       {missing && (
         <div style={{ position: 'absolute', inset: 0, overflow: 'auto', background: 'var(--vp-bg)' }}>
-          <Unavailable title="No geometry mesh from the service" capability="geometry mesh endpoint (GET …/revisions/{rev}/mesh, geometry analysis)">
+          <Unavailable title="No geometry mesh from the service" capability="geometry mesh route in the service API (geometry module viewport payload)">
             The viewport draws the lofted surfaces computed by the service’s geometry analysis. This service build does not provide them yet, so nothing is drawn
             here rather than an approximation. Components can still be selected and edited from the explorer.
           </Unavailable>
         </div>
       )}
-      {(mesh.error || parsed.error) && (
+      {(route.error || mesh.error || parsed.error) && (
         <div style={{ position: 'absolute', left: 0, right: 0, top: 0 }}>
-          <ErrorBanner error={mesh.error ?? new Error(`mesh payload rejected: ${parsed.error}`)} />
+          <ErrorBanner error={route.error ?? mesh.error ?? new Error(`mesh payload rejected: ${parsed.error}`)} />
+        </div>
+      )}
+      {parsed.warnings.length > 0 && (
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 40 }} className="banner warn">
+          geometry warnings: {parsed.warnings.join('; ')}
         </div>
       )}
       <div className="hud tr">

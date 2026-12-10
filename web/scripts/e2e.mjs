@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+/**
+ * `npm run e2e`: checks the reserved ports are free, prepares a fresh isolated AEROFORGE_HOME
+ * and a test model, installs Chromium into the project-local web/.cache/ms-playwright if
+ * missing, then runs Playwright (which starts and stops the real API and UI).
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(webDir, '..');
+const cache = path.join(webDir, '.cache');
+const browsers = path.join(cache, 'ms-playwright');
+const home = path.join(cache, 'e2e-home');
+
+const portFree = (port) =>
+  new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.once('listening', () => s.close(() => resolve(true)));
+    s.listen(port, '127.0.0.1');
+  });
+
+for (const port of [47610, 47611]) {
+  if (!(await portFree(port))) {
+    console.error(`port ${port} is in use on 127.0.0.1 — stop that process first (e2e never reuses or kills it)`);
+    process.exit(2);
+  }
+}
+
+rmSync(home, { recursive: true, force: true });
+mkdirSync(home, { recursive: true });
+
+// The e2e model is the backend's own TEST-ONLY fixture (made-up numbers, meta.data_status =
+// "test_fixture"), exported through the Python package so it always matches the schema.
+const fixture = path.join(cache, 'e2e-aircraft.json');
+const py = execFileSync(
+  'uv',
+  ['run', '--no-sync', 'python', '-c', 'import json,sys; from aeroforge.testing import example_aircraft_dict; json.dump(example_aircraft_dict(), sys.stdout)'],
+  { cwd: repoRoot, encoding: 'utf8' },
+);
+writeFileSync(fixture, py);
+
+const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers, AEROFORGE_E2E_HOME: home, AEROFORGE_E2E_MODEL: fixture };
+if (!existsSync(browsers)) {
+  const r = spawnSync('npx', ['playwright', 'install', 'chromium'], { cwd: webDir, env, stdio: 'inherit' });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+const r = spawnSync('npx', ['playwright', 'test', ...process.argv.slice(2)], { cwd: webDir, env, stdio: 'inherit' });
+process.exit(r.status ?? 1);

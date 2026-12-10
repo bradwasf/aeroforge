@@ -822,6 +822,7 @@ table.grid tbody tr:hover td {
   font-size: var(--fs-xs);
 }
 .cs-pass,
+.cs-met,
 .cs-verified {
   color: var(--ok);
 }
@@ -829,6 +830,9 @@ table.grid tbody tr:hover td {
 .cs-violated,
 .cs-error {
   color: var(--err);
+}
+.cs-indeterminate {
+  color: var(--warn);
 }
 .cs-unknown,
 .cs-unverified,

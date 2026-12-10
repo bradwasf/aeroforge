@@ -248,7 +248,7 @@ function Components({ project }: { project: string }) {
         Components
         {q.data && (
           <span className="tools faint mono" title={`model hash ${q.data.revision.model_hash}`}>
-            {String((q.data.model.meta as { vehicle_class?: string } | undefined)?.vehicle_class ?? '')}
+            {String((q.data.model as { meta?: { vehicle_class?: string } }).meta?.vehicle_class ?? '')}
           </span>
         )}
       </div>

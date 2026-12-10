@@ -31,8 +31,8 @@ export function Runs() {
           {runs.map((r) => {
             const l = live[r.id];
             const state = l?.state ?? r.state;
-            const done = l?.done ?? r.progress.done ?? 0;
-            const total = l?.total ?? r.progress.total ?? 0;
+            const done = l?.done ?? Number(r.progress.done ?? 0);
+            const total = l?.total ?? Number(r.progress.total ?? 0);
             const targets = Array.isArray(r.params.targets) ? (r.params.targets as string[]).join(', ') : 'all';
             return (
               <tr key={r.id}>

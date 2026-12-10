@@ -14,6 +14,8 @@ export default defineConfig({
     proxy: {
       // HTTP API and the WebSocket event stream both live under /api.
       '/api': { target: API_ORIGIN, changeOrigin: false, ws: true },
+      // the service's OpenAPI document, used for capability discovery (e.g. mesh route)
+      '/openapi.json': { target: API_ORIGIN, changeOrigin: false },
     },
   },
   preview: { host: '127.0.0.1', port: 47611, strictPort: true },
