@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import struct
 import subprocess
 import sys
@@ -26,13 +25,13 @@ import _verify_model_r7_helpers as H
 import pytest
 
 from aeroforge.graph import AnalysisGraph, AnalysisNode, Engine, NodeSpec
-from aeroforge.graph import node as node_mod
 
 needs_cc = pytest.mark.skipif(not H6.have_cc(), reason="no C compiler (cc) on PATH")
 
 
-def _rebuild_pair(tmp_path: Path, build1, build2, imports: str, expr: str, body: str = "",
-                  pre2: str = "") -> list[str]:
+def _rebuild_pair(
+    tmp_path: Path, build1, build2, imports: str, expr: str, body: str = "", pre2: str = ""
+) -> list[str]:
     ext, nodes = tmp_path / "ext", tmp_path / "nodes"
     ext.mkdir()
     nodes.mkdir()
@@ -47,7 +46,7 @@ def _rebuild_pair(tmp_path: Path, build1, build2, imports: str, expr: str, body:
 
 def _ok(got: list[str]) -> bool:
     return got[0].startswith("executed 1.0") and (
-        got[1] == "executed 2.0" or got[1].startswith("executed") and "cw=1" in got[1]
+        got[1] == "executed 2.0" or (got[1].startswith("executed") and "cw=1" in got[1])
     )
 
 
@@ -58,9 +57,15 @@ A1_CASES = {
     "function": ("from amod import f", "f()", ""),
     "method_descriptor": ("from amod import U", "U.get(U())", ""),
     "class_attribute": ("import amod", "self.F()", "    F = amod.f\n"),
-    "partial_function": ("import functools, amod", "self.P()", "    P = functools.partial(amod.f)\n"),
+    "partial_function": (
+        "import functools, amod",
+        "self.P()",
+        "    P = functools.partial(amod.f)\n",
+    ),
     "partial_bound_method": (
-        "import functools, amod", "self.P()", "    P = functools.partial(amod.U().get)\n"
+        "import functools, amod",
+        "self.P()",
+        "    P = functools.partial(amod.U().get)\n",
     ),
     "pyo3_default_builtins_HB": ("from amod import HB", "HB().get()", ""),
     "static_undotted_SB": ("from amod import SB", "SB().get()", ""),
@@ -101,7 +106,10 @@ def _a2_build1(e: Path) -> None:
 @needs_cc
 def test_a2_control_base_type_rebuilt_reruns(tmp_path):
     got = _rebuild_pair(
-        tmp_path, _a2_build1, lambda e: H.build_a2_base(e, 2.0), "from r7base import Base",
+        tmp_path,
+        _a2_build1,
+        lambda e: H.build_a2_base(e, 2.0),
+        "from r7base import Base",
         "Base().get()",
     )
     assert got == ["executed 1.0", "executed 2.0"]
@@ -120,7 +128,10 @@ def test_a2_subclass_in_another_extension_base_rebuilt_reruns(tmp_path, sub):
     ``r7base.Base`` with ``PyType_FromSpecWithBases``; ``get`` is inherited. ``r7base`` is
     rebuilt, ``r7sub`` is not. Observed: ``executed 1.0``, ``cached 1.0``."""
     got = _rebuild_pair(
-        tmp_path, _a2_build1, lambda e: H.build_a2_base(e, 2.0), f"from r7sub import {sub}",
+        tmp_path,
+        _a2_build1,
+        lambda e: H.build_a2_base(e, 2.0),
+        f"from r7sub import {sub}",
         f"{sub}().get()",
     )
     assert _ok(got), got
@@ -175,8 +186,9 @@ def test_a3_installed_cython_class_is_keyed_by_its_distribution():
     """In this environment 95 compiled objects exposed only by third-party extension modules
     are keyed by the interpreter alone at ``/7`` (4 at ``b7d178a``): numpy's
     ``ISeedSequence``, pandas offsets, 60+ pyarrow option classes (census in the report)."""
-    r = subprocess.run([sys.executable, "-c", CENSUS_PYARROW], capture_output=True, text=True,
-                       check=True)
+    r = subprocess.run(
+        [sys.executable, "-c", CENSUS_PYARROW], capture_output=True, text=True, check=True
+    )
     ident = json.loads(r.stdout.strip().splitlines()[-1])
     ids = ident if isinstance(ident, list) else [ident]
     assert any(i.get("dist") == "numpy" for i in ids), ident
@@ -218,7 +230,10 @@ def test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file(tmp_p
         "del sys.modules['r7mp']\nimport r7mp\nassert (r7mp.f(), hold4.f()) == (2.0, 1.0), (r7mp.f(), hold4.f())\n"
     )
     store = tmp_path / "results"
-    got = [H.run_node([nodes, ext], "n4", "N", store, pre), H.run_node([nodes, ext], "n4", "N", store)]
+    got = [
+        H.run_node([nodes, ext], "n4", "N", store, pre),
+        H.run_node([nodes, ext], "n4", "N", store),
+    ]
     assert got[0] == "executed 1.0 cw=1" and got[1] == "executed 2.0", got
 
 
@@ -237,7 +252,9 @@ def test_a5_dependent_project_library_rebuilt_reruns(tmp_path):
         H.build_a5_core(e, 1.0)
         H.build_a5_wrapper(e)
 
-    got = _rebuild_pair(tmp_path, b1, lambda e: H.build_a5_core(e, 2.0), "from r7wrap import f", "f()")
+    got = _rebuild_pair(
+        tmp_path, b1, lambda e: H.build_a5_core(e, 2.0), "from r7wrap import f", "f()"
+    )
     assert _ok(got), got
 
 
@@ -247,7 +264,10 @@ def test_a5_dependent_project_library_rebuilt_reruns(tmp_path):
 @needs_cc
 def test_a6_project_ufunc_exposed_by_its_extension_rebuilt_reruns(tmp_path):
     got = _rebuild_pair(
-        tmp_path, lambda e: H.build_a6(e, 1.0), lambda e: H.build_a6(e, 2.0), "from r7uf import u",
+        tmp_path,
+        lambda e: H.build_a6(e, 1.0),
+        lambda e: H.build_a6(e, 2.0),
+        "from r7uf import u",
         "float(u(0.0))",
     )
     assert got == ["executed 1.0", "executed 2.0"]
@@ -293,8 +313,9 @@ def test_a7_unattributable_numpy_dtype_classes_make_nodes_uncacheable(tmp_path):
     assert un, got  # some exist (the implementer's census counts 25 across numpy)
     nodes = tmp_path / "nodes"
     nodes.mkdir()
-    H.node_module(nodes, "n7", "r7.a7", f"from numpy.dtypes import {un[0]}",
-                  f"float(len({un[0]}.__name__))")
+    H.node_module(
+        nodes, "n7", "r7.a7", f"from numpy.dtypes import {un[0]}", f"float(len({un[0]}.__name__))"
+    )
     store = tmp_path / "results"
     out = [H.run_node([nodes], "n7", "N", store) for _ in range(2)]
     assert all(o.startswith("executed") and o.endswith("cw=1") for o in out), out
@@ -315,7 +336,9 @@ def _key_of(attr: Any) -> str:
         def run(self, ctx):
             return V.Val(value=0.0)
 
-    return Engine(AnalysisGraph([NodeSpec("n", N)]), model_loader=None).compute_inputs({})[0]["n"].key
+    return (
+        Engine(AnalysisGraph([NodeSpec("n", N)]), model_loader=None).compute_inputs({})[0]["n"].key
+    )
 
 
 class _F(float):
@@ -333,8 +356,13 @@ NAN_PAIRS = {
 
 @pytest.mark.parametrize("wrap", sorted(NAN_PAIRS))
 @pytest.mark.parametrize(
-    "bits", [(0x7FF8000000000001, 0x7FF8000000000002), (0x7FF0000000000001, 0x7FF0000000000002),
-             (0xFFF8000000000005, 0x7FF8000000000005)], ids=["quiet", "signalling", "sign"]
+    "bits",
+    [
+        (0x7FF8000000000001, 0x7FF8000000000002),
+        (0x7FF0000000000001, 0x7FF0000000000002),
+        (0xFFF8000000000005, 0x7FF8000000000005),
+    ],
+    ids=["quiet", "signalling", "sign"],
 )
 def test_c1_nan_payloads_get_distinct_keys_and_equal_bits_equal_keys(wrap, bits):
     f = NAN_PAIRS[wrap]

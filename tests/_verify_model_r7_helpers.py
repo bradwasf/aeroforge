@@ -29,7 +29,16 @@ def cc(dest: Path, src: str, out: str, extra: list[str] | None = None) -> Path:
     if DARWIN:
         flags += ["-undefined", "dynamic_lookup"]
     subprocess.run(
-        ["cc", *flags, "-I", sysconfig.get_paths()["include"], *(extra or []), "-o", str(tmp), str(c)],
+        [
+            "cc",
+            *flags,
+            "-I",
+            sysconfig.get_paths()["include"],
+            *(extra or []),
+            "-o",
+            str(tmp),
+            str(c),
+        ],
         check=True,
         capture_output=True,
     )
@@ -196,7 +205,9 @@ PyMODINIT_FUNC PyInit_r7uf(void) {
 def build_a6(dest: Path, value: float) -> Path:
     import numpy as np
 
-    return cc(dest, A6_SOURCE.replace("VALUE", repr(float(value))), "r7uf" + EXT, ["-I", np.get_include()])
+    return cc(
+        dest, A6_SOURCE.replace("VALUE", repr(float(value))), "r7uf" + EXT, ["-I", np.get_include()]
+    )
 
 
 def run_node(paths: list[Path], modname: str, clsname: str, store: Path, pre: str = "") -> str:

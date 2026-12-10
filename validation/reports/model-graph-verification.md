@@ -2155,3 +2155,241 @@ ratios only. Thresholds (set now): first key computation reaching `np.add` costs
 disproportionate), not a correctness defect.
 
 **H: gate.** `bash scripts/check.sh` on this branch, exit 0.
+
+### Results
+
+Environment: macOS 27.2 arm64 (APFS), CPython 3.13.18 (uv-managed), numpy 2.5.5, Apple clang;
+fresh `.venv` built in this worktree (`uv sync --all-extras --all-groups`). Linux: Docker
+`gcc:14` (linux/arm64, Debian CPython 3.13.5, GCC 14), `--network none`, container names
+`af-r7-*`, `--rm`; no other container or image touched. Cython is **not installed**, so no
+project Cython module was built (the Cython shape is reproduced in C, A3). Load average
+19–32 during the runs.
+
+Suites (copied from `uv run pytest -q`): `tests/verify_model_r7_keys.py` **28 passed, 9 xfailed**;
+`tests/verify_model_r7_image_store.py` **16 passed, 2 xfailed**. Every xfail is `strict=True,
+raises=AssertionError` and names its defect; with `--runxfail` exactly those fail.
+
+#### A: R6-1, compiled-code attribution
+
+Each rebuild row: value 1.0 → 2.0 between two processes sharing a `ResultStore`.
+
+| Check | Expected | Result | Test (`verify_model_r7_keys.py`) |
+|---|---|---|---|
+| A1 module function, method descriptor, class attribute, `partial(f)`, `partial(U().get)`, `builtins.HB`, undotted static `SB`, function with `__module__ = 'math'` | re-run | **pass** (8) | `test_a1_*` |
+| A2 control: `r7base.Base().get()`, base rebuilt | re-run | **pass** | `test_a2_control_*` |
+| A2 `r7sub.Sub` (own C method) and `r7sub.Bare` (none) subclass `r7base.Base` (`PyType_FromSpecWithBases`); only `r7base` rebuilt | re-run | **fail → R7-3**: `executed 1.0`, `cached 1.0` (also at `b7d178a`: pre-existing) | `test_a2_subclass_in_another_extension_base_rebuilt_reruns[Sub, Bare]` |
+| A3 heap type: custom `tp_new` + `PyMemberDef` + `tp_getattro = PyObject_GenericGetAttr` | re-run | **fail → R7-1**: `executed 1.0`, `cached 1.0`; at `b7d178a`: `executed 2.0` (**regression**) | `test_a3_…[generic_getattr]` |
+| A3 Python-style class made by `type()` inside an extension (the shape of every Cython-compiled Python class) | re-run | **fail → R7-1**: `cached 1.0`; at `b7d178a`: `executed 2.0` (**regression**) | `test_a3_…[cython_shape]` |
+| A3 installed: `numpy.random.bit_generator.ISeedSequence` | keyed by numpy | **fail → R7-1**: keyed `{"python": …}` only; at `b7d178a`: numpy's name, version, `RECORD` | `test_a3_installed_cython_class_is_keyed_by_its_distribution` |
+| A4 `hold4.f = r7mp.f`; `r7mp` (PEP 489) rebuilt and re-imported; node reaches the old `f` | uncacheable | **fail → R7-2**: `executed 1.0` stored under the 2.0 binary's key; a fresh process running 2.0 gets `cached 1.0` | `test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file` |
+| A5 `r7wrap.so` calls `libr7core` (a project library it links); only the library rebuilt | re-run, or listed | **fail → R7-4**: `cached 1.0`; not in graph.md (pre-existing, also at `b7d178a`) | `test_a5_dependent_project_library_rebuilt_reruns` |
+| A6 project ufunc exposed by its extension, rebuilt | re-run | **pass** | `test_a6_project_ufunc_exposed_by_its_extension_rebuilt_reruns` |
+| A6 the same ufunc exposed only by a Python module | uncacheable, one `CacheWarning` per process | **pass**: `executed 1.0 cw=1` twice | `test_a6_project_ufunc_exposed_only_by_a_python_module_is_uncacheable` |
+| A7 an unattributable `numpy.dtypes.*DType` reached by a node | uncacheable in every process | **pass** | `test_a7_unattributable_numpy_dtype_classes_make_nodes_uncacheable` |
+| A8 a second scipy Cython binary with a lying `__module__` | — | **not run separately** (the implementer's `test_r6_1_cython_function_…` passes in the gate) | — |
+
+**R7-1 cause and size (regression of fix round 6).** `_code_files` (`graph/node.py:1112`)
+collects code pointers from a type's own namespace. A heap type made by `type()` (every
+Cython-compiled Python class, `pyarrow` option classes, `ABCMeta` classes in Cython modules)
+owns `__dict__`/`__weakref__` getset descriptors whose functions are the interpreter's
+(`subtype_dict`); a C type with `tp_getattro = PyObject_GenericGetAttr` owns a
+`__getattribute__` slot wrapper pointing into the interpreter. Neither `__new__` (a
+`builtin_function_or_method` bound to the interpreter's `tp_new_wrapper`), member
+descriptors, nor Cython functions are read. So `files == {interpreter}`, `_c_code_identity`
+returns `{"python": …}` at step 1, and the binary that holds the behaviour never enters the
+key. Round 5 keyed these types by the (honest) module that exposes them. Census
+(`census.py`, all third-party extension modules' namespaces after importing numpy, scipy,
+pandas, pyarrow, pydantic, matplotlib, casadi, AeroSandbox, NeuralFoil, AeroForge):
+compiled objects keyed by the interpreter alone although only a non-stdlib module exposes
+them: **95 at `/7`, 4 at `b7d178a`** (numpy `ISeedSequence`, pandas offsets such as
+`YearEnd`, `CustomBusinessMonthEnd`, 60+ `pyarrow._compute.*Options`, `pyarrow.lib.Arrow*`).
+Upgrading pandas or pyarrow, or rebuilding a project Cython module, therefore serves stale
+results to nodes reaching those classes.
+
+**R7-2 (R6-5 window not closed).** `_binary_identity(path, base, …)` maps a code address's
+image *path* to the extension module now registered for that path and keys that module's
+current file; the image *base* is not compared with the module's own image. A re-import
+after a rebuild loads a second image of the same path when the path asked for is not the
+first image's recorded one: on macOS through any symlinked directory (`/tmp`, `/var`, a
+symlinked project), on Linux through another path string to the rebuilt file (checked in
+Docker: same string → the old image is reused, other string → a second image). PEP 489
+modules (Cython's default) re-execute on re-import; single-phase modules (PyO3) do not.
+The old function, kept in any global, is then keyed by the new binary.
+
+#### B: R6-2, owners
+
+| Check | Expected | Result | Test (`verify_model_r7_image_store.py`) |
+|---|---|---|---|
+| B1 two owners, the first then the second upgraded between processes | re-run twice | **pass**: `executed 1.0`, `executed 2.0`, `executed 3.0` | `test_b1_either_of_two_owners_upgraded_between_processes_reruns` |
+| B2 a second owner installed mid-process after the directory was indexed; a module first imported afterwards | both owners | **pass** | `test_b2_owner_installed_mid_process_enters_later_origins` |
+| B3 `RECORD` rewritten in place mid-process | observation | **not run**; by reading: `_dist_records` caches the `RECORD` *text* per directory `mtime_ns`, so an in-place rewrite (no common installer does it) is unseen until the directory changes (O-R7-c) | — |
+
+#### C: R6-3 / R6-6
+
+| Check | Expected | Result | Test |
+|---|---|---|---|
+| C1 NaN payloads (quiet, signalling, sign) alone, in a list, tuple, dict, float subclass; same bits same key | distinct; equal | **pass** (15) | `test_c1_nan_payloads_get_distinct_keys_and_equal_bits_equal_keys` |
+| C1 NaN payload as a code constant | distinct | **pass** | `test_c1_nan_payload_in_a_code_constant` |
+| C1 NaN sign/payload as the real or imaginary part of a `complex` | distinct | **fail → R7-5**: `complex` is keyed by `repr()`, which prints every NaN as `nan` | `test_c1_complex_nan_sign_and_payload_get_distinct_keys[real, imag]` |
+| C2 `NaN`, `Infinity`, `-Infinity`, `1e999`, `-1e999`, a 5000-digit integer, invalid UTF-8 | `CorruptResultError` | **pass** (7) | `test_c2_corrupt_record_raises_corrupt_result_error` |
+| C2 a record nested 100 000 deep | `CorruptResultError` | **fail → R7-7**: `RecursionError` escapes `json.loads` (loud) | `test_c2_deeply_nested_record_raises_corrupt_result_error` |
+
+#### D: R6-5, the loaded-image check
+
+| Check | Expected | Result | Test |
+|---|---|---|---|
+| D1 upgrade between import and first use | `executed 1.0 cw=1`, then `executed 2.0` | **pass** (implementer's test, in the gate) | `test_graph_fix6.py::test_r6_5_*` |
+| D1 **downgrade**: store holds the 1.0 build's result; a process imports 2.0, the identical 1.0 bytes are restored before the first key | `executed 2.0 cw=1`, never `cached 1.0` | **pass**: `executed 1.0`, `executed 2.0 cw=1`, `cached 1.0` (third run loads 1.0) | `test_d1_downgrade_…` |
+| D2 rebuild after first use, same and a new node class, then a new process | consistent with loaded code | **pass**: `executed 1.0 \| cached 1.0 \| cached 1.0 \| cw=0`, then `executed 2.0` | `test_d2_…` |
+| D3 Mach-O: `LC_UUID` of a `__DATA`-only change differs; identical source gives identical bytes | as stated | **pass** | `test_d3_macho_uuid_…` |
+| D3 a dylib linked with `-no_uuid` | not loadable (graph.md) | **pass**: `dlopen` refuses it | `test_d3_macho_without_lc_uuid_is_not_loaded` |
+| D4 ELF without build-id: two images differing only in `.data` | different identity | **fail → R7-6**: equal (`elf-text` covers the first executable `PT_LOAD` only) | `test_d4_elf_without_build_id_two_builds_differing_in_data_collide` |
+
+D4 on linux/arm64 (`tests/_verify_model_r7_elf_probe.py`, `_native.py` alone, a library
+loaded with `ctypes`, rebuilt on disk at a new inode, then the loaded identity compared with
+the rebuilt file's):
+
+| Build (GCC 14, `-O2`) | Identity kind | Rebuilt file collides with the loaded image |
+|---|---|---|
+| code change, default flags | `elf-text` | no |
+| **`.data` change, default flags** | **`elf-text`** | **yes** |
+| `.data` change, `--build-id=none` | `elf-text` | yes |
+| `.rodata` change, `--build-id=none` (aarch64 default: no separate code) | `elf-text` | no |
+| `.rodata` change, `--build-id=none -z separate-code` (x86-64 default) | `elf-text` | yes |
+| `.data` change, `--build-id=0x1234abcd` (fixed id) | `elf-uuid` | yes (deliberate; O-R7-a) |
+
+The `gcc:14` image's default link has **no GNU build-id** (upstream GCC passes `--build-id`
+only when configured with `--enable-linker-build-id`; distribution compilers usually are), so
+the `elf-text` fallback is the ordinary case for upstream GCC and LLVM toolchains. Bytes
+compared without a build-id: the file range `[p_offset, p_offset + p_filesz)` of the first
+`PF_X` `PT_LOAD` against the same range in memory (`p_vaddr − bias`). Initialised writable
+data (`.data`, e.g. a coefficient table) and, under `-z separate-code`, all read-only data
+lie outside it. In the R6-5 window such a rebuild keys the old code with the new digest.
+In every case the loaded image matched its own file (no false alarm).
+
+**Windows in graph.md.** The listed window (a Python module keyed by origin, changed between
+import and first key computation) is stated precisely. Not listed: R7-2 (second image of one
+path) and R7-6 (ELF without build-id); graph.md says "Extension binaries are checked against
+the loaded image", which overstates both. R7-4 (dependent libraries) is a key-completeness
+hole, not an R6-5 window, and is also not listed.
+
+#### E: key schema `/7`
+
+| Check | Result | Test |
+|---|---|---|
+| E1 `/5` and `/6` records never served (own key; copied with the envelope key edited) | **pass** by the existing `test_graph_fix4d.py::test_key_schema_is_v7_…[/5, /6]` and `verify_model_r6_keys.py::test_i_…`; the schema mutation (F3) shows both are real guards. No separate test written | — |
+| E2 setting, node constant, declared version, `KEY_SCHEMA` each change the key | **pass** | `test_e2_each_input_class_changes_the_key` |
+| E2 a reached project binary's bytes and an owning distribution's `RECORD` (file bytes unchanged) change the key, across processes | **pass** (3 distinct keys) | `test_e2_binary_and_owner_record_change_the_key` |
+| E3 sets, frozensets, dicts, payload NaN, `-nan`, `inf`, `len`, `np.add`, a project C function, `partial(np.multiply)`, `np.float64`, an array: same key with `PYTHONHASHSEED` 0, 1, 12345, random | **pass** (1 key) | `test_e3_key_is_stable_across_processes_and_hash_seeds` |
+
+#### F: test-edit decisions
+
+* **F1 `verify_model_r6_keys.py::test_b7_…_documented`: legitimate.** Its body asserts only
+  the defect (`executed 1.0`, `cached 1.0`, `executed 2.0`); with `--runxfail` it fails on
+  its first element, `'executed 1.0 cw=1' != 'executed 1.0'`, which is the fix.
+  `test_graph_fix6.py::test_r6_5_extension_rebuilt_between_import_and_first_use` is the
+  positive guard.
+* **F2 `verify_model_r5_keys.py::test_t_behaviour_of_the_shared_pairs`: legitimate.** The
+  conflicting assertion (`_tkey(a) == _tkey(b)`) is the last; with `--runxfail` it fails
+  there. The other assertions are facts about Python (a frozenset is hashable, a set is
+  not, `copysign`, `struct.pack`), not about AeroForge, so no product coverage is lost.
+  Splitting the test would have been cleaner (O-R7-d).
+* **F3 mutation check (each fix reverted locally, never committed; tree clean after):**
+
+| Reverted | Failing tests (`test_graph_fix6.py` / former xfails and verifier suites) |
+|---|---|
+| R6-1 (trust a builtin/stdlib or extension `__module__` first) | 2 / 4 (`test_b1_*` ×3, `test_b2_type_named_after_…`) |
+| R6-2 (only the first owner) | 1 / 1 (`test_a3_upgrade_of_a_second_distribution_…`) |
+| R6-3 (NaN by sign only) | 1 / 1 (`test_f_nan_payloads_…`) |
+| R6-4 (`t.__module__`) | 1 / 1 (`test_b1_heap_type_without_module_attribute_…`) |
+| R6-5 (no image check) | 3 / 1 (`test_b7` XPASS(strict)) |
+| R6-6 (no `parse_constant`, no conversion) | 3 / 1 |
+| `/7` → `/6` | 0 / 3 (`test_i_…`, `test_key_schema_is_v7_…[/5, /6]`) |
+
+  Every fix is guarded; the replacement tests are real.
+
+#### G: cost (interleaved min-of-9, `b7d178a` vs `9614990`)
+
+Same `_core` binary in both trees (copied), `git archive` of each `python/aeroforge`, one
+fresh process per sample, 9 per variant per round, 4 rounds, variants alternating; load
+average 19–23. A 32-node chain whose every node holds `(np.add, np.multiply, math.sin,
+len)` and calls `np.add`.
+
+| Round | First key (class creation + first `compute_inputs`), new − old | Steady `compute_inputs` (min of 9 calls), new / old |
+|---|---|---|
+| 1 | +0.7 ms | 1.169 |
+| 2 | −0.1 ms | 1.142 |
+| 3 | +0.8 ms | 1.182 |
+| 4 | +0.7 ms | 1.165 |
+
+Control, same graph without compiled objects (2 rounds): steady ratio 0.961–1.011.
+* First key: within the 40 ms threshold (pass). I did not see the claimed ~11 ms one-off
+  `RECORD` index in this measurement; it may be paid earlier (at import) here.
+* Steady state: **above the 1.10 threshold** when nodes reach compiled code: +1.3 to
+  +1.6 ms per `compute_inputs` of this graph (≈14–18 %); unchanged without compiled code.
+  `_code_files` caches per type but re-reads pointers and calls `dladdr` for every C
+  function on every identity. The claim "`compute_inputs` cost is unchanged" holds only
+  for graphs without compiled references (O-R7-b). In absolute terms (about 10 µs per
+  compiled reference) the cost is proportionate; caching function attributions by `id`
+  with an identity check, as for types, would remove it.
+
+### Defects
+
+| ID | Severity | New / pre-existing | Location | Defect | Recommended fix | Reproducer (strict xfail) |
+|---|---|---|---|---|---|---|
+| R7-1 | **major** | **new: regression of fix round 6** (round 5 keyed these correctly) | `graph/node.py:1112-1146` (`_code_files`), `:1171-1192` (`_c_code_identity` step 1) | A type whose own readable code pointers all lie in the interpreter (`__dict__`/`__weakref__` getsets of every `type()`-made class, hence every Cython-compiled Python class; a generic `tp_getattro`) is keyed by the interpreter alone; its `tp_new`, members and Cython methods in its own binary never enter the key. 95 installed objects affected here (numpy, pandas, pyarrow); project Cython classes and such C types serve stale results after a rebuild or upgrade. | Treat interpreter addresses of a *heap* type as "no code of its own" (fall through to step 2, exposure), or always add the exposing extension modules to the code-pointer binaries; also read `tp_new`/`tp_init`/`tp_call` from the type object. Needs key schema `/8`. | `verify_model_r7_keys.py::test_a3_type_whose_own_code_pointers_are_the_interpreters_rebuilt_reruns[generic_getattr, cython_shape]`, `::test_a3_installed_cython_class_is_keyed_by_its_distribution` |
+| R7-2 | minor (needs a re-import after a rebuild in a live process; poisons the store for later processes) | new (an R6-5 window not documented) | `graph/node.py:1086-1100` (`_binary_identity` ignores `base` when a module is registered for the path) | A function of an old image, kept across a re-import of a rebuilt PEP 489 extension, is keyed by the new file's digest. | Require the code address's image base to equal the registered module's image base (`module_def_address` → `address_info`); otherwise uncacheable. About 5 lines. | `::test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file` |
+| R7-3 | major (ordinary for multi-module pybind11/nanobind/C projects) | pre-existing (since R5-2; same at `b7d178a`), not reported before | `graph/node.py:1619-1622` (`_canon_class`: a C type is keyed by `_c_code_identity` alone; bases are not walked) | A C type subclassing a C type of another extension is keyed by its own binary; rebuilding or upgrading the base's binary serves stale results. | Add each C base in `__mro__` (excluding `object`) with its own identity, or list in "Still not covered". | `::test_a2_subclass_in_another_extension_base_rebuilt_reruns[Sub, Bare]` |
+| R7-4 | major (ordinary CMake layout: a core library plus a bindings module) | pre-existing, not reported before | `graph/node.py` (no route keys an extension's linked libraries); graph.md silent | A project shared library that a project extension links to is not in the key; rebuilding only that library (the bindings relink byte-identically) serves stale results. | Key the non-system libraries in each project extension's load commands (`LC_LOAD_DYLIB` / `DT_NEEDED`, resolved among loaded images), or list in "Still not covered" (advise bumping `version`). | `::test_a5_dependent_project_library_rebuilt_reruns` |
+| R7-5 | minor (rare) | pre-existing class; R6-3's fix covers `float` only | `graph/node.py:1322` (`_canon`: `complex` → `repr`), `:331` (`_const_repr`) | The sign and payload of NaN parts of a `complex` share a key. | Key `complex` as `[_float_hex(real), _float_hex(imag)]` (also in `_const_repr`). | `::test_c1_complex_nan_sign_and_payload_get_distinct_keys[real, imag]` |
+| R7-6 | minor (needs the R6-5 window, an ELF without build-id, and a data-only change) | new (R6-5 fix) | `graph/_native.py` (`_elf`, `_id_string`: `elf-text` hashes the first executable segment only) | Two ELF builds differing only in `.data` (or `.rodata` with `-z separate-code`) get the same identity, so a stale loaded image passes the check. Upstream GCC (the `gcc:14` image) links without build-id by default. | On Linux compare the loaded mapping's device and inode (`/proc/self/maps`) with the hashed file's signature, which needs no build-id; or treat a missing build-id as "cannot tell → uncacheable when the file's `ctime` is after the import"; at minimum, document. | `verify_model_r7_image_store.py::test_d4_elf_without_build_id_two_builds_differing_in_data_collide`; Docker evidence above |
+| R7-7 | minor (loud; wrong exception type, as R6-6 was) | pre-existing | `project/results.py:84-86` (`_read` catches `ValueError` only) | A deeply nested stored record raises `RecursionError`, not `CorruptResultError`. | Catch `RecursionError` with `ValueError` there. | `::test_c2_deeply_nested_record_raises_corrupt_result_error` |
+
+Observations (not defects):
+* **O-R7-a.** A fixed ELF build-id (`--build-id=0x…`) makes every build look identical to
+  the check; a deliberate configuration.
+* **O-R7-b.** Steady-state `compute_inputs` is 14–18 % slower when nodes reach compiled code
+  (G); the PR's "unchanged" claim is true only without compiled references.
+* **O-R7-c.** The per-directory owner index keeps `RECORD` text until the directory's
+  `mtime_ns` changes; an in-place `RECORD` rewrite (no common installer) is unseen within
+  the process.
+* **O-R7-d.** F2's re-marked test would read better split (its Python-fact assertions then
+  keep running).
+
+### Docs: graph.md claims
+
+| Claim | Verdict |
+|---|---|
+| Compiled code is keyed by "the binaries that hold their code" | **Not true** for R7-1 (regression), R7-3 and R7-4 |
+| "The module an object names is never trusted on its own" | True (A1, and the R6-1 routes) |
+| "Extension binaries are checked against the loaded image" (R6-5) | **Overstated**: R7-2 (second image of one path) and R7-6 (ELF without build-id) |
+| Mach-O: "current macOS loads no binary without [`LC_UUID`]" | True (D3) |
+| Remaining window, Python modules keyed by origin | Precise |
+| Unattributable compiled code is uncacheable, never mis-keyed | True for the DType classes and run-time ufuncs (A6, A7); R7-1/R7-2 are mis-keyed, not unattributable |
+| Owners, mid-process installs | True (B1, B2) |
+| NaN keyed by its bit pattern | True for `float`; not for `complex` (R7-5) |
+| `NaN`/`Infinity` records raise `CorruptResultError` | True; deep nesting raises `RecursionError` (R7-7) |
+| `compute_inputs` cost unchanged | Only without compiled references (O-R7-b) |
+
+### Recommendation
+
+**Statuses.** `model` and `project`: unchanged from round 6 (`project` numerically verified
+within D-019; R7-7 is minor). `graph`: stays **implemented**.
+
+**PR #18: do not merge yet; one more small fix round.** Fix round 6 is real for what it
+names: R6-1's four routes, R6-2, R6-3 (float), R6-4, R6-5 (upgrade and downgrade, after-use
+consistency, Mach-O) and R6-6 hold, every fix is guarded by a test that fails when the fix
+is reverted, the two re-marked verifier tests are legitimate, and keys are stable across
+hash seeds. But the R6-1 rewrite introduced a regression that serves stale results:
+1. **R7-1 (must fix):** keyed-by-interpreter types, including every Cython-compiled Python
+   class and installed numpy/pandas/pyarrow classes. About 10 lines in `_code_files` /
+   `_c_code_identity`; schema `/8`.
+2. **R7-2 (should fix, about 5 lines)** and **R7-3** (fix by walking C bases, about 5
+   lines, or list it).
+3. **R7-4 and R7-6:** list in graph.md "Still not covered" (or fix as suggested); correct
+   the "checked against the loaded image" sentence.
+4. R7-5 and R7-7 are one-liners and may follow the merge.
+
+**What #18 gates.** No public API change is needed for any of these; #20, #27, #28, #29,
+#31, #32 and #34 can keep rebasing. R7-1 matters to any adapter that reaches Cython-compiled
+classes (scipy, pandas, pyarrow) through node code.

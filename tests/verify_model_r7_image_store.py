@@ -19,7 +19,6 @@ from pydantic import BaseModel
 
 from aeroforge.graph import AnalysisGraph, AnalysisNode, Engine, NodeSpec, _native
 from aeroforge.graph import engine as engine_mod
-from aeroforge.graph import node as node_mod
 from aeroforge.project import CorruptResultError, ResultStore
 
 needs_cc = pytest.mark.skipif(not H6.have_cc(), reason="no C compiler (cc) on PATH")
@@ -29,15 +28,22 @@ HERE = Path(__file__).parent
 
 def _env(paths: list[Path], seed: str | None = None) -> dict[str, str]:
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    env["PYTHONPATH"] = os.pathsep.join([*(str(p) for p in paths), str(HERE), env.get("PYTHONPATH", "")])
+    env["PYTHONPATH"] = os.pathsep.join(
+        [*(str(p) for p in paths), str(HERE), env.get("PYTHONPATH", "")]
+    )
     if seed is not None:
         env["PYTHONHASHSEED"] = seed
     return env
 
 
 def _py(script: str, paths: list[Path], seed: str | None = None) -> str:
-    r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
-                       env=_env(paths, seed), check=False)
+    r = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=_env(paths, seed),
+        check=False,
+    )
     if r.returncode != 0:
         raise RuntimeError(r.stderr[-3000:])
     return r.stdout.strip().splitlines()[-1]
@@ -107,8 +113,13 @@ def test_d2_rebuild_after_first_use_stays_consistent_with_the_loaded_code(tmp_pa
     ext.mkdir()
     H6.build_c(ext, 1.0)
     store = tmp_path / "results"
-    r = subprocess.run([sys.executable, "-c", SAME_PROCESS, str(ext), str(store)],
-                       capture_output=True, text=True, env=_env([]), check=True)
+    r = subprocess.run(
+        [sys.executable, "-c", SAME_PROCESS, str(ext), str(store)],
+        capture_output=True,
+        text=True,
+        env=_env([]),
+        check=True,
+    )
     got = r.stdout.strip().splitlines()[-1]
     assert got == "executed 1.0 | cached 1.0 | cached 1.0 | cw=0"
     H6.node_module(tmp_path, "d2n", "r7.d2", "import amod", "amod.f()")
@@ -238,8 +249,11 @@ def test_c2_deeply_nested_record_raises_corrupt_result_error(tmp_path):
 # B: owners (R6-2)
 # =========================================================================================
 def _ovl(v: float) -> dict[str, str | bytes]:
-    return {"ovl7/__init__.py": "", "ovl7/mod.py": "from ovl7.helper import V\n",
-            "ovl7/helper.py": f"V = {v}\n"}
+    return {
+        "ovl7/__init__.py": "",
+        "ovl7/mod.py": "from ovl7.helper import V\n",
+        "ovl7/helper.py": f"V = {v}\n",
+    }
 
 
 def test_b1_either_of_two_owners_upgraded_between_processes_reruns(tmp_path):
@@ -279,8 +293,13 @@ print(json.dumps([sorted(o[0] for o in o1.get("owners", [[o1["dist"]]])),
 def test_b2_owner_installed_mid_process_enters_later_origins(tmp_path):
     target = tmp_path / "t"
     target.mkdir()
-    r = subprocess.run([sys.executable, "-c", MID_PROCESS, str(target)], capture_output=True,
-                       text=True, env=_env([]), check=True)
+    r = subprocess.run(
+        [sys.executable, "-c", MID_PROCESS, str(target)],
+        capture_output=True,
+        text=True,
+        env=_env([]),
+        check=True,
+    )
     assert json.loads(r.stdout.strip().splitlines()[-1]) == [["ovl7"], ["ovl7", "ovl7extra"]]
 
 
@@ -330,17 +349,21 @@ def test_e2_binary_and_owner_record_change_the_key(tmp_path):
     nodes.mkdir()
     H6.build_c(ext, 1.0)
     H6.make_dist(target, "ovl7", "1.0", {**_ovl(1.0), "ovl7/mod.py": _G})
-    (nodes / "e2n.py").write_text(textwrap.dedent("""
+    (nodes / "e2n.py").write_text(
+        textwrap.dedent("""
         import _verify_graph_nodes as V, amod, ovl7.mod
         from aeroforge.graph import AnalysisNode
         class N(AnalysisNode):
             type_id, version, produces = "r7.e2", "1", V.Val
             def run(self, ctx):
                 return V.Val(value=amod.f() + ovl7.mod.g())
-    """))
-    script = ("import e2n\nfrom aeroforge.graph import AnalysisGraph, Engine, NodeSpec\n"
-              "print(Engine(AnalysisGraph([NodeSpec('n', e2n.N)]), model_loader=None)"
-              ".compute_inputs({})[0]['n'].key)")
+    """)
+    )
+    script = (
+        "import e2n\nfrom aeroforge.graph import AnalysisGraph, Engine, NodeSpec\n"
+        "print(Engine(AnalysisGraph([NodeSpec('n', e2n.N)]), model_loader=None)"
+        ".compute_inputs({})[0]['n'].key)"
+    )
     k0 = _py(script, [nodes, ext, target])
     assert _py(script, [nodes, ext, target]) == k0
     H6.build_c(ext, 2.0)
