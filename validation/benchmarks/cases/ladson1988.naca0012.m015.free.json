@@ -1,0 +1,1916 @@
+{
+ "schema": "aeroforge.benchmark-case/1",
+ "id": "ladson1988.naca0012.m015.free",
+ "title": "NACA 0012 section, M = 0.15, free transition, R = 2.0-18.9 million (NASA TM-4074 Table I)",
+ "category": "airfoil_2d",
+ "status": "active",
+ "source": {
+  "key": "LADSON-TM4074",
+  "citation": "C. L. Ladson, Effects of Independent Variation of Mach and Reynolds Numbers on the Low-Speed Aerodynamic Characteristics of the NACA 0012 Airfoil Section, NASA TM-4074, Langley Research Center, October 1988",
+  "report_number": "NASA-TM-4074 (L-16472)",
+  "ntrs_id": "19880019495",
+  "url": "https://ntrs.nasa.gov/citations/19880019495",
+  "pdf_url": "https://ntrs.nasa.gov/api/citations/19880019495/downloads/19880019495.pdf",
+  "pdf_sha256": "8e466706cbdf54b3c778ea2b089c4f52d87686bf7f6b1bd10d224b42c2d06902",
+  "pdf_pages": 97,
+  "accessed": "2026-12-10",
+  "licence": {
+   "status": "US Government work (NASA/NACA); NTRS: public use permitted, public distribution",
+   "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19880019495: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC",
+   "verified_on": "2026-12-10"
+  }
+ },
+ "test": {
+  "kind": "wind_tunnel_2d",
+  "facility": "Langley Low-Turbulence Pressure Tunnel (LTPT), closed-throat single-return, stagnation pressure 1-10 atm",
+  "test_section": "36.0 in (91.4 cm) wide x 90.0 in (228.6 cm) high; model spans the tunnel between rotating circular sidewall plates (40.0 in diameter) with sliding seals",
+  "flow_quality": "Turbulence level at the time of the tests (late 1975) unknown; the report states there were many indications it had increased from the original low level (heat-exchanger damage, screen deterioration); the tunnel was refurbished afterwards (p.2).",
+  "model": "Solid aluminium, chord 23.66 in (60.10 cm), span 36.00 in (91.44 cm); 81 orifices; surface finish about 32 rms microinches, hand polished with No. 400 carborundum paper; ordinates within 0.0002c of design (pp.2-3).",
+  "measurement_methods": [
+   "c_l and c_m: integration of model surface pressure coefficients (symbols list, p.1)",
+   "c_d: integration of wake survey (fixed rake of 91 total-pressure tubes about 1c downstream of the trailing edge, p.2)"
+  ],
+  "corrections": [
+   "All data include corrections for the standard low-speed wind-tunnel boundary effects of reference 6 (Allen & Vincenti, NACA Rep. 782, 1944); the correction amounts to about 2 percent of the measured coefficients (p.3)."
+  ],
+  "test_period": "late 1975 (p.1)",
+  "location": {
+   "pdf_page": 3,
+   "printed_page": 1,
+   "note": "Summary/Introduction/Symbols pp.1-3 (PDF pp.3-5)"
+  }
+ },
+ "geometry": {
+  "kind": "airfoil",
+  "designation": "NACA 0012",
+  "definition": {
+   "naca": "0012"
+  },
+  "chord_m": 0.600964,
+  "span_m": 0.9144,
+  "as_built": "ordinates of the finished model within 0.0002c of the design ordinates (p.3)",
+  "location": {
+   "pdf_page": 3,
+   "printed_page": 1,
+   "note": "chord and span in the symbols list"
+  },
+  "notes": [
+   "chord_m/span_m converted from the printed inches with the exact factor 0.0254 m/in"
+  ]
+ },
+ "conventions": {
+  "angle_of_attack": "alpha in degrees as tabulated (corrected data)",
+  "moment_reference": "0.25c (symbols list: 'section pitching-moment coefficient about 0.25c point')",
+  "axes": "section coefficients: c_l normal to and c_d along the free stream",
+  "signs": "c_m sign convention not stated explicitly; data are consistent with positive = nose-up (c_m becomes strongly negative after stall)",
+  "coefficient_reference": "model chord"
+ },
+ "measurements": [
+  {
+   "id": "table-I.re-2.00e6",
+   "kind": "polar",
+   "block_label": "R = 2.00 x 10^6",
+   "location": {
+    "table": "I",
+    "pdf_page": 8,
+    "printed_page": 6
+   },
+   "conditions": {
+    "reynolds": 2000000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "model chord (23.66 in)",
+    "mach": 0.15,
+    "mach_note": "average free-stream Mach number (table title)",
+    "transition": {
+     "type": "free"
+    }
+   },
+   "columns": [
+    {
+     "name": "alpha, deg.",
+     "quantity": "alpha",
+     "unit": "deg",
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "angle measured by a calibrated digital shaft encoder (p.2); no accuracy figure stated"
+     }
+    },
+    {
+     "name": "c_d",
+     "quantity": "cd",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0 within 0.01 deg: drag coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_l",
+     "quantity": "cl",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.004,
+      "basis": "repeat points at alpha = 0: normal-force coefficient varies by 0.004 or less (normal force, not lift, is stated; at |alpha| <= 4 deg they differ by < 0.3 %)",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_m",
+     "quantity": "cm_c4",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0: pitching-moment coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "l/d",
+     "quantity": "l_over_d",
+     "unit": "1",
+     "derived": "cl/cd"
+    }
+   ],
+   "rows": [
+    [
+     -4.25,
+     0.0073,
+     -0.43,
+     -0.004,
+     -58.9
+    ],
+    [
+     -2.1,
+     0.0062,
+     -0.215,
+     -0.002,
+     -34.68
+    ],
+    [
+     0.0,
+     0.0062,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     1.85,
+     0.0062,
+     0.194,
+     0.003,
+     31.29
+    ],
+    [
+     4.25,
+     0.0067,
+     0.445,
+     0.004,
+     66.42
+    ],
+    [
+     6.05,
+     0.0087,
+     0.625,
+     0.007,
+     71.84
+    ],
+    [
+     8.15,
+     0.0127,
+     0.855,
+     0.008,
+     67.32
+    ],
+    [
+     10.15,
+     0.0135,
+     1.045,
+     0.012,
+     77.41
+    ],
+    [
+     11.15,
+     0.0149,
+     1.135,
+     0.014,
+     76.17
+    ],
+    [
+     12.1,
+     0.0164,
+     1.218,
+     0.018,
+     74.27
+    ],
+    [
+     13.08,
+     0.0188,
+     1.29,
+     0.019,
+     68.62
+    ],
+    [
+     14.25,
+     0.0228,
+     1.362,
+     0.022,
+     59.74
+    ],
+    [
+     15.25,
+     0.0291,
+     1.408,
+     0.025,
+     48.38
+    ],
+    [
+     16.25,
+     null,
+     0.753,
+     -0.106,
+     null
+    ]
+   ],
+   "as_printed_rows": [
+    [
+     "-4.25",
+     ".00730",
+     "-.4300",
+     "-.0040",
+     "-58.90"
+    ],
+    [
+     "-2.10",
+     ".00620",
+     "-.2150",
+     "-.0020",
+     "-34.68"
+    ],
+    [
+     ".00",
+     ".00620",
+     ".0000",
+     ".0000",
+     ".00"
+    ],
+    [
+     "1.85",
+     ".00620",
+     ".1940",
+     ".0030",
+     "31.29"
+    ],
+    [
+     "4.25",
+     ".00670",
+     ".4450",
+     ".0040",
+     "66.42"
+    ],
+    [
+     "6.05",
+     ".00870",
+     ".6250",
+     ".0070",
+     "71.84"
+    ],
+    [
+     "8.15",
+     ".01270",
+     ".8550",
+     ".0080",
+     "67.32"
+    ],
+    [
+     "10.15",
+     ".01350",
+     "1.0450",
+     ".0120",
+     "77.41"
+    ],
+    [
+     "11.15",
+     ".01490",
+     "1.1350",
+     ".0140",
+     "76.17"
+    ],
+    [
+     "12.10",
+     ".01640",
+     "1.2180",
+     ".0180",
+     "74.27"
+    ],
+    [
+     "13.08",
+     ".01880",
+     "1.2900",
+     ".0190",
+     "68.62"
+    ],
+    [
+     "14.25",
+     ".02280",
+     "1.3620",
+     ".0220",
+     "59.74"
+    ],
+    [
+     "15.25",
+     ".02910",
+     "1.4080",
+     ".0250",
+     "48.38"
+    ],
+    [
+     "16.25",
+     null,
+     ".7530",
+     "-.1060",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "table-I.re-3.94e6",
+   "kind": "polar",
+   "block_label": "R = 3.94 x 10^6",
+   "location": {
+    "table": "I",
+    "pdf_page": 8,
+    "printed_page": 6
+   },
+   "conditions": {
+    "reynolds": 3940000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "model chord (23.66 in)",
+    "mach": 0.15,
+    "mach_note": "average free-stream Mach number (table title)",
+    "transition": {
+     "type": "free"
+    }
+   },
+   "columns": [
+    {
+     "name": "alpha, deg.",
+     "quantity": "alpha",
+     "unit": "deg",
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "angle measured by a calibrated digital shaft encoder (p.2); no accuracy figure stated"
+     }
+    },
+    {
+     "name": "c_d",
+     "quantity": "cd",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0 within 0.01 deg: drag coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_l",
+     "quantity": "cl",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.004,
+      "basis": "repeat points at alpha = 0: normal-force coefficient varies by 0.004 or less (normal force, not lift, is stated; at |alpha| <= 4 deg they differ by < 0.3 %)",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_m",
+     "quantity": "cm_c4",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0: pitching-moment coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "l/d",
+     "quantity": "l_over_d",
+     "unit": "1",
+     "derived": "cl/cd"
+    }
+   ],
+   "rows": [
+    [
+     -4.06,
+     0.00701,
+     -0.4019,
+     0.0022,
+     -57.33
+    ],
+    [
+     -0.04,
+     0.00659,
+     -0.0033,
+     -0.0002,
+     -0.5
+    ],
+    [
+     3.96,
+     0.00631,
+     0.4203,
+     0.0015,
+     66.61
+    ],
+    [
+     6.0,
+     0.00712,
+     0.636,
+     0.0019,
+     89.33
+    ],
+    [
+     8.17,
+     0.00985,
+     0.8657,
+     0.0077,
+     87.89
+    ],
+    [
+     10.02,
+     0.00934,
+     1.0629,
+     0.0071,
+     113.79
+    ],
+    [
+     11.07,
+     0.01069,
+     1.1622,
+     0.008,
+     108.72
+    ],
+    [
+     12.08,
+     0.01289,
+     1.2489,
+     0.0095,
+     96.93
+    ],
+    [
+     13.37,
+     0.01523,
+     1.3587,
+     0.0116,
+     89.22
+    ],
+    [
+     14.1,
+     0.01725,
+     1.4215,
+     0.0145,
+     82.41
+    ],
+    [
+     15.14,
+     0.02045,
+     1.4844,
+     0.0196,
+     72.6
+    ],
+    [
+     18.09,
+     0.22773,
+     1.0946,
+     -0.08,
+     4.81
+    ]
+   ],
+   "as_printed_rows": [
+    [
+     "-4.06",
+     ".00701",
+     "-.4019",
+     ".0022",
+     "-57.33"
+    ],
+    [
+     "-.04",
+     ".00659",
+     "-.0033",
+     "-.0002",
+     "-.50"
+    ],
+    [
+     "3.96",
+     ".00631",
+     ".4203",
+     ".0015",
+     "66.61"
+    ],
+    [
+     "6.00",
+     ".00712",
+     ".636",
+     ".0019",
+     "89.33"
+    ],
+    [
+     "8.17",
+     ".00985",
+     ".8657",
+     ".0077",
+     "87.89"
+    ],
+    [
+     "10.02",
+     ".00934",
+     "1.0629",
+     ".0071",
+     "113.79"
+    ],
+    [
+     "11.07",
+     ".01069",
+     "1.1622",
+     ".0080",
+     "108.72"
+    ],
+    [
+     "12.08",
+     ".01289",
+     "1.2489",
+     ".0095",
+     "96.93"
+    ],
+    [
+     "13.37",
+     ".01523",
+     "1.3587",
+     ".0116",
+     "89.22"
+    ],
+    [
+     "14.10",
+     ".01725",
+     "1.4215",
+     ".0145",
+     "82.41"
+    ],
+    [
+     "15.14",
+     ".02045",
+     "1.4844",
+     ".0196",
+     "72.60"
+    ],
+    [
+     "18.09",
+     ".22773",
+     "1.0946",
+     "-.0800",
+     "4.81"
+    ]
+   ]
+  },
+  {
+   "id": "table-I.re-5.97e6",
+   "kind": "polar",
+   "block_label": "R = 5.97 x 10^6",
+   "location": {
+    "table": "I",
+    "pdf_page": 8,
+    "printed_page": 6
+   },
+   "conditions": {
+    "reynolds": 5970000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "model chord (23.66 in)",
+    "mach": 0.15,
+    "mach_note": "average free-stream Mach number (table title)",
+    "transition": {
+     "type": "free"
+    }
+   },
+   "columns": [
+    {
+     "name": "alpha, deg.",
+     "quantity": "alpha",
+     "unit": "deg",
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "angle measured by a calibrated digital shaft encoder (p.2); no accuracy figure stated"
+     }
+    },
+    {
+     "name": "c_d",
+     "quantity": "cd",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0 within 0.01 deg: drag coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_l",
+     "quantity": "cl",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.004,
+      "basis": "repeat points at alpha = 0: normal-force coefficient varies by 0.004 or less (normal force, not lift, is stated; at |alpha| <= 4 deg they differ by < 0.3 %)",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_m",
+     "quantity": "cm_c4",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0: pitching-moment coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "l/d",
+     "quantity": "l_over_d",
+     "unit": "1",
+     "derived": "cl/cd"
+    }
+   ],
+   "rows": [
+    [
+     -4.05,
+     0.007,
+     -0.428,
+     0.0,
+     -61.14
+    ],
+    [
+     -2.0,
+     0.0065,
+     -0.215,
+     0.0,
+     -33.08
+    ],
+    [
+     0.05,
+     0.0065,
+     0.004,
+     0.0,
+     0.62
+    ],
+    [
+     1.98,
+     0.0068,
+     0.208,
+     0.002,
+     30.59
+    ],
+    [
+     4.18,
+     0.0076,
+     0.452,
+     0.003,
+     59.47
+    ],
+    [
+     6.2,
+     0.0068,
+     0.663,
+     0.004,
+     97.5
+    ],
+    [
+     8.22,
+     0.008,
+     0.88,
+     0.005,
+     110.0
+    ],
+    [
+     10.18,
+     0.0105,
+     1.088,
+     0.007,
+     103.62
+    ],
+    [
+     11.08,
+     0.0114,
+     1.18,
+     0.008,
+     103.51
+    ],
+    [
+     12.25,
+     0.0125,
+     1.292,
+     0.009,
+     103.36
+    ],
+    [
+     13.1,
+     0.013,
+     1.368,
+     0.011,
+     105.23
+    ],
+    [
+     14.28,
+     0.0162,
+     1.458,
+     0.015,
+     90.0
+    ],
+    [
+     15.2,
+     0.0187,
+     1.528,
+     0.018,
+     81.71
+    ],
+    [
+     16.18,
+     0.0218,
+     1.59,
+     0.021,
+     72.94
+    ],
+    [
+     16.9,
+     0.0244,
+     1.618,
+     0.023,
+     66.31
+    ],
+    [
+     17.35,
+     0.0275,
+     1.66,
+     0.025,
+     60.36
+    ],
+    [
+     17.65,
+     null,
+     1.645,
+     0.027,
+     null
+    ],
+    [
+     18.65,
+     null,
+     1.005,
+     -0.108,
+     null
+    ]
+   ],
+   "as_printed_rows": [
+    [
+     "-4.05",
+     ".00700",
+     "-.4280",
+     ".0000",
+     "-61.14"
+    ],
+    [
+     "-2.00",
+     ".00650",
+     "-.2150",
+     ".0000",
+     "-33.08"
+    ],
+    [
+     ".05",
+     ".00650",
+     ".0040",
+     ".0000",
+     ".62"
+    ],
+    [
+     "1.98",
+     ".00680",
+     ".2080",
+     ".0020",
+     "30.59"
+    ],
+    [
+     "4.18",
+     ".00760",
+     ".4520",
+     ".0030",
+     "59.47"
+    ],
+    [
+     "6.20",
+     ".00680",
+     ".6630",
+     ".0040",
+     "97.50"
+    ],
+    [
+     "8.22",
+     ".00800",
+     ".8800",
+     ".0050",
+     "110.00"
+    ],
+    [
+     "10.18",
+     ".01050",
+     "1.0880",
+     ".0070",
+     "103.62"
+    ],
+    [
+     "11.08",
+     ".01140",
+     "1.1800",
+     ".0080",
+     "103.51"
+    ],
+    [
+     "12.25",
+     ".01250",
+     "1.2920",
+     ".0090",
+     "103.36"
+    ],
+    [
+     "13.10",
+     ".01300",
+     "1.3680",
+     ".0110",
+     "105.23"
+    ],
+    [
+     "14.28",
+     ".01620",
+     "1.4580",
+     ".0150",
+     "90.00"
+    ],
+    [
+     "15.20",
+     ".01870",
+     "1.5280",
+     ".0180",
+     "81.71"
+    ],
+    [
+     "16.18",
+     ".02180",
+     "1.5900",
+     ".0210",
+     "72.94"
+    ],
+    [
+     "16.90",
+     ".02440",
+     "1.6180",
+     ".0230",
+     "66.31"
+    ],
+    [
+     "17.35",
+     ".02750",
+     "1.6600",
+     ".0250",
+     "60.36"
+    ],
+    [
+     "17.65",
+     null,
+     "1.6450",
+     ".0270",
+     null
+    ],
+    [
+     "18.65",
+     null,
+     "1.0050",
+     "-.1080",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "table-I.re-8.86e6",
+   "kind": "polar",
+   "block_label": "R = 8.86 x 10^6",
+   "location": {
+    "table": "I",
+    "pdf_page": 9,
+    "printed_page": 7
+   },
+   "conditions": {
+    "reynolds": 8860000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "model chord (23.66 in)",
+    "mach": 0.15,
+    "mach_note": "average free-stream Mach number (table title)",
+    "transition": {
+     "type": "free"
+    }
+   },
+   "columns": [
+    {
+     "name": "alpha, deg.",
+     "quantity": "alpha",
+     "unit": "deg",
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "angle measured by a calibrated digital shaft encoder (p.2); no accuracy figure stated"
+     }
+    },
+    {
+     "name": "c_d",
+     "quantity": "cd",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0 within 0.01 deg: drag coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_l",
+     "quantity": "cl",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.004,
+      "basis": "repeat points at alpha = 0: normal-force coefficient varies by 0.004 or less (normal force, not lift, is stated; at |alpha| <= 4 deg they differ by < 0.3 %)",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_m",
+     "quantity": "cm_c4",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0: pitching-moment coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "l/d",
+     "quantity": "l_over_d",
+     "unit": "1",
+     "derived": "cl/cd"
+    }
+   ],
+   "rows": [
+    [
+     -4.0,
+     0.0068,
+     -0.43,
+     0.003,
+     -63.24
+    ],
+    [
+     -1.98,
+     0.0063,
+     -0.215,
+     0.001,
+     -34.13
+    ],
+    [
+     -0.1,
+     0.0063,
+     -0.005,
+     0.0,
+     -0.79
+    ],
+    [
+     2.13,
+     0.0065,
+     0.23,
+     0.002,
+     35.38
+    ],
+    [
+     4.13,
+     0.007,
+     0.45,
+     0.003,
+     64.29
+    ],
+    [
+     6.08,
+     0.0072,
+     0.665,
+     0.005,
+     92.36
+    ],
+    [
+     8.02,
+     0.0085,
+     0.875,
+     0.006,
+     102.94
+    ],
+    [
+     10.3,
+     0.0098,
+     1.115,
+     0.008,
+     113.78
+    ],
+    [
+     11.18,
+     0.0105,
+     1.205,
+     0.008,
+     114.76
+    ],
+    [
+     12.22,
+     0.0115,
+     1.305,
+     0.009,
+     113.48
+    ],
+    [
+     13.42,
+     0.0128,
+     1.412,
+     0.013,
+     110.31
+    ],
+    [
+     14.13,
+     0.0148,
+     1.47,
+     0.015,
+     99.32
+    ],
+    [
+     15.12,
+     0.0168,
+     1.543,
+     0.018,
+     91.85
+    ],
+    [
+     16.48,
+     0.0225,
+     1.63,
+     0.024,
+     72.44
+    ],
+    [
+     17.38,
+     0.0247,
+     1.673,
+     0.028,
+     67.73
+    ],
+    [
+     18.42,
+     0.0295,
+     1.693,
+     0.032,
+     57.39
+    ]
+   ],
+   "as_printed_rows": [
+    [
+     "-4.00",
+     ".00680",
+     "-.4300",
+     ".0030",
+     "-63.24"
+    ],
+    [
+     "-1.98",
+     ".00630",
+     "-.2150",
+     ".0010",
+     "-34.13"
+    ],
+    [
+     "-.10",
+     ".00630",
+     "-.0050",
+     ".0000",
+     "-.79"
+    ],
+    [
+     "2.13",
+     ".00650",
+     ".2300",
+     ".0020",
+     "35.38"
+    ],
+    [
+     "4.13",
+     ".00700",
+     ".4500",
+     ".0030",
+     "64.29"
+    ],
+    [
+     "6.08",
+     ".00720",
+     ".6650",
+     ".0050",
+     "92.36"
+    ],
+    [
+     "8.02",
+     ".00850",
+     ".8750",
+     ".0060",
+     "102.94"
+    ],
+    [
+     "10.30",
+     ".00980",
+     "1.1150",
+     ".0080",
+     "113.78"
+    ],
+    [
+     "11.18",
+     ".01050",
+     "1.2050",
+     ".0080",
+     "114.76"
+    ],
+    [
+     "12.22",
+     ".01150",
+     "1.3050",
+     ".0090",
+     "113.48"
+    ],
+    [
+     "13.42",
+     ".01280",
+     "1.4120",
+     ".0130",
+     "110.31"
+    ],
+    [
+     "14.13",
+     ".01480",
+     "1.4700",
+     ".0150",
+     "99.32"
+    ],
+    [
+     "15.12",
+     ".01680",
+     "1.5430",
+     ".0180",
+     "91.85"
+    ],
+    [
+     "16.48",
+     ".02250",
+     "1.6300",
+     ".0240",
+     "72.44"
+    ],
+    [
+     "17.38",
+     ".02470",
+     "1.6730",
+     ".0280",
+     "67.73"
+    ],
+    [
+     "18.42",
+     ".02950",
+     "1.6930",
+     ".0320",
+     "57.39"
+    ]
+   ]
+  },
+  {
+   "id": "table-I.re-11.90e6",
+   "kind": "polar",
+   "block_label": "R = 11.90 x 10^6",
+   "location": {
+    "table": "I",
+    "pdf_page": 9,
+    "printed_page": 7
+   },
+   "conditions": {
+    "reynolds": 11900000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "model chord (23.66 in)",
+    "mach": 0.15,
+    "mach_note": "average free-stream Mach number (table title)",
+    "transition": {
+     "type": "free"
+    }
+   },
+   "columns": [
+    {
+     "name": "alpha, deg.",
+     "quantity": "alpha",
+     "unit": "deg",
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "angle measured by a calibrated digital shaft encoder (p.2); no accuracy figure stated"
+     }
+    },
+    {
+     "name": "c_d",
+     "quantity": "cd",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0 within 0.01 deg: drag coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_l",
+     "quantity": "cl",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.004,
+      "basis": "repeat points at alpha = 0: normal-force coefficient varies by 0.004 or less (normal force, not lift, is stated; at |alpha| <= 4 deg they differ by < 0.3 %)",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_m",
+     "quantity": "cm_c4",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0: pitching-moment coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "l/d",
+     "quantity": "l_over_d",
+     "unit": "1",
+     "derived": "cl/cd"
+    }
+   ],
+   "rows": [
+    [
+     -4.2,
+     0.00684,
+     -0.4665,
+     0.0006,
+     -68.23
+    ],
+    [
+     -2.01,
+     0.00611,
+     -0.2286,
+     0.0006,
+     -37.45
+    ],
+    [
+     -0.05,
+     0.00637,
+     -0.0111,
+     0.0001,
+     -1.74
+    ],
+    [
+     -0.03,
+     0.00634,
+     -0.009,
+     0.0003,
+     -1.42
+    ],
+    [
+     2.0,
+     0.00692,
+     0.2159,
+     -0.0001,
+     31.2
+    ],
+    [
+     4.17,
+     0.00687,
+     0.4575,
+     0.0002,
+     66.6
+    ],
+    [
+     6.1,
+     0.00713,
+     0.6693,
+     0.0007,
+     93.84
+    ],
+    [
+     8.11,
+     0.00826,
+     0.8885,
+     0.0016,
+     107.53
+    ],
+    [
+     10.4,
+     0.00975,
+     1.1289,
+     0.004,
+     115.84
+    ],
+    [
+     11.43,
+     0.01058,
+     1.2308,
+     0.0057,
+     116.28
+    ],
+    [
+     12.52,
+     0.01166,
+     1.3331,
+     0.0078,
+     114.31
+    ],
+    [
+     13.25,
+     0.01293,
+     1.3963,
+     0.0096,
+     107.95
+    ],
+    [
+     16.05,
+     0.02156,
+     1.6004,
+     0.0198,
+     74.25
+    ],
+    [
+     18.04,
+     0.05429,
+     1.6174,
+     0.0225,
+     29.79
+    ],
+    [
+     18.25,
+     0.25587,
+     1.2188,
+     -0.1341,
+     4.76
+    ],
+    [
+     19.46,
+     0.29135,
+     1.1064,
+     -0.1823,
+     3.8
+    ]
+   ],
+   "as_printed_rows": [
+    [
+     "-4.20",
+     ".00684",
+     "-.4665",
+     ".0006",
+     "-68.23"
+    ],
+    [
+     "-2.01",
+     ".00611",
+     "-.2286",
+     ".0006",
+     "-37.45"
+    ],
+    [
+     "-.05",
+     ".00637",
+     "-.0111",
+     ".0001",
+     "-1.74"
+    ],
+    [
+     "-.03",
+     ".00634",
+     "-.0090",
+     ".0003",
+     "-1.42"
+    ],
+    [
+     "2.00",
+     ".00692",
+     ".2159",
+     "-.0001",
+     "31.20"
+    ],
+    [
+     "4.17",
+     ".00687",
+     ".4575",
+     ".0002",
+     "66.60"
+    ],
+    [
+     "6.10",
+     ".00713",
+     ".6693",
+     ".0007",
+     "93.84"
+    ],
+    [
+     "8.11",
+     ".00826",
+     ".8885",
+     ".0016",
+     "107.53"
+    ],
+    [
+     "10.40",
+     ".00975",
+     "1.1289",
+     ".0040",
+     "115.84"
+    ],
+    [
+     "11.43",
+     ".01058",
+     "1.2308",
+     ".0057",
+     "116.28"
+    ],
+    [
+     "12.52",
+     ".01166",
+     "1.3331",
+     ".0078",
+     "114.31"
+    ],
+    [
+     "13.25",
+     ".01293",
+     "1.3963",
+     ".0096",
+     "107.95"
+    ],
+    [
+     "16.05",
+     ".02156",
+     "1.6004",
+     ".0198",
+     "74.25"
+    ],
+    [
+     "18.04",
+     ".05429",
+     "1.6174",
+     ".0225",
+     "29.79"
+    ],
+    [
+     "18.25",
+     ".25587",
+     "1.2188",
+     "-.1341",
+     "4.76"
+    ],
+    [
+     "19.46",
+     ".29135",
+     "1.1064",
+     "-.1823",
+     "3.80"
+    ]
+   ]
+  },
+  {
+   "id": "table-I.re-18.90e6",
+   "kind": "polar",
+   "block_label": "R = 18.90 x 10^6",
+   "location": {
+    "table": "I",
+    "pdf_page": 9,
+    "printed_page": 7
+   },
+   "conditions": {
+    "reynolds": 18900000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "model chord (23.66 in)",
+    "mach": 0.15,
+    "mach_note": "average free-stream Mach number (table title)",
+    "transition": {
+     "type": "free"
+    }
+   },
+   "columns": [
+    {
+     "name": "alpha, deg.",
+     "quantity": "alpha",
+     "unit": "deg",
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "angle measured by a calibrated digital shaft encoder (p.2); no accuracy figure stated"
+     }
+    },
+    {
+     "name": "c_d",
+     "quantity": "cd",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0 within 0.01 deg: drag coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_l",
+     "quantity": "cl",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.004,
+      "basis": "repeat points at alpha = 0: normal-force coefficient varies by 0.004 or less (normal force, not lift, is stated; at |alpha| <= 4 deg they differ by < 0.3 %)",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "c_m",
+     "quantity": "cm_c4",
+     "unit": "1",
+     "uncertainty": {
+      "kind": "stated_repeatability",
+      "value": 0.0002,
+      "basis": "repeat points at alpha = 0: pitching-moment coefficient varies by 0.0002 or less",
+      "location": {
+       "pdf_page": 4,
+       "printed_page": 2
+      }
+     }
+    },
+    {
+     "name": "l/d",
+     "quantity": "l_over_d",
+     "unit": "1",
+     "derived": "cl/cd"
+    }
+   ],
+   "rows": [
+    [
+     -2.07,
+     0.00617,
+     -0.2369,
+     0.0009,
+     -38.36
+    ],
+    [
+     -0.03,
+     0.00655,
+     -0.0091,
+     0.0006,
+     -1.39
+    ],
+    [
+     0.03,
+     0.00664,
+     -0.0019,
+     0.0005,
+     -0.28
+    ],
+    [
+     1.99,
+     0.00716,
+     0.2177,
+     -0.0001,
+     30.4
+    ],
+    [
+     4.2,
+     0.00716,
+     0.4644,
+     -0.0001,
+     64.9
+    ],
+    [
+     6.05,
+     0.00737,
+     0.6694,
+     0.0,
+     90.82
+    ],
+    [
+     8.37,
+     0.00916,
+     0.929,
+     0.0016,
+     101.44
+    ],
+    [
+     10.02,
+     0.01075,
+     1.1007,
+     0.0036,
+     102.4
+    ],
+    [
+     11.57,
+     0.01203,
+     1.2557,
+     0.006,
+     104.42
+    ],
+    [
+     12.4,
+     0.01292,
+     1.3339,
+     0.0079,
+     103.25
+    ],
+    [
+     13.12,
+     0.01345,
+     1.3968,
+     0.0094,
+     103.86
+    ],
+    [
+     14.16,
+     0.01514,
+     1.4833,
+     0.0127,
+     97.96
+    ],
+    [
+     15.14,
+     0.019,
+     1.5541,
+     0.0167,
+     81.79
+    ],
+    [
+     16.17,
+     0.02175,
+     1.6169,
+     0.0215,
+     74.35
+    ],
+    [
+     17.84,
+     0.03728,
+     1.6593,
+     0.0288,
+     44.51
+    ],
+    [
+     18.69,
+     0.26619,
+     1.0867,
+     -0.1108,
+     4.08
+    ],
+    [
+     20.17,
+     0.32534,
+     1.1321,
+     -0.1148,
+     3.48
+    ]
+   ],
+   "as_printed_rows": [
+    [
+     "-2.07",
+     ".00617",
+     "-.2369",
+     ".0009",
+     "-38.36"
+    ],
+    [
+     "-.03",
+     ".00655",
+     "-.0091",
+     ".0006",
+     "-1.39"
+    ],
+    [
+     ".03",
+     ".00664",
+     "-.0019",
+     ".0005",
+     "-.28"
+    ],
+    [
+     "1.99",
+     ".00716",
+     ".2177",
+     "-.0001",
+     "30.40"
+    ],
+    [
+     "4.20",
+     ".00716",
+     ".4644",
+     "-.0001",
+     "64.90"
+    ],
+    [
+     "6.05",
+     ".00737",
+     ".6694",
+     ".0000",
+     "90.82"
+    ],
+    [
+     "8.37",
+     ".00916",
+     ".9290",
+     ".0016",
+     "101.44"
+    ],
+    [
+     "10.02",
+     ".01075",
+     "1.1007",
+     ".0036",
+     "102.40"
+    ],
+    [
+     "11.57",
+     ".01203",
+     "1.2557",
+     ".0060",
+     "104.42"
+    ],
+    [
+     "12.40",
+     ".01292",
+     "1.3339",
+     ".0079",
+     "103.25"
+    ],
+    [
+     "13.12",
+     ".01345",
+     "1.3968",
+     ".0094",
+     "103.86"
+    ],
+    [
+     "14.16",
+     ".01514",
+     "1.4833",
+     ".0127",
+     "97.96"
+    ],
+    [
+     "15.14",
+     ".01900",
+     "1.5541",
+     ".0167",
+     "81.79"
+    ],
+    [
+     "16.17",
+     ".02175",
+     "1.6169",
+     ".0215",
+     "74.35"
+    ],
+    [
+     "17.84",
+     ".03728",
+     "1.6593",
+     ".0288",
+     "44.51"
+    ],
+    [
+     "18.69",
+     ".26619",
+     "1.0867",
+     "-.1108",
+     "4.08"
+    ],
+    [
+     "20.17",
+     ".32534",
+     "1.1321",
+     "-.1148",
+     "3.48"
+    ]
+   ]
+  }
+ ],
+ "transcription": {
+  "transcriber": "aeroforge-benchmarks-agent (Claude Opus 5.5, AI)",
+  "date": "2026-12-10",
+  "method": "First read: every cell typed from PyMuPDF renders of the table pages (130 dpi) into the first-read file; then cross-checked against an independent machine reading (tesseract 5 OCR of 300 dpi renders, digit strings compared cell by cell) and against the printed l/d column (c_l/c_d within rounding); every disagreement re-read from 220 dpi crops and resolved (see resolutions).",
+  "digitised": false,
+  "first_read_file": "validation/benchmarks/transcription/ladson-tm4074.first-read.txt",
+  "checks": [
+   {
+    "name": "printed l/d vs c_l/c_d",
+    "result": "pass: 90/90 rows with all three printed agree within rounding (validator check)"
+   },
+   {
+    "name": "machine OCR cross-check",
+    "result": "459 cells: 405 identical, 54 flagged; all 54 confirmed the first read on re-reading (OCR sign/decimal-point loss, '.' read as '-', rows OCR merged or dropped)",
+    "detail": "tesseract 5.5.5 on 300 dpi renders (digits whitelist); digit strings and signs compared cell by cell with validation/benchmarks/tools/ocr_crosscheck.py; every flagged cell re-read on 220 dpi crops"
+   },
+   {
+    "name": "blind second read (30 % sample)",
+    "result": "215/215 sampled TM-4074 entries agree (both TM-4074 cases)"
+   }
+  ],
+  "resolutions": [
+   {
+    "entry": "table-I.re-18.90e6/r17/cl",
+    "resolution": "first read 1.1321, OCR 1.1322; 330 dpi crop reads 1.1321 (l/d cannot discriminate)"
+   },
+   {
+    "entry": "table-I.re-5.97e6/r9/l_over_d",
+    "resolution": "first read 103.51, OCR 103.52; crop reads 103.51; 1.1800/.01140 = 103.509"
+   },
+   {
+    "entry": "table-I.re-18.90e6/r3/cl",
+    "resolution": "OCR dropped the minus of l/d (-.28); crop shows c_l -.0019 and l/d -.28, consistent"
+   },
+   {
+    "entry": "table-I.re-11.90e6/r3/cm_c4",
+    "resolution": "OCR '-0001'; crop shows .0001 (no minus)"
+   }
+  ],
+  "second_read_file": "validation/benchmarks/transcription/second-read.json"
+ },
+ "notes": [
+  "Table I has two rows near alpha = 0 in some blocks (repeat points, p.2); both are kept.",
+  "Rows where c_d and l/d are blank are post-stall points without a wake survey value; the blanks are kept as null.",
+  "The R = 18.90 x 10^6 run is in the tabulated data but not in the report's summary figures (p.1)."
+ ]
+}

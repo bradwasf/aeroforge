@@ -125,3 +125,33 @@ against the atmosphere module/reference of T03.
   tornado.redhammer.se; openvsp.org/download.php; github.com/MIT-LAE/pyna; github.com/RCAIDE/RCAIDE;
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
+
+## Experimental benchmark sources (T17 benchmarks worker, accessed 2026-12-10)
+Licence evidence for every entry: NTRS API `copyright.determinationType = GOV_PUBLIC_USE_PERMITTED`,
+`distribution = PUBLIC` (US Government work). PDFs were retrieved from the NTRS API and are not
+committed; their SHA-256 is recorded in each case file under `validation/benchmarks/cases/`.
+- [LADSON-TM4074] C. L. Ladson, *Effects of Independent Variation of Mach and Reynolds Numbers on
+  the Low-Speed Aerodynamic Characteristics of the NACA 0012 Airfoil Section*, NASA TM-4074, 1988.
+  https://ntrs.nasa.gov/citations/19880019495 — Used for: tabulated c_d, c_l, c_m, l/d vs α,
+  Tables I (M 0.15, free transition, 6 Reynolds numbers) and IX (M 0.15, No. 80 grit at 0.05c).
+  — Verified: every cell read from page images, cross-checked against tesseract OCR and the printed
+  l/d column; 30 % blind second read (validation/reports/benchmarks.md).
+- [JACOBS-SHERMAN-R586] E. N. Jacobs, A. Sherman, *Airfoil Section Characteristics as Affected by
+  Variations of the Reynolds Number*, NACA Report 586, 1937. https://ntrs.nasa.gov/citations/19930091662
+  — Used for: Table I (printed p.39) section characteristics of NACA 0012, 2412, 23012, 4412 at
+  effective Reynolds numbers 0.11-8.45 million; method text pp.2, 4, 20. — Verified: page images,
+  30 % blind second read.
+- [ABBOTT-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers, *Summary of Airfoil Data*, NACA
+  Report 824, 1945. https://ntrs.nasa.gov/citations/19930090976 — Consulted: its tables are Table I
+  (thickness forms/mean lines) and Table II (maximum lift of 3-D models, 19-ft pressure tunnel); the
+  section characteristics are presented only as plots, which were NOT digitised. No values used.
+- [LOFTIN-SMITH-TN1945] L. K. Loftin, H. A. Smith, *Aerodynamic Characteristics of 15 NACA Airfoil
+  Sections at Seven Reynolds Numbers from 0.7 x 10^6 to 9.0 x 10^6*, NACA TN 1945, 1949.
+  https://ntrs.nasa.gov/citations/19930082618 — Consulted: tables are ordinates only; aerodynamic
+  data are plots. No values used.
+- [NEELY-TN1270] R. H. Neely, T. V. Bollech, G. C. Westrick, R. R. Graham, *Experimental and Calculated
+  Characteristics of Several NACA 44-Series Wings with Aspect Ratios of 8, 10, and 12 and Taper Ratios
+  of 2.5 and 3.5*, NACA TN 1270, 1947. https://ntrs.nasa.gov/citations/19930081871 — Used for: Table I
+  (wing geometry) and the experimental columns of Table II (smooth leading edge) for 7 wings; Fig. 1
+  (planform, twist reference, tips); methods text pp.4-5. — Verified: page images; 30 % blind second
+  read. Twist distribution and spanwise thickness variation are not stated in the report.

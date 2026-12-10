@@ -1,0 +1,940 @@
+{
+ "schema": "aeroforge.benchmark-case/1",
+ "id": "jacobs1937.naca0012.vdt",
+ "title": "NACA 0012 section characteristics vs effective Reynolds number, NACA VDT (Report 586 Table I)",
+ "category": "airfoil_2d",
+ "status": "active",
+ "source": {
+  "key": "JACOBS-SHERMAN-R586",
+  "citation": "E. N. Jacobs, A. Sherman, Airfoil Section Characteristics as Affected by Variations of the Reynolds Number, NACA Report No. 586, 1937",
+  "report_number": "NACA-TR-586",
+  "ntrs_id": "19930091662",
+  "url": "https://ntrs.nasa.gov/citations/19930091662",
+  "pdf_url": "https://ntrs.nasa.gov/api/citations/19930091662/downloads/19930091662.pdf",
+  "pdf_sha256": "a48dbddbad04b23525d91feb62b65f8977f91c97d6ac17f0f49d9e57aefa2f70",
+  "accessed": "2026-12-10",
+  "licence": {
+   "status": "US Government work (NASA/NACA); NTRS: public use permitted, public distribution",
+   "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19930091662: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC",
+   "verified_on": "2026-12-10"
+  },
+  "pdf_pages": 46
+ },
+ "test": {
+  "kind": "wind_tunnel_2d",
+  "facility": "NACA variable-density wind tunnel (VDT), tank pressures 1/4 to 20 atm, test Reynolds numbers 40,000 to 3,100,000 (p.2)",
+  "flow_quality": "High free-stream turbulence; turbulence factor 2.64 (from sphere and full-scale-tunnel comparisons, p.20)",
+  "model": "Metal (usually duralumin) rectangular wing of standard 5 by 30 in plan form, i.e. aspect ratio 6 (p.2); section values are derived from these finite-wing tests",
+  "measurement_methods": [
+   "balance forces on finite-aspect-ratio models; tares at corresponding Reynolds numbers (p.2)"
+  ],
+  "corrections": [
+   "finite-aspect-ratio results corrected to infinite aspect ratio by the methods of reference 1 (p.4)",
+   "additional corrections for tunnel turbulence (effective Reynolds number), airfoil-tip shape and limitations of the airfoil-theory corrections; Table I presents these 'fully corrected section characteristics' (p.4)",
+   "profile drag: skin-friction increment deducted for the test-to-effective Reynolds-number change (p.20)",
+   "systematic velocity-measurement errors eliminated and support deflection errors largely removed (appendix, p.4); variation of support interference with Reynolds number NOT taken into account (p.4)"
+  ],
+  "test_period": "May 1934 - September 1935 (p.2)",
+  "location": {
+   "pdf_page": 7,
+   "printed_page": 2,
+   "note": "Tests and models p.2; accuracy and results p.4; turbulence factor p.20"
+  }
+ },
+ "geometry": {
+  "kind": "airfoil",
+  "designation": "NACA 0012",
+  "definition": {
+   "naca": "0012"
+  },
+  "chord_m": 0.127,
+  "span_m": 0.762,
+  "location": {
+   "pdf_page": 7,
+   "printed_page": 2
+  },
+  "notes": [
+   "5 by 30 in finite-wing model; the tabulated values are corrected section characteristics (infinite aspect ratio)"
+  ]
+ },
+ "conventions": {
+  "angle_of_attack": "section angle of attack in degrees (alpha_l0)",
+  "moment_reference": "c_m about the aerodynamic centre (c_ma.c.); a.c. located relative to the quarter-chord point",
+  "axes": "section coefficients",
+  "signs": "c_m positive nose-up (NACA convention; cambered sections tabulate negative c_ma.c.)",
+  "coefficient_reference": "model chord"
+ },
+ "measurements": [
+  {
+   "id": "naca0012.re-8.370e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 8.370 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 8370000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.099,
+     "as_printed": ".099",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.66,
+     "as_printed": "[A]1.66",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "A",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0069,
+     "as_printed": ".0069",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 0.6,
+     "as_printed": ".6",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 3.0,
+     "as_printed": "3",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca0012.re-8.450e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 8.450 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 8450000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.1,
+     "as_printed": ".100",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.65,
+     "as_printed": "[A]1.65",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "A",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0069,
+     "as_printed": ".0069",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 0.6,
+     "as_printed": ".6",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 3.0,
+     "as_printed": "3",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca0012.re-6.280e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 6.280 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 6280000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.097,
+     "as_printed": ".097",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.62,
+     "as_printed": "[A]1.62",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "A",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0073,
+     "as_printed": ".0073",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 0.8,
+     "as_printed": ".8",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 3.0,
+     "as_printed": "3",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca0012.re-3.540e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 3.540 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 3540000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.097,
+     "as_printed": ".097",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.49,
+     "as_printed": "[A]1.49",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "A",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0077,
+     "as_printed": ".0077",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 1.0,
+     "as_printed": "1.0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 4.0,
+     "as_printed": "4",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca0012.re-1.740e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 1.740 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 1740000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.096,
+     "as_printed": ".096",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.18,
+     "as_printed": "[A]1.18",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "A",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0075,
+     "as_printed": ".0075",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 1.1,
+     "as_printed": "1.1",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 3.0,
+     "as_printed": "3",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca0012.re-0.871e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 0.871 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 871000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.094,
+     "as_printed": ".094",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 0.91,
+     "as_printed": "[D].91",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "D",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0065,
+     "as_printed": ".0065",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    }
+   ]
+  },
+  {
+   "id": "naca0012.re-0.449e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 0012, R_e = 0.449 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 449000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.098,
+     "as_printed": ".098",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.0005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 0.89,
+     "as_printed": "[D].89",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.005,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "annotation": "D",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 0.5,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     }
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0105,
+     "as_printed": ".0105",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "value": 5e-05,
+      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+     },
+     "note": "minimum section profile-drag coefficient"
+    }
+   ]
+  }
+ ],
+ "transcription": {
+  "transcriber": "aeroforge-benchmarks-agent (Claude Opus 5.5, AI)",
+  "date": "2026-12-10",
+  "method": "First read: every printed entry of the airfoil's block typed from a 120 dpi render of PDF p.44 and 230/330 dpi crops; row alignment by counting entries per column (page skew moves the right-hand columns about half a row up). No machine OCR check was possible (the text layer of this scan is unusable for the table).",
+  "digitised": false,
+  "first_read_file": "validation/benchmarks/transcription/r586-table1.first-read.txt",
+  "checks": [
+   {
+    "name": "blind second read (30 % sample)",
+    "result": "64/64 sampled Report 586 entries agree (all four airfoil cases)"
+   },
+   {
+    "name": "machine OCR cross-check",
+    "result": "not possible: the PDF text layer and tesseract output for this scan are unusable for the table"
+   }
+  ],
+  "resolutions": [],
+  "second_read_file": "validation/benchmarks/transcription/second-read.json"
+ },
+ "notes": [
+  "Effective-R rows below 0.8 million: the report states drag and moment results become relatively inaccurate and omits c_lopt and the a.c. there (p.4)."
+ ]
+}

@@ -1,0 +1,187 @@
+{
+ "schema": "aeroforge.benchmark-case/1",
+ "id": "suit1972.navion.flight-derivatives",
+ "title": "Navion (Princeton N91566) flight-extracted stability derivatives, flight condition I (V = 73.2 m/s, flap 0), NASA TN D-6643",
+ "category": "aircraft",
+ "status": "reference_only",
+ "status_note": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed and independently verified 184/184 in validation/reports/navion-data-verification.md).",
+ "source": {
+  "key": "SUIT-TND6643",
+  "citation": "W. T. Suit, Aerodynamic Parameters of the Navion Airplane Extracted from Flight Data, NASA TN D-6643 (L-7910), March 1972",
+  "report_number": "NASA-TN-D-6643",
+  "ntrs_id": "19720011369",
+  "url": "https://ntrs.nasa.gov/citations/19720011369",
+  "pdf_sha256": "330faeca67319034ae348a6cd5d42b2e4ac12f5841b3814f6de6091bf0518a70",
+  "accessed": "2026-12-10",
+  "licence": {
+   "status": "US Government work (NASA); NTRS: public use permitted, public distribution",
+   "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19720011369: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC",
+   "verified_on": "2026-12-10"
+  }
+ },
+ "related_sources": [
+  {
+   "key": "SHIVERS-TND5857",
+   "citation": "J. P. Shivers, M. P. Fink, G. M. Ware, Full-Scale Wind-Tunnel Investigation of the Static Longitudinal and Lateral Characteristics of a Light Single-Engine Low-Wing Airplane, NASA TN D-5857, 1970",
+   "report_number": "NASA-TN-D-5857",
+   "ntrs_id": "19700022370",
+   "url": "https://ntrs.nasa.gov/citations/19700022370",
+   "pdf_sha256": "cd00f966da4e01b7a89e93184b90ca0662702ec9b976978a29c84505fbddeec6",
+   "accessed": "2026-12-10",
+   "licence": {
+    "status": "US Government work (NASA); NTRS: public use permitted, public distribution",
+    "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19700022370: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC",
+    "verified_on": "2026-12-10"
+   }
+  }
+ ],
+ "test": {
+  "kind": "flight_test",
+  "facility": "Princeton University variable-stability Navion N91566; parameters extracted from flight data (Suit TN D-6643)",
+  "corrections": [],
+  "location": {
+   "pdf_page": 22,
+   "printed_page": 20,
+   "note": "configuration in Table I; flight conditions in Table II (PDF p.23)"
+  }
+ },
+ "geometry": {
+  "kind": "aircraft",
+  "reference_data": "data/reference/navion/source-data.json",
+  "canonical_model": null,
+  "notes": [
+   "Full-scale wind-tunnel data for the same type (Shivers TN D-5857) are presented only as plots and were not digitised; see validation/reports/benchmarks.md (gaps)."
+  ]
+ },
+ "conventions": {
+  "angle_of_attack": "body angle of attack (Suit)",
+  "moment_reference": "CG at 25 % MAC per Suit Table I; see source-data.json conflict 'Suit test CG vs Table I CG'",
+  "axes": "Suit body axes; per-radian derivatives, rates normalised by 2V/c and 2V/b (source-data.json conventions)",
+  "signs": "as printed in the source; Suit aileron sign is opposite to AeroForge (source-data.json conventions). Conversion is the importer's job.",
+  "coefficient_reference": "S = 184 ft^2 for Suit (source-data.json conflicts)"
+ },
+ "measurements": [
+  {
+   "id": "condition-I",
+   "kind": "references",
+   "location": {
+    "table": "VII(a), XIII",
+    "pdf_page": 28,
+    "printed_page": 26,
+    "note": "longitudinal Table VII(a) PDF p.28; lateral Table XIII 'Present study' PDF p.34"
+   },
+   "conditions": {
+    "altitude_m": 1525.0,
+    "true_airspeed_m_s": 73.2,
+    "flap_deg": 0.0,
+    "configuration": "flight condition I (Suit Table II)"
+   },
+   "refs": [
+    {
+     "name": "CZ_alpha",
+     "quantity": "CZ_alpha",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.CZ_alpha"
+    },
+    {
+     "name": "Cm_alpha",
+     "quantity": "Cm_alpha",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cm_alpha"
+    },
+    {
+     "name": "CZ_q",
+     "quantity": "CZ_q",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.CZ_q"
+    },
+    {
+     "name": "Cm_q",
+     "quantity": "Cm_q",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cm_q"
+    },
+    {
+     "name": "Cm_alphadot",
+     "quantity": "Cm_alphadot",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cm_alphadot"
+    },
+    {
+     "name": "Cm_de",
+     "quantity": "Cm_de",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cm_de"
+    },
+    {
+     "name": "CZ_de",
+     "quantity": "CZ_de",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.CZ_de"
+    },
+    {
+     "name": "CY_beta",
+     "quantity": "CY_beta",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.CY_beta"
+    },
+    {
+     "name": "Cl_beta",
+     "quantity": "Cl_beta",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cl_beta"
+    },
+    {
+     "name": "Cn_beta",
+     "quantity": "Cn_beta",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cn_beta"
+    },
+    {
+     "name": "Cl_p",
+     "quantity": "Cl_p",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cl_p"
+    },
+    {
+     "name": "Cn_p",
+     "quantity": "Cn_p",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cn_p"
+    },
+    {
+     "name": "Cl_r",
+     "quantity": "Cl_r",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cl_r"
+    },
+    {
+     "name": "Cn_r",
+     "quantity": "Cn_r",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cn_r"
+    },
+    {
+     "name": "Cl_da",
+     "quantity": "Cl_da",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cl_da"
+    },
+    {
+     "name": "Cn_da",
+     "quantity": "Cn_da",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cn_da"
+    },
+    {
+     "name": "CY_dr",
+     "quantity": "CY_dr",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.CY_dr"
+    },
+    {
+     "name": "Cl_dr",
+     "quantity": "Cl_dr",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cl_dr"
+    },
+    {
+     "name": "Cn_dr",
+     "quantity": "Cn_dr",
+     "ref": "data/reference/navion/source-data.json#deriv.suit.I.Cn_dr"
+    }
+   ],
+   "notes": [
+    "Only flap-0 (condition I) values are referenced: the flap-20 lateral set has an unresolved Table XI vs XIII conflict (navion-data-verification.md F2)."
+   ]
+  }
+ ],
+ "transcription": {
+  "transcriber": "see data/reference/navion/source-data.json (research worker) and validation/reports/navion-data-verification.md (independent verifier)",
+  "date": "2026-12-10",
+  "method": "No values transcribed here; references resolved by the validator against the verified reference data file.",
+  "digitised": false
+ }
+}

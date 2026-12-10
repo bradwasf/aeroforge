@@ -1,0 +1,388 @@
+{
+ "schema": "aeroforge.benchmark-case/1",
+ "id": "neely1947.wing-2.5-10-44.20",
+ "title": "Unswept tapered NACA 44-series wing 2.5-10-44,20 (taper 2.5, AR 10.05), Langley 19-ft pressure tunnel, smooth leading edge (NACA TN 1270)",
+ "category": "wing_3d",
+ "status": "active",
+ "source": {
+  "key": "NEELY-TN1270",
+  "citation": "R. H. Neely, T. V. Bollech, G. C. Westrick, R. R. Graham, Experimental and Calculated Characteristics of Several NACA 44-Series Wings with Aspect Ratios of 8, 10, and 12 and Taper Ratios of 2.5 and 3.5, NACA TN 1270, Langley Memorial Aeronautical Laboratory, May 1947",
+  "report_number": "NACA-TN-1270",
+  "ntrs_id": "19930081871",
+  "url": "https://ntrs.nasa.gov/citations/19930081871",
+  "pdf_url": "https://ntrs.nasa.gov/api/citations/19930081871/downloads/19930081871.pdf",
+  "pdf_sha256": "c68c8c4ed4eee7dc2ece3f8896ff3ec5222116da3199d415fcfc8c6b5b14b748",
+  "pdf_pages": 50,
+  "accessed": "2026-12-10",
+  "licence": {
+   "status": "US Government work (NACA); NTRS: public use permitted, public distribution",
+   "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19930081871: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC",
+   "verified_on": "2026-12-10"
+  }
+ },
+ "test": {
+  "kind": "wind_tunnel_3d",
+  "facility": "Langley 19-foot pressure tunnel, air compressed to a density of approximately 0.0055 slug/ft^3 (p.5)",
+  "model": "Laminated mahogany, lacquer finish, sanded aerodynamically smooth for the smooth-model condition (p.5); straight tapered planform, parabolic tips over the outer 5 percent of the semispan, no dihedral, no sweep of the quarter-chord line (p.4, Fig. 1)",
+  "measurement_methods": [
+   "balance lift, drag and pitching moment from alpha = -4 deg through the stall (p.5)",
+   "wake surveys at 24 spanwise stations for profile drag (not used here)"
+  ],
+  "corrections": [
+   "support tare and interference applied to all force-test data (p.5)",
+   "jet-boundary and air-flow-misalignment corrections applied to the angle of attack and drag coefficient (p.5)"
+  ],
+  "location": {
+   "pdf_page": 7,
+   "printed_page": 5,
+   "note": "Wings p.4, Methods/Tests p.5"
+  }
+ },
+ "geometry": {
+  "kind": "wing",
+  "frame": "structural: x aft, y right, z up (docs/conventions.md); origin at root-chord leading edge",
+  "symmetric": true,
+  "sections": [
+   {
+    "y_m": 0.0,
+    "x_le_m": 0.0,
+    "z_le_m": 0.0,
+    "chord_m": 0.650037,
+    "twist_deg": 0.0,
+    "airfoil": {
+     "naca": "4420"
+    }
+   },
+   {
+    "y_m": 2.286,
+    "x_le_m": 0.097506,
+    "z_le_m": 0.0,
+    "chord_m": 0.260015,
+    "twist_deg": -3.5,
+    "airfoil": {
+     "naca": "4412"
+    }
+   }
+  ],
+  "reference": {
+   "area_m2": 2.080378,
+   "span_m": 4.572,
+   "chord_m": 0.485242,
+   "moment_ref_m": [
+    0.162509,
+    0.0,
+    0.0
+   ],
+   "moment_ref_description": "quarter-chord line (straight and perpendicular to the plane of symmetry, Fig. 1); C_m = M'/(qSc') with c' the M.A.C. (symbols, p.3)"
+  },
+  "planform_derivation": "root chord c_s = 2S/(b(1 + 1/taper)), construction-tip chord c_t = c_s/taper from the printed S, b and taper ratio (Table I); quarter-chord line straight and unswept, so x_le(y) = (c_s - c(y))/4. Printed AR (= b^2/S) and M.A.C. are kept as printed; the trapezoid M.A.C. computed from these chords is 0.4-0.6 % below the printed M.A.C. (the parabolic tips are not modelled).",
+  "interpolation": "NOT stated in the source: the scorer assumes chord linear in span (straight taper, stated), twist (washout about the quarter-chord line, root chord = reference plane, Fig. 1) linear in span, and section thickness linear from the root to the tip section. Parabolic tips over the outer 5 % semispan are replaced by the straight construction tip.",
+  "as_printed": {
+   "wing": "2.5-10-44,20",
+   "taper_ratio": "2.5",
+   "aspect_ratio": "10.05",
+   "root_section": "4420",
+   "tip_section": "4412",
+   "span_ft": "15",
+   "area_ft2": "22.393",
+   "mac_ft": "1.592",
+   "washout_deg": "3.5"
+  },
+  "location": {
+   "table": "I",
+   "pdf_page": 15,
+   "printed_page": 13
+  },
+  "notes": [
+   "SI values from the printed ft values with the exact factor 0.3048 m/ft.",
+   "Twist sign: twist_deg is the section incidence relative to the root chord, negative = washout (nose down)."
+  ]
+ },
+ "conventions": {
+  "angle_of_attack": "angle of attack of the wing root chord, degrees (symbols p.3)",
+  "moment_reference": "quarter-chord line; reference length c' = M.A.C.",
+  "axes": "C_L, C_D wind axes (L/qS, D/qS); C_m = M'/(qSc')",
+  "signs": "C_m sign not stated explicitly; tabulated C_m(L=0) of the cambered wings is negative, consistent with positive = nose-up",
+  "coefficient_reference": "S and M.A.C. from Table I"
+ },
+ "measurements": [
+  {
+   "id": "w2.5-10-44.20.geometry",
+   "kind": "scalars",
+   "block_label": "Wing 2.5-10-44,20",
+   "location": {
+    "table": "I",
+    "pdf_page": 15,
+    "printed_page": 13
+   },
+   "conditions": {
+    "configuration": "geometry (Table I)"
+   },
+   "values": [
+    {
+     "name": "taper_ratio",
+     "label": "Taper ratio (root chord / construction-tip chord)",
+     "quantity": "taper_ratio",
+     "unit": "1",
+     "value": 2.5,
+     "as_printed": "2.5",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.05
+     }
+    },
+    {
+     "name": "aspect_ratio",
+     "label": "Aspect ratio",
+     "quantity": "aspect_ratio",
+     "unit": "1",
+     "value": 10.05,
+     "as_printed": "10.05",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.005
+     }
+    },
+    {
+     "name": "root_section",
+     "label": "NACA airfoil, root section",
+     "quantity": "naca_designation",
+     "unit": "1",
+     "value": 4420.0,
+     "as_printed": "4420",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.5
+     }
+    },
+    {
+     "name": "tip_section",
+     "label": "NACA airfoil, tip section",
+     "quantity": "naca_designation",
+     "unit": "1",
+     "value": 4412.0,
+     "as_printed": "4412",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.5
+     }
+    },
+    {
+     "name": "span_ft",
+     "label": "Span (ft)",
+     "quantity": "span",
+     "unit": "ft",
+     "value": 15.0,
+     "as_printed": "15",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.5
+     }
+    },
+    {
+     "name": "area_ft2",
+     "label": "Area (sq ft)",
+     "quantity": "area",
+     "unit": "ft^2",
+     "value": 22.393,
+     "as_printed": "22.393",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.0005
+     }
+    },
+    {
+     "name": "mac_ft",
+     "label": "M.A.C. (ft)",
+     "quantity": "mac",
+     "unit": "ft",
+     "value": 1.592,
+     "as_printed": "1.592",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.0005
+     }
+    },
+    {
+     "name": "washout_deg",
+     "label": "Geometric washout (deg)",
+     "quantity": "washout",
+     "unit": "deg",
+     "value": 3.5,
+     "as_printed": "3.5",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.05
+     }
+    }
+   ],
+   "notes": [
+    "Geometry entries are transcribed values used to build the scored geometry; they are not scored."
+   ]
+  },
+  {
+   "id": "w2.5-10-44.20.smooth",
+   "kind": "scalars",
+   "block_label": "Wing 2.5-10-44,20 (row of Table II, upper and lower halves)",
+   "location": {
+    "table": "II",
+    "pdf_page": 16,
+    "printed_page": 14
+   },
+   "conditions": {
+    "reynolds": 3490000.0,
+    "reynolds_type": "test",
+    "reynolds_basis": "R = rho V c'/mu with c' the M.A.C. (symbols p.3)",
+    "mach_note": "Mach number 0.06-0.25 over the test programme; the Mach-Reynolds relation per wing is given only as a plot (Fig. 3, not digitised). The scorer runs M = 0.15 and records the choice.",
+    "transition": {
+     "type": "free",
+     "note": "smooth leading edge (sanded aerodynamically smooth); rough-model data (Table III) not transcribed"
+    }
+   },
+   "values": [
+    {
+     "name": "reynolds_e6",
+     "label": "R (x 10^6)",
+     "quantity": "reynolds_millions",
+     "unit": "1",
+     "value": 3.49,
+     "as_printed": "3.49",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.005
+     }
+    },
+    {
+     "name": "cd_min",
+     "label": "C_Dmin experimental",
+     "quantity": "CD_min",
+     "unit": "1",
+     "value": 0.0083,
+     "as_printed": ".0083",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 5e-05
+     }
+    },
+    {
+     "name": "ld_max",
+     "label": "(L/D)max experimental",
+     "quantity": "LD_max",
+     "unit": "1",
+     "value": 31.6,
+     "as_printed": "31.6",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.05
+     },
+     "note": "the report states experimental (L/D)max values in Tables II/III were read from faired curves of (L/D)max against Reynolds number (p.7)"
+    },
+    {
+     "name": "alpha_l0",
+     "label": "alpha_(L=0) (deg) experimental",
+     "quantity": "alpha_L0",
+     "unit": "deg",
+     "value": -3.2,
+     "as_printed": "-3.2",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.05
+     },
+     "note": "angle of attack of the wing root chord"
+    },
+    {
+     "name": "cl_alpha",
+     "label": "dC_L/dalpha experimental",
+     "quantity": "CL_alpha",
+     "unit": "1/deg",
+     "value": 0.086,
+     "as_printed": ".0860",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 5e-05
+     },
+     "note": "per degree: alpha is in degrees (symbols list p.3); no unit printed in the column header"
+    },
+    {
+     "name": "cl_max",
+     "label": "C_Lmax experimental",
+     "quantity": "CL_max",
+     "unit": "1",
+     "value": 1.43,
+     "as_printed": "1.43",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.005
+     }
+    },
+    {
+     "name": "dcm_dcl",
+     "label": "(dC_m/dC_L)_(L=0) experimental",
+     "quantity": "dCm_dCL_L0",
+     "unit": "1",
+     "value": 0.0,
+     "as_printed": "0",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.5
+     }
+    },
+    {
+     "name": "cm0",
+     "label": "C_m(L=0) experimental",
+     "quantity": "Cm_L0",
+     "unit": "1",
+     "value": -0.095,
+     "as_printed": "-.095",
+     "uncertainty": {
+      "kind": "print_resolution",
+      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
+      "value": 0.0005
+     }
+    }
+   ]
+  }
+ ],
+ "transcription": {
+  "transcriber": "aeroforge-benchmarks-agent (Claude Opus 5.5, AI)",
+  "date": "2026-12-10",
+  "method": "First read: Table I and the experimental columns of Table II typed from 130 dpi page renders and 200/260 dpi crops; row alignment by counting (one value per wing per column). No OCR cross-check (typewritten scan, unusable text layer).",
+  "digitised": false,
+  "first_read_file": "validation/benchmarks/transcription/neely-tn1270.first-read.txt",
+  "checks": [
+   {
+    "name": "blind second read (30 % sample)",
+    "result": "34/34 sampled TN 1270 entries agree (all seven wing cases)"
+   },
+   {
+    "name": "geometry consistency",
+    "result": "printed AR equals b^2/S to the printed precision for all 7 wings; trapezoid M.A.C. from S, b, taper is 0.4-0.6 % below the printed M.A.C. (parabolic tips)"
+   }
+  ],
+  "resolutions": [
+   {
+    "entry": "w2.5-10-44.20.smooth/dcm_dcl",
+    "resolution": "printed as a lone '0' in the experimental column; both readers independently assign it to row 2 of 7 by counting"
+   }
+  ],
+  "second_read_file": "validation/benchmarks/transcription/second-read.json"
+ },
+ "notes": [
+  "Table II also prints the report's own lifting-line calculations ('generalized' and 'linearized'); they are not transcribed here."
+ ]
+}
