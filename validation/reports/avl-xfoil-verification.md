@@ -753,3 +753,430 @@ to be wrong, §14.3 says so; the tolerance is not changed.
 - Plotlib config on MinGW.
 - Must-fix-before-merge if a defect silently disables a safety limit or runs the wrong binary
   on a default install. Otherwise follow-up.
+
+**R2-9 — Added scope: N1, N3, N5 from the AeroSandbox round-3 re-check (addendum, 2026-12-10T19:43Z).**
+This item was added to the brief after R2-1…R2-8 were written. **It is not pre-registered.**
+Before writing it I read `amake.f` (strip geometry and incidence) and ran exploratory probes
+in a scratch directory: N3 and N5 refinement tables and an N1 offset sweep. The
+**criteria below are round 3's requirement criteria, adopted unchanged**
+(`origin/verify/aero-r3` 717f4bf, `tests/verify_aero_r3_*.py`). They were fixed before any
+AVL number existed, and none is tuned to the probe results. Where I add a criterion of my
+own, it is marked *(added after probes)*.
+- **N3, mirrored dihedral root on y = 0.**
+  - Requirement (round 3): the as-translated mirrored surface's CL lies within 0.5 % of the
+    regular tip-to-tip form at the default resolution, or it is flagged. Cases:
+    - 35° V-tail, NACA 0012, incidence −2°, α 4°;
+    - AR-10 NACA 2412 wing, 4° and 7° dihedral, α 3°.
+  - Structural check *(added after probes)*: with uniform spanwise spacing both forms have
+    the same strip layout, so they must agree to 1e-12 relative at every resolution.
+- **N5, twisted kink.**
+  - Requirement (round 3): |ΔCL| ≤ 0.5 % and |ΔCm| ≤ 0.002 against the geometry-faithful
+    model, or flagged.
+  - In AVL, geometry-faithful means θ in each adjacent panel's own plane at the kink. The
+    reference is the same winglet (κ 75°, θ −2°) built as two surfaces split at the kink.
+    Each surface's strips can then only rotate in their own plane.
+  - Power check *(added after probes)*: under-twisting the kink to atan(tan θ cos(κ/2))
+    must move CL by more than 4× the 0.5 % criterion.
+- **N1, near-plane mirrored surface.**
+  - Requirement (round 3): side force < 1.5× the single surface's, or a structured flag, or
+    `SolverInputError`. Offsets: y_tip = 1.1e-6 c, 0.01 c, 0.049 c.
+  - *(Added after probes)*: the same fin with y_tip = 0 (in plane, `symmetric` left at its
+    schema default `true`) and 1e-9 c. The requirement is ASB R1's: unmirrored with a flag,
+    or rejected.
+  - Also *(added after probes)*: every coefficient finite, and |ΔCL| ≤ 0.05 and
+    |ΔCm| ≤ 0.01 against the single fin, or a flag that names the cause.
+  - Any non-`SolverError` exception escaping `execute` is a D8 error-mapping defect.
+
+### 14.2 Results
+
+Measured on macOS arm64 with this worktree's AVL 3.52 and XFOIL 6.99 builds. Scratch scripts
+are not committed. Every number below is reproduced by a committed test or read from its
+output.
+
+**R2-1 — D1 control parity: pass.**
+- Signs and parity in AVL (`ST` derivatives, conventional fixture, 8 × 16):
+
+  | channel | CL | Cm | CY | Cl | Cn | parity zeros |
+  |---|---|---|---|---|---|---|
+  | elevator | +0.6143 | −3.021 | 0 | 0 | 0 | lateral ≤ 2e-16 |
+  | flap | +1.097 | +0.643 | 0 | 0 | 0 | lateral ≤ 2e-16 |
+  | aileron | 0 | 0 | −0.0236 | −0.291 | −0.00454 | CL, Cm ≤ 2e-16 |
+  | rudder | 0 | 0 | +0.334 | +0.0312 | −0.1745 | CL, Cm ≤ 2e-16 |
+
+  The flap's Cm is positive because of tail downwash; R2-1 constrains no sign for it.
+- Default-symmetric rudder: one D-020 warning; every output equals the explicit
+  antisymmetric run to 1e-12.
+- Twin fins: twin/single Cn_δr = 1.9547, in [1.7, 2.3] and within 1.95 ± 0.02. Canted 20°
+  fins: CY_δr +0.349, Cn_δr −0.182.
+- Elevons (one control per channel): elevator channel CL +1.569, Cm −0.954; aileron channel
+  Cl −0.392.
+- 35° ruddervators: elevator channel Cm −3.05; rudder channel CY +0.259, Cn −0.134.
+- σ = −1: a ventral twin-fin rudder gives CY +0.338, Cn −0.177, Cl −0.0115, the correct
+  roll sense for a ventral fin.
+- Mutation check: deriving parity from the stored `mirror` instead of the channel fails 6 of
+  these tests.
+
+**R2-2 — RC1: pass.**
+- `amake.f` 1021-1022 confirmed: ENSY = −DZT, ENSZ = DYT, i.e. x̂ × ŝ with ŝ from the
+  section written first.
+- A +y surface entered tip → root is bit-identical to root → tip (max difference 0.0).
+- Left half-wing vs right half-wing (cambered, twisted, aileron):
+  - CL 0.129337 equal, CY ±0.007542;
+  - Cl_δa −0.18417 equal;
+  - lateral aileron derivatives equal and CL_δa, Cm_δa opposite (the left +δa is the mirror
+    image of the right −δa).
+- Left half-tail elevator: Cm_δe < 0. Dorsal vs ventral cambered fin: the mirror relations
+  hold to 1e-9.
+- Hinge after reversal:
+  - The gain follows the written hinge direction (test reads `geom.surfaces[].sections[]
+    .controls`).
+  - ±5° finite deflections agree in sign with the derivatives.
+  - Hinge moments are restoring on every reversed surface.
+- Mutation check: forcing σ = +1 fails 4 RC1 tests.
+- AeroSandbox (trial merge with `ee98a56` in a scratch worktree, since removed):
+  - mirror errors ≤ 3e-13 in AVL and ≤ 1e-14 in ASB;
+  - AVL/ASB ratios on σ = −1 equal those on σ = +1 to 4.2e-12;
+  - signs agree. **The two RC1 fixes agree.**
+- This branch's own, older ASB translation still analyses σ = −1 surfaces upside down: ventral
+  fin CY +0.0124 against the correct −0.0124. That is merge hazard **M1**, with a tripwire
+  test.
+
+**R2-3 — D2 XFOIL normalisation: pass.**
+- `normalise_coordinates` vs XFOIL's own `NORM` (LNORM toggled on, raw file loaded, saved
+  back): ≤ 5e-8 chord over all five transforms.
+- Polars from adapter-normalised and XFOIL-normalised input are identical (difference 0).
+- NACA generator ordinates: LE ≤ 1.45e-6 and |chord − 1| ≤ 5.3e-8, so the 1e-5 pass-through
+  never alters them.
+- Pass-through at 0.9e-5 shift or scale: the polar differs by ≤ 1 output count.
+- The 1e-5 threshold is sound. It is below LEFIND's own DSEPS (1e-5 of arc length ≈ 2e-5
+  chord), so XFOIL could not resolve a smaller correction anyway.
+
+**R2-4 — D3 lattice study: partial pass. New D9 and D10.**
+- **No false "converged" flags.** Single wings (rectangular, tapered-swept), 12 × 24 study
+  against a 24 × 96 reference: every quantity flagged converged has a true error within its
+  tolerance.
+- **The estimate is unreliable on the tapered wing (D9).** Where the true error exceeds
+  1e-4·|f|, estimate/true lies in [0.5, 5] for only 11 of 22 quantities:
+  - CL 0.043×;
+  - CDi_trefftz 0.012×;
+  - CY_r 0.012×;
+  - Cl_r 0.018×;
+  - Cn_p 0.175×.
+
+  The reported `<q>_num_err` therefore understates the error by up to 80×. The flags are
+  still right because those true errors are below tolerance. The rectangular wing passes.
+- **Spurious "unconverged" flags (D10).** `lattice_error` applies its round-off exemption only
+  in the non-monotone branch:
+  - `lattice_error([-9.93589e-17], [-4.98827e-17], [1.49323e-16])` gives NaN with order −2.01;
+  - quantities that are zero by symmetry are flagged unconverged: rectangular CL_δa;
+    core-free wing_tail Cl, CL_β, Cm_β, CL_r, Cm_r;
+  - there are further false alarms (rectangular Cm_q: true error 9.5e-5 against tolerance
+    7.4e-3; tapered CD, Cm, CL_q, hinge coefficient).
+- **wing_tail at the default core:** 51 of 86 quantities are flagged, including x_np (estimate
+  NaN, true error 0.0315 m), CL_α and Cm_q. As required.
+- **x_np refinement (Mach 0, wing strips per half 24/48/96/192):**
+  - x_np = 0.81781 / 0.83585 / 0.84597 / 0.84931 m (12 strips: 0.7980);
+  - the gap shrinks monotonically;
+  - observed order p = 1.60, Richardson limit 0.85095 m, within 1.1 mm of 0.8499 m. Pass.
+- **Core-free:**
+  - x_np 0.84957 / 0.84989 / 0.84993 m at levels 1/2/4, as claimed;
+  - at 16 × 48 the x_np estimate is 6.5e-6 with p 2.92, and CL_α, Cm_q are flagged
+    converged. Pass.
+- The module doc's 0.8492 m against 0.8499 m is a Mach difference (V = 30 m/s → M 0.088,
+  against M 0), not a lattice effect.
+- **Validity given AVL's core:** the study measures discretisation error including the
+  core's lattice dependence. That is correct, because the core scales with strip width and
+  vanishes in the limit (shown above).
+
+**R2-5 — D4 Ladson: pass.**
+- TM-4074 downloaded from NTRS into a fresh empty directory; SHA-256 equals the benchmark
+  record.
+- I read Table I (printed pp. 6-7) from rendered pages. Every row used equals the benchmark
+  JSON.
+- My own keystroke-driven XFOIL runs reproduce the 17 errors:
+
+  | Re | cl_α | cd_min | cl_max |
+  |---|---|---|---|
+  | 2.0e6 | +7.34 % | −16.29 % | +7.75 % |
+  | 3.94e6 | +10.09 % | −19.18 % | +12.72 % |
+  | 5.97e6 | +6.64 % | −21.69 % | +5.53 % |
+  | 8.86e6 | +5.93 % | −19.37 % (implementer grid) / −19.21 % (α grid including 0°) | not resolved (as claimed) |
+  | 11.9e6 | +4.23 % | −17.02 % | +15.40 % |
+  | 18.9e6 | +3.56 % | −17.99 % | +17.09 % |
+
+- All 28 band checks hold on both α grids.
+- **Regime:**
+  - TM-4074 has free-transition data only at M 0.15–0.36 (Tables I–V). M 0.05 exists only
+    with fixed transition (Table VI). So flagging M = 0 as outside the benchmark regime is
+    formally correct.
+  - XFOIL's own change from M 0.15 to M 0 at Re 6e6: cl_α −1.3 %, cd_min −0.8…0 %,
+    cl_max +2.1…+3.4 %, all smaller than the band widths.
+  - The regime is a single point (M 0.149 is flagged). Widening it to M 0.15–0.36 with Tables
+    II–V would remove most practical flags. Low; follow-up.
+- **Decision on the three Ladson xfails:**
+  - Keep them as strict xfails, relabelled as model-form findings. They document that the
+    pre-registered acceptance bounds were not met.
+  - The model-form uncertainty is the measured band set (`xfoil.MODEL_FORM`), not those
+    bounds. The bands are reproduced here.
+  - Do not widen the bounds after the fact.
+
+  D4 is closed.
+
+**R2-6 — D5, the 2.2 % wing + tail CL_α gap: attributed (camber, through the AeroSandbox
+lattice). New D11 and D12.**
+- CL_α by variant:
+
+  | variant | AVL core-free | AVL default | ASB L2 | ASB L4 | ASB L8 |
+  |---|---|---|---|---|---|
+  | full (2412 wing) | 5.13123 | 5.11112 | 5.26458 | 5.24556 | 5.20474 |
+  | full, 0012 wing | 5.13772 | 5.11751 | 5.24380 | 5.19401 | 5.16620 |
+  | wing only (2412) | 4.63258 | 4.63258 | 4.75214 | 4.75420 | 4.70528 |
+  | wing only (0012) | — | — | — | — | 4.6614 |
+  | tail only | 0.78491 | 0.78491 | 0.81634 | 0.80138 | — |
+  | no fin | = full | = full | — | — | — |
+  | tail +1 m | 5.1881 | 5.18797 | 5.32593 | 5.31049 | — |
+  | tail +3 m | 5.27446 | 5.27445 | 5.41756 | 5.40517 | — |
+
+- Not attributed, since changing each alone moves the gap by < 50 %:
+  - tail height and wake (+3 m: gap 2.5 %);
+  - the fin (no effect);
+  - AVL's core (0.4 pp).
+- Camber:
+  - uncambered wing: ASB converges smoothly (p 0.84, L1–L8). Its extrapolated limit 5.13100
+    is −0.13 % from AVL core-free; the gap at L8 is +0.55 %;
+  - cambered wing: ASB is non-monotone (L4 → L8 −0.041 after L2 → L4 −0.019; p −1.1), and the
+    gap at L8 is +1.43 %. The isolated cambered wing shows the same: +2.6 % at L4, +1.6 % at
+    L8.
+- **Why AeroSandbox's cambered result does not converge (D12):**
+  - 2412 rectangle, n × n panels: CL drifts 0.313 (n 6) → 0.3437 (n 24), then jumps to 628.7,
+    896.2, 222.9 and 8844 at n 26–32;
+  - 4412 is erratic at n 16–22; 0012 converges smoothly (0.1625 → 0.159);
+  - chordwise 4 → 32 at spanwise 4 moves CL from 0.292 to 0.339 (cambered), against < 1 %
+    uncambered;
+  - the blow-up needs both directions fine;
+  - smallest collocation-to-trailing-leg distance at L8: 3.06e-4 m (2412) vs 3.0e-3 m (0012).
+    ASB sheds trailing legs along +x from every bound vortex of the displaced camber surface,
+    with a 1e-8 core. Legs passing next to downstream collocation points are a supported
+    hypothesis, not proven.
+
+  No warning is raised.
+- `align_trailing_vortices_with_wind=True` is pathological on the full configuration
+  (CL_α 11.08). Wing alone it is regular (4.757).
+- **D11:** cross-validation-aero.md §1.2a item 1 claims "AeroSandbox converges (p = 1.9) to
+  5.239", refuted at L8. It also leaves the 2.2 % unattributed, and §1.3 item 1 calls camber
+  handling a first-order-equivalent offset. Both must be corrected: the gap is the
+  AeroSandbox cambered lattice's unconverged discretisation (D12). With an uncambered wing,
+  both codes agree within 0.13 % in the limit.
+
+**R2-7 — D6, D7, D8: pass, with nit D6b and new defect D8b.**
+- **D6:**
+  - My scan compares compiled sources plus recursive includes against the policy text.
+  - AVL: the record omits `plotlib/pdf/hpdf-stubs.f`, which is compiled (plotlib
+    `Makefile.all` PDFOBJ) and unheaded. That is nit **D6b**; the outcome is unchanged.
+  - The AVL record over-lists files that are not compiled: `util-ops.f` (OBJMISC commented
+    out), `version.inc`, `PPLOT.INC`/`PXPLOT.INC` (separate programs). Harmless.
+  - XFOIL: the plotlib includes `CHAR.INC`, `MATH.INC`, `SLAN.INC`, `SYMB.INC` are covered
+    only generically ("its include files … carry no header"). The test accepts that wording
+    for `plotlib/*.INC` only.
+  - `matrix-lapacksubs.f` identifies itself as LAPACK 3.10, and the BSD-3-Clause text is
+    cited.
+- **D7:** `git check-attr` gives `eol=lf` on the build scripts and `-text` on `patches/**`. A
+  clone with `core.autocrlf=true` has no CR in `scripts/build_*.sh` and a byte-identical
+  patch.
+- **D8:**
+  - AVL and XFOIL RSS kills (1 MB limit) raise `SolverError` naming
+    `RunLimits.max_rss_bytes`.
+  - **D8b (new, found under R2-9):** when AVL prints NaN totals, the parser drops those lines
+    and a raw `KeyError('CXtot')` escapes `execute`. This happens for a mirrored fin 1e-12 to
+    1e-9 c off y = 0.
+
+**R2-8 — Windows notes (unit tests of the pure functions; no Windows run).**
+- **W1:** `_rss_bytes` parses "12,345 K" and "12.345 K". With a space or no-break-space
+  separator (e.g. fr-FR) it returns None and the watchdog is silently disabled. The limit is
+  opt-in, and #20's `execution.py` makes the RSS watchdog POSIX-only (Job Objects on Windows),
+  so W1 disappears if #20's version is kept. Follow-up, not merge-blocking.
+- **W2:** `find_executable` tries the bare name before PATHEXT suffixes. An extensionless
+  `avl` beside `avl.exe` wins, and `Popen` then fails loudly. This gives no wrong results.
+  Follow-up.
+- **W3:** the plotlib `gfortranDP` config on MinGW is not exercised. Follow-up, to be run
+  when the Windows VM is used.
+- **M2 (merge hazard):** #20's `execution.py` (`efe45cf`) rewrites this file and **removes
+  the PATHEXT lookup**. If the conflict is resolved in #20's favour, `find_executable("avl")`
+  no longer finds `.tools/bin/avl.exe` on Windows. Must be kept when resolving.
+
+**R2-9 — N1, N3, N5 (added scope).**
+- **Mechanism (`amake.f`):**
+  - AVL lays each section's chord along +x from its LE;
+  - `Ainc` and camber only rotate each strip's camber vector,
+    EC = cos(ang) x̂ − sin(ang) ês, about that strip's own normal ês (lines 1063-1077);
+  - so no section rotates out of its plane. A mirrored root on y = 0 stays on y = 0, and a
+    kink section's incidence is applied in each adjacent panel's own plane.
+- **N3: pass (no counterpart).**
+  - Uniform spacing (same strips in both forms), n = 8/16/32 per half: mirrored = tip-to-tip
+    to ≤ 6e-15 relative on all coefficients, for:
+    - the 35° V-tail at −2° and 0°;
+    - the NACA 2412 AR-10 wing at 4° and 7° dihedral.
+  - Uniform refinement is monotone with shrinking increments, e.g. V-tail −2°: 0.109295 /
+    0.107511 / 0.106570 / 0.106093.
+  - Round 3's requirement at the default lattice (cosine, 12 × 24; tip-to-tip 48):
+
+    | case | mirrored | tip-to-tip | difference |
+    |---|---|---|---|
+    | V-tail 35°, −2° | 0.105579 | 0.105333 | +0.23 % |
+    | V-tail 35°, 0° | 0.273318 | 0.272198 | +0.41 % |
+    | 2412, 4° dihedral | 0.432164 | 0.432104 | +0.01 % |
+    | 2412, 7° dihedral | 0.429454 | 0.429334 | +0.03 % |
+
+    All are within 0.5 %. The differences come from the strip layout (cosine spacing per half
+    clusters strips at the root), not from overlap.
+  - **Observation O1 (not a round-3 defect):** with cosine spacing, the mirrored V-tail's CL
+    rises by an almost constant amount per doubling:
+    - 35°: +7.2e-4 (0.26 %);
+    - 10°: +2.45e-4;
+    - planar: none.
+
+    The rise is logarithmic, from root strips narrowing as 1/n². At the default lattice the
+    error relative to the uniform-spacing limit is about −0.5 %, inside the 1 % CL tolerance.
+    Where the drift dominates (nspan 128), the default study flags CL unconverged (tested).
+    So D-015 holds; documenting O1 in the module doc is suggested.
+- **N5: pass.**
+  - Round 3's winglet (κ 75°, θ −2° at the joint): as translated at the default lattice,
+    CL 0.490901, Cm −0.097988.
+  - The split-surface reference (wing and winglet as separate surfaces, so each surface
+    applies θ in its own plane; uniform 64 + 10 strips): CL 0.490852, Cm −0.098089.
+  - ΔCL +0.010 %, ΔCm +1.0e-4, against round 3's criterion of 0.5 % / 0.002.
+  - Power: under-twisting the kink to atan(tan θ cos(κ/2)) = −1.587° moves CL by +3.3 % and
+    Cm by −0.0021. The check would detect round 3's mechanism.
+- **N1: side force passes; three new defects.** Round 3's fin, α 2°, β 2°, default lattice
+  and study.
+
+  | y_tip / c | CY mirrored / single | CL mirrored (single) | Cm mirrored (single) | flags |
+  |---|---|---|---|---|
+  | 0 (in plane) | — (CY +1.0 vs −0.100) | −6.9e26 (0.00048) | 1.3e26 (−0.0016) | generic `avl.lattice_unconverged` only |
+  | 1e-12 … 1e-9 | — | `KeyError('CXtot')` | — | — (D8b) |
+  | 1e-6 | 1.0015 | 603 (0.00048) | 23.2 (−0.0016) | generic only |
+  | 1e-4 | 1.0016 | 110 (0.00049) | 11.8 (−0.0016) | generic only |
+  | 1e-3 | 1.0024 | 2.92 (0.00055) | 0.39 (−0.0016) | generic only |
+  | 0.01 | 1.0148 | 0.033 (0.0012) | 0.0021 (−0.0017) | generic |
+  | 0.049 | 1.0544 | 0.0069 (0.0039) | −0.0021 (−0.0020) | generic |
+
+  - The side force is never doubled: AVL solves the surface and its image as one coupled
+    lattice, so nearly coincident sheets share the load. Round 3's N1 requirement passes.
+  - The near-field CL and Cm come from two nearly coincident sheets carrying large opposite
+    loads, so they are meaningless below about 1e-3 c.
+  - Results are flagged only by the generic lattice study, whose message points at the
+    inter-component core. With `convergence=False`, only `avl.lattice_not_assessed` is
+    raised.
+  - This yields **N1a** (in plane, the schema default `symmetric: true` for a centre fin) and
+    **N1b** (near plane). The AeroSandbox adapter already handles the in-plane case (round 3,
+    R1 rule: unmirror with a `translate.symmetric_ignored_in_plane` flag).
+
+### 14.3 Expectations that were wrong (tolerances not changed)
+- **R2-1/R2-2, mirrored wing entered toward −y.** The canonical model rejects it ("symmetric
+  surface: section leading edges must have y >= 0"), so the case cannot occur. σ = −1 on
+  mirrored surfaces was tested instead with tip → root entry and ventral fins.
+- **R2-2, half-wing aileron.** My first test code asserted CY_δa and Cn_δa opposite between
+  the left and right half-wings. The left +δa is the mirror of the right −δa, so the lateral
+  derivatives are equal and CL_δa, Cm_δa opposite. §14.1 states the correct identity; the test
+  code was fixed. This was a test error, not an adapter finding.
+- **R2-5, 0.15 pp tolerance on the 17 errors.** One cd count at cd_min is 0.16 pp, so the
+  tolerance was below the output resolution.
+  - On my α grid (which includes 0°), cd_min at Re 8.86e6 is −19.21 % against the claimed
+    −19.37 %.
+  - On the implementer's grid (−4.3 … 4.3 step 0.25, skipping 0°) it is −19.365 %.
+  - Both grids are kept in the test. The claim is reproduced on the implementer's grid, and
+    the difference is documented, not hidden.
+- **R2-7, D6 "equal exactly".** The XFOIL record names the plotlib includes generically,
+  not individually. The test accepts the generic wording for `plotlib/*.INC` only; for AVL,
+  the one omission is xfail D6b.
+
+### 14.4 Defects (round 2)
+
+| ID | severity | where | summary | test |
+|---|---|---|---|---|
+| N1a | **medium, merge-blocking** | `avl.py` `aircraft_to_avl` (`duplicate=bool(wing.symmetric)`); `model/aircraft.py` `symmetric = True` default | A mirrored surface lying in y = 0, e.g. a centre fin left at the schema default, is duplicated onto itself. The system is singular: CL −6.9e26, CY +1.0 (single fin −0.100). Only the generic lattice flag is raised, and nothing with `convergence=False`. The ASB adapter (#20, R1) already unmirrors such surfaces with a flag; the two adapters disagree on one canonical model. | `verify_avl_xfoil_r2_geometry.py::test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored` (strict xfail) |
+| D8b | low, merge-blocking (cheap) | `avl.py` `_normalize_one` / force-file parser | AVL NaN totals make the parser drop the lines and raise `KeyError('CXtot')` out of `execute`, not a `SolverError` (D8 error mapping). | `…geometry.py::test_d8b_avl_nan_output_maps_to_solver_error` (strict xfail) |
+| D11 | medium (report) | `validation/reports/cross-validation-aero.md` §1.2a item 1, §1.3 item 1 | "ASB converges (p = 1.9) to 5.239" is refuted at L8 (5.20474, non-monotone), and the 2.2 % is left unattributed. Measured: the gap is the ASB cambered lattice's unconverged discretisation (D12); uncambered, the codes agree within 0.13 % in the limit. | `verify_avl_xfoil_r2_crossval.py` (attribution tests, pass) |
+| D9 | medium | `avl.py` `lattice_error` / study | The Richardson estimate understates the true error on the tapered-swept wing for 11 of 22 quantities, by up to 80× (CL 0.043×, CDi 0.012×). Flags are still correct (true errors below tolerance), but the reported `<q>_num_err` is not a usable error bar there. | `verify_avl_xfoil_r2_lattice.py::test_estimate_to_true_error_ratio_on_single_wings[tapered_swept]` (strict xfail) |
+| D12 | medium (#20 domain) | AeroSandbox VLM via `asb.vlm` (feat/adapters-aero) | On cambered wings, ASB VLM does not converge under chordwise refinement (0.292 → 0.339) and becomes singular at fine lattices (CL 629–8844), with no warning. Cambered-wing cross-validation verdicts against it are not evidence either way. | `…crossval.py::test_asb_vlm_cambered_wing_converges_under_chordwise_refinement` (strict xfail) |
+| N1b | low | `avl.py` (mirrored surfaces) | Mirrored surface 1e-6 c … ~1e-3 c off y = 0: CY regular, but near-field CL/Cm 2.9–603 (single 0.0005). Only the generic lattice flag. | `…geometry.py::test_n1b_near_plane_mirrored_surface_regular_or_named[*]` (strict xfail ×3) |
+| D10 | low | `avl.py` `lattice_error` | The round-off exemption is skipped for monotone sequences, so symmetric zeros (CL_δa, Cl, CL_β, Cm_β …) and other negligible changes are flagged unconverged. | `…lattice.py::test_round_off_sequences_count_as_converged_whatever_their_order`, `::test_symmetric_zeros_are_not_flagged_unconverged` (strict xfails) |
+| D4-regime | low | `xfoil.py` benchmark regime | The validated regime is the single point M 0.15 (M 0.149 flagged). TM-4074 Tables II–V would extend it to M 0.36. | none (recommendation) |
+| W1 | low (Windows) | `execution._rss_bytes` | A space or no-break-space thousands separator is not parsed, so the opt-in RSS watchdog is silently off. Moot if #20's execution.py is kept. | `…build.py::test_tasklist_memory_field_parsing[*]` (strict xfail ×2) |
+| W2 | low (Windows) | `execution.find_executable` | The bare name is tried before PATHEXT suffixes. Fails loudly, not silently. | `…build.py::test_windows_lookup_prefers_the_exe` (strict xfail) |
+| W3 | low (Windows) | `scripts/build_*.sh` plotlib config | MinGW `gfortranDP` config unexercised. | none (needs the Windows VM) |
+| D6b | nit | `licenses/policy.toml` (AVL evidence) | `plotlib/pdf/hpdf-stubs.f` is compiled, unheaded and not named; the record also names some files that are not compiled. Outcome unchanged. | `…build.py::test_every_compiled_unheaded_file_is_named_in_the_policy_evidence[avl]` (xfail) |
+| M1 | merge order | this branch's copy of `solvers/aero/translate.py` | It predates `ee98a56` and analyses σ = −1 surfaces upside down in ASB. Resolved by merging #20 first. Tripwire: the strict xfail turns into a failure (XPASS) once the fix is in, and must then be un-marked. | `…crossval.py::test_avl_and_aerosandbox_agree_on_a_ventral_cambered_fin` |
+| M2 | merge hazard | `solvers/execution.py` conflict with #20 (`efe45cf`) | #20 drops the PATHEXT lookup. Keep `.exe` discovery when resolving, or AVL/XFOIL are not found on Windows. | W2 test (lookup order) plus review |
+
+Closed from round 1: D1, D2, D3 (as a flagging requirement), D4, D7, D8 (RSS message). D5 is
+superseded by D11. D6 is closed apart from nit D6b.
+
+### 14.5 Pass/fail summary (round 2)
+
+| item | result |
+|---|---|
+| R2-1 D1 control parity, signs, twin-fin ratio, elevons, ruddervators, σ = −1 | **pass** |
+| R2-2 RC1 section order, mirror identities, hinge after reversal, agreement with ASB `ee98a56` | **pass** (M1 on this branch's old ASB copy) |
+| R2-3 D2 normalisation vs XFOIL NORM/LEFIND; 1e-5 pass-through | **pass** |
+| R2-4 D3 no false "converged"; wing_tail flagged; x_np → 0.8499 m; core-free study | **pass** |
+| R2-4 D3 estimate/true ratio | **fail on the tapered wing (D9)**; spurious flags (D10) |
+| R2-5 D4 Table I reading, 17 errors, 28 bands, M = 0 regime | **pass** (cd_min tolerance below resolution, §14.3) |
+| R2-6 D5 attribution of the 2.2 % | **attributed** (camber via ASB lattice; D11, D12) |
+| R2-7 D6 / D7 / D8 | **pass** / **pass** / **pass**; nit D6b, new D8b |
+| R2-8 Windows notes | W1, W2 follow-up; W3 unexercised; M2 merge hazard |
+| R2-9 N3 mirrored dihedral root | **pass**: no overlap (mirrored = tip-to-tip to 6e-15); O1 noted |
+| R2-9 N5 twisted kink | **pass**: ΔCL 0.010 %, ΔCm 1e-4 vs geometry-faithful |
+| R2-9 N1 near-plane mirrored | **side force pass**; **fail N1a, N1b, D8b** |
+
+New tests: `tests/verify_avl_xfoil_r2_{avl,xfoil,lattice,crossval,build,geometry}.py`.
+
+| file | result |
+|---|---|
+| avl | 17 passed |
+| xfoil | 22 passed |
+| lattice | 6 passed, 3 xfailed |
+| crossval | 5 passed, 2 xfailed |
+| build | 7 passed, 4 xfailed |
+| geometry | 14 passed, 5 xfailed |
+
+All xfails are strict. Each was re-run with `--runxfail` and fails on its intended assertion.
+
+### 14.6 Recommended status (AGENTS.md vocabulary)
+- **AVL adapter:** *numerically verified* for:
+  - geometry translation (incl. RC1, N3, N5);
+  - control parity and signs;
+  - derivatives;
+  - the lattice-flagging requirement.
+
+  Exceptions: N1a/N1b (near- and in-plane mirrored surfaces) and D8b. The error estimate is
+  not yet a reliable error bar (D9). Not *benchmark validated*: the evidence is code-to-code
+  only.
+- **XFOIL adapter:** *benchmark validated* for NACA 0012, Re 2e6–1.9e7, M 0.15, free
+  transition, Ncrit 9, with `xfoil.MODEL_FORM` as the stated model-form uncertainty. Outside
+  that regime it is *numerically verified*, and results there are flagged
+  `xfoil.outside_benchmark_regime`.
+- **Cross-validation report:** must be corrected for D11 before it is cited. Cambered-wing
+  AVL ↔ ASB verdicts are not evidence until D12 is resolved in #20's domain.
+- **Build scripts / licences:** verified on macOS arm64 (D6b nit). Windows unverified.
+
+### 14.7 Merge recommendation for PR #34
+**Merge after #18 and #20, once the following are done.** #34 is currently conflicting with
+main (SOURCES.md, pyproject.toml).
+1. **Fix N1a and D8b before merge.** Both are small:
+   - port the R1 rule from #20's `translate.mirroring` (in-plane → unmirror with a flag;
+     partly-in-plane → raise) so both adapters agree on one canonical model;
+   - map NaN AVL totals to `SolverError`, or to NaN with a flag;
+   - flag N1b's near-plane band, as R1/N1 do in the ASB adapter.
+2. **Resolve the conflicts with #20** in SOURCES.md, docs/modules/solvers.md,
+   solvers/__init__.py, aero/database.py, base.py and execution.py (found in a trial merge):
+   - keep the PATHEXT `.exe` discovery in `execution.py` (M2);
+   - keep `ee98a56`'s `translate.py` (M1). Then remove the xfail marker from
+     `test_avl_and_aerosandbox_agree_on_a_ventral_cambered_fin`, which will XPASS.
+3. **Correct cross-validation-aero.md (D11)** with the attribution above.
+4. **Follow-ups (track, not blocking):**
+   - D9: estimator reliability, e.g. use the three finest levels only when monotone with
+     p ≥ 1, or report max(|Δ|, Richardson);
+   - D10: apply the round-off exemption to monotone sequences too;
+   - D12: in #20's domain;
+   - D4 regime widening, O1 doc note, W1–W3, D6b.
