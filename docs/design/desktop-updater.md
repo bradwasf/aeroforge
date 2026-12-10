@@ -1,0 +1,461 @@
+# Design: desktop application, secure updater and release pipeline (T21)
+
+Status: **design, fixed before implementation** (2026-12-10). Proposed decision records: D-022
+(desktop and updater architecture) and D-023 (release approval and key management).
+Evidence sources are listed in §9 and recorded in `SOURCES.md`. Facts marked *(source)* were read
+in the dependency source code at the pinned version, under `~/.cargo/registry/src/*/`.
+
+## 1. Requirements (owner, binding) and where each is met
+
+| # | Requirement | Where |
+|---|---|---|
+| R1 | Native Tauri v2 updater; Python service as sidecar with a packaged Python; licences; desktop Rust kept out of the main workspace | §2, §3.1–3.3, §7 |
+| R2 | Release-only GitHub Actions (tags + `workflow_dispatch`), least privilege, SHA-pinned, never triggered by us | §5 |
+| R3 | GitHub Releases host installers, signed update artifacts, SHA-256 sums, notes, `latest.json` per channel | §3.5, §5 |
+| R4 | One SemVer source of truth and a consistency check; stable and beta; notifications, progress, manual check, manual install | §3.5, §3.9, §3.10 |
+| R5 | minisign signature verification, HTTPS only; release builds refuse a missing, test or placeholder key | §3.4, §3.6 |
+| R6 | We never see a production key; maintainer procedures; throwaway test keys only | §3.4, `docs/release/` |
+| R7 | Explicit maintainer approval before publishing | §5.3 |
+| R8 | Data preserved across updates: versioned migrations, automatic backup, recovery, rollback, tests | §3.7 |
+| R9 | Never interrupt jobs or unsaved work; ask the service; defer until the user confirms when idle | §3.8 |
+| R10 | Auto-check can be disabled; manual install; fully offline; silent failures | §3.9 |
+| R11 | No telemetry; document exactly what is sent; guard check | §3.10 |
+| R12 | Full lifecycle tested locally (macOS arm64); Linux partly in Docker; the rest in the workflow | §6 |
+| R13 | Platform code-signing and notarisation documented; workflows work unsigned and accept secrets | §5.4, `docs/release/code-signing.md` |
+| R14 | Private repository: the updater endpoint is unreachable without auth | §3.5, §8 |
+
+## 2. Architecture
+
+```
+ AeroForge.app / .exe / AppImage  (Tauri v2 shell, desktop/src-tauri, Rust)
+ ├── startup
+ │    1. desktop settings: load → (backup → migrate) or downgrade guard        [Rust, settings.rs]
+ │    2. AeroForge home: python -m aeroforge.project.datastore migrate         [Python, datastore.py]
+ │       (downgrade guard, backup, migrate, verify; restore on failure)
+ │    3. spawn sidecar: <runtime>/python -I -m aeroforge.server.cli
+ │         --port 47610 --home <data>/home --state-dir <data>/state
+ │       read the per-start token from <data>/state/server/api-token-47610
+ │    4. UI server 127.0.0.1:47611: serves the bundled web/dist, proxies /api (HTTP + WebSocket)
+ │       and /openapi.json to 127.0.0.1:47610 unchanged                          [Rust, uiserver.rs]
+ │    5. main window → http://127.0.0.1:47611/#token=<token>  (web IDE, NO Tauri IPC)
+ ├── Updates window (local page desktop/ui, IPC allowed): status, channel, auto-check toggle,
+ │    "Check for updates", download progress, install (deferred while busy), manual-install link,
+ │    data backups and restore
+ └── updater.rs: tauri-plugin-updater (minisign, HTTPS, requireSignedVersion), channel logic,
+      deferral via GET /api/activity (token, no Origin), restart
+```
+
+- **Why a UI server and proxy in the shell** (instead of loading the IDE over `tauri://`): the
+  service accepts only the UI origins `http://127.0.0.1:47611` and `http://localhost:47611`, and
+  only the Host values of the API and UI ports (`aeroforge.server.security`). Serving the IDE from
+  that origin and proxying `/api` exactly as the Vite dev server does keeps the service's security
+  model byte-identical. The IDE window gets no Tauri capability (capabilities are granted only to the
+  local `updates` window), so web content cannot call native commands.
+- The IDE needs the documented web token bootstrap (`docs/api.md`, "Web UI token bootstrap"). It was
+  specified for feat/web but not implemented there yet. This branch adds that minimal client change
+  (header, WebSocket subprotocol, fragment → `sessionStorage`), because the desktop IDE cannot work
+  without it.
+- Ports 47610/47611 are fixed by the service's origin allow-list. If either is busy (for example a
+  dev server), the desktop app reports it and does not start a second service.
+
+## 3. Decisions and evidence
+
+### 3.1 Tauri v2 and tauri-plugin-updater (R1)
+- Pinned: `tauri =2.13.0`, `tauri-build =2.8.0`, `tauri-plugin-updater =2.14.1`, `@tauri-apps/cli 2.13.0`.
+  All are `Apache-2.0 OR MIT` (crates.io metadata), both compatible with GPL-3.0-or-later.
+- The plugin verifies a minisign signature over the downloaded bytes against the embedded public key
+  before `install` *(source: `updater.rs` `Update::verify` → `verify_signature`)*.
+- `requireSignedVersion: true`: the version in the signature's trusted comment (written by
+  `tauri signer sign --app-version`) must equal the version announced by the manifest. This blocks a
+  tampered manifest from pairing a new version number with an older, validly signed artifact
+  *(source: `config.rs` doc comment and `verify_signed_version`)*.
+- Endpoints must be `https` in release builds unless `dangerousInsecureTransportProtocol` is set
+  *(source: `UpdaterBuilder::endpoints`)*. The plugin only **warns** if the *download* URL is not
+  https *(source: `Update::download`, "not enforced … TODO(v3)")*. AeroForge therefore checks the
+  download URL itself (https and an allow-listed host) before downloading, and installs a reqwest
+  redirect policy that refuses any non-https redirect.
+- TLS: the plugin's default `rustls-tls` feature uses reqwest 0.13 with `rustls-platform-verifier`,
+  that is, the OS trust store *(source: reqwest `async_impl/client.rs`)*. `UpdaterBuilder::configure_client`
+  allows `tls_certs_merge` (extra roots), used only by test builds (§6.2).
+- The plugin supports one public key per updater instance, settable at runtime with
+  `UpdaterBuilder::pubkey` *(source)*. Rotation is therefore done with a transitional release (§4.3).
+
+### 3.2 Python service packaging (R1)
+Choice: **python-build-standalone (PBS) CPython 3.13 + the locked wheels installed into it**,
+shipped as a Tauri *resource* directory and started by the shell as a child process ("sidecar").
+It is not a Tauri `externalBin` and not the shell plugin: no shell permission is granted to any
+webview.
+
+| Criterion | PBS + wheels | PyInstaller (onedir) |
+|---|---|---|
+| Plugins discovered through entry points (`aeroforge.service.plugins.discover()`), lazy imports (D-018) | work unchanged: real `site-packages` with `dist-info` | need hooks, `copy_metadata`, hidden imports for every plugin |
+| Optional solver extras installed later (D-018 "heavy solvers are optional installs") | possible: the bundle is a real interpreter | impossible without rebuilding |
+| Native extension `aeroforge._core` (maturin abi3 wheel) | installed as built | collected by analysis |
+| Reproducibility | `uv python install` pins and verifies the PBS archive's SHA-256 (uv embeds the checksums); wheels from `uv.lock` | analysis-dependent |
+| Licence | PBS build scripts BSD-3-Clause; CPython PSF-2.0; measured on this host: macOS build uses **libedit** (not GNU readline), OpenSSL 3.5 (Apache-2.0), SQLite (public domain); Tcl/Tk removed from the bundle | GPL-2.0-or-later with bootloader exception (compatible) |
+| Size | larger (whole interpreter) | smaller |
+
+Every Python package that ships is already covered by `scripts/license_audit.py` (the bundle installs
+a subset of the audited lock: base + `server` + `report`). PBS components are recorded in
+`licenses/data-and-models.md`-style notes in `docs/release/third-party.md`.
+
+### 3.3 Separate Cargo workspace (R1)
+`desktop/src-tauri/Cargo.toml` declares its own `[workspace]`, with its own `Cargo.lock` and
+`target/`. The root workspace members are explicit, so `cargo test --workspace` at the root never
+builds Tauri. `scripts/check.sh` runs the desktop fmt, clippy and tests as separate steps (§7) and
+the licence audit (`cargo deny`) on the desktop lock too.
+
+### 3.4 Update signing keys (R5, R6)
+- The production **public** key lives in `desktop/updater/pubkey.txt`, committed by the maintainer.
+  It is absent on this branch, so a release build fails, by design.
+- `build.rs` validation:
+  - **Release build** (no `throwaway-test-key` feature): reads `desktop/updater/pubkey.txt` only.
+    It refuses if the file is missing or empty, or contains a placeholder marker
+    (`REPLACE`, `PLACEHOLDER`, `TODO`, `CHANGEME`, `EXAMPLE`). It refuses a key that is not a
+    decodable minisign Ed25519 public key, a key whose untrusted comment marks it as a test key
+    (`AEROFORGE THROWAWAY TEST KEY`), or a key equal to one published in Tauri documentation or
+    plugin tests.
+  - **Test build** (`--features throwaway-test-key`): takes the key from
+    `AEROFORGE_TEST_UPDATER_PUBKEY`. The key must carry the test marker. The binary then shows
+    "TEST BUILD — not for distribution", accepts only loopback endpoints, and may load an extra
+    test CA. The release workflow refuses this feature.
+- The runtime re-checks the embedded key with the same validator and disables the updater (with a
+  visible reason) if it fails, so a binary built by other means cannot run the updater with a bad key.
+- Test keys are generated at test run time in a temp directory (`tauri signer generate --ci`), are
+  never committed, and are deleted afterwards.
+
+### 3.5 Channels, manifests and hosting (R3, R4, R14)
+- **Tags**: `vX.Y.Z` = stable; `vX.Y.Z-beta.N` (or `-rc.N`) = beta (GitHub prerelease).
+- **Manifests** (Tauri static JSON, `platforms.<os>-<arch>` with `url` and `signature`):
+  - stable: `https://github.com/bradwasf/aeroforge/releases/latest/download/latest.json`.
+    `/releases/latest` is the newest *published, non-prerelease* release, so the manifest goes live
+    exactly when the maintainer publishes the draft (§5.3).
+  - beta: `https://github.com/bradwasf/aeroforge/releases/download/channel-beta/latest.json`, a
+    pointer release that the maintainer updates explicitly after publishing a beta
+    (`desktop/scripts/promote-beta.sh`, which verifies signatures before uploading).
+  - The beta channel checks both manifests and offers the higher version, so beta users also get
+    stable releases. The version comparator is strict "greater than"; downgrades are never offered.
+- **Assets per release**: installers (`.dmg`, `-setup.exe` NSIS, `.AppImage`, `.deb`, `.rpm`), update
+  artifacts (`.app.tar.gz`, NSIS `-setup.exe`, `.AppImage`) with their `.sig`, `latest.json`,
+  `SHA256SUMS`, and release notes from `docs/release/notes/<version>.md`.
+- **Windows installer**: NSIS only. WiX/MSI requires numeric-only pre-release identifiers, which do not
+  fit `-beta.N`.
+- **Private repository (R14)**: release assets of a private repository need an authenticated
+  request; the updater sends none and must never carry a token. While the repository is private, the
+  update check fails (silently, §3.9) and testers install manually. Nothing changes in the app
+  at public release: the same URLs then work.
+
+### 3.6 Transport (R5)
+- Release builds accept only `https` endpoints and download URLs whose host is in
+  `{github.com, objects.githubusercontent.com, release-assets.githubusercontent.com}`.
+  GitHub redirects asset downloads to its CDN.
+- Redirects must stay on https; at most 5 hops.
+- Timeouts: 15 s for the check, 30 min for the download.
+- `no_proxy` is not forced: the system proxy is honoured (plugin default `system-proxy`).
+
+### 3.7 Data preservation, migrations and rollback (R8)
+Two stores, one convention:
+
+| Store | Owner | Versioned file | Mutable files backed up |
+|---|---|---|---|
+| desktop settings | Rust shell | `<data>/desktop-settings.json` (`schema_version`) | that file |
+| AeroForge home (projects, execution settings, solver/graph configuration) | Python | `<home>/datastore.json` (`data_version`) | everything except the content-addressed, immutable `projects/*/revisions/` and `projects/*/results/` |
+
+The protocol is the same for both:
+1. read the version;
+2. if it is **newer** than this build supports → **downgrade guard**: never write, start with the data
+   untouched (desktop settings: in-memory defaults, read-only; home: the service is not started),
+   and offer to restore a backup;
+3. if it is older → **backup** to `<data>/backups/<UTC timestamp>-<from>-to-<to>-<app version>/` with
+   a `manifest.json` holding the SHA-256 of every file → **migrate** each step (pure functions) →
+   write atomically (temp file + rename) → **verify** (re-read and validate);
+4. if any step fails → **restore** from the backup and verify the hashes; start with the
+   pre-migration data and show the error.
+
+Rollback:
+- *App version*: reinstall the previous version (installers stay on GitHub Releases). On macOS and
+  Linux, the shell also keeps the previous app's update artifact only if the user asks — not by default
+  (size).
+- *Data*: the previous version's downgrade guard detects the newer data and offers the pre-migration
+  backup, which is in the old format. The restore is also available from the command line:
+  `python -m aeroforge.project.datastore restore` and the Updates window. See `docs/release/recovery.md`.
+
+The production migration chains start at version 1. The home's real step is 0 → 1: stamp an
+unversioned (pre-desktop) home. Tests inject synthetic chains to exercise forward, failed, rollback
+and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desktop-settings step
+1 → 2 through a compile-time feature, so that the N → N+1 lifecycle test performs a real migration.
+
+### 3.8 No interruption of work (R9)
+- New service endpoints (token-protected, so the Host, Origin, token, JSON and body-size checks
+  apply unchanged):
+  - `GET /api/activity` returns:
+    - `busy`;
+    - `active_jobs`: running jobs of every kind (analysis runs, experiments, reports);
+    - `dirty`;
+    - `dirty_clients`: clients that reported unsaved work and have not expired.
+  - `PUT /api/activity/clients/{client_id}` with `{dirty, detail}`: the IDE reports staged
+    (uncommitted) parameter edits. Each report expires after 120 s, and the IDE refreshes it every
+    30 s while edits are staged.
+- Install flow:
+  1. The user chooses "Install".
+  2. The shell calls `/api/activity`.
+  3. If the service is busy, has unsaved edits or is unreachable, the install is **deferred**. The
+     window shows what is running.
+  4. The shell polls every 30 s.
+  5. When the service is idle, the shell asks the user again. It never installs without that
+     confirmation.
+  6. Only after the confirmation does it stop the sidecar gracefully, install and restart.
+- A shell-side unit test asserts that `install` is unreachable unless `activity.busy == false` and a
+  confirmation token from the user is present.
+
+### 3.9 User control and offline operation (R4, R10)
+- `auto_check: "ask" | "on" | "off"`. The default `ask` makes **no network request**. On first run,
+  the Updates window asks once. The setting is persisted in desktop settings.
+- Automatic checks happen at most once per 24 h and 30 s after start. They never block start-up.
+  Errors are logged locally and shown only in the Updates window.
+- "Check for updates…" is in the app menu and the Updates window. "Download manually" opens the
+  Releases page in the system browser (manual install path).
+- When an update is found: the menu item reads "Update available: vX", the Updates window opens
+  without stealing focus, and the download shows progress.
+- Nothing in the app needs the network apart from the update check.
+
+### 3.10 No telemetry (R11)
+What the update check sends — nothing else, and only when checks are enabled:
+1. A TLS connection to `github.com` (then GitHub's CDN for the download). The server sees the
+   source IP address and the TLS client hello.
+2. `GET <manifest URL>` with exactly `User-Agent: tauri-plugin-updater/2.14.1`,
+   `Accept: application/json`, plus reqwest's transport headers (`Host`, `accept-encoding` if
+   enabled). No version, target or architecture is sent: AeroForge URLs use no `{{…}}` variables.
+3. On download: `GET <artifact URL>` with the same User-Agent and
+   `Accept: application/octet-stream`.
+
+There are no cookies, no identifiers and no tokens. The beta channel makes two manifest requests.
+Guard: `scripts/check_no_telemetry.py`, run in the gate, does the following:
+- fails on analytics, crash-reporting or telemetry dependencies in Cargo, npm or Python locks (a
+  deny-list of known crates and packages, for example `sentry*`, `posthog*`, `segment`,
+  `mixpanel`, `amplitude`, `bugsnag`, `datadog`, `opentelemetry` exporters, `tauri-plugin-aptabase`);
+- fails on updater URL templates (`{{current_version}}`, `{{target}}`, `{{arch}}`,
+  `{{bundle_type}}`), and on any `.header(` call on the updater builder;
+- allows outbound URLs in desktop code only from an allow-list.
+
+A Rust unit test asserts that the configured endpoints contain no template variables and no query
+string.
+Maintainer analytics are limited to GitHub's aggregate download counts
+(`gh api repos/bradwasf/aeroforge/releases --paginate --jq '...download_count...'`, see `docs/release/`).
+
+### 3.11 Version: single source of truth (R4)
+- The top-level `VERSION` file holds a SemVer string.
+- `scripts/version.py check` verifies that all of these agree with it:
+  - root `Cargo.toml` `[workspace.package].version`;
+  - `pyproject.toml` `[project].version`, in its PEP 440 form (`1.2.0-beta.3` → `1.2.0b3`);
+  - `web/package.json` and `web/package-lock.json`;
+  - `desktop/package.json` and `desktop/package-lock.json`;
+  - `desktop/src-tauri/Cargo.toml`;
+  - `tauri.conf.json`.
+- `scripts/version.py set X.Y.Z` rewrites them all.
+- The release workflow additionally requires `tag == "v" + VERSION`.
+
+## 4. Threat model (update path)
+
+### 4.1 Assets
+- integrity of the code users run;
+- the updater signing key;
+- user data (projects, settings, solver configurations);
+- the user's work in progress;
+- user privacy.
+
+### 4.2 Threats and mitigations
+
+| # | Threat | Mitigation | Residual |
+|---|---|---|---|
+| T1 | Network attacker modifies manifest or artifact | HTTPS with OS trust store; minisign over the artifact; https-only redirects | — |
+| T2 | Tampered/compromised manifest offers an *older* signed build (rollback) | strict-greater comparator; `requireSignedVersion` binds the signature to the announced version | — |
+| T3 | Freeze attack (manifest withheld or kept stale) | the manifest is unsigned and has no expiry in Tauri's format; the "last successful check" time is shown | users may miss updates during an attack; documented |
+| T4 | Attacker replaces a release asset on GitHub (account or token compromise) | the artifact signature fails without the offline key; CI never holds the key except in the `sign` job | a stolen key **and** asset write together defeat this → key hygiene (§4.3) |
+| T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key is exposed only to the `sign` job: no build, no `npm` scripts (`--ignore-scripts`), pinned CLI; build jobs never see secrets | the pinned tauri CLI itself is trusted |
+| T6 | Workflow tampering (unpinned or modified actions) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only | maintainers with write access can change workflows |
+| T7 | CI publishes a release without approval | CI creates only a **draft**; the stable manifest is reachable only after a human publishes; the beta pointer moves only by maintainer command | — |
+| T8 | Placeholder, test or missing public key shipped | `build.rs` refusal (§3.4); runtime re-check; workflow guard step | — |
+| T9 | Update interrupts a simulation or loses unsaved edits | activity check, deferral, explicit confirmation (§3.8) | work done outside the IDE (CLI against the same home) is not reported |
+| T10 | Update corrupts or migrates data irreversibly | backup + verify + restore; downgrade guard (§3.7) | disk full during backup → migration aborted, data untouched |
+| T11 | Local process or web page abuses the API used for activity checks | the service's existing Host/Origin/token guard; the token never leaves the shell and the IDE tab | — |
+| T12 | Telemetry or fingerprinting introduced later | no-telemetry check in the gate; documented request contents | — |
+| T13 | Privilege escalation through the updater on macOS (admin prompt when the app is in a root-owned location) | plugin asks the OS for authorisation; AeroForge does not add helpers | — |
+| T14 | Unsigned binaries (no Apple/Windows certificates yet) | documented Gatekeeper/SmartScreen behaviour; SHA-256 sums and minisign signatures published; workflows accept signing secrets when added | users must verify sums manually until code signing exists |
+
+### 4.3 Key management (summary; procedures in `docs/release/`)
+- **Generation**: the maintainer generates the key offline, with a strong password:
+  `npx tauri signer generate -w <offline path>`. The maintainer, not CI and not an agent, commits
+  `desktop/updater/pubkey.txt`.
+- **Backups**: `age` (or `gpg --symmetric`) encrypted copies on two offline media; the passphrase is
+  stored separately.
+- **CI**: repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+  read only by the `sign` job. On plans that support environments for private repositories, move them
+  into a protected `release` environment.
+- **Rotation**: Tauri embeds one public key. Rotation steps:
+  1. release **R_t**, signed with the **old** key, that embeds the **new** public key;
+  2. wait until most users have R_t;
+  3. release R_t+1 and later, signed with the new key.
+  
+  Users who skip R_t cannot verify R_t+1. They must install manually, or the maintainer keeps
+  publishing old-key-signed builds for a transition period. On compromise, users cannot be told
+  safely through the updater: publish a manual-install advisory.
+  The detailed procedure is in `docs/release/key-management.md`.
+
+## 5. Release pipeline (R2, R3, R7, R13)
+
+`.github/workflows/release.yml`. It is **not run** by the implementer: the repository is private and
+Actions minutes are billed.
+
+### 5.1 Triggers and permissions
+- `on: push: tags: ['v*.*.*']` and `workflow_dispatch` (input `ref`; dispatch runs build and test
+  only and **never** create a release).
+- `permissions: {}` at the workflow level; each job asks for `contents: read`; only `release` asks
+  for `contents: write`.
+- `concurrency` per ref. No `pull_request` or `push` to branches (D-017 unchanged for development).
+
+### 5.2 Jobs
+1. `verify` (Linux): runs the following checks:
+   - version consistency, and tag = VERSION;
+   - production public key present and valid;
+   - no-telemetry check;
+   - the full `scripts/check.sh`.
+2. `build` (matrix):
+
+   | Target | Runner |
+   |---|---|
+   | `aarch64-apple-darwin` | macOS arm64 |
+   | `x86_64-apple-darwin` | macOS Intel |
+   | `x86_64-unknown-linux-gnu` | Ubuntu 22.04 |
+   | `aarch64-unknown-linux-gnu` | Ubuntu 22.04 arm64 |
+   | `x86_64-pc-windows-msvc` | Windows |
+
+   These are the targets of `licenses/policy.toml` `release_targets`. Each build job:
+   - builds the Python runtime, the web dist and the bundles;
+   - optionally codesigns, only if the platform secrets exist;
+   - produces update artifacts that are **unsigned** by minisign;
+   - uploads them as workflow artifacts.
+
+   No secrets except the optional platform code-signing secrets.
+3. `lifecycle` (same matrix): builds N and N+1 with a throwaway key, serves them over local
+   HTTPS with a throwaway CA trusted only by the test binary, and runs the lifecycle suite (§6).
+4. `sign` (Linux, needs build + lifecycle): signs every update artifact with `tauri signer sign
+   --app-version`, writes `SHA256SUMS` and `latest.json`, and uploads them as workflow artifacts.
+   It holds the only reference to the minisign secrets.
+5. `release` (Linux, needs sign, tags only): creates a **draft** release (prerelease for `-beta`/`-rc`)
+   with every asset, using `gh release create --draft --verify-tag`.
+
+### 5.3 Maintainer approval gate (works on every plan)
+- CI only ever creates a **draft** release. Drafts are visible only to users with write access.
+- The maintainer:
+  - downloads and verifies the draft (sums, signatures, smoke install);
+  - **publishes it by hand** (web UI or `gh release edit vX --draft=false`);
+  - for beta, runs `desktop/scripts/promote-beta.sh vX`.
+- The stable manifest becomes reachable at the moment of publishing.
+- The required-reviewer environment protection is optional (§9: plan availability). The workflow
+  documents how to add `environment: release` to the `release` job where the plan supports it.
+
+### 5.4 Code signing (summary; details in `docs/release/code-signing.md`)
+Each platform signing step runs only if its secrets are present. Without them the workflow builds
+unsigned artifacts:
+- **macOS**: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`; for
+  notarisation `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_P8`. Unsigned builds are ad-hoc
+  signed, which Apple silicon requires.
+- **Windows**: an Authenticode `.pfx` (`WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`) or a
+  documented SignPath integration.
+- **Linux**: AppImage GPG signature (`APPIMAGE_GPG_KEY`, …) and detached `.asc` signatures for
+  `.deb`/`.rpm`.
+
+## 6. Test plan (acceptance criteria fixed before implementation)
+
+### 6.1 Automated in `scripts/check.sh` (every platform the gate runs on)
+| ID | Test | Pass criterion |
+|---|---|---|
+| U1 | version consistency (`scripts/version.py check`), and its unit tests with a mismatching fixture | exit 0 on the tree; non-zero with the file and value named for each mismatch |
+| U2 | public-key validator (Rust unit tests) | rejects missing, empty, placeholder, malformed, wrong algorithm, test-marked and documentation keys; accepts a freshly generated valid key |
+| U3 | endpoint policy | non-https, non-allow-listed host, template variables and query strings rejected; channel URLs exact |
+| U4 | desktop settings migration | forward v1→v2 (synthetic chain) with backup whose SHA-256 matches the original; failing step → original restored byte-identical; downgrade guard leaves a newer file byte-identical and reports it; restore from a backup |
+| U5 | home datastore migration (pytest) | 0→1 real stamp; synthetic forward chain; failure mid-chain restores every file (hashes equal); downgrade guard refuses and the server refuses to start; `restore` CLI works; revisions/results untouched |
+| U6 | activity endpoint (pytest) | lists running jobs of every kind, dirty clients with expiry; token, Host and Origin checks apply (401/421/403); agents cannot reach it |
+| U7 | install gate (Rust unit) | install refused when busy, dirty, unreachable or unconfirmed; allowed only when idle **and** confirmed |
+| U8 | no-telemetry check | passes on the tree; fails on a fixture with a denied dependency or a templated URL |
+| U9 | desktop fmt, clippy `-D warnings`, cargo test; cargo-deny licences on the desktop lock | clean |
+| U10 | web token bootstrap and dirty reporting (vitest) | fragment → sessionStorage and removed from the URL; header on every request; WebSocket subprotocols; dirty PUT on staging/unstaging |
+
+### 6.2 Lifecycle on macOS arm64 (`desktop/scripts/lifecycle_test.py`, local and in the workflow)
+Setup:
+- Generate a throwaway minisign key (marked test) and a throwaway CA plus server certificate for
+  `127.0.0.1`, all in a temp dir.
+- Build test version N (`0.0.1`) and N+1 (`0.0.2`, with the synthetic settings migration) with
+  `--features throwaway-test-key`.
+- Package and sign the update artifact of N+1 exactly as the `sign` job does.
+- Serve the manifest and artifact from a local HTTPS server (Python `ssl`) on 127.0.0.1.
+- The test binaries trust the CA only through `configure_client(tls_certs_merge)`, read from a path
+  given by `AEROFORGE_TEST_EXTRA_CA`; that code exists only with the test feature.
+
+**The system trust store is never touched.**
+
+| ID | Scenario | Pass criterion |
+|---|---|---|
+| L1 | update N → N+1 over HTTPS | N detects 0.0.2, downloads with progress events, verifies, installs, restarts; the bundle's `CFBundleShortVersionString` = 0.0.2; N+1 reports its version |
+| L2 | tampered artifact (one byte flipped, original signature) | install refused with a signature error; installed bundle unchanged (hash) |
+| L3 | wrong key (artifact signed by a second throwaway key) | refused; bundle unchanged |
+| L4 | signed-version mismatch (manifest says 0.0.3, artifact signed for 0.0.2) | refused (`SignedVersionMismatch`); bundle unchanged |
+| L5 | HTTPS requirement | plain `http://` endpoint rejected at configuration; https server with a certificate from an untrusted CA (no extra CA) → check fails with a TLS error; download URL with `http://` rejected by AeroForge's policy |
+| L6 | deferral | with a running service job, install is deferred (no install, the bundle unchanged); after the job ends and the user confirms, the install proceeds; with dirty client state likewise |
+| L7 | migration + backup | N+1 migrates desktop settings v1 → v2 at first start, writes a backup whose hash equals the N-era file, and the home stays readable (projects listed by the service) |
+| L8 | failed migration | N+1 with `AEROFORGE_TEST_FAIL_MIGRATION=1` restores the v1 file byte-identical and starts |
+| L9 | rollback | reinstall N over N+1 (manual install path); N's downgrade guard refuses the v2 settings (file unchanged); restore of the pre-migration backup brings v1 back; N runs |
+| L10 | offline | with auto-check off, no connection is attempted (the local server sees zero requests); with the server down, the check fails silently and start-up completes |
+
+The tests drive the real app through a test-only automation hook (`AEROFORGE_TEST_AUTOMATION=<script>`,
+compiled only with the test feature), which writes JSON events to a log file. "User confirmation" in
+L6 is given by that script, and the test asserts that the confirmation was requested.
+
+### 6.3 Linux in Docker (if available)
+- Container: Ubuntu 22.04 (arm64, the host's architecture), built from a Dockerfile in
+  `desktop/docker/`.
+- Runs: desktop crate fmt, clippy and tests, and the Python and Rust migration unit tests. If time
+  allows, the AppImage lifecycle under `xvfb-run` with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- Only images and containers created by this task are removed.
+
+### 6.4 Not testable here (run by the workflow, not run by us)
+- Windows (NSIS install mode, app exit during install).
+- macOS x86_64 and Linux x86_64.
+- Real code signing and notarisation (no certificates).
+- The real GitHub endpoints (private repository; nothing published).
+
+## 7. Gate integration
+`scripts/check.sh` gains:
+- `version consistency`;
+- `no telemetry`;
+- `desktop: fmt`, `desktop: clippy`, `desktop: test`, using a shared `desktop/src-tauri/target`, an
+  incremental build of about 1–2 min warm;
+- `desktop: cargo deny`, full mode only.
+
+The lifecycle test is too slow for every gate run (two release builds). It runs on demand with
+`desktop/scripts/lifecycle_test.py` and in the release workflow.
+
+## 8. Known limitations (accepted, documented)
+- The update manifest is not signed and has no expiry (freeze attack, T3).
+- The bundles are large, because the Python runtime is included.
+- No delta updates.
+- Private repository: no auto-update until the repository is public (R14).
+- Windows and the other architectures are tested only by the workflow, which has not been run.
+- Unsigned builds trigger Gatekeeper and SmartScreen warnings until certificates are added.
+
+## 9. Sources
+Recorded in `SOURCES.md` (T21 block), with the URLs read and the date:
+- Tauri updater plugin documentation and source;
+- Tauri sidecar and resources documentation;
+- Tauri signing documentation for macOS, Windows and Linux;
+- GitHub documentation on environments and plan availability, hosted runners, release asset
+  download, download counts, draft releases, and Actions hardening;
+- Apple notarisation and Gatekeeper;
+- SignPath Foundation;
+- Microsoft Trusted Signing and SmartScreen;
+- python-build-standalone licensing;
+- PyInstaller licence;
+- uv Python downloads;
+- minisign;
+- age.
