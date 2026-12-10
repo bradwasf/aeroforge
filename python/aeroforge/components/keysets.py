@@ -152,36 +152,56 @@ def verify_threshold(data: bytes, signatures: bytes | str | list[SignatureBlock]
     return sorted(valid)
 
 
+# Longest keyset rotation chain accepted in one step (R2-T1). Rotations are rare, planned
+# events (design §4.5); a source that has rotated more often than this since the client's trust
+# root is refused rather than followed link by link over the network.
+MAX_KEYSET_TRANSITIONS = 32
+
+
+def check_transition_span(trusted: Keyset, target_version: int) -> None:
+    """Refuse a target keyset version older than ``trusted`` or too many rotations ahead."""
+    if target_version < trusted.version:
+        raise TrustError(
+            f"index is signed by keyset v{target_version}, older than trusted v{trusted.version}"
+        )
+    if target_version - trusted.version > MAX_KEYSET_TRANSITIONS:
+        raise TrustError(
+            f"index names keyset v{target_version}, {target_version - trusted.version} rotations "
+            f"after trusted v{trusted.version} (at most {MAX_KEYSET_TRANSITIONS} are followed)")
+
+
+def verify_transition(current: Keyset, v: int, raw: bytes, sig: bytes) -> Keyset:
+    """Verify one link: ``keyset-<v>.json`` chains to ``current`` and both keysets sign it."""
+    nxt = Keyset.parse(raw, origin=current.origin)
+    if nxt.version != v or v != current.version + 1 or nxt.previous is None:
+        raise TrustError(f"keyset-{v}.json does not chain to keyset v{v - 1}")
+    if nxt.previous["sha256"] != current.sha256:
+        raise TrustError(f"keyset-{v}.json names a different predecessor than the trusted one")
+    try:
+        verify_threshold(raw, sig, current, f"keyset-{v}.json (old keys)")
+        verify_threshold(raw, sig, nxt, f"keyset-{v}.json (new keys)")
+    except SignatureError as e:
+        raise TrustError(str(e)) from e
+    return nxt
+
+
 def walk_transitions(trusted: Keyset, target_version: int,
                      transitions: dict[int, tuple[bytes, bytes]]) -> list[Keyset]:
     """Advance ``trusted`` to ``target_version`` through signed transition records.
 
     ``transitions`` maps keyset version → ``(keyset bytes, .minisig bytes)``. Returns the
     verified keysets in order (excluding ``trusted``). Raises :class:`TrustError` when the chain
-    is incomplete, goes backwards, or a link fails verification.
+    is incomplete, goes backwards, is longer than ``MAX_KEYSET_TRANSITIONS``, or a link fails
+    verification.
     """
-    if target_version < trusted.version:
-        raise TrustError(
-            f"index is signed by keyset v{target_version}, older than trusted v{trusted.version}"
-        )
+    check_transition_span(trusted, target_version)
     chain: list[Keyset] = []
     current = trusted
     for v in range(trusted.version + 1, target_version + 1):
         if v not in transitions:
             raise TrustError(f"missing keyset transition record keyset-{v}.json")
-        raw, sig = transitions[v]
-        nxt = Keyset.parse(raw, origin=current.origin)
-        if nxt.version != v or nxt.previous is None:
-            raise TrustError(f"keyset-{v}.json does not chain to keyset v{v - 1}")
-        if nxt.previous["sha256"] != current.sha256:
-            raise TrustError(f"keyset-{v}.json names a different predecessor than the trusted one")
-        try:
-            verify_threshold(raw, sig, current, f"keyset-{v}.json (old keys)")
-            verify_threshold(raw, sig, nxt, f"keyset-{v}.json (new keys)")
-        except SignatureError as e:
-            raise TrustError(str(e)) from e
-        chain.append(nxt)
-        current = nxt
+        current = verify_transition(current, v, *transitions[v])
+        chain.append(current)
     return chain
 
 

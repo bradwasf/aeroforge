@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compiler wrapper for AeroForge component builds (scripts/components/build_solver.py).
 #   ccwrap TOOL ARGS...
-# Records every argument list in $AEROFORGE_ARGLOG, so the build can check that each static
+# Records every argument list (and its working directory) in $AEROFORGE_ARGLOG, so the build can check that each static
 # library on a link line is declared by the component definition (design §7, D8). With
 # AEROFORGE_DROP_M64=1 it also drops -m64, which Xplot11's config.make.gfortranDP passes and
 # aarch64 gcc/gfortran reject (x86 only). It then runs TOOL with the remaining arguments.
@@ -12,8 +12,9 @@ for a do
   set -- "$@" "$a"
 done
 if [ -n "${AEROFORGE_ARGLOG:-}" ]; then
-  # One write per call (O_APPEND), so lines from a parallel make do not interleave.
-  line=$tool
+  # One write per call (O_APPEND), so lines from a parallel make do not interleave. The working
+  # directory comes first, tab-separated: relative -L directories resolve against it (R2-L2).
+  line="$(pwd -P)	$tool"
   for a do line="$line $a"; done
   printf '%s\n' "$line" >> "$AEROFORGE_ARGLOG"
 fi

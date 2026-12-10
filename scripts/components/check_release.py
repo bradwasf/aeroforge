@@ -8,7 +8,11 @@ presence, size, SHA-256 and threshold signature. Each ``tar.xz`` payload is also
 declared macOS/glibc floor must be at least the measured one and at most the platform policy's
 maximum (``packaging/components/platform-policy.json``: the desktop app's minimum OS), and it
 must carry ``NOTICES.json`` naming every statically linked or bundled library with licence texts
-present in the payload. ``--keyset`` is the trust root to check
+present in the payload. Each ``wheelset.tar`` payload is installed with the client's wheel
+installer and scanned too: CPU and OS-floor problems always fail; relocation findings in the
+upstream wheels (distributed verbatim) fail unless the component definition declares them in
+``build.binscan_exceptions`` (``{pattern, reason}``), and every accepted finding is counted in
+the output. ``--keyset`` is the trust root to check
 against; unless ``--test`` it must pass the release checks (no throwaway test keys, no
 placeholders). Exit 0 when everything verifies.
 """
@@ -16,17 +20,47 @@ placeholders). Exit 0 when everything verifies.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _common  # noqa: F401  (sets sys.path)
+import _common  # sets sys.path; PACKAGING
 import binscan
 from aeroforge.components.archive import extract_tar, file_sha256
 from aeroforge.components.errors import ComponentError
 from aeroforge.components.keysets import read_keyset_file, verify_threshold
 from aeroforge.components.manager import ComponentManager
+from aeroforge.components.wheels import install_wheelset
+
+
+def _exceptions(cid: str) -> list[dict[str, str]]:
+    f = _common.PACKAGING / f"{cid}.json"
+    if not f.is_file():
+        return []
+    exc = json.loads(f.read_text()).get("build", {}).get("binscan_exceptions", [])
+    for e in exc:
+        if not (isinstance(e, dict) and e.get("pattern") and e.get("reason")):
+            raise ComponentError(f"{f.name}: binscan_exceptions entries need a pattern and a reason")
+    return list(exc)
+
+
+def _scan_wheelset(f: Path, a: object, policy: dict, cid: str) -> str:
+    """Install the wheel set as the client does and scan it; returns a summary of accepted findings."""
+    with tempfile.TemporaryDirectory() as xd:
+        stage, tree = Path(xd) / "stage", Path(xd) / "tree"
+        stage.mkdir()
+        tree.mkdir()
+        extract_tar(f, stage, max_bytes=a.size + 1024 * 1024)  # type: ignore[attr-defined]
+        install_wheelset(stage, tree, max_bytes=a.installed_size)  # type: ignore[attr-defined]
+        scan = binscan.scan(tree, a.platform, policy=policy)  # type: ignore[attr-defined]
+    left, used = binscan.apply_exceptions(scan.problems, _exceptions(cid))
+    if left:
+        raise ComponentError("; ".join(left))
+    n = sum(used.values())
+    return f", {scan.facts().get('native_files', '?')} native files, {n} upstream findings accepted" \
+        + (f" by {sum(1 for v in used.values() if v)} declared exceptions" if n else "")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,16 +115,19 @@ def main(argv: list[str] | None = None) -> int:
                     if f.stat().st_size != a.size or file_sha256(f) != a.sha256:
                         raise ComponentError("size or SHA-256 differs from the index")
                     verify_threshold(f.read_bytes(), (d / (a.signature or "")).read_bytes(), ks, a.name)
+                    note = ""
                     if a.role == "payload" and a.format == "tar.xz":
                         with tempfile.TemporaryDirectory() as xd:
                             extract_tar(f, Path(xd), max_bytes=a.installed_size)
                             scan = binscan.scan(Path(xd), a.platform, policy=policy, notices=True)
                         if scan.problems:
                             raise ComponentError("; ".join(scan.problems))
+                    elif a.role == "payload" and a.format == "wheelset.tar":
+                        note = _scan_wheelset(f, a, policy, man.id)
                 except (ComponentError, OSError, ValueError) as e:
                     problems.append(f"{a.name}: {e}")
                     continue
-                print(f"  {man.label} {a.name}: ok ({a.size} B, {a.role}, {a.platform_tag})")
+                print(f"  {man.label} {a.name}: ok ({a.size} B, {a.role}, {a.platform_tag}{note})")
     for p in problems:
         print(f"FAIL {p}")
     return 1 if problems else 0

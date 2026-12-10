@@ -113,7 +113,7 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]], list[str]]] = [
                 "pass",
             ),
         ],
-        [f"{VB}::test_malformed_verneed_does_not_hang"],
+        [f"{VB}::test_malformed_verneed_does_not_hang", f"{VB}::test_each_verneed_loop_guard_decides_a_case"],
     ),
     (
         "VC-08a' all verneed loop guards",
@@ -132,7 +132,7 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]], list[str]]] = [
                 "        off += nxt\n    return out\n\n\ndef _verdef",
             ),
         ],
-        [f"{VB}::test_malformed_verneed_does_not_hang"],
+        [f"{VB}::test_malformed_verneed_does_not_hang", f"{VB}::test_each_verneed_loop_guard_decides_a_case"],
     ),
     (
         "VC-08b bounds",
@@ -192,7 +192,7 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]], list[str]]] = [
         "VC-11b per component",
         MGR,
         [("            return accept.get(m.id) == tsha", "            return bool(accept)")],
-        [f"{VL}::test_dependency_terms_are_accepted_by_the_dependants_flag"],
+        [f"{VL}::test_dependency_terms_need_their_own_acceptance"],
     ),
     (
         "VC-12",
@@ -228,7 +228,8 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]], list[str]]] = [
     (
         "VC-15",
         AR,
-        [("    _precheck_headers(Path(archive), 2 * max_files + 16)\n", "")],
+        # round-2 fix R2-S1 moved the guard into _BoundedTarInfo (tarfile is the single source)
+        [("        if self.size > MAX_META_BYTES:\n", "        if False:\n")],
         [f"{R2}::test_oversized_pax_header_is_refused_before_tarfile_reads_it"],
     ),
     (

@@ -269,7 +269,9 @@ def test_unicode_normalisation_collision_is_refused(tmp_path: Path) -> None:
     assert nfc != nfd
     a = _tar(tmp_path / "u.tar", [_file(nfc, b"1"), _file(nfd, b"2")])
     (tmp_path / "d").mkdir()
-    with pytest.raises(UnsafeArchiveError):
+    # round 2 (weak guard): the normalisation check itself must refuse it; on APFS the generic
+    # O_EXCL "collides with an extracted file" path would otherwise also raise
+    with pytest.raises(UnsafeArchiveError, match="case-colliding member"):
         extract_tar(a, tmp_path / "d", max_bytes=100)
 
 

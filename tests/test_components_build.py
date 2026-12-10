@@ -231,8 +231,9 @@ def test_solver_definitions_declare_licence_texts_for_every_static_library() -> 
     for cid in ("xfoil", "avl"):
         b = json.loads((PACKAGING / f"{cid}.json").read_text())["build"]
         shipped = {"COPYING", "COPYING.LIB", "NOTICE.txt", *b["gcc_licence_texts"]}
+        shipped |= set(b["licence_texts"])
         for s in b["static_libraries"]:
-            assert ("flag" in s) != ("archive" in s), s
+            assert sum(k in s for k in ("flag", "archive", "compiled_source")) == 1, s
             assert s["licence"] and s["licence_files"] and set(s["licence_files"]) <= shipped, s
 
 
@@ -246,7 +247,8 @@ def test_ccwrap_logs_whole_lines_and_drops_m64(tmp_path: Path) -> None:
                                *"abcdefghijklmnop"], env=env, stdout=subprocess.DEVNULL) for i in range(40)]
     assert all(p.wait() == 0 for p in procs)
     lines = log.read_text().splitlines()
-    assert len(lines) == 40 and all(len(ln.split()) == 19 and "-m64" not in ln for ln in lines)
+    assert len(lines) == 40 and all(ln.split("\t")[0] == str(Path.cwd().resolve()) for ln in lines)
+    assert all(len(ln.split("\t", 1)[1].split()) == 19 and "-m64" not in ln for ln in lines)
 
 
 def test_make_index_skips_release_ineligible_fragments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

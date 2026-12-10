@@ -267,12 +267,6 @@ def test_artifact_signed_only_by_a_retired_key_is_refused(tmp_path: Path, ca: Th
 # ---------------------------------------------------------------------------------------
 # R2-T1: unbounded transition fetches before any verification
 # ---------------------------------------------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-T1: refresh() fetches every keyset transition named by "
-    "the unverified index (keyset_version) before verifying the first one; a hostile "
-    "mirror controls the number of requests",
-)
 def test_refresh_does_not_fetch_an_unbounded_transition_chain(
     tmp_path: Path, ca: ThrowawayCA
 ) -> None:

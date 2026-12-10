@@ -7,10 +7,7 @@ directories are accepted, and the total size and entry count are capped by signe
 
 from __future__ import annotations
 
-import bz2
-import gzip
 import hashlib
-import lzma
 import os
 import re
 import stat
@@ -33,7 +30,7 @@ __all__ = [
 DEFAULT_MAX_FILES = 200_000
 _CHUNK = 1024 * 1024
 # Largest pax / GNU long-name header accepted (VC-15). The standard library reads these headers
-# whole into memory, so they are checked by ``_precheck_headers`` before ``tarfile`` sees them.
+# whole into memory, so ``_BoundedTarInfo`` checks each one before ``tarfile`` reads it.
 MAX_META_BYTES = 1024 * 1024
 _RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?$", re.IGNORECASE)
 _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
@@ -113,62 +110,47 @@ def tree_digest(listing: Iterable[tuple[str, int, str]]) -> str:
     return h.hexdigest()
 
 
-def _open_stream(archive: Path) -> object:
-    with open(archive, "rb") as f:
-        magic = f.read(6)
-    if magic.startswith(b"\xfd7zXZ\x00"):
-        return lzma.open(archive, "rb")
-    if magic.startswith(b"\x1f\x8b"):
-        return gzip.open(archive, "rb")
-    if magic.startswith(b"BZh"):
-        return bz2.open(archive, "rb")
-    return open(archive, "rb")
+_META_TYPES = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
+               tarfile.SOLARIS_XHDTYPE)
+_MAX_META_CHAIN = 8  # metadata headers (pax / GNU long name) in a row before one member
 
 
-def _tar_size(field: bytes, name: str) -> int:
-    if field[:1] in (b"\x80", b"\xff"):  # GNU base-256
-        n = int.from_bytes(field[1:], "big")
-        return -n if field[:1] == b"\xff" else n
-    s = field.split(b"\0", 1)[0].strip(b" ")
-    try:
-        return int(s, 8) if s else 0
-    except ValueError:
-        raise UnsafeArchiveError(f"{name}: malformed tar header size {field!r}") from None
+class _BoundedTarInfo(tarfile.TarInfo):
+    """``tarfile`` itself is the single source of truth for where each header lies (R2-S1).
 
-
-def _precheck_headers(archive: Path, max_entries: int) -> None:
-    """Walk the raw tar headers without materialising any of them (VC-15).
-
-    Refuses pax (``x``/``g``) and GNU long-name (``L``/``K``) headers larger than
-    ``MAX_META_BYTES`` (extended attributes travel in pax headers, so they are capped too), and
-    more than ``max_entries`` headers. Compressed archives are decompressed as a stream.
+    The earlier precheck walked raw ustar sizes and so disagreed with ``tarfile`` whenever a pax
+    ``size`` record (or a non-regular member with a size) moved the next header; a hidden
+    oversized pax header then reached ``tarfile``. These hooks run at the exact point where
+    ``tarfile`` is about to read a metadata header whole (``_proc_member`` dispatches to
+    ``_proc_pax``/``_proc_gnulong``, which read ``_block(self.size)`` bytes), so whatever offsets
+    ``tarfile`` computes are the ones checked: a pax or GNU long-name header larger than
+    ``MAX_META_BYTES`` and a chain of more than ``_MAX_META_CHAIN`` of them are refused before
+    the read (VC-15), and sparse members (never produced by our publisher; their maps are read
+    in unbounded loops) are refused outright.
     """
-    fh = _open_stream(archive)
-    seekable = isinstance(fh, __import__("io").BufferedReader)
-    count = 0
-    with fh:  # type: ignore[attr-defined]
-        while True:
-            hdr = fh.read(512)  # type: ignore[attr-defined]
-            if len(hdr) < 512 or hdr == b"\0" * 512:
-                return
-            count += 1
-            if count > max_entries:
-                raise UnsafeArchiveError(f"{archive.name}: more than {max_entries} tar headers")
-            size = _tar_size(hdr[124:136], archive.name)
-            if size < 0:
-                raise UnsafeArchiveError(f"{archive.name}: negative tar member size")
-            if hdr[156:157] in (b"x", b"g", b"X", b"L", b"K") and size > MAX_META_BYTES:
-                raise UnsafeArchiveError(
-                    f"{archive.name}: tar metadata header of {size} bytes exceeds {MAX_META_BYTES}")
-            skip = (size + 511) // 512 * 512
-            if seekable:
-                fh.seek(skip, 1)  # type: ignore[attr-defined]
-            else:
-                while skip > 0:
-                    got = len(fh.read(min(skip, _CHUNK)))  # type: ignore[attr-defined]
-                    if got == 0:
-                        return
-                    skip -= got
+
+    def _proc_member(self, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:  # type: ignore[override]
+        name = Path(str(tarfile_.name or "archive")).name
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            raise UnsafeArchiveError(f"{name}: sparse tar members are not accepted")
+        if self.type not in _META_TYPES:
+            return super()._proc_member(tarfile_)  # type: ignore[misc]
+        if self.size > MAX_META_BYTES:
+            raise UnsafeArchiveError(
+                f"{name}: tar metadata header of {self.size} bytes exceeds {MAX_META_BYTES}")
+        depth = getattr(tarfile_, "_aeroforge_meta_depth", 0)
+        if depth >= _MAX_META_CHAIN:
+            raise UnsafeArchiveError(f"{name}: more than {_MAX_META_CHAIN} tar metadata headers in a row")
+        tarfile_._aeroforge_meta_depth = depth + 1  # type: ignore[attr-defined]
+        try:
+            return super()._proc_member(tarfile_)  # type: ignore[misc]
+        finally:
+            tarfile_._aeroforge_meta_depth = depth  # type: ignore[attr-defined]
+
+    def _sparse(self, *_: object) -> None:
+        raise UnsafeArchiveError("sparse tar members (pax GNU.sparse) are not accepted")
+
+    _proc_gnusparse_00 = _proc_gnusparse_01 = _proc_gnusparse_10 = _sparse
 
 
 def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
@@ -182,14 +164,13 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
     if any(dest.iterdir()):
         raise UnsafeArchiveError(f"extraction target is not empty: {dest}")
     base = dest.resolve()
-    # pax headers count as entries; allow two headers per member plus slack
-    _precheck_headers(Path(archive), 2 * max_files + 16)
     seen: set[str] = set()
+    seen_files: set[str] = set()   # folded names of regular-file members
     files: list[str] = []
     total = 0
     count = 0
     try:
-        tf = tarfile.open(archive, mode="r:*")
+        tf = tarfile.open(archive, mode="r:*", tarinfo=_BoundedTarInfo)
     except (tarfile.TarError, OSError, EOFError) as e:
         raise UnsafeArchiveError(f"not a readable tar archive: {archive.name}: {e}") from e
     with tf:
@@ -212,6 +193,15 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
                     f"duplicate or case-colliding member {m.name!r} (names are compared "
                     "case-folded and Unicode-normalised)")
             seen.add(folded)
+            # A member below an earlier *file* (``x`` then ``x/y``, or ``X/y`` where names fold
+            # together) cannot be created; refuse it as an archive defect, not a raw OSError (R2-S2).
+            parts = folded.split("/")
+            for i in range(1, len(parts)):
+                if "/".join(parts[:i]) in seen_files:
+                    raise UnsafeArchiveError(
+                        f"archive member {m.name!r} lies below the file member {'/'.join(rel.split('/')[:i])!r}")
+            if m.isreg():
+                seen_files.add(folded)
             if not (m.isreg() or m.isdir()):
                 raise UnsafeArchiveError(f"archive member {m.name!r} is a link or special file")
             try:  # the standard library's own check, in addition to ours

@@ -73,15 +73,17 @@ def lock_component(manager: Any, project_dir: Path | str, cid: str,
     artifact hash is added to the entry; entries for other platforms are kept.
     """
     project_dir = Path(project_dir).resolve()
-    recs = manager.installed(cid)
-    if version:
-        ver, _, rev = version.partition("+")
-        recs = [r for r in recs if r["version"] == ver and (not rev or str(r["revision"]) == rev)]
-    if not recs:
-        raise NotFoundError(f"{cid} {version or ''} is not installed; install it first".strip())
-    rec = recs[-1]
     lock_path = project_dir / LOCK_FILE
     with manager.store.locked():
+        # The record is chosen under the store lock (R2-S3): a remove by another process between
+        # a check outside the lock and this write would leave a pin on a removed version.
+        recs = manager.installed(cid)
+        if version:
+            ver, _, rev = version.partition("+")
+            recs = [r for r in recs if r["version"] == ver and (not rev or str(r["revision"]) == rev)]
+        if not recs:
+            raise NotFoundError(f"{cid} {version or ''} is not installed; install it first".strip())
+        rec = recs[-1]
         doc = read_lock(lock_path) if lock_path.exists() else {
             "format": LOCK_FORMAT, "lock_version": 1, "components": {}}
         prev = doc["components"].get(cid)

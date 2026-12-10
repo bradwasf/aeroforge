@@ -201,10 +201,6 @@ def test_http_replay_tamper_no_broker_and_decline(tmp_path: Path, ca: ThrowawayC
         assert m.installed() == []
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-F1: the confirmation is bound to the request, not to the plan the prompt displayed; "
-    "'install X' confirmed while the index offered 1.2.0 installs 2.0.0 if a refresh lands "
-    "before the action (terms stay sha-bound, so only same-terms or no-terms changes slip)"))
 def test_install_executes_the_plan_the_prompt_displayed(tmp_path: Path, ca: ThrowawayCA) -> None:
     pub = Publisher(tmp_path)
     pub.add_solver("fakesolver", "1.2.0")

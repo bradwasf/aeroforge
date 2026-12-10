@@ -84,8 +84,11 @@ with OpenMP and with MPI (T22-05). The manager never picks the smallest one for 
   family and lets the user choose (and explains what each gives, e.g. "distributed memory").
 - A shared runtime that is large or has its own licence is a **dependency component**: Open MPI
   (119–128 MB installed, T22-05) is `openmpi`, and `su2-mpi` declares
-  `dependencies: [{id: "openmpi", versions: ">=5.0.0,<6.0.0"}]`. `install su2-mpi` installs it
-  first; `export-bundle` includes it (`--with-dependencies` is the default).
+  `dependencies: [{id: "openmpi", versions: ">=5.0.11,<5.0.12"}]` (the release whose client
+  libraries it bundles, §11.1). `install su2-mpi` installs it first; `export-bundle` includes it
+  (`--with-dependencies` is the default). A dependency is a separate payload: no file of one
+  component loads a library from another component's tree (binscan refuses such run paths, §6);
+  the dependant runs the dependency's *programs* by absolute path, resolved through the store.
 - **The whole closure is checked before anything is fetched (VC-09/VC-10).**
   `plan_install(id)` resolves the dependency closure (dependencies first) and runs every policy
   check (revocation, licence verdict, redistribution, expiry, platform and OS floor, Python
@@ -139,6 +142,10 @@ with OpenMP and with MPI (T22-05). The manager never picks the smallest one for 
   SHA-256 of keyset N. Its `.minisig` must hold `threshold(N)` valid signatures by keys of
   keyset N **and** `threshold(N+1)` signatures by keys of keyset N+1 (proof of possession).
   - The client walks the chain from its trusted version to the version that signed the index.
+    Over the network it fetches one transition at a time and verifies each before fetching the
+    next, and it follows at most `MAX_KEYSET_TRANSITIONS` (32) rotations in one refresh: the
+    target version comes from the not-yet-verified index, so a hostile mirror gets at most one
+    request pair past the last valid link (round-2 R2-T1).
   - It stores the newest verified keyset in `<store>/trust/keyset.json` and never goes back.
   - A transition can remove a compromised key. With threshold 1, a thief of the only key can also
     sign a transition. The mitigation is a 2-of-n keyset; this is documented as a residual risk,
@@ -248,6 +255,13 @@ standard library. The OS releases the lock when a process dies.
      longer installed.
   3. If no other record references the object, `os.replace` it into `trash/` and delete it.
   4. Delete the journal.
+- **Decisions are made under the lock.** Every operation that acts on an install record reads
+  it while holding the store lock: `remove` (VC-16), `install`'s returned record, and
+  `lock_component`, which chooses the version to pin under the lock so a concurrent remove
+  cannot leave a pin on a removed version (R2-S3). `verify` hashes trees and runs smoke tests
+  without the lock (they can take minutes); a result other than `ok` is confirmed under the
+  lock, and a component removed or replaced meanwhile is left out instead of being reported
+  `failed`. File-system errors become `failed` results, never raw exceptions (R2-S4).
 - **Recovery** runs under the lock whenever the store is opened for writing:
   - a txn whose record exists is completed;
   - a txn whose record does not exist is rolled back (its staging is deleted);
@@ -264,11 +278,18 @@ Archives are untrusted until verified, and verified archives are still extracted
   - `..` components;
   - backslashes;
   - Windows-reserved names (`CON`, `NUL`, `COM1`, …) and trailing dots or spaces;
-  - names that collide case-insensitively;
-  - symlinks, hard links, devices and FIFOs;
+  - names that collide case-insensitively or after Unicode NFC normalisation;
+  - a member below an earlier *file* member (`x` then `x/y`, also `X/y` when names fold
+    together), refused as an unsafe archive (R2-S2);
+  - symlinks, hard links, devices, FIFOs and sparse members;
 - an entry count limit and a total-size limit equal to the signed `installed_size`;
 - modes are reduced to `0o755` / `0o644`;
 - the Python 3.12+ `tarfile` `data` filter runs in addition to these checks;
+- metadata headers are bounded where `tarfile` reads them: a `TarInfo` subclass checks each pax
+  or GNU long-name header's size (at most 1 MiB) and a run of at most 8 such headers before
+  `tarfile` reads it whole, so `tarfile` itself decides where each header lies. (A first
+  version walked raw ustar sizes beforehand; a pax `size` record could desynchronise that walk
+  from `tarfile`, R2-S1.)
 - path handling is tested with Windows-style inputs on every OS (`PureWindowsPath`).
 
 ### 5.5 Project locks, provenance and garbage collection
@@ -322,8 +343,17 @@ Archives are untrusted until verified, and verified archives are still extracted
     `PT_INTERP` must be the platform's system loader (`/lib/ld-linux-aarch64.so.1`,
     `/lib64/ld-linux-x86-64.so.2`, or the `/lib64`, `/usr/lib` forms of those);
   - **Windows PE** files get a minimal import scan (import and delay-import tables): each DLL
-    must be a Windows system DLL or a file next to the importing binary, and no import may name
-    an absolute path. Anything not recognised as native is ignored; a file that looks native but
+    must be a Windows system DLL or a file next to the importing binary, and an import by path
+    must be a canonical `C:\Windows\System32\…` path (no `.`, `..` or empty segment, no
+    forward slash; R2-P1);
+  - **loader inputs beyond the load commands are checked like load paths (round 2)**: Mach-O
+    `LC_DYLD_ENVIRONMENT` (dyld applies it to a main executable) may set only `DYLD_*_PATH`
+    variables whose every entry stays inside the payload through `@loader_path` or
+    `@executable_path`; any other variable or path is a problem (R2-B2). ELF
+    `DT_AUXILIARY`/`DT_FILTER` filtees are loaded by ld.so like `DT_NEEDED` entries and follow
+    the same rules (R2-B3). `@executable_path` in a payload without an executable is a problem,
+    because dyld resolves it against the host program (R2-B4). The version-needs table is
+    bounded in total (65 536 entries), not only per loop (R2-B1); Anything not recognised as native is ignored; a file that looks native but
     cannot be parsed is a problem ("unreadable native file"), never a pass;
   - **the parser is bounded**: every offset, count and loop is checked against the file size
     and a fixed limit, and the only exception it raises is `ValueError`. A seeded fuzz of 4 000
@@ -375,9 +405,21 @@ Archives are untrusted until verified, and verified archives are still extracted
   trace in a binary, so it is declared: the definition lists `build.static_libraries` (each with
   a link `flag` such as `-static-libgfortran` or an `archive` pattern such as
   `libPlt\w*\.a$`, its licence and the licence files shipped with it). Every compiler call
-  goes through `scripts/components/ccwrap`, which logs it; `build_solver.py` reads the link
-  lines and **fails if any static flag (`-static*`, `-Bstatic`) or `.a` archive on them is
-  undeclared**. The payload carries `NOTICES.json` (`aeroforge-notices/1`): the component's
+  goes through `scripts/components/ccwrap`, which logs it with its working directory;
+  `build_solver.py` reads the link lines and **fails if any static flag (`-static*`,
+  `-Bstatic`), `.a` archive, GNU `-l:name.a`, or `-lfoo` that resolves to `libfoo.a` is
+  undeclared**. `-lfoo` is resolved as the linker does (R2-L2): the `-L` directories in order,
+  the first holding `libfoo` with one of the linker's suffixes wins, a shared library before the
+  archive in that directory (ld64: `.tbd`, `.dylib`, `.so`, `.a`; GNU ld: `.so`, `.a`;
+  `-Bstatic` forces the archive). A `-l` that no `-L` directory resolves is refused unless it
+  names a C-library/libSystem library (`m`, `pthread`, …), since the build cannot see what the
+  compiler driver's own directories hold. Third-party *source files* compiled into the program
+  (no library at all, so no link flag shows them) are declared with `compiled_source`: the
+  pinned upstream member and SHA-256, and symbols that must be defined in the binary; the build
+  checks all three (R2-L1: AVL's LAPACK 3.10 routines in `src/matrix-lapacksubs.f`,
+  BSD-3-Clause, with the LAPACK `LICENSE` in `licences/lapack/`). `NOTICES.json` must cover
+  every licence of the component's expression after the program's own: the release check fails
+  when one has no entry with licence files. The payload carries `NOTICES.json` (`aeroforge-notices/1`): the component's
   licence and files, every statically linked library used with its licence and files, and every
   bundled shared library. The release check refuses a payload with native files and no
   `NOTICES.json`, a bundled library missing from it, or a listed licence file that is not in the
@@ -536,11 +578,16 @@ detection and the expected version. `register-external ID PATH` then:
      reads the controlling terminal (`/dev/tty`, `CONIN$` on Windows) and requires the action
      word to be typed;
   3. if the human confirms, the broker returns a token bound to the SHA-256 of the exact request
-     (`request_digest(action, args)`), valid once and for 300 s;
+     (`request_digest(action, args)`) and, for `install`, to the digest of the plan displayed
+     (`plan_digest`: each component's id, version, revision, artifact name and SHA-256, and
+     terms SHA-256), valid once and for 300 s;
   4. the human route consumes the token against the digest of the request it receives. A
      missing, reused, expired or mismatched token is 403, and so is any human route when no
      broker is configured. `accept_licence` is replaced by the mapping of the terms that the
-     prompt displayed, so licence acceptance through the service is also display-bound.
+     prompt displayed, so licence acceptance through the service is also display-bound. An
+     install runs with the displayed plan's digest: it resolves the version once, and refuses
+     with 409 (`ConflictError`, "confirm again") when the plan it would execute differs, e.g.
+     after a refresh between the prompt and the action (R2-F1).
 - **Threat model (F-1), stated plainly.** Processes running as the same OS user are *inside*
   the trust boundary: they can read the session token, write the store, or drive the desktop UI.
   "Human-only" is enforced against the **assistant and MCP tiers** (agent tools never include
@@ -613,7 +660,7 @@ on users' machines.
 | `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
 | `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test]` | release directory: unsigned `index.json` plus the artifacts it names; fragments with `release_eligible: false` are left out unless `--test` |
 | `sign_test.py DIR` | signs with a throwaway key held in memory, for local end-to-end tests only; refuses directories outside `.tools/` and the temp dir |
-| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check; without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes) and only the committed policy file may be used |
+| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check, and installs each wheel set with the client's wheel installer and scans it (CPU and floor problems always fail; relocation findings in the verbatim upstream wheels fail unless the definition declares them in `build.binscan_exceptions` with a reason); without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes) and only the committed policy file may be used |
 | `binscan.py TREE [--platform JSON]` | relocation, CPU, interpreter, OS-floor, policy and notices check of a payload tree (§6); used by `build_solver.py` and `check_release.py` |
 | `ccwrap TOOL ARGS…` | compiler wrapper for every solver build: logs each call to `$AEROFORGE_ARGLOG` (one write per line) for the static-link check, and with `AEROFORGE_DROP_M64=1` (Docker builds) drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes |
 
@@ -692,7 +739,7 @@ definitions in `packaging/components/` and the manifest format; that branch is n
 |---|---|---|---|---|
 | `su2-serial` | `su2/serial` | 14–17 MB | 48–55 MB | set `MACOSX_DEPLOYMENT_TARGET` (the builds require macOS 27.2 now); relocation scan |
 | `su2-omp` | `su2/omp` | — | 56–57 MB | bundle `libgomp`, `libstdc++` under `lib/` with their licences (GPL-3.0 WITH GCC-exception-3.1); rewrite to `@loader_path`/`$ORIGIN` |
-| `su2-mpi` | `su2/mpi`, depends on `openmpi` | — | 49–57 MB | load `libmpi` through `@rpath` from the `openmpi` component (or bundle it) |
+| `su2-mpi` | `su2/mpi`, depends on `openmpi` | — | 49–57 MB | bundle the Open MPI client libraries SU2 links (`libmpi` and what it loads, from the `openmpi` build of the same release) under `lib/` with their licence; `$ORIGIN`/`@loader_path` run paths |
 | `openmpi` 5.0.11 | dependency component | — | 119–128 MB | relocatable prefix (below); BSD-3-Clause-Open-MPI licence check |
 | `construct2d` | — | ≈ 0.6 MB | — | relocation scan; GPL: corresponding source |
 
@@ -720,12 +767,23 @@ installation directory is relative to the configure prefix. The plan:
   for `libmpi.so`). The recipe replaces those with `$ORIGIN/../lib` (Linux) and turns install
   names into `@rpath/…` plus `@loader_path/../lib` (macOS, then `codesign --force --sign -`);
   `binscan` refuses any absolute or escaping run path that remains, so this is enforced, not
-  hoped for. `su2-mpi` finds `libmpi` through its own run path pointing into the `openmpi`
-  object (resolved by the adapter, below), never through `DYLD_*`/`LD_LIBRARY_PATH` set
-  globally.
+  hoped for.
+- **`su2-mpi` bundles the MPI client libraries (round-2 correction, R2-D1).** An earlier text
+  had `su2-mpi` load `libmpi` through a run path into the `openmpi` object; binscan refuses every
+  run path that leaves a payload, and §6 copies shared runtimes into `lib/`, so that mechanism
+  could never pass the scan. The design is therefore: the `su2-mpi` recipe copies the client
+  libraries its binary needs (`libmpi`, `libopen-pal`, the PMIx, hwloc and libevent libraries
+  Open MPI 5 builds, as measured by binscan's reference list) **from the `openmpi` build of the
+  same release** into its own `lib/`, rewrites them as above, and lists them in `NOTICES.json`
+  as bundled libraries (BSD-3-Clause-Open-MPI and the sub-projects' licences). There is no
+  cross-component library reference and no new binscan rule. The `openmpi` component provides
+  the launcher (`mpirun`, PRRTE and PMIx daemons); the exact dependency range keeps launcher and
+  client libraries on one release, and the acceptance test below runs them together. Nothing
+  uses `DYLD_*`/`LD_LIBRARY_PATH`, set globally or per process.
 - **Run time**: the SU2 adapter resolves the `openmpi` component through the store API and starts
   `mpirun` by absolute path with `OPAL_PREFIX=<openmpi object dir>` in **the child's
-  environment only** (nothing global, §6). The Open MPI 5 docs pages read do not mention
+  environment only** (nothing global, §6); the ranks it starts are `su2-mpi`'s own binary, which
+  loads its bundled client libraries through its own run path. The Open MPI 5 docs pages read do not mention
   separate `PRTE_PREFIX`/`PMIX_PREFIX` variables for the bundled PRRTE and PMIx; whether they
   need them is **checked, not assumed**: the component's acceptance test runs
   `mpirun -n 2 <hello>` and `su2-mpi` on a two-rank case from a store in a fresh directory, in a

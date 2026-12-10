@@ -20,7 +20,7 @@ Measured and checked against the artifact's declared platform:
 - the highest ``LC_BUILD_VERSION``/``LC_VERSION_MIN_MACOSX`` minimum over all Mach-O slices
   and the highest ``GLIBC_x.y`` needed by any ELF file: the declared ``macos_min`` /
   ``libc_min`` must be at least that, and (with a platform policy) at most the policy maximum,
-  which is the desktop app's own minimum (D5);
+  the measured maximum the owner set as the platform minimum (D5, D-045);
 - ``GLIBCXX_*`` / ``CXXABI_*`` (and any other versioned) needs on a *bundled* library: the
   bundled copy must define each needed version (D7);
 - with ``notices=True``: ``NOTICES.json`` lists every statically linked library (declared by the
@@ -33,9 +33,16 @@ Mach-O (thin, ``FAT_MAGIC`` and ``FAT_MAGIC_64``), ELF (program headers ``PT_DYN
 nothing from the payload runs. Every read is bounds-checked and every loop is bounded; a
 malformed native file is reported as a problem, never ignored (VC-08).
 
-Not detectable statically (documented limits): ``dlopen``/``LoadLibrary`` by computed name,
-``LC_DYLD_ENVIRONMENT``, ELF ``DT_AUXILIARY``/``DT_FILTER``, and run-time paths compiled into a
-program (Open MPI's install prefix: design §11.1).
+Also checked like load paths (round-2 verification, R2-B2/R2-B3): Mach-O
+``LC_DYLD_ENVIRONMENT`` entries (dyld applies them to a main executable: only ``DYLD_*_PATH``
+variables whose paths stay inside the payload through ``@executable_path``/``@loader_path``
+pass; any other variable or path is a problem) and ELF ``DT_AUXILIARY``/``DT_FILTER`` filtees
+(ld.so loads them like ``DT_NEEDED`` entries, so the same rules apply). ``@executable_path`` in
+a payload without an executable is a problem: dyld resolves it against the host program (R2-B4).
+PE imports by path are canonicalised before the System32 rule (R2-P1).
+
+Not detectable statically (documented limits): ``dlopen``/``LoadLibrary`` by computed name and
+run-time paths compiled into a program as data (Open MPI's install prefix: design §11.1).
 
 Usage: ``binscan.py TREE [--platform JSON] [--policy FILE] [--notices]``; exit 1 on problems.
 """
@@ -84,11 +91,14 @@ LC_REQ_DYLD = 0x80000000
 LC_LOAD_DYLIB, LC_ID_DYLIB, LC_LOAD_WEAK_DYLIB = 0xC, 0xD, 0x18 | LC_REQ_DYLD
 LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB = 0x1F | LC_REQ_DYLD, 0x20, 0x23 | LC_REQ_DYLD
 LC_RPATH, LC_VERSION_MIN_MACOSX, LC_BUILD_VERSION = 0x1C | LC_REQ_DYLD, 0x24, 0x32
+LC_DYLD_ENVIRONMENT = 0x27
+DT_AUXILIARY, DT_FILTER = 0x7FFFFFFD, 0x7FFFFFFF
 DYLIB_LOADS = {LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB}
 MH_EXECUTE, MH_DYLIB, MH_BUNDLE = 2, 6, 8
 PLATFORM_MACOS = 1
 _MAX_ITEMS = 4096        # load commands, fat slices, headers, version entries, imports per file
 _MAX_STR = 4096
+_MAX_VERSION_ENTRIES = 65536  # all version-needs entries of one file together (R2-B1)
 NOTICES_FILE = "NOTICES.json"
 NOTICES_FORMAT = "aeroforge-notices/1"
 MAGICS = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
@@ -109,6 +119,7 @@ class Binary:
     macos_min: str | None = None
     glibc_min: str | None = None
     windows_min: str | None = None  # PE MajorSubsystemVersion.MinorSubsystemVersion
+    dyld_env: list[str] = field(default_factory=list)   # LC_DYLD_ENVIRONMENT "VAR=value"
     version_needs: list[tuple[str, str]] = field(default_factory=list)   # (file, version)
     version_defs: list[str] = field(default_factory=list)
 
@@ -187,6 +198,9 @@ def _macho_slice(r: _R, base: int, size: int) -> Binary | None:
         elif cmd == LC_RPATH:
             (p_off,) = r.u(e + "I", off + 8)
             out.rpaths.append(r.cstr(off + p_off, off + csize))
+        elif cmd == LC_DYLD_ENVIRONMENT:
+            (p_off,) = r.u(e + "I", off + 8)
+            out.dyld_env.append(r.cstr(off + p_off, off + csize))
         elif cmd == LC_BUILD_VERSION:
             plat, minos = r.u(e + "2I", off + 8)
             if plat == PLATFORM_MACOS:
@@ -221,6 +235,7 @@ def _macho(r: _R) -> Binary | None:
             merged.cpus += s.cpus
             merged.needed += [x for x in s.needed if x not in merged.needed]
             merged.rpaths += [x for x in s.rpaths if x not in merged.rpaths]
+            merged.dyld_env += [x for x in s.dyld_env if x not in merged.dyld_env]
             merged.executable |= s.executable
             merged.library |= s.library
             merged.install_id = merged.install_id or s.install_id
@@ -303,11 +318,11 @@ def _elf(r: _R) -> Binary | None:
                         break
                     dyn_entries.append((tag, val))
     for tag, val in dyn_entries:
-        if tag in (1, 14, 15, 29):
+        if tag in (1, 14, 15, 29, DT_AUXILIARY, DT_FILTER):
             if strbase is None:
                 raise r.bad("dynamic section without a string table")
             s_ = r.cstr(strbase + val, strend)
-            if tag == 1:
+            if tag in (1, DT_AUXILIARY, DT_FILTER):  # filtees load like DT_NEEDED (R2-B3)
                 out.needed.append(s_)
             elif tag == 14:
                 out.install_id = s_
@@ -352,6 +367,8 @@ def _verneed(r: _R, e: str, off: int, count: int, sb: int, se: int | None) -> li
                 raise r.bad("version-needs aux entries form a loop")
             aseen.add(a)
             _, _, _, name, anext = r.u(e + "IHHII", a)
+            if len(out) >= _MAX_VERSION_ENTRIES:   # bound the product, not each factor (R2-B1)
+                raise r.bad(f"more than {_MAX_VERSION_ENTRIES} version-needs entries")
             out.append((f, r.cstr(sb + name, se)))
             if anext == 0:
                 break
@@ -512,7 +529,9 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
             continue
         if b:
             bins.append(b)
-    exe_dirs = sorted({posixpath.dirname(b.path) or "." for b in bins if b.executable}) or ["."]
+    # @executable_path is the *host program's* directory; without an executable in the payload
+    # it cannot resolve inside it (R2-B4), so it is a problem rather than the payload root.
+    exe_dirs = sorted({posixpath.dirname(b.path) or "." for b in bins if b.executable})
     by_path = {b.path: b for b in bins}
     arch = platform.get("arch") if isinstance(platform, dict) else None
     want = CPU.get(str(arch)) if arch else None
@@ -525,12 +544,30 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
                 problems.append(f"{b.path}: built for {', '.join(CPU_NAMES.get(c, hex(c)) for c in b.cpus)},"
                                 f" the payload is for {arch}")
         if b.kind == "macho":
+            refs = [*b.rpaths, *b.needed]
+            if not exe_dirs and any(x.startswith("@executable_path") for x in refs):
+                problems.append(f"{b.path}: uses @executable_path, but the payload has no "
+                                "executable; dyld would resolve it against the host program")
+            for env in b.dyld_env:
+                var, _, val = env.partition("=")
+                if not (var.startswith("DYLD_") and var.endswith("_PATH")):
+                    problems.append(f"{b.path}: LC_DYLD_ENVIRONMENT sets {var} ({env})")
+                    continue
+                for dp in [x for x in val.split(":") if x] or [""]:
+                    bases = ([here] if dp.startswith("@loader_path") else
+                             exe_dirs if dp.startswith("@executable_path") else None)
+                    rest = dp.split("/", 1)[1] if "/" in dp else "."
+                    if not bases or not all(_inside(present, d, rest)[0] for d in bases):
+                        problems.append(f"{b.path}: LC_DYLD_ENVIRONMENT {env} points outside the payload")
+                        break
             for rp in b.rpaths:
                 bases = ([here] if rp.startswith("@loader_path") else
                          exe_dirs if rp.startswith("@executable_path") else None)
                 if bases is None:
                     problems.append(f"{b.path}: absolute LC_RPATH {rp}")
                     continue
+                if not bases:
+                    continue  # @executable_path without an executable: reported above
                 rest = rp.split("/", 1)[1] if "/" in rp else "."
                 if not all(_inside(present, d, rest)[0] for d in bases):
                     problems.append(f"{b.path}: LC_RPATH {rp} escapes the payload")
@@ -602,7 +639,13 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
             for n in b.needed:
                 low = n.lower()
                 if any(c in n for c in "\\/:"):
-                    if not low.startswith(WINDOWS_SYSTEM32):
+                    # canonicalise first, as for Mach-O (R2-P1): "..", "." or empty segments and
+                    # forward slashes are refused, then the System32 prefix is checked
+                    parts = low.replace("/", "\\").split("\\")
+                    if "/" in n or any(x in ("", ".", "..") for x in parts[1:]) or \
+                            not re.match(r"^[a-z]:$", parts[0]):
+                        problems.append(f"{b.path}: imports non-canonical path {n}")
+                    elif not low.startswith(WINDOWS_SYSTEM32):
                         problems.append(f"{b.path}: imports {n} by path outside System32")
                     continue
                 stem = low[:-4] if low.endswith(".dll") else low
@@ -663,6 +706,32 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
     return rep
 
 
+# Problems about the platform (CPU, file format, OS floor) as opposed to relocation: release
+# checks never accept these through a component's declared exceptions (check_release.py).
+PLATFORM_PROBLEM = re.compile(r": built for .*, the payload is for |^(Mach-O|ELF|PE) file in a \S+ payload$"
+                              r"|^declared \S+( floor)? \S+ is below the measured |is above the policy maximum"
+                              r"|^native files in a ")
+
+
+def apply_exceptions(problems: list[str], exceptions: list[dict[str, str]]) -> tuple[list[str], dict[str, int]]:
+    """Split ``problems`` into unexplained ones and counts per declared exception pattern.
+
+    An exception (``{"pattern": regex, "reason": text}``, reviewed in the component definition)
+    covers relocation findings in upstream files distributed verbatim (wheels); it never covers
+    a :data:`PLATFORM_PROBLEM`.
+    """
+    left: list[str] = []
+    used: dict[str, int] = {e["pattern"]: 0 for e in exceptions}
+    for prob in problems:
+        hit = None if PLATFORM_PROBLEM.search(prob) else next(
+            (e["pattern"] for e in exceptions if re.search(e["pattern"], prob)), None)
+        if hit is None:
+            left.append(prob)
+        else:
+            used[hit] += 1
+    return left, used
+
+
 def check_notices(tree: Path, present: set[str], bins: list[Binary]) -> list[str]:
     """D8: ``NOTICES.json`` covers static and bundled libraries and its licence files exist."""
     f = tree / NOTICES_FILE
@@ -701,6 +770,15 @@ def check_notices(tree: Path, present: set[str], bins: list[Binary]) -> list[str
     for b in bins:
         if b.library and b.path not in listed:
             probs.append(f"{NOTICES_FILE}: bundled library {b.path} is not listed with its licence")
+    # Every licence in the component's expression after the first (the program's own, noticed by
+    # the component's licence files) belongs to third-party code in the binary, so some entry
+    # must carry it with its licence files (R2-L1: AVL's LAPACK BSD-3-Clause had none).
+    expr = doc.get("licence") if isinstance(doc.get("licence"), str) else ""
+    terms = [x.strip(" ()") for x in re.split(r"\s+AND\s+", expr) if x.strip(" ()")]
+    entries = [s for s in [*statics, *bundled] if isinstance(s, dict) and isinstance(s.get("licence"), str)]
+    for lic in terms[1:]:
+        if not any(lic in s["licence"] for s in entries):
+            probs.append(f"{NOTICES_FILE}: licence {lic} of {expr!r} has no notice entry with its licence files")
     return probs
 
 

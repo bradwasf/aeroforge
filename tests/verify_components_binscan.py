@@ -278,6 +278,56 @@ def test_malformed_verneed_does_not_hang(tmp_path: Path) -> None:
         pytest.fail("binscan did not finish within 20 s")
 
 
+def _verneed_elf(region: bytes, count: int) -> bytes:
+    """Program-header-only ELF whose DT_VERNEED region is ``region`` and DT_VERNEEDNUM ``count``.
+
+    String table: offset 1 ``libc.so.6``, offset 11 ``GLIBC_2.17``.
+    """
+    o_str = 64 + 2 * 56
+    strs = b"\0libc.so.6\0GLIBC_2.17\0"
+    o_vn = (o_str + len(strs) + 15) // 16 * 16
+    o_dyn = o_vn + len(region)
+    dyn = b"".join(struct.pack("<qQ", t, v) for t, v in
+                   [(1, 1), (5, o_str), (10, len(strs)), (0x6FFFFFFE, o_vn), (0x6FFFFFFF, count), (0, 0)])
+    total = o_dyn + len(dyn)
+    ph = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, total, total, 0x1000)
+    ph += struct.pack("<IIQQQQQQ", 2, 6, o_dyn, o_dyn, o_dyn, len(dyn), len(dyn), 8)
+    eh = (b"\x7fELF" + bytes([2, 1, 1, 0]) + b"\0" * 8
+          + struct.pack("<HHIQQQIHHHHHH", 3, 183, 1, 0, 64, 0, 0, 64, 56, 2, 64, 0, 0))
+    return (eh + ph + strs).ljust(o_vn, b"\0") + region + dyn
+
+
+def _vn(cnt: int, nxt: int = 0) -> bytes:
+    return struct.pack("<HHIII", 1, cnt, 1, 16, nxt)        # one record, its aux right after it
+
+
+def _vna(nxt: int = 0) -> bytes:
+    return struct.pack("<IHHII", 0, 0, 2, 11, nxt)
+
+
+@pytest.mark.parametrize(("region", "count", "outcome"), [
+    # each guard of _verneed alone decides one case (round-2 note: the hang test above passes
+    # with two of the three guards reverted, so each guard gets its own case here)
+    (_vn(1) + _vna(), binscan._MAX_ITEMS + 1, "implausible version-needs count"),
+    (_vn(binscan._MAX_ITEMS + 1) + _vna(), 1, "implausible version-needs aux count"),
+    # DT_VERNEEDNUM / vn_cnt larger than the chain: the zero vn_next / vna_next ends it. With a
+    # break reverted the repeated offset trips the loop guard (ValueError); with the break and
+    # the loop guard reverted the entry is counted again: both fail here.
+    (_vn(1) + _vna(), 3, [("libc.so.6", "GLIBC_2.17")]),
+    (_vn(3) + _vna(), 1, [("libc.so.6", "GLIBC_2.17")]),
+])
+def test_each_verneed_loop_guard_decides_a_case(tmp_path: Path, region: bytes, count: int,
+                                                outcome: object) -> None:
+    p = tmp_path / "libv.so"
+    p.write_bytes(_verneed_elf(region, count))
+    if isinstance(outcome, str):
+        with pytest.raises(ValueError, match=outcome):
+            binscan.read_binary(p, "libv.so")
+    else:
+        b = binscan.read_binary(p, "libv.so")
+        assert b is not None and b.version_needs == outcome
+
+
 def test_huge_section_offset_is_a_reported_error_not_a_crash(tmp_path: Path) -> None:
     b = bytearray(elf())
     struct.pack_into("<Q", b, 40, 0xFFFFFFFFFFFFFF00)  # e_shoff

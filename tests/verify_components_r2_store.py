@@ -94,12 +94,6 @@ def test_oversized_pax_header_is_refused_before_tarfile_reads_it(tmp_path: Path)
         extract_tar(p, tmp_path / "x", max_bytes=10)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-S1: the VC-15 precheck walks raw ustar sizes; a pax "
-    "'size' record desynchronises it from tarfile, which then reads a hidden "
-    "oversized pax header whole",
-)
 def test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck(
     tmp_path: Path,
 ) -> None:
@@ -147,12 +141,6 @@ def test_normalisation_and_case_collisions_are_refused(tmp_path: Path, a: str, b
         extract_tar(p, tmp_path / "x", max_bytes=100)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-S2: a file member followed by a member below it "
-    "('x', then 'x/y' or 'X/y') escapes extract_tar as a raw FileExistsError / "
-    "NotADirectoryError instead of UnsafeArchiveError",
-)
 @pytest.mark.parametrize("names", [["x", "x/y"], ["x", "X/y"]])
 def test_file_then_member_below_it_is_an_unsafe_archive_error(
     tmp_path: Path, names: list[str]
@@ -199,12 +187,6 @@ def test_remove_after_a_concurrent_remove_is_a_clean_not_found(
         m.remove("fakesolver")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-S3: lock_component reads the install records before "
-    "taking the store lock and does not re-check them; a concurrent remove leaves "
-    "a project lock pinning a version that is no longer installed",
-)
 def test_lock_component_rechecks_the_record_under_the_lock(tmp_path: Path, ca: ThrowawayCA) -> None:
     pub = _installed(tmp_path, ca)
     m, other = pub.manager(tmp_path / "s"), pub.manager(tmp_path / "s")
@@ -504,7 +486,6 @@ _R2_S4 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=_R2_S4)
 def test_verify_does_not_report_a_concurrently_removed_component_as_failed(
     tmp_path: Path, ca: ThrowawayCA
 ) -> None:
@@ -526,12 +507,6 @@ def test_verify_does_not_report_a_concurrently_removed_component_as_failed(
     assert all(r.status == "ok" for r in res), [(r.id, r.status, r.details) for r in res]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-S5: install() re-reads the install record after "
-    "releasing the store lock; a concurrent remove makes a successful install raise "
-    "a raw FileNotFoundError",
-)
 def test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove(
     tmp_path: Path, ca: ThrowawayCA
 ) -> None:
@@ -560,7 +535,6 @@ def test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove(
             pass
 
 
-@pytest.mark.xfail(strict=True, reason=_R2_S4)
 def test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears(
     tmp_path: Path, ca: ThrowawayCA
 ) -> None:

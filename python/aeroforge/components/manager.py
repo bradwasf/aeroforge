@@ -16,7 +16,7 @@ import ssl
 import subprocess
 import sys
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,9 +42,11 @@ from aeroforge.components.errors import (
 )
 from aeroforge.components.keysets import (
     Keyset,
+    check_transition_span,
     load_packaged_keyset,
     read_keyset_file,
     verify_threshold,
+    verify_transition,
     walk_transitions,
 )
 from aeroforge.components.model import Artifact, Index, Manifest, is_copyleft
@@ -131,11 +133,21 @@ class PlanStep:
     def as_dict(self) -> dict[str, Any]:
         m = self.manifest
         return {"id": m.id, "version": str(m.version), "revision": m.revision,
-                "artifact": self.artifact.name, "size": self.artifact.size,
+                "artifact": self.artifact.name, "artifact_sha256": self.artifact.sha256,
+                "size": self.artifact.size,
                 "installed_size": self.artifact.installed_size,
                 "licence": m.licence["expression"],
                 "terms": m.licence.get("terms") if self.terms_sha256 else None,
                 "terms_sha256": self.terms_sha256}
+
+
+def plan_digest(steps: Iterable[PlanStep]) -> str:
+    """SHA-256 of what an install plan will do: each component's id, version, revision, artifact
+    name and hash, and the licence terms hash to be accepted (R2-F1: a confirmation is bound to
+    the plan it displayed, not only to the request)."""
+    doc = [[s.manifest.id, str(s.manifest.version), s.manifest.revision, s.artifact.name,
+            s.artifact.sha256, s.terms_sha256] for s in steps]
+    return hashlib.sha256(json.dumps(doc, separators=(",", ":")).encode()).hexdigest()
 
 
 @dataclass
@@ -399,15 +411,19 @@ class ComponentManager:
             except (UnicodeDecodeError, json.JSONDecodeError, AttributeError) as e:
                 raise ManifestError("remote index is not JSON") from e
             transitions: dict[int, tuple[bytes, bytes]] = {}
-            have = self.trusted_keyset().version
-            if isinstance(ksv, int):
-                for v in range(have + 1, ksv + 1):
+            current = self.trusted_keyset()
+            if isinstance(ksv, int) and not isinstance(ksv, bool) and ksv > current.version:
+                # ``keyset_version`` comes from the not-yet-verified index: bound the span, and
+                # verify each transition before fetching the next (R2-T1), so a hostile mirror
+                # gets at most one request pair past the last valid link.
+                check_transition_span(current, ksv)
+                for v in range(current.version + 1, ksv + 1):
                     ku = urllib.parse.urljoin(url, f"keyset-{v}.json")
-                    transitions[v] = (
-                        _fetch.fetch_bytes(ku, max_bytes=_MAX_SIG, ssl_context=self.ssl_context),
-                        _fetch.fetch_bytes(ku + ".minisig", max_bytes=_MAX_SIG,
-                                           ssl_context=self.ssl_context),
-                    )
+                    kraw = _fetch.fetch_bytes(ku, max_bytes=_MAX_SIG, ssl_context=self.ssl_context)
+                    ksig = _fetch.fetch_bytes(ku + ".minisig", max_bytes=_MAX_SIG,
+                                              ssl_context=self.ssl_context)
+                    current = verify_transition(current, v, kraw, ksig)
+                    transitions[v] = (kraw, ksig)
             with self.store.locked():
                 index, ks, chain = self.verify_index(raw, sig, transitions)
                 src = IndexSource(index, ks, base_url=url)
@@ -713,7 +729,8 @@ class ComponentManager:
 
     def install(self, cid: str, version: str | None = None, *, accept_licence: Acceptance = False,
                 from_upstream: bool = False, with_dependencies: bool = True,
-                display: Callable[[str, str], None] | None = None) -> dict[str, Any]:
+                display: Callable[[str, str], None] | None = None,
+                expect_plan: str | None = None) -> dict[str, Any]:
         """Install a component and its dependencies; returns the component's install record.
 
         The whole closure is planned and checked first (:meth:`plan_install`), including that
@@ -724,10 +741,22 @@ class ComponentManager:
         The returned record is read under the store lock. If another process removes the
         component between planning and that read, the install is planned and run again
         (bounded), so the call never returns or raises on a record that vanished.
+
+        The requested version is resolved once, to an exact ``VERSION+REVISION``, so a refresh
+        during the call cannot change what is installed. With ``expect_plan`` (the
+        :func:`plan_digest` of the plan a confirmation prompt displayed), a plan that differs in
+        any version, revision, artifact hash or licence terms hash is refused with
+        :class:`ConflictError` before anything is downloaded (R2-F1).
         """
+        _, root = self.find_manifest(cid, version)
+        version = root.ref
         for _ in range(_INSTALL_ATTEMPTS):
             steps = self.plan_install(cid, version, from_upstream=from_upstream,
                                       with_dependencies=with_dependencies)
+            if expect_plan is not None and plan_digest(steps) != expect_plan:
+                raise ConflictError(
+                    f"the install plan for {cid} is not the one that was confirmed (a source was "
+                    "refreshed, or something was installed or removed meanwhile); confirm again")
             missing = [(s.manifest, s.terms_sha256) for s in steps
                        if s.terms_sha256 and not self._accepts(s.manifest, s.terms_sha256,
                                                                accept_licence, display)]
@@ -940,7 +969,14 @@ class ComponentManager:
     # Verify, remove, update, gc
     # ==================================================================================
     def verify(self, cid: str | None = None, *, smoke: bool = True) -> list[VerifyResult]:
-        """Re-hash installed trees (and external files) and run detection smoke tests."""
+        """Re-hash installed trees (and external files) and run detection smoke tests.
+
+        Hashing and smoke tests run without the store lock (they can take minutes). A result
+        other than ``ok`` is confirmed under the lock (R2-S4): if the record was removed or
+        replaced meanwhile by another process, the component is left out instead of being
+        reported ``failed``/``missing``; a file-system error is reported as ``failed``, never
+        raised.
+        """
         results = []
         try:
             sources = self.stored_sources()
@@ -948,55 +984,68 @@ class ComponentManager:
             sources = []
             results.append(VerifyResult("*", "-", "failed", [f"stored index: {e}"]))
         for r in self.installed(cid):
-            ref = f"{r['version']}+{r['revision']}"
-            res = VerifyResult(r["id"], ref, "ok")
-            try:
-                m = Manifest.parse(r["manifest"])
-                for s in sources:
-                    if s.index.source == r["index"]["source"]:
-                        for cm in s.index.components:
-                            if cm.id == m.id and cm.key == m.key:
-                                why = s.index.is_revoked(cm)
-                                if why:
-                                    res.status = "revoked"
-                                    res.details.append(f"revoked: {why}")
-                if r["origin"] == "external":
-                    ext = r["external"]
-                    p = Path(ext["path"])
-                    if not p.is_file():
-                        res.status = "missing"
-                        res.details.append(f"{p} no longer exists")
-                    elif file_sha256(p) != ext["sha256"]:
-                        res.status = "modified"
-                        res.details.append(f"{p} changed since registration")
-                    elif smoke and m.raw.get("detect"):
-                        v = run_detect(p, m.raw["detect"], store=self.store)
-                        res.details.append(f"detected version {v}")
-                    results.append(res)
-                    continue
-                odir = self.store.object_dir(r["object"].split("/")[-1])
-                if not odir.is_dir():
-                    res.status = "missing"
-                    res.details.append("installed tree is missing")
-                    results.append(res)
-                    continue
-                listing = tree_listing(odir)
-                if tree_digest(listing) != r["tree"]["digest"]:
-                    res.status = "modified"
-                    res.details.append("installed files differ from the verified tree")
-                art = next((a for a in m.payloads() if a.sha256 == r["artifact"]["sha256"]), None)
-                if art and art.tree_sha256 and art.tree_sha256 != r["tree"]["digest"]:
-                    res.status = "modified"
-                    res.details.append("install record does not match the signed tree digest")
-                if res.status == "ok" and smoke and m.raw.get("detect"):
-                    exe = odir / m.entry_points["executables"][m.raw["detect"]["executable"]]
-                    v = run_detect(exe, m.raw["detect"], store=self.store)
-                    res.details.append(f"detected version {v}")
-            except ComponentError as e:
-                res.status = "failed"
-                res.details.append(str(e))
+            res = self._verify_one(r, sources, smoke)
+            if res.status != "ok" and not self._record_unchanged(r):
+                continue  # removed or replaced by another process while it was checked
             results.append(res)
         return results
+
+    def _verify_one(self, r: dict[str, Any], sources: list[Any], smoke: bool) -> VerifyResult:
+        ref = f"{r['version']}+{r['revision']}"
+        res = VerifyResult(r["id"], ref, "ok")
+        try:
+            m = Manifest.parse(r["manifest"])
+            for s in sources:
+                if s.index.source == r["index"]["source"]:
+                    for cm in s.index.components:
+                        if cm.id == m.id and cm.key == m.key:
+                            why = s.index.is_revoked(cm)
+                            if why:
+                                res.status = "revoked"
+                                res.details.append(f"revoked: {why}")
+            if r["origin"] == "external":
+                ext = r["external"]
+                p = Path(ext["path"])
+                if not p.is_file():
+                    res.status = "missing"
+                    res.details.append(f"{p} no longer exists")
+                elif file_sha256(p) != ext["sha256"]:
+                    res.status = "modified"
+                    res.details.append(f"{p} changed since registration")
+                elif smoke and m.raw.get("detect"):
+                    v = run_detect(p, m.raw["detect"], store=self.store)
+                    res.details.append(f"detected version {v}")
+                return res
+            odir = self.store.object_dir(r["object"].split("/")[-1])
+            if not odir.is_dir():
+                res.status = "missing"
+                res.details.append("installed tree is missing")
+                return res
+            listing = tree_listing(odir)
+            if tree_digest(listing) != r["tree"]["digest"]:
+                res.status = "modified"
+                res.details.append("installed files differ from the verified tree")
+            art = next((a for a in m.payloads() if a.sha256 == r["artifact"]["sha256"]), None)
+            if art and art.tree_sha256 and art.tree_sha256 != r["tree"]["digest"]:
+                res.status = "modified"
+                res.details.append("install record does not match the signed tree digest")
+            if res.status == "ok" and smoke and m.raw.get("detect"):
+                exe = odir / m.entry_points["executables"][m.raw["detect"]["executable"]]
+                v = run_detect(exe, m.raw["detect"], store=self.store)
+                res.details.append(f"detected version {v}")
+        except (ComponentError, OSError) as e:
+            res.status = "failed"
+            res.details.append(str(e) if isinstance(e, ComponentError)
+                               else f"{type(e).__name__}: {e}")
+        return res
+
+    def _record_unchanged(self, rec: dict[str, Any]) -> bool:
+        """Under the store lock: is ``rec`` still the install record on disk?"""
+        try:
+            with self.store.locked():
+                return any(x == rec for x in self.installed(rec["id"]))
+        except (ComponentError, OSError):
+            return True  # cannot tell: keep the (non-ok) result rather than hide it
 
     def project_refs(self, *, forget_missing: bool = False) -> set[tuple[str, str]]:
         from aeroforge.components.lockfile import read_lock, registered_projects

@@ -36,7 +36,7 @@ removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see 
 | No keys in repo | no minisign secret keys or test trust roots committed | `test_components_no_keys.py` |
 | Fix round (§7) | dependency closure planned and checked before any download; refused dependency refuses the dependant (licence, platform); per-component acceptance with display; bundle import by id installs the closure and refuses dependants of blocked dependencies; scratch transactions survive concurrent recovery; static-link declaration check; `ccwrap` logging; release-ineligible fragments skipped; policy file guard; PE imports; policy maxima; GLIBCXX verdef; program-header ELF; NOTICES.json; 4 000-case fuzz | `test_components_closure.py` (6), `test_components_binscan_formats.py` (10), `test_components_build.py` (+5), `test_components_service_api.py` (+2) |
 | Relocation and OS floors | synthetic Mach-O and ELF files: static binary clean; Homebrew `libmpi` reference and absolute `LC_RPATH` rejected; bundled dylib via `@rpath`/`@loader_path` resolves, missing one fails; absolute install name rejected; declared macOS/glibc floor below the measured one rejected; `$ORIGIN` run path resolves bundled `libmpi.so.40`; absolute run path and unbundled `libgfortran.so.5` rejected; wrong format for the platform; truncated file | `test_components_relocation.py` (9) |
-| Variants | `su2-mpi` installs its `openmpi` dependency; serial and MPI variants side by side; `info` reports the variant; code and schema reject the same malformed variants; one `(family, name)` cannot be claimed by two ids | `test_components_relocation.py` (3) |
+| Variants | with test payloads (fake `su2-mpi` and `openmpi` solvers built by the tests; the real SU2 and Open MPI components are design only, §6): `su2-mpi` installs its `openmpi` dependency; serial and MPI variants side by side; `info` reports the variant; code and schema reject the same malformed variants; one `(family, name)` cannot be claimed by two ids | `test_components_relocation.py` (3) |
 | Build scripts and catalogue | `filter_wheel` removes paths and keeps RECORD valid for `installer`; missing exclude fails; glibc floor; `sign_test` path guard; committed catalogue assembles, parses and matches the schema; GPL platforms have toolchain sources; recorded verdicts still follow from the policy; NeuralFoil exclusions | `test_components_build.py` (15) |
 
 ## 2. Catalogue builds (measured)
@@ -184,7 +184,7 @@ refused, display order `OPENMPI TERMS`, `SU2 TERMS`).
 | D7 GLIBCXX/CXXABI not measured | all `GLIBCXX_*`, `CXXABI_*`, `GCC_*` needs recorded; a bundled `libstdc++` must define each one (verdef) | `test_components_binscan_formats.py` |
 | D8 statically linked code not noticed | definitions declare `build.static_libraries`; `ccwrap` logs every compiler call; the build fails on any undeclared static flag or archive on a link line; payloads carry `NOTICES.json` and the GCC licence texts (extracted from the GNU-verified tarball, SHA-256 pinned); the release check verifies the manifest and that every listed licence file exists | `test_components_build.py` (link check, ccwrap, definitions), `test_components_binscan_formats.py` (notices); **the check failed the first AVL build** on undeclared `libeispack.a`, now declared |
 | D9 Windows payloads unscanned | minimal PE/COFF import scan (import and delay-import tables): system DLLs or files next to the binary only, no absolute paths; unparseable PE = problem | `test_components_binscan_formats.py` (PE tests) |
-| Open MPI relocation | design §11.1: compile prefix, run-path rewrite (enforced by binscan), `OPAL_PREFIX` in the child environment (the documented mechanism), relocated-tree `mpirun` acceptance test | design only (not built here) |
+| Open MPI relocation | design §11.1: compile prefix, run-path rewrite (enforced by binscan), `OPAL_PREFIX` in the child environment (the documented mechanism), `su2-mpi` bundles the MPI client libraries (no cross-component library reference; R2-D1), relocated-tree `mpirun` acceptance test | design only (not built here) |
 | F-1 "human-only" overstated | threat model documented (same-user processes are inside the boundary; human-only is enforced against the assistant/MCP tiers); human routes need a one-time confirmation token from an interactive surface (`ConfirmationBroker`, desktop dialog or `tty_prompt`), bound to the request digest, single use, 300 s | `test_components_service_api.py` (token one-time, bound, expiry, decline, no broker → 403; terms accepted only when shown) |
 
 **binscan fuzz** (`tests/test_components_binscan_formats.py`; seeded mutations and truncations
@@ -224,8 +224,10 @@ local e2e run).
   system loader, run paths inside the payload, PE imports) and declare an OS floor no higher than
   `packaging/components/platform-policy.json`, which holds the measured maximum per D-045
   (currently macOS 26.0, glibc 2.38; a test keeps it equal to the highest floor any catalogued
-  build needs). Smoke tests run in scratch transactions. Open MPI is relocated with `OPAL_PREFIX`
-  set in the child process environment only."
+  build needs). Smoke tests run in scratch transactions. No component loads a library from
+  another component's tree. The planned `openmpi` component (design §11.1, not yet built) is to
+  be relocated with `OPAL_PREFIX` set in the child process environment only, and `su2-mpi` is to
+  bundle the Open MPI client libraries it links."
 - **D-039 (licences)**, add: "Licence acceptance is per component and only for terms that were
   displayed (by the manager through a display callback, or by the caller with the terms'
   SHA-256). Accepting a dependant never accepts its dependencies. Static libraries are listed

@@ -163,6 +163,8 @@ def test_bundle_import_skips_dependant_of_blocked_dependency(tmp_path: Path, ca:
     # VC-10 (fixed): neither the blocked dependency nor its dependant is installed
     rep_ids = [c.split()[0] for c in rep["installed"]]
     assert "openmpi" not in rep_ids
+    # round 2 (weak guard): the dependant itself must not be installed either
+    assert "su2-mpi" not in rep_ids and not m.installed("su2-mpi")
 
 
 # ---------------------------------------------------------------------------------------
@@ -186,7 +188,7 @@ def test_cli_shows_the_terms_it_records_as_accepted(tmp_path: Path, ca: Throwawa
     assert terms in out.out + out.err
 
 
-def test_dependency_terms_are_accepted_by_the_dependants_flag(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_dependency_terms_need_their_own_acceptance(tmp_path: Path, ca: ThrowawayCA) -> None:
     """VC-11 (fixed): every component's terms are listed, displayed and accepted separately.
 
     This test pinned the defect (the dependant's flag accepted the dependency's unseen terms);

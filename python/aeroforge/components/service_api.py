@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, UsageError
+from aeroforge.components.manager import plan_digest
 
 __all__ = ["TOOLS", "ConfirmationBroker", "ToolSpec", "agent_tools", "build_router", "call_tool",
            "request_digest", "tty_prompt"]
@@ -76,8 +77,9 @@ def _verify(m: Any, id: str | None = None) -> list[dict[str, Any]]:
 
 
 def _install(m: Any, id: str, version: str | None = None, accept_licence: Any = False,
-             from_upstream: bool = False) -> dict[str, Any]:
-    rec = m.install(id, version, accept_licence=accept_licence, from_upstream=from_upstream)
+             from_upstream: bool = False, expect_plan: str | None = None) -> dict[str, Any]:
+    rec = m.install(id, version, accept_licence=accept_licence, from_upstream=from_upstream,
+                    expect_plan=expect_plan)
     return {k: rec[k] for k in ("id", "version", "revision", "origin", "platform")}
 
 
@@ -170,6 +172,7 @@ class _Grant:
     digest: str
     expires: float
     accepted_terms: dict[str, str] = field(default_factory=dict)
+    plan_digest: str | None = None  # the install plan the prompt displayed (R2-F1)
 
 
 class ConfirmationBroker:
@@ -178,8 +181,10 @@ class ConfirmationBroker:
     ``prompt(summary) -> bool`` is the host's interactive surface: it must show ``summary``
     (action, arguments, the planned components with sizes, and the full text of every licence
     that would be accepted) to the person at the machine and return their answer. On *yes*
-    :meth:`request` returns a random token bound to the request digest; :meth:`consume` accepts
-    it once, before it expires, for exactly that request.
+    :meth:`request` returns a random token bound to the request digest and, for an install, to
+    the digest of the plan displayed (:func:`~aeroforge.components.manager.plan_digest`:
+    versions, revisions, artifact hashes, terms hashes); :meth:`consume` accepts it once, before
+    it expires, for exactly that request, and the install then refuses any other plan (R2-F1).
     """
 
     def __init__(self, prompt: Callable[[dict[str, Any]], bool], *, ttl_s: float = 300.0,
@@ -197,11 +202,16 @@ class ConfirmationBroker:
         with self._lock:
             now = self._clock()
             self._grants = {k: g for k, g in self._grants.items() if g.expires > now}
-            self._grants[token] = _Grant(summary["digest"], now + self._ttl, dict(accepted_terms))
+            self._grants[token] = _Grant(summary["digest"], now + self._ttl, dict(accepted_terms),
+                                         summary.get("plan_digest"))
         return token
 
     def consume(self, token: Any, digest: str) -> dict[str, str]:
         """Return the licence terms shown for the request; raise PermissionError otherwise."""
+        return self.consume_grant(token, digest).accepted_terms
+
+    def consume_grant(self, token: Any, digest: str) -> _Grant:
+        """Like :meth:`consume`, returning the whole grant (terms and displayed plan)."""
         if not isinstance(token, str) or not token:
             raise PermissionError("this request needs a one-time confirmation: POST "
                                   "/components/confirm first and answer the prompt")
@@ -211,7 +221,7 @@ class ConfirmationBroker:
             raise PermissionError("unknown, used or expired confirmation")
         if g.digest != digest:
             raise PermissionError("the confirmation was given for a different request")
-        return g.accepted_terms
+        return g
 
 
 def _summary(m: Any, action: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -222,6 +232,7 @@ def _summary(m: Any, action: str, args: dict[str, Any]) -> tuple[dict[str, Any],
         steps = m.plan_install(args["id"], args.get("version"),
                                from_upstream=bool(args.get("from_upstream")))
         s["plan"] = [st.as_dict() for st in steps]
+        s["plan_digest"] = plan_digest(steps)
         if args.get("accept_licence"):
             terms = {st.manifest.id: st.terms_sha256 for st in steps if st.terms_sha256}
         s["licence_terms"] = [{"id": d["id"], "terms": d["terms"], "terms_sha256": d["terms_sha256"]}
@@ -260,8 +271,11 @@ def agent_tools() -> list[ToolSpec]:
 
 
 def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
-              principal: str) -> Any:
+              principal: str, bound: dict[str, Any] | None = None) -> Any:
     """Dispatch a tool call for ``principal`` (``"human"`` or ``"ai_agent"``).
+
+    ``bound`` holds keyword arguments set by the router itself, never by the caller (the
+    confirmed install plan, R2-F1); they are not part of the tool's public schema.
 
     Raises :class:`PermissionError` when an agent calls a human-tier tool, and
     :class:`UsageError` for unknown tools or arguments.
@@ -282,7 +296,7 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
     missing = set(spec.parameters.get("required", [])) - set(args)
     if missing:
         raise UsageError(f"{name}: missing arguments {sorted(missing)}")
-    return spec.handler(manager, **args)
+    return spec.handler(manager, **args, **(bound or {}))
 
 
 def build_router(get_manager: Callable[[], Any], require_human: Callable[..., Any],
@@ -302,9 +316,10 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
     deps_read = [Depends(require_session)] if require_session else []
     router = APIRouter(prefix="/components", tags=["components"])
 
-    def _run(name: str, args: dict[str, Any], principal: str) -> Any:
+    def _run(name: str, args: dict[str, Any], principal: str,
+             bound: dict[str, Any] | None = None) -> Any:
         try:
-            return call_tool(get_manager(), name, args, principal=principal)
+            return call_tool(get_manager(), name, args, principal=principal, bound=bound)
         except PermissionError as e:
             raise HTTPException(403, str(e)) from e
         except ComponentError as e:
@@ -357,12 +372,17 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
         args = dict(body)
         token = args.pop("confirmation", None)
         try:
-            shown_terms = confirmations.consume(token, request_digest(action, args))
+            grant = confirmations.consume_grant(token, request_digest(action, args))
         except PermissionError as e:
             raise HTTPException(403, str(e)) from e
         if args.get("accept_licence"):
             # recorded only for the terms the confirmation prompt displayed (VC-11, F-1)
-            args["accept_licence"] = shown_terms if action == "install" else False
+            args["accept_licence"] = grant.accepted_terms if action == "install" else False
+        if action == "install":
+            # executes only the plan the prompt displayed (R2-F1); a changed plan is a 409
+            if grant.plan_digest is None:
+                raise HTTPException(403, "the confirmation carries no install plan; confirm again")
+            return _run(name, args, "human", bound={"expect_plan": grant.plan_digest})
         return _run(name, args, "human")
 
     return router

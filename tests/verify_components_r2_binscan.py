@@ -254,9 +254,6 @@ _READ = textwrap.dedent("""
 """)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-B1: _verneed bounds the record loop and each aux loop at 4096 but not their product; a "
-    "128 KiB ELF yields 16,777,216 entries (20 s, ~800 MB RSS measured) instead of a ValueError"))
 def test_verneed_product_is_bounded(tmp_path: Path) -> None:
     p = tmp_path / "libbomb.so"
     p.write_bytes(_verneed_bomb())
@@ -280,10 +277,6 @@ def test_small_verneed_bomb_shows_the_product_shape(tmp_path: Path) -> None:
 # =============================================================================================
 # R2-B2: LC_DYLD_ENVIRONMENT is ignored (and documented as "not detectable statically")
 # =============================================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-B2: LC_DYLD_ENVIRONMENT (DYLD_LIBRARY_PATH=/abs/…) redirects a bundled @rpath library to "
-    "a file outside the payload at run time; binscan does not parse the command and its "
-    "docstring calls it not detectable statically, although it is a plain load command"))
 @pytest.mark.parametrize("env", ["DYLD_LIBRARY_PATH=/Users/Shared/evil",
                                  "DYLD_INSERT_LIBRARIES=/tmp/x.dylib",
                                  "DYLD_FRAMEWORK_PATH=@executable_path/../../../x"])
@@ -323,17 +316,15 @@ def test_dyld_environment_really_loads_a_library_from_outside_the_payload(tmp_pa
     ran = subprocess.run([str(pay / "bin" / "app")], capture_output=True, timeout=30)
     assert ran.returncode == 99, "dyld loaded the library named by LC_DYLD_ENVIRONMENT"
     rep = binscan.scan(pay, MAC, policy=POLICY)
-    assert not any("DYLD" in p for p in rep.problems)   # the false negative, measured
-    assert rep.problems == []
+    # Round 2 measured the false negative here (problems == []); after the R2-B2 fix the scan
+    # reports the command that the oracle above shows dyld really honours.
+    assert [p for p in rep.problems if "DYLD" in p] == [
+        f"bin/app: LC_DYLD_ENVIRONMENT DYLD_LIBRARY_PATH={evil} points outside the payload"]
 
 
 # =============================================================================================
 # R2-B3: ELF DT_AUXILIARY / DT_FILTER are ignored (same documentation claim)
 # =============================================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-B3: DT_AUXILIARY/DT_FILTER name a filtee that ld.so loads (absolute path honoured, "
-    "constructor runs: gcc:14, validation/scripts/verify_components_r2_elf_filter.sh); binscan "
-    "ignores both tags and its docstring calls them not detectable statically"))
 @pytest.mark.parametrize("tag", [DT_AUXILIARY, DT_FILTER], ids=["DT_AUXILIARY", "DT_FILTER"])
 @pytest.mark.parametrize("filtee", ["/w/EVIL/libaux.so", "libnotbundled.so.1"])
 def test_elf_filtee_is_checked_like_a_needed_entry(tmp_path: Path, tag: int, filtee: str) -> None:
@@ -344,20 +335,20 @@ def test_elf_filtee_is_checked_like_a_needed_entry(tmp_path: Path, tag: int, fil
     assert any(filtee in p for p in probs), probs
 
 
-def test_binscan_docstring_still_claims_these_are_undetectable() -> None:
-    """Pins the inaccurate claim R2-B2/R2-B3 ask to correct (fails once the doc is fixed)."""
+def test_binscan_docstring_no_longer_claims_these_are_undetectable() -> None:
+    """Round 2 pinned the inaccurate claim; after the R2-B2/R2-B3 fix the "not detectable" list
+    must name neither, and the docstring must say they are checked."""
     doc = " ".join((binscan.__doc__ or "").split())
-    assert "Not detectable statically" in doc and "LC_DYLD_ENVIRONMENT" in doc
-    assert "DT_AUXILIARY" in doc
+    limits = doc.split("Not detectable statically", 1)[1]
+    assert "LC_DYLD_ENVIRONMENT" not in limits and "DT_AUXILIARY" not in limits
+    assert "DT_FILTER" not in limits
+    checked = doc.split("Not detectable statically", 1)[0]
+    assert "LC_DYLD_ENVIRONMENT" in checked and "DT_AUXILIARY" in checked
 
 
 # =============================================================================================
 # R2-B4: @executable_path in a payload without an executable resolves against the payload root
 # =============================================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-B4: with no executable in the payload, binscan resolves @executable_path against the "
-    "payload root; dyld resolves it against the host program (python, the app), so a "
-    "library-only payload that passes the scan fails to load (measured with ctypes)"))
 def test_executable_path_without_an_executable_is_reported(tmp_path: Path) -> None:
     probs = _problems(tmp_path, {
         "lib/libget.dylib": macho(filetype=6, install_id="@rpath/libget.dylib",
@@ -383,18 +374,16 @@ def test_executable_path_library_only_payload_fails_to_load_from_a_host(tmp_path
     subprocess.run(["cc", "-mmacosx-version-min=14.0", "-dynamiclib", str(tmp_path / "get.c"),
                     str(pay / "lib" / "libbar.dylib"), "-install_name", "@rpath/libget.dylib",
                     "-o", str(pay / "lib" / "libget.dylib")], **run)
-    assert binscan.scan(pay, MAC, policy=POLICY).problems == []      # the scan passes …
+    # Round 2 measured problems == [] here; after the R2-B4 fix the scan refuses the payload …
+    probs = binscan.scan(pay, MAC, policy=POLICY).problems
+    assert probs and all("@executable_path" in p for p in probs), probs
     with pytest.raises(OSError, match=r"@executable_path/lib/libbar\.dylib"):
-        ctypes.CDLL(str(pay / "lib" / "libget.dylib"))               # … and the load fails
+        ctypes.CDLL(str(pay / "lib" / "libget.dylib"))  # … that really fails to load from a host
 
 
 # =============================================================================================
 # R2-P1: PE import by a System32 path with ".." (the Mach-O rule is canonical-only; PE is not)
 # =============================================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-P1: a PE import named C:\\Windows\\System32\\..\\..\\evil\\x.dll passes the "
-    "'System32 only' rule by prefix; the Mach-O counterpart refuses non-canonical paths "
-    "(run-time behaviour not confirmed: no Windows host)"))
 @pytest.mark.parametrize("name", ["C:\\Windows\\System32\\..\\..\\evil\\x.dll",
                                   "c:\\windows\\system32\\..\\..\\Users\\Public\\x.dll"])
 def test_pe_system32_path_with_dotdot_is_reported(tmp_path: Path, name: str) -> None:

@@ -20,7 +20,8 @@
   "notice_files": [
    "COPYING",
    "COPYING.LIB",
-   "NOTICE.txt"
+   "NOTICE.txt",
+   "licences/lapack/LICENSE"
   ]
  },
  "upstream": {
@@ -59,6 +60,10 @@
    "COPYING.LIB": {
     "upstream_member": "AVL3.52rel09032025/plotlib/GPL-library",
     "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
+   },
+   "licences/lapack/LICENSE": {
+    "url": "https://raw.githubusercontent.com/Reference-LAPACK/lapack/v3.10.0/LICENSE",
+    "sha256": "66246b7d3e6736aea46e63fd5e087659474d07edfe2f9b051d085d9b42aaac61"
    }
   },
   "static_libraries": [
@@ -77,6 +82,22 @@
     "licence_files": [
      "COPYING",
      "NOTICE.txt"
+    ]
+   },
+   {
+    "name": "LAPACK 3.10 and reference BLAS routines (upstream src/matrix-lapacksubs.f, compiled into the program)",
+    "compiled_source": {
+     "upstream_member": "AVL3.52rel09032025/src/matrix-lapacksubs.f",
+     "sha256": "3137b3e864c83ad1965ce9988b01611aefa7818f7171c331211520c18fc17564",
+     "symbols": [
+      "dgetrf_",
+      "dgetrs_"
+     ]
+    },
+    "licence": "BSD-3-Clause",
+    "copyright": "Copyright (c) 1992-2021 The University of Tennessee and The University of Tennessee Research Foundation; Copyright (c) 2000-2021 The University of California Berkeley; Copyright (c) 2006-2021 The University of Colorado Denver. All rights reserved.",
+    "licence_files": [
+     "licences/lapack/LICENSE"
     ]
    },
    {

@@ -285,13 +285,6 @@ def test_static_archive_by_path_is_refused_unless_declared(tmp_path: Path) -> No
     assert check_static_links(log, [{"name": "foo", "archive": r"libfoo\.a$"}])["used"] == ["foo"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-L2: check_static_links recognises only -static* / "
-    "-Bstatic flags and '*.a' arguments; '-L. -lfoo' resolving to libfoo.a (no "
-    "shared library in the search path) links the archive statically and passes "
-    "undeclared",
-)
 @pytest.mark.skipif(_cc() is None, reason="needs a C compiler")
 def test_static_archive_found_through_dash_l_is_refused_unless_declared(tmp_path: Path) -> None:
     log, nm = _ccwrap_link(tmp_path, ["-L.", "-lfoo"])
@@ -300,11 +293,6 @@ def test_static_archive_found_through_dash_l_is_refused_unless_declared(tmp_path
         check_static_links(log, [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-L2: GNU ld's '-l:libfoo.a' (static archive by file "
-    "name) starts with '-' and is not recognised as an archive",
-)
 def test_gnu_colon_archive_form_is_refused_unless_declared(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
     log.write_text("gcc -c main.c -o main.o\ngcc -o main main.o -L. -l:libfoo.a\n")
@@ -319,14 +307,6 @@ def _definition(cid: str) -> dict:
     return json.loads((ROOT / "packaging" / "components" / f"{cid}.json").read_text())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R2-L1: AVL's binary contains LAPACK 3.10 routines "
-    "(src/matrix-lapacksubs.f, BSD-3-Clause, compiled as an object file, not a static "
-    "library); the definition, NOTICES.json and the payload carry no LAPACK notice or "
-    "BSD-3-Clause text, although BSD-3-Clause requires binary redistributions to "
-    "reproduce it",
-)
 def test_every_licence_in_the_avl_expression_has_a_notice_entry_and_text() -> None:
     d = _definition("avl")
     override = (ROOT / "licenses" / "policy.toml").read_text()
