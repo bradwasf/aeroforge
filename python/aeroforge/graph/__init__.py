@@ -13,9 +13,11 @@ from aeroforge.graph.engine import (
     NodeExecutionError,
     NodeInputs,
     NodeState,
+    OutputRoundTripError,
     RunReport,
     StaleReason,
     explain,
+    restore_outputs,
 )
 from aeroforge.graph.node import (
     RUN_PROVENANCE,
@@ -57,6 +59,7 @@ __all__ = [
     "NodeInputs",
     "NodeSpec",
     "NodeState",
+    "OutputRoundTripError",
     "ProvenanceClass",
     "ResolvedSolver",
     "ResultRecord",
@@ -70,4 +73,5 @@ __all__ = [
     "explain",
     "implementation_identity",
     "output_units",
+    "restore_outputs",
 ]

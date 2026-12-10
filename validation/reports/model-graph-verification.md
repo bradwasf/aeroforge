@@ -781,7 +781,7 @@ Results:
 | R4-7 | **fixed** | Names in `revisions/` that differ from a canonical revision file name only by case (`<ID>.json`, `<id>.JSON`, mixed) are damage on every file system. The directory listing is compared, so behaviour does not depend on the file system. | former xfail (conditional on the file system); `test_project_fix4.py` (3 variants; stray non-revision names stay ignored) |
 | O-R4-c | **docs corrected** | graph.md and D-019 now say the reseal announcement keeps the *kept prefix's tip*, which a retry after a crash records as `old_head`. | `test_reseal_retry_after_a_crash_records_a_different_old_head` (unchanged, passes) |
 | O-R4-a, O-R4-b | **listed** | Re-announcing existing lines (noise only) and blank lines (no record) are now in D-019 Known limits. | existing verifier tests (unchanged) |
-| O-R4-d | **open, not addressed** | A node that returns a model instance has its `produces` validators applied a second time (`engine._validate_outputs`). A non-idempotent validator then transforms the value twice. This is not a key issue and was not in this round's scope. Proposal for the orchestrator: document that validators must be idempotent, or make re-validation reject instances whose dump changes. | — |
+| O-R4-d | **fixed** (after acceptance, see the next section) | Output validators run exactly once on every path; key schema `/5`. | `test_graph_fix4d.py` (26 tests) |
 
 Also in this round:
 * **Truncation.** Dropping the trailing `head_moved` that `project.json` reflects, together
@@ -830,3 +830,106 @@ output:
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
+
+### O-R4-d: output validators run exactly once (fixed after the round was accepted)
+
+**Defect, measured at `3069fab`.** A `produces` model converts feet to metres in a
+`field_validator` (`v * 0.3048`). The node returns 10 ft; the right value is
+`10.0 * 0.3048 = 3.048`. The scratch script runs a fresh run, then a cache hit (upstream
+cached, consumer re-run). Every validator call is counted in a file, so calls in spawned
+children count too:
+
+| Node returns | Engine | Stored | Consumer saw | Validator calls (fresh, cache hit) |
+|---|---|---|---|---|
+| instance (thread) | `3069fab` (`/4`) | 0.9290304 | 0.28316846592 | 3, +1 |
+| mapping (thread) | `3069fab` | 3.048 | 0.9290304 | 2, +1 |
+| instance (`executor="process"`) | `3069fab` | 0.9290304 | 0.28316846592 | 3, +1 |
+| instance (thread) | fixed (`/5`) | 3.048 | 3.048 | 1, +0 |
+| mapping (thread) | fixed | 3.048 | 3.048 | 1, +0 |
+| instance (`executor="process"`) | fixed | 3.048 | 3.048 | 1 (in the child), +0 |
+
+The old engine validated in four places:
+1. at construction, by the node;
+2. in `_validate_outputs`, which validated the instance's dump again;
+3. in `_finish`, which built the upstream instance with `produces.model_validate`;
+4. on every cache hit, again with `produces.model_validate`.
+
+So even a mapping return reached consumers transformed twice.
+
+**Mechanism and why.**
+* **Validate once at the boundary.** A mapping goes through `produces.model_validate`. A
+  returned instance is taken as it is, because it was validated when the node built it.
+  This is pydantic's own rule: `revalidate_instances='never'` is the default. The record
+  stores the instance's JSON dump; the stored format is unchanged.
+* **Rebuild every later instance from that JSON with `restore_outputs`.** This covers
+  consumers, cache hits, restarts, process results and `result()`. `restore_outputs`
+  compiles the `produces` core schema without user-written before/after/wrap validators.
+  pydantic's own conversions and stdlib callables are kept: `Path`, enums,
+  `use_enum_values`, tuples and nested models. `model` nodes become a typed-dict, which
+  keeps each model's own config such as `extra`, followed by `model_construct`.
+  * Evidence for this step: a first version kept the `model` nodes, and the 0.3 validator
+    still ran. pydantic-core reuses a complete class's prebuilt validator for `model` and
+    `dataclass` nodes, whatever schema it is given.
+  * The alternatives I rejected, and why:
+    * pickling instances would load untrusted data;
+    * a plain shallow `model_construct` leaves nested models as dicts and JSON forms
+      unconverted;
+    * re-running `model_validate` was the bug itself.
+* **Two exactness checks fail loudly instead of serving a wrong value:**
+  1. the rebuilt instance must dump to exactly the stored JSON;
+  2. at the node boundary it must also equal the returned instance: same types and values
+     at every level, including private attributes.
+
+  A failure raises `OutputRoundTripError`, the node fails, and no record is written.
+  Keeping or stripping a validator by its module is therefore safe even when the guess is
+  wrong: a kept transform or a lost type conversion fails the node.
+* **Tampered records are validated or rejected.** An edit without re-hashing still raises
+  `CorruptResultError` from the content hash. A re-hashed edit is validated against
+  `produces`: types, constraints, `extra` and exact round-trip. A failure raises
+  `CorruptResultError` on run and on `result()`. There is a documented limit (graph.md):
+  a re-hashed value that passes the schema is served, because user validators are not
+  re-run on stored outputs. The store has no secret to sign with.
+* **Key schema `/4` → `/5`.** The key document is unchanged, but `/4` records may hold
+  doubly-validated outputs, so none may be reused.
+* **Same defect on the input path, also fixed.** With `model_loader=None`, `_model_dict`
+  re-validated a pydantic input instance through its own class. A validated `x = 3.048`
+  reached the node as 0.9290304 (measured). That instance is now checked with
+  `restore_outputs` instead.
+
+  With a loader (the default), the loader is the only validation. It replaces the former
+  own-class re-validation before the loader. For a validated `Aircraft` it re-runs
+  validators whose canonical dump is a fixed point; `test_aircraft_validation_is_idempotent_on_its_canonical_dump`
+  checks this.
+
+**Tests** (`tests/test_graph_fix4d.py`, 26 passed; nodes in `tests/_fix4d_nodes.py`; exact
+comparisons, no tolerance). The call counter is a file named by an environment variable.
+A module-level list would be a global reached from the node, so R4-1 would put its contents
+into the cache key and every call would change the key.
+
+| Path | Assertion |
+|---|---|
+| fresh run, instance and mapping | 1 call; stored and consumer value `3.048` |
+| process executor | 1 call, in the child; parent 0; values `3.048` |
+| cache hit (persistent store), instance and mapping | 0 further calls; consumer and `result()` `3.048` |
+| restart (3 processes, one store) | `executed executed 3.048 1`, then `cached executed 3.048 1`, then `cached cached 3.048 1` (cumulative count) |
+| notebook (classes in `__main__`, `python -c`) | `executed executed 3.048 1`, then `cached executed 3.048 1` |
+| tampered and re-hashed record: raw string, `ge=0` violated, extra field, missing field, `null` | `CorruptResultError` on run and on `result()` |
+| tampered, re-hashed, schema-valid (5.0) | served as 5.0 with 0 calls (documented limit, pinned) |
+| edited without re-hashing | `CorruptResultError` (integrity) |
+| non-idempotent plain validator; private state set by a validator; `model_construct` with a raw string | node fails, no outputs |
+| `use_enum_values`, nested models with `extra="forbid"`, `Path`, tuple, the full `Aircraft` schema | rebuilt equal, types kept, 0 validator calls |
+| input instance with `model_loader=None` | node reads `3.048`; 1 call in total |
+
+**Whole suite:** 647 passed, 1 xfailed (621 + the 26 new tests). The verifier r4 suites still pass unchanged:
+`test_notebook_output_validator_change_reruns` and
+`test_output_model_validator_edited_in_its_own_module_reruns` print `executed 3.048`.
+
+**Edits to tests.**
+* `verify_recheck2_keys.py::test_key_schema_enters_every_key` now expects `/5`.
+* `test_graph_key3.py::test_key_schema_is_v4` is renamed `…_is_v5`.
+* `test_graph_fix4.py::test_v3_records_are_explained_and_not_reused` now expects `/5`.
+
+All three are version bumps only. The comment in
+`verify_recheck2_keys.py::test_foreign_model_instances_are_validated_as_the_engine_model_type`
+("models still re-validate through their own class") is now out of date. I left the
+verifier's test unchanged; its assertions pass.

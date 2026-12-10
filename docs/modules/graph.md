@@ -41,12 +41,12 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/4", node_type, version,
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/5", node_type, version,
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
 
-* **Implementation identity (policy, key schema /4).** `impl` is recomputed by
+* **Implementation identity (policy, key schemas /4 and /5).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will
   actually run, not frozen at class creation. `impl.code` hashes, each **by its current
   value**:
@@ -183,7 +183,11 @@ needs: {role: upstream key}, seed}))`.
   that behaves differently could therefore share a `/3` key, so no `/3` result may be
   reused; `explain()` reports such a record as an implementation change. Cost:
   `compute_inputs` on the 32-node test graph takes 11.8 ms (median of 20, bound 50 ms;
-  `/3`: 5.3 ms).
+  `/3`: 5.3 ms). Why `/4` → `/5` (O-R4-d): the key document is unchanged, but `/4` engines
+  validated a returned `produces` instance a second time before storing it, so a stored
+  `/4` output may carry a value-transforming validator applied twice (10 ft → 0.9290304 m
+  instead of 3.048 m). No `/4` result may be reused; see "Outputs are validated exactly
+  once" below.
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -192,12 +196,17 @@ needs: {role: upstream key}, seed}))`.
   validated and migrated through `model_loader` (default `load_aircraft`), so a dict and the
   equivalent `Aircraft` give identical keys and nodes only see canonical SI values.
   `model_loader=None` declares mappings already canonical (generic documents, tests).
-  Pydantic model instances are dumped and **re-validated through their own class**, so an
-  unvalidated instance (`Aircraft.model_construct(...)`, `model_copy(update=...)`,
-  attribute assignment) cannot inject raw values such as `"80 kg"`. With a `model_loader`
-  the result then also goes through the loader, so an instance of any other model class is
-  validated as the engine's model type (`Aircraft` by default) or rejected before any node
-  runs (R4).
+  With a `model_loader`, a pydantic model instance is dumped and goes through the loader
+  like a mapping, so an unvalidated instance (`Aircraft.model_construct(...)`,
+  `model_copy(update=...)`, attribute assignment) cannot inject raw values such as
+  `"80 kg"`, and an instance of any other model class is validated as the engine's model
+  type (`Aircraft` by default) or rejected before any node runs (R4). The loader is the
+  only validation on that path; for an already validated `Aircraft` it re-runs validators
+  that leave its canonical dump unchanged (tested fixed point). With `model_loader=None` an
+  instance is **not validated again** (O-R4-d: a value-transforming validator would be
+  applied twice): its dump is checked against its own schema by `restore_outputs` (types,
+  constraints, `extra`, without user validators), which still rejects an unvalidated
+  instance holding raw values.
 
 * Read patterns are expanded against the model's canonical JSON; each matched subtree is
   included verbatim, so a change anywhere inside a read subtree, or a new match (e.g. a new
@@ -223,6 +232,25 @@ code), `uncacheable` (always runs), `settings` (paths), `solver`, `seed`, `other
   (managed by their pool thread) so timeouts and cancellation can kill them; a
   `ProcessPoolExecutor` cannot kill a single task.
 * Outputs are validated against `produces` and must be finite; invalid outputs fail the node.
+* **Outputs are validated exactly once (O-R4-d).** A returned mapping is validated by
+  `produces.model_validate`; a returned `produces` instance was validated when the node
+  built it and is not validated again. The record stores that instance's JSON dump. Every
+  later instance (the upstream value given to consumers, a cache hit, a restart, a process
+  node's result, `result()`) is rebuilt from the stored JSON by `restore_outputs`. It
+  compiles the `produces` core schema with every user-written before/after/wrap validator
+  removed, so pydantic still converts JSON back to Python types (nested models, enums,
+  tuples, `Path`, ...) and enforces types, constraints, per-model config and `extra`, but no
+  value-transforming validator runs a second time. `model` nodes become their field schema
+  followed by `model_construct`, because pydantic-core would otherwise reuse the class's
+  prebuilt validator. Two checks make the rebuild exact. The rebuilt instance must dump to
+  exactly the stored JSON. At the node boundary it must also equal the returned instance
+  (same types and values at every level, private attributes included). A failure of either
+  check fails the node with `OutputRoundTripError`, so no record is written. A validator
+  wrongly kept or removed by the library-or-user test (pydantic, pydantic-core and stdlib
+  callables are kept) therefore fails loudly and never yields a wrong value. Output models
+  the rebuild cannot reproduce are rejected: a non-idempotent plain validator, state set
+  by a validator in a private attribute, or a `model_post_init`/`__init__` that changes
+  values. Compute derived state in `model_post_init` or a `computed_field` instead.
 * **Failure** (exception, invalid output, timeout, unresolvable solver) is recorded as a
   `ResultRecord(status="failed")` in the failure store; all descendants are reported
   `blocked` with `blocked_by`, and never run on stale inputs. Failures are not cached: the next
@@ -258,9 +286,13 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
 5. Topological order and seeds are deterministic and independent of `max_workers`.
 6. Independent nodes really run concurrently (barrier test).
 7. Distinct node implementations never share cached results (within the identity rules of
-   key schema /4; uncacheable nodes never share a key at all); nodes cannot corrupt their
+   key schema /5; uncacheable nodes never share a key at all); nodes cannot corrupt their
    recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`,
    `test_graph_fix4.py`).
+8. A node's output validators run exactly once, when the output is produced. This holds on
+   the fresh-run (thread and process), cache-hit, restart and notebook paths. Consumers,
+   cache hits and `result()` all see the instance the node produced
+   (`test_graph_fix4d.py`).
 
 ## Limits
 * Thread nodes that ignore `check_cancelled()` keep their pool thread until they return; the
@@ -276,6 +308,15 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
   (POSIX, local filesystems).
 * Resource limits (memory/CPU) for subprocess solvers are the adapter's responsibility; the
   engine provides `ctx.deadline` and cancellation.
+* The result store is integrity-checked, not authenticated. A record edited without
+  updating its content hash raises `CorruptResultError`. A record edited *and* re-hashed
+  is still validated against `produces` (types, constraints, `extra`, exact round-trip),
+  and a failure raises `CorruptResultError`. A re-hashed value that passes those checks is
+  served, though, because user validators are not re-run on stored outputs (that would
+  apply transforms twice). Anyone who can write `results/` can also edit the project's
+  code, and the store has no secret to sign with.
+* A rebuilt output instance has every field in `model_fields_set` (the JSON does not
+  record which fields were set explicitly); values and types are exact.
 
 ## Companion: project store trust and integrity (`aeroforge.project`)
 Threat model: DECISIONS **D-019**.

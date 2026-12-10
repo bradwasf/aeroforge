@@ -439,7 +439,7 @@ def test_v3_records_are_explained_and_not_reused(tmp_path):
 
     canon = Aircraft.model_validate(example_aircraft_dict()).model_dump(mode="json")
     cur = eng.compute_inputs(canon)[0]["n"].doc
-    assert cur["schema"] == "aeroforge.graph.key/4"
+    assert cur["schema"] == "aeroforge.graph.key/5"  # O-R4-d bumped /4 to /5
     # a /3 record: older schema and an implementation identity computed the /3 way
     prev = {**cur, "schema": "aeroforge.graph.key/3", "impl": {**cur["impl"], "code": "0" * 64}}
     assert "implementation" in [r.kind for r in explain(prev, cur)]

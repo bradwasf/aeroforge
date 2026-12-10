@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import hashlib
 import logging
 import multiprocessing
 import secrets
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -19,6 +22,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from pydantic_core import SchemaValidator, core_schema
 
 from aeroforge.graph.node import (
     _NAME,
@@ -39,6 +43,7 @@ from aeroforge.model import pointer as jp
 from aeroforge.model.canonical import normalize, sha256_hex
 from aeroforge.model.migrations import load_aircraft
 from aeroforge.project.diff import diff_documents
+from aeroforge.project.results import CorruptResultError
 
 __all__ = [
     "KEY_SCHEMA",
@@ -50,14 +55,16 @@ __all__ = [
     "NodeExecutionError",
     "NodeInputs",
     "NodeState",
+    "OutputRoundTripError",
     "RunReport",
     "StaleReason",
     "explain",
+    "restore_outputs",
 ]
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/4"
+KEY_SCHEMA = "aeroforge.graph.key/5"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -73,7 +80,12 @@ installed distributions: name, version and ``RECORD`` hash; AeroForge itself: a 
 its package tree) instead of by name; enum and pydantic classes include their methods,
 validators and core schema; values are tagged by exact type (subclasses of builtins and of
 ``numpy.ndarray`` carry their class and state); dicts keep insertion order. ``/3`` keys could
-be shared by code that behaves differently, so no ``/3`` result may be reused.
+be shared by code that behaves differently, so no ``/3`` result may be reused. ``/5``
+(2026-12-10, finding O-R4-d) changes no key field but how outputs are produced: under ``/4``
+a returned ``produces`` instance was validated a second time before it was stored, and every
+stored output again when it was loaded, so a value-transforming validator could be applied
+two or three times. Outputs are now validated exactly once; ``/4`` records may hold values
+transformed twice, so no ``/4`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -418,14 +430,194 @@ class _Running:
     input_hash: str = ""
 
 
-def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
-    if isinstance(result, BaseModel) and not isinstance(result, node.produces):
-        raise TypeError(
-            f"{node.__name__} returned {type(result).__name__}, expected {node.produces.__name__}"
+# --- node outputs: validated exactly once ----------------------------------------------
+# A node's output is validated once, where it is produced: a returned mapping goes through
+# ``produces.model_validate``; a returned instance was validated when the node constructed
+# it and is not validated again. The record stores that instance's JSON dump. Every later
+# instance (the upstream value handed to consumers, a cache hit, a restart, a result read in
+# another process) is rebuilt from the stored JSON by ``restore_outputs``. It uses the
+# ``produces`` core schema with every user-written validator removed, so pydantic still
+# converts JSON forms back to Python types and enforces types, constraints, per-model config
+# and ``extra`` (a tampered record is validated), while value-transforming validators are not
+# applied a second time. The rebuilt instance must dump to exactly the stored JSON. At the
+# node boundary it must also equal the returned instance (same types and values, including
+# private attributes), or the node fails: the cache can then never hand a consumer an
+# instance that differs from the one the node produced.
+
+_WRAPPING_VALIDATORS = frozenset({"function-before", "function-after", "function-wrap"})
+_NO_RECURSE = frozenset({"metadata", "serialization", "function", "cls", "config"})
+_LIBRARY_TOPS = frozenset({"pydantic", "pydantic_core", *sys.stdlib_module_names})
+_restorers: dict[type[BaseModel], SchemaValidator] = {}
+_restorers_lock = threading.Lock()
+
+
+class OutputRoundTripError(ValueError):
+    """A ``produces`` instance cannot be rebuilt exactly from its own JSON dump without
+    re-running its validators (for example a plain validator, ``model_post_init`` or custom
+    ``__init__`` that changes values, or state that is not serialised)."""
+
+
+def _library_function(fn: Any) -> bool:
+    """True for pydantic, pydantic-core and standard-library callables (type conversions such
+    as ``Path`` or ``use_enum_values``); False for user-written validators. A wrong guess is
+    safe: a stripped type conversion or a re-run transform makes the rebuilt instance differ,
+    which the node-boundary check rejects."""
+    while isinstance(fn, functools.partial):
+        fn = fn.func
+    mod = getattr(fn, "__module__", None)
+    return isinstance(mod, str) and mod.partition(".")[0] in _LIBRARY_TOPS
+
+
+def _fields_as_typed_dict(fields: dict[str, Any], config: Any) -> core_schema.CoreSchema:
+    """A ``model-fields`` schema as a ``typed-dict`` one carrying the model's own config
+    (pydantic-core reuses a model class's prebuilt validator for ``model`` nodes, which would
+    run every validator again; a typed dict keeps the per-model config scope instead)."""
+    td_fields = {}
+    for name, f in fields["fields"].items():
+        td_fields[name] = core_schema.typed_dict_field(
+            f["schema"],
+            required=f["schema"].get("type") != "default",
+            validation_alias=f.get("validation_alias"),
+            serialization_alias=f.get("serialization_alias"),
         )
-    data = result.model_dump(mode="json") if isinstance(result, BaseModel) else dict(result)
-    out = node.produces.model_validate(data).model_dump(mode="json")
-    return normalize(out)  # rejects non-finite values
+    return core_schema.typed_dict_schema(
+        td_fields,
+        extras_schema=fields.get("extras_schema"),
+        extra_behavior=fields.get("extra_behavior"),
+        strict=fields.get("strict"),
+        config=config,
+    )
+
+
+def _constructor(cls: type[BaseModel], root: bool) -> Callable[[Any], BaseModel]:
+    """Build a ``cls`` instance from already-validated values with ``model_construct`` (no
+    validators, no custom ``__init__``; ``model_post_init`` and private-attribute defaults
+    run as for any ``model_construct``)."""
+
+    def build(v: Any) -> BaseModel:
+        return cls.model_construct(v) if root else cls.model_construct(**v)
+
+    return build
+
+
+def _without_user_validators(s: Any) -> Any:
+    """Copy of a core schema without user-written before/after/wrap validators; ``model``
+    nodes become their field schema followed by ``model_construct``."""
+    if isinstance(s, list):
+        return [_without_user_validators(v) for v in s]
+    if not isinstance(s, dict):
+        return s
+    kind = s.get("type")
+    if not isinstance(kind, str):  # a mapping of names (e.g. a model field called "type")
+        return {k: _without_user_validators(v) for k, v in s.items()}
+    if kind in _WRAPPING_VALIDATORS:
+        fn = s.get("function", {}).get("function")
+        inner = s.get("schema")
+        if not _library_function(fn) and isinstance(inner, dict):
+            if "ref" not in s or "ref" not in inner:
+                out = _without_user_validators(inner)
+                return {**out, "ref": s["ref"]} if "ref" in s else out
+    if kind == "model":
+        root = bool(s.get("root_model"))
+        inner = _without_user_validators(s["schema"])
+        if not root and inner.get("type") == "model-fields":
+            inner = _fields_as_typed_dict(inner, s.get("config"))
+        out = core_schema.no_info_after_validator_function(_constructor(s["cls"], root), inner)
+        return {**out, "ref": s["ref"]} if "ref" in s else out
+    if kind == "dataclass" and "generic_origin" not in s:
+        # same reason (prebuilt validator); a ``__post_init__`` that changes values is caught
+        # by the round-trip checks
+        s = {**s, "generic_origin": s["cls"]}
+    return {k: (v if k in _NO_RECURSE else _without_user_validators(v)) for k, v in s.items()}
+
+
+def _restorer(cls: type[BaseModel]) -> SchemaValidator:
+    with _restorers_lock:
+        v = _restorers.get(cls)
+        if v is None:
+            if not cls.__pydantic_complete__:
+                cls.model_rebuild()
+            v = SchemaValidator(_without_user_validators(cls.__pydantic_core_schema__))
+            _restorers[cls] = v
+        return v
+
+
+def restore_outputs(cls: type[BaseModel], data: Mapping[str, Any]) -> BaseModel:
+    """Instance of ``cls`` from stored, already validated JSON outputs ``data``.
+
+    User-written validators are not run again. Types, constraints, per-model config and
+    ``extra`` are enforced by pydantic, and the instance must dump to exactly ``data``;
+    otherwise this raises pydantic's ``ValidationError`` or :class:`OutputRoundTripError`
+    (both ``ValueError``)."""
+    want = normalize(dict(data))
+    inst = _restorer(cls).validate_python(want, by_alias=True, by_name=True)
+    if type(inst) is not cls:  # pragma: no cover - the top-level node always builds ``cls``
+        raise OutputRoundTripError(f"{cls.__name__}: restored a {type(inst).__name__}")
+    got = normalize(inst.model_dump(mode="json"))
+    if got != want:
+        paths = [c.path for c in diff_documents(want, got, with_units=False)][:5]
+        raise OutputRoundTripError(
+            f"{cls.__name__}: the stored outputs do not reproduce themselves without "
+            f"re-running validators (differs at {paths})"
+        )
+    return inst
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Deep equality that also requires identical types at every level."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, BaseModel):
+        return _same_model_state(a, b)
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list | tuple):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if dataclasses.is_dataclass(a):
+        return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in dataclasses.fields(a))
+    if getattr(a, "shape", None) != getattr(b, "shape", None):
+        return False
+    if getattr(a, "dtype", None) != getattr(b, "dtype", None):
+        return False
+    try:
+        eq = a == b
+        return eq if isinstance(eq, bool) else bool(eq.all())
+    except Exception:
+        return False
+
+
+def _same_model_state(a: BaseModel, b: BaseModel) -> bool:
+    return (
+        _same(a.__dict__, b.__dict__)
+        and _same(a.__pydantic_extra__, b.__pydantic_extra__)
+        and _same(a.__pydantic_private__, b.__pydantic_private__)
+    )
+
+
+def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
+    """Validate a node's return value once and return its JSON outputs."""
+    produces = node.produces
+    if isinstance(result, BaseModel):
+        if not isinstance(result, produces):
+            raise TypeError(
+                f"{node.__name__} returned {type(result).__name__}, expected {produces.__name__}"
+            )
+        inst = result  # validated when the node constructed it: not validated again
+    else:
+        inst = produces.model_validate(dict(result))
+    out = normalize(inst.model_dump(mode="json"))  # rejects non-finite values
+    # the stored form must rebuild exactly this instance without re-running validators (this
+    # also type-checks an instance the node built with ``model_construct``); a failure here
+    # is the node's failure, never a bad record
+    rebuilt = restore_outputs(produces, out)
+    if not _same_model_state(inst, rebuilt):
+        raise OutputRoundTripError(
+            f"{node.__name__}: the {produces.__name__} instance rebuilt from the stored outputs "
+            "differs from the one the node returned (types, values or private attributes); "
+            "keep every value in serialised fields and compute derived state in "
+            "model_post_init or a computed_field"
+        )
+    return out
 
 
 def _execute_payload(
@@ -593,20 +785,24 @@ class Engine:
     def _model_dict(self, model: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
         """Canonical SI document of ``model``.
 
-        Pydantic models are dumped and re-validated through their own class, so an
-        unvalidated instance (``model_construct``, ``model_copy(update=...)``, attribute
-        assignment) cannot inject raw values such as ``"80 kg"``. When ``model_loader`` is
-        set, the result then goes through the loader like any mapping, so a model of any
-        other class (a loose or foreign pydantic model) is validated as the engine's model
-        type (default :class:`~aeroforge.model.Aircraft`) or rejected; nodes only ever see
-        canonical SI values. With ``model_loader=None`` the caller asserts that mappings are
+        When ``model_loader`` is set, a pydantic model is dumped and goes through the loader
+        like any mapping, so a model of any class (including an unvalidated instance from
+        ``model_construct``, ``model_copy(update=...)`` or attribute assignment, or a loose
+        or foreign pydantic model) is validated as the engine's model type (default
+        :class:`~aeroforge.model.Aircraft`) or rejected, and raw values such as ``"80 kg"``
+        never reach a node. The loader is the only validation on that path (O-R4-d); for an
+        already validated ``Aircraft`` it re-runs validators that are idempotent on its own
+        canonical dump (tested). With ``model_loader=None`` a pydantic model, which was
+        validated when it was built, is not validated again (a value-transforming validator
+        would be applied twice): its dump is checked against its own schema by
+        :func:`restore_outputs` (types, constraints, ``extra``; no user validators), which
+        rejects an unvalidated instance holding raw values. Mappings are then taken as
         already canonical (generic documents, tests).
         """
         if isinstance(model, BaseModel):
-            raw = model.model_dump(mode="json", warnings=False)
-            data = type(model).model_validate(raw).model_dump(mode="json")
+            data = model.model_dump(mode="json", warnings=False)
             if self.model_loader is None:
-                return data
+                return normalize(restore_outputs(type(model), data).model_dump(mode="json"))
         elif isinstance(model, Mapping):
             data = dict(model)
             if self.model_loader is None:
@@ -711,7 +907,24 @@ class Engine:
         if name not in inputs or _uncacheable(inputs[name]):
             return None
         rec = self.store.get(inputs[name].key)
-        return None if rec is None else ResultRecord.model_validate(rec)
+        if rec is None:
+            return None
+        record = ResultRecord.model_validate(rec)
+        self._restore(name, record)  # never serve outputs that do not validate
+        return record
+
+    def _restore(self, name: str, record: ResultRecord) -> BaseModel:
+        """``produces`` instance of a stored successful record (validators not re-run)."""
+        produces = self.graph.specs[name].node.produces
+        if record.status != "ok" or record.outputs is None:
+            raise CorruptResultError(f"stored result of {name!r} is not a successful result")
+        try:
+            return restore_outputs(produces, record.outputs)
+        except ValueError as e:
+            raise CorruptResultError(
+                f"stored outputs of {name!r} ({record.key}) fail validation as "
+                f"{produces.__name__}: {e}"
+            ) from e
 
     # --- execution -----------------------------------------------------------------
     def _emit(self, kind: str, node: str, key: str | None = None, **detail: Any) -> None:
@@ -765,9 +978,9 @@ class Engine:
             rec = None if _uncacheable(ni) else self.store.get(ni.key)
             if rec is not None:
                 record = ResultRecord.model_validate(rec)
+                outputs[name] = self._restore(name, record)
                 report.records[name] = record
                 report.outcomes[name] = "cached"
-                outputs[name] = g.specs[name].node.produces.model_validate(record.outputs)
                 new_heads[name] = ni.key
                 self._emit("cached", name, ni.key)
             else:
@@ -925,7 +1138,8 @@ class Engine:
         self.store.put(ni.key, record.model_dump(mode="json"))
         report.records[name] = record
         report.outcomes[name] = "executed"
-        outputs[name] = self.graph.specs[name].node.produces.model_validate(out)
+        # validated once by the node boundary; rebuild without re-running validators
+        outputs[name] = restore_outputs(self.graph.specs[name].node.produces, out)
         new_heads[name] = ni.key
         self._emit(
             "finished",
