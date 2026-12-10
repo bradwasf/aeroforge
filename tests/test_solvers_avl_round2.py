@@ -19,7 +19,6 @@ from aeroforge.solvers import execute
 from aeroforge.solvers.aero._asb import FlightCondition
 from aeroforge.solvers.aero.avl import (
     FLAG_IN_PLANE_MIRROR,
-    FLAG_NEAR_PLANE_MIRROR,
     IN_PLANE_TOL_REL,
     NUM_ERR_KIND,
     ROUND_OFF_REL,
@@ -69,11 +68,16 @@ def _run(ac, convergence=False):
 # ---------------------------------------------------------------------------------------------
 # N1a: a mirrored surface lying in y = 0 is written once
 # ---------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("y_tip", [0.0, 0.5e-6, 1e-6])
-def test_in_plane_mirrored_surface_is_written_once_with_a_flag(y_tip):
+# The model of #18 rejects a mirrored surface lying *exactly* in y = 0 (ValidationError), so
+# the in-plane fixtures sit inside the 1e-6 c band but off the plane (they survive that merge).
+_ON_PLANE = 1e-9  # m, root and tip of the "in-plane" fin (1e-9 c)
+
+
+@pytest.mark.parametrize("y_root,y_tip", [(_ON_PLANE, _ON_PLANE), (0.0, 0.5e-6), (0.0, 1e-6)])
+def test_in_plane_mirrored_surface_is_written_once_with_a_flag(y_root, y_tip):
     # |y_LE| ≤ 1e-6 × chord on every section → no YDUPLICATE, one warning, one flag; the
     # rudder is then a single surface's (SgnDup unused, no D-020 parity warning).
-    ac = _fin_aircraft(y_tip)
+    ac = _fin_aircraft(y_tip, y_root=y_root)
     g = aircraft_to_avl(ac)
     (fin,) = g.surfaces
     assert not fin.duplicate and "YDUPLICATE" not in g.to_avl_text()
@@ -81,7 +85,7 @@ def test_in_plane_mirrored_surface_is_written_once_with_a_flag(y_tip):
     assert sum("symmetric=True ignored" in w for w in g.warnings) == 1
     assert not any("D-020" in w for w in g.warnings)
     # Identical AVL input to the same fin entered with symmetric: false.
-    single = aircraft_to_avl(_fin_aircraft(y_tip, sym=False))
+    single = aircraft_to_avl(_fin_aircraft(y_tip, sym=False, y_root=y_root))
     assert g.to_avl_text() == single.to_avl_text() and not single.flags
 
 
@@ -91,7 +95,7 @@ def test_partly_in_plane_mirrored_surface_raises():
         "schema_version": 1,
         "meta": {"name": "TEST-ONLY", "data_status": "test_fixture", "vehicle_class": "other"},
         "geometry": {"wings": {"w": {"role": "vertical_tail", "symmetric": True, "sections": [
-            _sec((0, 0, 0), 1.0), _sec((0.2, 0, 1.0), 0.8), _sec((0.4, 1.0, 1.5), 0.6)]}},
+            _sec((0, 1e-9, 0), 1.0), _sec((0.2, 1e-9, 1.0), 0.8), _sec((0.4, 1.0, 1.5), 0.6)]}},
             "reference": {"area": 1.0, "span": 1.0, "chord": 1.0,
                           "moment_reference": [0.25, 0.0, 0.0]}},
         "airfoils": {"af": {"naca": "0012"}}})
@@ -106,8 +110,8 @@ def test_in_plane_centre_fin_result_equals_the_unmirrored_fin(convergence):
     # unmirrored fin's, so every output is equal (same binary, same input: bit-identical up
     # to the 16-digit MRF text, tolerance 1e-12). The flag is present with and without the
     # lattice study.
-    a = _run(_fin_aircraft(0.0), convergence)
-    b = _run(_fin_aircraft(0.0, sym=False), convergence)
+    a = _run(_fin_aircraft(_ON_PLANE, y_root=_ON_PLANE), convergence)
+    b = _run(_fin_aircraft(_ON_PLANE, sym=False, y_root=_ON_PLANE), convergence)
     for k in ("CL", "CY", "Cl", "Cm", "Cn", "CY_beta", "Cn_beta", "Cn_delta_rudder"):
         assert float(a[k][0]) == pytest.approx(float(b[k][0]), abs=1e-12), k
     assert FLAG_IN_PLANE_MIRROR in {f.code for f in a.flags}
@@ -115,41 +119,40 @@ def test_in_plane_centre_fin_result_equals_the_unmirrored_fin(convergence):
 
 
 # ---------------------------------------------------------------------------------------------
-# N1b: a mirrored surface just off y = 0 is flagged by name and distance, not snapped
+# N1b → Q9 (round 4): a mirrored surface just off y = 0 is rejected, as by #20's translation
 # ---------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("y_tip", [2e-6, 1e-4, 1e-3, 0.01, 0.049])
-def test_near_plane_mirrored_surface_is_flagged_and_kept_as_entered(y_tip):
-    g = aircraft_to_avl(_fin_aircraft(y_tip))
-    (fin,) = g.surfaces
-    assert fin.duplicate  # mirrored as entered, not snapped into the plane
-    assert any(abs(s.le[1] - y_tip) < 1e-15 for s in fin.sections)
-    (flag,) = [f for f in g.flags if f.code == FLAG_NEAR_PLANE_MIRROR]
-    assert flag.message.startswith("fin: mirrored surface lies within")
-    assert f"{y_tip:.3g} m" in flag.message and flag.status == "warning"
+def test_near_plane_mirrored_surface_is_rejected_by_name(y_tip):
+    # one canonical model, one decision: the shared rule (translate.mirroring) rejects the
+    # whole trace within 0.05 × chord of y = 0 (AVL: CL 603 / 110 / 2.92 at 1e-6 / 1e-4 /
+    # 1e-3 c; the AeroSandbox methods count the surface twice)
+    with pytest.raises(SolverInputError, match=r"wing 'fin' is mirrored .* within") as e:
+        aircraft_to_avl(_fin_aircraft(y_tip))
+    assert f"{y_tip:.3g} m" in str(e.value)
+
+
+def test_avl_uses_the_shared_mirroring_rule():
+    from aeroforge.solvers.aero import avl, translate
+
+    assert avl.mirroring is translate.mirroring
+    assert (avl.IN_PLANE_TOL_REL, avl.NEAR_PLANE_REL, avl.FLAG_IN_PLANE_MIRROR) == (
+        translate.IN_PLANE_TOL_REL, translate.NEAR_PLANE_REL, translate.FLAG_IN_PLANE_MIRROR)
 
 
 @pytest.mark.parametrize("y_tip", [0.051, 1.0])
 def test_mirrored_surface_away_from_the_plane_is_not_flagged(y_tip):
     # Root on y = 0 is the normal case (a wing or a V-tail); only a trace that stays within
-    # 0.05 × chord of the plane is flagged.
+    # 0.05 × chord of the plane is rejected.
     g = aircraft_to_avl(_fin_aircraft(y_tip))
     assert g.surfaces[0].duplicate and not g.flags
 
 
 @needs_avl
-def test_near_plane_flag_does_not_depend_on_the_lattice_study():
-    # 0.01 c: inside the band, output finite and bounded (CL 0.03), so a result is returned.
-    o = _run(_fin_aircraft(0.01), convergence=False)
-    assert FLAG_NEAR_PLANE_MIRROR in {f.code for f in o.flags}
-    assert "avl.lattice_not_assessed" in {f.code for f in o.flags}
-
-
-@needs_avl
-def test_near_plane_garbage_is_stopped_by_the_coefficient_bound():
-    # Round 3 (N1c second line of defence): at 1e-4 c on this 8 x 12 lattice AVL returns
-    # CL ≈ 332 for a fin whose bound is 10 · 2π · 2.55 / 1 ≈ 160 (measured).
-    with pytest.raises(SolverError, match="non-physical coefficients: CL"):
-        _run(_fin_aircraft(1e-4), convergence=False)
+@pytest.mark.parametrize("convergence", [False, True])
+def test_near_plane_rejection_does_not_depend_on_the_lattice_study(convergence):
+    # rejected in the translation, before AVL runs (formerly CL ≈ 332 at 1e-4 c on 8 x 12)
+    with pytest.raises(SolverInputError, match="plane of symmetry"):
+        _run(_fin_aircraft(1e-4), convergence=convergence)
 
 
 def test_in_plane_tolerance_is_relative_to_the_largest_chord():
@@ -159,14 +162,17 @@ def test_in_plane_tolerance_is_relative_to_the_largest_chord():
             "schema_version": 1,
             "meta": {"name": "TEST-ONLY", "data_status": "test_fixture",
                      "vehicle_class": "other"},
-            "geometry": {"wings": {"fin": {"role": "vertical_tail", "sections": [
-                _sec((0, 0, 0), 10.0), _sec((3, dy, 15), 7.0)]}},
+            "geometry": {"wings": {"fin": {"role": "vertical_tail", "symmetric": True,
+                                           "sections": [_sec((0, 0, 0), 10.0),
+                                                        _sec((3, dy, 15), 7.0)]}},
                 "reference": {"area": 1.0, "span": 1.0, "chord": 1.0,
                               "moment_reference": [0.25, 0.0, 0.0]}},
             "airfoils": {"af": {"naca": "0012"}}})
     assert IN_PLANE_TOL_REL == 1e-6
+    # in the plane: written once; just outside it (1.5e-6 c < 0.05 c): the near-plane rejection
     assert not aircraft_to_avl(ac(5e-6)).surfaces[0].duplicate
-    assert aircraft_to_avl(ac(15e-6)).surfaces[0].duplicate
+    with pytest.raises(SolverInputError, match="plane of symmetry"):
+        aircraft_to_avl(ac(15e-6))
 
 
 # ---------------------------------------------------------------------------------------------

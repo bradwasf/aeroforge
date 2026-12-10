@@ -68,6 +68,10 @@ from aeroforge.solvers.aero._asb import (
     body_to_stability,
     body_to_wind,
 )
+from aeroforge.solvers.aero.translate import FLAG_IN_PLANE_MIRROR as FLAG_IN_PLANE_MIRROR
+from aeroforge.solvers.aero.translate import IN_PLANE_TOL_REL as IN_PLANE_TOL_REL
+from aeroforge.solvers.aero.translate import NEAR_PLANE_REL as NEAR_PLANE_REL
+from aeroforge.solvers.aero.translate import mirroring as mirroring
 from aeroforge.solvers.base import (
     AnalysisOutput,
     Availability,
@@ -156,6 +160,9 @@ NUM_ERR_KIND = "indicator"
 #: so discretisation cannot consume more than half of a cross-validation tolerance.
 CONVERGENCE_DEFAULTS: dict[str, Any] = {"rel_tol": 0.01, "abs_floor": 1e-4,
                                         "xnp_tol_cbar": 0.01}
+#: The AVL ↔ AeroSandbox model-form tolerance on CL_α (2 %, ``STAB_TOL`` in tests/cross_aero.py)
+#: that the study tolerances are half of; also sets :data:`NP_COND_MAX`.
+MODEL_FORM_TOL_CLA = 0.02
 
 #: Accepted range of the CORE scale factors (AVL's OPER option clamps: aoper.f CC 0-5, CW 0-10).
 _CORE_RANGE = ((0.0, 5.0), (0.0, 10.0))
@@ -475,89 +482,27 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
     return {w: roots.setdefault(find(w), len(roots) + 1) for w in ids}
 
 
-#: A leading-edge point lies in the plane of symmetry y = 0 when |y_LE| ≤ this × the surface's
-#: largest chord (1 µm on a 1 m chord). Same value and rule as the AeroSandbox translation
-#: (``translate.IN_PLANE_TOL_REL``, feat/adapters-aero ``efe45cf``, re-check R1), so both adapters
-#: treat one canonical model the same way. Far above round-off of coordinates in metres
-#: (~1e-16 relative) and far below any intended lateral offset.
-IN_PLANE_TOL_REL = 1e-6
-#: A mirrored surface whose whole leading-edge trace stays within this fraction of its largest
-#: chord from y = 0 (but outside :data:`IN_PLANE_TOL_REL`) nearly coincides with its YDUPLICATE
-#: image. Same threshold as the AeroSandbox translation's warning (``translate.NEAR_PLANE_REL``).
-NEAR_PLANE_REL = 0.05
-#: Structured warning: a mirrored surface lying in y = 0 was written without YDUPLICATE. The code
-#: is the AeroSandbox translation's (same rule, same meaning), so consumers see one flag for both
-#: adapters.
-FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
-#: Structured warning: a mirrored surface lies within :data:`NEAR_PLANE_REL` × chord of y = 0.
+# Mirroring rule (round-2 N1a/N1b; aligned with #20 in round 4, aero finding Q9). AVL uses the
+# canonical model's single rule, ``translate.mirroring`` (owned by #20, copied verbatim from
+# feat/adapters-aero 66e3572; at the merge #20's translate.py replaces it, and any new #20
+# criterion, e.g. finding Q4, applies to both adapters). For ``symmetric = True``:
+#
+# * every panel in the plane (|y_LE| ≤ IN_PLANE_TOL_REL · max chord at both ends) → written once,
+#   without YDUPLICATE, with a warning and the flag FLAG_IN_PLANE_MIRROR (AVL would otherwise
+#   solve a singular system: CL −6.9e26 or NaN totals);
+# * some panels in the plane, or a leading edge at y < −tol → SolverInputError;
+# * the whole leading-edge trace within NEAR_PLANE_REL · max chord of y = 0 (but not in it) →
+#   SolverInputError. Until round 4 AVL mirrored such a surface with a "warning" flag; the
+#   surface and its image are two nearly coincident sheets whose CL and Cm are meaningless
+#   below about 1e-3 c (verifier §14.2 R2-9: CL 603 / 110 / 2.92 at 1e-6 / 1e-4 / 1e-3 c,
+#   against 0.0005 for the single fin), and #20 rejects the same model;
+# * otherwise YDUPLICATE 0.0.
+# (IN_PLANE_TOL_REL, NEAR_PLANE_REL, FLAG_IN_PLANE_MIRROR and mirroring are imported above.)
+
+#: Former structured warning for a mirrored surface within NEAR_PLANE_REL of y = 0. No longer
+#: emitted (such a surface is rejected since round 4); kept so that consumers and tests that
+#: look for the code still import it.
 FLAG_NEAR_PLANE_MIRROR = "avl.near_plane_mirror"
-
-
-def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag]) -> bool:
-    """Whether the canonical wing is written with ``YDUPLICATE 0.0`` (round-2 defects N1a/N1b).
-
-    Port of the AeroSandbox translation's rule (``translate.mirroring``, re-check R1). A section
-    leading edge is *in the plane* when ``|y_LE| ≤ IN_PLANE_TOL_REL · max(chord)``; a panel
-    (consecutive sections) is in the plane when both its ends are. For ``symmetric = True``:
-
-    * every panel in the plane (a centre-line fin left at the schema default
-      ``symmetric: true``) → the surface would coincide with its YDUPLICATE image. AVL then
-      solves a singular system (measured: CL −6.9e26, or NaN totals). It is written **once**,
-      without YDUPLICATE, with a warning and a :data:`FLAG_IN_PLANE_MIRROR` flag;
-    * some panels in the plane and others out of it, or a leading edge at y < −tol →
-      ``SolverInputError`` (part of the surface would be duplicated onto itself, and which
-      part was meant to be mirrored cannot be inferred);
-    * otherwise mirrored. A root on y = 0 is the normal case. If the whole trace stays within
-      ``NEAR_PLANE_REL · max(chord)`` of the plane, the surface and its image are two nearly
-      coincident vortex sheets. AVL solves them as one coupled lattice, so the side force stays
-      regular, but the near-field CL and Cm come from large opposite loads on the two sheets
-      and are meaningless below about 1e-3 c (verifier §14.2 R2-9: CL 603 / 110 / 2.92 at
-      1e-6 / 1e-4 / 1e-3 c, against 0.0005 for the single fin). The surface is written as
-      entered (not snapped to the plane) and a :data:`FLAG_NEAR_PLANE_MIRROR` flag names it and
-      its distance.
-
-    This runs in the translation, so it does not depend on the lattice study.
-    """
-    if not wing.symmetric:
-        return False
-    y = np.array([float(s.leading_edge[1]) for s in wing.sections])
-    cmax = max(float(s.chord) for s in wing.sections)
-    tol = IN_PLANE_TOL_REL * cmax
-    if np.any(y < -tol):
-        raise SolverInputError(
-            f"wing {wid!r} is mirrored (symmetric=True) but sections "
-            f"{np.flatnonzero(y < -tol).tolist()} have leading edges at y < 0: the defined half "
-            "crosses the plane of symmetry and would overlap its mirror image; define the "
-            "starboard half only, or set symmetric=false and enter both halves")
-    on = np.abs(y) <= tol
-    in_plane = on[:-1] & on[1:]
-    if in_plane.all():
-        msg = (f"{wid}: symmetric=True ignored — the surface lies in the plane of symmetry "
-               f"y = 0 (|y_LE| ≤ {tol:.3g} m for every section) and would coincide with its "
-               "YDUPLICATE image (singular AVL system); written once, unmirrored (set "
-               "symmetric: false for centre-line surfaces)")
-        warnings.append(msg)
-        flags.append(ResultFlag(FLAG_IN_PLANE_MIRROR, msg, (), status="warning"))
-        return False
-    if in_plane.any():
-        raise SolverInputError(
-            f"wing {wid!r} is mirrored (symmetric=True) but panels "
-            f"{np.flatnonzero(in_plane).tolist()} lie in the plane of symmetry y = 0 while "
-            f"panels {np.flatnonzero(~in_plane).tolist()} do not: mirroring would analyse the "
-            "in-plane part twice; split it into an unmirrored centre-line surface "
-            "(symmetric: false) and a mirrored one")
-    ymax = float(np.max(np.abs(y)))
-    if ymax < NEAR_PLANE_REL * cmax:
-        msg = (f"{wid}: mirrored surface lies within {ymax:.3g} m ({ymax / cmax:.3g} of its "
-               f"largest chord) of the plane of symmetry y = 0, so it and its YDUPLICATE image "
-               "are nearly coincident vortex sheets. Side force stays regular, but near-field "
-               "CL, Cm (and the moments and derivatives built on them) are dominated by large "
-               "opposite loads on the two sheets and are unreliable (meaningless below about "
-               "1e-3 chord). Check that symmetric=True is intended; a centre-line surface needs "
-               "symmetric: false")
-        warnings.append(msg)
-        flags.append(ResultFlag(FLAG_NEAR_PLANE_MIRROR, msg, (), status="warning"))
-    return True
 
 
 #: Two separate surfaces *coincide* (round-3 defect N1c) when they lie on each other over an
@@ -572,12 +517,12 @@ COINCIDENT_TOL_REL = 1e-13
 #: Two separate, nearly parallel surfaces (normals within :data:`PARALLEL_MAX_DEG`) that lie over
 #: each other with a largest separation below this × chord over their common area are
 #: *near-coincident*: flagged :data:`FLAG_NEAR_COINCIDENT`. 0.1 c is the sheet separation of the
-#: mirrored near-plane band (a surface within :data:`NEAR_PLANE_REL` = 0.05 c of y = 0 is 0.1 c
-#: from its image), so both cases are judged alike. Measured in it (verifier §16.2 R3-7): two
+#: mirrored near-plane band (a surface within 0.05 c of y = 0 is 0.1 c from its image), which
+#: the shared mirroring rule rejects. Measured in it (verifier §16.2 R3-7): two
 #: coincident sheets give NaN (→ ``SolverError``), the single-sheet result, or garbage (CL 546,
 #: CY 1.3e11, or CY of the wrong sign at 1e-4 m), and AVL's COMPONENT grouping at 1e-3 c changes
 #: CY by 17 % across that distance (observation O3).
-NEAR_COINCIDENT_REL = 2.0 * NEAR_PLANE_REL
+NEAR_COINCIDENT_REL = 0.1
 #: The *un-cored band* (round-4 defect N1d): a near-coincident pair closer than this × chord is
 #: one AVL COMPONENT (:func:`junction_components` groups surfaces within the same distance), so
 #: AVL applies no vortex core between the two sheets. A control point of one sheet then sits
@@ -676,15 +621,18 @@ class _Panel:
         return u, np.cross(self.n, u)
 
 
-def _clip(subject: list[np.ndarray], clipper: list[np.ndarray]) -> list[np.ndarray]:
-    """Sutherland–Hodgman: ``subject`` (2-D polygon) clipped by the convex CCW ``clipper``."""
+def _clip(subject: list[np.ndarray], clipper: list[np.ndarray],
+          inset: float = 0.0) -> list[np.ndarray]:
+    """Sutherland–Hodgman: ``subject`` (2-D polygon) clipped by the convex CCW ``clipper``,
+    whose edges are first moved inward by ``inset`` (≥ 0)."""
     out = subject
     for i in range(len(clipper)):
         a, b = clipper[i], clipper[(i + 1) % len(clipper)]
         e = b - a
+        off = inset * float(np.hypot(e[0], e[1]))
 
-        def side(p, a=a, e=e):
-            return e[0] * (p[1] - a[1]) - e[1] * (p[0] - a[0])
+        def side(p, a=a, e=e, off=off):
+            return e[0] * (p[1] - a[1]) - e[1] * (p[0] - a[0]) - off
 
         inp, out = out, []
         if not inp:
@@ -704,13 +652,17 @@ def _area2(poly: Sequence[np.ndarray]) -> float:
                      for p, q in zip(poly, list(poly[1:]) + list(poly[:1]), strict=True))
 
 
-def _pair_separation(pa: _Panel, pb: _Panel) -> tuple[float, float]:
-    """(largest separation [m] of the two sheets over their common area, that area [m²]).
+def _pair_separation(pa: _Panel, pb: _Panel) -> tuple[float, float, bool]:
+    """(largest separation [m] of the two sheets over their common area, that area [m²],
+    whether they overlap *strictly*).
 
-    ``pb`` is projected on the plane of ``pa`` along its normal and clipped by ``pa``; the
-    separation (distance to the plane of ``pb``) is linear over the common polygon, so its
-    largest value is at a vertex. Exact for the panels, independent of sample placement
-    (round-4 defect N1f: a line contact has a large largest separation)."""
+    ``pb`` is projected on the plane of ``pa`` and clipped by ``pa``; the separation (distance
+    to the plane of ``pb``) is linear over the common polygon, so its largest value is at a
+    vertex. Exact for the panels, independent of sample placement (round-4 defect N1f: a line
+    contact has a large largest separation). The overlap is *strict* when some point lies
+    inside both projections by more than :data:`EDGE_TOL_REL` × the respective panel's largest
+    edge (both polygons inset, then clipped): exact detection of any overlap, however narrow,
+    while panels that only share an edge (junctions, abutting surfaces) do not overlap."""
     u, w = pa.basis()
     o = pa.v[0]
 
@@ -722,14 +674,18 @@ def _pair_separation(pa: _Panel, pb: _Panel) -> tuple[float, float]:
     if _area2(ca) < 0:
         ca = ca[::-1]
     cb = [to2(p) for p in pb.v]
+    if _area2(cb) < 0:
+        cb = cb[::-1]
     poly = _clip(cb, ca)
     if len(poly) < 3:
-        return math.inf, 0.0
+        return math.inf, 0.0, False
     area = abs(_area2(poly))
     if area <= 0.0:
-        return math.inf, 0.0
+        return math.inf, 0.0, False
     sep = max(abs(float(pb.n @ (o + p[0] * u + p[1] * w - pb.v[0]))) for p in poly)
-    return sep, area
+    core = _clip(_clip(cb, ca, EDGE_TOL_REL * pa.size), cb, EDGE_TOL_REL * pb.size)
+    strict = len(core) >= 3 and abs(_area2(core)) > 0.0
+    return sep, area, strict
 
 
 @dataclass(frozen=True)
@@ -753,12 +709,20 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                      components: Mapping[str, int] | None = None) -> list[SurfaceOverlap]:
     """Find separate surfaces that lie over each other (round-3/4 defects N1c–N1f).
 
-    *Detection*: for every pair of surfaces (both halves of mirrored ones) and every pair of
-    their section-to-section panels whose normals are within :data:`PARALLEL_MAX_DEG`, the
-    sample points of each panel (3 × 3 interior rows and the two section chord lines,
-    :data:`_OVERLAP_SAMPLES`) are projected on the other panel. The panels overlap when a
-    point lies strictly inside the other panel (:data:`EDGE_TOL_REL`), so panels that only
-    share an edge (junctions, cranked wings as two surfaces, winglets) do not.
+    *Detection* (exact where it decides a result): for every pair of surfaces (both halves of
+    mirrored ones) and every pair of their section-to-section panels whose normals are within
+    :data:`PARALLEL_MAX_DEG`, the two panels are projected on a common plane and clipped
+    against each other, each inset by :data:`EDGE_TOL_REL` × its largest edge
+    (:func:`_pair_separation`). They overlap when that strict common polygon has an area, so an
+    overlap of any width is found and panels that only share an edge (junctions, cranked wings
+    as two surfaces, winglets) are not. An overlapping pair whose separation is in a band where
+    the decision changes the result (≤ :data:`UNCORED_REL` · c, or < :data:`NEAR_COINCIDENT_REL`
+    · c within one AVL COMPONENT) always counts. A pair in the advisory band only (separate
+    components, 1e-3 … 0.1 c apart, cored) counts when the overlap also covers a sample point
+    of either panel (3 × 3 interior rows and the two section chord lines,
+    :data:`_OVERLAP_SAMPLES`), i.e. extends over roughly a quarter of a panel. A lap narrower
+    than that, such as a slotted flap's 0.05 c overlap at 0.02 c gap, is an edge interaction of
+    two cored sheets and is not flagged.
 
     *Classification* (exact, independent of where the samples fall): for each overlapping
     panel pair, the largest separation of the two sheets over their common area
@@ -780,6 +744,8 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
     out: list[SurfaceOverlap] = []
     for (wa, _), (wb, _) in itertools.combinations(surfaces, 2):
         c = max(cmax[wa], cmax[wb])
+        same_comp = components is not None and components.get(wa) == components.get(wb)
+        exact_band = (NEAR_COINCIDENT_REL if same_comp else UNCORED_REL) * c
         d, area = math.inf, 0.0
         for pa in panels[wa]:
             if not pa.ok:
@@ -788,11 +754,15 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
             for pb in panels[wb]:
                 if not pb.ok or abs(float(pa.n @ pb.n)) < cos_par:
                     continue
-                if not (pb.strictly_inside(sa).any() or pa.strictly_inside(pb.samples()).any()):
+                sep, ar, strict = _pair_separation(pa, pb)
+                if not strict:
                     continue
-                sep, ar = _pair_separation(pa, pb)
-                if ar > 0.0:
-                    d, area = min(d, sep), area + ar
+                # exact detection wherever the decision changes the result (coincident or
+                # un-cored); the advisory near-coincident flag also needs a sample inside
+                if not (sep <= exact_band or pb.strictly_inside(sa).any()
+                        or pa.strictly_inside(pb.samples()).any()):
+                    continue
+                d, area = min(d, sep), area + ar
         if not math.isfinite(d):
             continue
         if d <= COINCIDENT_TOL_REL * c:
@@ -801,7 +771,6 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                 f"{area:.3g} m² (largest separation {d:.3g} m ≤ {COINCIDENT_TOL_REL:g} × chord). "
                 "Two vortex sheets in the same place make AVL's system singular. Remove the "
                 "duplicate, or merge the surfaces into one")
-        same_comp = components is not None and components.get(wa) == components.get(wb)
         near = d < NEAR_COINCIDENT_REL * c
         uncored = d <= UNCORED_REL * c or (near and same_comp)
         if near:
@@ -2206,17 +2175,22 @@ CN_ALPHA_MIN = 1e-6
 FLAG_NP_UNDEFINED = "avl.neutral_point_undefined"
 #: Round-4 observation O4: x_np_struct = x_ref − Cm_α c̄ / CN_α with CN_α = CL_α cos α − CL sin α
 #: + CD_α sin α + CD cos α. Its condition number κ = Σ|term| / |CN_α| (≥ 1) is the factor by which
-#: the relative error of the terms (the lattice error of CL_α, CD_α, 1e-3 … 1e-2, §15) reaches
-#: CN_α and hence x_np − x_ref. κ > 2 means more than half of the summed magnitude cancels: CN_α
-#: is then a small difference of the terms rather than the term CL_α cos α, and the body-normal
-#: neutral point (x_np_struct) and AVL's stability-axis one (Xnp) part company. The criterion is
-#: structural, not tuned to the error budget; the threshold was set after measuring (report §19):
-#: wings (conventional, tapered; α −5 … 15°, β 0 or 10°) κ ≤ 1.17; fins canted 60 … 89.9° at
-#: β = 0 κ = 1.00; a fin canted 80° at β 2° κ 1.06 (x_np 0.53 m vs AVL 0.52); canted 80° at β 10°
-#: κ 2.22 (1.21 vs 0.85); 89° at β 2° κ 5.6 (2.04 vs 0.79); 89.9° at β 2° κ 275 (10.7 vs 0.33).
-#: A flapped wing at CL 3.8 … 4.6 (α 20 … 30°, beyond any real CL_max) reaches κ 2.6 … 42 and is
-#: flagged too.
-NP_COND_MAX = 2.0
+#: a relative error of the terms reaches CN_α, hence x_np − x_ref.
+#:
+#: Threshold, derived from tolerances fixed in round 1 (not from the measurements below): the
+#: lattice study certifies each term to ``CONVERGENCE_DEFAULTS["rel_tol"]`` = 1 %, which is half
+#: of the 2 % AVL ↔ AeroSandbox model-form budget on CL_α (:data:`MODEL_FORM_TOL_CLA`). A
+#: converged set of terms keeps CN_α inside that budget only while κ · 1 % ≤ 2 %, i.e. κ ≤ 2;
+#: above it the error of CN_α, and of the neutral point built on it, is no longer covered by the
+#: convergence check, so x_np_struct is flagged. (κ > 2 also means more than half of the summed
+#: magnitude cancels.)
+#:
+#: Measured (report §19.4): wings (conventional, tapered; α −5 … 15°, β 0 or 10°) κ ≤ 1.17; fins
+#: canted 60 … 89.9° at β = 0 κ = 1.00; a fin canted 80° at β 2° κ 1.06 (x_np 0.53 m vs AVL
+#: 0.52); 80° at β 10° κ 2.22 (1.21 vs 0.85); 89° at β 2° κ 5.6 (2.04 vs 0.79); 89.9° at β 2° κ 275
+#: (10.7 vs 0.33). A flapped wing at CL 3.8 … 4.6 (α 20 … 30°, beyond any real CL_max) reaches
+#: κ 2.6 … 42 and is flagged too.
+NP_COND_MAX = MODEL_FORM_TOL_CLA / CONVERGENCE_DEFAULTS["rel_tol"]
 #: Structured warning: x_np_struct is ill-conditioned (:data:`NP_COND_MAX`).
 FLAG_NP_ILL_CONDITIONED = "avl.neutral_point_ill_conditioned"
 

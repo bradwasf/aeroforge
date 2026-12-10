@@ -370,3 +370,42 @@ def test_script_targets_of_a_binary_and_of_a_missing_target(tmp_path):
     w, target = _wrapper(tmp_path, "#!/bin/sh\nexec /nonexistent/tool \"$@\"\n")
     assert execution.script_targets(w) == []
     assert execution.script_targets(target) == []  # not a #! script
+
+
+# ---------------------------------------------------------------------------------------------
+# Round-4 addition: exact overlap detection (no sampling miss where the decision matters),
+# the O4 threshold derived from the fixed tolerances
+# ---------------------------------------------------------------------------------------------
+def _narrow_cross(dz):
+    # b: 0.2 m of span, 6 m of chord, lying across the middle of a. No sample point of either
+    # surface falls inside the other (b's chord-line samples at x = −3.3, −1.8, −0.3, 1.2, 2.7;
+    # a's interior rows at y = 1, 2, 3), so round 4's first pass missed it.
+    return _aircraft({"a": _rect(0, 4), "b": _wing([_sec((-3.3, 2.4, dz), 6.0),
+                                                   _sec((-3.3, 2.6, dz), 6.0)], role="other")},
+                     S=4, b=4)
+
+
+def test_narrow_coplanar_overlap_is_detected_exactly():
+    with pytest.raises(SolverInputError, match="'a' and 'b' coincide"):
+        aircraft_to_avl(_narrow_cross(0.0))
+
+
+@pytest.mark.parametrize("dz", [1e-4, 5e-4])
+def test_narrow_uncored_overlap_is_checked(dz):
+    (u,) = aircraft_to_avl(_narrow_cross(dz)).uncored_overlaps
+    assert (u["a"], u["b"], u["coincide"]) == ("a", "b", False)
+    assert u["distance"] == pytest.approx(dz, rel=1e-9)
+
+
+def test_advisory_band_still_requires_a_covered_sample():
+    # 0.01 m apart (1/600 of the larger chord, separate components, cored): an edge
+    # interaction like a slotted flap's lap; not flagged (module doc, limitations)
+    g = aircraft_to_avl(_narrow_cross(0.01))
+    assert g.flags == [] and g.uncored_overlaps == []
+
+
+def test_neutral_point_condition_threshold_is_the_tolerance_ratio():
+    from cross_aero import STAB_TOL
+
+    assert avl.MODEL_FORM_TOL_CLA == STAB_TOL["CL_alpha"]
+    assert NP_COND_MAX == STAB_TOL["CL_alpha"] / avl.CONVERGENCE_DEFAULTS["rel_tol"] == 2.0

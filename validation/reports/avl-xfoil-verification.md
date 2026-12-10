@@ -2891,3 +2891,132 @@ Remaining strict xfails: the 12 of §18.7 that are not round-4 defects (D4 exper
 D5 cross-validation, D9 tapered ratio #39, D9-r, round-2 D8b trigger, D12, M1).
 
 Only this §19.9 was written after the gate.
+
+### 19.10 Round-4 addition (after `abdae72`): Q9 alignment, #18 fixtures, exact detection, O4 derivation
+Requested by the orchestrator after `abdae72`. Inputs: the aero round-4 verifier's finding Q9
+(`origin/verify/aero-r4` `ec42776`) and items queued from §19's limits.
+
+**Q9: one mirroring rule for every adapter.**
+- Until now `avl.mirroring` was a port of #20's rule, with a different near-plane outcome.
+  For 1e-6 c < max|y_LE| < 0.05 c:
+  - #20 (`translate.mirroring`, `66e3572`) raises `SolverInputError`;
+  - AVL mirrored the surface with `avl.near_plane_mirror` (status `warning`, no quantities),
+    although its own message said CL and Cm are meaningless below about 1e-3 c.
+- Its docstring also called the 0.05 c edge "the AeroSandbox translation's warning", which was
+  stale.
+- Now:
+  - `python/aeroforge/solvers/aero/translate.py` holds #20's constants (`IN_PLANE_TOL_REL`,
+    `NEAR_PLANE_REL`, `FLAG_IN_PLANE_MIRROR`) and `mirroring`, copied verbatim from
+    `66e3572`. They are not yet used by this branch's AeroSandbox translation.
+  - `avl` imports them and has no rule of its own (`avl.mirroring is translate.mirroring`).
+- Hand-off: at the merge, take #20's `translate.py` unchanged (merge hazard M1). The AVL adapter
+  then uses #20's current rule, including the error-based criterion that #20's fix round
+  introduces for finding Q4. No second copy needs to be kept in step.
+- `NEAR_COINCIDENT_REL` is now the literal 0.1, not 2 × `NEAR_PLANE_REL`, so a later change of
+  #20's near-plane edge does not move the overlap classification.
+- `avl.near_plane_mirror` is no longer emitted. The constant remains importable.
+
+| case | before (`abdae72`) | after |
+|---|---|---|
+| mirrored fin, tip 2e-6 … 0.049 c off y = 0 (own tests) | mirrored, flag `avl.near_plane_mirror` (warning); at 1e-4 c AVL CL ≈ 332 → coefficient-bound error | `SolverInputError` "wing 'fin' is mirrored … within … of the plane of symmetry", in the translation (study on or off) |
+| mirrored fin, tip ≥ 0.05 c off; root on y = 0 | mirrored, no flag | unchanged |
+| every section within 1e-6 c | written once, `translate.symmetric_ignored_in_plane` | unchanged |
+
+Six verifier cases in `tests/verify_avl_xfoil_r3_mirroring.py` pinned the old outcome. They
+compare against `ASB_EE98A56`, #20's `ee98a56` snapshot, which mirrored these surfaces. With
+the orchestrator's approval they now carry the strict-xfail reason "superseded by Q9 alignment
+with #20 66e3572; verifier to re-pin to the current #20 rule". Their bodies are unchanged.
+
+| verifier case | pinned (old) | now |
+|---|---|---|
+| `test_rule_matches_the_aerosandbox_rule[just_above_1e-6_c]` | mirrored, no in-plane flag | `SolverInputError` |
+| `test_rule_matches_the_aerosandbox_rule[dihedral_89.9]` (tip y = 1.3e-3 c) | mirrored | `SolverInputError` |
+| `test_rule_matches_the_aerosandbox_rule[near_0.0499_c]` | mirrored | `SolverInputError` |
+| `test_near_plane_flag_threshold[0.0499-True-False]` | near-plane flag, result returned | `SolverInputError` in the translation |
+| `test_near_plane_flag_threshold[0.0499-True-True]` | same, study on | same |
+| `test_nearly_vertical_mirrored_fin_pair_is_in_the_band` (tip 0.035 c) | flagged | `SolverInputError` (span-1.5 control at 0.052 c unchanged) |
+
+`test_rule_matches_the_live_aerosandbox_rule` no longer skips (`translate.mirroring` exists on
+this branch) and passes.
+
+**#18 fixtures.**
+- #18's model rejects mirrored surfaces in two cases: every section exactly at y = 0, or two
+  consecutive sections at y = 0. It also turns a `vertical_tail` given without `symmetric` and
+  lying in the plane into an unmirrored one.
+- My tests now build the in-plane fins 1e-9 c off the plane (inside the 1e-6 c in-plane band,
+  so the same rule branch runs), or with an explicit `symmetric: true` where the default
+  mattered (`test_solvers_avl_round2.py`: written-once, partly-in-plane,
+  in-plane-equals-unmirrored, tolerance-relative tests).
+- The verifier's tests that build exactly-y = 0 mirrored models are listed after §19.11. They
+  are the verifier's to adapt, and they pass on this branch.
+
+**Exact overlap detection** (§19.2's remaining limit).
+- `_pair_separation` now also decides whether two panels overlap *strictly*. Both projections
+  are inset by 1e-6 × their largest edge and clipped against each other; they overlap when the
+  remainder has an area. That is exact for any overlap width.
+- A strictly overlapping pair always counts when its separation is in a band where the decision
+  changes the result: ≤ 1e-3 c (coincident rejection, un-cored lattice check), or < 0.1 c
+  within one AVL COMPONENT.
+- In the advisory band only (separate components, 1e-3 … 0.1 c, cored; flag
+  `avl.near_coincident_surfaces`), the overlap must also cover a sample point, as before.
+  That keeps the verifier's legitimate slotted flap with 0.05 c lap at 0.02 c gap unflagged:
+  an edge interaction of two cored sheets.
+- Reproducer: a narrow panel (0.2 m of span, chord 6) lying across a rectangular wing, placed
+  so no sample of either lies inside the other.
+
+| separation | before (`abdae72`) | after |
+|---|---|---|
+| 0 (coplanar) | not detected, CL 0.4217 | `SolverInputError` "'a' and 'b' coincide" |
+| 1e-4 m, 5e-4 m (un-cored) | not detected, CL 0.4217 | flagged near-coincident, lattices do not coincide → `SolverInputError` |
+| 0.01 m (advisory band) | not detected, CL 0.4177 | unchanged (documented) |
+
+The 20 + 5 + 1 configuration check of §19.6 gives the same result after the change: 20
+unflagged, 5 flagged only, the genuine strake rejected.
+
+**O4 derivation.** NP_COND_MAX = 2 is now *derived*, not set after measuring:
+- The lattice study certifies every term of CN_α to `rel_tol` = 1 %, which is half of the
+  2 % AVL ↔ AeroSandbox model-form tolerance on CL_α (`STAB_TOL["CL_alpha"]` in
+  `tests/cross_aero.py`, fixed in round 1).
+- The amplification κ keeps CN_α within that 2 % budget only while κ · 1 % ≤ 2 %.
+- The code computes `NP_COND_MAX = MODEL_FORM_TOL_CLA / CONVERGENCE_DEFAULTS["rel_tol"]`, and
+  a test pins `MODEL_FORM_TOL_CLA` to `STAB_TOL["CL_alpha"]`.
+- The κ table of §19.4 is unchanged.
+- Its statement that the threshold "was set after the measurements" described the first pass
+  of this round. The value is the same; its justification is now this derivation.
+
+**Tests added** (`test_solvers_avl_round4.py`, now 45): narrow coplanar overlap rejected,
+narrow un-cored overlap checked (×2), the advisory band unchanged, and NP_COND_MAX as the
+tolerance ratio. In `test_solvers_avl_round2.py`:
+- the near-plane flag tests became rejection tests (×5);
+- the shared-rule identity;
+- rejection with and without the study;
+- the #18-safe fixtures.
+
+**Verifier tests that #18 will break** (for the verifier to adapt). A recording plugin applied
+#18's rule (feat/model-graph `Wing._check`: an explicitly mirrored surface with every section
+exactly at y = 0, or two consecutive sections at y = 0) to every `load_aircraft` call of the
+AVL suite, slow tests included. The run gave 595 passed, 1 skipped, 18 xfailed. Only these
+models are rejected after #18, all with an explicit `symmetric: true`:
+- `verify_avl_xfoil_r2_geometry.py::test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored`.
+  `_attempt` turns the `ValidationError` into a return value, and `_regular_or_named` then
+  fails on it.
+- `verify_avl_xfoil_r3_mirroring.py::test_in_plane_fin_equals_the_unmirrored_fin[0.0-False]`
+  and `[0.0-True]`.
+
+None of my tests is affected. Moving those fixtures to 1e-9 c, inside the in-plane band, keeps
+their intent.
+
+### 19.11 Gate (round-4 addition)
+`bash scripts/check.sh` on the §19.10 code, tests, docs and report text: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **866 passed, 1 skipped, 18 xfailed** (§19.9: 865 passed, 2 skipped, 12 xfailed).
+  - +6 xfails: the Q9-superseded verifier cases above.
+  - −1 skip: `test_rule_matches_the_live_aerosandbox_rule` now runs and passes. The remaining
+    skip is an XFOIL experiment-table case.
+  - +5 tests in `test_solvers_avl_round4.py`, +1 net in `test_solvers_avl_round2.py`. One
+    bound test was retired there: its 1e-4 c near-plane trigger is now rejected in the
+    translation, and `verify_avl_xfoil_r4_overlap.py` keeps covering the bound.
+- cargo deny, licence audit, notices and pip-audit: clean.
+- The N1d/N1e/N1f reproducer table of §19.5 was re-run on this code: identical output.
+
+Only this §19.11 was written after the gate.
