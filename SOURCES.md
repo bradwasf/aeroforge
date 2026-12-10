@@ -106,6 +106,15 @@ and how it was verified. Format:
   ≈ 1.69. Now **used for** the default `RotorSpec.cl_max = 1.7`
   (`rotor::DEFAULT_CL_MAX`, finding R1). It is a NACA 0012, low-Mach, steady value, so it serves
   as a generic flag threshold. Blades with other sections should set their own `cl_max`.
+  — Re-read by the implementer for R4-4 (2026-12-10): page index 11 rendered at 300 dpi with
+  PyMuPDF (PDF SHA-256
+  9d392eb460a927dff295dda3d11f2a3042eba3b5a85e6b518be6e231fd5f99ef), axes calibrated on the printed tick marks
+  (C_L 0–1.75, Re 2·10⁵–10⁷), and both bounding curves traced column by column where no data
+  symbol overlaps them. Upper / lower curve: 1.49 / 1.35 at Re = 2·10⁶, 1.55 / ≈ 1.41 at
+  2.5·10⁶, 1.63 / 1.50 at 4·10⁶, 1.66 / 1.53 at 5·10⁶, 1.69 / 1.56 at 7·10⁶, 1.71 / 1.58 at
+  10⁷; ≈ 1.28 / ≈ 1.16 at 10⁶ (partly hidden by symbols, ±0.03). The upper curve reaches
+  1.7/1.10 = 1.545 at Re ≈ 2.5·10⁶. **Used for** `rotor::CL_MAX_DEFAULT_MIN_RE` = 2.5·10⁶ (the
+  default 1.7 overestimates every curve value by more than 10 % below it; finding R4-4).
 
 - [SELIG1995] M. S. Selig, J. J. Guglielmo, A. P. Broeren, P. Giguère, *Summary of Low-Speed
   Airfoil Data*, Vol. 1, SoarTech Publications, Virginia Beach, VA, 1995 (ISBN 0-9646747-1-8),

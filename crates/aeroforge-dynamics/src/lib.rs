@@ -37,7 +37,12 @@ pub mod trim;
 ///   re-linearises on air-relative velocity, rates, density, gravity direction and controls
 ///   (R3-1); clamped rates are always flagged `nondim_rate_unvalidated` (R3-3); new flag
 ///   `rotor_cl_max_default_low_re` (O-R3-1); the revision is recorded in telemetry and trim
-///   results (R3-2). The next change after the merge must bump it to 3.
+///   results (R3-2). Extended again by the round-4 resolution, still before the merge: the
+///   monitor re-linearises at once on a margin-scaled allowance and also watches speed of
+///   sound, altitude, gravity magnitude and wind gradient (R4-1 … R4-3; refusal times change);
+///   `rotor_cl_max_default_low_re` is set below Re_75 = 2.5·10⁶ instead of 2·10⁵ (R4-4).
+///   Results produced on the PR branch at fc99253 carry 2 with the round-3 behaviour. The next
+///   change after the merge must bump it to 3.
 pub const PHYSICS_REVISION: u32 = 2;
 
 pub use element::{ElementOutput, EvalContext, ForceElement, flags};

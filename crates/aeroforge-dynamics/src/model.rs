@@ -53,6 +53,11 @@ use std::collections::BTreeMap;
 pub const N_RIGID: usize = 13;
 /// Maximum number of controls (stack buffers in the hot loop).
 pub const MAX_CONTROLS: usize = 32;
+/// Altitude scale (m) of [`AircraftDynamicsModel::altitude_scale`] for models without
+/// altitude-tabulated elements: 10 km, so that the monitor's 5 % cap corresponds to 500 m,
+/// the altitude change over which the US 1976 density changes by ≈ 5 % near sea level (its
+/// density scale height is ≈ 9–10 km).
+pub const DEFAULT_ALTITUDE_SCALE: f64 = 10_000.0;
 
 /// State indices.
 pub mod idx {
@@ -491,6 +496,30 @@ impl AircraftDynamicsModel {
     /// Inertia tensor about the CG (body axes).
     pub fn inertia(&self) -> &Mat3 {
         &self.j
+    }
+
+    /// Altitude scale (m) on which the force model's direct altitude dependence varies, for
+    /// the fixed-step stability monitor (R4-3): the smallest altitude-breakpoint spacing of the
+    /// propulsion tables (multilinear interpolation, so the slope changes at breakpoints), and
+    /// [`DEFAULT_ALTITUDE_SCALE`] when the model has none. Density, speed of sound and gravity
+    /// are watched directly; this covers the remaining altitude dependence.
+    pub(crate) fn altitude_scale(&self) -> f64 {
+        let mut s = DEFAULT_ALTITUDE_SCALE;
+        if let Some(spec) = &self.spec {
+            for e in &spec.elements {
+                if let ElementSpec::PropulsionTable { table, .. } = e {
+                    for en in &table.engines {
+                        for w in en.axes.altitude.windows(2) {
+                            let d = w[1] - w[0];
+                            if d > 0.0 {
+                                s = s.min(d);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        s
     }
 
     /// Effective control positions from state and commands: lagged actuators use their state

@@ -55,7 +55,8 @@
 //!   value `a|α_75|` above `cl_max` (default 1.7, the highest NACA 0012 `C_l,max` of
 //!   McCroskey 1987, Fig. 13). The model is linear-lift (no stall). The default is a
 //!   high-Reynolds value: a rotor without `cl_max` whose 0.75 R section Reynolds number is
-//!   below `CL_MAX_DEFAULT_MIN_RE` = 2·10⁵ is flagged separately with
+//!   below `CL_MAX_DEFAULT_MIN_RE` = 2.5·10⁶ (where 1.7 comes within 10 % of Fig. 13's upper
+//!   curve) is flagged separately with
 //!   `ROTOR_CL_MAX_DEFAULT_LOW_RE` (not part of `ROTOR_VALIDITY`), because its stall flag
 //!   would fire far too late;
 //! * edgewise advance ratio `μ > mu_max` (flapping, H-force, inflow non-uniformity and reverse
@@ -107,12 +108,19 @@ pub enum RotationSense {
 /// producers should supply the section- and Mach-specific value.
 pub const DEFAULT_CL_MAX: f64 = 1.7;
 
-/// Section Reynolds number below which [`DEFAULT_CL_MAX`] is not representative (O-R3-1):
-/// 2·10⁵, the lowest Reynolds number of McCroskey (1987) Fig. 13, where the NACA 0012 data
-/// already give `C_l,max` ≈ 0.87–1.0, about half the default. A rotor that relies on the
-/// default (`cl_max` absent) and runs with `Re_75 < CL_MAX_DEFAULT_MIN_RE` is flagged
-/// `ROTOR_CL_MAX_DEFAULT_LOW_RE`.
-pub const CL_MAX_DEFAULT_MIN_RE: f64 = 2.0e5;
+/// Section Reynolds number below which [`DEFAULT_CL_MAX`] overestimates the measured NACA 0012
+/// `C_l,max` by more than 10 % (O-R3-1, R4-4): 2.5·10⁶. Source: McCroskey (1987) Fig. 13
+/// ("Maximum lift vs. Reynolds number; Groups 1-2, no trip; M < 0.25", printed p. 1-11),
+/// upper bounding curve, digitised by the implementer from a 300 dpi render of the NTRS scan
+/// (axes calibrated on the printed ticks): 1.49 at Re = 2·10⁶, 1.55 at 2.5·10⁶, 1.58 at 3·10⁶,
+/// 1.63 at 4·10⁶, 1.66 at 5·10⁶, 1.71 at 10⁷ (lower curve 1.35, 1.50, 1.53, 1.58 at 2·10⁶,
+/// 4·10⁶, 5·10⁶, 10⁷). The upper curve reaches 1.7/1.10 = 1.545 at Re ≈ 2.5·10⁶; below it the
+/// default exceeds every Fig. 13 value by more than 10 % (≈ 26 % at 2·10⁶ against the lower
+/// curve, ≈ 33–47 % at 10⁶, ≈ 70–95 % at 2·10⁵). A rotor that relies on the default (`cl_max`
+/// absent) and runs with `Re_75 < CL_MAX_DEFAULT_MIN_RE` is flagged
+/// `ROTOR_CL_MAX_DEFAULT_LOW_RE`. Between 2.5·10⁶ and ≈ 8·10⁶ the default still exceeds the
+/// upper curve by up to 10 % (and the lower curve by up to ≈ 20 %), unflagged.
+pub const CL_MAX_DEFAULT_MIN_RE: f64 = 2.5e6;
 
 /// Measured `C_l,max` of a thin symmetric section at low Reynolds number, for small rotors
 /// (multirotor propellers): 0.84, NACA 0009, clean model, free-stream turbulence < 0.1 %, at

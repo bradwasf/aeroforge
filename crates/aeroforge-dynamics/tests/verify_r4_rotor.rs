@@ -151,7 +151,6 @@ fn scaled_quad_flags(r: f64, c: f64, om: f64) -> (u32, f64) {
 }
 
 #[test]
-#[ignore = "defect R4-4 (low): rotor_cl_max_default_low_re uses Re_75 < 2e5 (lowest Re of McCroskey Fig. 13, a data-range edge); the default 1.7 is >= 26 % too high up to Re ~ 1e6-3e6 and is used there unflagged (validation/reports/dynamics-verification.md §14)"]
 fn r4_q5_default_cl_max_unflagged_between_2e5_and_1e6() {
     // R = 0.6 m, c = 0.15 m (σ 0.159): Re_75 = 10⁶ at Ω ≈ 216 rad/s (tip speed ≈ 130 m/s)
     let env = std_env();

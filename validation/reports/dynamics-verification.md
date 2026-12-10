@@ -1988,3 +1988,216 @@ Files added by this re-check:
 - `crates/aeroforge-dynamics/tests/verify_r4_monitor.rs`
 - `crates/aeroforge-dynamics/tests/verify_r4_aero.rs`
 - `crates/aeroforge-dynamics/tests/verify_r4_rotor.rs`
+
+## 15. Implementer resolution of round 4 (added by the implementer, not by a verifier)
+
+- **Date:** 2026-12-10. **Branch:** `feat/dynamics`, fc99253 fast-forwarded to
+  `verify/dynamics-r4` (446365f), then the changes below.
+- **Environment:** this worktree's own `target/` and `.venv` (neither copied); macOS arm64.
+  Timing copies were made with `git archive` / `git ls-files` into `target/r4ab/` with
+  separate `CARGO_TARGET_DIR`s.
+- **Rule followed:** verifier tests were changed only to remove the `#[ignore]` lines of the
+  defects fixed here (R4-1 on `r4_m0b`, `r4_m2`, `r4_m3`; R4-2 on `r4_m4`; R4-3 on `r4_m1`;
+  R4-4 on `r4_q5`). No verifier assertion, tolerance or test body was changed. One round-1
+  verifier test now fails because of an inherent conflict with `r4_q5`; it was **not** edited
+  (§15.7).
+
+### 15.1 Summary
+
+| Defect | Fix | Tests |
+|---|---|---|
+| R4-1 (medium) | Margin-scaled re-linearisation allowance: the summed relative change of the watched quantities may not exceed a third of each decaying mode's radial distance to the stability boundary (stable modes), or `ln|R|/(3|S|)` (amplified modes), capped at 5 % (§15.3) | `verify_r4_monitor::r4_m0b`, `r4_m2`, `r4_m3` pass (ignores removed); new unit test `sim::monitor_tests::r4_1_margin_scaled_allowance` |
+| R4-2 (medium) | No minimum gap: re-linearisation happens at once, at the step where the change is seen; `pending_since` and the credit-back are removed | `r4_m4_gusts_at_every_phase` passes: 0 of 78 too late, 0 too early (ignore removed) |
+| R4-3 (low) | Trigger also watches speed of sound, altitude (scale = smallest propulsion-table altitude spacing, else 10 km), gravity in body axes including magnitude, and the spatial wind gradient (§15.4) | `r4_m1` passes (ignore removed); new `sim::monitor_tests::r4_3_trigger_inputs`, `r4_3_altitude_scale_from_propulsion_breakpoints` |
+| R4-4 (low) | `CL_MAX_DEFAULT_MIN_RE` = 2.5·10⁶, read from McCroskey Fig. 13: the Re at which 1.7 comes within 10 % of the upper bounding curve (§15.7) | `verify_r4_rotor::r4_q5` passes (ignore removed); `round3_resolution::l_b` passes at the new switch. **Conflict:** `verify_eom::verify_linearisation_against_own_jacobian_body_and_wind_axes` now fails (§15.7) |
+| Cost | Forward-difference Jacobian (14 instead of 26 evaluations), eigenvalue error shown in §15.5 | Cost table §15.6 |
+| O-R4-1 (quad) | Documented in docs §6: the 0.39° margin is an artefact of zero twist and the assumed symmetric section; geometry unchanged | — |
+| O-R4-3 (UIUC) | Conspicuous line added to `NOTICE` (hand-maintained; `THIRD_PARTY_NOTICES.md` is generated from third-party files only and is unchanged) | notices check in the gate |
+| O-R4-4 (docs) | §9 and the limitations list rewritten: the new rule, what can still go uncounted, `error_estimate` or Dopri5 for gusty or accelerating runs, corrected cost sentence; VRS wording nit fixed in §6 | — |
+
+### 15.2 Oracle acceptance table (verifier's per-step growth oracle, criteria of §14.1)
+
+Too late = accepted with `E(end) > ln 4`, or refused with `E(k_r − 1) > ln 4`.
+Too early = refused with `E(k_r) < ln √2`. Before = fc99253 (as in §14.4, re-run here);
+after = this resolution (forward-difference Jacobian).
+
+| Case | Runs | Before: too late / too early | After: too late / too early | After: E range |
+|---|---|---|---|---|
+| M0b RC-A4 dive, dt 0.025 | 1 | 1 / 0 (refused at 3.700 s, E(k_r) 1.64) | 0 / 0 (refused at 3.525 s, E(k_r) 0.73) | 0.73 |
+| M1 speed of sound ×0.5 below 999.8 m | 4 | 4 / 0 (E up to 12.1) | 0 / 0 | 0.96 |
+| M2 control (no change) | 4 | 0 / 0 | 0 / 0 | 0 |
+| M2 airspeed +4.5 % | 4 | 4 / 0 (E up to 4.89) | 0 / 0 | 0.74 |
+| M2 airspeed +4.5 %, density ×1.045 | 4 | 4 / 0 (E 4.67) | 0 / 0 | 0.94 |
+| M3 ramp 0.5 m/s² | 1 | 0 / 0 | 0 / 0 | 0 |
+| M3 ramp 1 m/s² | 1 | 0 / 0 | 0 / 0 | 0 |
+| M3 ramp 2 m/s² | 1 | 0 / 0 | 0 / 0 | 0.69 (accepted) |
+| M3 ramp 4 m/s² | 1 | 1 / 0 (E 2.46) | 0 / 0 | 0.77 |
+| M4 gusts, 6 shapes × 13 phases | 78 | 34 / 0 | **0 / 0** | 0.74–1.15 (refusals) |
+
+Every refusal after the fix has own growth E(k_r) in [0.73, 1.15], inside [ln √2, ln 4] =
+[0.35, 1.39]; the accepted runs end with E ≤ 0.69 (M3 at 2 m/s², < ln 2).
+
+### 15.3 R4-1 / R4-2: the two approaches, evaluated by the oracle
+
+Three variants were built behind a temporary switch (removed before commit) and run on all of
+`verify_r4_monitor` with the central-difference Jacobian:
+
+| Variant | M0b | M1 | M2 (8 runs with a change) | M3 | M4 (78) | Result |
+|---|---|---|---|---|---|---|
+| (a) margin-scaled allowance, immediate re-linearisation | ok (0.73) | ok | 0 too late | 0 too late | 0 / 0, refusals E 0.74–1.15 | **pass** |
+| (b) fixed 5 % per quantity, immediate, plus per-step re-linearisation while the held \|R\| > 1 or the accumulated growth > ln 2 / 2 | ok (0.73) | ok | **8 too late** (E 2.49–4.89) | 0 too late | 0 / 0, refusals E 0.95–1.26 | fail |
+| (a) + (b) | identical to (a) in every case | | | | | pass |
+
+Why (b) cannot work alone: in R4-M2 the held linearisation predicts |R| = 0.96 (< 1), the
+4.5 % step is under every 5 % threshold, and so nothing triggers until the 64-step check. A
+prediction from the held linearisation cannot see a change that the held linearisation does
+not contain. (a) sees it because near the boundary (dt·λ = −2.76) the allowance is 0.3 %.
+(a) + (b) gave exactly the same oracle results as (a), so the extra rule was not kept.
+
+The allowance (`mode_allowance` in `src/sim.rs`), for each decaying mode `z = dt·λ`:
+- stable mode: `(s* − 1)/3`, `s*` the radial scale at which `|R(s*z)| = 1`, by bisection on
+  [1, 1.15] (a mode still stable at 1.15 does not constrain). Radial, because aerodynamic
+  eigenvalues scale roughly with V, ρV, √ρ·V or Ω; this is exactly the margin the verifier's
+  M2/M3 cases probe. The bisection uses `ln|R|` computed as `½ ln1p(2 Re w + |w|²)`,
+  `w = R − 1`, which stays accurate for |z| → 0 (a naive `ln|R|` returns 0 at z = −10⁻¹⁷ and
+  would make the allowance 0);
+- amplified mode: `ln|R| / (3 |Re(z R'(z)/R(z))|)` — the held growth then stays within about
+  a third of the true growth, so a refusal at a held ln 2 means a true growth in
+  ≈ [0.52, 1.04]; measured by the oracle: 0.73–1.15 at refusal;
+- at most `MONITOR_REL_CHANGE` = 5 %. Far from the boundary (GA at dt 0.01, |dt·λ| ≤ 0.1) the
+  cap applies and the rule behaves like round 3 without the gap.
+
+The changes are **summed** (velocity/rates, ρ, a, g_b, h, wind gradient, largest control):
+changes in the same direction (airspeed and density both scale the roll subsidence) add.
+Unit test `r4_1_margin_scaled_allowance` checks the allowance against an own real-axis RK4
+boundary (bisection on the polynomial, −2.785293563), an own finite difference of
+`ln|R(sz)|`, and the small-|z| limit.
+
+### 15.4 R4-3: added trigger inputs
+
+`Schedule` now records ρ and a from the environment's atmosphere, the altitude, `C_bn·g(p)`
+and `∂w/∂p` (three forward differences of the wind field, 1 m). Their relative changes are
+`|Δa|/a`, `|Δh|/h_s` (`AircraftDynamicsModel::altitude_scale`: the smallest
+altitude-breakpoint spacing of the propulsion tables, which are multilinear in altitude, else
+10 km = 500 m per 5 %, about the density's own 5 % near sea level), `|Δg_b|/|g_b|` (replaces
+the unit-direction test; it also sees magnitude) and `‖ΔG‖_F/|λ_crit|` (the gradient adds to
+the Jacobian, so it is measured against the eigenvalue it could move). Custom force elements
+and other time-varying environment parameters remain covered by the 64-step check only (docs
+§9 says so). R4-M1 now refuses with own growth 0.96 (was accepted at up to e^7.5).
+
+### 15.5 Forward-difference Jacobian: eigenvalue error
+
+Own comparison (scratch test, not committed), the crate's model `rhs` over the 13 rigid
+states, forward step `√ε·max(|x|,1)` against central step `ε^{1/3}·max(|x|,1)`; for scale, the
+central result is also compared with a central step ten times smaller.
+
+| State (dt) | max \|λ_fwd − λ_cen\|/\|λ\| (\|λ\| > 10⁻³) | central vs central(h/10) | max \|Δ\|R(dt·λ)\|\| | stiffest decaying λ (central) |
+|---|---|---|---|---|
+| GA trim 50 m/s, 1000 m (0.01) | 1.3·10⁻⁸ | 7.6·10⁻¹¹ | 6.0·10⁻¹⁰ | −9.6247 |
+| stiff-roll GA RC-A4 dive at t = 3.5 s (0.025) | 4.8·10⁻⁷ | 2.5·10⁻⁹ | 5.5·10⁻¹¹ | −112.669 (error 2.4·10⁻¹⁵) |
+| quad hover 100 m (0.005) | 2.3·10⁻⁶ | 3.3·10⁻⁸ | 2.5·10⁻⁹ | −0.8449 |
+
+The smallest margin the rule must resolve is ≈ 10⁻² in `ln|R|` (R4-M2, dt·λ = −2.76:
+ln|R| = −0.038), so the forward-difference error is ≈ 10⁶ times smaller than what matters.
+The worst relative errors are on slow modes, not on the stiff modes that set the step limit.
+`r4_m0` (a) (crate λ vs own λ to 10⁻³) still gives 4.97·10⁻⁷, and every oracle result of §15.2
+is identical with central and forward differences. Adopted for both the initial check and the
+monitor.
+
+### 15.6 Cost
+
+Interleaved: 4 rounds × {fc99253 = old, new with central differences, new with forward
+differences, new with the monitor disabled = off}, each a minimum of 9 runs; release builds
+from separate source copies, binaries checked to differ (MD5). Host load average 14.6–14.7
+(1 min) during the runs; ratios are the range over the 4 rounds.
+
+| Case | off (ms) | old/off | new-central/off | **new (forward)/off** | new/old | forward/central |
+|---|---|---|---|---|---|---|
+| GA trimmed, 60 s, dt 0.01 | 3.04 | 1.15–1.39 | 1.13–1.51 | **1.13–1.40** | 0.97–1.03 | 0.92–1.00 |
+| GA doublet + 3211, 60 s, dt 0.01 | 3.08 | 1.30–1.44 | 1.49–1.72 | **1.36–1.54** | 0.99–1.07 | 0.79–0.95 |
+| GA 12 m/s gust at 5 s, 10 s | 0.52 | 1.35–1.68 | 1.83–2.46 | **1.71–2.24** | 1.21–1.38 | 0.83–1.01 |
+| stiff-roll GA dive, 3.5 s, dt 0.025 | 0.10 | 1.42–1.88 | 4.22–6.07 | **3.68–4.57** | 2.38–3.10 | 0.75–1.05 |
+| quad hover, 10 s, dt 0.005 | 1.44 | 1.02–1.29 | 1.17–1.37 | **0.93–1.24** | 0.90–0.97 | 0.76–1.00 |
+| quad hover doublets, 10 s | 8.79 | 1.42–1.49 | 1.57–1.69 | **1.36–1.44** | 0.93–0.99 | 0.82–0.88 |
+
+Re-linearisations after t = 0 (instrumented copy, one run each): GA trimmed 93 periodic / 0
+triggered; GA manoeuvre 87 / 51; gust 5 / 60; dive 0 / 49 (of 140 steps: it approaches the
+boundary, where the allowance shrinks, by design); quad hover 31 / 0; quad doublets 3 / 144.
+With forward differences the new monitor costs about what round 3 cost on steady and
+manoeuvring runs, more on the gust run (immediate re-linearisation during the gust instead of
+a deferred one) and ×2.4–3.1 of round 3 on the 0.1 ms dive, which is the case it exists for.
+The 64-step rule was kept unchanged.
+
+### 15.7 R4-4: Fig. 13 re-read, threshold, and a verifier-test conflict
+
+**Reading.** [MCCROSKEY1987] PDF (SHA-256 9d392eb4…5f99ef, as the verifier's), page index 11
+rendered at 300 dpi with PyMuPDF; Fig. 13 ("Maximum lift vs. Reynolds number; Groups 1-2, no
+trip; M < 0.25"). Axes calibrated on the printed ticks (C_L 0 … 1.75: 8 ticks, linear fit
+residual ≤ 2.1 px at 614 px per unit; Re: 10⁶ and 10⁷ ticks 553 px apart, minor ticks at 3·10⁵
+and 4·10⁵ fall where the log scale puts them). Both bounding curves were traced column by
+column where no data symbol overlaps them:
+
+| Re | 2·10⁵ | 10⁶ | 2·10⁶ | 2.5·10⁶ | 3·10⁶ | 4·10⁶ | 5·10⁶ | 7·10⁶ | 10⁷ |
+|---|---|---|---|---|---|---|---|---|---|
+| upper curve | ≈ 1.00 | ≈ 1.28 | 1.49 | 1.55 | 1.58 | 1.63 | 1.66 | 1.69 | 1.71 |
+| lower curve | ≈ 0.87 | ≈ 1.16 | 1.35 | ≈ 1.41 | ≈ 1.45 | 1.50 | 1.53 | 1.56 | 1.58 |
+
+(≈: symbols overlap the curve; ±0.03.) The verifier's readings (§14) agree within 0.05; mine
+are ≈ 0.04 higher on the upper curve at 2–3·10⁶.
+
+**Threshold.** Tolerance stated before choosing: the default 1.7 may exceed the upper curve
+by at most **10 %**. 1.7/1.10 = 1.545 is reached at Re = **2.50·10⁶** (traced). Below it the
+default exceeds every Fig. 13 value by more than 10 % (14–26 % at 2·10⁶, 33–47 % at 10⁶,
+70–95 % at 2·10⁵). Above it, up to ≈ 8·10⁶, the default still exceeds the upper curve by up to
+10 % and the lower curve by up to ≈ 20 %, unflagged; docs §6 state this. Recorded in
+`rotor::CL_MAX_DEFAULT_MIN_RE`, `flags::ROTOR_CL_MAX_DEFAULT_LOW_RE`, docs §6 and SOURCES.md
+[MCCROSKEY1987].
+
+**Conflict (not edited).** `verify_eom.rs::verify_linearisation_against_own_jacobian_body_and_wind_axes`
+(round 1) asserts `ev.flags & !ROTOR_VALIDITY == 0` at its operating point as a precondition
+("away from θ = ±90° and from the rotor's zero-thrust switch"). Its random model has a rotor
+with R = 0.6 m, c = 0.06 m, Ω = 600 rad/s, no `cl_max`, at 1500 m: Re_75 ≈ 9.7·10⁵. The
+round-4 test `r4_q5` requires exactly this situation (a rotor without `cl_max` at
+Re_75 = 10⁶) to be flagged. No threshold can satisfy both: any threshold above 10⁶ flags the
+round-1 rotor. The flag is advisory (it changes no force or moment), so the round-1 test's
+purpose — a smooth operating point — is unaffected; its mask predates the flag. I believe the
+round-1 precondition is stale and should also mask `ROTOR_CL_MAX_DEFAULT_LOW_RE` (one line).
+Per the rules I did not edit it; it is the only failing test, and the gate fails on it
+(§15.10).
+
+### 15.8 Documentation and notices
+
+- docs §9: the trigger, the allowance, the evaluation pointer, **what can still go uncounted**
+  (non-radial motion beyond the allowance; eigenvalues moving faster than the watched
+  quantities, e.g. at table breakpoints or switches; unwatched inputs such as custom elements
+  or other time-varying environment parameters, caught only by the 64-step check, so a run
+  ending before it is accepted; disturbances shorter than one step), and that gusty or
+  accelerating runs should use `error_estimate: true` or Dopri5. The cost sentence was
+  replaced by the §15.6 numbers including the gust and dive cases. RC-A4 example updated
+  (3.525 s). The limitations list says the same in short.
+- docs §6: VRS wording "any axial descent" → "−2 ≤ x < 0 (or the hover-v_h test)" with the
+  windmill-descent remark; the quad stall-margin note (0.39° = artefact of twist 0 and the
+  assumed symmetric section, outer ≈ 21 % above 0.84, geometry unchanged, do not quote as
+  "0.4° below stall").
+- `NOTICE`: a UIUC Low-Speed Airfoil Tests line naming the value, the source and the URL.
+- Not changed: the verifier's docstring nit in `tests/verify_dynamics_r3_bindings.py`
+  line 12 ("strict xfail") — a verifier file.
+
+### 15.9 PHYSICS_REVISION
+
+Kept at 2, history extended in `lib.rs`: the round-4 changes (refusal times; the low-Re flag
+now below 2.5·10⁶) are folded in before the merge, as round 3's were. Unlike round 3, results
+produced at fc99253 on the PR branch also carry 2 with the round-3 behaviour; if any were
+kept, bump to 3 at merge (this needs the round-3 verifier's `test_r3_p2_physics_revision_exposed`
+and `test_dynamics_recheck_resolution.py:83` updated). Orchestrator's call.
+
+### 15.10 Gate
+
+`bash scripts/check.sh` **fails** at `cargo test`, on the single round-1 verifier test of
+§15.7 (`set -e` stops the script there). fmt and clippy passed before it. The steps after it
+were run separately with the same commands: `cargo test --workspace --locked --no-fail-fast`
+286 passed, 1 failed (that test), 8 ignored (pre-existing `aeroforge-core` defect markers
+D1, D3, D5–D9; none in `aeroforge-dynamics`); uv sync, ruff, pytest (91 passed), cargo deny,
+licence audit, notices check and pip-audit (no known vulnerabilities) all passed. The gate
+turns green once the orchestrator resolves the §15.7 conflict, e.g. by adding
+`flags::ROTOR_CL_MAX_DEFAULT_LOW_RE` to that test's mask.

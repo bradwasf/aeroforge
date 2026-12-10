@@ -340,7 +340,6 @@ fn r4_m0_oracle_self_check() {
 /// fixed in §14.1 (`ln √2 ≤ E(k_r) ≤ ln 4`) and is unchanged. It failed (E(k_r) = 1.64), the
 /// same held-linearisation lag as R4-M2.
 #[test]
-#[ignore = "defect R4-1 (medium): the monitor's 5 % re-linearisation thresholds are not tied to the stability margin; a sub-threshold change near the boundary, or a trend between triggers, leaves growth uncounted until the next trigger, the 64-step check or the rate backstop, so accepted runs exceed the factor-2 contract (own growth up to e^4.75) (validation/reports/dynamics-verification.md §14)"]
 fn r4_m0b_rc_a4_dive_refusal_vs_per_step_contract() {
     let m = stiff_roll_ga();
     let env = std_env();
@@ -498,7 +497,6 @@ fn mach_damping_table() -> AeroTable {
 }
 
 #[test]
-#[ignore = "defect R4-3 (low): the re-linearisation trigger does not watch Jacobian inputs other than v_r, ω, ρ, ĝ_b and controls (speed of sound, altitude in propulsion tables, |g|, wind gradient); with a custom atmosphere a speed-of-sound change is missed (own growth e^7.5 accepted) (validation/reports/dynamics-verification.md §14)"]
 fn r4_m1_speed_of_sound_change_is_not_watched() {
     let mut spec = ga_spec();
     spec.elements[0] = ElementSpec::AeroTable {
@@ -544,7 +542,6 @@ fn r4_m1_speed_of_sound_change_is_not_watched() {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "defect R4-1 (medium): the monitor's 5 % re-linearisation thresholds are not tied to the stability margin; a sub-threshold change near the boundary, or a trend between triggers, leaves growth uncounted until the next trigger, the 64-step check or the rate backstop, so accepted runs exceed the factor-2 contract (own growth up to e^4.75) (validation/reports/dynamics-verification.md §14)"]
 fn r4_m2_sub_threshold_step_after_a_linearisation() {
     let m = stiff_roll_ga();
     let still = std_env();
@@ -619,7 +616,6 @@ fn r4_m2_sub_threshold_step_after_a_linearisation() {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "defect R4-1 (medium): the monitor's 5 % re-linearisation thresholds are not tied to the stability margin; a sub-threshold change near the boundary, or a trend between triggers, leaves growth uncounted until the next trigger, the 64-step check or the rate backstop, so accepted runs exceed the factor-2 contract (own growth up to e^4.75) (validation/reports/dynamics-verification.md §14)"]
 fn r4_m3_slow_ramp_through_the_boundary() {
     let m = stiff_roll_ga();
     let still = std_env();
@@ -647,7 +643,6 @@ fn r4_m3_slow_ramp_through_the_boundary() {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "defect R4-2 (medium): a change detected inside the 8-step minimum gap is linearised only at the 8th step, at the state of that step; a gust that has passed by then is never counted, and runs ending before that check are accepted (own growth up to e^3.6) (validation/reports/dynamics-verification.md §14)"]
 fn r4_m4_gusts_at_every_phase() {
     let m = stiff_roll_ga();
     let still = std_env();

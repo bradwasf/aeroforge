@@ -342,8 +342,11 @@ boundary. The negative-thrust state (reversed flow through the disk) is not mode
   estimate. It is low confidence, and its D-015 model-form uncertainty is not quantified. It
   reproduces neither the thrust fluctuations nor the VRS instability itself: Johnson notes that
   "with the baseline model, the helicopter is stable in vortex ring state".
-  - The flag is deliberately conservative (O-R3-2): it is set for **any** axial descent at the
-    hub inside that edgewise limit, from x = 0⁻, not only inside an empirical VRS boundary. It
+  - The flag is deliberately conservative (O-R3-2): it is set for descent with
+    −2 ≤ x < 0 at the hub (from x = 0⁻, tested with v_h of the solved thrust and with the
+    hover v_h) inside that edgewise limit, not only inside an empirical VRS boundary. A
+    windmill descent with x < −2 at both scalings is not flagged by this rule (the stall rule
+    usually fires there). It
     therefore also fires on the local descent at a rotor hub caused by body rates, e.g. in a
     quad rate doublet at zero climb rate (verifier R3-M1). It means "inflow from the
     descent-branch model, low confidence", not "the rotor is in vortex-ring state". No
@@ -361,13 +364,23 @@ boundary. The negative-thrust state (reversed flow through the disk) is not mode
     (Re = 2·10⁵ … 2·10⁷, M < 0.25; read from the figure by the re-check verifier and by the
     implementer). It flags only loadings that no conventional section reaches. Real sections at
     rotor tip Mach numbers stall earlier, so producers should supply their own value.
-  - **Low Reynolds number (O-R3-1).** The default is a high-Re value: Fig. 13 reaches ≈ 1.7
-    only near Re = 10⁷ and gives ≈ 0.87–1.0 at its lowest Re, 2·10⁵. Small rotors run far
-    below that (the academic quad: Re_75 ≈ 7.4·10⁴ in hover). `cl_max` is a per-rotor field;
-    a rotor that leaves it out and runs at `Re_75 = ρ(0.75ΩR)c/μ(T) < 2·10⁵` (Sutherland μ,
+  - **Low Reynolds number (O-R3-1, R4-4).** The default is a high-Re value. The implementer
+    digitised Fig. 13 from a 300 dpi render of the scan (axes calibrated on the printed ticks).
+    Upper / lower bounding curve: ≈ 1.0 / 0.87 at Re = 2·10⁵, ≈ 1.28 / 1.16 at 10⁶,
+    1.49 / 1.35 at 2·10⁶, 1.55 / 1.41 at 2.5·10⁶, 1.63 / 1.50 at 4·10⁶, 1.66 / 1.53 at 5·10⁶,
+    1.71 / 1.58 at 10⁷ (the values at and below 10⁶ are partly hidden by data symbols and are
+    read to ±0.03). The flag threshold `rotor::CL_MAX_DEFAULT_MIN_RE` = **2.5·10⁶** is the Re at
+    which 1.7 comes within a stated tolerance of **10 %** of the upper curve
+    (1.7/1.10 = 1.545). Below it the default exceeds every curve value by more than 10 %
+    (14–26 % at 2·10⁶, 33–47 % at 10⁶, 70–95 % at 2·10⁵). Small rotors run far below it (the
+    academic quad: Re_75 ≈ 7.4·10⁴ in hover). `cl_max` is a per-rotor field;
+    a rotor that leaves it out and runs at `Re_75 = ρ(0.75ΩR)c/μ(T) < 2.5·10⁶` (Sutherland μ,
     rotation speed only) is flagged `rotor_cl_max_default_low_re` on every such sample (a
-    separate bit, not part of `rotor_validity`). The default itself is unchanged, so existing
-    files and the verified 1.7 boundary keep their meaning.
+    separate bit, not part of `rotor_validity`). What stays unflagged: between 2.5·10⁶ and
+    ≈ 8·10⁶ the default still exceeds the upper curve by up to 10 % and the lower curve by up
+    to ≈ 20 % (1.7/1.41 at 2.5·10⁶), so near that end the stall flag fires up to ≈ 10–20 %
+    late in blade loading. The default itself is unchanged, so existing files and the
+    verified 1.7 boundary keep their meaning.
   - Sourced low-Re value: `rotor::LOW_RE_CL_MAX_NACA0009` = 0.84, the measured C_l,max of the
     NACA 0009 (thin symmetric section, clean, turbulence < 0.1 %) at Re = 79 900 (0.838 rising,
     0.841 falling α; 0.852, 0.837, 0.836 at Re = 40 600, 60 900, 100 700) [SELIG1995]; data
@@ -375,6 +388,15 @@ boundary. The negative-thrust state (reversed flow through the disk) is not mode
     slope near zero lift (≈ 5.6–5.8 /rad, fitted by the implementer) matches the academic
     quad's 5.7. With `cl_max` = 0.84 the academic quad's stall flag switches at θ0 = 14.71°
     (test `round3_resolution::l_c`), just above its 14.3° hover collective (a·α_75 = 0.81).
+    **This 0.39° margin is an artefact of the fictional quad, not a property of real
+    multirotors** (verifier O-R4-1): its blades are untwisted (`twist` = 0), so under the
+    model's own uniform inflow the outer ≈ 21 % of the blade is above c_l = 0.84 in hover
+    (verifier R4-Q3) while the flag only sees c̄_l and the 0.75 R section; and 0.84 is the
+    value of a *symmetric* section assumed for a blade whose section is unspecified (a
+    cambered section with the same lift slope reaches ≈ 1.0–1.25). Real propellers are
+    strongly twisted and cambered. Because the rotor is fixed-pitch in hover, α_75 does not
+    depend on Ω or mass: every hover of this quad sits at a·α_75 = 0.81. The quad file is
+    fictional and its geometry is left unchanged; do not quote it as "0.4° below stall".
     Thin cambered sections reach ≈ 1.0–1.25 at the same Re (SD7003, E387, same source), so
     0.84 is conservative for an unknown section; set the real section's value when known.
   - The test file `tests/data/academic_quad.json` keeps no `cl_max`: verifier tests use it as
@@ -596,7 +618,7 @@ public `VehicleOde` (full state vector, for custom integration) still integrates
 the generic method; `crate::model::actuator_exact` is available to its users.
 
 **Fixed-step stability check.** Before a fixed-step run, the rigid-body equations are linearised
-at the initial state (central differences, with the actuators on their exact solution) and the
+at the initial state (forward differences, with the actuators on their exact solution) and the
 run is refused (`InvalidInput`) if a decaying eigenvalue λ (Re λ < 0) satisfies
 `|R(dt·λ)|^n > 2`, where `R` is the method's stability polynomial (`1 + z`, `1 + z + z²/2`,
 `Σ_{k≤4} z^k/k!`, equal to one step of the core method on `ẏ = λy`, checked in a test) and n the
@@ -608,24 +630,44 @@ left half-plane. Dopri5 is not checked: its step-size control keeps it stable.
 **Along the trajectory (R4, R3-1).** The same check runs during a fixed-step run, because the
 eigenvalues change with the state. For example, roll subsidence scales with ρV and grows as
 speed builds up in a dive, or when a gust raises the airspeed. Before each step the monitor
-samples the quantities its Jacobian depends on and linearises again:
-- after at least 8 steps, when one of them moved since its last linearisation:
-  - air-relative body velocity and rates together, `|Δv_r| + ℓ|Δω| > 5 % · max(|v_r|, 1 m/s)`,
-    with `v_r = v_b − C_bn·w(t, p)` (airspeed, α, β, wind and gusts) and `ℓ = √(3 I_max/m)`
-    (the half-length of a uniform rod with the vehicle's largest radius of gyration);
-  - density, `|Δρ| > 5 %` (from the environment's atmosphere, so a custom atmosphere counts);
-  - body-axis gravity direction, `|Δĝ_b| > 0.05` (≈ 2.9° of pitch or bank; heading enters
-    only through the wind, which is in `v_r`);
-  - each effective control position, `|Δu| > 5 % · min(range, max(|u|, range/10))` (rotor
-    speed relative to its value, a surface near neutral relative to a tenth of its travel);
-- in any case every 64 steps.
+samples the quantities its Jacobian depends on and compares them with those of its last
+linearisation (R4-1, R4-2, R4-3). Their relative change `r` is the sum of
+- air-relative body velocity and rates, `(|Δv_r| + ℓ|Δω|) / max(|v_r|, 1 m/s)`, with
+  `v_r = v_b − C_bn·w(t, p)` (airspeed, α, β, wind and gusts) and `ℓ = √(3 I_max/m)` (the
+  half-length of a uniform rod with the vehicle's largest radius of gyration);
+- density and speed of sound, `|Δρ|/ρ` and `|Δa|/a` (from the environment's atmosphere, so a
+  custom atmosphere counts; a is the Mach axis of aero tables);
+- gravity in body axes, `|Δg_b|/|g_b|` with `g_b = C_bn·g(p)` (attitude, ≈ 2.9° of pitch or
+  bank per 0.05, and the magnitude if the environment's gravity varies; heading enters only
+  through the wind, which is in `v_r`);
+- altitude, `|Δh| / h_s`, with `h_s` the smallest altitude-breakpoint spacing of the
+  propulsion tables (10 km without them, so that the 5 % cap is 500 m, over which the
+  density near sea level changes by ≈ 5 %);
+- the spatial wind gradient, `‖Δ(∂w/∂p)‖_F / |λ|` (forward differences of the wind field,
+  1 m; it enters the Jacobian directly, so it is compared with the eigenvalue it could move);
+- the largest effective-control change, `|Δu| / min(range, max(|u|, range/10))` (rotor speed
+  relative to its value, a surface near neutral relative to a tenth of its travel).
 
-A change detected within 8 steps of the last linearisation is not lost: the linearisation is
-deferred to the 8th step and its growth is then also credited for the steps since the change
-was detected (on top of the old linearisation's credit, so this errs towards refusing).
-Spatial wind gradients enter only through the changes they cause in these quantities.
+The monitor re-linearises **at once, at that step's state** (there is no minimum gap, R4-2),
+when `r` exceeds the change its last linearisation allows, and in any case every 64 steps.
+The allowance is margin-scaled (R4-1): for each decaying mode `z = dt·λ`, under a radial
+change of λ (aerodynamic eigenvalues scale roughly with airspeed, density and rotor speed),
+- a mode inside the stability region allows a third of its radial distance to the boundary,
+  `(s* − 1)/3` with `|R(s*·z)| = 1`;
+- an amplified mode allows `ln|R| / (3·|S|)` with the radial sensitivity
+  `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the held growth stays within about a third of
+  the true growth;
+- and at most 5 %. Far inside the region (e.g. the GA at dt = 0.01 s, dt·λ ≈ −0.1) the cap
+  applies; near the boundary the allowance shrinks (dt·λ = −2.76 for RK4: 0.3 %), so a run
+  that approaches the boundary is re-linearised almost every step. The evaluation of this
+  rule against the verifier's per-step growth oracle (approach (a)), of an immediate
+  re-linearisation only when the predicted |R| exceeds 1 (approach (b), which cannot see the
+  4.5 % sub-threshold step of R4-M2), and of both together is in the verification report §15.
+
 (Round 2 watched the inertial speed and the altitude only: a 12 m/s headwind step near the end
-of a run returned `Ok` with p wrong by up to 1.68 rad/s, verifier test `r3_m3`.)
+of a run returned `Ok` with p wrong by up to 1.68 rad/s, verifier test `r3_m3`. Round 3 used
+fixed 5 % thresholds and an 8-step minimum gap: a sub-threshold change near the boundary, or a
+gust inside the gap, went uncounted, verifier tests `r4_m2`–`r4_m4`.)
 
 It holds `ln|R(dt·λ)|` of the worst decaying mode constant between linearisations and
 accumulates it over the steps; contraction is not credited. Once the accumulated growth of a
@@ -641,18 +683,44 @@ applied, because any fixed factor is either too small for a fast-changing trajec
 needlessly costly for a steady one; the message says so and recommends Dopri5 when the
 flight condition keeps changing.
 
-Cost: one 13-column central-difference Jacobian (26 right-hand-side evaluations) and a 13 × 13
-eigenvalue problem per linearisation, plus one wind and one atmosphere evaluation per step for
-the trigger. Measured overhead against the same code with the monitor disabled (verification
-report §13.2): about 0.1–0.3 µs per step, 10–40 % of the run time of the GA bench models and
-≈ 45 % on the quad hover doublet case, on a heavily loaded host. The eigenvalues use a bounded
+**What can still go uncounted.** The monitor checks the per-step contract at its
+linearisations, not at every step, and holds `ln|R|` in between. Growth is missed or
+under-counted when
+- a mode moves **non-radially** (e.g. a complex mode whose damping changes at fixed frequency)
+  further than the radial allowance assumes; the factor 3 covers moderate deviations only;
+- an eigenvalue moves **faster than the summed relative change** `r` of the watched quantities
+  (the rule assumes `|Δλ|/|λ| ≲ r`, true for eigenvalues ∝ V, ρV, √ρ·V or Ω, but not near a
+  table breakpoint or a flag/clamp switch where a derivative jumps);
+- the Jacobian depends on something **not watched**: other time-varying environment
+  parameters, custom force elements with their own time or state dependence, or position
+  dependence other than wind, gravity and atmosphere. These are caught only by the 64-step
+  re-check; growth before it is not counted, and a run that ends before it is accepted;
+- a disturbance is **shorter than one step** (the monitor samples at step starts).
+
+The contract itself is linear: it bounds the numerical amplification of decaying modes, not
+the integration error. **Gusty or accelerating runs** (gusts, dives, large manoeuvres) should
+therefore be run with `error_estimate: true` (step-halving Richardson estimate) or with Dopri5,
+whose error control covers all of the above.
+
+Cost: one 13-column forward-difference Jacobian (14 right-hand-side evaluations) and a 13 × 13
+eigenvalue problem per linearisation, plus four wind, one atmosphere and one gravity evaluation
+per step for the trigger. Forward differences replace central ones (26 evaluations, round 3):
+the eigenvalue error against central differences is ≤ 2.3·10⁻⁶ relative (|λ| > 10⁻³ s⁻¹) and
+≤ 2.5·10⁻⁹ in |R(dt·λ)| on the GA trim, the stiff-roll dive and the quad hover, far below the
+margins the rule resolves. Measured run time against the same code with the monitor disabled
+(interleaved minimum-of-9 timings, host load ≈ 15, verification report §15): ×1.13–1.40 on a
+trimmed 60 s GA run, ×1.36–1.54 on a GA manoeuvre, ×1.71–2.24 on a 10 s gust run, ×0.93–1.24
+on a quad hover and ×1.36–1.44 with quad doublets; the stiff-roll dive near the stability
+boundary (re-linearised almost every step by design) costs ×3.7–4.6 on a 0.1 ms run. Short runs
+also pay the fixed cost of the initial linearisation. The eigenvalues use a bounded
 Schur iteration (`Schur::try_new`, 100·13 sweeps).
 nalgebra's unbounded `complex_eigenvalues` did not converge on a torque-free Jacobian met during
 the rigid-body tests; if the bounded iteration fails, no check is made at that point.
 
 Example (re-check RC-A4): a stiff-roll GA dives with RK4 at dt = 0.025 s, which is accepted at
-t = 0 (dt·λ = −2.5). The run is refused at t = 3.700 s (airspeed 58.1 m/s, λ = −112.7 s⁻¹,
-|R| = 1.049 per step; 3.925 s with the round-2 trigger). Before the monitor it returned `Ok`
+t = 0 (dt·λ = −2.5). The run is refused at t = 3.525 s (airspeed 58.8 m/s, λ = −114.1 s⁻¹,
+|R| = 1.105 per step), where the verifier's per-step oracle has accumulated a growth of
+e^0.73 ≈ 2.1 (round 3: refused at 3.700 s at e^1.64; round 2: 3.925 s). Before the monitor it returned `Ok`
 with p wrong by up to 4.5 rad/s. A run ending at 2.700 s is accepted and agrees with Dopri5 to
 3.6e-4 rad/s (test `rates_and_stability_monitor::f5`).
 
@@ -761,7 +829,7 @@ trim, linearise and simulate.
     V_x > 0 (as printed by Johnson).
   - Linear lift with no stall. Blade loadings above `cl_max` (default 1.7, a high-Reynolds
     value) are flagged. A rotor without `cl_max` that runs below a section Reynolds number of
-    2·10⁵ is flagged `rotor_cl_max_default_low_re` (§6). There is no negative-thrust state.
+    2.5·10⁶ is flagged `rotor_cl_max_default_low_re` (§6). There is no negative-thrust state.
   - See §6.
 - Rate derivatives: rates above `nondim_rate_validated` (default 0.25, sourced) are flagged
   `nondim_rate_unvalidated`. They are clamped at `nondim_rate_max` (default 0.5, an unsourced
@@ -769,10 +837,14 @@ trim, linearise and simulate.
 - Fixed-step runs are refused when a decaying mode of the linearisation at the initial state,
   or at the monitor's re-linearisation points along the run, is outside the method's stability
   region with an accumulated growth above a factor 2 (§9). The eigenvalues are held constant
-  between re-linearisations; these are triggered by 5 % changes of the quantities the
-  Jacobian depends on, or happen every 64 steps. A change smaller than the thresholds that
-  still crosses the stability boundary is caught at the next scheduled check. The suggested
-  dt is local to the reported mode and state.
+  between re-linearisations, which happen at once when the watched quantities change by more
+  than a margin-scaled allowance (≤ 5 %, smaller near the stability boundary), and every 64
+  steps. Still uncounted (§9): non-radial eigenvalue motion beyond the allowance, eigenvalues
+  that move faster than the watched quantities (table breakpoints, switches), Jacobian inputs
+  that are not watched (custom elements, other time-varying environment parameters; caught
+  only by the 64-step check, so a run ending before it is accepted), and disturbances shorter
+  than one step. Use `error_estimate: true` or Dopri5 for gusty or accelerating runs. The
+  suggested dt is local to the reported mode and state.
 - Buoyancy has no added mass.
 - No ground contact or landing gear yet.
 - Euler-based linearisation is singular at θ = ±90°.

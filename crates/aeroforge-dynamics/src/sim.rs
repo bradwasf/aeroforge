@@ -12,8 +12,9 @@
 //!   initial state has a stable eigenvalue λ (Re λ < 0) outside the method's stability region
 //!   that would grow by more than a factor of 2 over the run (`|R(dt·λ)|^n > 2`, `R` the
 //!   method's stability polynomial), at the initial state and then along the run by a monitor
-//!   that re-linearises when the quantities the Jacobian depends on change (air-relative
-//!   velocity, rates, density, gravity direction, controls) or every 64 steps
+//!   that re-linearises at once when the quantities the Jacobian depends on (air-relative
+//!   velocity, rates, density, speed of sound, altitude, gravity in body axes, wind gradient,
+//!   controls) change by more than a margin-scaled allowance, and every 64 steps
 //!   (docs/modules/dynamics.md §9). Dopri5 is not checked: its step-size control keeps it
 //!   stable (at the cost of more steps).
 //! * Telemetry convention: the sample at `t_k` reports `x(t_k)` with the commands sampled at
@@ -773,10 +774,72 @@ pub fn stability_function(m: FixedMethod, z: nalgebra::Complex<f64>) -> nalgebra
     sum
 }
 
+/// Eigenvalues of the rigid-body linearisation at `(t, x)` with the commands `cmd` held
+/// (actuators advanced exactly, as in the integration). `None` when the Jacobian is not finite
+/// or the bounded Schur iteration does not converge (no check possible).
+fn rigid_eigenvalues(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    cmd: &[f64],
+    t: f64,
+    x: &[f64],
+) -> Option<Vec<nalgebra::Complex<f64>>> {
+    let sys = RigidExactActuators {
+        model,
+        env,
+        cmd,
+        t_start: t,
+        x_start: x,
+    };
+    let jac = forward_jacobian(&sys, t, &x[..N_RIGID]);
+    if jac.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    // bounded Schur iteration: nalgebra's `complex_eigenvalues` iterates without limit and
+    // can fail to converge for some (e.g. torque-free, defective) Jacobians
+    let schur = nalgebra::linalg::Schur::try_new(jac, f64::EPSILON, 100 * N_RIGID)?;
+    Some(schur.complex_eigenvalues().iter().copied().collect())
+}
+
+/// Forward-difference Jacobian of the rigid-body right-hand side (`N_RIGID + 1` evaluations;
+/// step `√ε·max(|x_j|, 1)`). Eigenvalue error against the central-difference Jacobian
+/// (R4 report §15): ≤ 2.3·10⁻⁶ relative for |λ| > 10⁻³ s⁻¹ and ≤ 2.5·10⁻⁹ in |R(dt·λ)| on the
+/// GA trim, the stiff-roll dive and the quad hover — far below the margins the monitor
+/// resolves (≥ 10⁻³ in `ln|R|`).
+fn forward_jacobian(sys: &RigidExactActuators<'_>, t: f64, x: &[f64]) -> nalgebra::DMatrix<f64> {
+    let mut f0 = [0.0; N_RIGID];
+    let mut fp = [0.0; N_RIGID];
+    sys.rhs(t, x, &mut f0);
+    let mut z = [0.0; N_RIGID];
+    z.copy_from_slice(x);
+    let mut jac = nalgebra::DMatrix::zeros(N_RIGID, N_RIGID);
+    for c in 0..N_RIGID {
+        let h = (x[c] + f64::EPSILON.sqrt() * x[c].abs().max(1.0)) - x[c];
+        z[c] = x[c] + h;
+        sys.rhs(t, &z, &mut fp);
+        z[c] = x[c];
+        for r in 0..N_RIGID {
+            jac[(r, c)] = (fp[r] - f0[r]) / h;
+        }
+    }
+    jac
+}
+
+/// `ln|R(z)|` of the method's stability polynomial, accurate also for small `|z|`
+/// (`R = 1 + w`, `ln|R| = ½ ln(1 + 2 Re w + |w|²)`), and `z^p/p!` (so `R'(z) = R(z) − z^p/p!`).
+fn ln_abs_r(m: FixedMethod, z: nalgebra::Complex<f64>) -> (f64, nalgebra::Complex<f64>) {
+    let mut term = nalgebra::Complex::new(1.0, 0.0);
+    let mut w = nalgebra::Complex::new(0.0, 0.0);
+    for k in 1..=m.order() {
+        term = term * z / k as f64;
+        w += term;
+    }
+    (0.5 * (2.0 * w.re + w.norm_sqr()).ln_1p(), term)
+}
+
 /// Largest amplification `|R(h·λ)|` over the decaying modes (`Re λ < 0`) of the rigid-body
-/// linearisation at `(t, x)` with the commands `cmd` held (actuators advanced exactly, as in the
-/// integration), and that `λ`. `None` when there is no decaying mode or the Jacobian is not
-/// finite (no check possible).
+/// linearisation at `(t, x)`, and that `λ`. `None` when there is no decaying mode or no check
+/// is possible ([`rigid_eigenvalues`]).
 #[allow(clippy::too_many_arguments)]
 fn max_amplification(
     model: &AircraftDynamicsModel,
@@ -787,30 +850,100 @@ fn max_amplification(
     x: &[f64],
     h: f64,
 ) -> Option<(f64, nalgebra::Complex<f64>)> {
-    let sys = RigidExactActuators {
-        model,
-        env,
-        cmd,
-        t_start: t,
-        x_start: x,
-    };
-    let jac = aeroforge_core::numdiff::jacobian(
-        |z: &[f64], out: &mut [f64]| sys.rhs(t, z, out),
-        &x[..N_RIGID],
-        N_RIGID,
-    );
-    if jac.iter().any(|v| !v.is_finite()) {
-        return None;
-    }
-    // bounded Schur iteration: nalgebra's `complex_eigenvalues` iterates without limit and
-    // can fail to converge for some (e.g. torque-free, defective) Jacobians
-    let schur = nalgebra::linalg::Schur::try_new(jac, f64::EPSILON, 100 * N_RIGID)?;
-    schur
-        .complex_eigenvalues()
+    rigid_eigenvalues(model, env, cmd, t, x)?
         .iter()
         .filter(|lam| lam.re < 0.0)
         .map(|lam| (stability_function(method, lam * h).norm(), *lam))
         .max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Result of one monitor linearisation.
+struct MonitorLinearisation {
+    /// `ln|R(h λ)|` of the worst decaying mode (−∞ … ; > 0 when it is amplified).
+    ln_g: f64,
+    /// That mode.
+    lam: nalgebra::Complex<f64>,
+    /// Relative change of the scheduling quantities ([`Schedule::change`]) allowed before the
+    /// next linearisation (R4-1), ≤ [`MONITOR_REL_CHANGE`].
+    allowed: f64,
+    /// `|λ|` of the mode that set `allowed` (the worst mode when none did) (s⁻¹): scale of
+    /// the wind-gradient criterion.
+    lam_scale: f64,
+}
+
+/// `ln|R(z)|` of a decaying mode `z = hλ` and the relative radial change of λ it allows
+/// before the next linearisation ([`monitor_linearise`]), at most `MONITOR_REL_CHANGE`.
+fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>) -> (f64, f64) {
+    let (ln_g, zp) = ln_abs_r(method, z);
+    let a = if ln_g > 0.0 {
+        let r = stability_function(method, z);
+        let s = (z * (r - zp) / r).re.abs();
+        if s > 0.0 {
+            (ln_g / (MONITOR_MARGIN_SAFETY * s)).min(MONITOR_REL_CHANGE)
+        } else {
+            MONITOR_REL_CHANGE
+        }
+    } else {
+        let s_hi = 1.0 + MONITOR_MARGIN_SAFETY * MONITOR_REL_CHANGE;
+        if ln_abs_r(method, z * s_hi).0 <= 0.0 {
+            MONITOR_REL_CHANGE
+        } else {
+            let (mut lo, mut hi) = (1.0, s_hi);
+            for _ in 0..30 {
+                let mid = 0.5 * (lo + hi);
+                if ln_abs_r(method, z * mid).0 <= 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            (lo - 1.0) / MONITOR_MARGIN_SAFETY
+        }
+    };
+    (ln_g, a)
+}
+
+/// Linearise for the monitor: the worst decaying mode and the margin-scaled change allowed
+/// before the next linearisation (R4-1). For each decaying mode `z = hλ`, under a radial
+/// change of λ by the relative amount `r` (eigenvalues of aerodynamic modes scale roughly
+/// with airspeed, density and rotor speed):
+/// * a mode inside the stability region may move by `(s* − 1)/MONITOR_MARGIN_SAFETY`, where
+///   `s*` is the radial scale at which `|R(s* z)|` reaches 1 (bisection on `[1, 1 + 3·5 %]`;
+///   a mode still inside at the end of that interval does not constrain);
+/// * an amplified mode may move by `ln|R| / (MONITOR_MARGIN_SAFETY · |S|)` with the radial
+///   sensitivity `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the held growth is within
+///   about a third of the true growth until the next linearisation.
+fn monitor_linearise(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    method: FixedMethod,
+    cmd: &[f64],
+    t: f64,
+    x: &[f64],
+    h: f64,
+) -> Option<MonitorLinearisation> {
+    let eigs = rigid_eigenvalues(model, env, cmd, t, x)?;
+    let mut worst: Option<(f64, nalgebra::Complex<f64>)> = None;
+    let mut allowed = MONITOR_REL_CHANGE;
+    let mut crit: Option<f64> = None;
+    for lam in eigs.iter().filter(|l| l.re < 0.0) {
+        let z = lam * h;
+        let (ln_g, a) = mode_allowance(method, z);
+        if worst.is_none_or(|(w, _)| ln_g > w) {
+            worst = Some((ln_g, *lam));
+        }
+        if a < allowed {
+            allowed = a;
+            crit = Some(lam.norm());
+        }
+    }
+    let (ln_g, lam) = worst?;
+    Some(MonitorLinearisation {
+        ln_g,
+        lam,
+        allowed,
+        lam_scale: crit.unwrap_or(lam.norm()),
+    })
 }
 
 /// Largest stable step along the ray of `lam` (bisection; `|R| ≤ 1` near 0).
@@ -866,39 +999,57 @@ fn check_fixed_step_stability(
     Ok(())
 }
 
-/// Re-linearisation interval of the along-trajectory stability monitor (steps): the check is
-/// repeated at least every `MONITOR_MAX_GAP` steps, and after `MONITOR_MIN_GAP` steps when a
-/// quantity the linearisation depends on moved by more than `MONITOR_REL_CHANGE` since the last
-/// check ([`Schedule`]). Cost: one 13-column central-difference Jacobian (26 right-hand-side
-/// evaluations) and a 13 × 13 eigenvalue problem per check, plus one wind and one atmosphere
-/// evaluation per step for the trigger.
+/// Re-linearisation rule of the along-trajectory stability monitor (R4-1, R4-2): before every
+/// step the scheduling quantities are compared with those of the last linearisation
+/// ([`Schedule::change`]); when their relative change exceeds the amount the last
+/// linearisation allows ([`monitor_linearise`]: at most `MONITOR_REL_CHANGE`, less near the
+/// stability boundary) the monitor re-linearises at once, at that step's state, and in any
+/// case every `MONITOR_MAX_GAP` steps. Cost: one 13-column forward-difference Jacobian
+/// (14 right-hand-side evaluations) and a 13 × 13 eigenvalue problem per linearisation, plus
+/// four wind, one atmosphere and one gravity evaluation per step for the trigger.
 const MONITOR_MAX_GAP: usize = 64;
-const MONITOR_MIN_GAP: usize = 8;
-/// Relative change of a scheduling quantity that triggers a re-linearisation (5 %).
+/// Largest relative change of the scheduling quantities between linearisations (5 %).
 const MONITOR_REL_CHANGE: f64 = 0.05;
+/// Safety factor of the margin-scaled allowance (R4-1): a third of the radial distance to the
+/// stability boundary, or of the change that would alter the held growth by its own size.
+const MONITOR_MARGIN_SAFETY: f64 = 3.0;
 /// Speed floor (m/s) of the air-velocity criterion, so that hover is not re-checked on noise.
 const MONITOR_SPEED_FLOOR: f64 = 1.0;
+/// Position step (m) of the forward differences of the wind field (wind gradient).
+const MONITOR_WIND_DELTA: f64 = 1.0;
 
-/// The quantities the monitor's Jacobian depends on (R3-1). The linearised right-hand side
-/// `f(t, x_rigid; actuators(t), cmd, env)` depends on
+/// The quantities the monitor's Jacobian depends on (R3-1, R4-3). The linearised right-hand
+/// side `f(t, x_rigid; actuators(t), cmd, env)` depends on
 /// * the air-relative body velocity `v_r = v_b − C_bn·w(t, p)` (airspeed, α, β, and so wind
 ///   and gusts, not only the inertial velocity),
-/// * the density ρ(h) of the environment's atmosphere,
 /// * the body rates ω (rate damping, gyroscopic and kinematic coupling),
-/// * the attitude through the body-axis gravity direction `C_bn·ẑ_ned` only (heading does not
-///   enter except through the wind, which is in `v_r`),
+/// * the environment's atmosphere at the current altitude: density ρ and speed of sound a
+///   (Mach-dependent tables),
+/// * the altitude itself (propulsion tables; [`AircraftDynamicsModel::altitude_scale`]),
+/// * the gravity vector in body axes `C_bn·g(p)` (attitude, and magnitude if the
+///   environment's gravity varies),
+/// * the spatial wind gradient `∂w/∂p` (it enters the Jacobian's position columns),
 /// * the effective control positions (e.g. rotor speed, surface deflections).
 ///
-/// Spatial wind gradients and time-varying environment parameters other than wind and density
-/// enter only through these quantities; between triggers the check is still repeated every
-/// `MONITOR_MAX_GAP` steps.
+/// Heading does not enter except through the wind, which is in `v_r`. Time-varying
+/// environment parameters other than these, and custom force elements with their own state
+/// or time dependence, are covered only by the `MONITOR_MAX_GAP` re-check.
 #[derive(Clone, Copy)]
 struct Schedule {
     v_air: nalgebra::Vector3<f64>,
     rho: f64,
+    a: f64,
+    h: f64,
     omega: nalgebra::Vector3<f64>,
-    g_dir: nalgebra::Vector3<f64>,
+    g_b: nalgebra::Vector3<f64>,
+    wind_grad: nalgebra::Matrix3<f64>,
     controls: [f64; MAX_CONTROLS],
+}
+
+/// `|new − old| / |old|`: 0 when equal, +∞ when `old` is 0 and `new` is not.
+fn rel_change(new: f64, old: f64) -> f64 {
+    let d = (new - old).abs();
+    if d > 0.0 { d / old.abs() } else { 0.0 }
 }
 
 impl Schedule {
@@ -913,70 +1064,103 @@ impl Schedule {
         let uq = UnitQuaternion::from_quaternion(Quaternion::new(x[6], x[7], x[8], x[9]));
         let c_bn = uq.to_rotation_matrix().into_inner().transpose();
         let v_b = nalgebra::Vector3::new(x[3], x[4], x[5]);
-        let v_air = v_b - c_bn * env.wind_ned(t, &pos);
+        let w = env.wind_ned(t, &pos);
+        let mut wind_grad = nalgebra::Matrix3::zeros();
+        for j in 0..3 {
+            let mut p = pos;
+            p[j] += MONITOR_WIND_DELTA;
+            wind_grad.set_column(j, &((env.wind_ned(t, &p) - w) / MONITOR_WIND_DELTA));
+        }
         let mut controls = [0.0; MAX_CONTROLS];
         let nc = model.controls().len();
         model.effective_controls(x, cmd, &mut controls[..nc]);
+        let atm = env.atmosphere(-x[2]);
         Self {
-            v_air,
-            rho: env.atmosphere(-x[2]).density,
+            v_air: v_b - c_bn * w,
+            rho: atm.density,
+            a: atm.speed_of_sound,
+            h: -x[2],
             omega: nalgebra::Vector3::new(x[10], x[11], x[12]),
-            g_dir: c_bn.column(2).into_owned(),
+            g_b: c_bn * env.gravity_ned(&pos),
+            wind_grad,
             controls,
         }
     }
 
-    /// True when `self` differs from the reference `r` by more than the trigger thresholds:
-    /// * air velocity and rates together, `|Δv_r| + ℓ|Δω| > 5 % · max(|v_r|, 1 m/s)`, where
-    ///   `ℓ = √(3 I_max/m)` (half-length of the uniform rod with the vehicle's largest
-    ///   radius of gyration) converts a rate change into the local air-velocity change it
-    ///   causes at the vehicle's extremities;
-    /// * density, `|Δρ| > 5 % ρ`;
-    /// * gravity direction in body axes, `|Δĝ_b| > 0.05` (≈ 2.9° of pitch or bank);
-    /// * each effective control, `|Δu| > 5 % · s` with `s = min(range, max(|u|, range/10))`
-    ///   for a finite range (so rotor speed is judged relative to its value and a surface near
-    ///   neutral relative to a tenth of its travel), `s = max(|u|, 1)` otherwise.
-    fn moved(&self, r: &Schedule, model: &AircraftDynamicsModel, ell: f64) -> bool {
+    /// Relative change of `self` from the reference `r`, as the sum of
+    /// * air velocity and rates, `(|Δv_r| + ℓ|Δω|) / max(|v_r|, 1 m/s)`, where
+    ///   `ℓ = √(3 I_max/m)` (half-length of the uniform rod with the vehicle's largest radius
+    ///   of gyration) converts a rate change into the local air-velocity change it causes at
+    ///   the vehicle's extremities;
+    /// * density and speed of sound, `|Δρ|/ρ` and `|Δa|/a`;
+    /// * gravity in body axes, `|Δg_b|/|g_b|` (0.05 ≈ 2.9° of pitch or bank);
+    /// * altitude, `|Δh| / altitude_scale`;
+    /// * wind gradient, `‖Δ∂w/∂p‖_F / |λ|` with `|λ|` of the critical mode (the gradient adds
+    ///   to the Jacobian directly, so it is compared with the eigenvalue it could move);
+    /// * the largest control change `|Δu|/s` with `s = min(range, max(|u|, range/10))` for a
+    ///   finite range (rotor speed relative to its value, a surface near neutral relative to
+    ///   a tenth of its travel), `s = max(|u|, 1)` otherwise.
+    ///
+    /// The terms are summed: changes of several quantities in the same direction (e.g. speed
+    /// and density, both of which scale the aerodynamic eigenvalues) add.
+    fn change(
+        &self,
+        r: &Schedule,
+        model: &AircraftDynamicsModel,
+        ell: f64,
+        h_scale: f64,
+        lam_scale: f64,
+    ) -> f64 {
         let v_scale = r.v_air.norm().max(MONITOR_SPEED_FLOOR);
-        if (self.v_air - r.v_air).norm() + ell * (self.omega - r.omega).norm()
-            > MONITOR_REL_CHANGE * v_scale
-        {
-            return true;
-        }
-        if (self.rho - r.rho).abs() > MONITOR_REL_CHANGE * r.rho.abs() {
-            return true;
-        }
-        if (self.g_dir - r.g_dir).norm() > MONITOR_REL_CHANGE {
-            return true;
-        }
-        model.controls().iter().enumerate().any(|(i, c)| {
-            let range = c.max - c.min;
-            let s = if range.is_finite() && range > 0.0 {
-                range.min(r.controls[i].abs().max(0.1 * range))
-            } else {
-                r.controls[i].abs().max(1.0)
-            };
-            (self.controls[i] - r.controls[i]).abs() > MONITOR_REL_CHANGE * s
-        })
+        let dv = ((self.v_air - r.v_air).norm() + ell * (self.omega - r.omega).norm()) / v_scale;
+        let dg = (self.g_b - r.g_b).norm();
+        let dg = if dg > 0.0 { dg / r.g_b.norm() } else { 0.0 };
+        let dw = (self.wind_grad - r.wind_grad).norm();
+        let dw = if dw > 0.0 { dw / lam_scale } else { 0.0 };
+        let du = model
+            .controls()
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let range = c.max - c.min;
+                let s = if range.is_finite() && range > 0.0 {
+                    range.min(r.controls[i].abs().max(0.1 * range))
+                } else {
+                    r.controls[i].abs().max(1.0)
+                };
+                (self.controls[i] - r.controls[i]).abs() / s
+            })
+            .fold(0.0, f64::max);
+        let terms = [
+            dv,
+            rel_change(self.rho, r.rho),
+            rel_change(self.a, r.a),
+            dg,
+            (self.h - r.h).abs() / h_scale,
+            dw,
+            du,
+        ];
+        terms.iter().sum()
     }
 }
 
 /// Along-trajectory fixed-step stability monitor (R4; module docs §9). It accumulates the
 /// growth `Σ ln|R(dt·λ)|` that the step size imposes on the worst decaying mode of the current
-/// linearisation (held piecewise constant between checks; contraction is not credited), and
-/// the run fails once the accumulated growth exceeds a factor 2 — the criterion the
-/// initial-state check applies to the whole run.
+/// linearisation (held piecewise constant between linearisations; contraction is not
+/// credited), and the run fails once the accumulated growth exceeds a factor 2 — the criterion
+/// the initial-state check applies to the whole run.
 struct StabilityMonitor {
     method: FixedMethod,
     last_step: usize,
     reference: Schedule,
-    /// Step at which a trigger first fired while re-linearisation was deferred by
-    /// `MONITOR_MIN_GAP`; the new linearisation is credited back to that step.
-    pending_since: Option<usize>,
     /// Length scale ℓ of the rate criterion (m).
     ell: f64,
+    /// Altitude scale of the altitude criterion (m).
+    h_scale: f64,
     ln_g: f64,
     lam: nalgebra::Complex<f64>,
+    allowed: f64,
+    lam_scale: f64,
     exposure: f64,
 }
 
@@ -996,10 +1180,12 @@ impl StabilityMonitor {
             method,
             last_step: 0,
             reference: Schedule::sample(model, env, cmd, 0.0, x),
-            pending_since: None,
             ell: (3.0 * i_max / model.mass.mass).sqrt(),
+            h_scale: model.altitude_scale(),
             ln_g: 0.0,
             lam: nalgebra::Complex::new(0.0, 0.0),
+            allowed: MONITOR_REL_CHANGE,
+            lam_scale: f64::INFINITY,
             exposure: 0.0,
         };
         m.relinearise(model, env, cmd, 0.0, x, h, 0, m.reference);
@@ -1020,20 +1206,18 @@ impl StabilityMonitor {
     ) {
         self.reference = now;
         self.last_step = step;
-        match max_amplification(model, env, self.method, cmd, t, x, h) {
-            Some((g, lam)) => {
-                self.ln_g = g.ln();
-                self.lam = lam;
+        match monitor_linearise(model, env, self.method, cmd, t, x, h) {
+            Some(l) => {
+                self.ln_g = l.ln_g;
+                self.lam = l.lam;
+                self.allowed = l.allowed;
+                self.lam_scale = l.lam_scale;
             }
-            None => self.ln_g = 0.0,
-        }
-        // A change detected while the re-linearisation was deferred applies from the step at
-        // which it was detected: credit the deferred steps with the new growth (on top of the
-        // old linearisation's credit, so this only errs towards refusing).
-        if let Some(s) = self.pending_since.take()
-            && self.ln_g > 0.0
-        {
-            self.exposure += self.ln_g * (step - s) as f64;
+            None => {
+                self.ln_g = 0.0;
+                self.allowed = MONITOR_REL_CHANGE;
+                self.lam_scale = f64::INFINITY;
+            }
         }
     }
 
@@ -1049,15 +1233,19 @@ impl StabilityMonitor {
         h: f64,
         step: usize,
     ) -> Result<()> {
-        let gap = step - self.last_step;
-        // nothing to sample while a detected change waits for the minimum gap
-        if step > 0 && (self.pending_since.is_none() || gap >= MONITOR_MIN_GAP) {
+        if step > 0 {
             let now = Schedule::sample(model, env, cmd, t, x);
-            let moved = self.pending_since.is_some() || now.moved(&self.reference, model, self.ell);
-            if gap >= MONITOR_MAX_GAP || (gap >= MONITOR_MIN_GAP && moved) {
+            // re-linearise at once (no minimum gap, R4-2) when the change exceeds the
+            // margin-scaled allowance (R4-1), and in any case every MONITOR_MAX_GAP steps
+            let r = now.change(
+                &self.reference,
+                model,
+                self.ell,
+                self.h_scale,
+                self.lam_scale,
+            );
+            if step - self.last_step >= MONITOR_MAX_GAP || r > self.allowed {
                 self.relinearise(model, env, cmd, t, x, h, step, now);
-            } else if moved {
-                self.pending_since = Some(step);
             }
         }
         if self.ln_g > 0.0 {
@@ -1309,4 +1497,174 @@ pub fn flag_names(f: u32) -> Vec<&'static str> {
         .filter(|(_, b)| f & b != 0)
         .map(|(n, _)| *n)
         .collect()
+}
+
+#[cfg(test)]
+mod monitor_tests {
+    //! Unit tests of the stability monitor's trigger inputs (R4-3) and of its margin-scaled
+    //! allowance (R4-1). Reference values: relative changes set by construction, and the RK4
+    //! real-axis stability boundary `z* = −2.785293563…` (`|R(z*)| = 1`), computed here by
+    //! bisection on the polynomial itself, independently of `mode_allowance`.
+    use super::*;
+    use crate::model::{ElementSpec, ModelSpec};
+    use aeroforge_core::Vec3;
+    use nalgebra::Complex;
+
+    fn ga_spec() -> ModelSpec {
+        let p = format!("{}/tests/data/academic_ga.json", env!("CARGO_MANIFEST_DIR"));
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    }
+
+    /// Environment with settable gravity magnitude, speed of sound and a linear wind field
+    /// `w(p) = G·p` (NED).
+    struct Env {
+        g: f64,
+        a: f64,
+        grad: nalgebra::Matrix3<f64>,
+    }
+    impl Environment for Env {
+        fn atmosphere(&self, h: f64) -> crate::environment::AtmosphereSample {
+            let mut s = StandardEnvironment::default().atmosphere(h);
+            s.speed_of_sound = self.a;
+            s
+        }
+        fn gravity_ned(&self, _p: &Vec3) -> Vec3 {
+            Vec3::new(0.0, 0.0, self.g)
+        }
+        fn wind_ned(&self, _t: f64, p: &Vec3) -> Vec3 {
+            self.grad * p
+        }
+    }
+
+    fn base() -> Env {
+        Env {
+            g: 9.80665,
+            a: 336.4,
+            grad: nalgebra::Matrix3::zeros(),
+        }
+    }
+
+    fn state(m: &AircraftDynamicsModel) -> Vec<f64> {
+        let mut x = vec![0.0; m.n_states()];
+        x[2] = -1000.0;
+        x[3] = 50.0;
+        x[6] = 1.0;
+        x
+    }
+
+    fn change(m: &AircraftDynamicsModel, e0: &Env, e1: &Env, x1: &[f64], lam: f64) -> f64 {
+        let cmd = vec![0.0; m.controls().len()];
+        let s0 = Schedule::sample(m, e0, &cmd, 0.0, &state(m));
+        let s1 = Schedule::sample(m, e1, &cmd, 0.0, x1);
+        s1.change(&s0, m, 1.0, m.altitude_scale(), lam)
+    }
+
+    #[test]
+    fn r4_3_trigger_inputs() {
+        let m = AircraftDynamicsModel::from_spec(ga_spec()).unwrap();
+        let e0 = base();
+        let x = state(&m);
+        assert_eq!(change(&m, &e0, &base(), &x, 100.0), 0.0);
+        // speed of sound −10 %: change 0.1
+        let e = Env {
+            a: 0.9 * e0.a,
+            ..base()
+        };
+        assert!((change(&m, &e0, &e, &x, 100.0) - 0.1).abs() < 1e-12);
+        // gravity magnitude +10 %: change 0.1
+        let e = Env {
+            g: 1.1 * e0.g,
+            ..base()
+        };
+        assert!((change(&m, &e0, &e, &x, 100.0) - 0.1).abs() < 1e-12);
+        // wind gradient ∂w_N/∂p_D = 5 s⁻¹ at p = 0, where the wind itself stays zero:
+        // ‖ΔG‖/|λ| = 5/100
+        let mut e = base();
+        e.grad[(0, 2)] = 5.0;
+        let mut x0 = x.clone();
+        x0[2] = 0.0;
+        let cmd = vec![0.0; m.controls().len()];
+        let s0 = Schedule::sample(&m, &e0, &cmd, 0.0, &x0);
+        let s1 = Schedule::sample(&m, &e, &cmd, 0.0, &x0);
+        assert_eq!(
+            (s1.v_air - s0.v_air).norm(),
+            0.0,
+            "wind value unchanged at p = 0"
+        );
+        let r = s1.change(&s0, &m, 1.0, m.altitude_scale(), 100.0);
+        assert!((r - 0.05).abs() < 1e-9, "{r}");
+        // altitude: 10 km default scale without altitude-tabulated elements
+        assert_eq!(m.altitude_scale(), crate::model::DEFAULT_ALTITUDE_SCALE);
+    }
+
+    #[test]
+    fn r4_3_altitude_scale_from_propulsion_breakpoints() {
+        let mut spec = ga_spec();
+        for e in &mut spec.elements {
+            if let ElementSpec::PropulsionTable { table, .. } = e {
+                for en in &mut table.engines {
+                    assert_eq!(en.axes.altitude.len(), 1);
+                    en.axes.altitude = vec![0.0, 250.0, 1000.0];
+                    let tri = |v: &Vec<f64>| v.iter().flat_map(|&a| [a, a, a]).collect();
+                    en.thrust = tri(&en.thrust);
+                    en.fuel_flow = tri(&en.fuel_flow);
+                    en.power_draw = tri(&en.power_draw);
+                    en.torque = en.torque.as_ref().map(tri);
+                }
+            }
+        }
+        let m = AircraftDynamicsModel::from_spec(spec).unwrap();
+        assert_eq!(m.altitude_scale(), 250.0);
+        let e = base();
+        let mut x1 = state(&m);
+        x1[2] -= 25.0; // climb 25 m: a tenth of the smallest breakpoint spacing
+        let r = change(&m, &e, &e, &x1, 100.0);
+        // `Env` keeps a, g and wind fixed; the US 1976 density changes too: subtract it
+        let d_rho = rel_change(e.atmosphere(1025.0).density, e.atmosphere(1000.0).density);
+        assert!((r - d_rho - 0.1).abs() < 1e-12, "{r} {d_rho}");
+    }
+
+    /// Own real-axis RK4 boundary: `|R(x)| = 1` for x < 0 by bisection on the polynomial.
+    fn rk4_boundary() -> f64 {
+        let r = |x: f64| 1.0 + x + x * x / 2.0 + x.powi(3) / 6.0 + x.powi(4) / 24.0;
+        let (mut lo, mut hi) = (-3.0, -2.0); // R(-3) = 1.375, R(-2) = 1/3
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if r(mid).abs() > 1.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        hi
+    }
+
+    #[test]
+    fn r4_1_margin_scaled_allowance() {
+        let zb = rk4_boundary();
+        assert!((zb + 2.785_293_563).abs() < 1e-8, "{zb}");
+        let m = FixedMethod::Rk4;
+        // far inside: the cap
+        assert_eq!(
+            mode_allowance(m, Complex::new(-0.5, 0.0)).1,
+            MONITOR_REL_CHANGE
+        );
+        // near the boundary (M2's z ≈ −2.76): a third of the radial distance
+        let z = -2.76;
+        let (ln_g, a) = mode_allowance(m, Complex::new(z, 0.0));
+        assert!(ln_g < 0.0);
+        let want = (zb / z - 1.0) / 3.0;
+        assert!((a - want).abs() < 1e-8, "{a} vs {want}");
+        // amplified: ln|R| / (3 |z R'/R|), checked against a finite difference of ln|R(s z)|
+        let z = Complex::new(-2.9, 0.0);
+        let (ln_g, a) = mode_allowance(m, z);
+        let lnr = |s: f64| stability_function(m, z * s).norm().ln();
+        let sens = (lnr(1.0 + 1e-6) - lnr(1.0 - 1e-6)) / 2e-6;
+        assert!((ln_g - lnr(1.0)).abs() < 1e-14);
+        assert!((a - ln_g / (3.0 * sens.abs())).abs() < 1e-6 * a, "{a}");
+        // tiny |z|: ln|R| accurate (no cancellation) and the cap applies
+        let (ln_g, a) = mode_allowance(m, Complex::new(-1e-12, 0.0));
+        assert!((ln_g + 1e-12).abs() < 1e-20, "{ln_g}");
+        assert_eq!(a, MONITOR_REL_CHANGE);
+    }
 }
