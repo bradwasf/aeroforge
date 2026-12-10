@@ -169,10 +169,12 @@ def test_cancel_run(client, svc, demo):
 
 
 def test_reports_experiments_exports(client, demo):
-    client.post(f"/api/projects/{demo}/runs", json={})
+    wait_run(client, client.post(f"/api/projects/{demo}/runs", json={}).json()["id"])
     r = client.post(f"/api/projects/{demo}/reports", json={})
-    assert r.status_code == 201
-    rid = r.json()["id"]
+    assert r.status_code == 202 and r.json()["kind"] == "report"  # background job
+    job = wait_run(client, r.json()["id"])
+    assert job["state"] == "completed", job
+    rid = job["result"]["id"]
     html = client.get(f"/api/projects/{demo}/reports/{rid}/report.html")
     assert html.status_code == 200 and html.headers["content-type"].startswith("text/html")
     ev = client.get(f"/api/projects/{demo}/reports/{rid}/evidence.json").json()

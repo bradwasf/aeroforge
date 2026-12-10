@@ -48,3 +48,19 @@ def test_init_run_check_report_diff_export_approve(home, capsys):
 def test_errors_exit_nonzero(home, capsys):
     assert cli(home, "status", "../etc") == 2
     assert "invalid_request" in capsys.readouterr().err
+
+
+def test_settings_and_estimate_commands(home, capsys):
+    assert cli(home, "init", "Est", "--model", str(home / "plane.json"), "--template", "auto") == 0
+    capsys.readouterr()
+    assert cli(home, "--json", "settings", "--max-workers", "2", "--memory-budget", "1 GiB") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["execution"] == {"max_workers": 2, "memory_budget_bytes": 1024**3}
+    assert cli(home, "--json", "settings", "--memory-budget", "none") == 0
+    assert json.loads(capsys.readouterr().out)["execution"]["memory_budget_bytes"] is None
+    assert cli(home, "--json", "estimate", "est") == 0
+    est = json.loads(capsys.readouterr().out)
+    assert est["totals"]["budget_status"] == "no_budget"
+    assert all(n["reason"].startswith("no estimate available") for n in est["nodes"])
+    assert cli(home, "estimate", "est") == 0
+    assert "no estimate available" in capsys.readouterr().out
