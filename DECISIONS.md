@@ -39,7 +39,7 @@ Local-first, localhost-only. No database server: experiment store is files (JSON
 Parquet) under `.aeroforge/` in the project. WebGPU not required; three.js (WebGL2) is sufficient
 for aircraft rendering and keeps compatibility.
 
-### D-008 — 2026-12-10 — Licence: undecided, repository private
+### D-008 — 2026-12-10 — Licence: undecided, repository private (superseded by D-016)
 Recommendation pending in `docs/licensing.md`; Cargo manifests say `UNLICENSED` until the owner
 approves a licence.
 
@@ -61,3 +61,77 @@ The orchestrating T3 thread runs outside the repository, so T3's automatic workt
 unavailable. Workers use `git worktree add .worktrees/<task> -b <branch>` inside the project
 root (git-ignored), one per task, each with its own `target/` and `.venv`. Each worktree is
 removed after its branch is merged.
+
+### D-011 — 2026-12-10 — Fully open-source project; copyleft dependencies permitted
+Owner directive: AeroForge will be completely open source. GPL/LGPL dependencies are acceptable when
+their terms are met; superior copyleft solvers are not excluded for being copyleft. GPL-3.0-or-later
+is evaluated as the primary project licence (recommendation in docs/research/licensing.md; owner
+approval required — manifests stay `UNLICENSED`, repository stays private until then).
+Hard exclusions for essential functionality: proprietary, noncommercial-only, research-only.
+GPL-2.0-only components may only be used as separate programs (aggregation) and are flagged
+individually. Compliance is automated: cargo-deny licence policy, Python licence audit, CycloneDX
+SBOMs, generated third-party notices; dataset/model-weight/documentation licences tracked separately.
+
+### D-012 — 2026-12-10 — All air-vehicle classes in scope
+Owner directive: support all air vehicles, not only civil fixed-wing aircraft. The canonical model gains
+`vehicle_class` and first-class rotor/propeller, body/hull and buoyancy components; the 6-DOF becomes a
+sum of force elements (aero table, rotor/propeller, buoyancy, gear) on a general rigid body.
+Engineering analysis of military airframes (aerodynamics, performance, handling) is in scope; weapon
+guidance, targeting, interception, fire control and engagement remain excluded (AGENTS.md rule 4).
+Vertical slice still uses one fixed-wing reference aircraft first; rotorcraft/multirotor follow.
+
+### D-013 — 2026-12-10 — Canonical model schema choices (from T04, PR #18)
+- Named collections are maps keyed by id, so JSON-pointer paths (`/geometry/wings/<id>/…`) stay stable
+  for invalidation and diffs; all lifting surfaces live in `geometry.wings` with a `role`.
+- `meta.vehicle_class` is required. Propellers are rotors with role `propeller`. Fuselages and nacelles
+  are generic `bodies`. Shaft engines (piston, turboshaft, electric) drive rotors and carry no thrust axis.
+- Rotor `spin_axis` is the positive-thrust direction; `rotation = right_hand` means rotation is
+  right-handed about `+spin_axis`.
+- Plane angle is its own dimension in the unit system, so radians cannot silently substitute for
+  dimensionless ratios. °C/°F are rejected as inputs (affine units).
+
+### D-014 — 2026-12-10 — Reference vehicle for the vertical slice: Navion
+Chosen in docs/research/reference-aircraft.md (PR #16). It is the only candidate with public NASA
+geometry, mass/inertia, flight-test stability derivatives with standard deviations (TN D-6643),
+estimated derivatives and modes (CR-96008), and a full-scale wind-tunnel test (TN D-5857).
+Missing inputs (engine/propeller curves, fuselage stations, performance figures) are documented assumptions,
+labelled in model provenance. Next-phase multirotor reference: NASA GAMMA octocopter.
+
+### D-015 — 2026-12-10 — Accuracy policy: cross-validated, benchmarked, error-bounded results
+Owner directive: accuracy is the top priority. Consequences:
+1. Cross-validation by independent codes: every physics capability is checked against at least one
+   independent established implementation where one exists (AVL vs AeroSandbox VLM; XFOIL vs NeuralFoil;
+   JSBSim vs the Rust 6-DOF; python-control vs independent checks). Disagreements are reported, not hidden.
+2. Experimental benchmarks: a versioned benchmark database (`validation/benchmarks/`) of published
+   wind-tunnel and flight-test data. Every value is transcribed twice by independent agents, with
+   page/table references. Each solver is scored per benchmark case, and those errors define its validated
+   domain and model-form uncertainty in the adapter manifest.
+3. Error bars everywhere: analysis results carry (a) a numerical error estimate where computable
+   (refinement / Richardson extrapolation, integrator tolerance, finite-difference step study) and
+   (b) model-form uncertainty from the benchmark statistics for the solver × regime. A result outside any
+   validated domain is flagged `unvalidated`.
+4. Fidelity escalation: the platform recommends a higher-fidelity solver when a result is outside a
+   lower-fidelity solver's validated domain. CFD (SU2) is evaluated next for regimes no panel method covers.
+
+### D-016 — 2026-12-10 — Project licence: GPL-3.0-or-later (no additional permissions)
+The owner delegated the choice and required it to rest on evidence. The evidence was measured
+2026-12-10 with casadi 3.8.2 and aerosandbox 4.2.10 on macOS arm64, listing the dylibs mapped into
+the process with `lsof`:
+- The casadi wheel is LGPL-3.0-or-later. It bundles Ipopt and the MUMPS wrapper (EPL-2.0; the shipped
+  licence files contain only the generic "Secondary License" definition and designate no secondary
+  licence) and the METIS wrapper (EPL-1.0). Neither is combinable with the GPL.
+- Every AeroForge aero adapter path maps only casadi's own LGPL code: `libcasadi`,
+  `libcasadi_interpolant_bspline`, `libcasadi_linsol_lsqr`. The paths measured were the NeuralFoil
+  polar, VLM + stability derivatives, AeroBuildup + stability derivatives, and LiftingLine.
+- Ipopt, MUMPS and METIS load only when a CasADi NLP solve runs (AeroSandbox `Opti`). AeroForge does
+  not use that path; optimisation in AeroForge uses SciPy.
+
+Hence no AeroForge process combines GPL code with EPL code. Distributing the casadi wheel alongside
+AeroForge is aggregation. A §7 additional permission (option A in docs/research/licensing.md) is
+therefore unnecessary, and it would impose a permanent obligation on every file and contributor.
+OpenVSP (NASA-1.3) remains a separate program invoked through files, which the GPL also permits.
+
+Enforcement: a regression test asserts that AeroForge adapter runs never map GPL-incompatible casadi
+plugins. AeroForge code must not call casadi `nlpsol`/`Opti`. If optimisation through CasADi is ever
+wanted, this decision must be revisited first.
+Copyright line: "AeroForge contributors". The repository stays private until the owner authorises release.
