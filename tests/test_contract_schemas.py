@@ -37,8 +37,10 @@ def validator(name: str) -> Draft202012Validator:
 
 
 def canonical_hash(obj: object) -> str:
-    """SHA-256 of canonical JSON: sorted keys, no whitespace, UTF-8 (section-polar.md)."""
-    text = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """SHA-256 of canonical JSON: sorted keys, no whitespace, UTF-8, finite (section-polar.md)."""
+    text = json.dumps(
+        obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -198,6 +200,22 @@ PROJECT_MUTATIONS = {
     "bad id": _set("conditions", {"bad id!": {"reynolds": [1e6], "mach": [0], "alpha": [0]}}),
     "zero alpha step": _set("conditions.re3m.alpha.step", 0.0),
     "unknown solver": _set("studies.polar1.solver", "fluent"),
+    # non-finite numbers (VD-03), including inside free-form objects
+    "NaN cl_i": _set("airfoils.n16_212.generator.params.cl_i", float("nan")),
+    "Infinity t": _set("airfoils.n64a210.generator.params.t", float("inf")),
+    "-Infinity weight": _set("airfoils.cst8.generator.params.lower.0", float("-inf")),
+    "NaN in free-form settings": _set("studies.polar1.settings", {"npan": float("nan")}),
+    "Infinity in normalisation": _set(
+        "airfoils.coords.generator.params.normalisation", {"scale": [1.0, float("inf")]}
+    ),
+    # parameter domains matched to the generators (VD-04, VD-08)
+    "le_index between 8 and 9": _set("airfoils.n0012_64.generator.params.le_index", 8.5),
+    "x_max off the d1 table": _set("airfoils.n0012_64.generator.params.x_max", 0.35),
+    "reflexed thickness 00": _set("airfoils.n23112.generator.params.designation", "23100"),
+    "reflexed thickness 45": _set("airfoils.n23112.generator.params.designation", "23145"),
+    "bspline degree too high": _set(
+        "airfoils.bs1.generator.params.upper", {"control": [0, 0.05, 0], "degree": 3}
+    ),
 }
 
 
@@ -206,6 +224,36 @@ def test_invalid_section_polar_rejected(mutation: str) -> None:
     doc = json.loads((FIX / "section_polar_valid.json").read_text())
     POLAR_MUTATIONS[mutation](doc)
     assert not validator("section_polar-1.schema.json").is_valid(doc)
+
+
+def test_finite_guard_accepts_large_finite_numbers_and_domain_edges() -> None:
+    """The VD-03 guard rejects only non-finite numbers; the VD-08 domains keep valid edges."""
+    doc = json.loads((FIX / "airfoil_project_valid.json").read_text())
+    doc["studies"]["polar1"]["settings"] = {"big": 1.7976931348623157e308, "neg": -1e300}
+    p = doc["airfoils"]["n0012_64"]["generator"]["params"]
+    p.update({"le_index": 9, "x_max": 0.65, "d1": 0.9})
+    doc["airfoils"]["n23112"]["generator"]["params"]["designation"] = "23139"
+    doc["airfoils"]["bs1"]["generator"]["params"]["lower"] = {"control": [0, -0.01], "degree": 1}
+    validator("airfoil_project-1.schema.json").validate(doc)
+    p.update({"le_index": 8, "x_max": 0.6})
+    del p["d1"]
+    validator("airfoil_project-1.schema.json").validate(doc)
+    polar = json.loads((FIX / "section_polar_valid.json").read_text())
+    polar["provenance"]["settings"] = {"tol": 1e-300}
+    validator("section_polar-1.schema.json").validate(polar)
+    polar["provenance"]["settings"] = {"tol": [float("nan")]}
+    assert not validator("section_polar-1.schema.json").is_valid(polar)
+
+
+def test_canonical_json_refuses_non_finite_numbers() -> None:
+    with pytest.raises(ValueError):
+        canonical_hash({"cl_i": float("nan")})
+
+    def reject(token: str) -> float:
+        raise ValueError(f"non-finite number {token} in JSON")
+
+    with pytest.raises(ValueError, match="NaN"):
+        json.loads('{"cl_i": NaN}', parse_constant=reject)
 
 
 @pytest.mark.parametrize("mutation", sorted(PROJECT_MUTATIONS))

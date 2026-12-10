@@ -70,15 +70,10 @@ def _parsec_surface(d: dict, upper: bool) -> parsec.ParsecSurface:
 def generate(family: str, p: dict):
     n = 60
     if family == "naca4_modified":
-        if "a0" in p or "d1" in p:
-            # naca4_modified_section cannot take a0/d1 (VD-09): use the constants solver.
-            form = nm.four_digit_modified(
-                p["t"], p["le_index"], p["x_max"], a0=p.get("a0"), d1=p.get("d1")
-            )
-            x = nm.cosine_stations(n)
-            yt, _ = form.half_thickness(x)
-            return np.column_stack([x, yt])
-        return nm.naca4_modified_section(p["t"], p["le_index"], p["x_max"], stations=n).selig()
+        # naca4_modified_section takes a0/d1 since the fix round (VD-08)
+        return nm.naca4_modified_section(
+            p["t"], p["le_index"], p["x_max"], a0=p.get("a0"), d1=p.get("d1"), stations=n
+        ).selig()
     if family == "naca5_reflexed":
         return nm.naca5_reflexed_section(p["designation"], stations=n).selig()
     if family == "naca6":
@@ -180,44 +175,36 @@ def test_A6_2_schema_valid_params_generate(family: str, params: dict) -> None:
     assert classify(family, params) == "ok"
 
 
-MISMATCH = [  # schema accepts; the generator rejects or returns NaN/inf
-    pytest.param("naca4_modified", {"t": 0.12, "le_index": 8.5, "x_max": 0.4},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-08: schema le_index allows "
-                                         "(8, 9); the code raises (TM-4741 gives no meaning)")),
-    pytest.param("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": 0.1},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-08: schema x_max allows "
-                                         "values outside the d1 table without d1; code raises")),
-    pytest.param("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": 0.35},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-08: d1 is tabulated only at "
-                                         "x_max in {0.2, ..., 0.6}; 0.35 without d1 raises")),
-    pytest.param("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": 0.7},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-08: as above, x_max = 0.7")),
-    pytest.param("bspline", {"upper": {"control": [0.0, 0.05], "degree": 3},
-                             "lower": {"control": [0.0, -0.03], "degree": 3}},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-08: schema allows degree >= "
-                                         "len(control); code raises")),
-    pytest.param("bspline", {"upper": {"control": [0.05], "degree": 1},
-                             "lower": {"control": [-0.03], "degree": 1}},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-08: minItems 1 control with "
-                                         "degree 1; code raises")),
-    pytest.param("naca6", {"series": "64", "t": 0.12,
-                           "mean_lines": [{"a": 0.5, "cl_i": 0.4}, {"a": 1.0, "cl_i": -0.1}]},
-                 marks=pytest.mark.xfail(strict=True, reason="VD-02: opposite-sign mean lines "
-                                         "give NaN LE coordinates")),
+MISMATCH = [  # VD-08/VD-02: schema accepted these while the generator rejected them or returned
+    # NaN. Fix round: the schema now rejects the first six (it matches the code) and the code
+    # handles the last; the property tested is agreement, valid <=> generates finite geometry.
+    ("naca4_modified", {"t": 0.12, "le_index": 8.5, "x_max": 0.4}),
+    ("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": 0.1}),
+    ("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": 0.35}),
+    ("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": 0.7}),
+    ("bspline", {"upper": {"control": [0.0, 0.05], "degree": 3},
+                 "lower": {"control": [0.0, -0.03], "degree": 3}}),
+    ("bspline", {"upper": {"control": [0.05], "degree": 1},
+                 "lower": {"control": [-0.03], "degree": 1}}),
+    ("naca6", {"series": "64", "t": 0.12,
+               "mean_lines": [{"a": 0.5, "cl_i": 0.4}, {"a": 1.0, "cl_i": -0.1}]}),
 ]  # fmt: skip
+MISMATCH_SCHEMA_VALID = [False, False, False, False, False, False, True]
 
 
-@pytest.mark.parametrize(("family", "params"), MISMATCH, ids=lambda v: str(v)[:40])
-def test_A6_2_schema_valid_params_that_the_code_rejects(family: str, params: dict) -> None:
-    validator(DEF).validate(definition(family, params))
-    assert classify(family, params) == "ok"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-04: reflexed TT is not range-checked by schema or code: '92199' (t/c = 0.99) "
-    "and '02100' (t/c = 0) generate silently; the non-reflexed thickness is (0, 0.4)",
+@pytest.mark.parametrize(
+    ("family", "params", "schema_valid"),
+    [(f, p, v) for (f, p), v in zip(MISMATCH, MISMATCH_SCHEMA_VALID, strict=True)],
+    ids=lambda v: str(v)[:40],
 )
+def test_A6_2_schema_valid_params_that_the_code_rejects(
+    family: str, params: dict, schema_valid: bool
+) -> None:
+    valid = validator(DEF).is_valid(definition(family, params))
+    assert valid == schema_valid
+    assert valid == (classify(family, params) == "ok")
+
+
 @pytest.mark.parametrize("designation", ["92199", "02100", "23150"])
 def test_A6_2_reflexed_thickness_outside_family_range_rejected(designation: str) -> None:
     ok_schema = validator(DEF).is_valid(definition("naca5_reflexed", {"designation": designation}))
@@ -225,29 +212,36 @@ def test_A6_2_reflexed_thickness_outside_family_range_rejected(designation: str)
 
 
 def test_A6_2_four_digit_modified_explicit_d1_negative_thickness_measured() -> None:
-    """With an explicit d1 the schema and the solver accept any x_max in (0, 1). Recorded
-    minimum half-thickness (t = 0.12, I = 6) on a 4001-point grid, not tolerated (VD-09)."""
-    x = np.linspace(0.0, 1.0, 4001)
+    """With an explicit d1 the schema accepts any x_max in (0, 1). Before the fix round the solver
+    returned these negative minima (t = 0.12, I = 6, 4001 points): -0.0162, -0.0217, -0.0415,
+    -0.0795 (VD-09). It now raises and the message states the minimum; the schema still accepts
+    them (a zero crossing of the solved polynomials is not expressible in JSON Schema)."""
     measured = {}
     for m, d1 in ((0.65, 0.2), (0.7, 0.465), (0.75, 0.7), (0.8, 1.0)):
-        y, _ = nm.four_digit_modified(0.12, 6.0, m, d1=d1).half_thickness(x)
-        measured[(m, d1)] = round(float(y.min()), 4)
+        with pytest.raises(ValueError, match="crosses zero") as exc:
+            nm.four_digit_modified(0.12, 6.0, m, d1=d1)
+        measured[(m, d1)] = float(re.search(r"min y/c = (-?[0-9.]+)", str(exc.value))[1])
         assert validator(DEF).is_valid(
             definition("naca4_modified", {"t": 0.12, "le_index": 6, "x_max": m, "d1": d1})
         )
-    assert measured == {(0.65, 0.2): -0.0162, (0.7, 0.465): -0.0217, (0.75, 0.7): -0.0415,
-                        (0.8, 1.0): -0.0795}  # fmt: skip
+    assert {k: round(v, 4) for k, v in measured.items()} == {
+        (0.65, 0.2): -0.0162, (0.7, 0.465): -0.0217, (0.75, 0.7): -0.0415, (0.8, 1.0): -0.0795
+    }  # fmt: skip
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-09: 4-digit-modified with an explicit d1 (schema-valid) returns negative "
-    "half-thickness for x_max >= 0.65 without an error or warning",
-)
 def test_A6_2_four_digit_modified_explicit_d1_never_negative() -> None:
+    """Never negative: an explicit d1 either gives y >= 0 everywhere or raises (VD-09 fix)."""
     x = np.linspace(0.0, 1.0, 4001)
-    y, _ = nm.four_digit_modified(0.12, 6.0, 0.65, d1=0.2).half_thickness(x)
-    assert y.min() >= 0.0
+    with pytest.raises(ValueError, match="crosses zero"):
+        nm.four_digit_modified(0.12, 6.0, 0.65, d1=0.2)
+    rng = np.random.default_rng(7)
+    for _ in range(400):
+        m, d1, index = rng.uniform(0.05, 0.95), rng.uniform(0.05, 2.0), rng.uniform(0.0, 8.0)
+        try:
+            form = nm.four_digit_modified(0.12, index, m, d1=d1)
+        except ValueError:
+            continue
+        assert form.half_thickness(x)[0].min() >= 0.0
 
 
 def _random_params(family: str, rng: np.random.Generator) -> dict:
@@ -291,19 +285,26 @@ def _random_params(family: str, rng: np.random.Generator) -> dict:
 
 RANDOM_FAMILIES = ["naca4_modified", "naca5_reflexed", "naca6", "naca6a", "naca16", "cst",
                    "parsec", "bspline"]  # fmt: skip
-# Measured (seed 20261210, 300 schema-valid draws each), recorded, not tolerated.
+# Measured (seed 20261210, 300 draws each), recorded, not tolerated. The draws were schema-valid
+# by construction against the verified schema; since the fix round (VD-04, VD-08) the schema
+# rejects some of them, counted as "schema_invalid" (the generator rejects every one of those,
+# asserted below). Before the fix: naca4_modified 162 value_error / 138 ok, naca5_reflexed 300
+# ok, naca6 240 ok / 60 non-finite (VD-02), bspline 127 ok / 173 value_error.
 RANDOM_RECORDED: dict[str, dict[str, int]] = {
-    # 149 x_max not exactly in the d1 table without d1, 13 le_index in (8, 9): VD-08
-    "naca4_modified": {"value_error": 162, "ok": 138},
-    "naca5_reflexed": {"ok": 300},
-    # all 60 non-finite draws have mean lines of opposite cl_i sign: VD-02
-    "naca6": {"ok": 240, "nonfinite": 60},
+    # 162 = the former value_errors (x_max off the d1 table without d1, le_index in (8, 9)), now
+    # rejected by the schema; 37 schema-valid draws with an explicit d1 raise because the
+    # half-thickness would cross zero (VD-09, all 37 checked to carry that message); the schema
+    # cannot express that condition (documented in airfoil-project.md).
+    "naca4_modified": {"schema_invalid": 162, "ok": 101, "value_error": 37},
+    # 181 draws with thickness digits 00 or >= 40, now rejected by schema and code (VD-04)
+    "naca5_reflexed": {"ok": 119, "schema_invalid": 181},
+    "naca6": {"ok": 300},
     "naca6a": {"ok": 300},
     "naca16": {"ok": 300},
     "cst": {"ok": 300},
     "parsec": {"ok": 300},
-    # 173 degree >= len(control): VD-08
-    "bspline": {"ok": 127, "value_error": 173},
+    # 173 = the former value_errors (degree >= len(control)), now rejected by the schema (VD-08)
+    "bspline": {"ok": 127, "schema_invalid": 173},
 }
 
 
@@ -314,8 +315,10 @@ def test_A6_2_random_schema_valid_params(family: str) -> None:
     v = validator(DEF)
     for _ in range(300):
         p = _random_params(family, rng)
-        v.validate(definition(family, p))  # every draw is schema-valid by construction
         c = classify(family, p)
+        if not v.is_valid(definition(family, p)):
+            assert c != "ok", (family, p)  # the schema is no stricter than the code
+            c = "schema_invalid"
         counts[c] = counts.get(c, 0) + 1
     assert not any(k.startswith("other:") for k in counts), counts
     assert counts == RANDOM_RECORDED[family], counts
@@ -447,8 +450,9 @@ def _nonfinite_acceptance(schema: str) -> tuple[int, int]:
 
 # Measured, recorded: how many (number slot x {NaN, +inf, -inf}) substitutions validate.
 NONFINITE_RECORDED: dict[str, tuple[int, int]] = {
-    "airfoil_project-1.schema.json": (284, 342),
-    "section_polar-1.schema.json": (169, 177),
+    # before the fix round (VD-03): (284, 342) and (169, 177)
+    "airfoil_project-1.schema.json": (0, 342),
+    "section_polar-1.schema.json": (0, 177),
 }
 
 
@@ -457,11 +461,6 @@ def test_A6_5_nonfinite_acceptance_recorded(schema: str) -> None:
     assert _nonfinite_acceptance(schema) == NONFINITE_RECORDED[schema]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-03: the schemas accept NaN and +/-Infinity (Python json reads and writes them "
-    "by default) in numeric fields, e.g. cl_i, which then reach the generators",
-)
 @pytest.mark.parametrize("schema", sorted(FIXTURES))
 def test_A6_5_nonfinite_numbers_rejected(schema: str) -> None:
     assert _nonfinite_acceptance(schema)[0] == 0

@@ -13,6 +13,11 @@
     "studies",
     "experiments"
   ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/finite"
+    }
+  ],
   "properties": {
     "schema": {
       "const": "aeroforge.airfoil_project/1"
@@ -232,6 +237,22 @@
         "notes": {
           "type": "string"
         }
+      }
+    },
+    "finite": {
+      "description": "Rejects non-finite numbers (NaN, +/-Infinity) anywhere in the value, recursively. JSON (RFC 8259) has no such numbers, but common parsers (Python json, JavaScript JSON5) read and write the tokens NaN/Infinity. Infinity fails the minimum/maximum bounds (largest finite IEEE double). NaN fails 'not': every bound comparison with NaN is false, so NaN satisfies the unsatisfiable {minimum 1, maximum 0}, which no finite number does. The contract layer (T22-11) must additionally refuse these tokens when parsing and writing (see docs/contracts/airfoil-project.md, 'Numbers').",
+      "minimum": -1.7976931348623157e+308,
+      "maximum": 1.7976931348623157e+308,
+      "not": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 0
+      },
+      "items": {
+        "$ref": "#/$defs/finite"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/finite"
       }
     }
   }

@@ -24,17 +24,34 @@ Coordinates are in chord units (x/c, y/c), and angles are in radians.
 | `family` | `params` | Generator |
 |---|---|---|
 | `naca4` | `m`, `p`, `t` | 4-digit (feat/geometry) |
-| `naca4_modified` | `t`, `le_index`, `x_max`, optional `a0`, `d1` | `aeroforge.airfoil.families.naca_modified.four_digit_modified` |
+| `naca4_modified` | `t`, `le_index` (0–8, or 9), `x_max`, optional `a0`, `d1`; without `d1`, `x_max` ∈ {0.2, 0.3, 0.4, 0.5, 0.6} | `aeroforge.airfoil.families.naca_modified.naca4_modified_section` |
 | `naca5` | `designation` (`LP0TT`) | 5-digit (feat/geometry) |
-| `naca5_reflexed` | `designation` (`LP1TT`, P = 2..5) | `naca_modified.naca5_reflexed_section` |
+| `naca5_reflexed` | `designation` (`LP1TT`, P = 2..5, TT = 01..39) | `naca_modified.naca5_reflexed_section` |
 | `naca6` | `series` 63–67, `t`, `mean_lines` [{`a`, `cl_i`}], optional `low_drag_subscript` | `aeroforge.airfoil.naca6.naca6_section` |
 | `naca6a` | `series` 63A–65A, `t`, `cl_i` | `naca6.naca6a_section` |
 | `naca16` | `t`, `cl_i` | `naca_modified.naca16_section` |
 | `cst` | `upper`, `lower` weights, `te_upper`, `te_lower`, `n1`, `n2` | `families.cst.CSTAirfoil` |
 | `parsec` | `upper`, `lower`: {`x_crest`, `z_crest`, `curvature_crest`, `z_te`, `slope_te`, `le_radius`} | `families.parsec.ParsecAirfoil` (per-surface form; see module doc) |
-| `bspline` | `upper`, `lower`: {`control`, `degree`} | `families.bspline.BSplineAirfoil` |
+| `bspline` | `upper`, `lower`: {`control`, `degree`}, `len(control)` ≥ `degree` + 1 | `families.bspline.BSplineAirfoil` |
 | `coordinates` | `data` [[x, y], ...] in Selig order, optional `normalisation` record | imported data (design §2.2) |
 | `derived` | `parent` (airfoil id in the same project) | the parent's geometry followed by this definition's edits |
+
+**Parameter domains.** The schema states the domain each generator accepts, so a schema-valid
+`params` object generates finite geometry. One condition cannot be expressed in JSON Schema: for
+`naca4_modified` with an explicit `d1` (any `0 < x_max < 1`), the solved polynomials can make the
+half-thickness cross zero. The generator then raises `ValueError` and never returns negative
+thickness (verification VD-09). Mean lines in `naca6.mean_lines` may have opposite-sign `cl_i`;
+the end slopes are the analytic limits of the sum (VD-02).
+
+**Numbers.** Every number is finite. JSON (RFC 8259) has no NaN or Infinity, but Python's `json`
+reads and writes the tokens `NaN`/`Infinity` by default. Rules (verification VD-03):
+- Writers serialise with `allow_nan=False`. Readers reject the tokens, e.g.
+  `json.loads(text, parse_constant=reject)`.
+- Each schema's root applies `$defs/finite`, which rejects non-finite numbers anywhere in the
+  document, including free-form objects such as `settings` and `normalisation`. Infinity fails
+  bounds at the largest finite double. NaN fails an unsatisfiable `not` (every comparison with
+  NaN is false). The guard is a no-op on standard JSON.
+- The T22-11 model must reject them as well (pydantic `allow_inf_nan=False`).
 
 Edit ops and their parameters follow the design §2.4 table. Unknown ops and extra fields are
 rejected. Constraint kinds: `thickness_max`, `thickness_max_x`, `thickness_at` (requires `x`),

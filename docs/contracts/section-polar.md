@@ -36,8 +36,10 @@ schema: [`schemas/section_polar-1.schema.json`](schemas/section_polar-1.schema.j
   (1 = free transition). These are inputs, recorded so a consumer can tell polars apart.
 
 ### Missing values
-JSON has no NaN. A point without a value is `null` in JSON and NaN in memory. It is never
-interpolated or filled: consumers keep the gap (design §9.1). Rules (checked by
+JSON has no NaN. A point without a value is `null` in JSON and NaN in memory. The tokens
+`NaN`/`Infinity` are invalid in a document: writers use `allow_nan=False`, and the schema's root
+`$defs/finite` guard rejects them ([airfoil-project.md](airfoil-project.md), "Numbers"). A
+missing point is never interpolated or filled: consumers keep the gap (design §9.1). Rules (checked by
 `tests/test_contract_schemas.py::section_polar_semantic_errors`):
 - `state` is `failed` or `not_run` **if and only if** `cl`, `cd` or `cm` is null at that point.
 - `retried` and `converged_with_warnings` points carry values. Their numerical error is widened by
@@ -70,8 +72,9 @@ consumer flags the sample and never extrapolates silently (the same rule as `aer
 ### Identity and provenance
 - `airfoil.definition_hash` is the SHA-256 of the **canonical JSON** of the `AirfoilDefinition`
   that was analysed: keys sorted, separators `,` and `:` with no whitespace, UTF-8, non-ASCII
-  characters unescaped. That is Python's
-  `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`. It is the
+  characters unescaped, non-finite numbers refused. That is Python's
+  `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)`.
+  It is the
   definition slice of the cache key (design §8.2).
 - `provenance.inputs_hash` is the SHA-256 of the exact solver input (stdin script or config
   file). `settings` holds the solver settings that enter the cache key (paneling, iteration
