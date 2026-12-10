@@ -1,0 +1,793 @@
+//! Time simulation: input schedules, scenario JSON, integration and columnar telemetry.
+use crate::element::flags;
+use crate::environment::{Environment, StandardEnvironment};
+use crate::error::{DynamicsError, Result};
+use crate::model::{AircraftDynamicsModel, Evaluation, MAX_CONTROLS, N_RIGID, idx};
+use crate::trim::{TrimResult, TrimSpec, trim};
+use aeroforge_core::integrate::{
+    Dopri5, Dopri5Options, FixedMethod, FixedWorkspace, OdeSystem, step_fixed,
+};
+use aeroforge_core::rotation::euler321_from_quat;
+use nalgebra::{Quaternion, UnitQuaternion};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::ops::ControlFlow;
+
+/// Command signal added to a control's base value. Times in s, amplitudes in control units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Signal {
+    /// Constant offset.
+    Constant {
+        /// Value.
+        value: f64,
+    },
+    /// `amplitude` for `t ≥ t0`.
+    Step {
+        /// Start (s).
+        t0: f64,
+        /// Amplitude.
+        amplitude: f64,
+    },
+    /// `amplitude` on `[t0, t0 + width)`.
+    Pulse {
+        /// Start (s).
+        t0: f64,
+        /// Width (s).
+        width: f64,
+        /// Amplitude.
+        amplitude: f64,
+    },
+    /// `+A` on `[t0, t0+w)`, `−A` on `[t0+w, t0+2w)`.
+    Doublet {
+        /// Start (s).
+        t0: f64,
+        /// Half-width w (s).
+        width: f64,
+        /// Amplitude A.
+        amplitude: f64,
+    },
+    /// 3-2-1-1 multistep: `+A` for 3Δ, `−A` for 2Δ, `+A` for Δ, `−A` for Δ.
+    Multistep3211 {
+        /// Start (s).
+        t0: f64,
+        /// Unit width Δ (s).
+        dt: f64,
+        /// Amplitude A.
+        amplitude: f64,
+    },
+    /// Piecewise-linear table (held constant outside the time range).
+    Table {
+        /// Strictly increasing times (s).
+        t: Vec<f64>,
+        /// Values.
+        value: Vec<f64>,
+    },
+}
+
+impl Signal {
+    fn validate(&self) -> Result<()> {
+        let ok = match self {
+            Signal::Constant { value } => value.is_finite(),
+            Signal::Step { t0, amplitude } => t0.is_finite() && amplitude.is_finite(),
+            Signal::Pulse {
+                t0,
+                width,
+                amplitude,
+            }
+            | Signal::Doublet {
+                t0,
+                width,
+                amplitude,
+            } => t0.is_finite() && *width > 0.0 && width.is_finite() && amplitude.is_finite(),
+            Signal::Multistep3211 { t0, dt, amplitude } => {
+                t0.is_finite() && *dt > 0.0 && dt.is_finite() && amplitude.is_finite()
+            }
+            Signal::Table { t, value } => {
+                !t.is_empty()
+                    && t.len() == value.len()
+                    && t.windows(2).all(|w| w[1] > w[0])
+                    && t.iter().chain(value.iter()).all(|v| v.is_finite())
+            }
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err(DynamicsError::InvalidInput(format!(
+                "invalid signal {self:?}"
+            )))
+        }
+    }
+
+    /// Value at time `t`.
+    pub fn value(&self, t: f64) -> f64 {
+        let inside = |a: f64, b: f64| t >= a && t < b;
+        match *self {
+            Signal::Constant { value } => value,
+            Signal::Step { t0, amplitude } => {
+                if t >= t0 {
+                    amplitude
+                } else {
+                    0.0
+                }
+            }
+            Signal::Pulse {
+                t0,
+                width,
+                amplitude,
+            } => {
+                if inside(t0, t0 + width) {
+                    amplitude
+                } else {
+                    0.0
+                }
+            }
+            Signal::Doublet {
+                t0,
+                width,
+                amplitude,
+            } => {
+                if inside(t0, t0 + width) {
+                    amplitude
+                } else if inside(t0 + width, t0 + 2.0 * width) {
+                    -amplitude
+                } else {
+                    0.0
+                }
+            }
+            Signal::Multistep3211 { t0, dt, amplitude } => {
+                let s = (t - t0) / dt;
+                if !(0.0..7.0).contains(&s) {
+                    0.0
+                } else if s < 3.0 {
+                    amplitude
+                } else if s < 5.0 {
+                    -amplitude
+                } else if s < 6.0 {
+                    amplitude
+                } else {
+                    -amplitude
+                }
+            }
+            Signal::Table {
+                t: ref ts,
+                ref value,
+            } => {
+                if t <= ts[0] {
+                    value[0]
+                } else if t >= ts[ts.len() - 1] {
+                    value[value.len() - 1]
+                } else {
+                    let i = ts.partition_point(|&v| v <= t) - 1;
+                    let w = (t - ts[i]) / (ts[i + 1] - ts[i]);
+                    value[i] + w * (value[i + 1] - value[i])
+                }
+            }
+        }
+    }
+}
+
+/// Source of control commands.
+pub trait CommandSource: Sync {
+    /// Write commands (model control order) at time `t` into `out`.
+    fn commands(&self, t: f64, out: &mut [f64]);
+}
+
+/// Compiled input schedule: per control, base value plus a sum of signals.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputSchedule {
+    base: Vec<f64>,
+    signals: Vec<Vec<Signal>>,
+}
+
+impl InputSchedule {
+    /// Build from base values (model order) and signals keyed by control name.
+    pub fn new(
+        model: &AircraftDynamicsModel,
+        base: Vec<f64>,
+        signals: &BTreeMap<String, Vec<Signal>>,
+    ) -> Result<Self> {
+        if base.len() != model.controls().len() || base.iter().any(|v| !v.is_finite()) {
+            return Err(DynamicsError::InvalidInput(
+                "base command vector length/finite mismatch".into(),
+            ));
+        }
+        let mut sig = vec![Vec::new(); base.len()];
+        for (name, list) in signals {
+            let i = model
+                .control_index(name)
+                .map_err(|e| DynamicsError::InvalidInput(e.to_string()))?;
+            for s in list {
+                s.validate()?;
+            }
+            sig[i].extend(list.iter().cloned());
+        }
+        Ok(Self { base, signals: sig })
+    }
+
+    /// Constant commands.
+    pub fn constant(base: Vec<f64>) -> Self {
+        let n = base.len();
+        Self {
+            base,
+            signals: vec![Vec::new(); n],
+        }
+    }
+}
+
+impl CommandSource for InputSchedule {
+    fn commands(&self, t: f64, out: &mut [f64]) {
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = self.base[i] + self.signals[i].iter().map(|s| s.value(t)).sum::<f64>();
+        }
+    }
+}
+
+/// The model + environment + command source as an ODE system (core `OdeSystem`).
+pub struct VehicleOde<'a> {
+    /// Model.
+    pub model: &'a AircraftDynamicsModel,
+    /// Environment.
+    pub env: &'a dyn Environment,
+    /// Commands.
+    pub commands: &'a dyn CommandSource,
+}
+
+impl VehicleOde<'_> {
+    /// Evaluate (for telemetry) at `(t, x)`; also writes commands into `cmd`.
+    pub fn evaluate(&self, t: f64, x: &[f64], cmd: &mut [f64], xdot: &mut [f64]) -> Evaluation {
+        self.commands.commands(t, cmd);
+        self.model.rhs(self.env, t, x, cmd, xdot)
+    }
+}
+
+impl OdeSystem for VehicleOde<'_> {
+    fn dim(&self) -> usize {
+        self.model.n_states()
+    }
+
+    fn rhs(&self, t: f64, x: &[f64], dxdt: &mut [f64]) {
+        let mut cmd = [0.0; MAX_CONTROLS];
+        let nc = self.model.controls().len();
+        self.commands.commands(t, &mut cmd[..nc]);
+        self.model.rhs(self.env, t, x, &cmd[..nc], dxdt);
+    }
+}
+
+/// Integrator choice.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Integrator {
+    /// Forward Euler (order 1).
+    Euler,
+    /// Heun / RK2.
+    Heun,
+    /// Classical RK4 (default).
+    Rk4,
+    /// Dormand–Prince 5(4), restarted on every output interval `dt` (the quaternion is
+    /// renormalised at interval ends).
+    Dopri5 {
+        /// Relative tolerance.
+        #[serde(default = "rtol_d")]
+        rtol: f64,
+        /// Absolute tolerance.
+        #[serde(default = "atol_d")]
+        atol: f64,
+    },
+}
+
+fn rtol_d() -> f64 {
+    1e-8
+}
+fn atol_d() -> f64 {
+    1e-10
+}
+
+/// Initial condition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Initial {
+    /// Trim first; start from the trimmed state with trimmed controls as base commands.
+    Trim {
+        /// Trim specification.
+        spec: TrimSpec,
+    },
+    /// Full state vector (13 + actuator states) and optional base commands by name
+    /// (default: control defaults).
+    State {
+        /// State.
+        state: Vec<f64>,
+        /// Base commands.
+        #[serde(default)]
+        controls: BTreeMap<String, f64>,
+    },
+    /// Euler-angle initial condition.
+    Euler {
+        /// NED position (m).
+        position_ned: [f64; 3],
+        /// Body velocity u, v, w (m/s).
+        velocity_body: [f64; 3],
+        /// Roll, pitch, yaw (rad).
+        euler: [f64; 3],
+        /// Body rates p, q, r (rad/s).
+        #[serde(default)]
+        rates: [f64; 3],
+        /// Base commands by name (default: control defaults); actuator states start there.
+        #[serde(default)]
+        controls: BTreeMap<String, f64>,
+    },
+}
+
+/// Scenario (`"schema": "aeroforge.dynamics_scenario/1"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    /// Schema id.
+    #[serde(default = "scenario_schema")]
+    pub schema: String,
+    /// Initial condition.
+    pub initial: Initial,
+    /// Signals per control name (added to the base commands).
+    #[serde(default)]
+    pub inputs: BTreeMap<String, Vec<Signal>>,
+    /// Output (and fixed-step) interval (s).
+    pub dt: f64,
+    /// Duration (s).
+    pub duration: f64,
+    /// Integrator (default RK4).
+    #[serde(default = "rk4")]
+    pub integrator: Integrator,
+    /// Environment.
+    #[serde(default)]
+    pub environment: StandardEnvironment,
+    /// Record every n-th step (default 1).
+    #[serde(default = "one_usize")]
+    pub output_every: usize,
+    /// Project the quaternion to unit norm after each step (default true).
+    #[serde(default = "true_b")]
+    pub renormalize_quaternion: bool,
+    /// Stop when altitude drops below this (m), if given.
+    #[serde(default)]
+    pub stop_below_altitude: Option<f64>,
+}
+
+fn scenario_schema() -> String {
+    "aeroforge.dynamics_scenario/1".into()
+}
+fn rk4() -> Integrator {
+    Integrator::Rk4
+}
+fn one_usize() -> usize {
+    1
+}
+fn true_b() -> bool {
+    true
+}
+
+/// Named telemetry channel.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Channel {
+    /// Name.
+    pub name: String,
+    /// Unit.
+    pub unit: String,
+    /// Samples.
+    pub data: Vec<f64>,
+}
+
+/// Columnar telemetry.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Telemetry {
+    /// Channels (first is `t`).
+    pub channels: Vec<Channel>,
+    /// Flags per sample.
+    pub flags: Vec<u32>,
+    /// OR of all flags.
+    pub any_flags: u32,
+    /// Trim result if the scenario started from trim.
+    pub trim: Option<TrimResult>,
+    /// Integration steps taken (fixed-step) or accepted (Dopri5).
+    pub steps: usize,
+    /// Max |‖q‖ − 1| observed before each renormalisation (projection size).
+    pub max_quat_norm_error: f64,
+    /// True if stopped early (altitude limit).
+    pub stopped_early: bool,
+}
+
+impl Telemetry {
+    /// Channel by name.
+    pub fn get(&self, name: &str) -> Option<&[f64]> {
+        self.channels
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.data.as_slice())
+    }
+
+    /// Number of samples.
+    pub fn len(&self) -> usize {
+        self.flags.len()
+    }
+
+    /// True if empty.
+    pub fn is_empty(&self) -> bool {
+        self.flags.is_empty()
+    }
+}
+
+struct Recorder {
+    channels: Vec<Channel>,
+    flags: Vec<u32>,
+    n_act: usize,
+}
+
+impl Recorder {
+    fn new(model: &AircraftDynamicsModel, cap: usize) -> Self {
+        let mut ch: Vec<(String, String)> = vec![("t".into(), "s".into())];
+        for (n, u) in idx::NAMES.iter().zip(idx::UNITS.iter()) {
+            ch.push((n.to_string(), u.to_string()));
+        }
+        let mut n_act = 0;
+        for c in model.controls() {
+            if c.state_index.is_some() {
+                ch.push((format!("act_{}", c.spec.name), c.spec.unit.clone()));
+                n_act += 1;
+            }
+        }
+        for (n, u) in [
+            ("altitude", "m"),
+            ("airspeed", "m/s"),
+            ("alpha", "rad"),
+            ("beta", "rad"),
+            ("alpha_dot", "rad/s"),
+            ("mach", "-"),
+            ("qbar", "Pa"),
+            ("phi", "rad"),
+            ("theta", "rad"),
+            ("psi", "rad"),
+            ("gamma", "rad"),
+            ("ground_speed", "m/s"),
+            ("nx", "g"),
+            ("ny", "g"),
+            ("nz", "g"),
+            ("Fx", "N"),
+            ("Fy", "N"),
+            ("Fz", "N"),
+            ("L", "N*m"),
+            ("M", "N*m"),
+            ("N", "N*m"),
+            ("thrust", "N"),
+            ("fuel_flow", "kg/s"),
+            ("power", "W"),
+            ("density", "kg/m^3"),
+            ("quat_norm", "-"),
+        ] {
+            ch.push((n.into(), u.into()));
+        }
+        for c in model.controls() {
+            ch.push((format!("cmd_{}", c.spec.name), c.spec.unit.clone()));
+        }
+        for c in model.controls() {
+            ch.push((c.spec.name.clone(), c.spec.unit.clone()));
+        }
+        Self {
+            channels: ch
+                .into_iter()
+                .map(|(name, unit)| Channel {
+                    name,
+                    unit,
+                    data: Vec::with_capacity(cap),
+                })
+                .collect(),
+            flags: Vec::with_capacity(cap),
+            n_act,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &mut self,
+        model: &AircraftDynamicsModel,
+        t: f64,
+        x: &[f64],
+        ev: &Evaluation,
+        cmd: &[f64],
+        qnorm: f64,
+    ) {
+        let mut k = 0;
+        let mut push = |v: f64, ch: &mut Vec<Channel>| {
+            ch[k].data.push(v);
+            k += 1;
+        };
+        let ch = &mut self.channels;
+        push(t, ch);
+        for &v in &x[..N_RIGID + self.n_act] {
+            push(v, ch);
+        }
+        let uq = UnitQuaternion::from_quaternion(Quaternion::new(x[6], x[7], x[8], x[9]));
+        let (phi, theta, psi) = euler321_from_quat(&uq);
+        let vg = ev.xdot;
+        let ground = (vg[0] * vg[0] + vg[1] * vg[1] + vg[2] * vg[2]).sqrt();
+        // air-relative flight-path angle: sin γ = −(C_nb v_r)_D / V
+        let v_air_ned = uq * ev.v_rel_b;
+        let gamma = if ev.airspeed > 0.0 {
+            (-v_air_ned.z / ev.airspeed).clamp(-1.0, 1.0).asin()
+        } else {
+            0.0
+        };
+        let n = ev.load_factors();
+        let mut eff = [0.0; MAX_CONTROLS];
+        let nc = model.controls().len();
+        model.effective_controls(x, cmd, &mut eff[..nc]);
+        for v in [
+            ev.altitude,
+            ev.airspeed,
+            ev.alpha,
+            ev.beta,
+            ev.alpha_dot,
+            ev.mach,
+            ev.qbar,
+            phi,
+            theta,
+            psi,
+            gamma,
+            ground,
+            n.x,
+            n.y,
+            n.z,
+            ev.force_b.x,
+            ev.force_b.y,
+            ev.force_b.z,
+            ev.moment_b.x,
+            ev.moment_b.y,
+            ev.moment_b.z,
+            ev.thrust,
+            ev.fuel_flow,
+            ev.power,
+            ev.atmosphere.density,
+            qnorm,
+        ] {
+            push(v, ch);
+        }
+        for &c in cmd {
+            push(c, ch);
+        }
+        for &e in &eff[..nc] {
+            push(e, ch);
+        }
+        self.flags.push(ev.flags);
+    }
+}
+
+fn quat_norm(x: &[f64]) -> f64 {
+    (x[6] * x[6] + x[7] * x[7] + x[8] * x[8] + x[9] * x[9]).sqrt()
+}
+
+fn renormalize(x: &mut [f64]) -> Result<f64> {
+    let n = quat_norm(x);
+    if !(n.is_finite() && n > 1e-12) {
+        return Err(DynamicsError::InvalidInput(format!(
+            "quaternion norm {n} invalid"
+        )));
+    }
+    for v in &mut x[6..10] {
+        *v /= n;
+    }
+    Ok((n - 1.0).abs())
+}
+
+/// Options for [`simulate_with`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimOptions {
+    /// Step / output interval (s).
+    pub dt: f64,
+    /// Duration (s).
+    pub duration: f64,
+    /// Integrator.
+    pub integrator: Integrator,
+    /// Record every n-th step (0 = record only initial and final samples).
+    pub output_every: usize,
+    /// Quaternion projection after each step.
+    pub renormalize_quaternion: bool,
+    /// Stop below this altitude (m).
+    pub stop_below_altitude: Option<f64>,
+}
+
+/// Simulate from `x0` with commands `commands`. The number of steps is
+/// `n = round(duration/dt)` (duration must be a multiple of dt within 1e-9 relative).
+pub fn simulate_with(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    commands: &dyn CommandSource,
+    x0: &[f64],
+    opts: &SimOptions,
+) -> Result<Telemetry> {
+    if x0.len() != model.n_states() || x0.iter().any(|v| !v.is_finite()) {
+        return Err(DynamicsError::InvalidInput(format!(
+            "initial state must have {} finite entries",
+            model.n_states()
+        )));
+    }
+    if !(opts.dt > 0.0 && opts.dt.is_finite() && opts.duration >= 0.0 && opts.duration.is_finite())
+    {
+        return Err(DynamicsError::InvalidInput(
+            "need dt > 0 and duration ≥ 0".into(),
+        ));
+    }
+    let nf = opts.duration / opts.dt;
+    let n = nf.round() as usize;
+    if (nf - n as f64).abs() > 1e-9 * nf.max(1.0) {
+        return Err(DynamicsError::InvalidInput(
+            "duration must be an integer multiple of dt".into(),
+        ));
+    }
+    let sys = VehicleOde {
+        model,
+        env,
+        commands,
+    };
+    let dim = model.n_states();
+    let nc = model.controls().len();
+    let mut x = x0.to_vec();
+    let mut xdot = vec![0.0; dim];
+    let mut cmd = vec![0.0; nc];
+    let every = opts.output_every;
+    let cap = if every == 0 { 2 } else { n / every + 2 };
+    let mut rec = Recorder::new(model, cap);
+    let ev = sys.evaluate(0.0, &x, &mut cmd, &mut xdot);
+    rec.record(model, 0.0, &x, &ev, &cmd, quat_norm(&x));
+    let mut max_qerr: f64 = 0.0;
+    let mut fixed_ws = FixedWorkspace::new(dim);
+    let mut dp = match opts.integrator {
+        Integrator::Dopri5 { rtol, atol } => Some(Dopri5::new(
+            dim,
+            Dopri5Options {
+                rtol,
+                atol,
+                ..Default::default()
+            },
+        )?),
+        _ => None,
+    };
+    let mut xn = vec![0.0; dim];
+    let mut steps = 0usize;
+    let mut stopped = false;
+    for i in 0..n {
+        let t = i as f64 * opts.dt;
+        let t1 = (i + 1) as f64 * opts.dt;
+        match opts.integrator {
+            Integrator::Euler | Integrator::Heun | Integrator::Rk4 => {
+                let m = match opts.integrator {
+                    Integrator::Euler => FixedMethod::Euler,
+                    Integrator::Heun => FixedMethod::Heun,
+                    _ => FixedMethod::Rk4,
+                };
+                step_fixed(&sys, m, t, &mut x, t1 - t, &mut fixed_ws)?;
+                steps += 1;
+            }
+            Integrator::Dopri5 { .. } => {
+                let d = dp.as_mut().expect("constructed above");
+                let st = d.integrate(&sys, t, &x, t1, &mut xn, |_| ControlFlow::Continue(()))?;
+                steps += st.n_accepted;
+                x.copy_from_slice(&xn);
+            }
+        }
+        if x.iter().any(|v| !v.is_finite()) {
+            return Err(DynamicsError::Simulation {
+                t: t1,
+                reason: "non-finite state".into(),
+            });
+        }
+        let qn = quat_norm(&x);
+        if opts.renormalize_quaternion {
+            max_qerr =
+                max_qerr.max(renormalize(&mut x).map_err(|e| DynamicsError::Simulation {
+                    t: t1,
+                    reason: e.to_string(),
+                })?);
+        } else {
+            max_qerr = max_qerr.max((qn - 1.0).abs());
+        }
+        let last = i + 1 == n;
+        let below = opts.stop_below_altitude.is_some_and(|h| -x[2] < h);
+        if (every > 0 && (i + 1) % every == 0) || last || below {
+            let ev = sys.evaluate(t1, &x, &mut cmd, &mut xdot);
+            rec.record(model, t1, &x, &ev, &cmd, qn);
+        }
+        if below {
+            stopped = true;
+            break;
+        }
+    }
+    let any = rec.flags.iter().fold(0, |a, f| a | f);
+    Ok(Telemetry {
+        channels: rec.channels,
+        flags: rec.flags,
+        any_flags: any,
+        trim: None,
+        steps,
+        max_quat_norm_error: max_qerr,
+        stopped_early: stopped,
+    })
+}
+
+/// Run a scenario.
+pub fn simulate(model: &AircraftDynamicsModel, sc: &Scenario) -> Result<Telemetry> {
+    sc.environment.validate()?;
+    let env = &sc.environment;
+    let nc = model.controls().len();
+    let base_from = |m: &BTreeMap<String, f64>| -> Result<Vec<f64>> {
+        let mut b = model.default_controls();
+        for (k, v) in m {
+            b[model
+                .control_index(k)
+                .map_err(|e| DynamicsError::InvalidInput(e.to_string()))?] = *v;
+        }
+        Ok(b)
+    };
+    let (x0, base, tr) = match &sc.initial {
+        Initial::Trim { spec } => {
+            let r = trim(model, env, spec)?;
+            let base = r.control_vector(model);
+            (r.state.clone(), base, Some(r))
+        }
+        Initial::State { state, controls } => (state.clone(), base_from(controls)?, None),
+        Initial::Euler {
+            position_ned,
+            velocity_body,
+            euler,
+            rates,
+            controls,
+        } => {
+            let base = base_from(controls)?;
+            let x = state_from_euler(model, *position_ned, *velocity_body, *euler, *rates, &base);
+            (x, base, None)
+        }
+    };
+    debug_assert_eq!(base.len(), nc);
+    let sched = InputSchedule::new(model, base, &sc.inputs)?;
+    let opts = SimOptions {
+        dt: sc.dt,
+        duration: sc.duration,
+        integrator: sc.integrator,
+        output_every: sc.output_every,
+        renormalize_quaternion: sc.renormalize_quaternion,
+        stop_below_altitude: sc.stop_below_altitude,
+    };
+    let mut tel = simulate_with(model, env, &sched, &x0, &opts)?;
+    tel.trim = tr;
+    Ok(tel)
+}
+
+/// Build a full state from Euler-angle quantities; actuator states set to `controls` (model
+/// order, saturated to limits).
+pub fn state_from_euler(
+    model: &AircraftDynamicsModel,
+    position_ned: [f64; 3],
+    velocity_body: [f64; 3],
+    euler: [f64; 3],
+    rates: [f64; 3],
+    controls: &[f64],
+) -> Vec<f64> {
+    let q = aeroforge_core::rotation::quat_from_euler321(euler[0], euler[1], euler[2]);
+    let qa = aeroforge_core::rotation::quat_to_array(&q);
+    let mut x = vec![0.0; model.n_states()];
+    x[..3].copy_from_slice(&position_ned);
+    x[3..6].copy_from_slice(&velocity_body);
+    x[6..10].copy_from_slice(&qa);
+    x[10..13].copy_from_slice(&rates);
+    for (i, c) in model.controls().iter().enumerate() {
+        if let Some(k) = c.state_index {
+            x[k] = c.saturate(controls[i]);
+        }
+    }
+    x
+}
+
+/// Flag names set in `f`.
+pub fn flag_names(f: u32) -> Vec<&'static str> {
+    flags::ALL
+        .iter()
+        .filter(|(_, b)| f & b != 0)
+        .map(|(n, _)| *n)
+        .collect()
+}
