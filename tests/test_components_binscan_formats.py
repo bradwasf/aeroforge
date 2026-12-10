@@ -29,7 +29,7 @@ POLICY = {"format": "aeroforge-platform-policy/1", "max_floor": {"macos": "15.0"
 
 # ---- synthetic PE32+ ------------------------------------------------------------------------
 def pe(imports: tuple[str, ...] = ("KERNEL32.dll",), delay: tuple[str, ...] = (), *,
-       machine: int = 0x8664, dll: bool = False) -> bytes:
+       machine: int = 0x8664, dll: bool = False, subsystem: tuple[int, int] = (6, 0)) -> bytes:
     va, raw = 0x1000, 0x200
     n_imp, n_del = len(imports) + 1, len(delay) + 1
     names_off = 20 * n_imp + 32 * n_del
@@ -43,6 +43,7 @@ def pe(imports: tuple[str, ...] = ("KERNEL32.dll",), delay: tuple[str, ...] = ()
     data = imp + dly + names
     opt = bytearray(240)
     struct.pack_into("<H", opt, 0, 0x20B)
+    struct.pack_into("<HH", opt, 48, *subsystem)  # Major/MinorSubsystemVersion
     struct.pack_into("<I", opt, 108, 16)
     struct.pack_into("<II", opt, 112 + 8 * 1, va, 20 * n_imp)
     if delay:
@@ -139,7 +140,7 @@ def test_floor_above_the_policy_maximum_is_refused(tmp_path: Path) -> None:
     t = tree(tmp_path, {"bin/su2": macho(minos="15.0")})
     assert binscan.scan(t, MAC, policy=POLICY).problems == []
     probs = binscan.scan(t, {**MAC, "macos_min": "26.0"}, policy=POLICY).problems
-    assert probs == ["declared macOS floor 26.0 is above the policy maximum 15.0 (the app's minimum)"]
+    assert probs == ["declared macOS floor 26.0 is above the policy maximum 15.0 (D-045 platform minimum)"]
     t2 = tree(tmp_path / "b", {"bin/su2": macho(minos="27.2")})  # no deployment target set
     probs = binscan.scan(t2, {**MAC, "macos_min": "27.2"}, policy=POLICY).problems
     assert any("measured macOS floor 27.2 is above the policy maximum 15.0" in p for p in probs)
@@ -148,9 +149,25 @@ def test_floor_above_the_policy_maximum_is_refused(tmp_path: Path) -> None:
     assert any("glibc floor 2.38 is above the policy maximum 2.35" in p for p in probs)
 
 
-def test_committed_platform_policy_matches_the_desktop_minimums() -> None:
+def test_committed_platform_policy_is_the_d045_measured_floor() -> None:
+    # D-045: the policy is the maximum measured floor (tests/test_components_build.py checks it
+    # against every catalogued build); every value carries a measurement entry.
     pol = binscan.load_policy(ROOT / "packaging" / "components" / "platform-policy.json")
-    assert pol["max_floor"] == {"macos": "15.0", "glibc": "2.35"}
+    assert pol["max_floor"] == {"macos": "26.0", "glibc": "2.38"}
+    assert "D-045" in pol["decision"]
+    floors = " ".join(m["floor"] for m in pol["measurements"])
+    assert "macOS 26.0" in floors and "glibc 2.38" in floors
+
+
+def test_pe_subsystem_version_is_the_windows_floor(tmp_path: Path) -> None:
+    t = tree(tmp_path, {"bin/tool.exe": pe(subsystem=(10, 0)), "bin/old.dll": pe(dll=True, subsystem=(6, 1))})
+    win = {"os": "windows", "arch": "x86_64"}
+    rep = binscan.scan(t, win, policy={"max_floor": {"windows": "10.0"}})
+    assert rep.windows_min == "10.0" and rep.problems == []
+    assert rep.facts()["measured_windows_min"] == "10.0"
+    probs = binscan.scan(t, win, policy={"max_floor": {"windows": "6.1"}}).problems
+    assert probs == ["measured Windows floor 10.0 (PE subsystem version) is above the policy maximum 6.1 "
+                     "(D-045 platform minimum)"]
 
 
 # ---- C++ ABI versions (D7) -------------------------------------------------------------------

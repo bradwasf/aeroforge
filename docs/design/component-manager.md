@@ -335,15 +335,37 @@ Archives are untrusted until verified, and verified archives are still extracted
   any ELF file; the artifact's declared `macos_min` / `libc_min` must be at least that (release
   check). The client refuses an artifact whose floor the host does not meet, with the guidance
   text (`PlatformError`, CLI exit 3; *evidence E6*). Recipes set
-  `MACOSX_DEPLOYMENT_TARGET` to the app's minimum; a static runtime archive with a newer
-  deployment target raises the floor, and `build_solver.py` measures that too (§11 notes).
-- **The floor has a policy maximum (D5).** `packaging/components/platform-policy.json` holds the
-  highest floor a released payload may declare per platform: macOS **15.0** (T21's
-  `tauri.conf.json` `minimumSystemVersion`) and glibc **2.35** (Ubuntu 22.04, T21's oldest Linux
-  build runner). A payload whose declared or measured floor is above it is refused by
-  `build_solver.py` (unless `--allow-floor-above-policy`, which records
-  `release_eligible: false`; `make_index.py` then leaves it out of every non-test index) and by
-  `check_release.py`. A component cannot silently require a newer OS than the app.
+  `MACOSX_DEPLOYMENT_TARGET` to the policy's macOS floor (below); a static runtime archive with
+  a newer deployment target raises the floor, and `build_solver.py` measures that too (§11
+  notes). The PE subsystem version is measured as the Windows floor.
+- **The floor is the measured maximum, and the policy holds it (D5, D-045).** The owner's
+  decision D-045 ("update the minimum os to whatever the dependencies require") makes the
+  supported OS minimums the maximum of the floors measured on everything shipped, and
+  `packaging/components/platform-policy.json` the single source of truth. Measured on the
+  catalogue (`validation/scripts/measure_platform_floors.py`,
+  `validation/reports/components-platform-floors.json`; §12 E10): **macOS 26.0**, set by the
+  statically linked Homebrew GCC 16.2.0 runtime (every object in `libgfortran.a` and
+  `libquadmath.a` has minos 26.0), and **glibc 2.38**, set by `__isoc23_strtol` in the `gcc:14`
+  image's static `libgfortran.a` (and `fmod` in AVL). No Windows artifact exists, so the policy
+  sets no Windows floor. This supersedes the earlier macOS 15.0 / glibc 2.35 baseline taken from
+  T21's desktop settings.
+  - A payload whose declared or measured floor is above the policy is refused by
+    `build_solver.py` (unless `--allow-floor-above-policy`, which records
+    `release_eligible: false`; `make_index.py` then leaves it out of every non-test index) and
+    by `check_release.py`. Raising the floor is therefore a policy change with a new
+    measurement, never a side effect of a build.
+  - `tests/test_components_build.py::test_policy_equals_the_measured_catalogue_floor` reads every
+    committed build fragment and fails both if a build needs more than the policy and if the
+    policy is higher than anything shipped needs (D-045: equal).
+  - The desktop app's `minimumSystemVersion`, `MIN_MACOS` and Linux baseline must equal the
+    policy; the matching test lives on `feat/desktop` (#36) once both branches merge.
+  - Not yet components, measured for reference: T22-05's SU2, Open MPI and Construct2D macOS
+    builds (on `feat/airfoil-cfd`) have minos 27.0–27.2 because they were built without a
+    deployment target (host default); their own dependencies (macOS system libraries; Homebrew
+    GCC 16.2.0 `libgomp`/`libstdc++`, minos 26.0) allow 26.0. They must be rebuilt with
+    `MACOSX_DEPLOYMENT_TARGET=26.0` before they can be components; the policy is not raised for
+    them. Their Linux builds need glibc 2.38 (within the policy) and `GLIBCXX_3.4.32`/
+    `CXXABI_1.3.9`, so `libstdc++` must be bundled with them or the requirement stated (D7).
 - **C++ runtime versions are measured (D7).** Besides `GLIBC_*`, the scanner records every
   `GLIBCXX_*`, `CXXABI_*` and `GCC_*` version a binary needs (`version_needs` in provenance).
   When the needed file is bundled in the payload (`lib/libstdc++.so.6`), the bundled file must
@@ -586,7 +608,7 @@ on users' machines.
 
 | Script | Produces |
 |---|---|
-| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE] [--macos-min 15.0] [--allow-floor-above-policy]` | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt, `NOTICES.json`, `licences/gcc/`), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source). Fails on an undeclared static library or an OS floor above the platform policy; `--allow-floor-above-policy` keeps such a payload for local tests only (`release_eligible: false`) |
+| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE] [--macos-min V] [--allow-floor-above-policy]` (default `--macos-min`: the policy's macOS floor) | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt, `NOTICES.json`, `licences/gcc/`), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source). Fails on an undeclared static library or an OS floor above the platform policy; `--allow-floor-above-policy` keeps such a payload for local tests only (`release_eligible: false`) |
 | `build_wheelset.py --component neuralfoil [--allow-blocked] [--test-policy-ref REF --test-accept NAMES]` | `wheelset.tar` from `uv.lock`, licence verdict per wheel, excluded data removed |
 | `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
 | `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test]` | release directory: unsigned `index.json` plus the artifacts it names; fragments with `release_eligible: false` are left out unless `--test` |
@@ -633,12 +655,12 @@ Built and measured on this branch on 2026-12-10 (§12 E3–E6). Sizes in bytes.
 
 | Component | Kind | Artifact | Download | Installed | Licence (verdict) |
 |---|---|---|---|---|---|
-| `xfoil` 6.99.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0; above policy, local test only) | 403 384 | 1 207 212 | GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
-| | | linux-aarch64 (glibc ≥ 2.38; above policy, local test only) | 478 324 | 1 403 636 | |
+| `xfoil` 6.99.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0) | 403 232 | 1 207 212 | GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
+| | | linux-aarch64 (glibc ≥ 2.38) | 478 316 | 1 403 636 | |
 | | | source (any) | 4 514 284 | — | |
 | | | toolchain source: gcc-16.2.0 (macOS) / gcc-14.4.0 (Linux) | 107 200 820 / 91 586 872 | — | |
-| `avl` 3.52.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0; above policy, local test only) | 407 844 | 1 228 048 | GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
-| | | linux-aarch64 (glibc ≥ 2.38; above policy, local test only) | 482 288 | 1 408 016 | |
+| `avl` 3.52.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0) | 408 028 | 1 228 048 | GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
+| | | linux-aarch64 (glibc ≥ 2.38) | 482 024 | 1 408 016 | |
 | | | source (any) | 1 793 312 | — | |
 | | | toolchain source: shared with `xfoil` | (same files) | — | |
 | `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels | 97 771 520 | 286 988 650 | worst of 18 per-wheel verdicts: **needs-review** (casadi 3.8.2, matplotlib 3.11.2); not installable under the policy as committed |
@@ -652,13 +674,13 @@ Notes:
   different artifact name; it is never published.
 - Windows and macOS x86_64 artifacts are not built on this host. Users there get the guided
   path (§8.3; `guidance` in the XFOIL and AVL definitions) until a release build produces them.
-- The macOS floor 26.0 comes from Homebrew's GCC runtime archives, not from XFOIL/AVL (the
-  binaries themselves now target 15.0, the app's minimum); a release toolchain built for an older
-  deployment target lowers it (§13). The glibc floor 2.38 comes from the `gcc:14` image's glibc
-  2.41 headers. Both are above the platform policy (macOS 15.0, glibc 2.35, §6), so these
-  payloads are built with `--allow-floor-above-policy`, recorded `release_eligible: false`, and
-  appear only in `--test` indexes; `check_release.py` with the committed policy refuses all
-  four (§12 E9). They are the local end-to-end payloads, not release candidates.
+- The macOS floor 26.0 comes from Homebrew's GCC runtime archives (the binaries are now built
+  with deployment target 26.0, the policy value, so the linker no longer warns about newer
+  objects). The glibc floor 2.38 comes from the `gcc:14` image's static `libgfortran.a`, built
+  against glibc 2.41. Both equal the platform policy (D-045, §6): all four payloads are
+  `release_eligible: true` and pass `check_release.py` with the committed policy (§12 E10).
+  An older toolchain would lower the floor (§13); that is a later rebuild, never a fidelity
+  trade.
 
 ### 11.1 Pending components from T22-05 (sizes reported by T22, not measured here)
 
@@ -768,10 +790,21 @@ installation directory is relative to the configure prefix. The plan:
   carry `NOTICES.json` and `licences/gcc/`; the link-line check recorded the declared static
   libraries actually used (macOS: Xplot11, libgfortran, libgcc, libquadmath; Linux: no
   libquadmath; AVL also EISPACK) and **failed the first AVL build** on the undeclared
-  `../eispack/libeispack.a`. `check_release.py` with the committed policy refuses the four
-  payloads ("declared macOS floor 26.0 is above the policy maximum 15.0", "measured glibc floor
-  2.38 is above the policy maximum 2.35"); with a local test policy (`--test`) the release
-  verifies.
+  `../eispack/libeispack.a`. Under the earlier 15.0/2.35 policy, `check_release.py` refused
+  the four payloads ("declared macOS floor 26.0 is above the policy maximum 15.0", "measured
+  glibc floor 2.38 is above the policy maximum 2.35"), which showed that the check works.
+- **E10, measured floors and D-045 policy**: `measure_platform_floors.py` over the release
+  artifacts (`validation/reports/components-platform-floors.json`): XFOIL/AVL macOS 26.0 (from
+  the static GCC runtime; `otool -l`: 903 `libgfortran.a` and 114 `libquadmath.a` objects, all
+  minos 26.0; Homebrew `libgomp`/`libstdc++`/`libgfortran` dylibs also 26.0), XFOIL/AVL Linux
+  glibc 2.38 (`objdump -T`: `__isoc23_strtol@GLIBC_2.38`, plus `fmod@GLIBC_2.38` in AVL; the
+  next highest is `_dl_find_object@GLIBC_2.35`), NeuralFoil wheels macOS 11.0 (tags and
+  contents), benchmarks none. Policy set to macOS 26.0 / glibc 2.38. The four payloads were
+  rebuilt with no override (deployment target 26.0, `release_eligible: true`);
+  `make_index.py` without `--test` includes XFOIL and AVL; `check_release.py` with the committed
+  policy verifies the release (exit 0); both e2e runs repeated (XFOIL CL 0.7146, AVL CLtot
+  0.33720 on macOS and Linux); in `python:3.13-slim-bookworm` (glibc 2.36) install is still
+  refused before any download.
 - Further measurements are in `validation/reports/components.md`.
 
 ## 13. Open items
@@ -787,9 +820,13 @@ installation directory is relative to the configure prefix. The plan:
   (MSYS2 UCRT64) and macOS x86_64 / Linux x86_64 builds.
 - **Recipe portability** (for `feat/avl-xfoil`): Xplot11's `config.make.gfortranDP` passes
   `-m64`, which aarch64 Linux gcc rejects; `ccwrap` (`AEROFORGE_DROP_M64=1`) works around it here.
-- **Release-eligible solver payloads**: none yet. They need the release toolchains above
-  (macOS runtime archives at deployment target ≤ 15.0; a glibc ≤ 2.35 build image), after
-  which the same build passes the policy without `--allow-floor-above-policy`.
+- **Supported OS range (D-045)**: macOS ≥ 26.0 and glibc ≥ 2.38 follow from the current
+  toolchains; macOS before 26, and Linux distributions with glibc < 2.38 (Ubuntu 22.04,
+  Debian 12, RHEL 9), are unsupported. Widening it means rebuilding on older toolchains (above)
+  and lowering the policy with a new measurement.
+- **Cross-branch equality**: when #36 (`feat/desktop`) merges, a test must assert that the
+  desktop app's `minimumSystemVersion`, `MIN_MACOS` and Linux baseline equal
+  `platform-policy.json`.
 - **Licence decisions for the owner**: casadi 3.8.2 and matplotlib 3.11.2 overrides (NeuralFoil
   stays blocked until both are `pass`/`accepted` *for redistribution*; the feat/service
   acceptance covers an optional dependency that AeroForge does not bundle); the outbound licence

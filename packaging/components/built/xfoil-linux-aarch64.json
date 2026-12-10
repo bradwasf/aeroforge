@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "87095a5b526b8eec26bcfe8d6cdc17d9abbb38908eb191bd034c3a40000f3ca4",
-   "size": 478324,
-   "tree_sha256": "1272ccb1176f6f58b9b80c0de86c86ce1196dc0f47b09b7bb59de693bcebda8f"
+   "sha256": "86312e4f9a5999f8db5b966b364e8747bb147e82bef67b2aa26783e1e17c496b",
+   "size": 478316,
+   "tree_sha256": "29894e9c7f5f8ec0b7ae5c1482c1d9192db47a952cbcd9fd829e7337705bf23d"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 4616192,
+   "installed_size": 4617090,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "25db0235a6001a6678f98cbb1b40f8290b8c7e6ebd617e5acc8ce01ca814d192",
-   "size": 4514284,
-   "tree_sha256": "97c5dc9caa37224f8e83c8c24c9940c0fc6759f37cf562d9c7298fc6fc5fb68b"
+   "sha256": "df6b923d6c133f4b053b05c4a8539887049f9abbe2d94acb01153428687b2658",
+   "size": 4514424,
+   "tree_sha256": "16bb9267e7c5f6a93e00f251932bf05c21dc4e88f2ddba0723ec21f6431af529"
   },
   {
    "format": "file",
@@ -41,7 +41,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T21:37:42Z",
+ "built_at": "2026-12-10T21:58:24Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -69,13 +69,13 @@
   "facts": {
    "binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "binary_size": 1292280,
-   "build_seconds": 8.0,
+   "build_seconds": 4.4,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffb980c000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffb9720000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffb9560000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffb97d0000)"
+    "linux-vdso.so.1 (0x0000ffff91bf9000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff91b00000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff91940000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff91bb0000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -86,11 +86,7 @@
    "glibc_min": "2.38",
    "ldflags_extra": "-static-libgfortran -static-libgcc",
    "libquadmath_symbols_present": false,
-   "policy_problems": [
-    "declared glibc floor 2.38 is above the policy maximum 2.35 (the app's minimum)",
-    "measured glibc floor 2.38 is above the policy maximum 2.35 (the app's minimum)"
-   ],
-   "release_eligible": false,
+   "release_eligible": true,
    "relocation_scan": {
     "cpus": [
      "aarch64"
@@ -98,6 +94,7 @@
     "measured_glibc_min": "2.38",
     "measured_macos_min": null,
     "measured_version_needs": {},
+    "measured_windows_min": null,
     "native_files": 1,
     "references": [
      "libc.so.6",
@@ -138,7 +135,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "d75a0e70aaab5bacce84fa82ad00e2b2987c31f39a7cd593327818b94e5c07f1"
+     "sha256": "ff084d86014285d2a546b6b9fa7918c9b248d9baf154cc4312a3863610e5a178"
     },
     {
      "path": "scripts/components/_common.py",
@@ -150,7 +147,7 @@
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "01227fc7c2ffada7a176fd3637f4c3208b680babad72964a16965c223ab0df72"
+     "sha256": "f0df7d4a889efb1c7c9f323279ed851b83a457c50c68ac0651f6cd35045fd7fa"
     }
    ],
    "git_commit": "5009874f017eaf84ea226fd0a179bc173d24dbc7",

@@ -116,6 +116,9 @@ component's terms before recording that component's acceptance (the CLI prints t
 """
 
 
+_INSTALL_ATTEMPTS = 3
+
+
 @dataclass
 class PlanStep:
     """One component of an install plan, checked but not yet downloaded (VC-09)."""
@@ -717,31 +720,42 @@ class ComponentManager:
         every licence needing acceptance is accepted (:data:`Acceptance`), so a refusal of any
         member downloads and installs nothing. Idempotent: an installed identical version is
         returned unchanged.
+
+        The returned record is read under the store lock. If another process removes the
+        component between planning and that read, the install is planned and run again
+        (bounded), so the call never returns or raises on a record that vanished.
         """
-        steps = self.plan_install(cid, version, from_upstream=from_upstream,
-                                  with_dependencies=with_dependencies)
-        missing = [(s.manifest, s.terms_sha256) for s in steps
-                   if s.terms_sha256 and not self._accepts(s.manifest, s.terms_sha256,
-                                                           accept_licence, display)]
-        if missing:
-            raise self._terms_error(missing)  # type: ignore[arg-type]
-        for s in steps:
+        for _ in range(_INSTALL_ATTEMPTS):
+            steps = self.plan_install(cid, version, from_upstream=from_upstream,
+                                      with_dependencies=with_dependencies)
+            missing = [(s.manifest, s.terms_sha256) for s in steps
+                       if s.terms_sha256 and not self._accepts(s.manifest, s.terms_sha256,
+                                                               accept_licence, display)]
+            if missing:
+                raise self._terms_error(missing)  # type: ignore[arg-type]
+            for s in steps:
+                with self.store.locked():
+                    if self.store.record_path(s.manifest.id, s.manifest.ref).exists():
+                        continue
+                    art = self.preflight(s.manifest, s.src, from_upstream=from_upstream)
+                    acceptance = self._acceptance(s.manifest, accept_licence, display)
+                    self._install_locked(s.src, s.manifest, art, acceptance)
+                    if is_copyleft(s.manifest.licence["expression"]):
+                        # GPL-family components arrive with their corresponding source (design
+                        # §7): it is verified and kept in the artifact cache (and exported with
+                        # bundles). Toolchain runtime sources (GCC, ~100 MB) are published and
+                        # exported but fetched on export, not cached on every install.
+                        for s_art in s.manifest.sources():
+                            if not s_art.toolchain and s_art.platform_tag in ("any", art.platform_tag):
+                                self._artifact_file(s.src, s.manifest, s_art)
+            _, m = self.find_manifest(cid, version)
             with self.store.locked():
-                if self.store.record_path(s.manifest.id, s.manifest.ref).exists():
-                    continue
-                art = self.preflight(s.manifest, s.src, from_upstream=from_upstream)
-                acceptance = self._acceptance(s.manifest, accept_licence, display)
-                self._install_locked(s.src, s.manifest, art, acceptance)
-                if is_copyleft(s.manifest.licence["expression"]):
-                    # GPL-family components arrive with their corresponding source (design §7):
-                    # it is verified and kept in the artifact cache (and exported with bundles).
-                    # Toolchain runtime sources (GCC, ~100 MB) are published and exported but
-                    # fetched on export, not cached on every install.
-                    for s_art in s.manifest.sources():
-                        if not s_art.toolchain and s_art.platform_tag in ("any", art.platform_tag):
-                            self._artifact_file(s.src, s.manifest, s_art)
-        _, m = self.find_manifest(cid, version)
-        return read_json(self.store.record_path(m.id, m.ref))
+                rp = self.store.record_path(m.id, m.ref)
+                if rp.exists():
+                    return read_json(rp)
+            # removed by another process after this call installed or found it: plan again
+        raise ConflictError(f"{cid} was removed by another process {_INSTALL_ATTEMPTS} times while "
+                            "it was being installed; try again")
 
     def _artifact_file(self, src: IndexSource, m: Manifest, art: Artifact) -> Path:
         """Return a verified local copy of ``art`` in the artifact cache (lock held)."""

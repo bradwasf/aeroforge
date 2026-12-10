@@ -108,6 +108,7 @@ class Binary:
     interpreter: str | None = None
     macos_min: str | None = None
     glibc_min: str | None = None
+    windows_min: str | None = None  # PE MajorSubsystemVersion.MinorSubsystemVersion
     version_needs: list[tuple[str, str]] = field(default_factory=list)   # (file, version)
     version_defs: list[str] = field(default_factory=list)
 
@@ -409,6 +410,9 @@ def _pe(r: _R) -> Binary | None:
 
     out = Binary(r.rel, "pe", cpus=[machine], library=bool(chars & 0x2000))
     out.executable = not out.library
+    # The loader refuses an image whose subsystem version is above the running Windows version.
+    sub_major, sub_minor = r.u("<HH", opt + 48)
+    out.windows_min = f"{sub_major}.{sub_minor}"
     for index, entsize, name_at in ((1, 20, 12), (13, 32, 4)):  # import, delay-import tables
         if nrva <= index:
             continue
@@ -453,7 +457,7 @@ POLICY_FILE = Path(__file__).resolve().parents[2] / "packaging" / "components" /
 
 
 def load_policy(path: Path) -> dict[str, Any]:
-    """Platform policy (D5): ``{"max_floor": {"macos": "15.0", "glibc": "2.35"}, ...}``."""
+    """Platform policy (D5, D-045): ``{"max_floor": {"macos": "26.0", "glibc": "2.38"}, ...}``."""
     doc = json.loads(Path(path).read_text())
     if doc.get("format") != "aeroforge-platform-policy/1" or not isinstance(doc.get("max_floor"), dict):
         raise ValueError(f"{path}: not an aeroforge-platform-policy/1 document")
@@ -468,10 +472,11 @@ class Report:
     macos_min: str | None
     glibc_min: str | None
     other_version_needs: dict[str, str] = field(default_factory=dict)
+    windows_min: str | None = None
 
     def facts(self) -> dict[str, Any]:
         return {"native_files": len(self.binaries), "measured_macos_min": self.macos_min,
-                "measured_glibc_min": self.glibc_min,
+                "measured_glibc_min": self.glibc_min, "measured_windows_min": self.windows_min,
                 "measured_version_needs": self.other_version_needs,
                 "cpus": sorted({CPU_NAMES.get(c, hex(c)) for b in self.binaries for c in b.cpus}),
                 "references": sorted({n for b in self.binaries for n in b.needed})}
@@ -617,7 +622,8 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
             m = re.match(r"^(GLIBCXX|CXXABI|GCC|GFORTRAN|OMP|GOMP)_(\d+(?:\.\d+)+)$", v)
             if m and (m.group(1) not in other or _vkey(m.group(2)) > _vkey(other[m.group(1)])):
                 other[m.group(1)] = m.group(2)
-    rep = Report(bins, problems, _vmax(macos), _vmax(glibc), other)
+    rep = Report(bins, problems, _vmax(macos), _vmax(glibc), other,
+                 _vmax([b.windows_min for b in bins if b.windows_min]))
     kinds = {b.kind for b in bins}
     if isinstance(platform, dict):
         os_ = platform["os"]
@@ -633,7 +639,7 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
                 for what, v in (("declared", declared), ("measured", rep.macos_min)):
                     if v and _vkey(str(v)) > _vkey(maxf["macos"]):
                         problems.append(f"{what} macOS floor {v} is above the policy maximum "
-                                        f"{maxf['macos']} (the app's minimum)")
+                                        f"{maxf['macos']} (D-045 platform minimum)")
         elif os_ == "linux":
             declared = platform.get("libc_min")
             if rep.glibc_min and (platform.get("libc") != "glibc" or declared is None
@@ -643,8 +649,12 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
                 for what, v in (("declared", declared), ("measured", rep.glibc_min)):
                     if v and _vkey(str(v)) > _vkey(maxf["glibc"]):
                         problems.append(f"{what} glibc floor {v} is above the policy maximum "
-                                        f"{maxf['glibc']} (the app's minimum)")
-        elif os_ != "windows" and bins:
+                                        f"{maxf['glibc']} (D-045 platform minimum)")
+        elif os_ == "windows":
+            if "windows" in maxf and rep.windows_min and _vkey(rep.windows_min) > _vkey(maxf["windows"]):
+                problems.append(f"measured Windows floor {rep.windows_min} (PE subsystem version) is above "
+                                f"the policy maximum {maxf['windows']} (D-045 platform minimum)")
+        elif bins:
             problems.append(f"native files in a {os_} payload are not checked by this scanner")
     elif platform == "any" and bins:
         problems.append("native files in a platform-independent payload")

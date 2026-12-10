@@ -129,3 +129,31 @@ def test_scratch_transaction_survives_recovery_while_live(tmp_path: Path) -> Non
     (txn / "work").mkdir()
     st.recover()
     assert not txn.exists()
+
+
+def test_install_survives_a_concurrent_remove_after_planning(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """The record returned by install is read under the lock; a remove by another process
+    between planning and that read makes install plan and install again (found by the gate's
+    6-process concurrency test: 2 failures in 30 runs before, 0 in 30 after)."""
+    pub = Publisher(tmp_path)
+    pub.add_solver()
+    pub.publish(1)
+    with HttpsServer(pub.out, ca) as srv:
+        m = pub.manager(tmp_path / "s", srv, ca)
+        m.refresh()
+        m.install("fakesolver")
+        other = pub.manager(tmp_path / "s", srv, ca)  # a second manager on the same store
+        real_plan = m.plan_install
+        calls = []
+
+        def plan_then_concurrent_remove(*a, **k):
+            steps = real_plan(*a, **k)
+            calls.append(len(steps))
+            if len(calls) == 1:
+                other.remove("fakesolver")  # after planning saw it installed (no steps)
+            return steps
+
+        m.plan_install = plan_then_concurrent_remove  # type: ignore[method-assign]
+        rec = m.install("fakesolver")
+    assert calls == [0, 1]  # second plan reinstalls
+    assert rec["id"] == "fakesolver" and m.installed("fakesolver")

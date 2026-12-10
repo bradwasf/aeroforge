@@ -6,6 +6,7 @@ Crashes are produced by child processes that call ``os._exit`` at a chosen point
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -62,7 +63,12 @@ def ca(tmp_path_factory: pytest.TempPathFactory) -> ThrowawayCA:
 def _child(tmp: Path, pub: Publisher, ca: ThrowawayCA, srv: HttpsServer, action: str, cid: str,
            crash: str = "none") -> subprocess.Popen[str]:
     script = tmp / "child.py"
-    script.write_text(CHILD)
+    if not script.exists():
+        # written once: rewriting it for every child truncated the file while an earlier child
+        # was still reading it, which then ran an empty script (exit 0, no output) under load
+        tmp_script = tmp / f"child.{os.getpid()}.tmp"
+        tmp_script.write_text(CHILD)
+        os.replace(tmp_script, script)
     return subprocess.Popen(
         [sys.executable, str(script), str(tmp / "store"), str(pub.trust_file), str(ca.ca_pem),
          srv.url + "index.json", action, cid, crash],

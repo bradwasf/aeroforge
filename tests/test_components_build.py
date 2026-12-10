@@ -271,3 +271,56 @@ def test_check_release_uses_the_committed_policy_unless_test(tmp_path: Path, cap
     assert check_release.main(["--keyset", str(tmp_path / "k.json"), "--platform-policy", str(other),
                                str(tmp_path)]) == 1
     assert "only a --test release" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------------------------
+# D-045: the platform policy equals the highest floor any catalogued build needs
+# ---------------------------------------------------------------------------------------------
+def _floors_of(frag: dict) -> dict[str, list[str]]:
+    """Every floor a build fragment declares or measured, per policy key."""
+    out: dict[str, list[str]] = {"macos": [], "glibc": [], "windows": []}
+    for a in frag["artifacts"]:
+        if a["role"] == "payload" and isinstance(a["platform"], dict):
+            out["macos"] += [a["platform"]["macos_min"]] if a["platform"].get("macos_min") else []
+            out["glibc"] += [a["platform"]["libc_min"]] if a["platform"].get("libc_min") else []
+    facts = frag["provenance"]["facts"]
+    out["macos"] += [v for v in (facts.get("macos_min"), facts.get("binary_minos")) if v]
+    out["macos"] += list((facts.get("runtime_minos") or {}).values())
+    out["glibc"] += [facts["glibc_min"]] if facts.get("glibc_min") else []
+    scan = facts.get("relocation_scan") or {}
+    for key, fact in (("macos", "measured_macos_min"), ("glibc", "measured_glibc_min"),
+                      ("windows", "measured_windows_min")):
+        out[key] += [scan[fact]] if scan.get(fact) else []
+    return out
+
+
+def test_policy_equals_the_measured_catalogue_floor() -> None:
+    """Fails if a shipped build needs a newer OS than the policy, or the policy asks for more.
+
+    The policy (packaging/components/platform-policy.json) is the single source of truth for the
+    supported OS minimums (D-045). The desktop app's ``minimumSystemVersion``, ``MIN_MACOS`` and
+    Linux baseline must equal it; that side is asserted on feat/desktop when it merges.
+    """
+    import binscan
+
+    policy = binscan.load_policy(binscan.POLICY_FILE)["max_floor"]
+    seen: dict[str, list[tuple[str, str]]] = {"macos": [], "glibc": [], "windows": []}
+    for p in sorted((PACKAGING / "built").glob("*.json")):
+        for key, vals in _floors_of(json.loads(p.read_text())).items():
+            seen[key] += [(v, p.name) for v in vals]
+    for key, vals in seen.items():
+        over = [(v, n) for v, n in vals if key not in policy or binscan._vkey(v) > binscan._vkey(policy[key])]
+        assert not over, f"{key}: builds need more than the policy allows: {over}"
+        if key in policy:
+            assert vals, f"policy sets a {key} floor but no catalogued build measures one"
+            top = max((v for v, _ in vals), key=binscan._vkey)
+            assert binscan._vkey(top) == binscan._vkey(policy[key]), \
+                f"{key}: policy {policy[key]} is above the highest measured floor {top} (D-045: equal)"
+
+
+def test_committed_floor_measurement_agrees_with_the_policy() -> None:
+    import binscan
+
+    doc = json.loads((ROOT / "validation" / "reports" / "components-platform-floors.json").read_text())
+    policy = binscan.load_policy(binscan.POLICY_FILE)["max_floor"]
+    assert {k: v["max"] for k, v in doc["summary"].items()} == policy

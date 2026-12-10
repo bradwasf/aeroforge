@@ -2,7 +2,8 @@
 
 Branch `feat/component-manager`, 2026-12-10. Module status claimed: **implemented**. Verified
 once independently (`validation/reports/components-verification.md`, verdict "merge after
-fixes"); this report includes the fix round (§7), which awaits re-verification. Design:
+fixes"); this report includes the fix round (§7) and the D-045 platform-floor change (§9),
+which await re-verification. Design:
 `docs/design/component-manager.md`; decisions D-036 to D-040 (amendments proposed in §8; the
 decision log is local-only and is not edited on this branch).
 
@@ -11,9 +12,9 @@ Host: macOS 27.2.1 arm64 (Darwin 27.2.0), CPython 3.13.7, Homebrew GCC 16.2.0, D
 
 ## 1. Automated tests
 
-`uv run pytest -q tests/test_components_*.py tests/verify_components_*.py`: **292 passed, 0
-skipped, 0 xfailed** (195 implementer tests, 97 verifier tests with every strict xfail marker
-removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see §9.
+`uv run pytest -q tests/test_components_*.py tests/verify_components_*.py`: **296 passed, 0
+skipped, 0 xfailed** (199 implementer tests, 97 verifier tests with every strict xfail marker
+removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see §10.
 
 | Area | What is tested | Tests |
 |---|---|---|
@@ -42,12 +43,12 @@ removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see 
 
 | Artifact | Bytes | Installed bytes | Facts |
 |---|---|---|---|
-| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 384 | 1 207 212 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 15.0; Homebrew libgfortran.a/libquadmath.a minos 26.0) → **above policy 15.0, `release_eligible: false`**; static: Xplot11, libgfortran, libgcc, libquadmath (link-line check); `NOTICES.json`, `licences/gcc/` |
-| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 324 | 1 403 636 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (scan: highest `GLIBC_2.38`) → **above policy 2.35, `release_eligible: false`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc |
-| `xfoil-6.99.0-r1-source.tar.xz` | 4 514 284 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`), BUILD.txt |
-| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 407 844 | 1 228 048 | as XFOIL; static also EISPACK (`libeispack.a`) |
-| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 288 | 1 408 016 | as XFOIL; static also EISPACK |
-| `avl-3.52.0-r1-source.tar.xz` | 1 793 312 | — | as XFOIL |
+| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 232 | 1 207 212 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc, libquadmath (link-line check); `NOTICES.json`, `licences/gcc/` |
+| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 316 | 1 403 636 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc |
+| `xfoil-6.99.0-r1-source.tar.xz` | 4 514 424 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`), BUILD.txt |
+| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 028 | 1 228 048 | as XFOIL; static also EISPACK (`libeispack.a`) |
+| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 024 | 1 408 016 | as XFOIL; static also EISPACK |
+| `avl-3.52.0-r1-source.tar.xz` | 1 793 504 | — | as XFOIL |
 | `gcc-16.2.0.tar.xz` (toolchain source, macOS) | 107 200 820 | — | GNU signature good (VALIDSIG 7F74F97C…A641); equals Homebrew bottle SBOM hash |
 | `gcc-14.4.0.tar.xz` (toolchain source, Linux) | 91 586 872 | — | GNU signature good (VALIDSIG D3A93CAD…FA62) |
 | `neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar` | 97 771 520 | 286 988 650 (cap; tree 286 987 460) | 18 wheels, 96 935 850 B; AeroSandbox wheel: 2 189 files / 7 191 903 B removed; verdict **needs-review** (casadi, matplotlib) |
@@ -66,7 +67,7 @@ Release made with `make_index.py --test`, signed by `sign_test.py` (throwaway ke
 | Step | macOS arm64 | Linux aarch64 |
 |---|---|---|
 | install xfoil / avl / benchmarks | ok (0.01–0.04 s each) | ok |
-| install neuralfoil (test-policy build) | ok, 4.4 s, 6 383 files | skipped: no artifact for linux-aarch64 (guided path) |
+| install neuralfoil (test-policy build) | ok, 2.8 s, 6 383 files | skipped: no artifact for linux-aarch64 (guided path) |
 | verify incl. smoke tests | ok (XFOIL 6.99, AVL 3.52) | ok |
 | XFOIL NACA 2412, Re 10⁶, α 4° (converged: 6 iterations, rms 1.56e-6) | CL = 0.7146 | CL = 0.7146 |
 | AVL rectangular wing AR 10, α 4° | CLtot = 0.33720 | CLtot = 0.33720 |
@@ -83,10 +84,10 @@ value 0.7146 matches the verifier's measurement. Every other figure was checked 
 mistake: AVL prints `CLtot` once per executed case (one case, `cltot_lines = 1` recorded), and
 NeuralFoil is a single network evaluation; neither was affected.
 
-The test release now contains payloads that are above the platform policy (§7, D5), so it is
-made with `make_index.py --test` and checked with `check_release.py --test --platform-policy
-.tools/components-build/test-platform-policy.json` (a local file allowing macOS 26.0 and glibc
-2.38, never committed; `check_release.py` refuses a non-committed policy without `--test`).
+The test release is made with `make_index.py --test` (for the test-policy NeuralFoil build) and
+checked with `check_release.py --test` (for the throwaway trust root) against the **committed**
+platform policy (§9). Before D-045, the payloads were above the then-policy and needed a local
+test policy file; that file is gone.
 
 Platform gate (`validation/scripts/components_platform_gate.py`, `python:3.13-slim-bookworm`,
 glibc 2.36): `install xfoil` → `PlatformError` (exit 3) with the guided-installation steps; no
@@ -179,7 +180,7 @@ refused, display order `OPENMPI TERMS`, `SU2 TERMS`).
 | VC-14 XFOIL figure was iteration 1 | `components_e2e.py` parses the converged line and requires convergence; figures corrected (0.7146) here, in the design (E5) and in both e2e JSONs (re-run) | e2e runs (§3) |
 | VC-15 pax header read whole before verification | raw tar headers pre-scanned; pax/GNU long-name/long-link metadata over 1 MiB refused before `tarfile` allocates | `verify_components_pax.py` re-run: 400 MiB header refused at **33 MiB** peak RSS (was 2 042 MiB) |
 | VC-16 install record read outside the lock | `remove()` reads the records under the store lock | `verify_components_store.py::test_remove_rechecks_the_record_under_the_lock` |
-| T22-05 D5 floor above the app's minimum | `packaging/components/platform-policy.json` (macOS 15.0 from T21 `minimumSystemVersion`, glibc 2.35 from T21's ubuntu-22.04 runners); `build_solver.py` (default `--macos-min 15.0`; `--allow-floor-above-policy` marks local builds `release_eligible: false`), `make_index.py` (skips them unless `--test`) and `check_release.py` (refuses) | `test_components_binscan_formats.py` (policy, committed values), `test_components_build.py` (make_index skip, policy guard); real payloads refused by `check_release.py` |
+| T22-05 D5 floor above the app's minimum | `packaging/components/platform-policy.json`, enforced by `build_solver.py` (`--allow-floor-above-policy` marks local builds `release_eligible: false`), `make_index.py` (skips them unless `--test`) and `check_release.py` (refuses). First set to macOS 15.0 / glibc 2.35 (T21's settings), which refused all four payloads; **now the measured maximum, macOS 26.0 / glibc 2.38, per D-045 (§9)** | `test_components_binscan_formats.py` (policy, committed values, PE subsystem floor), `test_components_build.py` (make_index skip, policy guard, D-045 equality guard) |
 | D7 GLIBCXX/CXXABI not measured | all `GLIBCXX_*`, `CXXABI_*`, `GCC_*` needs recorded; a bundled `libstdc++` must define each one (verdef) | `test_components_binscan_formats.py` |
 | D8 statically linked code not noticed | definitions declare `build.static_libraries`; `ccwrap` logs every compiler call; the build fails on any undeclared static flag or archive on a link line; payloads carry `NOTICES.json` and the GCC licence texts (extracted from the GNU-verified tarball, SHA-256 pinned); the release check verifies the manifest and that every listed licence file exists | `test_components_build.py` (link check, ccwrap, definitions), `test_components_binscan_formats.py` (notices); **the check failed the first AVL build** on undeclared `libeispack.a`, now declared |
 | D9 Windows payloads unscanned | minimal PE/COFF import scan (import and delay-import tables): system DLLs or files next to the binary only, no absolute paths; unparseable PE = problem | `test_components_binscan_formats.py` (PE tests) |
@@ -198,10 +199,10 @@ RUNPATH/RPATH, SONAME, PT_INTERP, version needs and version definitions identica
 -l -V -W`, 0 disagreements (354 files have NEEDED and version needs, 353 an interpreter). The
 verifier's `otool` oracle test passes.
 
-**Release check with the committed policy** (`check_release.py --test --keyset … rel-test`):
-refuses all four solver payloads ("declared macOS floor 26.0 is above the policy maximum 15.0
-(the app's minimum)", "declared/measured glibc floor 2.38 is above the policy maximum 2.35");
-`make_index.py` without `--test` leaves all four out.
+**Release check with the policy as first committed (15.0 / 2.35)**: refused all four solver
+payloads ("declared macOS floor 26.0 is above the policy maximum 15.0", "declared/measured glibc
+floor 2.38 is above the policy maximum 2.35"), and `make_index.py` without `--test` left all four
+out. Superseded by D-045 (§9): with the measured policy all four pass.
 
 **Licence (D-042 as amended)**: casadi and matplotlib are `needs-review` again; NeuralFoil stays
 blocked (production fragment verdict needs-review; the test-policy build is used only in the
@@ -221,8 +222,9 @@ local e2e run).
   otherwise that source is reported stale."
 - **D-038 (store and isolation)**, add: "Payloads must pass binscan (normalised paths, CPU type,
   system loader, run paths inside the payload, PE imports) and declare an OS floor no higher than
-  `packaging/components/platform-policy.json` (macOS 15.0, glibc 2.35: the desktop app's
-  minimums). Smoke tests run in scratch transactions. Open MPI is relocated with `OPAL_PREFIX`
+  `packaging/components/platform-policy.json`, which holds the measured maximum per D-045
+  (currently macOS 26.0, glibc 2.38; a test keeps it equal to the highest floor any catalogued
+  build needs). Smoke tests run in scratch transactions. Open MPI is relocated with `OPAL_PREFIX`
   set in the child process environment only."
 - **D-039 (licences)**, add: "Licence acceptance is per component and only for terms that were
   displayed (by the manager through a display callback, or by the caller with the terms'
@@ -235,7 +237,71 @@ local e2e run).
   dialog or terminal prompt), bound to the exact request. This raises the bar; it is not a
   boundary against same-user code."
 
-## 9. Gate
+## 9. Platform floors (D-045)
+
+Owner decision D-045: "update the minimum os to whatever the dependencies require". The supported
+OS minimums are the maximum floor measured on everything shipped, and
+`packaging/components/platform-policy.json` is the single source of truth.
+
+Measured with `validation/scripts/measure_platform_floors.py` (binscan readers; nothing
+executed) on the release artifacts; full output in
+`validation/reports/components-platform-floors.json`.
+
+| Component / artifact | Floor | How measured |
+|---|---|---|
+| xfoil 6.99.0 r1 macos-aarch64 | **macOS 26.0** | Mach-O minos; set by the statically linked Homebrew GCC 16.2.0 runtime: `otool -l` gives minos 26.0 for all 903 `libgfortran.a` and 114 `libquadmath.a` objects (`facts.runtime_minos`); binary built with deployment target 26.0 |
+| avl 3.52.0 r1 macos-aarch64 | **macOS 26.0** | as XFOIL |
+| xfoil 6.99.0 r1 linux-aarch64 | **glibc 2.38** | ELF version needs; `objdump -T`: `__isoc23_strtol@GLIBC_2.38` from `gcc:14`'s static `libgfortran.a` (built against glibc 2.41); next highest `_dl_find_object@GLIBC_2.35` |
+| avl 3.52.0 r1 linux-aarch64 | **glibc 2.38** | as XFOIL, plus `fmod@GLIBC_2.38` |
+| neuralfoil 0.3.3 r1 macos-aarch64 (18 wheels; blocked by licence, measured anyway) | macOS 11.0 | wheel platform tags (highest `macosx_11_0`) and Mach-O minos of the native files in the wheels |
+| aeroforge-benchmarks 0.1.0 r1 | none | no native files |
+| Windows | — | no Windows artifact; binscan now measures the PE subsystem version, so a Windows floor will be measured when one is built |
+
+**Policy set to `max_floor = {macos: 26.0, glibc: 2.38}`** (no Windows key). The policy file
+carries the D-045 reference and this table.
+
+Not yet components, measured for reference (`--context`, excluded from the maximum): T22-05's
+builds on `feat/airfoil-cfd`. macOS: SU2 serial/MPI and Open MPI minos 27.2, SU2 OpenMP and
+Construct2D 27.0, because they were built **without a deployment target** (host default, as
+#37's report says). Their dependencies (macOS system libraries; Homebrew GCC 16.2.0
+`libgomp`/`libstdc++`, minos 26.0) allow 26.0, so the floor they *require* is 26.0. They must be
+rebuilt with `MACOSX_DEPLOYMENT_TARGET=26.0` before they become components; the equality guard
+would otherwise refuse them. Linux: all glibc 2.38; SU2 also needs `GLIBCXX_3.4.32` and
+`CXXABI_1.3.9` (OpenMP: `GOMP_4.5`), so its component must bundle `libstdc++`/`libgomp` (D7).
+
+Consequences, all measured on this branch:
+- The four solver payloads were rebuilt **without** `--allow-floor-above-policy` (deployment
+  target 26.0 by default from the policy; the linker no longer warns about newer objects):
+  `release_eligible: true`.
+- `make_index.py` without `--test` now includes XFOIL and AVL (NeuralFoil stays out: licence).
+- `check_release.py --test --keyset … rel-test` with the **committed** policy: every artifact ok,
+  exit 0 (`--test` only for the throwaway trust root).
+- e2e repeated: macOS and Linux ok (XFOIL CL 0.7146, AVL CLtot 0.33720, offline import, removal
+  without residue); platform gate in `python:3.13-slim-bookworm` (glibc 2.36) still refused
+  before any download.
+- Equality guard: `test_components_build.py::test_policy_equals_the_measured_catalogue_floor`
+  reads every committed build fragment (declared floors, measured floors, static runtime minos)
+  and fails if any exceeds the policy **or** if the policy is above the highest one. Checked
+  both ways by editing the policy to macOS 25.0 (fails: 12 floors above) and 27.0 (fails: policy
+  above 26.0). `test_committed_floor_measurement_agrees_with_the_policy` ties the measurement
+  JSON to the policy.
+- Cross-branch: when #36 (`feat/desktop`) merges, a test must assert that the desktop app's
+  `minimumSystemVersion`, `MIN_MACOS` and Linux baseline equal this policy.
+
+Found by the gate in this round (a defect in the VC-09 rework, not in the floor change): the
+verifier's 6-process `test_concurrent_installs_and_removes` failed once. `install()` read the
+requested component's record after releasing the store lock, so a concurrent `remove` could
+delete it first (`FileNotFoundError`). Now the record is read under the lock; if it vanished, the
+install is planned and run again (at most 3 times, then `ConflictError`). The concurrency test
+failed 2 of 30 runs on ec0a095's code and 0 of 30 with the fix;
+`test_components_closure.py::test_install_survives_a_concurrent_remove_after_planning` pins it
+deterministically (fails on the old code, passes now). A second gate run, at load average ≈ 170,
+failed `test_components_store.py::test_concurrent_installs` because of a test-harness race:
+`_child()` rewrote the shared `child.py` before each of the 5 children started, so one child
+read a truncated file and ran an empty script (exit 0, no output). The script is now written
+once, atomically.
+
+## 10. Gate
 
 `bash scripts/check.sh` on the final commit: recorded in the final hand-off message (this report
 is committed before the gate run).
@@ -244,7 +310,7 @@ is committed before the gate run).
 
 ```sh
 uv sync --all-extras --all-groups
-uv run python scripts/components/build_solver.py --solver xfoil --allow-floor-above-policy  # and --docker gcc:14; and avl
+uv run python scripts/components/build_solver.py --solver xfoil            # and --docker gcc:14; and avl
 uv run python scripts/components/build_wheelset.py --component neuralfoil --allow-blocked
 uv run python scripts/components/build_wheelset.py --component neuralfoil \
     --test-policy-ref origin/feat/service --test-accept casadi,matplotlib
@@ -252,9 +318,10 @@ uv run python scripts/components/build_dataset.py
 R=.tools/components-build/rel-test
 uv run python scripts/components/make_index.py --out $R --version 1 --test --source aeroforge-local-test
 uv run python scripts/components/sign_test.py $R
-uv run python scripts/components/check_release.py --test --keyset $R/test-trust-root.json $R   # refuses: floors above policy
-uv run python scripts/components/check_release.py --test --keyset $R/test-trust-root.json \
-    --platform-policy .tools/components-build/test-platform-policy.json $R           # local test policy (26.0 / 2.38)
+uv run python scripts/components/check_release.py --test --keyset $R/test-trust-root.json $R   # committed policy
+uv run python validation/scripts/measure_platform_floors.py \
+    --out validation/reports/components-platform-floors.json \
+    xfoil-macos=.tools/components-build/release/xfoil-6.99.0-r1-macos-aarch64.tar.xz ...  # every release artifact; --context L=P for not-yet-component trees
 uv run python validation/scripts/components_e2e.py $R --out validation/reports/components-e2e.json
 docker run --rm --network none --platform linux/arm64 -v "$PWD":/src:ro gcc:14 \
     python3 /src/validation/scripts/binscan_readelf_compare.py /usr/bin   # plus the libraries in §7

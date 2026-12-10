@@ -56,8 +56,8 @@ manager has no source configured, `update` says so and exits 0, and components a
 
 | Component | Platforms built | Download (B) | Licence verdict |
 |---|---|---|---|
-| xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); local test builds, above the platform policy | 403 384 / 478 324 | pass |
-| avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); local test builds, above the platform policy | 407 844 / 482 288 | pass |
+| xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); release-eligible | 403 232 / 478 316 | pass |
+| avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); release-eligible | 408 028 / 482 024 | pass |
 | neuralfoil 0.3.3 r1 | macos-aarch64 cp313 | 97 771 520 | needs-review (casadi, matplotlib) — not installable |
 | aeroforge-benchmarks 0.1.0 r1 | any | 33 316 | pass |
 
@@ -67,13 +67,14 @@ UIUC airfoil coordinates are never bundled.
 
 Every native payload must be relocatable, built for its declared CPU, loaded by the system
 loader, and declare an OS floor at least as high as the measured one and no higher than the
-platform policy (`packaging/components/platform-policy.json`: macOS 15.0, glibc 2.35, the
-desktop app's minimums). It carries `NOTICES.json` listing every statically linked or bundled
+platform policy (`packaging/components/platform-policy.json`). Under D-045 that policy is the
+maximum floor measured on everything shipped (macOS 26.0 from the static GCC runtime, glibc
+2.38 from `gcc:14`'s `libgfortran.a`), and it is the single source of truth for the supported
+OS minimums; a test keeps it equal to the measured catalogue. It carries `NOTICES.json` listing every statically linked or bundled
 library with its licence texts, and static libraries must be declared in the definition (the
 build fails on an undeclared one). `scripts/components/binscan.py` enforces all of this in the
-build and again in `check_release.py` (design §6). The current XFOIL/AVL builds exceed the
-policy (Homebrew's GCC runtime targets macOS 26.0; `gcc:14` needs glibc 2.38), so they are
-local test payloads only until release toolchains exist.
+build and again in `check_release.py` (design §6). The XFOIL and AVL builds pass it and are
+release-eligible.
 
 Installing a component installs its dependency closure; every member is licence-, platform-
 and space-checked before anything is downloaded, and licence terms are accepted per component,

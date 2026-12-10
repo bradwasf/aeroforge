@@ -456,7 +456,7 @@ recipe/
 
 To rebuild (macOS, Homebrew GCC gfortran):
     mkdir -p tools/{b['upstream_dl_dir']} && cp upstream/*.tgz tools/{b['upstream_dl_dir']}/
-    AEROFORGE_TOOLS_DIR=$PWD/tools MACOSX_DEPLOYMENT_TARGET=15.0 \\
+    AEROFORGE_TOOLS_DIR=$PWD/tools MACOSX_DEPLOYMENT_TARGET={binscan.load_policy(binscan.POLICY_FILE)['max_floor']['macos']} \\
     LDFLAGS_EXTRA="-static-libgfortran -static-libgcc -static-libquadmath" bash recipe/{b['script']}
 
 To rebuild (Linux aarch64; the release build runs this in the gcc:14 container image, which
@@ -516,9 +516,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--recipe-ref", help="git ref holding the recipe (default: definition build.recipe_ref)")
     ap.add_argument("--docker", metavar="IMAGE",
                     help="build for linux-aarch64 in this image (must provide gfortran, make, patch; e.g. gcc:14)")
-    ap.add_argument("--macos-min", default="15.0",
-                    help="requested deployment target (the desktop app's minimum, platform-policy.json); "
-                         "the measured floor may be higher")
+    ap.add_argument("--macos-min", default=binscan.load_policy(binscan.POLICY_FILE)["max_floor"]["macos"],
+                    help="requested deployment target (default: the platform policy's macOS floor, "
+                         "D-045: %(default)s); the measured floor may be higher")
     ap.add_argument("--allow-floor-above-policy", action="store_true",
                     help="local build only: keep a payload whose OS floor exceeds the platform policy "
                          "(recorded as release_eligible=false; make_index skips it unless --test)")

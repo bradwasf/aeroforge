@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "d2a6b09346ebceb5edd63b7bc0c480a17fbf3b9ab867fc9afc3b8166de33618b",
-   "size": 403384,
-   "tree_sha256": "a608a16b817ab9fb18ddb730390e5813ace1d9787f09d2b1a4cdf0a3a89f86bf"
+   "sha256": "f43c2a3eb1d2c232916fefdcc2659cfeeb4d64c964c84ab4326192e75c12a17e",
+   "size": 403232,
+   "tree_sha256": "16f4c5db7a64b3caad8e7749082f80432ff2b9e186ae43e59d2a0603ae9e1416"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 4616192,
+   "installed_size": 4617090,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "25db0235a6001a6678f98cbb1b40f8290b8c7e6ebd617e5acc8ce01ca814d192",
-   "size": 4514284,
-   "tree_sha256": "97c5dc9caa37224f8e83c8c24c9940c0fc6759f37cf562d9c7298fc6fc5fb68b"
+   "sha256": "df6b923d6c133f4b053b05c4a8539887049f9abbe2d94acb01153428687b2658",
+   "size": 4514424,
+   "tree_sha256": "16bb9267e7c5f6a93e00f251932bf05c21dc4e88f2ddba0723ec21f6431af529"
   },
   {
    "format": "file",
@@ -40,7 +40,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T21:37:15Z",
+ "built_at": "2026-12-10T21:58:08Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -64,10 +64,10 @@
    }
   },
   "facts": {
-   "binary_minos": "15.0",
-   "binary_sha256": "335488addd561514d3632df8a1b8ec7214003932881f59dac28bc018842ae5c7",
+   "binary_minos": "26.0",
+   "binary_sha256": "ac5bcd1998548dbc9ed586065075995cc995bf4e48ad54043614d4c920a4e1f2",
    "binary_size": 1095664,
-   "build_seconds": 2.5,
+   "build_seconds": 1.7,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -85,17 +85,15 @@
    "ldflags_extra": "-static-libgfortran -static-libgcc -static-libquadmath",
    "libquadmath_symbols_present": true,
    "macos_min": "26.0",
-   "policy_problems": [
-    "declared macOS floor 26.0 is above the policy maximum 15.0 (the app's minimum)"
-   ],
-   "release_eligible": false,
+   "release_eligible": true,
    "relocation_scan": {
     "cpus": [
      "arm64"
     ],
     "measured_glibc_min": null,
-    "measured_macos_min": "15.0",
+    "measured_macos_min": "26.0",
     "measured_version_needs": {},
+    "measured_windows_min": null,
     "native_files": 1,
     "references": [
      "/usr/lib/libSystem.B.dylib"
@@ -142,7 +140,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "d75a0e70aaab5bacce84fa82ad00e2b2987c31f39a7cd593327818b94e5c07f1"
+     "sha256": "ff084d86014285d2a546b6b9fa7918c9b248d9baf154cc4312a3863610e5a178"
     },
     {
      "path": "scripts/components/_common.py",
@@ -154,7 +152,7 @@
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "01227fc7c2ffada7a176fd3637f4c3208b680babad72964a16965c223ab0df72"
+     "sha256": "f0df7d4a889efb1c7c9f323279ed851b83a457c50c68ac0651f6cd35045fd7fa"
     }
    ],
    "git_commit": "5009874f017eaf84ea226fd0a179bc173d24dbc7",
