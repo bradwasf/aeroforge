@@ -274,6 +274,9 @@ if [[ "$(uname -s)" == Linux ]]; then
   # Meson keeps rpaths given in LDFLAGS at install time; build_info.py checks the result.
   export LDFLAGS="${LDFLAGS:+$LDFLAGS }-Wl,-rpath,\$ORIGIN/../lib -Wl,--enable-new-dtags"
 fi
+# Fresh prefix: no file of an earlier build (e.g. a previously bundled lib/libstdc++.so.6, which
+# RUNPATH would make ldd resolve to) may survive into this build or its file list.
+rm -rf "$PREFIX"
 load_before="$(af_load)"
 t0=$(date +%s)
 "$MESON" setup "$BUILD/build" "$src" "${opts[@]}" > "$BUILD/meson-setup.log" 2>&1 \
