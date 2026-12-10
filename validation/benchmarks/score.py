@@ -331,7 +331,6 @@ def main(argv: list[str] | None = None) -> int:
     from aeroforge.solvers import default_registry, execute
 
     reg = default_registry()
-    cache: dict[str, Any] = {}
 
     def run(adapter_id: str, view: Any, settings: dict) -> Any:
         return execute(reg.get(adapter_id), view, settings)
@@ -385,7 +384,6 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:  # recorded, never hidden
                 run_meta["skipped"].append({"solver": sid, "case": case["id"],
                                             "reason": f"error: {type(e).__name__}: {e}"})
-    del cache
     a.out.mkdir(parents=True, exist_ok=True)
     for sid, pts in sorted(per_solver.items()):
         doc = {"solver": sid, "solver_version": avail[sid].version, "run": run_meta,
