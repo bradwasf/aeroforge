@@ -200,20 +200,29 @@ because the OCR text is poor.
   4-digit-modified (I = 4, m = 0.5), 6-series procedure (pp. 4–6) and a-series mean-line equation
   (p. 8). — Verified: all 27 pages read. Errata found: p. 8 prints log₂ where the natural log is
   correct; the a = 1 mean line is misprinted; the reflexed 5-digit k₂/k₁ formula is misprinted.
-  Each was checked against R537, R824 tables or the program listings.
+  Each was checked against R537, R824 tables or the program listings. T22-01/T22-03 (PDF SHA-256
+  e54cefc611505a3821898b49e941b3631f24f605f5b0359e08b972599d8e585a): pp. 3–5, 8 and 11 re-read;
+  p. 11 limits the "generally within 5×10⁻⁵ chord" statement to about 25 cases with t/c 0.06–0.15;
+  the errata are now tests (tests/test_airfoil_naca6.py, tests/test_airfoil_families.py).
 - [NASA-TMX3069] Ladson, Brooks, *Development of a Computer Program To Obtain Ordinates for NACA
   6- and 6A-Series Airfoils*, NASA TM X-3069 (L-9558), Sept 1974. NTRS 19740025318. — Used for:
   6/6A conformal-mapping algorithm, ψ/ε data, and the stated accuracy (5×10⁻⁵ c; 3.5×10⁻⁴ c near
   the LE for 6A). — Verified: listing appendix from printed p. 11 spot-read (pp. 16–18, 40).
+  T22-01 (PDF SHA-256 5ee636169bd4b9ec9acb1d39240bb18278048f929a44577c76d4c885e2ff6378): PHEP63
+  (PDF pp. 37–39) transcribed in full and PHEP63A (p. 40) for I = 1–87, as test fixtures.
 - [NASA-TMX3284] Ladson, Brooks, *Development of a Computer Program To Obtain Ordinates for NACA
   4-Digit, 4-Digit Modified, 5-Digit, and 16-Series Airfoils*, NASA TM X-3284 (L-10375), Nov 1975.
   NTRS 19760003945. — Used for: closed forms of the 4-digit-modified constants (listing lines
   A790–A910), the 6A a = 0.8 (modified) mean line (A3270–A3420), and the reflexed-camber
   denominator (A2360). — Verified: listing PDF pp. 18–26 read; constants checked numerically. The
-  report text on p. 9 drops the cube that the code keeps.
+  report text on p. 9 drops the cube that the code keeps. T22-01 (PDF SHA-256
+  8bf499be968bb79ce6ec9baf7cc0e3f25f59d438a922e2e2ab86589b0808ffe6): 16-series line at listing
+  label 320 (A2910–A2970) and the 6A line (A3300–A3420) re-read. The 4-digit-modified constants are
+  not transcribed from the listing in AeroForge; they are solved from the TM-4741 p. 3–4 conditions.
 - [NACA-R492] Stack, von Doenhoff, *Tests of 16 Related Airfoils at High Speed*, NACA Report 492
   (NTRS record date 1935). NTRS 19930091566. — Used for: 4-digit-modified equations 1–2, LE-index table, d₁(m)
-  table. — Verified: printed pp. 341–342 read.
+  table. — Verified: printed pp. 341–342 read; p. 340 re-read in T22-03 (LE index 0/3/6/9 meanings;
+  PDF SHA-256 3c9d57e4b62e7be111a0492d70c46401264aae45e1c24941a2e03ab457c51f65).
 - [NACA-R411] Theodorsen, *Theory of Wing Sections of Arbitrary Shape*, NACA Report 411 (NTRS
   record date 1933). NTRS 19930091485. — Used for: conformal-mapping basis (eqs. I–IV). — Verified: printed
   pp. 230–231 read.
@@ -222,10 +231,16 @@ because the OCR text is poor.
   Verified: printed pp. 8–9 and the errata page read.
 - [NACA-R903] L. K. Loftin Jr., *Theoretical and Experimental Data for a Number of NACA
   6A-Series Airfoil Sections*, NACA Report 903, 1948. NTRS 19930091970. — Used for: confirming that the report gives tables only for the modified mean
-  line. — Verified: tables located; equations come from [NASA-TMX3284].
+  line. — Verified: tables located; equations come from [NASA-TMX3284]. T22-01 (PDF SHA-256
+  8eef8bfdd701edad45b61a715ba99a552d13fe648156258edde029a11569df7f): Tables I, III, IV (63A010,
+  64A010, 64A210; printed p. 9) transcribed as test fixtures.
 - [PDAS-NACA456] R. Carmichael, *naca456* (Public Domain Aeronautical Software, 2001; AIAA
-  2001-5235), https://www.pdas.com/naca456.html. — Used for: proposed project-local test oracle
-  (D-031). — Verified: zip listing and readme read as text, not built. Readme: "All of the source
+  2001-5235), https://www.pdas.com/naca456.html. — Used for: project-local test oracle (D-031),
+  built by scripts/build_naca456.sh from https://www.pdas.com/packages/naca456.zip (SHA-256
+  327f9dae5552803990d0b683dd0e1d6c777562e4e3695b50d8cee80eb412f2c9; version 1.1, 7 Nov 2010), and
+  as the carrier of the 1995 NASA 201-point ψ/ε arrays (epspsi.f90), cross-checked against
+  [NASA-TMX3069]. Its outputs are recorded in tests/fixtures/airfoil/naca456_oracle.json. —
+  Verified: built and run (T22-01); zip listing and readme read as text. Readme: "All of the source
   code is public domain and open source". pdas.com/legal.html: individual programs are
   "specifically NOT copyrighted and are public domain".
 - [KULFAN-2008] B. M. Kulfan, *Universal Parametric Geometry Representation Method*, J. Aircraft
@@ -239,7 +254,11 @@ because the OCR text is poor.
 - [GREY-CONSTANTINE-2017] Z. J. Grey, P. G. Constantine, *Active Subspaces of Airfoil Shape
   Parameterizations*, arXiv:1702.02909. — Used for: PARSEC form (eq. 8, Table 1, App. A), as a
   secondary source because Sobieczky 1999 (doi:10.1007/978-3-322-89952-1_4) is paywalled and was
-  not read. — Verified: read.
+  not read. — Verified: read. T22-03 re-read v1 (PDF SHA-256
+  ca3f6c961ba913b4f3ffb941e18c13a41876f23cd94c2629ef5c46f5ba7074e5): eq. 8 and Table 1 (p. 8),
+  eq. 10 (p. 9), Appendix A constraints and the a₁ = ±√(2ε) proof (pp. 33–34). The paper does not
+  state how the TE offset, TE half-thickness and the two TE angles enter s(1) and s′(1), so
+  AeroForge implements only the per-surface constraint form.
 - [SAMAREH-1999] J. A. Samareh, *A Survey of Shape Parameterization Techniques*,
   CEAS/AIAA/ICASE/NASA Langley Int. Forum on Aeroelasticity and Structural Dynamics, June 1999.
   NTRS 19990050940. — Used for: B-spline/NURBS forms (eqs. 5–6, p. 337). — Verified: read.
@@ -332,3 +351,14 @@ because the OCR text is poor.
 - [CDPA-163] UK Copyright, Designs and Patents Act 1988 s.163,
   https://www.legislation.gov.uk/ukpga/1988/48/section/163. — Used for: Crown-copyright duration
   question for R&M 3726 (unresolved).
+
+### Verification notes, T22-01 / T22-03 (keys registered on feat/geometry)
+- [NACA-R824] (NTRS 19930090976, PDF SHA-256
+  9f27283b704821192fc9dba4ed625f62002903b5127bc869cd04ac0a5cc54efd): eqs. 1–4 and 7–13 (printed
+  pp. 4, 8) read; 10 basic thickness forms (printed pp. 77–88) and the a = 0, 0.4, 0.5, 1.0 mean-line
+  tables (printed pp. 93–97) transcribed as test fixtures. The a = 1.0 table prints 5.515 % c at
+  x = 50 % (formula 5.5159 %; the table is printed in steps of 0.005 % c).
+- [NACA-R537] (NTRS 19930091610, PDF SHA-256
+  7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df): reflexed mean-line equations
+  and Table I (printed p. 522) read and transcribed.
+- [NACA-R460]: 4-digit thickness coefficients used through [NASA-TM4741] p. 3 (as printed there).

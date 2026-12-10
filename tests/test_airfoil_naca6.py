@@ -13,11 +13,12 @@ Tolerances (fixed before the checks were run; see validation/reports/airfoil-fam
   half-unit plus the station allowance above.
 * NACA R824 6-series thickness tables (printed to 1e-3 % c): ``≤ 5e-5 c`` (TM-4741 p. 11
   "generally within 5e-5 c") plus the half-unit 5e-6 c.
-* NACA R903 6A tables: x < 0.05: ``3.5e-4 c`` (TM X-3069 p. 1); 0.05 ≤ x ≤ 0.95: ``5.5e-5 c``;
-  x > 0.95 not compared (TM-4741 p. 11: "not useful past x/c = 0.95").
-* NACA R824 mean-line tables: one unit of the printed last digit; for the tables printed in
-  steps of 0.005 % c (a = 0.5, 1.0) and slopes in steps of 5e-5: half that step (equality after
-  rounding to the printed step).
+* NACA R903 6A tables: x < 0.05: ``3.5e-4 c`` (TM X-3069 p. 1); x ≥ 0.05: ``5.5e-5 c``. The
+  stations aft of 0.95, where TM-4741 p. 11 calls the computed 6A profiles "not useful", are
+  compared too, and their misses are recorded.
+* NACA R824 mean-line tables: one unit of the printed last digit, ``1e-5`` (ordinates printed to
+  0.001 % c, slopes to 1e-5). The a = 0.5 and 1.0 ordinates are printed in steps of 0.005 % c;
+  the tolerance is still 1e-5, and the misses are recorded.
 * Analytic invariants: 1e-12.
 """
 

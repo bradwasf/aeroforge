@@ -117,8 +117,21 @@ def test_section_polar_semantics_and_definition_hash() -> None:
 
 
 def test_every_implemented_generator_family_is_in_the_schema() -> None:
-    families = set(ALL["airfoil_definition-1.schema.json"]["$defs"]["generator"]["properties"]["family"]["enum"])
-    implemented = {"naca6", "naca6a", "naca4_modified", "naca16", "naca5_reflexed", "cst", "parsec", "bspline"}
+    families = set(
+        ALL["airfoil_definition-1.schema.json"]["$defs"]["generator"]["properties"]["family"][
+            "enum"
+        ]
+    )
+    implemented = {
+        "naca6",
+        "naca6a",
+        "naca4_modified",
+        "naca16",
+        "naca5_reflexed",
+        "cst",
+        "parsec",
+        "bspline",
+    }
     assert implemented <= families
     project = json.loads((FIX / "airfoil_project_valid.json").read_text())
     used = {a["generator"]["family"] for a in project["airfoils"].values()}
