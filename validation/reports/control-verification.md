@@ -881,3 +881,202 @@ oracle:
 | E8 | Performance: §15.4's timings reproduce within 2× (interleaved, min of N, separate processes). I expect that a worst case at n = 20 exists (wide exponent spread, clustered roots) taking > 60 s or > 1 GB, because I see no time or bit-length guard in `exact.py`. | Timing reproduces within 2×. A case > 60 s or > 1 GB with no guard and no fallback is a defect. |
 | E9 | `git diff 4541217 33bdead -- tests/`: only xfail markers are removed from `verify_control_*`; the implementer-test changes are justified in their docstrings. | Anything else is a finding. |
 | E10 | The merge `0966ee5` kept both D-041 and D-042. The licence-policy union with #27 is compatible with #27's "exactly one override per pinned package" rule. | Both sections present; a combined policy text is given. |
+
+### 16.2 Adjudication of the two failing verifier tests
+**1. `verify_control_r3_margins::test_unresolvable_cases_are_flagged_not_hidden[phase_crossing_next_to_axis_zero]`: the implementer is right, and the test is retargeted (not deleted).**
+
+The binary64 data from `ct.ss` has `C = [5, 0, 15.000000499999999]`. From it, my oracle finds:
+- exactly one positive phase crossing at ω ≈ √3, with exact GM 16000000.040396117;
+- the module returns `method = "exact"`, no flags, and the GM enclosure [16000000.040396117, 16000000.040396119], which contains the exact GM;
+- PM 16.320489945541997°, equal to the module's.
+
+The proof (`test_e1_…`) uses two rational points, ω₁ = 1.7320508070 and ω₂ = 1.7320508080.
+- Exact resolvent solves of the matrices give `L(jω₁) = −6.37e-8 − 2.72e-17 j` and `L(jω₂) = −6.16e-8 + 1.99e-17 j`.
+- Im L changes sign while Re L < 0.
+- Sturm counts on the boundary polynomials give exactly one root of Q and no root of R in (ω₁², ω₂²].
+
+The crossing is transversal and distinct from the axis zero at √a, so it is not degenerate. "Unresolvable" was true only of the old float path, which was the target of round 3. The retargeted test, in `RESOLVED_ON_EXACT_PATH`, requires all of the following:
+- the exact path, with no flags;
+- one crossing whose bracket contains the oracle's ω;
+- the oracle's exact GM inside `gm_bounds`;
+- the float path (`frequency._float_crossings`) still flagging `crossing_unresolved`.
+
+The other cases keep the flag assertion.
+
+**2. `verify_control_margins::test_autopilot_loop_crossovers_match_oracle[heading_hold-lateral]`: the implementer is right, and the test is retargeted.**
+
+The rudder loop (order 7, ts 0.02) has exact rational data. It has two real zeros at z = 1.0001077 and z = 0.9998857: the analytic double zero at z = 1, split by binary64 rounding. That split creates a genuine phase crossing at ω = 1.9033947863235308e-08 rad/s.
+
+My oracle's phase-crossing set {0, 1.9033947863235308e-08, 0.5562270235710955, 157.0796…} equals the module's four crossings. The round-1 float oracle (a log grid starting far above 1e-8) misses the crossing at 1.9e-8.
+
+The proof (`test_e2_…`): at two rational unit-circle points around the crossing, exact resolvent solves give Re L ≈ −3.24e-17 < 0, while Im L goes from +7.15e-27 to −7.17e-27. Sturm counts give Q one root and R none between the points.
+
+The module reports GM 11.5739, PM −38.4748° and status ok, and the aileron loop also matches. The retargeted `_assert_same_crossings` now compares against the exact r4 oracle:
+- the counts must be equal;
+- the frequencies must agree within 1e-9 relative;
+- every crossing the round-1 float oracle finds must be among the module's.
+
+The justification is in its docstring.
+
+### 16.3 Method and files
+- `tests/control_r4_oracle.py`: an independent exact oracle (§16 header), validated before use:
+  - analytic loops;
+  - the transfer function equal to exact resolvent solves at 180 points;
+  - 3000 stability polynomials checked against Hurwitz minors and Schur–Cohn;
+  - 400 multiplicity cases.
+
+  None of these showed a disagreement.
+- `tests/verify_control_r4_margins.py`: 28 tests pass, and 8 are strict xfails naming R4-D1…D5. Each xfail was run with `--runxfail` and fails for its stated reason.
+- Retargeted: `tests/verify_control_r3_margins.py` and `tests/verify_control_margins.py` (§16.2).
+- Fuzz: 11 families, 1010 loops, seeds 4000201–4000212, n ≤ 20, continuous and discrete, plus the 220-loop modal_lowgain family (§16.5).
+
+  The families:
+
+  | Family | Loops | Closed-loop stable |
+  |---|---|---|
+  | modal | 100 | 8 |
+  | companion_tf | 120 | 6 |
+  | companion_ss | 100 | 3 |
+  | D_to_1 | 100 | 23 |
+  | near_cancel | 100 | 15 |
+  | similarity | 100 | 12 |
+  | exponent_spread (2^±300) | 100 | 6 |
+  | clustered | 100 | 65 |
+  | high_order (n 16–20) | 60 | 0 |
+  | tustin_pid | 120 | 53 |
+  | autopilot | 10 | 10 |
+
+  Each loop is compared on:
+  - exact transfer-function equality;
+  - the crossing sets (odd multiplicity);
+  - bracket containment;
+  - the GM and PM enclosures;
+  - flags;
+  - closed-loop stability;
+  - for stable loops, Sturm proofs of `value ≤ sup ≤ upper` for Ms, Mt and |S − ½|.
+
+  The fuzz drivers are scratch scripts. The parts that matter are in `test_e3d` and `test_e3e` (6 families × 8 loops), which run in the gate.
+
+### 16.4 Results against the expectations
+| # | Result | Evidence |
+|---|---|---|
+| E1 | **Pass.** Implementer right. | §16.2; `test_e1_…` |
+| E2 | **Pass.** Implementer right. | §16.2; `test_e2_…` |
+| E3a | **Pass.** 0 mismatches. | 1010 fuzz loops (incl. 2^±300 spreads, D ≠ 0, n ≤ 20) + `test_e3a` (40 realisations incl. subnormal entries). |
+| E3b | **Pass.** 0 failures. | `test_e3b`. One harness error of mine (a closed interval with an exact root at its endpoint) was fixed by counting the open interval; it was not a module error. |
+| E3c | **Pass.** 0 disagreements. | 1500 random polynomials + the singular cases; `test_e3c`. |
+| E3d | **Pass.** 0 missed and 0 spurious crossings, 0 bracket or enclosure violations, 0 flag or stability mismatches. | 1010 loops; `test_e3d`. Completeness criterion met where the module returns a result; on extreme inputs it raises instead (R4-D3/D4). |
+| E3e | **Fail.** 11 violations (`upper = 0 < sup`). | R4-D1 |
+| E4 | **Pass on wording.** "certified" and "rigorous" occur only negated. "Proven" refers to exact arithmetic, and the libm `atan2`/`atan` assumption is stated (exact.py:66–68, docs/modules/control.md:70–72, DECISIONS:283–285). | The "proven" peak bound is false in practice (R4-D1), and so are the exact results under R4-D4/D5. |
+| E5 | **Pass.** All 7 degenerate cases are flagged with the right `reason` (tangency, identically_one, identically_real), in both TF and SS form. | The second-order all-pass with D = −1 also carries `closed_loop_ill_posed`. |
+| E6 | **Fail.** | `loop_margins` and `crossovers` with n = 21/22/24 and a degree-21 TF carry `unverified`, and `analysis.analyse` propagates it. But `lti.disk_margin` returns a `DiskMargin` with no flag, and `robustness.monte_carlo` drops all flags: R4-D2. |
+| E7 | **Pass on the stated sample.** 900 calls (800 near-boundary with n ≤ 20, 100 with n > 20): 0 raises. `peak_failed` appears 2× (float path only). `closed_loop_ill_posed` appears exactly when 1 + D = 0. | Outside the sample, valid loops raise: R4-D3 and R4-D4. |
+| E8 | **Timing reproduces within 2×** (§16.6). My expectation of a > 60 s or > 1 GB case at n = 20 was **wrong**: the worst I could construct was 23.6 s and 428 MB. | There is no guard, but the fixed iteration caps bound the runtime. They raise instead of falling back to the flagged float path: R4-D3. |
+| E9 | **Pass.** | §16.7 |
+| E10 | **Pass.** | §16.8 |
+
+### 16.5 Defects
+| ID | Severity | Location | Defect | Reproducer (strict xfail) |
+|---|---|---|---|---|
+| R4-D1 | **high** (new in 33bdead) | exact.py:1088–1114 (`exact_peak`) | The level-set search starts from `best = U(0)/V(0)` (or the Nyquist end), lifted only by float closed-loop-pole hints. In discrete time a real closed-loop pole gives no hint, because angle 0 makes t = 0 and angle π is excluded. Two cases make that start 0: an open-loop pole at s = 0 or z = 1 (any integrator) makes S(0) = 0, and a pole at z = −1 gives end = 0. If no hint lifts `best`, the first level is `0·grow = 0`, and `_var(V·0 − U)` returns `value = upper = 0` as a "proven" bound. Result: Ms = ms_upper = 0.0 with status ok and no flag. | `0.2/(z²−1)` (dt 0.1): the module returns Ms = ms_upper = 0.0, true Ms = 1/0.9 = 1.111. Fuzz: 10/53 stable Tustin-PID loops and 1 companion_ss. |
+| R4-D2 | medium (pre-existing structure; robustness.py unchanged since ed7c496) | `lti.disk_margin`, `robustness.monte_carlo` | Above 20 states, `disk_margin` returns an unflagged float result. `monte_carlo` drops every flag from its per-sample results. | n = 21 loop |
+| R4-D3 | medium | exact.py:905–917 (`_gm_enclosure`, 400 cap); 507–514 (`_sign_near`, 4000 cap) | When a fixed cap is hit, the code raises instead of falling back to the flagged float path. `UnboundLocalError: 'glo'` occurs if `Vl > 0 and Rh < 0` never held; `ArithmeticError("sign not resolved")` is marked `pragma: no cover` on the false premise that `p(r) ≠ 0` guarantees an exit within 4000 bisections. | Two parametrized reproducers: 6 modes with ζ = 2^-40 clustered within 2^-40 (n = 12); a phase crossing within 2^-600 of an axis pole. Sweep: dense n = 20 with spread e = 120 after 23.6 s; light modal clusters at e = 40/200/500. |
+| R4-D4 | medium | exact.py:520–569 (`f_down`, `f_up`, `sqrt_down`, `sqrt_up`) | Conversion of rationals above DBL_MAX raises `OverflowError`, which escapes `loop_margins`. A crossover or peak above ~1.34e154 rad/s, or a magnitude above that, is affected. Returning `inf` from `*_down` would instead be a false lower bound. | `1e155/(s+1)`; a peak of 1e156; `sqrt_down(10**320)`, `f_down(10**400)`. Also hit by 2^±250 spread loops. |
+| R4-D5 | low | `frequency.realisation` → `RationalLoop.from_ss` | The exact transfer function is formed from the matrices *after* `matrix_balance`. When balancing underflows B/s, the data changes silently, and the "exact" result is exact for a different loop: 2 spurious gain crossings, PM 180, status ok, no flag. | balancing-underflow loop in `test_r4_d5_…` |
+
+modal_lowgain (220 loops, seed 4000211): still running when this section was committed; its result follows in §16.10.
+
+### 16.6 Performance (re-measured)
+Method: min of 7, three separate processes, interleaved, load ≈ 15.
+
+| Case | §15 claim | Measured |
+|---|---|---|
+| 12-loop autopilot set | 0.131–0.152 s | 0.139–0.147 s |
+| order-20 cascade (ζ = 2e-3) | 53–61 ms | 60.5–65.9 ms |
+| dense order-20 (my own construction, cond 1e4) | 0.24 s | 106–109 ms |
+| discrete companion n = 20 | 16 ms | 28–31 ms |
+
+Worst cases I constructed at n ≤ 20 (single runs, `/usr/bin/time -l` max RSS):
+- dense with entry spread 2^±100: 19–20 s, ≈ 131 MB.
+- dense closed-loop-stable, spread e = 120: 23.6 s, then `ArithmeticError` (R4-D3).
+- TF, coefficient spread 2^±1000: 3.3–5 s, 408–428 MB.
+- subnormal dense: 4.4 s.
+- a near-tangency separated by 2^-999: 0.01 s, and correct.
+
+No case reached minutes or 1 GB. `exact.py` has no time or bit-length guard. Its runtime is bounded only by the iteration caps (4000 / 400 / 256 / `max_iter` 200), and hitting a cap raises (R4-D3) instead of degrading to the flagged float path. Recommendation: catch cap exhaustion and fall back with `crossing_unresolved` / `peak_failed`. A bit-length budget would also be cheap insurance.
+
+### 16.7 Test history (E9) and R3-N3
+`git diff 4541217 33bdead -- tests/` spans two commits. One is the round-3 verifier's own `0b6e200`, which adds `control_r3_oracle.py` and the `verify_control_r3_*` files. The other is the implementer's `33bdead`. The implementer's own changes (`git diff 0b6e200 33bdead -- tests/`) are:
+- `verify_control_r3_margins.py`: only the 7 strict-xfail decorators R3-D1…D7 removed (38 lines, all decorator and reason text). The test bodies are unchanged, and the oracle and earlier verify files are unchanged.
+- `test_control_recheck_margins_resolution.py` (an implementer test):
+  - the error model is evaluated at the binary64 point, a documented narrowing of the claim;
+  - the round-2 R4 loop is expected exact/ok;
+  - the companion loops expect 0 flags;
+  - one peak test is updated.
+
+  Each change is justified in its docstring. Narrowing is legitimate here because the exact path replaces the float bound for n ≤ 20.
+- `test_control_exact_margins.py`: new.
+
+R3-N3 is resolved. On the exact path the round-2 R4 loop's crossing counts agree with the oracle without the "or a warning was raised" disjunct, and `test_r3_n3_…` pins this.
+
+### 16.8 Merge state (E10) and the licence-policy union with #27
+At `0966ee5`, the merge of main touched only DECISIONS, ENVIRONMENT, PROGRESS and ROADMAP. D-041 (DECISIONS:238) and D-042 (DECISIONS:287) are both present.
+
+`git merge-tree 0966ee5 origin/feat/geometry` (#27, 666356c) conflicts in:
+
+| File | Conflicting hunks |
+|---|---|
+| SOURCES.md | 1 |
+| THIRD_PARTY_NOTICES.md | 2 |
+| licenses/policy.toml | 2 |
+| pyproject.toml | 2 |
+| uv.lock | 3 |
+
+The policy resolution:
+
+1. **Review-list hunk.** Take the union. Keep control's eight component ids, then geometry's two:
+   ```toml
+     # Component licences bundled in matplotlib (D-021); each needs a per-package acceptance.
+     "LicenseRef-Matplotlib",   # PSF-style matplotlib licence (no SPDX id)
+     "LicenseRef-BaKoMa-Fonts", # Computer Modern Type 1 fonts; permits redistribution/embedding
+     "LicenseRef-Gist-Yorick",  # LLNL BSD-style notice on gist/yorick colormaps
+     "Bitstream-Charter",       # test font, permissive
+     "MIT-Modern-Variant",      # HarfBuzz
+     "Qhull",                   # notice-only conditions
+     "Bitstream-Vera",          # DejaVu fonts (Bitstream Vera Font License); data files
+     "LicenseRef-Arev-Fonts",   # Arev glyphs in DejaVu (Tavmjong Bah, Vera-style); data files
+     "libpng-2.0",           # permissive (notice); GPL-compatible
+     "libtiff",              # HPND-style permissive notice; GPL-compatible (FSF: HPND)
+   ```
+   FTL and IJG merged automatically.
+2. **matplotlib override hunk.** Keep exactly **one** `[[override]]` for matplotlib, control's, with `accepted = true`, control's extended `expression` and its evidence. Geometry's "needs-review (acknowledged)" notes are obsolete, because control accepts the identifiers they wait for. Append one paragraph to control's `notes`:
+   ```
+   Also reachable through the optional `cad` extra (cadquery-ocp -> vtk -> matplotlib, vtk
+   `Requires-Dist: matplotlib>=2.0.0`); the geometry verification
+   (validation/reports/geometry-verification.md §4) reached the same findings independently
+   and measured that the STEP export path does not load matplotlib (_dyld_get_image_name).
+   ```
+   #27's `cadquery-ocp` and `vtk` overrides follow unchanged.
+
+I checked the combined file against #27's rule (R3-L2): I loaded it with #27's own `Policy.from_dict` and checked it against #27's `uv.lock`. Result:
+- 0 errors and 0 conflicted packages;
+- exactly one override per package (matplotlib unpinned; cadquery-ocp and vtk pinned per wheel);
+- all 12 review ids present.
+
+The union is compatible with R3-L2. SOURCES, NOTICES, pyproject and uv.lock need ordinary unions. Regenerate uv.lock with `uv lock` after taking both extras; do not hand-merge it.
+
+### 16.9 Status and merge recommendation
+- **Crossovers, GM, PM (`loop_margins` / `crossovers`, exact path, n ≤ 20): numerically verified.**
+  - 0 missed crossings in 1010 independent loops, across all families.
+  - Both adjudications confirm the exact path against an independent exact oracle.
+  - Every enclosure contains the exact value.
+
+  Conditions: R4-D3 and R4-D4 (raises, never silently wrong) and R4-D5 (silent, but only with balancing underflow) stay tracked as strict xfails. The domain limits (finite results below ~1.3e154; no underflow in balancing) go into docs/modules/control.md.
+- **Ms, Mt, disk margin (`ms`, `ms_upper`, `mt`, `disk_margin`): NOT numerically verified.** R4-D1 returns a false "proven" upper bound of 0 with status ok on ordinary loops with an integrator. R4-D2 leaves unflagged results above order 20. These stay `unvalidated`.
+- **Merge recommendation: do not merge #22 until R4-D1 is fixed and re-verified.** The fix is small:
+  - seed `best` from the exact value at a strictly positive point, or from max(U/V) on a coarse exact grid;
+  - never accept `best = 0` as an upper bound.
+
+  R4-D2…D5 may merge as tracked strict xfails, with a DECISIONS entry. Resolve the #27 conflict with the policy union in §16.8.
+
+Gate (`bash scripts/check.sh`, run on the test tree of this commit; this section is docs only): **exit 0**. Every stage passed: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; python licences; notices; pip-audit. pytest: 468 passed, 8 xfailed (R4-D1…D5), and 1 warning (scipy `matrix_balance` cast inside the R4-D5 reproducer, part of that defect). The two previously failing verifier tests now pass, retargeted per §16.2.

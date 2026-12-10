@@ -126,11 +126,37 @@ FLAGGED = {
 }
 
 
+# Round-4 adjudication (validation/reports/control-verification.md §16.2, verifier-owned edit):
+# these crossings are unresolvable for the floating-point path only. A transversal crossing that
+# the exact path (n <= 20, D-041) resolves must not be flagged; flagging a proven crossing would
+# be a false "unresolved". For these cases the test now requires: the exact path reports the
+# crossing with an enclosure containing the exact margin of the round-4 oracle, and the
+# floating-point path (the one this test was written for) still flags it. Degenerate sets
+# (tangency, all-pass) stay flagged on both paths.
+RESOLVED_ON_EXACT_PATH = {"phase_crossing_next_to_axis_zero"}
+
+
 @pytest.mark.parametrize("name", list(FLAGGED))
 def test_unresolvable_cases_are_flagged_not_hidden(name):
     res, cr, _ex, _sys = _classify(*_ss(FLAGGED[name]))
     assert not res["silent"] and not res["spurious"], res
-    assert any(f["code"] == "crossing_unresolved" for f in cr.flags)
+    if name not in RESOLVED_ON_EXACT_PATH:
+        assert any(f["code"] == "crossing_unresolved" for f in cr.flags)
+        return
+    import control_r4_oracle as r4
+
+    A, B, C, D, dt = _ss(FLAGGED[name])
+    exact_pc = [c for c in r4.Oracle.from_ss(A, B, C, D, dt).crossings()["phase"]
+                if not c["endpoint"]]
+    assert cr.method == "exact" and not cr.flags
+    assert cr.omega_pc.size == len(exact_pc) == 1
+    lo, hi = cr.omega_pc_bounds[0]
+    assert lo <= exact_pc[0]["w"] <= hi
+    glo, ghi = cr.gm_bounds[0]
+    assert Fr(glo) <= exact_pc[0]["gm"] <= Fr(ghi)
+    # the floating-point path cannot resolve |Re L| ~ 6e-8 below its error bound: still flagged
+    fc = _quiet(fr._float_crossings, fr.realisation((A, B, C, D, dt)))
+    assert any(f["code"] == "crossing_unresolved" and f["kind"] == "phase" for f in fc.flags)
 
 
 # ------------------------------------------------------------------------------------------

@@ -45,15 +45,31 @@ def _dt(L):
 
 
 def _assert_same_crossings(L):
+    """Round-4 adjudication (validation/reports/control-verification.md §16.2, verifier-owned
+    edit). The grid-free float oracle is not exact: on the heading-hold rudder loop it misses a
+    real phase crossing at 1.9e-8 rad/s (|L| ~ 3e-17), proven by exact resolvent solves at
+    rational unit-circle points and a Sturm count (tests/verify_control_r4_margins.py, E2).
+    Counts and frequencies are therefore compared with the exact round-4 oracle
+    (tests/control_r4_oracle.py; same 1e-9 relative tolerance), and every crossing the float
+    oracle finds must still be among the module's crossings (1e-9 relative)."""
+    import control_r4_oracle as r4
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cr = crossovers(L)
-    o = crossings(*_abcd(L), _dt(L))
+    A, B, C, D = _abcd(L)
+    ex = r4.Oracle.from_ss(A, B, C, D, _dt(L)).crossings()
     gc, pc = np.sort(cr.omega_gc), np.sort(cr.omega_pc)
-    assert gc.size == o["gc"].size, (gc, o["gc"])
-    np.testing.assert_allclose(gc, o["gc"], rtol=REL_W)
-    assert pc.size == o["pc"].size, (pc, o["pc"])
-    np.testing.assert_allclose(pc, o["pc"], rtol=REL_W, atol=0)
+    egc = np.sort([c["w"] for c in ex["gain"]])
+    epc = np.sort([c["w"] for c in ex["phase"]])
+    assert gc.size == egc.size, (gc, egc)
+    np.testing.assert_allclose(gc, egc, rtol=REL_W)
+    assert pc.size == epc.size, (pc, epc)
+    np.testing.assert_allclose(pc, epc, rtol=REL_W, atol=0)
+    o = crossings(A, B, C, D, _dt(L))
+    for mine, theirs in ((gc, o["gc"]), (pc, o["pc"])):
+        for w in theirs:
+            assert np.any(np.abs(mine - w) <= REL_W * abs(w)), (w, mine)
 
 
 def test_cayley_realisation_identity():
