@@ -49,6 +49,8 @@ def _limit(x: Any, default: float) -> float:
 
 
 def _ratio(ts: float, base: float) -> int:
+    if not (math.isfinite(ts) and math.isfinite(base)):
+        raise ValueError(f"sample times must be finite (ts {ts}, base_ts {base})")
     n = round(ts / base)
     if n < 1 or abs(ts - n * base) > _TS_RTOL * ts:
         raise ValueError(f"block ts {ts} is not an integer multiple of base_ts {base}")

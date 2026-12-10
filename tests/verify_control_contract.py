@@ -327,9 +327,9 @@ def test_executor_rejects_nan_telemetry():
         ex.step({**sig, "theta": float("nan")})
 
 
-@pytest.mark.xfail(strict=True, reason="defect: ts = inf raises OverflowError from round() "
-                   "in contract._ratio, not the documented ValueError")
 def test_validate_infinite_ts_is_value_error():
+    # Was a defect (OverflowError from round(inf) in contract._ratio); fixed in the
+    # reviewer's separate commit "control: non-finite sample times are a ValueError".
     spec = json.loads(json.dumps(_KITCHEN))
     spec["blocks"][0]["ts"] = float("inf")
     with pytest.raises(ValueError):
