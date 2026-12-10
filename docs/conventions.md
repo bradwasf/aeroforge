@@ -66,7 +66,12 @@ Defined with the surface geometry only, never with "horizontal" or "vertical":
 - Mixed kinds: **ruddervator** = elevator + rudder channels, **elevon** = elevator + aileron
   channels; each channel keeps its own parity and sign, and commands superpose.
 - On an unmirrored surface each panel is its own half: the same TE-direction rule applies per
-  panel (an aileron panel touching y = 0 is ambiguous).
+  panel. An aileron panel that crosses or lies in y = 0 is ambiguous; one that only touches
+  y = 0 with an end (e.g. the inboard panel of an explicitly entered half) is on the side of
+  its other end.
+- A surface marked mirrored that lies in the plane y = 0 (a centre-line fin) is its own mirror
+  image; solver translations treat it as unmirrored, with a warning, rather than analysing it
+  twice.
 - The canonical `ControlSurface.mirror` field is therefore redundant for single-channel kinds and
   unused for mixed kinds; it is checked against the channel (see the model docstring).
 - Force coefficients: `CL`, `CD` in the stability/wind frame (lift ⟂ relative wind, drag opposing it),

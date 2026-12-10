@@ -177,10 +177,11 @@ def _flap_tail(zt):
 
 def test_liftingline_coplanar_tail_flagged_unvalidated():
     """Flap edge legs at y = 0.25 m, z = 0; tail quarter-chord line y ∈ [0, 1.5] m at z = zt.
-    zt = 0 and 0.05 c̄ are inside the 0.1 c̄ band → flagged; 0.5 c̄ is not."""
+    The band is 0.5 × the flap's local chord (1 m; R4): zt = 0, 0.05 and 0.3 m are inside →
+    flagged; 0.6 m is not. (Before R4 the band was 0.1 c̄ and 0.5 m was asserted unflagged.)"""
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE, FLAG_SECTION_MOMENT
 
-    for zt, expect in ((0.0, True), (0.05, True), (0.5, False)):
+    for zt, expect in ((0.0, True), (0.05, True), (0.3, True), (0.6, False)):
         out = run("asb.liftingline", _flap_tail(zt), [fc(alpha_deg=2)],
                   controls={"flap": 5 * DEG})
         codes = {f.code for f in out.flags}

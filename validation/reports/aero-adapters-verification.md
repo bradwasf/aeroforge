@@ -369,3 +369,19 @@ fix that should land before any consumer reads `provenance.flags[].quantities`.
     tolerance; the yaw discrepancy is reported as R2.
 * **D7 extrapolation check.** It first assumed |ΔCn| grows with δ, which is false: the surface
   stalls beyond about 0.4 rad. It was replaced by equality with a direct run at 0.6 rad.
+
+### Status of R1–R6 after fix round 2 (implementer; for re-verification)
+Not an independent check: this records what the implementer changed so the reviewer can
+re-verify. The R-tests above run without xfail now; regression tests are in
+`tests/test_solvers_recheck_fixes.py`.
+
+| # | Status | Change |
+|---|---|---|
+| R1 | fixed in the translation layer | `translate.mirroring`: a mirrored surface whose LE trace lies in y = 0 (|y_LE| ≤ 1e-6 × largest chord) is translated unmirrored, with a warning and a `ResultFlag` `translate.symmetric_ignored_in_plane` (status `"warning"`, not unvalidated); partly-in-plane or crossing mirrored surfaces raise. A centre-line fin gives identical results with `symmetric` true or false (1e-12, AB and LL). **Model follow-up for PR #18 (not done here):** add a validation warning (or error) in `aircraft.py` `Wing._check` for `symmetric=True` surfaces whose sections all have y = 0, and consider defaulting `symmetric` to false for `role="vertical_tail"` sections on y = 0. |
+| R2 | flagged (D-015) | `asb3d.mixed_channel_flag`: `asb.control_mixed_channel_drag`, unvalidated on CD and the moments the drag error reaches (Cm if the section's z-arm is ≥ 1 % of its y–z arm, Cn likewise for y). A superposition re-representation (one surface per half at the combined deflection) is exact only on explicit halves, which AeroBuildup misreads for swept wings (R3), so it was not adopted. |
+| R3 | fixed for AeroBuildup where exact; flagged otherwise | `asb3d.as_mirrored_wing`: an unmirrored wing whose sections are pairwise mirror images and whose deflected surfaces pair with equal or opposite deflections is solved as a mirrored wing (identical to round-off; swept/tapered verifier case passes at 1e-3 and the regression test at 1e-9, odd and even section counts). Otherwise a crossing, non-straight wing carries `asb.aerobuildup_unmirrored_wing_planform` on all six coefficients. Fix-notes claim corrected. |
+| R4 | fixed | Band redefined as 0.5 × the deflected surface's local chord (no reference chord, no resolution dependence), from a sweep to resolution 128 over seven geometries; data in docs/modules/aero-adapters.md item 8 and `validation/scripts/aero_coplanar_wake_sweep.py`. `test_coplanar_flag_band` edges moved accordingly (see its comment). |
+| R5 | fixed | `asb3d.section_moment_reach`: pair sum `(I − sR) m h` with the strip axis `h` (h_x = 0 in AeroSandbox), so symmetric → Cm, antisymmetric → Cn, unmirrored → Cm and Cn; reach threshold 1 % of the section moment. Derivation in docs/modules/aero-adapters.md item 6. |
+| R6 | fixed | Provenance entry: `quantities` = union over blocks, new `quantities_by_block` (contract doc updated; `test_provenance_flags_structure_and_unvalidated` now checks the extended key set exactly). |
+| nit | fixed | conventions.md and the `_asb.py` docstring/error now say *crosses or lies in* y = 0. |
+| Windows | partly fixed | Graceful phase added (CTRL_BREAK_EVENT to the child's process group, then `kill_grace_s`, then job termination) on timeout/cancel; the final `proc.wait` no longer raises `TimeoutExpired` (reported in `limit_notes`, `returncode=None`). Still open (documented in `execution.py`): the CreateProcess → AssignProcessToJobObject race (closing it needs a suspended start and an untestable resume path), no RSS/CPU/AS limits. The POSIX pgid-reuse assumption (no foreign reaping of the child) is now stated in the module comment. All Windows code remains written, unverified. |

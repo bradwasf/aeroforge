@@ -67,25 +67,35 @@ Measured flap ΔCm vs tail offset (verification geometry; resolution 8 / 16):
 trailing leg of a deflected surface passes within 0.1 c̄ (y–z distance) of a downstream
 quarter-chord line; the manifest states the limitation. Tests: tail at 0 and 0.05 c̄ flagged,
 0.5 c̄ not; undeflected runs carry no flag. The verifier's test stays strict-xfail (the upstream
-behaviour is unchanged).
+behaviour is unchanged). **Superseded in fix round 2 (R4):** the res 8 vs 16 comparison above
+was not converged; the band is now 0.5 × the deflected surface's local chord, from a sweep to
+resolution 128 (below).
 
 ## D5 — flap ΔCm sign (upstream; open)
 Root cause (read in AeroSandbox 4.2.10 `kulfan_airfoil.py`): a deflection is only an
 effective-α shift; NeuralFoil's CM at the shifted angle carries no camber-change Δcm. Both 3-D
 manifests now state it; every AeroBuildup/LiftingLine run with a deflection carries the flag
 `asb.control_section_moment_missing` on the moments about the deflected panels' hinge axes
-(flap/elevator → Cm, fin rudder → Cn — tested). Table builds copy flags into
+(flap/elevator → Cm, fin rudder → Cn — tested). **Corrected in fix round 2 (R5):** the
+quantities now follow the mirrored pair's parity (an aileron on a dihedral wing reaches Cn,
+not Cm). Table builds copy flags into
 `provenance.flags` with the blocks affected (`controls.flap`, …) and set
 `provenance.unvalidated`. The AeroBuildup manifest also records the unverified elevator power
 (+32 % vs the hand estimate in the verification report). The verifier's tests stay strict-xfail.
 
 ## D6 — ailerons on unmirrored wings
 Supported. Signs are inferred per panel (right-hand panel TE down, left-hand TE up; a panel
-touching y = 0 is ambiguous and raises). Channels derived from the model that cannot be bound
+crossing or lying in y = 0 is ambiguous and raises — one that only touches it with an end is
+on the side of its other end; corrected wording, re-check review note). Channels derived from the model that cannot be bound
 no longer block runs that do not command them. The verifier's characterisation test was turned
 into a positive test (VLM polar runs; +δa gives ΔCl < 0). Added: the same wing entered as two
 explicit halves with left/right ailerons reproduces the mirrored wing's increments to 1e-9
 relative (AeroBuildup ΔCl −0.040782, LiftingLine −0.029727, both paths).
+**Correction (fix round 2):** the 1e-9 agreement was shown for a rectangular (unswept,
+untapered, flat) wing only and does not hold for every wing. LiftingLine agrees to 1e-9 for
+swept, tapered wings too; AeroBuildup did not (re-check R3: +2.6 % CL, +3.8 % CD at 20.6°
+sweep, taper 0.4) because it takes wing-level sweep and taper from the first to the last
+cross-section. Fixed in round 2 for mirror-image halves; see below.
 
 ## D7 — deflection limits in tables
 For canonical models every δ is checked against the tightest `[deflection_min, deflection_max]`
@@ -112,3 +122,40 @@ docstring says what it asserted before); D4 and D5 remain strict-xfail with a st
 Implementer test `test_unsupported_control_kind_warns` replaced by
 `test_mixed_control_kinds_bind_both_channels` (elevons are now bound). Results: see the PR
 description / commit message of this round.
+
+# Fix round 2 — re-check defects R1–R6 (implementer)
+
+Sources of each expectation: symmetry (identical AeroSandbox inputs → identical results) or the
+derivations in docs/modules/aero-adapters.md cited below. Tests: `tests/test_solvers_recheck_fixes.py`
+plus the re-check's own tests, whose xfail markers were removed for R1–R6.
+
+* **R1** (centre-line surface mirrored onto itself): `translate.mirroring` translates a mirrored
+  surface whose LE trace lies in y = 0 (tolerance 1e-6 × largest chord) unmirrored, with a
+  warning and a structured flag `translate.symmetric_ignored_in_plane` (status `"warning"`);
+  partly-in-plane or crossing mirrored surfaces raise. A centre-line fin gives the same base
+  coefficients at β = 2° and the same rudder increments with `symmetric` true or false (1e-12,
+  AeroBuildup and LiftingLine). The model (PR #18) is unchanged; the recommended model-level
+  follow-up is a validation warning for `symmetric=True` wings whose sections all lie on y = 0.
+* **R2** (mixed elevon/ruddervator commands): flagged `asb.control_mixed_channel_drag`
+  (unvalidated) on CD and on Cm/Cn when the section's drag arm reaches them (module doc item 10).
+* **R3** (AeroBuildup, wings entered tip to tip): exact mirrored re-representation when the halves
+  and their deflections are mirror images (module doc item 11); the swept, tapered re-check case
+  now agrees to round-off (base and aileron increments), also with an even section count.
+  Otherwise flagged `asb.aerobuildup_unmirrored_wing_planform` on all six coefficients. The
+  round-1 claim "1e-9 for explicit halves" is corrected above (it held for the rectangular wing
+  only).
+* **R4** (coplanar-wake band): 0.5 × the deflected surface's local chord, chosen from a sweep to
+  spanwise resolution 128 over seven geometries; tables in module doc item 8, script
+  `validation/scripts/aero_coplanar_wake_sweep.py` (re-run 2026-12-10: identical to the scratch
+  sweep, max difference 0). With the re-check's criterion (error vs res 128 ≤ 2× the error at
+  1 chord) every offset ≥ 0.5 c converges at resolutions 8, 16 and 32 (worst ratio 1.71); the
+  boundary is 0.01–0.50 c and does not follow the strip spacing (0.04–6.8 strip widths).
+* **R5** (section-moment flag quantities): derived from the pair sum `(I − sR) m h` with the strip
+  axis `h` (h_x = 0 in AeroSandbox): symmetric → Cm, antisymmetric → Cn, unmirrored → Cm and Cn;
+  reach threshold 1 % of the section moment (module doc item 6).
+* **R6** (provenance): union of quantities over blocks plus `quantities_by_block`
+  (docs/contracts/aero-table.md).
+* **Doc nit**: conventions.md now says an aileron panel *crossing or lying in* y = 0 is ambiguous.
+* **Windows** (inspection only): graceful CTRL_BREAK_EVENT phase on timeout/cancel; the final
+  wait no longer raises. The CreateProcess → job assignment race and the missing CPU/AS/RSS
+  limits remain documented in `execution.py`.

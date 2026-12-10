@@ -34,9 +34,12 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
 - The consumer evaluates with multilinear interpolation. Outside `validity` it flags the sample
   (telemetry flag) and clamps; it never extrapolates silently.
 - Optional `provenance` keys (producers may add them; consumers that do not use them ignore
-  them): `flags` — list of `{code, status, quantities, message, blocks}` model-form caveats
-  (`status: "unvalidated"` per DECISIONS D-015; `blocks` names the table parts affected, e.g.
-  `"controls.flap"`); `unvalidated` — true if any flag is; `extrapolated_deflections` —
+  them): `flags` — list of `{code, status, quantities, message, blocks, quantities_by_block}`
+  caveats, one per `code` (`status: "unvalidated"` per DECISIONS D-015, or `"warning"` for a
+  structured notice that does not invalidate anything; `blocks` names the table parts affected,
+  e.g. `"controls.flap"`; `quantities` is the union over those blocks and `quantities_by_block`
+  maps each block to its own list, e.g. `{"controls.elevator": ["Cm"], "controls.rudder":
+  ["Cn"]}`); `unvalidated` — true if any flag has status `"unvalidated"`; `extrapolated_deflections` —
   `{role: {delta: [...], limits: [lo, hi], surfaces: [...]}}` for control deflections tabulated
   outside the aircraft model's deflection limits on explicit request.
 

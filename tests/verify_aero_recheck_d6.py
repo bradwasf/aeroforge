@@ -72,13 +72,8 @@ def test_swept_tapered_wing_halves_equal_mirrored_liftingline():
         assert incs[k][1] == pytest.approx(incs[k][0], rel=1e-9, abs=1e-12), ("inc", k)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R3 (upstream AeroBuildup, undocumented; D6 now advertises explicit halves): "
-    "AeroBuildup computes wing-level sweep, taper, MAC and dihedral from the first to the last "
-    "cross-section (aerosandbox Wing.mean_sweep_angle/taper_ratio, aero_buildup.py wing_aero), "
-    "so a swept, tapered wing entered tip-to-tip is treated as unswept and untapered "
-    "(20.6° LE sweep, taper 0.4, α 3°): base CL 0.27259 vs 0.26578 (+2.6 %), CD +3.8 %, "
-    "Cm +1.7 %, aileron ΔCl +0.5 % vs the mirrored wing (LiftingLine agrees to 1e-9)"))
+# R3 fixed (fix round 2): the AeroBuildup adapter analyses mirror-image explicit halves as a
+# mirrored wing (asb3d.as_mirrored_wing); non-mirror-image cases are flagged.
 def test_swept_tapered_wing_halves_equal_mirrored_aerobuildup():
     base, incs, _ = _compare("asb.aerobuildup", *_pair(1.5, 1.5, 0.6))
     print({k: base[k] for k in KEYS})

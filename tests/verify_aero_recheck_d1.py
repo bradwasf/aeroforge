@@ -286,12 +286,8 @@ def test_kinked_single_surface_endplate_fins():
     assert dr["CY"] > 0 and dr["Cn"] < 0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R1: a mirrored surface lying in the plane y = 0 (a centre-line fin with the model "
-    "default symmetric=True) is reflected onto itself and analysed twice, silently "
-    "(translate.py _wing_to_asb passes wing.symmetric through; aircraft.py Wing.symmetric "
-    "defaults to True): AeroBuildup CY(β = 2°) −0.014192 vs −0.007101 and rudder ΔCn "
-    "−0.021299 vs −0.010650 (×2.0), LiftingLine ×1.31"))
+# R1 fixed (fix round 2): translate.mirroring() translates such a surface unmirrored, with a
+# warning and a structured "warning" flag.
 def test_mirrored_surface_lying_in_symmetry_plane_not_silently_doubled():
     """A centre-line fin (y = 0 for every section) marked symmetric is reflected onto itself:
     AeroSandbox would analyse two coincident fins, doubling the fin's contribution. Expected:
@@ -401,12 +397,8 @@ def test_elevon_mixed_command_lift_superposes(method):
     assert any("co-located" in w for w in out.warnings)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R2: a mixed elevon/ruddervator command is evaluated as two co-located AeroSandbox "
-    "surfaces whose drag factors multiply, which redistributes profile drag between the two "
-    "halves: ΔCn differs from the same physical deflection on explicit halves by 19 % "
-    "(LiftingLine +2.615e-4 vs +3.211e-4) / 14 % (AeroBuildup −5.297e-4 vs −4.633e-4; rectangular wing, δe 4°, δa 2°); the adapter only warns that 'section profile drag "
-    "is approximate' (asb3d.py translate) and does not flag CD/Cn unvalidated"))
+# R2 fixed (fix round 2) by flagging: asb3d.mixed_channel_flag marks CD and the moments the
+# profile-drag error reaches unvalidated.
 @pytest.mark.parametrize("method", METHODS)
 def test_elevon_mixed_command_yaw_matches_or_is_flagged(method):
     """Requirement: the mixed run's ΔCn agrees with the explicit-halves oracle within 5 %, or

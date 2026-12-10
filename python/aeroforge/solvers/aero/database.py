@@ -29,7 +29,9 @@ Limits and checks:
   ``provenance.extrapolated_deflections`` and the notes. AeroSandbox input carries no limits
   (noted).
 * Model-form flags raised by the adapter (``AnalysisOutput.flags``, e.g. ``unvalidated``
-  control increments) are copied to ``provenance.flags`` with the table blocks they affect.
+  control increments) are copied to ``provenance.flags`` with the table blocks they affect:
+  one entry per code, ``quantities`` the union over its blocks, ``quantities_by_block`` each
+  block's own list.
 """
 
 from __future__ import annotations
@@ -211,9 +213,19 @@ def build_aero_table(
             sub = replace(limits, timeout_s=remaining)
         out = execute(adapter, view, settings, limits=sub, cancel=cancel)
         for f in out.flags:
-            ent = flags.setdefault(f.code, {**f.to_json_dict(), "blocks": []})
+            # One entry per code. A code raised by several blocks can affect different
+            # quantities in each (e.g. the missing section moment: Cm for an elevator block, Cn
+            # for a rudder block), so ``quantities`` is the union over the blocks (canonical
+            # coefficient order) and ``quantities_by_block`` keeps each block's own list
+            # (re-check defect R6).
+            ent = flags.setdefault(f.code, {**f.to_json_dict(), "quantities": [], "blocks": [],
+                                            "quantities_by_block": {}})
             if block not in ent["blocks"]:
                 ent["blocks"].append(block)
+            per = ent["quantities_by_block"].setdefault(block, [])
+            per.extend(q for q in f.quantities if q not in per)
+            union = {q for qs in ent["quantities_by_block"].values() for q in qs}
+            ent["quantities"] = sorted(union, key=_quantity_order)
         return out
 
     notes: list[str] = [
@@ -353,6 +365,11 @@ def build_aero_table(
         "extrapolated_deflections": extrapolated,
     }
     return table
+
+
+def _quantity_order(q: str) -> tuple[int, str]:
+    """Sort key: coefficients in the table's order, other quantities after them by name."""
+    return ((BASE_COEFFS.index(q), "") if q in BASE_COEFFS else (len(BASE_COEFFS), q))
 
 
 def validate_aero_table(t: Mapping[str, Any]) -> None:

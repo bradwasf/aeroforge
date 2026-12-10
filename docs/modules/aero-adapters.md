@@ -146,7 +146,23 @@ A rudder whose `mirror` is `"symmetric"` (the schema-v1 default fill for rudders
 surface is translated antisymmetric with a warning; explicit contradictions for
 elevator/flap/aileron are kept and rejected when bound. Controls can be addressed by role (all
 channels of that role) or by canonical surface id (`<id>:<channel>` for elevons and
-ruddervators). Rotors are reported as warnings. Reference values:
+ruddervators).
+
+**Surfaces in the plane of symmetry (re-check R1).** A wing with `symmetric: true` (the schema
+default) whose leading-edge trace lies in y = 0 — every section with |y_LE| ≤ 1e-6 × its
+largest chord (`translate.IN_PLANE_TOL_REL`), e.g. a centre-line fin entered without
+`symmetric: false` — is its own mirror image; passing the flag on would make AeroSandbox
+analyse two coincident surfaces (measured before the fix: side force and rudder yaw ×2.0 in
+AeroBuildup, ×1.31 in LiftingLine). `translate.mirroring` translates such a surface
+**unmirrored**, adds a warning and a structured flag `translate.symmetric_ignored_in_plane`
+(status `"warning"`: the result is not invalidated). A mirrored surface with some panels in
+the plane and some out of it, or with a leading edge at y < 0, is rejected
+(`SolverInputError`): which part was meant to be mirrored cannot be inferred. A mirrored
+surface whose whole trace is within 5 % of its largest chord of the plane is translated as
+entered, with a warning that it nearly coincides with its image. Trailing edges are not
+tested (twist can move a root trailing edge across y = 0 on a dihedral surface). The canonical
+model is unchanged (PR #18 owns it); a model-level validation warning for in-plane mirrored
+surfaces is a recommended follow-up there. Rotors are reported as warnings. Reference values:
 `geometry.reference`, else main wing (`derived.span`, `planform_area`,
 `mean_aerodynamic_chord`); moment reference: argument, else `geometry.reference`, else the
 main-wing MAC quarter chord (warning). Named operating conditions supply altitude, TAS or Mach,
@@ -166,7 +182,7 @@ schema exists. Mapping:
 | `damping.CL_alphadot, Cm_alphadot` | **omitted** (= 0 per contract): quasi-steady methods; stated in notes |
 | `validity` | grid extents ∩ adapter `valid_domain` (clipping noted) |
 | `provenance.solver, solver_version, inputs_hash, notes` | adapter id/version; sha256 of model hash (canonical) or geometry fingerprint + sweep settings; notes list frames, control gains, omissions, all warnings, and "provenance class: solver_output" |
-| `provenance.flags, unvalidated` (optional keys) | model-form flags of the adapter runs (`AnalysisOutput.flags`, DECISIONS D-015), each with the table blocks it affects (`controls.flap`, …) |
+| `provenance.flags, unvalidated` (optional keys) | model-form flags of the adapter runs (`AnalysisOutput.flags`, DECISIONS D-015): one entry per code with the table blocks it affects (`controls.flap`, …), `quantities` = the union over those blocks and `quantities_by_block` = each block's own list (re-check R6; before, the first block's quantities were kept) |
 | `provenance.extrapolated_deflections` (optional key) | δ values outside the canonical model's `deflection_min/max`, present only with `allow_extrapolated_deflections=True` (otherwise such δ raise) |
 
 **Budget.** `limits.timeout_s` is the wall-clock budget of the whole build: each adapter
@@ -207,24 +223,117 @@ entries (VLM ignores deflections).
    3-D consequence (verification D5): a TE-down flap on a tailless wing gives ΔCm ≥ 0 about
    c/4 (+0.00203 AeroBuildup, +0.00051 LiftingLine, 5° flap η 0.05–0.45). Every AeroBuildup /
    LiftingLine run with a deflection carries the `unvalidated` flag
-   `asb.control_section_moment_missing` for the moments about the deflected panels' hinge axes
-   (hinge-axis component ≥ sin 15° along body y → Cm, z → Cn, x → Cl).
-8. **LiftingLine — coplanar control wakes** (verification D4). Trailing legs run along +x from
-   every strip edge with a 1e-8 m core; a downstream lifting line lying on the edge legs of a
-   deflected surface sees a near-singular downwash. Flap ΔCm with the tail 4 c̄ aft (α 2°, 5°):
+   `asb.control_section_moment_missing` on the body moments the missing section moment
+   reaches (**Missing section moment** below; re-check R5).
 
-   | tail offset / c̄ | 0 | 0.005 | 0.01 | 0.02 | 0.05 | 0.1 | 0.2 | 0.5 | 1 |
+   **Missing section moment — which body moments it reaches.** AeroSandbox applies a section
+   pitching moment along each strip's axis `h`, the y–z projection of the panel's quarter-chord
+   line (`Wing._compute_frame_of_section`; AeroBuildup `M_direction_g`, LiftingLine
+   `bound_leg_YZ`), so `h_x = 0` for every orientation, sweep and taper. The missing moment of
+   a deflected panel of the defined half is `M_s = m h`. The port half of a mirrored surface is
+   the reflection `R = diag(1, −1, 1)`; a moment is a pseudovector (`M → det(R) R M = −R M` for
+   a mirror image), so the port moment is `M_p = −s R M_s`, with `s = +1` for a symmetric
+   (mirror-image) pair and `s = −1` for an antisymmetric pair. The pair sums to
+   `(I − s R) m h`:
+   * symmetric pair (elevator, flap, elevator channel of an elevon or ruddervator):
+     `diag(0, 2, 0) m h` → **Cm** only (`2 m h_y`);
+   * antisymmetric pair (aileron, rudder, their channels on mixed surfaces):
+     `diag(2, 0, 2) m h` → **Cn** (`2 m h_z`; Cl would need `h_x`, which is 0);
+   * unmirrored panel: `m h` → **Cm** (`h_y`) and **Cn** (`h_z`).
+   Structural → body axes is `diag(−1, 1, −1)` (signs only). A body moment is flagged when
+   its per-half component is ≥ 0.01 (1 % of the section moment;
+   `asb3d.SECTION_MOMENT_REACH_MIN`). So an aileron on a 10° dihedral wing flags Cn (0.17)
+   and not Cm (0), a flap flags Cm, a fin rudder Cn, and an aileron on a flat wing nothing
+   (the halves cancel exactly). Re-check estimate for the 10° case: the missing Cn is ≈ 25 %
+   of the solver's aileron ΔCn, scaling with sin Γ, so the 1 % cut corresponds to ≈ 1.5 % of
+   that ΔCn (Γ ≈ 0.6°).
+8. **LiftingLine — coplanar control wakes** (verification D4, band re-derived for re-check
+   R4). Trailing legs run along +x from every strip edge with a 1e-8 m core; a downstream
+   lifting line near the edge legs of a deflected surface sees a steep (on the leg: singular)
+   downwash, and the control cross-coupling then depends on the discretisation. Runs with a
+   deflection whose edge legs pass (y–z distance) within **0.5 × the deflected surface's local
+   chord** at the leg's origin of another surface's quarter-chord line downstream carry the
+   `unvalidated` flag `asb.liftingline_coplanar_control_wake` on all six coefficients
+   (`asb3d.COPLANAR_WAKE_BAND_CHORD`). The upstream behaviour itself is not changed.
+
+   *Why that length scale.* The edge leg's strength is ΔΓ = ½ V c Δc_l, so the induced angle
+   at distance d is ≈ c Δc_l / (4π d): a function of d/c. The previous band, 0.1 × the
+   *reference* chord, flipped with a pure normalisation change (re-check). The strip spacing
+   is not the scale either (below).
+
+   *Resolution sweep* (`validation/scripts/aero_coplanar_wake_sweep.py`, 2026-12-10,
+   AeroSandbox 4.2.10; flap 5°, α 2°; reference = spanwise resolution 128; offsets in wing
+   chords). Re-check geometry A (wing chord 1 m, flap η 0.05–0.45, tail chord 0.8 m 4 m aft),
+   flap ΔCm:
+
+   | offset / c | res 4 | res 8 (default) | 16 | 32 | 64 | 128 | err 8 | err 16 | err 32 |
    |---|---|---|---|---|---|---|---|---|---|
-   | resolution 8 (default) | 0.1531 | 0.1456 | 0.1300 | 0.1047 | 0.0812 | 0.0718 | 0.0657 | 0.0580 | 0.0476 |
-   | resolution 16 | 0.1380 | 0.0596 | 0.0574 | 0.0602 | 0.0634 | 0.0633 | 0.0614 | 0.0554 | 0.0459 |
+   | 0 | 0.01832 | 0.15310 | 0.13795 | 0.03296 | 0.03906 | 0.03704 | +313 % | +273 % | −11.0 % |
+   | 0.01 | 0.02713 | 0.12997 | 0.05744 | 0.06742 | 0.06220 | 0.05948 | +119 % | −3.4 % | +13.4 % |
+   | 0.05 | 0.05606 | 0.08123 | 0.06341 | 0.06181 | 0.06008 | 0.05929 | +37.0 % | +7.0 % | +4.2 % |
+   | 0.1 | 0.06860 | 0.07177 | 0.06332 | 0.06081 | 0.05942 | 0.05870 | +22.3 % | +7.9 % | +3.6 % |
+   | 0.2 | 0.07206 | 0.06573 | 0.06135 | 0.05915 | 0.05798 | 0.05737 | +14.6 % | +6.9 % | +3.1 % |
+   | 0.5 | 0.06253 | 0.05800 | 0.05536 | 0.05387 | 0.05307 | 0.05265 | +10.2 % | +5.1 % | +2.3 % |
+   | 1 | 0.05039 | 0.04760 | 0.04589 | 0.04492 | 0.04439 | 0.04412 | +7.9 % | +4.0 % | +1.8 % |
 
-   (scratch sweep, 2026-12-10, AeroSandbox 4.2.10). Below ≈0.1 c̄ the result depends on the
-   discretisation; from 0.1 c̄ up the two resolutions agree within 13 %. Runs with a deflection
-   whose edge legs pass within 0.1 c̄ (y–z distance) of another surface's quarter-chord line
-   downstream carry the `unvalidated` flag `asb.liftingline_coplanar_control_wake` on all six
-   coefficients. The upstream behaviour itself is not changed.
+   Away from the leg the convergence is first order (error halves per doubling). Criterion,
+   fixed by the re-check before it ran: an offset is converged at resolution N when its error
+   is ≤ 2× the error at 1 chord. Smallest converged offset d* (every larger offset up to 1
+   chord also converged) and the largest error ratio at offsets ≥ 0.5 chord, seven geometries:
+
+   | geometry | d*/c at N = 8 / 16 / 32 | d* in strip widths at the leg | max ratio at ≥ 0.5 c |
+   |---|---|---|---|
+   | A re-check | 0.20 / 0.01 / 0.10 | 0.82 / 0.04 / 1.83 | 1.29 |
+   | B leg mid-tail (flap η 0.15–0.45) | 0.50 / 0.50 / 0.50 | 1.74 / 3.42 / 6.80 | 1.71 |
+   | C = A scaled ×2 | 0.20 / 0.01 / 0.10 | 0.82 / 0.04 / 1.83 | 1.29 |
+   | D tail chord 0.4 m | 0.20 / 0.02 / 0.10 | 0.82 / 0.18 / 1.83 | 1.27 |
+   | E wing chord 2 m | 0.15 / 0.10 / 0.10 | 1.23 / 1.76 / 3.67 | 1.25 |
+   | F = B, offsets to 2 c | 0.40 / 0.40 / 0.40 | 1.39 / 2.73 / 5.44 | 1.71 |
+   | G tail chord 1.6 m | 0.20 / 0.15 / 0.15 | 0.82 / 1.32 / 2.75 | 1.29 |
+
+   So d* ≤ 0.5 c in every case, independent of resolution, while in strip widths it ranges
+   0.04–6.8: the band is set at 0.5 c. Caveats: (i) the 1-chord reference is itself 6–9 % off
+   at the default resolution 8; relative to a 2-chord reference, geometry F reaches 2.9× at
+   0.5 c (14.6 % vs 5.1 %), i.e. the mid-tail case keeps a smooth, converging but larger
+   discretisation error out to about 1 c; (ii) below 0.5 c the results are erratic at low
+   resolution (geometry B res 8 changes sign below 0.04 c); (iii) seven synthetic geometries,
+   one flap size and one angle of attack.
 9. **AeroBuildup elevator power unverified**: 5° elevator ΔCm −0.295 vs −0.224 from a
    thin-airfoil-effectiveness × lifting-line-tail estimate (+32 %; verification report §1).
+10. **Mixed-channel commands** (re-check R2). An elevon or ruddervator commanded on both
+   channels at once is two co-located AeroSandbox surfaces per section. AeroSandbox
+   (kulfan_airfoil.py) adds their effective-α shifts (exact superposition) but multiplies their
+   profile-drag factors `2 + (δ/11.5)² − √(1 + (δ/11.5)²)` instead of evaluating the factor at
+   the combined deflection; the two halves then carry different drag errors. Measured by the
+   re-check (rectangular elevon wing, δe 4°, δa 2°, against the same deflection entered on
+   explicit halves): ΔCn off by 19 % (LiftingLine) and 14 % (AeroBuildup); CL, Cl, Cm within
+   1e-3. Such runs carry the `unvalidated` flag `asb.control_mixed_channel_drag` on CD and on
+   the moments a drag error at the section reaches (`r × ΔD x̂ = ΔD (0, r_z, −r_y)`: Cm if
+   |r_z| ≥ 0.01 |r_yz|, Cn if |r_y| ≥ 0.01 |r_yz|). Tables are not affected: they command one
+   channel per block. A superposition fix (one surface per half at the combined deflection)
+   is exact only on explicit halves, which AeroBuildup misreads for swept wings (item 11), so
+   the result is flagged rather than re-represented.
+11. **AeroBuildup and explicitly two-sided wings** (re-check R3). AeroBuildup computes the
+   wing-level MAC, taper, mean sweep and mean dihedral from the first to the last
+   cross-section (aero_buildup.py `wing_aero`), so a swept or tapered wing entered tip to tip
+   was analysed as unswept and untapered (20.6° LE sweep, taper 0.4, α 3°: CL +2.6 %, CD
+   +3.8 %, Cm +1.7 %, aileron ΔCl +0.5 %). The AeroBuildup adapter now re-represents such a
+   wing as a mirrored wing before solving when this is exact (`asb3d.as_mirrored_wing`): the
+   cross-sections, read left tip → right tip, are pairwise mirror images (LE reflected; chord,
+   twist and airfoil equal; tolerance 1e-9 of the wing size) and every deflected surface has a
+   partner with the same hinge and equal (symmetric pair) or opposite (antisymmetric pair)
+   AeroSandbox deflection. This holds because a left panel's local normal is the reflection of
+   its right partner's on a wing entered left → right, which is AeroSandbox's `symmetric`
+   semantics; undeflected surfaces are dropped (factor exactly 1, α shift exactly 0). A centre
+   panel crossing y = 0 is split at its midpoint (linear loft, mirror-image ends: exact).
+   Measured: identical coefficients to round-off for the swept, tapered wing, base and
+   aileron (tests). When no exact mirrored form exists (one aileron deflected alone, an
+   asymmetric planform) and the wing crosses y = 0 and is not straight (constant chord, LE x
+   and LE z, for which both representations give the same parameters), the result carries the
+   `unvalidated` flag `asb.aerobuildup_unmirrored_wing_planform` on all six coefficients.
+   LiftingLine and VLM build the same vortex system either way and are not affected (1e-9).
+   A converted wing is then subject to the mirrored-half sideslip limitation (item 3), like
+   any mirrored wing.
 7. All three 3-D methods are quasi-steady: no α̇ derivatives; no propeller slipstream; no
    ground effect; Mach > 0.3 not verified by AeroForge.
 

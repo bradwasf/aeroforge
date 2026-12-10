@@ -23,7 +23,8 @@ by POSIX semantics on Linux):
   been recycled (see "Process-tree control" below).
 * Windows (no host available to test it; code path written to the Win32 API documentation):
   the child joins a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`` and the job is
-  terminated on every exit path; ``cpu_seconds``, ``address_space_bytes`` and the ``ps``-based
+  terminated on every exit path, after a ``CTRL_BREAK_EVENT`` grace period on timeout or
+  cancellation; ``cpu_seconds``, ``address_space_bytes`` and the ``ps``-based
   RSS watchdog are POSIX-only and reported in ``limit_notes`` when requested.
 
 In-process adapters cannot be pre-empted safely; they must call
@@ -232,7 +233,10 @@ def _rss_bytes(pid: int) -> int | None:
 # reaped** until the whole group has been killed: a zombie keeps its PID, and POSIX forbids
 # reusing a PID while it is still a process-group ID, so ``killpg`` can never hit an unrelated
 # group created later with a recycled ID. Leader exit is therefore detected with
-# ``waitid(WEXITED | WNOHANG | WNOWAIT)``, which does not reap.
+# ``waitid(WEXITED | WNOHANG | WNOWAIT)``, which does not reap. This assumes nothing else in
+# the host process reaps our child: if SIGCHLD is set to SIG_IGN or SA_NOCLDWAIT, or another
+# thread calls ``os.wait()``, the leader can be reaped early (``_leader_exited`` then sees
+# ``ChildProcessError``) and a later ``killpg`` could reach a recycled group ID.
 #
 # Windows: the child is created with ``CREATE_NEW_PROCESS_GROUP`` and assigned to
 # a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``TerminateJobObject`` kills every
@@ -475,10 +479,18 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     """Windows variant: Job Object for tree kill; rlimits and the ``ps`` RSS watchdog are POSIX
     only and are reported in ``limit_notes`` when requested.
 
-    A process the child creates in the instant between ``CreateProcess`` and
-    ``AssignProcessToJobObject`` would not be in the job; solvers do not spawn that early in
-    practice, and this is documented rather than closed with ``CREATE_SUSPENDED`` (which needs
-    an undocumented ``NtResumeProcess`` call to resume).
+    On timeout or cancellation the child's process group first gets ``CTRL_BREAK_EVENT`` and
+    ``kill_grace_s`` to exit (console processes only), then the job is terminated; a child that
+    survives ``TerminateJobObject`` + ``TerminateProcess`` for the grace period is reported in
+    ``limit_notes`` with ``returncode=None`` instead of raising ``TimeoutExpired``.
+
+    Known gap (inspection only, no Windows host): a process the child creates in the instant
+    between ``CreateProcess`` and ``AssignProcessToJobObject`` would not be in the job.
+    Closing it needs the child created suspended and resumed after assignment; ``Popen``
+    closes the primary-thread handle, so resuming would need a Toolhelp32 thread walk (or the
+    undocumented ``NtResumeProcess``), and ``PROC_THREAD_ATTRIBUTE_JOB_LIST`` is not exposed by
+    ``subprocess``. Untested resume code risks leaving a child suspended until the timeout, so
+    the race is documented instead; solvers do not spawn children that early in practice.
     """
     notes: list[str] = []
     if limits.cpu_seconds is not None:
@@ -522,10 +534,30 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
                 if limits.timeout_s is not None and time.monotonic() - t0 > limits.timeout_s:
                     timed_out = True
                     break
+            if (timed_out or cancelled) and proc.poll() is None:
+                # Graceful phase, as SIGTERM → grace → SIGKILL on POSIX: CTRL_BREAK_EVENT goes
+                # to the child's process group (CREATE_NEW_PROCESS_GROUP above). Windows
+                # delivers it only to console processes sharing this process's console, so a
+                # failure to send is recorded and the job is terminated at once.
+                try:
+                    proc.send_signal(getattr(signal, "CTRL_BREAK_EVENT"))  # noqa: B009 - Windows-only name
+                except (OSError, ValueError) as e:
+                    notes.append(f"graceful stop (CTRL_BREAK_EVENT) not delivered: {e}")
+                else:
+                    try:
+                        proc.wait(timeout=kill_grace_s)
+                    except subprocess.TimeoutExpired:
+                        pass
             job.terminate()  # every exit path: kill remaining job members
             if proc.poll() is None:
                 proc.kill()
-            proc.wait(timeout=max(kill_grace_s, 1.0))
+            try:
+                proc.wait(timeout=max(kill_grace_s, 1.0))
+            except subprocess.TimeoutExpired:
+                # TerminateJobObject/TerminateProcess are asynchronous; a process blocked in
+                # the kernel can outlive the wait. Report it instead of raising.
+                notes.append(f"child pid {proc.pid} still running {max(kill_grace_s, 1.0)} s "
+                             "after TerminateJobObject + TerminateProcess; exit status unknown")
             if feeder is not None:
                 feeder.join(timeout=1.0)
     finally:

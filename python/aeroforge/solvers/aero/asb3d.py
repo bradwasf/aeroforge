@@ -18,11 +18,11 @@ import numpy as np
 
 from aeroforge.solvers.aero._asb import (
     COEFF_NAMES,
-    SIGN_DEFINITE_MIN,
     AsbCase,
     ControlBinding,
     FlightCondition,
     Reference,
+    _airfoil_key,
     any_deflected,
     apply_controls,
     coefficients_from_body,
@@ -194,6 +194,7 @@ class _AsbAdapterBase:
             aircraft = model_view.get("aircraft")
             mref = model_view.get("moment_ref_struct")
         warnings: list[str] = []
+        tr_flags: list[ResultFlag] = []
         roles: dict[str, str] = {}
         if aircraft is not None:
             from aeroforge.solvers.aero.translate import aircraft_to_asb
@@ -202,6 +203,7 @@ class _AsbAdapterBase:
                 raise SolverInputError("'aircraft' must be an aeroforge.model.Aircraft")
             tr = aircraft_to_asb(aircraft, mref)
             airplane, ref, warnings = tr.airplane, tr.reference, list(tr.warnings)
+            tr_flags = list(tr.flags)
             surfaces = {**tr.control_surfaces, **dict(settings.get("control_surfaces", {}))}
             roles = dict(tr.control_roles)
         else:
@@ -260,6 +262,7 @@ class _AsbAdapterBase:
             steps=steps,
             options={**self.default_options(), **dict(settings.get("options", {}))},
             warnings=warnings,
+            flags=tr_flags,
         )
         deflected = apply_controls(airplane, bindings, controls) if controls else airplane
         if not self.supports_controls and any_deflected(deflected):
@@ -275,8 +278,12 @@ class _AsbAdapterBase:
                 "elevon/ruddervator command, e.g. "
                 f"{sup[0][0]}[{sup[0][1]}]): AeroSandbox adds their effective-alpha shifts "
                 "but multiplies their drag factors, so section profile drag is approximate")
+            f = mixed_channel_flag(deflected, ref, self.manifest.id)
+            if f is not None:
+                case.flags.append(f)
         if any_deflected(deflected):
             case.flags.extend(self._control_flags(deflected, ref))
+        case.flags.extend(self._geometry_flags(deflected))
         return case
 
     def run(self, case: AsbCase, ctx: ExecutionContext) -> RawOutput:
@@ -284,7 +291,7 @@ class _AsbAdapterBase:
         ap = apply_controls(case.airplane, case.bindings, case.controls) if case.controls else (
             case.airplane
         )
-        ap0 = shift_airplane(ap, case.reference)
+        ap0 = shift_airplane(self._prepare_airplane(ap), case.reference)
         ref = case.reference
         results = []
         for fc in case.conditions:
@@ -380,6 +387,15 @@ class _AsbAdapterBase:
         """Model-form flags for a run with deflected control surfaces (none by default)."""
         return []
 
+    def _geometry_flags(self, deflected: Any) -> list[ResultFlag]:
+        """Model-form flags that depend on the (deflected) geometry only (none by default)."""
+        return []
+
+    def _prepare_airplane(self, ap: Any) -> Any:
+        """Solver-specific, exact re-representation of the deflected airplane before the
+        reference shift (identity by default)."""
+        return ap
+
     def _static_warnings(self, case: AsbCase) -> list[str]:
         if case.derivatives and not self.supports_rates:
             return [f"{self.manifest.id}: rate derivatives (p, q, r) not available; reported NaN"]
@@ -445,16 +461,29 @@ class _AsbAdapterBase:
 #: section (kulfan_airfoil.py: ``alpha + deflection·effectiveness``; CM is NeuralFoil's CM at
 #: that angle), so the section pitching-moment increment of the flap camber change is absent.
 FLAG_SECTION_MOMENT = "asb.control_section_moment_missing"
-#: D4. LiftingLine trailing legs run along +x from every strip edge with a 1e-8 m core; a
-#: lifting line downstream within this distance [× c̄] of the edge legs of a deflected surface
-#: sits in a near-singular induced-velocity field and the control cross-coupling is unreliable.
-#: Measured (verification geometry: flap η 0.05–0.45, tail 4 c̄ aft, α 2°, 5° flap) ΔCm =
-#: 0.153 / 0.130 / 0.105 / 0.081 / 0.072 / 0.066 at tail offsets 0 / 0.01 / 0.02 / 0.05 / 0.1 /
-#: 0.2 c̄ with spanwise_resolution 8, versus 0.138 / 0.057 / 0.060 / 0.063 / 0.063 / 0.061 with
-#: resolution 16: below ~0.1 c̄ the answer depends on the discretisation, above it both
-#: resolutions agree to 13 %; validation/reports/aero-adapters-fixes.md.
+#: D4/R4. LiftingLine trailing legs run along +x from every strip edge with a 1e-8 m core; a
+#: lifting line downstream close to the edge legs of a deflected surface sits in a steep
+#: induced-velocity field (singular at zero distance) and the control cross-coupling depends on
+#: the discretisation. Band: distance (y–z plane) < ``COPLANAR_WAKE_BAND_CHORD`` × the local
+#: chord of the deflected surface at the leg's origin section. Length scale: the edge leg's
+#: strength is ΔΓ = ½ V c Δc_l, so the induced angle it causes at distance d is
+#: ≈ c Δc_l / (4π d): a function of d / c, independent of the declared reference chord and of the
+#: strip spacing. Value from a resolution sweep (spanwise_resolution 4–128, seven geometries
+#: varying wing chord 1–2 m, tail chord 0.4–1.6 m and the leg position on the tail; flap 5°,
+#: α 2°; docs/modules/aero-adapters.md "Coplanar control wake"): with the error of ΔCm against
+#: resolution 128, every offset ≥ 0.5 c has an error ≤ 1.71× the error at 1 c, at resolutions 8,
+#: 16 and 32 alike (the verifier's pre-set criterion is ≤ 2×); the boundary is 0.01–0.50 c
+#: across geometries and resolutions and does not follow the strip spacing (0.04–6.8 strip
+#: widths). Reproduce with validation/scripts/aero_coplanar_wake_sweep.py.
 FLAG_COPLANAR_WAKE = "asb.liftingline_coplanar_control_wake"
-COPLANAR_WAKE_TOL_CBAR = 0.1
+COPLANAR_WAKE_BAND_CHORD = 0.5
+
+_MIXED_CHANNEL_LIMITATION = (
+    "mixed-channel commands (elevon/ruddervator with both channels deflected) multiply the "
+    "co-located surfaces' profile-drag factors (kulfan_airfoil.py): ΔCn 14–19 % off vs the "
+    "same deflection on explicit halves (re-check R2); such runs are flagged unvalidated on CD "
+    "and the moments the drag error reaches (asb.control_mixed_channel_drag)"
+)
 
 _SECTION_MOMENT_LIMITATION = (
     "control surfaces are modelled as a section effective-alpha shift (AeroSandbox "
@@ -466,26 +495,64 @@ _SECTION_MOMENT_LIMITATION = (
 
 _AXIS_MOMENT = ("Cl", "Cm", "Cn")  # body moment about a hinge axis component x, y, z
 
+#: R5. Smallest component of the parity-projected section-moment axis (per half, unit section
+#: moment) for which a body moment counts as reached: 1 % of the missing section moment.
+#: Components below it are zero by symmetry up to geometric round-off or come from sub-degree
+#: misalignment (dihedral or twist under 0.6°); the re-check's analytic estimate puts the missing
+#: aileron yaw at ≈ 25 % of the solver's aileron ΔCn at 10° dihedral (component 0.17), scaling
+#: with sin Γ, so 1 % of the section moment is ≈ 1.5 % of that ΔCn.
+SECTION_MOMENT_REACH_MIN = 0.01
 
-def _deflected_panels(ap: Any):
-    """``(wing, panel index)`` for every deflected surface, defined half only."""
+#: x–z reflection of the structural frame (port half of a mirrored surface)
+_R = np.diag([1.0, -1.0, 1.0])
+
+
+def _deflected_surfaces(ap: Any):
+    """``(wing, panel index, ControlSurface)`` for every deflected surface, defined half only."""
     for w in ap.wings:
         for i, xs in enumerate(w.xsecs[:-1]):
-            if any(cs.deflection != 0 for cs in xs.control_surfaces):
-                yield w, i
+            for cs in xs.control_surfaces:
+                if cs.deflection != 0:
+                    yield w, i, cs
+
+
+def section_moment_reach(wing: Any, panel: int, symmetric_parity: bool) -> np.ndarray:
+    """Body-axis components ``(Cl, Cm, Cn)`` reached by a unit section moment of panel ``panel``
+    and, on a mirrored wing, of its mirror image with the given parity (per half; magnitudes).
+
+    Derivation (docs/modules/aero-adapters.md, "Missing section moment"). AeroSandbox applies a
+    section pitching moment along the strip's axis ``h`` = the y–z projection of the panel's
+    quarter-chord line (``Wing._compute_frame_of_section``: AeroBuildup ``M_direction_g``;
+    LiftingLine ``bound_leg_YZ``), so ``h_x = 0`` by construction. The missing moment of the
+    defined half is ``M_s = m h``. The port half is the reflection ``R = diag(1, −1, 1)``;
+    moments are pseudovectors, so its moment is ``M_p = −s R M_s`` with ``s = +1`` for a
+    symmetric (mirror-image) pair and ``s = −1`` for an antisymmetric pair. The pair sums to
+    ``(I − s R) M_s``: ``diag(0, 2, 0) m h`` (symmetric → Cm only) or ``diag(2, 0, 2) m h``
+    (antisymmetric → Cl, Cn; Cl is zero because ``h_x = 0``). Unmirrored: ``m h``. Structural →
+    body axes is ``diag(−1, 1, −1)``, which changes signs only. Halving the pair sum gives the
+    per-half reach returned here.
+    """
+    _, h, _ = wing._compute_frame_of_section(panel)
+    h = np.asarray(h, dtype=float)
+    if not wing.symmetric:
+        return np.abs(h)
+    s = 1.0 if symmetric_parity else -1.0
+    return np.abs(0.5 * (np.eye(3) - s * _R) @ h)
 
 
 def section_moment_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
-    """D5 flag: moment coefficients about the hinge axes of deflected surfaces are unvalidated.
+    """D5 flag: body moments reached by the missing section moments of deflected surfaces.
 
-    The missing section moment acts about each deflected panel's hinge (spanwise) axis ``h``;
-    its body components are flagged where ``|h_i| ≥ sin 15°`` (x → Cl, y → Cm, z → Cn).
+    For every deflected AeroSandbox surface, :func:`section_moment_reach` projects the strip
+    axis through the surface's parity on mirrored wings; every body moment with a component
+    ``≥ SECTION_MOMENT_REACH_MIN`` is flagged (re-check defect R5: an aileron on a dihedral
+    wing reaches Cn, not Cm).
     """
     qs: set[str] = set()
-    for w, i in _deflected_panels(ap):
-        _, h, _ = w._compute_frame_of_section(i)
+    for w, i, cs in _deflected_surfaces(ap):
+        reach = section_moment_reach(w, i, bool(cs.symmetric))
         for k in range(3):
-            if abs(float(h[k])) >= SIGN_DEFINITE_MIN:
+            if reach[k] >= SECTION_MOMENT_REACH_MIN:
                 qs.add(_AXIS_MOMENT[k])
     if not qs:
         return None
@@ -495,9 +562,66 @@ def section_moment_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
         "shift and omits the section pitching-moment increment of the deflected surface; for a "
         "TE-down flap this gives ΔCm about c/4 of the wrong sign (measured +0.00203 AeroBuildup, "
         "+0.00051 LiftingLine for a tailless wing vs thin-airfoil −0.0567 per section, 5° flap, "
-        "25 % chord). Moment increments that are not dominated by a tail-lift arm are "
-        "unvalidated.",
+        "25 % chord). The missing moment acts about each strip's spanwise axis; the flagged "
+        "body moments are those it reaches after the mirrored half's parity (symmetric: Cm; "
+        "antisymmetric: Cn on dihedral or canted surfaces).",
         tuple(sorted(qs, key=_AXIS_MOMENT.index)),
+    )
+
+
+#: R2. Mixed-channel command: two co-located AeroSandbox surfaces deflected on one section.
+FLAG_MIXED_CHANNEL = "asb.control_mixed_channel_drag"
+
+
+def mixed_channel_flag(ap: Any, ref: Reference, adapter_id: str) -> ResultFlag | None:
+    """R2 flag: profile drag of sections with several deflected co-located surfaces.
+
+    AeroSandbox 4.2.10 (kulfan_airfoil.py) adds the surfaces' effective-α shifts, which is the
+    exact superposition of the deflections, but **multiplies** their drag factors
+    ``2 + (δ/11.5)² − √(1 + (δ/11.5)²)`` instead of evaluating the factor once at the combined
+    deflection. With different net deflections on the two halves (any elevon/ruddervator mix)
+    the section profile drag error differs between the halves. Re-check measurement
+    (rectangular elevon wing, δe 4°, δa 2°): ΔCn 19 % off in LiftingLine and 14 % in
+    AeroBuildup against the same physical deflection on explicit halves; lift-type
+    coefficients agree to < 1e-3.
+
+    Flagged: CD, and the moments a drag error ``ΔD x̂`` at the section's quarter-chord point
+    ``r`` (relative to the reference, either half) reaches: ``r × ΔD x̂ = ΔD (0, r_z, −r_y)``
+    → Cm when ``|r_z| ≥ 0.01 |r_yz|``, Cn when ``|r_y| ≥ 0.01 |r_yz|`` (same 1 % reach
+    criterion as :data:`SECTION_MOMENT_REACH_MIN`).
+    """
+    qs = {"CD"}
+    ref_pt = np.asarray(ref.moment_ref_struct, dtype=float)
+    hits = []
+    for w in ap.wings:
+        qc = None
+        for i, xs in enumerate(w.xsecs[:-1]):
+            if sum(1 for cs in xs.control_surfaces if cs.deflection != 0) < 2:
+                continue
+            if qc is None:
+                qc = _quarter_chord_line(w)
+            hits.append(f"{w.name}[{i}]")
+            mid = 0.5 * (qc[i] + qc[i + 1])
+            for p in (mid, _mirror(mid)) if w.symmetric else (mid,):
+                r = p - ref_pt
+                n = math.hypot(r[1], r[2])
+                if n == 0.0:
+                    continue
+                if abs(r[2]) >= SECTION_MOMENT_REACH_MIN * n:
+                    qs.add("Cm")
+                if abs(r[1]) >= SECTION_MOMENT_REACH_MIN * n:
+                    qs.add("Cn")
+    if not hits:
+        return None
+    return ResultFlag(
+        FLAG_MIXED_CHANNEL,
+        f"{adapter_id}: sections {', '.join(hits)} carry two deflected co-located control "
+        "surfaces (mixed elevon/ruddervator command); AeroSandbox multiplies their profile-drag "
+        "factors instead of evaluating the combined deflection, so profile drag and the "
+        "moments it causes are approximate (re-check: ΔCn 14–19 % off for δe 4°, δa 2° on a "
+        "rectangular elevon wing). Command one channel per run, or enter the halves "
+        "explicitly with one surface each, for validated values.",
+        tuple(c for c in ("CD", "Cm", "Cn") if c in qs),
     )
 
 
@@ -511,20 +635,22 @@ def _mirror(p: np.ndarray) -> np.ndarray:
     return p * np.array([1.0, -1.0, 1.0])
 
 
-def coplanar_wake_flag(ap: Any, ref: Reference) -> ResultFlag | None:
-    """D4 flag: a deflected surface's edge trailing legs pass within ``0.1 c̄`` of a lifting
-    line downstream (LiftingLine only).
+def coplanar_wake_flag(ap: Any) -> ResultFlag | None:
+    """D4/R4 flag: a deflected surface's edge trailing legs pass within
+    ``COPLANAR_WAKE_BAND_CHORD`` × its local chord of a lifting line downstream (LiftingLine
+    only).
 
     Legs are taken where the deflection changes between neighbouring panels (surface edges),
     as straight lines along +x from the quarter-chord point (AeroSandbox default,
-    ``align_trailing_vortices_with_wind=False``); distances are measured in the y–z plane to
+    ``align_trailing_vortices_with_wind=False``); the band is ``COPLANAR_WAKE_BAND_CHORD`` × the
+    chord of the cross-section the leg leaves from. Distances are measured in the y–z plane to
     every quarter-chord segment of every other wing whose closest point lies aft of the leg's
     origin. Mirror images are included for symmetric wings. At the root (y = 0) of a mirrored
     wing the two halves' legs cancel when every surface deflected there is symmetric (equal
-    circulation on both sides of the plane), so that edge is skipped.
+    circulation on both sides of the plane), so that edge is skipped. The decision depends on
+    the geometry only: not on the reference chord or the spanwise resolution.
     """
-    tol = COPLANAR_WAKE_TOL_CBAR * ref.cbar
-    legs: list[tuple[str, np.ndarray]] = []
+    legs: list[tuple[str, np.ndarray, float]] = []
     for w in ap.wings:
         qc = _quarter_chord_line(w)
         state = [tuple(sorted((cs.name, cs.deflection) for cs in xs.control_surfaces
@@ -537,16 +663,17 @@ def coplanar_wake_flag(ap: Any, ref: Reference) -> ResultFlag | None:
                             if cs.deflection != 0)):
                 continue  # root legs of a symmetric deflection cancel across the plane
             if left != right:
-                legs.append((w.name, qc[j]))
+                band = COPLANAR_WAKE_BAND_CHORD * float(w.xsecs[j].chord)
+                legs.append((w.name, qc[j], band))
                 if w.symmetric:
-                    legs.append((w.name, _mirror(qc[j])))
+                    legs.append((w.name, _mirror(qc[j]), band))
     if not legs:
         return None
     hits: list[str] = []
     for w in ap.wings:
         qc = _quarter_chord_line(w)
         lines = [qc] + ([np.array([_mirror(p) for p in qc])] if w.symmetric else [])
-        for wn, L in legs:
+        for wn, L, band in legs:
             if wn == w.name:
                 continue
             for line in lines:
@@ -554,19 +681,22 @@ def coplanar_wake_flag(ap: Any, ref: Reference) -> ResultFlag | None:
                     d = b[1:] - a[1:]
                     t = float(np.clip(np.dot(L[1:] - a[1:], d) / float(np.dot(d, d)), 0.0, 1.0))
                     c = a + t * (b - a)
-                    if c[0] > L[0] and float(np.linalg.norm(c[1:] - L[1:])) < tol:
-                        hits.append(f"{w.name} (leg of {wn} at y={L[1]:.3g} m, z={L[2]:.3g} m)")
+                    dist = float(np.linalg.norm(c[1:] - L[1:]))
+                    if c[0] > L[0] and dist < band:
+                        hits.append(f"{w.name} (leg of {wn} at y={L[1]:.3g} m, z={L[2]:.3g} m, "
+                                    f"{dist:.3g} m < {band:.3g} m)")
                         break
     if not hits:
         return None
     return ResultFlag(
         FLAG_COPLANAR_WAKE,
         "asb.liftingline: trailing legs of a deflected surface's edges pass within "
-        f"{COPLANAR_WAKE_TOL_CBAR} c̄ of the lifting line of {sorted(set(hits))[0]}"
+        f"{COPLANAR_WAKE_BAND_CHORD} × its local chord of the lifting line of "
+        f"{sorted(set(hits))[0]}"
         + (f" and {len(set(hits)) - 1} more" if len(set(hits)) > 1 else "")
-        + "; the induced downwash there is near-singular (straight +x legs, 1e-8 m core) and "
-        "control cross-coupling through that surface depends on its exact position and the "
-        "spanwise resolution. Control increments are unvalidated; offset the surface "
+        + "; the induced downwash there is steep (singular on the leg: straight +x legs, 1e-8 m "
+        "core), so control cross-coupling through that surface depends on its exact position "
+        "and on the spanwise resolution. Control increments are unvalidated; offset the surface "
         "vertically, or compare with asb.aerobuildup.",
         ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
     )
@@ -713,6 +843,130 @@ _BUILDUP_DOMAIN = (
 )
 
 
+#: R3. An unmirrored wing crossing y = 0 that AeroBuildup sees with the wrong wing-level
+#: planform parameters (see :func:`as_mirrored_wing`).
+FLAG_AB_CROSSING_WING = "asb.aerobuildup_unmirrored_wing_planform"
+#: Relative tolerance (of the wing's size) for "the two halves are mirror images": far above the
+#: round-off of linearly interpolated section coordinates (~1e-16), far below any real asymmetry.
+MIRROR_IMAGE_TOL_REL = 1e-9
+
+
+def _mirror_pairs(right: list[Any], left: list[Any]) -> list[Any] | None:
+    """Mirrored-wing control surfaces for a right panel and its mirror-image left panel.
+
+    Undeflected surfaces are dropped: AeroSandbox's section model (kulfan_airfoil.py) adds
+    ``0 × effectiveness`` to α and multiplies the drag by ``2 + 0 − 1 = 1``, exactly. Deflected
+    ones are paired by hinge point and |deflection|; equal deflections are a mirror-image
+    (``symmetric``) pair, opposite ones an antisymmetric pair. On an unmirrored wing entered
+    left tip → right tip, a left panel's local normal is the reflection of its right partner's
+    (``z = x × y`` with ``y`` pointing to +y on both), so these are exactly the AeroSandbox
+    ``symmetric`` semantics of a mirrored wing. Returns ``None`` if no pairing exists.
+    """
+    import aerosandbox as asb
+
+    def key(c: Any) -> tuple[float, float]:
+        return (float(c.hinge_point), abs(float(c.deflection)))
+
+    r = sorted((c for c in right if c.deflection != 0), key=key)
+    lft = sorted((c for c in left if c.deflection != 0), key=key)
+    if len(r) != len(lft):
+        return None
+    out = []
+    for a, b in zip(r, lft, strict=True):
+        da, db = float(a.deflection), float(b.deflection)
+        if abs(float(a.hinge_point) - float(b.hinge_point)) > 1e-12:
+            return None
+        if abs(db - da) <= 1e-12 * abs(da):
+            sym = True
+        elif abs(db + da) <= 1e-12 * abs(da):
+            sym = False
+        else:
+            return None
+        out.append(asb.ControlSurface(name=a.name, symmetric=sym, hinge_point=a.hinge_point,
+                                      deflection=da))
+    return out
+
+
+def as_mirrored_wing(w: Any) -> Any | None:
+    """The mirrored ``asb.Wing`` equivalent to an unmirrored, explicitly two-sided wing, or
+    ``None`` when there is none (re-check defect R3).
+
+    AeroBuildup (aero_buildup.py ``wing_aero``) computes the wing-level MAC, taper, mean sweep
+    and mean dihedral from the first to the last cross-section, so a swept or tapered wing
+    entered tip to tip is treated as unswept and untapered (re-check: +2.6 % CL, +3.8 % CD at
+    20.6° sweep, taper 0.4). When the cross-sections, read left tip → right tip, are pairwise
+    mirror images (LE reflected, chord, twist and airfoil equal, to
+    :data:`MIRROR_IMAGE_TOL_REL`) and every deflected surface has a mirror partner with equal
+    or opposite deflection (:func:`_mirror_pairs`), the starboard half with
+    ``symmetric=True`` describes the same deflected geometry exactly; a centre panel crossing
+    y = 0 is split at its midpoint (linear loft, mirror-image ends: exact) and keeps its
+    deflection as a symmetric pair.
+    """
+    import aerosandbox as asb
+
+    xs = list(w.xsecs)
+    n = len(xs)
+    if w.symmetric or n < 2:
+        return None
+    le = np.array([np.asarray(x.xyz_le, dtype=float) for x in xs])
+    if not (le[0, 1] < 0.0 < le[-1, 1]):
+        return None
+    size = max(float(np.ptp(le[:, 1])), max(float(x.chord) for x in xs))
+    tol = MIRROR_IMAGE_TOL_REL * size
+    for k in range(n):
+        a, b = xs[k], xs[n - 1 - k]
+        if (np.max(np.abs(le[k] - le[n - 1 - k] * np.array([1.0, -1.0, 1.0]))) > tol
+                or abs(float(a.chord) - float(b.chord)) > tol
+                or abs(float(a.twist) - float(b.twist)) > 1e-9
+                or _airfoil_key(a.airfoil) != _airfoil_key(b.airfoil)):
+            return None
+
+    def xsec(src: Any, xyz: Any, cs: list[Any]) -> Any:
+        return asb.WingXSec(xyz_le=list(np.asarray(xyz, dtype=float)), chord=src.chord,
+                            twist=src.twist, airfoil=src.airfoil, control_surfaces=cs)
+
+    new = []
+    m = n // 2
+    if n % 2 == 1:  # middle cross-section on y = 0
+        first = m
+    else:  # middle panel m-1 → m crosses y = 0: split it
+        mid_cs = _mirror_pairs(xs[m - 1].control_surfaces, xs[m - 1].control_surfaces)
+        if mid_cs is None:  # pragma: no cover - a surface always pairs with itself
+            return None
+        root = 0.5 * (le[m - 1] + le[m])
+        root[1] = 0.0
+        new.append(xsec(xs[m], root, [c for c in mid_cs if c.symmetric]))
+        first = m
+    for i in range(first, n):
+        if i == n - 1:
+            cs: list[Any] = []
+        else:
+            pairs = _mirror_pairs(xs[i].control_surfaces, xs[n - 2 - i].control_surfaces)
+            if pairs is None:
+                return None
+            cs = pairs
+        pt = le[i].copy()
+        if i == first and n % 2 == 1:
+            pt[1] = 0.0
+        new.append(xsec(xs[i], pt, cs))
+    return asb.Wing(name=w.name, symmetric=True, xsecs=new)
+
+
+def _is_straight(w: Any) -> bool:
+    """Constant chord, LE x and LE z: AeroBuildup's first-to-last-section planform parameters
+    (sweep 0, taper 1, dihedral 0) are then exact for either representation."""
+    le = np.array([np.asarray(x.xyz_le, dtype=float) for x in w.xsecs])
+    ch = np.array([float(x.chord) for x in w.xsecs])
+    size = max(float(np.ptp(le[:, 1])), float(ch.max()))
+    tol = MIRROR_IMAGE_TOL_REL * size
+    return bool(np.ptp(ch) <= tol and np.ptp(le[:, 0]) <= tol and np.ptp(le[:, 2]) <= tol)
+
+
+def _crosses_plane(w: Any) -> bool:
+    y = np.array([float(np.asarray(x.xyz_le, dtype=float)[1]) for x in w.xsecs])
+    return (not w.symmetric) and bool(y.min() < 0.0 < y.max())
+
+
 class AsbAeroBuildupAdapter(_AsbAdapterBase):
     """AeroSandbox ``AeroBuildup``: workbook-style component buildup with NeuralFoil sections."""
 
@@ -749,8 +1003,15 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
             "or tapered surfaces; results are not exactly mirror-symmetric in β unless "
             "include_wave_drag=False (which also disables compressibility)",
             _SECTION_MOMENT_LIMITATION,
+            _MIXED_CHANNEL_LIMITATION,
             "elevator power unverified: 5° elevator ΔCm −0.295 vs −0.224 from a thin-airfoil "
             "flap effectiveness × lifting-line tail estimate (+32 %), verification report §1",
+            "wing-level MAC, taper, mean sweep and dihedral are taken from the first to the last "
+            "cross-section (aero_buildup.py wing_aero): an unmirrored wing entered tip to tip "
+            "is re-represented as a mirrored wing when its halves (and deflections) are exact "
+            "mirror images; otherwise, if it is swept, tapered or has dihedral, the result is "
+            "flagged unvalidated (asb.aerobuildup_unmirrored_wing_planform; re-check R3: CL "
+            "+2.6 %, CD +3.8 % at 20.6° sweep, taper 0.4)",
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
         version_source="importlib.metadata('aerosandbox')",
@@ -762,6 +1023,41 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
     def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
         f = section_moment_flag(deflected, self.manifest.id)
         return [f] if f is not None else []
+
+    def _prepare_airplane(self, ap: Any) -> Any:
+        """R3: explicitly two-sided wings that are mirror images (deflections included) are
+        analysed as mirrored wings, so AeroBuildup's wing-level sweep/taper/dihedral are those
+        of one half (:func:`as_mirrored_wing`)."""
+        import aerosandbox as asb
+
+        wings = []
+        changed = False
+        for w in ap.wings:
+            mw = as_mirrored_wing(w) if _crosses_plane(w) else None
+            wings.append(w if mw is None else mw)
+            changed |= mw is not None
+        if not changed:
+            return ap
+        return asb.Airplane(name=ap.name, xyz_ref=ap.xyz_ref, wings=wings,
+                            fuselages=ap.fuselages, s_ref=ap.s_ref, c_ref=ap.c_ref,
+                            b_ref=ap.b_ref)
+
+    def _geometry_flags(self, deflected: Any) -> list[ResultFlag]:
+        bad = [w.name for w in deflected.wings
+               if _crosses_plane(w) and not _is_straight(w) and as_mirrored_wing(w) is None]
+        if not bad:
+            return []
+        return [ResultFlag(
+            FLAG_AB_CROSSING_WING,
+            f"asb.aerobuildup: unmirrored wing(s) {bad} cross the plane of symmetry and are not "
+            "swept-free, untapered and flat; AeroBuildup computes wing-level MAC, taper, mean "
+            "sweep and dihedral from the first to the last cross-section (aero_buildup.py "
+            "wing_aero), i.e. tip to tip, so the planform parameters of the halves are lost "
+            "(re-check: 20.6° sweep, taper 0.4 → CL +2.6 %, CD +3.8 %). The wing could not be "
+            "re-represented as mirrored because its halves, or their deflections, are not mirror "
+            "images. Use asb.liftingline, or a mirrored wing.",
+            ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
+        )]
 
     def _solve(self, ap0, fc, ref, options, *, want_extras):
         import aerosandbox as asb
@@ -818,11 +1114,13 @@ class AsbLiftingLineAdapter(_AsbAdapterBase):
             "derivatives",
             "quasi-steady: no alpha-dot derivatives",
             _SECTION_MOMENT_LIMITATION,
+            _MIXED_CHANNEL_LIMITATION,
             "control cross-coupling is position-singular when a downstream lifting surface lies "
             "in the plane of a deflected surface's edge trailing legs (straight +x legs, 1e-8 m "
             "vortex core): flap ΔCm with a coplanar tail 0.153 vs 0.081 with the tail 0.05 c̄ "
             "higher (spanwise resolution 8); results then depend on resolution. Detected when "
-            f"legs pass within {COPLANAR_WAKE_TOL_CBAR} c̄ of a downstream quarter-chord line and "
+            f"legs pass within {COPLANAR_WAKE_BAND_CHORD} × the deflected surface's local chord of a "
+            "downstream quarter-chord line (band from a resolution sweep to 128) and "
             f"flagged unvalidated ({FLAG_COPLANAR_WAKE})",
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
@@ -833,7 +1131,8 @@ class AsbLiftingLineAdapter(_AsbAdapterBase):
         return {"model_size": "large", "spanwise_resolution": 8}
 
     def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
-        out = [section_moment_flag(deflected, self.manifest.id), coplanar_wake_flag(deflected, ref)]
+        out = [section_moment_flag(deflected, self.manifest.id),
+               coplanar_wake_flag(deflected)]
         return [f for f in out if f is not None]
 
     def _solve(self, ap0, fc, ref, options, *, want_extras):

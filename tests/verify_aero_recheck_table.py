@@ -12,7 +12,8 @@ Expectations (written before running):
   limits; extrapolation only on request, recorded, and part of the inputs hash.
 * D4 (LiftingLine only): flagged for a deflected surface whose edge legs pass within 0.1 c̄ of a
   downstream lifting line (tail offset 0, 0.05, 0.09 c̄), not at 0.11 and 0.5 c̄; never when
-  undeflected; never for AeroBuildup. Justification check (pre-set criterion): at the default
+  undeflected; never for AeroBuildup. [Fix round 2 (R4): the band is now 0.5 × the deflected
+  surface's local chord; test_coplanar_flag_band's edges were moved accordingly.] Justification check (pre-set criterion): at the default
   resolution, above the threshold the res-8 vs res-32 spread of ΔCm must be ≤ 2× the spread at
   1 c̄. The decision must not depend on the declared reference chord alone (pure normalisation).
 * D5: the flagged quantities are the body moments the missing section moment actually reaches.
@@ -169,8 +170,11 @@ def _codes(out):
     return {f.code for f in out.flags}
 
 
+# Band edges updated in fix round 2 (R4): the band is 0.5 × the flap's local chord (1 m here),
+# no longer 0.1 c̄; the first version of this test pinned the 0.1 c̄ edge (0.09 / 0.11).
 @pytest.mark.parametrize(("zt", "flagged"), [(0.0, True), (0.05, True), (0.09, True),
-                                             (0.11, False), (0.5, False)])
+                                             (0.11, True), (0.45, True), (0.55, False),
+                                             (1.0, False)])
 def test_coplanar_flag_band(zt, flagged):
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
 
@@ -188,12 +192,8 @@ def _dcm(zt, res):
             - scalar(run("asb.liftingline", ac, c, options=o), "Cm"))
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R4: the 0.1 c̄ band of the D4 flag is not supported by a resolution sweep at the "
-    "default spanwise resolution 8: unflagged at 0.1 c̄, ΔCm is 0.0718 vs 0.0608 at "
-    "resolution 32 (+18 %), three times the +6.0 % res-8/res-32 spread at 1 c̄ "
-    "(the fix notes compare only res 8 vs 16, which is not converged); the pre-set criterion "
-    "(spread ≤ 2× the 1 c̄ spread) is met only from ≈0.2 c̄ (asb3d.py COPLANAR_WAKE_TOL_CBAR)"))
+# R4 fixed (fix round 2): band = 0.5 × the deflected surface's local chord, from a sweep to
+# resolution 128 (asb3d.COPLANAR_WAKE_BAND_CHORD).
 @pytest.mark.parametrize("zt", [0.1, 0.15])
 def test_unflagged_offsets_are_resolution_converged(zt):
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
@@ -206,11 +206,7 @@ def test_unflagged_offsets_are_resolution_converged(zt):
     assert here <= 2 * far, (zt, here, far)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R4: the D4 band is 0.1 × reference chord (asb3d.py coplanar_wake_flag: "
-    "tol = COPLANAR_WAKE_TOL_CBAR * ref.cbar), a normalisation constant: the same geometry "
-    "(tail 0.15 m above the flap legs) is unflagged with c_ref = 1 m and flagged with "
-    "c_ref = 2 m, although the dimensional loads are identical"))
+# R4 fixed (fix round 2): the band no longer uses the reference chord.
 def test_coplanar_flag_independent_of_reference_chord():
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
 
@@ -234,12 +230,8 @@ def test_section_moment_flag_present_iff_deflected():
         assert FLAG_SECTION_MOMENT in _codes(o) and o.unvalidated
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R5: the D5 flag names body moments from the hinge-axis components of the defined "
-    "half only (asb3d.py section_moment_flag, |h_i| ≥ sin 15°), ignoring the channel parity: "
-    "for an aileron (antisymmetric pair) on a 10° dihedral wing the missing section moments "
-    "cancel in Cm but add in Cn (2 m sin Γ, ≈ 25 % of the aileron ΔCn by the estimate in the "
-    "test), and the flag lists Cm instead of Cn"))
+# R5 fixed (fix round 2): section_moment_flag projects the strip axis through the pair's
+# parity (asb3d.section_moment_reach).
 def test_section_moment_flag_follows_parity_for_aileron_on_dihedral_wing():
     """Analytic: starboard missing section moment M_s = m·h, h = (0, cos Γ, sin Γ) (AeroSandbox
     section frame; streamwise strips). Antisymmetric port half: M_p = +R M_s (negated mirror of
@@ -269,19 +261,18 @@ def test_provenance_flags_structure_and_unvalidated():
     p = t["provenance"]
     assert p["unvalidated"] is True
     for f in p["flags"]:
-        assert set(f) == {"code", "status", "quantities", "message", "blocks"}
+        # R6 fix: the contract entry gained ``quantities_by_block`` (each block's own list;
+        # ``quantities`` is their union) — the key set is still checked exactly.
+        assert set(f) == {"code", "status", "quantities", "message", "blocks",
+                          "quantities_by_block"}
         assert f["status"] == "unvalidated" and f["blocks"] == ["controls.flap"]
+        assert f["quantities_by_block"] == {"controls.flap": f["quantities"]}
     assert FLAG_COPLANAR_WAKE in {f["code"] for f in p["flags"]}
     t0 = _build(_flap_tail(0.0), adapter="asb.liftingline")
     assert t0["provenance"]["flags"] == [] and t0["provenance"]["unvalidated"] is False
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R6: database.py build_aero_table run() merges flags by code with "
-    "flags.setdefault(code, {...first flag...}) and only appends blocks, so the "
-    "asb.control_section_moment_missing entry keeps the first block's quantities: with "
-    "elevator (Cm) and rudder (Cn) blocks it lists quantities ['Cm'] for both blocks — a "
-    "consumer is told the rudder's Cn is validated"))
+# R6 fixed (fix round 2): quantities are the union over blocks, plus quantities_by_block.
 def test_provenance_flag_quantities_cover_every_block():
     from aeroforge.solvers.aero.asb3d import FLAG_SECTION_MOMENT
 

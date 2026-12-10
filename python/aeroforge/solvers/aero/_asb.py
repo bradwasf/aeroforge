@@ -354,7 +354,8 @@ def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str
     * elevator, flap: ``d = −z`` (TE down);
     * rudder: ``d = −y`` (TE left);
     * aileron: ``d = −z`` on a right-hand panel, ``+z`` on a left-hand panel (right TE down,
-      left TE up); a panel touching or crossing the x–z plane is ambiguous.
+      left TE up); a panel crossing or lying in the x–z plane is ambiguous (a panel with
+      only one end on it is on the side of its other end).
 
     On a mirrored wing (``wing.symmetric``) the port half is not checked separately: its motion
     follows from the parity, which must be :data:`CHANNEL_SYMMETRIC` for the channel (the x–z
@@ -394,7 +395,7 @@ def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str
                 side = _panel_side(wing, idx)
                 if side == 0.0:
                     raise SolverInputError(
-                        f"aileron {nm!r} on wing {wing.name!r}: panel {idx} touches or crosses "
+                        f"aileron {nm!r} on wing {wing.name!r}: panel {idx} crosses or lies in "
                         "the x–z plane, so 'right' and 'left' aileron are undefined; split the "
                         "surface at y = 0"
                     )

@@ -8,6 +8,14 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   ``asb.WingXSec(xyz_le=leading_edge, chord, twist=degrees(twist))``. Both define twist as a
   LE-up rotation about the local spanwise axis through the leading edge (AeroSandbox uses the
   y–z-projected direction to the next section, bisected at interior sections).
+* Mirroring (re-check defect R1): a surface marked ``symmetric`` whose leading-edge trace lies
+  in the plane of symmetry y = 0 (every section's |y_LE| ≤ :data:`IN_PLANE_TOL_REL` × its largest
+  chord; e.g. a centre-line fin with the schema default ``symmetric: true``) would be reflected
+  onto itself and analysed twice. It is translated **unmirrored**, with a warning and a
+  structured :class:`~aeroforge.solvers.base.ResultFlag` (:data:`FLAG_IN_PLANE_MIRROR`, status
+  ``"warning"``). A mirrored surface with some panels in the plane and others out of it, or
+  with a leading edge on the port side (y < 0), is ambiguous and raises ``SolverInputError``.
+  See :func:`mirroring`.
 * ``airfoils`` → ``asb.Airfoil('nacaXXXX[X]')`` or ``asb.Airfoil(coordinates=…)``.
 * ``ControlSurface`` (span range ``eta_start..eta_end`` in y–z arc length) → AeroSandbox
   surfaces live on whole panels (between consecutive cross-sections), so cross-sections are
@@ -48,10 +56,22 @@ from typing import Any
 import numpy as np
 
 from aeroforge.solvers.aero._asb import CHANNEL_SYMMETRIC, CONTROL_ROLES, KIND_CHANNELS, Reference
-from aeroforge.solvers.base import SolverInputError
+from aeroforge.solvers.base import ResultFlag, SolverInputError
 
 #: AeroSandbox fuselage ``shape`` used for canonical rectangular stations (see module doc).
 RECTANGLE_SHAPE = 10.0
+
+#: Tolerance for "a leading-edge point lies in the plane of symmetry y = 0", relative to the
+#: surface's largest chord: 1e-6 (1 µm on a 1 m chord). Well above double-precision round-off of
+#: coordinates entered or interpolated in metres (~1e-16 relative), and far below any intended
+#: lateral offset; a surface mirrored across a gap this small would coincide with its image.
+IN_PLANE_TOL_REL = 1e-6
+#: A mirrored surface whose whole leading-edge trace stays within this fraction of its largest
+#: chord from y = 0 (but outside :data:`IN_PLANE_TOL_REL`) nearly coincides with its mirror
+#: image; it is translated as entered, with a warning.
+NEAR_PLANE_REL = 0.05
+#: Structured warning code: a mirrored surface lying in y = 0 was translated unmirrored (R1).
+FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 
 
 @dataclass
@@ -66,6 +86,66 @@ class Translated:
     warnings: list[str] = field(default_factory=list)
     #: control key → channel role (elevator, aileron, rudder, flap)
     control_roles: dict[str, str] = field(default_factory=dict)
+    #: structured caveats of the translation (status ``"warning"``), copied to the result flags
+    flags: list[ResultFlag] = field(default_factory=list)
+
+
+def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag]) -> bool:
+    """AeroSandbox ``symmetric`` flag for a canonical wing (re-check defect R1).
+
+    Each section's leading edge is classified as *in the plane* when
+    ``|y_LE| ≤ IN_PLANE_TOL_REL · max(chord)``; a panel (consecutive sections) is in the plane
+    when both its ends are. For a wing with ``symmetric = True``:
+
+    * every panel in the plane → the surface coincides with its own mirror image (a centre-line
+      fin, a ventral strake); mirroring would analyse it twice, so it is translated
+      **unmirrored**, with a warning and a :data:`FLAG_IN_PLANE_MIRROR` flag;
+    * some panels in the plane and some out of it (e.g. a centre-line fin continuing into an
+      outboard surface), or any leading edge at ``y < −tol`` (the half crosses the plane) →
+      ``SolverInputError``: mirroring would duplicate part of the surface or overlap it with its
+      image, and which part was meant to be mirrored cannot be inferred;
+    * otherwise the surface is mirrored. A root section on y = 0 is the normal case (one end of
+      the root panel only). If the whole trace stays within ``NEAR_PLANE_REL · max(chord)`` of
+      the plane the halves nearly coincide, which is warned about but translated as entered.
+
+    Twist can move a root section's trailing edge across y = 0 on a dihedral surface; the
+    leading-edge trace defines the planform's side (the canonical model requires y_LE ≥ 0 on
+    mirrored surfaces), so trailing edges are not tested.
+    """
+    if not wing.symmetric:
+        return False
+    y = np.array([float(s.leading_edge[1]) for s in wing.sections])
+    cmax = max(float(s.chord) for s in wing.sections)
+    tol = IN_PLANE_TOL_REL * cmax
+    if np.any(y < -tol):
+        raise SolverInputError(
+            f"wing {wid!r} is mirrored (symmetric=True) but sections "
+            f"{np.flatnonzero(y < -tol).tolist()} have leading edges at y < 0: the defined half "
+            "crosses the plane of symmetry and would overlap its mirror image; define the "
+            "starboard half only, or set symmetric=false and enter both halves")
+    on = np.abs(y) <= tol
+    in_plane = on[:-1] & on[1:]
+    if in_plane.all():
+        msg = (f"{wid}: symmetric=True ignored — the surface lies in the plane of symmetry "
+               f"y = 0 (|y_LE| ≤ {tol:.3g} m for every section) and would coincide with its "
+               "mirror image, analysing it twice; translated unmirrored (set symmetric: false "
+               "for centre-line surfaces)")
+        warnings.append(msg)
+        flags.append(ResultFlag(FLAG_IN_PLANE_MIRROR, msg, (), status="warning"))
+        return False
+    if in_plane.any():
+        raise SolverInputError(
+            f"wing {wid!r} is mirrored (symmetric=True) but panels "
+            f"{np.flatnonzero(in_plane).tolist()} lie in the plane of symmetry y = 0 while "
+            f"panels {np.flatnonzero(~in_plane).tolist()} do not: mirroring would analyse the "
+            "in-plane part twice; split it into an unmirrored centre-line surface "
+            "(symmetric: false) and a mirrored one")
+    if float(np.max(np.abs(y))) < NEAR_PLANE_REL * cmax:
+        warnings.append(
+            f"{wid}: mirrored surface lies within {np.max(np.abs(y)):.3g} m of the plane of "
+            "symmetry, so it nearly coincides with its mirror image; check that "
+            "symmetric=True is intended")
+    return True
 
 
 def _asb_airfoil(aircraft: Any, key: str):
@@ -87,9 +167,11 @@ def _arc_eta(sections: Sequence[Any]) -> np.ndarray:
     return s / s[-1]
 
 
-def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str]):
+def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
+                 flags: list[ResultFlag]):
     import aerosandbox as asb
 
+    mirrored = mirroring(wid, wing, warnings, flags)
     secs = list(wing.sections)
     eta = _arc_eta(secs)
     # breakpoints: existing sections plus control-surface η limits
@@ -126,7 +208,7 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str]):
             ch = channels[0]
             stated = cs.mirror == "symmetric"
             sym = stated  # unmirrored surface: the flag has no effect; passed through
-            if wing.symmetric:
+            if mirrored:
                 sym = CHANNEL_SYMMETRIC[ch]
                 if ch == "rudder" and stated:
                     warnings.append(
@@ -149,7 +231,7 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str]):
                     xsecs[i].control_surfaces.append(asb.ControlSurface(
                         name=name, symmetric=sym,
                         hinge_point=1.0 - float(cs.chord_fraction), deflection=0.0))
-    return asb.Wing(name=wid, symmetric=bool(wing.symmetric), xsecs=xsecs)
+    return asb.Wing(name=wid, symmetric=mirrored, xsecs=xsecs)
 
 
 def _body_to_asb(bid: str, body: Any, warnings: list[str]):
@@ -178,8 +260,9 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     Raises
     ------
     SolverInputError
-        No lifting surfaces, no main wing and no declared reference values, or a control-surface
-        id that collides with a different control role name.
+        No lifting surfaces, no main wing and no declared reference values, a control-surface
+        id that collides with a different control role name, or a mirrored surface that is
+        partly in the plane of symmetry or crosses it (:func:`mirroring`).
     """
     import aerosandbox as asb
 
@@ -187,9 +270,10 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
 
     geo = aircraft.geometry
     warnings: list[str] = []
+    flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
-    wings = [_wing_to_asb(aircraft, wid, w, warnings) for wid, w in geo.wings.items()]
+    wings = [_wing_to_asb(aircraft, wid, w, warnings, flags) for wid, w in geo.wings.items()]
     bodies = [_body_to_asb(bid, b, warnings) for bid, b in geo.bodies.items()]
     if geo.rotors:
         warnings.append(f"rotors {sorted(geo.rotors)} ignored (no slipstream/rotor model)")
@@ -233,7 +317,7 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
                     roles[name] = ch
     roles = {k: v for k, v in roles.items() if k in surfaces}
     return Translated(airplane=airplane, reference=ref, control_surfaces=surfaces,
-                      warnings=warnings, control_roles=roles)
+                      warnings=warnings, control_roles=roles, flags=flags)
 
 
 def surface_roles(aircraft: Any) -> dict[str, str]:
