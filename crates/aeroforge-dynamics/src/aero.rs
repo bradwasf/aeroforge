@@ -535,7 +535,7 @@ pub struct ControlDerivatives {
 /// ```text
 /// CL_s = CL0 + CL_α α + Σ CL_δ δ                     (static lift)
 /// CL   = CL_s + CL_q q̂ + CL_α̇ α̇̂
-/// CD   = CD0 + k·CL_s² + Σ CD_δ δ                    (parabolic polar on static lift)
+/// CD   = CD0 + CD_α α + k·CL_s² + Σ CD_δ δ           (polar on static lift)
 /// CY   = CY_β β + CY_p p̂ + CY_r r̂ + Σ CY_δ δ
 /// Cl   = Cl_β β + Cl_p p̂ + Cl_r r̂ + Σ Cl_δ δ
 /// Cm   = Cm0 + Cm_α α + Cm_q q̂ + Cm_α̇ α̇̂ + Σ Cm_δ δ
@@ -560,7 +560,10 @@ pub struct DerivativeModel {
     pub CL_alphadot: f64,
     #[serde(default)]
     pub CD0: f64,
-    /// Induced-drag factor k in `CD = CD0 + k CL²`.
+    /// Drag-curve slope term `CD_α` (per rad) in `CD = CD0 + CD_α α + k CL²`.
+    #[serde(default)]
+    pub CD_alpha: f64,
+    /// Induced-drag factor k in `CD = CD0 + CD_α α + k CL²`.
     #[serde(default)]
     pub CD_k: f64,
     #[serde(default)]
@@ -685,7 +688,7 @@ impl DerivativeElement {
             c[5] += cd.Cn * x;
         }
         c[0] = cls + d.CL_q * qh;
-        c[1] += d.CD0 + d.CD_k * cls * cls;
+        c[1] += d.CD0 + d.CD_alpha * a + d.CD_k * cls * cls;
         c[2] += d.CY_beta * b + d.CY_p * ph + d.CY_r * rh;
         c[3] += d.Cl_beta * b + d.Cl_p * ph + d.Cl_r * rh;
         c[4] += d.Cm0 + d.Cm_alpha * a + d.Cm_q * qh;
