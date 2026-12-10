@@ -2632,3 +2632,25 @@ the strict xfails.
 **Follow-ups (track, not blocking):** K1b; D8c-s (cross-check the surface count); D8c-m (raise,
 or a specific message, for a non-finite AVL Xnp, and correct §17.2); O4; K1-n; an XFOIL
 translation/normalisation version before any XFOIL cache consumer lands.
+
+### 18.7 Gate
+`bash scripts/check.sh` on this branch with all new and edited tests (`0e5f2e1`): **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **807 passed, 2 skipped, 30 xfailed**. §17.6 had 734 passed, 2 skipped, 13 xfailed.
+  - +18 xfails: N1d ×7, N1e ×6, N1f ×2, D8c-s ×2, K1b ×1.
+  - −1 xfail: D9-r, now passing.
+  - The skips are unchanged: the post-#20 comparison (M1) and an XFOIL experiment-table case.
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+All new xfails are strict. With `--runxfail` all 18 fail on their intended assertion (N1f: the
+`SolverInputError` "coincide").
+
+Per file:
+
+| file | result |
+|---|---|
+| `verify_avl_xfoil_r4_overlap.py` | 49 passed, 15 xfailed (N1d ×7, N1e ×6, N1f ×2) |
+| `verify_avl_xfoil_r4_parse_identity.py` | 23 passed, 3 xfailed (D8c-s ×2, K1b) |
+| `verify_avl_xfoil_r3_lattice.py` (D9-r corrected) | directional table and CY_r tests: 5 passed |
+
+Only this §18.7 was written after the gate.
