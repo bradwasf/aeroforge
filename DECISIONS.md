@@ -197,3 +197,64 @@ Decision:
 Consequences: workflows that use control (the vertical slice's autopilot step) install
 `aeroforge[control]`; the service treats control node types as an optional plugin, like the aero
 adapters.
+
+## Proposed (T22 airfoil workspace) — awaiting owner approval
+The entries below are **proposals** from the T22 design (`docs/design/airfoil-workspace.md`,
+§11, with evidence in its sections and Appendix A). They are not decisions until the owner
+approves them; until then no code may rely on them.
+
+### D-024 — proposed — Airfoil projects as a second document type
+A standalone airfoil project is an `aeroforge.airfoil_project/1` document in the existing
+project/revision store (`project.json` gains `document_type`, default `aircraft`; the engine is
+created with that type's `model_loader`). `AirfoilDefinition` (generator + ordered edits +
+constraints + provenance) replaces the body of `Aircraft.airfoils` entries through a schema
+migration; existing `{naca}` / `{coordinates}` entries migrate losslessly. Rationale: an airfoil
+needs no vehicle (`Meta.vehicle_class` and the class checks are mandatory for aircraft), while
+revisions, approval, provenance and caching must be identical (design §8.1).
+
+### D-025 — proposed — No bundled third-party airfoil coordinates
+Third-party airfoil databases are never bundled or committed. A user-initiated fetch downloads
+individual files into the user's AeroForge home with a provenance record (URL, retrieval time,
+SHA-256, licence evidence id); analytic families are generated locally. Revisit only if a
+database's primary terms clearly permit redistribution (design §3).
+
+### D-026 — proposed — Fidelity ladder and CFD route
+NeuralFoil (screening) → XFOIL (reference viscous–inviscid) → SU2 RANS/Euler (project-local
+build, LGPL-2.1-or-later, separate program) with Construct2D grids (project-local build,
+GPL-3.0-or-later, separate program). OpenFOAM is not integrated now (no native macOS/Windows
+route; D-018). MSES is reference only (proprietary). Evidence: SU2 v8.6.0 serial build 52 s,
+Construct2D build 6 s, measured SU2 runs on the TMR NACA 0012 grids (design §4.4, App. A.4).
+
+### D-027 — proposed — Geometry as generator plus typed edits; GPL code as specification only
+Airfoil geometry is a generator plus ordered, typed, revisioned edit operations; evaluated
+coordinates are derived by a graph node, imported coordinates are stored as data with their
+normalisation map. Algorithms seen in GPL solver sources (XFOIL, Construct2D) are re-implemented
+from their documented behaviour when AeroForge needs them in-process; GPL programs are otherwise
+used only as separate programs (design §2).
+
+### D-028 — proposed — Model-form uncertainty cells and point-level states
+Model-form uncertainty is attached per validation cell (solver settings class × quantity × regime
+× Re and Mach bands × transition mode × section class): `U_mf = max|e|` for 3 ≤ n < 20 and the
+95th percentile of |e| for n ≥ 20; n < 3 is unquantified. A cell is `validated` only if its
+errors meet acceptance bounds fixed before scoring. Every solver point carries a convergence state
+(`converged`, `converged_with_warnings`, `hysteresis`, `retried`, `failed`, `not_run`) and regime
+tags; failed points are NaN and never interpolated (design §7.3, §9).
+
+### D-029 — proposed — Vehicle integration by copy-with-provenance and `aeroforge.section_polar/1`
+"Use in aircraft" copies an airfoil definition into the aircraft as a draft revision with
+`provenance.parents`; no live cross-project links. Section polars travel as
+`aeroforge.section_polar/1` and reach vehicle tables through AVL `CDCL` fits and an AVL-strip
+viscous build-up feeding `aeroforge.aero_table/1` (design §8.3).
+
+### D-030 — proposed — Optimisation policy
+CST is the default parametrisation. Optimisers: SciPy (base), optional pymoo (Apache-2.0) and pycma
+(BSD-3-Clause) as an `optim` extra; CasADi `Opti`/`nlpsol` stays excluded (D-016). Any
+NeuralFoil-screened optimum must be re-evaluated with XFOIL before it is reported; optima carry
+numerical and model-form uncertainty, and artefact guards (paneling sensitivity, surrogate
+disagreement, wiggles, out-of-domain) are mandatory (design §6).
+
+### D-031 — proposed — PDAS naca456 as a test oracle
+The PDAS `naca456` program (statements: "All of the source code is public domain and open
+source"; individual programs "specifically NOT copyrighted and are public domain") is built
+project-local and used only as an independent test oracle for the NACA families. AeroForge's
+implementation is written from the NACA/NASA reports (design §2.3).

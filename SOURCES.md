@@ -185,3 +185,150 @@ and how it was verified. Format:
   tornado.redhammer.se; openvsp.org/download.php; github.com/MIT-LAE/pyna; github.com/RCAIDE/RCAIDE;
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
+
+## Airfoil workspace design (T22, accessed 2026-12-10)
+Sources consulted for `docs/design/airfoil-workspace.md`. NACA-R460, NACA-R537 and NACA-R824 are
+registered on feat/geometry, and LADSON-TM4074 and JACOBS-SHERMAN-R586 on feat/benchmarks. The
+design cites them under those keys and they are not repeated here. NTRS reports were downloaded as
+full-text PDFs (records marked `GOV_PUBLIC_USE_PERMITTED`) and read from rendered page images
+because the OCR text is poor.
+
+### Airfoil geometry
+- [NASA-TM4741] Ladson, Brooks, Hill, Sproles, *Computer Program To Obtain Ordinates for NACA
+  Airfoils*, NASA TM-4741 (L-17509), Dec 1996. NTRS 19970008124,
+  https://ntrs.nasa.gov/citations/19970008124. — Used for: family definitions, 16-series ≡
+  4-digit-modified (I = 4, m = 0.5), 6-series procedure (pp. 4–6) and a-series mean-line equation
+  (p. 8). — Verified: all 27 pages read. Errata found: p. 8 prints log₂ where the natural log is
+  correct; the a = 1 mean line is misprinted; the reflexed 5-digit k₂/k₁ formula is misprinted.
+  Each was checked against R537, R824 tables or the program listings.
+- [NASA-TMX3069] Ladson, Brooks, *Development of a Computer Program To Obtain Ordinates for NACA
+  6- and 6A-Series Airfoils*, NASA TM X-3069 (L-9558), Sept 1974. NTRS 19740025318. — Used for:
+  6/6A conformal-mapping algorithm, ψ/ε data, and the stated accuracy (5×10⁻⁵ c; 3.5×10⁻⁴ c near
+  the LE for 6A). — Verified: listing appendix from printed p. 11 spot-read (pp. 16–18, 40).
+- [NASA-TMX3284] Ladson, Brooks, *Development of a Computer Program To Obtain Ordinates for NACA
+  4-Digit, 4-Digit Modified, 5-Digit, and 16-Series Airfoils*, NASA TM X-3284 (L-10375), Nov 1975.
+  NTRS 19760003945. — Used for: closed forms of the 4-digit-modified constants (listing lines
+  A790–A910), the 6A a = 0.8 (modified) mean line (A3270–A3420), and the reflexed-camber
+  denominator (A2360). — Verified: listing PDF pp. 18–26 read; constants checked numerically. The
+  report text on p. 9 drops the cube that the code keeps.
+- [NACA-R492] Stack, von Doenhoff, *Tests of 16 Related Airfoils at High Speed*, NACA Report 492
+  (NTRS record date 1935). NTRS 19930091566. — Used for: 4-digit-modified equations 1–2, LE-index table, d₁(m)
+  table. — Verified: printed pp. 341–342 read.
+- [NACA-R411] Theodorsen, *Theory of Wing Sections of Arbitrary Shape*, NACA Report 411 (NTRS
+  record date 1933). NTRS 19930091485. — Used for: conformal-mapping basis (eqs. I–IV). — Verified: printed
+  pp. 230–231 read.
+- [NACA-R452] Theodorsen, Garrick, *General Potential Theory of Arbitrary Wing Sections*, NACA
+  Report 452 (NTRS record date 1934). NTRS 19930091527. — Used for: eqs. 13–14 (ε–ψ conjugate integrals). —
+  Verified: printed pp. 8–9 and the errata page read.
+- [NACA-R903] L. K. Loftin Jr., *Theoretical and Experimental Data for a Number of NACA
+  6A-Series Airfoil Sections*, NACA Report 903, 1948. NTRS 19930091970. — Used for: confirming that the report gives tables only for the modified mean
+  line. — Verified: tables located; equations come from [NASA-TMX3284].
+- [PDAS-NACA456] R. Carmichael, *naca456* (Public Domain Aeronautical Software, 2001; AIAA
+  2001-5235), https://www.pdas.com/naca456.html. — Used for: proposed project-local test oracle
+  (D-031). — Verified: zip listing and readme read as text, not built. Readme: "All of the source
+  code is public domain and open source". pdas.com/legal.html: individual programs are
+  "specifically NOT copyrighted and are public domain".
+- [KULFAN-2008] B. M. Kulfan, *Universal Parametric Geometry Representation Method*, J. Aircraft
+  45(1):142–158, 2008, doi:10.2514/1.29958. Author's posted copy via
+  https://www.brendakulfan.com/research. — Used for: CST eqs. 1, 4–9. — Verified: read. The paper
+  is © Boeing/AIAA, so it is cited and linked, not redistributed. Eq. 2 typesets ξ_T for ζ_T.
+- [KULFAN-2006] B. M. Kulfan, J. E. Bussoletti, *"Fundamental" Parametric Geometry
+  Representations for Aircraft Component Shapes*, AIAA 2006-6948. Author's posted copy via
+  https://www.brendakulfan.com/research. — Used for: background citation only. — Verified: title
+  checked only.
+- [GREY-CONSTANTINE-2017] Z. J. Grey, P. G. Constantine, *Active Subspaces of Airfoil Shape
+  Parameterizations*, arXiv:1702.02909. — Used for: PARSEC form (eq. 8, Table 1, App. A), as a
+  secondary source because Sobieczky 1999 (doi:10.1007/978-3-322-89952-1_4) is paywalled and was
+  not read. — Verified: read.
+- [SAMAREH-1999] J. A. Samareh, *A Survey of Shape Parameterization Techniques*,
+  CEAS/AIAA/ICASE/NASA Langley Int. Forum on Aeroelasticity and Structural Dynamics, June 1999.
+  NTRS 19990050940. — Used for: B-spline/NURBS forms (eqs. 5–6, p. 337). — Verified: read.
+- [LI-PADULA-2003] W. Li, S. Padula, *Robust Airfoil Optimization in High Resolution Design
+  Space*, 5th WCSMO, 2003. NTRS 20030066156. — Used for: applied B-spline example. — Verified:
+  read.
+- [UIUC-ADS] M. Selig, UIUC Applied Aerodynamics Group, *UIUC Airfoil Data Site* and *Coordinates
+  Database*, https://m-selig.ae.illinois.edu/ads.html, …/ads/coord_database.html,
+  …/ads_faq.html. — Used for: Selig/Lednicer formats; licence verdict (no licence found for the
+  coordinates). — Verified: pages read as text. Zip listing only (1 673 `.dat` entries); no file
+  was used as data.
+- [UIUC-LSAT] UIUC Low-Speed Airfoil Tests data terms, https://m-selig.ae.illinois.edu/pd.html and
+  https://m-selig.ae.illinois.edu/pd/pub/lsat/GPL.TXT. — Used for: licence verdict (GPL v2 text
+  plus credit and manifest conditions, no "or later"). — Verified: read.
+
+### Solvers, meshers and validation
+- [XFOIL-DOC] M. Drela, H. Youngren, `xfoil_doc.txt` (6.9 User Primer) and `version_notes.txt`,
+  https://web.mit.edu/drela/Public/web/xfoil/. Source files from [XFOIL-6.99]: `src/xfoil.f`
+  (COMSET, CPCALC, GETPAN), `src/xoper.f` (DUMP, VPAR), `src/xmdes.f`, `src/xgeom.f`. — Used for:
+  polar types, DUMP columns, failure messages, Kármán–Tsien and Cp*, Tu–Ncrit, paneling
+  parameters. — Verified: read as text from the hash-verified tarball. Behaviour cross-checked by
+  probes (design App. A.2).
+- [MSES-3.05] M. Drela, *A User's Guide to MSES 3.05*, July 2007,
+  https://web.mit.edu/drela/Public/web/mses/mses.pdf. — Used for: capability comparison and licence
+  status ("licensed for commercial use by the MIT Technology Licensing Office"). — Verified: read.
+- [XFLR5-GUIDE] A. Deperrois, *XFLR5 v6.02 Guidelines* (copy hosted by a third party:
+  https://amslaurea.unibo.it/id/eprint/29062/3/ALLEGATO_1-TESI-GIACOMO-_PIERINI-Guidelines_XFLR5.pdf),
+  http://www.flow5.tech/xflr5/xflr5.html, https://flow5.tech/xflr5/ReleaseNotes.htm,
+  https://github.com/techwinder/flow5. — Used for: capability comparison; project status (closed
+  2026-06-30, succeeded by flow5); licence. — Verified: read. The guide copy is not from the author.
+- [NF-PAPER] P. Sharpe, R. J. Hansman, *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using
+  Physics-Informed Machine Learning*, arXiv:2503.16323v1, 20 Mar 2025, with
+  the README and `training/training_data/generate_xfoil_data.py` at
+  https://github.com/peterdsharpe/NeuralFoil. — Used for: training domain, `analysis_confidence`
+  semantics, accuracy table. — Verified: read. Complements [NF-0.3.3] (feat/adapters-aero).
+- [SU2-8.6.0] SU2 v8.6.0 source, https://github.com/su2code/SU2 (`LICENSE.md`, `meson.build`,
+  `meson_options.txt`, `preconfigure.py`, `SU2_CFD/src/SU2_CFD.cpp`), TestCases repository commit
+  4d2b372 (`rans/naca0012/n0012_*.su2`), Tutorials (Langtry–Menter transitional airfoil). — Used
+  for: capabilities, licence (LGPL-2.1-or-later), build and run probes. — Verified: built and run
+  project-locally (design App. A.4). Grid hashes are recorded there.
+- [CONSTRUCT2D-2.1.4] D. Prosser, *Construct2D* 2.1.4,
+  https://sourceforge.net/projects/construct2d/. — Used for: grid-generation capability, licence
+  (GPL-3.0-or-later headers). — Verified: source zip (sha256 9926dd6c…3159) built from `src/`, one
+  grid generated (design App. A.4).
+- [TMR] NASA Turbulence Modeling Resource, now at https://tmbwg.github.io/turbmodels/
+  (`naca0012_val.html`, `naca0012numerics_val.html`); repository
+  https://github.com/TMBWG/turbmodels (CC0-1.0); relocation notice
+  https://www.nasa.gov/nasa-turbulence-modeling-resource/. — Used for: NACA 0012 SA reference values
+  (CFL3D, FUN3D), code-to-code agreement statement, grid family, licence. — Verified: pages read.
+  The old turbmodels.larc.nasa.gov host failed TLS on 2026-12-10.
+- [MCGHEE-TM4062] McGhee, Walker, Millard, *Experimental Results for the Eppler 387 Airfoil at Low
+  Reynolds Numbers in the Langley Low-Turbulence Pressure Tunnel*, NASA TM-4062, 1988. NTRS
+  19890001471. — Used for: candidate low-Re validation set. — Verified: NTRS record (copyright
+  field) only. Tables not yet read.
+- [SOMERS-TP1861] D. M. Somers, *Design and Experimental Results for a Natural-Laminar-Flow
+  Airfoil for General Aviation Applications*, NASA TP-1861, 1981. NTRS 19810015487. — Used for:
+  candidate NLF validation set. — Verified: NTRS record only.
+- [NTRS-TERMS] NASA STI, *Disclaimers*, https://sti.nasa.gov/disclaimers/, and the NTRS citation API
+  (`https://ntrs.nasa.gov/api/citations/<id>`). — Used for: copyright status of NASA/NACA reports.
+  — Verified: read; per-record `copyright` fields checked for the records cited in the design.
+
+### Survey and licence evidence (capability inventory, §3.4 of the design)
+- [AIRFOILTOOLS] Airfoil Tools, http://airfoiltools.com/ (footer: "No content or images on this
+  web site should be reproduced without permission"). — Used for: capability comparison and
+  licence verdict (not usable as a data source).
+- [JAVAFOIL] M. Hepperle, JavaFoil, https://www.mh-aerotools.de/airfoils/javafoil.htm and
+  …/jf_about.htm. — Used for: capability comparison. No software licence found.
+- [MFOIL] K. Fidkowski, mfoil, https://websites.umich.edu/~kfid/codes.html (Wayback capture
+  2025-03-18: "distributed under the open-source MIT license"). — Used for: F2′ cross-check
+  candidate and licence.
+- [XOPTFOIL2] jxjo (GitHub author), Xoptfoil2, https://github.com/jxjo/Xoptfoil2 (MIT `LICENSE`; bundled
+  XFOIL-derived files GPL-3.0-or-later); montagdude/Xoptfoil (GPL-3.0). — Used for: optimiser
+  survey.
+- [QBLADE-LIC] QBlade licence page, https://qblade.org/qblade-license-information/. — Used for:
+  licence verdict (CE: non-commercial).
+- [OPENFOAM-LIC] https://openfoam.org/licence/,
+  https://github.com/OpenFOAM/OpenFOAM-dev/blob/master/COPYING,
+  https://www.openfoam.com/documentation/licencing. — Used for: licence (GPL-3.0-or-later).
+- [GMSH-LIC] https://gmsh.info/ and https://gmsh.info/LICENSE.txt (read via Wayback captures
+  2026-12-09 and 2026-07-12). — Used for: licence (GPL-2.0-or-later with linking exception).
+- [OPT-LIBS-LIC] `LICENSE` files read through the GitHub API on 2026-12-10: mdolab/pyhyp
+  (Apache-2.0), mdolab/pyoptsparse (LGPL-3.0), OpenMDAO/OpenMDAO (Apache-2.0),
+  the-dual-space/pymoo (Apache-2.0), CMA-ES/pycma (BSD-3-Clause), facebookresearch/nevergrad (MIT),
+  stevengj/nlopt (LGPL-2.1-or-later by default; MIT without luksan), scipy/scipy (BSD-3-Clause),
+  scikit-optimize/scikit-optimize (BSD-3-Clause), meta-pytorch/botorch (MIT), mdolab/dafoam
+  (GPL-3.0). — Used for: design §3.4.
+- [NLR-DISCLAIMER] National Laboratory of the Rockies (formerly NREL) disclaimer,
+  https://www.nlr.gov/disclaimer, and OSTI record 437668 (Somers, S809, NREL/SR-440-6918). — Used
+  for: S809 data-terms question (design §3.2).
+- [CDPA-163] UK Copyright, Designs and Patents Act 1988 s.163,
+  https://www.legislation.gov.uk/ukpga/1988/48/section/163. — Used for: Crown-copyright duration
+  question for R&M 3726 (unresolved).
