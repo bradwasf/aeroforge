@@ -134,7 +134,10 @@ licfiles=("share/licenses/$NAME/gpl.txt" "share/licenses/$NAME/README")
 fcver_short="$("$FC" -dumpfullversion 2>/dev/null || "$FC" -dumpversion)"
 quadmath="no"
 if command -v nm >/dev/null 2>&1; then
-  if nm "$PREFIX/bin/$NAME$EXE" 2>/dev/null | grep -qi quadmath; then quadmath="yes"; fi
+  # Capture first: with pipefail, `nm | grep -q` fails when grep exits at the first match and
+  # nm then dies of SIGPIPE, which made the answer depend on timing.
+  nm_out="$(nm "$PREFIX/bin/$NAME$EXE" 2>/dev/null || true)"
+  if grep -qi quadmath <<<"$nm_out"; then quadmath="yes"; fi
 elif [[ "$LINK_FLAGS" == *static* ]]; then
   quadmath="yes (assumed: nm unavailable)"
 fi
