@@ -219,8 +219,8 @@ adapters.
 
 ### D-022 to D-035 — reserved ranges for parallel branches
 * D-022, D-023: desktop, updater and release (T21, `feat/desktop`).
-* D-024 to D-029: airfoil workspace (T22, `feat/airfoil-workspace`).
-* D-030 to D-034: installation and component manager (T23, `feat/component-manager`).
+* D-024 to D-031: airfoil workspace (T22, `feat/airfoil-workspace`; its design used eight numbers).
+* D-036 to D-040: installation and component manager (T23, `feat/component-manager`; moved from D-030 to D-034).
 * D-035: noise-covariance acceptance rule (estimation fix round, `feat/estimation`).
 * Numbers above D-035 are allocated on main by the orchestrator.
 
