@@ -163,3 +163,183 @@ Sources read: `AGENTS.md`, `SECURITY.md`, `docs/design/component-manager.md`, D-
 - Expect the conflicts the implementer listed (pyproject `[project.scripts]` duplicated,
   `uv.lock`, `THIRD_PARTY_NOTICES.md`) and the feat/service network-client test flagging
   `components/fetch.py`.
+
+## Part B — results (measured after Part A was committed)
+
+Run on macOS 27.2 arm64 (Apple Silicon), Python 3.13 from this worktree's own `.venv`, binaries
+rebuilt in this worktree. Linux runs used throwaway `--rm` containers (`debian:bookworm`,
+`python:3.13-slim`, `gcc:14` for ELF experiments); no container or image of others was touched.
+Throwaway keys and CAs lived only in temporary directories and memory.
+
+Artifacts of this verification:
+- tests: `tests/verify_components_{trust,binscan,licence,store,service}.py` (62 tests; strict
+  `xfail`s name the defect ID; each xfail was checked with `--runxfail` to fail for the stated
+  reason). The slow crash-injection test is `-m slow`.
+- `validation/scripts/verify_components_e2e.py` → `validation/reports/components-verification-e2e.json`
+- `validation/scripts/verify_components_linux.py` → `validation/reports/components-verification-linux.json`
+- `validation/scripts/verify_components_pax.py` (E-DL-5 measurement)
+
+### B.0 Reproducibility of the shipped binaries
+`build_solver.py` in this worktree rebuilt all four binaries (XFOIL and AVL, macOS and Linux
+aarch64) **bit-identical** to the `binary_sha256` recorded by the implementer. The payload
+tarballs differ only because the recipe commit on `feat/avl-xfoil` moved on (`6697780`, NOTICE
+text). GCC source tarball sizes match (107 200 820 / 91 586 872 bytes). `check_release --test`
+passes on the rebuilt release. The rebuilt fragments were not committed (implementation files).
+
+### B.1 Pass/fail by area
+
+| Area | Result | Evidence |
+|---|---|---|
+| 1. No custom crypto | PASS | `test_no_custom_crypto_only_pyca_and_hashlib` (AST scan: only pyca Ed25519 + hashlib BLAKE2b) |
+| 1. rsign2 interop (both directions) | PASS | rsign2 0.7.0 built from crates.io into `.tools/oracles`; `test_rsign_verifies_each_block_of_a_threshold_file_and_rejects_tampering` plus implementer's interop test |
+| 1. Same signer twice / duplicate key id | PASS | counted once; duplicate id refused |
+| 1. Same public key under two ids | **FAIL — VC-01** | a "2-of-2" keyset is met by one private key |
+| 1. Rotation (new-key-only record, retired key, version skip, 2-of-n) | PASS | 4 tests |
+| 1. Rotation from one source vs another stored source | **FAIL — VC-02** | `stored_sources()` raises `TrustError` for the other source |
+| 1. Rollback, equivocation across mirrors, persistence across managers | PASS | |
+| 1. Expiry / clock set back | PASS (as designed) | clock set back reopens an expired index: inherent, Part A E-SIG-5 |
+| 1. Mix-and-match (other platform's artifact, other artifact's signature, manifest from another source) | PASS | |
+| 1. Algorithm confusion (legacy `Ed`), trusted-comment tamper, appended untrusted block | PASS | |
+| 2. HTTPS only incl. redirects, size cap | PASS | implementer tests `test_plain_http_and_downgrading_redirect_refused`, `test_download_size_cap`; code read (`fetch.py:53-59`) |
+| 2. Resume poisoning | PASS | poisoned `.part` → SHA-256 mismatch → `.part` deleted (`fetch.py:139-141`); never installed |
+| 2. Traversal (`..`, absolute, drive, UNC, backslash), links, devices, setuid, case collision, bomb | PASS | 6 tests |
+| 2. Unicode NFC/NFD collision | **FAIL — VC-13** | raw `FileExistsError` on APFS, not `UnsafeArchiveError` |
+| 2. Huge pax header in an (unsigned) bundle | **FAIL — VC-15** | 400 MiB pax header → 2 042 MiB peak RSS before any signature check |
+| 3. Kill at every filesystem step (install 59 points, remove 35) | PASS | every point ends absent-or-installed after the next locked op, `verify` clean |
+| 3. Concurrency (6 processes install/remove) | PASS | |
+| 3. Smoke test vs concurrent recovery | **FAIL — VC-12** | |
+| 3. Permissions / symlinked root | PASS (observation) | store follows the umask (0755); symlinked root followed; other local users can read, not write |
+| 3. Absolute paths, no PATH; locks pin version+revision+sha256 | PASS | all runs used `PATH=""` |
+| 4. Only pass/accepted installs (online and bundle); revoked refused | PASS | |
+| 4. Dependency installed before dependant's refusal | **FAIL — VC-09** | `su2-mpi` blocked → `openmpi` still installed / downloaded |
+| 4. Bundle import ignores dependencies | **FAIL — VC-10** | |
+| 4. `--accept-licence` records unseen terms, propagates to deps | **FAIL — VC-11** (low) | |
+| 4. GPL binaries carry source + toolchain source | PASS | export bundle contains `xfoil-…-source`, `avl-…-source`, `gcc-16.2.0.tar.xz` |
+| 4. D-042 verdicts | 2 of 6 refuted in part | §B.3 |
+| 5. binscan vs `otool -l` on 70 real Mach-O files (4 fat, ~13 with rpaths, 10 weak) | PASS | full agreement |
+| 5. `otool -L` hides absolute run paths | CONFIRMED | `-L` lists libgfortran/libquadmath/libSystem; `-l` shows `@loader_path` + 3 absolute Homebrew Cellar `LC_RPATH`s |
+| 5. ELF vs `readelf` (intact `$ORIGIN` payload) | PASS | NEEDED, RUNPATH, GLIBC_2.34 agree |
+| 5. FAT_MAGIC_64 | **FAIL — VC-03** | fat64 dylib loads in a real process; binscan does not see it |
+| 5. CPU type / e_machine | **FAIL — VC-04** | x86_64 Mach-O in an arm64 payload passes |
+| 5. `/usr/lib/..` prefix | **FAIL — VC-05** | `/usr/lib/../..<tmp>/libx.dylib` really loads (returned 42), unflagged |
+| 5. ELF program headers | **FAIL — VC-06** | section-header-stripped binary runs and loads via absolute RUNPATH; binscan reports nothing and a 2.17 floor instead of 2.34; absolute `PT_INTERP /opt/evil` passes |
+| 5. Escaping run paths | **FAIL — VC-07** | |
+| 5. Fuzz (4 000 mutated inputs) | **FAIL — VC-08** | 7 uncaught `OverflowError`, 3 hangs (verneed loop, `binscan.py:177`); no Mach-O crash |
+| 5. Missed load classes | by design | `dlopen` strings, `LC_DYLD_ENVIRONMENT`, `DT_AUXILIARY`/`DT_FILTER` not detectable statically (E-BIN-8) |
+| 6. Tampered / forged-keyset / mixed (index v2 + v1 artifacts) bundles | PASS | |
+| 6. Offline import with network refused | PASS | `sandbox-exec (deny network*)` + PEP 578 audit hook: zero socket events except my deliberate probe, which was refused (`EPERM`) |
+| 7. Agent tier = list/info/verify; agent principal refused human tools; router human routes | PASS | |
+| 7. "Human" against a same-user agent holding the API token | **design finding F-1** | §B.4 |
+| 7. No telemetry | PASS | 14 requests in the e2e run: index, its signature, artifacts and their signatures only; headers `Accept`, `Accept-Encoding: identity`, `Connection: close`, `Host`, `User-Agent: aeroforge-components/1`; no query strings; every connection to 127.0.0.1 |
+| 8. Platform gate | PASS (no deps) / FAIL with deps (VC-09) | exit 3 + guidance, zero artifact requests; Linux bookworm (glibc 2.36 < 2.38): exit 3, `artifact_requests_during_install: []` |
+| 9. E2E macOS arm64: install, verify, runs with empty PATH, export, offline import, remove without residue | PASS | `components-verification-e2e.json` |
+| 9. AVL CLtot 0.33720 | PASS | macOS and Linux (`python:3.13-slim`, glibc 2.41) |
+| 9. XFOIL CL 0.7606 | **FAIL — VC-14** | 0.7606 is Newton iteration 1 (rms 0.19); converged CL = **0.7146** (rms 1.56e-6) on macOS and Linux |
+| 10. Merge hazards | hazards found | §B.5 |
+
+Gate before this report (baseline, own `.venv`): implementer suite 171 passed, 1 skipped (the
+rsign interop test, before rsign was built; it passes once built). Verifier tests (not slow):
+72 passed (parametrised), 18 xfailed.
+
+### B.2 Defects
+
+| ID | Severity | Defect | Test |
+|---|---|---|---|
+| VC-01 | Medium | `Keyset.parse` refuses duplicate key *ids* but not the same public key under two ids; a 2-of-2 keyset is then met by one private key (threshold silently degraded; needs a maintainer error or a hostile keyset author, but defeats the control it claims) | `verify_components_trust.py::test_one_private_key_cannot_meet_a_two_key_threshold` |
+| VC-02 | Low | After a rotation is accepted from source A, `stored_sources()` raises for a stored source B whose index uses the older keyset; `available`/`install`/`info` fail for all sources until B is refreshed (availability) | `…trust.py::test_rotation_in_one_source_does_not_break_other_sources` |
+| VC-03 | Medium | binscan does not recognise `FAT_MAGIC_64` universal binaries: they are not scanned at all (relocation / OS-floor false pass) | `verify_components_binscan.py::test_fat64_dylib_with_absolute_reference_is_reported` |
+| VC-04 | Medium | No CPU-type / `e_machine` check: a binary for another architecture passes | `…binscan.py::test_binary_for_another_cpu_is_reported` |
+| VC-05 | Medium | OS-library check is a string prefix: `/usr/lib/../..` paths pass as system libraries and really load | `…binscan.py::test_dotdot_path_under_usr_lib_is_reported` |
+| VC-06 | Medium | ELF uses section headers only: `PT_DYNAMIC` ignored when section headers are stripped (absolute RUNPATH loads, nothing reported, wrong glibc floor); `PT_INTERP` unchecked | `…binscan.py::test_elf_without_section_headers_is_still_checked`, `…::test_elf_nonstandard_interpreter_is_reported` |
+| VC-07 | Low | `$ORIGIN/../../..` / `@loader_path/..` run paths escaping the payload accepted | `…binscan.py::test_run_path_escaping_the_payload_is_reported` |
+| VC-08 | Low | Malformed verneed loops forever (`binscan.py:177`); huge offsets raise uncaught `OverflowError` (fuzz: 7 crashes, 3 hangs / 4 000) | `…binscan.py::test_malformed_verneed_does_not_hang`, `…::test_huge_section_offset_is_a_reported_error_not_a_crash`, `…::test_truncated_files_never_pass_silently` |
+| VC-09 | Medium | `install` installs dependencies before the dependant's licence / revocation / platform checks: a refused `su2-mpi` leaves `openmpi` installed, and "nothing downloaded before the refusal" does not hold for components with dependencies | `verify_components_licence.py::test_refused_dependant_installs_no_dependency`, `…::test_platform_refusal_downloads_nothing_even_with_dependencies` |
+| VC-10 | Medium | `import_bundle` does not resolve dependencies: a dependant installs without its dependency, or with a blocked one | `…licence.py::test_bundle_import_refuses_component_without_its_dependency`, `…::test_bundle_import_skips_dependant_of_blocked_dependency` |
+| VC-11 | Low | `--accept-licence` on the first call records acceptance of terms never displayed, and the flag also accepts the dependencies' terms | `…licence.py::test_cli_shows_the_terms_it_records_as_accepted`, `…::test_dependency_terms_are_accepted_by_the_dependants_flag` |
+| VC-12 | Low | `verify` / `register-external` smoke tests run in `txn/detect-*` without the lock; `Store.recover()` in any other process deletes them mid-run | `verify_components_store.py::test_recovery_by_another_process_does_not_break_a_running_verify` |
+| VC-13 | Low | Unicode NFC/NFD name collisions are not detected (`casefold` only): raw `FileExistsError` on APFS, two files on Linux | `…store.py::test_unicode_normalisation_collision_is_refused` |
+| VC-14 | Medium | Validation evidence: `components_e2e.py:137` takes the *first* `CL =` line, which is XFOIL's first Newton iteration. The reported XFOIL CL 0.7606 (macOS and Linux; `components.md:66`, `component-manager.md:626`, both e2e JSONs) is unconverged; the converged value is 0.7146 (6 iterations, rms 1.56e-6; unchanged with `ITER 100`) | `verify_components_e2e.py` step "XFOIL: implementer's 0.7606 is the converged CL" (FAIL) |
+| VC-15 | Low | Bundle import extracts before verifying; Python's `tarfile` reads a pax header whole: 400 MiB header → 2 042 MiB peak RSS (≈5×). A multi-GB unsigned file can exhaust memory before the signature check (local, human-chosen file) | `validation/scripts/verify_components_pax.py` (measured, no test: needs GBs of RAM) |
+
+Observations (not defects): `allow_expired` stored in `origin.json` persists to later installs
+from that source (recorded in provenance, as designed); `components_verify` is a read-tier GET
+that executes installed binaries; the design text says legacy `Ed` is "parsed but refused" and
+D-037 says "ED only", consistent in practice; `gc` deletes cached GPL source artifacts (they
+can be re-fetched, but an air-gapped site loses them); rollback state and the stored keyset are
+keyed by the packaged trust root's SHA-256, so an AeroForge release that changes the packaged
+keyset resets rollback protection once (an older, unexpired index becomes acceptable again);
+per-socket timeouts only, no overall download deadline (slow-retrieval bounded per read, not in
+total).
+
+### B.3 D-042 verdicts on evidence
+
+| # | Item | Assessment | Status |
+|---|---|---|---|
+| 1 | casadi | **Refuted in part.** Evidence: wheel `casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl` (sha256 `7bd66af7…`, matches `uv.lock`). `_casadi.so` links `@rpath/libcasadi.3.7.dylib` + libc++, so libcasadi itself is a separate, replaceable dylib (the verdict's LGPL argument holds for casadi). But the wheel also bundles ~20 other native libraries: Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop (EPL-2.0); METIS coin build (EPL-1.0, GPL-incompatible); libgfortran.5 / libquadmath.0 / libgcc_s.1.1 (GCC runtime, no licence text in the wheel); HiGHS (MIT), BQPD, qpOASES (LGPL-2.1). D-042 treats the wheel as "LGPL casadi" only. NeuralFoil inference loads only `_casadi.so`, `libcasadi`, `libc++`, but **AeroSandbox's `Opti` (same component) loads `libcasadi_nlpsol_ipopt`, `libipopt`, `libcoinmumps`, `libcoinmetis`, `libgfortran`, `libquadmath`, `libgcc_s` into the process** (measured with `_dyld_get_image_name`). The EPL-1.0/2.0 object-code and GCC-runtime notice/source obligations are not in the conditions, and the stated conditions (corresponding source or pinned URL) are not implemented: the neuralfoil manifest has no source artifact and the parser does not require one for python-wheels. | → **needs-review** |
+| 2 | matplotlib | **Refuted in part (the condition's evidence).** The wheel has no `LICENSE/` directory: `dist-info/LICENSE` is one 1 253-line file. It covers cm*/BaKoMa, STIX, LastResort, Courier10, FreeType, Qhull, Yorick, etc., but **not DejaVu** (its licence is `mpl-data/fonts/ttf/LICENSE_DEJAVU`, not named in `LICENSE`), and **41 Adobe AFM files in `mpl-data/fonts/afm/`** carry "Copyright … Adobe Systems Incorporated. All Rights Reserved." with no permission text anywhere in the wheel (the Adobe grant in `fonts/pdfcorefonts/readme.txt` covers only the 14 core AFMs in that directory). The overall verdict (permissive, widely redistributed) is likely right, but the condition as written would ship an incomplete notice set and the AFM permission is unevidenced. Note: merging `feat/service` sets the matplotlib override to `resolved` (§B.5). | → **needs-review** (narrow: DejaVu notice + Adobe AFM permission) |
+| 3 | benchmark data outbound licence | Owner-level choice; nothing to refute. | upheld |
+| 4 | `isa_table.csv` | **Confirmed against US76 itself** (NTRS 19770009539, scanned PDF, sha256 `23eb6b68…`, rendered pages). Report p. 10 §1.2.6: "at Z₇ = 86 km, T₇ … has a value 186.8673 K, i.e., 0.0787 K smaller than that of T_M"; Table 8 (p. 9): Z = 86 000 m ↔ H = 84 852.0 m, M/M₀ = 0.999579. The CSV (°C) chains exactly through the US76 layers (15, −56.5, −56.5, −44.5, −2.5, −2.5, −58.5 °C); the last row's −86.28 °C = 186.87 K is the kinetic T at 86 km, while its own previous row gives T_M = 214.65 − 2 × 13.852 = 186.946 K at H = 84.852 km. Exactly as D-042 states. | upheld |
+| 5 | Xplot11 | Upheld with a transcription correction. All plotlib headers (XFOIL; AVL 10 of 11 files, `util-ops.f` has none) read "GNU **Library** General Public License … either version 2 of the License, or (at your option) any later version", with the LGPL-2.0 text in `plotlib/GPL-library`: i.e. **LGPL-2.0-or-later**, not "GPL-2.0-or-later / LGPL-2.1-or-later". Electing LGPL-2.1-or-later is valid under "or any later version", and the implementer's override text already says LGPL-2.0-or-later. | upheld (fix D-042 wording) |
+| 6 | EISPACK in AVL | Not refuted. `eispack/eispack.f` (76 routines) has no copyright or licence line anywhere (Argonne contact lines, "THIS VERSION DATED AUGUST 1983"); `README.eispack` none. No contrary licence statement was found; equally, no primary netlib statement granting redistribution was found (public search: third-party mirrors only). The verdict's "distributed without restriction" is an assertion, correctly labelled residual risk. | upheld as residual risk |
+
+On the branch itself both casadi and matplotlib are still `needs-review` in
+`packaging/components/built/neuralfoil-macos-aarch64.json`, so NeuralFoil is blocked: the gate
+works; the two items above should stay blocked until resolved.
+
+### B.4 Service tiers (F-1, design-level, Medium)
+The component code enforces the tiers correctly: `agent_tools()` is exactly list/info/verify, an
+`ai_agent` principal is refused human tools, and the router's human routes require the human
+dependency. But on `feat/service` the per-start API token *is* the human session: any process of
+the same OS user that can read `<state dir>/server/api-token-<port>` (mode 0600 stops only
+other users) can `POST /api/components/install` with `accept_licence: true`. "Human-only" is
+enforced against the built-in assistant and MCP, not against an agent running as the same OS
+user (e.g. a coding agent in a terminal). Documented here; fixing it is a service-level design
+change (e.g. OS-level confirmation for licence acceptance), not a change to this PR.
+
+### B.5 Merge hazards (throwaway local merges, never pushed)
+- `origin/feat/service` (`4af2b20`): conflicts in `pyproject.toml`, `uv.lock`,
+  `THIRD_PARTY_NOTICES.md`. **`[project.scripts]` merges silently into two tables** (git
+  reports no conflict there); resolving the dependency conflict by keeping both sides gives
+  invalid TOML (`Cannot declare ('project', 'scripts') twice`). The two tables must be merged
+  by hand. `uv.lock` and `THIRD_PARTY_NOTICES.md` must be regenerated, not hand-merged (the notices' Python
+  section lists 21 packages on this branch and 47 on `feat/service`).
+- After that merge, `tests/verify_service_agents.py::test_library_has_no_network_client_outside_the_assistant`
+  fails on `components/fetch.py` (`urllib.request`); the test needs an explicit, reviewed
+  allow-list entry for the component fetcher.
+- The `feat/service` policy sets the matplotlib override to `resolved`; with D-042 item 2 back at
+  needs-review, the merge should not let NeuralFoil's matplotlib verdict flip to accepted
+  without the AFM/DejaVu notice fix (casadi stays `needs-review` either way).
+- `origin/feat/desktop` (`4a49ca3`): conflicts in `pyproject.toml` (dependencies; and the same
+  silent duplicate `[project.scripts]` table, since `feat/desktop` carries the `feat/service`
+  scripts block), `uv.lock`, `THIRD_PARTY_NOTICES.md`,
+  `DECISIONS.md` (D-022/D-023 vs D-036…D-040 blocks; resolve by keeping both).
+- The umbrella `aeroforge` CLI does not mount the component commands yet (`register(subparsers)`
+  is the one-line hook, as the design says).
+
+### B.6 python-tuf (E1) and TUF attack coverage
+E1 is well-founded on its main claim. Inspected `tuf==7.0.1` in an isolated environment:
+`UpdaterConfig` has no expiry or offline option, and `TrustedMetadataSet` raises
+`ExpiredMetadataError` for root, timestamp, snapshot and delegated targets against `now()`.
+An air-gapped import of an older bundle is therefore impossible through `ngclient` without
+re-signing timestamp/snapshot or bypassing the client (`tuf.api.metadata` would allow a custom
+workflow, which is essentially what AeroForge built). The "second key toolchain" point is real
+(minisign cannot sign TUF metadata).
+
+Covered by this design: arbitrary artifact, rollback, indefinite freeze (bounded by `expires`),
+endless data (size caps), mix-and-match, wrong-key / revoked-key signatures, threshold keys with
+chained rotation. Not covered: no separate short-lived timestamp role (freeze window = index
+lifetime, not hours); no role separation (one keyset signs index and artifacts, so one
+compromise is total, mitigated only by the threshold); fast-forward recovery only by shipping a
+new packaged trust root (which also resets rollback state, see observations); slow retrieval
+bounded per read, not in total; no consistent snapshots (atomic publish is the publisher's job);
+threshold-1 root compromise unrecoverable in-band (documented). Delegation attacks do not apply.
+
+### B.7 Differences from Part A
+- A.9: XFOIL CL 0.7606 expected (from the implementer's report) → measured converged 0.7146
+  (VC-14). AVL as expected.
+- A.4 item 2 (matplotlib): expected "licence files under `LICENSE/`" → single file, DejaVu and
+  41 Adobe AFMs not covered.
+- A.4 item 1: the EPL libraries are not merely present; AeroSandbox `Opti` loads them.
+- A.10: additionally, `[project.scripts]` duplicates *without* a git conflict, and a
+  `DECISIONS.md` conflict with `feat/desktop`.
+- E-DL-5 measured (VC-15). VC-14 and VC-15 are new IDs beyond Part A.
