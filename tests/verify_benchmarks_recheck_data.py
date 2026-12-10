@@ -161,24 +161,30 @@ def test_r2_report586_zeros_take_the_column_precision():
         assert v["resolution"]["value"] == pytest.approx(0.5 * 10.0**-d, rel=1e-12)
 
 
-@pytest.mark.xfail(strict=True, reason="defect R-D2: TN 1270 wing 2.5-10-44,20 dC_m/dC_L is "
-                   "printed '0' in a column printed to 3 decimals (Table II) but keeps "
-                   "printed_digits resolution 0.5; the D2 fix and its validator check cover only "
-                   "values already marked column_digits")
 def test_rd2_tn1270_zero_takes_the_column_precision():
+    """R-D2 (fixed in the implementer's resolution; strict xfail removed): the TN 1270 zero has
+    the Table II column precision."""
     z = _zeros(WINGS)
     assert [(v["name"]) for _, _, v in z] == ["dcm_dcl"]  # the only zero in TN 1270
     for _cid, _dsid, v in z:
         assert v["resolution"]["decimals"] == TN1270_COLUMN_DECIMALS[v["name"]]
+        assert v["resolution"]["rule"] == "column_digits"
 
 
-def test_rd2_validator_misses_a_printed_zero_marked_printed_digits():
-    """Characterises R-D2: benchlib accepts the TN 1270 zero with resolution 0.5."""
+def test_rd2_validator_rejects_a_printed_zero_marked_printed_digits():
+    """R-D2 validator gap closed. This test first characterised the gap (benchlib accepted the
+    TN 1270 zero with printed_digits resolution 0.5). It now checks that the committed case is
+    valid and that the pre-fix state of that value is rejected."""
     import benchlib as bl
 
     c = CASES["neely1947.wing-2.5-10-44.20"]
     assert not bl.validate_case(c)
     assert not bl.column_decimals_errors(list(CASES.values()))[c["id"]]
+    bad = copy.deepcopy(c)
+    v = next(v for ds in bad["measurements"] for v in ds.get("values", [])
+             if v["name"] == "dcm_dcl")
+    v["resolution"] = {"value": 0.5, "decimals": 0, "rule": "printed_digits"}
+    assert any("column_digits" in e for e in bl.validate_case(bad))
 
 
 # ---- R3: D3, measurement uncertainty kinds -------------------------------------------------------
@@ -244,10 +250,15 @@ def test_r4a_report586_use_reproduces_the_stated_policy():
     assert got == {"scored": 32, "reference_only": 113, "not_scored": 20, "excluded": 47}
 
 
-def test_r4c_estimate_basis_reproduces_from_table_i():
-    """R4c: 'spread of alpha_l0 across R_e >= 1.7 M within each cambered section <= 0.2 deg' and
-    'scatter of c_m,ac up to 0.005 (23012: -.007 to -.012)', recomputed from the transcribed
-    values (re-checker: alpha_l0 spread <= 0.1 deg, c_m,ac spread <= 0.005)."""
+def test_r4c_uncertainty_basis_reproduces_from_its_source():
+    """R4c: the stated basis of every scored Report 586 uncertainty reproduces its value.
+
+    Updated in the implementer's resolution of R-D1. It first checked the verifier's estimates
+    (±0.2 deg, ±0.005) against the Table I spread. The values are now kind 'stated': the linear sum
+    of the Report 460 accidental and support-interference limits (R460_ACCIDENTAL, R460_SUPPORT
+    below, from the re-checker's reading of p.45-46). The Table I spread is kept as a recorded
+    fact (re-checker: alpha_l0 spread <= 0.1 deg, c_m,ac spread <= 0.005) but is no longer the
+    basis, since the Re-to-Re spread partly reflects real Reynolds-number effects."""
     for c in R586.values():
         hi = [ds for ds in c["measurements"] if ds["conditions"]["reynolds"] >= 1.7e6
               and any(v["name"] == "alpha_l0" for v in ds["values"])]  # not the footnote-3 block
@@ -255,12 +266,18 @@ def test_r4c_estimate_basis_reproduces_from_table_i():
         m = [next(v["value"] for v in ds["values"] if v["name"] == "cm_ac") for ds in hi]
         assert max(a) - min(a) <= 0.1 + 1e-12
         assert max(m) - min(m) <= 0.005 + 1e-12
+    n = 0
     for c in R586.values():
         for ds in c["measurements"]:
             for v in ds["values"]:
                 if v["use"] == "scored":
-                    assert v["uncertainty"]["kind"] == "estimated"
-                    assert "not a value stated" in v["uncertainty"]["basis"]
+                    u, q = v["uncertainty"], v["quantity"]
+                    assert u["kind"] == "stated"
+                    nums = [float(x) for x in re.findall(r"±(\d*\.\d+)", u["basis"])]
+                    assert nums[:2] == [R460_ACCIDENTAL[q], R460_SUPPORT[q]], (q, nums)
+                    assert u["value"] == pytest.approx(nums[0] + nums[1], rel=1e-12)
+                    n += 1
+    assert n == 32
 
 
 #: Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108, GOV_PUBLIC_USE_PERMITTED), the
@@ -269,13 +286,11 @@ def test_r4c_estimate_basis_reproduces_from_table_i():
 #: within' alpha ±0.15 deg, C_m,c/4 ±0.003; printed p.46 (PDF 48): support interference alpha
 #: ±0.05 deg, C_m,c/4 ±0.001.
 R460_ACCIDENTAL = {"alpha_l0": 0.15, "cm_ac": 0.003}
+R460_SUPPORT = {"alpha_l0": 0.05, "cm_ac": 0.001}
 
 
-@pytest.mark.xfail(strict=True, reason="defect R-D1: the scored Report 586 alpha_l0 / c_m,ac carry "
-                   "unsourced estimates (±0.2 deg, ±0.005); Report 586 p.4 refers its accuracy to "
-                   "reference 2 (Report 460), whose p.45-46 give alpha ±0.15 deg and C_m ±0.003 "
-                   "accidental (±0.05 deg, ±0.001 support interference)")
 def test_rd1_scored_uncertainty_uses_the_source_the_report_cites():
+    """R-D1 (fixed in the implementer's resolution; strict xfail removed)."""
     for c in R586.values():
         for ds in c["measurements"]:
             for v in ds["values"]:
@@ -284,11 +299,13 @@ def test_rd1_scored_uncertainty_uses_the_source_the_report_cites():
                     assert "460" in v["uncertainty"]["basis"]
 
 
-@pytest.mark.xfail(strict=True, reason="defect R-D1: 'within u' of the scored alpha_l0 (0.94) and "
-                   "c_m,ac (0.56) rests on estimated uncertainties, but the validated-domain "
-                   "statistics block carries no machine-readable mark of that")
 def test_rd1_estimate_based_within_u_is_flagged_in_scored_statistics():
+    """R-D1 (strict xfail removed). Fixed by sourcing rather than flagging: no scored point rests
+    on an estimate any more, so no flag is needed. The guard stays for any future estimate."""
     doc = _doc("neuralfoil")
+    for q in ("alpha_l0", "cm_ac"):
+        ps = [p for p in doc["points"] if p["quantity"] == q]
+        assert len(ps) == 16 and {p["u_kind"] for p in ps} == {"stated"}, q
     for q, ent in doc["statistics"].items():
         kinds = {p["u_kind"] for p in doc["points"] if p["quantity"] == q}
         if "estimated" in kinds and "frac_within_meas_uncertainty" in ent["all"]:
@@ -296,23 +313,25 @@ def test_rd1_estimate_based_within_u_is_flagged_in_scored_statistics():
 
 
 def test_rd1_size_of_the_estimate_effect():
-    """Characterises R-D1: within-u with the Report 460 accidental limits instead of the
-    estimates (re-checker: alpha_l0 0.94 -> 0.69, c_m,ac 0.56 -> 0.44)."""
+    """Characterises R-D1 after the fix. The stored within-u now uses the Report 460 sum
+    (accidental + support); the accidental limits alone would give less. Re-checker: alpha_l0
+    0.94 (sum) vs 0.69 (accidental only), c_m,ac 0.56 vs 0.44. The former estimates (±0.2 deg,
+    ±0.005) gave 0.94 and 0.56 as well."""
     doc = _doc("neuralfoil")
     got = {}
     for q, u in R460_ACCIDENTAL.items():
         ps = [p for p in doc["points"] if p["quantity"] == q]
-        assert len(ps) == 16 and all(p["u_kind"] == "estimated" for p in ps)
+        assert len(ps) == 16 and all(p["u_kind"] == "stated" for p in ps)
+        assert all(p["u_measured"] == pytest.approx(u + R460_SUPPORT[q]) for p in ps)
         got[q] = (doc["statistics"][q]["all"]["frac_within_meas_uncertainty"],
                   sum(abs(p["error"]) <= u for p in ps) / len(ps))
     assert got["alpha_l0"] == (pytest.approx(15 / 16), pytest.approx(11 / 16))
     assert got["cm_ac"] == (pytest.approx(9 / 16), pytest.approx(7 / 16))
 
 
-@pytest.mark.xfail(strict=True, reason="defect R-D4: the c_m,ac estimate's basis is 'support "
-                   "increment (about 0.002) plus the tabulated scatter ... of up to 0.005', which "
-                   "sums to 0.007, but the stored value is 0.005")
 def test_rd4_cm_ac_estimate_equals_its_stated_basis():
+    """R-D4 (resolved by R-D1; strict xfail removed): the basis now reads C_m,c/4 ±0.003 plus
+    ±0.001, which sums to the stored 0.004."""
     for c in R586.values():
         for ds in c["measurements"]:
             for v in ds["values"]:

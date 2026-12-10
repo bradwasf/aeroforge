@@ -94,6 +94,7 @@ def test_unknown_measurement_uncertainty_is_indeterminate():
     assert score._within(s) == "1 (u known for 1/2)"
     assert score.meas_u({"kind": "not_stated", "basis": "x"}) == (None, "not_stated")
     assert score.meas_u({"kind": "estimated", "value": 0.2, "basis": "x"}) == (0.2, "estimated")
+    assert score.meas_u({"kind": "stated", "value": 0.004, "basis": "x"}) == (0.004, "stated")
     assert score.meas_u(None) == (None, "missing")
 
 
@@ -125,7 +126,8 @@ def test_section_scalars_follow_value_use():
     assert {p["quantity"] for p in ref} == {"cl_alpha", "cl_max", "cl_opt", "cd_min", "x_ac_ahead"}
     assert [(u["quantity"], u["use"]) for u in uns] == [("y_ac_above", "not_scored")]
     u = {p["quantity"]: (p["u_measured"], p["u_kind"]) for p in sc + ref}
-    assert u["alpha_l0"] == (0.2, "estimated") and u["cm_ac"] == (0.005, "estimated")
+    # Report 460 accidental + support-interference limits (re-check R-D1)
+    assert u["alpha_l0"] == (0.2, "stated") and u["cm_ac"] == (0.004, "stated")
     assert u["cl_alpha"] == (None, "not_stated")
     a = next(p for p in sc if p["quantity"] == "alpha_l0")
     assert a["predicted"] == pytest.approx(-2.0) and a["error"] == pytest.approx(0.0)

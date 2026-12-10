@@ -20,6 +20,24 @@
   },
   "pdf_pages": 46
  },
+ "related_sources": [
+  {
+   "key": "JACOBS-WARD-PINKERTON-R460",
+   "citation": "E. N. Jacobs, K. E. Ward, R. M. Pinkerton, The Characteristics of 78 Related Airfoil Sections from Tests in the Variable-Density Wind Tunnel, NACA Report No. 460, 1933",
+   "report_number": "NACA-TR-460",
+   "ntrs_id": "19930091108",
+   "url": "https://ntrs.nasa.gov/citations/19930091108",
+   "pdf_url": "https://ntrs.nasa.gov/api/citations/19930091108/downloads/19930091108.pdf",
+   "pdf_sha256": "ed7f7a0c24f95bf62c3a66868765f6f6a2b6430c4bd79299724fb001201c7d41",
+   "pdf_pages": 61,
+   "accessed": "2026-12-10",
+   "licence": {
+    "status": "US Government work (NASA/NACA); NTRS: public use permitted, public distribution",
+    "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19930091108: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC, containsThirdPartyMaterial = false",
+    "verified_on": "2026-12-10"
+   }
+  }
+ ],
  "test": {
   "kind": "wind_tunnel_2d",
   "facility": "NACA variable-density wind tunnel (VDT), tank pressures 1/4 to 20 atm, test Reynolds numbers 40,000 to 3,100,000 (p.2)",
@@ -99,9 +117,9 @@
       "rule": "printed_digits"
      },
      "uncertainty": {
-      "kind": "estimated",
+      "kind": "stated",
       "value": 0.2,
-      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
      },
      "use": "scored"
     },
@@ -198,9 +216,9 @@
       "rule": "printed_digits"
      },
      "uncertainty": {
-      "kind": "estimated",
-      "value": 0.005,
-      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
      },
      "use": "scored"
     },
@@ -280,9 +298,9 @@
       "rule": "printed_digits"
      },
      "uncertainty": {
-      "kind": "estimated",
+      "kind": "stated",
       "value": 0.2,
-      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
      },
      "use": "scored"
     },
@@ -379,9 +397,9 @@
       "rule": "printed_digits"
      },
      "uncertainty": {
-      "kind": "estimated",
-      "value": 0.005,
-      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
      },
      "use": "scored"
     },
@@ -461,9 +479,9 @@
       "rule": "printed_digits"
      },
      "uncertainty": {
-      "kind": "estimated",
+      "kind": "stated",
       "value": 0.2,
-      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
      },
      "use": "scored"
     },
@@ -560,9 +578,9 @@
       "rule": "printed_digits"
      },
      "uncertainty": {
-      "kind": "estimated",
-      "value": 0.005,
-      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
      },
      "use": "scored"
     },

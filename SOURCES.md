@@ -157,6 +157,19 @@ committed; their SHA-256 is recorded in each case file under `validation/benchma
   — Used for: Table I (printed p.39) section characteristics of NACA 0012, 2412, 23012, 4412 at
   effective Reynolds numbers 0.11-8.45 million; method text pp.2, 4, 20. — Verified: page images,
   30 % blind second read.
+- [JACOBS-WARD-PINKERTON-R460] E. N. Jacobs, K. E. Ward, R. M. Pinkerton, *The Characteristics of 78
+  Related Airfoil Sections from Tests in the Variable-Density Wind Tunnel*, NACA Report 460, 1933.
+  https://ntrs.nasa.gov/citations/19930091108 (NTRS 19930091108; PDF sha256 ed7f7a0c…7d41, 61 pages,
+  recorded in full as `related_sources` of the four `jacobs1937.*.vdt` cases). Licence: US Government
+  work; NTRS API copyright.determinationType GOV_PUBLIC_USE_PERMITTED, distribution PUBLIC,
+  containsThirdPartyMaterial false (checked 2026-12-10). It is the reference 2 to which Report 586
+  p.4 refers the accuracy of its highest-Reynolds-number data. — Used for: the PRECISION section
+  only: accidental-error limits α ±0.15°, C_m,c/4 ±0.003 (printed p.45, PDF p.47) and
+  support-interference limits α ±0.05°, C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly
+  into the `stated` uncertainties of the scored Report 586 α_L0 (±0.20°) and c_m,ac (±0.004).
+  — Verified: read from 200–250 dpi page renders and the text layer by the re-checker, the
+  orchestrator and the implementer (benchmarks-verification.md, re-check R4c and the implementer
+  resolution). No other values used.
 - [ABBOTT-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers, *Summary of Airfoil Data*, NACA
   Report 824, 1945. https://ntrs.nasa.gov/citations/19930090976 — Consulted: its tables are Table I
   (thickness forms/mean lines) and Table II (maximum lift of 3-D models, 19-ft pressure tunnel); the

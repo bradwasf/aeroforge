@@ -389,9 +389,10 @@
      "value": 0.0,
      "as_printed": "0",
      "resolution": {
-      "value": 0.5,
-      "decimals": 0,
-      "rule": "printed_digits"
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table II column (experimental (dC_m/dC_L)_(L=0)) whose other entries are printed to 3 decimal place(s) (e.g. wing 2.5-12-44,24: '.021'); the resolution is the column's printed precision, not the magnitude of the zero"
      },
      "uncertainty": {
       "kind": "not_stated",

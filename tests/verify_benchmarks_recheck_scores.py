@@ -100,7 +100,7 @@ _SEL = {
 }
 REPORT_2D = [
     ("points", "cl", "pre", 130, "+0.036", "0.056", "0.14", "0.06"),
-    ("points", "cl", "a4", 31, "+0.003", "0.012", None, "0.19"),  # max cell: test_rd5_*
+    ("points", "cl", "a4", 31, "+0.003", "0.012", "0.024", "0.19"),  # max: test_rd5_*
     ("points", "cl", "a8_12", 27, "+0.059", "0.063", "0.11", "0.00"),
     ("points", "cl", "post", 14, "+0.41", "0.45", "0.75", "0.00"),
     ("points", "cd", "pre", 130, "-0.0007", "0.0027", "0.019", "0.18"),
@@ -140,7 +140,7 @@ REPORT_3D = {
     "alpha_L0": [("+0.68", "0.72"), ("+0.30", "0.35"), ("-0.51", "0.57")],
     "Cm_L0": [("-0.011", "0.012"), ("-0.0057", "0.0072"), ("-0.0056", "0.0071")],
     "dCm_dCL_L0": [("-0.010", "0.013"), ("-0.015", "0.017"), ("-0.0045", "0.0083")],
-    "CD_min": [None, ("-0.00121", "0.00126"), None],  # AeroBuildup cell: see test_rd5_*
+    "CD_min": [None, ("-0.00121", "0.00126"), ("-0.00157", "0.00165")],  # see test_rd5_*
     "CL_max": [None, ("-0.11", "0.15"), ("+0.22", "0.23")],
     "LD_max": [None, ("+2.6", "2.7"), ("+0.59", "1.01")],
 }
@@ -157,18 +157,36 @@ def test_r7a_report_3d_table_at_printed_precision():
             got = _st([p["predicted"] - p["measured"] for p in ps])
             assert got[0] == 7 and _at_print(got[1], cell[0]) and _at_print(got[2], cell[1]), (s, q)
             n += 1
-    assert n == 17
+    assert n == 18
 
 
-@pytest.mark.xfail(strict=True, reason="defect R-D5 (nit): three report cells are rounded twice: "
-                   "c_l |alpha|<=4 max |e| 0.024499 printed 0.025; AeroBuildup C_Dmin bias "
-                   "-0.0015748 printed -0.00158 (§4.3 and the first-run comparison table)")
+def _report_row(prefix: str, contains: str = "") -> list[str]:
+    """Cells of the one benchmarks.md table row that starts with ``prefix`` and contains
+    ``contains``; escaped pipes (``\\|``) stay inside their cell, U+2212 becomes '-'."""
+    import re
+
+    text = (ROOT / "validation" / "reports" / "benchmarks.md").read_text(encoding="utf-8")
+    rows = [ln for ln in text.splitlines() if ln.startswith(prefix) and contains in ln]
+    assert len(rows) == 1, (prefix, rows)
+    cells = re.split(r"(?<!\\)\|", rows[0].strip().strip("|"))
+    return [c.strip().replace("\u2212", "-") for c in cells]
+
+
 def test_rd5_report_cells_rounded_once():
+    """R-D5 (fixed in the implementer's resolution; strict xfail removed). The three cells are
+    read from the report itself, so a re-rounded cell fails whatever it is changed to. Before the
+    fix: c_l |alpha|<=4 max |e| 0.024499 printed 0.025; AeroBuildup C_Dmin bias -0.0015748
+    printed -0.00158 in §4.3 and in the first-run comparison table."""
     ps = [p for p in _doc("neuralfoil")["points"] if p["quantity"] == "cl"
           and abs(p["alpha_deg"]) <= 4.0]
-    assert _at_print(_st([p["predicted"] - p["measured"] for p in ps])[3], "0.025")
+    cell = _report_row("| c_l | \\|α\\| ≤ 4° |")[5]
+    assert _at_print(_st([p["predicted"] - p["measured"] for p in ps])[3], cell), cell
     ab = [p for p in _doc("asb.aerobuildup")["points"] if p["quantity"] == "CD_min"]
-    assert _at_print(_st([p["predicted"] - p["measured"] for p in ab])[1], "-0.00158")
+    bias = _st([p["predicted"] - p["measured"] for p in ab])[1]
+    cell = _report_row("| C_Dmin |")[3].split("/")[0].strip()
+    assert _at_print(bias, cell), cell
+    cell = _report_row("| C_Dmin bias |", "→")[2].split("→")[1].strip()
+    assert _at_print(bias, cell), cell
 
 
 def test_r7a_mach_table_at_printed_precision():
@@ -309,22 +327,35 @@ def test_r7b_fresh_neuralfoil_polar_and_section_block():
         assert abs(float(mine[q]) - v) <= 1e-9, q
 
 
-def test_r7c_results_were_generated_at_582a6fc_clean():
+def test_r7c_results_were_generated_at_a_clean_commit_with_the_current_inputs():
+    """R7c. Originally pinned the 582a6fc run. The implementer's resolution of R-D1 re-scored
+    (the uncertainty data changed), so the check is now durable: the recorded SHA is a full
+    commit without '-dirty', it is an ancestor of HEAD, and the scoring inputs are unchanged
+    between it and HEAD."""
+    import subprocess
+
     run = json.loads((RES / "run.json").read_text(encoding="utf-8"))
-    assert run["git_sha"] == "582a6fc2c3f4ca00c5fa9bc5e2caf2ef673880b1"  # no '-dirty' suffix
+    sha = run["git_sha"]
+    assert len(sha) == 40 and all(ch in "0123456789abcdef" for ch in sha), sha  # no '-dirty'
     for s in SOLVERS:
-        assert _doc(s)["run"]["git_sha"] == run["git_sha"]
+        assert _doc(s)["run"]["git_sha"] == sha
+    git = ["git", "-C", str(ROOT)]
+    if subprocess.run([*git, "cat-file", "-e", f"{sha}^{{commit}}"]).returncode != 0:
+        pytest.skip(f"commit {sha} not in this clone (shallow history)")
+    assert subprocess.run([*git, "merge-base", "--is-ancestor", sha, "HEAD"]).returncode == 0
+    diff = subprocess.run([*git, "diff", "--name-only", sha, "HEAD", "--",
+                           "validation/benchmarks", "python/aeroforge/solvers",
+                           ":(exclude)validation/benchmarks/results"],
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert diff == [], diff
 
 
 # ---- R6: verifier tests the implementer changed or un-xfailed ------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="defect R-D3: the verifier's test_d2 and test_d4 were "
-                   "un-xfailed but now pass vacuously: their helper selects uncertainty kind "
-                   "'print_resolution', which schema /2 no longer has, so 0 assertions run "
-                   "(non-vacuous replacements: verify_benchmarks_recheck_data.py test_r2_*, "
-                   "test_r4a_*)")
 def test_rd3_original_d2_d4_verifier_tests_execute_assertions():
+    """R-D3 (fixed in the implementer's resolution; strict xfail removed): test_d2 and test_d4
+    were ported to schema /2 and assert that they examined at least one value."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -332,6 +363,15 @@ def test_rd3_original_d2_d4_verifier_tests_execute_assertions():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     r586 = [c for c in mod.CASES.values() if c["source"]["key"] == "JACOBS-SHERMAN-R586"]
-    n_d2 = sum(len(mod._print_res_u(c, q)) for c in r586 for q in ("alpha_l0", "cl_opt", "cm_ac"))
-    n_d4 = sum(len(mod._print_res_u(c, q)) for c in r586 for q in ("cl_alpha", "cd_min"))
+    # The schema /1 helper (_print_res_u, kind 'print_resolution') is gone; the ported tests use
+    # _r586_values. Count what each test examines: D2 the printed zeros, D4 the slope/drag values.
+    n_d2 = sum(1 for c in r586 for q in ("alpha_l0", "cl_opt", "cm_ac")
+               for v in mod._r586_values(c, q) if mod._is_zero(v["as_printed"]))
+    n_d4 = sum(len(mod._r586_values(c, q)) for c in r586 for q in ("cl_alpha", "cd_min"))
     assert n_d2 > 0 and n_d4 > 0, (n_d2, n_d4)
+    assert (n_d2, n_d4) == (19, 61)
+    src = (ROOT / "tests" / "test_verify_benchmarks_scorer.py").read_text(encoding="utf-8")
+    for name in ("test_d2_zero_printed", "test_d4_report586_slope"):
+        body = src[src.index(f"def {name}"):]
+        body = body[:body.index("\ndef ", 1)]
+        assert '"print_resolution"' not in body and "assert n >= 1" in body, name

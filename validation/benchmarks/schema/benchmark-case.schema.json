@@ -1062,7 +1062,7 @@
             "printed_digits",
             "column_digits"
           ],
-          "description": "printed_digits: decimals of the printed string; column_digits: a value printed as an integer zero takes the decimals of its table column (the column's other entries)"
+          "description": "printed_digits: decimals of the printed string; column_digits: a value printed as zero ('0', '.0', '-0', ...) takes the decimals of its table column (the column's other entries); required for every printed zero"
         },
         "basis": {
           "type": "string"

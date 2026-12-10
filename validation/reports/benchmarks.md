@@ -139,7 +139,7 @@ Error = predicted − measured. Statistics come from `results/summary.md` and `r
 | Quantity | Regime | n | Bias | RMS | Max \|e\| | Within u |
 |---|---|---|---|---|---|---|
 | c_l | pre-stall (TM-4074) | 130 | +0.036 | 0.056 | 0.14 | 0.06 |
-| c_l | \|α\| ≤ 4° | 31 | +0.003 | 0.012 | 0.025 | 0.19 |
+| c_l | \|α\| ≤ 4° | 31 | +0.003 | 0.012 | 0.024 | 0.19 |
 | c_l | 8° < \|α\| ≤ 12° | 27 | +0.059 | 0.063 | 0.11 | 0.00 |
 | c_l | post-stall | 14 | +0.41 | 0.45 | 0.75 (Re 2 M, α 16.25°: 1.50 vs 0.753) | 0.00 |
 | c_d | pre-stall | 130 | −0.0007 | 0.0027 | 0.019 | 0.18 |
@@ -215,7 +215,7 @@ the test value for every wing (solver/test ratio 1.0000, reported by the solver 
 | α_L0 [deg] | +0.68 / 0.72 | +0.30 / 0.35 | −0.51 / 0.57 | −3.5 to −2.9 |
 | C_m (L = 0) | −0.011 / 0.012 | −0.0057 / 0.0072 | −0.0056 / 0.0071 | −0.099 to −0.084 |
 | dC_m/dC_L (L = 0) | −0.010 / 0.013 | −0.015 / 0.017 | −0.0045 / 0.0083 | 0.000 to 0.021 |
-| C_Dmin | — (inviscid) | −0.00121 / 0.00126 | −0.00158 / 0.00165 | 0.0074–0.0091 |
+| C_Dmin | — (inviscid) | −0.00121 / 0.00126 | −0.00157 / 0.00165 | 0.0074–0.0091 |
 | C_Lmax | — | −0.11 / 0.15 | +0.22 / 0.23 | 1.27–1.54 |
 | (L/D)max | — | +2.6 / 2.7 | +0.59 / 1.01 | 26.1–33.4 |
 
@@ -226,7 +226,7 @@ at 329d5eb). VLM is inviscid and unchanged. For the viscous methods:
 
 | Quantity | Lifting line: first run → test Re | AeroBuildup: first run → test Re |
 |---|---|---|
-| C_Dmin bias | −0.00037 → −0.00121 | −0.00071 → −0.00158 |
+| C_Dmin bias | −0.00037 → −0.00121 | −0.00071 → −0.00157 |
 | (L/D)max bias | +1.0 → +2.6 | −1.1 → +0.59 (sign change) |
 | C_Lmax bias | −0.16 → −0.11 | +0.15 → +0.22 |
 | C_Lα bias [1/deg] | +0.0066 → +0.0083 | +0.0060 → +0.0079 |

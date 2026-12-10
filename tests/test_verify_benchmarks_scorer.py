@@ -191,19 +191,36 @@ def test_d1_documented_size_of_the_reynolds_mismatch():
                for p, r in zip(pts, ratios, strict=True))
 
 
-def _print_res_u(c: dict, q: str) -> list[tuple[str, float]]:
-    return [(v["as_printed"], v["uncertainty"]["value"]) for ds in c["measurements"]
-            for v in ds.get("values", []) if v["quantity"] == q
-            and v.get("uncertainty", {}).get("kind") == "print_resolution"]
+def _r586_values(c: dict, q: str) -> list[dict]:
+    """Every Report 586 scalar of quantity ``q`` in case ``c`` (schema /2: resolution, uncertainty
+    and use are separate fields). Ported from the schema /1 helper, which selected uncertainty
+    kind 'print_resolution' and so matched nothing under schema /2 (re-check defect R-D3)."""
+    return [v for ds in c["measurements"] for v in ds.get("values", []) if v["quantity"] == q]
+
+
+def _is_zero(printed: str) -> bool:
+    return float(printed.split("]")[-1]) == 0.0
 
 
 def test_d2_zero_printed_as_integer_does_not_get_a_half_unit_uncertainty():
+    # A printed zero must get its column's precision (alpha_l0 1, c_lopt 2, c_m,ac 3 decimals in
+    # Report 586 Table I), never +-0.5 from the bare "0"; and whatever measurement uncertainty it
+    # carries must not be that half unit either.
+    n = 0
     for c in CASES.values():
         if c["source"]["key"] != "JACOBS-SHERMAN-R586":
             continue
         for q in ("alpha_l0", "cl_opt", "cm_ac"):
-            for _printed, u in _print_res_u(c, q):
-                assert u <= 0.05, (c["id"], q, u)
+            for v in _r586_values(c, q):
+                if not _is_zero(v["as_printed"]):
+                    continue
+                res = v["resolution"]
+                assert res["rule"] == "column_digits", (c["id"], q)
+                assert res["value"] <= 0.05, (c["id"], q, res)
+                u = v.get("uncertainty", {})
+                assert u.get("value") != 0.5, (c["id"], q, u)
+                n += 1
+    assert n >= 1  # not vacuous (19 zeros on the current data)
 
 
 def test_d3_scored_values_carry_a_measurement_uncertainty_not_print_resolution():
@@ -218,13 +235,22 @@ def test_d3_scored_values_carry_a_measurement_uncertainty_not_print_resolution()
 
 
 def test_d4_report586_slope_and_drag_carry_facility_uncertainty_or_restriction():
+    # Report 586 a0 and c_d0min carry the empirical 0.96 slope factor (p.18) and a support /
+    # correction drag offset (Report 669 Table III). Under schema /2 the restriction is the per-value
+    # use class (reference_only / excluded). A scored one must carry a facility-sized uncertainty.
+    n = 0
     for c in CASES.values():
         if c["source"]["key"] != "JACOBS-SHERMAN-R586":
             continue
-        for _printed, u in _print_res_u(c, "cl_alpha"):
-            assert u >= 0.004  # 4 % of 0.1/deg: the size of the empirical 0.96 factor alone
-        for _printed, u in _print_res_u(c, "cd_min"):
-            assert u >= 0.0009  # R669 Table III lowers 12 % sections' c_d0min by 0.0009-0.0011
+        for q, u_min in (("cl_alpha", 0.004), ("cd_min", 0.0009)):
+            # 0.004: 4 % of 0.1/deg, the size of the empirical 0.96 factor alone;
+            # 0.0009: R669 Table III lowers 12 % sections' c_d0min by 0.0009-0.0011
+            for v in _r586_values(c, q):
+                assert v["use"] in ("reference_only", "excluded", "scored"), (c["id"], q)
+                if v["use"] == "scored":
+                    assert v["uncertainty"].get("value", 0.0) >= u_min, (c["id"], q)
+                n += 1
+    assert n >= 1  # not vacuous (61 values on the current data, none scored)
 
 
 @pytest.mark.xfail(strict=True, reason="defect D6 (claim fixed in the report): this test encodes "

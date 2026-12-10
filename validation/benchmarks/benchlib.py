@@ -73,9 +73,17 @@ def half_unit(text: str) -> float:
     return 0.5 * 10.0 ** (-decimals(text))
 
 
-def is_integer_zero(text: str) -> bool:
-    """True for a value printed as a bare integer zero (``"0"``), which carries no decimals."""
-    return split_annotation(text)[1].lstrip("+-") == "0"
+def is_printed_zero(text: str) -> bool:
+    """True for any value printed as zero (``"0"``, ``".0"``, ``"0.0"``, ``"-0"``, ``"[A]0"``).
+
+    A printed zero says nothing about its column's precision (tables often print a zero as a bare
+    ``"0"``), so its ``resolution`` must use the ``column_digits`` rule (re-check defect R-D2).
+    Text that is not a printed number is not a zero (the parse check reports it separately).
+    """
+    try:
+        return parse_printed(split_annotation(text)[1]) == 0.0
+    except ValueError:
+        return False
 
 
 #: Scalar ``use`` values that are compared with solver output (and so need an uncertainty).
@@ -391,9 +399,14 @@ def _honesty_errors(case: dict[str, Any]) -> list[str]:
             if res["rule"] == "printed_digits" and res["decimals"] != want_dec:
                 errs.append(f"{where}: resolution.decimals {res['decimals']} != printed decimals "
                             f"{want_dec} of {v['as_printed']!r}")
-            if res["rule"] == "column_digits" and not is_integer_zero(v["as_printed"]):
+            zero = is_printed_zero(v["as_printed"])
+            if res["rule"] == "column_digits" and not zero:
                 errs.append(f"{where}: column_digits resolution applies only to a printed "
-                            f"integer zero, not {v['as_printed']!r}")
+                            f"zero, not {v['as_printed']!r}")
+            if zero and res["rule"] != "column_digits":
+                errs.append(f"{where}: printed zero {v['as_printed']!r} must use the "
+                            f"column_digits resolution rule (a zero does not show its column's "
+                            f"precision), not {res['rule']!r}")
             if not math.isclose(res["value"], 0.5 * 10.0 ** -res["decimals"], rel_tol=1e-12):
                 errs.append(f"{where}: resolution.value {res['value']} != 0.5e-{res['decimals']}")
     return errs
@@ -402,15 +415,17 @@ def _honesty_errors(case: dict[str, Any]) -> list[str]:
 def column_decimals_errors(cases: list[dict[str, Any]]) -> dict[str, list[str]]:
     """Cross-case check of ``column_digits`` resolutions (defect D2 of the PR #32 review).
 
-    A value printed as ``"0"`` takes the printed decimals of its table column. The column is
-    identified by (source key, table, value name); its decimals are those of its non-zero entries
-    across every case, which must agree with each other and with the zero's ``resolution``.
+    A value printed as zero (``"0"``, ``".0"``, ...) takes the printed decimals of its table
+    column. The column is identified by (source key, table, value name); its decimals are those of
+    its non-zero entries across every case, which must agree with each other and with the zero's
+    ``resolution``. ``_honesty_errors`` requires every printed zero to use ``column_digits``, so
+    every zero is checked here.
     """
     cols: dict[tuple[str, str, str], set[int]] = {}
     for c in cases:
         for ds in c["measurements"]:
             for v in ds.get("values", []):
-                if not is_integer_zero(v["as_printed"]):
+                if not is_printed_zero(v["as_printed"]):
                     key = (c["source"]["key"], ds["location"].get("table", ""), v["name"])
                     cols.setdefault(key, set()).add(decimals(v["as_printed"]))
     out: dict[str, list[str]] = {}

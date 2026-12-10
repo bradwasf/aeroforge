@@ -172,9 +172,43 @@ def test_printed_zero_takes_the_column_resolution_not_half_a_unit():
         assert v["resolution"] == pytest.approx(
             {"value": 0.5 * 10.0**-dec, "decimals": dec, "rule": "column_digits",
              "basis": v["resolution"]["basis"]})
-    # y_ac is printed as integers in every row, so a printed 0 there keeps +-0.5 (% c)
+    # y_ac is printed as integers in every row, so a printed 0 there keeps +-0.5 (% c), but it
+    # still uses the column rule: every printed zero does (re-check R-D2)
     v = _value(json.loads(R586.read_text()), "naca2412.re-0.879e6", "y_ac")
     assert v["as_printed"] == "0" and v["resolution"]["value"] == 0.5
+    assert (v["resolution"]["decimals"], v["resolution"]["rule"]) == (0, "column_digits")
+    # TN 1270 Table II prints dC_m/dC_L to 3 decimals ('.021'); wing 2.5-10-44,20 prints '0'
+    w = json.loads((BENCH / "cases" / "neely1947.wing-2.5-10-44.20.json").read_text())
+    v = _value(w, "w2.5-10-44.20.smooth", "dcm_dcl")
+    assert v["as_printed"] == "0"
+    assert (v["resolution"]["value"], v["resolution"]["decimals"], v["resolution"]["rule"]) == (
+        pytest.approx(0.0005), 3, "column_digits")
+
+
+def test_every_printed_zero_must_use_the_column_rule():
+    """Re-check R-D2: a printed zero ('0', '.0', '0.0', '-0', annotated) under printed_digits is
+    rejected, whatever its decimals; the zero's own digits say nothing about its column."""
+    w_path = BENCH / "cases" / "neely1947.wing-2.5-10-44.20.json"
+    w = json.loads(w_path.read_text())
+    assert _errs(w, w_path) == []
+    bad = copy.deepcopy(w)
+    _value(bad, "w2.5-10-44.20.smooth", "dcm_dcl")["resolution"] = {
+        "value": 0.5, "decimals": 0, "rule": "printed_digits"}  # the state before the R-D2 fix
+    assert any("must use the column_digits" in e for e in _errs(bad, w_path))
+    for text in ("0", ".0", "0.0", "-0", "+.00"):
+        assert bl.is_printed_zero(text) and bl.is_printed_zero(f"[A]{text}"), text
+    for text in ("1", ".012", "-0.001", "fn3", ""):
+        assert not bl.is_printed_zero(text), text
+    # a zero printed with decimals is a zero too: printed_digits is still rejected for it
+    case = json.loads(R586_0012.read_text())
+    bad = copy.deepcopy(case)
+    v = _value(bad, "naca0012.re-8.370e6", "alpha_l0")
+    v.update(as_printed="0.0", resolution={"value": 0.05, "decimals": 1, "rule": "printed_digits"})
+    assert any("must use the column_digits" in e for e in _errs(bad, R586_0012))
+    # ... and the column check still runs on such a zero once it uses the column rule
+    v["resolution"] = {"value": 0.005, "decimals": 2, "rule": "column_digits", "basis": "x"}
+    cases = [json.loads(p.read_text()) for p in bl.case_paths() if p != R586_0012] + [bad]
+    assert any("column decimals 1" in e for e in bl.column_decimals_errors(cases)[bad["id"]])
 
 
 def test_resolution_rules_are_enforced():
@@ -185,7 +219,7 @@ def test_resolution_rules_are_enforced():
     bad = copy.deepcopy(case)
     r = _value(bad, "naca0012.re-8.370e6", "a0")["resolution"]
     r.update(rule="column_digits", basis="x")
-    assert any("integer zero" in e for e in _errs(bad, R586_0012))
+    assert any("applies only to a printed zero" in e for e in _errs(bad, R586_0012))
     bad = copy.deepcopy(case)
     _value(bad, "naca0012.re-8.370e6", "a0")["resolution"]["value"] = 0.005
     assert any("resolution.value" in e for e in _errs(bad, R586_0012))
@@ -276,20 +310,46 @@ def test_report586_usage_policy_is_encoded_in_the_data():
                 else:
                     assert q in ("alpha_l0", "cm_ac") and use == "scored"
                     u = v["uncertainty"]
-                    assert (u["kind"], u["value"]) == ("estimated", {"alpha_l0": 0.2,
-                                                                     "cm_ac": 0.005}[q])
-                    assert "Verifier's estimate" in u["basis"]
+                    # re-check R-D1: Report 460 limits (accidental + support), see the test below
+                    assert (u["kind"], u["value"]) == ("stated", {"alpha_l0": 0.2,
+                                                                  "cm_ac": 0.004}[q])
+                    assert "Report 460" in u["basis"]
     # counted by hand from Table I: 16 alpha_l0 + 16 cm_ac at R_e >= 1.7 M; 46 values at
     # R_e < 0.8 M + 1 footnote-3 value; 20 y_ac; the remaining 113 are reference-only
     assert n == {"scored": 32, "reference_only": 113, "excluded": 47, "not_scored": 20}
 
 
-def test_report586_estimated_uncertainties_cover_the_tabulated_spread():
-    """The +-0.2 deg / +-0.005 estimates are at least the full spread across R_e >= 1.7 M."""
+#: NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section, read from
+#: page renders: accidental errors 'believed to be within' alpha ±0.15 deg, C_m,c/4 ±0.003 (printed
+#: p.45, PDF p.47); support interference alpha ±0.05 deg, C_m,c/4 ±0.001 (printed p.46, PDF p.48).
+#: Report 586 p.4 refers the accuracy of its highest-R data to this report (its reference 2).
+R460_LIMITS = {"alpha_l0": (0.15, 0.05), "cm_ac": (0.003, 0.001)}
+
+
+def test_report586_scored_uncertainties_equal_the_report460_sums():
+    """Re-check R-D1: each scored Report 586 value carries the worst-case linear sum of the
+    Report 460 accidental and support-interference limits, kind 'stated', with a basis that cites
+    the pages and names both components in order. (Replaces the former check that the verifier's
+    estimates covered the Re-to-Re spread: the uncertainty is now a sourced measurement accuracy,
+    and that spread partly reflects real Reynolds-number effects.)"""
+    n = 0
     for c in bl.load_cases():
         if c["source"]["key"] != "JACOBS-SHERMAN-R586":
             continue
-        for q, u in (("alpha_l0", 0.2), ("cm_ac", 0.005)):
-            vals = [v["value"] for ds in c["measurements"] for v in ds["values"]
-                    if v["quantity"] == q and v["use"] == "scored"]
-            assert vals and max(vals) - min(vals) <= u + 1e-12, (c["id"], q, vals)
+        assert [s["key"] for s in c["related_sources"]] == ["JACOBS-WARD-PINKERTON-R460"]
+        assert c["related_sources"][0]["ntrs_id"] == "19930091108"
+        for ds in c["measurements"]:
+            for v in ds["values"]:
+                if v["use"] != "scored":
+                    continue
+                acc, sup = R460_LIMITS[v["quantity"]]
+                u = v["uncertainty"]
+                assert u["kind"] == "stated" and u["value"] == pytest.approx(acc + sup, rel=1e-12)
+                b = u["basis"]
+                assert "Report 460" in b and "19930091108" in b and "Report 586 p.4" in b
+                for page in ("printed p.45, PDF p.47", "printed p.46, PDF p.48"):
+                    assert page in b, page
+                assert b.index(f"{acc:g}") < b.index(f"{sup:g}")  # accidental, then support
+                assert "worst-case" in b and "NOT included" in b and "turbulence" in b
+                n += 1
+    assert n == 32

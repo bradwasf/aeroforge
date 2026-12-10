@@ -64,10 +64,11 @@ Each case has these parts:
 - **Print resolution and measurement uncertainty are separate fields** (schema /2; PR #32 review
   defects D2/D3). Print resolution is never presented as accuracy.
   - `resolution` (every scalar): half a unit in the last printed decimal place, with `decimals`
-    and `rule`. `printed_digits` uses the printed string. `column_digits` applies only to a value
-    printed as a bare integer `"0"`: it takes the printed precision of its table column (e.g. a
-    `0` in Report 586's α_L0 column, printed elsewhere as `-1.2`, has resolution ±0.05°, not
-    ±0.5°). The validator checks the column precision across all cases of the source.
+    and `rule`. `printed_digits` uses the printed string. `column_digits` applies to a value
+    printed as zero (`"0"`, `".0"`, `"-0"`, …) and is required for every such value: it takes the
+    printed precision of its table column (e.g. a `0` in Report 586's α_L0 column, printed
+    elsewhere as `-1.2`, has resolution ±0.05°, not ±0.5°). The validator rejects a printed zero
+    under any other rule and checks the column precision across all cases of the source.
     Polar cells carry their resolution implicitly in `as_printed_rows`.
   - `uncertainty` (per polar column or per scalar) is the **measurement** uncertainty. `kind` is
     `stated`, `stated_repeatability`, `estimated` (a justified estimate; `basis` names the
@@ -106,7 +107,7 @@ against the page.
    the dataset (block label `R = … x 10^6` / `R_e = … millions`, or a `reynolds_millions` value);
    every compared value and non-derived polar column carries a measurement uncertainty;
    `resolution` agrees with the printed digits (or, for `column_digits`, with the column's
-   precision across all cases).
+   precision across all cases); every printed zero uses `column_digits` (re-check defect R-D2).
 
 The test suite (`tests/test_benchmarks_validator.py`) runs the validator on the committed cases.
 It also mutates a real case to check that each check catches the defect it exists for.
@@ -180,8 +181,13 @@ validation/reports/benchmarks-verification.md §4), encoded per value in the cas
   Report 669 Table III later corrected, and lift slopes Report 824 p.30 found lower than the
   LTPT's.
 - α_L0 and c_m,ac are `scored` at R_e ≥ 1.7 M (R586 p.4: comparable accuracy with the highest-R
-  tests) with the verifier's estimated uncertainties ±0.2° and ±0.005 (spread of Table I across
-  R_e ≥ 1.7 M, plus the Report 669 support increment for c_m,ac). At 0.8 ≤ R_e < 1.7 M they are
+  tests) with `stated` uncertainties ±0.20° and ±0.004. Report 586 p.4 refers the accuracy of
+  these data to its reference 2, NACA Report 460, whose PRECISION section gives accidental-error
+  limits α ±0.15°, C_m,c/4 ±0.003 (printed p.45, PDF p.47) and support-interference limits
+  α ±0.05°, C_m,c/4 ±0.001 (printed p.46, PDF p.48). The stored value is their linear sum, a
+  worst-case bound; c_m,ac takes the C_m,c/4 limits. The limits are those of Report 460's VDT
+  tests; systematic errors beyond them (the turbulence / effective-Re correction, tunnel-wall
+  corrections) are not included (re-check defect R-D1). At 0.8 ≤ R_e < 1.7 M they are
   `reference_only`.
 - Every value at R_e < 0.8 M is `excluded` (R586 p.4: "relatively inaccurate"). y_ac is
   `not_scored` (no solver output).
@@ -269,7 +275,9 @@ reason:
   from it.
 - Measurement uncertainty is unknown for every TN 1270 value and for the Report 586 reference-only
   values, so their "within uncertainty" statistics are indeterminate. The Report 586 α_L0/c_m,ac
-  uncertainties are the verifier's estimates from the table's own spread, not stated values.
+  uncertainties are Report 460's stated VDT error limits, applied because Report 586 p.4 cites
+  that report for its accuracy; they exclude systematic errors such as the turbulence /
+  effective-Re correction.
 - The TN 1270 test Mach number is unknown within 0.06–0.25; the scores are at M 0.15 and the
   sensitivity to the bounds is reported, not removed.
 - NeuralFoil is scored at N = 9 for every free-transition case. The tunnels' turbulence (LTPT
