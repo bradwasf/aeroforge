@@ -110,6 +110,22 @@ pointer, provenance class, fidelity, solver identity, input hash (sha256 of the 
 full key document (`inputs`, for reproducibility), seed, start time, wall time, warnings,
 validity-domain flags (`ctx.flag_domain`), error info.
 
+## Accuracy (D-015)
+A node reports error bars per output with `ctx.report_accuracy(output, *, numerical_error=,
+numerical_error_method=, model_uncertainty=, model_uncertainty_source=, validity=,
+validity_basis=)`. Its arguments:
+- `output` is a pointer such as `"/cl"` and must be a key of the record's units map. The engine rejects unknown keys.
+- Both error values are absolute half-widths in the output's SI unit and must be ≥ 0 and finite.
+- `None` means unquantified, which is never treated as 0.
+- A numerical error needs a method, and a model uncertainty needs a source.
+- `validity` is `validated` or `unvalidated` (default `unvalidated`). `validated` needs a `validity_basis`.
+
+The values are stored as `ResultRecord.accuracy: {pointer: Accuracy}`. They are not part of
+the cache key: they are a property of the computation, not an input. `aeroforge.service`
+derives the user-facing fields from them: total uncertainty (the linear sum), uncertainty
+status, and the domain-flag override to `unvalidated`. See
+[service.md](service.md#numbers-shown-to-users).
+
 ## Invariants (tested)
 1. Same model + graph + node code + solver versions ⇒ same keys ⇒ zero executions on re-run, also across
    engine restarts (persistent store).
