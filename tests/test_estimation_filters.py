@@ -174,8 +174,12 @@ def test_non_positive_definite_covariance_is_reported():
     with pytest.raises(CovarianceError, match="non-finite"):
         UnscentedKalmanFilter(np.zeros(2), [[np.nan, 0.0], [0.0, 1.0]])
     kf = KalmanFilter(np.zeros(1), [[1.0]])
-    with pytest.raises(CovarianceError, match="innovation covariance"):
+    # An indefinite R is rejected on input (verification defect D2) ...
+    with pytest.raises(CovarianceError, match="R is not positive semi-definite"):
         kf.update([0.0], [[1.0]], [[-2.0]])
+    # ... and a singular S (valid PSD R = 0, uninformative H = 0) is still caught at the gain.
+    with pytest.raises(CovarianceError, match="innovation covariance"):
+        kf.update([0.0], [[0.0]], [[0.0]])
 
 
 def test_kf_covariance_matches_monte_carlo_errors():

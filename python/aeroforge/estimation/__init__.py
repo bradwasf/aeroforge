@@ -4,7 +4,13 @@ Pure NumPy/SciPy. Frames, units and quaternion convention follow ``docs/conventi
 ``docs/modules/estimation.md`` for the equations, assumptions and validity domain.
 """
 
-from aeroforge.estimation._linalg import CovarianceError, checked_cholesky, symmetrize
+from aeroforge.estimation._linalg import (
+    NOISE_COV_RTOL,
+    CovarianceError,
+    as_noise_covariance,
+    checked_cholesky,
+    symmetrize,
+)
 from aeroforge.estimation.consistency import (
     ConsistencyResult,
     allan_deviation,
@@ -34,6 +40,7 @@ from aeroforge.estimation.ins import (
     GnssInsEskf,
     HeadingMeasurement,
     InsNoise,
+    MeasurementRejection,
     NavState,
     PositionMeasurement,
     VelocityMeasurement,
@@ -59,6 +66,7 @@ from aeroforge.estimation.trajectory import (
 from aeroforge.estimation.ukf import MerweScaledSigmaPoints, UnscentedKalmanFilter
 
 __all__ = [
+    "NOISE_COV_RTOL",
     "AidingEvent",
     "AirspeedMeasurement",
     "AltitudeMeasurement",
@@ -78,6 +86,7 @@ __all__ = [
     "InsRun",
     "KalmanFilter",
     "MagneticHeading",
+    "MeasurementRejection",
     "MerweScaledSigmaPoints",
     "NavState",
     "PitotAirspeed",
@@ -88,6 +97,7 @@ __all__ = [
     "VelocityMeasurement",
     "allan_deviation",
     "altitude_events",
+    "as_noise_covariance",
     "average_consistency",
     "bonferroni_check",
     "checked_cholesky",

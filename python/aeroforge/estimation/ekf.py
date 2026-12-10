@@ -23,6 +23,7 @@ from numpy.typing import ArrayLike
 
 from aeroforge.estimation._linalg import (
     FloatArray,
+    as_noise_covariance,
     as_square,
     as_vector,
     checked_cholesky,
@@ -99,7 +100,7 @@ class ExtendedKalmanFilter:
             Known input passed through to ``f`` and ``jac``.
         """
         args = () if u is None else (u,)
-        q = as_square(q, self.n, "Q")
+        q = as_noise_covariance(q, self.n, "Q")
         if jac is None:
             fx = numerical_jacobian(lambda x: f(x, *args), self.x)
         else:
@@ -121,7 +122,7 @@ class ExtendedKalmanFilter:
         """
         z = as_vector(z, "z")
         m = z.size
-        r = as_square(r, m, "R")
+        r = as_noise_covariance(r, m, "R")
         hx = np.asarray(jac(self.x) if jac is not None else numerical_jacobian(h, self.x))
         hx = hx.reshape(m, self.n)
         zhat = as_vector(h(self.x), "h(x)")

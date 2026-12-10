@@ -271,9 +271,7 @@ GM_FIRST_ORDER = (
 )
 
 
-@pytest.mark.parametrize(
-    "tau", [np.inf, pytest.param(20.0, marks=pytest.mark.xfail(strict=True, reason=GM_FIRST_ORDER))]
-)
+@pytest.mark.parametrize("tau", [np.inf, 20.0])
 def test_linearised_error_propagation_matches_nonlinear_difference(tau):
     """Perturb the true initial state by ``ε δx₀`` and propagate both nominal and true states
     through the nonlinear mechanisation for 2 s.  D(ε) = nominal ⊖ true.
@@ -339,7 +337,6 @@ def test_position_velocity_altitude_measurement_jacobians_against_injection():
             np.testing.assert_allclose(m.z, htrue)
 
 
-@pytest.mark.xfail(strict=True, reason=GM_FIRST_ORDER)
 def test_nominal_mechanisation_second_order_with_gauss_markov_bias():
     """IMU = ideal signals + a *decaying* GM bias ``b₀ e^{−t/τ}`` (the nominal bias model);
     the filter, initialised with the correct b₀, must reproduce the truth with the documented

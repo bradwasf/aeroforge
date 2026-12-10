@@ -26,6 +26,7 @@ from numpy.typing import ArrayLike
 
 from aeroforge.estimation._linalg import (
     FloatArray,
+    as_noise_covariance,
     as_square,
     as_vector,
     checked_cholesky,
@@ -47,12 +48,21 @@ class UpdateResult:
         Kalman gain.
     nis : float
         Normalised innovation squared ``yᵀ S⁻¹ y`` (χ² with m dof under a consistent filter).
+    accepted : bool
+        ``False`` if an innovation gate rejected the measurement (only
+        :class:`~aeroforge.estimation.ins.GnssInsEskf` gates); the state and covariance were
+        then left unchanged and ``gain`` is the zero matrix (the correction actually applied).
+    threshold : float or None
+        Gate threshold on the NIS that was applied (``inf`` if gating is disabled), or ``None``
+        for filters without a gate.
     """
 
     innovation: FloatArray
     s: FloatArray
     gain: FloatArray
     nis: float
+    accepted: bool = True
+    threshold: float | None = None
 
 
 def kalman_gain(p_xz: FloatArray, s: FloatArray) -> tuple[FloatArray, FloatArray]:
@@ -108,7 +118,7 @@ class KalmanFilter:
     ) -> None:
         """Time update ``x ← F x + B u``, ``P ← F P Fᵀ + Q``."""
         f = as_square(f, self.n, "F")
-        q = as_square(q, self.n, "Q")
+        q = as_noise_covariance(q, self.n, "Q")
         x = f @ self.x
         if b is not None and u is not None:
             x = x + np.asarray(b, dtype=np.float64) @ as_vector(u, "u")
@@ -120,7 +130,7 @@ class KalmanFilter:
         z = as_vector(z, "z")
         m = z.size
         h = np.asarray(h, dtype=np.float64).reshape(m, self.n)
-        r = as_square(r, m, "R")
+        r = as_noise_covariance(r, m, "R")
         y = z - h @ self.x
         pht = self.P @ h.T
         s = symmetrize(h @ pht + r)

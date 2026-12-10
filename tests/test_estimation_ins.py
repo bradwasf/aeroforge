@@ -374,5 +374,19 @@ def test_gnss_ins_monte_carlo_consistency_through_outage():
         f"\nmean RSS position σ at 39.8/55/70/90 s: "
         f"{np.round(pos_sig[[3980, 5500, 7000, 9000]], 3)} m"
     )
+    # Innovation gate (default p = 0.9999): for a consistent filter each measurement is gated
+    # out independently with probability 1e-4, so the count is Binomial(n, 1e-4). Accept up to
+    # the 99.9 % quantile (one-sided false alarm ≤ 0.1 %, fixed before running); no measurement
+    # may be dropped for leaving the history window.
+    rej = [x for r in runs for x in r.rejections]
+    n_gated = sum(x.reason == "innovation_gate" for x in rej)
+    n_meas = len(nis_vals) + n_gated
+    gate_max = int(stats.binom.ppf(0.999, n_meas, 1e-4))
+    print(
+        f"gate rejections: {n_gated} of {n_meas} measurements "
+        f"(expected {n_meas * 1e-4:.2f}, 99.9 % quantile {gate_max}); "
+        f"rejected dof {sum(x.dof for x in rej)}"
+    )
     assert ok, (avg, lo, hi)
     assert nis_lo <= nis_vals.sum() <= nis_hi
+    assert n_gated <= gate_max and all(x.reason == "innovation_gate" for x in rej)

@@ -170,12 +170,6 @@ def test_ins_noise_gauss_markov_density_matches_simulated_stationary_variance():
     assert n.gyro_bias_density**2 * n.gyro_bias_tau / 2 == pytest.approx(2e-4**2, rel=1e-14)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: InsNoise.from_sensor_params silently accepts a constant turn-on bias plus a "
-    "Gauss-Markov bias (ins.py:162-169); the filter's GM state decays any constant bias to zero, "
-    "so the resulting filter is inconsistent",
-)
 def test_ins_noise_rejects_constant_plus_gauss_markov_bias():
     p = InertialSensorParams(1e-3, bias_initial_sigma=1e-3, gm_sigma=1e-3, gm_tau=100.0)
     with pytest.raises(ValueError):

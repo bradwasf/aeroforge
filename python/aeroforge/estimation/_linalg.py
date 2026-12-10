@@ -1,3 +1,4 @@
+# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
 """Numerically careful covariance helpers shared by all filters.
 
 Covariances are symmetrised after every update, and every factorisation goes through
@@ -35,6 +36,49 @@ def as_square(m: ArrayLike, n: int, name: str) -> FloatArray:
     if not np.all(np.isfinite(a)):
         raise CovarianceError(f"{name} contains non-finite values")
     return a
+
+
+#: Relative tolerance of :func:`as_noise_covariance` (asymmetry and negative eigenvalues are
+#: measured relative to the largest absolute entry). Forming a covariance from products
+#: (``G Qc Gᵀ``, ``Φ P Φᵀ``, a matrix exponential) perturbs it by a few ``k·ε ≈ 1e-14…1e-12``
+#: relative; 1e-9 leaves ≥ 3 orders of margin for such round-off, while any modelling error
+#: (a sign error, a mistyped entry) is O(1) relative and is rejected.
+NOISE_COV_RTOL = 1e-9
+
+
+def as_noise_covariance(m: ArrayLike, n: int, name: str) -> FloatArray:
+    """Return a process/measurement noise covariance as a symmetric PSD ``(n, n)`` array.
+
+    Checks shape and finiteness (:func:`as_square`), then symmetry and positive
+    semi-definiteness with relative tolerance :data:`NOISE_COV_RTOL` (scale = largest absolute
+    entry): ``max|M − Mᵀ| ≤ rtol·scale`` and ``λ_min((M + Mᵀ)/2) ≥ −rtol·scale``. A singular
+    (e.g. zero) matrix is accepted. Returns the symmetrised matrix.
+
+    Raises
+    ------
+    CovarianceError
+        If ``m`` is asymmetric or indefinite beyond the tolerance, or non-finite.
+    ValueError
+        If the shape is wrong.
+    """
+    a = as_square(m, n, name)
+    scale = float(np.max(np.abs(a))) if a.size else 0.0
+    if scale == 0.0:
+        return a
+    asym = float(np.max(np.abs(a - a.T)))
+    if asym > NOISE_COV_RTOL * scale:
+        raise CovarianceError(
+            f"{name} is not symmetric: max |M - Mᵀ| = {asym:.3e} > {NOISE_COV_RTOL:g} x "
+            f"max |entry| ({scale:.3e})"
+        )
+    s = symmetrize(a)
+    eig_min = float(np.min(np.linalg.eigvalsh(s)))
+    if eig_min < -NOISE_COV_RTOL * scale:
+        raise CovarianceError(
+            f"{name} is not positive semi-definite: smallest eigenvalue {eig_min:.3e} "
+            f"< -{NOISE_COV_RTOL:g} x max |entry| ({scale:.3e})"
+        )
+    return s
 
 
 def symmetrize(p: FloatArray) -> FloatArray:

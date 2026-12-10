@@ -2,13 +2,14 @@
 
 It replays IMU samples on their grid, delivers each aiding measurement when it becomes available
 (``t_available``) at its time of validity (``t_valid``), and records the real-time estimate,
-its covariance, the NEES against truth and every NIS.
+its covariance, the NEES against truth, the NIS of every applied measurement and every
+measurement the filter rejected (innovation gate) or dropped (outside the history window).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -19,6 +20,7 @@ from aeroforge.estimation.ins import (
     GnssInsEskf,
     HeadingMeasurement,
     Measurement,
+    MeasurementRejection,
     NavState,
     PositionMeasurement,
     VelocityMeasurement,
@@ -77,9 +79,13 @@ class InsRun:
     nees : (K,) ndarray
         ``δxᵀ P⁻¹ δx`` (χ²(15) if consistent).
     nis : list of (t, dof, value)
-        Every applied measurement's NIS.
+        Every applied measurement's NIS (gated-out measurements are not included; with the
+        default 99.99 % gate this truncation lowers the expected NIS by 0.067 to 0.16 %, see
+        :data:`~aeroforge.estimation.ins.DEFAULT_GATE_PROBABILITY`).
     dropped : int
         Measurements that arrived after leaving the history window.
+    rejections : list of MeasurementRejection
+        Measurements rejected by the innovation gate or dropped during this run.
     """
 
     t: FloatArray
@@ -88,6 +94,7 @@ class InsRun:
     nees: FloatArray
     nis: list[tuple[float, int, float]]
     dropped: int
+    rejections: list[MeasurementRejection] = field(default_factory=list)
 
 
 def truth_state(truth: TruthSamples, imu: ImuOutput, k: int) -> NavState:
@@ -113,13 +120,14 @@ def run_gnss_ins(
     ne = np.empty(k_n)
     nis_log: list[tuple[float, int, float]] = []
     tol = 1e-9 * max(1.0, float(t[-1]))
+    n_rej0 = len(eskf.rejections)
 
     def deliver(now: float) -> None:
         nonlocal ip
         while ip < len(pending) and pending[ip].t_available <= now + tol:
             ev = pending[ip]
             res = eskf.update(ev.measurement, ev.t_valid)
-            if res is not None:
+            if res is not None and res.accepted:
                 nis_log.append((ev.t_valid, res.innovation.size, res.nis))
             ip += 1
 
@@ -137,4 +145,12 @@ def run_gnss_ins(
         )
         deliver(float(t[k + 1]))
         record(k + 1)
-    return InsRun(t.copy(), err, sig, ne, nis_log, eskf.dropped_measurements)
+    return InsRun(
+        t.copy(),
+        err,
+        sig,
+        ne,
+        nis_log,
+        eskf.dropped_measurements,
+        list(eskf.rejections[n_rej0:]),
+    )

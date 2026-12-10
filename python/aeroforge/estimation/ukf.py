@@ -32,6 +32,7 @@ from numpy.typing import ArrayLike
 
 from aeroforge.estimation._linalg import (
     FloatArray,
+    as_noise_covariance,
     as_square,
     as_vector,
     checked_cholesky,
@@ -172,7 +173,7 @@ class UnscentedKalmanFilter:
         ``mean_fn``/``residual`` allow states containing angles.
         """
         args = () if u is None else (u,)
-        q = as_square(q, self.n, "Q")
+        q = as_noise_covariance(q, self.n, "Q")
         chi = self.points.sigma_points(self.x, self.P)
         prop = np.array([np.asarray(f(c, *args), dtype=np.float64).reshape(-1) for c in chi])
         self.x, self.P, _ = unscented_transform(prop, self._wm, self._wc, q, mean_fn, residual)
@@ -192,7 +193,7 @@ class UnscentedKalmanFilter:
         """
         z = as_vector(z, "z")
         m = z.size
-        r = as_square(r, m, "R")
+        r = as_noise_covariance(r, m, "R")
         chi = self.points.sigma_points(self.x, self.P)
         zs = np.array([np.asarray(h(c), dtype=np.float64).reshape(-1) for c in chi])
         zhat, s, dz = unscented_transform(zs, self._wm, self._wc, r, z_mean_fn, residual)

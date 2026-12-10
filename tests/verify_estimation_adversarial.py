@@ -89,12 +89,6 @@ def test_huge_innovation_in_linear_kf_is_exact_and_flagged_by_nis():
 # --- defects -----------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: KalmanFilter/ExtendedKalmanFilter accept an indefinite Q in predict and an "
-    "indefinite R in update (kf.py:110-116, 123-129; ekf.py:102-108, 124-133 only check shape and "
-    "finiteness), silently producing a negative-definite P",
-)
 @pytest.mark.parametrize("which", ["Q", "R"])
 def test_kf_rejects_indefinite_noise_covariances(which):
     kf = KalmanFilter(np.zeros(2), np.eye(2))
@@ -105,44 +99,23 @@ def test_kf_rejects_indefinite_noise_covariances(which):
             kf.update([0.0, 0.0], np.eye(2), -0.5 * np.eye(2))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: GnssInsEskf._correct does not validate the measurement R "
-    "(ins.py:419-424); an indefinite R yields a negative-definite P silently",
-)
 def test_eskf_rejects_indefinite_measurement_covariance():
     f = _eskf(np.eye(15))
     with pytest.raises((CovarianceError, ValueError)):
         f.update(PositionMeasurement(Z3, -0.5 * np.eye(3)))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: InsNoise accepts negative/zero correlation times and negative densities "
-    "(ins.py:136-159 has no validation); τ<0 makes the bias model unstable silently",
-)
 def test_ins_noise_validates_parameters():
     with pytest.raises(ValueError):
         InsNoise(1e-3, 1e-3, 1e-5, 1e-4, gyro_bias_tau=-5.0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: a NaN aiding measurement raises a misleading 'cannot normalise quaternion' "
-    "error from inside the update instead of being rejected on input (ins.py:225-236, 416-425)",
-)
 def test_eskf_nan_measurement_rejected_with_informative_error():
     f = _eskf()
     with pytest.raises(ValueError, match=r"(?i)non-finite|measurement"):
         f.update(PositionMeasurement(np.array([np.nan, 0.0, 0.0]), np.eye(3)))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: a delayed measurement is appended to the epoch history before it is "
-    "processed (ins.py:477); if it is rejected (e.g. NaN) it stays there and every later "
-    "delayed update whose replay crosses that epoch raises for the whole history window",
-)
 def test_rejected_delayed_measurement_does_not_poison_history():
     f = _eskf()
     for _ in range(20):
@@ -153,11 +126,6 @@ def test_rejected_delayed_measurement_does_not_poison_history():
     assert f.update(PositionMeasurement(np.array([1.0, 0.0, 0.0]), np.eye(3)), t_valid=0.05)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: a measurement with t_valid in the future or between IMU epochs is silently "
-    "dropped and counted as 'dropped' like a stale one (ins.py:467-474); it should raise",
-)
 @pytest.mark.parametrize("t_valid", [5.0, 0.105])
 def test_eskf_rejects_future_or_off_grid_time_of_validity(t_valid):
     f = _eskf()
@@ -167,12 +135,6 @@ def test_eskf_rejects_future_or_off_grid_time_of_validity(t_valid):
         f.update(PositionMeasurement(Z3, np.eye(3)), t_valid=t_valid)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect: no innovation gate and no small-angle check: a gross GNSS outlier with "
-    "position/attitude correlation injects an attitude correction of hundreds of rad and the "
-    "reset Jacobian (ins.py:426-428) inflates P_θθ by 5 orders of magnitude, silently",
-)
 def test_eskf_does_not_silently_apply_gross_outlier():
     p0 = np.eye(15) * 1e-2
     p0[0:3, 6:9] = p0[6:9, 0:3] = 9e-3 * np.eye(3)
