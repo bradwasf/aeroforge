@@ -8,7 +8,8 @@ own: every number on screen comes from a service response, shown with its unit a
 
 ```
 web/src
-  api/        schema.gen.ts (generated), client.ts (typed calls, ApiError, route discovery),
+  api/        auth.ts (token bootstrap: launch code → token, sessionStorage, 401 → sign-in screen),
+              schema.gen.ts (generated), client.ts (typed calls, ApiError, route discovery, downloads),
               query.ts (keyed cache + useQuery), hooks.ts (one hook per resource), live.ts (WebSocket)
   state/      app.ts (single store: project, revision, selection, layout, console, live overlay)
               events.ts (pure reducer for service events → node overlay + cache invalidations)
@@ -53,12 +54,11 @@ web/src
   paths, path and query parameters, bodies and responses at compile time, without a generated runtime
   or a code generator that needs Java. When the service changes its contract, `tsc` breaks. To
   regenerate, run `npm run gen:api`. `npm run check:api` fails if the generated file is stale.
-- **Transport seams.** HTTP leaves through `http` (typed) or `rawFetch` (the OpenAPI document and
-  discovered routes) in `api/client.ts`. The socket URL comes from `eventsUrl`, and the socket is
-  opened in `live.ts` `connect`. The per-start auth token planned on feat/service will go there: an
-  `http.use({ onRequest })` middleware, the same header in `rawFetch`, and a WebSocket auth step. **No
-  auth is implemented yet.** Report and export links are plain `<a href>` downloads and cannot carry
-  a header, so the token design must cover them too (for example a cookie or a signed URL).
+- **Transport seams.** HTTP leaves through `http` (typed) or `rawFetch` (the OpenAPI document,
+  discovered routes and file downloads) in `api/client.ts`. Both add `Authorization: Bearer <token>`
+  and report a 401 to `auth.ts`. The socket URL comes from `eventsUrl`; `live.ts` `connect` offers
+  the token as a subprotocol. Report files are fetched with the header and saved from a `blob:` URL
+  (`downloadFile`), because a plain link cannot carry the header. See [Token bootstrap](#token-bootstrap).
 - **Background jobs.** `POST …/reports` returns 202 with a job of kind `report`. `pollJob` polls
   `GET /api/runs/{id}` from 250 ms, doubling up to 2 s, until the job leaves `running`. The job's
   `result` is the report summary. The Report tab shows the job and its stage and can cancel it. The
@@ -106,6 +106,72 @@ units is never assumed to be structural/metres. The viewport shows the unavailab
 unavailable: mesh lacks frame/units metadata"** instead. Vertex and index entries must be real numbers
 too. The Vitest suite tests the conversion, its inverse, handedness, the buffer transform and these
 refusals.
+
+## Token bootstrap
+
+The service requires a per-start bearer token on every non-public request
+([api.md](../api.md#authentication)). The UI must get it into the browser such that the token never
+appears in a URL, a log, a `Referer` header or `localStorage`, and no other local web origin can
+read it.
+
+### Options and evidence
+
+| Pattern | What it does | Verdict |
+|---|---|---|
+| **Jupyter: token in the URL, exchanged for a cookie** | Jupyter Server puts the token in a query parameter (`/tree/?token=…`). The docs say "This token is logged to the terminal", and `jupyter server list` shows it. After the first visit "a cookie will be set in your browser" ([Jupyter Server security docs](https://jupyter-server.readthedocs.io/en/latest/operators/security.html)). | **Rejected.** The token is in a URL and in the log. The cookie also fails the "no other local origin" requirement: RFC 6265 §8.5 says "Cookies do not provide isolation by port. If a cookie is readable by a service running on one port, the cookie is also readable by a service running on another port of the same server." Every other server on 127.0.0.1 would receive it. `SameSite` does not help, because all loopback ports are the same site. `__Host-` only adds `Secure`/`Path=/`/no `Domain`, still per host, not per port ([MDN Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie)). The existing security test `test_token_is_not_accepted_in_the_query_string_or_a_cookie` also rules it out. |
+| **Token in the URL fragment** (the first `feat/service` design) | Fragments are not sent to servers and are removed from `Referer` (Referrer Policy, "strip url for use as a referrer": "Set url's fragment to `null`", [§8.4](https://w3c.github.io/webappsec-referrer-policy/#strip-url)). | **Rejected.** The token itself is still in a URL. It reaches the terminal output and log, the browser's address bar until stripped, and possibly global history. It stays valid for the server's whole lifetime. |
+| **Serve the UI same-origin from the service** | No cross-origin hop and no proxy. | **Adopted as well, but it does not deliver the token by itself.** Static files must stay public, so the page cannot embed the token; otherwise any local process could fetch it. It is an option (`--ui-dir`), not the credential channel. |
+| **One-time launch code in the fragment, exchanged for the token in a same-origin POST, kept in `sessionStorage`** | See below. | **Chosen.** |
+
+### The design
+
+1. The server and `aeroforge ui` produce `<ui origin>/#launch=<code>`. The code is an expiry and a
+   128-bit random nonce, authenticated with an HMAC under a key derived from the token
+   ([api.md](../api.md#web-ui-token-bootstrap-launch-codes)), so `aeroforge ui` mints one offline,
+   with no network client. Only a token holder can mint a code, and the code does not reveal the
+   token. The server accepts each nonce **once** and for at most **300 s**. The token never appears
+   in this URL. A copy of the code in a terminal, a log, the history or
+   the `aeroforge ui` redirect page is worthless once used or expired. If someone else redeems the
+   code first, the user sees "link expired or already used" instead of being silently signed out.
+2. `bootstrapAuth()` (`src/api/auth.ts`) runs before the first render and the first request. It
+   strips the fragment with `history.replaceState`, then POSTs the code to `/api/auth/exchange` as
+   JSON, with `credentials: 'omit'` and `referrerPolicy: 'no-referrer'`.
+   - Without a token, the server answers only if the request's `Origin` is one of the UI origins.
+   - CORS grants no other origin, so no other page can read the token from the response body.
+   - Vite's dev CORS is switched off (`server.cors: false`). Its default admits every localhost
+     origin, which the e2e test B4 caught: a page on another loopback port could read proxied
+     API responses. The API refused those requests with 403, so nothing leaked.
+3. The token is kept in `sessionStorage`. That store belongs to the page's origin, and an origin
+   includes the port: HTML §7.1.1, "A port (null or a 16-bit unsigned integer)"; `sessionStorage`
+   returns the object "associated with that window's origin's session storage area".
+   - A page on another local port therefore cannot read it. Each tab has its own copy.
+   - It never goes to `localStorage`, a cookie, a URL or the console.
+   - `index.html` sets `<meta name="referrer" content="no-referrer">` as defence in depth.
+4. Requests carry `Authorization: Bearer`. The WebSocket offers `aeroforge.token.<token>` as a
+   subprotocol.
+5. A 401 forgets the token and replaces the IDE with a sign-in screen (`data-testid="auth-required"`),
+   which unmounts every panel and the socket. A browser does not expose the status of a refused
+   WebSocket handshake, so a socket that never opened triggers one `GET /api/session` to tell a 401
+   apart from a network error. A launch link opened in an already loaded tab changes only the
+   fragment, so `hashchange` re-runs the bootstrap.
+
+**Dev mode** (`npm run dev`, 127.0.0.1:47611): the launch URL points at 47611. Vite proxies
+`/api/auth/exchange` like every other `/api` call, with `Origin`/`Host` unchanged.
+
+**Built UI**: `aeroforge-server --ui-dir web/dist` serves it from the API's own origin, which becomes
+the launch origin. The server adds a CSP header (below). `vite preview` on 47611 also works, the same
+way as dev mode.
+
+**Residual risks.** Each is a precondition outside this design:
+- Any process running as the same OS user can read the token file.
+- A browser extension with access to the UI origin can read the page.
+- An XSS in the UI could read `sessionStorage`. The build CSP allows no inline script, which
+  mitigates this.
+- A same-user process that reads the server's terminal output within 5 minutes, before the user
+  clicks, could redeem the printed code first. The user would then see the link fail.
+
+Covered by `tests/test_server_ui_auth.py`, the adapted live test in `tests/test_server_security.py`,
+`tests/unit/auth.test.ts` and `e2e/security.spec.ts`.
 
 ## Keyboard map
 
@@ -170,17 +236,26 @@ has no horizontal overflow (e2e `S3`, verifier `V8b`).
     time when the UI is served from another origin.
   - The **dev** policy (`vite` serve only) adds `'unsafe-inline'` to `script-src` and `style-src`, for
     the React Fast Refresh preamble and Vite's injected CSS. Its ws origin is the dev server's own.
-  - **Production header (recommended).** Serve the same policy as a `Content-Security-Policy` response
-    header and add `frame-ancestors 'none'`, which a meta tag cannot set:
+  - **Response header.** `aeroforge-server --ui-dir web/dist` serves the build with the same policy
+    as a `Content-Security-Policy` header. It adds `frame-ancestors 'none'`, which a meta tag cannot
+    set:
 
     ```
     Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
-      font-src 'self'; connect-src 'self' wss://<ui-host>; manifest-src 'self'; object-src 'none';
+      font-src 'self'; connect-src 'self' ws://<host>; manifest-src 'self'; object-src 'none';
       base-uri 'none'; form-action 'none'; frame-ancestors 'none'
     ```
 
-    The report HTML (`/api/projects/…/reports/…/report.html`) is a separate document served by the
-    API, which sets no CSP of its own yet. That header is a service change.
+    The header also sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
+    `Cross-Origin-Opener-Policy: same-origin`. `tests/unit/csp.test.ts` keeps the header
+    (`aeroforge.server.app.ui_csp`) equal to `csp.ts` plus `frame-ancestors`.
+  - **Connections when served by the API.** The build's meta policy lists the UI port's ws origin
+    explicitly. On the API's own origin, the socket relies on `'self'`, which matches `ws:` on the
+    same host and port in CSP Level 3. The e2e `served` project checks that the socket opens.
+  - **Reports.** The API serves report files with
+    `sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none';
+    form-action 'none'; frame-ancestors 'none'`. `report.html` also embeds a CSP meta tag with no
+    script and no network, so the exported file stays inert when opened from disk.
 - **Licences.** The production npm closure (all MIT) is listed with copyright lines and licence texts
   in `THIRD_PARTY_NOTICES.md`, Part C. `scripts/generate_notices.py` generates it from
   `web/package-lock.json` and the installed `web/node_modules`, and `--check` keeps it current. The
@@ -210,6 +285,12 @@ You need Node ≥ 22 and `uv`. Nothing is installed globally.
 uv sync --all-extras                         # repo root: service + websockets
 uv run aeroforge-server --port 47610 --home ~/.aeroforge-dev   # API (binds 127.0.0.1)
 cd web && npm ci && npm run dev              # UI on http://127.0.0.1:47611 (strictPort)
+# open the link the server printed (single use, 5 min), or: uv run aeroforge ui
+
+# built UI, served same-origin by the API with a CSP header:
+(cd web && npm run build) && uv run aeroforge-server --ui-dir web/dist
+# UI dev server on another port: allow its exact origin
+uv run aeroforge-server --ui-origin http://127.0.0.1:5173
 ```
 
 Vite proxies `/api` (including the WebSocket) and `/openapi.json` to `AEROFORGE_API_ORIGIN`, which
@@ -227,29 +308,56 @@ defaults to `http://127.0.0.1:47610`.
 
 `npm run e2e` (`scripts/e2e.mjs`) runs these steps:
 
-1. Checks that ports 47610 and 47611 are free. `AEROFORGE_E2E_API_PORT` and `AEROFORGE_E2E_UI_PORT`
-   select others. The service accepts WebSocket connections only from the origin
-   `127.0.0.1:47611` (`ALLOWED_ORIGINS`), so with another UI port the event stream is refused until
-   the service makes that configurable.
-2. Creates a fresh service home in `web/.cache/e2e-home`.
+1. Checks that the API and UI ports are free. They default to 47610 and 47611;
+   `AEROFORGE_E2E_API_PORT` and `AEROFORGE_E2E_UI_PORT` select others. The API is started with
+   `--ui-origin` for the chosen UI port, so the event stream works on alternate ports too.
+2. Creates a fresh service home, `web/.cache/e2e-home`, and a fresh state directory for the token
+   file, `web/.cache/e2e-state`. The tests never touch the user's own server or token.
 3. Exports the reference aircraft fixture with `uv run`.
-4. Installs Chromium into `web/.cache/ms-playwright` if missing. This location is set by
+4. Builds the UI (`npm run build`). Set `AEROFORGE_E2E_SKIP_BUILD=1` to reuse `dist`.
+5. Installs Chromium into `web/.cache/ms-playwright` if missing. This location is set by
    `PLAYWRIGHT_BROWSERS_PATH` and is git-ignored.
-5. Lets Playwright start the real API and UI on the reserved ports.
+6. Lets Playwright start the real API, which also serves `dist` (`--ui-dir`), and the Vite dev UI,
+   on the chosen ports. The API's output goes to `web/.cache/e2e-api.log`.
 
-Nothing is mocked. The flow is:
-1. Create a project.
-2. Run all.
-3. Edit the main-wing root chord to `5.5 ft`. The API must store exactly `5.5 × 0.3048`.
-4. See the affected nodes go stale with their reasons.
-5. Re-run.
-6. Check that every scalar result of every fresh node matches the API: SI value (`data-value-si`,
-   exact), unit and provenance.
-7. Compare revisions.
+Nothing is mocked. There are two Playwright projects:
 
-`e2e/shortcuts.spec.ts` checks the keyboard map from unmounted panels, Mod+Enter commits, and the
-390 px layout.
+| Project | UI | Specs |
+| --- | --- | --- |
+| `dev` | Vite dev server on the UI port, proxying `/api` | all |
+| `served` | the built UI on the API's own origin | `security.spec.ts` |
 
-The analysis steps need the service to report at least one node type and a graph template. With an
-analyses plugin missing, the test stops at the first graph assertion, and the UI shows the
-corresponding unavailable state.
+`e2e/fixtures.ts` signs every `page` in the way a user does. It mints a launch code with the token
+from the token file, which is what `aeroforge ui` does, and opens `<ui>/#launch=<code>`. It also gives
+`request` the bearer header. The existing specs only changed their import to `./fixtures`.
+
+`e2e/security.spec.ts` checks the token bootstrap and access control against the live API:
+
+| ID | Check |
+| --- | --- |
+| B1 | The launch link signs the tab in. The fragment is gone; the token is in `sessionStorage` only; no request URL or `Referer` carries the code or the token; the socket is open. |
+| B2 | Replaying a used code gives 401. |
+| B3 | Without the token: 401 over HTTP and the WebSocket is refused. With the token: 200, and the handshake returns 101 with `aeroforge.v1`. |
+| B4 | A foreign `Origin` gets 403 even with the token: reads, writes, the exchange and the WebSocket. A page on another local port can read no API data, no token, and cannot open the socket. |
+| B5 | The WebSocket opens from the UI origin with the token, and only from allowed origins. A rebound `Host` gets 421. |
+| B6 | A tab without a token, or with a used link, shows the sign-in screen and makes no further API calls. |
+| B7 | `aeroforge ui` (with `BROWSER` recording the URL) opens a redirect page holding a code, not the token, and the IDE signs in. Runs in `served` only, because the CLI opens the launch origin. |
+| B8 | The served UI has the exact CSP header. A report is downloaded through the UI from a `blob:` URL and carries its CSP meta tag. Report files need the token. |
+| B9 | The server log contains the launch URL but never the token. |
+
+The other specs:
+- **`workflow.spec.ts`** runs this flow:
+  1. Create a project.
+  2. Run all.
+  3. Edit the main-wing root chord to `5.5 ft`. The API must store exactly `5.5 × 0.3048`.
+  4. See the affected nodes go stale with their reasons.
+  5. Re-run.
+  6. Check that every scalar result of every fresh node matches the API: SI value (`data-value-si`,
+     exact), unit and provenance.
+  7. Compare revisions.
+
+  Its analysis steps need the service to report at least one node type and a graph template. With
+  no analyses plugin installed, as on this branch, the test fails at the first graph assertion, and
+  the UI shows the corresponding unavailable state.
+- **`e2e/shortcuts.spec.ts`** checks the keyboard map from unmounted panels, that Mod+Enter commits,
+  and the 390 px layout.
