@@ -1,0 +1,639 @@
+//! AeroForge desktop shell (Tauri v2): starts the local service as a sidecar, serves the web
+//! IDE on its allowed origin, and updates itself securely.
+//! Design: `docs/design/desktop-updater.md`; module doc: `docs/modules/desktop.md`.
+
+pub mod automation;
+pub mod endpoints;
+pub mod pubkey;
+pub mod service;
+pub mod settings;
+pub mod uiserver;
+pub mod updater;
+
+use std::path::PathBuf;
+use std::process::Child;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::json;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::{
+    AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+use settings::{AutoCheck, Channel, LoadState};
+
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const AUTO_CHECK_INTERVAL_S: u64 = 24 * 3600;
+const AUTO_CHECK_DELAY: Duration = Duration::from_secs(30);
+
+/// Everything the shell owns at run time.
+pub struct Shell {
+    pub data_dir: PathBuf,
+    pub store: settings::Store,
+    pub settings: Mutex<settings::Settings>,
+    pub settings_state: LoadState,
+    pub read_only: bool,
+    pub sidecar: Option<service::Sidecar>,
+    pub web_root: Option<PathBuf>,
+    pub home_state: Mutex<Option<service::HomeState>>,
+    pub child: Mutex<Option<Child>>,
+    pub token: Mutex<Option<String>>,
+    pub service_error: Mutex<Option<String>>,
+    pub ui_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+}
+
+impl updater::Host for Shell {
+    fn channel(&self) -> Channel {
+        self.settings.lock().unwrap().channel
+    }
+    fn token(&self) -> Option<String> {
+        self.token.lock().unwrap().clone()
+    }
+    fn record_successful_check(&self, unix: u64) {
+        let mut s = self.settings.lock().unwrap();
+        s.last_check_unix = Some(unix);
+        if !self.read_only {
+            let _ = self.store.write(&s);
+        }
+    }
+    fn stop_service(&self) {
+        self.stop_service_now();
+    }
+}
+
+impl Shell {
+    pub fn stop_service_now(&self) {
+        if let Some(t) = self.ui_task.lock().unwrap().take() {
+            t.abort();
+        }
+        if let Some(mut c) = self.child.lock().unwrap().take() {
+            service::stop(&mut c, Duration::from_secs(10));
+        }
+        *self.token.lock().unwrap() = None;
+    }
+
+    fn update_settings(&self, f: impl FnOnce(&mut settings::Settings)) -> Result<(), String> {
+        if self.read_only {
+            return Err(
+                "settings are read-only in this session (see the data status above)".into(),
+            );
+        }
+        let mut s = self.settings.lock().unwrap();
+        f(&mut s);
+        self.store.write(&s).map_err(|e| e.to_string())
+    }
+
+    /// State shown by the Updates window (no secrets: the token is never included).
+    pub fn snapshot_json<R: Runtime>(&self, app: &AppHandle<R>) -> serde_json::Value {
+        let s = self.settings.lock().unwrap().clone();
+        let key = match pubkey::validate(updater::PUBKEY) {
+            Ok(k) => {
+                json!({"kind": format!("{:?}", k.kind).to_lowercase(), "key_id": k.key_id, "problem": null})
+            }
+            Err(e) => json!({"kind": updater::KEY_KIND, "key_id": null, "problem": e.to_string()}),
+        };
+        json!({
+            "version": APP_VERSION,
+            "test_build": updater::TEST_BUILD,
+            "key": key,
+            "phase": app.state::<updater::Updates>().phase(),
+            "settings": {
+                "auto_check": s.auto_check,
+                "channel": s.channel,
+                "last_check_unix": s.last_check_unix,
+                "read_only": self.read_only,
+            },
+            "settings_state": self.settings_state,
+            "home_state": *self.home_state.lock().unwrap(),
+            "service": {
+                "running": self.token.lock().unwrap().is_some(),
+                "error": *self.service_error.lock().unwrap(),
+            },
+            "data_dir": self.data_dir,
+            "releases_page": endpoints::RELEASES_PAGE,
+        })
+    }
+}
+
+fn data_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    #[cfg(feature = "throwaway-test-key")]
+    if let Ok(d) = std::env::var("AEROFORGE_DESKTOP_DATA_DIR") {
+        return PathBuf::from(d);
+    }
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from(".aeroforge-desktop"))
+}
+
+fn dev_override(var: &str) -> Option<PathBuf> {
+    if cfg!(debug_assertions) || updater::TEST_BUILD {
+        std::env::var_os(var).map(PathBuf::from)
+    } else {
+        None
+    }
+}
+
+fn locate_runtime<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    if let Some(p) = dev_override("AEROFORGE_DESKTOP_PYTHON") {
+        return Some(p);
+    }
+    let res = app.path().resource_dir().ok()?;
+    let py = service::bundled_python(&res.join("runtime"));
+    py.is_file().then_some(py)
+}
+
+fn locate_web<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    if let Some(p) = dev_override("AEROFORGE_DESKTOP_WEB_ROOT") {
+        return Some(p);
+    }
+    let w = app.path().resource_dir().ok()?.join("web");
+    w.join("index.html").is_file().then_some(w)
+}
+
+/// Show (and optionally focus) the Updates & Data window, creating it if needed.
+pub fn show_updates_window<R: Runtime>(app: &AppHandle<R>, focus: bool) {
+    if let Some(w) = app.get_webview_window("updates") {
+        let _ = w.show();
+        if focus {
+            let _ = w.set_focus();
+        }
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, "updates", WebviewUrl::App("index.html".into()))
+        .title("AeroForge — Updates & Data")
+        .inner_size(600.0, 720.0)
+        .focused(focus)
+        .build();
+}
+
+fn allowed_navigation(url: &tauri::Url) -> bool {
+    url.scheme() == "tauri"
+        || url.host_str() == Some("tauri.localhost")
+        || (url.scheme() == "http"
+            && url.host_str() == Some("127.0.0.1")
+            && url.port() == Some(service::UI_PORT))
+}
+
+fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
+    std::thread::spawn(move || {
+        let fail = |msg: String| {
+            *shell.service_error.lock().unwrap() = Some(msg.clone());
+            automation::log("service_error", json!({"error": msg}));
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.eval(format!(
+                    "document.getElementById('msg').textContent = {};",
+                    serde_json::to_string(&msg).unwrap_or_default()
+                ));
+            }
+            show_updates_window(&app, true);
+            let _ = app.emit_to("updates", "updates://refresh", ());
+        };
+        let Some(sidecar) = shell.sidecar.clone() else {
+            return fail(
+                "The bundled AeroForge service runtime is missing from this installation.".into(),
+            );
+        };
+        let home = sidecar.migrate_home();
+        automation::log(
+            "home_state",
+            serde_json::to_value(&home).unwrap_or_default(),
+        );
+        *shell.home_state.lock().unwrap() = Some(home.clone());
+        if !matches!(home, service::HomeState::Ready { .. }) {
+            return fail(
+                "Your AeroForge data needs attention before the service can start: see Data below."
+                    .into(),
+            );
+        }
+        let mut child = match sidecar.spawn(&shell.data_dir.join("logs").join("service.log")) {
+            Ok(c) => c,
+            Err(e) => return fail(e.to_string()),
+        };
+        let token = match sidecar.wait_token(&mut child, Duration::from_secs(120)) {
+            Ok(t) => t,
+            Err(e) => {
+                service::stop(&mut child, Duration::from_secs(2));
+                return fail(e);
+            }
+        };
+        *shell.child.lock().unwrap() = Some(child);
+        let healthy = tauri::async_runtime::block_on(async {
+            for _ in 0..300 {
+                if service::get_json(sidecar.port, "/api/health", None, Duration::from_secs(2))
+                    .await
+                    .is_ok()
+                {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            false
+        });
+        if !healthy {
+            shell.stop_service_now();
+            return fail("The AeroForge service started but does not answer.".into());
+        }
+        *shell.token.lock().unwrap() = Some(token.clone());
+        if let Some(web) = shell.web_root.clone() {
+            let cfg = uiserver::Config {
+                web_root: web,
+                upstream_port: sidecar.port,
+                port: service::UI_PORT,
+            };
+            match tauri::async_runtime::block_on(uiserver::bind(cfg)) {
+                Ok((_addr, task)) => {
+                    *shell.ui_task.lock().unwrap() =
+                        Some(tauri::async_runtime::JoinHandle::Tokio(task));
+                }
+                Err(e) => {
+                    return fail(format!(
+                        "Cannot serve the IDE on 127.0.0.1:{} ({e}). Is another AeroForge or a \
+                         development server running?",
+                        service::UI_PORT
+                    ));
+                }
+            }
+            if let Some(w) = app.get_webview_window("main") {
+                // the token travels in the fragment, which is never sent to any server
+                if let Ok(url) =
+                    format!("http://127.0.0.1:{}/#token={token}", service::UI_PORT).parse()
+                {
+                    let _ = w.navigate(url);
+                }
+            }
+        } else {
+            return fail("The bundled web IDE is missing from this installation.".into());
+        }
+        automation::log("service_ready", json!({}));
+        let _ = app.emit_to("updates", "updates://refresh", ());
+        automation::run(app.clone(), shell.clone());
+    });
+}
+
+fn schedule_auto_check<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
+    if automation::mode().is_some() {
+        return;
+    }
+    let s = shell.settings.lock().unwrap().clone();
+    if s.auto_check != AutoCheck::On || app.state::<updater::Updates>().disabled() {
+        return;
+    }
+    let due = s
+        .last_check_unix
+        .is_none_or(|t| settings::now_unix().saturating_sub(t) >= AUTO_CHECK_INTERVAL_S);
+    if !due {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(AUTO_CHECK_DELAY).await;
+        // failures are silent (shown only inside the Updates window); never a dialog
+        if let Ok(Some(v)) = updater::check(&app, &shell).await {
+            set_menu_update_label(&app, Some(&v));
+            show_updates_window(&app, false);
+        }
+    });
+}
+
+fn set_menu_update_label<R: Runtime>(app: &AppHandle<R>, version: Option<&str>) {
+    if let Some(menu) = app.menu() {
+        if let Some(item) = menu
+            .get("check_updates")
+            .and_then(|i| i.as_menuitem().cloned())
+        {
+            let _ = item.set_text(match version {
+                Some(v) => format!("Update Available: {v}…"),
+                None => "Check for Updates…".into(),
+            });
+        }
+    }
+}
+
+fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::default(app)?;
+    let check = MenuItem::with_id(
+        app,
+        "check_updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
+    let data = MenuItem::with_id(app, "show_updates", "Updates & Data…", true, None::<&str>)?;
+    if let Some(first) = menu
+        .items()?
+        .into_iter()
+        .next()
+        .and_then(|i| i.as_submenu().cloned())
+    {
+        first.insert(&check, 1)?;
+        first.insert(&data, 2)?;
+        first.insert(&PredefinedMenuItem::separator(app)?, 3)?;
+    }
+    Ok(menu)
+}
+
+// ----------------------------------------------------------------------------------------------
+// commands (allowed only for the local "updates" window; the IDE window has no capability)
+// ----------------------------------------------------------------------------------------------
+fn only_updates<R: Runtime>(w: &WebviewWindow<R>) -> Result<(), String> {
+    if w.label() == "updates" {
+        Ok(())
+    } else {
+        Err("not allowed from this window".into())
+    }
+}
+
+type ShellState<'a> = tauri::State<'a, Arc<Shell>>;
+
+#[tauri::command]
+fn updates_state<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+) -> Result<serde_json::Value, String> {
+    only_updates(&w)?;
+    Ok(shell.snapshot_json(&app))
+}
+
+#[tauri::command]
+async fn updates_check<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+) -> Result<Option<String>, String> {
+    only_updates(&w)?;
+    let shell = shell.inner().clone();
+    let r = updater::check(&app, &shell).await;
+    if let Ok(v) = &r {
+        set_menu_update_label(&app, v.as_deref());
+    }
+    r
+}
+
+#[tauri::command]
+async fn updates_download<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+) -> Result<(), String> {
+    only_updates(&w)?;
+    updater::download(&app).await
+}
+
+#[tauri::command]
+async fn updates_request_install<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+) -> Result<String, String> {
+    only_updates(&w)?;
+    let shell = shell.inner().clone();
+    updater::request_install(&app, &shell).await
+}
+
+#[tauri::command]
+async fn updates_confirm_install<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+) -> Result<String, String> {
+    only_updates(&w)?;
+    let shell = shell.inner().clone();
+    updater::confirm_install(&app, &shell).await
+}
+
+#[tauri::command]
+fn updates_cancel_install<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+) -> Result<(), String> {
+    only_updates(&w)?;
+    updater::cancel_install(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn updates_set_auto_check<R: Runtime>(
+    app: AppHandle<R>,
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+    value: AutoCheck,
+) -> Result<(), String> {
+    only_updates(&w)?;
+    shell.update_settings(|s| s.auto_check = value)?;
+    if value == AutoCheck::On {
+        schedule_auto_check(app, shell.inner().clone());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn updates_set_channel<R: Runtime>(
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+    value: Channel,
+) -> Result<(), String> {
+    only_updates(&w)?;
+    shell.update_settings(|s| s.channel = value)
+}
+
+#[tauri::command]
+fn updates_open_releases<R: Runtime>(w: WebviewWindow<R>) -> Result<(), String> {
+    only_updates(&w)?;
+    let url = endpoints::RELEASES_PAGE; // a constant: nothing from the page reaches the command
+    let status = if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).status()
+    } else if cfg!(windows) {
+        std::process::Command::new("explorer").arg(url).status()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).status()
+    };
+    status.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn data_backups<R: Runtime>(
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+) -> Result<serde_json::Value, String> {
+    only_updates(&w)?;
+    let home = match &shell.sidecar {
+        Some(sc) => sc
+            .datastore(&["backups", "--backups", &sc.home_backups.to_string_lossy()])
+            .map(|v| v["backups"].clone())
+            .unwrap_or_else(|e| json!({"error": e})),
+        None => json!([]),
+    };
+    Ok(json!({"settings": shell.store.list_backups(), "home": home}))
+}
+
+#[tauri::command]
+fn data_restore<R: Runtime>(
+    w: WebviewWindow<R>,
+    shell: ShellState<'_>,
+    store: String,
+    name: String,
+) -> Result<String, String> {
+    only_updates(&w)?;
+    match store.as_str() {
+        "settings" => shell
+            .store
+            .restore(&name)
+            .map(|_| "Desktop settings restored. Restart AeroForge to use them.".into()),
+        "home" => {
+            if shell.token.lock().unwrap().is_some() {
+                return Err(
+                    "quit AeroForge's running service first: restart the app; the restore \
+                            is offered while the service is stopped"
+                        .into(),
+                );
+            }
+            let sc = shell.sidecar.as_ref().ok_or("no service runtime")?;
+            sc.datastore(&[
+                "restore",
+                "--home",
+                &sc.home.to_string_lossy(),
+                "--backups",
+                &sc.home_backups.to_string_lossy(),
+                "--backup",
+                &name,
+            ])
+            .map(|_| "Project data restored. Restart AeroForge.".into())
+        }
+        _ => Err("unknown store".into()),
+    }
+}
+
+/// Entry point.
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .pubkey(updater::PUBKEY)
+                .build(),
+        )
+        .manage(updater::Updates::new())
+        .menu(build_menu)
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "check_updates" => {
+                show_updates_window(app, true);
+                let _ = app.emit_to("updates", "updates://check", ());
+            }
+            "show_updates" => show_updates_window(app, true),
+            _ => {}
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let data = data_dir(&handle);
+            std::fs::create_dir_all(&data)?;
+            let store = settings::Store::new(&data, APP_VERSION);
+            let loaded = store.load();
+            automation::log(
+                "settings_state",
+                serde_json::to_value(&loaded.state).unwrap_or_default(),
+            );
+            let sidecar = locate_runtime(&handle).map(|python| service::Sidecar {
+                python,
+                home: data.join("home"),
+                state_dir: data.join("state"),
+                home_backups: data.join("backups").join("home"),
+                port: service::API_PORT,
+                app_version: APP_VERSION.into(),
+            });
+            let ask = loaded.settings.auto_check == AutoCheck::Ask;
+            let needs_attention = !matches!(
+                loaded.state,
+                LoadState::Created | LoadState::Current | LoadState::Migrated { .. }
+            );
+            let shell = Arc::new(Shell {
+                data_dir: data,
+                store,
+                settings: Mutex::new(loaded.settings),
+                settings_state: loaded.state,
+                read_only: loaded.read_only,
+                sidecar,
+                web_root: locate_web(&handle),
+                home_state: Mutex::new(None),
+                child: Mutex::new(None),
+                token: Mutex::new(None),
+                service_error: Mutex::new(None),
+                ui_task: Mutex::new(None),
+            });
+            app.manage(shell.clone());
+
+            let title = if updater::TEST_BUILD {
+                "AeroForge — TEST BUILD (not for distribution)"
+            } else {
+                "AeroForge"
+            };
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("starting.html".into()))
+                .title(title)
+                .inner_size(1440.0, 900.0)
+                .on_navigation(allowed_navigation)
+                .build()?;
+            if (ask || needs_attention) && automation::mode().is_none() {
+                show_updates_window(&handle, needs_attention);
+            }
+            start_service(handle.clone(), shell.clone());
+            schedule_auto_check(handle, shell);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            updates_state,
+            updates_check,
+            updates_download,
+            updates_request_install,
+            updates_confirm_install,
+            updates_cancel_install,
+            updates_set_auto_check,
+            updates_set_channel,
+            updates_open_releases,
+            data_backups,
+            data_restore,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building the AeroForge desktop app");
+    app.run(|app, event| {
+        if let tauri::RunEvent::Exit = event {
+            if let Some(shell) = app.try_state::<Arc<Shell>>() {
+                shell.stop_service_now();
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_is_limited_to_the_app_and_the_ide_origin() {
+        let ok = [
+            "tauri://localhost/starting.html",
+            "http://tauri.localhost/x",
+            "http://127.0.0.1:47611/#token=x",
+        ];
+        let bad = [
+            "https://evil.example/",
+            "http://127.0.0.1:47610/api",
+            "http://localhost:47611/",
+            "file:///etc/passwd",
+        ];
+        for u in ok {
+            assert!(allowed_navigation(&u.parse().unwrap()), "{u}");
+        }
+        for u in bad {
+            assert!(!allowed_navigation(&u.parse().unwrap()), "{u}");
+        }
+    }
+
+    #[test]
+    fn embedded_key_kind_matches_the_build() {
+        let test_build = std::hint::black_box(updater::TEST_BUILD);
+        match updater::KEY_KIND {
+            "none" => assert!(pubkey::validate(updater::PUBKEY).is_err()),
+            "test" => assert!(test_build),
+            "production" => assert!(!test_build),
+            other => panic!("unexpected key kind {other}"),
+        }
+    }
+}

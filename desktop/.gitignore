@@ -1,0 +1,7 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+# built by desktop/scripts/build_runtime.py (never committed)
+runtime/
+runtime-*/
+.cache/
