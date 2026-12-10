@@ -367,9 +367,9 @@ class NodeContext:
         workdir_factory: Any = None,
     ) -> None:
         self.name = name
-        self.settings = dict(settings)
-        # private deep copies: a node mutating what it reads cannot alter the cache-key
-        # document, the stored record, or what other nodes see
+        # private deep copies: a node mutating what it reads (or its settings) cannot alter
+        # the cache-key document, the stored record, the graph, or what other nodes see
+        self.settings = copy.deepcopy(dict(settings))
         self.reads = copy.deepcopy({k: dict(v) for k, v in reads.items()})
         self.upstream = {k: v.model_copy(deep=True) for k, v in upstream.items()}
         self._seed = seed
