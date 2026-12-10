@@ -1,0 +1,30 @@
+name: Security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+permissions:
+  contents: read
+jobs:
+  cargo-deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans sources
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv export --locked --all-extras --no-emit-project --format requirements-txt > req.txt
+      - run: uvx pip-audit -r req.txt --strict
+  npm-audit:
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('web/package-lock.json') != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd web && npm audit --audit-level=high --omit=dev

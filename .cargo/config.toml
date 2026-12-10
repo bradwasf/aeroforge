@@ -1,0 +1,3 @@
+# Conservative parallelism: this host is shared with other workloads.
+[build]
+jobs = 4

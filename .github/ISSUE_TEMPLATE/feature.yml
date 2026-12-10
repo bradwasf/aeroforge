@@ -1,0 +1,14 @@
+name: Feature / module
+description: Propose a capability
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes: { label: Engineering need }
+    validations: { required: true }
+  - type: textarea
+    id: method
+    attributes: { label: Proposed method and sources }
+  - type: textarea
+    id: acceptance
+    attributes: { label: Acceptance criteria (quantitative) }

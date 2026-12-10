@@ -1,0 +1,14 @@
+name: Bug / numerical defect
+description: Wrong result, crash, or numerical problem
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: Include inputs, expected vs actual values, units. }
+    validations: { required: true }
+  - type: textarea
+    id: reference
+    attributes: { label: Reference for the expected value, description: Analytic result, source, or oracle. }
+  - type: input
+    id: version
+    attributes: { label: Commit / version }

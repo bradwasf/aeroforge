@@ -1,0 +1,34 @@
+# Rust
+/target/
+**/target/
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+*.egg-info/
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+# Node
+web/node_modules/
+web/dist/
+# Project-local runtime data
+/.aeroforge/
+/runs/
+*.parquet
+!validation/reference/**/*.parquet
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+# Agent worktrees
+.claude/worktrees/
+# Secrets (never commit)
+.env
+.env.*

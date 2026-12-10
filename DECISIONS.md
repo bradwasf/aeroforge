@@ -1,0 +1,44 @@
+# Architectural decisions
+
+Format: ID — date — decision. Context / rationale / consequences.
+
+### D-001 — 2026-12-10 — Rust core + PyO3 bindings + Python design layer
+Hot loops (6-DOF integration, Monte Carlo, VLM, turbulence) are in Rust for speed and safe
+parallelism (Rayon). Python is the user-facing API because the target users (engineers, students,
+researchers) work in NumPy/Jupyter. Bindings via PyO3 + maturin, abi3 (≥3.11) so one wheel serves
+several Python versions.
+
+### D-002 — 2026-12-10 — Use nalgebra rather than hand-written linear algebra
+nalgebra 0.33 supplies vectors, matrices, quaternions, LU/QR/SVD/Schur and complex eigenvalues.
+AeroForge wraps it only to enforce aerospace conventions (docs/conventions.md).
+
+### D-003 — 2026-12-10 — Control design and estimation in Python on SciPy
+Riccati solvers, pole placement, and frequency-response tooling are mature in SciPy
+(`solve_continuous_are`, `place_poles`, `signal`). Re-implementing them in Rust brings risk without
+benefit at design time. python-control is used only as an independent oracle in tests, not as a
+runtime dependency. If closed-loop Monte Carlo needs Rust-speed controllers, gain matrices designed
+in Python are executed by a Rust state-feedback/PID block in `aeroforge-sim`.
+
+### D-004 — 2026-12-10 — SI-only internals, f64, no type-level units
+Type-level unit crates (`uom`) interoperate poorly with nalgebra and PyO3. Instead: SI everywhere,
+exact conversion constants at I/O boundaries, `_deg` suffix on any degree-valued field, and
+dimensional-consistency checks in verification reviews.
+
+### D-005 — 2026-12-10 — Flat-Earth NED 6-DOF as the primary dynamics model
+Adequate for civilian aircraft handling, trim and stability studies (short ranges, low speeds
+relative to orbital). WGS 84 frames are provided for geodetic I/O; a rotating-Earth (ECEF) EOM
+variant is on the roadmap, not claimed.
+
+### D-006 — 2026-12-10 — Independent oracles as dev-only dependency group
+`control` (python-control) and `aerosandbox` are installed only via `uv sync --group oracle` and
+are used solely to cross-check results. Licences: python-control BSD-3-Clause, AeroSandbox MIT
+(to be verified in DEPENDENCIES.md).
+
+### D-007 — 2026-12-10 — Local web UI: React + TypeScript + Vite + three.js, FastAPI backend
+Local-first, localhost-only. No database server: experiment store is files (JSON manifest +
+Parquet) under `.aeroforge/` in the project. WebGPU not required; three.js (WebGL2) is sufficient
+for aircraft rendering and keeps compatibility.
+
+### D-008 — 2026-12-10 — Licence: undecided, repository private
+Recommendation pending in `docs/licensing.md`; Cargo manifests say `UNLICENSED` until the owner
+approves a licence.

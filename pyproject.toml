@@ -1,0 +1,62 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "aeroforge"
+version = "0.1.0"
+description = "Open aerospace engineering computational platform: atmosphere, aerodynamics, 6-DOF flight dynamics, control and estimation."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.1",
+  "scipy>=1.14",
+]
+
+[project.optional-dependencies]
+server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
+io = ["pyarrow>=18"]
+
+[dependency-groups]
+dev = [
+  "maturin>=1.9,<2",
+  "pytest>=8.3",
+  "pytest-cov>=6",
+  "hypothesis>=6.120",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "httpx>=0.28",
+  "pip-audit>=2.7",
+]
+# Independent oracles used ONLY in validation tests (never imported by the library).
+oracle = [
+  "control>=0.10",
+  "aerosandbox>=4.2",
+]
+notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "aeroforge._core"
+manifest-path = "crates/aeroforge-py/Cargo.toml"
+features = ["pyo3/extension-module"]
+
+[tool.uv]
+default-groups = ["dev"]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "crates/**/*.rs" }, { file = "crates/**/Cargo.toml" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+  "oracle: cross-check against an independent third-party implementation",
+  "slow: long-running validation (Monte Carlo, convergence studies)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
+ignore = ["E501"]

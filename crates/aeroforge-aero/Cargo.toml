@@ -1,0 +1,20 @@
+[package]
+name = "aeroforge-aero"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aeroforge-core = { version = "0.1.0", path = "../aeroforge-core" }
+nalgebra = "0.33.3"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+approx = "0.5.1"
+proptest = "1.11.0"
