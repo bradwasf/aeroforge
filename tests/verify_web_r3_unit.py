@@ -263,11 +263,6 @@ def test_f9_symlinked_index_is_judged_by_its_target(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW8: default_ui_dir checks only web/dist and its "
-                   "index.html; a group/world-writable directory or script inside dist (the "
-                   "files the served page actually runs) or a world-writable parent web/ "
-                   "passes, so another user who can write there plants the UI that receives "
-                   "the launch code")
 @pytest.mark.parametrize("rel,mode", [("web/dist/assets", 0o777),
                                       ("web/dist/assets/app.js", 0o666),
                                       ("web", 0o777)])
@@ -281,9 +276,16 @@ def test_f9_rw8_writable_scripts_or_parent_are_refused(tmp_path, rel, mode):
 def test_f9_fact_a_writable_parent_lets_dist_be_swapped_after_the_check(tmp_path):
     """Impact of RW8 (TOCTOU): the check runs once at start-up; StaticFiles serves by path, so
     whoever can write web/ can rename dist and plant another UI afterwards, and the server
-    serves it on its own origin (the launch origin)."""
+    serves it on its own origin (the launch origin).
+
+    RW8 retarget (implementer, web-verification.md §9): this fact pinned the defect, so the fix
+    inverts it. A world-writable web/ is now refused; with web/ restored, the same swap (done
+    here by the user, who can always write web/) is no longer served: the server serves the
+    pinned inode and answers 503 once dist is replaced."""
     root = _checkout(tmp_path)
     os.chmod(root / "web", 0o777)
+    assert default_ui_dir(root) is None
+    os.chmod(root / "web", 0o755)
     dist = default_ui_dir(root)
     assert dist is not None
     app = create_app(AeroForgeService(tmp_path / "home"), token=TOK, port=47760, ui_dir=dist)
@@ -292,7 +294,8 @@ def test_f9_fact_a_writable_parent_lets_dist_be_swapped_after_the_check(tmp_path
     (root / "web" / "dist").rename(root / "web" / "dist.old")  # needs write on web/ only
     (root / "web" / "dist").mkdir()
     (root / "web" / "dist" / "index.html").write_text("PLANTED-UI")
-    assert client.get("/").text == "PLANTED-UI"
+    swapped = client.get("/")
+    assert swapped.text != "PLANTED-UI" and swapped.status_code == 503
 
 
 # =========================================================================================

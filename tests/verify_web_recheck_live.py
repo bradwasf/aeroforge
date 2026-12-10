@@ -171,7 +171,10 @@ class Server:
 
 @pytest.fixture
 def server(tmp_path):
-    s = Server(tmp_path, "plain")
+    # RW7 retarget (implementer, web-verification.md §9): these tests exercise the dev-mode
+    # flow with the 47611 UI origin. With web/dist built, a plain server now serves its own UI
+    # and accepts only its own origin, so dev mode is pinned explicitly (as `Live` in §7.2).
+    s = Server(tmp_path, "plain", "--no-serve-ui")
     try:
         yield s
     finally:

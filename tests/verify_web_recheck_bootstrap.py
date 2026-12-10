@@ -398,12 +398,12 @@ def test_c14_tampered_origin_file_is_ignored_and_ui_falls_back(tmp_path, monkeyp
     opened: list[str] = []
     monkeypatch.setattr(webbrowser, "open", lambda u, *a, **k: opened.append(u) or True)
     monkeypatch.delenv("AEROFORGE_AGENT_CONTEXT", raising=False)
-    assert main(["ui", "--port", "47722", "--state-dir", str(st)]) == 0
-    page = st / "server" / "open-ui-47722.html"
-    html = page.read_text()
-    assert f'"{UI}/#launch=' in html and TOK not in html
-    if POSIX:
-        assert stat.S_IMODE(page.stat().st_mode) == 0o600
+    # RW7 retarget (implementer, web-verification.md §9): `aeroforge ui` no longer falls back
+    # to the default dev origin (UI) when the origin file is invalid or missing, because
+    # whoever holds that port would receive the code. It refuses (exit 2) and writes no page;
+    # the tampered origin is still never used.
+    assert main(["ui", "--port", "47722", "--state-dir", str(st)]) == 2
+    assert not opened and not (st / "server" / "open-ui-47722.html").exists()
 
 
 def test_c14_redirect_page_symlink_is_not_followed(tmp_path, monkeypatch):
@@ -414,6 +414,7 @@ def test_c14_redirect_page_symlink_is_not_followed(tmp_path, monkeypatch):
     st = tmp_path / "st"
     tfile = token_file(47723, st)
     write_token_file(tfile, TOK)
+    write_launch_origin(tfile, UI)  # RW7 retarget (§9): `aeroforge ui` needs the origin file
     victim = tmp_path / "victim.html"
     victim.write_text("keep")
     (st / "server" / "open-ui-47723.html").symlink_to(victim)
@@ -580,7 +581,9 @@ def test_c16_no_agent_tool_takes_an_origin_or_host_argument():
         t = f.read_text()
         if re.search(r"ui_origin|LaunchCodes|write_launch_origin|ALLOWED_ORIGINS", t):
             hits.append(str(f.relative_to(ROOT)))
-    assert hits == ["python/aeroforge/cli.py"], hits  # only `aeroforge ui` (reads, never sets)
+    # only `aeroforge ui` (reads, never sets). RW7 retarget (§9): it no longer imports
+    # ALLOWED_ORIGINS (no fallback origin), so it may not match at all.
+    assert set(hits) <= {"python/aeroforge/cli.py"}, hits
 
 
 # =========================================================================================

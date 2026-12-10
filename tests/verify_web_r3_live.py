@@ -426,20 +426,12 @@ def test_f8_fact_an_unauthenticated_client_holds_shutdown_open(overlap):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW7: the old server's shutdown cleanup "
-                   "(remove_token_file) unlinks ui-origin-<port>, launch-url-<port> and "
-                   "open-ui-<port>.html unconditionally, so it deletes the files of a newer "
-                   "server that bound the same port while the old one was still draining")
 def test_f8_rw7_old_cleanup_spares_the_newer_servers_files(overlap):
     gone = [f.name for f in (overlap.b.ofile, overlap.b.lfile) if not f.exists()]
     assert not gone, f"A's cleanup deleted B's files: {gone}"
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW7: with the origin file gone, `aeroforge ui` falls "
-                   "back to http://127.0.0.1:47611, which a served-UI server still accepts as a "
-                   "UI origin, so whoever holds port 47611 receives a code that redeems for "
-                   "the token")
 def test_f8_rw7_aeroforge_ui_never_hands_a_squattable_code(overlap, monkeypatch):
     import webbrowser
 
