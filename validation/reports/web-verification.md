@@ -625,3 +625,102 @@ Reviewed with `git diff 5bf15f4 775e293 -- tests web/e2e`:
   worktree. Chromium is in the project-local `web/.cache`. No sudo, no global install, no
   global config change.
 - No implementation file changed: `git diff 775e293 -- python web/src web/csp.ts web/vite.config.ts web/index.html docs AGENTS.md SECURITY.md` is empty. Changed: this report, the two new test files, and the one verifier test in `tests/verify_web_recheck_live.py` (§8.4).
+
+## 9. Implementer resolution of RW7–RW8
+
+- Implementer, not the verifier. Branch `feat/web` (PR #28), worktree `.worktrees/fix-web`, after
+  merging `verify/web-r3` at `4f667cd` (a fast-forward from `775e293`). 2026-12-10, macOS arm64,
+  this worktree's own `.venv` (the `.venv/bin/pytest` shebang points into this worktree) and
+  `node_modules`; `web/dist` rebuilt with `npm run build` before the gate.
+- New regression tests: `tests/test_server_web_r3_fixes.py` (22 tests; live servers on
+  47740–47759, a range no other suite uses).
+- New module: `python/aeroforge/server/uitree.py` (the served-tree check and the pin).
+
+### 9.1 Per item
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW7 (a) | **Cleanup removes only this server's own files.** `write_token_file` (and so `write_launch_origin` and the link file) now returns a `FileStamp` `(st_dev, st_ino, st_mtime_ns)` taken with `fstat` after the write. `aeroforge-server` records `path → (stamp, text)` for each file it writes. `remove_token_file(path, token, written)` removes a file through `_unlink_if`, a compare-then-unlink: it opens the file with `O_NOFOLLOW \| O_NONBLOCK`, `fstat`s it and requires a regular file with the recorded stamp. It reads the content and requires exactly the text written. Just before `unlink`, it `lstat`s the path and requires the same `(dev, ino)`. Identity matters because content alone cannot tell two servers apart: two servers on one port that both serve their own UI write the **same** origin text. Without `written` (the old two-argument call, still used by tests), the origin and link files are removed only while the token file still holds this server's token: a newer server replaces the token file first. The `aeroforge ui` redirect page is removed only if its launch code is MAC'd under this server's token. **Residual race** (documented in `_unlink_if`, SECURITY.md and web.md): a process could replace the entry between the last `lstat` and the `unlink`. The directory is 0700, so only the user's own processes can, and a server writes these files only during its start-up, a microseconds-long window. | `test_f8_rw7_old_cleanup_spares_the_newer_servers_files`: strict xfail removed, **passes unchanged**. | `test_rw7_cleanup_spares_a_newer_servers_identical_files` (same origin text, new inode), `…_removes_its_own_files`, `…_spares_a_file_rewritten_in_place` (same inode, new content), `…_without_stamps_spares_files_once_the_token_file_is_not_ours`, `test_rw7_redirect_page_removed_only_when_its_code_is_ours`, `test_rw7_compare_then_unlink_never_follows_a_symlink` |
+| RW7 (b) | **`aeroforge ui` never guesses an origin.** `_open_ui` no longer falls back to `ALLOWED_ORIGINS[0]`. With `ui-origin-<port>` missing or invalid, it prints which file is missing and tells the user to restart the server. It exits 2, writes no redirect page and opens no browser. | `test_f8_rw7_aeroforge_ui_never_hands_a_squattable_code`: strict xfail removed, **passes unchanged**. It passes because of (a) (B's origin file survives); (b) and (c) are each a further break in the chain. | `test_rw7_aeroforge_ui_refuses_without_an_origin_file` |
+| RW7 (c) | **A served UI accepts only its own origin.** When `aeroforge-server` serves a UI (the default `web/dist` or `--ui-dir`) and no `--ui-origin` is given, it passes `ui_origins=[]`, so the UI origins (CORS, the Origin check and the Host allow-list) are `http://127.0.0.1:<port>` and `http://localhost:<port>` only. `--ui-origin` still adds origins explicitly. It is done in the server CLI, the only production caller. `create_app(ui_dir=…)` with `ui_origins=None` keeps its documented library default; its docstring now says to pass `[]`. That keeps the verifier's `test_f10_served_mode_keeps_the_dev_origins`, a fact about `create_app`, true and unchanged. | (the chain in `test_f8_rw7_aeroforge_ui_…`) | live `test_rw7_a_served_ui_does_not_accept_the_dev_origins` (47611 and localhost:47611 → 403, own origin → 200); live `test_rw7_an_explicit_ui_origin_is_still_accepted_with_a_served_ui` |
+| RW7 (d) | **Bounded graceful shutdown: 10 s** (`SHUTDOWN_GRACE_S`, uvicorn `timeout_graceful_shutdown`). Evidence that it interrupts no legitimate work: (1) every endpoint that starts long work answers 202 at once and runs the work as a job. That covers `POST …/runs` (`svc.run_analyses`, `wait=False`), `…/experiments/{e}/runs` and `…/reports` (`background=True`). (2) `JobManager.start` (`service/runs.py`) runs each job on a **daemon thread**, not an asyncio task, so uvicorn's timeout never sees or cancels it. Only `server_state.tasks` (request cycles) are cancelled. (3) The event WebSocket is closed by uvicorn's own `connection.shutdown()` at the start of shutdown. (4) The other endpoints are short, in-process reads and writes. Daemon job threads end when the process exits, timeout or not. That is pre-existing behaviour, independent of this change: before it, a stuck client merely delayed the exit by chance. Graceful job draining at shutdown would be a separate feature for the job runner; it is not added here. A second Ctrl+C still forces an immediate exit (uvicorn `force_exit`). A body-read timeout on the exchange was not added: after shutdown starts, the 10 s bound covers the RW7 hold. Before that, one held connection is a generic local nuisance, outside this defect. | `test_f8_fact_an_unauthenticated_client_holds_shutdown_open` still **passes unchanged** (A is still draining when B starts) | live `test_rw7_an_unfinished_request_cannot_hold_shutdown_open`: with the §8 hold, the server exited 10.1 s after SIGTERM (bound: ≥ 9 s and ≤ 20 s, tolerance stated in the test), and it removed its own token file. In §8.2 F8 the same hold kept the server alive more than 45 s. |
+| RW8 | **Whole-tree check, ancestors, and a per-request pin** (`server/uitree.py`). *Start-up* (`pin_ui_dir`): the directory is resolved (`realpath`) and `stat`ed. On POSIX the following must belong to the user and must not be group- or world-writable: the resolved directory; for the default `web/dist`, its ancestors up to and including the checkout root; the configured path `root`, `web/` (judged by target if symlinked); and the whole tree. The tree is walked with `os.walk` and `lstat`; it may hold no symlinks and only directories and regular files. Every ancestor above the root, up to `/`, must belong to the user or root and must not be group- or world-writable unless it is a sticky directory (others cannot rename entries in it; this is how `/tmp` works). An explicit `--ui-dir` gets the directory and ancestor checks at start-up (exit 2 with the reason); its tree is checked file by file at request time. The verifier's §6 live tests put symlinks inside a `--ui-dir`, which StaticFiles already refuses to follow out. A refused default prints the reason and starts in dev mode. *Swap window:* the check returns a `PinnedUiDir` (resolved path, `st_dev`, `st_ino`, the ancestor chain), and that object, not a path, goes to `create_app`. The server serves the resolved path, so re-pointing a `dist` symlink changes nothing. A `StaticFiles.lookup_path` override calls `PinnedUiDir.check` for every file found. The check requires that the directory is still the pinned inode (otherwise **503**), that the ancestors still pass, and that every component from the directory down to the file is a strict, non-symlink entry (otherwise **403**). A rebuild in place keeps the inode and is served: Vite empties `outDir` and writes into it. Of the three options I chose "pin the realpath and inode and re-validate per request": serving relative to a directory descriptor is not portable (macOS has no `/proc/self/fd/N/…` path walk), and StaticFiles opens by path. A copy at start-up would stop in-place rebuilds from being served. **Residual risk:** the per-request check and FileResponse's `open` are separate calls. In between, only an entry in the checked chain could change, and the check has just shown that no other user can write any of them, so only the user's own processes and root could (outside the threat model). On Windows only the inode pin applies (no mode or owner bits; ACLs are not inspected). | `test_f9_rw8_writable_scripts_or_parent_are_refused` (×3): strict xfail removed, **pass unchanged**. | `test_rw8_every_strict_entry_is_checked` (×5: root, web, assets, a script), `…_a_symlink_inside_the_default_dist_is_refused`, `…_ancestors_above_the_root_may_be_sticky_but_not_open`, `…_explicit_ui_dir_is_checked_too` (incl. the CLI's exit 2), `…_a_replaced_dist_is_not_served` (503 with the UI headers, never the planted content), `…_a_rebuild_in_place_is_served`, `…_a_file_or_ancestor_loosened_after_start_is_refused`, `…_repointing_a_symlinked_dist_changes_nothing` |
+
+### 9.2 Verifier tests I changed, and why
+
+Only the five strict-xfail markers were removed from `tests/verify_web_r3_*.py`, with one
+exception that the fix makes unavoidable. Four older tests (§6) pinned behaviour that RW7 (b)
+and (c) remove by design. Each change is marked `RW7 retarget` or `RW8 retarget (implementer,
+web-verification.md §9)` in the source. **The verifier should re-check these.**
+
+- **`verify_web_r3_unit.py::test_f9_fact_a_writable_parent_lets_dist_be_swapped_after_the_check`.**
+  This fact asserted the defect itself. Its first step is `default_ui_dir(root)` with a 0777
+  `web/` and `assert dist is not None`, which directly contradicts the RW8 xfail case
+  `("web", 0o777)` → `None`. No fix can pass both. The test is inverted, keeping its name and
+  steps: the 0777 `web/` is refused. With `web/` back at 0755, the same rename-and-plant (the
+  user can always write `web/`) is no longer served: `GET /` returns 503, not `PLANTED-UI`. No
+  other line changed.
+- **`verify_web_recheck_bootstrap.py::test_c14_tampered_origin_file_is_ignored_and_ui_falls_back`
+  (×7).** This asserted that `aeroforge ui` falls back to 47611 (exit 0) when the origin file
+  is invalid, which is exactly the RW7 fallback. Now it asserts exit 2, no page and no browser.
+  The C14 property (a tampered origin is never used) is kept.
+- **`…::test_c14_redirect_page_symlink_is_not_followed`.** This had no origin file, so it relied
+  on the fallback. It now writes a valid origin file first. The symlink assertions are
+  unchanged.
+- **`…::test_c16_no_agent_tool_takes_an_origin_or_host_argument`.** `hits == ["…/cli.py"]` became
+  `set(hits) <= {"…/cli.py"}`. `aeroforge ui` no longer imports `ALLOWED_ORIGINS`, so outside
+  `server/` nothing matches at all, which is stricter than before.
+- **`verify_web_recheck_live.py`, the `server` fixture** (used by C10 ×3, C4 and C13). It now
+  starts the server with `--no-serve-ui`. These tests exercise the dev-mode flow with the 47611
+  origin. With `web/dist` built, a plain server serves its own UI and now refuses 47611 (fix
+  (c)), so they got 403. This is the same pin to dev mode as `Live` in §7.2. Before this round,
+  they passed in served mode only because of the RW7 precondition.
+
+### 9.3 Results
+
+- **Gate** `bash scripts/check.sh` (full, after `npm run build`; at `15a3a36`'s content, before
+  this report section was appended): **All checks passed**, exit 0. That covers cargo fmt,
+  clippy and test; ruff; web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**);
+  pytest **1423 passed**, 0 xfailed (§8.2 had 1396 passed + 5 xfailed; +5 former xfails, +22 new
+  tests); cargo-deny, licences, notices, pip-audit, API types, npm licences, build.
+- **Verifier's strict xfails:** all five pass with only the marker removed:
+  `test_f8_rw7_old_cleanup_spares_the_newer_servers_files`,
+  `test_f8_rw7_aeroforge_ui_never_hands_a_squattable_code`,
+  `test_f9_rw8_writable_scripts_or_parent_are_refused[web/dist/assets-511 | …app.js-438 | web-511]`.
+- **e2e** `npm run e2e` with `AEROFORGE_E2E_API_PORT=47794 AEROFORGE_E2E_UI_PORT=47795` (both
+  checked free first), 28 tests: **26 passed, 1 failed, 1 skipped**, the same as §6.2, §7.3 and
+  §8.2. The failure is `workflow.spec.ts` (`[data-testid^="node-"]` not found; C22, no analyses
+  plugin). The skip is B7 in `dev`, by design. B7 and B9 `served`, and RC1–RC5, pass.
+- **Mutation checks** (each applied to the committed code alone, then reverted with
+  `git checkout`):
+
+  | Mutation | Tests that fail |
+  |---|---|
+  | `_unlink_if` ignores the stamp and content | 4 of 5 (`test_f8_rw7_old_cleanup_…` and 3 `test_rw7_cleanup_spares_…`; the one that passes is "removes its own files") |
+  | `aeroforge ui` falls back to 47611 again | `test_rw7_aeroforge_ui_refuses_without_an_origin_file` |
+  | the served UI keeps the dev origins (`ui_origins = args.ui_origin`) | `test_rw7_a_served_ui_does_not_accept_the_dev_origins` |
+  | no per-request `pinned.check` | 3 (replaced dist, loosened file, verifier `test_f9_fact_…` inverted) |
+  | `timeout_graceful_shutdown=None` | `test_rw7_an_unfinished_request_cannot_hold_shutdown_open` (no exit within 20 s) |
+- **Merge note (T21, desktop).** During e2e I saw another session's packaged-app test start
+  `aeroforge.server.cli --ui-dir <bundle>/Contents/Resources/web`. With this change, an explicit
+  `--ui-dir` and every file served from it must be owned by the user running the server. A
+  bundle installed root-owned (e.g. by a `.pkg` installer into `/Applications`) would then get
+  exit 2 or 403. Root-owned and not writable by others is safe in this threat model, so
+  allowing root as owner for an explicit `--ui-dir` would be a sound follow-up if the desktop
+  installer produces root-owned files. I did not test the desktop branch.
+
+### 9.4 Status
+
+| ID | Status |
+|---|---|
+| RW7 | **fixed** (a, b, c) and shutdown bounded (d); verifier tests pass unchanged; awaiting verifier re-check |
+| RW8 | **fixed** (whole tree, ancestors, per-request pin); verifier tests pass unchanged; one fact test inverted (§9.2); awaiting verifier re-check |
+
+### 9.5 Process hygiene
+
+- I started: the gate's own servers (every suite in its own port range), my live tests on
+  47740–47759, and the e2e API and Vite on 47794/47795 (checked free first). 47610 and 47611 were
+  never bound. Each server was stopped by its test or by Playwright, and afterwards no listener
+  of mine remained (`lsof -iTCP:47794,47795 -sTCP:LISTEN` empty; `pgrep` shows no `aeroforge` server or Vite process of mine).
+- No sudo, no global install, no global config change. No `.venv`, `target/` or `node_modules`
+  copied from another worktree.
