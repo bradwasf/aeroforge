@@ -11,7 +11,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 |---|---|---|---|---|---|---|
 | T01 | Skeleton, conventions, contracts, CI | orchestrator | — | done | main | builds; docs present |
 | T02 | Rust core math | worker | T01 | merged (#15); defect fixes merged (#24, incl. D10 weight correction); verified | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
-| T03 | Rust atmosphere/env | worker | T01 | PR #19: verified (physics correct; D1 Dryden round-off high, D2/D4/D5 low); fix round running | feat/atmos | US1976 tables; Dryden variance/PSD tests |
+| T03 | Rust atmosphere/env | worker | T01 | PR #19: fixes done (Dryden discretisation rewritten, domain checks; main merged at 228b5a7); re-check running incl. sourced ISA+ΔT temperature bounds | feat/atmos | US1976 tables; Dryden variance/PSD tests |
 | T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: fix round 2 done (eee930b: key/3, crash-consistent log, D-019 approvals); round-3 adversarial re-check running | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
 | T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20: fixes done (D1–D3, D6–D8 fixed; D4/D5 upstream ASB, flagged unvalidated; D-020 mirrored-surface parity); re-check running | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | merged (#16), data independently re-transcribed | feat/research | verified citations only |
