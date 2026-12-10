@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002, RUF003
+# ruff: noqa: RUF002
 """Round-4 re-check (report §17, item 1c, observation): is the *total* declared ``atol`` of
 ``van_loan_bounded`` (rigorous rounding + labelled expm estimate) larger than the true error
 ``|Q̂_d − Q_d|``, with ``Q_d`` from a 60-digit ``mpmath.expm`` of the exact float inputs?
@@ -44,11 +44,17 @@ def exact_qd(f, w, dt):
 def cases(rng, count):
     for t in range(count):
         if t % 3 == 0:
-            s = NavState(rng.standard_normal(3) * 100, rng.standard_normal(3) * 30,
-                         quat_from_euler(*rng.uniform(-1, 1, 3)), rng.standard_normal(3) * 1e-4,
-                         rng.standard_normal(3) * 1e-2)
+            s = NavState(
+                rng.standard_normal(3) * 100,
+                rng.standard_normal(3) * 30,
+                quat_from_euler(*rng.uniform(-1, 1, 3)),
+                rng.standard_normal(3) * 1e-4,
+                rng.standard_normal(3) * 1e-2,
+            )
             noise = InsNoise(1e-3, 1e-4, 1e-7, 1e-5, 3600.0, 3600.0)
-            f, g, qc = error_dynamics(s, rng.standard_normal(3) * 0.2, rng.standard_normal(3) * 3, noise)
+            f, g, qc = error_dynamics(
+                s, rng.standard_normal(3) * 0.2, rng.standard_normal(3) * 3, noise
+            )
             yield "eskf", f, g @ qc @ g.T, float(rng.choice([0.01, 0.1, 1.0]))
         else:
             n = int(rng.integers(1, 6))
@@ -59,9 +65,14 @@ def cases(rng, count):
 
 def main(count=150, seed=2026_48):
     rng = np.random.default_rng(seed)
-    out = {"cases": 0, "total_misses": 0, "rigorous_only_misses": 0, "max_err_over_total_atol": 0.0,
-           "max_err_over_rigorous_atol": 0.0}
-    for kind, f, w, dt in cases(rng, count):
+    out = {
+        "cases": 0,
+        "total_misses": 0,
+        "rigorous_only_misses": 0,
+        "max_err_over_total_atol": 0.0,
+        "max_err_over_rigorous_atol": 0.0,
+    }
+    for _kind, f, w, dt in cases(rng, count):
         w = 0.5 * (w + w.T)
         r = van_loan_bounded(f, w, dt)
         ex = exact_qd(f, w, dt)
@@ -76,9 +87,13 @@ def main(count=150, seed=2026_48):
                 if err > r.atol_rigorous[i, j]:
                     miss_r = True
                 if r.atol[i, j] > 0:
-                    out["max_err_over_total_atol"] = max(out["max_err_over_total_atol"], float(err / r.atol[i, j]))
+                    out["max_err_over_total_atol"] = max(
+                        out["max_err_over_total_atol"], float(err / r.atol[i, j])
+                    )
                 if r.atol_rigorous[i, j] > 0:
-                    out["max_err_over_rigorous_atol"] = max(out["max_err_over_rigorous_atol"], float(err / r.atol_rigorous[i, j]))
+                    out["max_err_over_rigorous_atol"] = max(
+                        out["max_err_over_rigorous_atol"], float(err / r.atol_rigorous[i, j])
+                    )
         out["total_misses"] += miss_t
         out["rigorous_only_misses"] += miss_r
     OUT.write_text(json.dumps(out, indent=1) + "\n")

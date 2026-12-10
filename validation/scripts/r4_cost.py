@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """Round-4 re-check (report §17, item 7): cost of the round-3 declared verdict
 (``_declared_decide``: candidate search + exact certificates) against the round-2 rule
 (``_declared``: candidate search only), on ESKF ``Q_d``.
@@ -32,10 +31,16 @@ def qd_cases(noise, dt, count=200, seed=7):
     rng = np.random.default_rng(seed)
     out = []
     for _ in range(count):
-        s = NavState(rng.standard_normal(3) * 100, rng.standard_normal(3) * 30,
-                     quat_from_euler(*rng.uniform(-1, 1, 3)), rng.standard_normal(3) * 1e-4,
-                     rng.standard_normal(3) * 1e-2)
-        f, g, qc = error_dynamics(s, rng.standard_normal(3) * 0.2, rng.standard_normal(3) * 3, noise)
+        s = NavState(
+            rng.standard_normal(3) * 100,
+            rng.standard_normal(3) * 30,
+            quat_from_euler(*rng.uniform(-1, 1, 3)),
+            rng.standard_normal(3) * 1e-4,
+            rng.standard_normal(3) * 1e-2,
+        )
+        f, g, qc = error_dynamics(
+            s, rng.standard_normal(3) * 0.2, rng.standard_normal(3) * 3, noise
+        )
         d = van_loan_bounded(f, qc, dt, g)
         out.append((d.qd, d.atol))
     return out
@@ -93,9 +98,14 @@ def main():
     for key in (*sets, "eskf_step"):
         ratios = [x[f"{key}/r3"] / x[f"{key}/r2"] for x in rows]
         added = [(x[f"{key}/r3"] - x[f"{key}/r2"]) * 1e3 for x in rows]
-        summ[key] = {"ratio_min": min(ratios), "ratio_median": float(np.median(ratios)),
-                     "ratio_max": max(ratios), "added_ms_min": min(added),
-                     "added_ms_median": float(np.median(added)), "added_ms_max": max(added)}
+        summ[key] = {
+            "ratio_min": min(ratios),
+            "ratio_median": float(np.median(ratios)),
+            "ratio_max": max(ratios),
+            "added_ms_min": min(added),
+            "added_ms_median": float(np.median(added)),
+            "added_ms_max": max(added),
+        }
     OUT.write_text(json.dumps({"rounds": rows, "summary": summ}, indent=1) + "\n")
     print(json.dumps(summ, indent=1))
 

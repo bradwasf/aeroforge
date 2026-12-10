@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002, RUF003
+# ruff: noqa: RUF002
 """Round-4 re-check (report §17, items 4c, 4e, 4f): how often does a matrix outside ``atol``
 slip through the declared verdict as ``not_excluded``?
 
@@ -24,6 +24,7 @@ Run: ``uv run python validation/scripts/r4_declared_verdict.py`` (writes
 from __future__ import annotations
 
 import json
+import os
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -87,7 +88,7 @@ def find_infeasibility(m, atol, rng, starts=12):
     s = 0.5 * (m + m.T)
     scale = max(float(np.max(np.abs(s))), float(np.max(atol)), 1e-300)
     ms, a = s / scale, atol / scale
-    w, ev = np.linalg.eigh(ms)
+    _, ev = np.linalg.eigh(ms)
     d = np.sqrt(np.clip(np.abs(np.diag(ms)), 1e-300, None))
     _, ec = np.linalg.eigh(ms / d[:, None] / d[None, :])
     inits = [ev[:, [0]], (ec[:, [0]] / d[:, None])]
@@ -140,7 +141,10 @@ def find_feasibility(m, atol, rng, starts=6):
     inits = [v * np.sqrt(np.clip(w, 0, None))]
     w, v = np.linalg.eigh(ms)
     inits.append(v * np.sqrt(np.clip(w, 0, None)))
-    inits += [rng.standard_normal((n, n)) * np.sqrt(max(float(np.max(np.abs(ms))), 1e-12)) for _ in range(starts)]
+    inits += [
+        rng.standard_normal((n, n)) * np.sqrt(max(float(np.max(np.abs(ms))), 1e-12))
+        for _ in range(starts)
+    ]
     for eps in (0.05, 0.01, 0.0):
         for g0 in inits:
 
@@ -182,11 +186,18 @@ def verdict(m, atol):
         return "rejected", None
 
 
-def main(n_per_family=int(__import__("os").environ.get("R4_N", "400")), seed=2026_47):
+def main(n_per_family=None, seed=2026_47):
+    if n_per_family is None:
+        n_per_family = int(os.environ.get("R4_N", "400"))
     rng = np.random.default_rng(seed)
     t0 = time.perf_counter()
     table = {}
-    within_exact = {"cases": 0, "not_exactly_psd": 0, "not_exactly_within": 0, "max_ulps_outside": 0.0}
+    within_exact = {
+        "cases": 0,
+        "not_exactly_psd": 0,
+        "not_exactly_within": 0,
+        "max_ulps_outside": 0.0,
+    }
     clip_outside_feasible = 0
     feasible_total = 0
     examples = []
@@ -206,11 +217,13 @@ def main(n_per_family=int(__import__("os").environ.get("R4_N", "400")), seed=202
             if cls == "infeasible" and dec != "rejected":
                 slips["total"] += 1
                 slips["max_c"] = max(slips["max_c"], c)
-                w, v = np.linalg.eigh(0.5 * (m + m.T))
+                _, v = np.linalg.eigh(0.5 * (m + m.T))
                 x = v[:, 0] / np.max(np.abs(v[:, 0]))
                 slips["caught_by_S_min_eigvec"] += exact_dual_value(m, atol, x[:, None]) < 0
             if cls == "infeasible" and dec != "rejected" and len(examples) < 3:
-                examples.append({"kind": kind, "c": c, "decision": dec, "m": m.tolist(), "atol": atol.tolist()})
+                examples.append(
+                    {"kind": kind, "c": c, "decision": dec, "m": m.tolist(), "atol": atol.tolist()}
+                )
             if dec == "within_atol":
                 within_exact["cases"] += 1
                 within_exact["not_exactly_psd"] += not exact_psd(fr(out))
