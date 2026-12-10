@@ -27,10 +27,14 @@ The served UI receives the launch code, so on POSIX the server refuses a UI that
 could change. The whole default `web/dist` tree (no symlinks inside), `web/` and the checkout root
 must belong to the user and must not be group- or world-writable; the ancestors above must belong
 to the user or root and must not be writable by others unless sticky (as `/tmp`). An explicit
-`--ui-dir` gets the same ancestor rule, and the directory itself must be the user's. A refused
-default UI falls back to dev mode with the reason printed; a refused `--ui-dir` stops the start.
-The server pins the directory it checked (resolved path and inode) and checks every file again
-before serving it: a replaced directory gets 503, a file another user could write 403.
+`--ui-dir` gets the same ancestor rule. Its tree (the directory and every directory and file
+served from it) may be owned by the user **or root**, because installed app bundles usually are
+and root adds no attacker. It must still not be group- or world-writable. The default `web/dist`
+stays user-owned only. No served tree may contain symlinks: the default tree is walked at
+start-up, and a request that passes through a symlink gets 404. A refused default UI falls back
+to dev mode with the reason printed; a refused `--ui-dir` stops the start. The server pins the
+directory it checked (resolved path and inode) and checks every file again before serving it: a
+replaced directory gets 503, a file another user could write 403.
 
 At shutdown the server waits at most 10 s for open requests (analysis jobs are not requests and
 are not affected), and it removes only the state files it wrote that are still its own, so a newer

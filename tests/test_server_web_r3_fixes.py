@@ -402,3 +402,101 @@ def test_rw7_an_unfinished_request_cannot_hold_shutdown_open(tmp_path):
     finally:
         hold.close()
         s.stop()
+
+
+# =========================================================================================
+# Follow-up (orchestrator decision): an explicit --ui-dir may be root-owned; the default may not
+# =========================================================================================
+def _as_owner(monkeypatch, under: Path, uid: int) -> None:
+    """Make every entry at or below ``under`` look owned by ``uid`` (no sudo: tests cannot
+    create root-owned or other-user files). Everything else keeps its real owner."""
+    import aeroforge.server.uitree as ut
+
+    real = ut._owner
+    base = under.resolve()
+
+    def fake(path: Path, st: os.stat_result) -> int:
+        p = Path(path)
+        return uid if p == base or base in p.parents else real(path, st)
+
+    monkeypatch.setattr(ut, "_owner", fake)
+
+
+def _explicit_dist(tmp: Path) -> Path:
+    dist = tmp / "bundle" / "web"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<p>BUNDLE</p>")
+    (dist / "assets" / "app.js").write_text("/* app */")
+    for p, m in ((dist, 0o755), (dist / "assets", 0o755), (dist / "index.html", 0o644),
+                 (dist / "assets" / "app.js", 0o644)):
+        os.chmod(p, m)
+    return dist
+
+
+@posix_only
+def test_followup_a_root_owned_explicit_ui_dir_is_served(tmp_path, monkeypatch):
+    dist = _explicit_dist(tmp_path)
+    _as_owner(monkeypatch, dist, 0)
+    pinned = pin_ui_dir(dist)  # start-up check
+    assert pinned.root_owner_ok
+    app = create_app(AeroForgeService(tmp_path / "home"), token=TOK_A, port=PORT, ui_dir=pinned)
+    c = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    assert "BUNDLE" in c.get("/").text  # per-request check
+    assert c.get("/assets/app.js").status_code == 200
+
+
+@posix_only
+def test_followup_the_default_web_dist_must_still_be_the_users(tmp_path, monkeypatch):
+    root = _checkout(tmp_path)
+    _as_owner(monkeypatch, root / "web" / "dist" / "assets", 0)  # a root-owned subtree
+    assert default_ui_dir(root) is None
+    assert "owned by another user" in (default_ui_problem(root) or "")
+
+
+@posix_only
+def test_followup_an_explicit_ui_dir_owned_by_another_user_is_refused(tmp_path, monkeypatch):
+    dist = _explicit_dist(tmp_path)
+    _as_owner(monkeypatch, dist, os.getuid() + 4242)
+    with pytest.raises(UnsafeUiDirError, match="owned by a user other than you or root"):
+        pin_ui_dir(dist)
+
+
+@posix_only
+def test_followup_another_users_file_in_an_explicit_tree_gets_403(tmp_path, monkeypatch):
+    dist = _explicit_dist(tmp_path)
+    pinned = pin_ui_dir(dist)
+    app = create_app(AeroForgeService(tmp_path / "home"), token=TOK_A, port=PORT, ui_dir=pinned)
+    c = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    _as_owner(monkeypatch, dist / "assets" / "app.js", os.getuid() + 4242)
+    r = c.get("/assets/app.js")
+    assert r.status_code == 403 and "app" not in r.text
+    assert c.get("/").status_code == 200
+
+
+@posix_only
+def test_followup_a_root_owned_tree_with_a_group_writable_entry_is_refused(tmp_path, monkeypatch):
+    dist = _explicit_dist(tmp_path)
+    _as_owner(monkeypatch, dist, 0)
+    os.chmod(dist / "assets" / "app.js", 0o664)  # per request: 403
+    app = create_app(AeroForgeService(tmp_path / "home"), token=TOK_A, port=PORT,
+                     ui_dir=pin_ui_dir(dist))
+    c = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    assert c.get("/assets/app.js").status_code == 403
+    assert c.get("/").status_code == 200
+    os.chmod(dist, 0o775)  # at start-up: refused
+    with pytest.raises(UnsafeUiDirError, match="group- or world-writable"):
+        pin_ui_dir(dist)
+    os.chmod(dist, 0o755)
+
+
+@posix_only
+def test_followup_no_symlink_inside_an_explicit_tree_is_followed(tmp_path):
+    dist = _explicit_dist(tmp_path)
+    (dist / "alias.js").symlink_to(dist / "assets" / "app.js")  # target inside the tree
+    (dist / "adir").symlink_to(dist / "assets")
+    app = create_app(AeroForgeService(tmp_path / "home"), token=TOK_A, port=PORT,
+                     ui_dir=pin_ui_dir(dist))
+    c = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    for path in ("/alias.js", "/adir/app.js", "/adir/"):
+        assert c.get(path).status_code == 404, path
+    assert c.get("/assets/app.js").status_code == 200

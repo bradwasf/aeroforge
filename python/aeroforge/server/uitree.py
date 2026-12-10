@@ -6,9 +6,16 @@ written or could swap. The rules:
 
 * **Strict entries** must be owned by the user running the server and must not be group- or
   world-writable: the served directory itself, every directory and file below it that is
-  served (and, for the checkout's default ``web/dist``, the whole tree at start-up, with no
-  symlinks inside it), and every ancestor of the served directory up to and including the
-  checkout root (``web/`` and the root, for the default ``web/dist``).
+  served (and, for the checkout's default ``web/dist``, the whole tree at start-up), and every
+  ancestor of the served directory up to and including the checkout root (``web/`` and the
+  root, for the default ``web/dist``). For an **explicit** ``--ui-dir`` the served tree (the
+  directory and everything below it) may instead be owned by **root**: installed app bundles
+  (``/Applications``, ``/usr/lib`` after a package install) usually are, and root can change
+  anything anyway, so this adds no attacker. The checkout's default ``web/dist`` stays
+  user-owned only.
+* **No symlinks** inside the served tree: the default ``web/dist`` is walked at start-up, and
+  for every request each path component below the served directory, as requested, is
+  ``lstat``-ed; a request that passes through a symlink gets 404.
 * **Ancestors above the checkout root** (all ancestors, for an explicit ``--ui-dir``) up to
   ``/`` must be owned by the user or by root, and must not be group- or world-writable unless
   the sticky bit is set (as on ``/tmp``): in a sticky directory other users cannot rename or
@@ -53,13 +60,22 @@ class UiDirReplacedError(UnsafeUiDirError):
     """The pinned UI directory is no longer at its path (it was renamed or replaced)."""
 
 
-def _problem(st: os.stat_result, *, strict: bool) -> str | None:
-    """Why ``st`` fails the rule (see the module docstring), or None."""
+def _owner(path: Path, st: os.stat_result) -> int:
+    """The owner uid of ``path`` (a seam for tests, which cannot create root-owned files)."""
+    return st.st_uid
+
+
+def _problem(path: Path, st: os.stat_result, *, strict: bool,
+             root_ok: bool = False) -> str | None:
+    """Why ``st`` fails the rule (see the module docstring), or None. ``root_ok`` lets a
+    strict entry be owned by root (an explicit ``--ui-dir``'s tree)."""
     if not POSIX:
         return None
-    uid = os.getuid()
-    if st.st_uid != uid and (strict or st.st_uid != 0):
-        return "is owned by another user" if strict else "is owned by a user other than you or root"
+    uid, owner = os.getuid(), _owner(path, st)
+    root_allowed = root_ok or not strict
+    if owner != uid and not (owner == 0 and root_allowed):
+        return "is owned by a user other than you or root" if root_allowed else \
+            "is owned by another user"
     if st.st_mode & 0o022:
         sticky_dir = stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX
         if strict or not sticky_dir:
@@ -67,11 +83,12 @@ def _problem(st: os.stat_result, *, strict: bool) -> str | None:
     return None
 
 
-def _check(path: Path, *, strict: bool, follow: bool = False) -> os.stat_result:
+def _check(path: Path, *, strict: bool, follow: bool = False,
+           root_ok: bool = False) -> os.stat_result:
     st = os.stat(path) if follow else os.lstat(path)
     if not follow and stat.S_ISLNK(st.st_mode):
         raise UnsafeUiDirError(f"{path} is a symlink")
-    why = _problem(st, strict=strict)
+    why = _problem(path, st, strict=strict, root_ok=root_ok)
     if why:
         raise UnsafeUiDirError(f"{path} {why}")
     return st
@@ -87,6 +104,24 @@ class PinnedUiDir:
     ino: int
     #: the resolved directory's ancestors, nearest first, with True for a strict entry
     ancestors: tuple[tuple[Path, bool], ...]
+    #: the served tree may be owned by root (an explicit ``--ui-dir``), not only by the user
+    root_owner_ok: bool = False
+
+    def passes_symlink(self, rel: str) -> bool:
+        """True if the request path ``rel`` (relative to :attr:`path`, as requested) passes
+        through a symlink inside the served tree. Components that do not exist, or that
+        cannot be read, are left to Starlette (404 or 401)."""
+        cur = self.path
+        for part in Path(os.path.normpath(rel)).parts:
+            if part in (os.sep, os.curdir, os.pardir) or (os.altsep and part == os.altsep):
+                return False  # absolute or escaping: Starlette refuses it
+            cur = cur / part
+            try:
+                if stat.S_ISLNK(os.lstat(cur).st_mode):
+                    return True
+            except (OSError, ValueError):
+                return False
+        return False
 
     def check(self, full_path: str | os.PathLike[str]) -> None:
         """Raise :class:`UnsafeUiDirError` unless ``full_path`` (a resolved path below
@@ -104,10 +139,10 @@ class PinnedUiDir:
         except ValueError:
             raise UnsafeUiDirError(f"{target} is outside {self.path}") from None
         cur = self.path
-        _check(cur, strict=True)
+        _check(cur, strict=True, root_ok=self.root_owner_ok)
         for part in rel.parts:
             cur = cur / part
-            _check(cur, strict=True)
+            _check(cur, strict=True, root_ok=self.root_owner_ok)
 
 
 def pin_ui_dir(directory: Path | str, *, root: Path | None = None,
@@ -117,9 +152,11 @@ def pin_ui_dir(directory: Path | str, *, root: Path | None = None,
     ``root`` is the checkout root when ``directory`` is the checkout's default ``web/dist``:
     the path from ``root`` down to ``directory`` (as configured, following a symlinked
     ``dist`` to its target) and the resolved directory's ancestors inside ``root`` are then
-    strict entries. ``full_tree`` walks every entry below the directory at once (no symlinks,
-    only directories and regular files, all strict), so a bad tree is refused at start-up
-    rather than file by file. Raises :class:`UnsafeUiDirError` with the reason.
+    strict entries, and the whole tree must be owned by the user. Without ``root`` (an explicit
+    ``--ui-dir``) the served tree may be owned by the user or by root. ``full_tree`` walks every
+    entry below the directory at once (no symlinks, only directories and regular files, all
+    strict), so a bad tree is refused at start-up rather than file by file. Raises
+    :class:`UnsafeUiDirError` with the reason.
     """
     given = Path(directory)
     try:
@@ -134,11 +171,13 @@ def pin_ui_dir(directory: Path | str, *, root: Path | None = None,
         (a, root_real is not None and (a == root_real or root_real in a.parents))
         for a in real.parents
     )
-    pinned = PinnedUiDir(path=real, dev=st.st_dev, ino=st.st_ino, ancestors=ancestors)
+    root_ok = root is None
+    pinned = PinnedUiDir(path=real, dev=st.st_dev, ino=st.st_ino, ancestors=ancestors,
+                         root_owner_ok=root_ok)
     if not POSIX:
         return pinned
     try:
-        _check(real, strict=True)
+        _check(real, strict=True, root_ok=root_ok)
         for anc, strict in ancestors:
             _check(anc, strict=strict)
         if root is not None:
@@ -155,7 +194,7 @@ def pin_ui_dir(directory: Path | str, *, root: Path | None = None,
             for dirpath, dirnames, filenames in os.walk(real, onerror=fail):
                 for name in (*dirnames, *filenames):
                     p = Path(dirpath) / name
-                    est = _check(p, strict=True)
+                    est = _check(p, strict=True, root_ok=root_ok)
                     if not (stat.S_ISDIR(est.st_mode) or stat.S_ISREG(est.st_mode)):
                         raise UnsafeUiDirError(f"{p} is not a regular file or directory")
     except OSError as e:

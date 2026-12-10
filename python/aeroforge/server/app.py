@@ -79,7 +79,8 @@ class _UiFiles:
 
     Serves the pinned, resolved directory, and checks every file before serving it
     (:meth:`~aeroforge.server.uitree.PinnedUiDir.check`, RW8): a replaced directory gets 503,
-    a file or directory another user could write gets 403."""
+    a file or directory another user could write gets 403, and a request path that passes
+    through a symlink inside the tree gets 404."""
 
     def __init__(self, pinned: PinnedUiDir) -> None:
         from starlette.exceptions import HTTPException
@@ -87,6 +88,8 @@ class _UiFiles:
 
         class _PinnedFiles(StaticFiles):
             def lookup_path(self, path: str) -> tuple[str, Any]:
+                if pinned.passes_symlink(path):
+                    return "", None  # no symlinks inside the served tree: 404
                 full, st = super().lookup_path(path)
                 if st is not None:
                     try:

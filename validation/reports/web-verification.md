@@ -724,3 +724,45 @@ web-verification.md §9)` in the source. **The verifier should re-check these.**
   of mine remained (`lsof -iTCP:47794,47795 -sTCP:LISTEN` empty; `pgrep` shows no `aeroforge` server or Vite process of mine).
 - No sudo, no global install, no global config change. No `.venv`, `target/` or `node_modules`
   copied from another worktree.
+
+### 9.6 Follow-up: a root-owned explicit `--ui-dir` (orchestrator decision)
+
+- **Decision (orchestrator).** For an explicit `--ui-dir`, every directory and file in the
+  served tree may be owned by the current user **or root**. It must still not be group- or
+  world-writable and must contain no symlinks. Installed app bundles are usually root-owned, and
+  root can change anything anyway, so this adds no attacker. The default `web/dist` checkout tree
+  stays user-owned only. This resolves the T21 merge note in §9.3.
+- **Implementation** (`server/uitree.py`):
+  - `pin_ui_dir` sets `PinnedUiDir.root_owner_ok` exactly when no checkout `root` is given (an
+    explicit `--ui-dir`, or `create_app(ui_dir=path)`).
+  - The owner rule for strict entries (`_problem(..., root_ok=...)`) then admits uid 0, both at
+    start-up (the directory itself, and the whole tree when `full_tree`) and in the per-request
+    re-check of every component down to the served file.
+  - The default `web/dist` passes `root`, so its tree, `web/` and the checkout root stay
+    user-only. The ancestor rule above the tree is unchanged.
+  - The owner is read through `_owner(path, st)`, a seam for tests, which cannot create
+    root-owned files without sudo.
+- **No symlinks, per request.** `PinnedUiDir.passes_symlink`, called first in `lookup_path`,
+  `lstat`s each component of the requested path below the served directory and answers 404 if
+  one is a symlink. Until now a symlink inside an explicit tree that pointed inside it was served
+  through its resolved target. An explicit tree is still not walked at start-up: the verifier's
+  §6 C17 fixture starts a `--ui-dir` that contains symlinks and expects 404 for them, and
+  per-request refusal gives exactly that.
+- **New tests** (`tests/test_server_web_r3_fixes.py`, `test_followup_*`, 6):
+  - a root-owned explicit tree is accepted at start-up and served (200);
+  - a root-owned subtree in the default `web/dist` is refused;
+  - another user's explicit tree is refused at start-up, and another user's file inside an
+    explicit tree gets 403 per request;
+  - a root-owned tree with a group-writable file gets 403 per request, and with a
+    group-writable directory is refused at start-up;
+  - symlinks inside an explicit tree (to a file and to a directory, both inside the tree) get
+    404.
+- **Mutation checks** (each reverted afterwards):
+
+  | Mutation | Tests that fail |
+  |---|---|
+  | root never allowed in the tree | 3 |
+  | root allowed everywhere (the default included) | 1 (the default `web/dist` test) |
+  | no per-request symlink check | 1 (the symlink test) |
+
+- **Gate** `bash scripts/check.sh` (full, before this subsection was appended): **All checks passed**, exit 0. That covers cargo fmt, clippy and test; ruff; web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**); pytest **1429 passed**, 0 xfailed (1423 + the 6 follow-up tests); cargo-deny, licences, notices, pip-audit, API types, npm licences, build. e2e was not re-run for this follow-up: the change touches only the served-tree owner rule and symlink handling, which the unit and live pytest suites cover, and the gate builds `web/dist`.
