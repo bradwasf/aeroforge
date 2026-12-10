@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002
+# ruff: noqa: RUF002
 """Round-3 re-check of ba3866f: lazy candidates, the slack factor, diagonal Qc/R (report §15,
 items 3, 4c, 5). Expectations were committed before these tests were run (report §15.1).
 """
@@ -150,25 +150,11 @@ def _eig_family(n_cases, seed, lam_neg=-1e-13):
         yield q, m, atol
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R3-D4: the recommended 2× slack does not cover the family it was derived from, and "
-    "the declared verdict is not monotone in atol: of 10,000 eig-1e-13 matrices (seed 2026_33) "
-    "one is rejected at 2× and 4× although accepted at 1.5×",
-)
 def test_recommended_two_times_slack_covers_its_own_family():
     rejected_at_2 = sum(not _accepts(m, 2.0 * atol) for _, m, atol in _eig_family(10_000, 2026_33))
     assert rejected_at_2 == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R3-D4: the declared verdict is not monotone in atol, so 'more slack is safer' (the "
-    "basis of the 2× recommendation) fails: [[1, 1], [1, 1 − 1e-6]] is exactly within atol of "
-    "the PSD [[1, 1], [1, 1]] yet is accepted at 1.25× and 4× and rejected at 1.5×, 2×, 10×, 1000×",
-)
 def test_declared_verdict_is_monotone_in_atol():
     m = np.array([[1.0, 1.0], [1.0, 1.0 - 1e-6]])
     atol = np.array([[1e-20, 1e-20], [1e-20, 1e-6]])
@@ -274,13 +260,18 @@ def _fix():
 
 
 def test_gnss_r_is_psd_or_rejected():
-    """5: NaN σ is rejected by the strict rule at gnss_events; a negative σ is squared and
-    accepted silently (nit N1: inconsistent with InsNoise, harmless for a Gaussian model)."""
+    """5: NaN σ is rejected by the strict rule at gnss_events. A negative σ was squared and
+    accepted silently (nit N1); adapted by the implementer in round 3 (report §16): it is now
+    rejected with a ValueError, consistent with InsNoise."""
     with pytest.raises(CovarianceError):
         gnss_events(_fix(), GnssModel(position_sigma=(np.nan, 1.0, 1.0)))
     with np.errstate(over="ignore"), pytest.raises(CovarianceError):
         gnss_events(_fix(), GnssModel(position_sigma=(1e200, 1.0, 1.0)))  # σ² = inf
-    ev = gnss_events(_fix(), GnssModel(position_sigma=(-2.0, 1.0, 1.0)))
+    with pytest.raises(ValueError, match="must be >= 0"):
+        gnss_events(_fix(), GnssModel(position_sigma=(-2.0, 1.0, 1.0)))
+    with pytest.raises(ValueError, match="must be >= 0"):
+        gnss_events(_fix(), GnssModel(velocity_sigma=(0.1, -0.1, 0.1)))
+    ev = gnss_events(_fix(), GnssModel(position_sigma=(2.0, 1.0, 1.0)))
     np.testing.assert_array_equal(ev[0].measurement.r, np.diag([4.0, 1.0, 1.0]))
     for e in ev:
         out, info = check_noise_covariance(e.measurement.r, 3, "R")
@@ -293,5 +284,10 @@ def test_scalar_aiding_variances_from_sigma():
         altitude_events(smp, np.nan)
     with pytest.raises(ValueError, match="non-finite"):
         heading_events(smp, np.nan)
-    assert altitude_events(smp, -3.0)[0].measurement.r == 9.0  # nit N1: sign silently dropped
-    assert heading_events(smp, -0.1)[0].measurement.r == pytest.approx(0.01)
+    # nit N1 (fixed in round 3, report §16): a negative sigma is rejected, not squared silently
+    with pytest.raises(ValueError, match="must be >= 0"):
+        altitude_events(smp, -3.0)
+    with pytest.raises(ValueError, match="must be >= 0"):
+        heading_events(smp, -0.1)
+    assert altitude_events(smp, 3.0)[0].measurement.r == 9.0
+    assert heading_events(smp, 0.1)[0].measurement.r == pytest.approx(0.01)

@@ -6,6 +6,7 @@ Pure NumPy/SciPy. Frames, units and quaternion convention follow ``docs/conventi
 
 from aeroforge.estimation._linalg import (
     NOISE_COV_RTOL,
+    UNDERFLOW_UNIT,
     UNIT_ROUNDOFF,
     CovarianceError,
     NoiseCovarianceInfo,
@@ -79,6 +80,7 @@ from aeroforge.estimation.ukf import MerweScaledSigmaPoints, UnscentedKalmanFilt
 
 __all__ = [
     "NOISE_COV_RTOL",
+    "UNDERFLOW_UNIT",
     "UNIT_ROUNDOFF",
     "AidingEvent",
     "AirspeedMeasurement",

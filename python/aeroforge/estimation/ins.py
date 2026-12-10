@@ -38,6 +38,8 @@ Injection ``q ← q ⊗ Exp(δθ̂)`` etc. (Solà eq. 283) followed by the covar
 
 from __future__ import annotations
 
+import math
+import sys
 from collections import deque
 from dataclasses import dataclass, field, replace
 
@@ -201,6 +203,13 @@ class InsNoise:
             v = getattr(self, name)
             if not (np.isfinite(v) and v >= 0.0):
                 raise ValueError(f"InsNoise.{name} must be finite and >= 0, got {v}")
+            # Qc holds the squares: reject a density whose square overflows (a Python float
+            # would raise a bare OverflowError in error_dynamics, a NumPy float give inf).
+            if not math.isfinite(float(v) * float(v)):
+                raise ValueError(
+                    f"InsNoise.{name} = {v} overflows when squared for Qc (|value| must be "
+                    f"<= {math.sqrt(sys.float_info.max):.4g})"
+                )
         for name in ("gyro_bias_tau", "accel_bias_tau"):
             v = getattr(self, name)
             # τ > 0 (possibly +inf); τ ≤ 0 would make δḃ = −δb/τ unstable, NaN is meaningless.
@@ -528,7 +537,9 @@ class GnssInsEskf:
         Number of measurements older than the history window.
     last_process_noise : (BoundedDiscretization, NoiseCovarianceInfo) or None
         The discretisation (with its labelled error declaration) and the acceptance record of
-        the most recent ``Q_d``.
+        the most recent committed ``Q_d``. It is set only when a step is committed, together
+        with ``state``, ``P`` and the history. A delayed-measurement replay that fails leaves
+        all four unchanged (the replay is transactional).
     """
 
     def __init__(
@@ -578,6 +589,18 @@ class GnssInsEskf:
         p: FloatArray,
         imu: tuple[FloatArray, FloatArray, FloatArray, FloatArray, float],
     ) -> tuple[NavState, FloatArray]:
+        """``(state, P)`` after one IMU step; changes nothing on the filter (see :meth:`_step`)."""
+        s1, p1, _ = self._step(s, p, imu)
+        return s1, p1
+
+    def _step(
+        self,
+        s: NavState,
+        p: FloatArray,
+        imu: tuple[FloatArray, FloatArray, FloatArray, FloatArray, float],
+    ) -> tuple[NavState, FloatArray, tuple[BoundedDiscretization, NoiseCovarianceInfo]]:
+        """One IMU step from ``(s, p)``. Pure: returns ``(state, P, process-noise record)``
+        and changes nothing on the filter; the caller commits all three together."""
         g0, a0, g1, a1, dt = imu
         gyro_mid = 0.5 * (g0 + g1)
         accel_mid = 0.5 * (a0 + a1)
@@ -599,7 +622,6 @@ class GnssInsEskf:
         qd, qd_info = check_noise_covariance(
             disc.qd, N_ERR, "ESKF discretised process noise Q_d", atol=disc.atol
         )
-        self.last_process_noise = (disc, qd_info)
         s1 = strapdown_step(
             s,
             g0,
@@ -611,7 +633,7 @@ class GnssInsEskf:
             gyro_bias_tau=self.noise.gyro_bias_tau,
             accel_bias_tau=self.noise.accel_bias_tau,
         )
-        return s1, symmetrize(phi @ p @ phi.T + qd)
+        return s1, symmetrize(phi @ p @ phi.T + qd), (disc, qd_info)
 
     @staticmethod
     def _correct(
@@ -689,9 +711,10 @@ class GnssInsEskf:
             as_vector(accel1, "accel1"),
             float(dt),
         )
-        state, p = self._propagate(self.state, self.P, imu)  # may raise: commit nothing before
+        state, p, record = self._step(self.state, self.P, imu)  # may raise: commit nothing
         self._epochs[-1].imu = imu
         self.state, self.P = state, p
+        self.last_process_noise = record
         self.t += dt
         self._epochs.append(_Epoch(self.t, self.state, self.P.copy(), []))
         while self._epochs and self._epochs[0].t < self.t - self.history - 1e-9:
@@ -783,6 +806,7 @@ class GnssInsEskf:
             return result
         # Replay into scratch lists; commit only after the whole replay succeeded.
         new_priors: list[tuple[NavState, FloatArray]] = []
+        last_record: tuple[BoundedDiscretization, NoiseCovarianceInfo] | None = None
         for j in range(idx, len(epochs)):
             ej = epochs[j]
             if j > idx:
@@ -792,11 +816,14 @@ class GnssInsEskf:
             if j < len(epochs) - 1:
                 if ej.imu is None:  # pragma: no cover - invariant of propagate()
                     raise RuntimeError("missing IMU data in history")
-                s, p = self._propagate(s, p, ej.imu)
+                s, p, record = self._step(s, p, ej.imu)
+                last_record = record
         e.measurements.append(meas)
         for ej, (sj, pj) in zip(epochs[idx + 1 :], new_priors, strict=True):
             ej.prior, ej.p_prior = sj, pj
         self.state, self.P = s, p
+        if last_record is not None:
+            self.last_process_noise = last_record
         return result
 
     def error(self, truth: NavState) -> FloatArray:

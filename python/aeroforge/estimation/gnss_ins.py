@@ -12,6 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from aeroforge.estimation._linalg import FloatArray
 from aeroforge.estimation.consistency import nees
@@ -38,12 +39,23 @@ class AidingEvent:
     measurement: Measurement
 
 
+def _variances(name: str, sigma: ArrayLike) -> FloatArray:
+    """``sigma**2`` entrywise, rejecting a negative sigma (a standard deviation is >= 0;
+    squaring would silently drop the sign). NaN and overflow are left to the covariance
+    checks."""
+    sig = np.asarray(sigma, dtype=np.float64)
+    if np.any(sig < 0.0):
+        raise ValueError(f"{name} must be >= 0 (a standard deviation), got {sigma}")
+    with np.errstate(over="ignore"):
+        return np.square(sig)
+
+
 def gnss_events(
     fixes: Iterable[GnssFix], model: GnssModel, use_velocity: bool = True
 ) -> list[AidingEvent]:
     """Position (and optionally velocity) events with ``R`` from the receiver model."""
-    rp = np.diag(np.square(model.position_sigma))
-    rv = np.diag(np.square(model.velocity_sigma))
+    rp = np.diag(_variances("GnssModel.position_sigma", model.position_sigma))
+    rv = np.diag(_variances("GnssModel.velocity_sigma", model.velocity_sigma))
     out = []
     for f in fixes:
         out.append(AidingEvent(f.t_valid, f.t_available, PositionMeasurement(f.position, rp)))
@@ -56,12 +68,14 @@ def altitude_events(
     samples: Iterable[ScalarSample], sigma: float, h_ref: float = 0.0
 ) -> list[AidingEvent]:
     """Barometric-altitude events (no latency)."""
-    return [AidingEvent(s.t, s.t, AltitudeMeasurement(s.value, sigma**2, h_ref)) for s in samples]
+    r = float(_variances("altitude sigma", sigma))
+    return [AidingEvent(s.t, s.t, AltitudeMeasurement(s.value, r, h_ref)) for s in samples]
 
 
 def heading_events(samples: Iterable[ScalarSample], sigma: float) -> list[AidingEvent]:
     """Magnetic-heading events (no latency)."""
-    return [AidingEvent(s.t, s.t, HeadingMeasurement(s.value, sigma**2)) for s in samples]
+    r = float(_variances("heading sigma", sigma))
+    return [AidingEvent(s.t, s.t, HeadingMeasurement(s.value, r)) for s in samples]
 
 
 @dataclass(frozen=True)

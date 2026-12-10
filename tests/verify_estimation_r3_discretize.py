@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002
+# ruff: noqa: RUF002
 """Round-3 re-check of ba3866f: BoundedDiscretization and the cheap Fréchet bound (report §15,
 item 2a/2b). Expectations were committed before these tests were run (report §15.1).
 
@@ -170,35 +170,22 @@ def _van_loan_violations(n_cases=300, seed=7):
     return out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R3-D1: van_loan_bounded's atol_rigorous bounds the unsymmetrised product "
-    "fl(Φ·E₁₂); after Q_d = sym(·) the (i, j) error carries ½γ_n(|Φ||E₁₂|)ⱼᵢ, which the "
-    "unsymmetrised term does not cover when (|Φ||E₁₂|)ⱼᵢ > 3(|Φ||E₁₂|)ᵢⱼ — measured: 7 entries in "
-    "5 of 300 normal-range cases, up to 77× (report §15.3)",
-)
 def test_van_loan_atol_rigorous_bounds_the_symmetrised_qd():
     assert _van_loan_violations() == []
 
 
 def test_van_loan_total_atol_still_covers_those_cases():
-    """R3-D1 is a labelling defect: the violated entries stay inside the total declared atol
-    (the expm estimate dominates), so the ESKF's acceptance decisions are not affected."""
+    """R3-D1 was a labelling defect: the violated entries stayed inside the total declared atol
+    (the expm estimate dominates), so the ESKF's acceptance decisions were not affected.
+
+    Adapted by the implementer in round 3 (report §16): with ``max(B, Bᵀ)`` in ``e_round`` the
+    rigorous part itself covers every entry, so the earlier "defect is exercised" assertions
+    (``len(viol) >= 1``, a ratio > 1) can no longer hold; what remains is that nothing exceeds
+    either part."""
     viol = _van_loan_violations()
-    assert len(viol) >= 1  # the defect is exercised (7 entries in 5 cases with this seed)
-    assert max(v[3] for v in viol) > 1.0
-    assert max(v[4] for v in viol) < 1e-12
+    assert viol == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R3-D2: first_order_bounded (is_rigorous=True) and van_loan_bounded's atol_rigorous "
-    "omit an underflow term (congruence_bound has 2η(…)): with subnormal products the "
-    "'rigorous' atol is violated, e.g. first_order_bounded([[0]], [[3η]], 0.5) returns "
-    "Q_d = 2η against exact 1.5η with atol = 0",
-)
 def test_rigorous_terms_cover_gradual_underflow():
     bad = []
     r = first_order_bounded([[0.0]], [[3 * ETA]], 0.5)

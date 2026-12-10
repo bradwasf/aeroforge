@@ -27,6 +27,7 @@ import scipy.linalg as sla
 from numpy.typing import ArrayLike
 
 from aeroforge.estimation._linalg import (
+    UNDERFLOW_UNIT,
     UNIT_ROUNDOFF,
     FloatArray,
     as_square,
@@ -102,10 +103,17 @@ def first_order(
 
 
 def _noise_input(n: int, qc: ArrayLike, g: ArrayLike | None) -> tuple[FloatArray, FloatArray]:
-    """``(W, bound)``: ``W = sym(G Qc Gᵀ)`` and its rigorous rounding bound (zero if no ``G``)."""
+    """``(W, bound)``: ``W = sym(G Qc Gᵀ)`` and its rigorous rounding bound.
+
+    Without ``G`` the bound is zero if ``Qc`` is exactly symmetric (``½(a + a) = a`` exactly
+    barring overflow) and ``2(u|W| + η)`` otherwise (one rounded sum, one halving).
+    """
     if g is None:
-        w = symmetrize(as_square(qc, n, "Qc"))
-        return w, np.zeros((n, n))
+        q = as_square(qc, n, "Qc")
+        w = symmetrize(q)
+        if np.array_equal(q, q.T):
+            return w, np.zeros((n, n))
+        return w, 2.0 * (UNIT_ROUNDOFF * np.abs(w) + UNDERFLOW_UNIT)
     g = np.asarray(g, dtype=np.float64)
     if g.ndim != 2 or g.shape[0] != n:
         raise ValueError(f"G must have shape ({n}, m), got {g.shape}")
@@ -194,10 +202,32 @@ def van_loan_bounded(
 
     ``Φ`` and ``Q_d`` are identical to :func:`van_loan`. ``atol = e_round + e_expm``:
 
-    * ``e_round`` (``atol_rigorous``) is rigorous given the computed exponential blocks: the
-      rounding of ``Q_d = sym(Φ · E₁₂)`` is ≤ ``γ_n |Φ||E₁₂|`` plus ``u|Q_d|`` for the
-      symmetrisation (bound as in :func:`~aeroforge.estimation._linalg.congruence_bound`),
-      doubled to cover the rounding of the bound itself.
+    * ``e_round`` (``atol_rigorous``) is a rigorous bound on ``|Q̂_d − sym(Φ̂ Ê₁₂)|``, the
+      rounding of ``Q̂_d = fl(½ fl(Ĉ + Ĉᵀ))``, ``Ĉ = fl(Φ̂ Ê₁₂)``, relative to the exact
+      symmetrised product of the computed blocks:
+
+          e_round = 2(γ_n · max(B, Bᵀ) + u|Q̂_d|) + 2(n + 2)η,   B = fl(|Φ̂||Ê₁₂|),
+
+      with ``max`` entrywise and ``η = 2⁻¹⁰⁷⁴`` (:data:`UNDERFLOW_UNIT`). *Proof.* Model:
+      every scalar operation (multiply, add, fused multiply–add) is correctly rounded to
+      nearest with gradual underflow, so ``fl(x op y) = (x op y)(1 + δ) + ε`` with
+      ``|δ| ≤ u``, ``|ε| ≤ η/2`` (half the subnormal spacing, ``ε ≠ 0`` only for a subnormal
+      result, ``δ = 0`` then); a sum whose exact value is subnormal is exact, because both
+      operands are multiples of ``η``. (1) An inner product of length ``n`` in any order then
+      satisfies ``|fl(Σ xₖyₖ) − Σ xₖyₖ| ≤ γ_n Σ|xₖyₖ| + (1 + γ_n) n η/2`` (the relative part as
+      in :func:`~aeroforge.estimation._linalg.congruence_bound`; each of the ≤ n absolute
+      ``ε`` is carried through the later relative roundings), so
+      ``|Ĉ − C| ≤ γ_n B* + 0.51 n η`` with ``C = Φ̂ Ê₁₂``, ``B* = |Φ̂||Ê₁₂|``. (2) The
+      symmetrisation adds one relative rounding of the sum and at most ``η/2`` for the halving,
+      so ``|Q̂ᵢⱼ − (Cᵢⱼ + Cⱼᵢ)/2| ≤ ½γ_n(B*ᵢⱼ + B*ⱼᵢ) + u|Q̂ᵢⱼ|(1 + 2u) + (0.51n + 1)η ≤
+      γ_n max(B*, B*ᵀ)ᵢⱼ + …`` — the transposed term is why ``max(B, Bᵀ)`` is needed
+      (``½(Bᵢⱼ + Bⱼᵢ)`` is not bounded by a multiple of ``Bᵢⱼ`` alone). (3) The computed
+      ``B`` satisfies ``B* ≤ (B + 0.51nη)/(1 − γ_n)``; the factor 2 covers this, the ``2u``
+      against ``u(1 + 2u)``, and the relative rounding of evaluating ``e_round`` (≤ 5
+      operations). The ``η`` term is doubled because, added to a normal-range value, it may be
+      absorbed by rounding; that happens only when the rest is ≥ ``2⁻¹⁰²²``, where the factor
+      2 margin (≥ ``γ_n·2⁻¹⁰²²`` ≫ ``nη``) covers it. Checked against exact rationals, including
+      subnormal inputs, in the tests.
     * ``e_expm`` (``atol_estimated``) is a first-order **estimate**, not a bound, of the error
       inherited from the matrix exponential, and is labelled so in the result
       (``estimate``). No rigorous floating-point error bound is available for
@@ -239,7 +269,8 @@ def van_loan_bounded(
     e12 = e[:n, n:]
     qd = symmetrize(phi @ e12)
     u = UNIT_ROUNDOFF
-    e_round = 2.0 * (gamma(n) * (np.abs(phi) @ np.abs(e12)) + u * np.abs(qd))
+    b = np.abs(phi) @ np.abs(e12)
+    e_round = 2.0 * (gamma(n) * np.maximum(b, b.T) + u * np.abs(qd)) + 2.0 * (n + 2) * UNDERFLOW_UNIT
     norm_md = float(np.linalg.norm(md))
     if norm_md == 0.0:
         e_est = np.zeros_like(qd)
@@ -280,17 +311,25 @@ def first_order_bounded(
 ) -> BoundedDiscretization:
     """:func:`first_order` plus a rigorous rounding bound of ``Q_d = G Qc Gᵀ Δt``.
 
-    ``atol = (1 + 2γ_2)·Δt·e_W + 2u·|Q_d|``, where ``e_W`` is :func:`congruence_bound` of
-    ``G Qc Gᵀ`` (zero without ``G``) and the second term the rounding of the product with
-    ``Δt``. It bounds the rounding only (``atol_estimated`` is zero, ``is_rigorous`` is true);
-    the O(Δt²) truncation error of the first-order model is not included (``excludes``).
+    ``atol = (1 + 4γ_3)·Δt·e_W + 2u·|Q_d| + 4η`` bounds ``|Q̂_d − W* Δt|``, where ``W*`` is the
+    exact ``G Qc Gᵀ`` (``e_W`` its :func:`congruence_bound`; without ``G``, ``W* = Qc``:
+    ``e_W = 0`` when ``Qc`` is exactly symmetric, since then ``sym(Qc) = Qc`` exactly, else
+    ``2(u|W| + η)`` for the rounded symmetrisation). *Proof*, in the model of
+    :func:`van_loan_bounded`: ``Q̂_d = fl(Ŵ Δt) = ŴΔt(1 + δ) + ε``, ``|ε| ≤ η/2``, so
+    ``|Q̂_d − W*Δt| ≤ Δt e_W + u|ŴΔt| + η/2`` and ``u|ŴΔt| ≤ u(|Q̂_d| + η/2)(1 + 2u)``. The
+    factors ``4γ_3`` and 2 cover the relative rounding of evaluating ``atol`` (≤ 5 operations)
+    and the absolute ≤ ``η/2`` lost by each of its multiplications if it underflows; ``4η``
+    covers ``ε`` and is large enough to survive absorption as in :func:`van_loan_bounded`.
+    Example: ``Qc = [[3η]]``, ``Δt = 0.5`` gives ``Q̂_d = 2η`` against ``1.5η`` exactly, inside
+    ``atol = 4η``. It bounds the rounding only (``atol_estimated`` is zero, ``is_rigorous`` is
+    true); the O(Δt²) truncation error of the first-order model is not included (``excludes``).
     """
     f = np.asarray(f, dtype=np.float64)
     n = f.shape[0]
     f = as_square(f, n, "F")
     w, e_w = _noise_input(n, qc, g)
     qd = w * dt
-    e = (1.0 + 2.0 * gamma(2)) * dt * e_w + 2.0 * UNIT_ROUNDOFF * np.abs(qd)
+    e = (1.0 + 4.0 * gamma(3)) * dt * e_w + 2.0 * UNIT_ROUNDOFF * np.abs(qd) + 4.0 * UNDERFLOW_UNIT
     return BoundedDiscretization(
         phi=np.eye(n) + f * dt,
         qd=qd,

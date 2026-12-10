@@ -16,6 +16,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+import scipy.linalg as sla
 from aeroforge.estimation import (
     BoundedDiscretization,
     CovarianceError,
@@ -344,3 +345,151 @@ def test_eskf_rejects_qd_outside_its_declared_error_without_state_change():
         kf.propagate(np.zeros(3), [0, 0, -9.80665], np.zeros(3), [0, 0, -9.80665], 0.01)
     assert kf.state is x and np.array_equal(kf.P, p) and kf.t == t
     assert len(kf._epochs) == n_ep and kf._epochs[-1].imu is None
+
+
+# --- round 3 (report §16): rigorous discretisation bounds, monotone and complete verdict -------
+
+ETA = 2.0**-1074
+
+
+def _md(f, w, dt):
+    n = f.shape[0]
+    m = np.zeros((2 * n, 2 * n))
+    m[:n, :n] = -f
+    m[:n, n:] = w
+    m[n:, n:] = f.T
+    return m * dt
+
+
+def _exact_sym_product(phi, e12):
+    n = phi.shape[0]
+    p = [
+        [sum(Fraction(phi[i, k]) * Fraction(e12[k, j]) for k in range(n)) for j in range(n)]
+        for i in range(n)
+    ]
+    return [[(p[i][j] + p[j][i]) / 2 for j in range(n)] for i in range(n)]
+
+
+def test_van_loan_atol_rigorous_covers_the_symmetrised_qd_on_the_verifiers_cases():
+    """R3-D1: on the verifier's 300 normal-range cases (seed 7, where the unsymmetrised bound
+    failed in 7 entries of 5 cases, up to 77×), atol_rigorous now bounds |Q̂_d − sym(Φ̂Ê₁₂)|
+    exactly, and the cases where it matters, (|Φ||E₁₂|)ⱼᵢ > 3(|Φ||E₁₂|)ᵢⱼ, are exercised."""
+    rng = np.random.default_rng(7)
+    lopsided = 0
+    for t in range(300):
+        n = int(rng.integers(2, 5))
+        f = rng.standard_normal((n, n)) * 10 ** rng.uniform(-2, 1)
+        if t % 2:
+            f = np.triu(f) + np.triu(rng.standard_normal((n, n)) * 10 ** rng.uniform(0, 3), 1)
+        g = rng.standard_normal((n, int(rng.integers(1, n + 1)))) * 10 ** rng.uniform(-3, 3, (n, 1))
+        dt = 10 ** rng.uniform(-2, 0.5)
+        try:
+            r = van_loan_bounded(f, np.eye(g.shape[1]), dt, g)
+        except ValueError:
+            continue
+        w, _ = congruence(g, np.eye(g.shape[1]))
+        e = sla.expm(_md(f, w, dt))
+        phi, e12 = e[n:, n:].T, e[:n, n:]
+        b = np.abs(phi) @ np.abs(e12)
+        lopsided += int(np.any(b.T > 3 * b))
+        ex = _exact_sym_product(phi, e12)
+        for i in range(n):
+            for j in range(n):
+                assert abs(Fraction(r.qd[i, j]) - ex[i][j]) <= Fraction(r.atol_rigorous[i, j])
+    assert lopsided >= 5
+
+
+def test_rigorous_bounds_hold_with_gradual_underflow():
+    """R3-D2: subnormal and near-underflow inputs, checked against exact rationals, for
+    first_order_bounded (whole atol) and van_loan_bounded (atol_rigorous)."""
+    rng = np.random.default_rng(31)
+    n_sub = 0
+    for _ in range(300):
+        n = int(rng.integers(1, 4))
+        qc = np.diag(rng.integers(1, 50, n).astype(float) * ETA * 2.0 ** rng.integers(0, 60))
+        dt = float(rng.choice([0.5, 0.3, 1.0 / 3.0, 0.01, 2.0]))
+        r = first_order_bounded(np.zeros((n, n)), qc, dt)
+        for i in range(n):
+            err = abs(Fraction(r.qd[i, i]) - Fraction(qc[i, i]) * Fraction(dt))
+            assert err <= Fraction(r.atol[i, i])
+            n_sub += r.qd[i, i] < 2.0**-1022
+        f = rng.standard_normal((n, n)) * 0.3
+        rv = van_loan_bounded(f, qc, dt)
+        e = sla.expm(_md(f, qc, dt))
+        ex = _exact_sym_product(e[n:, n:].T, e[:n, n:])
+        for i in range(n):
+            for j in range(n):
+                assert abs(Fraction(rv.qd[i, j]) - ex[i][j]) <= Fraction(rv.atol_rigorous[i, j])
+    assert n_sub > 100  # the subnormal range is exercised
+    r = first_order_bounded([[0.0]], [[3 * ETA]], 0.5)  # the verifier's example
+    assert abs(Fraction(r.qd[0, 0]) - Fraction(3 * ETA) / 2) <= Fraction(r.atol[0, 0])
+
+
+def _exactly_feasible(rng):
+    """(M, atol) with a symmetric PSD P (a sum of integer rank-one terms, exact in floats) and
+    |M − P| ≤ atol exactly (integers, then a power-of-two unit change, also exact)."""
+    n = int(rng.integers(1, 6))
+    k = int(rng.integers(1, n + 1))
+    v = rng.integers(-20, 21, (n, k)).astype(float)
+    p = v @ v.T  # exact: small integers
+    atol = rng.integers(0, 30, (n, n)).astype(float)
+    e = np.trunc(rng.uniform(-1, 1, (n, n)) * atol)  # |e| ≤ atol, integers
+    m = p + e  # exact
+    scale = 2.0 ** int(rng.integers(-60, 60))
+    return m * scale, atol * scale
+
+
+def test_declared_verdict_is_complete_and_monotone():
+    """R3-D4: every matrix exactly within atol of a PSD matrix is accepted (completeness), at
+    every slack k ≥ 1 (monotone), and every returned matrix passes the strict rule. On random
+    indefinite matrices the verdict over k = 0.5 … 1000 is monotone (once accepted, accepted)."""
+    rng = np.random.default_rng(2026_12)
+    decisions = {"within_atol": 0, "not_excluded": 0}
+    for _ in range(1500):
+        m, atol = _exactly_feasible(rng)
+        for k in (1.0, 1.5, 2.0, 1e3):
+            out, info = check_noise_covariance(m, m.shape[0], "M", atol=k * atol)
+            as_noise_covariance(out, m.shape[0], "out")
+            if k == 1.0:
+                decisions[info.decision] += 1
+                if info.decision == "within_atol":
+                    assert info.max_change_ratio <= 1.0
+    # Both outcomes occur (measured: 654 within_atol, 846 not_excluded of 1500; the first
+    # version of this test guessed > 1000 within_atol before running, report §16). Every
+    # not_excluded case here is exactly feasible and was rejected by the round-2 rule.
+    assert decisions["within_atol"] > 300 and decisions["not_excluded"] > 300
+    rng = np.random.default_rng(5)
+    n_mixed = 0
+    for _ in range(400):
+        n = int(rng.integers(2, 5))
+        q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+        lam = 10.0 ** rng.uniform(-3, 1, n)
+        lam[0] = -(10.0 ** rng.uniform(-8, -1))
+        m = (q * lam) @ q.T
+        base = np.abs(rng.standard_normal((n, n))) * 10.0 ** rng.uniform(-9, -2)
+        verdicts = []
+        for k in (0.5, 1.0, 1.5, 2.0, 4.0, 10.0, 1e3):
+            try:
+                as_noise_covariance(m, n, "M", atol=k * (base + base.T))
+                verdicts.append(True)
+            except CovarianceError:
+                verdicts.append(False)
+        assert verdicts == sorted(verdicts)
+        n_mixed += len(set(verdicts)) == 2
+    assert n_mixed > 30  # the verdict actually changes with k on many matrices
+
+
+def test_not_excluded_acceptance_is_flagged():
+    """The verifier's 2×2 example is exactly within atol of [[1, 1], [1, 1]] but no candidate is
+    within atol: it is accepted as "not_excluded", the returned matrix passes the strict rule,
+    and the flag says its change may exceed atol. A real violation is proven and rejected."""
+    m = np.array([[1.0, 1.0], [1.0, 1.0 - 1e-6]])
+    atol = np.array([[1e-20, 1e-20], [1e-20, 1e-6]])
+    for k in (1.0, 1.5, 2.0, 10.0, 1e3):
+        out, info = check_noise_covariance(m, 2, "M", atol=k * atol)
+        assert info.decision in ("within_atol", "not_excluded")
+        as_noise_covariance(out, 2, "out")
+    out, info = check_noise_covariance(m, 2, "M", atol=atol)
+    assert info.decision == "not_excluded" and info.max_change_ratio > 1.0
+    with pytest.raises(CovarianceError, match=r"\(proven\)"):
+        as_noise_covariance(m, 2, "M", atol=np.array([[1e-20, 1e-20], [1e-20, 1e-7]]))

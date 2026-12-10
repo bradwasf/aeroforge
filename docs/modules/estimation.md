@@ -70,31 +70,51 @@ clip is the Frobenius-nearest PSD matrix to a symmetric `A = V Λ Vᵀ`: for PSD
 much smaller than the terms that form it) carries round-off relative to the terms, not to the
 result. The same matrix can be an invalid input, so no rule that sees only `M` can accept one
 and reject the other (verification §13.2, T2 vs T3). The caller declares the error instead:
-`as_noise_covariance(M, n, name, atol=e)` (`e` a scalar or an `(n, n)` array in M's units) accepts
-`M` if one of these candidates passes the strict rule and satisfies `fl(|candidate − M|) ≤ e`
-entrywise: `S` itself, then the eigenvalue-clip projections `fl(G Gᵀ)` of
-`S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`, `(0, diag(√eᵢᵢ))`,
-`(¼, diag(√|S′ᵢᵢ|))` and `(0, diag(√(|Sᵢᵢ| + eᵢᵢ)))`, in this order (§14.1 of the report shows
-why). `check_noise_covariance` returns the same matrix together with a `NoiseCovarianceInfo`
-(projected or not, the tested λ_min, `change = returned − M`, its maximum and its maximum ratio
-to `atol`).
+`as_noise_covariance(M, n, name, atol=e)` (`e` a scalar or an `(n, n)` array in M's units)
+asserts that some symmetric PSD `P` has `|M − P| ≤ e` entrywise.
 
-*Limitation of the declared test, and the recommended slack.* The test is **sufficient, not
-necessary**: a rejection does not prove that no PSD matrix lies within `atol`, because the
-candidates are a few projections, not a solution of the feasibility problem. Measured
-(`validation/scripts/noise_cov_candidates.py`, report §14.2 and §14.8): for
-`V diag(1, 0.3, −1e-13) Vᵀ` with the exact, zero-slack `atol` of its construction, 12 of 100
-matrices are rejected although the exact PSD matrix lies within `atol`; the best candidate needs
-up to 1.053·`atol`, and all 100 are accepted from 1.25·`atol`. On the other families (cancelling
-`Φ P Φᵀ`, general congruences, user-declared scalars, the ESKF's Van Loan `Q_d`; 1,400 matrices)
-nothing is rejected and no case needs more than 0.58·`atol`. **Recommended slack: declare
-2 × `atol`** when `atol` is tight with no margin (for example derived exactly from a known
-construction). This is the smallest power of two above the largest slack any measured case
-needed; the rule was fixed before the measurement. The bounds below (`congruence_bound`,
-`first_order_bounded`, `van_loan_bounded`) are worst-case bounds whose rounding terms already
-carry a factor ≥ 2 over the first-order rounding error, and no rejection was measured with them
-(1,200 matrices), so they need no extra slack; an input error you declare yourself (`b_atol`, a
-scalar) does. A slack of k accepts matrices up to k·`atol` from PSD.
+*Verdict (round 3, D-035 addendum).* `M` is rejected **only on an exact certificate** that the
+assertion is false:
+* **asymmetry:** `|Mᵢⱼ − Mⱼᵢ| > eᵢⱼ + eⱼᵢ`; or
+* **quadratic form:** a vector `v` with `vᵀMv + |v|ᵀ e |v| < 0`. For PSD `P`,
+  `vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ e |v|`.
+
+Both are evaluated in floating point with a rigorous error margin, and in exact rational
+arithmetic when the margin cannot decide. A rejection is therefore a proof, and its message
+states the certificate. The vectors are chosen from `M` alone, never from `e`: `eᵢ` for each
+negative diagonal entry, and the eigenvectors with negative eigenvalues of the correlation form
+(and of `S` itself, when a zero-variance component is coupled). Hence:
+* **complete:** every `M` within `e` of a PSD matrix is accepted. With a scalar `e`, this
+  includes every `M` whose Frobenius or spectral distance to the PSD cone is ≤ `e`.
+* **monotone:** acceptance at `e` implies acceptance at every `e′ ≥ e`, since both conditions
+  weaken as `e` grows.
+* **not exact:** an infeasible `M` is rejected only if a test vector certifies it. Exact
+  entrywise feasibility is a semidefinite programme.
+
+*Returned matrix.* The candidates are, in order: `S` itself, then the eigenvalue-clip
+projections `fl(G Gᵀ)` of `S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`,
+`(0, diag(√eᵢᵢ))`, `(¼, diag(√|S′ᵢᵢ|))` and `(0, diag(√(|Sᵢᵢ| + eᵢᵢ)))` (§14.1 of the report
+shows why).
+* The first candidate that passes the strict rule and satisfies `fl(|candidate − M|) ≤ e` is
+  returned, with `decision = "within_atol"`.
+* If none qualifies but no certificate exists, the strict-passing candidate with the smallest
+  worst ratio to `e` is returned, with `decision = "not_excluded"` and a `max_change_ratio`
+  above 1: `M` is not proven to be within `e`, only not proven to be outside it.
+
+`check_noise_covariance` returns the matrix together with a `NoiseCovarianceInfo`: whether it
+was projected, the tested λ_min, `change = returned − M`, its maximum, its maximum ratio to
+`atol`, and the `decision`.
+
+*No slack factor.* The round-2 rule accepted only when a candidate was within `e`. It was
+sufficient but not necessary, and not monotone in `e` (R3-D4, report §15), so it came with a
+recommendation to declare 2 × `e`. That recommendation is **withdrawn**. Measured with the
+round-3 rule (`validation/scripts/noise_cov_candidates.py`, report §16):
+* every matrix of the families constructed within `e` is accepted at 1×: 11,500 matrices,
+  including the verifier's 10,000-matrix family, where the round-2 rule rejected 930;
+* all 600 matrices certified to be farther than `e` from every PSD matrix are rejected;
+* the verdict is monotone over 1×–4× in every family.
+
+A caller who inflates `e` by k accepts matrices up to k·`e` from PSD.
 
 *Error bounds for computed matrices.* `congruence(A, B)` returns `sym(fl(fl(A B) Aᵀ))` and
 `congruence_bound(A, B, b_atol=None)` a rigorous entrywise bound
@@ -128,10 +148,23 @@ form and adaptive quadrature (`scipy.integrate.quad_vec`).
 `van_loan_bounded` and `first_order_bounded` return a `BoundedDiscretization`: the same `(Φ, Q_d)`
 plus an entrywise error declaration `atol = atol_rigorous + atol_estimated`, labelled in the
 result metadata (`estimate` says what is estimated and how, `is_rigorous` is false whenever
-there is an estimated part, `excludes` names error sources not covered at all). For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) it is the rigorous
-congruence bound, scaled and widened for the product with Δt; the O(Δt²) truncation error is
-not included. For `van_loan_bounded` it is rigorous for the final product `sym(Φ·E₁₂)`
-(`2(γ_n|Φ||E₁₂| + u|Q_d|)`), plus a **first-order estimate, not a bound**, of the error
+there is an estimated part, `excludes` names error sources not covered at all).
+
+For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) the error is `(1 + 4γ₃)Δt·e_W + 2u|Q_d| + 4η`:
+the rigorous congruence bound `e_W`, scaled and widened for the product with Δt, plus an
+underflow term (η = 2⁻¹⁰⁷⁴). The O(Δt²) truncation error is not included.
+
+For `van_loan_bounded`, the rigorous part bounds the symmetrised product
+`Q̂_d = fl(½ fl(Ĉ + Ĉᵀ))`, `Ĉ = fl(Φ̂Ê₁₂)`, against `sym(Φ̂Ê₁₂)`:
+`2(γ_n·max(B, Bᵀ) + u|Q_d|) + 2(n + 2)η`, `B = |Φ̂||Ê₁₂|`.
+* The entry (i, j) of the symmetrised product inherits ½γ_n(Bᵢⱼ + Bⱼᵢ), hence `max(B, Bᵀ)`
+  (R3-D1).
+* The η term covers gradual underflow (R3-D2). The model is
+  `fl(x op y) = (x op y)(1 + δ) + ε`, |ε| ≤ η/2, and exact sums in the subnormal range.
+* The proof is in the docstring; it is checked against exact rationals, including subnormal
+  inputs.
+
+To this rigorous part `van_loan_bounded` adds a **first-order estimate, not a bound**, of the error
 inherited from `scipy.linalg.expm`. No a-priori rounding bound is available for that
 scaling-and-squaring algorithm (Al-Mohy & Higham 2009, as cited by SciPy; not consulted).
 The estimate assumes a relative backward perturbation δ = u + Δt‖e_W‖_F/‖MΔt‖_F of `MΔt` and
@@ -149,15 +182,25 @@ otherwise; it raises for φ > 700 rather than overflow.
 **Internal computed covariances.** The ESKF's discretised process noise is computed, so it goes
 through the declared path: each step calls `van_loan_bounded` (or `first_order_bounded`) and
 `check_noise_covariance(Q_d, 15, …, atol=result.atol)`, and keeps both in
-`GnssInsEskf.last_process_noise`. This matters in practice. With zero bias-noise densities the
-exact Q_d has zero bias rows, but `van_loan` returns variances like −1.4e-38 there. The strict
-rule rejected 60 of 300 random states (all at Δt = 1 s); the declared path accepts all 300,
+`GnssInsEskf.last_process_noise`. That record changes only when a step is committed, so a
+failed delayed-measurement replay leaves it as it was, like the state, P and the history
+(R3-D3). This matters in practice. With zero bias-noise densities, the bias block of the exact
+Q_d is exactly zero, but `van_loan` leaves round-off of order 1e-36 there. The strict rule
+rejected 60 of 300 random states, all at Δt = 1 s, for three reasons (N3):
+* 29 for a negative variance, down to −9.2e-37;
+* 29 for a correlation above 1;
+* 2 for a negative eigenvalue of the correlation form.
+
+The declared path accepts all 300,
 changing entries by at most 1.4e-11·`atol` (`validation/scripts/eskf_qd_declared.py`; nine
 other configuration/discretisation pairs: no rejection either way). A Q_d outside its declared error raises
 `CovarianceError` and leaves the filter unchanged. The other internally formed covariances are
-exact by construction and stay on the strict rule: `Qc = diag(σ²)` in `error_dynamics` and
+exact by construction and stay on the strict rule. `Qc = diag(σ²)` in `error_dynamics` and
 `R = diag(σ²)` in `gnss_ins` are diagonal with non-negative entries, so they are PSD whatever
-the rounding of σ². The UKF's predicted covariances are state covariances, not noise inputs;
+the rounding of σ².
+* A negative σ in `GnssModel`, `altitude_events` or `heading_events` raises `ValueError`
+  instead of being squared silently (N1).
+* `InsNoise` rejects a density whose square overflows (N2). The UKF's predicted covariances are state covariances, not noise inputs;
 they are checked by Cholesky at the next draw.
 
 ### 1.3 EKF
@@ -504,10 +547,12 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   diverges on UNGM, and α = 1, the only consistent choice on strong range–bearing at n = 40,
   costs 2.6× first-update RMSE there (§1.4). The caller must choose α and check NEES.
 * Noise covariances formed by arithmetic with cancellation are rejected unless their round-off
-  is declared with `atol` (§1, D-035). The declared test is sufficient, not necessary (12/100
-  rejections at zero slack on one measured family); declare 2 × a tight `atol` (§1).
-  `van_loan_bounded`'s expm term is an estimate, not a bound, and is labelled so in its result;
-  the ESKF's Q_d therefore rests partly on that estimate.
+  is declared with `atol` (§1, D-035).
+  * With `atol`, the verdict is complete and monotone: a rejection is an exact proof.
+  * It is not exact: an infeasible matrix that no test vector certifies is accepted, flagged
+    `decision = "not_excluded"`.
+  * `van_loan_bounded`'s expm term is an estimate, not a bound, and is labelled so in its
+    result. The ESKF's Q_d therefore rests partly on that estimate.
 * GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
   disabled with `gate_probability=None`.
 * GNSS/INS: flat Earth, constant gravity, short horizons (§3.1); loosely coupled (no
@@ -515,10 +560,14 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   aiding epochs on the IMU grid; |pitch| < 90° for the heading measurement.
 * Initial alignment is not provided — the filter needs an initial attitude within its
   linearisation range (the tests use 1°/1°/3° 1σ).
-* Performance: ~0.24 ms per IMU step in CPython (Van Loan with a 30×30 `expm`), of which
-  ≈ 0.14 ms is the declared-error validation of Q_d (`validation/scripts/eskf_qd_declared.py`,
-  timed interleaved with the bare discretisation) — fine for studies, not a real-time
-  implementation.
+* Performance: about 0.24 ms per IMU step in CPython (Van Loan with a 30×30 `expm`), measured
+  in round 2 and by the round-3 verifier. Of this, about 0.14 ms is the declared-error
+  validation of Q_d.
+  * The round-3 certificate stage makes the decision rule about 1.8× as costly: roughly
+    +0.06 ms per step.
+  * This was measured interleaved on a shared host (`validation/scripts/eskf_qd_declared.py`),
+    so absolute times there are inflated.
+  * Fine for studies, not a real-time implementation.
 
 ## References
 See SOURCES.md: [SOLA2017], [WOODMAN2007], [WAN2000], [HIGHAMMARY2019], [ARULAMPALAM2002],

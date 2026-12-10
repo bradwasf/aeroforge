@@ -1154,6 +1154,11 @@ It also adds an `eskf-qd` family. The rule was fixed before running: *recommend 
 power of two ≥ the largest required slack of any case*. All round-1 fields of the JSON were
 reproduced exactly.
 
+> **Correction (round 3, R3-D5; see §16.2).** "Fixed before running" is not supported by the
+> history. The rule was written into the script before its first run in that session, but it
+> was committed only together with its results, in `ba3866f`. Nothing in git shows the order.
+> The recommendation itself was withdrawn in round 3 (§16).
+
 | family | cases | largest required slack | rejected at k = 1 | at 1.25 | at 2 |
 |---|---|---|---|---|---|
 | t3-0 / t3-1e-6 / t3-1e-3 | 200 each | 0.52 / 0.46 / 0.58 | 0 | 0 | 0 |
@@ -1414,3 +1419,144 @@ both are explained above and neither is a defect.
 **Gate** (`bash scripts/check.sh`, full, on this tree before commit): all checks passed. pytest:
 **837 passed, 12 xfailed**, which is 669 + 168 new passing tests, and 6 + 6 new strict xfails
 (R3-D1, R3-D2, R3-D3, R3-D4 ×2, R3-D5). After the gate, only this paragraph was added.
+
+## 16. Implementer resolution of §15 (round 3)
+
+The verifier's branch `verify/estimation-r3` (`6dcf2d4`) was merged unchanged into
+`feat/estimation`. It brought the tests `tests/verify_estimation_r3_*.py` and §15. Each strict
+xfail that a fix makes pass lost only its marker. Four verifier tests asserted the old
+behaviour; they were adapted as described in §16.3.
+
+### 16.1 Defect → fix → test
+
+| ID | Fix | Test(s) (all pass unless stated) |
+|---|---|---|
+| R3-D1 | `van_loan_bounded`'s rigorous term now bounds the symmetrised `Q̂_d`: `e_round = 2(γ_n·max(B, Bᵀ) + u\|Q̂_d\|) + 2(n+2)η`, `B = fl(\|Φ̂\|\|Ê₁₂\|)`. The proof is in the docstring | `verify_estimation_r3_discretize.py::test_van_loan_atol_rigorous_bounds_the_symmetrised_qd` (xfail removed); `test_estimation_noise_cov_declared.py::test_van_loan_atol_rigorous_covers_the_symmetrised_qd_on_the_verifiers_cases` (same seed and 300 cases, in exact rationals; asserts that ≥ 5 cases exercise the lopsided `B`) |
+| R3-D2 | An underflow term in both rigorous bounds, with `η = 2⁻¹⁰⁷⁴` (`UNDERFLOW_UNIT`, exported). Model: `fl(x op y) = (x op y)(1+δ) + ε`, `\|ε\| ≤ η/2`, and subnormal sums exact. `first_order_bounded`: `(1 + 4γ₃)Δt·e_W + 2u\|Q_d\| + 4η`. `_noise_input` adds `2η` for a non-symmetric `Qc` | `verify_estimation_r3_discretize.py::test_rigorous_terms_cover_gradual_underflow` (xfail removed; covers `first_order_bounded([[0]], [[3η]], 0.5)`); `test_estimation_noise_cov_declared.py::test_rigorous_bounds_hold_with_gradual_underflow` (subnormal fuzz in exact rationals, > 100 subnormal cases) |
+| R3-D3 | The ESKF step is split into a pure `_step` returning `(state, P, record)`. `propagate` and the delayed-measurement replay commit `last_process_noise` only together with state, P and history, so a failed replay leaves all four unchanged | `verify_estimation_r3_eskf.py::test_failed_replay_leaves_last_process_noise_unchanged` (xfail removed) |
+| R3-D4 | The declared verdict was redesigned (§16.2): rejection only on an exact certificate of infeasibility, with test vectors from `M` alone. It is complete and monotone in `atol`. Candidates only choose the returned matrix (`decision` = `within_atol` or `not_excluded`). The slack recommendation is withdrawn | `verify_estimation_r3_noise_cov.py::test_recommended_two_times_slack_covers_its_own_family`, `::test_declared_verdict_is_monotone_in_atol` (xfails removed); `test_estimation_noise_cov_declared.py::test_declared_verdict_is_complete_and_monotone`, `::test_not_excluded_acceptance_is_flagged` |
+| R3-D5 | The claim is corrected in the D-035 addendum, the module doc, §14.8 (inline note) and the script docstring. They now state what happened (§16.2) | `verify_estimation_r3_noise_cov.py::test_slack_rule_was_committed_before_its_results` **stays a strict xfail**: it tests git history, which a fix cannot change |
+| N1 | `GnssModel`, `altitude_events` and `heading_events` raise `ValueError` for a negative σ | `verify_estimation_r3_noise_cov.py::test_gnss_r_is_psd_or_rejected`, `::test_scalar_aiding_variances_from_sigma` (adapted, §16.3) |
+| N2 | `InsNoise` raises `ValueError` when a density's square overflows (Python float or NumPy scalar) | `verify_estimation_r3_eskf.py::test_natural_qd_overflow_surfaces_without_state_change` (adapted, §16.3) |
+| N3 | The explanation now covers all 60 rejections: round-off in the exactly-zero bias block. The breakdown is 29 negative variances (down to −9.2e-37), 29 correlations > 1 and 2 negative correlation eigenvalues. `eskf_qd_declared.py` now reports this breakdown | `validation/scripts/eskf_qd_declared_results.json` (`strict_rejected_by_cause`) |
+
+### 16.2 The redesigned declared verdict (R3-D4) and the R3-D5 correction
+
+**Assertion.** `atol = e` asserts that some symmetric PSD `P` has `|M − P| ≤ e` entrywise.
+
+**Certificates.** `M` is rejected iff one of these certificates proves the assertion false:
+* *Asymmetry:* `|Mᵢⱼ − Mⱼᵢ| > eᵢⱼ + eⱼᵢ`. `P` is symmetric, so the pair cannot be met.
+* *Quadratic form:* a vector `v` with `vᵀMv + |v|ᵀe|v| < 0`. For PSD `P`,
+  `vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀe|v|`.
+
+**Evaluation.** Both certificates are screened in floating point.
+* The asymmetry screen uses `(1 ± 2u)` margins.
+* The quadratic screen uses a margin of `2(γ_{2n+1}(t + r) + (n² + 2n)η)`.
+* A case that the screen cannot decide is evaluated exactly in `fractions.Fraction`.
+
+A rejection is therefore a proof. Its message names the certificate.
+
+**Test vectors.** The vectors depend on `M` only:
+* `eᵢ` for each negative diagonal entry;
+* the eigenvectors with negative eigenvalues of the correlation form, mapped back by `D⁻¹`;
+* those of `S` itself, when a component with `Sᵢᵢ ≤ 0` has a non-zero row.
+
+**Properties.**
+* **Monotone.** The certificate conditions weaken as `e` grows. So acceptance at `e` implies
+  acceptance at every `e′ ≥ e`.
+* **Complete.** A certificate is a proof of infeasibility. So every `M` within `e` of PSD is
+  accepted. This includes, for a scalar `e`, every `M` at Frobenius or spectral distance ≤ `e`
+  from the cone, since each entry of the difference is then ≤ `e`.
+* **Not exact.** An infeasible `M` that no test vector certifies is accepted, flagged
+  `decision = "not_excluded"`. Exact entrywise feasibility is a semidefinite programme.
+
+**Returned matrix.** The returned matrix is the first candidate within `e`
+(`decision = "within_atol"`). If no candidate is within `e`, it is the strict-passing candidate
+with the smallest ratio (`decision = "not_excluded"`, `max_change_ratio > 1`).
+
+The old rule is kept as `_linalg._declared` only so that the verifier's lazy-loop comparison
+still runs.
+
+**Measurements** (`validation/scripts/noise_cov_candidates.py`, regenerated JSON).
+
+| family | cases | round-2 rule accepts | round-3 at 1×: within / not_excluded / rejected | monotone over 1–4× |
+|---|---|---|---|---|
+| t3-0, t3-1e-6, t3-1e-3 | 200 each | 200 each | 200 / 0 / 0 each | yes |
+| general | 300 | 300 | 300 / 0 / 0 | yes |
+| user | 200 | 200 | 200 / 0 / 0 | yes |
+| eskf-qd | 300 | 300 | 300 / 0 / 0 | yes |
+| eig-1e-13 | 100 | 88 | 88 / 12 / 0 | yes |
+| eig-1e-13-10k (new; the verifier's 10⁴ family) | 10,000 | 9,070 | 9,070 / 930 / 0 | yes |
+
+Every one of the 11,500 matrices constructed within `atol` is accepted at 1×.
+
+The new `eig-beyond` families (λ = −1.2, −1.6 and −1.9e-13, outside an `atol` sized for
+−1e-13) are certified infeasible in 600/600 cases, independently, by the script's exact check.
+* The verdict rejects all 600 at 1×.
+* At 2×, it rejects none of them. This is correct: a 2× declaration covers them.
+
+**Slack.** The slack recommendation is not needed and is withdrawn. A caller who inflates `atol`
+by k accepts matrices up to k·`atol` from PSD.
+
+**Cost.** `eskf_qd_declared.py` now times the round-2 and round-3 rules interleaved, as the min
+of 9 repetitions.
+* The host load average was about 68 during the run, so the absolute times are inflated. The
+  ratio is the meaningful figure.
+* The round-3 rule costs **1.80×** the round-2 rule on Van Loan `Q_d` (0.082 → 0.147 ms under
+  load) and 1.85× on first-order `Q_d`.
+* That is roughly +0.06 ms per ESKF step under that load.
+* Acceptance is unchanged: 60/300 strict rejections, 0 declared rejections, and a largest
+  change/atol of 1.43e-11.
+
+**R3-D5, what actually happened.** The selection rule ("smallest power of two ≥ the largest
+required slack") was written into `noise_cov_candidates.py` before the script was first run in
+the round-2 session. But it was committed together with its results, in `ba3866f`, so git does
+not show the order and the claim of pre-registration is unsupported. The wording is corrected
+everywhere it appeared. Since the recommendation is withdrawn, no result depends on that rule.
+
+### 16.3 Verifier tests adapted (assertions of the old behaviour)
+
+Each change is documented in the test's docstring.
+
+* `verify_estimation_r3_discretize.py::test_van_loan_total_atol_still_covers_those_cases`
+  asserted that the R3-D1 defect was still exercised. Now that the defect is fixed, it asserts
+  that no violation remains (`viol == []`).
+* `verify_estimation_r3_eskf.py::test_natural_qd_overflow_surfaces_without_state_change` (N2)
+  expected `error_dynamics` to raise. It now expects `InsNoise(…)` to raise `ValueError`
+  ("overflows when squared"), for both a Python float and `np.float64`. A `replace` on
+  `filter.noise` must also leave the state unchanged.
+* `verify_estimation_r3_noise_cov.py::test_gnss_r_is_psd_or_rejected` and
+  `::test_scalar_aiding_variances_from_sigma` (N1) asserted silent squaring of a negative σ.
+  They now expect `ValueError` ("must be >= 0").
+
+No tolerance was changed.
+
+**Non-vacuity guess that missed.** In `test_declared_verdict_is_complete_and_monotone`, I wrote
+`within_atol > 1000` (of 1,500 exactly feasible integer matrices) before running it. The
+measured split was 654 within_atol and 846 not_excluded. The threshold was changed to require
+both counts > 300, and the miss is recorded in a test comment. The test's actual property
+(none rejected) did not change.
+
+### 16.4 Status after round 3
+
+| Component | Status claimed |
+|---|---|
+| UKF: α required, no default | **numerically verified** (§15.5, unchanged) |
+| `_frechet_norm_bound` | **numerically verified** (§15.5, unchanged) |
+| `van_loan_bounded` | **implemented**. Its `atol_rigorous` is now rigorous for the symmetrised product, including gradual underflow; this is checked in exact rationals on the verifier's cases. The expm term remains an estimate, labelled so. Awaiting independent re-check |
+| `first_order_bounded` | **implemented**: rigorous including gradual underflow (O(Δt²) truncation excluded). Awaiting independent re-check |
+| ESKF `Q_d` declared path | **implemented**. A failed check or replay leaves state, P, history and `last_process_noise` unchanged |
+| declared-error check | **implemented**: complete and monotone in `atol`, rejections exact; not exact (an uncertified infeasible `M` is accepted, flagged `not_excluded`). No slack recommendation. Awaiting independent re-check |
+| changed verifier tests, lazy candidate loop | adapted as in §16.3; `_declared` kept unchanged for the comparison |
+
+Nothing is claimed above "implemented" until an independent re-check.
+
+The R3-D5 strict xfail remains by design. So do the earlier by-design strict xfails: T3 ×2, the
+−1e-13 test, T5, and H2 ×2.
+
+**Gate** (`bash scripts/check.sh`, full, on this tree before commit): all checks passed. pytest:
+**846 passed, 7 xfailed**.
+* 846 = 837 + 5 former strict xfails now passing (R3-D1, R3-D2, R3-D3, R3-D4 ×2) + 4 new tests.
+* 7 = the 6 by-design strict xfails + R3-D5.
+
+After the gate, only this paragraph was added.

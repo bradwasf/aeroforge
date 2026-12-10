@@ -253,3 +253,55 @@ is gone.
     the largest slack measured, a rule fixed before the measurement (report §14.8).
   - The library's own bounds carry a factor ≥ 2 in their rounding terms. No rejection was
     measured with them.
+
+**Addendum (2026-12-10, round 3; resolving the round-3 re-check, report §15–§16).**
+
+- **Declared verdict, redesigned (R3-D4).** This replaces "accept `M` if one of a documented list
+  of PSD candidates … is within `atol`" and the round-2 slack recommendation.
+  - `M` is rejected only on an **exact certificate** that no symmetric PSD `P` has
+    `|M − P| ≤ atol`:
+    - an asymmetric pair with `|Mᵢⱼ − Mⱼᵢ| > atolᵢⱼ + atolⱼᵢ`; or
+    - a vector `v` with `vᵀMv + |v|ᵀ atol |v| < 0`.
+  - Each certificate is screened in floating point with a rigorous rounding margin and decided
+    in exact rational arithmetic (`fractions.Fraction`) when the margin cannot decide.
+  - The test vectors depend on `M` only:
+    - `eᵢ` for each negative diagonal entry;
+    - the eigenvectors with negative eigenvalues of the correlation form;
+    - those of `S` itself when a zero-variance component is coupled.
+  - Consequences:
+    - **Complete.** Every `M` within `atol` of PSD is accepted, including, for a scalar `atol`,
+      every `M` at Frobenius or spectral distance ≤ `atol` from the PSD cone.
+    - **Monotone in `atol`.** Both certificate conditions weaken as `atol` grows.
+    - **Not exact.** An infeasible `M` that no test vector certifies is accepted, because exact
+      entrywise feasibility is a semidefinite programme. It is accepted with
+      `NoiseCovarianceInfo.decision = "not_excluded"` and `max_change_ratio > 1`.
+  - The candidate list now only chooses the returned matrix:
+    - the first candidate within `atol` gives `decision = "within_atol"`;
+    - otherwise the candidate with the smallest ratio is returned.
+- **Slack recommendation withdrawn.** No slack factor is needed.
+  - Every matrix constructed within `atol` (11,500 across the measured families, including the
+    verifier's 10,000) is accepted at 1×.
+  - The round-2 rule rejected 930 of those 10,000.
+  - All 600 matrices certified outside `atol` are rejected at 1×.
+- **Correction of the round-2 addendum (R3-D5).** "A rule fixed before the measurement" is not
+  supported by the history:
+  - The rule was written into the script before it was first run in that session.
+  - But it was committed only together with its results, in `ba3866f`. Nothing in git shows the
+    order.
+  - The rule is moot now that the recommendation is withdrawn.
+- **Bounds (R3-D1, R3-D2).**
+  - `van_loan_bounded`'s rigorous term now bounds the symmetrised `Q_d`:
+    `2(γ_n·max(B, Bᵀ) + u|Q_d|) + 2(n+2)η`, with `B = |Φ̂||Ê₁₂|`.
+  - `first_order_bounded`'s bound is `(1 + 4γ₃)Δt·e_W + 2u|Q_d| + 4η`.
+  - η = 2⁻¹⁰⁷⁴ (`UNDERFLOW_UNIT`) is the subnormal spacing. The underflow model
+    `fl(x op y) = (x op y)(1 + δ) + ε`, `|ε| ≤ η/2`, is derived in the docstrings from binary64
+    round-to-nearest with gradual underflow. It is the form the verifier asked for; the Higham
+    textbook was not consulted.
+  - Proofs are in the docstrings.
+- **Transactional replay and input checks (R3-D3, N1, N2).**
+  - A failed delayed-measurement replay leaves `last_process_noise` unchanged.
+  - A negative σ in the GNSS/altitude/heading models raises `ValueError`.
+  - An `InsNoise` density whose square overflows raises `ValueError`.
+- **Cost.** The certificate stage makes the decision about 1.8× as costly as the round-2 rule,
+  roughly +0.06 ms per ESKF step. This was measured interleaved on a loaded host; ratios are
+  quoted rather than absolute times.

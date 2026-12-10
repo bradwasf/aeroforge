@@ -20,11 +20,23 @@ Families
   densities, random states, Δt ∈ {0.0025, 0.01, 0.1, 1} s) with ``atol`` from
   ``van_loan_bounded``.
 
-Slack factor (added in round 2, after the round-1 run; report §14.8). For every case the
-*required slack* is the smallest ratio ``max |cand − M|/atol`` over the strict-accepted
-candidates (the matrix itself counts with ratio 0), and the declared rule is re-run with
-``k·atol`` for ``k`` in ``SLACKS``. Rule fixed before running: recommend the smallest power of
-two that is ≥ the largest required slack of any case in any family.
+* ``eig-1e-13-10k`` (round 3): the verifier's 10,000-matrix re-run of ``eig-1e-13``
+  (seed 2026_33, report §15.3, 3b).
+* ``eig-beyond-λ`` (round 3): ``V diag(1, 0.3, λ) Vᵀ``, λ ∈ {−1.2, −1.6, −1.9}·1e-13, with the
+  ``atol`` of the −1e-13 family (seed 3, as the verifier's 3c test). Each matrix is checked
+  exactly to be farther than ``atol`` from every PSD matrix (``certified_infeasible``); the
+  rule must reject those at 1×.
+
+Slack (round 2, report §14.8): for every case the *required slack* is the smallest ratio
+``max |cand − M|/atol`` over the strict-accepted candidates (the matrix itself counts with
+ratio 0), and the declared rule is re-run with ``k·atol`` for ``k`` in ``SLACKS``. The
+recommendation rule ("the smallest power of two ≥ the largest required slack") was written into
+this script before it was first run in that session, but it was committed together with its
+results in ba3866f, so the git history does not show it was fixed first (R3-D5, report §15).
+The recommendation is withdrawn in round 3: the declared rule is now monotone in ``atol`` and
+complete, so no slack is needed (report §16). The ``required_slack_*`` fields are kept as the
+record; ``declared_accepted*`` now use the round-3 rule, and ``declared_accepted_round2_rule``
+the round-2 rule (candidate search only, ``_linalg._declared``) for comparison.
 
 Usage::
 
@@ -34,13 +46,16 @@ Usage::
 from __future__ import annotations
 
 import json
+from fractions import Fraction
 
 import numpy as np
 from aeroforge.estimation import (
     CovarianceError,
     InsNoise,
     NavState,
+    _linalg,
     as_noise_covariance,
+    check_noise_covariance,
     congruence_bound,
     van_loan_bounded,
 )
@@ -93,15 +108,52 @@ def fam_user(n_cases=200):
         yield (q * lam) @ q.T, np.full((n, n), 1e-6)
 
 
-def fam_eig(n_cases=100):
-    rng = np.random.default_rng(3)
-    lams = np.array([1.0, 0.3, -1e-13])
+def fam_eig(n_cases=100, seed=3, lam_neg=-1e-13):
+    rng = np.random.default_rng(seed)
+    lams = np.array([1.0, 0.3, lam_neg])
     for _ in range(n_cases):
         q, _ = np.linalg.qr(rng.standard_normal((3, 3)))
         yield (
             (q * lams) @ q.T,
-            congruence_bound(q, np.diag(lams), b_atol=np.diag([0.0, 0.0, 1e-13])),
+            congruence_bound(q, np.diag([1.0, 0.3, -1e-13]), b_atol=np.diag([0.0, 0.0, 1e-13])),
         )
+
+
+def _certified_infeasible(m, atol, v):
+    """Exact: vᵀMv + |v|ᵀ atol |v| < 0 proves that no PSD X has |M − X| ≤ atol."""
+    vf = [Fraction(float(x)) for x in v]
+    n = len(vf)
+    quad = sum(vf[i] * Fraction(float(m[i, j])) * vf[j] for i in range(n) for j in range(n))
+    slack = sum(
+        abs(vf[i]) * Fraction(float(atol[i, j])) * abs(vf[j]) for i in range(n) for j in range(n)
+    )
+    return quad + slack < 0
+
+
+def evaluate_beyond(lam_neg, n_cases=200):
+    rng = np.random.default_rng(3)
+    cert = rej1 = rej2 = 0
+    for _ in range(n_cases):
+        q, _ = np.linalg.qr(rng.standard_normal((3, 3)))
+        m = (q * np.array([1.0, 0.3, lam_neg])) @ q.T
+        atol = congruence_bound(q, np.diag([1.0, 0.3, -1e-13]), b_atol=np.diag([0.0, 0.0, 1e-13]))
+        cert += _certified_infeasible(m, atol, q[:, 2])
+        rej1 += not _accepts(m, atol)
+        rej2 += not _accepts(m, 2.0 * atol)
+    return {
+        "cases": n_cases,
+        "certified_infeasible": cert,
+        "rejected_at_1": rej1,
+        "rejected_at_2": rej2,
+    }
+
+
+def _accepts(m, atol):
+    try:
+        as_noise_covariance(m, m.shape[0], "M", atol=atol)
+        return True
+    except CovarianceError:
+        return False
 
 
 def fam_eskf(n_cases=300):
@@ -138,6 +190,9 @@ def evaluate(family):
     worst_alone = [0.0] * len(_DECLARED_CANDIDATES)
     slack_acc = [0] * len(SLACKS)
     required: list[float] = []
+    r2_acc = 0
+    decisions = {"within_atol": 0, "not_excluded": 0, "rejected": 0}
+    monotone = True
     for m, atol in family:
         n += 1
         best = np.inf
@@ -146,12 +201,22 @@ def evaluate(family):
             best = 0.0
         except CovarianceError:
             strict_rej += 1
+        verdicts = []
         for i_k, k in enumerate(SLACKS):
-            try:
-                as_noise_covariance(m, m.shape[0], "M", atol=k * atol)
-                slack_acc[i_k] += 1
-            except CovarianceError:
-                pass
+            ok = _accepts(m, k * atol)
+            slack_acc[i_k] += ok
+            verdicts.append(ok)
+        monotone &= verdicts == sorted(verdicts)
+        try:
+            _linalg._declared(m, atol, "M")
+            r2_acc += 1
+        except CovarianceError:
+            pass
+        try:
+            _, info = check_noise_covariance(m, m.shape[0], "M", atol=atol)
+            decisions[info.decision] += 1
+        except CovarianceError:
+            decisions["rejected"] += 1
         try:
             as_noise_covariance(m, m.shape[0], "M", atol=atol)
             declared_acc += 1
@@ -183,6 +248,9 @@ def evaluate(family):
         "required_slack_p99": float(np.quantile(required, 0.99)),
         "required_slack_over_1": int(sum(r > 1.0 for r in required)),
         "declared_accepted_at_slack": {f"{k:g}": a for k, a in zip(SLACKS, slack_acc, strict=True)},
+        "declared_accepted_round2_rule": r2_acc,
+        "decisions_at_1": decisions,
+        "verdict_monotone_over_slacks": bool(monotone),
     }
 
 
@@ -195,11 +263,8 @@ if __name__ == "__main__":
         "user": evaluate(fam_user()),
         "eig-1e-13": evaluate(fam_eig()),
         "eskf-qd": evaluate(fam_eskf()),
+        "eig-1e-13-10k": evaluate(fam_eig(10_000, 2026_33)),
     }
-    worst = max(v["required_slack_max"] for v in out.values())
-    out["slack_recommendation"] = {
-        "rule": "smallest power of two >= the largest required slack of any case",
-        "largest_required_slack": worst,
-        "recommended": float(2.0 ** np.ceil(np.log2(worst))) if worst > 1.0 else 1.0,
-    }
+    for lam in (-1.2e-13, -1.6e-13, -1.9e-13):
+        out[f"eig-beyond-{lam:g}"] = evaluate_beyond(lam)
     print(json.dumps(out, indent=1))

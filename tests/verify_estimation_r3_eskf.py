@@ -104,26 +104,23 @@ def test_failed_qd_check_in_propagate_changes_nothing_and_surfaces():
     assert _same(before, _snapshot(f)) == []
 
 
-@pytest.mark.parametrize(
-    ("arw", "expected"),
-    [
-        # Python float: ``1e160**2`` raises OverflowError inside error_dynamics (pre-existing,
-        # report §15 nit N2); a NumPy float gives inf and the strict rule rejects Qc.
-        (1e160, OverflowError),
-        (np.float64(1e160), CovarianceError),
-    ],
-)
+@pytest.mark.parametrize("arw", [1e160, np.float64(1e160)])
 @pytest.mark.parametrize("disc", ["van_loan", "first_order"])
-def test_natural_qd_overflow_surfaces_without_state_change(arw, expected, disc):
+def test_natural_qd_overflow_surfaces_without_state_change(arw, disc):
     """2c: a density whose square overflows (σ = 1e160) must raise and change nothing.
 
-    Pre-registered: "must also surface as an exception". The exception types were recorded
-    after the first run (the first version expected CovarianceError/ValueError only)."""
+    Pre-registered: "must also surface as an exception". Adapted by the implementer in round 3
+    (report §16, nit N2): ``InsNoise`` now rejects such a density with a ``ValueError`` at
+    construction, for a Python float and a NumPy float alike, so no filter state can exist to
+    change. The first version recorded ``OverflowError`` (Python float, raised in
+    ``error_dynamics``) and ``CovarianceError`` (NumPy float, inf in Qc) at ``propagate``."""
+    with pytest.raises(ValueError, match="overflows when squared"):
+        InsNoise(arw, 1e-3)
     s = NavState(np.zeros(3), np.array([50.0, 0, 0]), quat_from_euler(0.1, 0.05, 1.0))
-    f = GnssInsEskf(s, np.eye(15) * 1e-2, InsNoise(arw, 1e-3), discretization=disc)
+    f = GnssInsEskf(s, np.eye(15) * 1e-2, InsNoise(1e-3, 1e-3), discretization=disc)
     before = _snapshot(f)
-    with np.errstate(over="ignore"), pytest.raises(expected):
-        f.propagate(GY, AC, GY, AC, 0.01)
+    with pytest.raises(ValueError, match="overflows when squared"):
+        dataclasses.replace(f.noise, gyro_arw=arw)
     assert _same(before, _snapshot(f)) == []
 
 
@@ -147,13 +144,6 @@ def test_failed_qd_check_during_replay_leaves_filter_state_unchanged():
     assert diffs == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R3-D3: a failed delayed-measurement replay overwrites last_process_noise with a "
-    "step of the aborted replay (update() docstring: 'if anything raises, the filter state and "
-    "its history are left exactly as they were')",
-)
 def test_failed_replay_leaves_last_process_noise_unchanged():
     before, after = _replay_case()
     assert before["last_process_noise_id"] == after["last_process_noise_id"]
