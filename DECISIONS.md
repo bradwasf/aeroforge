@@ -80,6 +80,25 @@ Engineering analysis of military airframes (aerodynamics, performance, handling)
 guidance, targeting, interception, fire control and engagement remain excluded (AGENTS.md rule 4).
 Vertical slice still uses one fixed-wing reference aircraft first; rotorcraft/multirotor follow.
 
+**Amendment 2026-12-10, owner directive "focus on airplanes (mil and civ) and quadcopters for now".**
+Active scope is fixed-wing airplanes, civil and military, and quadcopters. Gliders count as
+airplanes, since they share the fixed-wing code path. Other vehicle types will be added later.
+Work that had already started on other types is finished to its current scope and not extended:
+* The schema values `rotorcraft`, `tiltrotor`, `lift_cruise_evtol` and `lighter_than_air` stay
+  in the canonical model (PR #18). So do their structural checks. They are documented as
+  *schema only*: no dedicated analyses and not validated.
+* The dynamics `Buoyancy` element (PR #30) is completed through its current fix round. It gets
+  no further development.
+* The rotor force element (PR #30) and rotor momentum analyses (PR #29) are kept and completed.
+  Quadcopter lift rotors and airplane propellers both depend on them: hover, climb,
+  descent/VRS, edgewise flight and blade stall.
+* Helicopter-specific modelling is **not started**: flapping dynamics, swashplate, tail rotor,
+  H-force and coaxial/tandem rotors. Neither are tiltrotor conversion or airship/balloon
+  analyses.
+* The multirotor reference vehicle is to be a quadcopter with public measured data. The
+  GAMMA octocopter (docs/research/reference-aircraft.md) remains a fallback for rotor and
+  airframe data only.
+
 ### D-013 — 2026-12-10 — Canonical model schema choices (from T04, PR #18)
 - Named collections are maps keyed by id, so JSON-pointer paths (`/geometry/wings/<id>/…`) stay stable
   for invalidation and diffs; all lifting surfaces live in `geometry.wings` with a `role`.
