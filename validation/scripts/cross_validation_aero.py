@@ -51,18 +51,20 @@ def avl_tables(studies):
         lines += [f"\n#### {st['case']} (c̄ = {st['cbar']:.4g} m; AVL vortices per level "
                   f"{st['n_vortex_avl']})\n",
                   "| quantity | AVL L1 / L2 / L4 | ASB-VLM L1 / L2 / L4 | p AVL / ASB | "
-                  "E = ASB − AVL (L4) | allowance (tol + u_AVL + u_ASB) | asserted | ok |",
-                  "|---|---|---|---|---|---|---|---|"]
+                  "E = ASB − AVL (L4) | tol | L4 converged AVL / ASB | E extrapolated | "
+                  "asserted | verdict |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
         for k, r in st["rows"].items():
             if not r["asserted"] and all(abs(v) < ca.FLOOR for v in r["avl"] + r["asb"]):
                 continue
+            conv = (f"{'yes' if r['avl_converged'] else 'no'} / "
+                    f"{'yes' if r['asb_converged'] else 'no'}") if r["asserted"] else "—"
             lines.append(
                 f"| {k} | {' / '.join(fmt(v, 5) for v in r['avl'])} | "
                 f"{' / '.join(fmt(v, 5) for v in r['asb'])} | {fmt(r['p_avl'], 2)} / "
-                f"{fmt(r['p_asb'], 2)} | {fmt(r['E'], 3)} | "
-                f"{fmt(r['tol'], 3)} + {fmt(r['u_avl'], 2)} + {fmt(r['u_asb'], 2)} | "
-                f"{'yes' if r['asserted'] else 'no'} | "
-                f"{('pass' if r['ok'] else 'FAIL') if r['asserted'] else '—'} |")
+                f"{fmt(r['p_asb'], 2)} | {fmt(r['E'], 3)} | {fmt(r['tol'], 3)} | {conv} | "
+                f"{fmt(r['E_extrapolated'], 3)} | {'yes' if r['asserted'] else 'no'} | "
+                f"{(r['verdict'].upper() if r['verdict'] == 'fail' else r['verdict']) if r['asserted'] else '—'} |")
     return "\n".join(lines)
 
 

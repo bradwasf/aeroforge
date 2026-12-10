@@ -65,7 +65,9 @@ def avl_results(aircraft: Any, level: int, controls: Mapping[str, str]) -> dict[
     out = execute(AvlAdapter(), aircraft, {
         "conditions": [FlightCondition(velocity=VELOCITY, alpha=R(ALPHA_DEG))], "mach": 0.0,
         "derivatives": True, "strips": False, "hinge_moments": False,
-        "options": avl_mesh(level)})
+        # this harness runs its own refinement study (LEVELS); the adapter's built-in lattice
+        # study (D-015) would only re-solve coarser lattices here
+        "convergence": False, "options": avl_mesh(level)})
     res = {k: float(out[k][0]) for k in DERIVS}
     res["x_np_struct"] = float(out["x_np_struct"][0])
     res["CL"] = float(out["CL"][0])
@@ -250,23 +252,49 @@ FLOOR = 1e-3
 
 def numerical_uncertainty(vals: list[float]) -> dict[str, float]:
     """Richardson estimate of the fine-level error; when the observed order is outside
-    [0.5, 4] (not in the asymptotic range) the fine-level change |f2 − f4| is used."""
+    [0.5, 4] (not in the asymptotic range) the fine-level change |f2 − f4| is reported. Used
+    for reporting only: it is not added to the comparison tolerance (verification defect D5)."""
     r = richardson(*vals)
     if math.isfinite(r["p"]) and 0.5 <= r["p"] <= 4.0:
         return {"u": r["err_fine"], "p": r["p"], "extrapolated": r["extrapolated"]}
     return {"u": abs(vals[1] - vals[2]), "p": r["p"], "extrapolated": float("nan")}
 
 
+def fine_level_converged(vals: list[float], tol_abs: float) -> bool:
+    """Convergence of the finest level relative to the comparison tolerance (the verifier's
+    pre-registered criterion E-XV, validation/reports/avl-xfoil-verification.md §1.2): the last
+    change is at most tol/4, or the sequence is in the asymptotic range (0.5 ≤ p ≤ 4) and its
+    Richardson error is at most tol/2, so discretisation cannot consume the tolerance."""
+    if not math.isfinite(tol_abs):
+        return False
+    r = richardson(*vals)
+    return abs(vals[1] - vals[2]) <= tol_abs / 4 or (
+        math.isfinite(r["p"]) and 0.5 <= r["p"] <= 4.0 and r["err_fine"] <= tol_abs / 2)
+
+
 def compare(avl_vals: list[float], asb_vals: list[float], tol_abs: float) -> dict[str, Any]:
-    """The fine-level difference E = ASB − AVL must not exceed the model-form tolerance plus
-    both codes' numerical (discretisation) uncertainties from the refinement study."""
+    """Pre-registered rule (tolerances fixed before the first run): the finest-level difference
+    E = ASB − AVL must satisfy |E| ≤ tol. Nothing is added to the tolerance (the numerical-
+    uncertainty allowance used before verification defect D5 was decided after a first look at
+    the results and has been removed).
+
+    Verdict: ``fail`` if |E| > tol; ``inconclusive`` if |E| ≤ tol but either code's finest
+    level is not converged (:func:`fine_level_converged`); otherwise ``pass``. Each code's
+    Richardson data and, when both are in the asymptotic range, the difference of the
+    extrapolated values are reported as supplementary information only.
+    """
     ua, ub = numerical_uncertainty(avl_vals), numerical_uncertainty(asb_vals)
     e = asb_vals[-1] - avl_vals[-1]
-    allow = tol_abs + ua["u"] + ub["u"]
+    ok = bool(abs(e) <= tol_abs)
+    ca, cb = fine_level_converged(avl_vals, tol_abs), fine_level_converged(asb_vals, tol_abs)
+    e_x = (ub["extrapolated"] - ua["extrapolated"]
+           if math.isfinite(ua["extrapolated"]) and math.isfinite(ub["extrapolated"])
+           else float("nan"))
     return {"avl": avl_vals, "asb": asb_vals, "E": e, "tol": tol_abs, "u_avl": ua["u"],
             "u_asb": ub["u"], "p_avl": ua["p"], "p_asb": ub["p"],
             "avl_extrapolated": ua["extrapolated"], "asb_extrapolated": ub["extrapolated"],
-            "allowance": allow, "ok": abs(e) <= allow}
+            "E_extrapolated": e_x, "avl_converged": ca, "asb_converged": cb, "ok": ok,
+            "verdict": "fail" if not ok else ("pass" if ca and cb else "inconclusive")}
 
 
 def fixture(name: str) -> Any:
@@ -302,6 +330,9 @@ def run_study(case: str) -> dict[str, Any]:
             b = [r["controls"][role][c] for r in asb]
             rows[f"{c}_delta_{role}"] = compare(a, b, CTRL_TOL * abs(a[-1])) | {
                 "asserted": c in PRIMARY[role] and abs(a[-1]) >= FLOOR}
+    for r in rows.values():
+        if not r["asserted"]:  # tabulated only: no tolerance, so no verdict
+            r["verdict"] = "not_asserted"
     return {"case": case, "cbar": cbar, "rows": rows,
             "n_vortex_avl": [r["n_vortex"] for r in avl],
             "wall_time_avl_s": [r["wall_time_s"] for r in avl],

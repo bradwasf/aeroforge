@@ -11,6 +11,7 @@ documented defaults; only the lattice density varies (levels 1, 2, 4).
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -82,19 +83,62 @@ def test_tail_surfaces_share_an_avl_component():
                    .values())) == 1
 
 
-@pytest.fixture(scope="module", params=list(ca.CASES))
-def study(request):
-    return ca.run_study(request.param)
+@functools.cache
+def _study(case: str) -> dict:
+    return ca.run_study(case)
+
+
+def _rows():
+    """(case, quantity) of every comparison that can be asserted (fixed by the protocol)."""
+    out = []
+    for case, (_, ctrl) in ca.CASES.items():
+        out += [(case, k) for k in (*ca.STAB_TOL, "x_np_struct")]
+        out += [(case, f"{c}_delta_{role}") for role in ctrl for c in ca.PRIMARY[role]]
+    return out
+
+
+#: Comparisons that fail the pre-registered rule (verification defect D5). They stay failures;
+#: the analysis is in validation/reports/cross-validation-aero.md §1.5.
+KNOWN_FAILURES = {
+    ("tapered_swept", "Cl_p"): "|E| 0.0161 > tol 0.0143 (3.4 % vs 3 %): both codes still "
+    "converging at level 4 (p 0.85 / 0.85); the extrapolated values differ by 0.0049",
+    ("tapered_swept", "CL_delta_flap"): "|E| 0.126 > tol 0.123 (10.3 % vs 10 %): first-order "
+    "hinge-line convergence in both codes (p 1.2 / 1.7); extrapolated values differ by 0.098",
+    ("wing_tail", "CL_alpha"): "|E| 0.134 > tol 0.102 (2.6 % vs 2 %): AVL's inter-component "
+    "vortex core accounts for 0.4 pp at level 4; with the core-free AVL limit (5.131) and "
+    "AeroSandbox extrapolated (5.239) the gap is still 2.1 % — a method difference beyond the "
+    "pre-registered tolerance",
+}
 
 
 @pytest.mark.slow
-def test_avl_and_aerosandbox_vlm_agree(study):
-    failures = []
-    for k, row in study["rows"].items():
-        if row["asserted"] and not row["ok"]:
-            failures.append(f"{k}: AVL {row['avl'][-1]:.5g} ASB {row['asb'][-1]:.5g} "
-                            f"|E| {abs(row['E']):.3g} > {row['allowance']:.3g}")
-    assert not failures, f"{study['case']}: " + "; ".join(failures)
+@pytest.mark.parametrize("case,quantity", [
+    pytest.param(c, k, marks=[pytest.mark.xfail(strict=True, raises=AssertionError,
+                                                 reason="D5: " + KNOWN_FAILURES[(c, k)])]
+                 if (c, k) in KNOWN_FAILURES else [], id=f"{c}-{k}")
+    for c, k in _rows()])
+def test_avl_and_aerosandbox_vlm_agree(case, quantity):
+    # Pre-registered rule only: |E| = |ASB − AVL| on the finest lattice ≤ tol (tests/
+    # cross_aero.py STAB_TOL/XNP_TOL_CBAR/CTRL_TOL, fixed before the first run); no allowance.
+    row = _study(case)["rows"][quantity]
+    if not row["asserted"]:
+        return  # below FLOOR in AVL's fine solution: tabulated only (protocol)
+    assert abs(row["E"]) <= row["tol"], (
+        f"{case} {quantity}: AVL {row['avl'][-1]:.5g} ASB {row['asb'][-1]:.5g} "
+        f"|E| {abs(row['E']):.3g} > tol {row['tol']:.3g}")
+
+
+def test_compare_has_no_post_hoc_allowance():
+    # D5: a difference just above the tolerance fails even when both codes are unconverged.
+    r = ca.compare([1.0, 1.1, 1.2], [1.0, 1.2, 1.31], 0.1)
+    assert r["E"] == pytest.approx(0.11) and not r["ok"] and r["verdict"] == "fail"
+    assert "allowance" not in r
+    # within tolerance but unconverged (last change 0.1 > tol/4, p = 0): inconclusive
+    r = ca.compare([1.0, 1.1, 1.2], [1.0, 1.1, 1.25], 0.1)
+    assert r["ok"] and r["verdict"] == "inconclusive"
+    # converged and within tolerance: pass
+    r = ca.compare([1.0, 1.01, 1.011], [1.0, 1.01, 1.012], 0.1)
+    assert r["verdict"] == "pass"
 
 
 def test_avl_tail_component_makes_fin_lift_mesh_converged():
