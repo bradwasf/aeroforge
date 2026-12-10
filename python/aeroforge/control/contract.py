@@ -1,0 +1,305 @@
+"""Controller contract ``aeroforge.controller/1``: validation, reference executor, linear form.
+
+The contract (docs/contracts/controller.md) describes a controller that the Rust 6-DOF
+simulator executes at fixed sample times. :class:`ControllerExecutor` is the **reference
+implementation**: Rust parity tests compare against it. :func:`controller_statespace` gives
+the linear (unsaturated, zero-trim) discrete equivalent used for analysis with python-control.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+from collections.abc import Mapping
+from typing import Any
+
+import control as ct
+import numpy as np
+
+from aeroforge.control.pid import DiscretePID, PIDGains, pid_statespace
+
+SCHEMA = "aeroforge.controller/1"
+
+#: Simulator telemetry channels a controller may read (SI, rad, rad/s).
+TELEMETRY_CHANNELS: tuple[str, ...] = (
+    "V", "alpha", "beta", "p", "q", "r", "phi", "theta", "psi", "h",
+    "pN", "pE", "u", "v", "w", "gamma", "nz",
+)
+#: Actuator command channels a controller may write (rad; throttle 0..1).
+ACTUATOR_CHANNELS: tuple[str, ...] = ("elevator", "aileron", "rudder", "throttle", "flap")
+_CMD = re.compile(r"^cmd_[A-Za-z0-9_]+$")
+_SIG = re.compile(r"^sig_[A-Za-z0-9_]+$")
+_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+# Sample-time ratios must be integers to this relative tolerance (float JSON round-trip).
+_TS_RTOL = 1e-9
+
+
+def _readable(ch: str) -> bool:
+    return ch in TELEMETRY_CHANNELS or ch in ACTUATOR_CHANNELS or bool(_CMD.match(ch)) \
+        or bool(_SIG.match(ch))
+
+
+def _writable(ch: str) -> bool:
+    return ch in ACTUATOR_CHANNELS or bool(_SIG.match(ch))
+
+
+def _limit(x: Any, default: float) -> float:
+    return default if x is None else float(x)
+
+
+def _ratio(ts: float, base: float) -> int:
+    n = round(ts / base)
+    if n < 1 or abs(ts - n * base) > _TS_RTOL * ts:
+        raise ValueError(f"block ts {ts} is not an integer multiple of base_ts {base}")
+    return int(n)
+
+
+def reference_input_name(block: Mapping[str, Any]) -> str:
+    """Name of the reference signal of a PID block in the linear equivalent."""
+    ref = block["reference"]
+    return ref["channel"] if "channel" in ref else f"ref_{block['id']}"
+
+
+def validate(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Check a contract document; returns a deep copy. Raises ``ValueError`` on any defect."""
+    if spec.get("schema") != SCHEMA:
+        raise ValueError(f"schema must be {SCHEMA!r}")
+    base = float(spec.get("base_ts", 0))
+    if not base > 0:
+        raise ValueError("base_ts must be > 0")
+    blocks = spec.get("blocks")
+    if not isinstance(blocks, list) or not blocks:
+        raise ValueError("blocks must be a non-empty list")
+    ids: set[str] = set()
+    written: set[str] = set()
+    for b in blocks:
+        bid = b.get("id", "")
+        if not _ID.match(bid) or bid in ids:
+            raise ValueError(f"invalid or duplicate block id {bid!r}")
+        ids.add(bid)
+        ts = b.get("ts")
+        if ts is None or not float(ts) > 0:
+            raise ValueError(f"{bid}: ts must be > 0")
+        _ratio(float(ts), base)
+        if b.get("type") == "pid":
+            reads = [b["measured"]]
+            ref = b.get("reference", {})
+            if sum(k in ref for k in ("channel", "constant", "schedule")) != 1:
+                raise ValueError(f"{bid}: reference needs exactly one of channel/constant/schedule")
+            if "channel" in ref:
+                reads.append(ref["channel"])
+            if "schedule" in ref:
+                t, v = np.asarray(ref["schedule"]["t"], float), np.asarray(ref["schedule"]["value"], float)
+                if t.ndim != 1 or t.shape != v.shape or t.size < 1 or np.any(np.diff(t) <= 0):
+                    raise ValueError(f"{bid}: schedule t must be strictly increasing, same length as value")
+                if ref["schedule"].get("interpolation", "linear") not in ("linear", "hold"):
+                    raise ValueError(f"{bid}: interpolation must be 'linear' or 'hold'")
+            der = b.get("derivative", {"source": "error"})
+            if der.get("source", "error") == "rate":
+                reads.append(der["rate_channel"])
+            outs = [b["output"]]
+            _pid_gains(b)  # validates numeric fields
+        elif b.get("type") == "state_space":
+            A = np.atleast_2d(np.asarray(b["A"], float)) if np.size(b["A"]) else np.zeros((0, 0))
+            n = A.shape[0]
+            ins = b["inputs"]
+            outs_l = b["outputs"]
+            B = np.asarray(b["B"], float).reshape(n, len(ins))
+            C = np.asarray(b["C"], float).reshape(len(outs_l), n)
+            D = np.asarray(b["D"], float).reshape(len(outs_l), len(ins))
+            if A.shape != (n, n):
+                raise ValueError(f"{bid}: A must be square")
+            for M in (A, B, C, D):
+                if not np.all(np.isfinite(M)):
+                    raise ValueError(f"{bid}: non-finite matrix entry")
+            if "x0" in b and np.asarray(b["x0"], float).shape != (n,):
+                raise ValueError(f"{bid}: x0 must have length {n}")
+            reads = [i["channel"] for i in ins]
+            outs = [o["channel"] for o in outs_l]
+            for o in outs_l:
+                if _limit(o.get("min"), -math.inf) > _limit(o.get("max"), math.inf):
+                    raise ValueError(f"{bid}: min > max")
+        else:
+            raise ValueError(f"{bid}: unknown block type {b.get('type')!r}")
+        for ch in reads:
+            if not _readable(ch):
+                raise ValueError(f"{bid}: cannot read channel {ch!r}")
+            if _SIG.match(ch) and ch not in written:
+                raise ValueError(f"{bid}: reads {ch!r} before any earlier block writes it")
+        for ch in outs:
+            if not _writable(ch):
+                raise ValueError(f"{bid}: cannot write channel {ch!r}")
+            if ch in written:
+                raise ValueError(f"{bid}: channel {ch!r} written by more than one block")
+            written.add(ch)
+    return copy.deepcopy(dict(spec))
+
+
+def _pid_gains(b: Mapping[str, Any]) -> PIDGains:
+    g = b["gains"]
+    der = b.get("derivative", {})
+    lim = b.get("limits", {})
+    aw = b.get("anti_windup", {"method": "none"})
+    return PIDGains(
+        kp=float(g.get("kp", 0.0)), ki=float(g.get("ki", 0.0)), kd=float(g.get("kd", 0.0)),
+        tf=float(der.get("tf", 0.0)), ts=float(b["ts"]),
+        u_min=_limit(lim.get("min"), -math.inf), u_max=_limit(lim.get("max"), math.inf),
+        bias=float(b.get("output_bias", 0.0)), derivative=der.get("source", "error"),
+        anti_windup=aw.get("method", "none"), kt=float(aw.get("kt", 0.0)),
+        wrap_error=bool(b.get("wrap_error", False)),
+    )
+
+
+def _schedule_value(sched: Mapping[str, Any], t: float) -> float:
+    ts, vs = np.asarray(sched["t"], float), np.asarray(sched["value"], float)
+    if sched.get("interpolation", "linear") == "hold":
+        i = int(np.searchsorted(ts, t, side="right")) - 1
+        return float(vs[max(i, 0)])
+    return float(np.interp(t, ts, vs))  # clamps to end values outside [t0, tN]
+
+
+class _PIDBlock:
+    def __init__(self, b: Mapping[str, Any]) -> None:
+        self.b = b
+        self.pid = DiscretePID(_pid_gains(b))
+        self.out = b["output"]
+
+    def _inputs(self, sig: Mapping[str, float], t: float) -> tuple[float, float, float | None]:
+        ref = self.b["reference"]
+        if "channel" in ref:
+            r = sig[ref["channel"]]
+        elif "constant" in ref:
+            r = float(ref["constant"])
+        else:
+            r = _schedule_value(ref["schedule"], t)
+        der = self.b.get("derivative", {})
+        rate = sig[der["rate_channel"]] if der.get("source") == "rate" else None
+        return r, sig[self.b["measured"]], rate
+
+    def step(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
+        r, y, rate = self._inputs(sig, t)
+        return {self.out: self.pid.update(r, y, rate)}
+
+    def engage(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
+        src = self.b.get("engage_from", self.out)
+        r, y, rate = self._inputs(sig, t)
+        if src in sig:
+            u0 = float(sig[src])
+            self.pid.engage(u0, r, y, rate)
+            return {self.out: u0}
+        return {}
+
+
+class _SSBlock:
+    def __init__(self, b: Mapping[str, Any]) -> None:
+        self.ins = [(i["channel"], float(i.get("offset", 0.0))) for i in b["inputs"]]
+        self.outs = [(o["channel"], float(o.get("offset", 0.0)), _limit(o.get("min"), -math.inf),
+                      _limit(o.get("max"), math.inf)) for o in b["outputs"]]
+        n = np.atleast_2d(np.asarray(b["A"], float)).shape[0] if np.size(b["A"]) else 0
+        self.A = np.asarray(b["A"], float).reshape(n, n)
+        self.B = np.asarray(b["B"], float).reshape(n, len(self.ins))
+        self.C = np.asarray(b["C"], float).reshape(len(self.outs), n)
+        self.D = np.asarray(b["D"], float).reshape(len(self.outs), len(self.ins))
+        self.x = np.asarray(b.get("x0", np.zeros(n)), float).copy()
+
+    def step(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
+        w = np.array([sig[c] - off for c, off in self.ins])
+        y = self.C @ self.x + self.D @ w
+        self.x = self.A @ self.x + self.B @ w
+        return {c: float(min(max(yk + off, lo), hi))
+                for (c, off, lo, hi), yk in zip(self.outs, y, strict=True)}
+
+    def engage(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
+        return {}
+
+
+class ControllerExecutor:
+    """Reference executor of an ``aeroforge.controller/1`` document.
+
+    Call :meth:`step` once per ``base_ts`` with the current telemetry and command channels;
+    it returns every written channel (actuator commands and ``sig_*``). A block whose ``ts``
+    is ``n * base_ts`` updates on steps ``k`` with ``k % n == 0`` and holds its outputs
+    otherwise. Blocks run in list order within a step, so a block can read ``sig_*``
+    channels produced earlier in the same step.
+    """
+
+    def __init__(self, spec: Mapping[str, Any]) -> None:
+        self.spec = validate(spec)
+        self.base_ts = float(self.spec["base_ts"])
+        self.blocks: list[tuple[int, _PIDBlock | _SSBlock]] = []
+        for b in self.spec["blocks"]:
+            blk = _PIDBlock(b) if b["type"] == "pid" else _SSBlock(b)
+            self.blocks.append((_ratio(float(b["ts"]), self.base_ts), blk))
+        self.k = 0
+        self.held: dict[str, float] = {}
+
+    @property
+    def time(self) -> float:
+        return self.k * self.base_ts
+
+    def engage(self, signals: Mapping[str, float]) -> None:
+        """Bumpless engagement: PID blocks start from their current output value.
+
+        A PID block starts from ``signals[engage_from]`` (default: its own output channel,
+        i.e. the current actuator command) when that channel is present.
+        """
+        sig = dict(signals)
+        for _, blk in self.blocks:
+            init = blk.engage(sig, self.time)
+            sig.update(init)
+            self.held.update(init)
+
+    def step(self, signals: Mapping[str, float]) -> dict[str, float]:
+        sig = dict(signals)
+        t = self.time
+        for n, blk in self.blocks:
+            if self.k % n == 0:
+                try:
+                    self.held.update(blk.step({**sig, **self.held}, t))
+                except KeyError as exc:
+                    raise ValueError(f"missing channel {exc.args[0]!r} at t={t}") from None
+            sig.update(self.held)
+        self.k += 1
+        return dict(self.held)
+
+
+def controller_statespace(spec: Mapping[str, Any]) -> ct.StateSpace:
+    """Linear discrete equivalent of a single-rate controller (no limits, wrap or offsets).
+
+    Inputs are the external channels the controller reads (measured, ``cmd_*``, and
+    ``ref_<id>`` for constant/schedule references); outputs are all written channels.
+    Valid while no output saturates; this is the model used for margins and poles.
+    """
+    spec = validate(spec)
+    base = float(spec["base_ts"])
+    systems = []
+    produced: list[str] = []
+    consumed: list[str] = []
+    for b in spec["blocks"]:
+        if _ratio(float(b["ts"]), base) != 1:
+            raise ValueError("controller_statespace needs every block at base_ts")
+        if b["type"] == "pid":
+            s = pid_statespace(_pid_gains(b))
+            ins = [reference_input_name(b), b["measured"]]
+            if s.ninputs == 3:
+                ins.append(b["derivative"]["rate_channel"])
+            if len(set(ins)) != len(ins):
+                raise ValueError(f"{b['id']}: a channel is used twice by one block")
+            sys = ct.ss(s.A, s.B, s.C, s.D, dt=base, inputs=ins, outputs=[b["output"]],
+                        name=b["id"])
+        else:
+            blk = _SSBlock(b)
+            ins = [c for c, _ in blk.ins]
+            sys = ct.ss(blk.A, blk.B, blk.C, blk.D, dt=base, inputs=ins,
+                        outputs=[c for c, *_ in blk.outs], name=b["id"])
+        systems.append(sys)
+        produced += list(sys.output_labels)
+        consumed += list(sys.input_labels)
+    external = list(dict.fromkeys(c for c in consumed if c not in produced))
+    if len(systems) == 1 and not set(produced) & set(consumed):
+        s = systems[0]
+        return ct.ss(s.A, s.B, s.C, s.D, dt=base, inputs=list(s.input_labels),
+                     outputs=list(s.output_labels), name=spec.get("name", "controller"))
+    return ct.interconnect(systems, inplist=external, outlist=produced, inputs=external,
+                           outputs=produced, name=spec.get("name", "controller"))
