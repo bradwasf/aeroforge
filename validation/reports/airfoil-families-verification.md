@@ -690,3 +690,159 @@ follow-up issues. VD-11 (C1 weight) and VD-12 (displacement wording) are small a
 before merge at the implementer's discretion. When one is fixed, its strict xfail turns into an
 XPASS failure, and the marker must be removed in the same change. Suggested doc update: extend
 the D-031 amendment's list of primary-listing checks with PHEP64 (C.B.7).
+
+---
+
+# Round-3 re-check (fix round 581ac99, 62a486b; main merge 37f6ad0; test scope 6300372)
+
+Verifier branch `verify/airfoil-families-r3`, created from `origin/feat/airfoil-families` at
+`6300372`. Scope:
+* the implementer's fixes for VD-11 to VD-15 (report `airfoil-families.md` §13, module doc §3.1
+  and §5, the PR #35 round-2 description);
+* the open decision on the 16-series trailing-edge (TE) treatment (R1.8);
+* the integrity of the main merge 37f6ad0 and of the R3_6 retarget in 6300372;
+* a regression sweep of every family against the round-1 and round-2 oracles.
+
+The implementation is not changed. New tests are in `tests/verify_airfoil_families_r3_*.py`, and
+defects are strict xfails that name the defect ID. The severity scale is A.9, unchanged, and the
+merge rule is C.A.8, unchanged.
+
+Part D.A was written and committed **before** any round-3 check was run. Before that commit, only
+the diff, the docs, the PR description and the test sources had been read. The environment had
+been created (`uv sync --all-extras --all-groups`), and the project-local XFOIL 6.99 binary had
+been located: SHA-256 `252d783a…32ae`, the hash recorded in the #34 verification report. It was
+copied unchanged into the verifier's scratch directory, and it has not yet been run. D.B records
+what was measured.
+
+## D.A Expectations and tolerances (pre-registered)
+
+### D.A.1 VD-11: C2 blend and per-section minimal L
+
+| ID | Check | Expectation | Pass if / severity |
+|---|---|---|---|
+| R11.1 | C2 weight, own derivation: w = 10s³ − 15s⁴ + 6s⁵ gives w′ = 30s²(1 − s)², w″ = 60s(1 − s)(1 − 2s). Then at s = 1, w = 1 and w′ = w″ = 0, and at s = 0, w = w′ = w″ = 0 | holds | the code's `dw` equals the own w′ to 1×10⁻¹⁵, and a central difference of `dw` at s = 1⁻ tends to 0 linearly in h |
+| R11.2 | Smoothness of the code's surfaces at x = 1 − L. One-sided tangent angle differences and one-sided second differences (curvature) of the **code's coordinates**, at h = 10⁻⁵, 10⁻⁶ and 10⁻⁷ (and 10⁻⁴·L where L is small), for 16-212, 16-512, t 0.02/0.39 × c_li ±1.5 | both jumps shrink at least linearly with h (C2). A C1-only join would leave a curvature jump that does not shrink | the tangent jump ratio between consecutive h is ≥ 5 (or the jump is < 10⁻⁶°), and the curvature jump ratio is ≥ 3 (or the jump is < 1×10⁻³ of the local curvature). Fail → Minor (VD-11 not fixed) |
+| R11.3 | Minimality of L. The verifier's own criterion: the minimum of x_u′ and x_l′ over x ≥ 0.05 is ≥ 10⁻³, using the verifier's own analytic derivatives (D.A.7). It is evaluated on a **different, denser** grid: 2×10⁵ log-spaced 1 − x from 10⁻¹³ to 0.95, plus 2×10⁴ uniform s per blend. The verifier's own bisection gives L* | the code's L is the smallest passing length | 0.999·L* ≤ L_code ≤ L*·(1 + 10⁻³). If L_code < 0.999·L*, the denser grid finds a dip below the margin at L_code: Note if the minimum is still > 0, **Major** if x′ ≤ 0 (monotonicity lost). If L_code > L*·(1 + 10⁻³), "smallest" is overstated (Minor doc). Run on 40 sections: t ∈ {0.001, 0.02, 0.12, 0.3, 0.3999} × c_li ∈ ±{0.01, 0.2, 0.9, 1.5} |
+| R11.4 | Is the passing set an interval [L, 0.5]? | yes | every one of 300 log-spaced lengths in [L, 0.5] passes, for each of the 40 sections. A failing length → Minor (bisection may return an isolated passing point; it also matters for the floor option) |
+| R11.5 | Monotonicity of the code's output, by direct x differences: 1000 cosine intervals plus 10⁵ log-spaced stations to 1 − x = 10⁻¹⁵, on the R11.3 grid | x non-decreasing beyond x = 0.05; strictly increasing wherever the station gap is ≥ 10⁻¹² | fail → **Major** (VD-01 regression) |
+| R11.6 | Bit-identity ahead of 1 − L | `array_equal` with `combine_normal` | 200 random (t, c_li, n) and explicit station arrays |
+| R11.7 | The recorded TE angles: 16-212 at 30.87 / 49.80 / 33.72 / 29.89° and 16-512 at 30.63 / 40.70 / 28.24 / 24.43°, for 20 / 100 / 200 / 1000 intervals. The floor option L ≥ y_t(1) (16-212 at 31.16 / 30.46 / 29.88°) is computed by the verifier's own re-implementation of the blend, not by the code | reproduced | ±0.01° |
+| R11.8 | Mutation check of the VD-11 tests. Mutations are applied in-process with monkeypatch: (m1) linear weight; (m2) C1 smoothstep 3s² − 2s³; (m3) L × 2; (m4) L × 0.5; (m5) L fixed at y_t(1)·1.1^k, the round-1 ladder | each mutation fails at least one test in `tests/test_airfoil_verification_fixes.py` or the `verify_*` suites | a surviving mutation → Minor (test gap), recorded with the mutation |
+
+### D.A.2 VD-12: displacement figures
+
+| ID | Check | Expectation | Pass if |
+|---|---|---|---|
+| R12.1 | Displacement from the exact normal combination (TM X-3284 end rule, slope −∞ at x = 1), own implementation, including x = 1 | the maximum is at x = 1 and equals √2·y_t(1): 1.6971×10⁻³ c at t 0.12 and 5.5154×10⁻³ c at t 0.39 | to 1×10⁻¹² relative; no station x < 1 at or above it |
+| R12.2 | The "sup over x < 1" figures: 6.275×10⁻⁴ (16-212), 1.120×10⁻³ (16-512), 4.86×10⁻³ (t 0.39, c_li 1.5). Own derivation: as x → 1, w → 0, so the shift tends to 2·y_t·sin(\|δ\|/2), with δ = arctan(y_c′) → −π/2. The **real** supremum over x < 1 is therefore √2·y_t(1), approached only at 1 − x ≈ exp(−10⁴⁺). The quoted figures can only be the maximum over **representable doubles** x ≤ 1 − 2⁻⁵³ (16-212: 2·0.0012·sin(15.155°) ≈ 6.275×10⁻⁴) | the quoted figures are the double-precision maxima | reproduced to 1 %. If the docs call them a "supremum" without saying "over representable x", that is a Note (wording) |
+
+### D.A.3 VD-13: only `ValueError`
+
+| ID | Check | Expectation |
+|---|---|---|
+| R13.1 | Every public callable in `aeroforge.airfoil` and its families that takes numbers (the section generators, `naca6`, `naca_modified`, `thickness_form`, `four_digit_modified`, `sixteen_te_blend_length`, `mean_line_a`, `mean_line_6a_modified`, `reflexed_mean_line`, CST, PARSEC and B-spline constructors) is called with each of these values in each numeric slot: `"nan"`, `"0.12"`, `"inf"`, `Decimal('sNaN')`, `10**400`, `None`, `[0.1]`, a 2-D array, `1j`, `object()` and `True` | each raises `ValueError`, or returns finite output. Expected leak: `finite_cache` exempts **strings** from `require_finite`, so a cached public function called directly with a numeric string (e.g. `four_digit_modified("nan", 4, 0.5)`) reaches its body unconverted. Any other exception type is **Minor (VD-13 incomplete)**. A complex value whose imaginary part is silently dropped is a Note |
+| R13.2 | The 21 `VD13_INVALID` routes | `ValueError` |
+| R13.3 | `MAX_STATIONS` boundaries: 1, 2, 10⁷, 10⁷ + 1, `np.int64`, `True`, `2.0` | 2 and 10⁷ accepted (10⁷ only for one cheap family); the others raise `ValueError` |
+
+### D.A.4 VD-14: PARSEC bounds
+
+| ID | Check | Expectation | Pass if |
+|---|---|---|---|
+| R14.1 | Re-derive the bound sup over x ∈ [0, 1] and x_crest ∈ [0.05, 0.95] of Σ\|g_i(x; x_crest)\|·B_i, with B = (1, 1, 0, 10, 1000, √(2·0.5) = 1) and g = basis(x)·M⁻¹. The verifier uses its own M assembly, a coarse grid, then a bounded local maximisation in x at each candidate and in x_crest, and an mpmath 40-digit evaluation at the argmax. B is the verifier's own reading of the schema; the row s′(x_crest) = 0 is fixed, so its weight is 0 | 42462.72 c, attained at x_crest = 0.95 | the true sup is ≤ 42462.72·(1 + 10⁻⁶). A larger sup understates the documented bound (Note, because finiteness is unaffected). Attainment elsewhere is reported |
+| R14.2 | Reproduce "at x_crest = 0.01 a unit change of one parameter can move an ordinate by 1.2×10⁷ c" and "1.6×10⁴ c at the bounds" | reproduced | within 5 % |
+| R14.3 | Schema ⇒ code: 3000 schema-valid draws (uniform in the box, plus all 2⁵ corners × x_crest ∈ {0.05, 0.95} × both surfaces) | finite coordinates, \|s\| ≤ the R14.1 bound, never an exception | fail → Minor |
+| R14.4 | Schema edges: each bound accepted, one ulp outside rejected | yes | exact |
+
+### D.A.5 VD-15: naca16 c_li bound
+
+| ID | Check | Pass if |
+|---|---|---|
+| R15.1 | schema: c_li ±1.5 valid, ±1.5 ± 1 ulp outward invalid | exact |
+| R15.2 | code over the schema domain: t ∈ (0, 0.4) (12 values, log and linear, including 1 ulp inside both ends) × c_li ∈ [−1.5, 1.5] (31 values, 0 included) at 20, 100 and 1000 intervals | finite, monotone beyond x = 0.05, no warnings, and L ≤ 0.0122 c (the documented figure). Fail → Minor |
+| R15.3 | the documented generator limits: 16.1 (t 0.39), 52.3 (0.12), 315 (0.02) | the code accepts c_li 0.99× these values and rejects 1.01× them |
+
+### D.A.6 The 16-series TE treatment (R1.8): XFOIL evidence
+
+**Treatments** (both generated by the code's own functions, with the blend length replaced in the
+verifier's script; the code is not edited):
+* (A) the current smallest-monotone-L C2 blend;
+* (B) the same blend with L = max(L_min, y_t(1)), the implementer's floor option.
+
+**References:**
+* (U) the un-blended analytic geometry: the exact normal combination with the TM X-3284 end rule
+  (TE at (1 ± y_t(1), 0)). It folds near the TE at fine spacing, and is run wherever XFOIL accepts
+  it.
+* (U₀) the uncambered 16-012 at the same stations, as a control for pure discretisation noise.
+
+**Sections:** 16-212 and 16-512.
+**Station counts:** 60, 100, 160, 200, 300, 500 and 1000 cosine intervals.
+
+**XFOIL 6.99** (project-local build, SHA-256 above), run from a scratch directory:
+* `LOAD` the Selig file, then `PANE` (default 160 nodes, default `PPAR`);
+* `OPER`, `VISC 3e6`, `MACH 0`, `ITER 300`;
+* α = 0, 2, 4° in sequence, with `PACC` to a polar file.
+
+Each case is also run inviscid (`OPER` without `VISC`). A secondary set skips `PANE` and uses the
+input points directly, at 60, 100 and 160 intervals only (XFOIL's node limit).
+
+**Metrics.** For each treatment, section, α and quantity (cl, cm, cd):
+1. the spread over the station counts (max − min);
+2. the difference from U at the station counts where U converges.
+
+**XFOIL output resolution:** cl and cm to 10⁻⁴, cd to 10⁻⁵. Noise floors, fixed now: 2×10⁻⁴ in cl
+and cm, and 2×10⁻⁵ in cd (two printed units). U₀'s own spread is measured and reported as the
+discretisation floor.
+
+**Decision rule (fixed now):**
+1. If one treatment's worst-case spread (over sections, α and quantity, in units of the noise
+   floor) is at least 2× the other's, and above the floor, the smaller-spread treatment is
+   recommended.
+2. If both spreads are within 2× of each other, or both are below the floor, the treatment with
+   the smaller worst-case difference from U is recommended, if that difference exceeds the floor.
+3. If both are indistinguishable on both criteria, XFOIL evidence does not discriminate. The
+   recommendation then rests on:
+   * the raw-panel (no `PANE`) runs, where the last input panel is the solver's panel;
+   * the station-count stability of the TE angle, as an input to grid generators
+     (Construct2D, D-026), which panel the given points.
+   The criteria are applied in that order.
+
+**Expectation, stated before running.** With `PANE`, both treatments agree within the noise floor
+in cl and cd, because the blend (≤ 1.2×10⁻³ c) is shorter than the TE panel that `PANE` makes.
+With raw panels, treatment A at 100 intervals (TE angle 49.8°) differs from B by more than the
+floor in cm or cd. So B is expected to be recommended, through criterion 3 or through the
+raw-panel criterion.
+
+**Published data (reported, not used to decide).** Low-speed 16-series section data from a public
+NACA/NASA report, cited exactly (report, figure, Re, M, page), compared with XFOIL for A and B.
+Expectation: the XFOIL-versus-experiment differences (≥ 10⁻² in cl, ≥ 10⁻³ in cd) are far larger
+than the A−B difference, so the experiment cannot discriminate. A sentence saying so is the
+expected outcome. Downloaded PDFs are untrusted, kept outside the repo, and their SHA-256 is
+recorded.
+
+### D.A.7 Own derivatives used in R11.3
+
+With θ = w(s)·δ, δ = arctan y_c′ and s = (1 − x)/L:
+* θ′ = −(w′/L)·δ + w·y_c″/(1 + y_c′²);
+* for the a = 1 line, y_c′ = (c_li/4π)·[ln(1 − x) − ln x] and y_c″ = −(c_li/4π)/(x(1 − x));
+* x_u = x − y_t sin θ, so x_u′ = 1 − y_t′ sin θ − y_t cos θ·θ′, and x_l′ = 1 + y_t′ sin θ + y_t cos θ·θ′.
+
+y_t and y_t′ come from the verifier's own 4-digit-modified solve (round-1 oracle module), not from
+the code.
+
+### D.A.8 Merge integrity (37f6ad0, 6300372)
+
+| ID | Check | Pass if |
+|---|---|---|
+| M1 | The local-only files (AGENTS, CLAUDE, DECISIONS, PROGRESS, ROADMAP, HANDOFF, ENVIRONMENT, VALIDATION.md) are absent from the 6300372 tree. D-024 to D-031 and both D-031 amendments in the local `DECISIONS.md` equal the text in 62a486b's tracked copy and in the PR description (whitespace aside) | all absent; the text is equal |
+| M2 | `pyproject.toml` at 37f6ad0 vs main 93f4696 | the only difference is the `jsonschema>=4.23` dev dependency (plus `uv.lock`'s matching entry); `python_files` appears once |
+| M3 | `THIRD_PARTY_NOTICES.md` | regenerating with `scripts/generate_notices.py` reproduces it byte for byte (the gate's notices step); every package in `uv.lock`/`Cargo.lock` is covered |
+| M4 | No silent reverts: every path changed in 37f6ad0 equals main's version, the branch's version, or a clean three-way merge (`git merge-tree --write-tree` of the two parents), apart from the listed conflicts | equal |
+| M5 | R3_6 retarget. Legitimate iff: (a) the assertion is otherwise unchanged; (b) `aeroforge/dynamics.py`'s `json.dumps` does not serialise an airfoil contract (`aeroforge.airfoil_project/1`, `aeroforge.section_polar/1`, `AirfoilDefinition`); (c) no module outside `aeroforge.airfoil` writes these contracts. A test that pins the contracts' writers by schema id would be stronger; if the narrowed scan would miss a plausible future writer elsewhere (e.g. a service layer), that is a Note with that suggestion | (a)–(c) hold |
+
+### D.A.9 Regression sweep
+
+| ID | Check | Pass if |
+|---|---|---|
+| G1 | The round-1 and round-2 verifier suites and the implementer's suites at 6300372 | all pass, and the only xfail is R1.8 |
+| G2 | `git diff 6ccda97 6300372 -- tests/verify_airfoil_*`: every removed assertion or tolerance | only xfail markers, re-pins of values that the fixes changed (with the old value kept in a comment), and the R3_6 directory. No tolerance is loosened |
+| G3 | Per family against the round-1 and round-2 oracles, re-run at the new head: 4-digit thickness, reflexed (R537), a-series and 6A mean lines (loading quadrature), 6-series thickness (Fourier oracle, PHEP63), PHEP64 ε (50 entries), the naca456 fixture (4-digit-modified, 16-series, mean lines; 1×10⁻⁶ c), the R824/R903 tables with their pinned exceedances, CST and B-spline (properties), and PARSEC (recover/fit round-trip) | every tolerance as in A.3, C.A, and the implementer's §7.1. **The 16-series is compared ahead of 1 − L only**, because the blend is AeroForge's own (C.B.1) |
