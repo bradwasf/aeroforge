@@ -499,8 +499,11 @@ class Live:
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(self.state)
         self.proc = subprocess.Popen(
+            # RW3 retarget (implementer, web-verification.md §7): a server without --ui-dir
+            # now serves a built web/dist by default; these tests were written for (and keep
+            # testing) the separate-UI mode, so they pin it with --no-serve-ui.
             [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-             "--port", str(self.port), "--home", str(tmp / "home")],
+             "--port", str(self.port), "--home", str(tmp / "home"), "--no-serve-ui"],
             stdout=self.log.open("wb"), stderr=subprocess.STDOUT, env=env, cwd=tmp,
         )
         self.tfile = self.state / "server" / f"api-token-{self.port}"
@@ -782,7 +785,12 @@ def test_live_r6_token_not_printed_on_stdout(live):
 def test_live_r6_launch_link_is_one_time(live):
     log = live.log.read_text()
     assert "#token=" not in log
-    m = re.search(r"#launch=([A-Za-z0-9_-]+)", log)
+    # RW2 retarget (implementer, web-verification.md §7): stdout is a file, so the server
+    # prints no code, only the path of the owner-only file that holds the link.
+    assert "#launch=" not in log
+    lfile = live.state / "server" / f"launch-url-{live.port}"
+    assert str(lfile) in log
+    m = re.search(r"#launch=([A-Za-z0-9_-]+)", lfile.read_text())
     assert m and m.group(1) != live.token and live.token not in m.group(1)
     code = m.group(1)
     assert live.req("GET", "/api/projects", tok=code)[0] == 401  # a code is not a bearer token

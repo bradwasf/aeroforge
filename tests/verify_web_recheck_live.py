@@ -123,10 +123,32 @@ class Server:
     def auth(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}
 
+    def launch_link(self) -> str:
+        """The start-up launch link the server published.
+
+        RW2 retarget (implementer, web-verification.md §7): when stdout is not a terminal the
+        server no longer prints the link; it prints the path of an owner-only file holding it.
+        A link printed in the log is still taken from the log; otherwise that path is followed.
+        """
+        log = self.log.read_text()
+        m = re.search(r"http://\S+/#launch=[A-Za-z0-9_-]+", log)
+        if m:
+            return m.group(0)
+        f = self.state / "server" / f"launch-url-{self.port}"
+        assert str(f) in log, "no launch link or launch-link file in the server output"
+        if POSIX:
+            assert stat.S_IMODE(f.stat().st_mode) == 0o600
+        return f.read_text().strip()
+
     def printed_code(self) -> str:
-        m = re.search(r"#launch=([A-Za-z0-9_-]+)", self.log.read_text())
+        m = re.search(r"#launch=([A-Za-z0-9_-]+)", self.launch_link())
         assert m, "no launch link in the server output"
         return m.group(1)
+
+    def log_code(self) -> str | None:
+        """A launch code written in the server's log itself, if any (RW2 retarget)."""
+        m = re.search(r"#launch=([A-Za-z0-9_-]+)", self.log.read_text())
+        return m.group(1) if m else None
 
     def exchange(self, code: str, origin: str | None) -> tuple[int, bytes]:
         h = {"Content-Type": "application/json"}
@@ -174,12 +196,17 @@ def test_c10_printed_code_never_the_token_and_redeemable_once(server):
 def test_c10_fact_redirected_log_mode_and_forged_origin_redemption(server):
     """Evidence for RW2: a log redirected by a shell or supervisor gets the creator's umask
     (typically 022 → 0644, readable by other users). Any process that reads it within 300 s can
-    redeem the printed code with a forged Origin; nothing ties the code to a browser."""
+    redeem the printed code with a forged Origin; nothing ties the code to a browser.
+
+    RW2 retarget (implementer, §7): the log mode fact still holds, but the log no longer holds a
+    code. The code is in a 0600 file (checked by ``printed_code``); a process that can read that
+    file (the same OS user, out of scope) can still redeem it with a forged Origin."""
     mode = stat.S_IMODE(server.log.stat().st_mode)
     umask = os.umask(0)
     os.umask(umask)
     assert mode == 0o666 & ~umask  # the server does not tighten its stdout file
     print(f"umask {umask:03o} → log mode {mode:03o}")
+    assert server.log_code() is None  # RW2 retarget: no live code in a non-terminal log
     # a non-browser process: no token, forged UI Origin, code read from the log
     st, body = server.exchange(server.printed_code(), "http://localhost:47611")
     assert st == 200 and json.loads(body)["token"] == server.token
@@ -192,12 +219,12 @@ def _residual_text() -> str:
     return (res + "\n" + sec[sec.index("Known limits"):]).lower()
 
 
-@pytest.mark.xfail(strict=True, reason="RW2: the launch code printed to a redirected "
-                   "(non-terminal) stdout stays redeemable for 300 s by any local process that "
-                   "can read the log, other OS users included when the log is 0644; the docs "
-                   "name only 'a same-user process' reading 'terminal output'")
 def test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential(server):
-    redeemable = server.exchange(server.printed_code(), "http://127.0.0.1:47611")[0] == 200
+    # RW2 retarget (implementer, §7): the code is looked up in the log itself. The original
+    # called printed_code(), which asserted that the log holds a code; after the fix it holds
+    # none, so a code that is not there cannot be redeemed from it.
+    code = server.log_code()
+    redeemable = code is not None and server.exchange(code, "http://127.0.0.1:47611")[0] == 200
     text = _residual_text()
     documented = ("log" in text and re.search(r"other (os )?users?", text) is not None
                   and "launch" in text)
@@ -214,7 +241,8 @@ def test_c11_fact_a_squatter_on_the_ui_port_gets_the_token(tmp_path):
     s = Server(tmp_path, "squat", "--ui-origin", f"http://127.0.0.1:{q}")
     try:
         out = s.log.read_text()
-        assert f"http://127.0.0.1:{q}/#launch=" in out  # no warning that the port is taken
+        # RW2 retarget (implementer, §7): the link is read where the server published it
+        assert s.launch_link().startswith(f"http://127.0.0.1:{q}/#launch=")  # no warning that the port is taken
         assert "in use" not in out.lower() and "warning" not in out.lower()
         # The browser delivers the fragment to whatever page answers on that origin, whose
         # script can read location.hash; it then redeems the code as a UI origin.
@@ -225,10 +253,6 @@ def test_c11_fact_a_squatter_on_the_ui_port_gets_the_token(tmp_path):
         squatter.close()
 
 
-@pytest.mark.xfail(strict=True, reason="RW3: without --ui-dir the launch link points at a "
-                   "port the server does not hold (47611 by default); whoever holds that port "
-                   "when the link is opened gets the code and the token. Not in the residual "
-                   "risks of docs/modules/web.md or SECURITY.md")
 def test_c11_ui_port_squatting_is_a_documented_residual():
     text = _residual_text()
     assert "port" in text and re.search(r"(squat|holds? the ui port|listens? on the ui port|"
@@ -377,10 +401,6 @@ def test_c17_files_types_and_headers(served):
     assert st == 200 and body == b""
 
 
-@pytest.mark.xfail(strict=True, reason="RW4 (nit): a 404 from the static mount (missing file, "
-                   "refused traversal) is FastAPI's JSON {'detail': 'Not Found'} without the UI "
-                   "headers (CSP/frame-ancestors, nosniff, Referrer-Policy, COOP): StaticFiles "
-                   "raises HTTPException, which is rendered outside _UiFiles' header wrapper")
 @pytest.mark.parametrize("target", ["/nope.js", "/../secret.txt", "/deep/nope/"])
 def test_c17_static_404s_carry_the_ui_headers(served, target):
     st, h, _ = req(served.port, "GET", target)
@@ -460,7 +480,8 @@ def test_c17_static_is_host_checked_and_only_get_is_public(served):
 
 
 def test_c17_launch_origin_is_the_served_origin(served):
-    assert f"http://127.0.0.1:{served.port}/#launch=" in served.log.read_text()
+    # RW2 retarget (implementer, §7): the link is read where the server published it
+    assert served.launch_link().startswith(f"http://127.0.0.1:{served.port}/#launch=")
     f = served.state / "server" / f"ui-origin-{served.port}"
     assert f.read_text().strip() == f"http://127.0.0.1:{served.port}"
     if POSIX:

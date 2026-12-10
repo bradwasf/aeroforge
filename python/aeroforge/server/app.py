@@ -95,19 +95,30 @@ class _UiFiles:
                 hdrs = [(k, v) for k, v in msg.get("headers", [])
                         if k.lower() not in (b"content-security-policy", b"cache-control")]
                 ctype = next((v for k, v in hdrs if k.lower() == b"content-type"), b"")
+                cacheable = msg["status"] < 400 and not ctype.startswith(b"text/html")
                 hdrs += [
                     (b"content-security-policy", ui_csp(host.lower()).encode("latin-1")),
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"),
                     (b"cross-origin-opener-policy", b"same-origin"),
                     (b"cross-origin-resource-policy", b"same-origin"),
-                    (b"cache-control", b"no-cache" if ctype.startswith(b"text/html")
-                     else b"public, max-age=3600"),
+                    (b"cache-control", b"public, max-age=3600" if cacheable else b"no-cache"),
                 ]
                 msg = {**msg, "headers": hdrs}
             await send(msg)
 
-        await self.files(scope, receive, send_with_headers)
+        from starlette.exceptions import HTTPException
+        from starlette.responses import PlainTextResponse
+
+        try:
+            await self.files(scope, receive, send_with_headers)
+        except HTTPException as e:
+            # StaticFiles raises for a missing file, a refused path (traversal, symlink out)
+            # and a wrong method. Answer here, through the same header wrapper, so an error
+            # page carries the UI's CSP, nosniff, Referrer-Policy and COOP like every other
+            # static response (RW4). StaticFiles raises before it starts a response.
+            await PlainTextResponse(str(e.detail), status_code=e.status_code,
+                                    headers=e.headers)(scope, receive, send_with_headers)
 
 Rev = Annotated[str | None, Query(description="Revision id or unique prefix (default: head)")]
 

@@ -262,9 +262,6 @@ def test_c6_clock_moving_backwards_does_not_extend_a_fresh_code_beyond_its_bound
     assert lc.redeem(code) is True
 
 
-@pytest.mark.xfail(strict=True, reason="RW1: LaunchCodes purges used nonces by wall-clock "
-                   "expiry; after the clock jumps forward past a used code's expiry and then "
-                   "steps back, the used code is accepted again (replay)")
 def test_c6_used_code_stays_used_across_a_forward_then_backward_clock_jump():
     clk = Clock(1_000_000.0)
     lc = LaunchCodes(TOK, clock=clk)
@@ -458,9 +455,6 @@ def test_c15_bad_origins_are_refused(origin):
         validate_ui_origin(origin)
 
 
-@pytest.mark.xfail(strict=True, reason="RW5 (nit): a leading-zero port is accepted verbatim; "
-                   "browsers serialise the origin as ':5173', so the entry never matches a real "
-                   "Origin (harmless, but not the 'exact origin' the docs promise)")
 @pytest.mark.parametrize("origin", ["http://127.0.0.1:05173", "http://localhost:0080"])
 def test_c15_leading_zero_port_is_refused(origin):
     with pytest.raises(ValueError):
@@ -605,10 +599,6 @@ def test_c19_rs5_security_md_lists_every_token_free_path():
         assert needle in text, needle
 
 
-@pytest.mark.xfail(strict=True, reason="RW6 (nit): docs/api.md's CLI section says `aeroforge ui` "
-                   "'asks the server for a new launch code', but it mints the code offline from "
-                   "the token file (aeroforge/cli.py `_open_ui`, and docs/api.md's own auth "
-                   "section); the adapted test's docstring repeats the wrong description")
 def test_rw6_docs_describe_how_aeroforge_ui_gets_its_code():
     src = inspect.getsource(__import__("aeroforge.cli", fromlist=["_open_ui"])._open_ui)
     assert "mint_launch_code(token)" in src and "urlopen" not in src and "http.client" not in src

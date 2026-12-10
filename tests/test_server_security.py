@@ -551,12 +551,14 @@ def _free_port() -> int:
 
 
 def _start_server(tmp_path: Path, port: int, tag: str) -> subprocess.Popen:
+    """A live server in dev mode (``--no-serve-ui``: launch origin = the default UI origin,
+    whether or not ``web/dist`` is built), stdout to a log file (not a terminal)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    log = (tmp_path / f"server-{tag}.log").open("wb")  # holds the launch URL: never printed
+    log = (tmp_path / f"server-{tag}.log").open("wb")
     return subprocess.Popen(
         [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-         "--port", str(port), "--home", str(tmp_path / "home")],
+         "--port", str(port), "--home", str(tmp_path / "home"), "--no-serve-ui"],
         stdout=log, stderr=subprocess.STDOUT, env=env, cwd=tmp_path,
     )
 
@@ -690,9 +692,11 @@ def test_live_server_attacks_and_restart(tmp_path):
     s.close()
 
 
-def test_live_printed_launch_link_is_single_use_and_holds_no_token(tmp_path):
-    """RS2 (verification §9): the start-up output holds a launch code, never the token; the
-    code is exchanged once for the token (UI Origin only), then refused."""
+def test_live_start_up_launch_link_is_single_use_and_holds_no_token(tmp_path):
+    """RS2 (verification §9) and RW2 (web-verification §6.3): with stdout redirected to a file,
+    the log holds neither the token nor a launch code, only the path of the owner-only
+    launch-link file. The link there holds a code, never the token; the code is exchanged once
+    for the token (UI Origin only), then refused."""
     import re
 
     port = _free_port()
@@ -701,9 +705,15 @@ def test_live_printed_launch_link_is_single_use_and_holds_no_token(tmp_path):
     try:
         tok = _wait_ready(proc, port, tfile)
         log = (tmp_path / "server-launch.log").read_text()
-        assert tok not in log
-        m = re.search(r"http://127\.0\.0\.1:47611/#launch=([A-Za-z0-9_-]+)", log)
-        assert m, log
+        assert tok not in log and "#launch=" not in log
+        lfile = tfile.with_name(f"launch-url-{port}")
+        assert str(lfile) in log and "aeroforge ui" in log
+        if POSIX:
+            assert lfile.stat().st_mode & 0o777 == 0o600
+            assert lfile.parent.stat().st_mode & 0o777 == 0o700
+        m = re.fullmatch(r"http://127\.0\.0\.1:47611/#launch=([A-Za-z0-9_-]+)\n",
+                         lfile.read_text())
+        assert m
         code = m.group(1)
         hdrs = {"Host": f"127.0.0.1:{port}", "Origin": UI, "Content-Type": "application/json"}
         body = json.dumps({"code": code}).encode()
@@ -715,6 +725,7 @@ def test_live_printed_launch_link_is_single_use_and_holds_no_token(tmp_path):
     finally:
         _stop(proc)
     assert tok not in (tmp_path / "server-launch.log").read_text()
+    assert not lfile.exists()  # removed at shutdown
 
 
 def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
@@ -737,9 +748,10 @@ def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
 # CLI: aeroforge ui reads the token file (never puts the token on a command line)
 # =========================================================================================
 def test_cli_ui_opens_an_owner_only_redirect_page(tmp_path, monkeypatch, capsys):
-    """Adapted on feat/web (token bootstrap): ``aeroforge ui`` now asks the running server
-    for a single-use launch code, so it runs against a live server. The page must hold the
-    code, never the token; the code yields the token exactly once, only to a UI Origin."""
+    """Adapted on feat/web (token bootstrap): ``aeroforge ui`` mints a single-use launch code
+    offline from the running server's token file (no request to the server); the test runs
+    against a live server to redeem it. The page must hold the code, never the token; the code
+    yields the token exactly once, only to a UI Origin."""
     import webbrowser
 
     from aeroforge.cli import main
@@ -781,7 +793,8 @@ def test_cli_ui_opens_an_owner_only_redirect_page(tmp_path, monkeypatch, capsys)
         _stop(proc)
     assert not page.exists() and not tfile.exists()  # server shutdown removes both files
     log = (tmp_path / "server-ui.log").read_text()
-    assert "#launch=" in log and tok not in log  # the server prints a code, never the token
+    # stdout is a file: the server prints neither a code nor the token, only the link file
+    assert "#launch=" not in log and f"launch-url-{port}" in log and tok not in log
     monkeypatch.setenv("AEROFORGE_AGENT_CONTEXT", "1")
     write_token_file(tfile, tok)
     assert main(["ui", "--port", str(port), "--state-dir", str(state)]) == 2
