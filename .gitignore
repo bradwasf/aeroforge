@@ -34,3 +34,7 @@ web/dist/
 .env.*
 .worktrees/
 .tools/
+# Licence tooling outputs (generated; CI artifacts, see docs/licensing-compliance.md)
+/licenses/python-licenses.json
+/sbom/*
+!/sbom/README.md
