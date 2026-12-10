@@ -287,9 +287,9 @@ FOOTPRINTS: list[tuple[str, list[str]]] = [
     ("extra-server", ["--extra", "server"]),
     ("extra-io", ["--extra", "io"]),
     ("all-extras", ["--all-extras"]),
-    ("group-dev", ["--group", "dev"]),
-    ("group-oracle", ["--group", "oracle"]),
-    ("group-notebooks", ["--group", "notebooks"]),
+    ("group-dev", ["--no-default-groups", "--group", "dev"]),
+    ("group-oracle", ["--no-default-groups", "--group", "oracle"]),
+    ("group-notebooks", ["--no-default-groups", "--group", "notebooks"]),
 ]
 
 
@@ -303,7 +303,16 @@ def _footprint_cases(profile: str) -> list[Case]:
             Case(
                 params={"install": label, "uv_args": args, "mode": "non-editable, warm uv cache"},
                 size=None,
-                cmd=[uv, "sync", "--locked", "--no-dev", "--no-editable", "--quiet", *args],
+                # Extras: --no-dev (user install). Groups: --no-default-groups --group X
+                # (--no-dev would silently drop an explicitly requested dev group).
+                cmd=[
+                    uv,
+                    "sync",
+                    "--locked",
+                    "--no-editable",
+                    "--quiet",
+                    *(args if "--group" in args else ["--no-dev", *args]),
+                ],
                 repetitions=1,
                 timeout_s=3600.0,
                 env={"UV_PROJECT_ENVIRONMENT": str(venv), "CARGO_BUILD_JOBS": "4"},
