@@ -69,10 +69,6 @@ def test_every_compiled_unheaded_file_is_named_in_the_policy_evidence(prog):
         plot_incs = {f.name for f in (root / "plotlib").rglob("*.INC")}
         assert "its include files" in ev
         missing = [n for n in missing if n not in plot_incs]
-    if prog == "avl" and missing == ["hpdf-stubs.f"]:
-        pytest.xfail("defect D6b (nit): the AVL record omits plotlib/pdf/hpdf-stubs.f, compiled "
-                     "(plotlib Makefile.all PDFOBJ) and without a licence header; outcome "
-                     "unchanged")
     assert not missing, missing
 
 
@@ -137,14 +133,8 @@ class _Out:
                     "(feat/adapters-aero efe45cf removed it; POSIX-only there)")
 @pytest.mark.parametrize("field,expected", [
     ("12,345 K", 12345), ("12.345 K", 12345),
-    pytest.param("12 345 K", 12345, marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason="W1: tasklist memory with a space group separator is not parsed; the RSS "
-               "watchdog then returns None and is silently disabled")),
-    pytest.param("12 345 K", 12345, marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason="W1: no-break-space group separator (e.g. fr-FR) not parsed; watchdog "
-               "silently disabled")),
+    ("12 345 K", 12345),
+    ("12 345 K", 12345),
 ])
 def test_tasklist_memory_field_parsing(monkeypatch, field, expected):
     monkeypatch.setattr(execution, "_IS_WINDOWS", True)
@@ -154,9 +144,6 @@ def test_tasklist_memory_field_parsing(monkeypatch, field, expected):
 
 
 @pytest.mark.skipif(not HAS_TASKLIST, reason="PATHEXT lookup not in this execution.py")
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="W2: find_executable tries the bare name before PATHEXT suffixes, "
-                          "so an extensionless 'avl' next to 'avl.exe' wins on Windows")
 def test_windows_lookup_prefers_the_exe(monkeypatch, tmp_path):
     for n in ("avl", "avl.exe"):
         (tmp_path / "bin").mkdir(exist_ok=True)

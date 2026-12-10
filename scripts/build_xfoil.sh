@@ -12,7 +12,8 @@
 #   transition model used by the solver (xblsys.f DAMPL/DAMPL2) does not use it.
 # * Applies patches/xfoil/*.patch (if any) with `patch -p1` in the source root.
 # * Builds plotlib and XFOIL (double precision, upstream Makefile_gfortran) with `make -j8`;
-#   installs the binary as <tools>/bin/xfoil.
+#   installs the binary as <tools>/bin/xfoil. plotlib's FFLAGS/CFLAGS are given on the make
+#   command line without the x86-only -m64 except on x86_64 (aarch64 Linux, note W4).
 #
 # XFOIL is used by AeroForge strictly as a separate program driven through files and pipes
 # (aggregation); it is never linked into AeroForge, and AeroForge does not redistribute the
@@ -82,10 +83,20 @@ done
 shopt -u nullglob
 
 t0=$(date +%s)
-# 1) plotlib (double precision config), no X11 link.
+# 1) plotlib (double precision config), no X11 link. Upstream config.make.gfortranDP sets
+#    FFLAGS = -m64 -O2 -fdefault-real-8 and CFLAGS = -m64 -O2 -DUNDERSCORE -I/usr/X11/include.
+#    -m64 is an x86 option: GCC on aarch64 Linux rejects it (round-2 note W4), and on x86_64
+#    and Apple arm64 it only restates the default 64-bit ABI. The flags are therefore passed
+#    on the make command line (overriding the config, which is not edited) with -m64 kept on
+#    x86_64 only. Optimisation level and -fdefault-real-8 are identical on every platform.
+case "$(uname -m)" in x86_64|amd64|AMD64) MARCH="-m64";; *) MARCH="";; esac
+PLT_FFLAGS="${MARCH:+$MARCH }-O2 -fdefault-real-8"
+PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
 ( cd "$src/plotlib"
   cp config.make.gfortranDP config.make
-  make -j"$JOBS" FC="$FC" CC="$CC" LINKLIB= )
+  grep -q '^FFLAGS  = -m64 -O2 \$(DP)$' config.make \
+    || { echo "plotlib config.make.gfortranDP FFLAGS changed upstream; review" >&2; exit 1; }
+  make -j"$JOBS" FC="$FC" CC="$CC" LINKLIB= FFLAGS="$PLT_FFLAGS" CFLAGS="$PLT_CFLAGS" )
 # 2) XFOIL. gfortran >= 10 rejects the legacy argument-type mismatches without
 #    -fallow-argument-mismatch (passed through the Makefile's CHK hook).
 ( cd "$src/bin"

@@ -33,6 +33,7 @@ and check :meth:`ExecutionContext.check_deadline`.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -139,11 +140,17 @@ _IS_WINDOWS = sys.platform == "win32"
 
 
 def _exe_names(name: str) -> list[str]:
-    """``name`` plus, on Windows, ``name`` with each ``PATHEXT`` suffix (``avl.exe``)."""
+    """``name`` plus, on Windows, ``name`` with each ``PATHEXT`` suffix (``avl.exe``).
+
+    On Windows the suffixed names come first and the bare name last (round-2 note W2): an
+    extensionless file next to ``avl.exe`` (e.g. a POSIX build or a shell wrapper copied into
+    ``.tools/bin``) cannot be started by ``CreateProcess``. ``PATHEXT`` is ``;``-separated on
+    Windows whatever ``os.pathsep`` is in the calling process.
+    """
     if not _IS_WINDOWS or Path(name).suffix:
         return [name]
-    exts = os.environ.get("PATHEXT", ".EXE;.BAT;.CMD").split(os.pathsep)
-    return [name] + [name + e.lower() for e in exts if e]
+    exts = os.environ.get("PATHEXT", ".EXE;.BAT;.CMD").split(";")
+    return [name + e.strip().lower() for e in exts if e.strip()] + [name]
 
 
 def find_executable(name: str, *, extra_dirs: Sequence[Path] = ()) -> Path | None:
@@ -151,7 +158,7 @@ def find_executable(name: str, *, extra_dirs: Sequence[Path] = ()) -> Path | Non
 
     Search order: ``extra_dirs``; ``<tools>/bin``; ``<tools>/<name>/bin``; ``<tools>/<name>``;
     then ``PATH``. Only regular executable files are returned. On Windows the ``PATHEXT``
-    suffixes are tried as well.
+    suffixes (``avl.exe``) are tried before the bare name in each directory.
     """
     candidates: list[Path] = list(extra_dirs)
     td = tools_dir()
@@ -230,9 +237,12 @@ def _rss_bytes(pid: int) -> int | None:
         if _IS_WINDOWS:
             out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                                  capture_output=True, text=True, timeout=5).stdout.strip()
-            # "avl.exe","1234","Console","1","12,345 K"
-            field_ = out.splitlines()[0].rsplit('","', 1)[-1].strip('" K\r')
-            return int(field_.replace(",", "").replace(".", "")) * 1024
+            # "avl.exe","1234","Console","1","12,345 K". The group separator is the locale's:
+            # ",", ".", a space, a no-break space (U+00A0, e.g. fr-FR) or a narrow no-break
+            # space (U+202F) (round-2 note W1); keep the ASCII digits only.
+            field_ = out.splitlines()[0].rsplit('","', 1)[-1]
+            digits = re.sub(r"[^0-9]", "", field_)
+            return int(digits) * 1024 if digits else None
         out = subprocess.run(
             ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=2
         ).stdout.strip()

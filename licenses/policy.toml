@@ -333,8 +333,14 @@ LAPACK's licence (https://www.netlib.org/lapack/LICENSE.txt, read 2026-12-10) is
 BSD licence, copyright University of Tennessee / UT Research Foundation, UC Berkeley, UC Denver:
 so the AVL binary also contains BSD-3-Clause code. Bundled Xplot11 plotlib (compiled in): 26
 members carry 'GNU Library General Public License ... version 2 ... or (at your option) any
-later version', LGPL-2.0 text in plotlib/GPL-library; its include files (CHAR.INC, MATH.INC,
-SLAN.INC, SYMB.INC, version.inc) and util-ops.f carry no header. Counts from a scan of every
+later version', LGPL-2.0 text in plotlib/GPL-library. Compiled plotlib files without a
+header: the include files CHAR.INC, MATH.INC, SLAN.INC, SYMB.INC (included by plt_font.f) and
+plotlib/pdf/hpdf-stubs.f, which plotlib Makefile.all compiles (PDFOBJ = hpdf-stubs.o) in place
+of the libHaru PDF library: 16 empty subroutines (pdf_init, pdf_page, pdf_lineto, ...; each body
+is only RETURN, one sets istat = 0), commented 'Stub routines for plotlib pdf function calls /
+Used in place of LIBHARU library for linking'. No libHaru code is compiled or linked. Not
+compiled, also unheaded: util-ops.f (OBJMISC = util-ops.o is commented out) and version.inc
+(included by no source). Counts from a scan of every
 tarball member (licence-statement text match), 2026-12-10 (validation/reports/
 avl-xfoil-verification.md, D6 resolution). The expression lists the licences of the program
 and its plotlib; BSD-3-Clause (LAPACK) is recorded here and does not restrict a separate
@@ -373,5 +379,10 @@ notes = """
 Separate program driven through stdin command files and polar/coordinate files
 (aeroforge.solvers.aero.xfoil); not linked, not redistributed. Local modifications:
 patches/xfoil/0001-polar-append-backspace-after-eof.patch (GPL-2.0-or-later, as the file it
-patches) and the plotlib headless driver patches/plotlib/Xnull.c.
+patches) and the plotlib headless driver patches/plotlib/Xnull.c. Build-configuration
+change (no source edited): scripts/build_xfoil.sh passes plotlib's FFLAGS/CFLAGS on the make
+command line instead of using config.make.gfortranDP's, dropping the x86-only -m64 except on
+x86_64 (GCC on aarch64 Linux rejects it). Optimisation and precision flags are unchanged
+(plotlib -O2 -fdefault-real-8; XFOIL -O -fdefault-real-8); on macOS arm64 the objects and the
+binary are byte-identical to the upstream-config build.
 """
