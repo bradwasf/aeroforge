@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE explane>
+<explane version="1.0">
+    <Units>
+        <length_unit_to_meter>0.001</length_unit_to_meter>
+        <mass_unit_to_kg>0.001</mass_unit_to_kg>
+    </Units>
+    <Plane>
+        <Name>Verify Plane</Name>
+        <Description>verifier fixture</Description>
+        <Inertia>
+            <Point_Mass>
+                <Tag>battery</Tag>
+                <Mass>150.000</Mass>
+                <coordinates>-50, 0, -10</coordinates>
+            </Point_Mass>
+        </Inertia>
+        <has_body>false</has_body>
+        <wing>
+            <Name>Main Wing</Name>
+            <Type>MAINWING</Type>
+            <Position>30, 0, 15</Position>
+            <Tilt_angle>2.500</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>false</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Inertia>
+                <Volume_Mass>0.200</Volume_Mass>
+                <Point_Mass>
+                    <Tag>servo</Tag>
+                    <Mass>12.000</Mass>
+                    <coordinates>100, 200, 5</coordinates>
+                </Point_Mass>
+            </Inertia>
+            <Sections>
+                <Section><y_position>0</y_position><Chord>250</Chord><xOffset>0</xOffset><Dihedral>2</Dihedral><Twist>1</Twist><x_number_of_panels>13</x_number_of_panels><x_panel_distribution>COSINE</x_panel_distribution><y_number_of_panels>9</y_number_of_panels><y_panel_distribution>UNIFORM</y_panel_distribution><Left_Side_FoilName>vfoil</Left_Side_FoilName><Right_Side_FoilName>vfoil</Right_Side_FoilName></Section>
+                <Section><y_position>300</y_position><Chord>230</Chord><xOffset>10</xOffset><Dihedral>0</Dihedral><Twist>0</Twist><x_number_of_panels>13</x_number_of_panels><x_panel_distribution>COSINE</x_panel_distribution><y_number_of_panels>1</y_number_of_panels><y_panel_distribution>UNIFORM</y_panel_distribution><Left_Side_FoilName>vfoil</Left_Side_FoilName><Right_Side_FoilName>vfoil</Right_Side_FoilName></Section>
+                <Section><y_position>300</y_position><Chord>230</Chord><xOffset>10</xOffset><Dihedral>5</Dihedral><Twist>0</Twist><x_number_of_panels>13</x_number_of_panels><x_panel_distribution>COSINE</x_panel_distribution><y_number_of_panels>7</y_number_of_panels><y_panel_distribution>UNIFORM</y_panel_distribution><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+                <Section><y_position>700</y_position><Chord>180</Chord><xOffset>35</xOffset><Dihedral>10</Dihedral><Twist>-1.5</Twist><x_number_of_panels>13</x_number_of_panels><x_panel_distribution>COSINE</x_panel_distribution><y_number_of_panels>5</y_number_of_panels><y_panel_distribution>UNIFORM</y_panel_distribution><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+                <Section><y_position>1000</y_position><Chord>120</Chord><xOffset>70</xOffset><Dihedral>0</Dihedral><Twist>-3</Twist><x_number_of_panels>13</x_number_of_panels><x_panel_distribution>COSINE</x_panel_distribution><y_number_of_panels>5</y_number_of_panels><y_panel_distribution>UNIFORM</y_panel_distribution><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+            </Sections>
+        </wing>
+        <wing>
+            <Name>Elevator</Name>
+            <Type>ELEVATOR</Type>
+            <Position>900, 0, 60</Position>
+            <Tilt_angle>-2.000</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>false</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Sections>
+                <Section><y_position>0</y_position><Chord>150</Chord><xOffset>0</xOffset><Dihedral>8</Dihedral><Twist>0.5</Twist><Left_Side_FoilName>NACA 0009</Left_Side_FoilName><Right_Side_FoilName>NACA 0009</Right_Side_FoilName></Section>
+                <Section><y_position>250</y_position><Chord>100</Chord><xOffset>30</xOffset><Dihedral>0</Dihedral><Twist>-0.5</Twist><Left_Side_FoilName>NACA 0009</Left_Side_FoilName><Right_Side_FoilName>NACA 0009</Right_Side_FoilName></Section>
+            </Sections>
+        </wing>
+        <wing>
+            <Name>Fin</Name>
+            <Type>FIN</Type>
+            <Position>950, 0, 40</Position>
+            <Tilt_angle>3.000</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>true</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Sections>
+                <Section><y_position>0</y_position><Chord>200</Chord><xOffset>0</xOffset><Dihedral>4</Dihedral><Twist>1.5</Twist><Left_Side_FoilName>NACA 2408</Left_Side_FoilName><Right_Side_FoilName>NACA 2408</Right_Side_FoilName></Section>
+                <Section><y_position>220</y_position><Chord>110</Chord><xOffset>80</xOffset><Dihedral>0</Dihedral><Twist>0</Twist><Left_Side_FoilName>NACA 2408</Left_Side_FoilName><Right_Side_FoilName>NACA 2408</Right_Side_FoilName></Section>
+            </Sections>
+        </wing>
+    </Plane>
+</explane>
