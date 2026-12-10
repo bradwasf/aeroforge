@@ -583,3 +583,146 @@ Other:
 | O2 | The implementer's edit of E14 ("2" → "3") and removed xfail markers | legitimate iff the diff removes only markers/comments and changes no input, assertion or tolerance, except E14, and every formerly-xfail test passes |
 | O3 | Node version bumps | bumped exactly on the nodes whose outputs changed between `464d9c9` and `3ea0146` (outputs compared on concrete models); no other node consumes the loft |
 | O4 | Gate | `bash scripts/check.sh` passes |
+
+### 11.2 Method
+
+- **Independent oracle (G5, G6).** I wrote it from the specification in
+  `docs/modules/geometry.md`, not from `loft.py`; it is embedded in
+  `tests/verify_geometry_r3_numerics.py` as `_oracle`.
+  - Construction: panel frames; chord, LE, twist and ordinates linear in u; NACA 4-digit
+    sections from the R-460 equations with x = sin²(β/2); mitre planes through the joint LE.
+  - Crossings: bracket scan, then `brentq`.
+  - Area: Gauss–Legendre quadrature over the trimmed (t, u) domain, plus the planar caps
+    (boundary vector area), the TE base and the step faces.
+  - Volume: the sum of the closed trimmed-panel solids, by the divergence theorem.
+  - Two limits:
+    - *spec*: the exact curved generator, extended to the plane, as documented;
+    - *mesh*: the extension beyond a panel end is one straight segment, which is what the loft
+      builds.
+  - Validation: it reproduces the implementer's closed-form prismatic limit, itself derived
+    independently of the loft, to 1.5e-13 m² and 4e-15 m³.
+  - Self-convergence (quadrature orders × 1.5): ≤ 3e-15 relative on prismatic cases and
+    1.5e-10 on P2; **2.0e-8 on A6 and 1.1e-8 on A9, so above the 1e-9 I set in G5**. This
+    comes from the TE-base and step-face strips. It moves ρ by ≤ 1e-4 (the default-setting
+    errors are ≥ 1.6e-4 relative), so no conclusion depends on it.
+- **G2–G4** are measured on the loft's own station rings (`Mesh.sections`, before welding).
+- **Configurations:**
+  - the 14 kinked configurations of §9 item 1 (P1–P6, including the RC2/RC3 cases);
+  - 19 adversarial configurations, A1–A12: kinks of 0.5°, 2°, 50°, 120°, 150°, 170° and
+    −60°; kink + twist (5 → −8 → 10°) + taper (2 → 1 → 0.4) + sweep + 2412 → 0012 blend;
+    the same with a symmetric root on y = 0 at 6° dihedral; close consecutive kinks (0.1 m
+    panels, trims ≈ 0.4 per end); near-vertical winglets at 89°, 89.9°, 90° and 91°;
+    dihedral 85° and anhedral −7° roots on y = 0; σ = −1 surfaces; a short 24 %-thick panel
+    with 40° twist after a 90° kink.
+  - Newton and fold robustness (G8): a structured sweep (80 models), a seeded random search
+    over extreme ranges (2 000 models), and a random search over realistic ranges (1 600
+    models).
+- **Licence (L1–L4).** A sub-agent working to this report's L-rows did the work. I
+  reproduced its tests (86 passed, 7 strict xfail; each fails on its intended assertion
+  under `--runxfail`). I also spot-checked L2 myself on the vtk cp313 macOS arm64 (reviewed)
+  and manylinux2014 x86_64 wheels:
+  - both sha256 match `uv.lock`;
+  - 370 native files each, with the names compared differing only by directory
+    (`.dylibs/` vs `vtkmodules/`);
+  - libpng 1.6.44 and zlib 1.3.1 read from the bytes of both.
+
+  The wheels were downloaded to a fresh empty directory, read with `zipfile` under
+  `python -I`, and deleted.
+
+### 11.3 Pass / fail table
+
+| # | ID | Check | Evidence (measured) | Result |
+|---|---|---|---|---|
+| 1 | G1 | 33 kinked configurations (14 from §9, 19 adversarial), at default and at 4× resolution | all watertight, consistently oriented, V > 0 | **pass** |
+| 2 | G2 | no overlap across joint planes | max (r − r_LE)·n̂_out = 1.6e-15 m | **pass** |
+| 3 | G3 | joint rings in the mitre plane | max residual 1.6e-15 m | **pass** |
+| 4 | G4 | no fold along generators | min Δ(r·ŝ) = −2.4e-18 m | **pass** |
+| 5 | G5 | convergence to the oracle, levels n/s = 40/4 … 320/32 | <ul><li>Volume orders 1.88–2.14 on all 32 unflagged cases.</li><li>Area orders 1.91–2.01, except A4 (finest pair 2.34) and A12 (2.50, 3.89). The area error there is a difference of chordwise and spanwise errors of opposite sign, so the order is erratic while ρ stays in band.</li><li>A5 (170°, flagged) does not converge in area (orders 4.58, −2.31, −0.41) and is reported unquantified.</li><li>Mesh limit vs documented surface: ≤ 2.3e-6 relative area, ≤ 1.7e-5 relative volume (see R3-G2).</li></ul> | **pass**, except the stated area-order band on A4 and A12 (not a defect; disclosed) |
+| 6 | G6 | ρ at **default settings**, 32 unflagged configurations | <ul><li>Area 0.979–1.034, volume 0.976–1.007 against the loft's limit.</li><li>Area 0.977–1.033, volume 0.976–1.011 against the documented surface.</li><li>Verifier cases: P1 1.0003 / 0.9981, P2 0.9890 / 0.9953.</li><li>A realistic twisted winglet (75°, 2412 → 0012, twist 2 → −2 → −8°): 0.997–1.007 at every level up to 640/64.</li></ul> | **pass** |
+| 7 | G6 at fine settings | ρ against the documented surface on panels with curved generators and an extension | <ul><li>A12: ρ_V = 0.63 at 320/32, 0.48 at 400/200; ρ_A = 0.53 at 400/200.</li><li>A9: ρ_A = 0.69 at 320/32, 0.51 at 400/200.</li><li>Against the loft's own limit: A12 ρ_V 0.95, A9 ρ_A 1.02.</li></ul> | **fail: R3-G2** |
+| 8 | G7 | threshold | 90° prismatic kink: trims 0.30/0.45/0.499 give `richardson` with ρ = 1.0002 / 0.9999; trims 0.5005/0.55/0.7 give `unquantified` (tag `[1]`, also on the refined mesh) | **pass** (exact switch; conservative above 0.5) |
+| 9 | G7/G8 | no number on an invalid mesh; Newton non-convergence reported | <ul><li>Structured sweep: every non-converged case is flagged, but only because the diverged \|Δu\| exceeds 0.5. Residuals reach 8.7e7 m, the trim reported is "2872141.13 of its length", vertices sit at 1.2e6 m, and the mesh status is `ok`.</li><li>Extreme random search (1 866 valid models): 6 Newton residuals > 1e-9 m (up to 2.46 m), 4 overlaps and 37 folds **not flagged**. These have no warning, a non-watertight shell, and a wetted area **with a Richardson error**.</li><li>Realistic random search (1 600 models, 40 flagged): 0 unflagged failures.</li></ul> | **fail: R3-G1** (extreme inputs only) |
+| 10 | G9 | symmetric root on y = 0, Γ = ±7°, 5°, 30°, 60° | <ul><li>Root ring \|y\| ≤ 2.1e-17 m.</li><li>Root = r_LE + cX x̂ + (cY / cos Γ) ẑ to 4.4e-16 m.</li><li>First station after the root is the unstretched airfoil (1.1e-16).</li><li>Documented in `docs/modules/geometry.md` (joints; effect on existing models) and the `loft.py` docstring.</li></ul> | **pass** |
+| 11 | B1 | knife-edge bodies (V→H ellipse, V→ellipse→H, superellipse n = 4, rectangle; K = 32, 64) | <ul><li>Watertight; V equals the exact lofted-polygon volume to 1.8e-16 relative.</li><li>Against `body_volume`: −0.64 % (K = 32), −0.16 % (K = 64); rectangle exact.</li><li>ρ = 1.000 (V→H ellipse, K = 32).</li></ul> | **pass** |
+| 12 | B2 | partly flat bodies | <ul><li>Warning names the flat segment(s); never watertight; volume null.</li><li>Degenerate iff every segment is flat (5 cases).</li><li>Deviation from §11.1: the *area* error is a number, not unquantified. Checked against an independent quadrature (flat sheet 2 m², line → ellipse loft, ellipse cap): ρ = 0.958, valid.</li></ul> | **pass** |
+| 13 | L1 | 14 `wheels` entries vs `uv.lock` | 14/14 sha256 of the pinned version, tag in the file's expanded tag set. Unpinned: 9 cadquery-ocp wheels (manylinux_2_28, win_amd64) and 9 vtk wheels (win_amd64, Linux cp312/cp314/cp314t), as documented | **pass**; R3-L1 (sha256 never enforced by the audit) |
+| 14 | L2 | weaker evidence, re-read from the bytes | <ul><li>8 wheels, sha256 matching `uv.lock`.</li><li>cadquery-ocp macOS x86_64 cp312–314: the same 79 native names as the reviewed wheel, and identical version strings in all 79 (libjpeg-turbo 3.2.0, libpng 1.6.59, LibRaw 0.22.2, libtiff 4.7.2, zlib 1.3.2, OpenEXR 3.4.15, OpenJPH 0.31.0, …).</li><li>vtk macOS x86_64 and Linux cp313 x86_64/aarch64: the same 370 native names and the same 36 third-party libraries with identical versions (libpng 1.6.44, zlib 1.3.1, libtiff 4.6.0, HDF5 1.14.6, expat 2.7.0, sqlite 3.47.2, …); the only differences are toolchain strings.</li><li>No library falls outside the reviewed `bundled` expressions.</li></ul> | **pass**. Name equality was sufficient *here*. It is confirmed by version strings wherever the bytes carry one; FreeImage itself, FreeType, OCCT TK*, gl2ps, libxml2 and a few others carry none and still rest on names |
+| 15 | L3 | bypass attempts | <ul><li>Caught as a policy error or needs-review: wildcard, glob-like, `>=1` and empty versions, unpinned or duplicate entries, name and ecosystem spellings, no WHEEL file, `wheels` on an unpinned entry.</li><li>**Bypass:** a second `pinned` override for another exact version without `wheels` (R3-L2).</li><li>**Bypass:** `versions` written as a TOML string, giving substring matching; on the real policy this makes the unreviewed cadquery-ocp manylinux_2_28_x86_64 wheel pass (R3-L3).</li></ul> | **fail: R3-L2, R3-L3** |
+| 16 | L4 | comment-marker stripping | <ul><li>266 installed texts (247 licence files + 19 `License` fields): 2 changes, both from no match to correct (numpy `ma/LICENSE` → BSD-3-Clause, pyzmq libsodium → ISC).</li><li>0 changes of `detect()` outcome.</li><li>Synthetic `#`, `;`, `--`, `*`, `//` content gains no false match; no words are joined.</li><li>`normalize_text` is used only by `fingerprint()`, not by notice generation.</li></ul> | **pass** |
+| 17 | O1 | RC8 cost (load average 8.8–12, 18 cores) | <ul><li>`Mesh.topology` on the refined example mesh: 3.9 ms; old pair-based counting 26 ms (documented: 5.5 / 33 ms).</li><li>`geometry.properties` extra in the graph: +14.0 ms (18.2 → 32.3 ms, median of 15; documented +17 ms, 15 → 32). Isolated: +17.5 ms (documented +20).</li><li>The documented "54 594-triangle mesh: +207 ms" does not state its settings, so it could not be reproduced. An 18 070 → 63 234-triangle mesh: +60 ms.</li></ul> | **pass** (nit: state the settings of the large-mesh figure) |
+| 18 | O2 | edits to the predecessor's tests | `git diff 464d9c9 3ea0146 -- tests/verify_*`: only the 7 RC2–RC7 strict-xfail decorators replaced by comments, and E14 "2" → "3" with a comment. No input, assertion or tolerance changed. All formerly-xfail tests pass (gate). R-1, R-2 and the RC1 ×4 xfails are unchanged | **pass** (legitimate) |
+| 19 | O3 | node versions | <ul><li>Old (`464d9c9` `loft.py`) vs new on concrete models. Mesh hash and properties change for the example aircraft (max \|ΔA\| 8.9e-5 m²), a dihedral-5° symmetric root (3.8e-4 m²), the 80° winglet (8.9e-3 m²) and the knife-edge body (ΔV 0.26 m³); the fold-risk wing becomes `unquantified`.</li><li>Rectangular and zero-dihedral wings are bit-identical.</li><li>Only `geometry.mesh` and `geometry.properties` consume the loft, and both are at "3". `airfoil.py`, `export.py`, `cad.py` and `model/` are unchanged.</li></ul> | **pass** |
+| 20 | O4 | gate | see §11.7 | see §11.7 |
+
+### 11.4 Defects
+
+| ID | Severity | Location | Expected | Actual | Test |
+|---|---|---|---|---|---|
+| **R3-G1** | minor (robustness; extreme inputs only) | `python/aeroforge/geometry/loft.py:432-445` (`_trim_panel_end`), `:543` (fold guard) | Non-convergence of the crossing, and generators that cross a joint plane twice, are detected and reported (warning, `unquantified`). | <ul><li>There is no convergence test after the 30 Newton iterations, and points failing the derivative test are left silently.</li><li>The guard `max_trim > 0.5` catches divergence only incidentally, with a nonsense trim value (2.9e6), vertices at 1.2e6 m and mesh status `ok`.</li><li>It misses moderate non-convergence (residual up to 2.46 m) and double crossings (folds). Those give no warning, a non-watertight shell, and a wetted area reported **with a Richardson error**.</li><li>Seen only with twist changes of 40–90° or 3–10× inverse taper on panels shorter than the chord. None in 1 600 realistic-range models.</li></ul> Fix: check the final residual and \|step\| after Newton, check that each crossing lies between the panel's other crossing and the next station, and route either failure to the fold-risk path with its own message. | `verify_geometry_r3_numerics.py::test_r3_g1_invalid_trim_is_detected_and_reported` ×3 |
+| **R3-G2** | minor (D-015 §3a at fine settings) | `loft.py:442-444`; validity claim in `properties.py` docstring and `docs/modules/geometry.md` ("the O(h²) expansion holds per smooth piece") | The loft converges to the documented surface (generator extended along the exact loft formula), so the estimate holds at every resolution. | <ul><li>On the outside of a bend, the end ring is replaced by the crossing and joined to the next station by one straight segment that is **never subdivided**. Where the generator is curved (twist or section change), the loft converges to a different surface.</li><li>A9: 2.3e-6 relative area, 1.7e-5 relative volume. A12: 8.7e-6 relative volume.</li><li>Richardson cannot see this. At default settings ρ stays in [0.95, 1.05]. At fine allowed settings ρ against the documented surface reaches 0.48–0.69 (under-estimate) or 1.5–3.6 (over-estimate).</li><li>Prismatic and untwisted single-airfoil panels are unaffected (straight generators), as is the realistic twisted winglet (< 2e-9).</li></ul> Fix: subdivide the extension at the panel's spanwise step, or state that the extension is linear and treat it as part of the definition. | `…::test_r3_g2_estimate_valid_at_fine_settings_against_the_documented_surface` |
+| **R3-L1** | minor | `scripts/license_audit.py:1038-1049` (`judge`: tags only), `:351-360` | A review pinned to `{tag, sha256}` covers only the reviewed file. | The sha256 is never compared during the audit. With the reviewed cadquery-ocp sha256 replaced by `0`×64, the result is still accepted-with-conditions with `failures()` empty. Byte identity relies on uv's install-time hash check, so it holds only in environments synced from `uv.lock`. | `verify_geometry_r3_licence.py::test_l1_audit_enforces_the_recorded_wheel_sha256` |
+| **R3-L2** | minor | `scripts/license_audit.py:268-296` (`_check_pins`); `licenses/policy.toml:245-246` | The policy header says "other overrides for the package are policy errors"; no second entry lets an unreviewed wheel pass. | A second `pinned = true` override for another exact version, without `wheels`, `bundled` or `conditions`, loads with no error. That version passes on every platform as plain `pass`, and the conditions and platform pin are dropped. | `…::test_l3_second_pinned_version_without_wheels_does_not_pass` ×3 |
+| **R3-L3** | minor | `scripts/license_audit.py:320-364` (no type check), `:264`, `:283`, `:290-294` | `versions` must be a list of exact versions. | `versions = "8.0.1.1.0"` (a string) loads; matching becomes a substring test and the duplicate check compares characters. On the real policy, such an entry placed before the reviewed one makes the unreviewed cadquery-ocp manylinux_2_28_x86_64 wheel pass with `failures()` empty. | `…::test_l3_versions_as_string_cannot_bypass_the_pin` ×3 |
+
+Observations (no defect raised):
+
+* **Fold-risk wings still report values.** A wing tagged `mitre_fold_risk` reports its wetted
+  area, and its volume when watertight, with only the error `unquantified`. This is the
+  documented behaviour. On diverged cases those values are meaningless: one wing had
+  V = 230 m³ against about 0.3 m³ expected. R3-G1's fix would cover this.
+* **Cross-module.** The symmetric root on y = 0 with dihedral is now stretched by 1/cos Γ,
+  and kink sections by 1/cos(κ/2). AeroSandbox and AVL place the unstretched section there,
+  so wetted area and volume from geometry differ from what an aero adapter would mesh:
+  +0.75 % root thickness at 7°. This is consistent, documented, and the geometry is right
+  (the mitre of the panel).
+* **Threshold edge.** The fold tag of the coarse mesh decides alone. A wing at exactly the
+  threshold could, in principle, be tagged on the refined mesh only; this was not observed,
+  because the maximum sampled thickness is equal at 40 and 80 intervals.
+* **Wheel pins.** cadquery-ocp has no pinned Linux or Windows wheel. Per D-018 the gate
+  therefore fails on Linux and Windows hosts while the `cad` extra is installed. This is by
+  design and documented.
+
+### 11.5 Recommended status per component
+
+| Component | Recommended status |
+|---|---|
+| Wing lofting with kinks (mitre trim), realistic geometry | **numerically verified** (G1–G6 against an independent oracle). R3-G1 is open for extreme inputs |
+| Symmetric root on y = 0 with dihedral (1/cos Γ) | numerically verified; documented |
+| Numerical error estimates (D5) on kinked wings | **numerically verified at default settings** (ρ 0.976–1.034 on 32 kinked configurations). At fine settings on panels with curved generators and an extension: implemented, until R3-G2 |
+| Bodies, RC4 (knife-edge, partly flat) | numerically verified |
+| `Mesh.topology` (RC8) | numerically verified (identical counts); cost statement accurate |
+| Graph nodes and versions | numerically verified |
+| Licence tooling (RC5–RC7, `wheels` pin) | implemented. RC6 and RC7 are fixed; RC5 is fixed for the reported cases, but R3-L2 and R3-L3 are open, as is R3-L1 |
+| `cad` extra licence | accepted with conditions for the 14 listed wheels; the evidence was re-confirmed from the wheels' bytes. needs-review elsewhere |
+| RC1 | open (cross-module, unchanged) |
+
+### 11.6 Merge recommendation for PR #27
+
+**Merge.** RC2–RC4 and RC6–RC8 are resolved, and RC5 is resolved for the cases reported in §9.
+Every new defect is minor, and none affects realistic geometry at default settings or the
+licence outcome of the current policy and lock.
+
+File these as issues, preferably fixed in a follow-up before the `cad` extra or fine-mesh error
+bars are relied on:
+
+- R3-G1: a post-Newton residual check, routed to the fold-risk path. A few lines.
+- R3-G2: subdivide the extension, or document it as linear.
+- R3-L3: type-check `versions`. One line.
+- R3-L2: reject any second override of a pinned package, as the policy header already says.
+- R3-L1: compare the installed wheel's RECORD or lock hash, or document that the pin relies on
+  uv's install-time hash check.
+
+RC1 still blocks `feat/adapters-aero` and `feat/avl-xfoil`, as stated in §9.7.
+
+### 11.7 Gate
+
+`bash scripts/check.sh` (full), on this branch with both new test files: **All checks passed**,
+exit 0.
+
+- **pytest:** 937 passed, 18 xfailed, 0 failed, 0 skipped. The xfails are R-1, R-2 ×2, RC1 ×4,
+  R3-G1 ×3, R3-G2, R3-L1, R3-L2 ×3 and R3-L3 ×3.
+- **Also passing:** cargo fmt, clippy, cargo test, cargo deny, ruff, the licence audit (156
+  packages: 150 pass, 2 accepted-with-conditions, 2 acknowledged needs-review, 2 not installed),
+  the notices check and pip-audit.
+
+The gate was run again on the committed tree before pushing.
