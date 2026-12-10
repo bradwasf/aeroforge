@@ -11,12 +11,12 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 |---|---|---|---|---|---|---|
 | T01 | Skeleton, conventions, contracts, CI | orchestrator | — | done | main | builds; docs present |
 | T02 | Rust core math | worker | T01 | merged (#15); defect fixes PR #24 in re-check | feat/core-math | ARCHITECTURE §5; analytic + convergence tests |
-| T03 | Rust atmosphere/env | worker | T01 | PR #19, in verification | feat/atmos | US1976 tables; Dryden variance/PSD tests |
-| T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: fixing C1, M1–M5 from verification | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
-| T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20, in verification | feat/adapters-aero | analytic + oracle checks |
+| T03 | Rust atmosphere/env | worker | T01 | PR #19: verified (physics correct; D1 Dryden round-off high, D2/D4/D5 low); fix round running | feat/atmos | US1976 tables; Dryden variance/PSD tests |
+| T04 | Canonical model, revision store, analysis graph | worker | T01 | PR #18: re-check found C1/M5 gaps + log-chain crash defect; fix round 2 running | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
+| T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | PR #20: verified (D1 major twin-fin rudder, D2–D8); fix round running | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | merged (#16), data independently re-transcribed | feat/research | verified citations only |
 | T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | in progress | feat/dynamics | invariants; trim residual; linear≈nonlinear |
-| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | in progress | feat/analyses | vertical-slice steps 1–7 |
+| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | implemented (a1ba1d4); in verification (verify/analyses); PR blocked by GitHub HTTP 500 | feat/analyses | vertical-slice steps 1–7 |
 | T09 | Service layer, HTTP API, MCP server, report export | worker | T04 | in progress | feat/service | every tool backed by real computation |
 | T10 | Web IDE | worker | T09 | in progress | feat/web | e2e test against live API |
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
