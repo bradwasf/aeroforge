@@ -17,6 +17,8 @@ dependencies = [
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
 io = ["pyarrow>=18"]
+# Optional B-rep/STEP export (aeroforge.geometry.cad). Heavy: ~0.9 GB installed (OCP + vtk).
+cad = ["cadquery-ocp>=7.9.3.1,<9"]
 
 [dependency-groups]
 dev = [
