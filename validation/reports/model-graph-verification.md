@@ -1645,3 +1645,266 @@ to the `/6` key's file.
 
 **J: "Still not covered".** Every hole found above that is not on the list, or a listed item
 that is wrongly described, is a docs defect.
+
+### Results
+
+Environment: macOS 27.2 arm64 (APFS, case-insensitive), CPython 3.13.18 (uv-managed),
+pydantic 2.14.4, numpy 2.5.5, cffi 2.1.1, Apple clang 21.0.0. numba is **not installed**, so no
+numba route was run. Fresh `.venv` built in this worktree (`uv sync --locked --all-extras
+--all-groups`). Load average 13–35 during the runs.
+
+Suite result (copied from `uv run pytest -q tests/verify_model_r6_*.py`, run per file):
+`verify_model_r6_keys.py` **33 passed, 7 xfailed**; `verify_model_r6_outputs.py` **21 passed,
+1 xfailed**. Every xfail is `strict=True, raises=AssertionError` and names its defect. With
+`--runxfail`, exactly those 8 fail, on the values quoted below.
+
+#### A: R5-1, installed vs project
+
+| Check | Expected | Result | Test (`verify_model_r6_keys.py`) |
+|---|---|---|---|
+| A1 sibling of an installed module hand-edited; node reaches only `mod.py` | `cached` (documented) | **as documented**: `executed 1.0`, `cached 1.0` | `test_a1_hand_edited_sibling_of_an_installed_module_documented` |
+| A1 the hand-edited module reached by the node itself | re-run | **pass** | `test_a1_hand_edited_module_reached_by_the_node_reruns` |
+| A2 `pkg/./mod.py`, `pkg/sub/../mod.py`, `./pkg/mod.py` in `RECORD` | installed | **pass** (same file, same hash) | `test_a2_record_paths_that_normalise_to_the_file_are_installed` |
+| A2 `../outside/esc/mod.py` (leaves the distribution's base) | project | **pass** | `test_a2_record_path_escaping_the_distribution_is_project_code` |
+| A2 case-changed entry (`CaseP/Mod.py`) on APFS | project | **pass** | `test_a2_case_changed_record_entry_is_project_code` |
+| A2 symlinked package directory (`flit --symlink` style), sibling edited | re-run | **pass** (`realpath` leaves the install base, so project code) | `test_a2_symlinked_development_install_is_project_code_and_reruns` |
+| A2 sourceless `.pyc` listed with its hash; the same `.pyc` replaced | installed; project | **pass** | `test_a2_sourceless_pyc_listed_is_installed_and_an_edited_pyc_is_not` |
+| A3 two distributions own `ovl/`; the second is upgraded (`helper.py` and its `RECORD` change; the first `RECORD` is stale) | re-run | **hole → R6-2**: `executed 1.0`, `cached 1.0` | `test_a3_upgrade_of_a_second_distribution_owning_the_same_files_reruns` |
+| A4 namespace package split across a `RECORD` portion and a project portion | project edit and installed upgrade re-run | **pass**: `executed 1.0`, `executed 2.0`, `executed 6.0` | `test_a4_namespace_package_split_across_installed_and_project_code` |
+| A5 `.pth` (via `site.addsitedir`) adding a directory with a stale `*.dist-info` | per the `RECORD` rules | **pass**: an edit of a reached file re-runs | `test_a5_pth_added_directory_with_stale_dist_info_follows_the_record_rules` |
+| A6 `__file__` set to an installed file (matching hash), code `exec`'d into that module | project | **keyed as installed** (observation O-R6-a: needs deliberate in-process misreporting) | `test_a6_spoofed_file_attribute_is_keyed_as_installed_observation` |
+
+R6-2 cause: `_candidate_dists` (`graph/node.py:529`) tries the distribution named like the
+top-level package first and returns the first one whose `RECORD` matches the module's own
+file (`_dist_of_file`, `:538`). The other owner's `RECORD`, the one that changed, never enters
+the key. Real pairs that own one package: `opencv-python` / `opencv-contrib-python` (`cv2/`).
+
+#### B: R5-2, compiled code
+
+Each row: a project extension rebuilt 1.0 → 2.0 between two processes sharing a `ResultStore`.
+
+| Route | Expected | Result | Test |
+|---|---|---|---|
+| control: static `amod.S`, heap `amod.U`, module function `amod.f` | re-run | **pass**: `executed 3.0`, `executed 6.0` | `test_b0_…` |
+| B1 static type named `SB` (no dot: `__module__ == 'builtins'`) | re-run | **hole → R6-1**: `executed 1.0`, `cached 1.0` | `test_b1_static_type_whose_tp_name_has_no_dot_rebuilt_reruns` |
+| B1 heap type `builtins.HB`: **PyO3's default** (`pyo3-0.30.1/src/pyclass/create_type_object.rs`, `py_class_qualified_name`: `module_name.unwrap_or("builtins")`; 0.30.1 is the version in `Cargo.lock`) | re-run | **hole → R6-1**: `executed 1.0`, `cached 1.0` | `test_b1_pyo3_default_heap_type_builtins_rebuilt_reruns` |
+| B1 heap type whose `__module__` is reassigned to `'math'` | re-run | **hole → R6-1**: `executed 1.0`, `cached 1.0` | `test_b1_heap_type_module_reassigned_to_stdlib_rebuilt_reruns` |
+| B1 heap type named `HN` (no dot: no `__module__` at all) | re-run or uncacheable | **R6-4**: node class creation raises `AttributeError: __module__` (`_qualname`, `node.py:1406`; loud, pre-existing) | `test_b1_heap_type_without_module_attribute_can_be_reached` |
+| B2 static and heap types defined in `amod`, re-exported by `bmod` (honest names) | re-run | **pass**: `executed 2.0`, `executed 4.0` | `test_b2_reexported_types_with_honest_names_rebuilt_rerun` |
+| B2 heap type defined in `amod` but named `bmod.T` (the re-exporter, not rebuilt) | re-run | **hole → R6-1**: `executed 1.0`, `cached 1.0` | `test_b2_type_named_after_the_reexporting_binary_rebuilt_reruns` |
+| B3 `np.frompyfunc` ufunc | uncacheable, one `CacheWarning`, never served | **pass**: `executed 1.0 cw=1` in both processes; in one process two runs give one warning, two different keys | `test_b3_*` (2 tests) |
+| B4 ctypes `CDLL(...).get`; cffi `ffi.dlopen(...).get` | re-run or uncacheable | **pass**: uncacheable ("cannot canonicalise a `ctypes.CDLL.__init__.<locals>._FuncPtr`" / "`…FFILibrary`"), so always executed; no `CacheWarning` (the generic "arbitrary object" reason) | `test_b4_ctypes_and_cffi_functions_rebuilt_rerun[*]` |
+| B4 numba | — | **not run: numba is not installed** | — |
+| B5 `types.MethodType(amod.g, obj)`, class attribute `f = amod.f`, `partial(amod.f)`, `partial(np.multiply, 1.0)` | re-run | **pass** (all four) | `test_b5_bound_and_partial_c_functions_rebuilt_rerun[*]` |
+
+R6-1 cause: `_c_code_identity` (`node.py:944-949`) trusts the module an object *names*. If
+`sys.modules[claimed]` is a builtin or stdlib module, it returns the interpreter identity
+before any other check, so `dladdr` (static types) and the exposing-module search never run. A
+heap type naming another extension module is keyed by that module's binary
+(`node.py:951-952`), whether or not that binary defines it. This was already the case at `/5`
+for these three routes (the R5-2 fix did not reach them).
+
+**B6: surfacing (pass).** The reason reaches users without Python warnings:
+`ResultRecord.uncacheable` holds it; `status()` returns `state="stale"` with
+`StaleReason(kind="uncacheable", detail=<reason>)` (`engine.py:288-289`); `result()` returns
+`None` for an uncacheable node (`engine.py:943`); the key carries a `secrets.token_hex(16)`
+nonce (`engine.py:876-879`). On `origin/feat/service` (`4af2b20`, read, not merged),
+`graph_status` returns each node's `reasons` with `detail`, and `get_results` returns fresh
+records only, so an uncacheable node shows "stale (uncacheable: …)" and is never served.
+Observation O-R6-d (#31, not #18): `get_results` therefore never shows an uncacheable node's
+outputs, even right after a run; `CacheWarning` itself only reaches the server's stderr.
+
+**B7: cost and digest cache.**
+* `np.add` identity (`_c_code_identity`), 15 fresh processes: first call **6.34–8.64 ms**
+  (median 7.61); claim 7.9 ms, consistent. A single second call takes 7.75–10.54 µs; in a
+  tight loop (min of 9 × 2000 calls, 5 processes) **0.93–0.97 µs**. The claim of 2.7 µs lies
+  between the two; it is the right order of magnitude.
+* Digest cache key `(path, inode, device, size, mtime_ns, ctime_ns)`: **0 of 40 000**
+  same-size in-place rewrites on APFS kept the signature (`mtime_ns` changed every time);
+  restoring `mtime` with `os.utime` still changes `ctime_ns`. Rebuilds by cargo, maturin
+  and pip write a new file and rename it (new inode). Hitting the documented residual on
+  APFS needs a file system with coarse timestamps; I could not produce it here.
+* **The real in-process hazard is the R3 window, and it is easy to hit (R6-5).** Import an
+  extension, rebuild it, then make the first key computation that reaches it (in a notebook:
+  `import myext`; `maturin develop` in a terminal; then define the node cell). The key takes
+  the new binary's digest, the code that runs is the old one, and its result is stored under
+  the new key. Every later process runs the new code but is served the old result (`executed
+  1.0`, then `cached 1.0` while the code returns 2.0; a fresh store gives `executed 2.0`,
+  `test_b7_extension_rebuilt_between_import_and_first_use_documented`). Once a node has
+  reached the extension in that process, the digest is cached per module object and stays
+  consistent with the loaded code, so a rebuild *after* first use is safe. graph.md lists
+  the window. Its advice "restart after rebuilding one; the next process sees the new binary"
+  is wrong for this case: the poisoned record survives the restart.
+
+#### C: R5-3a, output order (all pass)
+
+Paths: fresh consumer (thread), fresh consumer in a process node, cache-hit consumer,
+consumer in a restarted process, `result()` in this process and after the restart. Each path's
+signature (types at every level, key order, `float.hex`, private state, `extra`) and
+left-to-right total equals the produced instance's, for:
+* nested dicts, dicts in a list, a dict of models (`z, y, a` with `1e16, -1e16, 1.0`: total
+  1.0, sorted 0.0);
+* `OrderedDict` and `defaultdict` fields.
+
+Test: `verify_model_r6_outputs.py::test_c_g_outputs_are_bit_identical_on_every_path[*]`.
+
+A `dict` subclass field cannot be produced at all: it needs `arbitrary_types_allowed`, has no
+JSON Schema, and the node class fails at creation (`test_c_dict_subclass_output_field_cannot_be_declared`).
+
+Integrity: a stored file with nested keys reordered, `-0.0` → `0.0` or `0.0` → `-0.0`, without
+re-hashing, raises `CorruptResultError` (pass). A `NaN` token raises **`ValueError: canonical
+JSON cannot contain NaN or infinity`** from `_content_sha256` (`results.py:86`), not
+`CorruptResultError` → **R6-6** (loud; wrong type). The hash covers `exact_json` of the
+*parsed* record, not the bytes: added whitespace is accepted (O-R6-c, no value can change
+that way).
+
+#### D: R5-4, key binding (all pass)
+
+A success record moved to another key's file (envelope key edited) raises
+`CorruptResultError` from `run()`, `result()`, `status()` and `ResultStore.get`. A moved
+failure record raises it from `get_failure`. `MemoryStore` swaps are covered by
+`test_graph_fix5.py`. #18 has no bulk export, import or migration of `results/` (only
+`engine.py` and `project/store.py` reach `ResultStore`). On `origin/feat/service`, every read
+of the store goes through `p.results.get(st.key)` / `get_failure(st.key)` with the key
+`status()` computed (`service.py:637-639`), so the binding holds there too. Export
+(`service/export.py`) works from those entries. The service does not catch
+`CorruptResultError` specially.
+
+#### E: R5-3b (all pass)
+
+`-0.0` (scalar, in a list, in a dict) is identical on every path (variant `negzero` above).
+A `ZoneInfo`, UTC or `+05:30` `timezone` datetime fails with `OutputRoundTripError` on the
+thread and the process executor. In each of the 6 cases:
+* no file exists under `results/??/`;
+* `get(key)` is `None` and a failure record exists;
+* `status()` says `failed`;
+* `result()` is `None`.
+
+On `origin/feat/service`, `graph_status` returns `state="failed"` with the failure record's
+`error`. Side observation O-R6-b: a node that reaches the constant `datetime.UTC` is
+uncacheable ("cannot canonicalise a datetime.timezone"), which is safe.
+
+#### F: R5-5
+
+`set`/`frozenset`, `dict`/`mappingproxy`, `nan`/`-nan` (alone, in a list, in a dict, in a
+float subclass) and `(set,)`/`(frozenset,)` get distinct keys (pass, 7 pairs). NaN payload: a
+node whose **finite** output is the payload's low byte (`struct`) returns 1.0 and 2.0 for
+payloads `…01` and `…02`, with **the same key** → **R6-3**. graph.md's justification ("no node
+output can carry a NaN and only `struct` can observe a payload") does not hold: `struct` is
+ordinary node code, and the output is finite. numpy arrays keep payloads (hashed by bytes;
+control passes), so Python floats are the only exception. The sharing is therefore not sound
+as argued. It is minor in practice (payload NaNs in node constants are rare), and the fix is
+one line (hash a NaN by `struct.pack("<d", v).hex()`).
+
+#### G: R5-6 (all pass)
+
+Executed, then cached, and identical (signature includes private state) on every path for:
+* private attributes derived from other private attributes (`PrivDep`, frozen, with a
+  value-transforming validator);
+* nested frozen models with private state, including a tuple of them;
+* a discriminated union of frozen models with `PrivateAttr(default_factory)` state.
+
+Validator calls (cumulative): fresh 1, cache hit 1, `result()` 1, restart 1, so exactly once.
+`model_post_init` calls (cumulative): fresh 3, hit 4, `result()` 5, restart 8, one per
+instance built (producer, boundary check, each restore), as documented. A `model_post_init`
+side effect (here a file append) therefore repeats on every restore; graph.md says private
+state is re-derived on every rebuild, which implies this.
+
+#### H: removed tests (pass)
+
+`git diff eca0d38..6fda45c -- tests/verify_*` removes exactly 7 tests and otherwise changes
+only markers, `/5` → `/6` and one comment:
+* `test_k2_origin_of_a_legacy_develop_install_evidence`: asserted `record is None`;
+* `test_o2_served_value_differs_from_the_produced_one_evidence` ×4 (dict order, `-0.0`,
+  `ZoneInfo`, `tzname`): asserted a differing served value;
+* `test_r5_6_uncacheable_reasons_evidence`: asserted the two uncacheable reasons;
+* `test_o3_record_moved_to_another_key_evidence`: asserted B was served A's result.
+
+Each asserted only the defect. Each has a positive counterpart that passes in the gate:
+* `test_k2_*` ×2 and `test_graph_fix5.py::test_stale_egg_info_without_record_is_project_code`;
+* `test_o2_wrong_value_is_never_served[*]` ×4;
+* `test_r5_6_ordinary_produces_models_are_cacheable[*]`;
+* `test_o3_record_moved_to_another_key_is_rejected`.
+
+The 13 former xfails' bodies are unchanged.
+
+#### I: key schema `/6` (pass)
+
+A `/5` record is not served under its own key, and a `/5` record copied to the `/6` key's
+file (envelope key edited) raises `CorruptResultError` from `run`, `result` and `status`.
+After removal the node executes under the `/6` key
+(`test_i_schema_5_record_is_not_served_under_its_key_or_copied_to_the_6_key`).
+
+### Defects
+
+| ID | Severity | Location | Defect | Recommended fix | Test (strict xfail) |
+|---|---|---|---|---|---|
+| R6-1 | **major** (R5-2 residual; stale results from a rebuilt project extension; contradicts graph.md "keyed by the binary that defines them") | `graph/node.py:944-952` (`_c_code_identity` trusts the module the object names) | A C type whose `__module__` reads `builtins` or a stdlib module is keyed by the interpreter version; a heap type naming another extension module is keyed by that module's binary. This covers **every PyO3 `#[pyclass]` without `module = ...`** (PyO3 0.30.1 names it `builtins.<Name>`), static types whose `tp_name` has no dot, a reassigned `__module__`, and a type named after its re-exporter. Rebuilding the extension serves the old result. | Trust a claimed module only if it exposes the object (`sys.modules[claimed].__dict__.get(name) is obj`; for static types use `dladdr` first). Otherwise key by **every** loaded extension module that exposes the object, across all packages. If nothing does, the node is uncacheable. Or list the route under "Still not covered" and tell PyO3 users to set `module=`. | `verify_model_r6_keys.py::test_b1_static_type_whose_tp_name_has_no_dot_rebuilt_reruns`, `::test_b1_pyo3_default_heap_type_builtins_rebuilt_reruns`, `::test_b1_heap_type_module_reassigned_to_stdlib_rebuilt_reruns`, `::test_b2_type_named_after_the_reexporting_binary_rebuilt_reruns` |
+| R6-2 | minor (needs overlapping distributions) | `graph/node.py:529-576` (`_candidate_dists`, `_dist_of_file`: first matching distribution wins) | When two distributions own one package, upgrading the one not checked first changes a sibling file but no `RECORD` that enters the key, so the node is served the stale result. graph.md: "Upgrading an installed package that a node reaches re-runs it". | Hash the `RECORD` of every distribution whose `RECORD` lists the file, or list the case under "Still not covered". | `::test_a3_upgrade_of_a_second_distribution_owning_the_same_files_reruns` |
+| R6-3 | minor (rare) | `graph/node.py:307-313` (`_float_hex`) | Python-float NaN payloads share a key although a finite output can depend on them (`struct`). graph.md's reason for this is wrong. | Hash NaN by its bit pattern (one line), or correct graph.md's reasoning and list it. | `::test_f_nan_payloads_that_change_an_output_get_distinct_keys` |
+| R6-4 | minor (loud; pre-existing) | `graph/node.py:1406` (`_qualname`) | A heap type without `__module__` (`PyType_FromSpec` with an undotted name) makes node class creation raise `AttributeError`. | `getattr(t, "__module__", None)`, then attribute the type as above or make the node uncacheable. | `::test_b1_heap_type_without_module_attribute_can_be_reached` |
+| R6-5 | minor (docs; the route itself is listed) | `docs/modules/graph.md:240-245` | "Restart after rebuilding one; the next process sees the new binary" is wrong when the rebuild falls between import and first use. The old code's result is stored under the new key and served to every later process. A restart does not help; only a version bump or deleting `results/` does. Easy to hit in a notebook (B7). | Correct the text. Better: at first use, if the binary's `ctime` is later than the module's import, make the node uncacheable for that process. The import time is not recorded today; the module digest could be taken from an import hook. | (documented-route pin) `::test_b7_extension_rebuilt_between_import_and_first_use_documented` |
+| R6-6 | minor (loud; wrong exception type) | `project/results.py:86` (`_content_sha256` → `normalize` raises `ValueError`) | A `NaN`/`Infinity` token in a stored record raises `ValueError`, not `CorruptResultError` as graph.md "Limits" states. | Catch `ValueError`/`TypeError` around the hash in `_read` and raise `CorruptResultError`. | `verify_model_r6_outputs.py::test_c_non_finite_token_without_rehash_raises_corrupt_result_error` |
+
+Observations (not defects):
+* **O-R6-a.** Code `exec`'d into a module object whose `__file__` is set to an installed file
+  with a matching hash is keyed as that distribution (A6). This needs deliberate in-process
+  misreporting.
+* **O-R6-b.** A node reaching the constant `datetime.UTC` is uncacheable (safe).
+* **O-R6-c.** The result hash covers `exact_json` of the parsed record, not the raw bytes.
+  Whitespace is accepted, and no value can change.
+* **O-R6-d (#31).** The service's `get_results` never shows an uncacheable node's outputs.
+  Its status shows the reason.
+* **O-R6-e.** ctypes and cffi functions make a node uncacheable through the generic
+  "arbitrary object" reason, without a `CacheWarning`. This is safe, but a user is not told
+  why the node always runs, unless they read `status()`.
+
+### Docs: "Still not covered" and related claims
+
+| Claim | Verdict |
+|---|---|
+| Compiled code is "keyed by the binary that defines them, never by name" | **Not true** for types whose `__module__` names builtins, a stdlib module or another binary (R6-1, including PyO3's default) |
+| "Upgrading an installed package that a node reaches re-runs it" | **True** for single owners (K5, A4); **not** for overlapping distributions (R6-2) |
+| NaN payloads: "only `struct` can observe a payload" | **True, but not a reason**: `struct` in node code makes a finite output depend on it (R6-3) |
+| R3 window: "restart …; the next process sees the new binary" | **Misleading**: the poisoned record survives the restart (R6-5) |
+| Hand edits of other installed files | **Complete and honest** (A1) |
+| Digest cache `(path, inode, …, ctime_ns)` | **Honest**: 0 / 40 000 collisions on APFS |
+| Unattributable compiled code is uncacheable with a one-time `CacheWarning`, never served | **True** (B3, B6) |
+| R5-3a / R5-3b / R5-4 / R5-6 / `/6` | **True** (C, D, E, G, I), except the exception type of R6-6 |
+
+The list is otherwise complete for every route tried. R6-1 and R6-2 are missing from it, and
+R6-3 and R6-5 are described wrongly.
+
+### Recommendation
+
+**Statuses.** `model` and `project`: unchanged from round 5. R5-4 is now fixed, so `project`
+is **numerically verified** within D-019; R6-6 is minor, and the Windows `msvcrt` lock path is
+still untested. `graph`: stays **implemented** until R6-1 is resolved. Then it is eligible
+for numerically verified, with R6-2 to R6-6 listed as minor.
+
+**PR #18: do not merge as is; one small fix round.** Fix round 5 is real:
+* R5-1 holds against every path trick, symlinks, sourceless `.pyc`, namespace splits and
+  `.pth` paths;
+* R5-3a/b, R5-4, R5-5 and R5-6 hold on every path, process executor and restart included;
+* `/5` is never served;
+* the 7 removed tests were legitimate;
+* the cost claims are confirmed.
+
+One hole still serves stale results silently in an ordinary layout:
+1. **R6-1** (fix, about 10 lines in `_c_code_identity`, or "Still not covered" plus a PyO3
+   `module=` note, the option rounds 4 and 5 accepted). It covers the default PyO3 class
+   layout, the very case R5-2 named. A fix changes `impl.code` and needs key schema `/7`.
+2. **R6-5** (docs only): correct the "next process" sentence.
+
+R6-2, R6-3, R6-4 and R6-6 are minor and can follow the merge (R6-3, R6-4 and R6-6 are one to
+three lines each).
+
+**What #18 gates (#20, #27, #28, #29, #31, #32, #34).** No public API changes. The fixes are
+internal to `graph/node.py` and `project/results.py`.
+* Review and rebases can proceed now.
+* All seven must not merge before #18.
+* #31 (service): after rebasing it gets the key binding and the time-zone refusal unchanged
+  (it reads the store only through `ResultStore.get`/`get_failure`). See O-R6-d.
+* #20 and #34 (solver adapters): affected by R6-1 only if they reach PyO3 classes without
+  `module=` from a project extension. AeroForge's own `_core` defines no `#[pyclass]` and is
+  keyed by its package tree.
