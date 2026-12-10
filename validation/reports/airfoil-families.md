@@ -1,0 +1,331 @@
+# Validation report: airfoil geometry (T22-01 NACA 6/6A, T22-03 families)
+
+Branch `feat/airfoil-families`. Environment: Python 3.13.18, NumPy 2.5.5, SciPy 1.18.1, macOS 27.2.1
+arm64. Oracle: naca456 built with GNU Fortran (Homebrew GCC 16.2.0) 16.2.0.
+
+**Sources of the numbers.** Every number below is copied from the output of
+`uv run python validation/scripts/airfoil_families_report.py`. That output was run twice and was
+identical apart from timing. Pass/fail is decided by the tests named in each section. Their
+tolerances were fixed in the test sources before the checks were run, following
+`docs/design/airfoil-workspace.md` §7.1. No tolerance was loosened; misses are recorded per §7.1.
+
+Test run: `uv run pytest tests/test_airfoil_naca6.py tests/test_airfoil_naca6_data.py
+tests/test_airfoil_families.py tests/test_contract_schemas.py` gives **218 passed**, 0 skipped.
+The live-oracle test ran because the local build was present.
+
+**Overall result.** All tests pass. The generator reproduces the independent naca456 program to
+≤ 1×10⁻⁶ c, after allowing for naca456's own x-location tolerance (§1). The printed NACA tables
+are missed at 36 thickness stations (29 R824, 7 R903) and 63 mean-line stations by more than the §7.1 tolerance
+(§4). naca456 misses them by the same amounts (§3). These misses are recorded with their values,
+not tolerated. They are pinned exactly in `tests/fixtures/airfoil/recorded_exceedances.json`.
+
+## 0. Oracle and reference data
+
+**naca456 (D-031).** The oracle is the PDAS naca456 package, built locally by
+`scripts/build_naca456.sh`:
+
+* Fresh directory under the git-ignored `.tools/`.
+* Zip SHA-256 `327f9dae…62f2c9`, verified before unpacking.
+* Only the program built from it is run.
+
+Its outputs are recorded in `tests/fixtures/airfoil/naca456_oracle.json`, together with the
+inputs and the zip hash. `test_recorded_oracle_output_is_reproduced_by_local_build`
+(`@pytest.mark.oracle`) re-runs the build and compares the outputs to 1×10⁻¹⁰.
+
+**Published tables.** These were transcribed by eye from page images and stored as fixtures with
+the printed page, PDF page and PDF SHA-256:
+
+* R824 thickness forms: 10 sections.
+* R824 a-series mean lines: a = 0, 0.4, 0.5 and 1.0.
+* R903 63A010, 64A010 and 64A210.
+* R537 Table I.
+* TM X-3069 PHEP63 and PHEP63A.
+
+The PDFs are not committed. Each fixture records a single transcription; D-015 double
+transcription is left to the verifier.
+
+## 1. NACA 6/6A thickness vs naca456: `test_thickness_matches_naca456`, `test_oracle_thickness_summary_is_within_tolerance`
+
+**Reference.** naca456 at identical stations. There are 24 cases: families 63–67 and 63A–65A at
+t/c 0.06, 0.12 and 0.21.
+
+The comparison uses the oracle's achieved t/c. naca456 sets t/c through a fitted polynomial scale
+factor, so its achieved t/c differs from the request by up to 3.07×10⁻³ relative (64-006).
+
+**Tolerance.** |Δy| ≤ 1×10⁻⁶ c, applied as min over |δ| ≤ 1×10⁻⁶ of |y(x+δ) − y_oracle|. The δ
+allowance exists because naca456 locates each station with `SplineZero(…, TOL = 1e-6)` in x
+(`nacax.f90`, `Thickness6`), so its ordinate belongs to a point within 1×10⁻⁶ of x. For
+0.01 ≤ x ≤ 0.99 the test also applies the tolerance without any allowance.
+
+**Result: pass.** Maximum |Δy| per family, with the station allowance:
+
+| Family | 63 | 64 | 65 | 66 | 67 | 63A | 64A | 65A |
+|---|---|---|---|---|---|---|---|---|
+| max \|Δy\| (c) | 1.14e-8 | 1.39e-8 | 4.11e-9 | 3.59e-8 | 6.64e-9 | 6.35e-7 | 5.50e-7 | 7.17e-7 |
+
+Without the allowance:
+
+* For 0.01 ≤ x ≤ 0.99, the maximum is 2.15×10⁻⁷ c over all 24 cases (63-012).
+* Over the whole chord, the maximum is 3.62×10⁻⁶ c (65A-012) and 3.07×10⁻⁶ c (63-012). Both are
+  single stations at the nose, x ≤ 0.0005, where |dy/dx| > 1. There a 1×10⁻⁶ shift in x moves y
+  by more than 1×10⁻⁶.
+
+## 2. Cambered 6/6A sections vs naca456: `test_mean_line_matches_naca456`, `test_combined_section_matches_naca456`
+
+**Tolerances.**
+
+* Mean lines (printed at 1×10⁻⁸ per unit c_li from a run at 100× c_li): |Δy_c| ≤ 1×10⁻⁶ c and
+  |Δ dy_c/dx| ≤ 1×10⁻⁶.
+* Combined coordinates (printed F10.6): ≤ 1×10⁻⁶ + 5×10⁻⁷ (print half-unit) + |dy_t/dx|·1×10⁻⁶
+  (station allowance).
+
+**Result: pass.**
+
+| Case | mean line max\|Δy\| | max\|Δslope\| | combined max\|Δx\| | max\|Δy\| |
+|---|---|---|---|---|
+| 63, a = 0.0, c_li 0.3 | 4.98e-9 | 5.04e-9 | 5.00e-7 | 6.00e-7 |
+| 64, a = 1.0, c_li 0.2 | 4.95e-9 | 4.97e-9 | 4.98e-7 | 6.62e-7 |
+| 65, a = 0.5, c_li 0.4 | 4.84e-9 | 4.93e-9 | 5.01e-7 | 6.44e-7 |
+| 66, a = 0.8, c_li 0.6 | 4.94e-9 | 4.91e-9 | 5.46e-7 | 8.08e-7 |
+| 67, a = 0.4, c_li 0.1 | 4.99e-9 | 4.95e-9 | 4.97e-7 | 5.30e-7 |
+| 64A, 6M, c_li 0.2 | 4.96e-9 | 4.99e-9 | 5.33e-7 | 1.38e-6 |
+| 65A, 6M, c_li 0.5 | 5.00e-9 | 5.17e-9 | 1.36e-6 | 3.39e-6 |
+| 63A, 6M, c_li 0.3 | 4.99e-9 | 4.99e-9 | 4.98e-7 | 1.40e-6 |
+
+The 6A combined values above 1.5×10⁻⁶ fall within the slope term of the station allowance near
+the nose.
+
+**Definitional difference (asserted, not tolerated).** For 0.86 < x < 0.874411, naca456
+`MeanLine6M` already uses the straight line, while the listing rule ([NASA-TMX3284] A3270–A3420)
+switches at 0.874411. There is one station in that interval:
+
+* 64A: |Δy_c| = 1.22×10⁻⁴.
+* 65A: 3.04×10⁻⁴.
+* 63A: 1.83×10⁻⁴.
+
+The test asserts that the oracle there equals its straight line, and that AeroForge equals the
+scaled a = 0.8 curve.
+
+## 3. naca456 at the published-table stations: `test_table_deviations_are_shared_by_the_independent_oracle`
+
+AeroForge vs naca456 at the stations of the 12 published thickness tables, at matched t/c:
+
+* Maximum 5.71×10⁻⁹ c (66-010).
+* Zero for 7 of the 12 tables.
+
+**Tolerance**: 1×10⁻⁶. **Pass.** The deviations in §4 are therefore shared by an independent
+implementation of the same data and algorithm.
+
+## 4. Published NACA tables: `test_published_table`, `test_recorded_exceedances_cover_exactly_the_checks`
+
+**Tolerances (§7.1).**
+
+* R824 thickness: 5×10⁻⁵ + 5×10⁻⁶ c.
+* R903: 3.5×10⁻⁴ c for x < 0.05, and 5.5×10⁻⁵ c elsewhere, including x = 1.
+* R824 mean lines: 1×10⁻⁵, one unit of the printed last digit, for y/c and slope.
+
+**How misses are handled.** `test_published_table` requires every station within its tolerance
+except the recorded ones. It requires the recorded ones to have exactly the recorded deviation
+(±1×10⁻⁷).
+
+| Check | n | max \|Δ\| | at x | stations over tolerance |
+|---|---|---|---|---|
+| R824 63₃-018 | 26 | 1.54e-4 | 0.025 | 2 (0.0125, 0.025) |
+| R824 63₄-021 | 26 | 2.40e-4 | 0.025 | 11 (0.0075–0.025, 0.35–0.70) |
+| R824 64-010 | 26 | 3.16e-5 | 0.40 | 0 |
+| R824 64₁-012 | 26 | 4.01e-5 | 0.30 | 0 |
+| R824 64₂-015 | 26 | 1.18e-4 | 0.40 | 8 (0.1, 0.3–0.7) |
+| R824 65-008 | 26 | 9.52e-5 | 0.0125 | 4 (0.005–0.0125, 0.95) |
+| R824 65-010 | 26 | 7.49e-5 | 0.0125 | 1 |
+| R824 66-010 | 26 | 9.97e-5 | 0.65 | 2 (0.65, 0.70) |
+| R824 66₁-012 | 26 | 9.59e-5 | 0.65 | 1 |
+| R824 67,1-015 | 26 | 2.17e-5 | 0.005 | 0 |
+| R903 63A010 | 26 | 2.10e-4 | 1.0 | 4 (0.05: 6.69e-5, 0.075: 6.19e-5, 0.65: 5.61e-5, 1.0: 2.10e-4) |
+| R903 64A010 | 26 | 2.10e-4 | 1.0 | 1 (1.0) |
+| R903 64A210 upper / lower | 26 / 26 | 2.10e-4 / 2.10e-4 | 1.0 | 1 / 1 (1.0) |
+| R824 a = 0 y / slope | 26 / 25 | 4.84e-6 / 5.44e-6 | 0.65 / 0.0075 | 0 / 0 |
+| R824 a = 0.4 y / slope | 26 / 25 | 5.01e-6 / 5.68e-6 | 0.70 / 0.075 | 0 / 0 |
+| R824 a = 0.5 y / slope | 26 / 25 | 4.66e-5 / 2.56e-5 | 0.025 / 0.005 | 17 / 13 |
+| R824 a = 1.0 y / slope | 26 / 24 | 2.22e-5 / 2.78e-5 | 0.35 / 0.005 | 13 / 20 |
+
+The per-station values are in `recorded_exceedances.json` and in the report script output, §4.
+
+**Analysis.**
+
+1. **Shared by the independent program.** naca456 misses the same stations by the same amounts
+   at matched t/c, within 5.7×10⁻⁹ c (§3). The deviations therefore follow from the common ψ/ε
+   data and mapping, not from this implementation.
+   * [NASA-TM4741] p. 11 limits its "generally within 5×10⁻⁵ chord" statement to about 25
+     sections with t/c 0.06–0.15.
+   * Seven of the ten R824 tables have misses. The three largest are on the t/c 0.21, 0.18 and
+     0.15 sections (63₄-021, 63₃-018, 64₂-015).
+   * The other four (65-008, 65-010, 66-010, 66₁-012) are inside TM-4741's range and miss by up
+     to 9.97×10⁻⁵ c, about twice the stated accuracy. This is consistent with "generally". It is
+     an open question for the verifier whether the published tables were faired by hand there.
+2. **R903 at x = 1.0.** R903 prints y = 0.021 % c at the trailing edge, while both programs close
+   the mapped contour at y = 0. This is the 6A region aft of 0.95 that TM-4741 calls "not
+   useful"; a warning is attached to every 6A section.
+3. **Mean-line tables.** The a = 0.5 and a = 1.0 ordinates are printed in steps of 0.005 % c.
+   * `test_a1_table_ordinates_are_the_formula_rounded_to_the_printed_step`: the a = 1.0 table
+     equals the corrected formula rounded to 0.005 % at **every** station (max difference
+     8.9×10⁻¹⁶ %).
+   * The a = 0.5 table does not: max difference 0.0050 %, i.e. one step. Its largest miss of
+     4.66×10⁻⁵ c at x = 0.025 was re-read on the page image, and the transcription is correct.
+   * The a = 0 and a = 0.4 tables (step 0.001 %) pass.
+4. **R824 a = 1.0 at x = 0.5** (`test_r824_a1_table_value_at_mid_chord_is_the_rounded_formula`):
+   the page image (printed p. 97, PDF p. 101) reads **5.515**. The formula gives 5.51589 %, which
+   rounds to 5.515 at the table's 0.005 % step, so the printed value is not an erratum.
+   * At x = 0.5 the a = 0 and a = 1 lines are equal: both are ln 2/(4π) = 5.51589 % for c_li = 1.
+   * The a = 0 table, printed to 0.001 %, shows 5.516. That is the value the design doc's research
+     read quoted.
+   * Both printed values are correct roundings of the same number.
+5. **LE radii** (mapping vs published, % c) are reported only. The published radii were
+   hand-faired ([NASA-TM4741] p. 5):
+
+   | Section | Mapping | Published |
+   |---|---|---|
+   | 63₃-018 | 1.954 | 2.12 |
+   | 63₄-021 | 2.404 | 2.65 |
+   | 64-010 | 0.704 | 0.72 |
+   | 64₁-012 | 1.009 | 1.04 |
+   | 64₂-015 | 1.559 | 1.59 |
+   | 65-008 | 0.410 | 0.434 |
+   | 65-010 | 0.627 | 0.687 |
+   | 66-010 | 0.612 | 0.662 |
+   | 66₁-012 | 0.875 | 0.952 |
+   | 67,1-015 | 1.573 | 1.523 |
+   | 63A010 | 0.728 | 0.742 |
+   | 64A010 | 0.740 | 0.687 |
+
+## 5. Errata evidence: `test_erratum_natural_log_in_a_series_mean_line`, `test_erratum_16_series_mean_line`, `test_erratum_reflexed_k2_over_k1_against_r537_table_i`
+
+| Erratum | Corrected form vs table | Printed (misprinted) form vs table |
+|---|---|---|
+| TM-4741 p. 8: first logarithm printed log₂, a = 0 | ln: max \|Δy\| 4.84e-6 c | log₂: 6.48e-3 c |
+| same, a = 0.4 | ln: 5.01e-6 c | log₂: 7.71e-3 c |
+| TM-4741 p. 8: a = 1 / 16-series line printed `c_li/(4π)(1−x)² ln(1−x)` | listing form `−c_li/(4π)[(1−x)ln(1−x) + x ln x]`: 2.22e-5 c (the a = 1.0 table's 0.005 % rounding, §4) | 0.0691 c, with negative ordinates down to −0.0146 |
+
+The ln-vs-log₂ comparison uses the R824 a = 0 and a = 0.4 tables. In the misprinted a = 1 form
+the ordinates are negative, so the mean line has the wrong sign.
+
+**Reflexed k₂/k₁.** R537 Table I prints the value ×10⁴. Using the printed (p, m), the two forms
+give:
+
+| Line | R537 Table I (×10⁴) | R537 p. 522 formula | TM-4741 p. 8 printed form |
+|---|---|---|---|
+| 221 | 7.64 | 7.6385 | 9.0645 |
+| 231 | 67.70 | 67.6741 | 69.8092 |
+| 241 | 303.0 | 303.0935 | 290.9183 |
+| 251 | 1355 | 1355.4673 | 1100.1742 |
+
+R537 lines 231 and 241 miss half a unit of the printed digit: 0.0259 and 0.0935 vs 0.005 and 0.05.
+These are recorded in `R537_RECORDED_EXCEEDANCES`. The test shows that every printed value is
+reproduced exactly by an m within the ±5×10⁻⁵ rounding of the printed m, so the misses are due to
+the rounding of m in the table. The TM-4741 printed form cannot reproduce any row for any m in
+that range. TM-4741's own tabulated k₂/k₁ agree with the R537 formula to their printed digits.
+
+## 6. ψ/ε data lineage: `tests/test_airfoil_naca6_data.py`
+
+* `_naca6_data` vs the TM X-3069 PHEP63 listing: 200 of 201 values are identical. Index 5
+  differs: 0.00789 vs 0.00790.
+* The printed φ column differs from iπ/200 by at most 5.98×10⁻⁵.
+* PHEP63A, I = 1–87: agrees within 2×10⁻⁵.
+
+All tests **pass**.
+
+## 7. 4-digit-modified, 4-digit thickness and reflexed lines
+
+**Defining conditions** (`test_four_modified_defining_conditions`, tolerance 1×10⁻¹²): **pass.**
+The checks are y(m) = 0.1, y′(m) = 0, y″ continuous at m, y(1) = 0.002, the TE slope equal to d₁,
+LE radius = a₀²/2, and TM-4741's R expression = 1/y″.
+
+**16-series identity** (`test_sixteen_series_is_four_modified_45_plus_a1_line`, 1×10⁻¹²): **pass.**
+
+**Reflexed-line conditions** (`test_reflexed_mean_line_conditions`): **pass.** The checks are:
+
+* y(0) = y(1) = 0 and y′(p) = 0, to 1×10⁻¹².
+* y and y′ continuous at m, to 1×10⁻¹⁵.
+* y″ = k₁(x−m) and k₂(x−m) on the two parts, by central differences to 1×10⁻⁷ relative.
+
+**naca456 comparison** (tolerance 1×10⁻⁶ c): **pass.**
+
+| Case | oracle a₀ (TM-4741) | oracle d₁ (table) | like-for-like | with TM-4741 a₀/d₁ |
+|---|---|---|---|---|
+| I = 6, m = 0.4, t = 0.12 | 0.296904 (0.296900) | 0.313433 (0.315) | 5.66e-9 | 8.36e-5 |
+| I = 4, m = 0.5, t = 0.12 | 0.197936 (0.197933) | 0.465836 (0.465) | 5.62e-9 | 3.72e-5 |
+| I = 3, m = 0.3, t = 0.09 | 0.148452 (0.148450) | 0.235393 (0.234) | 6.29e-9 | 6.50e-5 |
+| I = 9, m = 0.4, t = 0.06 | 0.445356 (0.514246) | 0.313433 (0.315) | 5.68e-9 | 1.85e-3 |
+| I = 0, m = 0.5, t = 0.10 | 0 (0) | 0.465836 (0.465) | 5.86e-9 | 3.10e-5 |
+| I = 6, m = 0.2, t = 0.15 | 0.296904 (0.296900) | 0.199478 (0.200) | 5.42e-9 | 4.64e-5 |
+| I = 6, m = 0.6, t = 0.21 | 0.296904 (0.296900) | 0.699826 (0.700) | 6.33e-9 | 2.41e-5 |
+
+* "Like-for-like" uses the oracle's own a₀ and d₁, recovered by least squares from its output
+  (`test_four_modified_matches_naca456_with_its_a0_d1`).
+* The "with TM-4741" column is recorded, not tolerated
+  (`test_naca456_four_modified_definitions_differ_as_recorded`). It shows how naca456's
+  definitions differ from TM-4741's: a₀ is linear in I, including I = 9, and d₁ is a polynomial
+  fit. AeroForge follows TM-4741.
+* 4-digit thickness vs naca456: 4.99×10⁻⁹ (t 0.06), 4.98×10⁻⁹ (0.12), 4.99×10⁻⁹ (0.21).
+* Reflexed lines 221, 231, 241, 251 and 331 vs naca456: y ≤ 5.00×10⁻⁹, slope ≤ 5.00×10⁻⁹.
+
+## 8. CST, PARSEC, B-spline
+
+| Check | Tolerance | Result |
+|---|---|---|
+| CST weights recovered from exact CST data, 9 cases (`test_cst_weights_recovered`) | 1×10⁻¹⁰ (§7.1) | 2.75e-14, **pass** |
+| CST basis condition number, n = 4 / 8 / 12 | reported | 20.4 / 300 / 4510 |
+| CST fit to analytic 0012-64 thickness, max residual for n = 2/4/6/8/10 | monotone decrease | 1.59e-3 / 5.26e-4 / 2.97e-4 / 1.86e-4 / 1.27e-4, **pass** |
+| CST R_LE = S(0)²/2 and TE slope (`test_cst_leading_edge_radius_and_te_slope`) | 1×10⁻⁵ rel / 1×10⁻⁶ | **pass** |
+| PARSEC parameter recovery, upper / lower | 1×10⁻¹⁰ | 2.05e-15 / 4.88e-15, **pass** |
+| PARSEC coefficient recovery by fit, upper / lower | 1×10⁻¹⁰ | 5.82e-14 / 3.77e-15, **pass** |
+| B-spline control-point recovery | 1×10⁻¹⁰ | 5.55e-17, **pass** |
+| Bernstein and B-spline partition of unity, local support, class-function limits | 1×10⁻¹² | **pass** |
+
+## 9. D-015 numerical-error records and cost
+
+| Section | thickness_ratio | ordinate | ordinate_data_rounding_bound |
+|---|---|---|---|
+| 64-010 | 1.78e-13 | 1.32e-7 | 1.19e-6 |
+| 63-018 | 1.50e-13 | 3.72e-7 | 3.88e-6 |
+| 65-021 | 2.76e-13 | 5.35e-7 | 3.64e-6 |
+| 64A010 | 2.02e-14 | 2.17e-7 | 2.09e-6 |
+| 66-006 | 1.89e-13 | 9.05e-8 | 1.02e-6 |
+
+The columns are defined in the module doc, `docs/modules/airfoil-geometry.md` §2.5.
+
+* 64-010: k = 0.475177. The iteration took 8 iterations to 1×10⁻¹²; the TM-4741 0.01 % criterion
+  is met at iteration 4. x_max = 0.37714.
+* Cost: 10.0 ms and 21.5 ms per uncached section in two runs.
+* The 6A switch is at x = 0.874411. The ordinate jump there is 5.908×10⁻⁴ for c_li = 1.
+
+## 10. Invariants: `test_symmetric_section_invariants`, `test_camber_combination_invariants`, `test_mean_line_linear_in_design_lift_and_closed`, `test_thickness_scales_monotonically_and_ordinates_are_smooth`, `test_zero_design_lift_is_finite_and_symmetric`
+
+All **pass**, at 1×10⁻¹² unless stated in the test. The checked invariants are:
+
+* Symmetric sections: lower = −upper exactly, zero at the LE and TE, positive between them, and
+  maximum thickness equal to the requested t/c.
+* Cambered sections: the midpoint of the upper and lower points lies on the mean line, and the
+  half-distance between them equals y_t.
+* Mean lines: ordinates are linear in c_li and close at both ends. The slope matches central
+  differences to 1×10⁻⁸.
+* Thickness: ordinates increase strictly with t/c (0.06 to 0.21). Third differences on a
+  uniform 401-point grid stay below 1×10⁻⁵, so the ψ/ε interpolation adds no wiggles.
+* c_li = 0 gives a finite, symmetric section with no NaN.
+
+## 11. Contracts (T22-02): `tests/test_contract_schemas.py`
+
+35 tests **pass**. They cover:
+
+* Schema validity under JSON Schema 2020-12.
+* The valid examples.
+* Rejection of each invalid variant.
+* JSON round-trips that preserve null for failed points.
+* `definition_hash` as the SHA-256 of canonical JSON.
+
+## What a verifier should re-check
+
+* Transcribe the fixture tables a second time from the page images (D-015). The PDF SHA-256 of
+  each source is in the fixture and in `SOURCES.md`.
+* The R824 a = 1.0 value at x = 0.5 (printed p. 97).
+* The a = 0.5 table deviations (§4.3).
+* Rebuild naca456 with `scripts/build_naca456.sh` and run `uv run pytest -m oracle`.
