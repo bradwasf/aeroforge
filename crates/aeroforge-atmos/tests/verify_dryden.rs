@@ -458,9 +458,6 @@ fn extreme_inputs_never_panic_or_hang() {
 }
 
 #[test]
-#[ignore = "defect D1 (high): DrydenTurbulence::new returns Err(Numerical) for valid, common inputs \
-            (dt ≪ L/V, e.g. L=1750 ft, b=10 m, V=12 m/s, dt=1 ms); Qd = P∞ − ΦP∞Φᵀ cancellation vs \
-            psd_sqrt tolerance — see validation/reports/atmosphere-verification.md"]
 fn valid_small_dt_or_low_speed_configurations_construct() {
     let l1750 = 1750.0 * FT;
     let cases = [
@@ -492,9 +489,6 @@ fn valid_small_dt_or_low_speed_configurations_construct() {
 }
 
 #[test]
-#[ignore = "defect D2 (low): extreme but accepted inputs (V=1e300, V=1e-300, L=1e-300, L=1e300, \
-            dt=1e300, b=1e-300, σ=f64::MAX) return Ok with NaN/inf samples or zero v/w variance \
-            instead of Err — see validation/reports/atmosphere-verification.md"]
 fn accepted_inputs_give_finite_correct_output() {
     let cases = [
         (1.0, 500.0, Some(10.0), 1e300, 0.01),

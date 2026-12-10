@@ -20,15 +20,60 @@
 //! * Parameters (σ, L, V, b) are constant over the generator's lifetime. When altitude or
 //!   airspeed change, construct a new generator (its state is not carried over).
 //! * Each channel is realised as a linear Gauss–Markov process whose output PSD equals the
-//!   Dryden form exactly; it is discretised **exactly** for the sample interval `dt`
-//!   (`Φ = e^{A dt}`, `Qd = P∞ − Φ P∞ Φᵀ`), so the sampled sequence has exactly the
-//!   autocovariance of the continuous process at lags `k·dt` (no Euler/Tustin error).
+//!   Dryden form exactly. Its states are scaled to unit variance and the output is multiplied
+//!   by σ, so the matrices depend only on the dimensionless step ratios `V·dt/L` and `V·dt/b`.
+//! * Each channel is discretised **exactly** for the sample interval `dt`: `Φ = e^{A dt}` and
+//!   `Qd = ∫₀^dt e^{Aτ}BBᵀe^{Aᵀτ}dτ`, evaluated by a Taylor series on `dt/2ˢ` followed by `s`
+//!   doublings, with `Φ − I` carried explicitly (an `expm1` analogue). No step cancels, so the
+//!   result is accurate to a few ε for any `dt/T` in the domain (derivation in `linear.rs`).
+//!   The sampled sequence therefore has exactly the autocovariance of the continuous process at
+//!   lags `k·dt` (no Euler/Tustin error).
 //! * The initial state is drawn from the stationary distribution, so the output is stationary
 //!   from the first sample.
 //!
+//! # Validity domain (checked; outside it the constructors return an error)
+//! | Quantity | Domain | Reason |
+//! |---|---|---|
+//! | σu, σv, σw | `0 ≤ σ ≤` [`DRYDEN_SIGMA_MAX`] = 1000 m/s | about three times the sea-level speed of sound (340.3 m/s, [`crate::isa::us1976`] at Z = 0); larger values are not atmospheric turbulence, and the bound keeps every output finite |
+//! | Lu, Lv, Lw, b | [`DRYDEN_LENGTH_MIN`] = 1 mm … [`DRYDEN_LENGTH_MAX`] = 10 000 km | numerical guard far outside physical scale lengths and spans (MIL-F-8785C's smallest is Lw = h = 10 ft); keeps σp, q, r finite |
+//! | `V·dt/L` (each L), `V·dt/b` | [`DRYDEN_STEP_RATIO_MIN`] = 10⁻¹² … [`DRYDEN_STEP_RATIO_MAX`] = 10⁶ | lower: the per-step decay `(V dt/L)·x` must stay well above the rounding of `x` (10⁻¹²/ε ≈ 4500 ulp); upper: samples 10⁶ scale lengths apart are already uncorrelated (e^{−10⁶}), and the bound limits the doubling count |
+//!
+//! `V` and `dt` must be finite and positive. For example `dt ∈ [10⁻⁵, 1] s` with
+//! `L/V ∈ [10⁻², 10³] s` gives `V·dt/L ∈ [10⁻⁸, 10²]`, well inside the domain. As `V → 0` the
+//! frozen-turbulence picture itself loses meaning (the aircraft does not traverse the field);
+//! the generator then returns `OutOfDomain` once `V·dt/L < 10⁻¹²`.
+//!
+//! # Axes and use in a 6-DOF model
 //! Components are expressed in **turbulence axes**: x along the mean flight path (for the
 //! MIL-F-8785C low-altitude model, along the relative mean wind), y to the right, z down.
 //! Mapping to body or NED axes is the caller's responsibility.
+//!
+//! The velocities and the angular rates enter the aerodynamics with **opposite signs**. With
+//! `C_bt` the rotation from turbulence to body axes:
+//!
+//! ```text
+//! v_rel  = [u, v, w] − C_bn·w_ned_mean − C_bt·[u_g, v_g, w_g]      (air-relative velocity)
+//! ω_aero = [p, q, r] + C_bt·[p_g, q_g, r_g]                         (rates seen by the aero model)
+//! ```
+//!
+//! The velocity sign is the project convention (`v_rel = v − wind`, `docs/conventions.md`): the
+//! gust is an air velocity. The rate sign follows from MIL-F-8785C §3.7.5, which defines
+//! `q_g = ∂w_g/∂x`, `p_g = −∂w_g/∂y`, `r_g = −∂v_g/∂x` as angular velocities "equivalent in
+//! effect to airplane angular velocities". Derivation (body FRD axes, point `ρ` on the airframe,
+//! air-relative velocity `[v_g + (ρ·∇)v_g] − [v + ω × ρ]`):
+//! * nose `ρ = (l, 0, 0)` in pitch: the z-component of the relative flow is
+//!   `w_g + l ∂w_g/∂x − w + q l`. The gradient term `l·∂w_g/∂x = l·q_g` has the same effect
+//!   as an airplane pitch rate `+q_g`, whereas the uniform gust acts like a velocity `−w_g`;
+//! * right tip `ρ = (0, l, 0)` in roll: the z-component of the relative flow (uniform parts
+//!   aside) is `l ∂w_g/∂y − p l = −(p + p_g) l` with `p_g = −∂w_g/∂y`, i.e. the effect of an
+//!   airplane roll rate `p + p_g`;
+//! * nose `ρ = (l, 0, 0)` in yaw: the y-component is `l ∂v_g/∂x − r l = −(r + r_g) l` with
+//!   `r_g = −∂v_g/∂x`, i.e. an airplane yaw rate `r + r_g`.
+//!
+//! So the aerodynamic model sees `ω + ω_g` but `v − v_g`. (Derivation by the independent
+//! verifier, `tests/verify_dryden.rs`, reproduced here; the signs of the generated `q_g` and
+//! `r_g` are confirmed statistically there.) Only the rate *effect* is added: the rigid-body
+//! kinematics (`q̇ = ½ q ⊗ ω`) still use the inertial body rates `ω`, never `ω + ω_g`.
 //!
 //! The medium/high-altitude intensity versus probability-of-exceedance chart (MIL-F-8785C
 //! Figure 7) is a graph only; it is **not** encoded — supply σ explicitly
@@ -45,6 +90,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AtmosError, Result, require_finite, require_non_negative, require_positive};
 use crate::linear::discretise;
+
+/// Upper limit of the gust intensities σu, σv, σw, m/s (module docs, validity domain).
+pub const DRYDEN_SIGMA_MAX: f64 = 1.0e3;
+/// Lower limit of the scale lengths and the wing span, m (module docs, validity domain).
+pub const DRYDEN_LENGTH_MIN: f64 = 1.0e-3;
+/// Upper limit of the scale lengths and the wing span, m (module docs, validity domain).
+pub const DRYDEN_LENGTH_MAX: f64 = 1.0e7;
+/// Lower limit of the dimensionless step ratios `V·dt/L` and `V·dt/b` (module docs).
+pub const DRYDEN_STEP_RATIO_MIN: f64 = 1.0e-12;
+/// Upper limit of the dimensionless step ratios `V·dt/L` and `V·dt/b` (module docs).
+pub const DRYDEN_STEP_RATIO_MAX: f64 = 1.0e6;
+
+fn require_in(name: &str, x: f64, lo: f64, hi: f64, unit: &str) -> Result<()> {
+    if (lo..=hi).contains(&x) {
+        Ok(())
+    } else {
+        Err(AtmosError::OutOfDomain(format!(
+            "{name} = {x:e} {unit} is outside the Dryden validity domain [{lo:e}, {hi:e}] {unit}"
+        )))
+    }
+}
 
 /// Dryden scale length for the medium/high-altitude model, `Lu = Lv = Lw = 1750 ft` (in m),
 /// MIL-F-8785C §3.7.2.1 (isotropic turbulence above 2000 ft).
@@ -76,7 +142,8 @@ pub struct DrydenParams {
 }
 
 impl DrydenParams {
-    /// Explicit parameters (validated: σ ≥ 0, L > 0, b > 0).
+    /// Explicit parameters, validated against the module's validity domain:
+    /// `0 ≤ σ ≤ DRYDEN_SIGMA_MAX`, `DRYDEN_LENGTH_MIN ≤ L, b ≤ DRYDEN_LENGTH_MAX`.
     pub fn new(sigma: [f64; 3], length: [f64; 3], wingspan: Option<f64>) -> Result<Self> {
         let p = Self {
             sigma_u: sigma[0],
@@ -123,14 +190,25 @@ impl DrydenParams {
     }
 
     fn validate(&self) -> Result<()> {
-        require_non_negative("sigma_u", self.sigma_u)?;
-        require_non_negative("sigma_v", self.sigma_v)?;
-        require_non_negative("sigma_w", self.sigma_w)?;
-        require_positive("length_u", self.length_u)?;
-        require_positive("length_v", self.length_v)?;
-        require_positive("length_w", self.length_w)?;
-        if let Some(b) = self.wingspan {
-            require_positive("wingspan", b)?;
+        for (name, sigma) in [
+            ("sigma_u", self.sigma_u),
+            ("sigma_v", self.sigma_v),
+            ("sigma_w", self.sigma_w),
+        ] {
+            require_non_negative(name, sigma)?;
+            require_in(name, sigma, 0.0, DRYDEN_SIGMA_MAX, "m/s")?;
+        }
+        let lengths = [
+            ("length_u", Some(self.length_u)),
+            ("length_v", Some(self.length_v)),
+            ("length_w", Some(self.length_w)),
+            ("wingspan", self.wingspan),
+        ];
+        for (name, length) in lengths {
+            if let Some(l) = length {
+                require_positive(name, l)?;
+                require_in(name, l, DRYDEN_LENGTH_MIN, DRYDEN_LENGTH_MAX, "m")?;
+            }
         }
         Ok(())
     }
@@ -138,11 +216,10 @@ impl DrydenParams {
     /// Stationary RMS roll-rate disturbance σp (rad/s), from integrating Φp:
     /// `σp² = 0.8 (σw²/Lw)(π Lw/(4b))^{1/3} · π²/(8b)`. `None` without wing span.
     pub fn sigma_p(&self) -> Option<f64> {
+        let pi = std::f64::consts::PI;
         self.wingspan.map(|b| {
-            let k = self.sigma_w * self.sigma_w / self.length_w
-                * 0.8
-                * (std::f64::consts::PI * self.length_w / (4.0 * b)).cbrt();
-            (k * std::f64::consts::PI.powi(2) / (8.0 * b)).sqrt()
+            let k = 0.8 / self.length_w * (pi * self.length_w / (4.0 * b)).cbrt();
+            self.sigma_w * (k * pi * pi / (8.0 * b)).sqrt()
         })
     }
 }
@@ -160,7 +237,8 @@ pub struct DrydenSample {
 #[derive(Debug, Clone)]
 struct Channel {
     n: usize,
-    phi: Vec<f64>,
+    /// `Φ − I`, row-major.
+    phi_minus_i: Vec<f64>,
     noise: Vec<f64>,
     outputs: Vec<Vec<f64>>,
     p_inf: DMatrix<f64>,
@@ -170,15 +248,15 @@ struct Channel {
 }
 
 impl Channel {
+    /// `a_dt = A·dt`, `q_dt = B Bᵀ·dt` (dimensionless / unit-variance), `c` the output rows.
     fn new(
-        a: DMatrix<f64>,
-        b: DMatrix<f64>,
+        a_dt: DMatrix<f64>,
+        q_dt: DMatrix<f64>,
         c: DMatrix<f64>,
-        dt: f64,
         rng: &mut ChaCha8Rng,
     ) -> Result<Self> {
-        let n = a.nrows();
-        let d = discretise(&a, &b, dt)?;
+        let n = a_dt.nrows();
+        let d = discretise(&a_dt, &q_dt)?;
         let row_major = |m: &DMatrix<f64>| -> Vec<f64> {
             (0..n)
                 .flat_map(|r| (0..n).map(move |col| (r, col)))
@@ -190,7 +268,7 @@ impl Channel {
             .collect();
         let mut ch = Self {
             n,
-            phi: row_major(&d.phi),
+            phi_minus_i: row_major(&d.phi_minus_i),
             noise: row_major(&d.noise_sqrt),
             outputs,
             p_inf: d.p_inf.clone(),
@@ -214,12 +292,14 @@ impl Channel {
         for zi in self.z.iter_mut() {
             *zi = rng.sample(StandardNormal);
         }
+        // x ← x + (Φ − I) x + Qd^{1/2} z: the increment is formed first so that a small decay
+        // (‖Φ − I‖ ≈ dt/T ≪ 1) is not lost to rounding.
         for r in 0..n {
-            let mut acc = 0.0;
+            let mut dx = 0.0;
             for k in 0..n {
-                acc += self.phi[r * n + k] * self.x[k] + self.noise[r * n + k] * self.z[k];
+                dx += self.phi_minus_i[r * n + k] * self.x[k] + self.noise[r * n + k] * self.z[k];
             }
-            self.tmp[r] = acc;
+            self.tmp[r] = self.x[r] + dx;
         }
         std::mem::swap(&mut self.x, &mut self.tmp);
     }
@@ -232,67 +312,119 @@ impl Channel {
             .sum()
     }
 
+    /// `√(cᵀ P∞ c)`, evaluated as `m·√(ĉᵀ P∞ ĉ)` with `m = max|cᵢ|`, `ĉ = c/m`, so that tiny or
+    /// large output gains (e.g. σ = 10⁻³⁰⁰) do not underflow or overflow in `c²`.
     fn output_std(&self, i: usize) -> f64 {
         let c = &self.outputs[i];
+        let m = c.iter().fold(0.0f64, |acc, x| acc.max(x.abs()));
+        if m == 0.0 {
+            return 0.0;
+        }
         let mut v = 0.0;
         for r in 0..self.n {
             for k in 0..self.n {
-                v += c[r] * self.p_inf[(r, k)] * c[k];
+                v += (c[r] / m) * self.p_inf[(r, k)] * (c[k] / m);
             }
         }
-        v.max(0.0).sqrt()
+        m * v.max(0.0).sqrt()
     }
 }
 
-/// First-order (Dryden longitudinal / roll) channel with variance σ² and time constant T:
-/// `dx = −x/T dt + sqrt(2σ²/T) dW`, output x. Its one-sided PSD is `σ² (2T/π)/(1 + (Tω)²)`.
-fn first_order(sigma: f64, t: f64) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
+/// First-order (Dryden longitudinal / roll) channel with variance σ² and time constant T, in
+/// unit-variance form: `dx = −x/T dt + √(2/T) dW`, output `σ x`. Its one-sided PSD is
+/// `σ² (2T/π)/(1 + (Tω)²)`. Arguments: `r = dt/T`. Returns `(A·dt, BBᵀ·dt, C)`.
+fn first_order(sigma: f64, r: f64) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
     (
-        DMatrix::from_element(1, 1, -1.0 / t),
-        DMatrix::from_element(1, 1, (2.0 * sigma * sigma / t).sqrt()),
-        DMatrix::from_element(1, 1, 1.0),
+        DMatrix::from_element(1, 1, -r),
+        DMatrix::from_element(1, 1, 2.0 * r),
+        DMatrix::from_element(1, 1, sigma),
     )
 }
 
-/// Second-order Dryden lateral/vertical channel with optional rate output.
+/// Second-order Dryden lateral/vertical channel with optional rate output, in scaled
+/// (unit-σ) states. Returns `(A·dt, BBᵀ·dt, C)`; arguments `r = dt/T`, `T = L/V`.
 ///
-/// With `T = L/V`, `a = 1/T`, Jordan states `dx1 = (−a x1 + x2) dt`, `dx2 = −a x2 dt + dW`,
-/// output `y = (K/T²)[(1 − √3) x1 + √3 T x2]`, `K = σ √T`. Transfer function
-/// `K (1 + √3 T s)/(1 + T s)²`, whose two-sided PSD equals π·Φ_t with
-/// `Φ_t(ω) = σ² (T/π)(1 + 3T²ω²)/(1 + T²ω²)²` (one-sided, = Φ(ω/V)/V).
+/// Derivation. The transfer function `H(s) = K (1 + √3 T s)/(1 + T s)²`, `K = σ√T`, has
+/// `|H(iω)|² = π Φ_t(ω)` with `Φ_t(ω) = σ² (T/π)(1 + 3T²ω²)/(1 + T²ω²)²` (one-sided,
+/// `= Φ(ω/V)/V`). With the partial fractions `1 + √3Ts = √3T(s + 1/T) + (1 − √3)` it is realised
+/// by the Jordan pair `dx₁ = (−x₁/T + x₂)dt`, `dx₂ = −x₂/T dt + dW`,
+/// `y = (K/T²)[(1 − √3)x₁ + √3 T x₂]`, whose stationary covariance is
+/// `[[T³/4, T²/4], [T²/4, T/2]]`. The scaled states `z₁ = σx₁/T^{3/2}`, `z₂ = σx₂/T^{1/2}`
+/// (here with σ = 1; σ multiplies the output) give
 ///
-/// Rate (if `rate = Some((T_r, sign))`): extra state `dz = (y − z)/T_r dt`, rate output
-/// `sign · (y − z)/(V T_r) = sign · (1/V) s/(1 + T_r s) · y`, i.e. `sign·∂y/∂x` low-passed with
-/// time constant `T_r`.
+/// ```text
+/// dz₁ = (−z₁ + z₂)/T dt,   dz₂ = −z₂/T dt + T^{−1/2} dW,   y = (1 − √3) z₁ + √3 z₂,
+/// P∞ = [[1/4, 1/4], [1/4, 1/2]],   Var y = (4 − 2√3)/4 + (2√3 − 6)/4 + 6/4 = 1.
+/// ```
+///
+/// Rate (if `rate = Some((r_r, gain))`, `r_r = dt/T_r`, `gain = sign/(V T_r)`): the
+/// specification's `sign·(1/V)·s/(1 + T_r s)·y` is realised with one extra state built on
+/// `ζ = y/(1 + T_r s)` (`dζ = (y − ζ)/T_r dt`), since `sign·(1/V)·dζ/dt = gain·(y − ζ)`. Which
+/// third state is carried depends on the stiffness ratio, so that neither the rate output nor
+/// the discretisation cancels:
+///
+/// * `T_r ≥ T` (`r_r ≤ r`): the state is `ζ` itself, and `rate = gain·(y − ζ)`.
+///   `ζ` is the slow mode and receives no direct noise, so rounding in the fast `z` block does
+///   not leak into it; `y − ζ` keeps a large fraction of `Var y` (most of `y`'s power is at
+///   `ω ≳ 1/T ≥ 1/T_r`), so forming the difference loses little precision.
+///
+///   ```text
+///   dζ = ((1 − √3) z₁ + √3 z₂ − ζ)/T_r dt,   BBᵀ·dt = r·[[0, 0, 0], [0, 1, 0], [0, 0, 0]]
+///   ```
+///
+/// * `T_r < T`: the state is `e = y − ζ`, and `rate = gain·e`. Here `ζ ≈ y` and `y − ζ` would
+///   cancel; `e` is small and fast and is carried directly. With
+///   `dy = (1 − √3)dz₁ + √3 dz₂`:
+///
+///   ```text
+///   de = [((√3 − 1) z₁ + (1 − 2√3) z₂)/T − e/T_r] dt + √3 T^{−1/2} dW,
+///   BBᵀ·dt = r·[[0, 0, 0], [0, 1, √3], [0, √3, 3]]
+///   ```
+///
+///   (In the other regime `e` would be a slow state carrying the fast `z` noise, and rounding of
+///   that noise accumulates in the slow direction: a 60-digit re-computation showed a
+///   7.8·10⁻⁶ relative error in `Var e` at `T_r/T = 10¹⁰`, against 8·10⁻¹⁶ with `ζ`.)
 fn second_order(
     sigma: f64,
-    t: f64,
-    v: f64,
+    r: f64,
     rate: Option<(f64, f64)>,
 ) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
-    let a = 1.0 / t;
-    let k = sigma * t.sqrt();
     let s3 = 3f64.sqrt();
-    let c1 = k / (t * t) * (1.0 - s3);
-    let c2 = k / (t * t) * s3 * t;
+    let (c1, c2) = (sigma * (1.0 - s3), sigma * s3);
     match rate {
         None => (
-            DMatrix::from_row_slice(2, 2, &[-a, 1.0, 0.0, -a]),
-            DMatrix::from_column_slice(2, 1, &[0.0, 1.0]),
+            DMatrix::from_row_slice(2, 2, &[-r, r, 0.0, -r]),
+            DMatrix::from_row_slice(2, 2, &[0.0, 0.0, 0.0, r]),
             DMatrix::from_row_slice(1, 2, &[c1, c2]),
         ),
-        Some((tr, sign)) => {
-            let g = sign / (v * tr);
-            (
-                DMatrix::from_row_slice(
-                    3,
-                    3,
-                    &[-a, 1.0, 0.0, 0.0, -a, 0.0, c1 / tr, c2 / tr, -1.0 / tr],
-                ),
-                DMatrix::from_column_slice(3, 1, &[0.0, 1.0, 0.0]),
-                DMatrix::from_row_slice(2, 3, &[c1, c2, 0.0, g * c1, g * c2, -g]),
-            )
-        }
+        Some((r_r, gain)) if r_r <= r => (
+            DMatrix::from_row_slice(
+                3,
+                3,
+                &[-r, r, 0.0, 0.0, -r, 0.0, (1.0 - s3) * r_r, s3 * r_r, -r_r],
+            ),
+            DMatrix::from_row_slice(3, 3, &[0.0, 0.0, 0.0, 0.0, r, 0.0, 0.0, 0.0, 0.0]),
+            DMatrix::from_row_slice(2, 3, &[c1, c2, 0.0, gain * c1, gain * c2, -sigma * gain]),
+        ),
+        Some((r_r, gain)) => (
+            DMatrix::from_row_slice(
+                3,
+                3,
+                &[
+                    -r,
+                    r,
+                    0.0,
+                    0.0,
+                    -r,
+                    0.0,
+                    (s3 - 1.0) * r,
+                    (1.0 - 2.0 * s3) * r,
+                    -r_r,
+                ],
+            ),
+            DMatrix::from_row_slice(3, 3, &[0.0, 0.0, 0.0, 0.0, r, s3 * r, 0.0, s3 * r, 3.0 * r]),
+            DMatrix::from_row_slice(2, 3, &[c1, c2, 0.0, 0.0, 0.0, sigma * gain]),
+        ),
     }
 }
 
@@ -313,6 +445,10 @@ pub struct DrydenTurbulence {
 impl DrydenTurbulence {
     /// Generator for true airspeed `airspeed` (m/s, > 0) and sample interval `dt` (s, > 0), seeded
     /// with `seed` on ChaCha8 stream 0.
+    ///
+    /// Errors: [`AtmosError::InvalidInput`] for non-finite or non-positive `airspeed`/`dt` or
+    /// invalid parameters; [`AtmosError::OutOfDomain`] when a parameter or a step ratio
+    /// `V·dt/L`, `V·dt/b` is outside the validity domain in the module docs.
     pub fn new(params: DrydenParams, airspeed: f64, dt: f64, seed: u64) -> Result<Self> {
         Self::with_stream(params, airspeed, dt, seed, 0)
     }
@@ -329,26 +465,51 @@ impl DrydenTurbulence {
         params.validate()?;
         require_positive("airspeed", airspeed)?;
         require_positive("dt", dt)?;
+        // Dimensionless spatial step per length; every matrix below depends only on these.
+        let step = airspeed * dt;
+        let ratio = |name: &str, length: f64| -> Result<f64> {
+            let r = step / length;
+            if (DRYDEN_STEP_RATIO_MIN..=DRYDEN_STEP_RATIO_MAX).contains(&r) {
+                Ok(r)
+            } else {
+                Err(AtmosError::OutOfDomain(format!(
+                    "step ratio V·dt/{name} = {r:e} (V = {airspeed:e} m/s, dt = {dt:e} s) is \
+                     outside the Dryden validity domain [{DRYDEN_STEP_RATIO_MIN:e}, \
+                     {DRYDEN_STEP_RATIO_MAX:e}]"
+                )))
+            }
+        };
+        let r_u = ratio("Lu", params.length_u)?;
+        let r_v = ratio("Lv", params.length_v)?;
+        let r_w = ratio("Lw", params.length_w)?;
+        let r_b = params.wingspan.map(|b| ratio("b", b)).transpose()?;
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         rng.set_stream(stream);
         let pi = std::f64::consts::PI;
-        let vel = airspeed;
-        let (a, b, c) = first_order(params.sigma_u, params.length_u / vel);
-        let u = Channel::new(a, b, c, dt, &mut rng)?;
-        let p = match params.wingspan {
-            Some(span) => {
+        let (a, q, c) = first_order(params.sigma_u, r_u);
+        let u = Channel::new(a, q, c, &mut rng)?;
+        // Rate filters: T_p = T_q = 4b/(πV), T_r = 3b/(πV), so dt/T = (π/4)·V dt/b, (π/3)·V dt/b,
+        // and the rate gains sign/(V T) are +π/(4b) (q) and −π/(3b) (r).
+        let p = match (params.wingspan, r_b) {
+            (Some(_), Some(rb)) => {
                 let sigma_p = params.sigma_p().unwrap_or(0.0);
-                let (a, b, c) = first_order(sigma_p, 4.0 * span / (pi * vel));
-                Some(Channel::new(a, b, c, dt, &mut rng)?)
+                let (a, q, c) = first_order(sigma_p, pi / 4.0 * rb);
+                Some(Channel::new(a, q, c, &mut rng)?)
             }
-            None => None,
+            _ => None,
         };
-        let rate_w = params.wingspan.map(|span| (4.0 * span / (pi * vel), 1.0));
-        let (a, b, c) = second_order(params.sigma_w, params.length_w / vel, vel, rate_w);
-        let w = Channel::new(a, b, c, dt, &mut rng)?;
-        let rate_v = params.wingspan.map(|span| (3.0 * span / (pi * vel), -1.0));
-        let (a, b, c) = second_order(params.sigma_v, params.length_v / vel, vel, rate_v);
-        let v = Channel::new(a, b, c, dt, &mut rng)?;
+        let rate_w = params
+            .wingspan
+            .zip(r_b)
+            .map(|(span, rb)| (pi / 4.0 * rb, pi / (4.0 * span)));
+        let (a, q, c) = second_order(params.sigma_w, r_w, rate_w);
+        let w = Channel::new(a, q, c, &mut rng)?;
+        let rate_v = params
+            .wingspan
+            .zip(r_b)
+            .map(|(span, rb)| (pi / 3.0 * rb, -pi / (3.0 * span)));
+        let (a, q, c) = second_order(params.sigma_v, r_v, rate_v);
+        let v = Channel::new(a, q, c, &mut rng)?;
         Ok(Self {
             params,
             airspeed,
