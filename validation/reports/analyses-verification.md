@@ -213,3 +213,171 @@ node whose JSON output differs must have a higher version. `propulsion.table` mu
 identical output and stay at version 1.
 
 **Regressions.** The full `scripts/check.sh` must pass.
+
+### Results
+
+Test files are in `tests/verify_analyses/`:
+- `test_recheck_d2_mission.py` (slow, about 3 min; uses the `_recheck_mission_ref.py` reference)
+- `test_recheck_d3_domain.py`
+- `test_recheck_d5_navion.py`
+- `test_recheck_fixes.py`
+
+Totals: 86 pass and 15 are `xfail(strict=True)`. The original verifier tests and the
+implementer's tests still pass.
+
+| Item | Evidence (test) | Result |
+|---|---|---|
+| D2 range: estimate bounds the true error in M1–M5 (near-ceiling, near-stall and tropopause cases included) | `test_numerical_error_bounds_true_error[*-range]` | pass |
+| D2 fuel, time and energy in fixed mode (M5) and for the electric mission (M4) | same, `[M4-*]`, `[M5-*]` | pass |
+| D2 fuel, time and energy in `max_range` mode (M1, M2, M3) | same | **fail: R1** |
+| D2 convergence check: no spurious warning | `test_tolerance_study_converges_without_warning` | **fail on M1: R2**; M2–M5 pass |
+| D3 mission: C_L fit max and min, C_L/C_Lmax, Mach low and high, Re low and high, each at ± 1e-9 | `test_mission_*_boundary` (20 probes) | pass |
+| D3 mission coverage: both ends of every air segment, the payload–range corners B, C and D, and the ground-roll C_L | `test_mission_flag_coverage_every_air_segment_both_ends_and_corners` | pass |
+| D3 Sutherland Re against the verifier's own ISA and Sutherland code | implicit in the Re probes: the node and the verifier agree to < 1e-9 | pass |
+| D3 unstated range: warned on the polar, envelope and mission; None in the output; no invented range | `test_unstated_ranges_are_warned_on_every_consumer_and_not_invented` | pass |
+| D3 envelope: Mach and Re at the row extremes at ± 1e-9 (exactly one flag outside, none inside) | `test_envelope_mach_and_reynolds_boundary` (8 probes) | pass |
+| D3 envelope: speeds and ceilings computed beyond the polar fit range | `test_envelope_flags_reported_speeds_outside_polar_fit_range`, `…service_ceiling…` | **fail: R3** |
+| D3 polar relative-RMS limit (exact rational fit) at ± 1e-9 | `test_polar_relative_rms_boundary` | pass |
+| D3 stability linear-residual limit (exact rational fit) at ± 1e-9, including the per-case SM validity | `test_stability_linear_residual_boundary` | pass |
+| D3 sizing search edge with the optimum 1e-4 inside or outside the grid, at both edges | `test_sizing_search_edge_boundary` | pass |
+| D3 mass: case mass against MTOM at ± 1e-9 | `test_mass_case_vs_mtom_boundary` | pass |
+| D3 mass: flag sets `outside_domain` on the estimates | `test_mass_flag_sets_outside_domain_on_estimates` | **fail: R4** |
+| D3 an outside-domain polar propagates to its consumers | `test_outside_domain_polar_propagates_to_consumers` | **fail: R5** |
+| D5 x_np 42.8 / 42.3, test CG 28.2 / 27.9, Teper 44.9 %MAC; x_np reference-invariant | `test_neutral_points_and_implied_test_cg` | pass |
+| D5 σ 0.14 / 0.39; gap 2.1 / 2.6; ≈ 15σ / 7σ; C_mα −0.86 / −0.97 (15σ / 11σ); C_Lα 11 % / 13 % lower; ΔC_mα 0.09–0.13 | `test_sigma_and_n_sigma_statements` | pass |
+| D5 σ propagation | `test_sigma_propagation_uses_the_correct_c_m_alpha_is_conservative` | pass (conservative; see O2) |
+| D5 report wording | `test_report_wording_on_approximation_and_power_state` | **fail: R6 (nit)** |
+| D1 `m(2S)/m(S) = 2^0.873` (no hand formula); SOURCES.md and oracle documentation | `test_d1_*` | pass |
+| D6 against the verifier's bisection momentum solution (12 cases); FM ∈ {1+1e-12, 1.5, 0, −0.2} rejected | `test_d6_*` | pass |
+| D4 `v_upper = V_root·(1 ∓ 1e-9)`: lower bound, flag and no error ⇔ inside | `test_d4_vmax_search_bound_boundary` | pass |
+| D7 inertia rounding bound against the exact rational sum (adversarial: \|r\| ≈ 1e4 m, mm offsets, masses 1e-3–1e3 kg) | `test_d7_inertia_rounding_bound_adversarial` | pass: error 2.9e-15, bound 8.1e-12 kg·m² |
+| D8 kink design point (cruise × takeoff), reference from Brent on the curve difference | `test_d8_kink_design_point_errors_contain_the_crossing` | pass: W/S error 3.9e-6 against estimate 2.5e-5 Pa; T/W 5.1e-10 against 3.3e-9 |
+| D8 sustained-turn interior minimum (closed form) | `test_d8_sustained_turn_interior_minimum_contains_closed_form` | pass: W/S 1.9e-8 against 3.1e-5 Pa |
+| D9 C_L at V_stall over 20 000 random cases | `test_d9_cl_at_v_stall_rounding_excursion_below_16_eps` | pass: worst 2.56 ε, against a 16 ε slack |
+| D10 no literal unit factors or constants (extended list) | `test_d10_no_literal_unit_factors_or_constants` | pass |
+| D11 the node table and the module doc list every `mass.buildup` read | `test_d11_node_table_lists_every_read_path` | pass |
+| Rewritten tests still fail on the defective code (mutation: exponent 0.876; rtol not forwarded) | `test_rewritten_*` | pass |
+| Versions: old (fa82f27) and new node code run on identical inputs; bumped ⇔ output changed | `test_node_versions_bumped_exactly_where_outputs_changed` | pass: the 6 bumped nodes changed output; `propulsion.table` identical, still v1 |
+| Reported numbers: graph mission Δ 0.122 m then 1.3e-8 m; `analyses_measure.py` table | re-run by the verifier | pass (reproduced) |
+| `scripts/check.sh`, full gate | re-run by the verifier | see "Regression gate" below |
+
+### D2 measurements
+
+The node's middle level is compared with the 40-digit reference. "estimate" is the node's
+`numerical_error`.
+
+| mission | range \|err\| / estimate (m) | fuel_used (kg) | time (s) | energy_used (J) |
+|---|---|---|---|---|
+| M1 node mission | 9.4e-7 / 1.0e-4 | **9.3e-11 / 0.0** | **1.7e-8 / 6.3e-10** | **1.2e-3 / 1.9e-6** |
+| M2 near-ceiling | 4.3e-7 / 1.0e-4 | **2.6e-11 / 3.4e-13** | **9.0e-9 / 2.3e-9** | **3.3e-4 / 5.2e-6** |
+| M3 near-stall C_L | 6.6e-7 / 1.0e-4 | **7.5e-11 / 3.4e-13** | **2.5e-8 / 8.0e-11** | **9.9e-4 / 7.6e-6** |
+| M4 electric, tropopause | 0.478 / 0.4785 | 0 / 0 | 3.4e-3 / 3.4e-3 | 2.4e-7 / 2.4e-7 (+ floor) |
+| M5 fixed mode | 1.08e-7 / 1.06e-7 (+ floor) | 1.20e-11 / 1.21e-11 | 2.7e-9 / 2.6e-9 (+ floor) | 1.6e-4 / 1.6e-4 (+ floor) |
+
+Mechanism of R1, confirmed directly:
+- Brent's cruise-distance root lands 0.95 µm beyond the zero of the surplus function at
+  every study level, which is within xtol.
+- The three levels therefore share the same root error, and |mid − fine| cannot see it.
+- For range, the node adds the fine bracket (1e-4 m). For fuel, time and energy it adds
+  nothing, although the fuel, time and energy errors are this root error times the cruise
+  sensitivities.
+- Tightening the inner actuator-disk thrust root to xtol 1e-300 changes nothing, so that root
+  is not the cause.
+
+The magnitudes are about 1e-12 relative and physically negligible. The defect is that the
+estimate is presented as a bound and is not one, and on the node's own test mission it is a
+hard 0.0, the same kind of fault as D8.
+
+### Defects (re-check)
+
+| ID | Severity | Location | Expected vs actual | Test |
+|---|---|---|---|---|
+| R1 | minor | `nodes/performance.py:441` (`nerr`), `:505`, `:513`, `:521` | In `max_range` mode, the fuel, time and energy errors must include the fine root bracket propagated through the cruise sensitivities (∂x/∂R · xtol_fine). Actual: \|mid − fine\| only. True errors exceed the estimates by 4× to 650×, and `fuel_used` reports 0.0 on M1. The docs state the formula, so this is not hidden, but D-015 requires a numerical error that bounds. | `test_recheck_d2_mission.py::test_numerical_error_bounds_true_error[M1/M2/M3-fuel_used/time/energy_used]` |
+| R2 | nit | `nodes/performance.py:441` | The convergence check has no rounding floor. M1 energy differences of 4.8e-7 J, then 1.9e-6 J (≈ 1e-15 relative), raise "tolerance study not converging" on the node's own test mission. | `test_tolerance_study_converges_without_warning[M1-node-mission]` |
+| R3 | **major** | `nodes/performance.py:141–155` (`EnvelopeNode.run`) | D-015 §3: every result computed outside the polar's domain must be flagged. The envelope checks only V_stall and V_max, with the C_L upper limit widened to max(fit max, C_Lmax). With fit max 1.03 and C_Lmax 1.5, V_x (C_L 1.48), V_min-power (1.28) and V_y, the maximum RC, and the service ceiling (computed at C_L > 1.03 above the listed altitudes) all use the polar extrapolated beyond its fit range. They carry no flag and stay `unvalidated`. The mission node flags the same conditions. | `test_recheck_d3_domain.py::test_envelope_flags_reported_speeds_outside_polar_fit_range`, `…service_ceiling_computed_outside_polar_fit_range` |
+| R4 | minor | `nodes/mass.py:195` (`est`) and `:228` (inertia estimates) | docs/modules/analyses.md says domain flags "set validity = outside_domain on the node's estimates". Actual: after the MTOM flag fires, mass, CG and inertia estimates stay `unvalidated`. | `test_mass_flag_sets_outside_domain_on_estimates` |
+| R5 | minor | `nodes/performance.py:175`, `:492`; no propagation in the graph engine | A polar flagged `outside_domain` (non-parabolic fit) feeds mission and envelope estimates that stay `unvalidated` with no flag. The polar's own flag is visible only on the polar record. Either propagate the flag or document that consumers do not inherit upstream validity. | `test_outside_domain_polar_propagates_to_consumers` |
+| R6 | nit (report) | `validation/reports/analyses.md:199`, `:178`, `:207` | The neglected terms of C_Lα ≈ −C_Zα omit the first-order `C_X cos α` term. In size it is about −C_D, roughly 0.1–0.3 %MAC, so the conclusion stands but the stated reason is incomplete. "FTC I (flight, power on)" has no supporting value in the transcribed JSON, yet cause 1 relies on it. | `test_report_wording_on_approximation_and_power_state` |
+
+### Observations (no defect)
+
+- **O1 (D2).** On M4, the middle level (rtol 1e-10) is the least accurate of the three. Its
+  range error is 0.48 m against 0.005 m for the coarse level, because DOP853 has a step-size
+  problem across the tropopause. The check that "successive differences shrink" passed
+  narrowly (0.483 → 0.478 m). The estimate bounds the error only because the fine level is
+  accurate. Reporting the fine level, or checking \|coarse − fine\| as well, would be more
+  robust.
+- **O2 (D5).** σ(x_np) puts the corrected C_mα into the C_Lα term. Because
+  x_np = x_test − C_mα,test/C_Lα, the right value is the test-CG C_mα, which gives
+  0.141 / 0.350 %MAC instead of 0.141 / 0.392. The report's value is conservative, and the
+  FTC II gap is 7.4σ rather than 6.6σ.
+- **O3 (D5).** "15σ / 7σ" is measured against Suit's printed standard deviations. If those
+  are maximum-likelihood Cramér–Rao bounds, they are usually optimistic. The verifier did not
+  read Suit to find out. The report correctly limits its claim to "Suit's stated scatter".
+  All the D5 numbers and the corrected conclusion check out.
+- **O4 (rewritten D1 test).** Once its first assertion holds, the rest of
+  `test_raymer_vtail_discrepancy_is_exactly_the_exponent` is algebraically implied. The test
+  is not weakened: the mutation test shows it fails on the 0.876 exponent. It does, however,
+  duplicate `test_raymer_vtail_matches_eq_15_48`, and the real upstream check is the
+  AeroSandbox oracle test. The rewritten D2 test is loose (≤ 1e-3·R) but still fails when
+  rtol is not forwarded.
+- **O5 (D1).** On 2026-12-10 the verifier itself read the CODE Lab page. It prints
+  `Svt**0.873` and the sentence "The horizontal and vertical tail weights are computed using
+  Raymer equation 15.47 and 15.48". It does not label the equations "general aviation", but
+  its numbering (15.46 wing, 15.49 fuselage) is the GA set. SOURCES.md honestly records the
+  CEST paper as seen only in a search excerpt. 0.873 therefore rests on one public
+  reproduction that was actually read. The book is still unread.
+- **O6 (D8).** The W/S estimate has a margin of 2× (cruise-only), 6× (kink) and 1600× (turn).
+  The bracket bound holds as SciPy's termination test predicts.
+- **O7 (D3).** The Sutherland constants (β, S) come from AeroSandbox; neither party opened
+  US1976. μ(288.15 K) = 1.7894e-5 kg/(m·s). When no Mach or Re range is stated, the warning
+  appears only in the node warnings, not in the estimates' notes.
+- **O8.** Payload–range corner ranges are plain floats with no numerical-error estimate.
+  D1–D11 did not claim one.
+
+### Recommended status per component
+
+| Component | Recommended status | Reason |
+|---|---|---|
+| `performance.mission` | implemented (numerically verified once R1 is fixed) | The range error is verified against an independent reference; the fuel, time and energy errors are understated (R1). |
+| `performance.envelope` | implemented | R3 (major): reported speeds and ceilings extrapolate the polar without a flag. |
+| `performance.drag_polar` | numerically verified | Fit-residual and range flags are exact at ± 1e-9. |
+| `sizing.constraints` | numerically verified | The D8 errors contain the true design point (analytic, kink, interior). |
+| `stability.static` | numerically verified | The flag is exact. Navion §8 is a cross-source consistency check, not validation. |
+| `mass.buildup` | numerically verified (arithmetic) | The rounding bounds hold. R4 is a labelling issue. |
+| `rotorcraft.momentum` (climb power) | numerically verified | D6 derivation re-checked. |
+| Raymer GA weights | numerically verified against the transcription | The source for 0.873 is one public reproduction; the book is unread. |
+| `propulsion.table` | unchanged | Its output is bit-identical to fa82f27. |
+
+No component is benchmark validated.
+
+### Merge recommendation
+
+**Request changes before merging PR #29.**
+- Fix R3 first. It is the same class of fault as the original major defect D3: unflagged
+  out-of-domain results, here in the envelope's headline outputs.
+- R1 and R4 are small and should be fixed together with R3.
+- R2, R5 and R6 can follow. If R5 is not implemented, document it instead.
+
+D1, D2 (range), D3 (mission and the other nodes), D4, D5, D6, D7, D8, D9, D10 and D11 are
+confirmed fixed, and the node version bumps are exactly right.
+
+### Regression gate
+
+`scripts/check.sh` (the full gate) was run by the verifier on this branch and exited 0.
+
+| Run | Result |
+|---|---|
+| Baseline (b034153, before any new test) | 572 passed |
+| With the re-check tests | 658 passed, 15 xfailed (= 572 + 86 new passes + 15 strict xfails) |
+
+The other stages also passed:
+- cargo fmt, clippy and test
+- ruff
+- cargo deny
+- licence audit
+- notices check
+- pip-audit
+
+The original verifier tests (`test_verify_*.py`) all pass, including the 13 that were strict
+xfail before the fixes. The implementation was not modified by the verifier.
