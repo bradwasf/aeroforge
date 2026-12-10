@@ -338,3 +338,38 @@ None are fixed on this branch. Each test is `xfail(strict=True)`.
 - **Navion TN D-6643.** I verified only its hash and licence; it is `reference_only` and its
   values were verified separately (navion-data-verification.md).
 - **Absolute accuracy of NeuralFoil** beyond these data.
+
+---
+
+# Re-check of fixes (582a6fc, 31dcf65)
+
+Re-checker: independent review agent (Claude Opus 5.5). It is neither the implementer nor a
+reuse of the first verifier's scripts. Branch `verify/benchmarks-fixes` from `feat/benchmarks`
+at 31dcf65. The implementation was not changed. The scoring inputs (`score.py`, `benchlib.py`,
+cases, `python/aeroforge/solvers`) are identical at 582a6fc and 31dcf65
+(`git diff --stat 582a6fc 31dcf65` touches only results, reports and verifier tests), so a
+re-run at 31dcf65 is a reproduction of the 582a6fc run.
+
+## R0. Expectations and tolerances (written and committed before any check was run)
+
+| ID | Check | Acceptance criterion | Why this value |
+|---|---|---|---|
+| R1a | D1: solver Re = test Re | For each of the 7 wings and each of the 3 ASB solvers, my own Re_MAC = k·V(M)·c'/ν (ISA sea level from my own constants: T 288.15 K, p 101 325 Pa, R 287.05287, γ 1.4, Sutherland μ) agrees with the TN 1270 Table II R within **1e-4 relative**. The stored `reynolds_solver` agrees with Table II within **1e-6 relative**. The stored `length_scale` k agrees with mine within **1e-4 relative** | Exact scaling. My atmosphere constants may differ from AeroSandbox's in the 5th digit, which sets the 1e-4 |
+| R1b | D1: every length scaled | A model built from the case with the stored k has every section chord, LE coordinate and reference S, b, c' equal to k (or k²) × the unscaled value within 1e-12 relative | Coefficients are scale-invariant only if *all* lengths scale |
+| R1c | D1: Mach bounds | The PDF text on TN 1270 p.5 (or wherever the case cites) states a Mach range whose ends are exactly 0.06 and 0.25, and the 0.0055 slug/ft³ density. The Re definition (M.A.C.) is on p.3 | Exact quotation |
+| R1d | D1: physical consistency | My Re from the source's own density (0.0055 slug/ft³), M.A.C. and a speed of M·a over tunnel air temperatures 40–110 °F implies a test Mach for every wing **inside 0.06–0.25** | If the printed Re needed a Mach outside the bounds, the bounds or the density would be wrong |
+| R2 | D2: zero values | Every value printed "0" carries `resolution.decimals` equal to the printed decimals of the same Table I column. I read that column on the rendered PDF page myself. Zero mismatches | Exact |
+| R3 | D3: uncertainty kinds | (a) No compared value uses print resolution as its measurement uncertainty, which I check directly from the data rather than through the schema. (b) Every `stated*` uncertainty equals the number on the cited page (TM-4074 p.2). (c) Every `not_stated` is on a source that I find states no numerical accuracy on the cited pages (R586 p.4; TN 1270 pp.4–6). (d) Every `estimated` uncertainty names its basis. Any deviation is a defect | Honesty rule (D-015 §3) |
+| R4a | D4: use classification | My own classifier, written from the policy stated in benchmarks.md §3, reproduces `use` for all 212 Report 586 entries exactly. Policy: R_e < 0.8 M → excluded; footnote-3 → excluded; y_ac → not_scored; α_L0 and c_m,ac at R_e ≥ 1.7 M → scored; everything else → reference_only. Zero mismatches | Exact |
+| R4b | D4: cited pages | R586 p.4 (0.8 M, 1.7 M wording, test vs effective R), p.18 (0.96, 1.03) and p.20 (2.64) say what the `use_note`s say | Exact quotation |
+| R4c | D4: ±0.2° / ±0.005 | Pass if the source states them. If not, they must be labelled as estimates in the data **and** no statistic in the validated-domain-eligible block (`statistics`) may depend on them unless it is flagged as estimate-based in the machine-readable output. The stated basis (Table I spread) must reproduce exactly from the transcribed values | Brief: estimates must not drive validated domains |
+| R5 | No leakage | (a) No point in any `points` list has a `use` other than `scored`, and no `scored` value appears in `reference_points`. (b) `statistics` recomputes from `points` alone (1e-9), and `reference_statistics` from `reference_points` alone. (c) `diagnostics.mach_sensitivity` is built from scored points only. (d) No code in `python/` reads `reference_statistics` or `reference_points`. (e) A mutation test: relabelling a scored value as `reference_only` moves it out of `statistics` | Reference-only values must never reach a validated domain |
+| R6 | Changed verifier tests | Each changed or un-xfailed verifier test is judged legitimate only if (i) it targets a field or behaviour the fix intentionally changed, (ii) it still rules out the defect, and (iii) it is **not vacuous**: its assertions execute on at least one real record. I instrument each test to count the assertions it executes | A test that passes on zero records proves nothing |
+| R7a | Recompute from stored predictions | My own scorer (no import of `score.py` or `benchlib`) reproduces every `all`-level n / bias / RMS / max in `statistics` and `reference_statistics` of all four results files within **1e-9**, and every row of benchmarks.md §4.1–4.3 (and the Mach table) at its printed precision (half a unit in the last printed digit) | Same arithmetic |
+| R7b | Fresh solver runs | Direct AeroSandbox calls (not through `score.py` or the adapter), with the documented settings (9 sections, linear chord, twist and t/c; LiftingLine `model_size` large, spanwise resolution 8; AeroBuildup large with wave drag; VLM 10×10; α −6…22°, fit −4…6°), for **two wings** (2.5-8-44,16 and 3.5-12-44,22.1). They reproduce the stored predictions within **1e-6 relative or 1e-9 absolute**. Direct NeuralFoil for **one airfoil case**: the TM-4074 Table I R 2.00 M polar, and the R586 NACA 4412 R_e 8.37 M block. They reproduce within **1e-9 absolute** | Deterministic solvers with the same inputs. The margin covers only floating-point differences from rebuilding the inputs independently |
+| R7c | Full reproduction | `score.py --out <tmp>` at 31dcf65 (scoring inputs identical to 582a6fc) reproduces every stored point's `predicted` within 1e-12 absolute, with identical point counts. `run.json` records `git_sha` 582a6fc without `-dirty` | Clean-tree claim |
+| R8 | Integrity | (a) A fresh SHA-256 of all 4 PDFs from NTRS equals `pdf_sha256`, and the page counts are equal. (b) The NTRS API gives `GOV_PUBLIC_USE_PERMITTED` and `PUBLIC`. (c) The transcription files (first, second and third read) are byte-identical to fe01c03. (d) Every transcribed entry's `as_printed` and `value` (and every polar row) is identical between fe01c03 (schema /1) and 31dcf65 (schema /2): 1038 of 1038. (e) The `source` blocks are identical apart from key order. (f) `validate.py` reports 14/14 valid | The migration must not touch data |
+
+Severity scale as in §0 above. New tests: `tests/test_verify_benchmarks_recheck_*.py`, with a
+strict xfail naming the defect ID for each confirmed defect. (pytest collects `test_*.py` only;
+see the naming note in §1.)
