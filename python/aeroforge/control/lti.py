@@ -312,6 +312,8 @@ def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     :func:`aeroforge.control.frequency.hinf_norm`; ``peak`` is its certified lower bound
     (``PeakGain.value``): it never exceeds the true supremum, and the supremum is at most
     ``PeakGain.upper`` (about ``(1 + 2 rtol)`` times larger for a well-conditioned system).
+    Raises ``ValueError`` if ``sys`` has a pole on the stability boundary (the peak is then
+    infinite); repeated boundary poles are detected too (re-check N5).
     """
     pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
     return pk.value, pk.omega

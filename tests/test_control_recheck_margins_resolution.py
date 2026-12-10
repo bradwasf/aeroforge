@@ -136,6 +136,8 @@ def test_axis_zero_phase_crossover(k):
     m = lti.loop_margins(_ss(k * (s**2 + 4) / (s + 1) ** 3))
     assert m.gain_margin == pytest.approx(8.0 / k, rel=1e-12)
     assert m.omega_pc == pytest.approx(math.sqrt(3.0), rel=1e-12)
+    # the passage through the origin at w = 2 is recognised, not flagged as unresolved
+    assert m.flags == () and m.status != "unvalidated"
 
 
 # --------------------------------------------------------------------------------------
@@ -204,9 +206,15 @@ def _no_silent_error(S) -> bool:
     """
     lp = ExactLoop.from_ss(S.A, S.B, S.C, S.D, _dt(S))
     o = classical(lp)
+    w_pc = list(o["w_pc"])
+    # ``classical`` drops w = 0 when |L(0)| >= 1e12 (its cut-off for near-integrators); by
+    # definition a finite real negative L(0) is a phase crossover (GM = 1/|L(0)|).
+    l0 = lp.L_zero()
+    if l0 is not None and l0.real < 0 and 0.0 not in w_pc:
+        w_pc.insert(0, 0.0)
     cr = _crossovers(S)
     for kind, xs, bounds, exact in (("gain", cr.omega_gc, cr.omega_gc_bounds, o["w_gc"]),
-                                    ("phase", cr.omega_pc, cr.omega_pc_bounds, o["w_pc"])):
+                                    ("phase", cr.omega_pc, cr.omega_pc_bounds, w_pc)):
         exact = np.asarray(exact, float)
         for (lo, hi) in bounds:
             assert np.any((exact >= lo * (1 - SLACK)) & (exact <= hi * (1 + SLACK))), \
@@ -231,8 +239,13 @@ def test_reviewer_r4_loop_is_flagged_not_silent():
     assert mg.status == "unvalidated" and mg.eval_error > 1.0
 
 
-def test_random_companion_loops_never_silently_wrong():
-    rng = np.random.default_rng(31)
+@pytest.mark.parametrize("seed", [31, 20261210, 7])
+def test_random_companion_loops_never_silently_wrong(seed):
+    # 20261210 is the re-check reviewer's seed for this generator: before the error-aware
+    # realness test, loops 42 and 87 of it lost a verified phase crossover silently. In loop 83
+    # of seed 7 the sign of Re L at a verified Im L root was unverifiable and the crossing was
+    # dropped instead of flagged.
+    rng = np.random.default_rng(seed)
     n_flagged = 0
     for _ in range(120):
         n_flagged += _no_silent_error(companion_loop(rng))

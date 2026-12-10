@@ -22,9 +22,9 @@ first-order change of ``G`` under componentwise perturbations ``dM, dB, dC`` is
 evaluation point itself (``e^{jw dt}`` is not exactly on the unit circle); the factor 4
 covers ``|L^||U^|`` exceeding ``|M|`` by a small growth factor. This is a first-order model,
 not interval arithmetic. It was checked against exact rational evaluation of the same
-realisation (``tests/test_control_conditioning.py``): over 120 random modal loops and 40
-companion-form loops with clustered poles the actual error never exceeded 0.23 of the
-estimate. When ``err`` is comparable to the quantity whose sign is needed, the sign is
+realisation (``tests/test_control_recheck_margins_resolution.py``, 60 random modal loops and
+40 companion-form loops with clustered poles); the largest actual/estimate ratio measured
+during development was 0.23. When ``err`` is comparable to the quantity whose sign is needed, the sign is
 **unverified** and the result is flagged (D-015) rather than guessed.
 
 Crossover location (:func:`crossings`)
@@ -66,12 +66,18 @@ Crossover location (:func:`crossings`)
    found by probing at relative offsets ``1e-15 ... 1``. A crossing is flagged
    ``crossing_ill_conditioned`` (severity warning) when that interval is wider than
    ``CROSSING_RTOL = 1e-6`` relative, or when the margin it defines changes across the
-   interval by more than ``1e-4`` deg (PM) or ``1e-6`` relative (GM). Verified flanks of *equal* sign with unverified points of both computed signs
-   between them may hide an even number of crossings: that interval is flagged
+   interval by more than ``1e-4`` deg (PM) or ``1e-6`` relative (GM). Verified flanks of
+   *equal* sign with unverified points of both computed signs between them may hide an even
+   number of crossings: that interval is flagged
    ``crossing_unresolved`` (severity error) and nothing is reported in it.
-7. **Phase crossings** are kept only if ``Re L < -err`` (verified negative) and
-   ``|Im L| <= 1e-6 |L|`` at the polished root (this rejects a sign change through a pole and a
-   passage through the origin at an imaginary-axis zero of ``L``).
+7. **Phase crossings.** At the polished root of a verified ``Im L`` bracket, ``|Im L| <=
+   max(1e-6 |L|, err)`` is required (a consistency check: the bracket already proves a zero of
+   ``Im L``). The crossing is reported if ``Re L < -err`` and ignored if ``Re L > err``
+   (positive real axis). If neither is verified, it is ignored only when the root lies within
+   ``1e-6`` relative of a finite invariant zero of ``L`` on the boundary
+   (:func:`boundary_zero_frequencies`): there ``L`` passes through the origin, which is not a
+   crossing of the negative real axis. Otherwise the bracket is flagged
+   ``crossing_unresolved``.
 8. **Poles on the stability boundary** of ``L`` (``|Re lambda| <= 1e-10 |lambda|``, or
    ``||z| - 1|`` for discrete loops, for an eigenvalue or for the mean of a cluster of
    eigenvalues -- a pole of multiplicity ``m`` is perturbed by ``O(u^(1/m))`` -- and
@@ -100,7 +106,15 @@ poles very close to the stability boundary) and the system has at most
 ``EXACT_MAX_STATES`` states -- ``|G|`` evaluated in exact rational arithmetic at an exactly
 representable boundary point (``s = j nu`` with ``nu`` a binary64 number, or
 ``z = (1 + j nu)/(1 - j nu)``, which lies exactly on the unit circle), rounded down.
-``upper`` is the certified level plus the evaluation-error bound at the peak.
+``upper`` is the level at which the pencil has no imaginary-axis eigenvalue, plus the
+evaluation-error bound at the peak. Close to the peak that pencil is numerically degenerate;
+the iteration then tries the levels ``peak (1 + gap)``, ``gap = 1e-8, 1e-6, 1e-4``, and accepts
+one only if every pencil frequency ``nu`` it returns is verifiably not a crossing of that level:
+``|G(nu)|`` plus its error bound below ``level (1 - gap/2)`` in floating point, or, when that
+cannot decide (same size limit), in exact rational arithmetic. ``upper`` is ``inf`` if no level
+is accepted. The absence of pencil eigenvalues is decided in floating point (tolerance
+``1e-6`` on the real part), so ``upper`` is a computed, not an interval-arithmetic, bound;
+``value`` is the rigorous side.
 
 References: [BBK1989], [BRUINSMA-STEINBUCH1990], [HIGHAM2002] in SOURCES.md.
 """
@@ -636,6 +650,32 @@ def _seed_points(seeds: np.ndarray, lo: float, hi: float) -> list[np.ndarray]:
     return pts
 
 
+#: Boundary-zero test (relative): zeros are pencil eigenvalues, less accurate than poles.
+_ZERO_AXIS_TOL = 1e-6
+#: A phase-crossing root within this relative distance of a boundary zero passes through 0.
+_ZERO_MATCH = 1e-6
+
+
+def boundary_zero_frequencies(r: Realisation) -> np.ndarray:
+    """Frequencies (rad/s, > 0) of finite invariant zeros of ``L`` on the stability boundary.
+
+    Continuous: ``|Re z| <= 1e-6 |z|``; discrete: ``||z| - 1| <= 1e-6``. At such a frequency
+    ``L`` passes through the origin, where ``Im L`` changes sign without a crossing of the
+    negative real axis.
+    """
+    if not r.n:
+        return np.array([])
+    zs = zeros(r.A, r.B, r.C, r.D)
+    zs = zs[np.isfinite(zs)]
+    if r.dt:
+        on = np.abs(np.abs(zs) - 1.0) <= _ZERO_AXIS_TOL
+        w = np.abs(np.angle(zs[on])) / r.dt
+    else:
+        on = np.abs(zs.real) <= _ZERO_AXIS_TOL * np.abs(zs)
+        w = np.abs(zs[on].imag)
+    return np.unique(w[w > 0])
+
+
 def frequency_grid(r: Realisation, n_grid: int = 20000) -> tuple[np.ndarray, np.ndarray,
                                                                   tuple[float, float]]:
     """Sorted grid (rad/s) for bracketing crossings, and the axis-pole frequencies."""
@@ -890,6 +930,7 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
         flag_unresolved("gain", float(W[a]), math.inf if b is None else float(W[b]))
 
     # -- phase (negative real axis) crossings --
+    zero_w = boundary_zero_frequencies(r)
     im = np.where(finite, G.imag, 0.0)
     eim = np.where(finite, eG, math.inf)
     pc: list[tuple[float, float, float]] = []
@@ -901,7 +942,20 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
         g, e = r.with_error(x)
         v = g[0] + D
         ev = e[0] + _U * abs(v)
-        if not (np.isfinite(v) and v.real < -ev and abs(v.imag) <= 1e-6 * abs(v)):
+        # The verified bracket proves a zero of Im L (continuous between the flanks:
+        # non-finite points and boundary poles are cut). At the root, Im L must be zero within
+        # 1e-6 |L| or within its own error bound (ill-conditioned evaluation), and Re L must be
+        # verifiably negative.
+        real = np.isfinite(v) and abs(v.imag) <= max(1e-6 * abs(v), ev)
+        if real and v.real < -ev:
+            pass
+        elif real and v.real > ev:
+            continue  # positive real axis: not a phase crossover
+        elif any(abs(x - z) <= _ZERO_MATCH * z for z in zero_w):
+            continue  # passage through the origin at an imaginary-axis zero of L
+        else:
+            # the side of the real axis cannot be verified: report, do not drop silently
+            flag_unresolved("phase", float(W[a]), float(W[b]))
             continue
         lo, hi = _probe_bounds(x, W[a], W[b], si[a], si[b], im_err)
         pc.append((x, lo, hi))
