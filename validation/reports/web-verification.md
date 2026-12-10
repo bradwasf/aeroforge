@@ -198,3 +198,53 @@ UI port from `AEROFORGE_E2E_UI_PORT` (default 47611), so they can run on other p
     analyses plugin is merged yet. The D14 assertions come after that point and have not yet run
     against real results.
 - **Gate.** `scripts/check.sh` (full) and `scripts/check.sh --fast` both end "All checks passed."
+
+---
+
+## 6. Combined re-check (web + service)
+
+- Re-checked: `feat/web` at `7dedf16`, which includes `feat/service` (PR #31) and the service
+  re-check branch `verify/service-fixes`. Worktree `.worktrees/recheck-web`, branch
+  `verify/web-recheck`, 2026-12-10, macOS arm64 (Darwin 27.2), Python 3.13.18, FastAPI 0.166.0,
+  Starlette 1.10.0, uvicorn 0.56.0, Vite 8.3.8, Node 24.22.2. Fresh `uv sync --all-extras
+  --all-groups` and `npm ci` in this worktree (no copied `.venv`, `target/` or `node_modules`).
+- Verifier: an independent agent, not the implementer. I did not change the implementation.
+  New tests: `tests/verify_web_recheck_*.py` and `web/e2e/verify_recheck_*.spec.ts`. I also
+  changed two verifier-side tests in `tests/verify_service_recheck_http.py` (§6.4).
+- Threat model: the one in `SECURITY.md` and service-verification §9, so other OS users and other
+  local web origins are in scope. Code running as the same OS user is out of scope, except where
+  the design itself claims to protect against it, for example the "worthless once used" claim
+  about copies of the launch code.
+
+### 6.1 Expectations (written before running anything)
+
+I wrote these from reading `server/security.py`, `server/app.py`, `server/cli.py`,
+`aeroforge/cli.py`, `web/src/api/{auth,client,live}.ts`, `web/src/panels/Report.tsx`,
+`web/vite.config.ts`, `web/csp.ts`, `docs/api.md`, `docs/modules/web.md` and `SECURITY.md`.
+"Expected FAIL" marks a suspected defect. Outcomes are in §6.2.
+
+| # | Expectation | Pass rule |
+|---|---|---|
+| C1 | **Code format and KDF.** A code is 75 base64url characters and decodes to 56 bytes, laid out as `expiry(8) ‖ nonce(16) ‖ mac(32)`. An independent re-implementation of the documented formula reproduces the MAC bit for bit: `K = HMAC-SHA256(key=token, msg="aeroforge-launch-code-v1")` and `mac = HMAC-SHA256(K, context ‖ expiry ‖ nonce)`. That is a standard HMAC-as-PRF key derivation, not custom crypto. Expected PASS. | exact bytes |
+| C2 | **Minting does not leak the token.** No code, decoded code, `/api/auth/launch-code` response or redirect page contains the token or `K`. 1000 nonces are all distinct. Expected PASS. | exact |
+| C3 | **Replay.** A used code is refused, including every base64 variant that decodes to the same bytes: the other values of the 2 unused trailing bits, `+`/`/` in place of `-`/`_`, an `=` pad, whitespace. A variant used first burns the original. Refused exchanges (no Origin, foreign Origin) do not burn the code. Expected PASS, because the replay set is keyed on the decoded nonce. | exactly one success per nonce |
+| C4 | **Race.** 64 threads redeem one code at the same time: exactly one wins. Live: 24 concurrent HTTP exchanges of one code give exactly one 200, and the rest 401. Expected PASS (the check and the insert run under one lock). | exactly 1 |
+| C5 | **Expiry boundaries** (fake clock). Accepted at `expiry − 1 ms`; refused at `expiry` and later. A code with `expiry = now + 305` is accepted; one with `now + 305 + 1` is refused. Expected PASS. | exact |
+| C6 | **Clock changes.** The wall clock jumps forward past a used code's expiry, so the replay set is purged, then steps back. Replaying the used code must still fail. Expected **FAIL**: the replay set is purged by wall-clock expiry and nothing ties it to monotonic time. | used code refused |
+| C7 | **Forged or truncated codes.** Every refusal is a 401 or 422, never a 500: a flipped bit in each of the 56 bytes, codes of 74 and 76 characters, non-ASCII, a non-string `code` (number, list, null, object), `code` over 256 characters, a missing `code`, extra fields, and a code minted under another token. Expected PASS. | exact |
+| C8 | **Timing.** The MAC is compared with `hmac.compare_digest`, and only after public checks (length, base64). The expiry and nonce are checked after the MAC. A source check plus a spy on `compare_digest` confirm this. Expected PASS. No statistical timing measurement: loopback jitter far exceeds a 32-byte comparison. | static + spy |
+| C9 | **Origin-forging local process without a code.** It gets 401 for every junk code, and junk never grows the replay set (no memory DoS). Without `Origin` → 401; with a foreign `Origin` → 403. The token-free exchange still enforces the body limit (413 above `--max-body-bytes`) and JSON only (415). Expected PASS. | exact; `len(_used)` unchanged |
+| C10 | **Printed launch code.** stdout holds a code and never the token. A log redirected with the default umask is 0644. While the code is live, any process (another OS user included) that reads it can redeem it with a forged `Origin`. That is a 300 s window that exists even when the user signs in with `aeroforge ui` instead. Expected: works as designed, but **FAIL** against the RS2 concern (other users reading a redirected log): the documented residual names only "a same-user process". | code not live in a non-terminal log, or the risk documented |
+| C11 | **UI-port squatting.** Without `--ui-dir`, the launch origin is a port the server does not hold (47611 by default). A process that holds that port when the user opens the link gets the code from the fragment and can redeem it, because its `Origin` is a UI origin. This is inherent in a separate-port UI, and it was worse before (the token itself went to 47611). Expected: not mentioned in the residual risks → **FAIL** (doc, Low). | documented |
+| C12 | **sessionStorage and XSS.** `src/` has no raw-HTML sinks: no `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, string `setTimeout`, or `href`/`src` taken from API data. The only `href` assignment is the `blob:` URL. In the served UI (build CSP header plus meta), an injected inline `<script>`, an `onerror` attribute, `eval` and a `javascript:` URL do not run, and each raises a `securitypolicyviolation` event. Under the Vite dev CSP, inline script runs, as documented. Expected PASS. | 0 executions in `served`; violations reported |
+| C13 | **WebSocket token.** The handshake response selects only `aeroforge.v1` and never echoes `aeroforge.token.*`. The token is not in the uvicorn log, including WebSocket lines. A foreign origin is refused before any data is sent. Expected PASS. | exact |
+| C14 | **`aeroforge ui` and its files.** `ui-origin-<port>` and `open-ui-<port>.html` are 0600 in a 0700 directory. The first holds only the validated origin. A tampered origin file (non-loopback, a path, junk) makes `read_launch_origin` return `None`, and the CLI falls back to the default. A symlink planted at either path is replaced, not followed. Both files are removed at shutdown. Expected PASS. | exact |
+| C15 | **`--ui-origin` validation.** Refused: wildcards, a path or `/`, a query, a fragment, userinfo, no port, port 0 or 65536, a non-loopback host, `0.0.0.0`, `127.1`, `2130706433`, `[::ffff:127.0.0.1]`, `[0:0:0:0:0:0:0:1]`, `localhost.`, upper case, `ws://`, `file://`, `null`, surrounding whitespace, and a `%25` zone id. Accepted: `http(s)://127.0.0.1:P`, `127.0.0.2:P`, `localhost:P` and `[::1]:P`. Expected PASS; a leading-zero port (`:05173`) is a possible nit. | exact |
+| C16 | **One list.** With `ui_origins=[X]`, X is accepted, and the defaults refused, by the Host check (421), the HTTP Origin check (403), the CORS preflight grant, the guard's WebSocket check, the WebSocket handler's own check, and the exchange. Neither `PUT /api/settings` (extra fields → 422) nor any agent or MCP tool can change the list. Expected PASS. | exact |
+| C17 | **Static serving (`--ui-dir`).** None of these leaves the directory: encoded, double-encoded, backslash, NUL, absolute or `//` variants, or a symlink inside the directory pointing outside. `//api/…`, `/./api/…` and `/API/…` never reach an API route without the token. A foreign `Host` gets 421 on static files. Every static response, 404s included, has the CSP with `frame-ancestors 'none'`, `nosniff`, `no-referrer` and COOP. `.js` is served as `text/javascript`, `.css` as `text/css` and `.html` as `text/html`. A file in the directory named like an API route (`openapi.json`, `api/health`) never shadows that route. A non-GET method on a static path needs the token. Expected PASS. | exact |
+| C18 | **Vite dev server.** With `cors: false`, there is no `Access-Control-Allow-Origin` for a foreign origin. DNS rebinding against Vite: `Host: rebind.example:<ui>` gets 403 from Vite's default `allowedHosts`, both for `/` and for the `/api` proxy. The proxy forwards `Host`/`Origin` unchanged, so the API refuses a foreign `Origin` (403) and an unlisted `Host`. `/@fs/` with a foreign `Host` → 403. Expected PASS. | exact |
+| C19 | **RS1–RS5.** RS1: `/docs`, `/redoc` and `/docs/oauth2-redirect` → 404, and no served HTML references an external script. RS2: the token is not printed, and the printed launch link works exactly once. RS3: the outward-rounding test passes. RS4: premise gone (no Swagger page); retargeted. RS5: `SECURITY.md` lists every token-free path. Expected PASS. | exact |
+| C20 | **Earlier web items D1–D16.** The verifier unit tests `src/**/verify_*.test.ts` and e2e `verify_web.spec.ts` V1–V10 pass after the merges. Expected PASS (D13 was fixed on the service side). | all pass |
+| C21 | **Implementer test adaptations.** `test_launch_url_carries_only_a_launch_code_in_the_fragment`, `test_cli_ui_opens_an_owner_only_redirect_page`, `fixtures.ts`, and the import-only changes to `verify_web`/`workflow`/`shortcuts`: no assertion weaker than before. Expected PASS. | review + diff |
+| C22 | **`workflow.spec.ts`.** It fails at its first graph assertion only, because the service reports 0 node types and 0 templates. Expected as stated. | failure line + `/api/health` counts |
+| C23 | **Reports as `blob:` downloads.** Clicking a report file triggers a download from a `blob:` URL on the UI origin. It opens no new page and renders nothing in the UI. The blob is revoked. A project name with markup appears escaped in the downloaded `report.html`, and the file opened from disk runs no script (meta CSP plus escaping). Expected PASS. | 0 popups, 0 dialogs |
