@@ -240,7 +240,7 @@ class Publisher:
     def add_solver(self, cid: str = "fakesolver", version: str = "1.2.0", revision: int = 1, *,
                    banner: str | None = None, platforms: list[dict[str, Any]] | None = None,
                    with_source: bool = False, extra_files: dict[str, bytes] | None = None,
-                   **over: Any) -> dict[str, Any]:
+                   toolchain_source: str | None = None, **over: Any) -> dict[str, Any]:
         banner = banner or f"FAKESOLVER Version {version}"
         arts = []
         for plat in platforms or [HOST_PLATFORM]:
@@ -259,6 +259,14 @@ class Publisher:
             arts.append(artifact_entry(self.out / name, role="payload", platform=plat,
                                        fmt="tar.xz", installed_size=facts["installed_size"],
                                        tree_sha256=facts["tree_sha256"], files=facts["files"]))
+        for plat in (platforms or [HOST_PLATFORM]) if toolchain_source else []:
+            # a per-platform toolchain source shared by every component that names it
+            tname = f"{toolchain_source}-{plat['os']}-{plat['arch']}.tar.xz"
+            (self.out / tname).write_bytes(f"toolchain source {toolchain_source} {plat}\n".encode() * 64)
+            e = artifact_entry(self.out / tname, role="source",
+                               platform={"os": plat["os"], "arch": plat["arch"]}, fmt="file",
+                               installed_size=(self.out / tname).stat().st_size)
+            arts.append({**e, "toolchain": True})
         if with_source:
             src = self.work / f"{cid}-{version}-src"
             shutil.rmtree(src, ignore_errors=True)

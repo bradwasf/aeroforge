@@ -153,6 +153,7 @@ class Artifact:
     upstream: bool = False
     tree_sha256: str | None = None
     files: int | None = None
+    toolchain: bool = False
 
     @property
     def platform_tag(self) -> str:
@@ -165,7 +166,7 @@ class Artifact:
     def parse(cls, d: Any, what: str) -> Artifact:
         d = _obj(d, what, {"name", "role", "platform", "format", "url", "size", "sha256",
                            "installed_size"},
-                 {"signature", "upstream", "tree_sha256", "files"})
+                 {"signature", "upstream", "tree_sha256", "files", "toolchain"})
         name = _str(d["name"], f"{what}.name")
         if not NAME_RE.match(name):
             raise ManifestError(f"{what}.name {name!r} is not a plain file name")
@@ -188,6 +189,9 @@ class Artifact:
         files = d.get("files")
         if files is not None:
             _int(files, f"{what}.files", 0)
+        toolchain = d.get("toolchain", False)
+        if not isinstance(toolchain, bool) or (toolchain and d["role"] != "source"):
+            raise ManifestError(f"{what}.toolchain must be a boolean and applies to source artifacts only")
         fmt = _enum(d["format"], ARTIFACT_FORMATS, f"{what}.format")
         if fmt == "tar.xz" and d["role"] == "payload" and tree is None:
             raise ManifestError(f"{what}: tar.xz payloads need tree_sha256")
@@ -204,6 +208,7 @@ class Artifact:
             upstream=upstream,
             tree_sha256=tree,
             files=files,
+            toolchain=toolchain,
         )
 
 

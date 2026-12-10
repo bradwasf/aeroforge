@@ -1,0 +1,159 @@
+{
+ "artifacts": [
+  {
+   "files": 22,
+   "format": "tar.xz",
+   "installed_size": 586222,
+   "name": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "platform": "any",
+   "role": "payload",
+   "sha256": "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3",
+   "size": 33316,
+   "tree_sha256": "b9c5707313dc8df18d9766402108fb937f709c96d66f0bb82c40886161726cfa"
+  }
+ ],
+ "built_at": "2026-12-10T19:50:16Z",
+ "component": "aeroforge-benchmarks",
+ "licence": {
+  "expression": "GPL-3.0-or-later",
+  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
+  "reasons": [
+   "override: AeroForge's own transcription of public primary sources (validation/benchmarks on feat/benchmarks, D-015): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED / distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The measured values are facts from U.S. Government works; the arrangement, notes and transcription records are AeroForge's and ship under the repository licence (pyproject license = GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.",
+   "GPL-3.0-or-later: allowed (strong-copyleft)"
+  ],
+  "verdict": "pass"
+ },
+ "platform_tag": "any",
+ "provenance": {
+  "builder": {
+   "host": "Darwin 27.2.0 arm64",
+   "tools": {}
+  },
+  "facts": {
+   "cases": 14,
+   "files": 22
+  },
+  "recipe": {
+   "description": "git archive 404d5b7c385d6aec1a735d23d8b829747ea7b513 validation/benchmarks/README.md validation/benchmarks/cases validation/benchmarks/schema validation/benchmarks/transcription",
+   "files": [
+    {
+     "git_blob": "72dc5be209b0d68e2bd2c44212daa3ac217fab0a",
+     "path": "validation/benchmarks/README.md",
+     "sha256": "2a227f9601b78edc68d4cdcfcae6f6e1b83bad28b37c8d30ef346e4f251641f8"
+    },
+    {
+     "git_blob": "39027b815593a24fe3560b705aefba8a10ec1eb6",
+     "path": "validation/benchmarks/cases/jacobs1937.naca0012.vdt.json",
+     "sha256": "25c0360a23da2b1f6841f2162fcececff8b24e7131794e4b7aca456788221d18"
+    },
+    {
+     "git_blob": "f5f1f295b4bc321f08929cd217257ccaacc8d25b",
+     "path": "validation/benchmarks/cases/jacobs1937.naca23012.vdt.json",
+     "sha256": "6f8f1e885b7c8bc070071eff4788041827d18f078bfeafeb3bf4cc13bdfdeabf"
+    },
+    {
+     "git_blob": "1ea60f42ed5e245bbc0533de2c853f6942860eb9",
+     "path": "validation/benchmarks/cases/jacobs1937.naca2412.vdt.json",
+     "sha256": "5c03ad74399979b9fa3997448b32f41990c12829815b402b528852d89190fd50"
+    },
+    {
+     "git_blob": "e60c7dd289abb03ba09907c5e1eea481d49faacc",
+     "path": "validation/benchmarks/cases/jacobs1937.naca4412.vdt.json",
+     "sha256": "190623e0b22e706f6307dd80d34834c27285ca69d334f8ee50ae4ac87b6fc5f6"
+    },
+    {
+     "git_blob": "2d4b17766b515eea60ff6d03dc7059227a42032d",
+     "path": "validation/benchmarks/cases/ladson1988.naca0012.m015.free.json",
+     "sha256": "1be3800141cc3fab2219b0444f061b23720a600242a49947d0bb4a60c2f000ef"
+    },
+    {
+     "git_blob": "a62d5f546ee7af6d46b035e411661d8a98392fbe",
+     "path": "validation/benchmarks/cases/ladson1988.naca0012.m015.grit80.json",
+     "sha256": "0aa55d21e35a59d92f2a1e0d442c2ba845259123d65b2a786f1698b29ad60c06"
+    },
+    {
+     "git_blob": "2e396a091d8caa076c8c880526a85045c63f8934",
+     "path": "validation/benchmarks/cases/neely1947.wing-2.5-10-44.20.json",
+     "sha256": "a87c34586142ebac813c5b7ed9e26a7379983bb7e09ac71540522ac2dd25673e"
+    },
+    {
+     "git_blob": "f41976a0a04b7db60d297bdb66bfd94d485a8ebf",
+     "path": "validation/benchmarks/cases/neely1947.wing-2.5-12-44.24.json",
+     "sha256": "b7bfb9ff32f2c431bed2fe6a29d1ccbdc6b8289bd45e2a06e300940afc8bc36a"
+    },
+    {
+     "git_blob": "36d5c2736ca69df12e407d19491a4628b9edeedf",
+     "path": "validation/benchmarks/cases/neely1947.wing-2.5-8-44.16.json",
+     "sha256": "47741eb9b6f2d72519eec0c75ef8d82c720be68695f546e209e41feede8f80d9"
+    },
+    {
+     "git_blob": "71aa9f13870b1b7147f29df7980a82ded6e03f5b",
+     "path": "validation/benchmarks/cases/neely1947.wing-2.5-8-44.24.json",
+     "sha256": "c4bad152ce943475305a8977485c961edbe7826b8b6ed9aa86d1988085ae30be"
+    },
+    {
+     "git_blob": "008531f0ad29d3157fa3cf16de5a400b19e074c8",
+     "path": "validation/benchmarks/cases/neely1947.wing-3.5-10-44.18.4.json",
+     "sha256": "915f549d938786142c699819a4a61ae6bd633979c43ce4a422db0a7e9b0a71ff"
+    },
+    {
+     "git_blob": "e33e6807009ffc6550ceda4847e5a21d204bb91f",
+     "path": "validation/benchmarks/cases/neely1947.wing-3.5-12-44.22.1.json",
+     "sha256": "3aa8134fd89448145c30f04e4e97842900e2a629db1d5476857de00ebfaf6234"
+    },
+    {
+     "git_blob": "b2c3c2fd808a315262ad642a1dfa4644ca3d464b",
+     "path": "validation/benchmarks/cases/neely1947.wing-3.5-8-44.14.7.json",
+     "sha256": "7d3144c7218ae0f8a912f086b414d97201d71e392113d283f29af43d18a4acc9"
+    },
+    {
+     "git_blob": "03032f3eacbf9bb43bd8b7aa2ebc39145e22bd55",
+     "path": "validation/benchmarks/cases/suit1972.navion.flight-derivatives.json",
+     "sha256": "ea50a67e23bf9330c85ad6686cbb8e2ad224a0468d7ec8643d00818233db5da8"
+    },
+    {
+     "git_blob": "8a7fd77d2dca927ca9d5036ad30acecd6cbe27c9",
+     "path": "validation/benchmarks/schema/benchmark-case.schema.json",
+     "sha256": "6ac385bf0e3d03751b7e9e7fe2224ab22a2c49a3301af1ccb0d62592c33a962a"
+    },
+    {
+     "git_blob": "2ac3316875d61735d18ca63b8093600b246945b3",
+     "path": "validation/benchmarks/transcription/ladson-tm4074.first-read.txt",
+     "sha256": "ea1f1cff91ce953797b968965d80d7cd019f93f49d2eeab87b13066fc339e730"
+    },
+    {
+     "git_blob": "a06dba5daa602978022704b158f790277fd98bd0",
+     "path": "validation/benchmarks/transcription/neely-tn1270.first-read.txt",
+     "sha256": "326cd22ca8bd7249d38bc8723bc4cdcd95b40f9c32d4e424ce47f21428c6e16a"
+    },
+    {
+     "git_blob": "3813d49106be636e693ca1672c4a7d0d74668dae",
+     "path": "validation/benchmarks/transcription/r586-table1.first-read.txt",
+     "sha256": "af6835944ca6108e784a16a52761abeace1cffe7a09903f22143d17dcb026f10"
+    },
+    {
+     "git_blob": "a039c3f026759157fce5ef7c053b0ebb2d0f4611",
+     "path": "validation/benchmarks/transcription/second-read.json",
+     "sha256": "2c531631d0d6e154d34c01aafdb175c616f17597942837b56c53847115f7190d"
+    },
+    {
+     "git_blob": "d827eeb33ae2d2b0f089b97ed0b7d9ebe07b9b36",
+     "path": "validation/benchmarks/transcription/third-read.json",
+     "sha256": "19afa671586e4ad46c16eb41405667d44f2beba3df4e0099a4496935a7b2b23d"
+    },
+    {
+     "path": "scripts/components/build_dataset.py",
+     "sha256": "bc45de917f0aea6c09d8712ff41ab74f64a1466a9fe34a330e4d27c59f9ca9a8"
+    },
+    {
+     "path": "scripts/components/_common.py",
+     "sha256": "4a9ed947037c019dcad9a51429d115d13e42505e776521f56459766dc4b93071"
+    }
+   ],
+   "git_commit": "404d5b7c385d6aec1a735d23d8b829747ea7b513",
+   "source_ref": "origin/feat/benchmarks"
+  }
+ },
+ "revision": 1,
+ "version": "0.1.0"
+}

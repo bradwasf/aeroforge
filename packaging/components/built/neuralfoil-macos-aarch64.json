@@ -1,0 +1,569 @@
+{
+ "artifacts": [
+  {
+   "files": 6382,
+   "format": "wheelset.tar",
+   "installed_size": 286988650,
+   "name": "neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar",
+   "platform": {
+    "arch": "aarch64",
+    "macos_min": "11.0",
+    "os": "macos"
+   },
+   "role": "payload",
+   "sha256": "53ef10a66144d810cc6fbb45a6af8ab3e58c2dcd2679438a2ca0c87fb4ea84ef",
+   "size": 97771520
+  }
+ ],
+ "built_at": "2026-12-10T20:04:09Z",
+ "component": "neuralfoil",
+ "licence": {
+  "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
+  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
+  "reasons": [
+   "AeroSandbox 4.2.10: pass (MIT)",
+   "casadi 3.8.2: needs-review (LGPL-3.0-or-later)",
+   "contourpy 1.4.0: pass (BSD-3-Clause)",
+   "cycler 0.12.1: pass (BSD-3-Clause)",
+   "dill 0.4.1: pass (BSD-3-Clause)",
+   "fonttools 4.69.1: pass (MIT)",
+   "kiwisolver 1.5.1: pass (BSD-3-Clause)",
+   "matplotlib 3.11.2: needs-review (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick)",
+   "NeuralFoil 0.3.3: pass (MIT)",
+   "packaging 26.4: pass (Apache-2.0 OR BSD-2-Clause)",
+   "pandas 3.1.2: pass (BSD-3-Clause)",
+   "pillow 13.0.0: pass (MIT-CMU)",
+   "pyparsing 3.3.3: pass (MIT)",
+   "python-dateutil 4.0.0: pass (BSD-3-Clause)",
+   "seaborn 0.13.2: pass (BSD-3-Clause)",
+   "sortedcontainers 2.4.0: pass (Apache-2.0)",
+   "tqdm 4.70.1: pass (MPL-2.0 AND MIT)",
+   "tzdata 2026.6: pass (Apache-2.0)"
+  ],
+  "verdict": "needs-review",
+  "wheels": [
+   {
+    "expression": "MIT",
+    "name": "AeroSandbox",
+    "reasons": [
+     "License field 'MIT' (alias table)",
+     "classifier 'License :: OSI Approved :: MIT License'",
+     "licence file licenses/LICENSE.txt matches ['MIT']",
+     "MIT: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "4.2.10"
+   },
+   {
+    "expression": "LGPL-3.0-or-later",
+    "name": "casadi",
+    "reasons": [
+     "override: casadi-3.8.2 METADATA: License 'GNU Lesser General Public License v3 or later (LGPLv3+)', classifier 'License :: OSI Approved' only; no dist-info licence files. The wheel bundles third-party solver libraries with their own licences under casadi/include/licenses/ (read 2026-12-10): Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop \u2014 EPL-2.0; METIS (coin build) \u2014 EPL-1.0; qpOASES \u2014 LGPL-2.1; plus MIT/BSD/Zlib components. Plugins for commercial solvers (CPLEX, Gurobi, Knitro, SNOPT, MOSEK, Xpress, CONOPT, HSL MA27) are adaptors that load a user-supplied library at run time; the commercial libraries are not bundled.",
+     "LGPL-3.0-or-later: allowed (weak-copyleft)",
+     "Reached via aerosandbox (oracle group). If casadi becomes a runtime/extra dependency, review whether the EPL-1.0/EPL-2.0 libraries loaded into the same process as GPL-3.0-or-later code form one work (EPL-1.0 is GPL-incompatible; EPL-2.0 only via a designated Secondary License, which the bundled Ipopt/COIN-OR licence files do not show)."
+    ],
+    "verdict": "needs-review",
+    "version": "3.8.2"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "contourpy",
+    "reasons": [
+     "License-Expression: BSD-3-Clause",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "1.4.0"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "cycler",
+    "reasons": [
+     "License field holds licence text matching ['BSD-3-Clause']",
+     "classifier 'License :: OSI Approved :: BSD License'",
+     "licence file LICENSE matches ['BSD-3-Clause']",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "0.12.1"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "dill",
+    "reasons": [
+     "License field 'BSD-3-Clause' parsed as SPDX",
+     "classifier 'License :: OSI Approved :: BSD License'",
+     "licence file LICENSE matches ['BSD-3-Clause']",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "0.4.1"
+   },
+   {
+    "expression": "MIT",
+    "name": "fonttools",
+    "reasons": [
+     "License field 'MIT' (alias table)",
+     "licence file licenses/LICENSE matches ['MIT']",
+     "MIT: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "4.69.1"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "kiwisolver",
+    "reasons": [
+     "override: kiwisolver-1.5.1 METADATA License field: 'Kiwi is licensed under the terms of the Modified BSD License (also known as New or Revised BSD)' followed by the three-clause text (source, binary, 'Neither the name of the Nucleic Development Team ...'). Classifier 'BSD License'. The field also contains project prose, so the automatic fingerprint length limit rejects it.",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "1.5.1"
+   },
+   {
+    "expression": "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick",
+    "name": "matplotlib",
+    "reasons": [
+     "override: matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for matplotlib versions 1.3.0 and later' (PSF-style, no SPDX id exists for it) plus bundled components with their own 'License:' lines: AMS/STIX/LastResort fonts OFL-1.1, Computer Modern fonts 'BaKoMa Fonts Licence', ColorBrewer Apache-2.0, Courier 10 test font Bitstream-Charter, FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver polyfill CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.",
+     "LicenseRef-Matplotlib: not in policy",
+     "OFL-1.1: on review list",
+     "LicenseRef-BaKoMa-Fonts: not in policy",
+     "Apache-2.0: allowed (permissive)",
+     "Bitstream-Charter: not in policy",
+     "GPL-2.0-or-later: allowed (strong-copyleft)",
+     "elected GPL-2.0-or-later from FTL OR GPL-2.0-or-later",
+     "MIT-Modern-Variant: not in policy",
+     "CC0-1.0: allowed (permissive)",
+     "MIT: allowed (permissive)",
+     "Qhull: not in policy",
+     "LicenseRef-Gist-Yorick: not in policy",
+     "Not distributed today (oracle/notebooks groups). Before matplotlib becomes a runtime or extra dependency, review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the FSF's treatment of the PSF licence) \u2014 confirm; FreeType is elected under GPL-2.0-or-later (compatible) instead of FTL (whose advertising clause is GPL-incompatible); OFL-1.1 fonts are separate files (aggregation)."
+    ],
+    "verdict": "needs-review",
+    "version": "3.11.2"
+   },
+   {
+    "expression": "MIT",
+    "name": "NeuralFoil",
+    "reasons": [
+     "License field 'MIT' (alias table)",
+     "classifier 'License :: OSI Approved :: MIT License'",
+     "licence file licenses/LICENSE.txt matches ['MIT']",
+     "MIT: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "0.3.3"
+   },
+   {
+    "expression": "Apache-2.0 OR BSD-2-Clause",
+    "name": "packaging",
+    "reasons": [
+     "License-Expression: Apache-2.0 OR BSD-2-Clause",
+     "BSD-2-Clause: allowed (permissive)",
+     "elected BSD-2-Clause from Apache-2.0 OR BSD-2-Clause"
+    ],
+    "verdict": "pass",
+    "version": "26.4"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "pandas",
+    "reasons": [
+     "License-Expression: BSD-3-Clause",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "3.1.2"
+   },
+   {
+    "expression": "MIT-CMU",
+    "name": "pillow",
+    "reasons": [
+     "License-Expression: MIT-CMU",
+     "MIT-CMU: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "13.0.0"
+   },
+   {
+    "expression": "MIT",
+    "name": "pyparsing",
+    "reasons": [
+     "License-Expression: MIT",
+     "MIT: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "3.3.3"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "python-dateutil",
+    "reasons": [
+     "License-Expression: BSD-3-Clause",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "4.0.0"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "name": "seaborn",
+    "reasons": [
+     "classifier 'License :: OSI Approved :: BSD License'",
+     "licence file LICENSE.md matches ['BSD-3-Clause']",
+     "family ['BSD-2-Clause', 'BSD-3-Clause', 'BSD-4-Clause'] narrowed to BSD-3-Clause by licence-file text",
+     "BSD-3-Clause: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "0.13.2"
+   },
+   {
+    "expression": "Apache-2.0",
+    "name": "sortedcontainers",
+    "reasons": [
+     "License field 'Apache 2.0' (alias table)",
+     "classifier 'License :: OSI Approved :: Apache Software License'",
+     "Apache-2.0: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "2.4.0"
+   },
+   {
+    "expression": "MPL-2.0 AND MIT",
+    "name": "tqdm",
+    "reasons": [
+     "License field 'MPL-2.0 AND MIT' parsed as SPDX",
+     "licence file licenses/LICENCE matches ['MIT']",
+     "MPL-2.0: allowed (weak-copyleft)",
+     "MIT: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "4.70.1"
+   },
+   {
+    "expression": "Apache-2.0",
+    "name": "tzdata",
+    "reasons": [
+     "License field 'Apache-2.0' parsed as SPDX",
+     "licence file licenses/licenses/LICENSE_APACHE matches ['Apache-2.0']",
+     "Apache-2.0: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "2026.6"
+   }
+  ]
+ },
+ "platform_tag": "macos-aarch64",
+ "provenance": {
+  "builder": {
+   "host": "Darwin 27.2.0 arm64",
+   "tools": {
+    "installer": "1.1.0",
+    "python": "3.13.7"
+   }
+  },
+  "facts": {
+   "install_seconds": 1.9,
+   "modified_wheels": [
+    "aerosandbox-4.2.10-py3-none-any.whl"
+   ],
+   "removed_bytes": 7191903,
+   "removed_files": 2189,
+   "smoke_test": "CL=0.8086",
+   "tree_bytes": 286987460,
+   "uncompressed_member_bytes": 286988650,
+   "wheels": 18,
+   "wheels_compressed_bytes": 96935850
+  },
+  "inputs": [
+   {
+    "file": "aerosandbox-4.2.10-py3-none-any.whl",
+    "modified": true,
+    "removed": [
+     {
+      "bytes": 4372931,
+      "files": 2175,
+      "listing_sha256": "bb0eeb3c5bf2f03da212b7c9ac89b2003a0407917692074a0881554fb852fad7",
+      "path": "aerosandbox/geometry/airfoil/airfoil_database/",
+      "reason": "UIUC-derived airfoil coordinates, no licence: never bundled (licenses/data-and-models.md row 'Airfoil coordinate database'; T22 design: user-initiated fetch only)"
+     },
+     {
+      "bytes": 2706,
+      "files": 1,
+      "listing_sha256": "ae19a328a0c61563ba8537ee294827377a9c9377a611350ab90908762d756620",
+      "path": "aerosandbox/atmosphere/isa_data/isa_sample_values.csv",
+      "reason": "sample values copied from engineeringtoolbox.com, no licence (data-and-models.md 'ISA sample tables': not-used); read only by aerosandbox's own tests. isa_table.csv (8 rows: the layer base altitudes, lapse rates and base temperatures that define the standard atmosphere, i.e. facts of ISO 2533 / U.S. Standard Atmosphere 1976) is kept because `import aerosandbox` reads it"
+     },
+     {
+      "bytes": 307043,
+      "files": 2,
+      "listing_sha256": "a0d4316d4c0afd22026e6774b6115d771811616a8ede3395037a3b64e30830f6",
+      "path": "aerosandbox/library/datasets/turbine_engines/",
+      "reason": "unlicensed compilation (data-and-models.md 'Turbine engine dataset': not-used / needs-review)"
+     },
+     {
+      "bytes": 357528,
+      "files": 7,
+      "listing_sha256": "b38268795aed1df4b982913b2c30d1e039cd8ed2af1db74ed0320bb2d6715227",
+      "path": "aerosandbox/library/datasets/winds_",
+      "reason": "unlicensed statistics (data-and-models.md 'Wind / tropopause statistics': not-used)"
+     },
+     {
+      "bytes": 2151695,
+      "files": 4,
+      "listing_sha256": "58c0a3d7c4c4f89dae8fd7f59b92b0a74c6a335c0d7564bee2c1a3d93b8ef0e7",
+      "path": "aerosandbox/dynamics/visualization/default_assets/",
+      "reason": "Thingiverse-derived 3-D models (data-and-models.md '3-D visualisation assets': must not be shipped)"
+     }
+    ],
+    "sha256": "9ffee44320fad0334608ea0c161170d3e973001dfbee692cf3ce0dec180c03b3",
+    "size": 3413428,
+    "upstream": {
+     "sha256": "42f4b5b4a67f828f8b893033baa909384c3d7bc3be700d5b3c55ab6a18c1f35d",
+     "size": 7038573,
+     "url": "https://files.pythonhosted.org/packages/6a/86/c0c71c27ac4deef5c6a9bb0c5c1c51da36a6e7b8b7ed2d3c45944fd306ef/aerosandbox-4.2.10-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "7bd66af729e7984789142888607acfbdc1fe12f034a46b249faee3cffe759c1d",
+    "size": 55270219,
+    "upstream": {
+     "sha256": "7bd66af729e7984789142888607acfbdc1fe12f034a46b249faee3cffe759c1d",
+     "size": 55270219,
+     "url": "https://files.pythonhosted.org/packages/df/e3/620f1c4159119fba62ddb49c5a214450ad9d4b5a3ef45959a0cb3768180e/casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "contourpy-1.4.0-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "196759a3e4db60e1546167e361090ebb6d199aa3aafc9e34ea17a5ac3b23e814",
+    "size": 285037,
+    "upstream": {
+     "sha256": "196759a3e4db60e1546167e361090ebb6d199aa3aafc9e34ea17a5ac3b23e814",
+     "size": 285037,
+     "url": "https://files.pythonhosted.org/packages/3f/2f/103cdc5b7077cd569989d3ddb99ee3d4e96ee31bde8df2a6e426b2dc6195/contourpy-1.4.0-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "cycler-0.12.1-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+    "size": 8321,
+    "upstream": {
+     "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+     "size": 8321,
+     "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "dill-0.4.1-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "1e1ce33e978ae97fcfcff5638477032b801c46c7c65cf717f95fbc2248f79a9d",
+    "size": 120019,
+    "upstream": {
+     "sha256": "1e1ce33e978ae97fcfcff5638477032b801c46c7c65cf717f95fbc2248f79a9d",
+     "size": 120019,
+     "url": "https://files.pythonhosted.org/packages/1e/77/dc8c558f7593132cf8fefec57c4f60c83b16941c574ac5f619abb3ae7933/dill-0.4.1-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "fonttools-4.69.1-cp313-cp313-macosx_10_13_universal2.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "c3b749eb66ee30072e35948cdc1b4653eb7dd8bbc155406acfea65e9579a0e1f",
+    "size": 3754055,
+    "upstream": {
+     "sha256": "c3b749eb66ee30072e35948cdc1b4653eb7dd8bbc155406acfea65e9579a0e1f",
+     "size": 3754055,
+     "url": "https://files.pythonhosted.org/packages/71/66/1724ed27d9e7a3ef3a59706fe94c64bdf207344329f9191248cb910af138/fonttools-4.69.1-cp313-cp313-macosx_10_13_universal2.whl"
+    }
+   },
+   {
+    "file": "kiwisolver-1.5.1-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "77a4c8187a5948d7f8795adb765a3c7b553d07d86d88e43038fc32fc1fb9a3f3",
+    "size": 64673,
+    "upstream": {
+     "sha256": "77a4c8187a5948d7f8795adb765a3c7b553d07d86d88e43038fc32fc1fb9a3f3",
+     "size": 64673,
+     "url": "https://files.pythonhosted.org/packages/47/8b/40d33ffd2f378094ed462e9a9a0907e59d4de9845e65a59561272da350d4/kiwisolver-1.5.1-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "matplotlib-3.11.2-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "2a8285cea8ef4d92aa041d1c33788bcae82248503300f93f1ca2136b9049452f",
+    "size": 9306050,
+    "upstream": {
+     "sha256": "2a8285cea8ef4d92aa041d1c33788bcae82248503300f93f1ca2136b9049452f",
+     "size": 9306050,
+     "url": "https://files.pythonhosted.org/packages/a9/29/2a47b700545aca050e0ed73c89ba21e08407e11f5f42a567421b220de6c1/matplotlib-3.11.2-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "neuralfoil-0.3.3-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "06fe7667ddc10cd29a9114d5513c913f4970c22a77b31298dee6180a9c983d3e",
+    "size": 7555964,
+    "upstream": {
+     "sha256": "06fe7667ddc10cd29a9114d5513c913f4970c22a77b31298dee6180a9c983d3e",
+     "size": 7555964,
+     "url": "https://files.pythonhosted.org/packages/e6/00/78ef31ec6078adacd18dfc92448d07aec2ee35380ab15904d1c8e0953c44/neuralfoil-0.3.3-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "packaging-26.4-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+    "size": 140049,
+    "upstream": {
+     "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+     "size": 140049,
+     "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "pandas-3.1.2-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "7993f966066ad8d33e0011bc13937205e1a679fde3dae97a2f46c712dffce375",
+    "size": 11193677,
+    "upstream": {
+     "sha256": "7993f966066ad8d33e0011bc13937205e1a679fde3dae97a2f46c712dffce375",
+     "size": 11193677,
+     "url": "https://files.pythonhosted.org/packages/f9/cc/1fa91d968ecf5a4f44b38dbbd1d1387138c60a0f1eee8b409c7d58999278/pandas-3.1.2-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313",
+    "size": 4852187,
+    "upstream": {
+     "sha256": "f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313",
+     "size": 4852187,
+     "url": "https://files.pythonhosted.org/packages/98/c8/ccede3dcc4f274b80fb49199eed1ef34ba05566c8b71976b9d1f111da2e3/pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "pyparsing-3.3.3-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+    "size": 126420,
+    "upstream": {
+     "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+     "size": 126420,
+     "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "python_dateutil-4.0.0-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    "size": 92853,
+    "upstream": {
+     "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+     "size": 92853,
+     "url": "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "seaborn-0.13.2-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987",
+    "size": 294914,
+    "upstream": {
+     "sha256": "636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987",
+     "size": 294914,
+     "url": "https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "sortedcontainers-2.4.0-py2.py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0",
+    "size": 29575,
+    "upstream": {
+     "sha256": "a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0",
+     "size": 29575,
+     "url": "https://files.pythonhosted.org/packages/32/46/9cb0e58b2deb7f82b84065f37f3bffeb12413f947f9388e4cac22c4621ce/sortedcontainers-2.4.0-py2.py3-none-any.whl"
+    }
+   },
+   {
+    "file": "tqdm-4.70.1-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+    "size": 80199,
+    "upstream": {
+     "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+     "size": 80199,
+     "url": "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "tzdata-2026.6-py2.py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+    "size": 348210,
+    "upstream": {
+     "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+     "size": 348210,
+     "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl"
+    }
+   }
+  ],
+  "recipe": {
+   "description": "closure of ['neuralfoil', 'aerosandbox'] in uv.lock minus the runtime",
+   "files": [
+    {
+     "path": "uv.lock",
+     "sha256": "63753374ee24fc94dbd4fd2d037bc35419e81ce485e8eae95a3322d6bfcd5e6b"
+    },
+    {
+     "path": "scripts/components/build_wheelset.py",
+     "sha256": "2982d751afddb2878ff32e065487715f08ecbaa1bcdb12ab390c28311939f0be"
+    },
+    {
+     "path": "scripts/components/_common.py",
+     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+    },
+    {
+     "path": "packaging/components/neuralfoil.json",
+     "sha256": "86ce66994bef99b4102c17944a07467bd6325e30a4ea5220b50a9ee809314be7"
+    }
+   ],
+   "source_ref": "uv.lock"
+  }
+ },
+ "requires": {
+  "python": {
+   "abi": "cp313",
+   "implementation": "cpython",
+   "runtime_provides": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+   },
+   "version": "3.13"
+  }
+ },
+ "revision": 1,
+ "test_policy": null,
+ "version": "0.3.3"
+}

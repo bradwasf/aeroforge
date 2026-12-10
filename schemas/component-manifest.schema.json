@@ -630,6 +630,10 @@
     "files": {
      "type": "integer",
      "minimum": 0
+    },
+    "toolchain": {
+     "type": "boolean",
+     "description": "role source only: source of toolchain runtime code linked into the payload (e.g. GCC's libgfortran). Published and exported with the payload, not cached on install."
     }
    },
    "allOf": [
@@ -691,6 +695,25 @@
       "properties": {
        "url": {
         "pattern": "^https://"
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "toolchain": {
+        "const": true
+       }
+      },
+      "required": [
+       "toolchain"
+      ]
+     },
+     "then": {
+      "properties": {
+       "role": {
+        "const": "source"
        }
       }
      }

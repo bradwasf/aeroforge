@@ -1,0 +1,77 @@
+{
+ "id": "avl",
+ "version": "3.52.0",
+ "revision": 1,
+ "kind": "solver-binary",
+ "name": "AVL",
+ "summary": "Athena Vortex Lattice: vortex-lattice aerodynamics and flight dynamics, headless build",
+ "homepage": "https://web.mit.edu/drela/Public/web/avl/",
+ "validation_status": "implemented",
+ "validation_evidence": "validation/reports/components.md",
+ "licence": {
+  "override": {
+   "ecosystem": "component",
+   "name": "avl",
+   "version": "3.52"
+  },
+  "redistribution": "redistributable",
+  "requires_acceptance": false,
+  "evidence": "licenses/policy.toml [[override]] ecosystem=component name=avl; source artifact ships upstream tarball, patches and recipe",
+  "notice_files": [
+   "COPYING",
+   "COPYING.LIB",
+   "NOTICE.txt"
+  ]
+ },
+ "upstream": {
+  "name": "AVL",
+  "version": "3.52",
+  "homepage": "https://web.mit.edu/drela/Public/web/avl/",
+  "url": "https://web.mit.edu/drela/Public/web/avl/avl3.52.tgz",
+  "sha256": "0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b"
+ },
+ "entry_points": {
+  "executables": {
+   "avl": "bin/avl"
+  }
+ },
+ "detect": {
+  "executable": "avl",
+  "stdin": "quit\n",
+  "version_regex": "Athena Vortex Lattice\\s+Program\\s+Version\\s+([0-9.]+)",
+  "expected_version": "3.52",
+  "timeout_s": 20
+ },
+ "build": {
+  "recipe_ref": "origin/feat/avl-xfoil",
+  "recipe_paths": [
+   "scripts/build_avl.sh",
+   "patches/plotlib"
+  ],
+  "script": "scripts/build_avl.sh",
+  "binary": "bin/avl",
+  "upstream_dl_dir": "dl/avl",
+  "licence_texts": {
+   "COPYING": {
+    "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
+    "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+   },
+   "COPYING.LIB": {
+    "upstream_member": "AVL3.52rel09032025/plotlib/GPL-library",
+    "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
+   }
+  }
+ },
+ "guidance": {
+  "windows": [
+   "No prebuilt AVL for Windows in this release yet.",
+   "Build it from the corresponding source: `aeroforge-components source avl` downloads and verifies avl-3.52.0-r1-source.tar.xz; follow BUILD.txt inside it in an MSYS2 UCRT64 shell (pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran).",
+   "Then register the binary: `aeroforge-components register-external avl PATH\\TO\\avl.exe`."
+  ],
+  "default": [
+   "No prebuilt AVL matches this computer (see `aeroforge-components info avl` for the platforms and the C library or macOS version each binary needs).",
+   "Build it from the corresponding source: `aeroforge-components source avl` downloads and verifies the source artifact; follow BUILD.txt inside it (needs gfortran, make and patch).",
+   "Then register the binary: `aeroforge-components register-external avl /path/to/avl`."
+  ]
+ }
+}

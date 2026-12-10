@@ -599,8 +599,11 @@ class ComponentManager:
             if is_copyleft(m.licence["expression"]):
                 # GPL-family components arrive with their corresponding source (design §7):
                 # it is verified and kept in the artifact cache (and exported with bundles).
+                # Toolchain runtime sources (GCC, ~100 MB) are published and exported but
+                # fetched on export, not cached on every install.
                 for s_art in m.sources():
-                    self._artifact_file(src, m, s_art)
+                    if not s_art.toolchain and s_art.platform_tag in ("any", art.platform_tag):
+                        self._artifact_file(src, m, s_art)
             return record
 
     def _artifact_file(self, src: IndexSource, m: Manifest, art: Artifact) -> Path:
@@ -728,15 +731,16 @@ class ComponentManager:
         return record
 
     def fetch_source(self, cid: str, version: str | None = None) -> list[Path]:
-        """Fetch (verify and cache) the corresponding-source artifacts of a component."""
+        """Fetch (verify and cache) the corresponding-source artifacts of a component.
+
+        Platform-independent sources, and the per-platform (toolchain) sources of this host.
+        """
         src, m = self.find_manifest(cid, version)
-        if not m.sources():
-            raise NotFoundError(f"{m.label} has no source artifact")
-        out = []
+        wanted = [a for a in m.sources() if a.platform_tag in ("any", self.host.tag)]
+        if not wanted:
+            raise NotFoundError(f"{m.label} has no source artifact for this platform")
         with self.store.locked():
-            for a in m.sources():
-                out.append(self._artifact_file(src, m, a))
-        return out
+            return [self._artifact_file(src, m, a) for a in wanted]
 
     # ==================================================================================
     # External (guided) components

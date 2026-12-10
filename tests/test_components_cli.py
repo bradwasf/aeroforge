@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 from aeroforge.components.cli import build_parser, main, register
-
-from tests.components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
+from components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
 
 
 @pytest.fixture(scope="module")

@@ -27,8 +27,7 @@ from aeroforge.components.signing import (
     sign,
     verify,
 )
-
-from tests.components_helpers import Publisher
+from components_helpers import Publisher
 
 REPO = Path(__file__).resolve().parent.parent
 

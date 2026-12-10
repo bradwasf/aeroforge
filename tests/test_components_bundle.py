@@ -19,8 +19,7 @@ from aeroforge.components.errors import (
     UnsafeArchiveError,
     VerificationError,
 )
-
-from tests.components_helpers import HttpsServer, Publisher, ThrowawayCA, read_json
+from components_helpers import HttpsServer, Publisher, ThrowawayCA, read_json
 
 
 @pytest.fixture(scope="module")
@@ -181,8 +180,7 @@ def test_expired_bundle_needs_explicit_override(tmp_path: Path, ca: ThrowawayCA)
 
 def test_upstream_only_never_exported(tmp_path: Path, ca: ThrowawayCA) -> None:
     from aeroforge.components.publish import artifact_entry
-
-    from tests.components_helpers import base_manifest
+    from components_helpers import base_manifest
 
     up = tmp_path / "upstream"
     up.mkdir()

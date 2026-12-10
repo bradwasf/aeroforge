@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Verify a signed release directory exactly as the client does (design §10).
+
+Checks, with the production code paths: the keyset chain (``keyset-<N>.json`` transition records
+in DIR), the index's threshold signature, schema and expiry; then for every artifact its
+presence, size, SHA-256 and threshold signature. ``--keyset`` is the trust root to check
+against; unless ``--test`` it must pass the release checks (no throwaway test keys, no
+placeholders). Exit 0 when everything verifies.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _common  # noqa: F401  (sets sys.path)
+from aeroforge.components.archive import file_sha256
+from aeroforge.components.errors import ComponentError
+from aeroforge.components.keysets import read_keyset_file, verify_threshold
+from aeroforge.components.manager import ComponentManager
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--keyset", type=Path, required=True)
+    ap.add_argument("--test", action="store_true", help="allow a throwaway test trust root")
+    ap.add_argument("dir", type=Path)
+    args = ap.parse_args(argv)
+    d: Path = args.dir
+    try:
+        trust = read_keyset_file(args.keyset)
+        if not args.test:
+            trust.check_release()
+    except (ComponentError, OSError) as e:
+        print(f"FAIL trust root: {e}")
+        return 1
+    transitions = {}
+    for f in d.glob("keyset-*.json"):
+        transitions[int(f.stem.split("-")[1])] = (f.read_bytes(), Path(f"{f}.minisig").read_bytes())
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory() as td:
+        m = ComponentManager(Path(td) / "store", trust_root=trust)
+        try:
+            index, ks, _ = m.verify_index((d / "index.json").read_bytes(),
+                                          (d / "index.json.minisig").read_bytes(), transitions,
+                                          check_rollback=False)
+        except (ComponentError, OSError) as e:
+            print(f"FAIL index: {e}")
+            return 1
+        print(f"index v{index.version} source {index.source!r}: signature ok (keyset v{ks.version}, "
+              f"threshold {ks.threshold}), expires {index.expires:%Y-%m-%d}")
+        for man in index.components:
+            for a in man.artifacts:
+                if a.upstream:
+                    print(f"  {man.label} {a.name}: upstream-only (not hosted here)")
+                    continue
+                f = d / a.name
+                try:
+                    if not f.is_file():
+                        raise ComponentError("missing")
+                    if f.stat().st_size != a.size or file_sha256(f) != a.sha256:
+                        raise ComponentError("size or SHA-256 differs from the index")
+                    verify_threshold(f.read_bytes(), (d / (a.signature or "")).read_bytes(), ks, a.name)
+                except (ComponentError, OSError) as e:
+                    problems.append(f"{a.name}: {e}")
+                    continue
+                print(f"  {man.label} {a.name}: ok ({a.size} B, {a.role}, {a.platform_tag})")
+    for p in problems:
+        print(f"FAIL {p}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,6 +1,7 @@
 # Design: integrated solver and component manager (T23)
 
-Status: **design, fixed before implementation** (2026-12-10). Decision records: D-036 to D-040.
+Status: **implemented** (2026-12-10): the library, CLI, service layer, schemas, build scripts and
+the initial catalogue are on this branch. Decision records: D-036 to D-040.
 Branch `feat/component-manager`. This document is the contract that T21 (`feat/desktop`) uses to
 pre-seed components and to wire the manager into the desktop app. Sections marked
 *(evidence)* cite a measurement made on this branch; the commands are in §12.
@@ -314,7 +315,12 @@ Archives are untrusted until verified, and verified archives are still extracted
   (`geometry/airfoil/airfoil_database/`, verdict needs-review / not-used) and other data rows
   marked not-used or must-not-ship in `licenses/data-and-models.md`. The catalogue definition
   therefore lists `exclude` paths per wheel, each with the data-and-models row as its reason.
-  - The build script removes these paths and rewrites the wheel's `RECORD`.
+  - The build script removes these paths and rewrites the wheel's `RECORD`. Exception, found in
+    the end-to-end run: `import aerosandbox` reads `atmosphere/isa_data/isa_table.csv`, the
+    8-row layer table (base altitudes, lapse rates, base temperatures) that *defines* the
+    standard atmosphere, i.e. facts of ISO 2533 / U.S. Standard Atmosphere 1976. It is kept;
+    `isa_sample_values.csv` (copied from engineeringtoolbox.com, read only by AeroSandbox's
+    tests) is removed. Recorded in `licenses/data-and-models.md` for the owner.
   - It **fails if an excluded path is not found**, so that a change in the upstream layout gets
     noticed.
   - It records the upstream wheel's PyPI SHA-256, the list of removed files with their hashes,
@@ -330,6 +336,16 @@ Archives are untrusted until verified, and verified archives are still extracted
   GPL/LGPL/AGPL licence must name a `role: source` artifact in the same manifest. That artifact
   holds the verified upstream tarball, the patches, the build script and the recipe. Index
   generation refuses a manifest without it, and `export-bundle` always includes it.
+- **Toolchain runtime source**: the solver binaries link the GCC runtime statically
+  (libgfortran, libgcc and, on macOS, libquadmath; measured, §12 E3). Their source is the GCC
+  release tarball of the exact compiler version, checked against its GNU release signature at
+  build time. It is published per platform as a second source artifact with `toolchain: true`
+  (`gcc-16.2.0.tar.xz` for the macOS build, `gcc-14.4.0.tar.xz` for Linux). Install does not
+  cache it (≈ 100 MB); `fetch-source`, hosting and `export-bundle` provide it next to the binary.
+- **Licence election for Xplot11**: the plotlib files grant "version 2 of the Library GPL or any
+  later version". The component overrides (`ecosystem = "component"`) record the binaries under
+  LGPL-2.1-or-later for that part, which is on the allow-list; the shipped COPYING.LIB is the
+  upstream LGPL-2.0 text.
 
 ## 8. Interfaces (D-040)
 
@@ -359,6 +375,7 @@ aeroforge components lock ID[@VERSION] --project DIR
 aeroforge components register-external ID PATH
 aeroforge components gc [--forget-missing] [--dry-run]
 aeroforge components sources [add URL | remove ID | updates on|off]
+aeroforge components source ID[@VERSION] [--out DIR]
 ```
 The `aeroforge` umbrella command is on `feat/service` (PR #31). This branch ships the same
 grammar as `aeroforge-components` and `python -m aeroforge.components`, plus a
@@ -402,8 +419,8 @@ compressed:
 bundle.json                       table of contents (unsigned, never trusted)
 index.json, index.json.minisig    the signed index exactly as published
 keysets/keyset-<N>.json(.minisig) transition records needed to reach the index keyset
-artifacts/<sha256>.<ext>          artifacts, payload + source
-artifacts/<sha256>.<ext>.minisig  their signatures
+artifacts/<name>                  artifacts (payload + source), by their signed index name
+artifacts/<name>.minisig          their signatures
 ```
 - **Authenticity comes from the maintainer signatures inside the bundle**, which are verified
   exactly as online (§4). So a user can export a bundle on a connected machine and carry it to an
@@ -412,7 +429,9 @@ artifacts/<sha256>.<ext>.minisig  their signatures
   verifies the index, then installs through the same code path as a download, with the bundle as
   the source.
 - `export-bundle` takes the listed ids, their dependencies, and the source artifacts of copyleft
-  binaries, from the artifact cache, or downloads them first when online.
+  binaries (the platform-independent source and the toolchain source of every exported
+  platform), from the artifact cache, or downloads them first when online. An artifact that
+  several components share (the same GCC tarball) is stored once.
 
 ### 9.2 Pre-seeding by T21 installers
 The desktop installer ships an official bundle (or several) as a resource. On first start, it
@@ -448,12 +467,31 @@ on users' machines.
 
 | Script | Produces |
 |---|---|
-| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE]` | payload `tar.xz` (binary, licence, provenance) and source `tar.xz` (upstream tarball, patches, recipe) |
-| `build_wheelset.py --component neuralfoil --platform P --python 3.13` | `wheelset.tar` from `uv.lock`, licence verdict per wheel |
-| `build_dataset.py --component aeroforge-benchmarks [--source-ref REF]` | dataset `tar.xz` with licence evidence per file |
-| `make_index.py --built DIR --version N --expires DAYS` | unsigned `index.json` from catalogue definitions and built fragments |
-| `sign_test.py` | signs with a throwaway key, for local end-to-end tests only (refused for production paths) |
-| `check_release.py --keyset FILE DIR` | verifies a signed release directory exactly as the client does |
+| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE]` | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source) |
+| `build_wheelset.py --component neuralfoil [--allow-blocked] [--test-policy-ref REF --test-accept NAMES]` | `wheelset.tar` from `uv.lock`, licence verdict per wheel, excluded data removed |
+| `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
+| `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test]` | release directory: unsigned `index.json` plus the artifacts it names |
+| `sign_test.py DIR` | signs with a throwaway key held in memory, for local end-to-end tests only; refuses directories outside `.tools/` and the temp dir |
+| `check_release.py --keyset FILE DIR [--test]` | verifies a signed release directory exactly as the client does; without `--test` the trust root must pass the release checks |
+| `nom64` | compiler wrapper for `--docker` builds: drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes (aarch64 gcc rejects it) |
+
+How the builds work:
+- **Solvers**: the recipe is extracted with `git archive` into a fresh directory; the upstream
+  tarball is downloaded over HTTPS and verified against the pinned SHA-256 before the recipe
+  sees it; the recipe runs with `LDFLAGS_EXTRA="-static-libgfortran -static-libgcc
+  [-static-libquadmath]"`; the binary must start headless and print the expected version, and
+  the build fails if any GCC runtime library is still linked dynamically. macOS builds run on
+  the host (Homebrew GCC); Linux aarch64 builds run in the `gcc:14` image (GCC built from the GNU
+  release). Facts recorded: `otool -L`/`ldd`, the binary's `minos` and the `minos` of each
+  static runtime archive (the macOS floor is the highest), the glibc floor from the binary's
+  versioned symbol references, GCC version, image id.
+- **Wheel sets**: closure from `uv.lock` minus the runtime's own closure; wheels downloaded from
+  the lock's URLs and verified against its hashes; the smoke test runs in a *clean* venv that
+  holds only the locked base dependencies (the development venv has AeroSandbox installed
+  through the oracle group and would mask a broken set; it did, §12 E4).
+- **Test policies**: `--test-policy-ref`/`--test-accept` evaluate against a modified copy of the
+  policy in the build directory. Such fragments carry `test_policy`, their artifact name ends in
+  `-testpolicy`, and `make_index.py` ignores them unless `--test`.
 
 Coordination with other branches:
 - The XFOIL and AVL recipes are `scripts/build_xfoil.sh`, `scripts/build_avl.sh` and
@@ -464,23 +502,39 @@ Coordination with other branches:
 
 Catalogue definitions (static metadata, licence evidence, guidance) live in
 `packaging/components/<id>.json`. The measured outputs (sizes, hashes, platform facts) are
-committed in `packaging/components/built/` so that the measurements are on record. The binaries
-themselves are not committed: hosting is an open item.
+committed in `packaging/components/built/` so that the measurements are on record;
+`tests/test_components_build.py` checks that they still assemble into valid manifests and that
+the recorded licence verdicts still follow from `licenses/policy.toml`. The binaries themselves
+are not committed: hosting is an open item.
 
-## 11. Initial catalogue
+## 11. Initial catalogue *(evidence)*
 
-| Component | Kind | Platforms built here | Notes |
-|---|---|---|---|
-| `xfoil` 6.99.0 | solver-binary + source | macos-aarch64, linux-aarch64 (Docker) | GPL-2.0-or-later; recipe from `feat/avl-xfoil` |
-| `avl` 3.52.0 | solver-binary + source | macos-aarch64, linux-aarch64 (Docker) | GPL-2.0-or-later; recipe from `feat/avl-xfoil` |
-| `neuralfoil` 0.3.3 | python-wheels (weights inside the wheel) | macos-aarch64 (cp313) | MIT; closure includes AeroSandbox (UIUC and other unlicensed data removed, §7), casadi and matplotlib (licence status §7, D-039) |
-| `aeroforge-benchmarks` | dataset | any | NACA/NASA transcriptions from `feat/benchmarks` |
-| SU2, JSBSim | — | **not available** | planned; listed only if built and verified here (§13) |
-| UIUC coordinates | — | **never bundled** | T22's user-initiated per-file fetch with provenance; not a component |
+Built and measured on this branch on 2026-12-10 (§12 E3–E6). Sizes in bytes.
 
-Windows and macOS x86_64 artifacts are not built on this host. Users there get the guided path
-(§8.3) until a release build produces artifacts. Measured sizes are in
-`validation/reports/components.md` and `packaging/components/built/`.
+| Component | Kind | Artifact | Download | Installed | Licence (verdict) |
+|---|---|---|---|---|---|
+| `xfoil` 6.99.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0) | 399 492 | 1 147 533 | GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
+| | | linux-aarch64 (glibc ≥ 2.38) | 467 012 | 1 337 308 | |
+| | | source (any) | 4 503 528 | — | |
+| | | toolchain source: gcc-16.2.0 (macOS) / gcc-14.4.0 (Linux) | 107 200 820 / 91 586 872 | — | |
+| `avl` 3.52.0 r1 | solver-binary | macos-aarch64 (macOS ≥ 26.0) | 403 712 | 1 184 394 | GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 (**pass**) |
+| | | linux-aarch64 (glibc ≥ 2.38) | 470 540 | 1 341 113 | |
+| | | source (any) | 1 782 348 | — | |
+| | | toolchain source: shared with `xfoil` | (same files) | — | |
+| `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels | 97 771 520 | 286 988 650 | worst of 18 per-wheel verdicts: **needs-review** (casadi 3.8.2, matplotlib 3.11.2); not installable under the policy as committed |
+| `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound data licence pending-owner) |
+| SU2, JSBSim | — | **not available** | | | not built or verified here (§13) |
+| UIUC coordinates | — | **never bundled** | | | T22's user-initiated per-file fetch with provenance; not a component |
+
+Notes:
+- The NeuralFoil set was installed end to end only from a **test-policy build** (policy from
+  `origin/feat/service`, where matplotlib is accepted, plus casadi marked accepted). Same wheels,
+  different artifact name; it is never published.
+- Windows and macOS x86_64 artifacts are not built on this host. Users there get the guided
+  path (§8.3; `guidance` in the XFOIL and AVL definitions) until a release build produces them.
+- The macOS floor 26.0 comes from Homebrew's GCC runtime archives, not from XFOIL/AVL (the
+  binaries themselves target 11.0); a release toolchain built for an older deployment target
+  lowers it (§13). The glibc floor 2.38 comes from the `gcc:14` image's glibc 2.41 headers.
 
 ## 12. Evidence log
 - **E1, python-tuf**: `uv run --isolated --with tuf==7.0.1 --with cryptography python -I exp.py`.
@@ -490,21 +544,47 @@ Windows and macOS x86_64 artifacts are not built on this host. Users there get t
   urllib3 450 637 B.
 - **E2, NeuralFoil closure**: computed from `uv.lock` (neuralfoil 0.3.3 closure minus numpy and
   scipy, macOS arm64 cp313 wheels). 18 wheels, 98 108 709 bytes compressed, of which
-  casadi-3.8.2-cp311-abi3-macosx_11_0_arm64 is 55 270 219 bytes.
-- Further measurements (build times, artifact sizes, `otool`/`ldd` output, install times) are
-  recorded in `validation/reports/components.md` as they are made.
+  casadi-3.8.2-cp311-abi3-macosx_11_0_arm64 is 55 270 219 bytes. The built set: 96 935 850 bytes
+  of wheels (after removing 2 189 files / 7 191 903 bytes from the AeroSandbox wheel).
+- **E3, solver builds**: `uv run python scripts/components/build_solver.py --solver xfoil|avl
+  [--docker gcc:14]`. macOS: `otool -L` lists only `/usr/lib/libSystem.B.dylib`; libquadmath
+  symbols present (statically linked); `minos` 11.0 for the binary, 26.0 for Homebrew's
+  `libgfortran.a`/`libquadmath.a`. Linux (`gcc:14`, GCC 14.4.0, Debian glibc 2.41): `ldd` lists
+  only libm, libc and the loader; no libquadmath on aarch64; highest versioned glibc reference
+  2.38. GCC tarballs: GNU signature `VALIDSIG 7F74F97C…A641` (16.2.0, also equal to the Homebrew
+  bottle SBOM hash) and `D3A93CAD…FA62` (14.4.0). Build times 3–12 s.
+- **E4, clean-runtime smoke test**: the first end-to-end run imported AeroSandbox from the
+  development venv; in a clean runtime venv `import aerosandbox` failed with
+  `FileNotFoundError … isa_data/isa_table.csv` because that file had been excluded. Fixed as in
+  §7; the smoke test now runs in a clean venv and asserts that `neuralfoil` is imported from the
+  component tree (`CL=0.8086` for NACA 2412, α = 5°, Re = 10⁶).
+- **E5, end to end**: `validation/scripts/components_e2e.py` over HTTPS with a throwaway CA and
+  key (`validation/reports/components-e2e.json` macOS; the Linux run in `python:3.13-slim`).
+  Install, `verify` with smoke tests, real runs (XFOIL NACA 2412 α = 4° Re = 10⁶: CL = 0.7606 on
+  both platforms; AVL rectangular wing AR 10 α = 4°: CLtot = 0.33720 on both), export, offline
+  import with sockets refused, removal without residue.
+- **E6, platform gating**: in `python:3.13-slim-bookworm` (glibc 2.36) `install xfoil` is refused
+  with `PlatformError` (exit 3) before any artifact request.
+- Further measurements are in `validation/reports/components.md`.
 
 ## 13. Open items
 - **Production keys**: the maintainer generates the components key offline and commits
   `python/aeroforge/components/trust/keyset.json`. A 2-of-n keyset is recommended (§4.3).
 - **Hosting**: index and artifact URLs. GitHub Releases assets work once the repository is
   public. A private repository needs authentication, which the client must never carry (same as
-  T21 R14).
+  T21 R14). Hosting must also serve the toolchain source tarballs (≈ 200 MB per release).
 - **T21 integration**: the pre-seed call (§9.2), CA trust in the bundled runtime, and the
   Components window in the desktop UI, which calls the service API.
+- **Release toolchains**: a macOS GCC built for an older deployment target (the Homebrew bottle
+  sets 26.0) and an older-glibc Linux image with an upstream GCC, to widen the platforms; Windows
+  (MSYS2 UCRT64) and macOS x86_64 / Linux x86_64 builds.
+- **Recipe portability** (for `feat/avl-xfoil`): Xplot11's `config.make.gfortranDP` passes
+  `-m64`, which aarch64 Linux gcc rejects; `nom64` works around it here.
+- **Licence decisions for the owner**: casadi 3.8.2 and matplotlib 3.11.2 overrides (NeuralFoil
+  stays blocked until both are `pass`/`accepted` *for redistribution*; the feat/service
+  acceptance covers an optional dependency that AeroForge does not bundle); the outbound licence
+  of AeroForge's data compilations (benchmarks); the kept `isa_table.csv`; the LGPL-2.1-or-later
+  election for Xplot11; EISPACK's missing licence statement (AVL).
 - **Adapter wiring**: when `feat/avl-xfoil` merges, `solvers.execution.find_executable` consults
   `aeroforge.components.find_executable` first (one call). Once the store holds the tool, the
   `.tools/bin` and PATH fallbacks become developer-only.
-- **Owner**: the licence of AeroForge's own data compilations
-  (`licenses/data-and-models.md`, "pending-owner"), which affects the benchmark dataset's
-  expression.

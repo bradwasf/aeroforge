@@ -306,3 +306,87 @@ whether the EPL-1.0/EPL-2.0 libraries loaded into the same process as GPL-3.0-or
 form one work (EPL-1.0 is GPL-incompatible; EPL-2.0 only via a designated Secondary License,
 which the bundled Ipopt/COIN-OR licence files do not show).
 """
+
+# --------------------------------------------------------------------------------------------
+# Redistributed component binaries (T23, design docs/design/component-manager.md §7, D-039).
+# ecosystem "component" = an artifact AeroForge itself distributes through the component index
+# (redistribution, unlike ecosystem "external", which covers running a separately obtained
+# program). Evaluated with distributed = True by scripts/components/build_solver.py.
+# --------------------------------------------------------------------------------------------
+[[override]]
+ecosystem = "component"
+name = "xfoil"
+versions = ["6.99"]
+expression = "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1"
+aggregate = true
+evidence = """
+Program and plotlib licences as established for ecosystem "external" xfoil 6.99 on
+feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064…be40: 49 GPL-2.0-or-later headers, plotlib
+LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6).
+The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked
+statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose §1 permits distributing the
+resulting Target Code under terms of our choice. The macOS build also links libquadmath
+(LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py,
+validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC
+release tarball of the toolchain used (GNU-signature checked) is published next to each binary
+as a toolchain source artifact and exported with it. Redistribution follows
+GPL-2.0 §3(a): every payload is published with a source artifact (upstream tarball verified
+by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it.
+Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at
+your option) any later version' of the GNU Library GPL; AeroForge distributes them under
+LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the
+expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.
+"""
+notes = """
+Separate program run through files and pipes; never linked into AeroForge (aggregate).
+GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later candidate (D-016).
+"""
+
+[[override]]
+ecosystem = "component"
+name = "avl"
+versions = ["3.52"]
+expression = "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1"
+aggregate = true
+evidence = """
+Program and plotlib licences as established for ecosystem "external" avl 3.52 on
+feat/avl-xfoil (avl3.52.tgz sha256 0b588ece…849b: 83 GPL-2.0-or-later headers, plotlib
+LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause,
+EISPACK without a licence statement; validation/reports/avl-xfoil-verification.md D6). The
+component binary additionally contains the GCC runtime (libgfortran, libgcc) linked
+statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath
+(LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary
+(validation/reports/components.md). Redistribution follows GPL-2.0 §3(a): every
+payload is published with its source artifact, and export-bundle always includes it.
+Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at
+your option) any later version' of the GNU Library GPL; AeroForge distributes them under
+LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the
+expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.
+"""
+notes = """
+Separate program run through files and pipes; never linked into AeroForge (aggregate).
+EISPACK (netlib) carries no licence statement; it is distributed by its authors' site as
+public research software and only inside the GPL program, as upstream AVL does. Flagged for
+the owner together with the external override on feat/avl-xfoil.
+"""
+
+[[override]]
+ecosystem = "component"
+name = "aeroforge-benchmarks"
+versions = ["0.1.0"]
+expression = "GPL-3.0-or-later"
+evidence = """
+AeroForge's own transcription of public primary sources (validation/benchmarks on
+feat/benchmarks, D-015): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every
+case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED /
+distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The
+measured values are facts from U.S. Government works; the arrangement, notes and transcription
+records are AeroForge's and ship under the repository licence (pyproject license =
+GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.
+"""
+notes = """
+The outbound licence for AeroForge's own data compilations is pending-owner
+(licenses/data-and-models.md, "AeroForge's own non-code material"). This override follows the
+repository licence candidate; re-evaluate the expression when the owner decides (an open-data
+licence such as CC-BY-4.0 or CC0-1.0 would replace it).
+"""

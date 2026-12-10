@@ -91,13 +91,19 @@ def export_bundle(manager: Any, out: Path | str, ids: list[str], *, with_depende
                 if a.upstream:
                     skipped.append(f"{a.name}: upstream-only (AeroForge may not redistribute it)")
                     continue
-                gpl_source = (a.role == "source" and is_copyleft(m.licence["expression"]))
+                # Corresponding source of a GPL-family component always travels with it
+                # (design §7): the platform-independent source, and the per-platform
+                # (toolchain) sources of every exported platform.
+                gpl_source = (a.role == "source" and is_copyleft(m.licence["expression"])
+                              and a.platform_tag == "any")
                 if not (gpl_source or "all" in want or a.platform_tag in want):
                     continue
                 local = manager._artifact_file(s, m, a)
-                files.append((f"artifacts/{a.name}", local))
-                files.append((f"artifacts/{a.name}.minisig",
-                              manager.store.artifacts / f"{a.name}.minisig"))
+                if not any(n == f"artifacts/{a.name}" for n, _ in files):
+                    # Components may share an artifact (the same GCC source tarball): once.
+                    files.append((f"artifacts/{a.name}", local))
+                    files.append((f"artifacts/{a.name}.minisig",
+                                  manager.store.artifacts / f"{a.name}.minisig"))
                 contents.append({"id": m.id, "version": str(m.version), "revision": m.revision,
                                  "artifact": a.name, "role": a.role, "platform": a.platform_tag,
                                  "size": a.size, "sha256": a.sha256})

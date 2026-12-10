@@ -13,9 +13,8 @@ from aeroforge.components.errors import ManifestError
 from aeroforge.components.keysets import Keyset
 from aeroforge.components.model import Index, Manifest
 from aeroforge.components.signing import generate_keypair
+from components_helpers import Publisher, base_manifest
 from referencing import Registry, Resource
-
-from tests.components_helpers import Publisher, base_manifest
 
 SCHEMAS = Path(__file__).resolve().parent.parent / "schemas"
 

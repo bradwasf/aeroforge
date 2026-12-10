@@ -232,3 +232,55 @@ Earlier text of this entry:
   builds only**, meaning packaging, signing and draft releases. Development checks stay local
   under D-017.
 * No workflow is run, and no release is published, without the owner's explicit authorisation.
+
+### D-036 — 2026-12-10 — Component model (T23)
+Context: the owner requires that end users never install languages, compilers, environments or
+solvers by hand, and that optional packages and databases are managed for them (T23 brief).
+
+Decision: a component is `(id, SemVer version, packaging revision)` of one of five kinds
+(`solver-binary`, `python-wheels`, `dataset`, `model-weights`, `external`), described by a signed
+manifest (`schemas/component-manifest.schema.json`, enforced in code by
+`aeroforge.components.model`) with per-platform artifacts, licence verdict and evidence, upstream
+and build provenance, measured sizes, entry points, a detection smoke test and guidance. GPL-family
+binaries must carry their corresponding source, including the GCC runtime source when it is linked
+statically (`toolchain: true`). Design: `docs/design/component-manager.md` §2–§3.
+
+### D-037 — 2026-12-10 — Signatures and trust: minisign format, threshold keysets
+Decision: artifacts and the index are signed in the minisign format (Ed25519 over BLAKE2b-512,
+"ED" only) with pyca/cryptography, interoperable with minisign/rsign2 (tested both ways).
+The trust root is a packaged keyset (`python/aeroforge/components/trust/keyset.json`, supplied
+by the maintainer; test keys and placeholders are refused). Keys rotate through signed transition
+records that need the old and the new threshold. The index is version-monotonic, expires, and is
+checked against rollback and equivocation. python-tuf was evaluated and not adopted: an expired
+timestamp is a hard refusal with no override (offline bundles need one, labelled), and it adds a
+second key toolchain and four roles (evidence E1). Design §4.
+
+### D-038 — 2026-12-10 — Store, transactions and isolation
+Decision: one per-user, content-addressed store outside `AEROFORGE_HOME` (Tauri
+`app_local_data_dir/components`; `.tools/components` in a source checkout;
+`AEROFORGE_COMPONENTS_DIR` overrides). Installs and removals are journalled transactions under an
+inter-process lock, with crash recovery on every locked entry; garbage collection only on request.
+Tools are found by absolute path from the store, never through PATH; wheel sets are installed with
+pypa `installer` and activated into the single pinned runtime with conflict checks; projects pin
+exact versions and artifact hashes in `components.lock.json`. Design §5–§6.
+
+### D-039 — 2026-12-10 — Licence gating for redistributed components
+Decision: component distribution is redistribution, so only `pass` and `accepted` verdicts from
+`scripts/license_audit.py` (wheel sets: every wheel, `distributed = True`; binaries and datasets:
+an `[[override]]` with `ecosystem = "component"`) are installable; the client checks again at
+install. Data without a licence is never bundled: UIUC coordinates (T22: user-initiated fetch
+only) and the other unlicensed AeroSandbox data are removed from the wheel, except the
+`isa_table.csv` layer table (defining constants of the standard atmosphere, required by `import
+aerosandbox`). Xplot11's LGPL-2.0-or-later files are distributed under LGPL-2.1-or-later. The
+NeuralFoil set stays blocked until the casadi and matplotlib overrides are resolved *for
+redistribution*; the benchmark compilation ships under the repository licence until the owner
+chooses a data licence. Design §7.
+
+### D-040 — 2026-12-10 — Interfaces, offline bundles and update checks
+Decision: one library behind three interfaces: the Python API, the CLI (`aeroforge-components`,
+mounted as `aeroforge components` by the umbrella CLI) and a thin service/MCP layer in which agents
+may only list, inspect and verify; installs, updates, removals, imports and exports need the human
+(D-019). Offline bundles carry the signed index and artifacts (with corresponding source) and are
+verified exactly like a download; T21 pre-seeds components by importing a bundle. Update checks are
+opt-out, send nothing but two GETs, and fail silently offline; no telemetry, accounts or
+subscriptions. Design §8–§9.

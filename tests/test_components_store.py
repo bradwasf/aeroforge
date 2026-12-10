@@ -14,8 +14,7 @@ from pathlib import Path
 import pytest
 from aeroforge.components.errors import UsageError
 from aeroforge.components.lockfile import lock_component
-
-from tests.components_helpers import HttpsServer, Publisher, ThrowawayCA
+from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
 CHILD = textwrap.dedent('''
     import os, ssl, sys

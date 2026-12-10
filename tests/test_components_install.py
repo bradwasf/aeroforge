@@ -23,8 +23,7 @@ from aeroforge.components.errors import (
 )
 from aeroforge.components.manager import RuntimeInfo
 from aeroforge.components.signing import generate_keypair
-
-from tests.components_helpers import (
+from components_helpers import (
     HOST_PLATFORM,
     OTHER_PLATFORM,
     HttpsServer,
@@ -197,8 +196,7 @@ def test_licence_acceptance_required_and_recorded(pub: Publisher, ca: ThrowawayC
 def test_upstream_only_needs_explicit_request_and_upstream_hash(pub: Publisher, ca: ThrowawayCA,
                                                                 tmp_path: Path) -> None:
     from aeroforge.components.publish import artifact_entry
-
-    from tests.components_helpers import base_manifest
+    from components_helpers import base_manifest
 
     upstream_dir = tmp_path / "upstream"
     upstream_dir.mkdir()

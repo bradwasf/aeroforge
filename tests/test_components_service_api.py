@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 from aeroforge.components.service_api import TOOLS, agent_tools, build_router, call_tool
-
-from tests.components_helpers import HttpsServer, Publisher, ThrowawayCA
+from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
 
 @pytest.fixture(scope="module")

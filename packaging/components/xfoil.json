@@ -1,0 +1,78 @@
+{
+ "id": "xfoil",
+ "version": "6.99.0",
+ "revision": 1,
+ "kind": "solver-binary",
+ "name": "XFOIL",
+ "summary": "Subsonic airfoil analysis (panel method with viscous boundary layer), headless build",
+ "homepage": "https://web.mit.edu/drela/Public/web/xfoil/",
+ "validation_status": "implemented",
+ "validation_evidence": "validation/reports/components.md",
+ "licence": {
+  "override": {
+   "ecosystem": "component",
+   "name": "xfoil",
+   "version": "6.99"
+  },
+  "redistribution": "redistributable",
+  "requires_acceptance": false,
+  "evidence": "licenses/policy.toml [[override]] ecosystem=component name=xfoil; source artifact ships upstream tarball, patches and recipe",
+  "notice_files": [
+   "COPYING",
+   "COPYING.LIB",
+   "NOTICE.txt"
+  ]
+ },
+ "upstream": {
+  "name": "XFOIL",
+  "version": "6.99",
+  "homepage": "https://web.mit.edu/drela/Public/web/xfoil/",
+  "url": "https://web.mit.edu/drela/Public/web/xfoil/xfoil6.99.tgz",
+  "sha256": "5c0250643f52ce0e75d7338ae2504ce7907f2d49a30f921826717b8ac12ebe40"
+ },
+ "entry_points": {
+  "executables": {
+   "xfoil": "bin/xfoil"
+  }
+ },
+ "detect": {
+  "executable": "xfoil",
+  "stdin": "quit\n",
+  "version_regex": "XFOIL\\s+Version\\s+([0-9.]+)",
+  "expected_version": "6.99",
+  "timeout_s": 20
+ },
+ "build": {
+  "recipe_ref": "origin/feat/avl-xfoil",
+  "recipe_paths": [
+   "scripts/build_xfoil.sh",
+   "patches/plotlib",
+   "patches/xfoil"
+  ],
+  "script": "scripts/build_xfoil.sh",
+  "binary": "bin/xfoil",
+  "upstream_dl_dir": "dl/xfoil",
+  "licence_texts": {
+   "COPYING": {
+    "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
+    "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+   },
+   "COPYING.LIB": {
+    "upstream_member": "Xfoil/plotlib/GPL-library",
+    "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
+   }
+  }
+ },
+ "guidance": {
+  "windows": [
+   "No prebuilt XFOIL for Windows in this release yet.",
+   "Build it from the corresponding source: `aeroforge-components source xfoil` downloads and verifies xfoil-6.99.0-r1-source.tar.xz; follow BUILD.txt inside it in an MSYS2 UCRT64 shell (pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran).",
+   "Then register the binary: `aeroforge-components register-external xfoil PATH\\TO\\xfoil.exe`."
+  ],
+  "default": [
+   "No prebuilt XFOIL matches this computer (see `aeroforge-components info xfoil` for the platforms and the C library or macOS version each binary needs).",
+   "Build it from the corresponding source: `aeroforge-components source xfoil` downloads and verifies the source artifact; follow BUILD.txt inside it (needs gfortran, make and patch).",
+   "Then register the binary: `aeroforge-components register-external xfoil /path/to/xfoil`."
+  ]
+ }
+}

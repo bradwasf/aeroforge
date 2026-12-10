@@ -1,0 +1,176 @@
+{
+ "release": "/Users/bwassef/Projects/AeroForge/.worktrees/components/.tools/components-build/rel-test",
+ "steps": [
+  {
+   "step": "refresh",
+   "components": [
+    [
+     "aeroforge-benchmarks",
+     "0.1.0"
+    ],
+    [
+     "avl",
+     "3.52.0"
+    ],
+    [
+     "neuralfoil",
+     "0.3.3"
+    ],
+    [
+     "xfoil",
+     "6.99.0"
+    ]
+   ]
+  },
+  {
+   "step": "install aeroforge-benchmarks",
+   "seconds": 0.02,
+   "ref": "0.1.0+1",
+   "artifact": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "download_bytes": 33316,
+   "installed_bytes": 586222,
+   "installed_files": 22
+  },
+  {
+   "step": "install avl",
+   "seconds": 0.1,
+   "ref": "3.52.0+1",
+   "artifact": "avl-3.52.0-r1-macos-aarch64.tar.xz",
+   "download_bytes": 403712,
+   "installed_bytes": 1184394,
+   "installed_files": 4
+  },
+  {
+   "step": "install neuralfoil",
+   "seconds": 8.56,
+   "ref": "0.3.3+1",
+   "artifact": "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
+   "download_bytes": 97771520,
+   "installed_bytes": 286988502,
+   "installed_files": 6383
+  },
+  {
+   "step": "install xfoil",
+   "seconds": 0.25,
+   "ref": "6.99.0+1",
+   "artifact": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "download_bytes": 399492,
+   "installed_bytes": 1147533,
+   "installed_files": 4
+  },
+  {
+   "step": "verify aeroforge-benchmarks",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify neuralfoil",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "run xfoil",
+   "ok": true,
+   "exe": "objects/sha256/9985ecda1a97443068308f3f99254f13210ca8caad1049aab9b507478a41b4a9/bin/xfoil",
+   "seconds": 0.02,
+   "result": "a =  4.000      CL =  0.7606"
+  },
+  {
+   "step": "run avl",
+   "ok": true,
+   "exe": "objects/sha256/7a7770f05e0224b02bf98c9894d001ab0e356ac0dd84c115235e534bf81d323b/bin/avl",
+   "seconds": 0.02,
+   "result": "CLtot =   0.33720"
+  },
+  {
+   "step": "run neuralfoil",
+   "ok": true,
+   "result": "CL=0.8086",
+   "imported_from_store": true
+  },
+  {
+   "step": "export-bundle",
+   "seconds": 1.75,
+   "bytes": 213022720,
+   "contents": [
+    "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+    "gcc-16.2.0.tar.xz",
+    "xfoil-6.99.0-r1-source.tar.xz",
+    "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
+    "avl-3.52.0-r1-macos-aarch64.tar.xz",
+    "avl-3.52.0-r1-source.tar.xz",
+    "gcc-16.2.0.tar.xz",
+    "aeroforge-benchmarks-0.1.0-r1.tar.xz"
+   ]
+  },
+  {
+   "step": "import-bundle offline",
+   "seconds": 8.08,
+   "installed": [
+    "aeroforge-benchmarks",
+    "avl",
+    "neuralfoil",
+    "xfoil"
+   ],
+   "skipped": []
+  },
+  {
+   "step": "verify offline aeroforge-benchmarks",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify offline avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify offline neuralfoil",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify offline xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "remove all (store)",
+   "ok": true,
+   "leftovers": []
+  },
+  {
+   "step": "remove all (store-offline)",
+   "ok": true,
+   "leftovers": []
+  }
+ ],
+ "ok": true,
+ "downloaded_requests": 14,
+ "store_bytes_after_install": 396596825,
+ "objects": {
+  "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222,
+  "7a7770f05e0224b02bf98c9894d001ab0e356ac0dd84c115235e534bf81d323b": 1184394,
+  "9985ecda1a97443068308f3f99254f13210ca8caad1049aab9b507478a41b4a9": 1147533,
+  "580c173bbc78d2bcf6597de7265311fe74f1c6dfbc53e8f0fbc383399cf14858": 286988502
+ },
+ "artifact_cache_bytes": 104896106
+}
