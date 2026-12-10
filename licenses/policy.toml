@@ -277,11 +277,34 @@ FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver 
 CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.
 """
 notes = """
-Not distributed today (oracle/notebooks groups). Before matplotlib becomes a runtime or extra
-dependency, review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the
+Not a runtime dependency. Reachable through the optional `cad` extra (cadquery-ocp → vtk →
+matplotlib, added with aeroforge.geometry.cad) besides the oracle/notebooks groups; the extra is
+opt-in and stays needs-review until this is done. Review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the
 FSF's treatment of the PSF licence) — confirm; FreeType is elected under GPL-2.0-or-later
 (compatible) instead of FTL (whose advertising clause is GPL-incompatible); OFL-1.1 fonts are
 separate files (aggregation).
+"""
+
+[[override]]
+ecosystem = "python"
+name = "cadquery-ocp"
+versions = ["8.0.1.1.0"]
+status = "needs-review"
+expression = "Apache-2.0"
+evidence = """
+cadquery_ocp-8.0.1.1.0 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: Apache-2.0',
+classifier 'Apache Software License'; the only licence file is cadquery_ocp/LICENSE (Apache
+License 2.0 text), which covers the OCP bindings. OCP/.dylibs bundles 78 shared libraries —
+OpenCASCADE Technology 8.0.1 toolkits (libTK*.8.0.1.dylib) plus third-party image/codec
+libraries (OpenEXR/Imath, libwebp, jpegxr, Lerc, …) — with no licence or notice files for them
+in the wheel.
+"""
+notes = """
+Optional `cad` extra only (aeroforge.geometry.cad, STEP export); not a runtime dependency.
+Before distributing the extra: obtain the licences of the bundled OpenCASCADE libraries (upstream
+OCCT is distributed under LGPL-2.1 with an additional exception — verify against the upstream
+LICENSE for 8.0.1) and of each bundled codec library, and check the vtk → matplotlib chain
+(see the matplotlib override).
 """
 
 [[override]]
