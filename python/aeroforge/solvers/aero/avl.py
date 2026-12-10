@@ -534,8 +534,8 @@ UNCORED_REL = 1e-3
 #: Largest angle between the two sheets' normals for the overlap tests. A surface crossing
 #: another steeply (a fin through a wing) meets it on a line, not over an area.
 PARALLEL_MAX_DEG = 30.0
-#: A sample point counts as lying on the other surface only if it is inside that surface's panel
-#: by more than this × the panel's largest edge (round-4 defects N1e, N1f): panels that abut
+#: Two panels overlap only where a point lies inside both by more than this × the respective
+#: panel's largest edge (both inset, then clipped; round-4 defects N1e, N1f): panels that abut
 #: (a cranked wing entered as two surfaces, a winglet on a wing tip) share an edge and do not
 #: overlap. Same relative tolerance as :data:`IN_PLANE_TOL_REL` (1 µm on 1 m).
 EDGE_TOL_REL = IN_PLANE_TOL_REL
@@ -555,16 +555,6 @@ FLAG_UNCORED_OVERLAP = "avl.uncored_overlap_unverified"
 #: Round-off of the file format (12 significant digits) is ≲ 1e-10 of an element on any model
 #: in metres up to 100 m with elements ≥ 1 mm.
 ALIGN_TOL_REL = 1e-6
-#: Sample points per section-to-section panel, as (chord fraction, span fraction): the 3 × 3
-#: interior rows plus the two section chord lines (LE, quarter points, TE). The chord lines
-#: make every spanwise end overlap visible: the end section of one surface lies inside the
-#: other (round-4 defect N1e).
-_INTERIOR = (0.25, 0.5, 0.75)
-_OVERLAP_SAMPLES = tuple(
-    [(s, t) for s in _INTERIOR for t in _INTERIOR]
-    + [(s, t) for t in (0.0, 1.0) for s in (0.0, 0.25, 0.5, 0.75, 1.0)])
-
-
 def _lattice_quads(srf: AvlSurface) -> np.ndarray:
     """(n, 4, 3) panels LE_i, TE_i, TE_i+1, LE_i+1 of an AVL surface as AVL lays them out
     (chord along +x), both halves of a YDUPLICATE surface."""
@@ -588,6 +578,7 @@ class _Panel:
         self.ok = nn > 1e-300
         self.n = n / nn if self.ok else n
         c = q.mean(axis=0)
+        self.lo, self.hi = q.min(axis=0), q.max(axis=0)  # bounding box
         self.size = float(max(np.linalg.norm(np.roll(q, -1, axis=0) - q, axis=1)))
         self.inward = []  # (vertex, unit inward in-plane normal) per non-degenerate edge
         for k in range(4):
@@ -599,12 +590,6 @@ class _Panel:
             if m @ (c - q[k]) < 0:
                 m = -m
             self.inward.append((q[k], m))
-
-    def samples(self) -> np.ndarray:
-        le0, te0, te1, le1 = self.v
-        s = np.array([p[0] for p in _OVERLAP_SAMPLES])[:, None]
-        t = np.array([p[1] for p in _OVERLAP_SAMPLES])[:, None]
-        return (1 - t) * ((1 - s) * le0 + s * te0) + t * ((1 - s) * le1 + s * te1)
 
     def strictly_inside(self, p: np.ndarray) -> np.ndarray:
         """Mask of points whose projection on the panel plane lies inside by more than
@@ -709,22 +694,18 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                      components: Mapping[str, int] | None = None) -> list[SurfaceOverlap]:
     """Find separate surfaces that lie over each other (round-3/4 defects N1c–N1f).
 
-    *Detection* (exact where it decides a result): for every pair of surfaces (both halves of
-    mirrored ones) and every pair of their section-to-section panels whose normals are within
-    :data:`PARALLEL_MAX_DEG`, the two panels are projected on a common plane and clipped
-    against each other, each inset by :data:`EDGE_TOL_REL` × its largest edge
-    (:func:`_pair_separation`). They overlap when that strict common polygon has an area, so an
-    overlap of any width is found and panels that only share an edge (junctions, cranked wings
-    as two surfaces, winglets) are not. An overlapping pair whose separation is in a band where
-    the decision changes the result (≤ :data:`UNCORED_REL` · c, or < :data:`NEAR_COINCIDENT_REL`
-    · c within one AVL COMPONENT) always counts. A pair in the advisory band only (separate
-    components, 1e-3 … 0.1 c apart, cored) counts when the overlap also covers a sample point
-    of either panel (3 × 3 interior rows and the two section chord lines,
-    :data:`_OVERLAP_SAMPLES`), i.e. extends over roughly a quarter of a panel. A lap narrower
-    than that, such as a slotted flap's 0.05 c overlap at 0.02 c gap, is an edge interaction of
-    two cored sheets and is not flagged.
+    *Detection* (exact, round-4 follow-up): every pair of surfaces (both halves of mirrored
+    ones) and every pair of their section-to-section panels whose normals are within
+    :data:`PARALLEL_MAX_DEG` is tested. A bounding-box prefilter skips panel pairs farther apart
+    than :data:`NEAR_COINCIDENT_REL` · c / cos(:data:`PARALLEL_MAX_DEG`): their separation over
+    any common area is then at least :data:`NEAR_COINCIDENT_REL` · c, so no decision depends on
+    them. The remaining pairs are projected on a common plane and clipped against each other,
+    each inset by :data:`EDGE_TOL_REL` × its largest edge (:func:`_pair_separation`). They
+    overlap when that strict common polygon has an area. An overlap of any width or position
+    is therefore found, while panels that only share an edge (junctions, cranked wings as two
+    surfaces, winglets) do not overlap.
 
-    *Classification* (exact, independent of where the samples fall): for each overlapping
+    *Classification* (exact): for each overlapping
     panel pair, the largest separation of the two sheets over their common area
     (:func:`_pair_separation`); d is the smallest of these over the panel pairs, c the larger
     of the two largest chords.
@@ -735,8 +716,8 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
       (``components``) → returned as ``uncored``; the caller checks the lattices
       (:func:`lattices_coincide`).
 
-    A surface crossing another along a line has a large largest separation and is not an
-    overlap at any sample placement. Returns every overlapping pair (near-coincident or not).
+    A surface crossing another along a line has a large largest separation and is not
+    near-coincident. Returns the near-coincident pairs (d < :data:`NEAR_COINCIDENT_REL` · c).
     """
     panels = {wid: [_Panel(q) for q in _lattice_quads(srf)] for wid, srf in surfaces}
     cmax = {wid: max(sec.chord for sec in srf.sections) for wid, srf in surfaces}
@@ -744,25 +725,20 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
     out: list[SurfaceOverlap] = []
     for (wa, _), (wb, _) in itertools.combinations(surfaces, 2):
         c = max(cmax[wa], cmax[wb])
-        same_comp = components is not None and components.get(wa) == components.get(wb)
-        exact_band = (NEAR_COINCIDENT_REL if same_comp else UNCORED_REL) * c
+        gap_max = NEAR_COINCIDENT_REL * c / cos_par
         d, area = math.inf, 0.0
         for pa in panels[wa]:
             if not pa.ok:
                 continue
-            sa = pa.samples()
             for pb in panels[wb]:
                 if not pb.ok or abs(float(pa.n @ pb.n)) < cos_par:
                     continue
+                gap = np.maximum(0.0, np.maximum(pb.lo - pa.hi, pa.lo - pb.hi))
+                if float(np.linalg.norm(gap)) >= gap_max:
+                    continue
                 sep, ar, strict = _pair_separation(pa, pb)
-                if not strict:
-                    continue
-                # exact detection wherever the decision changes the result (coincident or
-                # un-cored); the advisory near-coincident flag also needs a sample inside
-                if not (sep <= exact_band or pb.strictly_inside(sa).any()
-                        or pa.strictly_inside(pb.samples()).any()):
-                    continue
-                d, area = min(d, sep), area + ar
+                if strict:
+                    d, area = min(d, sep), area + ar
         if not math.isfinite(d):
             continue
         if d <= COINCIDENT_TOL_REL * c:
@@ -771,6 +747,7 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                 f"{area:.3g} m² (largest separation {d:.3g} m ≤ {COINCIDENT_TOL_REL:g} × chord). "
                 "Two vortex sheets in the same place make AVL's system singular. Remove the "
                 "duplicate, or merge the surfaces into one")
+        same_comp = components is not None and components.get(wa) == components.get(wb)
         near = d < NEAR_COINCIDENT_REL * c
         uncored = d <= UNCORED_REL * c or (near and same_comp)
         if near:
@@ -782,7 +759,8 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                    "switches. Check that both surfaces are intended")
             warnings.append(msg)
             flags.append(ResultFlag(FLAG_NEAR_COINCIDENT, msg, (), status="warning"))
-        out.append(SurfaceOverlap(wa, wb, d, area, c, uncored))
+        if near:
+            out.append(SurfaceOverlap(wa, wb, d, area, c, uncored))
     return out
 
 

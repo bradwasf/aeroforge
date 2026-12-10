@@ -377,9 +377,9 @@ def test_script_targets_of_a_binary_and_of_a_missing_target(tmp_path):
 # the O4 threshold derived from the fixed tolerances
 # ---------------------------------------------------------------------------------------------
 def _narrow_cross(dz):
-    # b: 0.2 m of span, 6 m of chord, lying across the middle of a. No sample point of either
-    # surface falls inside the other (b's chord-line samples at x = −3.3, −1.8, −0.3, 1.2, 2.7;
-    # a's interior rows at y = 1, 2, 3), so round 4's first pass missed it.
+    # b: 0.2 m of span, 6 m of chord, lying across the middle of a. No sample point of round
+    # 4's first pass fell inside the other surface (b's chord-line samples at x = −3.3, −1.8,
+    # −0.3, 1.2, 2.7; a's interior rows at y = 1, 2, 3), so that pass missed it.
     return _aircraft({"a": _rect(0, 4), "b": _wing([_sec((-3.3, 2.4, dz), 6.0),
                                                    _sec((-3.3, 2.6, dz), 6.0)], role="other")},
                      S=4, b=4)
@@ -397,11 +397,22 @@ def test_narrow_uncored_overlap_is_checked(dz):
     assert u["distance"] == pytest.approx(dz, rel=1e-9)
 
 
-def test_advisory_band_still_requires_a_covered_sample():
-    # 0.01 m apart (1/600 of the larger chord, separate components, cored): an edge
-    # interaction like a slotted flap's lap; not flagged (module doc, limitations)
+def test_narrow_overlap_in_the_advisory_band_is_warned():
+    # 0.01 m apart (1/600 of the larger chord; separate, cored components): exact detection
+    # finds it (round-4 follow-up), so it carries the near-coincident warning, nothing more
     g = aircraft_to_avl(_narrow_cross(0.01))
-    assert g.flags == [] and g.uncored_overlaps == []
+    assert [f.code for f in g.flags] == [avl.FLAG_NEAR_COINCIDENT] and g.uncored_overlaps == []
+
+
+def test_detection_does_not_depend_on_where_the_overlap_lies():
+    # the narrow panel slid along the span and the chord: always found, distance exact
+    for y0 in (0.05, 0.9, 1.7, 2.4, 3.75):
+        for x0 in (-3.3, -2.0, -5.5):
+            wings = {"a": _rect(0, 4), "b": _wing([_sec((x0, y0, 2e-4), 6.0),
+                                                   _sec((x0, y0 + 0.2, 2e-4), 6.0)],
+                                                  role="other")}
+            (u,) = aircraft_to_avl(_aircraft(wings, S=4, b=4)).uncored_overlaps
+            assert u["distance"] == pytest.approx(2e-4, rel=1e-9), (y0, x0)
 
 
 def test_neutral_point_condition_threshold_is_the_tolerance_ratio():

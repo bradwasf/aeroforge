@@ -280,23 +280,21 @@ reports no singularity; it returns finite garbage (verifier: CL 1.3e29 for exact
 coincidence; for a half-span copy within 1e-4 m, CL 546, CY up to 1.3e11 or of the wrong
 sign). Two checks catch it.
 - **In the translation** (`surface_overlaps`; round-4 defects N1e, N1f).
-  - *Detection*, exact where it decides a result. For every pair of surfaces (both halves of
-    mirrored ones) and every pair of their section-to-section panels whose normals are within
-    30°, the two panels are projected on a common plane and clipped against each other
-    (Sutherland–Hodgman). Each panel is first inset by 1e-6 × its largest edge.
-    - The panels overlap when this strict common polygon has an area. An overlap of any
-      width, such as a narrow panel lying across another, is found.
+  - *Detection*, exact (round-4 follow-up). Every pair of surfaces (both halves of mirrored
+    ones) and every pair of their section-to-section panels whose normals are within 30° is
+    tested.
+    - A bounding-box prefilter skips panel pairs more than 0.1 c / cos 30° apart: their
+      separation is then at least 0.1 c, so no decision depends on them.
+    - The rest are projected on a common plane and clipped against each other
+      (Sutherland–Hodgman), each first inset by 1e-6 × its largest edge. They overlap when
+      this strict common polygon has an area.
+    - So an overlap of any width or position is found, including a narrow panel lying across
+      another.
     - Panels that only share an edge do not overlap: a cranked wing entered as two surfaces, a
       winglet on a tip, a strake ahead of a wing. Neither does a crossing at more than 30° (a
       fin through a wing).
-    - A pair in a band where the decision changes the result always counts: ≤ 1e-3 c apart,
-      or < 0.1 c apart within one AVL COMPONENT.
-    - A pair in the advisory band only (separate components, 1e-3 … 0.1 c apart, cored) also
-      needs the overlap to cover a sample point of either panel, i.e. to extend over about a
-      quarter of a panel. The sample points are the 3 × 3 interior points (chord and span
-      fractions 0.25/0.5/0.75) and the two section chord lines (LE, quarter points, TE). A
-      narrower lap, such as a slotted flap's 0.05 c overlap at 0.02 c gap, is an edge
-      interaction of two cored sheets and is not flagged.
+    - Cost, measured: ≤ 0.6 ms on the test models (4–8 panels); 169 ms on a 420-panel stress
+      model (biplane + tail, 60 sections each). The sampled test took 1.3 s on that model.
   - *Classification*, exact and independent of where the samples fall: the two panels are
     projected on a common plane and clipped against each other (Sutherland–Hodgman); the
     largest separation of the sheets over the common polygon (at its vertices: the separation
@@ -548,8 +546,8 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   overlaps rejected and abutting surfaces accepted, crossings at four positions, the exact
   overlap distance, the O4 flag and its absence on wings and at β = 0, a NaN, missing or
   −1e30 Xnp raising, malformed strip files, the XFOIL identity of NACA 5-digit AVL results and
-  the wrapper-script target digests; exact detection of a narrow overlap (coplanar and
-  un-cored), the advisory band, and NP_COND_MAX as the tolerance ratio.
+  the wrapper-script target digests; exact detection of a narrow overlap (coplanar,
+  un-cored, warning band, at 15 positions), and NP_COND_MAX as the tolerance ratio.
 - `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
   reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
   the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the
@@ -571,10 +569,6 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
 - The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
   `<q>_num_err` is an indicator, not a bound: it can under-estimate by ~5× where chordwise
   and spanwise errors cancel (tapered wing CY_r, CDi, Cl_r).
-- The advisory near-coincident flag (separate components, 1e-3 … 0.1 c apart) needs the overlap
-  to cover a sample point. A lap narrower than about a quarter of a panel there is not flagged.
-  Detection is exact wherever the result is changed: coincident rejection, un-cored lattice
-  check.
 - Separate AVL surfaces closer than 0.1 c are flagged, not corrected: AVL's result for them is
   only as good as its core model (above). On configurations with separate components, the default core usually leaves the default
   lattice flagged unconverged.

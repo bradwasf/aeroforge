@@ -2796,6 +2796,28 @@ is off by a large fraction of an element. The aligned half-span pair (uniform sp
   The flapped-wing flags are at lift coefficients beyond any real CL_max (linear AVL), where
   CL sin α does cancel most of CL_α cos α. They are correct warnings, not false positives.
 
+  **What neutral-point error κ = 2 means** (added in the round-4 follow-up; the derivation in
+  §19.10 sets the value).
+  - With x_np − x_ref = −Cm_α c̄ / CN_α, relative errors ε_m of Cm_α and ε of each CN_α term
+    give |δ(x_np − x_ref)| ≤ (ε_m + κ ε) · |x_np − x_ref|.
+  - *AVL's output precision.* The MRF files carry 16 significant digits of a double-precision
+    solution (e.g. `5.125300762026543E+00 | CLa`), so ε, ε_m ≈ 1e-16.
+    - At κ = 2 the neutral point is then good to 3e-16 of the lever |x_np − x_ref|.
+    - Even at the largest κ measured (2557) it is good to 3e-13.
+    - Output precision never limits x_np at any κ seen; it would reach 1 % only at κ ≈ 1e14,
+      far inside the CN_ALPHA_MIN cut-off.
+  - *Discretisation*, the error that matters. A converged study bounds each term to
+    ε = ε_m = 1 % (`rel_tol`).
+    - κ = 2 then gives ≤ 3 % of the lever, with CN_α's own error ≤ 2 %, the CL_α model-form
+      budget.
+    - For a lever of a static margin (≤ 0.3 c̄) that is ≤ 0.9 % c̄. This is inside the study's
+      1 % c̄ x_np tolerance and half the 2 % c̄ cross-validation tolerance on x_np.
+    - Above κ = 2 neither statement holds. At the flagged 89° fin, β 2° (κ 5.58, lever 1.79 m),
+      the bound is 6.6 % of the lever, 0.12 m.
+  - The remaining 1.1 m between x_np_struct (2.04 m) and AVL's Xnp (0.79 m) is not a numerical
+    error. It is the difference between the body-normal and the stability-axis definitions,
+    which the cancellation in CN_α makes dominant. The flag reports both values for that reason.
+
 ### 19.5 Reproducers before / after
 Fins at α 2°, β 2°, derivatives on (`_fin_pair` of the verifier); single fin CY −0.1003.
 
@@ -3020,3 +3042,89 @@ their intent.
 - The N1d/N1e/N1f reproducer table of §19.5 was re-run on this code: identical output.
 
 Only this §19.11 was written after the gate.
+
+### 19.12 Round-4 follow-up (after `799b7a6`): exact detection everywhere, flap study, O4 error meaning
+**Fully exact overlap detection** (orchestrator decision (A): no tuned constant).
+- Every pair of surface panels whose normals are within 30° is tested by exact polygon
+  clipping (both panels inset by 1e-6 × edge), behind a bounding-box prefilter.
+- The prefilter skips pairs more than 0.1 c / cos 30° apart. Their separation over any common
+  area is then ≥ 0.1 c, so no decision depends on them.
+- Sample points are gone from detection. The near-coincident warning now follows the exact
+  geometry too. `surface_overlaps` returns the near-coincident pairs.
+
+Cost of `surface_overlaps` (min of 9 runs, machine under load):
+
+| model | panels | sampled (`abdae72`) [ms] | exact [ms] | whole `aircraft_to_avl` [ms] |
+|---|---|---|---|---|
+| `conventional` (wing + tail + fin; the largest AVL test model) | 7 | 0.93 | 0.48 | 1.3 |
+| `tapered_swept_wing` | 6 | 0.49 | 0.50 | 0.7 |
+| round-4 lattice test (`_MULTI`) | 8 | 0.59 | 0.53 | 0.9 |
+| box wing | 6 | 0.70 | 0.55 | 1.3 |
+| stress: biplane + tail + fin, 10 / 30 / 60 sections each | 70 / 210 / 420 | 38 / 388 / 1309 | 9.6 / 51 / 169 | 16 / 68 / 275 |
+
+Results:
+
+| case | after |
+|---|---|
+| 20 legitimate configurations | 19 unflagged. `slotted_flap_0.05c_overlap` (lap 0.05 c at 0.02 c gap, 14 % of the flap panel) now carries `avl.near_coincident_surfaces` (warning only) |
+| 5 close configurations | flagged, none rejected (unchanged) |
+| genuine strake on the wing root | rejected (unchanged) |
+| narrow panel across a wing at 0 / 1e-4 / 5e-4 / 0.01 m | coincide error / un-cored lattice error / same / near-coincident warning |
+
+With the orchestrator's approval, the verifier case
+`verify_avl_xfoil_r4_overlap.py::test_legitimate_configurations_are_not_flagged[slotted_flap_0.05c_overlap]`
+is strict xfail with the reason "superseded: exact detection warns on a 0.05 c lap at 0.02 c
+gap; verifier to re-pin". Its body is unchanged.
+
+**Slotted-flap convergence study** (evidence for the re-pin).
+- Configuration: the verifier's case. Main wing chord 1, span 3, mirrored. Flap chord 0.35,
+  LE at x 0.95 … 1.05, 0.02 below.
+- α 5°, derivatives on, uniform lattice doubling.
+- For flap derivatives, a variant gives the flap element a 50 % flap control. Its plain
+  coefficients are identical to the case without the control.
+
+| lattice (nchord × nspan) | CL | Cm | CL_α | Cm_α | CL_δflap | Cm_δflap |
+|---|---|---|---|---|---|---|
+| 3 × 6 | 0.35605 | −0.07740 | 4.0549 | −0.8765 | 0.9953 | −0.8633 |
+| 6 × 12 | 0.33680 | −0.05706 | 3.8360 | −0.6461 | 1.1847 | −0.9067 |
+| 12 × 24 (default) | 0.32797 | −0.04364 | 3.7362 | −0.4944 | 1.3843 | −0.8938 |
+| 24 × 48 | 0.32658 | −0.03735 | 3.7192 | −0.4234 | 1.5783 | −0.8898 |
+| change, last doubling | 0.43 % | **16.8 %** | 0.46 % | **16.8 %** | **12.3 %** | 0.45 % |
+
+- Against the 1 % per-term budget, CL, CL_α and Cm_δflap converge. Cm, Cm_α and CL_δflap do
+  not.
+  - Their change per doubling falls only slowly: Cm 35.7 → 30.7 → 16.8 %; CL_δflap
+    16.0 → 14.4 → 12.3 %, while growing monotonically.
+  - The lattice study (study on, bases 12 × 24 and 24 × 48) reports `avl.lattice_unconverged`
+    in both cases, naming Cm, Cm_α, x_np and CL_δflap among the unconverged quantities.
+  - By the criterion you set, the warning is earned.
+- Controls, same lattices:
+  - **Main wing alone:** CL 0.27564, Cm −0.009075, last doubling ≤ 0.02 % on all four.
+  - **Flap moved aft with no lap** (LE 0.03 c behind the main TE, same 0.02 c drop;
+    *unflagged*): Cm 13.6 %, Cm_α 13.6 %, CL_δflap 10.8 % at the last doubling. That is the
+    same non-convergence.
+- So the slow convergence is caused by a flap element 0.02 c from the main wing's trailing
+  edge and wake (AVL's vortex-core model between separate components), not by the 0.05 c lap.
+- The near-coincident warning on the lapped case is consistent: the case does need the user's
+  attention. But it is not specific to the lap: the unlapped control has the same issue, and
+  the lattice study already flags it with the quantities named.
+- For the round-5 verifier: re-pinning `slotted_flap_0.05c_overlap` as "flagged" matches the
+  physics. A narrower rule would not make this configuration trustworthy.
+
+**O4:** the error meaning of κ = 2 is in §19.4 ("What neutral-point error κ = 2 means").
+
+**Tests** (`test_solvers_avl_round4.py`, now 46):
+- the warning-band narrow crossing (now warned);
+- the narrow panel at 15 positions along the span and chord (always found, distance exact to
+  1e-9);
+- the coplanar and un-cored narrow crossings (unchanged).
+
+### 19.13 Gate (round-4 follow-up)
+`bash scripts/check.sh` on the §19.12 code, tests, docs and report text: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **866 passed, 1 skipped, 19 xfailed** (§19.11: 866 passed, 1 skipped, 18 xfailed).
+  - +1 xfail: `slotted_flap_0.05c_overlap`, as above.
+  - +1 test of my own (46 in `test_solvers_avl_round4.py`).
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+Only this §19.13 was written after the gate.
