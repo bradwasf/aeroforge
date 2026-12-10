@@ -1,0 +1,1181 @@
+{
+ "solver": "asb.liftingline",
+ "solver_version": "4.2.10",
+ "run": {
+  "date_utc": "2026-12-10T17:15:58Z",
+  "git_sha": "329d5eb4fd6e88a5e5ddbfd08a899e8179dca29d",
+  "python": "3.13.7",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "solver_versions": {
+   "asb.aerobuildup": "4.2.10",
+   "asb.liftingline": "4.2.10",
+   "asb.vlm": "4.2.10",
+   "neuralfoil": "0.3.3"
+  },
+  "scorer_choices": {
+   "neuralfoil_n_crit_free": 9.0,
+   "neuralfoil_model_size": "adapter default (xlarge)",
+   "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated)",
+   "wing_conditions": "ISA sea level, M = 0.15; alpha sweep -6..22 deg step 1 (root chord); slopes over (-4.0, 6.0) deg; 9 sections with linear chord, twist and thickness (geometry.interpolation of each case)"
+  },
+  "skipped": [
+   {
+    "solver": "avl",
+    "reason": "adapter not on this branch (arrives on feat/avl-xfoil)"
+   },
+   {
+    "solver": "xfoil",
+    "reason": "adapter not on this branch (arrives on feat/avl-xfoil)"
+   },
+   {
+    "case": "suit1972.navion.flight-derivatives",
+    "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed and independently verified 184/184 in validation/reports/navion-data-verification.md)."
+   }
+  ]
+ },
+ "statistics": {
+  "CD_min": {
+   "all": {
+    "n": 7,
+    "bias": -0.00036681330196945233,
+    "rms": 0.0004917341438867054,
+    "max_abs": 0.0010813630852709553,
+    "max_at": {
+     "case": "neely1947.wing-2.5-8-44.16",
+     "dataset": "w2.5-8-44.16.smooth",
+     "measured": 0.009,
+     "predicted": 0.007918636914729044
+    },
+    "frac_within_meas_uncertainty": 0.14285714285714285
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": -0.0005025776752152714,
+     "rms": 0.0005025776752152714,
+     "max_abs": 0.0005025776752152714,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": 0.0091,
+      "predicted": 0.008597422324784729
+     },
+     "frac_within_meas_uncertainty": 0.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": -0.0003441859064284825,
+     "rms": 0.0004899035548321647,
+     "max_abs": 0.0010813630852709553,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "dataset": "w2.5-8-44.16.smooth",
+      "measured": 0.009,
+      "predicted": 0.007918636914729044
+     },
+     "frac_within_meas_uncertainty": 0.16666666666666666
+    }
+   },
+   "regime": {
+    "drag": {
+     "n": 7,
+     "bias": -0.00036681330196945233,
+     "rms": 0.0004917341438867054,
+     "max_abs": 0.0010813630852709553,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "dataset": "w2.5-8-44.16.smooth",
+      "measured": 0.009,
+      "predicted": 0.007918636914729044
+     },
+     "frac_within_meas_uncertainty": 0.14285714285714285
+    }
+   }
+  },
+  "CL_alpha": {
+   "all": {
+    "n": 7,
+    "bias": 0.006590710901759627,
+    "rms": 0.006691300292915042,
+    "max_abs": 0.008243277396022972,
+    "max_at": {
+     "case": "neely1947.wing-3.5-8-44.14.7",
+     "dataset": "w3.5-8-44.14.7.smooth",
+     "measured": 0.0812,
+     "predicted": 0.08944327739602297
+    },
+    "frac_within_meas_uncertainty": 0.0
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": 0.004645270785305328,
+     "rms": 0.004645270785305328,
+     "max_abs": 0.004645270785305328,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": 0.087,
+      "predicted": 0.09164527078530532
+     },
+     "frac_within_meas_uncertainty": 0.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": 0.0069149509211686765,
+     "rms": 0.006974189995989299,
+     "max_abs": 0.008243277396022972,
+     "max_at": {
+      "case": "neely1947.wing-3.5-8-44.14.7",
+      "dataset": "w3.5-8-44.14.7.smooth",
+      "measured": 0.0812,
+      "predicted": 0.08944327739602297
+     },
+     "frac_within_meas_uncertainty": 0.0
+    }
+   },
+   "regime": {
+    "linear": {
+     "n": 7,
+     "bias": 0.006590710901759627,
+     "rms": 0.006691300292915042,
+     "max_abs": 0.008243277396022972,
+     "max_at": {
+      "case": "neely1947.wing-3.5-8-44.14.7",
+      "dataset": "w3.5-8-44.14.7.smooth",
+      "measured": 0.0812,
+      "predicted": 0.08944327739602297
+     },
+     "frac_within_meas_uncertainty": 0.0
+    }
+   }
+  },
+  "CL_max": {
+   "all": {
+    "n": 7,
+    "bias": -0.16368870402749103,
+    "rms": 0.19247974008353597,
+    "max_abs": 0.297439265258427,
+    "max_at": {
+     "case": "neely1947.wing-2.5-8-44.16",
+     "dataset": "w2.5-8-44.16.smooth",
+     "measured": 1.54,
+     "predicted": 1.242560734741573
+    },
+    "frac_within_meas_uncertainty": 0.14285714285714285
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": -0.0024096775206019494,
+     "rms": 0.0024096775206019494,
+     "max_abs": 0.0024096775206019494,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": 1.27,
+      "predicted": 1.267590322479398
+     },
+     "frac_within_meas_uncertainty": 1.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": -0.19056854177863922,
+     "rms": 0.20789955341166785,
+     "max_abs": 0.297439265258427,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "dataset": "w2.5-8-44.16.smooth",
+      "measured": 1.54,
+      "predicted": 1.242560734741573
+     },
+     "frac_within_meas_uncertainty": 0.0
+    }
+   },
+   "regime": {
+    "stall": {
+     "n": 7,
+     "bias": -0.16368870402749103,
+     "rms": 0.19247974008353597,
+     "max_abs": 0.297439265258427,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "dataset": "w2.5-8-44.16.smooth",
+      "measured": 1.54,
+      "predicted": 1.242560734741573
+     },
+     "frac_within_meas_uncertainty": 0.14285714285714285
+    }
+   }
+  },
+  "Cm_L0": {
+   "all": {
+    "n": 7,
+    "bias": -0.0057363395429949,
+    "rms": 0.007104186396025348,
+    "max_abs": 0.013179850438621465,
+    "max_at": {
+     "case": "neely1947.wing-2.5-8-44.24",
+     "dataset": "w2.5-8-44.24.smooth",
+     "measured": -0.084,
+     "predicted": -0.09717985043862147
+    },
+    "frac_within_meas_uncertainty": 0.14285714285714285
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": -0.00010779464943801165,
+     "rms": 0.00010779464943801165,
+     "max_abs": 0.00010779464943801165,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": -0.097,
+      "predicted": -0.09710779464943801
+     },
+     "frac_within_meas_uncertainty": 1.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": -0.0066744303585877145,
+     "rms": 0.007673272126455722,
+     "max_abs": 0.013179850438621465,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "dataset": "w2.5-8-44.24.smooth",
+      "measured": -0.084,
+      "predicted": -0.09717985043862147
+     },
+     "frac_within_meas_uncertainty": 0.0
+    }
+   },
+   "regime": {
+    "linear": {
+     "n": 7,
+     "bias": -0.0057363395429949,
+     "rms": 0.007104186396025348,
+     "max_abs": 0.013179850438621465,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "dataset": "w2.5-8-44.24.smooth",
+      "measured": -0.084,
+      "predicted": -0.09717985043862147
+     },
+     "frac_within_meas_uncertainty": 0.14285714285714285
+    }
+   }
+  },
+  "LD_max": {
+   "all": {
+    "n": 7,
+    "bias": 1.0150762684509804,
+    "rms": 1.309171013925993,
+    "max_abs": 2.844698272701951,
+    "max_at": {
+     "case": "neely1947.wing-2.5-8-44.24",
+     "dataset": "w2.5-8-44.24.smooth",
+     "measured": 26.1,
+     "predicted": 28.944698272701952
+    },
+    "frac_within_meas_uncertainty": 0.14285714285714285
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": 0.8283183454629679,
+     "rms": 0.8283183454629679,
+     "max_abs": 0.8283183454629679,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": 33.4,
+      "predicted": 34.22831834546297
+     },
+     "frac_within_meas_uncertainty": 0.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": 1.0462025889489823,
+     "rms": 1.3730373826239874,
+     "max_abs": 2.844698272701951,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "dataset": "w2.5-8-44.24.smooth",
+      "measured": 26.1,
+      "predicted": 28.944698272701952
+     },
+     "frac_within_meas_uncertainty": 0.16666666666666666
+    }
+   },
+   "regime": {
+    "drag": {
+     "n": 7,
+     "bias": 1.0150762684509804,
+     "rms": 1.309171013925993,
+     "max_abs": 2.844698272701951,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "dataset": "w2.5-8-44.24.smooth",
+      "measured": 26.1,
+      "predicted": 28.944698272701952
+     },
+     "frac_within_meas_uncertainty": 0.14285714285714285
+    }
+   }
+  },
+  "alpha_L0": {
+   "all": {
+    "n": 7,
+    "bias": 0.28528515120651454,
+    "rms": 0.3396978890196235,
+    "max_abs": 0.4880710650919089,
+    "max_at": {
+     "case": "neely1947.wing-2.5-8-44.16",
+     "dataset": "w2.5-8-44.16.smooth",
+     "measured": -2.9,
+     "predicted": -2.411928934908091
+    },
+    "frac_within_meas_uncertainty": 0.0
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": 0.1510830790676465,
+     "rms": 0.1510830790676465,
+     "max_abs": 0.1510830790676465,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": -3.2,
+      "predicted": -3.0489169209323537
+     },
+     "frac_within_meas_uncertainty": 0.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": 0.3076521632296592,
+     "rms": 0.36169427556297656,
+     "max_abs": 0.4880710650919089,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "dataset": "w2.5-8-44.16.smooth",
+      "measured": -2.9,
+      "predicted": -2.411928934908091
+     },
+     "frac_within_meas_uncertainty": 0.0
+    }
+   },
+   "regime": {
+    "linear": {
+     "n": 7,
+     "bias": 0.28528515120651454,
+     "rms": 0.3396978890196235,
+     "max_abs": 0.4880710650919089,
+     "max_at": {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "dataset": "w2.5-8-44.16.smooth",
+      "measured": -2.9,
+      "predicted": -2.411928934908091
+     },
+     "frac_within_meas_uncertainty": 0.0
+    }
+   }
+  },
+  "dCm_dCL_L0": {
+   "all": {
+    "n": 7,
+    "bias": -0.010274747013943835,
+    "rms": 0.012040575681363146,
+    "max_abs": 0.017921954662944158,
+    "max_at": {
+     "case": "neely1947.wing-3.5-10-44.18.4",
+     "dataset": "w3.5-10-44.18.4.smooth",
+     "measured": 0.02,
+     "predicted": 0.002078045337055841
+    },
+    "frac_within_meas_uncertainty": 0.14285714285714285
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 1,
+     "bias": -0.01089966402116566,
+     "rms": 0.01089966402116566,
+     "max_abs": 0.01089966402116566,
+     "max_at": {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "dataset": "w2.5-12-44.24.smooth",
+      "measured": 0.021,
+      "predicted": 0.010100335978834342
+     },
+     "frac_within_meas_uncertainty": 0.0
+    },
+    "3e6<=Re<1e7": {
+     "n": 6,
+     "bias": -0.010170594179406862,
+     "rms": 0.012220376176671363,
+     "max_abs": 0.017921954662944158,
+     "max_at": {
+      "case": "neely1947.wing-3.5-10-44.18.4",
+      "dataset": "w3.5-10-44.18.4.smooth",
+      "measured": 0.02,
+      "predicted": 0.002078045337055841
+     },
+     "frac_within_meas_uncertainty": 0.16666666666666666
+    }
+   },
+   "regime": {
+    "linear": {
+     "n": 7,
+     "bias": -0.010274747013943835,
+     "rms": 0.012040575681363146,
+     "max_abs": 0.017921954662944158,
+     "max_at": {
+      "case": "neely1947.wing-3.5-10-44.18.4",
+      "dataset": "w3.5-10-44.18.4.smooth",
+      "measured": 0.02,
+      "predicted": 0.002078045337055841
+     },
+     "frac_within_meas_uncertainty": 0.14285714285714285
+    }
+   }
+  }
+ },
+ "points": [
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "CD_min",
+   "measured": 0.0083,
+   "predicted": 0.008203979160781144,
+   "error": -9.602083921885635e-05,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "LD_max",
+   "measured": 31.6,
+   "predicted": 31.952906395997324,
+   "error": 0.3529063959973229,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "alpha_L0",
+   "measured": -3.2,
+   "predicted": -2.851474775205188,
+   "error": 0.34852522479481207,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.086,
+   "predicted": 0.09168527380286656,
+   "error": 0.0056852738028665695,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "CL_max",
+   "measured": 1.43,
+   "predicted": 1.2617091207211482,
+   "error": -0.16829087927885178,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.0,
+   "predicted": 0.003252139491799507,
+   "error": 0.003252139491799507,
+   "u_measured": 0.5,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-10-44.20",
+   "dataset": "w2.5-10-44.20.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.095,
+   "predicted": -0.10011386977896618,
+   "error": -0.005113869778966176,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3490000.0,
+   "reynolds_solver": 1695653.9093840406
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "CD_min",
+   "measured": 0.0091,
+   "predicted": 0.008597422324784729,
+   "error": -0.0005025776752152714,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "LD_max",
+   "measured": 33.4,
+   "predicted": 34.22831834546297,
+   "error": 0.8283183454629679,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "alpha_L0",
+   "measured": -3.2,
+   "predicted": -3.0489169209323537,
+   "error": 0.1510830790676465,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.087,
+   "predicted": 0.09164527078530532,
+   "error": 0.004645270785305328,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "CL_max",
+   "measured": 1.27,
+   "predicted": 1.267590322479398,
+   "error": -0.0024096775206019494,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "stall"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.021,
+   "predicted": 0.010100335978834342,
+   "error": -0.01089966402116566,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-12-44.24",
+   "dataset": "w2.5-12-44.24.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.097,
+   "predicted": -0.09710779464943801,
+   "error": -0.00010779464943801165,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 2870000.0,
+   "reynolds_solver": 1414462.5063721105
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "CD_min",
+   "measured": 0.009,
+   "predicted": 0.007918636914729044,
+   "error": -0.0010813630852709553,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "LD_max",
+   "measured": 27.8,
+   "predicted": 28.91391205131457,
+   "error": 1.1139120513145677,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "alpha_L0",
+   "measured": -2.9,
+   "predicted": -2.411928934908091,
+   "error": 0.4880710650919089,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.082,
+   "predicted": 0.08941342466383347,
+   "error": 0.007413424663833462,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "CL_max",
+   "measured": 1.54,
+   "predicted": 1.242560734741573,
+   "error": -0.297439265258427,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.012,
+   "predicted": -0.00011817782120024197,
+   "error": -0.012118177821200242,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.16",
+   "dataset": "w2.5-8-44.16.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.099,
+   "predicted": -0.10204027669594722,
+   "error": -0.003040276695947211,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "CD_min",
+   "measured": 0.0081,
+   "predicted": 0.007853118180448895,
+   "error": -0.00024688181955110494,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "LD_max",
+   "measured": 26.1,
+   "predicted": 28.944698272701952,
+   "error": 2.844698272701951,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "alpha_L0",
+   "measured": -3.2,
+   "predicted": -3.301358473988469,
+   "error": -0.10135847398846876,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.0795,
+   "predicted": 0.086759939017278,
+   "error": 0.007259939017278005,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "CL_max",
+   "measured": 1.37,
+   "predicted": 1.2116882118011643,
+   "error": -0.15831178819883585,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.021,
+   "predicted": 0.005746561065967358,
+   "error": -0.015253438934032644,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-2.5-8-44.24",
+   "dataset": "w2.5-8-44.24.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.084,
+   "predicted": -0.09717985043862147,
+   "error": -0.013179850438621465,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4320000.0,
+   "reynolds_solver": 2119565.639505048
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "CD_min",
+   "measured": 0.0082,
+   "predicted": 0.00791109208295619,
+   "error": -0.0002889079170438104,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "LD_max",
+   "measured": 31.1,
+   "predicted": 31.97798072017205,
+   "error": 0.8779807201720473,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "alpha_L0",
+   "measured": -3.5,
+   "predicted": -3.1030229846913047,
+   "error": 0.39697701530869534,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.0852,
+   "predicted": 0.09229537153108204,
+   "error": 0.0070953715310820425,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "CL_max",
+   "measured": 1.45,
+   "predicted": 1.2721461391827853,
+   "error": -0.17785386081721466,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.02,
+   "predicted": 0.002078045337055841,
+   "error": -0.017921954662944158,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "dataset": "w3.5-10-44.18.4.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.098,
+   "predicted": -0.100960166858481,
+   "error": -0.002960166858480995,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1763820.1456339003
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "CD_min",
+   "measured": 0.0088,
+   "predicted": 0.008458021717224876,
+   "error": -0.0003419782827751242,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "LD_max",
+   "measured": 33.0,
+   "predicted": 34.03950166443246,
+   "error": 1.039501664432457,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "alpha_L0",
+   "measured": -3.5,
+   "predicted": -3.106364497249161,
+   "error": 0.3936355027508389,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.087,
+   "predicted": 0.092792419115929,
+   "error": 0.0057924191159290095,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "CL_max",
+   "measured": 1.33,
+   "predicted": 1.2765674338548056,
+   "error": -0.05343256614519443,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.015,
+   "predicted": 0.007021277747126534,
+   "error": -0.007978722252873466,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "dataset": "w3.5-12-44.22.1.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.088,
+   "predicted": -0.09825731150167524,
+   "error": -0.010257311501675248,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 1471981.153456372
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "CD_min",
+   "measured": 0.0074,
+   "predicted": 0.0073900365052889565,
+   "error": -9.963494711043817e-06,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "LD_max",
+   "measured": 29.5,
+   "predicted": 29.54821642907555,
+   "error": 0.04821642907554846,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "alpha_L0",
+   "measured": -3.4,
+   "predicted": -3.079937354579831,
+   "error": 0.32006264542016893,
+   "u_measured": 0.05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "CL_alpha",
+   "measured": 0.0812,
+   "predicted": 0.08944327739602297,
+   "error": 0.008243277396022972,
+   "u_measured": 5e-05,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "CL_max",
+   "measured": 1.54,
+   "predicted": 1.2519171090266885,
+   "error": -0.2880828909733115,
+   "u_measured": 0.005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "dCm_dCL_L0",
+   "measured": 0.011,
+   "predicted": -3.410897190174493e-06,
+   "error": -0.011003410897190175,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  },
+  {
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "dataset": "w3.5-8-44.14.7.smooth",
+   "quantity": "Cm_L0",
+   "measured": -0.097,
+   "predicted": -0.1024951068778352,
+   "error": -0.005495106877835193,
+   "u_measured": 0.0005,
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 4000000.0,
+   "reynolds_solver": 2204774.3084298745
+  }
+ ]
+}

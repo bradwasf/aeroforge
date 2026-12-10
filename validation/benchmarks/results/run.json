@@ -1,0 +1,32 @@
+{
+ "date_utc": "2026-12-10T17:15:58Z",
+ "git_sha": "329d5eb4fd6e88a5e5ddbfd08a899e8179dca29d",
+ "python": "3.13.7",
+ "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+ "solver_versions": {
+  "asb.aerobuildup": "4.2.10",
+  "asb.liftingline": "4.2.10",
+  "asb.vlm": "4.2.10",
+  "neuralfoil": "0.3.3"
+ },
+ "scorer_choices": {
+  "neuralfoil_n_crit_free": 9.0,
+  "neuralfoil_model_size": "adapter default (xlarge)",
+  "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated)",
+  "wing_conditions": "ISA sea level, M = 0.15; alpha sweep -6..22 deg step 1 (root chord); slopes over (-4.0, 6.0) deg; 9 sections with linear chord, twist and thickness (geometry.interpolation of each case)"
+ },
+ "skipped": [
+  {
+   "solver": "avl",
+   "reason": "adapter not on this branch (arrives on feat/avl-xfoil)"
+  },
+  {
+   "solver": "xfoil",
+   "reason": "adapter not on this branch (arrives on feat/avl-xfoil)"
+  },
+  {
+   "case": "suit1972.navion.flight-derivatives",
+   "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed and independently verified 184/184 in validation/reports/navion-data-verification.md)."
+  }
+ ]
+}
