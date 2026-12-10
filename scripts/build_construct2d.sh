@@ -163,7 +163,7 @@ The GCC runtime is not part of this archive: where libquadmath is statically lin
 is the GCC source release named in share/licenses/construct2d/libquadmath-SOURCE.txt.
 
 How to rebuild from this archive (no source download; the recipe re-verifies every SHA-256):
-  1. tar -xf $NAME-$VERSION-source.tar && cd $NAME-$VERSION-source
+  1. tar xf $NAME-$VERSION-source.tar && cd $NAME-$VERSION-source
   2. T=\$PWD/tools; mkdir -p "\$T/dl/$NAME" && cp upstream/* "\$T/dl/$NAME/"
   3. AEROFORGE_TOOLS_DIR="\$T" bash recipe/scripts/build_construct2d.sh
      The binary is installed in \$T/opt/$NAME-$VERSION/bin/. Requirements: bash, unzip, tar, a

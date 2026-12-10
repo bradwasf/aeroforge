@@ -26,7 +26,7 @@ def build(out: Path, base: Path, name: str, mtime: int) -> None:
     root = base / name
     if not root.is_dir():
         raise SystemExit(f"repro_tar: {root} is not a directory")
-    paths = [root] + sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix())
+    paths = [root, *sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix())]
     tmp = out.with_name(out.name + ".tmp")
     with tarfile.open(tmp, "w", format=tarfile.GNU_FORMAT) as tar:
         for p in paths:

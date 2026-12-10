@@ -175,10 +175,6 @@ def test_open_mpi_licence_texts_are_installed():
         assert (lic / f).is_file() and (lic / f).stat().st_size > 500, f
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "D4: MEL is LGPL-3.0-or-later and is compiled into SU2_CFD; LGPL-3.0 §3(b)/§4(b) require "
-    "the object code to be accompanied by the GNU GPL text as well as the LGPL text. No GPL-3.0 "
-    "text is installed in share/licenses/su2 (validation/reports/airfoil-cfd-verification.md)."))
 def test_lgpl3_component_is_accompanied_by_the_gpl3_text():
     _need(SU2_SERIAL, "scripts/build_su2.sh")
     lic = SU2_SERIAL.parent.parent / "share" / "licenses" / "su2"
@@ -187,11 +183,6 @@ def test_lgpl3_component_is_accompanied_by_the_gpl3_text():
                and "GNU LESSER" not in t[:200] for t in texts)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "D3: LGPL-2.1 §2(b) requires modified files to carry prominent notices stating that they "
-    "were changed and the date of each change. patches/su2/mpi/0002 (CPhysicalGeometry.cpp) "
-    "and 0001 (meson.build) carry no date and no patch header "
-    "(validation/reports/airfoil-cfd-verification.md)."))
 def test_su2_patches_carry_dated_modification_notices():
     for p in sorted((ROOT / "patches" / "su2").rglob("*.patch")):
         added = "\n".join(ln[1:] for ln in p.read_text().splitlines()

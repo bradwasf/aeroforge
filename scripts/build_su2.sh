@@ -318,7 +318,7 @@ fi
 cat >> "$stage/README" <<EOF
 
 How to rebuild from this archive (no source download; the recipe re-verifies every SHA-256):
-  1. tar -xf su2-$VERSION-$VARIANT-source.tar && cd su2-$VERSION-$VARIANT-source
+  1. tar xf su2-$VERSION-$VARIANT-source.tar && cd su2-$VERSION-$VARIANT-source
   2. T=\$PWD/tools; mkdir -p "\$T/dl/su2"
      cp upstream/SU2-v${VERSION}.tar.gz upstream/eigen-*.tar.gz upstream/MEL-*.tar.gz \\
         upstream/COPYING_LBNL_HDF5-* "\$T/dl/su2/"

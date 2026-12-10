@@ -4,9 +4,18 @@ Network-free. Tests that need a built binary are skipped only when that binary i
 ``scripts/build_su2.sh [--variant mpi]`` / ``scripts/build_construct2d.sh``); the skip reason
 names the script. Long SU2 runs are marked ``slow``.
 
-Reference values come from the T22 design (docs/design/airfoil-workspace.md §4.4.3/§4.4.4 and
-Appendix A.4: probe runs of the same SU2 version and Construct2D version). Tolerances are fixed
-in each test with their justification, before the first run (AGENTS.md rules 1-2).
+Reference values:
+- SU2 cl/cd on the TMR 113x33 grid: AeroForge's own T22 design probe (docs/design/
+  airfoil-workspace.md §4.4.4 / App. A.4: an earlier SU2 8.6.0 run on the same grid). TMR
+  publishes no SA result for this grid, so these tests are build-to-build regression and
+  self-consistency checks, not agreement with TMR. The external check of the SU2 build is the
+  verifier's 897x257 comparison with TMR's CFL3D/FUN3D results
+  (validation/reports/airfoil-cfd-verification.md B4a; summarised in
+  validation/reports/airfoil-cfd-builds.md).
+- Construct2D: its own source code and user manual (defaults, wall-spacing formula).
+
+Tolerances are fixed in each test with their justification, before the first run (AGENTS.md
+rules 1-2); changes made after a run are listed in the validation report.
 """
 
 from __future__ import annotations
@@ -79,6 +88,8 @@ PINS = {
     "eigen": ("su2", "EIGEN_URL", "EIGEN_SHA256"),
     "mel": ("su2", "MEL_URL", "MEL_SHA256"),
     "openmpi": ("su2", "OMPI_URL", "OMPI_SHA256"),
+    "hdf5-lbnl-licence": ("su2", "HDF5_LBNL_URL", "HDF5_LBNL_SHA256"),
+    "libquadmath-licence": ("construct2d", "QUADMATH_LIC_URL", "QUADMATH_LIC_SHA256"),
     "construct2d": ("construct2d", "URL", "SHA256"),
 }
 
@@ -189,8 +200,24 @@ def test_tmr_grid_matches_its_provenance_record():
     assert prov["licence"] == "CC0-1.0"
 
 
+def _patch_header_and_body(name: str) -> tuple[list[str], list[str]]:
+    lines = (ROOT / "patches/su2/mpi" / name).read_text().splitlines()
+    i = next(k for k, ln in enumerate(lines) if ln.startswith("--- a/"))
+    return lines[:i], lines[i:]
+
+
+def test_su2_patches_have_a_dated_header_naming_the_file_they_change():
+    # LGPL-2.1 §2(b) (verification D3): the patch header says what is changed and when; the
+    # dated notice inside the patched file is checked by verify_airfoil_cfd_builds.py.
+    for name in ("0001-mpi-without-parmetis.patch", "0002-linear-partition-without-parmetis.patch"):
+        head, body = _patch_header_and_body(name)
+        text = " ".join(head)
+        assert re.search(r"modified 20\d\d-\d\d-\d\d", text), name
+        assert body[0][len("--- a/"):] in text, name
+
+
 def test_mpi_patch_only_removes_metis_and_parmetis():
-    p = (ROOT / "patches/su2/mpi/0001-mpi-without-parmetis.patch").read_text().splitlines()
+    p = _patch_header_and_body("0001-mpi-without-parmetis.patch")[1]
     removed = [ln[1:].strip() for ln in p if ln.startswith("-") and not ln.startswith("---")]
     added = [ln[1:].strip() for ln in p if ln.startswith("+") and not ln.startswith("+++")]
     code_removed = [r for r in removed if r and not r.startswith("#")]
@@ -201,17 +228,51 @@ def test_mpi_patch_only_removes_metis_and_parmetis():
 
 
 def test_mpi_partition_patch_only_colours_points_by_their_linear_owner():
-    # 0002 adds one #elif branch to CPhysicalGeometry::SetColorGrid_Parallel and removes nothing.
-    p = (ROOT / "patches/su2/mpi/0002-linear-partition-without-parmetis.patch").read_text()
-    lines = p.splitlines()
+    # 0002 adds one #elif branch to CPhysicalGeometry::SetColorGrid_Parallel (colouring plus a
+    # one-line run-time notice on the master rank, D14) and removes nothing.
+    lines = _patch_header_and_body("0002-linear-partition-without-parmetis.patch")[1]
     assert lines[0] == "--- a/Common/src/geometry/CPhysicalGeometry.cpp"
     assert not [ln for ln in lines if ln.startswith("-") and not ln.startswith("---")]
-    code = [ln[1:].strip() for ln in lines if ln.startswith("+") and not ln.startswith("+++")]
-    code = [c for c in code if c and not c.startswith(("/*", "*", "distribution", "global",
-                                                         "makes", "grid"))]
+    added = "\n".join(ln[1:] for ln in lines if ln.startswith("+") and not ln.startswith("+++"))
+    code = re.sub(r"/\*.*?\*/", "", added, flags=re.S)  # drop the comment block
+    code = [c.strip() for c in code.splitlines() if c.strip()]
     assert code == ["#elif defined(HAVE_MPI)", "if (size == SINGLE_NODE) return;",
+                    "if (rank == MASTER_NODE)",
+                    'cout << "AeroForge MPI build: no ParMETIS; linear block partition of the '
+                    'grid points (lower "',
+                    '"parallel efficiency than a graph partition on large grids)." << endl;',
                     "for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {",
                     "nodes->SetColor(iPoint, rank);", "}"]
+
+
+def test_source_tar_is_bit_reproducible(tmp_path):
+    # Verification D11: the same tree gives the same bytes whatever the file mtimes, owners or
+    # creation order (scripts/lib/repro_tar.py).
+    tree = tmp_path / "src" / "pkg-1-source"
+    (tree / "b").mkdir(parents=True)
+    (tree / "b" / "x.txt").write_text("x")
+    (tree / "a.txt").write_text("a")
+    (tree / "run.sh").write_text("#!/bin/sh\n")
+    (tree / "run.sh").chmod(0o700)
+    py = [shutil.which("python3") or "python3", "-I", str(ROOT / "scripts/lib/repro_tar.py")]
+    env = {**os.environ, "SOURCE_DATE_EPOCH": "1765324800"}
+    r1 = subprocess.run([*py, str(tmp_path / "1.tar"), str(tmp_path / "src"), "pkg-1-source"],
+                        env=env, capture_output=True, text=True, timeout=60)
+    assert r1.returncode == 0, r1.stderr
+    for f in tree.rglob("*"):
+        os.utime(f, (1_000_000_000, 1_000_000_000))
+    (tree / "a.txt").chmod(0o600)
+    r2 = subprocess.run([*py, str(tmp_path / "2.tar"), str(tmp_path / "src"), "pkg-1-source"],
+                        env=env, capture_output=True, text=True, timeout=60)
+    assert r2.returncode == 0, r2.stderr
+    assert (tmp_path / "1.tar").read_bytes() == (tmp_path / "2.tar").read_bytes()
+    with tarfile.open(tmp_path / "1.tar") as t:
+        members = t.getmembers()
+    assert [m.name for m in members] == ["pkg-1-source", "pkg-1-source/a.txt", "pkg-1-source/b",
+                                         "pkg-1-source/b/x.txt", "pkg-1-source/run.sh"]
+    assert {(m.uid, m.gid, m.uname, m.gname, m.mtime) for m in members} == {
+        (0, 0, "", "", 1765324800)}
+    assert {m.name: m.mode for m in members}["pkg-1-source/run.sh"] == 0o755
 
 
 # ----------------------------------------------------------------------------- build records
@@ -237,7 +298,23 @@ def test_su2_build_record_is_self_describing():
                or f["path"].endswith("bin/SU2_CFD.exe"))
     assert hashlib.sha256(SU2_SERIAL.read_bytes()).hexdigest() == cfd["sha256"]
     assert "share/licenses/su2/SU2-LICENSE.md" in info["licence_files"]
-    assert (TOOLS / info["source_artifact"].split()[0]).is_file()
+    # Verification D4 / D12: GPL-3.0 text for the LGPL-3.0 MEL; HDF5's LBNL terms.
+    lic = SU2_SERIAL.parent.parent / "share/licenses/su2"
+    gpl = (lic / "GPL-3.0.txt").read_text()
+    assert "GNU GENERAL PUBLIC LICENSE" in gpl[:200] and "Version 3, 29 June 2007" in gpl[:200]
+    assert hashlib.sha256((lic / "HDF5-COPYING_LBNL_HDF5").read_bytes()).hexdigest() == \
+        _pins(SCRIPTS["su2"])["HDF5_LBNL_SHA256"]
+    srcart = TOOLS / info["source_artifact"].split()[0]
+    assert srcart.is_file()
+    # Verification D11: the corresponding source says how to rebuild it.
+    with tarfile.open(srcart) as t:
+        readme = t.extractfile(f"{srcart.name[:-4]}/README").read().decode()
+    assert "How to rebuild from this archive" in readme
+    assert f"bash recipe/scripts/build_su2.sh --variant {info['variant']}" in readme
+    if SU2_MPI.is_file():  # D3: the patched build lists AeroForge's dated modifications
+        mods = (SU2_MPI.parent.parent / "share/licenses/su2/AeroForge-MODIFICATIONS.txt")
+        assert re.search(r"0002-linear-partition-without-parmetis.patch\s+\(modified 20\d\d-",
+                         mods.read_text())
 
 
 @needs_c2d
@@ -248,7 +325,26 @@ def test_construct2d_build_record_is_self_describing():
     # The shipped prebuilt binaries were deleted, not executed.
     assert any("deleted unexecuted" in n for n in info["notes"])
     assert not (TOOLS / "build/construct2d/Construct2D_2.1.4/bin").exists()
-    assert (TOOLS / info["source_artifact"].split()[0]).is_file()
+    srcart = TOOLS / info["source_artifact"].split()[0]
+    assert srcart.is_file()
+    with tarfile.open(srcart) as t:
+        readme = t.extractfile(f"{srcart.name[:-4]}/README").read().decode()
+    assert "How to rebuild from this archive" in readme  # verification D11
+    # Verification D8: where libquadmath (LGPL-2.1-or-later) is statically linked, its licence
+    # text and the location of its source ship with the binary. The build records whether nm
+    # found it; check that claim independently where nm exists.
+    note = next(n for n in info["notes"] if n.startswith("libquadmath statically linked:"))
+    lic = CONSTRUCT2D.parent.parent / "share/licenses/construct2d"
+    nm = shutil.which("nm")
+    if nm:
+        syms = subprocess.run([nm, str(CONSTRUCT2D)], capture_output=True, text=True,
+                              timeout=60).stdout
+        assert ("quadmath" in syms.lower()) == note.endswith("yes"), note
+    if note.endswith("yes"):
+        lgpl = (lic / "libquadmath-LGPL-2.1.txt").read_text()
+        assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl and "Version 2.1" in lgpl
+        assert "source release" in (lic / "libquadmath-SOURCE.txt").read_text()
+        assert "share/licenses/construct2d/libquadmath-LGPL-2.1.txt" in info["licence_files"]
 
 
 # ----------------------------------------------------------------------------- Construct2D smoke
@@ -264,13 +360,16 @@ def test_construct2d_generates_default_o_grid(tmp_path):
                        cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr
     out = r.stdout
-    # First-layer distance depends only on the y+ settings (y+ 0.9, Re 1e6, chord fraction 0.5;
-    # Construct2D wall_distance()), not on the coordinates, so it must equal the probe value
-    # recorded in the design (§4.4.3: 1.04e-5 c). Tolerance: half a unit in the recorded third
-    # significant figure (5e-8).
+    # First-layer distance from Construct2D's own formula (src/surface_util.f90 wall_distance):
+    # y0 = y+ * Lref / (Re * sqrt(Cf/2)), Cf = (2 log10 Re - 0.65)^-2.3, with the defaults of
+    # src/menu.f90 (ypls 0.9, recd 1e6, cfrc 0.5). It does not depend on the coordinates.
+    # Tolerance: 1e-8 relative, the printed precision (9 significant digits) with margin.
+    # (Before the fix round this compared with the T22 probe's 1.04e-5; source now: the code.)
+    cf = (2.0 * np.log10(1.0e6) - 0.65) ** -2.3
+    y0_ref = 0.9 * 0.5 / (1.0e6 * np.sqrt(0.5 * cf))
     y0 = float(re.search(r"First layer wall distance:\s*([0-9.Ee+-]+)", out).group(1))
-    assert abs(y0 - 1.04e-5) <= 5e-8, y0
-    # Grid dimensions are set by the defaults (nsrf = 250, jmax = 100): design §4.4.3 "250 x 100".
+    assert abs(y0 - y0_ref) <= 1e-8 * y0_ref, (y0, y0_ref)
+    # Grid dimensions are set by the defaults (src/menu.f90: nsrf = 250, jmax = 100).
     x, y = read_plot3d_2d_unformatted_ascii(tmp_path / "naca2412.p3d")
     assert x.shape == (100, 250)
     # O-grid: first and last i lines coincide (periodic seam), exactly as written.
@@ -289,12 +388,19 @@ def test_construct2d_generates_default_o_grid(tmp_path):
     # 9-digit Plot3D output; the spacing is measured along the j direction).
     dj = np.hypot(x[1] - x[0], y[1] - y[0])
     assert abs(np.median(dj) - y0) < 1e-6
-    # Far field: the design (§4.4.3) records that Construct2D's defaults put the outer boundary
-    # at "12-13.6 chords" (distance from mid-chord, probe NACA 2412). Check against that band
-    # widened by half a unit of its last recorded digit (11.95 .. 13.65). Added after the first
-    # macOS/Linux runs (measured 12.12-13.56); the bound is the design's rounding, not tuned.
-    r_far = np.hypot(x[-1] - 0.5, y[-1])
-    assert 11.95 <= r_far.min() and r_far.max() <= 13.65, (r_far.min(), r_far.max())
+    # Far field (D10 of the verification): Construct2D's default farfield radius is RADI = 15 c
+    # (src/menu.f90 `radi = 15.d0`; user manual: "for the hyperbolic grid generator, the location
+    # of the outer boundary can only be approximately specified"). The hyperbolic marcher sizes
+    # its cell budget for RADI * lenscale with lenscale = 1.2, "scale factor to get farfield
+    # radius close to that requested" (src/hyperbolic_surface_grid.f90), so 1.2 * RADI is the
+    # code's own upper scale. The lower bound 0.75 * RADI is a judgement: the manual gives no
+    # number. It was fixed in the verification fix round, when the realised 12.1-13.6 c
+    # (0.81-0.90 RADI) was already known, so it is a regression guard against a changed default
+    # or a broken march, not a validation bound. T22-09 enforces the far-field policy itself.
+    radi, lenscale = 15.0, 1.2
+    r_far = np.hypot(x[-1] - 0.5, y[-1])  # distance of the outer j line from mid-chord
+    assert 0.75 * radi <= r_far.min() and r_far.max() <= lenscale * radi, (r_far.min(),
+                                                                          r_far.max())
     skew = float(re.search(r"Max skew angle \(deg\):\s*([0-9.]+)", out).group(1))
     assert skew < 45.0  # generic quality bound; the value is reported, not compared (inputs differ)
 
@@ -351,8 +457,12 @@ MUSCL_KAPPA_TURB= 0.0
 SLOPE_LIMITER_TURB= NONE
 TIME_DISCRE_TURB= EULER_IMPLICIT
 CFL_REDUCTION_TURB= 1.0
+% Iteration-capped run (ITER). SU2's own residual stop is set out of reach (rms[rho] reaches
+% about -10.0 at 5 000 and -10.55 at 15 000 iterations; the SA residual stalls near -8.49, see
+% the validation report). Convergence is judged by the test instead: force stationarity over
+% the last 500 iterations plus the residual levels actually achieved.
 CONV_FIELD= RMS_DENSITY
-CONV_RESIDUAL_MINVAL= -11
+CONV_RESIDUAL_MINVAL= -14
 CONV_STARTITER= 10
 MESH_FORMAT= SU2
 MESH_FILENAME= n0012_113-33.su2
@@ -406,9 +516,11 @@ def test_su2_serial_starts_and_iterates(tmp_path):
     assert all(np.isfinite([h["CL"] for h in hist]))
 
 
-# Design §4.4.4 / App. A.4, 113x33 grid: cl 1.0051, cd 0.03609 (final values, 15 000 iterations);
-# cl was within 1e-5 of its final value from iteration 4 361. This run stops at 5 000 iterations.
-# Tolerances (fixed before the first run):
+# Reference: AeroForge's own T22 design probe (§4.4.4 / App. A.4), 113x33 grid: cl 1.0051,
+# cd 0.03609 (final values, 15 000 iterations); cl was within 1e-5 of its final value from
+# iteration 4 361. This is a self-consistency / build-regression reference, NOT TMR data: TMR
+# publishes no SA result on this grid (verification report B4). This run stops at 5 000
+# iterations. Tolerances (fixed before the first run):
 #   cl: 1e-4 = 5e-5 rounding of the recorded 4-decimal value + 1e-5 iterative band at >= 4 361
 #       iterations + 4e-5 for the different build flags (the probe used SU2's default
 #       -march=native; this build uses no -march) acting on a not fully converged state.
@@ -416,17 +528,37 @@ def test_su2_serial_starts_and_iterates(tmp_path):
 #   residual: log10 rms[Rho] <= -9.5 at 5 000 iterations (the probe history reached -10.04 at the
 #       same iteration; 0.5 decade allowance for the different flags).
 CL_REF, CD_REF, CL_TOL, CD_TOL, RES_MAX, N_IT = 1.0051, 0.03609, 1e-4, 1e-5, -9.5, 5000
+# Convergence criterion (verification D2; replaces SU2's never-met rms[rho] <= -11 stop):
+#   force stationarity over the last 500 iterations, the design's SU2 iterative-convergence
+#   policy (docs/design/airfoil-workspace.md §7.1): (max - min) cl <= 1e-5 |cl| and
+#   (max - min) cd <= 1e-4 cd;
+#   achieved residual levels: rms[rho] <= -9.5 (above) and the SA residual log10 rms[nu_tilde]
+#   <= -8.0. The SA residual stalls at -8.49 from about iteration 500 (verification B4; ~99.8 %
+#   of it comes from points held at SU2's lower clip nu_tilde = 1e-16, validation report §3.4).
+#   The bound is that achieved floor with the same 0.5-decade allowance as rms[rho]; it was set
+#   in the verification fix round with the floor known.
+STAT_WINDOW, CL_STAT_REL, CD_STAT_REL, RES_NU_MAX = 500, 1e-5, 1e-4, -8.0
+
+
+def _assert_probe_reference_and_converged(hist: list[dict[str, float]]) -> None:
+    last = hist[-1]
+    assert len(hist) == N_IT
+    assert abs(last["CL"] - CL_REF) <= CL_TOL, last["CL"]
+    assert abs(last["CD"] - CD_REF) <= CD_TOL, last["CD"]
+    assert last["rms[Rho]"] <= RES_MAX, last["rms[Rho]"]
+    assert last["rms[nu]"] <= RES_NU_MAX, last["rms[nu]"]
+    win = hist[-STAT_WINDOW:]
+    cl = [h["CL"] for h in win]
+    cd = [h["CD"] for h in win]
+    assert max(cl) - min(cl) <= CL_STAT_REL * abs(last["CL"]), (min(cl), max(cl))
+    assert max(cd) - min(cd) <= CD_STAT_REL * last["CD"], (min(cd), max(cd))
 
 
 @pytest.mark.slow
 @needs_su2
 def test_su2_serial_matches_probe_on_tmr_113x33(tmp_path):
     hist = _run_su2([str(SU2_SERIAL), "run.cfg"], _su2_case(tmp_path, N_IT), timeout=900)
-    last = hist[-1]
-    assert len(hist) == N_IT
-    assert abs(last["CL"] - CL_REF) <= CL_TOL, last["CL"]
-    assert abs(last["CD"] - CD_REF) <= CD_TOL, last["CD"]
-    assert last["rms[Rho]"] <= RES_MAX, last["rms[Rho]"]
+    _assert_probe_reference_and_converged(hist)
 
 
 @pytest.mark.slow
@@ -436,11 +568,7 @@ def test_su2_openmp_two_threads_matches_probe_on_tmr_113x33(tmp_path):
     # and so the summation order, not the converged solution: the serial tolerances apply.
     cmd = [str(SU2_OMP), "-t", "2", "run.cfg"]
     hist = _run_su2(cmd, _su2_case(tmp_path, N_IT), timeout=900, threads=2)
-    last = hist[-1]
-    assert len(hist) == N_IT
-    assert abs(last["CL"] - CL_REF) <= CL_TOL, last["CL"]
-    assert abs(last["CD"] - CD_REF) <= CD_TOL, last["CD"]
-    assert last["rms[Rho]"] <= RES_MAX, last["rms[Rho]"]
+    _assert_probe_reference_and_converged(hist)
 
 
 @pytest.mark.slow
@@ -456,12 +584,10 @@ def test_su2_mpi_linear_partition_matches_probe_on_tmr_113x33(tmp_path):
     # whole grid, more than 3 704 only when a halo exists, i.e. when the grid is split.
     cmd = [str(MPIRUN), "-n", "2", str(SU2_MPI), "run.cfg"]
     hist = _run_su2(cmd, _su2_case(tmp_path, N_IT), timeout=900)
-    last = hist[-1]
     log = (tmp_path / "log.txt").read_text()
     assert "Executing the partitioning functions" not in log  # ParMETIS path not compiled
     m = re.search(r"(\d+) vertices including ghost points", log)
     assert m and int(m.group(1)) > 3704, m and m.group(0)
-    assert len(hist) == N_IT
-    assert abs(last["CL"] - CL_REF) <= CL_TOL, last["CL"]
-    assert abs(last["CD"] - CD_REF) <= CD_TOL, last["CD"]
-    assert last["rms[Rho]"] <= RES_MAX, last["rms[Rho]"]
+    # D14: the build says at run time that it uses the linear partition (patch 0002).
+    assert "AeroForge MPI build: no ParMETIS; linear block partition" in log
+    _assert_probe_reference_and_converged(hist)
