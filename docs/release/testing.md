@@ -32,10 +32,20 @@ on the merged tree.
 
 L13 checks that the service never outlives the app: the app is ended by SIGTERM (L13a: it
 drains and stops its service, then exits 0), SIGKILL (L13b) and a crash (L13c: test-build mode
-`crash`, `abort()`; macOS writes a crash report for the test app). In each case the service
+`crash`, `abort()`; macOS writes a crash report to `~/Library/Logs/DiagnosticReports` and a
+crash-history marker under `~/Library/Application Support/CrashReporter`, so the next ordinary
+launch of an app with this bundle ID asks whether to reopen its windows; the lifecycle launches
+the app with `-ApplePersistenceIgnoreState YES`, which skips that prompt). In each case the service
 process must be gone and the port free within `STOP_GRACE` (15 s) + 5 s, with no token,
 launch-link, origin or redirect file left. On Windows L13a does not apply (a GUI process gets
 no SIGTERM); L13b/L13c run there.
+
+L14 (D-045) measures every file of the freshly built N and N+1 bundles with
+`desktop/scripts/os_floor.py` (Mach-O `minos`, ELF `GLIBC_*` needs, PE version fields, wheel tags)
+and requires that nothing needs a newer OS than `desktop/platform-minimums.json` and that the bundle
+declares exactly that macOS minimum (`LSMinimumSystemVersion`). The release workflow runs the same
+measurement on every target's build (the Linux AppImage's bundled libraries included), and
+`tests/test_platform_minimums.py` keeps every statement of the minimums equal to that file.
 
 With a kept work directory, the verifier's live tests run against the real test build:
 `AEROFORGE_VERIFY_DESKTOP_WORK=W uv run pytest -m slow tests/verify_desktop_live.py`.
@@ -69,12 +79,13 @@ on the first VM or workflow run.
 
 | Area | Status | Evidence |
 |---|---|---|
-| macOS arm64, full lifecycle L0–L13 (27 checks) on fresh builds, D-023 signing path (unsigned draft → `sign_release.py` with a throwaway key) | **tested, 27/27 pass** | 2026-12-10, macOS 27.2 arm64, feat/desktop fix round (verify/desktop merged, feat/web not merged); L13a/b/c: service gone 0.2–0.4 s after SIGTERM, SIGKILL, crash, no files left; work directory with the throwaway keys deleted after the run. An earlier run of the round failed (shell panicked building its manifest client without a TLS provider); fixed and covered by a unit test |
+| macOS arm64, full lifecycle L0–L14 (28 checks) on fresh builds with the D-045 minimum (macOS 26.0), D-023 signing path (unsigned draft → `sign_release.py` with a throwaway key) | **tested, 28/28 pass** | 2026-12-10, macOS 27.2 arm64, feat/desktop (verify/desktop merged, feat/web not merged); L14: 251 files per bundle measured, highest floor 26.0 = stated, `LSMinimumSystemVersion` 26.0; L13a/b/c: service gone in under 1 s; work directory with the throwaway keys deleted after the run. Two earlier runs that day failed and were fixed: a missing TLS provider in the shell's manifest client, and AppKit's "reopen windows?" prompt after the L13c crash (now launched with `-ApplePersistenceIgnoreState YES`) |
 | Verifier live tests (`verify_desktop_live.py`, 32) against that lifecycle's builds | **tested, 32/32 pass** | same run; E1-7b inverted with the precedence fix |
 | macOS arm64, `run` stage alone from a copied `prepared/` dir with a bare Python (VM-style) | **tested, 22/22 pass** | same day, earlier build; no keys in the guest copy |
 | Desktop unit tests (Rust, 36), clippy incl. test features, fmt; cargo-deny on release targets | **tested** (macOS) | `scripts/check.sh` |
 | Python tests for activity (drain), datastore (journal, links), version, no-telemetry, runtime policy (UIUC, AeroSandbox package data R5/R6), release verifier, `sign_release.py`, supervised mode (`--exit-with-parent-pipe`: pipe and parent watchdog, live server); service security tests | **tested** (macOS) | `scripts/check.sh` |
-| Linux arm64 in Docker (Ubuntu 22.04, glibc 2.35): desktop fmt/clippy/tests, 127 Python tests, version and no-telemetry checks, runtime build, notices + SBOM, deb + AppImage bundling (throwaway key), deb smoke test (bundled runtime imports the service; notices present; no UIUC data) | **tested, pass** | `desktop/docker/` (2026-12-10); the image was removed afterwards |
+| Linux arm64 in Docker, D-045 baseline (Ubuntu 22.04, glibc 2.35), 2026-12-10 | **tested, all stages pass** | desktop fmt/clippy/tests, desktop Python tests, version and no-telemetry checks, runtime build, notices + SBOM, deb + AppImage (throwaway key), deb smoke test, OS floor stage: deb needs glibc 2.34, AppImage (bundled WebKitGTK 2.50.4) 2.35, both within the 2.38 minimum |
+| Linux arm64 in Docker (Ubuntu 22.04, glibc 2.35), earlier round: desktop fmt/clippy/tests, 127 Python tests, version and no-telemetry checks, runtime build, notices + SBOM, deb + AppImage bundling (throwaway key), deb smoke test (bundled runtime imports the service; notices present; no UIUC data) | **tested, pass** | `desktop/docker/` (2026-12-10); the image was removed afterwards |
 | Linux arm64: XFOIL/AVL build (`build_solvers.py --strict`) | **fails — finding for feat/avl-xfoil**: upstream `Makefile_gfortran` passes `-m64`, which gfortran on aarch64 Linux rejects ("unrecognized command-line option '-m64'"). Affects the `aarch64-unknown-linux-gnu` release job; macOS arm64 builds fine | same run |
 | Release verifier against real `tauri signer` output (good dir passes; wrong key fails) | **tested** (lifecycle work dir) | |
 | DMG build and sizes | **measured** | `sizes.md` |

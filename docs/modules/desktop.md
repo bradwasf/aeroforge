@@ -28,7 +28,8 @@ desktop/
   updater/            pubkey.txt (production public key; maintainer only; absent until then)
   scripts/            build_runtime, build_solvers, installer_notices, components_bundle,
                       package_updates, make_release, verify_release, promote_beta, testkeys,
-                      lifecycle_test   (signing: scripts/release/sign_release.py, D-023)
+                      lifecycle_test, os_floor   (signing: scripts/release/sign_release.py, D-023)
+  platform-minimums.json  the stated OS minimums (D-045; macOS, glibc, Windows)
   tests/              lifecycle test plugin (test only)
 ```
 

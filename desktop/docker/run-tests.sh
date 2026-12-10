@@ -59,6 +59,20 @@ smoke_deb() {
   rm -rf "$x"
 }
 stage "deb contents: runtime imports, solvers' libraries, notices" smoke_deb
+measure_floor() {  # D-045: nothing shipped may need a newer glibc than the stated minimum
+  local x; x=$(mktemp -d)
+  dpkg-deb -x "$(ls $bundle/deb/*.deb)" "$x/deb" || return 1
+  local ai; ai=$(ls $bundle/appimage/*.AppImage) || return 1
+  (cd "$x" && "$OLDPWD/$ai" --appimage-extract >/dev/null) || return 1
+  echo "build host glibc $(ldd --version | head -1 | awk '{print $NF}'), WebKitGTK $(pkg-config --modversion webkit2gtk-4.1), GTK $(pkg-config --modversion gtk+-3.0)"
+  local max; max=$(python3 -c 'import json;print(json.load(open("desktop/platform-minimums.json"))["glibc"])')
+  echo "== deb"; python3 desktop/scripts/os_floor.py "$x/deb" --json /tmp/floor-deb.json --max-glibc "$max"; local a=$?
+  echo "== AppImage (bundled libraries included)"; python3 desktop/scripts/os_floor.py "$x/squashfs-root" --json /tmp/floor-appimage.json --max-glibc "$max"; local b=$?
+  echo "== shell binary"; python3 desktop/scripts/os_floor.py desktop/src-tauri/target/release/aeroforge-desktop --max-glibc "$max"
+  rm -rf "$x"
+  return $((a | b))
+}
+stage "OS floor of the deb and the AppImage (D-045)" measure_floor
 printf '\n==> sizes\n'
 for f in "$bundle"/deb/*.deb "$bundle"/appimage/*.AppImage; do [[ -f $f ]] && stat -c '%s %n' "$f"; done
 du -sk desktop/runtime desktop/runtime/tools 2>/dev/null

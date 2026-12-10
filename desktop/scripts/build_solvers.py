@@ -10,8 +10,11 @@ through ``AEROFORGE_TOOLS_DIR`` (the desktop shell sets it for the service).
 Self-contained binaries: the Fortran runtime is linked statically
 (``-static-libgfortran -static-libgcc -static-libquadmath``), and the result is checked to
 depend only on the OS C library (macOS ``otool -L``: libSystem only; Linux ``ldd``: glibc
-family only). On macOS ``MACOSX_DEPLOYMENT_TARGET`` defaults to the app's minimum (15.0), and
-``--strict`` (release) fails if the linker reports objects built for a newer macOS.
+family only). The OS floor is measured (``os_floor.py``) on each binary **and on the GCC
+runtime archives it links statically** (their objects' floor is the binary's real floor even
+when its own ``minos`` says less); ``--strict`` (release) fails if anything needs more than the
+app's stated minimums (``desktop/platform-minimums.json``, D-045: macOS and glibc). On macOS
+``MACOSX_DEPLOYMENT_TARGET`` defaults to that minimum.
 
 GPL compliance (written up in docs/release/third-party.md): the binaries ship *with their
 complete corresponding source* in ``<runtime>/tools/source/``: the verified upstream tarballs,
@@ -43,7 +46,14 @@ from pathlib import Path
 
 DESKTOP = Path(__file__).resolve().parent.parent
 REPO = DESKTOP.parent
-MIN_MACOS = "15.0"  # keep equal to tauri.conf.json bundle.macOS.minimumSystemVersion
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import os_floor  # noqa: E402
+
+#: D-045: the stated minimums (equal to tauri.conf.json minimumSystemVersion and, once #38
+#: merges, to packaging/components/platform-policy.json; tests/test_platform_minimums.py)
+MINIMUMS = json.loads((DESKTOP / "platform-minimums.json").read_text())
+MIN_MACOS = MINIMUMS["macos"]
+MAX_GLIBC = MINIMUMS["glibc"]
 STATIC = "-static-libgfortran -static-libgcc -static-libquadmath"
 SOLVERS = {
     # name: (script, tarball glob under <tools>/dl/<name>/, smoke-test banner)
@@ -86,6 +96,16 @@ def min_macos(binary: Path) -> str | None:
     out = subprocess.run(["otool", "-l", str(binary)], capture_output=True, text=True).stdout
     m = re.search(r"minos (\S+)", out)
     return m.group(1) if m else None
+
+
+def runtime_archives(fc: str) -> list[Path]:
+    """The GCC runtime archives linked statically (``STATIC``), as the compiler resolves them."""
+    out = []
+    for a in ("libgfortran.a", "libquadmath.a", "libgcc.a"):
+        p = subprocess.run([fc, f"-print-file-name={a}"], capture_output=True, text=True).stdout.strip()
+        if p and Path(p).is_file():
+            out.append(Path(p).resolve())
+    return out
 
 
 def compiler_licences(fc: str) -> dict[str, Path]:
@@ -169,6 +189,12 @@ def main() -> int:
         b = build_tools / "bin" / exe(name)
         dst = tools_out / "bin" / exe(name)
         shutil.copy2(b, dst)
+        floors = os_floor.measure([dst, *runtime_archives(fc)])
+        over = os_floor.exceeding(floors, {"macos": MIN_MACOS, "glibc": MAX_GLIBC})
+        if over:
+            worst = max(over, key=lambda f: os_floor.vkey(f.version))
+            problems.append(f"{name}: needs {worst.os} {worst.version} ({worst.how}, {worst.file}) > "
+                            f"the stated minimum {MINIMUMS[worst.os]} (D-045)")
         foreign = foreign_deps(dst)
         if foreign:
             problems.append(f"{name}: depends on non-system libraries {foreign}")
@@ -181,6 +207,7 @@ def main() -> int:
             "name": name, "binary": f"bin/{exe(name)}", "sha256": sha256(dst), "bytes": dst.stat().st_size,
             "source_tarball": {"file": tgz.name, "sha256": sha256(tgz)},
             "dependencies": deps(dst), "min_macos": min_macos(dst),
+            "measured_floor": {k: v["floor"] for k, v in os_floor.summary(floors).items()},
             "licence": "GPL-2.0-or-later AND LGPL-2.0-or-later (plotlib); statically linked GCC "
                        "runtime: libgfortran/libgcc GPL-3.0-or-later WITH GCC-exception-3.1, "
                        "libquadmath LGPL-2.1-or-later",

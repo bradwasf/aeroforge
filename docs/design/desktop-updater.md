@@ -309,9 +309,11 @@ Each installer contains, and the user installs nothing else by hand:
   runtime statically (`-static-libgfortran -static-libgcc -static-libquadmath`; the binaries then
   depend only on the OS C library, checked with `otool -L`/`ldd`), and places them in
   `<runtime>/tools/bin`, found by the service through `AEROFORGE_TOOLS_DIR` (set by the shell).
-  On macOS they target the app's minimum, macOS 15.0 (`--strict` fails on objects built for a newer
-  macOS; measured here: Homebrew's `libgfortran.a` on a macOS 26 host targets 26, so local builds are
-  for testing and the release builds on the `macos-15` runner). Windows: XFOIL/AVL are not built
+  On macOS they target the app's minimum, macOS 26.0: Homebrew's GCC runtime archives
+  (`libgfortran.a`, `libquadmath.a`, `libgcc.a`), which are linked statically, are built for macOS
+  26.0 (measured member by member), so that is the solvers' real floor whatever their own `minos`
+  says. `--strict` measures each binary together with those archives (`os_floor.py`) and fails if
+  anything needs more than the stated minimums (D-045, §3.15). Windows: XFOIL/AVL are not built
   yet (no Fortran toolchain in the workflow); the Updates window shows a guided install
   (`docs/install/solvers.md`) until T23 components provide them;
 - **GPL compliance**: XFOIL/AVL (GPL-2.0-or-later) ship with their complete corresponding source in
@@ -363,6 +365,41 @@ Host/Origin/token guard; the existing security tests pass):
 - web: `src/state/dirty.ts` (dirty-state reporting) and its call in `main.tsx`,
   `reportClientState` in `src/api/client.ts`, the `aeroforge:launch` listener in `src/api/auth.ts`,
   and `src/api/schema.gen.ts` regenerated from the new OpenAPI (`npm run check:api`).
+
+### 3.15 Platform minimums (D-045)
+The supported OS minimums are the highest floor measured on anything the app ships, never an
+assumption: `desktop/scripts/os_floor.py` reads Mach-O `LC_BUILD_VERSION`/`LC_VERSION_MIN_MACOSX`
+(every slice of a universal file, every member of a static archive), ELF `GLIBC_*`/`GLIBCXX_*`
+version needs, PE version fields and wheel platform tags. The values are stated once, in
+`desktop/platform-minimums.json` (equal to #38's `packaging/components/platform-policy.json`, which
+becomes the single source when it merges), and `tests/test_platform_minimums.py` keeps every
+statement equal to it: `tauri.conf.json` `minimumSystemVersion`, `build_solvers.py`, the release
+runners, the Linux Dockerfile, the release notes and this document.
+
+Measured 2026-12-10 (macOS: arm64 builds on this host; Linux: aarch64 build in the Ubuntu 22.04
+baseline container; Windows: the locked wheels and CPython for `x86_64-pc-windows-msvc`):
+
+| Component | macOS | Linux glibc | Windows |
+|---|---|---|---|
+| Tauri shell | = the stated minimum (Rust's `MACOSX_DEPLOYMENT_TARGET` follows `minimumSystemVersion`) | 2.34 | Windows 10 (Rust ≥ 1.78 `*-windows-msvc` targets) |
+| WebView | system WKWebView | WebKitGTK 4.1 (AppImage: 2.50.4 bundled from the build host, needs 2.35; deb: the system's) | WebView2 ≥ 110: Windows 10 or later |
+| CPython 3.13 (python-build-standalone) | 11.0 | ≤ 2.34 | PE fields ≤ 6.2 |
+| Wheels | 11.0 (most), 12.0 (pyarrow), 14.0 (numpy, scipy) | ≤ 2.34; libstdc++ `GLIBCXX_3.4.22` | PE fields ≤ 6.0 |
+| AeroForge native extension | 11.0 | 2.34 | (built on the runner) |
+| XFOIL/AVL (`build_solvers.py`, GCC runtime linked statically) | **26.0**: every object in Homebrew GCC 16.2's `libgfortran.a`, `libquadmath.a`, `libgcc.a` | ≤ the build host (2.35 on the baseline) | not built yet |
+| Solver component payloads (#38) | **26.0** (same GCC runtime) | **2.38** (`gcc:14` build image) | — |
+| **Minimum (maximum of the above)** | **macOS 26.0** | **glibc 2.38** | **Windows 10** |
+
+Consequences, accepted by the owner (D-045): macOS before 26.0 is unsupported, and on Intel only
+the four Intel Macs that run macOS 26 qualify (it is the last macOS for Intel); Linux needs glibc
+2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, RHEL 10; not Ubuntu 22.04, Debian 12 or
+RHEL 9). The Linux build host stays Ubuntu 22.04 (glibc 2.35): never newer than the floor, so the
+build cannot raise it, and still maintained, which matters because the AppImage bundles the build
+host's WebKitGTK; no maintained image has exactly glibc 2.38 (Ubuntu 24.04 has 2.39; Ubuntu 23.10
+and Fedora 39 are end-of-life). Enforcement: `build_solvers.py --strict`, the release workflow's
+floor step on every target's output (the AppImage's bundled libraries included), lifecycle L14 on
+fresh macOS builds, and the Linux container's floor stage. Lowering a minimum later means
+rebuilding on older toolchains, never reducing solver fidelity.
 
 ## 4. Threat model (update path)
 
@@ -434,11 +471,11 @@ Actions minutes are billed.
 
    | Target | Runner |
    |---|---|
-   | `aarch64-apple-darwin` | `macos-15` |
-   | `x86_64-apple-darwin` | `macos-15-intel` (`macos-13` was retired on 2025-12-04; x86_64 macOS ends with macOS 15 images in fall 2027) |
-   | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (older glibc baseline for the AppImage) |
-   | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` (listed for private repositories) |
-   | `x86_64-pc-windows-msvc` | `windows-2022` |
+   | `aarch64-apple-darwin` | `macos-26` (its Homebrew GCC targets the stated minimum, macOS 26.0) |
+   | `x86_64-apple-darwin` | `macos-26-intel`. macOS 26 is the last macOS for Intel Macs, and only four Intel models run it (16-inch MacBook Pro 2019, 13-inch MacBook Pro 2020 with four Thunderbolt 3 ports, 27-inch iMac 2020, Mac Pro 2019), so with the 26.0 minimum the Intel build serves only those; it stays while GitHub offers an Intel runner |
+   | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (glibc 2.35: the newest maintained image not newer than the glibc 2.38 floor; 24.04 has 2.39, and the images with exactly 2.38 are end-of-life, which matters because the AppImage bundles the build host's WebKitGTK) |
+   | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` (same; listed for private repositories) |
+   | `x86_64-pc-windows-msvc` | `windows-2022` (builds for the Windows 10 floor) |
 
    These are the targets of `licenses/policy.toml` `release_targets`. Each build job:
    - builds the Python runtime, the web dist and the bundles (after `chmod -R go-w` on the UI and
@@ -447,7 +484,7 @@ Actions minutes are billed.
    - uploads them as workflow artifacts.
 
    No secrets.
-3. `lifecycle` (`macos-15` and `windows-2022`): `lifecycle_test.py` with all three stages; builds
+3. `lifecycle` (`macos-26` and `windows-2022`): `lifecycle_test.py` with all three stages; builds
    N and N+1 with a throwaway key generated in the job, serves them over local HTTPS with a
    throwaway CA trusted only by the test binary, and runs the suite (§6). Linux has no driver yet
    (§8).
@@ -544,8 +581,9 @@ HKCU uninstall entry, rolls back by uninstall + install of N, and refuses to tou
 installation that is not one of its own test versions.
 
 ### 6.3 Linux in Docker (if available)
-- Container: Ubuntu 22.04 (arm64, the host's architecture), built from a Dockerfile in
-  `desktop/docker/`.
+- Container: Ubuntu 22.04 (arm64, the host's architecture; the Linux release baseline, §3.15),
+  built from a Dockerfile in `desktop/docker/`. Its "OS floor" stage measures the deb and the
+  AppImage (bundled libraries included) against the stated glibc minimum.
 - Runs: desktop crate fmt, clippy and tests, and the Python and Rust migration unit tests. If time
   allows, the AppImage lifecycle under `xvfb-run` with `APPIMAGE_EXTRACT_AND_RUN=1`.
 - Only images and containers created by this task are removed.

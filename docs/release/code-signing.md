@@ -25,9 +25,10 @@ release.
 
 **Unsigned (now)**: Apple silicon refuses to run unsigned code, so the build is *ad-hoc* signed
 (`APPLE_SIGNING_IDENTITY=-`). Gatekeeper blocks a downloaded ad-hoc app ("cannot be opened because
-Apple cannot check it for malicious software"). Users open it once with right-click → Open, or
-System Settings → Privacy & Security → "Open Anyway" (macOS 15 removed the Control-click bypass for
-some cases; the Settings button remains). Updates installed by the app are not quarantined.
+Apple cannot check it for malicious software"). On the supported macOS (26.0 or later, D-045)
+the Control-click → Open bypass no longer exists (removed in macOS 15): users try to open the app
+once, then choose System Settings → Privacy & Security → "Open Anyway" and confirm. Updates
+installed by the app are not quarantined.
 No free alternative to the Developer Program exists for distribution outside the App Store.
 
 ## Windows

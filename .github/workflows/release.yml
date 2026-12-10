@@ -84,8 +84,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-15, bundles: "app,dmg" }
-          - { target: x86_64-apple-darwin, os: macos-15-intel, bundles: "app,dmg" }
+          # D-045: the runners' toolchains (Homebrew GCC for the solvers) target the stated
+          # minimum macOS 26.0 (desktop/platform-minimums.json; tests/test_platform_minimums.py)
+          - { target: aarch64-apple-darwin, os: macos-26, bundles: "app,dmg" }
+          - { target: x86_64-apple-darwin, os: macos-26-intel, bundles: "app,dmg" }
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, bundles: "appimage,deb,rpm" }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, bundles: "appimage,deb,rpm" }
           - { target: x86_64-pc-windows-msvc, os: windows-2022, bundles: "nsis" }
@@ -188,6 +190,20 @@ jobs:
           # same naming as package_updates.py: AeroForge_<version>_<arch>-offline-setup.exe
           target='${{ matrix.target }}'
           cp "$exe" "../dist/AeroForge_${{ steps.v.outputs.version }}_${target%%-*}-offline-setup.exe"
+      - name: Nothing shipped needs a newer OS than the stated minimums (D-045)
+        shell: bash
+        run: |
+          bundle=desktop/src-tauri/target/${{ matrix.target }}/release/bundle
+          paths=(desktop/runtime "$bundle")
+          for f in desktop/src-tauri/target/${{ matrix.target }}/release/aeroforge-desktop{,.exe}; do
+            [[ -f $f ]] && paths+=("$f")  # the shell itself (Windows: not inside the bundle dir)
+          done
+          if [[ "$RUNNER_OS" == Linux ]]; then  # the AppImage's bundled libraries
+            x=$(mktemp -d); ai=$(ls "$PWD/$bundle"/appimage/*.AppImage)
+            (cd "$x" && "$ai" --appimage-extract >/dev/null) && paths+=("$x/squashfs-root")
+          fi
+          uv run --locked python desktop/scripts/os_floor.py "${paths[@]}" \
+            --minimums desktop/platform-minimums.json --json dist/os-floor-${{ matrix.target }}.json
       - name: Notices and SBOM next to the installers
         run: |
           cp desktop/notices-out/sbom.cdx.json dist/sbom-${{ matrix.target }}.cdx.json
@@ -212,7 +228,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: aarch64-apple-darwin, os: macos-26 }
           - { target: x86_64-pc-windows-msvc, os: windows-2022 }
     runs-on: ${{ matrix.os }}
     defaults:

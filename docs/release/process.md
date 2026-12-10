@@ -34,8 +34,8 @@ run happens unless the maintainer starts one.
 | Job | Runs on | Secrets | Output |
 |---|---|---|---|
 | `verify` | ubuntu-22.04 | none | version = tag, public key present, no-telemetry check, the full `scripts/check.sh` |
-| `build` × 5 targets | macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-2022 | none | installers, **unsigned** update artifacts (macOS: ad-hoc signature), notices + SBOM per target; the bundled UI and runtime are made `go-w` before bundling |
-| `lifecycle` | macos-15, windows-2022 | none (throwaway keys generated in the job) | lifecycle report (L0–L12) |
+| `build` × 5 targets | macos-26, macos-26-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-2022 (D-045 minimums; each build measures its OS floor) | none | installers, **unsigned** update artifacts (macOS: ad-hoc signature), notices + SBOM per target; the bundled UI and runtime are made `go-w` before bundling |
+| `lifecycle` | macos-26, windows-2022 | none (throwaway keys generated in the job) | lifecycle report (L0–L14) |
 | `release` (tags only) | ubuntu-22.04 | none; `GITHUB_TOKEN` with `contents: write` | a **draft** release: unsigned artifacts, `latest.unsigned.json` (manifest template), `SHA256SUMS`, notes |
 
 `permissions: {}` at the top, `contents: read` per job, `contents: write` only for `release`. Every

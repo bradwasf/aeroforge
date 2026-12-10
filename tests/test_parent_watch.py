@@ -165,10 +165,16 @@ def test_server_exits_when_its_parent_dies_even_with_the_pipe_open(tmp_path):
         _wait_files(tmp_path)
         middle.kill()  # SIGKILL / TerminateProcess: no chance to stop its child
         middle.wait(10)
-        end = time.monotonic() + 15
+        # The watchdog polls every second and the shutdown is forced after 10 s; 30 s leaves
+        # room for a heavily loaded machine (one full-suite run under load missed 15 s).
+        end = time.monotonic() + 30
         while _pid_alive(server_pid) and time.monotonic() < end:
             time.sleep(0.1)
-        assert not _pid_alive(server_pid), "server outlived its parent"
+        if _pid_alive(server_pid):  # evidence before the pipe is closed in `finally`
+            ps = subprocess.run(["ps", "-o", "pid=,ppid=,stat=,etime=", "-p", str(server_pid)],
+                                capture_output=True, text=True).stdout.strip() if sys.platform != "win32" else ""
+            raise AssertionError(f"server outlived its parent: ps={ps!r}\n"
+                                 f"{(tmp_path / 'server.log').read_text(errors='replace')}")
         assert _state_files(tmp_path) == []
         assert "the parent process is gone" in (tmp_path / "server.log").read_text()
     finally:

@@ -30,7 +30,8 @@ L7 migration with backup and readable home; L8 failed migration; L9 rollback (re
 downgrade guards, restore); L10 offline / auto-check off (exact requests recorded); L11
 uninstall keeps data (Windows); L12 install under a mode-0775 Applications folder and bundle
 file modes (macOS; merge-order dependency on #28, see scenario_install_location); L13 the
-service never outlives the app (SIGTERM, SIGKILL, crash).
+service never outlives the app (SIGTERM, SIGKILL, crash); L14 the built bundles' measured OS
+floor is within the stated minimums (D-045).
 
 Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
 scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
@@ -511,7 +512,11 @@ class Env:
         })
         env.update(extra)
         out = open(self.dir / f"stdout-{len(list(self.dir.glob('stdout-*')))}.txt", "w")
-        return subprocess.Popen([str(self.drv.exe())], env=env, stdout=out, stderr=out,
+        # macOS: never restore windows. After a crash (L13c, or any earlier one of this bundle
+        # ID) AppKit otherwise shows a modal "reopen windows?" alert at the next launch, before
+        # the app runs at all, and every later scenario would hang on it.
+        args = [] if IS_WIN else ["-ApplePersistenceIgnoreState", "YES"]
+        return subprocess.Popen([str(self.drv.exe()), *args], env=env, stdout=out, stderr=out,
                                 stdin=subprocess.DEVNULL)
 
     def reap_strays(self) -> None:
@@ -875,6 +880,37 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path) -> None:
         record(sid, name, ok, evidence)
 
 
+def scenario_os_floor(b: dict[str, Path]) -> None:
+    """L14 (D-045): the freshly built N and N+1 bundles need no newer OS than the stated
+    minimums (``desktop/platform-minimums.json``), measured file by file with ``os_floor.py``,
+    and the bundle declares exactly that macOS minimum (``LSMinimumSystemVersion``)."""
+    if not (DESKTOP / "platform-minimums.json").is_file() or not (HERE / "os_floor.py").is_file():
+        record("L14", "built bundles need no newer OS than stated", False,
+               {"error": "run from a checkout: needs desktop/platform-minimums.json and os_floor.py"})
+        return
+    stated = json.loads((DESKTOP / "platform-minimums.json").read_text())
+    if IS_WIN:
+        record("L14", "built bundles need no newer OS than stated [Windows: the release workflow's "
+               "floor step measures the installer's build output]", True, {"skipped": "windows"})
+        return
+    sys.path.insert(0, str(HERE))
+    import os_floor
+    limits = {k: stated[k] for k in ("macos", "glibc", "windows")}
+    ev_: dict[str, Any] = {"stated": limits}
+    ok = True
+    for key in ("n", "n1"):
+        floors = os_floor.measure([b[key]])
+        over = os_floor.exceeding(floors, limits)
+        plist = plistlib.loads((b[key] / "Contents" / "Info.plist").read_bytes())
+        ev_[key] = {"files_measured": len({f.file for f in floors}),
+                    "measured": {k: v["floor"] for k, v in os_floor.summary(floors).items()},
+                    "above": [(f.os, f.version, f.file) for f in over[:10]],
+                    "LSMinimumSystemVersion": plist.get("LSMinimumSystemVersion")}
+        ok = ok and not over and plist.get("LSMinimumSystemVersion") == stated["macos"] and bool(floors)
+    record("L14", "built N and N+1 need no newer OS than the stated minimums, and declare the "
+                  "macOS minimum (D-045)", ok, ev_)
+
+
 def scenario_failed_migration(work: Path, b: dict[str, Path], ca: Path) -> None:
     env = Env(work, "failmig", b["n"], ca)
     env.run_mode("report")
@@ -1057,6 +1093,8 @@ def stage_run(work: Path, only: set[str]) -> dict[str, Any]:
             scenario_install_location(work, b, ca)
         if not only or "orphans" in only:
             scenario_orphans(work, b, ca)
+        if not only or "floor" in only:
+            scenario_os_floor(b)
     finally:
         srv.close()
         untrusted.close()
@@ -1073,7 +1111,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="local HTTPS port for the manifests")
     ap.add_argument("--keep", action="store_true", help="keep the work directory (holds THROWAWAY keys)")
     ap.add_argument("--report", type=Path, help="write the results as JSON here")
-    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline,location,orphans")
+    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline,location,orphans,floor")
     args = ap.parse_args()
     stages = set(args.stages.split(","))
     if sys.platform not in ("darwin", "win32"):
