@@ -1634,3 +1634,357 @@ from Sutherland's law in `aeroforge_atmos`.
 | R4-P1 | PHYSICS_REVISION stays 2 | search of the repo (all worktrees), `origin/main` and every branch: no persisted result, fixture or cache carries a revision. Before R3-2 nothing recorded it, so no saved result can carry "2" from 129986c. Defensible; judgement in §14.5 |
 | R4-D1 | VRS-flag docs (§6): the flag fires on the local descent caused by body rates at zero climb rate; "any axial descent" | test: academic quad at hover trim with p = 0.3 rad/s and zero translational velocity is flagged `rotor_validity`, and with p = 0 it is not (pass expected). Code: the flag needs −2 ≤ x < 0, so a windmill descent x < −2 is unflagged. "Any axial descent" is slightly too broad (nit) |
 | R4-D2 | Suggested-dt and monitor docs (§9, limitations): refusal 3.700 s, 58.1 m/s, λ −112.7, \|R\| 1.049; re-run refused 0.37 s later; f5 to 2.700 s within 3.6e-4 rad/s; cost "10–40 % … ≈ 45 % quad"; "a sub-threshold change … is caught at the next scheduled check" | numbers reproduced from test output, to the printed digits. The cost sentence omits the gust and dive cases (+58–137 %, §13.2): inaccurate (nit). The "caught at the next check" sentence is incomplete if R4-M2 fails: a run that ends before that check is never refused, and the growth before it is not credited |
+
+### 14.2 Sources read by this verifier
+
+Every download went into its own empty directory in the session scratchpad and was treated as
+untrusted data. Text was read with PyMuPDF and figures from rendered page images. Nothing was
+committed.
+
+- **[SELIG1995]**
+  - Book PDF: SHA-256 `da6e1b71…089de8`. Data zip: `124b990a…03ab`. `LIFT01.TXT`:
+    `dd952c36…6df51`. All three match SOURCES.md.
+  - `LIFT01.TXT`, block `N0009.LFT` (builder M. Nankivil, "clean"). The run id line follows each
+    block (FORMAT01.TXT).
+  - Re = 79 900 (MS00281): rising sweep maximum 0.838 at 10.79°, falling sweep 0.841 at 9.85°,
+    isolated post-stall point 0.849 at 17.94°.
+  - Re = 40 600: 0.852. Re = 60 900: 0.837 (falling 0.823). Re = 100 700: 0.836 (falling
+    0.844).
+  - Fig. 4.64 (continued), printed p. 142, Re = 80 000 panel: peak ≈ 0.84 at α ≈ 10°.
+  - My least-squares slope of the rising-sweep points from −2° to 6° at Re 79 900 is
+    5.65 /rad.
+  - README01.TXT: the data are distributed under the GNU GPL v2 (GPL.TXT). It also says: "All
+    products that make use of this data must conspicuously state that it was produced under
+    the UIUC Low-Speed Airfoil Test program".
+- **[MCCROSKEY1987]**, NTRS 19880002254 (SHA-256 `9d392eb4…99ef`).
+  - Fig. 13 (M < 0.25): C_l,max ≈ 0.88–1.0 at 2·10⁵, ≈ 1.1–1.25 at 10⁶, ≈ 1.3–1.45 at 2·10⁶,
+    ≈ 1.4–1.55 at 3·10⁶, ≈ 1.58–1.7 at 10⁷.
+  - The text says "A monotonic increase in maximum lift with Reynolds number is evident".
+  - Fig. 14 (2·10⁶ < Re < 10⁷): C_l,max falls from ≈ 1.5 at M 0.2 to ≈ 0.9 at M 0.6.
+
+### 14.3 Jacobian inputs vs the trigger (R4-M1, code derivation)
+
+`max_amplification` differentiates `RigidExactActuators::rhs` at `t_start = t`, so the
+actuators stay at x and the controls are the effective controls. That is
+`AircraftDynamicsModel::evaluate` (`model.rs`) plus every element. It reads:
+
+| Input | Where | Watched? |
+|---|---|---|
+| `v_r = v_b − C_bn w(t, p)` (airspeed, α, β, q̄) | `evaluate` | yes (`v_air`) |
+| ω | `evaluate`, elements, gyroscopic terms | yes |
+| `C_bn` through `gravity_b = C_bn g_ned` | `evaluate`, buoyancy | direction only, as `C_bn ẑ` |
+| ρ(h) | q̄, rotor, buoyancy | yes |
+| **speed of sound a(h)** | `mach = V/a`, the Mach axes of every table (base, control and damping blocks) | **no** |
+| **altitude h** | propulsion tables (`propulsion.rs:154`, `[control, airspeed, altitude]`) | only through ρ |
+| **g(p) magnitude and NED direction** | `env.gravity_ned(p)` | **no** (assumes g ∥ ẑ_ned and constant \|g\|) |
+| **∂w/∂p, ∂ρ/∂h** | position columns of the Jacobian | **no** (only w and ρ at the current point) |
+| effective controls | elements | yes |
+| actuator states | not perturbed (13 columns) | n/a |
+
+**Which gaps matter:**
+- With any gas-law atmosphere, a 5 % change of a needs ≈ a 10 % change of T, and ρ moves
+  sooner. So the missing a only matters for custom atmospheres. R4-M1 shows that case.
+- The altitude input of the propulsion tables, |g| and the wind gradient enter slow modes.
+  I did not construct a case for them.
+- **Verdict: defect R4-3 (low).** The trigger set is incomplete, but only in ways that need
+  non-physical or unusual environments.
+
+### 14.4 Results
+
+**Commands:**
+- `cargo test --release -p aeroforge-dynamics --test 'verify_r4_*' -- --include-ignored
+  --nocapture`
+- the existing round-3 and implementer tests:
+  `--test verify_r3_monitor --test round3_resolution --test rates_and_stability_monitor
+  --test verify_r3_aero --test verify_recheck_eom`.
+
+All values are printed by these runs. E is the own exposure (§14.1). ln 4 = 1.386.
+
+| ID | Result | Measured |
+|---|---|---|
+| R4-M0 (a) | pass | λ from the crate's initial-check message (dt 0.04) is −9.6727e1; own −9.672705e1 (rel 5.0e-7) |
+| R4-M0 (b) | **FAIL, defect R4-1** | RC-A4 dive refused at 3.700 s (crate: λ −112.69, \|R\| 1.0491, airspeed 58.10 m/s). Own E(k_r) = 1.640 and E(k_r − 1) = 1.487. **The last accepted run (to 3.700 s) has own growth e^1.49 = 4.4**, against the contract's 2. Cause: the linearisation is held while λ grows in the dive |
+| R4-M1 | **FAIL, defect R4-3** | Mach-axis damping table (Cl_p −4.7 → −5.78 when a halves at unchanged ρ). Runs to steps 16 and 32 are **Ok with E = 2.25 and 7.46** (\|Δp\| vs Dopri5 9.7e-4 and 1.33e-2 rad/s). Refused only at 1.150 s (step 46), with E(k_r − 1) = 11.76 |
+| R4-M2 | **FAIL, defect R4-1** | dt = 0.028534 s (λ₀ = −96.727, dt·λ₀ = −2.76). After the +4.5 % headwind step, own \|R\| = 1.160. Runs to 16 and 32 steps after the step are **Ok with E = 2.49 and 4.75, \|Δp\| = 0.021 and 0.207 rad/s**. Refused at 0.970 s (step 34, presumably the rate backstop). With airspeed +4.5 % and density ×1.045 (own \|R\| 1.407): refused at 0.457 s, and the last accepted run has **E = 4.33 (growth ×76)**. Control (no step): Ok, E = 0, \|Δp\| 1.8e-3 |
+| R4-M3 | **FAIL at 4 m/s², defect R4-1** | 0.5 and 1 m/s²: Ok, E = 0 (the aircraft returns to its trim airspeed and never reaches the boundary). 2 m/s²: Ok, E = 0.69. **4 m/s²: refused at 3.250 s, but the last accepted run has E = 2.30 (×10)**. Reference: held, with no drift. In the code, `reference` is assigned only in `relinearise` |
+| R4-M4 | **FAIL, defect R4-2** | 78 scenarios: **34 false negatives, 0 false positives** (minimum E(k_r) over refusals 0.364 > ln √2 = 0.347). Breakdown below |
+| R4-M5 | measured | §14.5 |
+| R4-F1 | pass | validated 0.6 > max 0.5: 12 samples (p̂, q̂, r̂ at ±0.45, ±0.55) flagged exactly as expected |
+| R4-F2 | pass | validated 0.3 > max 0.2: α̇̂ 0.20–0.46 (V 4–6 m/s) is clamped and flagged unvalidated; α̇̂ ≤ 0.112 (V ≥ 8 m/s) has neither flag |
+| R4-Q1 | pass | 0.84 confirmed from `LIFT01.TXT` and Fig. 4.64 (§14.2) |
+| R4-Q2 | pass | crate T 3.7365918567 N, c̄_l 0.7355032472, α_75 0.1424761399, equal to own to every printed digit (≤ 1e-12). Own switch θ0* = 0.256813405 rad = 14.7143°; hover 14.3239°; **margin 0.390°**. Crate flag switches within 1e-9 of θ0* |
+| R4-Q3 | observation (asserted) | own c_l(r) = a(θ0 − λ/r): **tip 0.965 > 0.84 outboard of r/R = 0.786**. The crate's hover stall flag is false (it checks c̄_l and 0.75 R only) |
+| R4-Q4 | finding | `academic_quad.json`: "FICTIONAL … values chosen by the dynamics worker; no source; not a real vehicle". It has no blade section, so there is nothing to compare with NACA 0009 |
+| R4-Q5 | **FAIL, defect R4-4** | same rotor family (R 0.6 m, c 0.15 m, no `cl_max`): Re_75 = 1.6e5 is flagged; **Re_75 = 1.0e6 is not**, although Fig. 13 gives C_l,max ≈ 1.1–1.25 there |
+| R4-Q6 | pass | `git rev-list --all --objects`: no file named like a UIUC data file. `git log --all -S` for `MS00281`, `Nankivil`, `N0009.LFT` finds only citations (SOURCES.md, rotor.rs, this report); `Tabulated from data in file` finds nothing |
+| R4-T1 | pass | §14.6 (d) |
+| R4-P1 | pass | §14.6 (c) |
+| R4-D1 | pass | academic quad at hover trim, zero velocity: `rotor_validity` false; with p = 0.3 rad/s, true |
+| R4-D2 | numbers pass; wording 2 nits | all quoted numbers reproduced: refusal 3.700 s, 58.10 m/s, λ −112.69, \|R\| 1.0491; re-run refused at 4.074 s (0.374 s later); `f5` to 2.700 s, \|Δp\| 3.64e-4. Wording: §14.6 (e) |
+| existing tests | pass | `r3_m1`–`r3_m4`, `round3_resolution` (7), `f5`, `r3_f*`, `rc_e1` all pass. `r3_m3`: all six runs refused at 5.050 s (λ −119.94, \|R\| 1.3719) |
+
+**R4-M4 breakdown.**
+- Setup: a 3 m/s step at step 200 forces a linearisation, then the gust starts j steps later.
+  Own \|R\| at 65 m/s ≈ e^0.52 = 1.69 per step.
+- **Rectangular gust, 12 m/s:**
+  - j = 0 or j ≥ 7: refused one step after onset (correct).
+  - 1 ≤ j and j + D ≤ 8: **never counted**. Runs are Ok with E = 0.52·D:
+    - D = 2: 1.05 (×2.8, inside the ln 4 margin);
+    - D = 4: 2.09 (FN for j = 1 … 4);
+    - D = 7: 3.64 (FN for j = 1).
+  - When the gust lasts past the deferred check at step 208, the credit-back counts it, but the
+    refusal comes only at step 208 (5.200 s). Every run ending before that is accepted, with
+    E(k_r − 1) = 0.52·(8 − j). This is a FN for j ≤ 5: D = 4, j = 5; D = 7, j = 2 … 5;
+    D = 10, j = 1 … 5, up to 3.645.
+- **1 − cos gust:**
+  - D = 8, every phase except j = 3 … 5: the onset triggers a linearisation at a small
+    amplitude, and the peak falls inside the following deferral window. The peak is never
+    linearised, and the last accepted runs reach E = 1.39–1.52.
+  - D = 16, j ≥ 4: last accepted runs reach E = 1.64–2.65 (up to ×14).
+- **Credit-back "too early":** the smallest E(k_r) is 0.364 (cos, D = 16, j = 3), so the crate
+  refused when the true growth was 1.44, within the criterion. The double count (old credit
+  plus new) is visible but bounded.
+
+### 14.5 Cost of the monitor (R4-M5)
+
+**Method.**
+- Builds: `git archive` 129986c ("old"), fc99253 ("new") and fc99253 with
+  `filter(|_| false && n > 0)` ("off"). Each is a release build in its own target directory
+  under `target/r4ab/` (not committed), and the binaries' MD5 sums differ.
+- A fourth copy ("cnt") adds only a static counter in `relinearise`.
+- Scratch timing example: min of 9 runs per case, 4 interleaved rounds, telemetry every 10
+  steps.
+- **The host load average was 40–43 on 18 cores throughout**, so absolute times are not
+  reliable. The project bench (median of 5, 2 rounds) was too noisy to use: old/off came out
+  at 0.92–1.83 on identical work. It is not reported.
+
+| Case (steps) | Re-linearisations (new) | old / off | **new / off** | new / old |
+|---|---|---|---|---|
+| GA doublet + 3-2-1-1, 60 s, dt 0.01 (6000) | 109 (94 from the 64-step rule) | 1.22–1.31 | **1.21–1.52** | 0.92–1.21 |
+| GA trimmed, no input, 60 s (6000) | 94 | 1.07–1.21 | 1.17–1.40 | 1.03–1.15 |
+| GA 12 m/s gust at 5 s, 10 s, dt 0.01 (1000) | 18 (16 periodic) | 1.20–1.29 | 1.17–1.50 | 0.91–1.24 |
+| Stiff-roll dive, 3.5 s, dt 0.025 (140) | 11 | 1.39–1.59 | **1.97–2.36** | 1.24–1.70 |
+| Quad rotor-speed doublets, 10 s, dt 0.005 (2000) | 113 (32 periodic) | 1.23–1.63 | **1.44–1.61** | 0.91–1.18 |
+| Quad trimmed hover, 10 s, dt 0.005 (2000) | 32 | 0.99–1.09 | 1.19–1.23 | 1.12–1.21 |
+
+**Reading.**
+- **GA.** The manoeuvre costs about the same as steady flight (1.21–1.52 against 1.17–1.40).
+  86 % of the re-linearisations (94 of 109) come from the unconditional 64-step check, not
+  from the R3-1 trigger. The new trigger's own cost is the per-step sampling (one wind, one
+  atmosphere, one effective-controls evaluation and a quaternion-to-DCM conversion): new/old
+  is 1.03–1.15 on the trimmed GA and 1.12–1.21 on the trimmed quad.
+- **Quad doublets.** 81 of 113 re-linearisations are trigger-driven. Each costs 26 RHS
+  evaluations with four edgewise rotor solves (bench: 0.6–1.0 µs per rotor call). That is
+  about 4.4–5.8 ms of new − off per 10 s run.
+- **Dive.** A short run (140 steps) is dominated by the fixed cost: the initial check and the
+  first linearisation, plus 8 more.
+- **The implementer's +31–137 % is reproduced in shape:** +21–52 % on GA and quad manoeuvres,
+  and ×2.0–2.4 on the 140-step dive. Their explanation, "re-linearises every 8 steps while they
+  change", holds for the quad and the dive but not for the GA.
+
+**Proportionate?**
+- About 0.1–0.3 µs per step on the GA models and ≈ +20–50 % on realistic runs is acceptable
+  for a check that guards fixed-step results.
+- However, R4-1 and R4-2 show that this cost does not buy the coverage the docs claim.
+
+**Cheaper triggers with equal or better coverage (proposed, not implemented):**
+1. **Margin-scaled threshold.** Replace the fixed 5 % with an allowed change
+   `δ = −ln g_ref / S`, where `S = d ln|R|/d ln|λ|` at the last linearisation (≈ 4.2 for RK4
+   at the real-axis boundary).
+   - Modes deep inside the region (most normal runs) then tolerate large changes, so fewer
+     trigger-driven and periodic re-linearisations are needed.
+   - Modes near the boundary trigger on a fraction of a percent.
+   - This addresses R4-1, and costs a few flops per step.
+2. **No deferral when the predicted state is unstable.** Scale the stored critical λ by the
+   change in the watched quantities, e.g. `ρ|v_r|` for aerodynamic damping and Ω for rotors.
+   If the prediction gives \|R\| > 1, re-linearise at once instead of waiting for
+   `MONITOR_MIN_GAP`.
+   - This closes R4-2.
+   - It fires only near the boundary, so its cost is bounded.
+3. **Forward-difference Jacobian.** 14 instead of 26 RHS evaluations per re-linearisation, which
+   removes 46 % of its RHS evaluations; the Schur step is unchanged. The stability check needs only one or two
+   significant digits of λ.
+4. **Longer periodic interval when far inside.** The 64-step rule produces 86 % of the GA's
+   re-linearisations. With option 1 in place, it could be relaxed when g_ref ≪ 1.
+
+### 14.6 Judgements
+
+**(a) R3-3: is validated > max self-contradictory? Recommendation.**
+- It is not self-contradictory. `nondim_rate_validated` describes the data (the range over
+  which the rate derivatives were checked). `nondim_rate_max` is a numerical safeguard (the
+  docs call 0.5 "unsourced"). They are independent, and a user may clamp below the validated
+  range on purpose.
+- **Flagging is correct and complete:**
+  - a clamped sample uses an altered rate, so it is never "validated";
+  - when validated ≤ max, every clamped sample was already above the validated bound, so the
+    change adds information only in the inverted case;
+  - R4-F1 and R4-F2 show the flags for p̂, q̂, r̂ and α̇̂.
+- **RC-E1's generator** (max ∈ [0.2, 1.0], validated left at its default 0.25) predates the
+  `nondim_rate_validated` field (added in 129986c). It is not unrealistic: a producer who
+  tightens the clamp and does not know the new field produces exactly this.
+- Rejecting the combination would turn that into a load error for a harmless configuration.
+- **Recommendation: keep the implementer's choice (flag, do not reject).**
+
+**(b) Quad stall.**
+- **0.84 is correctly sourced.**
+- **The 0.39° margin is not physically plausible for a real rotor.** Its cause:
+  - the fictional quad hovers at C_T/σ = 0.123 (c̄_l 0.736);
+  - its blade is untwisted, so under the model's own uniform-inflow assumption the outer 21 %
+    of the blade is above 0.84 in hover (R4-Q3);
+  - the stall flag only sees c̄_l and 0.75 R.
+- Suspect inputs, in order:
+  1. `twist` = 0 (real propellers are strongly twisted, which evens out c_l(r));
+  2. `cl_max` = 0.84 from a *symmetric* section applied to a blade whose section is unknown.
+     The BET measures θ from zero lift, so a cambered section with the same lift slope would
+     be modelled identically and would reach ≈ 1.0–1.25 (SD7003, E387 in the same source);
+  3. chord and collective, which set C_T/σ.
+- The lift slope 5.7 agrees with the NACA 0009 data (own fit 5.65).
+- **The quad has no real section to compare** (R4-Q4).
+- Because the quad is a fixed-pitch rotor in hover, α_75 does not depend on Ω or weight. Every
+  hover of this quad sits at a·α_75 = 0.812, whatever its mass.
+- Recommendation:
+  - give the reference quad a sourced twist and section, or document it as an untwisted test
+    rotor;
+  - do not call it "0.4° below stall" in results meant for users.
+
+**(c) PHYSICS_REVISION = 2: defensible.**
+- I searched every worktree under the project root, `origin/main` and all branches. No fixture,
+  cache or JSON result carries `physics_revision`.
+- `origin/main` has no dynamics crate.
+- Before fc99253, nothing recorded the revision (R3-2). So every result that carries "2"
+  necessarily comes from fc99253 or later physics. A result produced by 129986c cannot claim
+  revision 2.
+- Only the pushed `verify/dynamics-r3` branch and this report's §12 text describe 129986c's
+  behaviour under the number 2, and §13 says so.
+- Keeping 2 is therefore safe. Bumping to 3 at merge would also be clean; it needs
+  `test_r3_p2_physics_revision_exposed` and `test_dynamics_recheck_resolution.py:83` updated.
+  This is the orchestrator's choice; there is no defect either way.
+
+**(d) Test changes (R4-T1).**
+- `git diff 129986c fc99253 -- crates/aeroforge-dynamics/tests/ tests/` adds
+  `round3_resolution.rs` and the four `verify_r3_*` files and `verify_dynamics_r3_bindings.py`
+  (verifier files from b40d911). It also changes `verify_recheck_eom.rs`.
+- `b40d911..fc99253`, the implementer's edits to verifier files, has exactly 5 hunks:
+  1. `verify_r3_monitor.rs`: the `#[ignore]` line on `r3_m3` removed;
+  2. `verify_r3_aero.rs`: the `#[ignore]` line on `r3_f2` removed;
+  3. `verify_dynamics_r3_bindings.py`: the strict xfail decorator and the now-unused
+     `import pytest` removed;
+  4. `verify_recheck_eom.rs`: the RC-E2 header paragraph replaced by a removal note, and the
+     imports trimmed;
+  5. `verify_recheck_eom.rs`: RC-E2, `old_scheme` and `chans` deleted.
+- `rc_e1`'s body is untouched.
+- **No assertion was weakened, no tolerance loosened, and no test made vacuous.** The three
+  un-marked tests pass for the right reason: `r3_m3` is refused at 5.050 s, `r3_f2` sets both
+  flags, and R3-P2 has `physics_revision` in `meta`.
+- **RC-E2 deletion is appropriate.** It asserted a withdrawn claim and could never pass.
+  `verify_r3_eom::r3_e1` (the corrected table, ±10 %) and `r3_e2` (the cause) replace it, as
+  §12.7 recommended.
+- Nit: the module docstring of `verify_dynamics_r3_bindings.py` (line 12) still says "(strict
+  xfail, defect R3-2)".
+- Observation:
+  - the implementer's own `m_a` and `m_b` use the \|Δp\| ≤ 1e-2 criterion with a small
+    aileron excitation;
+  - on the same scenario family, R4-M4's oracle finds accepted runs with growth e^3.6
+    (D = 10, j = 1), which \|Δp\| with that excitation cannot see;
+  - growth-based criteria are the better test of this contract.
+
+**(e) Documentation.**
+- VRS flag (§6): accurate. R4-D1 confirms that a body rate alone sets the flag at zero climb.
+- Nit, VRS flag: "any axial descent" is slightly broad. The code requires −2 ≤ x < 0 (or the
+  hover-v_h test). A windmill descent with x < −2 at both scalings is not flagged by the VRS
+  rule, although in practice the stall rule fires there.
+- Suggested-dt text (§9): accurate, and every number reproduces (R4-D2).
+- Two inaccuracies in §9 and the limitations list:
+  - **Cost sentence.** "10–40 % of the run time of the GA bench models and ≈ 45 % on the quad
+    hover doublet" omits the gust and dive cases of §13.2 (+58 % to ×2.4) and the short-run
+    fixed cost. Nit.
+  - **"A change smaller than the thresholds that still crosses the stability boundary is caught
+    at the next scheduled check."** This is incomplete and gives false comfort:
+    - a run that ends before that check is accepted (R4-M2: growth ×116, \|Δp\| 0.21 rad/s);
+    - the growth before the check is never credited;
+    - a change inside the 8-step window that has passed by the deferred check is never caught
+      (R4-M4).
+    - **Part of defect R4-1/R4-2:** the docs must state this limit until the code closes it.
+
+**(f) UIUC licence and attribution.**
+- Nothing was committed (R4-Q6).
+- Using one measured value, rounded and cited, does not distribute the data, so the GPL-v2
+  conditions on redistribution of the data files do not arise.
+- README01.TXT asks products that use the data to "conspicuously state" that it came from the
+  UIUC Low-Speed Airfoil Test program. The statement is in a doc comment, the module docs and
+  SOURCES.md. That satisfies the letter of a citation but is arguably not "conspicuous" for
+  the end product.
+- Recommendation (not a defect): add one line to `NOTICE`, or a hand-maintained section of
+  the notices, e.g. "Includes a value from the UIUC Low-Speed Airfoil Tests program (Selig et
+  al., Summary of Low-Speed Airfoil Data, Vol. 1, 1995; https://m-selig.ae.illinois.edu/)".
+  Orchestrator's call.
+
+### 14.7 Corrections after the first run
+
+No tolerance or criterion was changed. These changes are corrections of test code.
+
+1. **R4-M2: test bug.** dt was chosen from the worst-\|R\| mode at dt 0.01, which is a
+   near-neutral mode (λ ≈ 0), so dt became 2.85·10¹⁵ s and the run was refused by the initial
+   check. Fixed to use the stiffest decaying mode (λ₀ = −96.727), as §14.1 intended.
+2. **R4-M0: split.**
+   - The §14.1 self-check had two parts. Part (a), the eigenvalue check, passed and validates
+     the oracle's Jacobian and eigenvalues.
+   - Part (b), the RC-A4 refusal at E(k_r) ∈ [ln √2, ln 4], failed with E(k_r) = 1.64.
+   - I had expected (b) to pass. Its failure is the same held-linearisation lag as R4-M2, so it
+     is a finding about the crate, not about the oracle. It is now a separate test,
+     `r4_m0b_…`, with the criterion unchanged, under defect R4-1.
+3. **R4-M0 (b): informative print added.** It shows the crate's message λ, \|R\| and airspeed.
+   No assertion changed.
+
+### 14.8 Defects and observations
+
+| ID | Severity | Location | Description | Test |
+|---|---|---|---|---|
+| R4-1 | medium | `src/sim.rs` `Schedule::moved`, `MONITOR_REL_CHANGE`, `MONITOR_MAX_GAP` | The fixed 5 % thresholds are not tied to the stability margin. Near the boundary, \|R\| changes ≈ 4× faster than λ, so a sub-threshold change, or a trend between triggers, leaves growth uncounted until the next trigger, the 64-step check or the rate backstop. Accepted runs exceed the factor-2 contract: ×116 with \|Δp\| 0.21 rad/s (4.5 % headwind step), ×76 (4.5 % airspeed plus 4.5 % density), ×10 (4 m/s² ramp), ×4.4 (the RC-A4 dive itself). **Fix:** a margin-scaled threshold (§14.5, option 1), or a cheap per-step prediction of \|R\| | `verify_r4_monitor.rs::r4_m0b_…`, `r4_m2_…`, `r4_m3_…` (`#[ignore = "defect R4-1 …"]`) |
+| R4-2 | medium | `src/sim.rs` `StabilityMonitor::before_step` (`pending_since`, `MONITOR_MIN_GAP`) | A change detected inside the 8-step gap is linearised only at the 8th step, at that step's state. (i) A gust that starts and ends inside the window is never counted: E up to 3.64 accepted. (ii) The credit-back counts a lasting change correctly, but it can refuse only at the deferred check, so runs ending before it are accepted: E up to 3.645. (iii) A 1 − cos gust peak inside the window is never linearised: E up to 2.65. 34 of 78 phase/shape scenarios fail; no false positive. **Fix:** re-linearise at once when the predicted \|R\| exceeds 1 (§14.5, option 2) | `r4_m4_gusts_at_every_phase` (`#[ignore = "defect R4-2 …"]`) |
+| R4-3 | low | `src/sim.rs` `Schedule` | The trigger omits Jacobian inputs: the speed of sound (Mach axes), altitude in propulsion tables, \|g\| and the NED direction of g, and the wind and density gradients. Reachable only with custom environments. Demonstrated: a ×0.5 speed-of-sound change at unchanged ρ is accepted with E = 7.46 | `r4_m1_…` (`#[ignore = "defect R4-3 …"]`) |
+| R4-4 | low | `src/rotor.rs` `CL_MAX_DEFAULT_MIN_RE` | The 2·10⁵ threshold is the lowest Re of McCroskey Fig. 13, a data-range edge and not where 1.7 becomes representative. Fig. 13 reaches ≈ 1.7 only near 10⁷. Rotors with 2·10⁵ ≤ Re_75 ≲ 3·10⁶ (larger drones, eVTOL propellers) use the default unflagged, ≥ 26 % too high at 10⁶. **Fix:** raise the threshold (e.g. to where the upper curve reaches 1.5, ≈ 3·10⁶), or flag every rotor without `cl_max` | `verify_r4_rotor.rs::r4_q5_…` (`#[ignore = "defect R4-4 …"]`) |
+
+Observations (no defect):
+- **O-R4-1.** The fictional reference quad is untwisted and loaded at C_T/σ = 0.123. With
+  0.84, its tip is stalled in hover under the model's own assumptions, and the 0.75 R stall
+  flag cannot see it (§14.6 b).
+- **O-R4-2.** Since R3-1, any control change re-linearises. The R3-M2 refusal time now depends
+  on the timing of an unrelated aileron pulse (3.600–3.725 s). This is expected, and the runs
+  ending at the refusal time stay within 6.5e-4 rad/s.
+- **O-R4-3.** UIUC attribution is a citation, not a conspicuous notice (§14.6 f).
+- **O-R4-4.** Monitor documentation (§9 and limitations) overstates coverage (§14.6 e). It
+  should be corrected together with R4-1 and R4-2, or before merge if they are deferred.
+- **O-R4-5.** Environment: `uv sync` placed this worktree's `.venv` on a uv-managed CPython
+  inside another worktree's cache (`.worktrees/desktop/desktop/.cache/python/…`). The venv
+  breaks if that worktree is removed.
+
+### 14.9 Status and merge recommendation for PR #30
+
+| Component | Status |
+|---|---|
+| Monitor redesign (R3-1) | **R3-1 itself fixed** (`r3_m3` refused 2 steps after the gust; density and control triggers work). The trigger set is incomplete only for custom environments (R4-3, low). **Coverage gaps R4-1 and R4-2 (medium)**: the factor-2 contract is not met within a 5 % band or the 8-step window, so accepted runs reach ×4–×116 growth. Cost +17–52 % on realistic runs (×2–2.4 on very short runs), mostly from the 64-step rule and per-step sampling |
+| R3-3 (clamped ⇒ unvalidated) | **verified** (R4-F1, R4-F2); keep flagging, do not reject |
+| R3-2 (revision recorded) | **verified** (round-3 tests pass); keeping 2 is defensible |
+| Low-Re `cl_max` (O-R3-1) | **0.84 verified** against the source. The flag threshold is mis-justified (R4-4, low). The reference quad's hover margin is an artefact of its fictional untwisted blade (O-R4-1) |
+| Test changes | **legitimate**: no weakening, and RC-E2's removal is correct |
+| Docs | numbers accurate. The monitor-coverage sentence must be corrected (O-R4-4) |
+
+**Recommendation: merge, after a documentation correction, with follow-up issues.**
+- R4-1 and R4-2 are coverage gaps of a safety check that round 2 did not have at all, and
+  they are of the same kind as R3-1, which round 3 accepted with a follow-up issue.
+- No defect here changes the physics of a run that is accepted for the right reasons. All
+  round-3 and implementer tests pass.
+- Before merge:
+  1. **Correct docs §9 and the limitations list.** State that a fixed-step run can be accepted
+     with up to ≈ 63 steps of uncounted growth after a sub-threshold change, and with up to 7
+     after a change inside the 8-step gap. State that `error_estimate` or Dopri5 is required
+     for gusty or accelerating runs.
+  2. Open issues for R4-1 … R4-4, and reference them from the four `#[ignore]` reasons.
+- Before any gust, turbulence or Monte Carlo work that uses fixed-step integrators:
+  fix R4-1 and R4-2 (§14.5 options 1–2). Those options would also reduce the cost.
+
+Files added by this re-check:
+- `crates/aeroforge-dynamics/tests/verify_r4_monitor.rs`
+- `crates/aeroforge-dynamics/tests/verify_r4_aero.rs`
+- `crates/aeroforge-dynamics/tests/verify_r4_rotor.rs`
