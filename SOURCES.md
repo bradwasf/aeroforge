@@ -22,6 +22,22 @@ and how it was verified. Format:
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
   Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
 
+## Software (source code consulted)
+- [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
+  BSD-3-Clause, main branch as fetched 2026-12-10.
+  https://raw.githubusercontent.com/scipy/scipy/main/scipy/integrate/_ivp/rk.py
+  — Used for: Dormand–Prince 5(4) coefficients C, A, B, E and the quartic dense-output matrix P
+  (the file cites Dormand & Prince 1980 and Shampine 1986) in `aeroforge_core::integrate`;
+  step-ratio bounds 0.2 / 10 and safety factor 0.9.
+  — Verified: rational values transcribed into `DP_*` constants. A test independently checks
+  all order conditions up to order 5 for b, order 4 for b̂, and the continuous order-4
+  conditions for P.
+- [QUADPACK-QK15] R. Piessens, E. de Doncker, QUADPACK `qk15.f` (15-point Gauss–Kronrod rule),
+  netlib. https://www.netlib.org/quadpack/qk15.f
+  — Used for: G7/K15 abscissae XGK and weights WGK, WG in `aeroforge_core::quadrature`.
+  — Verified: 16-digit DATA values transcribed. A test independently checks exactness of K15
+  to degree 22 and of G7 to degree 13 (worst relative error 6.4e-16).
+
 ## Reference-aircraft sources (research worker, accessed 2026-12-10)
 - [SUIT-TND6643] W. T. Suit, *Aerodynamic Parameters of the Navion Airplane Extracted from Flight
   Data*, NASA TN D-6643 (L-7910), 1972. https://ntrs.nasa.gov/citations/19720011369

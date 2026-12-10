@@ -17,3 +17,4 @@ thiserror = "2.0.21"
 [dev-dependencies]
 approx = "0.5.1"
 proptest = "1.11.0"
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
