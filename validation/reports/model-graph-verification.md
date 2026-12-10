@@ -243,7 +243,7 @@ Results (copied from test output): `uv run pytest -q`: **405 passed**, 0 xfailed
 `tests/verify_*.py`: **200 passed**. `tests/verify_recheck_fixes.py`: **17 passed**; all 6
 former strict xfails pass with the marker removed and their bodies unchanged. New suites:
 `tests/test_graph_key3.py` (13) and `tests/test_project_log_recovery.py` (24).
-`scripts/check.sh` (full) passes; the run is recorded below.
+`scripts/check.sh` (full, at `4aa2b75`) passed: cargo fmt, clippy and test; ruff "All checks passed!"; pytest "405 passed"; cargo deny; Python licences; notices "up to date (69 crates, 17 Python packages)"; pip-audit "No known vulnerabilities found"; final line "All checks passed.". The Rust `ignored` tests in that run are pre-existing core defects (e.g. D6, `core-verification.md`) and are not part of this branch's scope.
 
 ### Open items after this round
 
