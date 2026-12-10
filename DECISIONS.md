@@ -290,3 +290,19 @@ The PDAS `naca456` program (statements: "All of the source code is public domain
 source"; individual programs "specifically NOT copyrighted and are public domain") is built
 project-local and used only as an independent test oracle for the NACA families. AeroForge's
 implementation is written from the NACA/NASA reports (design §2.3).
+
+*Amendment 2026-12-10 (PR #35 verification, VD-10).* naca456 has a second role. Its `epspsi.f90`
+carries the 1995 NASA 201-point ψ/ε arrays, which were machine-extracted into
+`aeroforge.airfoil._naca6_data`. These are NASA data that PDAS states are public domain. Only the
+63 and 63A arrays are checked against a primary listing: TM X-3069 PHEP63, and PHEP63A for
+I = 1–87. naca456 is therefore not independent of the 6/6A thickness implementation. Agreement
+with it tests the algorithm and interpolation on shared data, not the data. The independent
+evidence for the 6/6A forms is:
+- the verifier's own conformal-mapping oracle, with a different interpolation and iteration:
+  ≤ 1.07×10⁻⁶ c on 63-012, 63-018 (printed PHEP63 values) and 64-010 (the stored arrays, so for
+  64 it checks the mapping, not the data);
+- the printed R824/R903 tables, which are independent of the data, with recorded exceedances;
+- the PHEP63/63A listings, for the 63/63A data.
+
+For the mean lines, the 4-digit-modified, 16-series and reflexed forms, naca456 remains an
+independent check of AeroForge's code, which shares no data with it.

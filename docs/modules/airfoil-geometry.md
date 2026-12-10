@@ -45,7 +45,18 @@ and [NASA-TM4741] p. 9):
 with `tan δ = dy_c/dx`.
 
 `cosine_stations(n)` returns `n + 1` points `½(1 − cos(πi/n))`. All generators accept either an
-integer number of cosine intervals or an explicit ascending station array from 0 to 1.
+integer number of cosine intervals or an explicit station array (`resolve_stations`): it must be
+finite, strictly ascending, start at 0, end at 1 and hold at least 3 values, or it raises.
+
+**Input checks (VD-03).** `require_finite(**values)` raises `ValueError("<name> must be finite …")`
+for NaN or ±∞ in any scalar or array argument. Every public generator and fit entry point calls it
+on its numeric inputs, so no non-finite number reaches a section.
+
+**Surface warning (VD-06).** `monotonicity_warnings(stations, upper, lower)` adds a section warning
+when the x of either surface fails to increase strictly at stations aft of `NOSE_REGION` (x/c =
+0.05). The warning states the largest decrease and where it occurs. Inside the nose region a
+cambered section's upper surface legitimately turns back (the LE lies at x < 0), so no check is
+made there.
 
 `NumericalError(quantity, value, unit, method)` is the D-015 item 3a numerical-error record.
 
@@ -79,6 +90,13 @@ listing:
 * The printed φ column matches iπ/200 within 5.98×10⁻⁵.
 
 The PHEP63A listing (I = 1–87) agrees within 2×10⁻⁵ (`tests/test_airfoil_naca6_data.py`).
+
+The 64–67 and 64A/65A arrays were extracted from naca456 and have no printed listing in hand, so
+for those families the naca456 comparison checks the algorithm and interpolation, **not** the data
+(D-031 amendment, VD-10). The independent evidence for them is the printed
+[NACA-R824]/[NACA-R903] ordinate tables, with the exceedances recorded in §8. The verifier's own
+conformal-mapping oracle (separate code; ≤ 1.07×10⁻⁶ c) used the printed PHEP63 values for 63-012
+and 63-018 but the stored arrays for 64-010, so for the 64 family it checks the mapping only.
 
 **Thickness iteration.** [NASA-TM4741] p. 5: one set of ψ and ε per family "can be multiplied by a
 constant factor" k. Map, measure t/c, set `k ← k·t_desired/t_mapped` and repeat. "Any residual
@@ -127,7 +145,21 @@ derivative. It is +∞ at x = 0, and −∞ at x = 1 for a = 1. A zero design li
 everywhere, with 0·∞ taken as 0.
 
 **Several lines.** Ordinates and slopes of several `(a, c_li)` lines are summed
-([NASA-TMX3069] p. 6).
+([NASA-TMX3069] p. 6) by `mean_lines_combined(x, [(a, c_li), …])`. Summing slopes pointwise would
+give +∞ + (−∞) = NaN at an end where lines of opposite sign diverge (VD-02), so the end slopes are
+taken as analytic limits:
+
+* Near x = 0 every line's slope is `−C ln x + F + o(1)`, with `C = c_li/[2π(a+1)]` (a < 1) or
+  `c_li/(4π)` (a = 1). The combined slope at x = 0 is +∞·sign(ΣC), or the finite ΣF when ΣC
+  cancels.
+* Near x = 1 only a = 1 lines diverge, as `+c_li/(4π)·ln(1−x)`. The combined slope at x = 1 is
+  −∞·sign(ΣC₁), or the finite sum of the end slopes when ΣC₁ cancels.
+* "Cancels" means |ΣC| ≤ 1×10⁻¹²·Σ|C|; this only absorbs floating-point rounding of exactly
+  balancing inputs.
+
+The end **ordinates** are finite closed-form values (0 at both ends for every a-series line), so
+they need no special treatment. A single line, or lines of one sign, give the same result as
+before, bit for bit.
 
 **6A "a = 0.8 (modified)"** follows the [NASA-TMX3284] listing lines A3270–A3420:
 
@@ -135,9 +167,15 @@ everywhere, with 0·∞ taken as 0.
 2. From `SIX_A_SWITCH_X = 0.874411`, the first x where that slope reaches −0.24521 c_li, to the
    trailing edge, use the straight line `y = 0.24521 c_li (1 − x)`.
 
-"To the trailing edge" follows [NASA-TM4741] p. 8 ("from about the 85-percent-chord station to the
-trailing edge") and the [NACA-R903] 64A210 ordinates at x = 0.90 and 0.95. The ordinate jumps by
-5.908×10⁻⁴·c_li at the switch, as in the listing; no blending is specified.
+"To the trailing edge" is what the listing itself does: once the slope test switches to the line,
+`IF6XA(L)=1` (A3420) latches it for every later station, and A3170 then sets the slope to −0.24521
+for the rest of the chord ([NASA-TMX3284] printed pp. 20–21) (VD-07). [NASA-TM4741] p. 8 ("from
+about the 85-percent-chord station to the trailing edge") and the [NACA-R903] 64A210 ordinates at
+x = 0.90 and 0.95 agree.
+
+The ordinate jumps up by `SIX_A_ORDINATE_STEP` = +5.908×10⁻⁴·c_li at the switch (line minus
+curve), as in the listing; no blending is specified. Every cambered 6A section carries a warning
+stating the step's size for its c_li (VD-05).
 
 ### 2.3 Designations
 
@@ -153,6 +191,14 @@ trailing edge") and the [NACA-R903] 64A210 ordinates at x = 0.90 and 0.95. The o
 * Every 6A section carries a warning that cites [NASA-TM4741] p. 11. It reports differences up to
   9×10⁻⁵ c from the published ordinates near the LE ([NASA-TMX3069]: 3.5×10⁻⁴ c), and states that
   the computed profiles are "not useful" aft of x/c = 0.95.
+* Cambered 6A sections add the ordinate-step warning (§2.2).
+* Any section whose surface x stops increasing aft of x/c = 0.05 adds the monotonicity warning
+  (§1). For standard 6A sections this happens only at very fine spacing: at 1000 cosine intervals
+  the upper surface of 64A410, 65A410 and 64A610 overshoots x = 1 by 3.8×10⁻⁷ to 1.78×10⁻⁶ c and
+  comes back, because the mean-line slope −0.24521 c_li is applied right up to the TE (listing
+  behaviour). At 400 intervals or fewer they are monotone. At extreme parameters the overshoot is
+  larger: 65A with t/c 0.39 and c_li 1.5 overshoots x = 1 by 1.66×10⁻⁴ c on the upper surface at
+  120 intervals.
 
 ### 2.5 Numerical-error records (D-015)
 
@@ -194,12 +240,50 @@ The conditions:
 a₁–a₃, d₂ and d₃ are obtained by solving these linear conditions. They are not transcribed from
 the [NASA-TMX3284] listing.
 
-API: `four_digit_modified(t, le_index, x_max, a0=None, d1=None)`, `naca4_modified_section` and
-`naca_modified("0012-64")`.
+**Domain (VD-09).** TM-4741 p. 4 says the tabulated d₁ values "were chosen … to avoid reversals of
+curvature". With an explicit d₁ (or a₀) the solved polynomials can cross zero: for example
+m = 0.65 with d₁ = 0.2 gives min y/c = −0.0162 at t/c = 0.12. `four_digit_modified` therefore
+checks, from the real roots of each polynomial on its own interval, that the half-thickness is
+positive on 0 < x < 1. If it is not, it raises `ValueError` naming x_max, d₁, a₀, where the form
+crosses zero and its minimum. A negative thickness is never returned. The check is positivity,
+not "no curvature reversal": a strict curvature rule would reject the tabulated I = 9 forms at
+m = 0.5 and 0.6, which TM-4741 itself lists. Every tabulated combination (I = 0–9, m = 0.2–0.6)
+passes.
+
+API: `four_digit_modified(t, le_index, x_max, a0=None, d1=None)`,
+`naca4_modified_section(t, le_index=6, x_max=0.3, *, a0=None, d1=None, stations=100)` (VD-08;
+an explicit a₀ or d₁ is appended to the section name) and `naca_modified("0012-64")`.
 
 **16-series** ([NASA-TM4741] p. 4) is the 4-digit-modified form with I = 4 and m = 0.5 (16-012 ≡
 0012-45), plus the a = 1.0 mean line (§2.2). API: `naca16_section(t, c_li)` and
 `naca_modified("16-212")`.
+
+**16-series trailing edge (VD-01).** The a = 1.0 slope is −∞ at x = 1, so the exact normal
+combination lays the TE half-thickness y_t(1) = 0.002·t/0.2 *along* the chord. For c_li > 0 the
+TE points land at (1 + y_t(1), 0) (upper) and (1 − y_t(1), 0) (lower), and over the last few
+stations the lower-surface x runs backwards (16-212: 1.0012 and 0.9988). The
+three references treat the end differently:
+
+* [NASA-TM4741] p. 9 states the normal combination and no end rule.
+* The [NASA-TMX3284] listing (label 330) does lay the a = 1 TE thickness along the chord (Z1 =
+  −10¹⁰), and evaluates the slope at max(x, 0.005) near the LE.
+* [PDAS-NACA456] (`MeanLine6`) sets the slope to 0 when 1 − x < 10⁻⁷, which lays it perpendicular
+  to the chord only at x = 1 and leaves the reversal at the stations just ahead of it.
+
+None of them keeps x monotone, so AeroForge adopts its own convention and labels it as such. Over
+the last L of chord the thickness direction angle is blended linearly from the mean-line normal to
+the chord normal: `δ(x) = w·arctan(dy_c/dx)` with `w = min(1, (1−x)/L)`. Then:
+
+* The TE points are (1, y_c(1) ± y_t(1)) = (1, ±y_t(1)), as for an uncambered section.
+* L is the smallest value `y_t(1)·1.1^k` (k = 0, 1, …) for which the analytic derivative of each
+  surface's x with respect to the station x is positive on a dense grid, so x is monotone on each
+  surface at any spacing. L is 1.00 to 1.95 times y_t(1) for t/c 0.02–0.39 and |c_li| ≤ 1.5
+  (16-212: L = 0.0012).
+* Ahead of x = 1 − L the section equals the exact normal combination bit for bit.
+* The blend moves the points by at most 2.4×10⁻⁴ c (16-212) to 3.3×10⁻³ c (t/c 0.39, c_li 1.5),
+  all inside the last 0.76 % of chord (the largest L, at t/c 0.39 and |c_li| 1.5).
+
+Uncambered 16-series sections are unaffected.
 
 **Reflexed 5-digit** ([NACA-R537] printed p. 522, Table I), in R537 notation (p = position of
 maximum camber, m = junction):
@@ -213,7 +297,10 @@ maximum camber, m = junction):
 * The thickness is the 4-digit form, `y = (t/0.2)(0.2969√x − 0.1260x − 0.3516x² + 0.2843x³ −
   0.1015x⁴)` ([NACA-R460], as printed in [NASA-TM4741] p. 3).
 
-API: `reflexed_mean_line`, `naca5_reflexed_section("23112")`.
+API: `reflexed_mean_line`, `naca5_reflexed_section("23112")`. The thickness digits must give
+0 < t/c < 0.4 (01–39), or the call raises (VD-04). Extreme combinations of high design lift and
+high thickness (for example 82137: c_l,i = 1.2, t/c = 0.37) give a surface whose x reverses aft
+of the nose; the section is returned as defined, with the monotonicity warning (§1, VD-06).
 
 **Notation warning.** [NASA-TM4741] calls these m and r, and [NACA-R460] uses m for the camber.
 The module uses R537's names throughout.
@@ -298,19 +385,40 @@ expected to represent it exactly.
    statement. The deviations are recorded station by station in
    `tests/fixtures/airfoil/recorded_exceedances.json` and pinned exactly by the tests. Tolerances
    were not loosened. See the report §4.
-2. **Mean-line tables.**
+2. **Data independence (VD-10).** The ψ/ε arrays for 64–67 and 64A/65A come from naca456, so
+   agreement with naca456 on those thickness forms is not independent evidence for the data. Only
+   the 63 and 63A arrays are checked against a printed listing (PHEP63, PHEP63A). The printed
+   R824/R903 tables, with the exceedances of item 1, are the only independent check of the other
+   arrays. naca456 is still an independent implementation for the mean lines, 4-digit-modified,
+   16-series and reflexed forms.
+3. **Mean-line tables.**
    * The a = 0.5 and a = 1.0 tables are printed in steps of 0.005 % c, so they miss the 1×10⁻⁵
      tolerance at 17 and 13 stations.
    * The a = 1.0 table equals the formula rounded to 0.005 % at every station. In particular,
      x = 0.5 prints 5.515 against the formula's 5.51589 %.
    * The a = 0.5 table does not equal the rounded formula: max 4.66×10⁻⁵ c, re-read from the page
      image. These deviations are recorded too.
-3. **6A aft of x/c = 0.95** is computed but is "not useful" per [NASA-TM4741]; a warning is
-   attached.
-4. **6A modified mean line** has a 5.9×10⁻⁴·c_li ordinate step at x = 0.874411 (listing
-   behaviour).
-5. **No 4-digit or 5-digit standard mean lines here.** They live on feat/geometry
+4. **6A aft of x/c = 0.95** is computed but is "not useful" per [NASA-TM4741]; a warning is
+   attached. At ≥ 1000 cosine intervals, standard cambered 6A sections overshoot x = 1 by up to
+   1.78×10⁻⁶ c there (64A610); extreme ones by more (1.66×10⁻⁴ c for 65A, t/c 0.39, c_li 1.5).
+   The monotonicity warning reports it; the geometry is not altered (§2.4).
+5. **6A modified mean line** has a +5.908×10⁻⁴·c_li ordinate step at x = 0.874411 (listing
+   behaviour). It is not blended; a warning states its size (§2.2).
+6. **16-series cambered TE is an AeroForge convention (VD-01).** None of TM-4741, TM X-3284 or
+   naca456 gives an end rule that keeps x monotone, so the last L ≤ 0.76 % c is blended to the
+   chord normal (§3.1). The points there differ from the exact normal combination by up to
+   3.3×10⁻³ c (t/c 0.39, c_li 1.5); 2.4×10⁻⁴ c for 16-212. No published 16-series ordinates were
+   available to compare in that region.
+7. **4-digit-modified with explicit d₁ or a₀.** Only positivity of the half-thickness is checked
+   (§3.1). The JSON schema cannot express that check, so a schema-valid project can still be
+   rejected by the generator (37 of the 138 schema-valid random draws in the contract tests). The
+   schema does restrict x_max to the table values when d₁ is absent.
+8. **Extreme reflexed and 6A sections** can have non-monotone surfaces aft of the nose (TM-4741
+   p. 9: such profiles are "geometrically discontinuous and aerodynamically useless"). They are
+   returned as defined, with the monotonicity warning. No self-intersection was found in the
+   verifier's extreme cases.
+9. **No 4-digit or 5-digit standard mean lines here.** They live on feat/geometry
    (`aeroforge.geometry.airfoil`). 4-digit-modified sections are therefore symmetric unless
    combined by the caller.
-6. **PARSEC** is per-surface only (§5).
-7. **LE radius** of 6/6A forms is the mapped value, not the hand-faired published one.
+10. **PARSEC** is per-surface only (§5).
+11. **LE radius** of 6/6A forms is the mapped value, not the hand-faired published one.

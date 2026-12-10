@@ -10,11 +10,14 @@ tolerances were fixed in the test sources before the checks were run, following
 `docs/design/airfoil-workspace.md` §7.1. No tolerance was loosened; misses are recorded per §7.1.
 
 Test run: `uv run pytest tests/test_airfoil_naca6.py tests/test_airfoil_naca6_data.py
-tests/test_airfoil_families.py tests/test_contract_schemas.py` gives **218 passed**, 0 skipped.
-The live-oracle test ran because the local build was present.
+tests/test_airfoil_families.py tests/test_contract_schemas.py` gives **230 passed**, 0 skipped
+(218 before the verification fix round; the 12 added tests are contract mutations, §12). The
+live-oracle test ran because the local build was present.
 
-**Overall result.** All tests pass. The generator reproduces the independent naca456 program to
-≤ 1×10⁻⁶ c, after allowing for naca456's own x-location tolerance (§1). The printed NACA tables
+**Overall result.** All tests pass. The generator reproduces the naca456 program to ≤ 1×10⁻⁶ c,
+after allowing for naca456's own x-location tolerance (§1). For the 6/6A thickness forms this is a
+check of the algorithm and interpolation, not of the ψ/ε data, which were extracted from naca456
+(§3, VD-10). The printed NACA tables
 are missed at 36 thickness stations (29 R824, 7 R903) and 63 mean-line stations by more than the §7.1 tolerance
 (§4). naca456 misses them by the same amounts (§3). These misses are recorded with their values,
 not tolerated. They are pinned exactly in `tests/fixtures/airfoil/recorded_exceedances.json`.
@@ -113,8 +116,17 @@ AeroForge vs naca456 at the stations of the 12 published thickness tables, at ma
 * Maximum 5.71×10⁻⁹ c (66-010).
 * Zero for 7 of the 12 tables.
 
-**Tolerance**: 1×10⁻⁶. **Pass.** The deviations in §4 are therefore shared by an independent
-implementation of the same data and algorithm.
+**Tolerance**: 1×10⁻⁶. **Pass.** The deviations in §4 are therefore shared by a separate
+implementation of the same algorithm **using the same data**: the ψ/ε arrays in `_naca6_data` were
+extracted from naca456's `epspsi.f90`. This agreement is not independent evidence for the data
+(correction from verification VD-10; D-031 amendment). The independent evidence is:
+
+* For the 63 and 63A arrays: the printed PHEP63 and PHEP63A listings in [NASA-TMX3069] (§6).
+* For the 64–67 and 64A/65A arrays: the printed [NACA-R824]/[NACA-R903] ordinate tables, with the
+  exceedances recorded in §4.
+* The verifier's separate conformal-mapping oracle (different interpolation and iteration) agrees
+  to ≤ 1.07×10⁻⁶ c on 63-012 and 63-018, built from the printed PHEP63 values, and on 64-010,
+  built from the stored arrays (so for 64 it checks the mapping, not the data).
 
 ## 4. Published NACA tables: `test_published_table`, `test_recorded_exceedances_cover_exactly_the_checks`
 
@@ -152,9 +164,10 @@ The per-station values are in `recorded_exceedances.json` and in the report scri
 
 **Analysis.**
 
-1. **Shared by the independent program.** naca456 misses the same stations by the same amounts
-   at matched t/c, within 5.7×10⁻⁹ c (§3). The deviations therefore follow from the common ψ/ε
-   data and mapping, not from this implementation.
+1. **Shared by naca456.** naca456 misses the same stations by the same amounts at matched t/c,
+   within 5.7×10⁻⁹ c (§3). The deviations therefore follow from the common ψ/ε data and mapping,
+   not from this implementation. Because the data are common (§3), this does not show which of
+   the data or the printed tables is wrong.
    * [NASA-TM4741] p. 11 limits its "generally within 5×10⁻⁵ chord" statement to about 25
      sections with t/c 0.06–0.15.
    * Seven of the ten R824 tables have misses. The three largest are on the t/c 0.21, 0.18 and
@@ -255,10 +268,13 @@ LE radius = a₀²/2, and TM-4741's R expression = 1/y″.
 | I = 4, m = 0.5, t = 0.12 | 0.197936 (0.197933) | 0.465836 (0.465) | 5.62e-9 | 3.72e-5 |
 | I = 3, m = 0.3, t = 0.09 | 0.148452 (0.148450) | 0.235393 (0.234) | 6.29e-9 | 6.50e-5 |
 | I = 9, m = 0.4, t = 0.06 | 0.445356 (0.514246) | 0.313433 (0.315) | 5.68e-9 | 1.85e-3 |
-| I = 0, m = 0.5, t = 0.10 | 0 (0) | 0.465836 (0.465) | 5.86e-9 | 3.10e-5 |
+| I = 0, m = 0.5, t = 0.10 | 0 (0)¹ | 0.465836 (0.465) | 5.48e-9 | 3.10e-5 |
 | I = 6, m = 0.2, t = 0.15 | 0.296904 (0.296900) | 0.199478 (0.200) | 5.42e-9 | 4.64e-5 |
 | I = 6, m = 0.6, t = 0.21 | 0.296904 (0.296900) | 0.699826 (0.700) | 6.33e-9 | 2.41e-5 |
 
+* ¹ The recovered a₀ for I = 0 is −1.8×10⁻⁸, rounding noise of the least-squares recovery
+  (naca456's a₀ is linear in I). Since the VD-09 positivity check it is snapped to 0 (asserted
+  |a₀| < 10⁻⁶), which moved this like-for-like value from 5.86e-9 to 5.48e-9.
 * "Like-for-like" uses the oracle's own a₀ and d₁, recovered by least squares from its output
   (`test_four_modified_matches_naca456_with_its_a0_d1`).
 * The "with TM-4741" column is recorded, not tolerated
@@ -314,7 +330,7 @@ All **pass**, at 1×10⁻¹² unless stated in the test. The checked invariants 
 
 ## 11. Contracts (T22-02): `tests/test_contract_schemas.py`
 
-35 tests **pass**. They cover:
+47 tests **pass** (35 before the verification fix round; §12 lists the 12 added). They cover:
 
 * Schema validity under JSON Schema 2020-12.
 * The valid examples.
@@ -329,3 +345,57 @@ All **pass**, at 1×10⁻¹² unless stated in the test. The checked invariants 
 * The R824 a = 1.0 value at x = 0.5 (printed p. 97).
 * The a = 0.5 table deviations (§4.3).
 * Rebuild naca456 with `scripts/build_naca456.sh` and run `uv run pytest -m oracle`.
+
+## 12. Implementer resolution of verification
+
+The verification report (`validation/reports/airfoil-families-verification.md`, merged at
+b95fe2a) found no defect in the geometry, errata choices or oracle agreement. It raised ten input
+and limit defects. All ten are resolved. Every strict xfail the verifier wrote now passes, and
+only its marker was removed: 4 in `verify_airfoil_families_properties.py` and 10 in
+`verify_airfoil_families_contracts.py`, 22 test cases in all with parametrisation. Tolerances
+were not changed.
+
+| ID | Severity | Fix | Tests |
+|---|---|---|---|
+| VD-01 | Major | Cambered 16-series TE: the thickness direction is blended linearly from the mean-line normal to the chord normal over the last L of chord. L is the smallest y_t(1)·1.1^k for which both surfaces' x is strictly increasing (analytic check on a dense grid); L = 1.00–1.95·y_t(1), at most 0.0076 c. TE points (1, ±y_t(1)). This is an AeroForge convention, labelled as such: TM-4741 p. 9 gives no end rule, the TM X-3284 listing (label 330) lays the thickness along the chord, and naca456 lays it perpendicular only at x = 1. Ahead of 1 − L the section is bit-identical to the normal combination. Largest point shift 2.4×10⁻⁴ c (16-212) to 3.3×10⁻³ c (t 0.39, c_li 1.5). Module doc §3.1, §8.6. | Verifier xfail now passes; `test_A5_1_cambered_sixteen_series_te_measured` records the resolution; fuzz 669 → 2000 ok. Regression `test_airfoil_verification_fixes.py`: 6 t/c × 7 c_li × 6 station counts (20–1000), monotone x, TE position, unchanged midpoint and half-thickness |
+| VD-02 | Major | `mean_lines_combined`: the end slopes are the analytic limits of the summed lines, +∞·sign(Σc₀) at x = 0 and −∞·sign(Σc₁) at x = 1, or the finite part when the logarithmic coefficients cancel (relative 1×10⁻¹²). End ordinates are the finite closed form (0). Module doc §2.2. | Verifier xfails pass; naca6 fuzz 1708 → 2000 ok; random 240 → 300 ok. Regression: 7 opposite-sign combinations finite with end |y| ≤ 1×10⁻¹²; same-sign sums bit-identical |
+| VD-03 | Major | `require_finite` in every generator and fit entry point, and in explicit station arrays. Schemas: a `$defs/finite` guard applied at each root rejects NaN and ±Infinity tokens (bounds ±1.7976931348623157×10³⁰⁸ plus a `not {minimum 1, maximum 0}` clause that only NaN satisfies). Canonical JSON uses `allow_nan=False`. Contract docs updated. | Verifier xfails pass; schema substitutions accepted 284/342 → 0/342 and 169/177 → 0/177. Regression: 25 non-finite calls raise; 5 new contract mutations; large finite numbers still accepted |
+| VD-09 | Major | `four_digit_modified` checks positivity of each polynomial on its own interval from its real roots and raises `ValueError` ("crosses zero", with x_max, d₁, a₀, location and minimum). Positivity, not "no curvature reversal", because a strict curvature rule would reject TM-4741's own tabulated I = 9 forms at m = 0.5 and 0.6. | Verifier xfail passes; the four recorded negative minima now raise; 400 random explicit-d₁ forms either raise or have min ≥ 0. Regression: every tabulated I = 0–9, m = 0.2–0.6 form passes |
+| VD-04 | Minor | Reflexed TT must give 0 < t/c < 0.4 (01–39), in code and in the schema pattern. | Verifier xfails pass; 2 contract mutations (23100, 23145) |
+| VD-08 | Minor | Schema: `le_index` ∈ [0, 8] ∪ {9}; `x_max` restricted to the d₁ table unless `d1` is given; B-spline `control` needs at least degree + 1 items. `naca4_modified_section` takes keyword `a0` and `d1`. | The verifier's 6 mismatch cases are now schema-invalid and rejected by code (test rewritten to assert agreement, below); 3 contract mutations; regression for `a0`/`d1` |
+| VD-05 | Note | Every cambered 6A section carries a warning stating the ordinate step, +5.908×10⁻⁴·c_li (`SIX_A_ORDINATE_STEP`), for its c_li. | Regression: step constant equals the measured jump; warning text |
+| VD-06 | Note | `monotonicity_warnings` adds a warning with the largest reversal when a surface's x fails to increase aft of x/c = 0.05. Geometry is unchanged. Standard cambered 6A sections trigger it only at fine spacing (1000 intervals: 3.8×10⁻⁷ to 1.78×10⁻⁶ c overshoot of x = 1); 65A t 0.39 c_li 1.5 at 120 intervals: 1.66×10⁻⁴ c. | The verifier's reflexed extreme test is renamed `..._with_warning`; it and the 65A extreme test assert the warning; regression records the 6A fine-spacing overshoot |
+| VD-07 | Doc | The `mean_line_6a_modified` docstring and module doc §2.2 now cite the listing's own latch (`IF6XA`, A3420, and A3170), TM X-3284 printed pp. 20–21. | — |
+| VD-10 | Doc | D-031 amended; §0, §3 and §4.1 of this report and module doc §2.1, §8.2 corrected: naca456 shares the ψ/ε data, so its 6/6A thickness agreement checks algorithm and interpolation only. | — |
+
+**Verifier tests that were changed beyond removing a marker.** In each case the measured values
+before the fix are kept in a comment next to the new ones.
+
+* `test_A6_2_schema_valid_params_that_the_code_rejects`: it asserted that schema-valid parameters
+  generate. After VD-08 six of the seven inputs are schema-invalid, so it now asserts that the
+  schema and the code agree (both accept or both reject); the seventh (VD-02) now generates.
+* `test_A6_2_random_schema_valid_params` counts draws the tightened schema rejects as
+  `schema_invalid` and asserts the code rejects each of them too. Recorded (seed 20261210, 300
+  draws): naca4_modified 162 schema_invalid / 101 ok / 37 value_error (was 162 value_error / 138
+  ok); naca5_reflexed 181 schema_invalid / 119 ok (was 300 ok); naca6 300 ok (was 240 / 60
+  non-finite); bspline 173 schema_invalid / 127 ok (was 173 value_error / 127 ok). The 37
+  value_errors are all explicit-d₁ forms that cross zero (VD-09), which the schema cannot express.
+* The VD-09 measured test now expects the error and parses the reported minima (−0.0162,
+  −0.0217, −0.0415, −0.0795, as the verifier measured).
+* `test_A5_3_extreme_reflexed_sections_are_non_monotone_without_warning` became
+  `..._with_warning`; the 65A extreme case also asserts the warning.
+* `test_four_modified_matches_naca456_with_its_a0_d1` and the report script snap
+  naca456's recovered I = 0 a₀ (−1.8×10⁻⁸, rounding noise) to 0 after asserting |a₀| < 10⁻⁶,
+  because the VD-09 check rightly rejects a negative a₀ (§7 table, footnote).
+
+**Test counts after the fix round** (`uv run pytest -q <files>`):
+
+* Implementer suites (`test_airfoil_naca6`, `_naca6_data`, `_families`, `test_contract_schemas`):
+  230 passed (was 218).
+* Verifier suites (`verify_airfoil_families_{oracle,properties,contracts}`): 216 passed, 0 xfailed
+  (was 194 passed, 22 xfailed). The one warning is a SciPy `IntegrationWarning` inside the
+  verifier's own quadrature oracle, unchanged.
+* `tests/test_airfoil_verification_fixes.py` (new): 93 passed.
+
+**Report numbers.** The report script output was compared before and after the fix round. Only
+the I = 0 like-for-like value (5.86e-9 → 5.48e-9, footnote in §7) and the timing changed.

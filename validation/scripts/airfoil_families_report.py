@@ -179,7 +179,10 @@ def main() -> None:
     for case in tf._cases("four-modified"):
         xs = np.array(case["x"])
         a, d = case["oracle_a"], case["oracle_d"]
-        f = four_digit_modified(case["toc"], case["le_index"], case["x_max"], a0=a[0], d1=d[1])
+        # naca456's a0 is linear in I, so 0 for I = 0; the least-squares recovery leaves
+        # rounding noise (-1.8e-8) that the positivity check (VD-09) rejects as a negative a0.
+        a0 = 0.0 if case["le_index"] == 0 and abs(a[0]) < 1e-6 else a[0]
+        f = four_digit_modified(case["toc"], case["le_index"], case["x_max"], a0=a0, d1=d[1])
         diff = np.max(np.abs(f.half_thickness(xs)[0] - np.array(case["upper"])[:, 1]))
         g = four_digit_modified(case["toc"], case["le_index"], case["x_max"])
         own = np.max(np.abs(g.half_thickness(xs)[0] - np.array(case["upper"])[:, 1]))
