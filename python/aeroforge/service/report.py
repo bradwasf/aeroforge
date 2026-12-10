@@ -878,6 +878,11 @@ def generate(
     report_id = short if cmp_id is None else f"{short}-vs-{cmp_id[:12]}"
     out = p.root / "reports" / report_id
     (out / "plots").mkdir(parents=True, exist_ok=True)
+    # O4: every file is replaced atomically, but a process killed between them leaves a
+    # partial set. Drop the old documents first so a regeneration cut short is listed as
+    # incomplete (list_reports: complete/missing), never as a mix of old and new files.
+    for name in ("report.html", "report.md"):
+        (out / name).unlink(missing_ok=True)
     for f, svg in svgs.items():
         atomic_write(out / f, svg.encode("utf-8"))
     atomic_write(
@@ -914,6 +919,7 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
         f = d / "evidence.json"
         if f.is_file():
             ev = json.loads(f.read_bytes())
+            missing = _missing_files(d, ev)
             out.append(
                 {
                     "id": d.name,
@@ -921,9 +927,18 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
                     "compare_to": (ev.get("compare_to") or {}).get("id"),
                     "content_sha256": ev["content_sha256"],
                     "generated_at": ev["volatile"]["generated_at"],
+                    "complete": not missing,
+                    "missing": missing,
                 }
             )
     return out
+
+
+def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:
+    """The files of a report that are not there (O4): the job writing it stopped part-way
+    (evidence.json is written after the plots and before report.md and report.html)."""
+    names = ["report.md", "report.html", *(m["file"] for m in evidence.get("plots") or [])]
+    return [n for n in names if not (d / n).is_file()]
 
 
 def read_file(
@@ -938,5 +953,8 @@ def read_file(
         raise NotFoundError(f"no report file {name!r}")
     f = (d / name).resolve()
     if d.resolve() not in f.parents or not f.is_file():
+        if name in _FILES or _PLOT.match(name):
+            raise NotFoundError(f"report {report_id!r} has no file {name!r}: it is incomplete "
+                                "(the job writing it stopped); generate the report again")
         raise NotFoundError(f"no report file {name!r}")
     return f.read_bytes(), media

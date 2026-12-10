@@ -1523,6 +1523,10 @@ export interface components {
             head_status?: ("draft" | "approved") | null;
             /** Id */
             id: string;
+            /** Log Integrity */
+            log_integrity?: ("ok" | "broken") | null;
+            /** Log Problem */
+            log_problem?: string | null;
             /** Name */
             name?: string | null;
             /** Revision Count */
@@ -1542,6 +1546,10 @@ export interface components {
             head_status?: ("draft" | "approved") | null;
             /** Id */
             id: string;
+            /** Log Integrity */
+            log_integrity?: ("ok" | "broken") | null;
+            /** Log Problem */
+            log_problem?: string | null;
             /** Name */
             name?: string | null;
             /** Revision Count */
@@ -1574,12 +1582,19 @@ export interface components {
         ReportSummary: {
             /** Compare To */
             compare_to: string | null;
+            /**
+             * Complete
+             * @default true
+             */
+            complete: boolean;
             /** Content Sha256 */
             content_sha256: string;
             /** Generated At */
             generated_at: string;
             /** Id */
             id: string;
+            /** Missing */
+            missing?: string[];
             /** Revision */
             revision: string;
         } & {

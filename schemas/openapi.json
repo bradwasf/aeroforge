@@ -2299,6 +2299,32 @@
             "title": "Id",
             "type": "string"
           },
+          "log_integrity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "broken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Integrity"
+          },
+          "log_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Problem"
+          },
           "name": {
             "anyOf": [
               {
@@ -2383,6 +2409,32 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "log_integrity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "broken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Integrity"
+          },
+          "log_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Problem"
           },
           "name": {
             "anyOf": [
@@ -2503,6 +2555,11 @@
             ],
             "title": "Compare To"
           },
+          "complete": {
+            "default": true,
+            "title": "Complete",
+            "type": "boolean"
+          },
           "content_sha256": {
             "title": "Content Sha256",
             "type": "string"
@@ -2514,6 +2571,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
           },
           "revision": {
             "title": "Revision",

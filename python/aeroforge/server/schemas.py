@@ -70,6 +70,10 @@ class ProjectSummary(_M):
     head: str | None = None
     head_status: Literal["draft", "approved"] | None = None
     revision_count: int | None = None
+    #: "broken" if the project's event log fails its hash-chain check (after the crash
+    #: recovery in ``Project.open``); ``log_problem`` then says why
+    log_integrity: Literal["ok", "broken"] | None = None
+    log_problem: str | None = None
     error: str | None = None
 
 
@@ -598,6 +602,10 @@ class ReportSummary(_M):
     compare_to: str | None
     content_sha256: str
     generated_at: str
+    #: False if the job writing the report stopped part-way: ``missing`` lists the files that
+    #: are not there (they answer 404); generate the report again
+    complete: bool = True
+    missing: list[str] = Field(default_factory=list)
 
 
 class AssistantMessage(BaseModel):

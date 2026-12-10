@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import threading
@@ -123,6 +124,9 @@ class AeroForgeService:
         self.bus = bus or EventBus()
         self.jobs = JobManager(self.bus)
         self._graph_lock = threading.Lock()
+        # project id -> (log.jsonl/log.head stamp, integrity problem or None): RW10
+        self._log_checks: dict[str, tuple[tuple[Any, ...], str | None]] = {}
+        self._log_checks_lock = threading.Lock()
         self._authority = SessionAuthority()
 
     # =====================================================================================
@@ -210,7 +214,35 @@ class AeroForgeService:
             "head": head,
             "head_status": None if head is None else p.status(head),
             "revision_count": len(revs),
+            **self._log_state(project_id, p),
         }
+
+    def _log_state(self, project_id: str, p: Project) -> dict[str, Any]:
+        """``log_integrity`` ("ok" or "broken") and ``log_problem`` for a summary. The full
+        chain check runs once per change of ``log.jsonl``/``log.head`` (stamped with inode,
+        size, mtime, ctime and the head), not on every request."""
+        try:
+            st = os.stat(p.root / "log.jsonl")
+            stamp: tuple[Any, ...] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
+                                      p._log_head())
+        except FileNotFoundError:
+            stamp = (None, p._log_head())
+        with self._log_checks_lock:
+            cached = self._log_checks.get(project_id)
+        if cached is not None and cached[0] == stamp:
+            problem = cached[1]
+        else:
+            problem = p.log_integrity()
+            with self._log_checks_lock:
+                self._log_checks[project_id] = (stamp, problem)
+        return {"log_integrity": "ok" if problem is None else "broken", "log_problem": problem}
+
+    def log_problems(self) -> list[tuple[str, str]]:
+        """``(project id, problem)`` for every project whose event log fails its integrity
+        check after recovery (see ``Project.open``); the server logs these at start-up."""
+        return [(s["id"], s.get("log_problem") or s.get("error") or "")
+                for s in self.list_projects()
+                if s.get("log_integrity") == "broken" or s.get("error")]
 
     def create_project(
         self,

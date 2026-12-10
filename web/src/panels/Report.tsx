@@ -84,7 +84,16 @@ export function Report() {
                 <td className="dim mono">{r.compare_to ? `vs ${shortHash(r.compare_to, 7)}` : ''}</td>
                 <td className="dim">{r.generated_at}</td>
                 <td>
-                  {REPORT_FILES.map((f) => (
+                  {r.complete === false && (
+                    <span
+                      className="tag st-failed"
+                      data-testid={`report-incomplete-${r.id}`}
+                      title={`The job writing this report stopped part-way; missing: ${(r.missing ?? []).join(', ')}. Generate it again.`}
+                    >
+                      incomplete
+                    </span>
+                  )}
+                  {REPORT_FILES.filter((f) => !(r.missing ?? []).includes(f)).map((f) => (
                     <button
                       key={f}
                       className="btn ghost"

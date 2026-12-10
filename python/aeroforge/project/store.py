@@ -28,6 +28,19 @@ agents. Approval records store the approver's identity, kind and session.
 deleting or reordering past events is detected by :meth:`Project.verify_log` (also run by
 :meth:`Project.events`).
 
+An event is appended (one ``write`` + ``fsync``) and then ``log.head`` is replaced atomically.
+A process that dies between the two leaves the head one record behind; one that dies inside
+the ``write`` (power loss) can leave a torn last line. :meth:`Project.open` and every append
+check the end of the log (O(1)) and repair exactly these two states, under the project lock:
+
+* the last line is a complete, canonical record whose ``prev`` is the head, and the line before
+  it hashes to the head: the head is advanced over it (``log_head_recovered`` event);
+* bytes after the last newline, while the head matches the last complete line: they are moved
+  to ``log.torn-<sha256 prefix>`` and cut off (``log_tail_quarantined`` event).
+
+Anything else is left untouched and :meth:`Project.verify_log` reports it; it is never
+"repaired" into a valid chain. Repairs are logged as warnings on ``aeroforge.project``.
+
 Head updates are compare-and-swap: committing with ``update_head=True`` requires the parent
 to equal the current head, so two writers starting from the same head cannot silently
 overwrite each other (the second gets :class:`HeadConflictError`).
@@ -37,6 +50,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
 import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -121,6 +136,7 @@ class LogIntegrityError(RuntimeError):
 
 
 _ZERO = "0" * 64
+_logger = logging.getLogger("aeroforge.project")
 
 
 def _utcnow() -> str:
@@ -167,7 +183,9 @@ class Project:
             raise ValueError(f"{root} is not an AeroForge project")
         if doc.get("format_version") != FORMAT_VERSION:
             raise ValueError(f"unsupported project format_version {doc.get('format_version')}")
-        return cls(root, clock=clock)
+        p = cls(root, clock=clock)
+        p._recover_log_if_needed()
+        return p
 
     def _project_doc(self) -> dict[str, Any]:
         return json.loads((self.root / "project.json").read_text(encoding="utf-8"))
@@ -387,34 +405,108 @@ class Project:
             self._log(event, **data)
 
     def _log(self, event: str, **data: Any) -> None:
+        self._recover_log()  # callers hold the lock
+        self._append(event, **data)
+
+    def _append(self, event: str, **data: Any) -> None:
         head_path = self.root / "log.head"
-        prev = head_path.read_text().strip() if head_path.exists() else _ZERO
+        prev = self._log_head()
         line = canonical_json({"ts": self._clock(), "event": event, **data, "prev": prev})
         append_line(self.root / "log.jsonl", line)
         atomic_write(head_path, (_sha(line) + "\n").encode())
+
+    def _log_head(self) -> str:
+        head_path = self.root / "log.head"
+        return head_path.read_text().strip() if head_path.exists() else _ZERO
+
+    def _log_repair(self) -> tuple[Literal["ok", "advance", "torn", "broken"], Any]:
+        """What the end of the log needs (O(1): reads only the last records)."""
+        head = self._log_head()
+        try:
+            lines, torn, torn_at = _log_tail(self.root / "log.jsonl")
+        except FileNotFoundError:
+            return "ok", None  # verify_log decides whether a head without a log is broken
+        last = _sha_b(lines[-1]) if lines else _ZERO
+        if torn:
+            return ("torn", (torn, torn_at)) if last == head else ("broken", None)
+        if last == head:
+            return "ok", None
+        before = _sha_b(lines[-2]) if len(lines) == 2 else _ZERO
+        if before == head and _is_record(lines[-1], prev=head):
+            return "advance", _sha_b(lines[-1])
+        return "broken", None
+
+    def _recover_log(self) -> list[str]:
+        """Repair a crash between append and head update, or a torn last line (see the module
+        docstring). The caller holds the project lock. Returns what was repaired."""
+        done: list[str] = []
+        kind, arg = self._log_repair()
+        if kind == "torn":
+            torn, at = arg
+            quarantine = self.root / f"log.torn-{hashlib.sha256(torn).hexdigest()[:16]}"
+            atomic_write(quarantine, torn)
+            with open(self.root / "log.jsonl", "r+b") as f:
+                f.truncate(at)
+                f.flush()
+                os.fsync(f.fileno())
+            msg = (f"{self.root}: moved a torn last log record ({len(torn)} bytes) to "
+                   f"{quarantine.name}")
+            _logger.warning(msg)
+            done.append(msg)
+            self._append("log_tail_quarantined", bytes=len(torn), file=quarantine.name)
+        elif kind == "advance":
+            atomic_write(self.root / "log.head", (arg + "\n").encode())
+            msg = (f"{self.root}: advanced log.head over the last log record (the process "
+                   "stopped between appending it and updating the head)")
+            _logger.warning(msg)
+            done.append(msg)
+            self._append("log_head_recovered", record=arg)
+        return done
+
+    def _recover_log_if_needed(self) -> None:
+        try:
+            if self._log_repair()[0] in ("ok", "broken"):
+                return  # the common case takes no lock
+            with self._lock():
+                self._recover_log()  # re-checked under the lock: a live writer may be mid-way
+        except OSError as e:  # e.g. a read-only project: verify_log will report the state
+            _logger.warning("%s: log recovery skipped: %s", self.root, e)
+
+    def log_integrity(self) -> str | None:
+        """``None`` if the log verifies, else the :class:`LogIntegrityError` message."""
+        try:
+            self.verify_log()
+        except LogIntegrityError as e:
+            return str(e)
+        return None
 
     def verify_log(self) -> int:
         """Check the hash chain of ``log.jsonl``; returns the number of events.
 
         Raises :class:`LogIntegrityError` if a line was edited, removed, inserted or
-        reordered, or if ``log.head`` does not match the last line (a crash between the
-        append and the head update also shows up here).
+        reordered, is not a JSON record, or if ``log.head`` does not match the last line. (A
+        crash between the append and the head update, or inside the append, is repaired by
+        :meth:`open` before it gets here; see the module docstring.)
         """
         prev, n = _ZERO, 0
         try:
-            with open(self.root / "log.jsonl", encoding="utf-8") as f:
+            with open(self.root / "log.jsonl", "rb") as f:
                 for i, raw in enumerate(f, 1):
-                    line = raw.rstrip("\n")
+                    if not raw.endswith(b"\n"):
+                        raise LogIntegrityError(f"log.jsonl line {i}: incomplete record")
+                    line = raw[:-1]
                     if not line:
                         continue
-                    if json.loads(line).get("prev") != prev:
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        raise LogIntegrityError(f"log.jsonl line {i}: not a JSON record") from None
+                    if not isinstance(rec, dict) or rec.get("prev") != prev:
                         raise LogIntegrityError(f"log.jsonl line {i}: broken hash chain")
-                    prev, n = _sha(line), n + 1
+                    prev, n = _sha_b(line), n + 1
         except FileNotFoundError:
             pass
-        head_path = self.root / "log.head"
-        head = head_path.read_text().strip() if head_path.exists() else _ZERO
-        if head != prev:
+        if self._log_head() != prev:
             raise LogIntegrityError("log.head does not match the last log line")
         return n
 
@@ -432,6 +524,43 @@ class Project:
 
 def _sha(line: str) -> str:
     return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def _sha_b(line: bytes) -> str:
+    return hashlib.sha256(line).hexdigest()
+
+
+def _log_tail(path: Path) -> tuple[list[bytes], bytes, int]:
+    """The last (up to two) complete lines of ``path`` without their newline, the bytes after
+    the last newline, and the offset of those bytes. Reads from the end only."""
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        want = 1 << 16
+        while True:
+            start = max(0, size - want)
+            f.seek(start)
+            data = f.read(size - start)
+            if start == 0 or data.count(b"\n") >= 3:
+                break
+            want *= 4
+    cut = data.rfind(b"\n") + 1
+    lines = [ln for ln in data[:cut].split(b"\n")[:-1]]
+    if start > 0:
+        lines = lines[1:]  # the first piece may begin mid-line
+    lines = [ln for ln in lines if ln]
+    return lines[-2:], data[cut:], start + cut
+
+
+def _is_record(line: bytes, *, prev: str) -> bool:
+    """A complete log record as :meth:`Project._append` writes it, chained onto ``prev``."""
+    try:
+        text = line.decode("utf-8")
+        rec = json.loads(text)
+    except ValueError:
+        return False
+    return (isinstance(rec, dict) and rec.get("prev") == prev
+            and isinstance(rec.get("event"), str) and isinstance(rec.get("ts"), str)
+            and canonical_json(rec) == text)
 
 
 def _pretty(doc: dict[str, Any]) -> bytes:

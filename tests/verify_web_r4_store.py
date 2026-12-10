@@ -174,10 +174,6 @@ def test_e4_fact_kill_after_evidence_lists_an_incomplete_report(tmp_path):
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=True, reason="RW10 (pre-existing): a server exit while a job thread "
-                   "is between append_line(log.jsonl) and atomic_write(log.head) leaves "
-                   "log.head stale; Project.verify_log then raises LogIntegrityError (the "
-                   "store reports tampering) and every later event chains from the stale head")
 def test_e4_rw10_exit_during_a_job_leaves_a_verifiable_log(tmp_path):
     home = tmp_path / "home"
     r = _child(home, "exit_between_log_and_head")
@@ -200,15 +196,19 @@ def test_e4_fact_the_broken_chain_is_permanent_and_invisible_to_the_service(tmp_
     # the abandoned job is not left "running": after a restart it is unknown (jobs live in
     # memory, docs/modules/service.md), and nothing in the store marks it
     assert out["run_after_restart"] == "NotFoundError" and out["runs_listed"] == [], out
-    assert "log.head does not match" in out.get("log_error", ""), out
-    assert "broken hash chain" in out.get("log_error_after", ""), out
+    # RW10 retarget (implementer, web-verification.md §11): Project.open now advances the
+    # stale head over the complete last record, so the log verifies before and after a later
+    # event (was: "log.head does not match", then "broken hash chain"), and the service now
+    # checks the chain (log_integrity in project summaries; was: only store.py used it).
+    assert "log_error" not in out and "log_error_after" not in out, out
     assert out["open_ok"] and out["reports"], out
     import re
 
     pkg = ROOT / "python" / "aeroforge"
-    users = [str(f.relative_to(ROOT)) for f in pkg.rglob("*.py")
-             if re.search(r"verify_log\(|\.events\(\)", f.read_text())]
-    assert users == ["python/aeroforge/project/store.py"], users
+    users = sorted(str(f.relative_to(ROOT)) for f in pkg.rglob("*.py")
+                   if re.search(r"verify_log\(|\.events\(\)|log_integrity\(", f.read_text()))
+    assert users == ["python/aeroforge/project/store.py",
+                     "python/aeroforge/service/service.py"], users
 
 
 def test_e4_docs_say_whether_in_flight_jobs_survive_shutdown():
@@ -216,17 +216,16 @@ def test_e4_docs_say_whether_in_flight_jobs_survive_shutdown():
     affected" by the shutdown and api.md says the limit "does not cut them short". service.md
     says only that a restart forgets jobs. Nowhere does it say that an in-flight job is
     abandoned when the process exits."""
-    sec = (ROOT / "SECURITY.md").read_text()
+    sec = " ".join((ROOT / "SECURITY.md").read_text().split())
     api = (ROOT / "docs" / "api.md").read_text()
     svc = (ROOT / "docs" / "modules" / "service.md").read_text()
-    assert "analysis jobs are not requests and\nare not affected" in sec
+    # RW11 retarget (implementer, web-verification.md §11): SECURITY.md now says jobs die with
+    # the process (was: the "are not affected" sentence this recorded).
+    assert "they run on threads inside that process and die with it" in sec
     assert "so the limit does not cut them short" in api
     assert "A server restart forgets running and finished jobs" in svc
 
 
-@pytest.mark.xfail(strict=True, reason="RW11 (docs): SECURITY.md says analysis jobs 'are not "
-                   "affected' by the shutdown, but the process exit right after it abandons "
-                   "every in-flight job (daemon threads; §10, RW10)")
 def test_e4_rw11_security_md_does_not_claim_jobs_survive_shutdown():
     sec = " ".join((ROOT / "SECURITY.md").read_text().split())
     assert "are not requests and are not affected" not in sec

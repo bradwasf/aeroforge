@@ -131,6 +131,7 @@ The evidence covers:
 ## Limits
 - Estimates are advisory. No OS-level memory or CPU limit is applied to in-process nodes, and ARCHITECTURE §8 psutil/Job Objects enforcement is not implemented here.
 - No adapter or node in the tree ships a cost model yet, so real projects currently show "no estimate available".
-- Jobs live in memory (the most recent 200). A server restart forgets running and finished jobs; their results stay in the store.
+- Jobs live in memory (the most recent 200). A server restart forgets running and finished jobs; their results stay in the store. A job running when the process exits is abandoned (its thread dies with the process) and is unknown after the restart; start it again.
+- Project summaries carry `log_integrity` (`ok`/`broken`) and `log_problem`. Opening a project repairs the two states a crash can leave in `log.jsonl` (a head one complete record behind, a torn last line, moved to `log.torn-*`); anything else is reported, never repaired. `aeroforge-server` prints a warning at start-up for every broken log.
 - One server process per home is assumed for job bookkeeping. The store itself is safe across processes.
 - No mesh route yet: it will be added when `aeroforge.geometry` provides `aeroforge.mesh-payload/1`.

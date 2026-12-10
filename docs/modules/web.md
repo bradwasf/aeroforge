@@ -177,8 +177,18 @@ against the group and everyone), of the `aeroforge` package directory, its conta
 and every ancestor. The UI tree and all its ancestors may be writable only by those principals,
 the user or root. So `/Applications` (`root:admin` 0775) passes when the code is installed there
 too, a bundle installed by another user passes when that user owns the code as well, and a root-owned
-Linux package passes. A UI that someone outside that set could write is refused. Check an
-install location read-only with `aeroforge.server.uitree.dry_run_ui_dir(path, code_dir=…)`.
+Linux package passes. A UI that someone outside that set could write is refused. Access control
+lists count as writers too (RW9): macOS extended ACL entries that allow any modifying right
+(write, append, delete, add_file, add_subdirectory, delete_child, writeattr, writeextattr,
+writesecurity, chown), read with `acl_get_link_np`/`acl_get_file`, and Linux named-user and
+named-group entries of `system.posix_acl_access` that allow write after the mask. On Linux the
+mode's group bits show the mask, so *some* ACL write grant is visible in the mode alone, but not
+*whose*: a named user would hide behind a trusted group. ACL writers get no sticky exemption, and
+an ACL that cannot be read refuses the entry. Check an install location read-only with
+`aeroforge.server.uitree.dry_run_ui_dir(path, code_dir=…)`: for an existing directory it lists
+every problem in the tree (symlinks and special files included, which the server would not
+serve), and for a path not yet installed it judges the resolved existing prefix and its
+ancestors.
 The default `web/dist` must be the user's. No served tree may contain symlinks: a request whose path passes through one gets 404. A
 refused default falls back to dev mode and prints why (fix with `chmod go-w`); a refused
 `--ui-dir` exits 2. The server serves the resolved directory it checked and pins its inode:

@@ -66,6 +66,11 @@ function Projects() {
             title={p.error ?? p.id}
           >
             <span className="grow">{p.name ?? p.id}</span>
+            {p.log_integrity === 'broken' && (
+              <span className="tag st-failed" data-testid={`log-broken-${p.id}`} title={`Event log integrity check failed: ${p.log_problem ?? ''}`}>
+                log
+              </span>
+            )}
             {p.error ? <span className="tag st-failed">error</span> : <span className="faint num" title={p.revision_count == null ? 'revision count unknown' : undefined}>{revisionCountLabel(p.revision_count)}</span>}
           </li>
         ))}

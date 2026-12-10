@@ -257,8 +257,14 @@ def main(argv: list[str] | None = None) -> None:
     # while it is still this one, so a newer server on the same port keeps its files (RW7).
     written: dict[Path, tuple[FileStamp, str]] = {}
     try:
+        service = AeroForgeService(args.home, max_workers=args.workers)
+        # RW10: opening each project repairs a crash between log append and head update; a log
+        # that still fails its integrity check is reported here (and in /projects summaries).
+        for pid, problem in service.log_problems():
+            print(f"WARNING: project {pid!r}: event log integrity check failed: {problem}",
+                  file=sys.stderr, flush=True)
         app = create_app(
-            AeroForgeService(args.home, max_workers=args.workers),
+            service,
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
             ui_origins=ui_origins, ui_dir=pinned, launch_codes=codes,
         )

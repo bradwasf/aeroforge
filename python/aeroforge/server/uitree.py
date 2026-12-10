@@ -24,6 +24,18 @@ or remove entries they do not own there, so they cannot swap the served director
   or world-writable entry that lets in someone who cannot modify the code is refused. Tree
   entries get no sticky exemption: a sticky directory inside the UI would still let others
   add files.
+* **Access control lists** (RW9) count as writers too (:func:`_acl_writers`). On macOS the
+  extended ACL is read with the libc ACL API (``acl_get_link_np``/``acl_get_file``,
+  ``acl_get_permset_mask_np``, ``mbr_uuid_to_id``). Every ``allow`` entry that grants
+  write_data/add_file, append_data/add_subdirectory, delete, delete_child, writeattr,
+  writeextattr, writesecurity or chown adds its principal (``everyone`` is
+  :data:`EVERYONE`; a UUID that does not resolve is never trusted). ``deny`` entries only
+  remove rights and are ignored. On Linux the POSIX access ACL (``system.posix_acl_access``,
+  the kernel's documented xattr format) is parsed: every named user or group entry whose
+  permission, bounded by the mask, includes write adds that uid or gid. The mode's group bits
+  already show the mask, so *some* ACL write is visible without this, but not *whose*; a
+  trusted group could otherwise hide an untrusted named user. ACL writers never get the sticky
+  exemption. An ACL that cannot be read fails closed.
 * **No symlinks** inside the served tree: the default ``web/dist`` is walked at start-up, and
   for every request each path component below the served directory, as requested, is
   ``lstat``-ed; a request that passes through a symlink gets 404.
@@ -50,8 +62,12 @@ apply, not inspected here); only the inode pin is enforced there.
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import os
 import stat
+import struct
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,9 +111,146 @@ def _me() -> Principal:
 ROOT: Principal = ("uid", 0)
 
 
-def writers(path: Path, st: os.stat_result, *, sticky_protects: bool) -> frozenset[Principal]:
-    """The principals able to modify ``path`` (see the module docstring). ``sticky_protects``:
-    the entry is an ancestor, where a sticky bit keeps non-owners from replacing entries."""
+# --- access control lists (RW9) --------------------------------------------------------
+#: macOS ``acl_perm_t`` bits that change an entry (``<sys/acl.h>``): WRITE_DATA/ADD_FILE (1<<2),
+#: DELETE (1<<4), APPEND_DATA/ADD_SUBDIRECTORY (1<<5), DELETE_CHILD (1<<6),
+#: WRITE_ATTRIBUTES (1<<8), WRITE_EXTATTRIBUTES (1<<10), WRITE_SECURITY (1<<12),
+#: CHANGE_OWNER (1<<13).
+DARWIN_WRITE_BITS = (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 8) | (1 << 10) \
+    | (1 << 12) | (1 << 13)
+_DARWIN_ACL_TYPE_EXTENDED = 0x00000100
+_DARWIN_ACL_EXTENDED_ALLOW = 1
+_DARWIN_ID_TYPE_UID, _DARWIN_ID_TYPE_GID = 0, 1
+_DARWIN_EVERYONE_GID = 12  # the "everyone" group of macOS directory services
+_LINUX_ACL_XATTR = "system.posix_acl_access"
+_LINUX_ACL_USER, _LINUX_ACL_GROUP, _LINUX_ACL_MASK = 0x02, 0x08, 0x10
+
+
+class _DarwinAcl:
+    """ctypes bindings for the libc ACL API on macOS (``<sys/acl.h>``, ``<membership.h>``)."""
+
+    def __init__(self) -> None:
+        lib = ctypes.CDLL(ctypes.util.find_library("c") or "libSystem.B.dylib", use_errno=True)
+        vp, ip = ctypes.c_void_p, ctypes.c_int
+        for name in ("acl_get_file", "acl_get_link_np"):
+            f = getattr(lib, name)
+            f.argtypes, f.restype = [ctypes.c_char_p, ip], vp
+        lib.acl_get_entry.argtypes, lib.acl_get_entry.restype = [vp, ip, ctypes.POINTER(vp)], ip
+        lib.acl_get_tag_type.argtypes = [vp, ctypes.POINTER(ip)]
+        lib.acl_get_tag_type.restype = ip
+        lib.acl_get_qualifier.argtypes, lib.acl_get_qualifier.restype = [vp], vp
+        lib.acl_get_permset_mask_np.argtypes = [vp, ctypes.POINTER(ctypes.c_uint64)]
+        lib.acl_get_permset_mask_np.restype = ip
+        lib.acl_free.argtypes, lib.acl_free.restype = [vp], ip
+        lib.mbr_uuid_to_id.argtypes = [vp, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ip)]
+        lib.mbr_uuid_to_id.restype = ip
+        self.lib = lib
+
+    def writers(self, path: Path, follow: bool) -> frozenset[Principal]:
+        lib = self.lib
+        get = lib.acl_get_file if follow else lib.acl_get_link_np
+        ctypes.set_errno(0)
+        acl = get(os.fsencode(path), _DARWIN_ACL_TYPE_EXTENDED)
+        if not acl:
+            err = ctypes.get_errno()
+            if err == 2:  # ENOENT: the entry exists (just stat'ed) but has no extended ACL
+                return frozenset()
+            raise OSError(err, f"cannot read the ACL: {os.strerror(err)}", str(path))
+        out: set[Principal] = set()
+        try:
+            entry = ctypes.c_void_p()
+            which = 0  # ACL_FIRST_ENTRY, then ACL_NEXT_ENTRY (-1)
+            while lib.acl_get_entry(acl, which, ctypes.byref(entry)) == 0:
+                which = -1
+                tag, mask = ctypes.c_int(), ctypes.c_uint64()
+                if lib.acl_get_tag_type(entry, ctypes.byref(tag)) != 0 or \
+                        lib.acl_get_permset_mask_np(entry, ctypes.byref(mask)) != 0:
+                    raise OSError(ctypes.get_errno(), "cannot read an ACL entry", str(path))
+                if tag.value != _DARWIN_ACL_EXTENDED_ALLOW or not mask.value & DARWIN_WRITE_BITS:
+                    continue  # deny entries only remove rights
+                out.add(self._principal(entry))
+        finally:
+            lib.acl_free(acl)
+        return frozenset(out)
+
+    def _principal(self, entry: ctypes.c_void_p) -> Principal:
+        lib = self.lib
+        q = lib.acl_get_qualifier(entry)
+        if not q:
+            return ("unknown", "no qualifier")
+        try:
+            ident, kind = ctypes.c_uint32(), ctypes.c_int()
+            if lib.mbr_uuid_to_id(q, ctypes.byref(ident), ctypes.byref(kind)) != 0:
+                return ("unknown", ctypes.string_at(q, 16).hex())
+        finally:
+            lib.acl_free(q)
+        if kind.value == _DARWIN_ID_TYPE_UID:
+            return ("uid", int(ident.value))
+        if kind.value == _DARWIN_ID_TYPE_GID:
+            return EVERYONE if ident.value == _DARWIN_EVERYONE_GID else ("gid", int(ident.value))
+        return ("unknown", f"id type {kind.value}")
+
+
+_darwin_acl: _DarwinAcl | None = None
+
+
+def linux_acl_writers(blob: bytes) -> frozenset[Principal]:
+    """Named users and groups that a POSIX access ACL (the ``system.posix_acl_access`` xattr:
+    ``u32 version = 2``, then ``(u16 tag, u16 perm, u32 id)`` entries, little-endian) lets
+    write, after the mask. Owner, owning group and other are already in the mode bits."""
+    if len(blob) < 4 or (len(blob) - 4) % 8 or struct.unpack_from("<I", blob)[0] != 2:
+        raise ValueError("not a POSIX ACL (version 2) xattr")
+    entries = [struct.unpack_from("<HHI", blob, 4 + 8 * i) for i in range((len(blob) - 4) // 8)]
+    mask = next((perm for tag, perm, _ in entries if tag == _LINUX_ACL_MASK), 0o7)
+    out: set[Principal] = set()
+    for tag, perm, ident in entries:
+        if perm & mask & 0o2:
+            if tag == _LINUX_ACL_USER:
+                out.add(("uid", ident))
+            elif tag == _LINUX_ACL_GROUP:
+                out.add(("gid", ident))
+    return frozenset(out)
+
+
+def _acl_writers(path: Path, *, follow: bool = False) -> frozenset[Principal]:
+    """Principals that an access control list on ``path`` lets modify it (RW9; see the module
+    docstring). Empty when there is no ACL or the platform has none we read. A seam for tests."""
+    global _darwin_acl
+    if sys.platform == "darwin":
+        if _darwin_acl is None:
+            _darwin_acl = _DarwinAcl()
+        return _darwin_acl.writers(path, follow)
+    if sys.platform.startswith("linux"):
+        try:
+            blob = os.getxattr(path, _LINUX_ACL_XATTR, follow_symlinks=follow)
+        except OSError as e:
+            if e.errno in (61, 95, 22):  # ENODATA (no ACL), EOPNOTSUPP, EINVAL
+                return frozenset()
+            raise
+        try:
+            return linux_acl_writers(blob)
+        except ValueError as e:  # fail closed: an ACL we cannot parse is not "no ACL"
+            raise OSError(22, f"cannot read the ACL: {e}", str(path)) from None
+    return frozenset()
+
+
+def writers(path: Path, st: os.stat_result, *, sticky_protects: bool,
+            follow: bool = False) -> frozenset[Principal]:
+    """The principals able to modify ``path`` (see the module docstring): mode bits and any
+    access control list. ``sticky_protects``: the entry is an ancestor, where a sticky bit
+    keeps non-owners from replacing entries (it does not limit ACL grants)."""
+    by_mode, by_acl = _writers_split(path, st, sticky_protects=sticky_protects, follow=follow)
+    return by_mode | by_acl
+
+
+def _writers_split(path: Path, st: os.stat_result, *, sticky_protects: bool,
+                   follow: bool) -> tuple[frozenset[Principal], frozenset[Principal]]:
+    acl = _acl_writers(path, follow=follow) if POSIX else frozenset()
+    return _mode_writers(path, st, sticky_protects=sticky_protects), acl
+
+
+def _mode_writers(path: Path, st: os.stat_result, *,
+                  sticky_protects: bool) -> frozenset[Principal]:
     uid, gid, mode = _meta(path, st)
     out: set[Principal] = {("uid", uid)}
     sticky = sticky_protects and stat.S_ISDIR(mode) and bool(mode & stat.S_ISVTX)
@@ -118,18 +271,30 @@ def code_writers(code_dir: Path | None = None) -> frozenset[Principal]:
     """The principals able to modify the running server's code: the writers of the
     ``aeroforge`` package directory (``code_dir`` in tests), of the directory containing it and
     of every ancestor. Components that do not exist are skipped (for :func:`dry_run_ui_dir`)."""
-    pkg = (_code_dir() if code_dir is None else Path(code_dir)).absolute()
+    # resolved, like _code_dir(): the writers of a symlink's own directory do not count (O5)
+    pkg = (_code_dir() if code_dir is None else Path(code_dir)).resolve()
     out: set[Principal] = set()
     for d in (pkg, *pkg.parents):
         try:
             st = os.lstat(d)
         except OSError:
             continue
-        out |= writers(d, st, sticky_protects=True)
+        try:
+            out |= writers(d, st, sticky_protects=True)
+        except OSError:
+            # an ACL that cannot be read here only narrows what the UI may be (fails closed)
+            out |= _mode_writers(d, st, sticky_protects=True)
     return frozenset(out)
 
 
-def _describe(bad: frozenset[Principal], allowed: frozenset[Principal]) -> str:
+def _name(p: Principal) -> str:
+    if p == EVERYONE:
+        return "everyone"
+    return f"{p[0]} {p[1]}" if p[0] in ("uid", "gid") else f"an unresolved principal ({p[1]})"
+
+
+def _describe(bad: frozenset[Principal], allowed: frozenset[Principal], *,
+              acl: bool = False) -> str:
     me = _me()
     if allowed == frozenset({me}):
         who = "you"
@@ -137,6 +302,9 @@ def _describe(bad: frozenset[Principal], allowed: frozenset[Principal]) -> str:
         who = "you or root"
     else:
         who = "you, root or whoever can modify the server's code"
+    if acl:
+        names = ", ".join(sorted(_name(p) for p in bad))
+        return f"has an access control list that lets {names} write it (only {who} may)"
     if any(p[0] == "uid" for p in bad):
         return ("is owned by another user" if who == "you"
                 else f"is owned by a user other than {who}")
@@ -153,9 +321,12 @@ def _check(path: Path, rule: Rule, *, follow: bool = False) -> os.stat_result:
         raise UnsafeUiDirError(f"{path} is a symlink")
     if POSIX:
         allowed, sticky_protects = rule
-        bad = writers(path, st, sticky_protects=sticky_protects) - allowed
-        if bad:
-            raise UnsafeUiDirError(f"{path} {_describe(frozenset(bad), allowed)}")
+        by_mode, by_acl = _writers_split(path, st, sticky_protects=sticky_protects,
+                                         follow=follow)
+        if by_mode - allowed:
+            raise UnsafeUiDirError(f"{path} {_describe(by_mode - allowed, allowed)}")
+        if by_acl - allowed:
+            raise UnsafeUiDirError(f"{path} {_describe(by_acl - allowed, allowed, acl=True)}")
     return st
 
 
@@ -282,23 +453,69 @@ def pin_ui_dir(directory: Path | str, *, root: Path | None = None, full_tree: bo
 
 def dry_run_ui_dir(directory: Path | str, *, code_dir: Path | None = None) -> list[str]:
     """The problems an explicit ``--ui-dir`` at ``directory`` would have, without serving
-    anything: ``[]`` if it would pass. Read-only (``lstat`` only). Unlike :func:`pin_ui_dir` it
-    accepts paths that do not exist yet: only the existing part of the path and its ancestors
-    are judged (as ancestors), so an install location can be checked before installing, e.g.
-    ``dry_run_ui_dir("/Applications/AeroForge.app/Contents/Resources/web",
-    code_dir="/Applications/AeroForge.app/Contents/Resources/runtime")``."""
+    anything: ``[]`` if it would pass. Read-only (``stat``/``lstat`` and ACL reads only).
+
+    - An existing directory is resolved (as :func:`pin_ui_dir` does) and judged with its
+      ancestors and *every* entry below it, reporting each problem rather than the first. A
+      symlink or special file inside is reported too: the server would not serve it (404), so
+      the tree is not what will be served.
+    - A path that does not exist yet (an install location checked before installing) is
+      judged by its longest existing prefix, *resolved*, and that prefix's ancestors, so a
+      symlinked ancestor such as macOS ``/tmp`` is judged by its target, as
+      :func:`pin_ui_dir` would judge it after installing, e.g.
+      ``dry_run_ui_dir("/Applications/AeroForge.app/Contents/Resources/web",
+      code_dir="/Applications/AeroForge.app/Contents/Resources/runtime")``.
+    """
     path = Path(directory).absolute()
     allowed = _explicit_allowed(code_dir)
+    rule: Rule = (allowed, True)
+    tree_rule: Rule = (allowed, False)
+    problems: list[str] = []
+
+    def judge(p: Path, r: Rule) -> os.stat_result | None:
+        try:
+            return _check(p, r)
+        except UnsafeUiDirError as e:
+            problems.append(str(e))
+        except OSError as e:
+            problems.append(f"{e.filename or p} cannot be checked: {e.strerror}")
+        return None
+
     existing = path
     while not existing.exists() and existing != existing.parent:
         existing = existing.parent
-    problems: list[str] = []
-    if existing == path:
-        try:
-            pin_ui_dir(path, code_dir=code_dir)
-        except UnsafeUiDirError as e:
-            problems.append(str(e))
+    try:
+        real = existing.resolve(strict=True)
+    except OSError as e:
+        return [f"{existing} cannot be read: {e.strerror or e}"]
+    if existing == path and not real.is_dir():
+        return [f"{path} is not a directory"]
+    if existing != path:
+        for d in (real, *real.parents):
+            judge(d, rule)
         return problems
+    judge(real, tree_rule)
+    for anc in real.parents:
+        judge(anc, rule)
+
+    def unreadable(e: OSError) -> None:
+        problems.append(f"{e.filename} cannot be read: {e.strerror}")
+
+    for dirpath, dirnames, filenames in os.walk(real, onerror=unreadable):
+        for name in (*dirnames, *filenames):
+            p = Path(dirpath) / name
+            try:
+                st = os.lstat(p)
+            except OSError as e:
+                problems.append(f"{p} cannot be checked: {e.strerror}")
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                problems.append(f"{p} is a symlink (the server would not serve it)")
+            elif not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+                problems.append(f"{p} is not a regular file or directory")
+            else:
+                judge(p, tree_rule)
+    return problems
     for d in (existing, *existing.parents):
         try:
             _check(d, (allowed, True))

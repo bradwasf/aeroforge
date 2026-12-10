@@ -40,11 +40,23 @@ Linux packages. Anything writable by someone who cannot modify the code is refus
 start-up, and a request that passes through a symlink gets 404. A refused default UI falls back
 to dev mode with the reason printed; a refused `--ui-dir` stops the start. The server pins the
 directory it checked (resolved path and inode) and checks every file again before serving it: a
-replaced directory gets 503, a file another user could write 403.
+replaced directory gets 503, a file another user could write 403. "Writable" includes access
+control lists (RW9): on macOS every extended ACL entry that allows write, append, delete,
+add_file, add_subdirectory, delete_child, writeattr, writeextattr, writesecurity or chown names a
+writer (read with the libc ACL API; deny entries only remove rights), and on Linux every named
+user or group whose POSIX access ACL entry allows write after the mask does. ACL writers get no
+sticky exemption, and an ACL that cannot be read refuses the entry.
 
-At shutdown the server waits at most 10 s for open requests (analysis jobs are not requests and
-are not affected), and it removes only the state files it wrote that are still its own, so a newer
-server on the same port keeps its token, origin and launch-link files. Details: `docs/api.md` ("Authentication") and
+At shutdown the server waits at most 10 s for open requests, then the process exits. Analysis,
+experiment and report jobs are not requests, so this limit does not apply to them, but they run on
+threads inside that process and die with it: an in-flight job is abandoned, its results are not
+stored, and after a restart it is unknown (`404`; jobs live in memory). Files a job was writing
+are replaced atomically, so none is left truncated; a report killed mid-write is listed as
+incomplete. The project's event log repairs a stop between appending an event and updating its
+head when the project is next opened, and any log that still fails its integrity check is
+reported at start-up and in project summaries (`log_integrity`). The server removes only the
+state files it wrote that are still its own, so a newer server on the same port keeps its token,
+origin and launch-link files. Details: `docs/api.md` ("Authentication") and
 `docs/modules/web.md` ("Token bootstrap").
 
 Known limits:

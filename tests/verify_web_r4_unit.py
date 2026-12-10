@@ -98,9 +98,6 @@ def test_e5_fact_an_acl_grants_write_without_changing_the_mode(tmp_path):
 
 
 @macos_only
-@pytest.mark.xfail(strict=True, reason="RW9: uitree._problem checks only st_mode bits; a macOS "
-                   "ACL entry 'everyone allow write' on a script in web/dist lets every local "
-                   "user rewrite the page that receives the launch code, and start-up accepts it")
 def test_e5_rw9_an_acl_writable_script_is_refused_at_start_up(tmp_path):
     root = _checkout(tmp_path)
     _acl(root / "web" / "dist" / "assets" / "app.js", "everyone allow write,append")
@@ -108,9 +105,6 @@ def test_e5_rw9_an_acl_writable_script_is_refused_at_start_up(tmp_path):
 
 
 @macos_only
-@pytest.mark.xfail(strict=True, reason="RW9: the per-request re-check (PinnedUiDir.check) reads "
-                   "only mode bits, so a file made writable by others through an ACL after "
-                   "start-up is still served (200), not refused (403)")
 def test_e5_rw9_an_acl_added_after_start_up_gets_403(tmp_path):
     root = _checkout(tmp_path)
     _dist, pinned, why = _pin_default(root)
@@ -122,9 +116,6 @@ def test_e5_rw9_an_acl_added_after_start_up_gets_403(tmp_path):
 
 
 @macos_only
-@pytest.mark.xfail(strict=True, reason="RW9: an inheritable ACL on web/dist ('everyone allow "
-                   "write,append,file_inherit') makes every file the next build writes "
-                   "writable by every user; the check accepts the rebuilt tree")
 def test_e5_rw9_an_inherited_acl_is_refused(tmp_path):
     root = _checkout(tmp_path)
     dist = root / "web" / "dist"
@@ -146,7 +137,11 @@ def test_e5_directory_acls_alone_only_deny_service(tmp_path):
     assert pinned is not None, why
     _acl(dist, "everyone allow add_file,delete_child")
     c = _client(tmp_path, pinned)
-    assert c.get("/").status_code == 200  # ACL on a directory: still served (no write to files)
+    # RW9 retarget (implementer, web-verification.md §11): add_file/delete_child for a
+    # principal other than the user is now refused per request (was: still served, 200).
+    assert c.get("/").status_code == 403
+    subprocess.run(["chmod", "-N", str(dist)], check=True)  # drop the ACL: served again
+    assert c.get("/").status_code == 200
     # c6160f8 retarget (verifier, §10): the test seam is now _meta(path, st) -> (uid, gid, mode)
     real_meta = uitree._meta
     planted = dist / "assets" / "app.js"

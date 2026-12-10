@@ -1002,3 +1002,97 @@ run (outside the gate) was 1495 passed, 5 xfailed (§10.2).
   `git checkout`; `git diff --quiet -- python` was clean afterwards. c6160f8 was merged as
   instructed. Changed: this report, four new `tests/verify_web_r4_*.py`, and three of my own
   tests retargeted to c6160f8's seam names (marked in the source).
+
+## 11. Implementer resolution of RW9–RW11 and O4–O7
+
+Base: `origin/verify/web-r4` at 305a87b, merged into `feat/web` (fast-forward from c6160f8).
+My regression tests are in `tests/test_server_web_r4_fixes.py`.
+
+### 11.1 Defect → fix → test
+
+| ID | Fix | Tests |
+|---|---|---|
+| RW9 (Low) | `uitree.writers` = mode writers ∪ **ACL writers** (`_acl_writers`). **macOS:** the extended ACL is read with the libc API via ctypes (`acl_get_link_np`, or `acl_get_file` when following; `acl_get_entry`, `acl_get_tag_type`, `acl_get_permset_mask_np`, `acl_get_qualifier`, `mbr_uuid_to_id`). Every `allow` entry with any of write, append, delete, add_file, add_subdirectory, delete_child, writeattr, writeextattr, writesecurity, chown (bits checked against the SDK's `sys/acl.h`/`kauth.h`) adds its user, group or everyone (gid 12) as a writer; deny entries are ignored; an unresolvable qualifier becomes an "unresolved principal", which no rule allows. **Linux:** `system.posix_acl_access` is parsed (version 2; `ACL_USER`/`ACL_GROUP` entries with write after `ACL_MASK`). Verified in a `python:3.13-slim` container: a named user with `rw` shows in the mode only as `g+w` (0664), so the mask bounds *whether* anyone gets write but not *who*, and a trusted group could hide an untrusted named user; hence the parse. The mode check runs first, then the ACL check, at start-up, for every ancestor and per request. ACL writers get no sticky exemption. An ACL that cannot be read (or parsed) makes the entry unsafe (`cannot be checked`, 403/503 per request); in `code_writers` an unreadable ACL only narrows the set. Docs: SECURITY.md, web.md, the module docstring. | verifier: the 3 RW9 strict xfails now pass (markers removed). Mine: every modifying right for everyone refused (10 rights, parametrised); read-only rights accepted (7); deny entries ignored; named user (me accepted, nobody refused) and group; an ancestor ACL refused despite the sticky bit; an ancestor ACL added after start-up gives 403 and then 200 once removed; the real API reads what `chmod +a` wrote; unreadable ACL fails closed (start-up and 503 per request); Linux parser on synthetic blobs (mask, named group, owner/other ignored, malformed blobs refused); the Linux code path through a patched `os.getxattr` (no ACL, a named-user write grant, garbage). |
+| RW10 (Low, pre-existing) | `store.py`: `_log` = `_recover_log()` + `_append()`, under the project lock; `Project.open` runs the same check, lock-free when the end of the log is consistent, otherwise it takes the lock and checks again (a live writer may be between its append and its head update). The check is O(1): it reads the end of `log.jsonl` (64 KiB, growing until it holds 3 newlines). It repairs only two states. **Head one record behind:** the last line is a complete record in canonical form whose `prev` is the head, and the line before it hashes to the head (or it is the only line and the head is missing). The head is replaced atomically and a `log_head_recovered` event is appended. **Torn last line:** bytes after the last newline while the head matches the last complete line. They are written to `log.torn-<sha256 prefix>`, cut off (`truncate` + `fsync`), and a `log_tail_quarantined` event is appended. Anything else is untouched, and `verify_log` now also reports an incomplete or non-JSON line as a `LogIntegrityError` instead of a `JSONDecodeError`. Both repairs log a warning on `aeroforge.project`. **Surfaced:** `ProjectSummary`/`ProjectDetail` gain `log_integrity` (`ok`/`broken`) and `log_problem`. The full chain check is cached per project and keyed on the log's inode, size, mtime, ctime and the head, so it is not run per request. `aeroforge-server` prints `WARNING: project '…': event log integrity check failed: …` at start-up for each broken log (`AeroForgeService.log_problems`). The web explorer shows a `log` tag on such projects. | verifier: `test_e4_rw10_exit_during_a_job_leaves_a_verifiable_log` passes (marker removed). Mine: head one behind is advanced on open (event, warning, chain verifies after a later event); a missing head after the first record; the next append also recovers; 7 damages (two behind, wrong `prev`, non-canonical, not JSON, an edited middle line, a garbage head, a fork chained onto the head after another record) are left byte-for-byte untouched and reported; torn tail quarantined; a torn tail after a stale head left alone; a reader opening while a writer is mid-append waits and does not "recover"; logs above 64 KiB; the service field, its cache and `/api/projects`; the live server's start-up warning. |
+| RW11 (docs) | SECURITY.md now says: the 10 s limit does not apply to jobs, but they run on threads in the process and die with it; an in-flight job is abandoned, its results are not stored, and after a restart it is unknown (404). It also covers atomic files, incomplete reports and log recovery. api.md and service.md say the same. | verifier: `test_e4_rw11_security_md_does_not_claim_jobs_survive_shutdown` passes (marker removed). |
+| O4 | Reports are listed with an explicit state: `ReportSummary.complete` and `missing` (report.md, report.html and every plot named in evidence.json). A regeneration first removes the old report.md and report.html, so a job cut short leaves an incomplete report rather than a mix of old and new files. A missing file's 404 says the report is incomplete and must be generated again. The web Report panel shows an `incomplete` tag (listing the missing files) and hides their download buttons. Writing through a temporary directory and renaming it was rejected because a regeneration would have to replace a non-empty directory, which is not atomic on POSIX. | Mine: a complete report lists `complete: true`; deleted html and plot files are listed as missing and the 404 explains why; a regeneration stopped at report.md is incomplete, not mixed. The verifier's kill tests still pass unchanged. |
+| O5 | `code_writers(code_dir)` resolves `code_dir`, like the production `_code_dir()`. | Mine: `code_writers(link) == code_writers(real)`; the verifier fact was retargeted (below). |
+| O6 | `dry_run_ui_dir` resolves the longest existing prefix before judging it and its ancestors, as `pin_ui_dir` will after installing. | Mine: a missing path under a symlink passes, and a world-writable target is reported by its real path; the verifier fact was retargeted. |
+| O7 | For an existing directory, `dry_run_ui_dir` judges the resolved directory, its ancestors and every entry below it, and reports every problem. It includes symlinks and special files, which the server would not serve. With a single problem it equals a `full_tree=True` pin's error. A file path gives "is not a directory". | Mine: three problems in one tree are all reported; it agrees with a full-tree pin; a file path is refused. The verifier fact was retargeted. |
+
+### 11.2 Verifier tests I changed, and why
+
+Each change is marked in the source with "RWx/Ox retarget (implementer, web-verification.md §11)".
+- The 5 strict xfail markers (RW9 ×3, RW10, RW11) were removed, because the fixes make those tests pass. Their bodies are unchanged.
+- `verify_web_r4_unit.py::test_e5_directory_acls_alone_only_deny_service` asserted 200 for
+  `dist` with "everyone allow add_file,delete_child". The orchestrator's RW9 list makes those
+  rights unsafe, so the test now expects 403, removes the ACL (`chmod -N`), and expects 200
+  again. The planted-file part is unchanged.
+- `verify_web_r4_store.py::test_e4_fact_the_broken_chain_is_permanent_and_invisible_to_the_service`
+  pinned the RW10 facts. It now asserts that the log verifies before and after a later event,
+  and that the service checks the chain (`service.py` joins `store.py` among the callers). The
+  "job unknown after restart" part is unchanged.
+- `verify_web_r4_store.py::test_e4_docs_say_whether_in_flight_jobs_survive_shutdown` recorded the
+  old SECURITY.md sentence. It now records the new one. The api.md and service.md assertions are
+  unchanged, because those sentences still exist.
+- `verify_web_r4_codewriters.py`: the facts for O5 (`test_x2_fact_unresolved_symlink_code_dir_in_dry_run`),
+  O6 (`test_x5_fact_dry_run_reports_a_symlinked_ancestor_of_a_missing_path`) and O7
+  (`test_x5_fact_dry_run_does_not_walk_an_existing_tree`) now assert the fixed behaviour. Their
+  setup is unchanged.
+
+### 11.3 Mutation checks
+
+Applied one at a time to the implementation and restored from a copy (`cmp` clean afterwards).
+Each was run against `test_server_web_r4_fixes.py` plus the matching verifier files.
+
+| Mutation | Caught by |
+|---|---|
+| M1 no ACL check in `_check` | 18 tests |
+| M2 writesecurity bit dropped from `DARWIN_WRITE_BITS` | 1 |
+| M3 Linux mask ignored | 1 |
+| M4 deny entries counted as writers | 1 |
+| M5 O6: prefix not resolved | 2 |
+| M6 O7: tree not walked | 3 |
+| M7 O5: `code_dir` not resolved | 1 |
+| M8 recovery without the "line before hashes to the head" check | 1 (fork) |
+| M9 recovery without the canonical-form check | 1 |
+| M10 no recovery on open | 7 |
+| M11 no re-check under the lock | 1 (live writer) |
+| M12 torn tail quarantined without the head check | 1 |
+| M13 integrity cache never invalidated | 1 |
+| M14 O4: old documents not removed before regenerating | 1 |
+| M15 O4: never incomplete | 2 |
+| M16 no recovery on append | 1 |
+
+### 11.4 Results
+
+- **Gate:** `bash scripts/check.sh` (full, `web/dist` built), run in the background and waited
+  for to completion: **All checks passed, exit 0.** That covers cargo fmt, clippy and test;
+  `uv sync`; ruff; web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**);
+  pytest **1575 passed, 0 xfailed** (§10.6's 1517 passed + 5 xfailed, with those 5 now
+  passing, plus 53 new tests in `test_server_web_r4_fixes.py`); cargo-deny; Python licences;
+  notices; pip-audit ("No known vulnerabilities found"); API types (regenerated
+  `schemas/openapi.json` and `web/src/api/schema.gen.ts`); npm licences; and the web build.
+- **mypy** on the five changed modules: the same error set as before the change (no new errors;
+  mypy is not part of the gate).
+- **e2e:** `AEROFORGE_E2E_API_PORT=47794 AEROFORGE_E2E_UI_PORT=47795 npm run e2e`. Both ports
+  were checked free first; 47610/47611 were not used. Result: **26 passed, 1 failed, 1
+  skipped.** The failure is `workflow.spec.ts:57`, C22 (no analyses plugin, as in every earlier
+  round). The skip is B7 in `dev`, by design.
+- **Real-system checks (read-only):** no ACL write grant on the real path chains
+  (`/Applications`, home, the checkout, the temporary directory). `code_writers()` for this
+  checkout is {uid 501, root}. Linux behaviour was checked in a throw-away `python:3.13-slim`
+  container (`--rm`, offline).
+
+### 11.5 Process hygiene
+
+- I started:
+  - Playwright's API and Vite on 47794/47795;
+  - one `aeroforge-server` per run of `test_rw10_the_server_warns_at_start_up`, on a free port in
+    47743–47759 checked by binding first, stopped with SIGTERM in a `finally`;
+  - the gate's own suites.
+- Afterwards `lsof -iTCP:47794-47795 -sTCP:LISTEN` and `pgrep -f "vite|aeroforge.server"`
+  were empty.
+- No sudo and no global config. Nothing was copied from other worktrees. ACLs were set only
+  inside pytest's `tmp_path`, and an autouse fixture strips them so that pytest can clean up.
+- `verify/*` branches were not touched. The merge of 305a87b was a fast-forward.
