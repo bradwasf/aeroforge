@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (69 crates)
-- [Part B — Python runtime dependencies](#part-b) (17 packages)
+- [Part B — Python runtime dependencies](#part-b) (28 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -649,18 +649,29 @@ must include the full-text bundle produced by
 | annotated-types | 0.8.0 | extra:server | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | click | 8.5.1 | extra:server | `BSD-3-Clause` |  | pass |
+| contourpy | 1.4.0 | group:notebooks, group:oracle, runtime | `BSD-3-Clause` |  | pass |
+| control | 0.10.2 | runtime | `BSD-3-Clause` |  | pass |
+| cycler | 0.12.1 | group:notebooks, group:oracle, runtime | `BSD-3-Clause` |  | pass |
 | fastapi | 0.166.0 | extra:server | `MIT` |  | pass |
+| fonttools | 4.69.1 | group:notebooks, group:oracle, runtime | `MIT` |  | pass |
 | h11 | 0.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | idna | 3.21 | extra:server, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
+| kiwisolver | 1.5.1 | group:notebooks, group:oracle, runtime | `BSD-3-Clause` |  | pass |
+| matplotlib | 3.11.2 | group:notebooks, group:oracle, runtime | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | needs-review |
 | numpy | 2.5.5 | group:notebooks, group:oracle, runtime | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` |  | pass |
 | opentelemetry-api | 1.46.1 | extra:server | `Apache-2.0` |  | pass |
+| packaging | 26.4 | group:dev, group:notebooks, group:oracle, runtime | `Apache-2.0 OR BSD-2-Clause` | `BSD-2-Clause` | pass |
+| pillow | 13.0.0 | group:notebooks, group:oracle, runtime | `MIT-CMU` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
 | pydantic | 2.14.4 | extra:server | `MIT` |  | pass |
 | pydantic_core | 2.50.5 | extra:server | `MIT` |  | pass |
+| pyparsing | 3.3.3 | group:dev, group:notebooks, group:oracle, runtime | `MIT` |  | pass |
+| python-dateutil | 4.0.0 | group:dev, group:notebooks, group:oracle, runtime | `BSD-3-Clause` |  | pass |
 | scipy | 1.18.1 | group:oracle, runtime | `BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later` |  | pass |
 | starlette | 1.10.0 | extra:server | `BSD-3-Clause` |  | pass |
 | typing_extensions | 4.16.0 | extra:server, group:dev, group:notebooks | `PSF-2.0` |  | pass |
 | typing-inspection | 0.4.5 | extra:server | `MIT` |  | pass |
+| tzdata | 2026.6 | group:dev, group:notebooks, group:oracle, runtime | `Apache-2.0` |  | pass |
 | uvicorn | 0.56.0 | extra:server | `BSD-3-Clause` |  | pass |
 
 <a id="appendix"></a>

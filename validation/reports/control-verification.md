@@ -152,6 +152,9 @@ errors for means.
 
 ## 7. Open defects (strict xfails, `@pytest.mark.xfail(strict=True)`)
 
+> **Status update:** all ten were fixed on `feat/control` by the implementer, and their xfail
+> markers were removed. See §11. This table is kept as the reviewer wrote it.
+
 | # | Severity | Location | Defect | Test |
 |---|---|---|---|---|
 | D1 | **high** | lti.py:288-297 (`_default_omega`), used by lti.py:419 | The search range comes only from pole and zero magnitudes (`[min/100, max·100]`), not from the loop gain. A continuous loop whose crossover is outside that range is missed silently. Example: `2e4/(s(s+1))` has true PM 0.405° at 141.4 rad/s; the module reports **PM = inf, DM = inf**. Discrete loops in `analyse` are capped at π/dt, so they are affected only below the lower bound. | `test_high_gain_crossover_outside_default_range` |
@@ -186,6 +189,8 @@ cross-check the grid result. Also derive the frequency range from the gain (for 
   rather than `ValueError`.
 
 ## 9. Contract ambiguities (docs/contracts/controller.md) for a Rust implementation
+
+> **Status update:** A1–A11 are resolved in the contract text (§11).
 - **A1** Initial state is not stated: integrator `I` and `D_prev` at construction (the Python
   code uses 0); `x_prev` is covered.
 - **A2** Defaults for omitted fields are not stated: `derivative.source` / `tf`,
@@ -229,3 +234,49 @@ cross-check the grid result. Also derive the frequency range from the gain (for 
 - Module-level: keep **implemented** until D1–D7 are closed. The python-control finding is
   confirmed, and the replacement locator is correct on every in-range loop tested (30 autopilot
   crossings to 1.8e-12).
+
+## 11. Resolution status (implementer, 2026-12-10, branch `feat/control`)
+Added by the implementer after the review; awaiting re-verification. The reviewer's tests are
+unchanged except that each fixed defect's `xfail(strict=True)` marker was replaced by a comment
+naming the defect. No test or tolerance was weakened. Full suite: **253 passed, 0 xfailed**
+(`uv run pytest -q`); `scripts/check.sh` passes.
+
+| # | Status | Fix | Regression tests (besides the reviewer's) |
+|---|---|---|---|
+| D1 | fixed | `aeroforge.control.frequency`: the log grid's upper end is at least the gain-crossover bound `‖A‖ + ‖B‖‖C‖/\|1 − \|D\|\|`. Pencil seeds (BBK Hamiltonian test) add local points. Every crossing is a verified sign change polished by Brent's method on re-evaluated L. PM of `2e4/(s(s+1))` = 0.40514065415863° (err 2.8e-14°) | `test_control_margins_robust.py`: 13 adversarial and 120 random loops vs the oracle; gain-bound property |
+| D2 | fixed | Disk margin, Ms and Mt are H∞ norms by the Bruinsma–Steinbuch level-set iteration (no range or grid). α = 0.0070710 at 141.42 rad/s (was 0.667) | H∞ peaks certified by the oracle plus a pole-centred dense scan (6 adversarial loops, 60 random systems) |
+| D3 | fixed | Same as D1; pencil seeds find `1e-4/s` | `k/s` for k = 1e-6…1e6 |
+| D4 | fixed | `analysis.check_channels`: unknown measured channel, undriven actuator or bad step pair → `ValueError` | `test_control_fixes.py` |
+| D5 | fixed | z = 0 ↦ s = −∞, ωn = ∞, ζ = 1, τ = 0 (the limit from any direction), documented in `modes_from_poles` and the module doc | `test_deadbeat_pole_definition` |
+| D6 | fixed (flag) | `analysis.trim_flags`: structured `trim_at_limit` (error) / `trim_near_limit` (warning) flags, `status = "unvalidated"`, warning text; `trim_policy="raise"` refuses. Trim defaults stay 0 (perturbation variables). AeroForge does not invent a throttle trim, so the default throttle design is flagged | `test_default_trim_design_is_unvalidated_and_can_be_refused` |
+| D7 | fixed | Non-finite read channel → `ValueError` before any block runs; executor state including k unchanged (a missing channel found mid-step restores a snapshot). `DiscretePID.update` rejects NaN too. Contract §"Faults" | bit-identical continuation after the fault; unread NaN ignored |
+| D8 | fixed | Resonance refinement at `\|Im λ\| ± \|Re λ\| u`, u ∈ {0} ∪ [1e-2, 1e4], for every pole/zero with ζ < 0.5, plus pencil seeds. ζ = 1e-5: PM 11.537531975982° (oracle identical) | ζ = 1e-7 resonance, notch + peak |
+| D9 | fixed | Boundary poles (PBH-confirmed) are excluded from brackets and endpoints (contour indentation); `Crossovers.axis_poles` reports them; phase roots need `\|Im L\| ≤ 1e-6 \|L\|` | `K/(z+1)`, `K/(z²−1)` analytic; two axis-pole loops vs the oracle |
+| D10 | fixed | `lqr` applies Newton refinement in defect-correction form (Kleinman / Hewer) while the backward error falls. `are_residual` is now the normwise backward error. CARE 1.69e-7 → 9.1e-13 (correction 1.05e-7 relative); DARE 8.4e-12 → 6.3e-17 | CARE, DARE, cross term N, LQI, exact scale invariance |
+
+Nits:
+- `retune` integral increment: **open** (unchanged).
+- NaN transfer function → `LinAlgError` from python-control: **partly addressed**. `frequency.realisation` raises `ValueError`
+  for non-finite matrices; a NaN transfer function can still fail inside python-control's `ss()`
+  first.
+- Discrete delay margin: **documented** (docs/modules/control.md: it is a continuous-time delay).
+
+Further defect found while fixing: `"limits": null` (documented as "unbounded") raised
+`AttributeError` in the executor. It is fixed: `null` objects now mean their defaults.
+
+Contract ambiguities, resolved in docs/contracts/controller.md:
+
+| # | Resolution (contract section) |
+|---|---|
+| A1 | "Initial state": I = 0, D_prev = 0, x_prev unset; state-space x = x0 or zeros |
+| A2 | "Defaults" table; `null` ≡ absent; the JSON defaults are normative (executor `anti_windup` default `none`) |
+| A3 | "Reading a channel": the value written earlier in this step, then the controller's own last value, then the simulator's value. The Python behaviour is kept (pinned by the reviewer's test) |
+| A4 | "Timing": sample at t_k, zero-order hold, zero computational delay; actuator dynamics and rate limits belong to the simulator. `engage` is allowed at any k and does not change k or the multi-rate phase |
+| A5 | "Arithmetic": binary64, no FMA, the order and association written out. The Python executor now uses explicit left-to-right sums for state-space blocks and an explicit schedule formula. Bit-for-bit is required; the fallback acceptance is 1e-12·max(1,\|v\|) |
+| A6 | `wrap_error` with derivative on error and kd ≠ 0 is rejected by `validate`. Wrap is IEEE `remainder(e, 2π)` with an exact −π mapped to +π |
+| A7 | "Schedules": clamped outside [t0, tN]; `hold` takes the new segment's value at a breakpoint; the `linear` formula is written out |
+| A8 | Engagement clamps the start value to [min, max]; state-space blocks have no engagement |
+| A9 | "Faults" (D7) |
+| A10 | `rate` ignores `tf`; `gamma` and `nz` are defined in the contract |
+| A11 | Conditional integration uses strict comparisons (v == max integrates) |
+

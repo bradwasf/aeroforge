@@ -3,8 +3,9 @@
 Educational civilian flight-control design on top of **python-control** (BSD-3, 0.10.2 locked)
 and **SciPy** (DECISIONS D-009). AeroForge adds named aircraft models, autopilot workflows, a
 controller contract executed by the Rust simulator, system identification and uncertainty
-sweeps. Status: **implemented** (see validation/reports/control.md; not yet independently
-reviewed). Scope: civilian and academic only — no guidance, targeting or interception.
+sweeps. Status: **implemented** (validation/reports/control.md). Independently reviewed in
+validation/reports/control-verification.md; the defects found there (D1–D10) are fixed on
+`feat/control` and await re-verification. Scope: civilian and academic only — no guidance, targeting or interception.
 
 Units: SI, angles rad, rates rad/s, frequencies rad/s; phase in deg and gain margins in dB only
 in reported results.
@@ -22,32 +23,134 @@ in reported results.
 - **LQI**: LQR on the integrator-augmented model. Continuous
   `[x; z]' = [[A, 0], [-Ct, 0]][x; z] + [[B], [0]] u` with `z' = r - Ct x`; discrete with a
   forward-Euler integrator `z+ = z + dt (r - Ct x)`. Control `u = -Kx x - Ki z`.
-- Discrete poles are reported with continuous equivalents `s = ln(z)/dt`.
+- Discrete poles are reported with continuous equivalents `s = ln(z)/dt` (principal branch).
+  A pole exactly at `z = 0` (deadbeat, e.g. the `x[k−1]` state of an unfiltered PID derivative)
+  has no finite equivalent; it is reported as `s = −∞`, `ωn = ∞`, `ζ = 1`, time constant 0 —
+  the limit of `ln(z)/dt` as `z → 0` from any direction, since `ln|z| → −∞` dominates the
+  bounded `arg z` (verification D5).
 
-### Margins (`loop_margins`, `crossovers`, `disk_margin`, `peak_gain`)
-Negative-feedback convention: closed loop `L/(1+L)`.
-- **Crossovers.** python-control 0.10.2 `stability_margins` (default `method='best'`, polynomial
-  roots) returned spurious gain/phase crossovers on a lightly damped 5th-order *discrete* loop
-  (pitch-attitude hold on the synthetic model: it reported crossovers at 0.82, 1.87, 1.88 rad/s
-  and PM −171° where a 10⁶-point evaluation shows a single crossover at 4.60 rad/s with PM 72°).
-  `crossovers` therefore evaluates `L` with python-control's state-space frequency evaluation on
-  a 20 000-point log grid and refines every sign change of `|L| − 1` and of `Im L` (with
-  `Re L < 0`) by Brent's method (`xtol = 1e-12 w`); `w = 0` and the Nyquist frequency are checked
-  for real negative `L`. Limitation: a resonance narrower than the relative grid spacing
-  (≈7e-4 for six decades) could hide a crossover pair, i.e. damping ratios below ≈3e-4.
-- **Gain margin**: `1/|L(w_pc)|`, the phase crossover closest to 1 in log terms is reported
+### Margins (`loop_margins`, `crossovers`, `disk_margin`, `peak_gain`; `frequency.py`)
+Negative-feedback convention: closed loop `L/(1+L)`. AeroForge **never** uses python-control's
+`stability_margins` for a reported margin (see "python-control 0.10.2 defect" below). `L` is
+always evaluated from a balanced state-space realisation (`scipy.linalg.matrix_balance`, powers
+of two, exact) by a dense complex LU solve; no transfer-function polynomial is formed.
+
+- **Crossovers** (`frequency.crossings`). Every `|L| = 1` and `Im L = 0, Re L < 0` crossing is
+  bracketed by a sign change between adjacent points of a frequency grid and polished with
+  Brent's method (`brentq`, `xtol = 1e-15 w`) on re-evaluated `L`. The grid is the union of:
+  1. a log grid (`n_grid = 20000` points) whose upper end is at least the **gain-crossover
+     bound** `w_max = ||A|| + ||B|| ||C|| / |1 − |D||` (continuous; from
+     `|L(jw) − D| ≤ ||C|| ||B||/(w − ||A||)` for `w > ||A||`, so no `|L| = 1` exists above it)
+     and at least 100 × the largest pole/zero magnitude; discrete loops end at the Nyquist
+     frequency `π/dt`, which is excluded from the grid and checked exactly (`z = −1`);
+  2. **resonance refinement**: around every pole and zero `λ` with `ζ < 0.5` (continuous
+     equivalent `ln(z)/dt` for discrete loops), points at `|Im λ| ± |Re λ| u`,
+     `u ∈ {0} ∪ [1e-2, 1e4]` (121 log-spaced values). The spacing is set by `|Re λ| ≈ ζ ωn`,
+     the resonance's half-power half-bandwidth, so a ζ = 1e-7 resonance is resolved as well
+     as a ζ = 0.1 one;
+  3. **grid-free seeds**: all imaginary-axis zeros of `1 − L(−s)L(s)` and of `L(s) − L(−s)`,
+     computed as finite generalised eigenvalues of Rosenbrock pencils. This is the Hamiltonian
+     test of Boyd, Balakrishnan & Kabamba (1989) [BBK1989] written for SISO. Discrete loops
+     are mapped exactly by the Cayley transform `z = (1+s)/(1−s)`, or `z = −(1+s)/(1−s)` when
+     `L` has a pole at `z = −1`. Each seed adds points at relative offsets `1e-2 … 1e-10`.
+     Seeds are only grid points; a crossing is reported only after a verified sign change and
+     Brent polish.
+
+  A phase crossing is kept only if `Re L < 0` and `|Im L| ≤ 1e-6 |L|` at the polished root.
+  `w = 0` and (discrete) the Nyquist frequency are checked exactly for real negative `L`.
+- **Poles on the stability boundary** (imaginary axis, or unit circle for discrete loops):
+  eigenvalues of `A` with `|Re λ| ≤ 1e-10 |λ|` (`||z| − 1| ≤ 1e-10`) that pass the PBH
+  controllability and observability tests. Their frequencies are **excluded**: no bracket may
+  contain one, and the `w = 0` / Nyquist endpoint checks are skipped there. This is equivalent
+  to indenting the Nyquist contour around the pole with an infinitesimal semicircle, on which
+  `|L| = ∞`, so the indentation contributes no finite gain or phase crossover.
+  `Crossovers.axis_poles` lists the excluded frequencies. Before this fix, Brent converged onto
+  such a pole and reported a "phase crossover" with GM 2e-12 (verification D9).
+- **Gain margin**: `1/|L(w_pc)|`; the phase crossover closest to 1 in log terms is reported
   (`< 1` ⇒ a gain *reduction* destabilises, typical of conditionally stable loops with integrators).
 - **Phase margin**: `180° + arg L(w_gc)` wrapped to (−180°, 180°]; the crossover with the
   smallest `|PM|` is reported. A negative value means the destabilising rotation at that
   crossover is a phase *lead*; it does **not** by itself mean instability (check `stable`).
 - **Delay margin**: `min_i lag_i / w_gc,i` with `lag_i = PM_i mod 360°` in rad — the smallest
-  pure delay that rotates a crossover onto −1 (0 if the closed loop is unstable).
-- **Ms, Mt**: `sup|1/(1+L)|`, `sup|L/(1+L)|` (python-control evaluation on a log grid, refined
-  with bounded scalar minimisation); only for stable closed loops.
-- **Disk margin** (balanced, skew σ = 0; Seiler, Packard & Gahinet 2020): python-control
-  `disk_margins` on a grid, refined at the worst frequency. `α = 1/sup|S + (σ−1)/2|`; for σ = 0
-  `S − 1/2 = (S − T)/2`, gain range `[(2−α)/(2+α), (2+α)/(2−α)]`, phase `±2 atan(α/2)`.
-  SISO only (MIMO needs slycot, not installed).
+  pure delay that rotates a crossover onto −1 (0 if the closed loop is unstable). For a discrete
+  loop this is a continuous-time delay; the executor can only realise whole-sample delays.
+- **Ms, Mt, disk margin**: H∞ norms of `S = 1/(1+L)`, `T = L/(1+L)` and `S + (σ−1)/2`, computed
+  from state-space realisations of `S` and `T` with **no frequency range to choose**
+  (`frequency.hinf_norm`). The method is the level-set iteration of Bruinsma & Steinbuch (1990)
+  [BRUINSMA-STEINBUCH1990], which refines the bisection of [BBK1989]. Given a lower bound `g`,
+  the frequencies where `|G| = (1 + 2·10⁻¹⁰) g` are the imaginary-axis pencil zeros of
+  `1 − G~G/g²`. `|G|` is evaluated at the midpoints between consecutive frequencies and the
+  maximum becomes the new `g`. Iteration stops when no crossing remains, which certifies the
+  peak to `2e-10` relative. If the near-peak level set is numerically degenerate, certification
+  falls back to a verified test at `(1 + 10⁻⁸ … 10⁻⁴) g`. The reported value is always `|G|`
+  actually evaluated at the reported frequency, so it never exceeds the true peak. Discrete
+  systems use the Cayley map, which preserves boundary values. `S`, `T` must be stable
+  (otherwise Ms = Mt = ∞, α = 0).
+- **Disk margin** (skew σ, default 0; Seiler, Packard & Gahinet 2020): `α = 1/‖S + (σ−1)/2‖∞`;
+  for σ = 0, `S − 1/2 = (S − T)/2`. The real-axis intercepts of the disk are
+  `γmin = (2 − α(1−σ))/(2 + α(1+σ))` and `γmax = (2 + α(1−σ))/(2 − α(1+σ))`. Then
+  DGM = `20 log10 min(1/γmin, γmax)` (∞ if the disk contains every positive gain) and
+  DPM = `arccos((1 + γmin γmax)/(γmin + γmax))` (`disk_gain_phase`); σ = 0 gives
+  `[(2−α)/(2+α), (2+α)/(2−α)]` and `±2 atan(α/2)`. SISO only (MIMO needs slycot).
+- **Limitations.** A tangency (`|L|` touches 1 without crossing) is not a crossover. If
+  `|D| = 1` exactly there is no finite gain-crossover bound. The grid then extends to 1e3 × the
+  largest pole/zero magnitude and relies on the seeds above that. If a discrete loop has poles
+  at both `z = 1` and `z = −1`, no real Cayley centre exists and only the grid and resonance
+  refinement are used (tested analytically on `K/(z² − 1)`).
+
+#### python-control 0.10.2 `stability_margins` defect (known-faulty; not used)
+`stability_margins(method='best')` uses the `poly` path unless its
+`_likely_numerical_inaccuracy` heuristic fires. That path forms `num(z)num(1/z) −
+den(z)den(1/z)` from transfer-function coefficients, solves it with `np.roots`, and accepts any
+root with `||z| − 1| < eps^(1/deg)` **without re-evaluating `L`** there. It also excludes
+`z = −1`, so a phase crossover at the Nyquist frequency is never reported. The independent
+verifier read the source and confirmed this in validation/reports/control-verification.md §1.
+Minimal standalone reproducer: the pitch-attitude-hold loop of the synthetic model, with
+coefficients printed to 17 significant digits. Rounding further moves the poles of this
+ill-conditioned polynomial and changes the system.
+```python
+import numpy as np, control as ct                      # python-control 0.10.2
+num = [0.0540363832141546, -0.2108406153285607, 0.30842609262775333,
+       -0.2004751020435842, 0.04885324238480149]
+den = [1.0, -4.952542830756819, 9.81382041094739, -9.726200934355944,
+       4.821112054616064, -0.9561887004506904]
+L = ct.tf(num, den, 0.02)
+gm, pm, sm, wpc, wgc, wsm = ct.stability_margins(L, returnall=True)
+z = np.exp(1j * np.asarray(wgc) * 0.02)
+print(wgc, np.abs(np.polyval(num, z) / np.polyval(den, z)))
+# wgc = [0.8208 1.869 1.8783 4.6059]; |L| = [2.2047 1.7822 1.7853 0.9984]
+print(ct.stability_margins(L))   # GM 9.535 at w = 0 (a pole of L), PM 71.888 at 4.6059
+```
+Truth (grid-free oracle and `loop_margins`): one gain crossover at 4.6021066 rad/s with
+PM 71.90734°, and one phase crossover at the Nyquist frequency 157.08 rad/s with GM 38.012.
+The reproducer is pinned in `tests/test_control_margins_robust.py::test_python_control_margin_reproducer`.
+The remaining cross-checks against `stability_margins` (`tests/test_control_lti.py`,
+`validation/scripts/control_metrics.py`) use only low-order, well-conditioned continuous
+loops and are labelled known-faulty. Nothing has been filed upstream.
+
+### Riccati accuracy (`lqr`, `lqi`, `are_residual`)
+python-control's Schur-method solution is refined by Newton steps in defect-correction form,
+which is the Newton iteration of Kleinman (1968) [KLEINMAN1968] for the CARE and Hewer (1971)
+[HEWER1971] for the DARE. With `K` from the current `P` and `Ac = A − BK`, the correction
+solves `Acᵀ Δ + Δ Ac = −res` (continuous) or `Acᵀ Δ Ac − Δ = −res` (discrete), where `res` is
+the Riccati residual. That operator is the Fréchet derivative of the Riccati map. A step is
+accepted only while the backward error decreases (at most 4 steps). `K` and the closed-loop
+poles are recomputed from the refined `P`. The cross term `N` is supported.
+`are_residual` is the normwise **backward error**
+`‖Σ Tᵢ‖_F / Σ ‖Tᵢ‖_F` over the residual's terms (`AᵀP, PA, −(PB+N)R⁻¹(BᵀP+Nᵀ), Q`, or their
+discrete analogues). It is invariant to scaling the whole equation and is not inflated by
+`‖P‖ ≫ ‖Q‖`. `LQRResult` reports `backward_error`, `backward_error_initial` and
+`refinement_steps`. Measured on the altitude-weighted 5-state model (`Q = diag(1…3)`,
+`R = 0.5`, cond P ≈ 9.5e7):
+
+| | backward error, Schur | after refinement | steps | ‖P − P_Schur‖/‖P‖ |
+|---|---|---|---|---|
+| CARE | 1.69e-7 | 9.1e-13 | 1 | 1.05e-7 |
+| DARE (ZOH, h = 0.02) | 8.4e-12 | 6.3e-17 | 3 | 3.6e-7 |
+
+The last column is the size of the correction, i.e. the forward error of the unrefined
+solution to first order. SciPy's `solve_continuous_are(balanced=True)` gave the same 1.69e-7
+as python-control; `balanced=False` gave 2.9e-6. Balancing alone therefore does not help here.
 
 ## 2. Closed-loop analysis (`analysis.py`)
 `analyse(plant, spec)`: continuous plants are ZOH-discretised at `spec.base_ts` (exact for the
@@ -58,6 +161,33 @@ they only add an unobservable pole at z = 1 that would make every loop look marg
 Margins are given for the loop broken at each actuator the controller drives, with all other
 loops closed. Warnings flag `|PM| < 30°` or `|GM| < 6 dB` (educational heuristics, not a
 certification criterion). Measured plant outputs must have no direct feedthrough.
+
+**Channel validation** (`check_channels`, verification D4). `analyse` raises `ValueError` in
+three cases. First, a controller reads a channel that is neither a plant output nor a
+`cmd_*` / `ref_<id>` reference: a misspelt or absent measurement (e.g. `nz` on a model without
+it) would otherwise become an external input and silently leave the loop open. Second, the
+controller writes an actuator that is not a plant input. Third, a step pair names an
+input/output that does not exist.
+
+**Trim at a limit** (`trim_flags`, verification D6). The linear analysis ignores limits, so it
+describes the executed controller only while every output can move both ways from its trim.
+For each PID output (`output_bias`) and state-space output (`offset`), `analyse` records
+structured flags, following the D-015 "flag, don't hide" policy:
+- `trim_at_limit` (severity `error`): trim ≤ min or ≥ max. This applies to the default throttle
+  trim 0 with limits [0, 1]. The result's `status` becomes `"unvalidated"`.
+- `trim_near_limit` (severity `warning`): headroom `min(trim − min, max − trim)` below
+  `TRIM_HEADROOM_FRACTION = 0.1` of the range.
+
+Each flag carries `code, severity, block, channel, trim, limits, message`. The message is
+also appended to `warnings`, and `summary()` includes `flags` and `status`.
+`analyse(..., trim_policy="raise")` refuses instead (`ValueError`).
+
+**Defaults.** Workflow trims default to **0**: the spec is then written in perturbation
+variables, which is valid for channels whose limits bracket 0 (elevator, aileron, rudder,
+`sig_*`). The throttle has no meaningful default; it is physically bounded to [0, 1], and its
+trim comes from the trim solution. With trim omitted, a throttle loop is therefore flagged
+`trim_at_limit` and the design is `unvalidated`. Pass `trim={"throttle": δt_trim, ...}`.
+AeroForge does not invent a throttle trim.
 
 ## 3. Autopilot workflows (`autopilot.py`)
 All designs are in **discrete time** on the ZOH plant at the controller sample time (default
@@ -99,8 +229,11 @@ equivalent transfer function from `e` (derivative on error) is
 `C(z) = kp + ki h/(z−1) + kd (z−1)/((tf+h) z − tf)`. Anti-windup structures (back-calculation
 with tracking gain `kt`, conditional integration) follow the standard forms described by
 Åström & Murray (2021, chapter on PID control); the workflows use `kt = ki/kp` (tracking time constant equal to
-the integral time) as a design choice. Bumpless transfer: `engage` sets `I = u_now − bias − P − D`;
-`retune` keeps the unsaturated output continuous across a gain change.
+the integral time) as a design choice. Bumpless transfer: `engage` clamps the start value to the
+limits (`u0`) and sets `I = ((u0 − bias) − P) − D`; `retune` keeps the unsaturated output
+continuous across a gain change. Non-finite `r`, `y` or `rate` raise `ValueError` and leave the
+state unchanged (verification D7); the executor applies the same rule to every channel it reads
+(contract "Faults").
 
 ## 5. Controller contract
 See [docs/contracts/controller.md](../contracts/controller.md). `ControllerExecutor` is the
@@ -144,5 +277,5 @@ belong in the Rust Monte Carlo once linearisation is available there.
 - Tests use **synthetic** linear models (`tests/control_models.py`), not data for any aircraft.
 
 ## Sources
-[PYCONTROL], [ASTROM-MURRAY2021], [SEILER2020], [LJUNG1999], [BOX-PIERCE1970], [WELCH1967],
-[VANLOAN1978] — see SOURCES.md.
+[PYCONTROL], [ASTROM-MURRAY2021], [SEILER2020], [BBK1989], [BRUINSMA-STEINBUCH1990],
+[KLEINMAN1968], [HEWER1971], [LJUNG1999], [BOX-PIERCE1970], [WELCH1967], [VANLOAN1978] — see SOURCES.md.

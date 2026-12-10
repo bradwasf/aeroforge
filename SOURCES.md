@@ -38,7 +38,36 @@ and how it was verified. Format:
   Systems Magazine* 40(5), 78–95, 2020. — Used for: disk-margin definition (skew σ,
   α = 1/‖S + (σ−1)/2‖∞, balanced-disk gain/phase ranges). — Verified: definition and conversion
   as implemented in python-control 0.10.2 `disk_margins` (source read); the k/s case (α = 2,
-  ±90°) and an independent grid evaluation are checked in tests/test_control_lti.py.
+  ±90°) and an independent grid evaluation are checked in tests/test_control_lti.py. The
+  gain/phase conversion is now AeroForge's own `lti.disk_gain_phase`, checked against the
+  closed form for σ = 0 and against a brute-force sampled disk for σ ≠ 0
+  (tests/test_control_margins_robust.py).
+- [BBK1989] S. Boyd, V. Balakrishnan, P. Kabamba, "A bisection method for computing the H∞ norm
+  of a transfer matrix and related problems", *Mathematics of Control, Signals, and Systems*
+  2(3), 207–219, 1989. — Used for: Hamiltonian characterisation of `|G(jw)| = γ` as
+  imaginary-axis eigenvalues, the basis of the grid-free crossover seeds and the H∞ test in
+  `aeroforge.control.frequency`. — Verified: bibliographic data checked against the author's
+  publication page (stanford.edu/~boyd/papers/bisection_hinfty.html) on 2026-12-10; paper not
+  re-read. The SISO pencil form is derived in the module docstring, and its use is checked against
+  the independent reviewer oracle and analytic loops (tests/test_control_margins_robust.py).
+- [BRUINSMA-STEINBUCH1990] N. A. Bruinsma, M. Steinbuch, "A fast algorithm to compute the
+  H∞-norm of a transfer function matrix", *Systems & Control Letters* 14(4), 287–293, 1990,
+  doi:10.1016/0167-6911(90)90049-Z. — Used for: the level-set (midpoint) iteration of
+  `frequency.hinf_norm` (Ms, Mt, disk margin). — Verified: bibliographic data checked against
+  catalogue records (MaRDI portal, citing arXiv:1707.02497) on 2026-12-10; paper not re-read.
+  Results are certified per test by the reviewer oracle (no level crossing at 1 + 1e-8 times
+  the peak) plus a dense pole-centred scan.
+- [KLEINMAN1968] D. L. Kleinman, "On an iterative technique for Riccati equation computations",
+  *IEEE Trans. Automatic Control*, 1968. — Used for: Newton iteration on the CARE (refinement
+  in `lti.lqr`). — Verified: title, journal and year checked via citing records on 2026-12-10;
+  volume/pages not verified; paper not re-read. The Newton step is derived in
+  docs/modules/control.md (Fréchet derivative of the Riccati map), and its effect is measured by
+  backward error in tests/test_control_fixes.py.
+- [HEWER1971] G. A. Hewer, "An iterative technique for the computation of the steady state gains
+  for the discrete optimal regulator", *IEEE Trans. Automatic Control* 16(4), 382–384, 1971,
+  doi:10.1109/TAC.1971.1099755. — Used for: Newton iteration on the DARE. — Verified:
+  bibliographic data checked against the IEEE/Scilit record on 2026-12-10; paper not re-read.
+  Effect measured by backward error in tests/test_control_fixes.py.
 - [BOX-PIERCE1970] G. E. P. Box, D. A. Pierce, "Distribution of Residual Autocorrelations in
   Autoregressive-Integrated Moving Average Time Series Models", *J. American Statistical
   Association* 65(332), 1509–1526, 1970. — Used for: portmanteau whiteness statistic.
@@ -58,7 +87,9 @@ and how it was verified. Format:
   "The Python Control Systems Library (python-control)", IEEE CDC 2021. — Used for: LTI
   tooling in `aeroforge.control` (D-009). — Verified: functions used and their conventions
   checked by the tests listed in validation/reports/control.md; `stability_margins`
-  (method 'best') found to return spurious crossovers on one discrete loop (documented).
+  (method 'best') found to return spurious crossovers on one discrete loop. This is
+  KNOWN-FAULTY: the reproducer is in docs/modules/control.md, and AeroForge never uses the
+  function for a reported margin.
 
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),

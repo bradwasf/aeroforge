@@ -7,8 +7,9 @@ Branch `feat/control`. Environment: python-control 0.10.2, SciPy 1.18.1, NumPy 2
 in the test files and were fixed before the checks were run. Plants are the **synthetic**
 models in `tests/control_models.py` (not data for any aircraft).
 
-Proposed status: **implemented** (unit tests with analytic/independent references; awaiting
-independent review before "numerically verified").
+Proposed status: **implemented**. The independent review is
+validation/reports/control-verification.md. Its defects D1–D10 are fixed on this branch (§
+"Verification defects" below), and re-verification is needed before "numerically verified".
 
 ## LTI layer — `tests/test_control_lti.py`
 | Check | Reference | Tolerance | Measured |
@@ -22,22 +23,60 @@ independent review before "numerically verified").
 | `K/(s(s+1))`, K = 2: PM, ωgc, delay margin | `ωgc² = (−1+√(1+4K²))/2`, `PM = 90° − atan ωgc` | 1e-9 rel | PM 38.668282492534° (err 1.8e-16); DM err 2.1e-16 |
 | `4/(s+1)³`: GM, ωpc, PM | ωpc = √3, GM = 8/K = 2 | 1e-9 rel | errors 0 |
 | Discrete `Kh/(z−1)`, K = 5, h = 0.05 | `ω = (2/h) asin(Kh/2)`, `PM = 90° − ωh/2`, GM = 2/(Kh) at Nyquist | 1e-9 rel | errors 0 |
-| Margins vs python-control `stability_margins` (3 loops, oracle) | python-control | 1e-6 rel | errors 0 |
+| Margins vs python-control `stability_margins` (3 low-order loops, oracle; **known-faulty reference**, see below) | python-control | 1e-6 rel | errors ≤ 1.05e-15 |
 | Mt of `ωn²/(s(s+2ζωn))` | `1/(2ζ√(1−ζ²))` = 1.747141394537 | 1e-9 rel | err 1.3e-16 |
-| Ms of same loop | independent 2·10⁵-point grid + refinement | 1e-9 rel | pass |
+| Ms of same loop (now Bruinsma–Steinbuch H∞) | independent 2·10⁵-point grid + refinement | 1e-9 rel | pass |
 | Disk margin `k/s` | α = 2, DPM = 90° (Seiler et al.) | 1e-12 rel | α = 1.9999999999999991, DPM = 89.99999999999997° |
 | Disk margin `1/(s(s+1))` | independent grid of `(1−L)/(2(1+L))`, DGM/DPM formulas | 1e-9 rel | α 0.894427191000, DGM 8.359506 dB, DPM 48.189685° |
 | Crossovers on pitch-hold discrete loop | 10⁶-point brute-force count, \|L\| at each crossover via NumPy | count exact, \|\|L\|−1\| ≤ 1e-9 | pass (1 crossover) |
 | Controllability/observability + PBH | constructed uncontrollable/unobservable modes | exact | pass |
 | Pole placement | requested poles | 1e-8 rel | pass |
-| LQR (CARE) / DLQR (DARE) | Riccati residual, `K = R⁻¹BᵀP`, stability, P ≻ 0 | 1e-9 | residual 4.28e-15 / 9.28e-14 |
+| LQR (CARE) / DLQR (DARE) | normwise backward error (`are_residual`, after Newton refinement), `K = R⁻¹BᵀP`, stability, P ≻ 0 | 1e-9 | 4.73e-17 / 5.81e-17 |
 | LQI continuous / discrete | DC gain r → θ = 1 (integral action) | 1e-10 abs | pass |
 | ZOH discretisation (lateral, h = 0.05) | eigendecomposition `V e^{Λh} V⁻¹`; `quad_vec` of `∫e^{Aτ}dτ B` | `1e3 cond(V) eps`; 1e-12 | Ad err 5.05e-15 |
 
 Finding: python-control 0.10.2 `stability_margins(method='best')` returned spurious crossovers
 on the pitch-attitude-hold loop (PM −171° at 0.82 rad/s, GM 1.14 at 0.263 rad/s) where the
 brute-force evaluation shows one crossover at 4.60 rad/s, PM 72°, no phase crossover below
-Nyquist. `method='frd'` agreed with brute force. AeroForge uses its grid-and-Brent locator.
+Nyquist. The independent verifier confirmed it (control-verification.md §1). A standalone
+transfer-function reproducer is in docs/modules/control.md and pinned by
+`test_python_control_margin_reproducer`; from that TF the default call also reports GM 9.535
+at ω = 0, which is a pole of L. AeroForge never uses `stability_margins` for a reported
+margin.
+
+## Robust margins — `tests/test_control_margins_robust.py` (fixes D1–D3, D8, D9)
+Method: docs/modules/control.md "Margins" (gain-bounded log grid, pole/zero-bandwidth
+refinement, pencil seeds [BBK1989], Brent polish; H∞ by Bruinsma–Steinbuch). Oracle: the
+reviewer's grid-free `tests/control_verify_oracle.py`.
+
+| Check | Reference | Tolerance | Measured |
+|---|---|---|---|
+| 13 adversarial loops: crossovers at 141 and 1000 rad/s (high gain), `1e-4/s`, `1e5/s`, ζ = 1e-5 and 1e-7 resonances, notch + peak, two imaginary-axis-pole loops, \|D\| = 0.999 and 3, two RHP poles | grid-free oracle | count exact, 1e-9 rel | pass |
+| 120 seeded random loops (order 1–7, continuous/discrete, gains over 6 decades) | grid-free oracle | count exact, 1e-9 rel | pass |
+| `2e4/(s(s+1))` PM (D1) | `90° − atan ωgc` = 0.40514065415860° | 1e-7 deg | 0.40514065415863° (err 2.8e-14°) |
+| same loop, disk α (D2) | `α ≤ 1/(Ms − ½)` = 0.0070959 | — | α 0.0070710 at 141.42 rad/s, Ms 141.426 (was α 0.667) |
+| `1e-4/s` PM (D3); `k/s`, k = 1e-6…1e6 | 90° | 1e-7 deg | 90.0 at ωgc 1e-4 (was inf) |
+| ζ = 1e-5 resonance PM (D8) | oracle 11.537531975982° | 1e-9 rel in ω | 11.537531975982°, ωgc 9.99951009 / 10.00048988 (was inf) |
+| `(s+2)/((s²+1)(s+3))` (D9) | no phase crossover (oracle; arg L ∈ (180°, 191.5°) for ω > 1) | — | GM inf, axis pole at 1 rad/s excluded (was GM 2e-12) |
+| `K/(z+1)`, K = 1 (pole at Nyquist, flipped Cayley map) | ωgc = (2π/3)/h, PM = 120° | 1e-9 rel / 1e-7 deg | pass |
+| `K/(z²−1)` (poles at z = ±1, grid-only path) | ωgc = asin(K/2)/h, (π − asin(K/2))/h; ωpc = (π/2)/h, GM = 2/K | 1e-9 rel | pass |
+| \|D\| = 0.999 loop: crossover at 38.7 rad/s found via the gain bound | `ω² = (4 − c)/(c − 1)`, c = 1/0.999² | 1e-9 rel | pass |
+| Gain-crossover bound ≥ every oracle crossover (60 random loops) | oracle | — | pass |
+| H∞ peaks (Ms, disk α) on 6 adversarial loops + 60 random stable systems | attained value (LU) 1e-12 rel; oracle finds no \|G\| = (1+1e-8)·peak crossing; pole-centred dense scan ≤ (1+1e-9)·peak | as stated | pass; certified upper bound ≤ (1 + 1e-6)·value on all |
+| Disk gain/phase conversion | closed form (σ = 0); sampled disk boundary (σ ≠ 0) | 1e-12 / 1e-6 rel, 0.05° | pass |
+| `loop_margins` cost, pitch-hold loop | — | — | 18 ms per call (was 197 ms) |
+
+## Verification defects D4–D7, D10 — `tests/test_control_fixes.py`
+| Defect | Fix | Check | Measured |
+|---|---|---|---|
+| D4 unknown measured channel | `analysis.check_channels` raises `ValueError` | misspelt/absent measured, undriven actuator, bad step pairs | raise |
+| D5 pole at z = 0 | `s = −∞`, ωn = ∞, ζ = 1, τ = 0 (limit from any direction) | `min_damping` finite; ζ(z = ±1e-300, 1e-300j) → 1 | pass |
+| D6 trim on a limit | structured `trim_flags` → `flags`, `status = "unvalidated"`, warning; `trim_policy="raise"` | default altitude hold: `trim_at_limit` on throttle; with `trim={"throttle": 0.5}` no flags | pass |
+| D7 NaN telemetry | `ValueError`, state (incl. k) unchanged; also for a missing channel found mid-step | continuation bit-identical to an executor that never saw the fault | pass |
+| D10 ill-conditioned CARE | Newton refinement (defect correction), backward error reported | backward error ≤ 1e-11 (CARE, DARE, CARE with N) | CARE 1.69e-7 → 9.1e-13 (1 step, correction 1.05e-7 rel); DARE 8.4e-12 → 6.3e-17 (3 steps, correction 3.6e-7 rel) |
+| A5 summation order | contract "Arithmetic" | `1e16 + 1 − 1e16` cases in SS and PID | exact 0.0 |
+| A7 hold breakpoint / clamping; linear formula | contract "Schedules" | hand values | bitwise |
+| A8 engage beyond limit | start value clamped | integrator = limit | bitwise |
 
 ## PID — `tests/test_control_pid.py`
 | Check | Reference | Tolerance | Measured |
