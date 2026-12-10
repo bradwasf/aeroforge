@@ -332,3 +332,37 @@ because the OCR text is poor.
 - [CDPA-163] UK Copyright, Designs and Patents Act 1988 s.163,
   https://www.legislation.gov.uk/ukpga/1988/48/section/163. — Used for: Crown-copyright duration
   question for R&M 3726 (unresolved).
+
+## Project-local CFD builds (T22-05, accessed 2026-12-10)
+- [SU2-8.6.0-SRC] SU2 v8.6.0 release source, https://github.com/su2code/SU2/archive/refs/tags/v8.6.0.tar.gz
+  (sha256 75c06a95…45c1; `git get-tar-commit-id` 7048fd3 = tag object target per the GitHub API).
+  — Used for: `scripts/build_su2.sh`; licence scan of every compiled file (licenses/policy.toml
+  `su2`); `meson.build`/`meson_options.txt` (options, METIS/ParMETIS block, TecIO);
+  `Common/src/geometry/CPhysicalGeometry.cpp` (`HAVE_PARMETIS` guards; `SetColorGrid_Parallel`
+  is the only place point colours change, the basis of patches/su2/mpi/0002) and the mesh
+  readers (`numberOfLocalPoints = pointPartitioner.GetSizeOnRank(rank)`: linear block load);
+  `.github/workflows/release-management.yml` (upstream cross-builds win64-omp/win64-mpi with
+  MinGW cross files; macos64 with `-Dcpu-arch=`). — Verified: read in the extracted tarball;
+  built and run (validation/reports/airfoil-cfd-builds.md).
+- [SU2-SUBMODULES] SU2 v8.6.0 submodule gitlinks and licence files at those commits via the
+  GitHub contents API (CoDiPack, MeDiPack, OpDiLib, MEL, FADO, meson, ninja, Mutation++, CoolProp,
+  Cantera, MLPCpp) and the Eigen archive from gitlab.com at d71c30c. — Used for: licence records.
+  — Verified: LICENSE/COPYING files read; Eigen and MEL file headers read in the archives.
+- [SU2-WIN-DOC] SU2 documentation "Build SU2 on Windows" (`_docs_v7/Build-SU2-Windows.md`,
+  su2code.github.io repository commit 67d0f94): MinGW-w64 + Microsoft MPI build route. — Used for:
+  the documented Windows route. — Verified: page source read.
+- [PARMETIS-LIC] KarypisLab/ParMETIS `LICENSE` (GitHub, main branch) and KarypisLab/METIS
+  `LICENSE` (master). — Used for: ParMETIS non-commercial/evaluation-only terms (excluded under
+  D-011); METIS Apache-2.0. — Verified: files read 2026-12-10.
+- [OPENMPI-5.0.11] Open MPI 5.0.11, https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.11.tar.bz2;
+  checksums from https://www.open-mpi.org/software/ompi/v5.0/ (SHA256 e668a3c4…8003). — Used
+  for: project-local MPI of the SU2 MPI variant; `LICENSE`, `3rd-party/` licences. — Verified:
+  hash matched the published value; built from source.
+- [CONSTRUCT2D-2.1.4-SF] SourceForge file listing for Construct2D (published SHA-256 of
+  Construct2D_2.1.4.zip 9926dd6c…3159), https://sourceforge.net/projects/construct2d/files/. —
+  Used for: the pinned hash. — Verified: equals the hash of the downloaded zip and of the T22
+  probe's copy.
+- [TMR-GRID-113] TMBWG/turbmodels commit 20a39f5, `NACA0012_grids/n0012_113-33.p2dfmt` and
+  `.nmf` (CC0-1.0). — Used for: the SU2 smoke case (validation/reference/tmr/). — Verified:
+  converted grid is point-for-point identical to SU2 TestCases `n0012_113-33.su2` used by the
+  probe (max coordinate difference 0.0, 3 704 points, 3 584 cells).
