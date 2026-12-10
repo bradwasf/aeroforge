@@ -177,6 +177,26 @@ class DomainWarning:
         )
 
 
+@dataclass(frozen=True)
+class ResultFlag:
+    """A structured caveat attached to a result (DECISIONS D-015).
+
+    ``status == "unvalidated"`` marks quantities that fall in a regime where the solver's model
+    form is known to be wrong or untested (not a validity-domain bound on the inputs, which is a
+    :class:`DomainWarning`). ``code`` is a stable machine-readable identifier,
+    ``quantities`` the output keys affected (empty = the whole result).
+    """
+
+    code: str
+    message: str
+    quantities: tuple[str, ...] = ()
+    status: str = "unvalidated"
+
+    def to_json_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "status": self.status, "quantities": list(self.quantities),
+                "message": self.message}
+
+
 @dataclass
 class RawOutput:
     """Unprocessed solver output plus execution facts (filled by ``run``)."""
@@ -208,6 +228,13 @@ class AnalysisOutput:
     inputs_hash: str | None = None
     #: translate + run + normalize wall time [s], set by :func:`aeroforge.solvers.registry.execute`
     total_wall_time_s: float | None = None
+    #: structured caveats (e.g. ``unvalidated`` model-form regimes, DECISIONS D-015)
+    flags: list[ResultFlag] = field(default_factory=list)
+
+    @property
+    def unvalidated(self) -> bool:
+        """True if any flag marks (part of) this result ``unvalidated``."""
+        return any(f.status == "unvalidated" for f in self.flags)
 
     def __getitem__(self, key: str) -> Any:
         return self.values[key]
@@ -238,6 +265,8 @@ class AnalysisOutput:
             "warnings": list(self.warnings) + [w.message for w in self.domain_warnings],
             "settings": conv(self.settings),
             "inputs_hash": self.inputs_hash,
+            "flags": [f.to_json_dict() for f in self.flags],
+            "unvalidated": self.unvalidated,
         }
 
 

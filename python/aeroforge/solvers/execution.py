@@ -16,7 +16,15 @@ by POSIX semantics on Linux):
   the direct child and can overshoot between samples.
 * Wall-clock ``timeout_s`` and cooperative cancellation are enforced by the parent, which
   kills the whole process group (``start_new_session=True`` → ``os.killpg``) with ``SIGTERM``
-  and, after ``kill_grace_s``, ``SIGKILL``.
+  and, after ``kill_grace_s``, ``SIGKILL``. Input given as ``stdin_text`` is written from a
+  background thread, so these limits also apply while a child is not reading its stdin.
+* Processes left in the group when the leader exits **normally** are killed too (``SIGKILL``)
+  before the call returns; the leader is reaped only afterwards, so the group ID cannot have
+  been recycled (see "Process-tree control" below).
+* Windows (no host available to test it; code path written to the Win32 API documentation):
+  the child joins a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`` and the job is
+  terminated on every exit path; ``cpu_seconds``, ``address_space_bytes`` and the ``ps``-based
+  RSS watchdog are POSIX-only and reported in ``limit_notes`` when requested.
 
 In-process adapters cannot be pre-empted safely; they must call
 :meth:`CancelToken.raise_if_cancelled` between solver invocations (e.g. between sweep points)
@@ -215,19 +223,144 @@ def _rss_bytes(pid: int) -> int | None:
         return None
 
 
-def _kill_group(proc: subprocess.Popen[str], grace_s: float) -> None:
+# --------------------------------------------------------------------------------------------
+# Process-tree control
+# --------------------------------------------------------------------------------------------
+# POSIX: the child is a session/process-group leader (``start_new_session=True``), so every
+# process it forks stays in group ``pgid == child pid`` unless it deliberately calls
+# ``setsid``/``setpgid`` (documented limitation: such a process escapes). The leader is **not
+# reaped** until the whole group has been killed: a zombie keeps its PID, and POSIX forbids
+# reusing a PID while it is still a process-group ID, so ``killpg`` can never hit an unrelated
+# group created later with a recycled ID. Leader exit is therefore detected with
+# ``waitid(WEXITED | WNOHANG | WNOWAIT)``, which does not reap.
+#
+# Windows: the child is created with ``CREATE_NEW_PROCESS_GROUP`` and assigned to
+# a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``TerminateJobObject`` kills every
+# process in the job (children inherit job membership). Only processes started by this runner
+# are in that job. Not exercised by the test suite (no Windows host available); see
+# validation/reports/aero-adapters-fixes.md.
+
+
+def _leader_exited(pid: int) -> bool:
+    """True once ``pid`` (our child) has exited; the zombie is left in place (not reaped)."""
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
+        r = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:  # already reaped
+        return True
+    return r is not None
+
+
+def _wait_leader(pid: int, timeout_s: float, poll_s: float = 0.01) -> bool:
+    end = time.monotonic() + timeout_s
+    while True:
+        if _leader_exited(pid):
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(poll_s)
+
+
+def _killpg(pgid: int, sig: int) -> None:
     try:
-        proc.wait(timeout=grace_s)
-    except subprocess.TimeoutExpired:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        # ESRCH: group empty. EPERM: on macOS killpg on a group whose only member is a zombie
+        # leader can report EPERM; nothing of ours is left to signal in either case.
+        pass
+
+
+def _terminate_group(proc: subprocess.Popen[str], grace_s: float) -> None:
+    """SIGTERM the group, wait ``grace_s`` for the leader, then SIGKILL whatever remains."""
+    _killpg(proc.pid, signal.SIGTERM)
+    _wait_leader(proc.pid, grace_s)
+    _killpg(proc.pid, signal.SIGKILL)
+
+
+class _WinJob:  # pragma: no cover - exercised only on Windows
+    """Minimal Win32 Job Object wrapper (ctypes) for tree termination."""
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._k32 = k32
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+        k32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+                                                wintypes.DWORD)
+        k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+        k32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_ulonglong) for n in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class BASIC(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong),
+                        ("PerJobUserTimeLimit", ctypes.c_longlong),
+                        ("LimitFlags", wintypes.DWORD),
+                        ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t),
+                        ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t),
+                        ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class EXTENDED(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO_COUNTERS),
+                        ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        h = k32.CreateJobObjectW(None, None)
+        if not h:
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+        info = EXTENDED()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(h)  # 9 = JobObjectExtendedLimitInformation
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject failed")
+        self.handle = h
+
+    def assign(self, proc: subprocess.Popen[str]) -> None:
+        import ctypes
+
+        if not self._k32.AssignProcessToJobObject(self.handle, int(proc._handle)):  # type: ignore[attr-defined]
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
+
+    def terminate(self) -> None:
+        self._k32.TerminateJobObject(self.handle, 1)
+
+    def close(self) -> None:
+        if self.handle:
+            self._k32.CloseHandle(self.handle)  # KILL_ON_JOB_CLOSE: kills any remaining member
+            self.handle = None
+
+
+def _feed_stdin(proc: subprocess.Popen[str], text: str) -> threading.Thread:
+    """Write ``text`` to the child's stdin from a daemon thread, then close it.
+
+    The parent's poll loop therefore keeps enforcing timeout / cancel / RSS limits even when the
+    child does not read its input and the pipe buffer is full. When the child is killed the
+    write fails with ``BrokenPipeError``/``OSError`` and the thread ends.
+    """
+    stream = proc.stdin
+    assert stream is not None
+
+    def go() -> None:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            stream.write(text)
+            stream.close()
+        except (BrokenPipeError, OSError, ValueError):
             pass
-        proc.wait()
+
+    th = threading.Thread(target=go, name=f"stdin-{proc.pid}", daemon=True)
+    th.start()
+    return th
 
 
 def run_subprocess(
@@ -243,24 +376,32 @@ def run_subprocess(
 ) -> SubprocessResult:
     """Run an external solver in ``cwd`` with timeout, cancellation and resource limits.
 
-    The child is started in a new session so the whole process group can be killed. stdout and
-    stderr are captured to files inside ``cwd`` (``stdout.txt``/``stderr.txt``) to avoid pipe
-    dead-locks for chatty solvers, then read back.
+    The child is started in a new process group (POSIX session; Windows Job Object) so the whole
+    tree it spawns can be killed. stdout and stderr are captured to files inside ``cwd``
+    (``stdout.txt``/``stderr.txt``) to avoid pipe dead-locks for chatty solvers, then read back.
+    ``stdin_text`` is fed from a background thread, so timeout and cancellation are enforced
+    even while the child is not reading.
+
+    On every exit path — normal exit, timeout, cancellation, RSS limit — processes the child left
+    behind in its group (POSIX) or job (Windows) are killed before the call returns; processes
+    that left the group themselves (``setsid``) are not tracked.
 
     Returns a :class:`SubprocessResult`; it does not raise on non-zero exit, timeout or cancel —
     the adapter decides how to map those (typically to :class:`SolverTimeoutError` /
     :class:`SolverCancelledError`).
     """
-    if sys.platform == "win32":  # pragma: no cover - project targets macOS/Linux
-        raise NotImplementedError("run_subprocess supports POSIX only")
     limits = limits or RunLimits()
     cancel = cancel or CancelToken()
     cwd = Path(cwd)
     argv = [os.fspath(a) for a in args]
+    if sys.platform == "win32":  # pragma: no cover - no Windows host in the test environment
+        return _run_subprocess_windows(argv, cwd, limits, cancel, stdin_text, env,
+                                       poll_interval_s, kill_grace_s)
     notes_r, notes_w = os.pipe()
     out_path, err_path = cwd / "stdout.txt", cwd / "stderr.txt"
     t0 = time.monotonic()
     timed_out = cancelled = rss_exceeded = False
+    feeder: threading.Thread | None = None
     with open(out_path, "w") as fo, open(err_path, "w") as fe:
         proc = subprocess.Popen(
             argv,
@@ -274,36 +415,37 @@ def run_subprocess(
             preexec_fn=_make_preexec(limits.cpu_seconds, limits.address_space_bytes, notes_w),
         )
         os.close(notes_w)
-        if stdin_text is not None:
-            assert proc.stdin is not None
-            try:
-                proc.stdin.write(stdin_text)
-                proc.stdin.close()
-            except BrokenPipeError:
-                pass
-        next_rss_check = t0
-        while True:
-            try:
-                proc.wait(timeout=poll_interval_s)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            now = time.monotonic()
-            if cancel.cancelled:
-                cancelled = True
-                _kill_group(proc, kill_grace_s)
-                break
-            if limits.timeout_s is not None and now - t0 > limits.timeout_s:
-                timed_out = True
-                _kill_group(proc, kill_grace_s)
-                break
-            if limits.max_rss_bytes is not None and now >= next_rss_check:
-                next_rss_check = now + max(poll_interval_s, 0.1)
-                rss = _rss_bytes(proc.pid)
-                if rss is not None and rss > limits.max_rss_bytes:
-                    rss_exceeded = True
-                    _kill_group(proc, kill_grace_s)
+        try:
+            if stdin_text is not None:
+                feeder = _feed_stdin(proc, stdin_text)
+            next_rss_check = t0
+            while not _leader_exited(proc.pid):
+                now = time.monotonic()
+                if cancel.cancelled:
+                    cancelled = True
+                    _terminate_group(proc, kill_grace_s)
                     break
+                if limits.timeout_s is not None and now - t0 > limits.timeout_s:
+                    timed_out = True
+                    _terminate_group(proc, kill_grace_s)
+                    break
+                if limits.max_rss_bytes is not None and now >= next_rss_check:
+                    next_rss_check = now + max(poll_interval_s, 0.1)
+                    rss = _rss_bytes(proc.pid)
+                    if rss is not None and rss > limits.max_rss_bytes:
+                        rss_exceeded = True
+                        _terminate_group(proc, kill_grace_s)
+                        break
+                time.sleep(poll_interval_s)
+        finally:
+            # Leader has exited (or was just killed) but is still an unreaped zombie, so its
+            # group ID cannot have been recycled: kill any stragglers, then reap.
+            if not _leader_exited(proc.pid):  # exception path: make sure it goes down
+                _terminate_group(proc, kill_grace_s)
+            _killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+            if feeder is not None:
+                feeder.join(timeout=1.0)
     wall = time.monotonic() - t0
     with os.fdopen(notes_r) as fn:
         notes = [line.strip() for line in fn.read().splitlines() if line.strip()]
@@ -316,5 +458,85 @@ def run_subprocess(
         timed_out=timed_out,
         cancelled=cancelled,
         rss_exceeded=rss_exceeded,
+        limit_notes=notes,
+    )
+
+
+def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
+    argv: list[str],
+    cwd: Path,
+    limits: RunLimits,
+    cancel: CancelToken,
+    stdin_text: str | None,
+    env: Mapping[str, str] | None,
+    poll_interval_s: float,
+    kill_grace_s: float,
+) -> SubprocessResult:
+    """Windows variant: Job Object for tree kill; rlimits and the ``ps`` RSS watchdog are POSIX
+    only and are reported in ``limit_notes`` when requested.
+
+    A process the child creates in the instant between ``CreateProcess`` and
+    ``AssignProcessToJobObject`` would not be in the job; solvers do not spawn that early in
+    practice, and this is documented rather than closed with ``CREATE_SUSPENDED`` (which needs
+    an undocumented ``NtResumeProcess`` call to resume).
+    """
+    notes: list[str] = []
+    if limits.cpu_seconds is not None:
+        notes.append("RLIMIT_CPU not applied: POSIX only (Windows)")
+    if limits.address_space_bytes is not None:
+        notes.append("RLIMIT_AS not applied: POSIX only (Windows)")
+    if limits.max_rss_bytes is not None:
+        notes.append("RSS watchdog not applied: uses ps (POSIX only)")
+    out_path, err_path = cwd / "stdout.txt", cwd / "stderr.txt"
+    t0 = time.monotonic()
+    timed_out = cancelled = False
+    job = _WinJob()
+    feeder: threading.Thread | None = None
+    try:
+        with open(out_path, "w") as fo, open(err_path, "w") as fe:
+            proc = subprocess.Popen(
+                argv,
+                cwd=cwd,
+                stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                stdout=fo,
+                stderr=fe,
+                text=True,
+                env=dict(env) if env is not None else None,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,  # type: ignore[attr-defined]
+            )
+            try:
+                job.assign(proc)
+            except OSError as e:
+                notes.append(f"job object not applied ({e}); only the direct child is killed")
+            if stdin_text is not None:
+                feeder = _feed_stdin(proc, stdin_text)
+            while True:
+                try:
+                    proc.wait(timeout=poll_interval_s)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                if cancel.cancelled:
+                    cancelled = True
+                    break
+                if limits.timeout_s is not None and time.monotonic() - t0 > limits.timeout_s:
+                    timed_out = True
+                    break
+            job.terminate()  # every exit path: kill remaining job members
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=max(kill_grace_s, 1.0))
+            if feeder is not None:
+                feeder.join(timeout=1.0)
+    finally:
+        job.close()
+    return SubprocessResult(
+        args=argv,
+        returncode=proc.returncode,
+        stdout=out_path.read_text(errors="replace"),
+        stderr=err_path.read_text(errors="replace"),
+        wall_time_s=time.monotonic() - t0,
+        timed_out=timed_out,
+        cancelled=cancelled,
         limit_notes=notes,
     )

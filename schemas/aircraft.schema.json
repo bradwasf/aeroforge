@@ -982,7 +982,7 @@
     },
     "ControlSurface": {
       "additionalProperties": false,
-      "description": "A trailing-edge control surface on a lifting surface.\n\nSign convention (docs/conventions.md, Stevens & Lewis): a positive deflection produces a\nnegative moment about the corresponding body axis — elevator TE down, right aileron TE down\n(left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of\na symmetric surface moves for a positive command.",
+      "description": "A trailing-edge control surface on a lifting surface.\n\nSign convention (docs/conventions.md, Stevens & Lewis): a positive deflection produces a\nnegative moment about the corresponding body axis — elevator TE down, right aileron TE down\n(left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of\na symmetric surface moves for a positive command.\n\nMirrored surfaces (docs/conventions.md \"Mirrored control surfaces\", DECISIONS D-019): the\nport half is the x–z reflection of the defined half; ``\"symmetric\"`` means its deflected\nshape is the mirror image, ``\"antisymmetric\"`` the negated mirror image. By reflection a\nsymmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the\nsurface's orientation, so the channel fixes the parity: elevator and flap symmetric, aileron\nand rudder antisymmetric (both rudders of twin or canted fins move TE left for +δr).\n``elevon`` (elevator + aileron) and ``ruddervator`` (elevator + rudder) are two channels,\neach with its own parity; ``mirror`` is not used for them. Solver translations treat\n``mirror=\"symmetric\"`` on a mirrored rudder — the value this schema fills when it is omitted\n— as antisymmetric and warn; other contradictions are rejected when the control is used.",
       "properties": {
         "chord_fraction": {
           "anyOf": [
@@ -1171,7 +1171,7 @@
             }
           ],
           "default": null,
-          "description": "Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and\nsymmetric otherwise (filled at validation).",
+          "description": "Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and\nsymmetric otherwise (filled at validation). The channel determines the physically required\nparity (see the class docstring); for rudders the filled default ``\"symmetric\"`` is\noverridden by solver translation with a warning.",
           "title": "Mirror"
         },
         "sign_convention": {

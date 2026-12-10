@@ -170,10 +170,7 @@ def test_control_increment_odd_in_delta_for_symmetric_tail(method):
     assert abs(up + dn) < 0.02 * abs(up)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect: rudder on a mirrored (twin) fin gets canonical default mirror='symmetric' → "
-    "AeroSandbox symmetric=True, so the two rudders splay (mirror images) and +δr gives ΔCn = 0; "
-    "translate.py:111 maps it to symmetric=True and infer_binding (_asb.py:307-308) checks only the defined half instead of rejecting/flipping it; default set at aircraft.py:229"))
+# D1 (fixed): formerly xfail — the default mirror='symmetric' made twin rudders splay (ΔCn = 0).
 def test_twin_fin_rudder_default_mirror_gives_yaw_control():
     ac = conventional(twin_fins=True, with_tail=False)
     c = [fc(alpha_deg=2)]
@@ -192,6 +189,9 @@ def test_twin_fin_rudder_antisymmetric_mirror_is_correct():
     assert scalar(o, "Cn") - scalar(base, "Cn") < 0
 
 
+# D5 stays xfail: upstream AeroSandbox model form (effective-alpha flap model), not changed by
+# AeroForge. Fix round: documented in both manifests and flagged on every result with a
+# deflection (asb.control_section_moment_missing; tests/test_solvers_control_channels.py).
 @pytest.mark.parametrize("method", CONTROL_METHODS)
 @pytest.mark.xfail(strict=True, reason=(
     "defect (upstream model, documented only for NeuralFoil): a TE-down flap must give a "
@@ -205,6 +205,9 @@ def test_flap_nose_down_moment_tailless(method):
     assert d < 0
 
 
+# D4 stays xfail: upstream LiftingLine wake model, not changed by AeroForge. Fix round:
+# documented in the manifest and flagged when detected
+# (asb.liftingline_coplanar_control_wake; tests/test_solvers_control_channels.py).
 @pytest.mark.xfail(strict=True, reason=(
     "defect (upstream LiftingLine, undocumented): a tail coplanar with the wing's trailing "
     "legs sits on the flap-edge vortex lines; the flap ΔCm changes by ~2x when the tail is moved "
@@ -228,16 +231,20 @@ def test_liftingline_flap_tail_coupling_not_singular():
     assert abs(vals[0] - vals[1]) < 0.25 * abs(vals[1])
 
 
-def test_aileron_on_unmirrored_wing_blocks_all_analyses():
-    """Characterisation: binding inference runs for EVERY control in the model, so a canonical
-    aircraft whose wing is defined without mirroring (both halves explicit) and carries an
-    aileron cannot be analysed at all, even when no control is requested."""
-    from aeroforge.solvers.base import SolverInputError
-
+def test_aileron_on_unmirrored_wing_is_supported():
+    """D6 (fixed; this test formerly characterised the defect by asserting SolverInputError):
+    a canonical wing defined without mirroring (both halves explicit) carrying an aileron must
+    be analysable. A plain VLM polar runs; with AeroBuildup, +δa on the right-hand aileron
+    (η 0.75–0.95 of the y = −5 → 5 m LE trace, i.e. y 2.5–4.5 m) moves its TE down
+    (conventions.md: right TE down), lifting the right wing → ΔCl < 0, as derived for
+    test_control_signs_physical."""
     ac = aircraft({"wing": {"role": "main_wing", "symmetric": False,
                             "sections": [sec((0, -5, 0), 1), sec((0, 0, 0), 1),
                                          sec((0, 5, 0), 1)],
                             "control_surfaces": {"ail_r": ctrl("aileron", 0.25, 0.75, 0.95)}}},
                   REF)
-    with pytest.raises(SolverInputError):
-        run("asb.vlm", ac, [fc(alpha_deg=2)])
+    assert np.isfinite(scalar(run("asb.vlm", ac, [fc(alpha_deg=2)]), "CL"))
+    c = [fc(alpha_deg=2)]
+    d = (scalar(run("asb.aerobuildup", ac, c, controls={"aileron": 5 * DEG}), "Cl")
+         - scalar(run("asb.aerobuildup", ac, c), "Cl"))
+    assert d < 0

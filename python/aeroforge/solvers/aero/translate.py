@@ -13,9 +13,19 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   surfaces live on whole panels (between consecutive cross-sections), so cross-sections are
   inserted at the η boundaries (linear loft: LE, chord and twist interpolated; airfoil blended
   by AeroSandbox's ``blend_with_another_airfoil`` when the neighbours differ). Every panel
-  inside the range gets ``asb.ControlSurface(name=<id>, symmetric=(mirror=='symmetric'),
-  hinge_point=1 − chord_fraction)``. The deflection sign is not assumed: it is inferred from
-  the section frame by :func:`~aeroforge.solvers.aero._asb.infer_binding` when bound.
+  inside the range gets one ``asb.ControlSurface(hinge_point=1 − chord_fraction)`` per control
+  channel of the surface's kind (:data:`~aeroforge.solvers.aero._asb.KIND_CHANNELS`): a single
+  surface named ``<id>`` for elevator/aileron/rudder/flap, two co-located surfaces named
+  ``<id>:elevator`` + ``<id>:rudder`` (ruddervator) or ``<id>:elevator`` + ``<id>:aileron``
+  (elevon). AeroSandbox's ``symmetric`` flag (port half = mirror image, or negated mirror
+  image) is the parity the **channel** needs (:data:`~aeroforge.solvers.aero._asb.
+  CHANNEL_SYMMETRIC`; docs/conventions.md "Mirrored control surfaces"), so a rudder on mirrored
+  twin fins or a V-tail moves both trailing edges left. The canonical ``mirror`` field is
+  checked against it: an explicit contradiction (elevator/flap ``antisymmetric``, aileron
+  ``symmetric``) is kept, so binding it raises a clear error; a rudder's ``symmetric`` is the
+  schema-v1 default fill and indistinguishable from an omission, so it is translated as
+  antisymmetric with a warning. The deflection sign is not assumed: it is inferred per panel
+  from the section frame by :func:`~aeroforge.solvers.aero._asb.infer_binding` when bound.
 * ``geometry.bodies`` → ``asb.Fuselage`` with ``FuselageXSec(xyz_c=center, width, height,
   shape)``; ellipse → shape 2, superellipse → its exponent (same |2y/w|^n + |2z/h|^n = 1
   definition); rectangle → shape 10 (AeroSandbox's docstring: "a high value of, say, 10, will
@@ -37,7 +47,7 @@ from typing import Any
 
 import numpy as np
 
-from aeroforge.solvers.aero._asb import CONTROL_ROLES, Reference
+from aeroforge.solvers.aero._asb import CHANNEL_SYMMETRIC, CONTROL_ROLES, KIND_CHANNELS, Reference
 from aeroforge.solvers.base import SolverInputError
 
 #: AeroSandbox fuselage ``shape`` used for canonical rectangular stations (see module doc).
@@ -50,8 +60,12 @@ class Translated:
 
     airplane: Any  # aerosandbox.Airplane
     reference: Reference
-    control_surfaces: dict[str, list[str]]  # role or surface id → AeroSandbox surface names
+    #: control key (role, canonical surface id, or ``<id>:<channel>`` for mixed surfaces) →
+    #: AeroSandbox surface names
+    control_surfaces: dict[str, list[str]]
     warnings: list[str] = field(default_factory=list)
+    #: control key → channel role (elevator, aileron, rudder, flap)
+    control_roles: dict[str, str] = field(default_factory=dict)
 
 
 def _asb_airfoil(aircraft: Any, key: str):
@@ -102,19 +116,39 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str]):
                                                  blend_fraction=t)
         xsecs.append(asb.WingXSec(xyz_le=le.tolist(), chord=float(chord),
                                   twist=math.degrees(twist), airfoil=af))
+    # AeroSandbox surfaces per canonical surface: (name, symmetric flag) per channel
+    asb_surfs: dict[str, list[tuple[str, bool]]] = {}
+    for cid, cs in wing.control_surfaces.items():
+        channels = KIND_CHANNELS.get(cs.kind)
+        if channels is None:  # pragma: no cover - ControlKind is a closed Literal
+            continue
+        if len(channels) == 1:
+            ch = channels[0]
+            stated = cs.mirror == "symmetric"
+            sym = stated  # unmirrored surface: the flag has no effect; passed through
+            if wing.symmetric:
+                sym = CHANNEL_SYMMETRIC[ch]
+                if ch == "rudder" and stated:
+                    warnings.append(
+                        f"{wid}.{cid}: rudder on a mirrored surface translated with "
+                        "antisymmetric parity (both trailing edges move left for +δr); "
+                        "mirror='symmetric' is the schema-v1 default for rudders and would "
+                        "cancel the yaw moment (docs/conventions.md, 'Mirrored control "
+                        "surfaces')")
+                elif stated != sym:
+                    sym = stated  # explicit contradiction: binding this channel will raise
+            asb_surfs[cid] = [(cid, sym)]
+        else:
+            asb_surfs[cid] = [(f"{cid}:{ch}", CHANNEL_SYMMETRIC[ch]) for ch in channels]
     # attach control surfaces to panels whose η-midpoint lies inside the surface range
     for i in range(len(xsecs) - 1):
         mid = 0.5 * (cuts_sorted[i] + cuts_sorted[i + 1])
         for cid, cs in wing.control_surfaces.items():
             if cs.eta_start <= mid <= cs.eta_end:
-                xsecs[i].control_surfaces.append(asb.ControlSurface(
-                    name=cid, symmetric=(cs.mirror == "symmetric"),
-                    hinge_point=1.0 - float(cs.chord_fraction), deflection=0.0))
-    if not wing.symmetric:
-        for cid, cs in wing.control_surfaces.items():
-            if cs.mirror == "antisymmetric":
-                warnings.append(f"{wid}.{cid}: antisymmetric mirror ignored on a non-mirrored "
-                                "surface")
+                for name, sym in asb_surfs.get(cid, []):
+                    xsecs[i].control_surfaces.append(asb.ControlSurface(
+                        name=name, symmetric=sym,
+                        hinge_point=1.0 - float(cs.chord_fraction), deflection=0.0))
     return asb.Wing(name=wid, symmetric=bool(wing.symmetric), xsecs=xsecs)
 
 
@@ -181,29 +215,29 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     airplane = asb.Airplane(name=aircraft.meta.name, xyz_ref=list(mref), wings=wings,
                             fuselages=bodies, s_ref=ref.S, b_ref=ref.b, c_ref=ref.cbar)
 
-    # control bindings: by role (all surfaces of that kind) and by surface id
+    # control bindings: by role (every surface channel of that role, mixed surfaces included)
+    # and by surface id (single-channel kinds) or "<id>:<channel>" (elevon, ruddervator)
     surfaces: dict[str, list[str]] = {}
-    for wid, w in geo.wings.items():
-        for cid, cs in w.control_surfaces.items():
-            if cs.kind in CONTROL_ROLES:
-                surfaces.setdefault(cs.kind, []).append(cid)
-            else:
-                warnings.append(f"{wid}.{cid}: control kind {cs.kind!r} has no aero-table role "
-                                "(contract roles: elevator, aileron, rudder, flap); not bound")
+    roles: dict[str, str] = {r: r for r in CONTROL_ROLES}
     for w in geo.wings.values():
         for cid, cs in w.control_surfaces.items():
-            if cs.kind not in CONTROL_ROLES:
-                continue
-            if cid in CONTROL_ROLES and cid != cs.kind:
+            channels = KIND_CHANNELS[cs.kind]
+            if len(channels) == 1 and cid in CONTROL_ROLES and channels != (cid,):
                 raise SolverInputError(f"control id {cid!r} collides with role {cid!r} but is "
                                        f"a {cs.kind}")
-            if cid not in CONTROL_ROLES:
-                surfaces[cid] = [cid]
+            for ch in channels:
+                name = cid if len(channels) == 1 else f"{cid}:{ch}"
+                surfaces.setdefault(ch, []).append(name)
+                if name not in CONTROL_ROLES:
+                    surfaces[name] = [name]
+                    roles[name] = ch
+    roles = {k: v for k, v in roles.items() if k in surfaces}
     return Translated(airplane=airplane, reference=ref, control_surfaces=surfaces,
-                      warnings=warnings)
+                      warnings=warnings, control_roles=roles)
 
 
 def surface_roles(aircraft: Any) -> dict[str, str]:
-    """Canonical control-surface id → kind."""
+    """Canonical control-surface id → kind (``elevon``/``ruddervator`` are two channels; see
+    :attr:`Translated.control_roles` for the binding keys)."""
     return {cid: cs.kind for w in aircraft.geometry.wings.values()
             for cid, cs in w.control_surfaces.items()}

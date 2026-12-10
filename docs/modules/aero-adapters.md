@@ -92,21 +92,45 @@ adapter rejects non-zero rates and reports rate derivatives as NaN.
 
 ### Control-surface sign mapping (AeroSandbox ↔ conventions.md)
 AeroSandbox documents `ControlSurface.deflection` in degrees, "downwards-positive", i.e. the TE
-moves along −z of the section frame (`Wing._compute_frame_of_section`); for mirrored wings the
-port half gets −deflection unless the surface is `symmetric`. AeroForge signs: elevator/flap TE
-down, right aileron TE down, rudder TE left. `infer_binding` computes, for each surface, the TE
-motion of a positive AeroSandbox deflection from the section frame and compares it with the
-required direction:
+moves along −z of the section frame (`Wing._compute_frame_of_section`: z = chord direction ×
+span/hinge direction, the local surface normal); for mirrored wings the port half gets
+−deflection unless the surface is `symmetric` (aero_buildup.py, lifting_line.py). AeroForge
+signs: elevator/flap TE down, right aileron TE down, rudder TE left.
 
-| Role | Required TE motion (structural) | Typical AeroSandbox gain |
+**Parity** (docs/conventions.md, "Mirrored control surfaces"; fix of verification defect D1).
+On a mirrored wing the AeroSandbox `symmetric` flag must equal the channel's parity
+(`CHANNEL_SYMMETRIC`): elevator/flap `True`, aileron/rudder `False`. This follows from the x–z
+reflection alone and holds for horizontal tails, twin fins, canted fins and V-tails alike; a
+mismatch is rejected (the moment would cancel). Before the fix a rudder on mirrored twin fins
+inherited the canonical default `mirror="symmetric"`, the rudders splayed and ΔCn was 0.
+
+**Sign per surface.** `infer_binding` computes, for every AeroSandbox surface (per panel), the
+TE motion `t` of a positive AeroSandbox deflection and the gain `sign(t·d)·180/π` against the
+required direction `d`; it rejects `|t·d| < sin 15°` as ambiguous (e.g. a rudder on a
+horizontal surface, an elevator on a vertical fin). The port half of a mirrored wing follows
+from the parity; on an unmirrored wing every panel is checked on its own side (fix of D6):
+
+| Channel | Required TE motion `d` (structural) | Typical AeroSandbox gain |
 |---|---|---|
 | elevator, flap | −z | +180/π deg per rad |
-| aileron (defined on the starboard half, antisymmetric) | −z on the right wing | +180/π |
+| aileron | −z on a right-hand panel, +z on a left-hand panel (a panel on y = 0 is ambiguous) | +180/π on the right; −180/π on a left-hand panel whose sections run tip→root (span direction +y, normal +z) |
 | rudder (fin built root→tip along +z) | −y (left) | **−180/π** (section normal is −y) |
 
-The gain is recorded per role in the result settings and in the table notes. Tests check the
-gains and the physical outcome: Cm_δe < 0, Cl_δa < 0, Cn_δr < 0, CY_δr > 0, through both the
-native and the canonical paths.
+Gains are recorded per AeroSandbox surface in the result settings
+(`control_gains_deg_per_rad[key][surface]`) and in the table notes. Channels derived from a
+canonical model that cannot be bound only block runs that command them (warning otherwise);
+explicit `control_surfaces` entries are always strict. Tests check the gains and the physical
+outcome: Cm_δe < 0, Cl_δa < 0, Cn_δr < 0, CY_δr > 0, through both the native and the
+canonical paths, plus twin, canted and V-tail fins and two-half wings
+(tests/test_solvers_control_channels.py).
+
+**Mixed surfaces.** `ruddervator` = elevator + rudder channels, `elevon` = elevator + aileron
+channels. Each panel carries two co-located AeroSandbox surfaces `<id>:<channel>` with the
+channel's parity; role commands drive both (e.g. `elevator` deflects every elevator and the
+elevator channel of every ruddervator/elevon), `<id>:<channel>` addresses one. AeroSandbox adds
+the effective-α shifts of co-located surfaces (exact superposition of δ) but multiplies their
+drag factors (kulfan_airfoil.py), so a run commanding both channels of one surface warns that
+section profile drag is approximate. Single-channel commands (all table increments) are exact.
 
 ## Canonical model → AeroSandbox (`translate.aircraft_to_asb`)
 Wings → `asb.Wing` (sections 1:1, `twist` rad → deg; both define twist LE-up about the local
@@ -116,9 +140,13 @@ superellipse → its exponent, rectangle → 10 with a warning). Control surface
 η range of the y–z arc length; AeroSandbox attaches them to whole panels, so cross-sections are
 inserted at `eta_start`/`eta_end` by linear interpolation (LE, chord, twist; airfoil blended
 when neighbours differ) and the surface is attached to every panel inside the range with
-`hinge_point = 1 − chord_fraction`, `symmetric = (mirror == "symmetric")`. Controls can be
-addressed by role (all surfaces of that kind) or by canonical surface id. Kinds without a table
-role (`elevon`, `ruddervator`) and rotors are reported as warnings. Reference values:
+`hinge_point = 1 − chord_fraction` and, on mirrored wings, the channel parity above (on
+unmirrored wings `symmetric = (mirror == "symmetric")` is passed through; it has no effect).
+A rudder whose `mirror` is `"symmetric"` (the schema-v1 default fill for rudders) on a mirrored
+surface is translated antisymmetric with a warning; explicit contradictions for
+elevator/flap/aileron are kept and rejected when bound. Controls can be addressed by role (all
+channels of that role) or by canonical surface id (`<id>:<channel>` for elevons and
+ruddervators). Rotors are reported as warnings. Reference values:
 `geometry.reference`, else main wing (`derived.span`, `planform_area`,
 `mean_aerodynamic_chord`); moment reference: argument, else `geometry.reference`, else the
 main-wing MAC quarter chord (warning). Named operating conditions supply altitude, TAS or Mach,
@@ -138,6 +166,12 @@ schema exists. Mapping:
 | `damping.CL_alphadot, Cm_alphadot` | **omitted** (= 0 per contract): quasi-steady methods; stated in notes |
 | `validity` | grid extents ∩ adapter `valid_domain` (clipping noted) |
 | `provenance.solver, solver_version, inputs_hash, notes` | adapter id/version; sha256 of model hash (canonical) or geometry fingerprint + sweep settings; notes list frames, control gains, omissions, all warnings, and "provenance class: solver_output" |
+| `provenance.flags, unvalidated` (optional keys) | model-form flags of the adapter runs (`AnalysisOutput.flags`, DECISIONS D-015), each with the table blocks it affects (`controls.flap`, …) |
+| `provenance.extrapolated_deflections` (optional key) | δ values outside the canonical model's `deflection_min/max`, present only with `allow_extrapolated_deflections=True` (otherwise such δ raise) |
+
+**Budget.** `limits.timeout_s` is the wall-clock budget of the whole build: each adapter
+execution gets the time still remaining and the build raises `SolverTimeoutError` when it is
+spent (fix of D3; before, it bounded each execution). CPU/memory limits apply per execution.
 
 Arrays are flat, row-major, last axis fastest. Base CL/CD are stability-axis (equal to wind
 axis at β = 0); the consumer reconstructs body forces with `F_b = qS·C_sbᵀ[−CD, CY, −CL]`.
@@ -170,6 +204,27 @@ entries (VLM ignores deflections).
 6. **Flaps via NeuralFoil** (2-D adapter, AeroBuildup, LiftingLine): effective-α shift only —
    the flap's own nose-down Δcm is absent (measured Δcm = +0.0007 for 5° on a 25 % flap vs
    thin-airfoil −0.057). Flap/elevator Δcm in tables therefore comes only from lift × arm.
+   3-D consequence (verification D5): a TE-down flap on a tailless wing gives ΔCm ≥ 0 about
+   c/4 (+0.00203 AeroBuildup, +0.00051 LiftingLine, 5° flap η 0.05–0.45). Every AeroBuildup /
+   LiftingLine run with a deflection carries the `unvalidated` flag
+   `asb.control_section_moment_missing` for the moments about the deflected panels' hinge axes
+   (hinge-axis component ≥ sin 15° along body y → Cm, z → Cn, x → Cl).
+8. **LiftingLine — coplanar control wakes** (verification D4). Trailing legs run along +x from
+   every strip edge with a 1e-8 m core; a downstream lifting line lying on the edge legs of a
+   deflected surface sees a near-singular downwash. Flap ΔCm with the tail 4 c̄ aft (α 2°, 5°):
+
+   | tail offset / c̄ | 0 | 0.005 | 0.01 | 0.02 | 0.05 | 0.1 | 0.2 | 0.5 | 1 |
+   |---|---|---|---|---|---|---|---|---|---|
+   | resolution 8 (default) | 0.1531 | 0.1456 | 0.1300 | 0.1047 | 0.0812 | 0.0718 | 0.0657 | 0.0580 | 0.0476 |
+   | resolution 16 | 0.1380 | 0.0596 | 0.0574 | 0.0602 | 0.0634 | 0.0633 | 0.0614 | 0.0554 | 0.0459 |
+
+   (scratch sweep, 2026-12-10, AeroSandbox 4.2.10). Below ≈0.1 c̄ the result depends on the
+   discretisation; from 0.1 c̄ up the two resolutions agree within 13 %. Runs with a deflection
+   whose edge legs pass within 0.1 c̄ (y–z distance) of another surface's quarter-chord line
+   downstream carry the `unvalidated` flag `asb.liftingline_coplanar_control_wake` on all six
+   coefficients. The upstream behaviour itself is not changed.
+9. **AeroBuildup elevator power unverified**: 5° elevator ΔCm −0.295 vs −0.224 from a
+   thin-airfoil-effectiveness × lifting-line-tail estimate (+32 %; verification report §1).
 7. All three 3-D methods are quasi-steady: no α̇ derivatives; no propeller slipstream; no
    ground effect; Mach > 0.3 not verified by AeroForge.
 

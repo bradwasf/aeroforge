@@ -81,10 +81,7 @@ def test_cancel_from_other_thread(tmp_path: Path):
     assert time.monotonic() - t0 < 5.0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect: run_subprocess writes stdin_text synchronously before the poll loop "
-    "(execution.py:277-283); a child that does not read stdin blocks the parent once the pipe "
-    "buffer (~64 KiB) is full, so timeout_s/cancel are not enforced during that time"))
+# D2 (fixed): formerly xfail — stdin_text was written synchronously before the poll loop.
 def test_timeout_enforced_with_large_stdin(tmp_path: Path):
     """Child sleeps 6 s without reading stdin; 1 MiB stdin; timeout 1 s. Required: return
     within 3 s with timed_out = True. Run in a thread so the test itself cannot hang."""
@@ -140,10 +137,11 @@ def test_rss_watchdog(tmp_path: Path):
     assert r.rss_exceeded and not r.timed_out
 
 
-def test_orphan_left_after_normal_exit(tmp_path: Path):
-    """Characterisation (minor): if the solver's process-group leader exits normally while a
-    grandchild is still running, the runner returns without killing the group, so the
-    grandchild escapes timeout/RSS/cancel control."""
+def test_no_orphan_left_after_normal_exit(tmp_path: Path):
+    """D8 (fixed; this test formerly characterised the defect by asserting the grandchild was
+    still alive): when the solver's process-group leader exits normally while a grandchild is
+    still running, the runner must kill the rest of the group before returning, so nothing it
+    started escapes timeout/RSS/cancel control."""
     from aeroforge.solvers.execution import RunLimits, run_subprocess
 
     pidfile = tmp_path / "gc.pid"
@@ -152,7 +150,8 @@ def test_orphan_left_after_normal_exit(tmp_path: Path):
     run_subprocess([PY, "-c", code], cwd=tmp_path, limits=RunLimits(timeout_s=10))
     gc = int(pidfile.read_text())
     try:
-        assert _alive(gc)
+        time.sleep(0.2)  # SIGKILL delivery is asynchronous
+        assert not _alive(gc)
     finally:
         _reap(gc)
 
@@ -190,10 +189,7 @@ def test_inprocess_cancel_mid_run():
     assert time.monotonic() - t0 < 3.0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect: build_aero_table passes RunLimits to every execute() call (database.py:142, 163, 183, 200); "
-    "each call gets a fresh ExecutionContext, so timeout_s bounds each sub-run, not the table "
-    "build — a build may run N_executes × timeout_s"))
+# D3 (fixed): formerly xfail — timeout_s bounded each execute(), not the whole table build.
 def test_table_build_respects_total_timeout():
     """Wrap AeroBuildup so every execute sleeps 0.4 s; timeout 0.7 s; the build needs 4
     executes (base, zero, 2 deflections) ≈ 1.7 s → must raise SolverTimeoutError."""

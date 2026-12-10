@@ -170,3 +170,20 @@ Consequences for existing code:
 - Shell scripts need Windows-compatible equivalents for anything a user must run.
 - Benchmarks record machine, OS, load average and concurrency. Measurements taken while the host is
   loaded by parallel builds are labelled as such and never used for requirements.
+
+### D-019 — 2026-12-10 — Control-surface parity on mirrored surfaces follows the control channel
+Context: independent verification of PR #20 (defect D1) found that a rudder on mirrored twin fins
+took the canonical default `mirror="symmetric"`, so the two rudders splayed and +δr produced
+ΔCn = 0 with no warning. Decision (docs/conventions.md "Mirrored control surfaces"): the parity
+of the two halves is defined by the x–z reflection and fixed by the channel — elevator and flap
+symmetric (mirror image), aileron and rudder antisymmetric (negated mirror image) — for every
+surface orientation. Signs are fixed on the defined half by the required trailing-edge direction
+along the surface normal; channels within 15° of perpendicular to it are rejected as ambiguous.
+Ruddervators and elevons are two channels with their own parities. Implemented in the solver
+translation layer (`aeroforge.solvers.aero`), not in the canonical schema, because the model is
+under separate re-verification (PR #18): the schema still fills `mirror="symmetric"` for omitted
+rudders, which the translation treats as antisymmetric with a warning; explicit contradictions
+(elevator/flap `antisymmetric`, aileron `symmetric`) raise when bound. Follow-up for the model
+owners: default omitted rudder `mirror` to `"antisymmetric"` (backward compatible: values that
+round-tripped as `"symmetric"` are already handled).
+

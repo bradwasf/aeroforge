@@ -33,6 +33,12 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
 - Total coefficient = base + Σ control increments + Σ damping·(nondimensional rate).
 - The consumer evaluates with multilinear interpolation. Outside `validity` it flags the sample
   (telemetry flag) and clamps; it never extrapolates silently.
+- Optional `provenance` keys (producers may add them; consumers that do not use them ignore
+  them): `flags` — list of `{code, status, quantities, message, blocks}` model-form caveats
+  (`status: "unvalidated"` per DECISIONS D-015; `blocks` names the table parts affected, e.g.
+  `"controls.flap"`); `unvalidated` — true if any flag is; `extrapolated_deflections` —
+  `{role: {delta: [...], limits: [lo, hi], surfaces: [...]}}` for control deflections tabulated
+  outside the aircraft model's deflection limits on explicit request.
 
 ## Propulsion table — `"schema": "aeroforge.propulsion_table/1"`
 ```jsonc

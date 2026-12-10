@@ -7,6 +7,7 @@ in ``docs/modules/aero-adapters.md``.
 
 from __future__ import annotations
 
+import itertools
 import math
 import time
 from collections.abc import Mapping
@@ -17,6 +18,7 @@ import numpy as np
 
 from aeroforge.solvers.aero._asb import (
     COEFF_NAMES,
+    SIGN_DEFINITE_MIN,
     AsbCase,
     ControlBinding,
     FlightCondition,
@@ -28,6 +30,7 @@ from aeroforge.solvers.aero._asb import (
     infer_binding,
     op_point,
     shift_airplane,
+    superposed_sections,
 )
 from aeroforge.solvers.base import (
     AnalysisOutput,
@@ -38,6 +41,7 @@ from aeroforge.solvers.base import (
     Manifest,
     Quantity,
     RawOutput,
+    ResultFlag,
     SolverInputError,
     ValidationStatus,
     check_domain,
@@ -192,14 +196,14 @@ class _AsbAdapterBase:
         warnings: list[str] = []
         roles: dict[str, str] = {}
         if aircraft is not None:
-            from aeroforge.solvers.aero.translate import aircraft_to_asb, surface_roles
+            from aeroforge.solvers.aero.translate import aircraft_to_asb
 
             if not isinstance(aircraft, Aircraft):
                 raise SolverInputError("'aircraft' must be an aeroforge.model.Aircraft")
             tr = aircraft_to_asb(aircraft, mref)
             airplane, ref, warnings = tr.airplane, tr.reference, list(tr.warnings)
             surfaces = {**tr.control_surfaces, **dict(settings.get("control_surfaces", {}))}
-            roles = surface_roles(aircraft)
+            roles = dict(tr.control_roles)
         else:
             airplane = model_view.get("airplane") if isinstance(model_view, Mapping) else (
                 model_view)
@@ -216,15 +220,23 @@ class _AsbAdapterBase:
         if not conds_in:
             raise SolverInputError("settings['conditions'] must list at least one flight condition")
         conds, op_defl = _conditions(conds_in, aircraft)
-        bindings: dict[str, ControlBinding] = {
-            key: infer_binding(airplane, roles.get(key, key), names)
-            for key, names in surfaces.items()
-        }
         controls = {**op_defl,
                     **{k: float(v) for k, v in dict(settings.get("controls", {})).items()}}
-        missing = set(controls) - set(bindings)
+        missing = set(controls) - set(surfaces)
         if missing:
             raise SolverInputError(f"controls {sorted(missing)} have no 'control_surfaces' entry")
+        # Bind every channel. A channel derived automatically from the canonical model that
+        # cannot be bound only blocks runs that command it; otherwise it is reported and its
+        # surfaces stay undeflected. Explicit ``control_surfaces`` entries are always strict.
+        strict = set(controls) | set(dict(settings.get("control_surfaces", {})))
+        bindings: dict[str, ControlBinding] = {}
+        for key, names in surfaces.items():
+            try:
+                bindings[key] = infer_binding(airplane, roles.get(key, key), names)
+            except SolverInputError as e:
+                if key in strict:
+                    raise
+                warnings.append(f"control {key!r} not bound (not commanded in this run): {e}")
         if not self.supports_rates and any(c.p or c.q or c.r for c in conds):
             raise SolverInputError(
                 f"{self.manifest.id} does not include body rates in its circulation solution "
@@ -256,6 +268,15 @@ class _AsbAdapterBase:
                 "4.2.10 VLM meshes the airfoil camber line only); use asb.aerobuildup or "
                 "asb.liftingline for control derivatives"
             )
+        sup = superposed_sections(deflected)
+        if sup:
+            case.warnings.append(
+                f"{len(sup)} section(s) carry two deflected co-located surfaces (mixed "
+                "elevon/ruddervator command, e.g. "
+                f"{sup[0][0]}[{sup[0][1]}]): AeroSandbox adds their effective-alpha shifts "
+                "but multiplies their drag factors, so section profile drag is approximate")
+        if any_deflected(deflected):
+            case.flags.extend(self._control_flags(deflected, ref))
         return case
 
     def run(self, case: AsbCase, ctx: ExecutionContext) -> RawOutput:
@@ -333,13 +354,14 @@ class _AsbAdapterBase:
             wall_time_s=raw.wall_time_s,
             warnings=warnings,
             domain_warnings=dom,
+            flags=list(case.flags),
             settings={
                 "options": dict(case.options),
                 "steps": dict(case.steps),
                 "derivative_vars": list(case.derivative_vars),
                 "controls_rad": dict(case.controls),
                 "control_gains_deg_per_rad": {
-                    k: b.gain_deg_per_rad for k, b in case.bindings.items()
+                    k: b.gains_by_surface for k, b in case.bindings.items()
                 },
                 "reference": {
                     "S": case.reference.S,
@@ -353,6 +375,10 @@ class _AsbAdapterBase:
     # ---- helpers ----------------------------------------------------------------------------
     def default_options(self) -> dict[str, Any]:
         return {}
+
+    def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
+        """Model-form flags for a run with deflected control surfaces (none by default)."""
+        return []
 
     def _static_warnings(self, case: AsbCase) -> list[str]:
         if case.derivatives and not self.supports_rates:
@@ -409,6 +435,141 @@ class _AsbAdapterBase:
         *, want_extras: bool,
     ) -> dict[str, Any]:  # pragma: no cover - abstract
         raise NotImplementedError
+
+
+# --------------------------------------------------------------------------------------------
+# Model-form flags for control deflections (DECISIONS D-015; verification defects D4, D5)
+# --------------------------------------------------------------------------------------------
+
+#: D5. AeroSandbox 4.2.10 models a deflected surface only as an effective-angle shift of the
+#: section (kulfan_airfoil.py: ``alpha + deflection·effectiveness``; CM is NeuralFoil's CM at
+#: that angle), so the section pitching-moment increment of the flap camber change is absent.
+FLAG_SECTION_MOMENT = "asb.control_section_moment_missing"
+#: D4. LiftingLine trailing legs run along +x from every strip edge with a 1e-8 m core; a
+#: lifting line downstream within this distance [× c̄] of the edge legs of a deflected surface
+#: sits in a near-singular induced-velocity field and the control cross-coupling is unreliable.
+#: Measured (verification geometry: flap η 0.05–0.45, tail 4 c̄ aft, α 2°, 5° flap) ΔCm =
+#: 0.153 / 0.130 / 0.105 / 0.081 / 0.072 / 0.066 at tail offsets 0 / 0.01 / 0.02 / 0.05 / 0.1 /
+#: 0.2 c̄ with spanwise_resolution 8, versus 0.138 / 0.057 / 0.060 / 0.063 / 0.063 / 0.061 with
+#: resolution 16: below ~0.1 c̄ the answer depends on the discretisation, above it both
+#: resolutions agree to 13 %; validation/reports/aero-adapters-fixes.md.
+FLAG_COPLANAR_WAKE = "asb.liftingline_coplanar_control_wake"
+COPLANAR_WAKE_TOL_CBAR = 0.1
+
+_SECTION_MOMENT_LIMITATION = (
+    "control surfaces are modelled as a section effective-alpha shift (AeroSandbox "
+    "kulfan_airfoil.py); the section pitching-moment increment of the deflected surface is "
+    "missing, so a TE-down flap gives ΔCm about c/4 of the wrong sign (tailless wing, 5° flap: "
+    "+0.00203 AeroBuildup / +0.00051 LiftingLine vs thin-airfoil section −0.0567); runs with "
+    f"deflections are flagged unvalidated for the affected moments ({FLAG_SECTION_MOMENT})"
+)
+
+_AXIS_MOMENT = ("Cl", "Cm", "Cn")  # body moment about a hinge axis component x, y, z
+
+
+def _deflected_panels(ap: Any):
+    """``(wing, panel index)`` for every deflected surface, defined half only."""
+    for w in ap.wings:
+        for i, xs in enumerate(w.xsecs[:-1]):
+            if any(cs.deflection != 0 for cs in xs.control_surfaces):
+                yield w, i
+
+
+def section_moment_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
+    """D5 flag: moment coefficients about the hinge axes of deflected surfaces are unvalidated.
+
+    The missing section moment acts about each deflected panel's hinge (spanwise) axis ``h``;
+    its body components are flagged where ``|h_i| ≥ sin 15°`` (x → Cl, y → Cm, z → Cn).
+    """
+    qs: set[str] = set()
+    for w, i in _deflected_panels(ap):
+        _, h, _ = w._compute_frame_of_section(i)
+        for k in range(3):
+            if abs(float(h[k])) >= SIGN_DEFINITE_MIN:
+                qs.add(_AXIS_MOMENT[k])
+    if not qs:
+        return None
+    return ResultFlag(
+        FLAG_SECTION_MOMENT,
+        f"{adapter_id}: AeroSandbox models a control deflection as a section angle-of-attack "
+        "shift and omits the section pitching-moment increment of the deflected surface; for a "
+        "TE-down flap this gives ΔCm about c/4 of the wrong sign (measured +0.00203 AeroBuildup, "
+        "+0.00051 LiftingLine for a tailless wing vs thin-airfoil −0.0567 per section, 5° flap, "
+        "25 % chord). Moment increments that are not dominated by a tail-lift arm are "
+        "unvalidated.",
+        tuple(sorted(qs, key=_AXIS_MOMENT.index)),
+    )
+
+
+def _quarter_chord_line(w: Any) -> np.ndarray:
+    pts = np.array([np.asarray(p, dtype=float) for p in w.mesh_line(x_nondim=0.25,
+                                                                     add_camber=False)])
+    return pts
+
+
+def _mirror(p: np.ndarray) -> np.ndarray:
+    return p * np.array([1.0, -1.0, 1.0])
+
+
+def coplanar_wake_flag(ap: Any, ref: Reference) -> ResultFlag | None:
+    """D4 flag: a deflected surface's edge trailing legs pass within ``0.1 c̄`` of a lifting
+    line downstream (LiftingLine only).
+
+    Legs are taken where the deflection changes between neighbouring panels (surface edges),
+    as straight lines along +x from the quarter-chord point (AeroSandbox default,
+    ``align_trailing_vortices_with_wind=False``); distances are measured in the y–z plane to
+    every quarter-chord segment of every other wing whose closest point lies aft of the leg's
+    origin. Mirror images are included for symmetric wings. At the root (y = 0) of a mirrored
+    wing the two halves' legs cancel when every surface deflected there is symmetric (equal
+    circulation on both sides of the plane), so that edge is skipped.
+    """
+    tol = COPLANAR_WAKE_TOL_CBAR * ref.cbar
+    legs: list[tuple[str, np.ndarray]] = []
+    for w in ap.wings:
+        qc = _quarter_chord_line(w)
+        state = [tuple(sorted((cs.name, cs.deflection) for cs in xs.control_surfaces
+                              if cs.deflection != 0)) for xs in w.xsecs[:-1]]
+        for j in range(len(w.xsecs)):
+            left = state[j - 1] if j > 0 else ()
+            right = state[j] if j < len(state) else ()
+            if (j == 0 and w.symmetric and abs(float(qc[0][1])) < 1e-12
+                    and all(cs.symmetric for cs in w.xsecs[0].control_surfaces
+                            if cs.deflection != 0)):
+                continue  # root legs of a symmetric deflection cancel across the plane
+            if left != right:
+                legs.append((w.name, qc[j]))
+                if w.symmetric:
+                    legs.append((w.name, _mirror(qc[j])))
+    if not legs:
+        return None
+    hits: list[str] = []
+    for w in ap.wings:
+        qc = _quarter_chord_line(w)
+        lines = [qc] + ([np.array([_mirror(p) for p in qc])] if w.symmetric else [])
+        for wn, L in legs:
+            if wn == w.name:
+                continue
+            for line in lines:
+                for a, b in itertools.pairwise(line):
+                    d = b[1:] - a[1:]
+                    t = float(np.clip(np.dot(L[1:] - a[1:], d) / float(np.dot(d, d)), 0.0, 1.0))
+                    c = a + t * (b - a)
+                    if c[0] > L[0] and float(np.linalg.norm(c[1:] - L[1:])) < tol:
+                        hits.append(f"{w.name} (leg of {wn} at y={L[1]:.3g} m, z={L[2]:.3g} m)")
+                        break
+    if not hits:
+        return None
+    return ResultFlag(
+        FLAG_COPLANAR_WAKE,
+        "asb.liftingline: trailing legs of a deflected surface's edges pass within "
+        f"{COPLANAR_WAKE_TOL_CBAR} c̄ of the lifting line of {sorted(set(hits))[0]}"
+        + (f" and {len(set(hits)) - 1} more" if len(set(hits)) > 1 else "")
+        + "; the induced downwash there is near-singular (straight +x legs, 1e-8 m core) and "
+        "control cross-coupling through that surface depends on its exact position and the "
+        "spanwise resolution. Control increments are unvalidated; offset the surface "
+        "vertically, or compare with asb.aerobuildup.",
+        ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
+    )
 
 
 # --------------------------------------------------------------------------------------------
@@ -587,6 +748,9 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
             "chord direction, so the normal Mach passed to NeuralFoil is wrong under β on swept "
             "or tapered surfaces; results are not exactly mirror-symmetric in β unless "
             "include_wave_drag=False (which also disables compressibility)",
+            _SECTION_MOMENT_LIMITATION,
+            "elevator power unverified: 5° elevator ΔCm −0.295 vs −0.224 from a thin-airfoil "
+            "flap effectiveness × lifting-line tail estimate (+32 %), verification report §1",
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
         version_source="importlib.metadata('aerosandbox')",
@@ -594,6 +758,10 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
 
     def default_options(self) -> dict[str, Any]:
         return {"model_size": "large", "include_wave_drag": True}
+
+    def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
+        f = section_moment_flag(deflected, self.manifest.id)
+        return [f] if f is not None else []
 
     def _solve(self, ap0, fc, ref, options, *, want_extras):
         import aerosandbox as asb
@@ -649,6 +817,13 @@ class AsbLiftingLineAdapter(_AsbAdapterBase):
             "rate derivatives are wrong; the adapter rejects non-zero rates and reports NaN rate "
             "derivatives",
             "quasi-steady: no alpha-dot derivatives",
+            _SECTION_MOMENT_LIMITATION,
+            "control cross-coupling is position-singular when a downstream lifting surface lies "
+            "in the plane of a deflected surface's edge trailing legs (straight +x legs, 1e-8 m "
+            "vortex core): flap ΔCm with a coplanar tail 0.153 vs 0.081 with the tail 0.05 c̄ "
+            "higher (spanwise resolution 8); results then depend on resolution. Detected when "
+            f"legs pass within {COPLANAR_WAKE_TOL_CBAR} c̄ of a downstream quarter-chord line and "
+            f"flagged unvalidated ({FLAG_COPLANAR_WAKE})",
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
         version_source="importlib.metadata('aerosandbox')",
@@ -656,6 +831,10 @@ class AsbLiftingLineAdapter(_AsbAdapterBase):
 
     def default_options(self) -> dict[str, Any]:
         return {"model_size": "large", "spanwise_resolution": 8}
+
+    def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
+        out = [section_moment_flag(deflected, self.manifest.id), coplanar_wake_flag(deflected, ref)]
+        return [f for f in out if f is not None]
 
     def _solve(self, ap0, fc, ref, options, *, want_extras):
         import aerosandbox as asb

@@ -177,12 +177,18 @@ def test_named_operating_conditions():
         run("asb.aerobuildup", ac, [{"operating_condition": "nope"}])
 
 
-def test_unsupported_control_kind_warns():
+def test_mixed_control_kinds_bind_both_channels():
+    # elevon = elevator (mirror-image halves) + aileron (antisymmetric halves) on one surface;
+    # translated as two co-located AeroSandbox surfaces with those parities.
     d = example_aircraft_dict()
     d["geometry"]["wings"]["htail"]["control_surfaces"]["elevator"]["kind"] = "elevon"
     tr = aircraft_to_asb(load_aircraft(d))
-    assert any("elevon" in m for m in tr.warnings)
-    assert "elevator" not in tr.control_surfaces
+    assert tr.control_surfaces["elevator"] == ["elevator:elevator"]
+    assert "elevator:aileron" in tr.control_surfaces["aileron"]
+    assert tr.control_roles["elevator:aileron"] == "aileron"
+    htail = next(w for w in tr.airplane.wings if w.name == "htail")
+    flags = {cs.name: cs.symmetric for xs in htail.xsecs for cs in xs.control_surfaces}
+    assert flags == {"elevator:elevator": True, "elevator:aileron": False}
 
 
 def test_aero_table_from_canonical_model():

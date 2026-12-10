@@ -368,15 +368,22 @@ def test_units_radians_scale():
     assert slope == pytest.approx(scalar(o, "CL_alpha"), rel=0.01)
 
 
-def test_table_deflection_outside_model_limits_is_silent():
-    """Characterisation (minor): the builder does not compare the δ axis with the model's
-    deflection_min/max (flap ≥ 0 per conventions); a negative flap deflection is tabulated
-    without warning."""
+def test_table_deflection_outside_model_limits_is_rejected_or_recorded():
+    """D7 (fixed; this test formerly characterised the defect by asserting the out-of-limit δ
+    was tabulated silently): the δ axis is compared with the model's deflection_min/max
+    (flap ≥ 0 per conventions). A negative flap deflection must be rejected by default, and
+    with the explicit extrapolation option it must be computed and recorded in provenance."""
     from aeroforge.solvers.aero.database import build_aero_table
+    from aeroforge.solvers.base import SolverInputError
 
-    t = build_aero_table("asb.aerobuildup", conventional(), alpha=[0.0], beta=[0.0],
-                         mach=[0.1], damping=False,
-                         controls={"flap": {"delta": [-20 * DEG, 0.0, 20 * DEG]}})
+    kw = dict(alpha=[0.0], beta=[0.0], mach=[0.1], damping=False,
+              controls={"flap": {"delta": [-20 * DEG, 0.0, 20 * DEG]}})
+    with pytest.raises(SolverInputError, match="limit"):
+        build_aero_table("asb.aerobuildup", conventional(), **kw)
+    t = build_aero_table("asb.aerobuildup", conventional(), allow_extrapolated_deflections=True,
+                         **kw)
     assert "flap" in t["controls"]
-    notes = t["provenance"]["notes"].lower()
-    assert "limit" not in notes and "deflection_min" not in notes
+    ext = t["provenance"]["extrapolated_deflections"]
+    assert ext["flap"]["delta"] == [pytest.approx(-20 * DEG)]
+    assert ext["flap"]["limits"] == [0.0, 0.5]  # _verify_aero_common.ctrl: flap 0 … 0.5 rad
+    assert "outside the model limits" in t["provenance"]["notes"]

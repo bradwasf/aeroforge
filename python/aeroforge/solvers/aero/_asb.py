@@ -231,26 +231,84 @@ def coefficients_from_body(
 #: (docs/conventions.md): elevator & flap TE down; aileron right TE down; rudder TE left.
 CONTROL_ROLES = ("elevator", "aileron", "rudder", "flap")
 
+#: Parity each control channel needs on a mirrored surface (docs/conventions.md, "Mirrored
+#: control surfaces"): True = the port half's deflected shape is the mirror image of the
+#: starboard half's (AeroSandbox ``symmetric=True``), which doubles CL/CD/Cm and cancels
+#: CY/Cl/Cn; False = negated mirror image (``symmetric=False``), which doubles CY/Cl/Cn and
+#: cancels CL/Cm to first order. Follows from the x–z reflection alone, for any surface
+#: orientation (horizontal, vertical twin fins, canted, V-tail).
+CHANNEL_SYMMETRIC = {"elevator": True, "flap": True, "aileron": False, "rudder": False}
+
+#: Channels mixed on one canonical surface by control kind (ruddervator: V-tail; elevon:
+#: tailless). Single-channel kinds map to themselves.
+KIND_CHANNELS = {"elevator": ("elevator",), "aileron": ("aileron",), "rudder": ("rudder",),
+                 "flap": ("flap",), "ruddervator": ("elevator", "rudder"),
+                 "elevon": ("elevator", "aileron")}
+
+#: Smallest |TE-motion · required direction| for which a channel's sign is considered defined:
+#: sin 15°. Below it the surface normal is within 15° of perpendicular to the direction the
+#: channel acts along (e.g. a rudder on a horizontal surface), the channel's authority is under
+#: 26 % of an aligned surface and its sign flips under small geometric changes; such bindings
+#: are rejected as ambiguous instead of producing a near-zero or wrong-signed increment.
+SIGN_DEFINITE_MIN = math.sin(math.radians(15.0))
+
+
+@dataclass(frozen=True)
+class ControlTarget:
+    """One AeroSandbox control surface driven by a binding.
+
+    ``wing_index``/``xsec_index``/``surface_index`` locate it in ``airplane.wings[…].xsecs[…]
+    .control_surfaces[…]`` (stable under ``copy.deepcopy``); ``gain_deg_per_rad`` converts the
+    AeroForge δ [rad] into the AeroSandbox deflection [deg] of this surface.
+    """
+
+    name: str
+    wing_index: int
+    xsec_index: int
+    surface_index: int
+    gain_deg_per_rad: float
+
 
 @dataclass(frozen=True)
 class ControlBinding:
-    """Maps one AeroForge control to AeroSandbox control surfaces.
+    """Maps one AeroForge control channel to AeroSandbox control surfaces.
 
-    ``asb_deflection_deg = gain_deg_per_rad · δ`` with δ in radians (AeroForge sign convention).
-    ``gain_deg_per_rad = ±180/π``; the sign is inferred from geometry by :func:`infer_binding`.
+    ``asb_deflection_deg = target.gain_deg_per_rad · δ`` for every target, δ in radians
+    (AeroForge sign convention). Gains are ``±180/π``; the sign is inferred per surface from the
+    geometry by :func:`infer_binding`, so a channel may drive surfaces of opposite AeroSandbox
+    sign (e.g. both halves of an explicitly entered wing).
     """
 
     role: str
     surface_names: tuple[str, ...]
-    gain_deg_per_rad: float
+    targets: tuple[ControlTarget, ...]
+
+    @property
+    def gains_by_surface(self) -> dict[str, float | list[float]]:
+        """Gain per AeroSandbox surface name (a list when one name carries several signs)."""
+        out: dict[str, list[float]] = {}
+        for t in self.targets:
+            g = out.setdefault(t.name, [])
+            if t.gain_deg_per_rad not in g:
+                g.append(t.gain_deg_per_rad)
+        return {k: v[0] if len(v) == 1 else v for k, v in out.items()}
+
+    @property
+    def gain_deg_per_rad(self) -> float:
+        """The common gain of all targets; raises ``ValueError`` if they differ in sign."""
+        gains = {t.gain_deg_per_rad for t in self.targets}
+        if len(gains) != 1:
+            raise ValueError(f"{self.role}: targets have different gains {sorted(gains)}")
+        return gains.pop()
 
 
 def _te_motion_for_positive_asb_deflection(wing: asb.Wing, xsec_index: int) -> np.ndarray:
     """Direction (structural axes) the trailing edge moves for a positive AeroSandbox deflection.
 
     AeroSandbox documents ``ControlSurface.deflection`` as "downwards-positive", i.e. along
-    ``−z_local`` of the section frame returned by ``Wing._compute_frame_of_section``; for the
-    last cross-section we use the frame of the preceding section.
+    ``−z_local`` of the section frame returned by ``Wing._compute_frame_of_section``
+    (``z_local = x_local × y_local``: chord direction × hinge/span direction, the local surface
+    normal); for the last cross-section we use the frame of the preceding section.
     """
     i = min(xsec_index, len(wing.xsecs) - 2)
     _, _, z_local = wing._compute_frame_of_section(i)
@@ -259,63 +317,98 @@ def _te_motion_for_positive_asb_deflection(wing: asb.Wing, xsec_index: int) -> n
 
 def find_surfaces(airplane: asb.Airplane, name: str) -> list[tuple[asb.Wing, int, Any]]:
     """All ``(wing, xsec_index, ControlSurface)`` with the given name."""
+    return [(w, i, cs) for w, _, i, _, cs in _find_indexed(airplane, name)]
+
+
+def _find_indexed(airplane: asb.Airplane, name: str):
     hits = []
-    for w in airplane.wings:
+    for wi, w in enumerate(airplane.wings):
         for i, xs in enumerate(w.xsecs):
-            for cs in xs.control_surfaces:
+            for k, cs in enumerate(xs.control_surfaces):
                 if cs.name == name:
-                    hits.append((w, i, cs))
+                    hits.append((w, wi, i, k, cs))
     return hits
+
+
+def _panel_side(wing: asb.Wing, i: int) -> float:
+    """Signed side (+1 right, −1 left, 0 straddling/on the plane) of panel ``i`` (xsec i → i+1)."""
+    j = min(i, len(wing.xsecs) - 2)
+    y0, y1 = float(wing.xsecs[j].xyz_le[1]), float(wing.xsecs[j + 1].xyz_le[1])
+    if y0 >= 0 and y1 >= 0 and (y0 > 0 or y1 > 0):
+        return 1.0
+    if y0 <= 0 and y1 <= 0 and (y0 < 0 or y1 < 0):
+        return -1.0
+    return 0.0
 
 
 def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str]
                   ) -> ControlBinding:
-    """Infer the AeroSandbox ↔ AeroForge sign for a control role from the geometry.
+    """Infer the AeroSandbox ↔ AeroForge sign of each surface of a control channel.
 
-    Positive AeroForge deflections (conventions.md): elevator/flap TE down (−z_struct); aileron
-    right-wing TE down, left TE up; rudder TE left (−y_struct). For each named surface the
-    trailing-edge motion of a positive AeroSandbox deflection is computed from the section frame
-    (on the side where the surface is defined, i.e. its ``xsecs`` y ≥ 0 for mirrored wings) and
-    compared with the required direction. All named surfaces must agree.
+    Semantics (docs/conventions.md, "Mirrored control surfaces"). For each AeroSandbox surface
+    on panel ``i`` the trailing-edge motion ``t`` of a positive AeroSandbox deflection is the
+    negated local surface normal (chord direction × hinge/span direction). The surface's gain is
+    ``sign(t · d) · 180/π`` where ``d`` is the direction a positive AeroForge command must move
+    the TE of that panel:
+
+    * elevator, flap: ``d = −z`` (TE down);
+    * rudder: ``d = −y`` (TE left);
+    * aileron: ``d = −z`` on a right-hand panel, ``+z`` on a left-hand panel (right TE down,
+      left TE up); a panel touching or crossing the x–z plane is ambiguous.
+
+    On a mirrored wing (``wing.symmetric``) the port half is not checked separately: its motion
+    follows from the parity, which must be :data:`CHANNEL_SYMMETRIC` for the channel (the x–z
+    reflection then makes the port TE move along ``d`` reflected as the channel requires — both
+    rudders TE left, left aileron TE up, both elevators TE down).
 
     Raises
     ------
     SolverInputError
-        Unknown role, missing surface, wrong symmetry type, or ambiguous orientation.
+        Unknown role, missing surface, wrong parity on a mirrored wing, or an ambiguous
+        orientation (``|t · d| < sin 15°``).
     """
     if role not in CONTROL_ROLES:
         raise SolverInputError(f"unknown control role {role!r}; expected one of {CONTROL_ROLES}")
-    signs = []
+    want_sym = CHANNEL_SYMMETRIC[role]
+    targets: list[ControlTarget] = []
     for nm in surface_names:
-        hits = find_surfaces(airplane, nm)
+        hits = _find_indexed(airplane, nm)
         if not hits:
             raise SolverInputError(f"control surface {nm!r} not found in airplane")
-        for wing, idx, cs in hits:
-            te = _te_motion_for_positive_asb_deflection(wing, idx)
-            y_side = float(np.mean([xs.xyz_le[1] for xs in wing.xsecs]))
-            if role in ("elevator", "flap"):
-                if not cs.symmetric:
-                    raise SolverInputError(f"{role} surface {nm!r} must be symmetric")
-                want = np.array([0.0, 0.0, -1.0])
-            elif role == "aileron":
-                if cs.symmetric or not wing.symmetric:
-                    raise SolverInputError(
-                        f"aileron {nm!r} must be an antisymmetric surface on a mirrored wing"
-                    )
-                # Defined side: right (y > 0) → TE down is positive; left → TE up is positive.
-                want = np.array([0.0, 0.0, -1.0]) if y_side >= 0 else np.array([0.0, 0.0, 1.0])
-            else:  # rudder
-                want = np.array([0.0, -1.0, 0.0])
-            proj = float(te @ want)
-            if abs(proj) < 0.5:
+        for wing, wi, idx, k, cs in hits:
+            if wing.symmetric and bool(cs.symmetric) != want_sym:
+                need = ("mirror-image (AeroSandbox symmetric=True)" if want_sym
+                        else "antisymmetric (AeroSandbox symmetric=False)")
                 raise SolverInputError(
-                    f"cannot infer sign of {role} {nm!r}: TE motion {te.round(3)} is not aligned "
-                    f"with the required direction {want}"
+                    f"{role} surface {nm!r} on mirrored wing {wing.name!r} has symmetric="
+                    f"{bool(cs.symmetric)}; a {role} channel needs {need} motion of the two "
+                    "halves, otherwise its moment cancels (docs/conventions.md, 'Mirrored "
+                    "control surfaces')"
                 )
-            signs.append(math.copysign(1.0, proj))
-    if len(set(signs)) != 1:
-        raise SolverInputError(f"{role}: surfaces {surface_names} have inconsistent orientations")
-    return ControlBinding(role, tuple(surface_names), signs[0] * 180.0 / math.pi)
+            te = _te_motion_for_positive_asb_deflection(wing, idx)
+            if role in ("elevator", "flap"):
+                want = np.array([0.0, 0.0, -1.0])
+            elif role == "rudder":
+                want = np.array([0.0, -1.0, 0.0])
+            else:  # aileron
+                side = _panel_side(wing, idx)
+                if side == 0.0:
+                    raise SolverInputError(
+                        f"aileron {nm!r} on wing {wing.name!r}: panel {idx} touches or crosses "
+                        "the x–z plane, so 'right' and 'left' aileron are undefined; split the "
+                        "surface at y = 0"
+                    )
+                want = np.array([0.0, 0.0, -side])
+            proj = float(te @ want)
+            if abs(proj) < SIGN_DEFINITE_MIN:
+                raise SolverInputError(
+                    f"cannot infer sign of {role} {nm!r} on wing {wing.name!r}: its TE moves "
+                    f"along {te.round(3)} (surface normal), nearly perpendicular to the "
+                    f"direction {want} the {role} channel acts along (|cos| = {abs(proj):.3f} "
+                    f"< sin 15°)"
+                )
+            targets.append(ControlTarget(nm, wi, idx, k, math.copysign(180.0 / math.pi, proj)))
+    return ControlBinding(role, tuple(surface_names), tuple(targets))
 
 
 def apply_controls(
@@ -323,17 +416,36 @@ def apply_controls(
 ) -> asb.Airplane:
     """Deep copy of ``airplane`` with control deflections (AeroForge δ [rad]) applied.
 
-    Surfaces not mentioned keep their current deflection. Unknown roles raise.
+    Deflections of bindings that drive the same AeroSandbox surface add (a role command and a
+    per-surface command on the same surface superpose). Surfaces not mentioned keep their
+    current deflection. Unknown keys raise.
     """
     ap = copy.deepcopy(airplane)
-    for role, delta in deflections.items():
-        if role not in bindings:
-            raise SolverInputError(f"no binding for control {role!r}")
-        bnd = bindings[role]
-        for nm in bnd.surface_names:
-            for _, _, cs in find_surfaces(ap, nm):
-                cs.deflection = bnd.gain_deg_per_rad * float(delta)
+    acc: dict[tuple[int, int, int], float] = {}
+    for key, delta in deflections.items():
+        if key not in bindings:
+            raise SolverInputError(f"no binding for control {key!r}")
+        for t in bindings[key].targets:
+            idx = (t.wing_index, t.xsec_index, t.surface_index)
+            acc[idx] = acc.get(idx, 0.0) + t.gain_deg_per_rad * float(delta)
+    for (wi, i, k), deg in acc.items():
+        ap.wings[wi].xsecs[i].control_surfaces[k].deflection = deg
     return ap
+
+
+def superposed_sections(airplane: asb.Airplane) -> list[tuple[str, int]]:
+    """``(wing name, xsec index)`` of sections where more than one surface is deflected.
+
+    AeroSandbox (kulfan_airfoil.py, 4.2.10) adds the effective-α shifts of co-located surfaces
+    (exact superposition of the deflections) but **multiplies** their drag factors, so the
+    section profile drag of a mixed elevon/ruddervator command is approximate there.
+    """
+    out = []
+    for w in airplane.wings:
+        for i, xs in enumerate(w.xsecs):
+            if sum(1 for cs in xs.control_surfaces if cs.deflection != 0) > 1:
+                out.append((w.name, i))
+    return out
 
 
 def any_deflected(airplane: asb.Airplane) -> bool:
@@ -429,3 +541,4 @@ class AsbCase:
     steps: dict[str, float] = field(default_factory=dict)
     options: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    flags: list[Any] = field(default_factory=list)  # aeroforge.solvers.base.ResultFlag

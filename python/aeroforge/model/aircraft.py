@@ -196,6 +196,17 @@ class ControlSurface(AFModel):
     negative moment about the corresponding body axis — elevator TE down, right aileron TE down
     (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
     a symmetric surface moves for a positive command.
+
+    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-019): the
+    port half is the x–z reflection of the defined half; ``"symmetric"`` means its deflected
+    shape is the mirror image, ``"antisymmetric"`` the negated mirror image. By reflection a
+    symmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the
+    surface's orientation, so the channel fixes the parity: elevator and flap symmetric, aileron
+    and rudder antisymmetric (both rudders of twin or canted fins move TE left for +δr).
+    ``elevon`` (elevator + aileron) and ``ruddervator`` (elevator + rudder) are two channels,
+    each with its own parity; ``mirror`` is not used for them. Solver translations treat
+    ``mirror="symmetric"`` on a mirrored rudder — the value this schema fills when it is omitted
+    — as antisymmetric and warn; other contradictions are rejected when the control is used.
     """
 
     kind: ControlKind
@@ -212,7 +223,9 @@ class ControlSurface(AFModel):
     """Most positive allowed deflection, rad."""
     mirror: Literal["symmetric", "antisymmetric"] | None = None
     """Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and
-    symmetric otherwise (filled at validation)."""
+    symmetric otherwise (filled at validation). The channel determines the physically required
+    parity (see the class docstring); for rudders the filled default ``"symmetric"`` is
+    overridden by solver translation with a warning."""
     sign_convention: Literal["aeroforge-1"] = "aeroforge-1"
     """docs/conventions.md control sign convention, version 1."""
 
