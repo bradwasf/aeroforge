@@ -264,7 +264,7 @@ def test_key_independent_of_node_name_and_spec_order_but_not_settings_order():
     strict=True,
     reason="defect (critical): node identity in the cache key is only (type_id, version); two "
     "different node classes sharing a type_id silently serve each other's cached results "
-    "(engine.py:556-567, no type_id uniqueness check in node.py:228)",
+    "(engine.py:563-575, no type_id uniqueness check in node.py:228)",
 )
 def test_distinct_node_classes_never_share_cached_results():
     class First(AnalysisNode):
@@ -296,7 +296,7 @@ def test_distinct_node_classes_never_share_cached_results():
     strict=True,
     reason="defect (major): Engine accepts an unvalidated Mapping; reads slices are then not "
     "canonical SI ('80 kg' strings reach the node and the key differs from the same aircraft "
-    "passed as a model) (engine.py:528-529)",
+    "passed as a model) (engine.py:536-537)",
 )
 def test_same_aircraft_as_dict_or_model_gives_same_keys_and_si_values():
     raw = example_aircraft_dict()  # contains unit strings such as "80 kg"
