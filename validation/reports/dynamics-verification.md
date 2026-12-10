@@ -2201,3 +2201,209 @@ D1, D3, D5–D9; none in `aeroforge-dynamics`); uv sync, ruff, pytest (91 passed
 licence audit, notices check and pip-audit (no known vulnerabilities) all passed. The gate
 turns green once the orchestrator resolves the §15.7 conflict, e.g. by adding
 `flags::ROTOR_CL_MAX_DEFAULT_LOW_RE` to that test's mask.
+
+## 16. Round-5 re-check (fifth independent verifier)
+
+- **Verifier:** a review agent that is neither the implementer nor any earlier verifier.
+- **Date:** 2026-12-10.
+- **Branch:** `verify/dynamics-r5`, created from `origin/feat/dynamics` at 60a77d0.
+- **Scope:** 60a77d0 against fc99253 (§15).
+- **Environment:** fresh worktree; its own `target/` and `.venv` were built here and not copied;
+  macOS arm64.
+- **Rule followed:** §16.1 (expectations and tolerances) was written and committed before any
+  crate test or timing was run. The only things run before it were the build and an own
+  scratch script that evaluates the stability polynomials (numbers in §16.1 (A)). Corrections
+  made after a first run are listed in §16.8.
+
+### 16.1 Expectations and tolerances (written before running)
+
+**Oracle.** The round-4 per-step growth oracle (§14.1) is reused unchanged:
+- own central-difference Jacobian of the public `rhs` at every step;
+- `E(k) = Σ max(0, ln g_i)`;
+- **too late:** accepted with `E(end) > ln 4`, or refused with `E(k_r − 1) > ln 4`;
+- **too early:** refused with `E(k_r) < ln √2`.
+
+Targets for every scenario: 0 too late, 0 too early. Tests go in
+`crates/aeroforge-dynamics/tests/verify_r5_monitor.rs` and `verify_r5_fd.rs`.
+
+**(A) Is "a third" justified? Own derivation (code reading and own polynomial evaluation).**
+
+The monitor holds `ln|R(z)|`, with `z = dt·λ`, between linearisations. Under a relative change
+`ε` of λ in direction `e^{iφ}`, to first order,
+
+  `Δ ln|R| = Re( (R'(z)/R(z)) · z · ε · e^{iφ} )`.
+
+The radial sensitivity is `S = Re(z R'/R)`. The worst direction gives `|z R'/R| = |S|/cos θ`,
+with `θ = arg(z R'/R)`.
+
+**RK4 on the real axis.**
+- At the boundary `z* = −2.785293563`, `R(z*) = +1` and `R' = R − z⁴/24`, so
+  `S = z*·R'(z*) = 4.1993`. This is the "≈ 4× faster" of §14.
+- Heun and Euler have `S = 2` at their real boundary `−2`.
+
+**What the rule guarantees.** Let `k` be the ratio `|Δλ|/|λ|` over the watched relative change
+`r`.
+- **Stable mode.** The allowance is `δ = (s* − 1)/3 ≈ |ln g|/(3S)`, so a mode cannot reach the
+  boundary before the trigger fires as long as the radial motion satisfies `k < 3`.
+- **Amplified mode.** The allowance is `δ = ln g/(3|S|)`, so `true/held ≤ 1 + k/3` and
+  `≥ 1 − k/3` (first order).
+- The oracle's **too-late** criterion (true ≤ 2 × the held refusal level) therefore holds for
+  `k ≤ 3`.
+- The **too-early** criterion (true ≥ ½ × held) holds only for `k ≤ 1.5`, a tighter margin.
+- Own numerical check on a polar grid of amplified modes, exact `ln|R|`, radial motion within
+  the allowance (`k = 1`): `true/held ∈ [0.640, 1.336]`. With `k = 3` the maximum is 2.02.
+
+**Arbitrary direction of eigenvalue motion (complex modes, non-radial change).**
+- Near the boundary the effective safety factor is `3 cos θ`.
+- Own boundary trace of RK4 over the left half-plane (20 001 rays, bisection): the minimum of
+  `3 cos θ` is **2.40**, at the imaginary-axis crossing `z = 2.828i`. There `z R'/R` is
+  7.11 + 5.34i, with radial `S` = 7.11 and worst `|·|` = 8.89. The maximum is 3.00, on the
+  real axis.
+- So for RK4, "a third" guarantees the too-late criterion for any direction of motion with
+  `|Δλ| ≤ 2.4·r·|λ|` (first order).
+- **For Euler and Heun this does not hold.** Their boundary is tangent to the imaginary axis
+  at the origin, and `3 cos θ → 0` (min 3·10⁻⁴ and 0 on the traced rays). The radial
+  allowance gives no protection there against non-radial motion of lightly damped modes.
+  This is expected to be a documentation point, not a reachable defect at realistic
+  dt·|λ|, because those modes are amplified anyway for Euler.
+
+**Allowance at representative points (own).**
+
+| z = dt·λ (real) | −2.5 | −2.7 | −2.76 | −2.78 | z* | −2.79 | −2.85 | −2.9 | −3.0 |
+|---|---|---|---|---|---|---|---|---|---|
+| allowance | 3.80 % | 1.05 % | 0.305 % | 0.063 % | **0** | 0.056 % | 0.76 % | 1.33 % | 2.43 % |
+
+**Consequence (expected thrashing).**
+- The allowance goes to 0 at the boundary from both sides.
+- A run at exactly the largest stable dt that the refusal message suggests puts the critical
+  mode on `|R| = 1`, so the allowance is ≈ 0 (bisection resolution 1.4·10⁻¹⁰).
+- Any numerical drift then gives `r > allowed`, so the monitor re-linearises **every step** of
+  a steady, trimmed run.
+- This is expected to be reproducible and to be a cost defect, low (§16.1 E).
+
+**(B) R4-1 checks (`verify_r5_monitor.rs`).** The stiff-roll GA (`Cl_p` ×10) unless stated
+otherwise.
+
+| ID | Check | Expectation |
+|---|---|---|
+| R5-M0 | Re-run the round-4 oracle tests `verify_r4_monitor` (M0–M4) at 60a77d0 | reproduce §15.2: 0 too late and 0 too early. Refusal E in [0.73, 1.15]; M3 at 2 m/s² accepted with E 0.69 |
+| R5-M1 | Headwind ramps 0.25, 0.5, 1, 2, 4, 8, 16 m/s², from t = 0.5 s, up to +20 m/s and then held. Run at dt 0.025 (trim z = −2.42) and at dt with trim z = −2.70 | pass (radial, k ≈ 1). At 8 and 16 m/s² the mode moves 0.4–0.8 % per step, more than the allowance, so it is re-linearised every step. The oracle also samples at step starts, so expect pass |
+| R5-M2 | Mode crosses the boundary and returns: sinusoidal headwind ±3 m/s (±6 %) with period T ∈ {2, 5, 10, 20} s, trim z = −2.70; runs end at ¼, ½, 1 and 2 periods | pass |
+| R5-M3 | Combined changes, each at 0.9 × its own allowance, right after a linearisation, at trim z = −2.76 (allowance 0.305 %): airspeed, density, speed of sound, and an elevator step. Also airspeed up with density down, where λ ∝ ρV is unchanged | pass. The terms are summed, so the trigger fires; the opposite-sign case triggers too (conservative, cost only) |
+| R5-M4 | Complex pair near the boundary: GA with `Cm_alpha` × K and `Cm_q` scaled so that the short-period pair sits near the RK4 boundary at a near-imaginary angle. Attack 1: density-only step (non-radial: damping ∝ ρ, frequency ∝ √ρ). Attack 2: airspeed step | pass (non-radial factor ≥ 2.4 > the ≈ 1.1–1.3 that density gives) |
+| R5-M5 | Several modes near the boundary at once: the M4 model with `Cl_p` scaled so that roll and the short period are both at \|R\| ≈ 0.97; a 1-cos gust and a ramp | pass (the allowance is the minimum over modes) |
+| R5-M6 | Run at the refusal's suggested dt (largest stable dt), trimmed, no input | oracle pass (E = 0, or a refusal that is not too early). The thrash itself is measured in (E) |
+
+**(C) R4-2 and R4-3 (code reading, then tests where reachable).**
+- **R4-2.** There is no minimum gap now. The remaining deferral paths I expect from the code:
+  1. a disturbance shorter than one step (documented);
+  2. a failed Schur iteration, which holds `ln g = 0` and a 5 % allowance until the next
+     trigger or 64 steps (documented "no check is made at that point");
+  3. the 64-step rule for unwatched inputs (documented).
+
+  Expected: no undocumented deferral.
+- **R4-3, own derivation of the Jacobian's inputs** from `AircraftDynamicsModel::evaluate`
+  and the elements (`aero.rs`, `propulsion.rs`, `rotor.rs`):
+  - v_r (wind at p, t), ω, `C_bn g(p)`, ρ(h), a(h) (Mach, aero tables, validity clamp);
+  - h (propulsion only, `propulsion.rs:154`);
+  - temperature (rotor Re: a flag only, no force);
+  - effective controls.
+
+  The position columns also contain `∂w/∂p`, `∂g/∂p`, `∂ρ/∂h` and `∂a/∂h`. Of these, only
+  `∂w/∂p` is watched, so a custom atmosphere or gravity whose gradient changes without its
+  value changing is unwatched. These enter slow (position) modes only. Expected: an
+  observation, not a defect. No element reads `ctx.t`.
+- **Altitude scale with uneven spacing.**
+  - Using the minimum spacing is conservative in spacing. It over-triggers in coarse
+    intervals, which costs only time.
+  - It is not tied to how much the tabulated derivatives change between breakpoints. Within
+    an interval, `∂T/∂V` is linear in h, so its relative change over Δh is
+    `(Δh/Δh_i)·|T'_{i+1} − T'_i|/|T'|`, which can exceed `Δh/Δh_i` by the breakpoint ratio.
+  - Thrust derivatives enter only slow modes, so this is expected to be an observation.
+  - A pathological spacing (for example two breakpoints 1 m apart) makes every climb
+    re-linearise often (cost only).
+- **Wind gradient.**
+  - `‖ΔG‖_F/|λ_crit|` is the right scale for the critical mode: the eigenvalue shift caused by
+    the gradient coupling is O(‖ΔG‖).
+  - It is not the right scale for a slower mode that does not set the allowance. That is
+    harmless unless that slow mode is near the boundary, in which case it would set the
+    allowance.
+  - Expected: sound.
+- **|g|.** Watched through `|Δg_b|/|g_b|`. Expected: sound.
+
+**(D) Forward differences (`verify_r5_fd.rs`).**
+- Own reimplementation of the crate's forward scheme (step `(x + √ε·max(|x|,1)) − x`, 14
+  evaluations of the public `rhs`) against a central reference (step `ε^{1/3}·max(|x|,1)`),
+  with central at h/10 for scale.
+- The reimplementation is validated against the λ printed in the crate's initial-check
+  message, to the printed digits.
+- Cases:
+  1. GA trim;
+  2. RC-A4 dive state at 3.5 s;
+  3. quad hover;
+  4. quad in edgewise forward flight at 8 m/s (regula-falsi inflow solve, converged to
+     rounding);
+  5. quad in slow descent (VRS branch);
+  6. a state at an aero validity clamp (kink).
+- Expected:
+  - smooth cases (1–5): max relative eigenvalue error ≤ 1·10⁻⁵ (|λ| > 10⁻³), and
+    `|Δ|R(dt·λ)||` ≤ 1·10⁻⁷. The implementer's claims (≤ 2.3·10⁻⁶ and ≤ 2.5·10⁻⁹) should
+    reproduce on 1–3;
+  - kink case (6): O(0.1–1) relative on the affected modes for **both** schemes, so
+    "eigenvalue" is undefined there. This falls under the documented "switch" limitation and
+    is not a forward-difference defect;
+  - near-boundary relevance: an eigenvalue error of 10⁻⁵ relative is ≈ 4·10⁻⁵ in `ln|R|`. That
+    is ≥ 100× below the 0.3 % allowance at z = −2.76, but it is comparable to the allowance
+    within ≈ 10⁻⁵ of the boundary, where the rule re-linearises every step anyway.
+
+**(E) Cost (scratch, not committed).**
+- Release copies made with `git archive` in separate `CARGO_TARGET_DIR`s, with MD5 checked:
+  - fc99253 ("old");
+  - 60a77d0 ("new");
+  - 60a77d0 with `filter(|_| false && n > 0)` ("off");
+  - 60a77d0 with a static counter in `relinearise` ("cnt").
+- Interleaved over 4 rounds, minimum of 9 per case.
+- Cases:
+  - the implementer's six (§15.6);
+  - GA in sum-of-sines turbulence (σ ≈ 1.5 m/s per axis), dt 0.01;
+  - stiff-roll GA in the same turbulence at dt 0.025;
+  - stiff-roll GA trimmed at the suggested boundary dt (R5-M6).
+- Expected:
+  - new/off within ±30 % of the implementer's ranges on their cases;
+  - turbulence at dt 0.01: frequent triggers, because the 5 % cap is comparable to
+    σ/V ≈ 3 %, so ≥ 1 re-linearisation per 10 steps (new/off ≈ 1.5–3);
+  - boundary dt: **one re-linearisation per step**, so new/off ≈ 5–15 (a cost defect, low).
+- Also a microbenchmark of one re-linearisation's parts (14 RHS evaluations vs the 13 × 13
+  Schur), to size cheaper alternatives. Expected: Schur dominates for the GA, RHS for the
+  quad.
+
+**(F) R4-4: re-digitise McCroskey 1987 Fig. 13.**
+- Source: NTRS 19880002254, own download, its own empty directory, SHA-256 compared with
+  §14.2 and §15.7; rendered with pypdfium2 via `uv run --no-project --with`. The axes are
+  calibrated on the printed ticks.
+- Expected: the upper curve at 2.5·10⁶ is 1.50–1.58. 1.7/1.1 = 1.545 is reached between
+  2·10⁶ and 3.2·10⁶.
+- If my reading puts the 10 % crossing above 3.2·10⁶, the threshold is too low (defect, low).
+
+**(G) Gate conflict (item 7).**
+- Expected adjudication: change `verify_eom::verify_linearisation_…` to also mask
+  `ROTOR_CL_MAX_DEFAULT_LOW_RE`. Justification to be confirmed from code:
+  - `rotor.rs:893–901` sets only a bit;
+  - force and moment are computed independently of it;
+  - `linear.rs` does not read flags;
+  - the test's own Jacobian `own_jacobians` does not read flags.
+- The A, B and eigenvalue assertions and their 1·10⁻⁶ tolerances must stay unchanged and pass.
+
+**(H) PHYSICS_REVISION.**
+- Search every local branch, every remote branch and every worktree's working tree for
+  persisted results (JSON, CSV, NPZ, Parquet, fixtures, caches) that carry
+  `physics_revision`.
+- Expected: none outside tests and docs.
+
+**(I) Docs.** §9 and the limitations list must state everything that can still go uncounted.
+Expected gaps:
+1. Euler and Heun: non-radial safety;
+2. thrashing at the boundary dt and its cost;
+3. unwatched position-gradient terms (`∂g/∂p`, `∂ρ/∂h`, `∂a/∂h`).
+
+Each of these is a nit.
