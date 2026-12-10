@@ -29,3 +29,312 @@ sections refer to these IDs; no criterion was changed after the checks ran.
 Severity scale for defects: **high** — wrong number or wrong condition that changes a score or
 a validated-domain decision; **medium** — misleading or unsupported metadata / a scorer choice
 that biases results and is fixable; **low** — documentation or traceability gap.
+
+## 1. Verdict
+
+The **data** in PR #32 are sound:
+
+- the provenance and licences check out;
+- my 209-entry third read matched exactly;
+- the l/d checksum, the units and the test conditions are correct;
+- nothing is digitised or fabricated.
+
+The **scorer arithmetic** is correct: every reported statistic recomputes, and a full re-run of
+`score.py` reproduces all 746 stored predictions bit for bit.
+
+The PR is **not ready to set validated domains**, for three reasons:
+
+- the 3-D wings are scored at 0.37–0.55 × the test Reynolds number (D1, fixable, changes the
+  viscous scores materially);
+- the Report 586 and TN 1270 cases carry print resolution in place of a measurement uncertainty
+  (D2, D3);
+- the Report 586 lift slope and drag carry known facility and correction biases that the cases
+  do not reflect (D4).
+
+The ~15 % NeuralFoil c_lα bias against Report 586 is only about half facility effect (§4).
+
+No data or code from the PR were changed. This branch adds:
+
+- tests: `tests/test_verify_benchmarks_{data,scorer,validator}.py`;
+- my third read: `validation/benchmarks/transcription/third-read.json`;
+- two verifier scripts: `validation/scripts/verify_benchmarks_{neuralfoil,wing_re}.py`;
+- this report.
+
+**Naming deviation:** the brief asked for `tests/verify_benchmarks_*.py`. pytest here collects
+only `test_*.py` (default `python_files`), so a file with that name would never run. The files
+are therefore named `tests/test_verify_benchmarks_*.py`.
+
+## 2. Pass/fail against the criteria in §0
+
+| ID | Check | Result | Evidence |
+|---|---|---|---|
+| T1 | SHA-256, NTRS id, page count | **pass**, 4/4 PDFs (TM-4074 97 pp., R586 46 pp., TN 1270 50 pp., TN D-6643 hash) | fresh NTRS download; `test_t1_*` |
+| T2 | Licence | **pass**, 4/4. NTRS API: `GOV_PUBLIC_USE_PERMITTED`, `PUBLIC`, `containsThirdPartyMaterial: false`. Nothing found that is not public domain | `test_t2_*` |
+| T3 | Table locators | **pass**. TM-4074 Table I PDF pp. 8–9 = printed 6–7, Table IX PDF 21 = printed 19; R586 Table I PDF 44 = printed 39; TN 1270 Table I PDF 15 = printed 13, Table II PDF 16 = printed 14 | rendered pages; `test_t3_*` |
+| T4 | Third transcription, exact match | **pass**, 209/209 (§3) | `test_t4_*` |
+| T5 | Test conditions, units, conventions | **pass**, with defects D1 (scorer) and D4 (R586 applicability) | §4, §5; `test_t5_*` |
+| T6 | Measurement uncertainty | **fail** for R586 and TN 1270 (D2, D3); pass for TM-4074 (stated repeatability, p.2) | §6 |
+| T7 | Recomputed statistics | **pass**. All `all`-level statistics in all four results files within 1e-9; all 16 reported NeuralFoil table rows within print precision; NeuralFoil re-run of 429 TM-4074 points: worst difference 1.4e-12 of the tolerance | `test_t7_*` |
+| T8 | 2-D lift slope | **pass**. 13 R586 slopes and the 4412 test slope reproduce to < 1e-4/deg | `test_t7_t8_*` |
+| T9 | α-range classification | **pass**. Pre-stall means α ≤ α at the measured c_lmax of the run. The rule is in code and documented (docs/modules/benchmarks.md:169) and does not depend on the solver; 0 tag mismatches against my implementation | `test_t9_*` |
+| T10 | Wing geometry | **pass**. AR = b²/S within half a printed unit for 7/7; chords, reference quantities and moment reference reproduce Table I and the text (pp. 3–4). Assumptions are flagged in each case | `test_t10_*` |
+| T11 | Solver Re vs test Re (±5 %) | **fail**: ratio 0.368–0.551 (D1) | `test_d1_*` |
+| T12 | Validator mutation tests | **pass** for all 12 mutations claimed, plus duplicate case id and malformed JSON across files. **Gaps:** D5 | `test_t12_*`, `test_d5_*` |
+| T13 | l/d checksum | **pass**. Independent code finds n = 141, 141 within bound | `test_t13_*` |
+| T14 | R586 Re convention | **pass**. Recorded as effective Re (`reynolds_type: effective`, factor 2.64). R586 p.4: "applicable to flight at the effective Reynolds Number, R_e"; Table I header "R_e"; Report 669 appendix also gives 2.64 | `test_t14_*` |
+| T15 | Honesty | **pass**. 0 digitised values, every dataset locates a table, 1038 entries as reported. Validator enforcement gap: D5 | `test_t15_*` |
+
+Test run on this branch: `tests/test_verify_benchmarks_*.py`, 49 passed and 11 xfailed (strict).
+
+## 3. Third transcription
+
+**Protocol.**
+
+- **Seed and fraction.** Seed **4074586** (the implementer's was 20261210), 20 % per source,
+  using the verifier's own sampler (`random.Random(seed).sample` over each source's sorted
+  entry keys). The Navion case is reference-only and has no transcribed numbers.
+- **Source images.** PDFs re-downloaded from NTRS and hash-checked. Pages rendered with PyMuPDF
+  at 200 dpi (TM-4074 PDF pp. 8, 9, 21; TN 1270 PDF pp. 15, 16) and 300 dpi crops (R586 p.44).
+- **Acceptance.** Exact printed string, including sign, leading point, trailing zeros and
+  superscript annotation.
+- **Limitation: not blind.** I had already seen the implementer's first-read files before
+  reading the PDFs. My reads were written down from the images before the comparison ran, but
+  confirmation bias cannot be excluded. The implementer's 313-entry second read was blind.
+
+| Source | Population | Sampled | Fraction | Exact matches |
+|---|---|---|---|---|
+| NASA TM-4074 (Tables I, IX) | 714 | 143 | 20.0 % | **143/143** |
+| NACA Report 586 Table I | 212 | 43 | 20.3 % | **43/43** |
+| NACA TN 1270 Tables I, II | 112 | 23 | 20.5 % | **23/23** |
+| **Total** | 1038 | 209 | | **209/209** |
+
+**Additional reads outside the sample (also exact):**
+
+- every Report 586 Table I row of the 0012, 2412, 23012 and 4412 blocks, including the
+  half-row upward offset of the right-hand columns, which the first read handled correctly;
+- TN 1270 Table II, every experimental column.
+
+The record is `validation/benchmarks/transcription/third-read.json`.
+
+**Sample list (dataset: row, column, value read):**
+
+- `naca0012.re-0.449e6`: a0 `.098`; alpha_l0 `0`; cl_max `[D].89`
+- `naca0012.re-0.871e6`: alpha_l0 `0`
+- `naca0012.re-1.740e6`: a0 `.096`; cl_opt `0`
+- `naca0012.re-3.540e6`: a0 `.097`; alpha_l0 `0`; y_ac `4`
+- `naca0012.re-8.450e6`: a0 `.100`; cm_ac `0`
+- `naca23012.re-0.884e6`: alpha_l0 `-1.2`; cl_opt `.28`
+- `naca23012.re-1.760e6`: a0 `.097`; cm_ac `-.012`; x_ac `1.4`
+- `naca23012.re-3.400e6`: cm_ac `-.007`; y_ac `5`
+- `naca23012.re-6.070e6`: a0 `.098`; cm_ac `-.007`
+- `naca23012.re-8.160e6`: a0 `.100`; alpha_l0 `-1.2`
+- `naca23012.re-8.370e6`: cd0_min `[fn3].0071`
+- `naca2412.re-0.218e6`: cl_max `[D]1.08`
+- `naca2412.re-0.438e6`: alpha_l0 `-2.0`
+- `naca2412.re-0.879e6`: y_ac `0`
+- `naca2412.re-1.730e6`: cl_opt `.30`; cm_ac `-.045`
+- `naca2412.re-3.420e6`: a0 `.098`; cl_max `[C]1.53`; cl_opt `.15`
+- `naca2412.re-6.100e6`: alpha_l0 `-2.1`
+- `naca2412.re-8.240e6`: cl_opt `.14`
+- `naca4412.re-0.219e6`: a0 `.100`; cl_opt `.57`
+- `naca4412.re-0.874e6`: cm_ac `-.097`
+- `naca4412.re-1.680e6`: cl_opt `.37`; x_ac `1.2`
+- `naca4412.re-3.270e6`: cl_max `[D]1.61`
+- `naca4412.re-6.100e6`: cl_opt `.22`; x_ac `.9`; y_ac `1`
+- `naca4412.re-7.920e6`: cm_ac `-.088`
+- `table-I.re-11.90e6`: r1 cd `.00684`; r2 alpha `-2.01`; r2 cm_c4 `.0006`; r3 cl `-.0111`; r5 cd `.00692`; r5 cl `.2159`; r5 cm_c4 `-.0001`; r6 cd `.00687`; r6 cm_c4 `.0002`; r7 cd `.00713`; r7 l_over_d `93.84`; r9 alpha `10.40`; r9 cd `.00975`; r9 cm_c4 `.0040`; r10 cl `1.2308`; r10 cm_c4 `.0057`; r11 alpha `12.52`; r11 cd `.01166`; r11 cm_c4 `.0078`; r14 cd `.05429`; r14 l_over_d `29.79`; r15 alpha `18.25`; r15 cd `.25587`
+- `table-I.re-18.90e6`: r3 cd `.00664`; r3 l_over_d `-.28`; r4 alpha `1.99`; r4 cm_c4 `-.0001`; r5 cl `.4644`; r5 l_over_d `64.90`; r7 cl `.9290`; r10 cd `.01292`; r12 l_over_d `97.96`; r13 cl `1.5541`; r13 cm_c4 `.0167`; r14 cm_c4 `.0215`; r15 cm_c4 `.0288`; r16 cm_c4 `-.1108`; r17 cl `1.1321`
+- `table-I.re-2.00e6`: r1 alpha `-4.25`; r1 cm_c4 `-.0040`; r4 cd `.00620`; r5 cl `.4450`; r6 cm_c4 `.0070`; r7 l_over_d `67.32`; r8 l_over_d `77.41`; r10 l_over_d `74.27`; r13 cd `.02910`; r13 l_over_d `48.38`; r14 alpha `16.25`; r14 cl `.7530`; r14 cm_c4 `-.1060`
+- `table-I.re-3.94e6`: r1 l_over_d `-57.33`; r3 cd `.00631`; r3 cl `.4203`; r4 l_over_d `89.33`; r6 cd `.00934`; r9 alpha `13.37`; r9 cl `1.3587`; r9 l_over_d `89.22`; r11 l_over_d `72.60`; r12 l_over_d `4.81`
+- `table-I.re-5.97e6`: r2 cd `.00650`; r4 alpha `1.98`; r4 cl `.2080`; r4 cm_c4 `.0020`; r5 cd `.00760`; r5 cm_c4 `.0030`; r8 cd `.01050`; r8 cm_c4 `.0070`; r9 alpha `11.08`; r10 alpha `12.25`; r10 cd `.01250`; r11 cd `.01300`; r12 alpha `14.28`; r12 cl `1.4580`; r12 cm_c4 `.0150`; r13 alpha `15.20`; r13 cl `1.5280`; r14 cm_c4 `.0210`; r16 cl `1.6600`; r18 cl `1.0050`
+- `table-I.re-8.86e6`: r2 cd `.00630`; r3 l_over_d `-.79`; r4 cd `.00650`; r6 cd `.00720`; r7 cl `.8750`; r9 cl `1.2050`; r9 cm_c4 `.0080`; r9 l_over_d `114.76`; r10 cl `1.3050`; r10 l_over_d `113.48`; r11 cd `.01280`; r12 alpha `14.13`; r12 cd `.01480`; r12 cl `1.4700`; r16 cm_c4 `.0320`
+- `table-IX.re-2.00e6`: r1 cd `.01006`; r2 alpha `-2.03`; r2 cm_c4 `-.0007`; r6 cl `.4187`; r7 alpha `6.11`; r7 cm_c4 `.0040`; r9 cl `1.0261`; r11 cm_c4 `.0160`; r13 alpha `14.18`; r13 cl `1.3308`; r15 alpha `16.02`; r15 cd `.22889`
+- `table-IX.re-3.99e6`: r1 alpha `-4.03`; r3 alpha `-.05`; r5 alpha `2.03`; r5 cm_c4 `.0003`; r6 alpha `4.06`; r7 cl `.6498`; r7 cm_c4 `.0020`; r8 cl `.8631`; r10 l_over_d `84.25`; r11 alpha `12.12`; r11 l_over_d `88.59`; r12 alpha `13.23`; r13 alpha `14.20`; r15 cd `.02498`; r15 cm_c4 `.0229`; r16 cd `.03039`; r16 cl `1.5692`
+- `table-IX.re-5.95e6`: r3 alpha `-.05`; r3 cl `-.0126`; r3 cm_c4 `.0001`; r3 l_over_d `-1.55`; r5 cd `.00823`; r6 cm_c4 `.0012`; r6 l_over_d `74.00`; r7 l_over_d `84.47`; r8 cm_c4 `.0052`; r9 cl `1.1685`; r10 l_over_d `94.64`; r13 alpha `15.26`; r14 cm_c4 `.0216`; r15 cm_c4 `.0253`; r16 alpha `18.02`; r16 cl `.9967`; r17 alpha `19.08`; r17 cl `1.1358`
+- `w2.5-10-44.20.geometry`: area_ft2 `22.393`; taper_ratio `2.5`; washout_deg `3.5`
+- `w2.5-10-44.20.smooth`: cd_min `.0083`
+- `w2.5-12-44.24.geometry`: washout_deg `3.0`
+- `w2.5-8-44.16.geometry`: area_ft2 `27.994`; mac_ft `1.990`; tip_section `4412`
+- `w2.5-8-44.16.smooth`: ld_max `27.8`
+- `w2.5-8-44.24.geometry`: span_ft `15`; washout_deg `2.4`
+- `w2.5-8-44.24.smooth`: cd_min `.0081`
+- `w3.5-10-44.18.4.geometry`: aspect_ratio `10.04`; root_section `4418.4`; taper_ratio `3.5`; washout_deg `3.0`
+- `w3.5-10-44.18.4.smooth`: dcm_dcl `.020`
+- `w3.5-12-44.22.1.smooth`: alpha_l0 `-3.5`; dcm_dcl `.015`
+- `w3.5-8-44.14.7.geometry`: taper_ratio `3.5`; washout_deg `3.0`
+- `w3.5-8-44.14.7.smooth`: cl_max `1.54`; dcm_dcl `.011`
+
+## 4. Report 586 versus modern data: what the ~15 % lift-slope bias means
+
+### Facts from the reports themselves
+
+| Source | Finding |
+|---|---|
+| R586 p.2 (PDF 7) | VDT test Re 40,000 to 3,100,000. Models are 5 × 30 in, aspect ratio 6, rectangular. |
+| R586 p.4 (PDF 9) | Table I gives "fully corrected section characteristics ... applicable to flight at the effective Reynolds Number, R_e". Results above effective R 1.7 M are as accurate as the highest-R tests. Drag and moment below 0.8 M are "relatively inaccurate". Support-interference variation with R is "not taken into account". |
+| R586 p.18 (PDF 23) | Rectangular-tip ("second approximation") corrections: **a0'' = 0.96 a0'**, c_lmax'' = 1.03 c_lmax'. They are "entirely empirical", "only approximately correct" and "independent of the Reynolds Number". |
+| R586 p.20 (PDF 25) | Effective Re = test Re × turbulence factor 2.64 (from sphere tests). |
+| Report 669 (Jacobs & Abbott 1939; NTRS 19930091744, `GOV_PUBLIC_USE_PERMITTED`) | Earlier VDT data "have shown too large drag coefficients" because of support interference (summary, PDF 5). The appendix (PDF 34) repeats a0 = 0.96 a0' and the factor 2.64, and raises the c_lmax factor to 1.07. In Table III (PDF 36), c_d0min at R_e ≈ 8 M is NACA 0012 .0060 (R586 .0069), 2412 .0061 (.0071), 23012 .0060 (.0070) and 4412 .0071 (.0082). a0 is unchanged at .098–.100. |
+| Report 824 (Abbott, von Doenhoff & Stivers 1945; NTRS 19930090976, `GOV_PUBLIC_USE_PERMITTED`), printed p.30 (PDF 35) | Lift-curve slopes measured in the two-dimensional LTPT "are higher than those previously obtained in" reference 8 (= Report 669, the VDT). "It is not clear whether this difference in slope is caused by the difference in air-stream turbulence or by the differences in test methods, since the section data of reference 8 were inferred from tests of models of aspect ratio 6." Report 824 has only two tables (airfoil derivation; 3-D c_Lmax), so the implementer's statement that it has no tabulated section data is correct. |
+
+### Numbers
+
+Source: `validation/scripts/verify_benchmarks_neuralfoil.py`. TM-4074 slopes are least-squares
+fits over the tabulated |α| ≤ 6° points.
+
+| | Re | c_lα [1/deg] |
+|---|---|---|
+| TM-4074, free transition | 2.00 / 3.94 / 5.97 / 8.86 / 11.9 / 18.9 M | 0.1031 / 0.1034 / 0.1068 / 0.1082 / 0.1105 / 0.1119 |
+| TM-4074, grit | 2.00 / 3.99 / 5.95 M | 0.1045 / 0.1066 / 0.1080 |
+| R586 NACA 0012 a0 | R_e 3.54 / 6.28 / 8.37 / 8.45 M | 0.097 / 0.097 / 0.099 / 0.100 |
+| R586 a0 ÷ 0.96 (empirical tip factor removed) | same | 0.1010 / 0.1010 / 0.1031 / 0.1042 |
+| NeuralFoil / TM-4074, same conditions | Re 2–6 M | **1.056–1.087** |
+| NeuralFoil / TM-4074, same conditions | Re 8.9–18.9 M | 1.024–1.049 |
+| NeuralFoil / R586 a0 | R_e ≥ 3 M, all four sections | 1.117–1.185 |
+
+**Overlap with TM-4074 (NACA 0012).** I compared the closest Re pairs, matching R586's
+effective Re to TM-4074's test Re.
+
+- **Lift slope.** R586 a0 is 9 % below TM-4074 at about 6 M (0.097 vs 0.1068) and 6 % below at
+  about 3.7 M. Removing the empirical 0.96 factor leaves it 5 % and 2 % below.
+- **c_lmax.** It agrees at R_e ≥ 3.5 M: 1.49 vs 1.48, 1.62 vs 1.66, 1.65–1.66 vs 1.69. At
+  R_e 1.74 M (test Re 0.66 M) it is 1.18 vs 1.41 at 2.0 M, so the effective-Re convention fails
+  there.
+- **c_dmin.** R586's 0.0073–0.0077 lies between TM-4074's free-transition values (0.0063–0.0065)
+  and its grit values (0.0080–0.0085). Report 669 corrects the R586 value at 8.4 M from 0.0069
+  to 0.0060, close to TM-4074's free-transition 0.0063 at 8.86 M.
+
+### Answers to the questions in the brief
+
+1. **Test Re or effective Re? The database records effective Re correctly.** Every R586
+   dataset is `reynolds_type: effective` with factor 2.64, and the implied test Re
+   (≤ 8.45/2.64 = 3.20 M) is consistent with the stated VDT range of up to 3.1 M, given the
+   three-figure rounding of the factor (T14). The scorer runs
+   NeuralFoil at the *effective* Re with N_crit = 9. That is one reading of the convention, and
+   it is recorded in `run.json`. Running at the test Re with a low N_crit would be the
+   alternative reading. Neither is validated.
+
+2. **Is the ~15 % NeuralFoil lift-slope discrepancy explained by facility effects? About half
+   of it.**
+   - The VDT values are 6–9 % below modern LTPT data on the same section.
+   - About 4 % of that is R586's own empirical 0.96 tip correction.
+   - The rest is attributed by Report 824 to turbulence or the AR-6 method.
+   - The other half is NeuralFoil: it over-predicts c_lα by **5.6–8.7 % against TM-4074 at
+     Re 2–6 M**, and 2–5 % at 9–19 M. The PR report says "roughly 4 %" (D6).
+
+   So the bias against R586 must not be read as "NeuralFoil is fine, the tunnel is wrong".
+
+3. **Recommendation for Report 586.**
+   - **c_lα (a0), c_dmin, c_lmax, c_lopt and x_ac:** mark as **not usable for setting
+     validated ranges or model-form uncertainty**. Keep them as indicative trend data. Reasons:
+     - a0: the empirical 0.96 factor, and Report 824's caveat;
+     - c_d0min: superseded by Report 669's support-interference correction (about −0.001);
+     - c_lmax and c_lopt: the effective-Re convention fails at R_e < 3 M, and Report 669 later
+       changed the c_lmax factor from 1.03 to 1.07;
+     - x_ac: derived from moment-curve shapes, which R586 p.4 calls unreliable at low R.
+   - **α_L0 and c_m,ac at R_e ≥ 1.7 M:** usable only with an elevated uncertainty.
+     - Suggested α_L0 uncertainty: ±0.2°. This is the spread of the tabulated α_L0 across
+       Re ≥ 1.7 M within each cambered section, ≤ 0.2° in Table I.
+     - Suggested c_m,ac uncertainty: ±0.005. That is the Report 669 support increment (0.002)
+       plus the tabulated scatter across Re of up to 0.005 (23012: −.007 to −.012).
+     - These are estimates with the stated basis, not values from the report.
+   - **Any R_e < 0.8 M entry:** exclude (R586 p.4).
+   - **For c_lα and c_dmin:** prefer TM-4074 data, or transcribe Report 669 Table III, which
+     uses the same models with later corrections.
+
+## 5. Scorer findings in detail
+
+- **2-D scoring is correct.**
+  - Polars are run at the tabulated α, Re and M with free or 0.05c trip, matching the case
+    conditions.
+  - The section-characteristic definitions are internally consistent.
+    `x_ac_ahead = 100 dc_m,c/4/dc_l` is the correct sign for "a.c. ahead of c/4", which matches
+    Report 669's "Ahead" column heading.
+  - `cm_ac = c_m,c/4` at c_l = 0 is exact.
+- **Recomputed scores (independent code, stored predictions).**
+  - NeuralFoil c_l over |α| ≤ 4°: n 31, bias +0.0032, RMS 0.0122.
+  - c_d over the same range: n 31, bias −0.00077, RMS 0.00098.
+  - Pre-stall c_l: n 130, bias +0.0361, RMS 0.0561.
+  - R586 c_lα: n 29, bias +0.01467, RMS 0.01490.
+  - All match the PR.
+- **α-range classification (T9).** The definition is objective and fixed in code. Note that
+  "pre-stall" includes points right up to c_lmax. That is why its RMS (0.056) is five times the
+  |α| ≤ 4° value. A validated-domain decision should use the α bands, not the pre/post split.
+- **Skipped solvers are reported.**
+  - `avl`, `xfoil` and the Navion case are in `run.json` and `summary.md` with reasons.
+  - Unscored quantities that are *not* recorded as skips:
+    - R586 `y_ac` (8 × 4 values);
+    - the footnote-3 value;
+    - points with a non-finite prediction (D7; none occur today).
+- **3-D wings (TN 1270).**
+  - Geometry is correct (T10): taper, AR, chords from S, b and λ, the unswept c/4 line, the
+    reference S, b and MAC, the moment about the c/4 line, and washout at the construction tip
+    with the correct ASB sign.
+  - Each case states its unstated assumptions in `geometry.interpolation`:
+    - linear twist;
+    - linear t/c (the report gives only root and tip t/c and span/root-thickness = 35);
+    - parabolic tips over the outer 5 % replaced by a straight tip.
+  - The *generated output* (`summary.md`) mentions linear twist and thickness but not the tip
+    replacement or the Re mismatch (D8).
+  - **Re mismatch (D1).**
+    - The scorer runs ISA sea level at M 0.15, giving Re_MAC = 1.41–2.20 M against the test's
+      2.87–4.32 M, a ratio of 0.368–0.551. The PR describes this as "about 2 M".
+    - The defect is fixable: coefficients are scale-invariant, so scaling all lengths by
+      R_test/R_solver matches Re at the same Mach. TN 1270 p.5 gives M 0.06–0.25 at a density
+      of about 0.0055 slug/ft³, so the test Re and a realistic M can be matched together.
+    - Results from `validation/scripts/verify_benchmarks_wing_re.py` (bias / RMS over the 7
+      wings):
+
+| Quantity | LiftingLine as scored | LiftingLine at test Re | AeroBuildup as scored | AeroBuildup at test Re |
+|---|---|---|---|---|
+| C_Dmin | −0.00037 / 0.00049 | **−0.00121 / 0.00126** | −0.00071 / 0.00085 | **−0.00158 / 0.00165** |
+| C_Lmax | −0.164 / 0.192 | −0.112 / 0.155 | +0.151 / 0.167 | +0.221 / 0.234 |
+| (L/D)max | +1.02 / 1.31 | +2.56 / 2.72 | −1.06 / 1.40 | **+0.59 / 1.01** |
+| C_Lα [1/deg] | +0.0066 / 0.0067 | +0.0083 / 0.0083 | +0.0060 / 0.0061 | +0.0079 / 0.0079 |
+| α_L0 [deg] | +0.29 / 0.34 | +0.30 / 0.35 | −0.52 / 0.58 | −0.51 / 0.57 |
+
+  At the correct Re, the C_Dmin bias is 2–3 times larger and the AeroBuildup (L/D)max bias
+  changes sign. VLM is inviscid, so its scores are unaffected.
+
+## 6. Measurement uncertainty (T6)
+
+| Source | What the case carries | Assessment |
+|---|---|---|
+| TM-4074 | c_l ±0.004, c_d ±0.0002, c_m ±0.0002: repeatability at α = 0 quoted from p.2, with location. α: `not_stated` | Correct transcription of the stated values. These are repeatability, not total uncertainty: the ~2 % wall correction and the unknown 1975 turbulence level (p.2) are not in them. The case labels them `stated_repeatability`, which is honest |
+| R586 | `print_resolution` (half a unit in the last digit) for every value | **Defect D3.** It is not a measurement uncertainty, but `score.py:295` uses it as one for the "within u" fraction. **Defect D2:** values printed as an integer "0" (0012 α_L0, c_lopt, c_m,ac; 19 values) get ±0.5 deg or ±0.5 in coefficient, so "within u" is meaningless for them (e.g. c_lopt "within u" 0.28 with RMS 0.23) |
+| TN 1270 | `print_resolution` | **D3**: the report gives no accuracy figure. A justified estimate is still required by D-015 |
+
+## 7. Defects
+
+None are fixed on this branch. Each test is `xfail(strict=True)`.
+
+| ID | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| D1 | **high** | `validation/benchmarks/score.py:52`, `:242` | 3-D wings scored at 0.368–0.551 × the test Re (sea level, M 0.15). Fixable (scale geometry or speed); changes C_Dmin, C_Lmax and (L/D)max scores materially (§5) | `tests/test_verify_benchmarks_scorer.py::test_d1_wing_solver_reynolds_matches_test_reynolds_within_5_percent` |
+| D2 | medium | `validation/benchmarks/cases/jacobs1937.naca0012.vdt.json:98` (and every printed-"0" value) | Printed "0" → `print_resolution` ±0.5, inflating "within u" | `…scorer.py::test_d2_zero_printed_as_integer_does_not_get_a_half_unit_uncertainty` |
+| D3 | medium | `validation/benchmarks/score.py:295`; R586 and TN 1270 case uncertainties (e.g. `neely1947.wing-2.5-8-44.16.json:130`) | Scored R586 and TN 1270 values carry print resolution only, and the scorer treats it as measurement uncertainty (D-015 requires real error bars) | `…scorer.py::test_d3_scored_values_carry_a_measurement_uncertainty_not_print_resolution` |
+| D4 | medium | `validation/benchmarks/cases/jacobs1937.*.vdt.json:6` (`status: active`) | R586 a0 and c_d0min used as active benchmarks with ±0.0005/deg and ±0.00005, despite the 0.96 empirical factor (R586 p.18), Report 824's caveat and Report 669's drag correction | `…scorer.py::test_d4_report586_slope_and_drag_carry_facility_uncertainty_or_restriction` |
+| D5 | low | `validation/benchmarks/benchlib.py:248–325` | Validator does not enforce: figure location ⇒ `digitised: true`; presence of a first-read file (D-015 double transcription); an uncertainty on scored quantities; `conditions.reynolds` equal to the printed R | `tests/test_verify_benchmarks_validator.py::test_d5_*` (4 tests) |
+| D6 | low | `validation/reports/benchmarks.md:142` | "NeuralFoil … roughly 4 % above TM-4074". Measured: 5.6–8.7 % at Re 2–6 M | `…scorer.py::test_d6_neuralfoil_slope_excess_over_tm4074_is_about_4_percent` |
+| D7 | low | `validation/benchmarks/score.py:290` | `stats()` drops non-finite predictions without counting or reporting them (latent; none today) | `…scorer.py::test_d7_non_finite_predictions_are_counted` |
+| D8 | low | `validation/reports/benchmarks.md` §4 table; `validation/benchmarks/score.py:403` | Report omits the c_lopt score (n 29, bias +0.10, RMS 0.23, the worst R586 quantity) and does not say y_ac is unscored. `summary.md` does not state the tip replacement or the Re mismatch | `…scorer.py::test_d8_outputs_state_omitted_quantities_and_wing_assumptions` |
+
+## 8. What I could not verify
+
+- **Blindness.** My third read is not blind (§3). The blind check is the implementer's second
+  read, whose reader I cannot audit.
+- **Report 586 sample coverage.** I read the four transcribed R586 sections in full, but not
+  the other R586 sections, which are not in the database.
+- **TN 1270 Fig. 3 (Mach vs Re per wing) and the VDT test Mach.** These are plots or pages not
+  read. The per-wing test Mach is therefore unknown. I did not quantify the M 0.15 choice
+  separately from Re.
+- **Report 669 Table III.** Read only at 110/400 dpi for the four comparison sections and not
+  transcribed. Its 4412 c_m,ac column was not legible enough to quote.
+- **Effect of unstated twist and thickness distributions on α_L0 and C_m.** I did not test
+  alternatives such as the straight-line-element thickness typical of NACA tapered wings. The
+  sensitivity is unknown.
+- **The `-W` question.** Whether TM-4074 Table IX was a wrap-around (No. 80-W) or 0.05c-strip
+  run cannot be resolved from the report. The case records the conflict.
+- **Navion TN D-6643.** I verified only its hash and licence; it is `reference_only` and its
+  values were verified separately (navion-data-verification.md).
+- **Absolute accuracy of NeuralFoil** beyond these data.
