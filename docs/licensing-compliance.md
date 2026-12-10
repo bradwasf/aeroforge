@@ -23,13 +23,21 @@ This document is guidance for contributors, not legal advice.
 
 - **Allowed** in every scope: permissive (MIT, MIT-0, Apache-2.0, BSD-2/3-Clause, ISC, Zlib,
   BSL-1.0, Unicode-3.0, Unlicense, CC0-1.0, PSF-2.0, …), weak copyleft compatible with GPLv3
-  (MPL-2.0, LGPL-2.1-*, LGPL-3.0-*), strong copyleft compatible with GPLv3
+  (MPL-2.0, LGPL-2.0-or-later, LGPL-2.1-*, LGPL-3.0-*), strong copyleft compatible with GPLv3
   (GPL-2.0-or-later, GPL-3.0-*). Exceptions: LLVM-exception, GCC-exception-3.1,
-  Classpath-exception-2.0.
+  Classpath-exception-2.0, OCCT-exception-1.0 (conditional on a notice of OCCT use).
 - **Review** (needs an `[[override]]` with `accepted = true` before it may ship): AGPL-3.0-*
   (network clause would reach a hosted AeroForge server), EPL-2.0 (GPL-compatible only with a
   designated Secondary License), CC-BY-4.0 / CC-BY-SA-4.0, OFL-1.1, HPND, public-domain
-  statements, Python-2.0.
+  statements, Python-2.0, and the permissive-with-notice codec/font licences FTL, IJG,
+  libtiff and libpng-2.0. **FTL is GPLv3-compatible** (FSF; FreeType's LICENSE.TXT); it is
+  incompatible only with GPLv2.
+- **Accepted with conditions**: an override with `status = "accepted-with-conditions"` records
+  a package reviewed *together with the third-party code bundled in its wheel*: `bundled`
+  (SPDX expression evaluated with the same elections), `conditions` (obligations that bind when
+  AeroForge itself distributes the package) and `pinned = true` with exact `versions`. The audit
+  passes it, prints the conditions and writes them to the report; any other installed version
+  is an unacknowledged needs-review that fails the gate until re-reviewed. See §9.
 - **Denied**:
   - *absolute* — proprietary, non-commercial (CC-BY-NC-*, PolyForm-Noncommercial), research-only,
     no-derivatives, source-available (SSPL, BUSL, Elastic), JSON licence. Excluded for essential
@@ -140,9 +148,11 @@ images.
    `licenses/data-and-models.md`.
 6. Record the dependency and its licence in `DEPENDENCIES.md`.
 
-Version bumps of a package with a pinned override fail the audit until someone re-reads the
-licence files and adds the new version to `versions` — deliberate, because the evidence was
-checked for specific versions.
+Version bumps fail the audit until someone re-reads the licence files and adds the new version
+to `versions` — deliberate, because the evidence was checked for specific versions. This holds
+for every override whose package metadata alone does not resolve the licence, and for every
+override with `pinned = true` even when it does (bundled binaries can change between builds
+without any change to the metadata).
 
 ## 7. Release checklist
 
@@ -151,6 +161,8 @@ checked for specific versions.
 - `THIRD_PARTY_NOTICES.md` is current; the wheel/sdist contain it and the project LICENSE.
 - SBOMs from the release build are attached to the release.
 - Bundled distributions include the Python full-text notices for their platform.
+- A bundled distribution that contains an `accepted-with-conditions` package (today: the `cad`
+  extra) meets every condition in §9 first.
 - `licenses/data-and-models.md` has no **needs-review** row for an asset the release ships.
 
 ## 8. Local tool setup
@@ -159,3 +171,68 @@ checked for specific versions.
 - `cargo-cyclonedx`: `cargo install --locked --root .tools cargo-cyclonedx` (git-ignored
   `.tools/`; `generate_sbom.sh` finds it there). 
 - `cyclonedx-py`: dev dependency (`cyclonedx-bom`), available after `uv sync`.
+
+## 9. The optional `cad` extra (cadquery-ocp, vtk)
+
+Status: **accepted with conditions** (`licenses/policy.toml`), following the independent
+verification of 2026-12-10 (`validation/reports/geometry-verification.md` §4). The verifier
+inspected cadquery-ocp 8.0.1.1.0 and vtk 9.6.2 (macOS arm64 wheels): 78 libraries bundled in
+`OCP/.dylibs` and VTK's third-party libraries in `vtkmodules/.dylibs`, none with licence or
+notice files in the wheel. It identified each library's licence from upstream sources and
+conda-forge recipes, and measured which libraries are loaded into the AeroForge process by
+`write_step`: all 78 OCP libraries and 57 vtk libraries (OCP links vtk). matplotlib, a vtk
+dependency, is installed but not loaded. With the elections below, no component is
+GPL-incompatible or non-free.
+
+**1. How it is distributed today.** `cad` stays an optional extra that users install from
+PyPI themselves (`uv sync --extra cad`). AeroForge wheels, sdists and the repository do not
+contain these binaries, and GPL/LGPL obligations attach only to distribution. Nothing further
+is required while this holds.
+
+**2. Obligations before AeroForge bundles the extra** (installer, container image, frozen
+app, or any archive that contains the OCP or vtk binaries):
+
+- *Notices.* Ship the licence and notice texts of **every** bundled library: the 78 OCP
+  libraries (OpenCASCADE 8.0.1 `libTK*`, FreeImage, LibRaw, FreeType, libjpeg-turbo, libtiff,
+  libpng, zlib, OpenEXR/Imath, libwebp, zstd, OpenJPEG, OpenJPH, jxrlib, xz, Lerc, lcms2,
+  libdeflate, fmt, libc++) and the ~35 VTK third-party libraries (expat, fmt, glad, kissfft,
+  loguru, lz4, lzma, metaio, pugixml, scn, kwsys, token, verdict, DICOMParser, vtkfreetype,
+  vtkjpeg, vtktiff, vtkpng, vtkzlib, gl2ps, hdf5, libharu, libproj, libxml2, netcdf,
+  ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut, jsoncpp, vpic, viskores). The wheels
+  lack these texts, so BSD/MIT/IJG/libpng notice conditions are otherwise unmet. Obtain them
+  from the upstream source of the exact bundled versions (`strings` on the libraries gives the
+  versions) and add them to the bundle's notice file.
+- *Licence elections* (record them in the bundle's notices):
+
+  | Component | Offered under | AeroForge elects |
+  |---|---|---|
+  | FreeImage 3.18.0 | GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage Public Licence | **GPL-3.0-or-later** (the FIPL is MPL-1.1-based and GPL-incompatible) |
+  | LibRaw | LGPL-2.1 OR CDDL-1.0 | **LGPL-2.1** (CDDL is GPL-incompatible) |
+  | gl2ps (VTK) | LGPL-2.0-or-later OR GL2PS Licence | **LGPL-2.0-or-later** |
+  | FreeType (OCP and vtkfreetype) | FTL OR GPLv2 ("any later version can be used also") | **FTL or GPL-2.0-or-later** — both are GPLv3-compatible; the tooling records GPL-2.0-or-later |
+
+  The FIPL, CDDL and GL2PS options must never be the ones relied on.
+- *Source offer.* Provide the complete corresponding source of the LGPL/GPL parts with the
+  bundle, or a written offer valid for three years (GPLv3 §6, LGPL-2.1 §6): OpenCASCADE 8.0.1,
+  LibRaw, FreeImage 3.18.0, FreeType and gl2ps, at the versions bundled, plus the build
+  scripts needed to relink the LGPL libraries.
+- *OCCT usage notice.* The Open CASCADE exception 1.0 adds permissions on condition of a
+  prominent notice. Include in the bundle's notices and about box: "This software makes use of
+  Open CASCADE Technology (https://dev.opencascade.org), licensed under LGPL-2.1 with the Open
+  CASCADE exception 1.0."
+
+**3. Pinned review.** The `cadquery-ocp` and `vtk` overrides are `pinned` to 8.0.1.1.0 and
+9.6.2. If `uv.lock` resolves any other version, `scripts/license_audit.py` (and so
+`scripts/check.sh`) fails until the new wheels are inspected the same way and the overrides are
+updated. The extra's range (`cadquery-ocp>=7.9.3.1,<9`) is wider than the review on purpose:
+the lock decides what is installed, and the audit catches the change.
+
+**4. Known gaps** (from the verification): the bundled libraries were identified from
+upstream sources and recipes read at feedstock `main`, not from per-version licence files; the
+loaded VTK third-party libraries were identified without per-file notices in the wheel. Close
+these when obligation 2 is first exercised.
+
+**5. Detector correction.** vtk's `licenses/LICENSE` is the three-clause VTK BSD text ("Neither
+name of Ken Martin, … may be used to endorse or promote …"); the BSD-3-Clause fingerprint used
+to require the words "neither the name" and misread it as BSD-2-Clause. It now keys on the
+non-endorsement clause itself.

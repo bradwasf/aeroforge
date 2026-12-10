@@ -648,7 +648,7 @@ must include the full-text bundle produced by
 | annotated-doc | 0.0.7 | extra:server | `MIT` |  | pass |
 | annotated-types | 0.8.0 | runtime | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
-| cadquery-ocp | 8.0.1.1.0 | extra:cad | `Apache-2.0` |  | needs-review |
+| cadquery-ocp | 8.0.1.1.0 | extra:cad | `Apache-2.0` | `Apache-2.0 AND LGPL-2.1-only WITH OCCT-exception-1.0 AND GPL-3.0-or-later AND LGPL-2.1-only AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND BSD-3-Clause AND BSD-3-Clause AND BSD-2-Clause AND 0BSD AND Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception` | accepted-with-conditions |
 | cadquery-ocp-proxy | 8.0.1.1.0 | extra:cad | `Apache-2.0` |  | pass |
 | click | 8.5.1 | extra:server | `BSD-3-Clause` |  | pass |
 | contourpy | 1.4.0 | extra:cad, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
@@ -674,7 +674,13 @@ must include the full-text bundle produced by
 | typing-inspection | 0.4.5 | runtime | `MIT` |  | pass |
 | tzdata | 2026.6 | extra:cad, group:dev, group:notebooks, group:oracle | `Apache-2.0` |  | pass |
 | uvicorn | 0.56.0 | extra:server | `BSD-3-Clause` |  | pass |
-| vtk | 9.6.2 | extra:cad | `BSD-2-Clause` |  | pass |
+| vtk | 9.6.2 | extra:cad | `BSD-3-Clause` | `BSD-3-Clause AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense AND LicenseRef-Public-Domain AND LGPL-2.0-or-later` | accepted-with-conditions |
+
+Status `accepted-with-conditions`: the wheel bundles third-party libraries whose
+licences its metadata does not declare (Elected column: declared AND bundled
+licences after elections). Reviewed for the pinned versions only. Before an
+AeroForge bundle contains cadquery-ocp 8.0.1.1.0, vtk 9.6.2, meet the conditions in licenses/policy.toml (docs/licensing-compliance.md §9);
+the `--python-full-texts` output lists them per package.
 
 <a id="appendix"></a>
 

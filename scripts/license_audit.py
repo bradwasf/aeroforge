@@ -13,6 +13,12 @@ Exit status: 0 when clean; 1 on policy violations or unreviewed unknowns; 2 on u
 or environment errors. ``--strict`` additionally fails on acknowledged
 ``needs-review`` items in distributed scopes (use for release builds).
 
+``accepted-with-conditions`` packages (reviewed together with the third-party code bundled
+in their wheels, see the ``bundled`` override field) pass, and their ``conditions`` are
+printed and written to the report: they bind only when AeroForge itself distributes the
+package. Their review is ``pinned`` to exact versions; any other installed version is an
+unacknowledged needs-review and fails the audit until re-reviewed.
+
 This module is also imported by ``scripts/generate_notices.py``; keep it standard
 library only (Python >= 3.11 for :mod:`tomllib`).
 """
@@ -181,6 +187,11 @@ def leaves(node: Node) -> Iterable[Lic]:
 # ======================================================================================
 
 ALLOWED, REVIEW, UNKNOWN, DENIED = "allowed", "review", "unknown", "denied"
+
+#: Override status for a package reviewed together with its bundled third-party code and
+#: accepted subject to `conditions` that apply when AeroForge itself distributes it.
+ACCEPTED_WITH_CONDITIONS = "accepted-with-conditions"
+OVERRIDE_STATUSES = ("resolved", "needs-review", ACCEPTED_WITH_CONDITIONS)
 _RANK = {ALLOWED: 0, REVIEW: 1, UNKNOWN: 2, DENIED: 3}
 
 # SPDX ids that are recognised (so that a bare ``License:`` field can be read as SPDX)
@@ -221,6 +232,16 @@ class Override:
     accepted: bool = False
     aggregate: bool = False
     notes: str = ""
+    bundled: str = ""
+    """SPDX expression of third-party code bundled inside the distribution (e.g. shared
+    libraries in a wheel) that its own metadata does not declare; evaluated with the same
+    elections. Required for ``accepted-with-conditions``."""
+    conditions: list[str] = field(default_factory=list)
+    """Obligations that must be met before AeroForge distributes the package itself (in an
+    installer, container or frozen app). Required for ``accepted-with-conditions``."""
+    pinned: bool = False
+    """The review holds only for ``versions``: any other installed version is reported as
+    needs-review (not acknowledged) so the gate fails until it is re-reviewed."""
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         return (
@@ -260,6 +281,18 @@ class Policy:
             if not str(o["evidence"]).strip():
                 raise ValueError(f"override {o['name']!r} has empty evidence")
             parse_spdx(o["expression"])  # validate early
+            status = o.get("status", "resolved")
+            if status not in OVERRIDE_STATUSES:
+                raise ValueError(f"override {o['name']!r}: unknown status {status!r}")
+            if o.get("bundled"):
+                parse_spdx(o["bundled"])
+            if status == ACCEPTED_WITH_CONDITIONS:
+                missing = [k for k in ("bundled", "conditions") if not o.get(k)]
+                if missing or not o.get("pinned") or "*" in o["versions"]:
+                    raise ValueError(
+                        f"override {o['name']!r}: {ACCEPTED_WITH_CONDITIONS} needs `bundled`, "
+                        "`conditions`, `pinned = true` and exact `versions`"
+                    )
             overrides.append(Override(**o))
         return cls(
             categories=categories,
@@ -368,6 +401,19 @@ class Policy:
     def find_override(self, ecosystem: str, name: str, version: str) -> Override | None:
         for o in self.overrides:
             if o.matches(ecosystem, name, version):
+                return o
+        return None
+
+    def find_pinned_elsewhere(self, ecosystem: str, name: str, version: str) -> Override | None:
+        """A pinned override for ``name`` whose reviewed versions exclude ``version``."""
+        if self.find_override(ecosystem, name, version) is not None:
+            return None
+        for o in self.overrides:
+            if (
+                o.pinned
+                and o.ecosystem == ecosystem
+                and normalize_name(o.name) == normalize_name(name)
+            ):
                 return o
         return None
 
@@ -625,16 +671,28 @@ FINGERPRINTS: list[tuple[str, tuple[str, ...], tuple[str, ...], int]] = [
         (),
         2_500,
     ),
+    # BSD-3-Clause is recognised by its non-endorsement clause ("... may be used to endorse or
+    # promote products derived from this software ..."), not by the words "neither the name":
+    # VTK's text reads "Neither name of Ken Martin, ..." and was misread as BSD-2-Clause.
     (
         "BSD-3-Clause",
-        ("redistribution and use in source and binary forms", "neither the name"),
+        (
+            "redistribution and use in source and binary forms",
+            "to endorse or promote products derived from this software",
+        ),
         ("all advertising materials",),
         2_400,
     ),
     (
         "BSD-2-Clause",
         ("redistribution and use in source and binary forms",),
-        ("neither the name", "all advertising materials", "names of its contributors"),
+        (
+            "neither the name",
+            "neither name of",
+            "to endorse or promote products",
+            "all advertising materials",
+            "names of its contributors",
+        ),
         2_000,
     ),
     (
@@ -858,6 +916,8 @@ class Verdict:
     reasons: list[str]
     acknowledged: bool = False  # needs-review recorded in policy with evidence
     aggregate: bool = False
+    conditions: list[str] = field(default_factory=list)
+    bundled: str | None = None
 
 
 def judge(
@@ -876,6 +936,14 @@ def judge(
     and unknown licences still fail (D-011: all tooling must be open source).
     """
     reasons: list[str] = []
+    pinned = policy.find_pinned_elsewhere(ecosystem, name, version)
+    if pinned is not None:
+        reasons.append(
+            f"licence review pinned to {name} {', '.join(pinned.versions)} "
+            f"(bundled content reviewed per version); installed {version}: re-review and "
+            "update the [[override]] in licenses/policy.toml"
+        )
+        return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
     ov = policy.find_override(ecosystem, name, version)
     expression = detection.expression
     if ov is not None:
@@ -888,6 +956,8 @@ def judge(
             )
             return Verdict(NEEDS_REVIEW, expression, None, [], reasons)
         expression = ov_expr
+        if ov.status == ACCEPTED_WITH_CONDITIONS:
+            return _judge_conditional(ov, expression, policy, distributed, reasons)
         if ov.status == "needs-review":
             ev = policy.evaluate(parse_spdx(expression))
             reasons.extend(ev.reasons)
@@ -939,6 +1009,37 @@ def judge(
             return Verdict(PASS, expression, elected, cats, reasons)
         return Verdict(VIOLATION, expression, elected, cats, reasons)
     return Verdict(NEEDS_REVIEW, expression, elected, cats, reasons)
+
+
+def _judge_conditional(
+    ov: Override, expression: str, policy: Policy, distributed: bool, reasons: list[str]
+) -> Verdict:
+    """Verdict for an ``accepted-with-conditions`` override: the declared expression AND the
+    bundled expression must evaluate to allowed or review-list licences after elections."""
+    combined = f"({expression}) AND ({ov.bundled})"
+    ev = policy.evaluate(parse_spdx(combined))
+    reasons.extend(ev.reasons)
+    if ov.notes:
+        reasons.append(" ".join(ov.notes.split()))
+    conditions = [" ".join(c.split()) for c in ov.conditions]
+    cats = _categories(policy, ev)
+    bundled = policy.canonicalize(parse_spdx(ov.bundled)).render()
+    if ev.status in (ALLOWED, REVIEW):
+        reasons.extend(f"condition: {c}" for c in conditions)
+        return Verdict(
+            ACCEPTED_WITH_CONDITIONS,
+            expression,
+            ev.elected.render(),
+            cats,
+            reasons,
+            acknowledged=True,
+            conditions=conditions,
+            bundled=bundled,
+        )
+    if ev.status == DENIED and not (ev.linking_only and not distributed):
+        return Verdict(VIOLATION, expression, ev.elected.render(), cats, reasons, bundled=bundled)
+    reasons.append("bundled expression does not resolve to accepted licences: re-review")
+    return Verdict(NEEDS_REVIEW, expression, ev.elected.render(), cats, reasons, bundled=bundled)
 
 
 def _categories(policy: Policy, ev: Evaluation) -> list[str]:
@@ -1088,6 +1189,8 @@ def audit_environment(
                 "detection_source": det.source,
                 "acknowledged": v.acknowledged,
                 "aggregate": v.aggregate,
+                "bundled": v.bundled,
+                "conditions": v.conditions,
                 "license_files": sorted(info.license_files),
                 "reasons": v.reasons,
             }
@@ -1159,7 +1262,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"python licence audit: {s['packages']} packages; status {s['by_status']}")
         print(f"elected licences (distributed): {s['by_elected_licence_distributed']}")
         for p in report["packages"]:
-            if p["status"] in (NEEDS_REVIEW, VIOLATION) or p.get("aggregate"):
+            if p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS) or p.get(
+                "aggregate"
+            ):
                 tag = "ack" if p.get("acknowledged") else "NEW"
                 print(
                     f"  [{p['status']}/{tag}] {p['name']} {p['version']} "

@@ -351,7 +351,7 @@ def test_policy_overrides_are_valid(policy: la.Policy) -> None:
     for o in policy.overrides:
         assert o.evidence.strip(), o.name
         assert o.versions, o.name
-        assert o.status in ("resolved", "needs-review"), o.name
+        assert o.status in la.OVERRIDE_STATUSES, o.name
         la.parse_spdx(o.expression)
 
 
@@ -366,3 +366,107 @@ def test_deny_toml_matches_policy(policy: la.Policy) -> None:
     assert deny["private"]["ignore"] is True
     rust_overrides = {o.name for o in policy.overrides if o.ecosystem == "rust"}
     assert {e["crate"] for e in deny.get("exceptions", [])} <= rust_overrides
+
+
+# --------------------------------------------------------------- accepted-with-conditions
+
+VTK_TEXT = """Copyright (c) 1993-2015 Ken Martin, Will Schroeder, Bill Lorensen
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither name of Ken Martin, Will Schroeder, or Bill Lorensen nor the names
+   of any contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS''
+AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+"""
+
+
+def test_bsd3_with_nonstandard_endorsement_wording() -> None:
+    # vtk 9.6.2 licenses/LICENSE: three clauses, "Neither name of ..." (was read as BSD-2)
+    assert la.fingerprint(VTK_TEXT) == {"BSD-3-Clause"}
+
+
+_CONDITIONAL = {
+    "expression": "Apache-2.0",
+    "status": la.ACCEPTED_WITH_CONDITIONS,
+    "bundled": "LGPL-2.1-only WITH OCCT-exception-1.0 AND (LGPL-2.1-only OR CDDL-1.0) AND IJG",
+    "conditions": ["ship notices", "offer source"],
+    "pinned": True,
+}
+
+
+def test_accepted_with_conditions_passes_with_conditions(policy: la.Policy) -> None:
+    p = _policy_with(policy, **_CONDITIONAL)
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.0", det, p, distributed=True)
+    assert v.status == la.ACCEPTED_WITH_CONDITIONS and v.acknowledged
+    assert v.conditions == ["ship notices", "offer source"]
+    assert "LGPL-2.1-only" in v.elected and "CDDL" not in v.elected
+    report = {"packages": [{"name": "some-pkg", "status": v.status, "acknowledged": True,
+                            "distributed": True}]}  # fmt: skip
+    assert la.failures(report, strict=False) == la.failures(report, strict=True) == []
+
+
+def test_pinned_review_flags_version_change(policy: la.Policy) -> None:
+    p = _policy_with(policy, **_CONDITIONAL)
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.1", det, p, distributed=True)
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+    assert any("re-review" in r for r in v.reasons)
+    report = {"packages": [{"name": "some-pkg", "status": v.status, "acknowledged": False,
+                            "distributed": True}]}  # fmt: skip
+    assert len(la.failures(report, strict=False)) == 1
+
+
+def test_conditional_bundle_with_denied_licence_is_a_violation(policy: la.Policy) -> None:
+    p = _policy_with(policy, **{**_CONDITIONAL, "bundled": "CDDL-1.0"})
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.0", det, p, distributed=True)
+    assert v.status == la.VIOLATION
+
+
+def test_conditional_bundle_with_unknown_licence_needs_review(policy: la.Policy) -> None:
+    p = _policy_with(policy, **{**_CONDITIONAL, "bundled": "LicenseRef-Unreviewed"})
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.0", det, p, distributed=True)
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+
+
+@pytest.mark.parametrize("drop", ["bundled", "conditions", "pinned"])
+def test_conditional_override_requires_bundle_conditions_and_pin(
+    policy: la.Policy, drop: str
+) -> None:
+    entry = {k: v for k, v in _CONDITIONAL.items() if k != drop}
+    with pytest.raises(ValueError, match="accepted-with-conditions"):
+        _policy_with(policy, **entry)
+
+
+def test_cad_extra_review_is_pinned_with_conditions(policy: la.Policy) -> None:
+    # verifier recommendation (validation/reports/geometry-verification.md §4)
+    ovs = {o.name: o for o in policy.overrides}
+    for name, version in (("cadquery-ocp", "8.0.1.1.0"), ("vtk", "9.6.2")):
+        o = ovs[name]
+        assert o.status == la.ACCEPTED_WITH_CONDITIONS and o.pinned and o.versions == [version]
+        assert o.conditions and "geometry-verification.md" in o.evidence
+    bundled = " ".join(ovs["cadquery-ocp"].bundled.split())
+    for elected_from in ("OCCT-exception-1.0", "FreeImage", "CDDL-1.0", "FTL OR GPL-2.0-or-later"):
+        assert elected_from in bundled
+    assert "LGPL-2.0-or-later OR GL2PS" in " ".join(ovs["vtk"].bundled.split())
+    ev = policy.evaluate(la.parse_spdx(ovs["cadquery-ocp"].bundled))
+    assert ev.status in (la.ALLOWED, la.REVIEW)
+    elected = ev.elected.render()
+    assert "GPL-3.0-or-later" in elected and "FreeImage" not in elected and "CDDL" not in elected
+    assert "GL2PS" not in policy.evaluate(la.parse_spdx(ovs["vtk"].bundled)).elected.render()
+    # FTL is GPLv3-compatible; the policy must not call it GPL-incompatible
+    assert "advertising clause is GPL-incompatible" not in ovs["matplotlib"].notes
