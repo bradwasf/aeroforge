@@ -859,3 +859,20 @@ From reading the diff, `uitree.py`, `security.py`, `server/cli.py`, `aeroforge/c
 | E7 | §9.2 retargets | The inverted `test_f9_fact_…` is legitimate and strictly stronger (503, not planted). The C14 ×7 retarget is legitimate: a tampered origin is never used, and now there is no page at all. C14 symlink: legitimate. **C16:** `set(hits) <= {cli.py}` can pass with an empty file list, so I will check that it still scans the agent-facing modules (non-vacuity). **`server` fixture `--no-serve-ui`:** justified for the 47611 flow, but C10 ×3, C4 and C13 lose served-mode coverage. I will restore them in served mode (own origin) in new tests. |
 | E8 | e2e | Same as §9.3: 26 passed, 1 failed (`workflow.spec.ts`, C22), 1 skipped (B7 `dev`). Note: the `served` project passes `--ui-origin` for the Vite port, so e2e never runs the new default (served, no `--ui-origin`). I will cover that in a live pytest. |
 | E9 | Gate | `bash scripts/check.sh` passes with `web/dist` built, apart from my strict xfails. |
+
+**Scope extension (orchestrator, mid-round): c6160f8.** It implements the MH-1/MH-2 rule for an
+explicit `--ui-dir` (§9.7): the tree and its ancestors may be written only by
+`code_writers() ∪ {user, root}`. It was merged into `verify/web-r4` at `9fa7e01`, after the
+8fd881f results below had been recorded. Expectations, written and committed before running
+anything on it:
+
+| # | Item | Expectation |
+|---|---|---|
+| X1 | My round-4 suites | The test for the `_owner` seam and `root_owner_ok` and the directory-ACL test use names that c6160f8 replaced (`_meta`, `tree_writers`). These are verifier-owned tests, so I retarget them to the new names and state that here. RW9 stays open: `writers()` reads only mode bits. |
+| X2 | Package dir via a symlink | `_code_dir()` resolves the path, so whoever writes the directory holding the symlink is not counted. That makes the trusted set narrower, which is safe. A symlinked `--ui-dir` is resolved and judged by its target. Expect PASS. |
+| X3 | Code dir inside a writable parent | The parent's group (or everyone) joins `code_writers`, so a UI they can write is accepted. They could already rename and replace the code, so no new attacker is admitted. Sound; expect PASS. |
+| X4 | Sticky group-writable ancestor (deviation) | Sound. In a sticky directory only the entry's owner, the directory's owner (already a writer) and root can rename or remove entries. Group members can only add new names, which never change how an existing path resolves. Case and Unicode variants resolve to the existing name on APFS. Expect PASS. |
+| X5 | `dry_run_ui_dir` | Read-only (`lstat`/`stat`). **Expected Info:** for a path that does not exist yet, it checks the lexical ancestors without resolving them, so a symlinked ancestor such as macOS `/tmp` or `/var` is reported as "is a symlink", although `pin_ui_dir` would resolve it and pass (a false positive). |
+| X6 | Per-request ancestor checks | Each ancestor is re-checked with its start-up rule. An ancestor or file that becomes writable by a principal outside the set gets 403; expect PASS. |
+| X7 | Influencing `code_writers` | `PYTHONPATH`, a `.pth` file or the start directory (`python -m` puts it first on `sys.path`) can place a fake `aeroforge` where an attacker can write, which widens the set. Anyone who can do that already runs code in the server, so no new attacker is admitted. Expect no defect. The set covers only `aeroforge`'s own location, not the interpreter or the dependencies, which is narrower and therefore safe. RW9 (ACLs) applies to the code side too: an ACL that lets others write the code is not counted. |
+| X8 | e2e, gate | Same as at 8fd881f (26/1/1). The gate passes apart from my strict xfails. |
