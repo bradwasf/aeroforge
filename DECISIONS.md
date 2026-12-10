@@ -197,3 +197,12 @@ Decision:
 Consequences: workflows that use control (the vertical slice's autopilot step) install
 `aeroforge[control]`; the service treats control node types as an optional plugin, like the aero
 adapters.
+
+### D-022, D-023 — reserved; D-024 onward — airfoil workspace
+* D-022 (desktop and updater architecture) and D-023 (release approval and key management) are
+  being written on `feat/desktop` (T21).
+* Airfoil-workspace decisions (T22, `feat/airfoil-workspace`) start at D-024.
+* Owner instruction of 2026-12-10, for the record: GitHub Actions is used for **release
+  builds only**, meaning packaging, signing and draft releases. Development checks stay local
+  under D-017.
+* No workflow is run, and no release is published, without the owner's explicit authorisation.
