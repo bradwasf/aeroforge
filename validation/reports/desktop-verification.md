@@ -121,4 +121,161 @@ real GitHub release endpoints, real code signing/notarisation, the workflow itse
 
 ## 2. Results
 
-(filled in after the runs; see below)
+Host: macOS 27.2 (Darwin 27.2.0) arm64. Everything was built fresh in this worktree (own `.venv`,
+`target/`, `node_modules`, desktop target). Keys: throwaway only, in a scratch directory, never
+printed, deleted at the end. No real GitHub endpoint was contacted by the app; no workflow ran.
+
+### 2.1 Evidence
+
+| Source | Result |
+|---|---|
+| Lifecycle L0–L11 (`desktop/scripts/lifecycle_test.py`, fresh N=0.0.1 and N+1=0.0.2 builds by me) | **22/22 PASS**. Build 135 s, update artefact 165,707,780 B, N+1 installed 513,281,019 B |
+| `tests/verify_desktop_live.py` (real test-build app, my own HTTPS recorder and CA, `lsof` socket watch); opt-in via `AEROFORGE_VERIFY_DESKTOP_WORK`, marked `slow` | 28 passed, 3 xfailed (DV-5, DV-8, DV-11) |
+| `tests/verify_desktop_release.py` | all pass except strict xfails DV-1, DV-3 (×2), DV-6 |
+| `tests/verify_desktop_datastore.py` | 14 passed, 3 xfailed (DV-9, DV-10 ×2) |
+| `tests/verify_desktop_telemetry.py` | 7 passed, 3 xfailed (DV-7a/b/c) |
+| `tests/verify_desktop_keys.py` | 1 passed, 1 xfailed (DV-4) |
+| `tests/verify_desktop_activity.py` | 3 passed, 1 xfailed (DV-12) |
+| `desktop/src-tauri/tests/verify_policy.rs` | 7/7 pass |
+| Workflow action pins (read-only GitHub API) | 5/5 SHAs equal their tags: checkout v7.0.1, setup-uv v10.4.2, setup-node v7.2.0, upload-artifact v7.0.2, download-artifact v8.0.2 |
+| Installer notices from a clean runtime build (`build_runtime.py`, `installer_notices`) | rc 0: 288 crates, 48 Python, 7 npm, 0 solvers; clean runtime 49 packages, 433 MiB |
+| feat/web `b0b2149` `uitree.py` (extracted read-only to scratch, never merged) | see §2.5 |
+| `bash scripts/check.sh` (full, live tests not enabled) | **PASS** (exit 0): pytest 1293 passed, 32 skipped, 12 xfailed (exactly the non-live DV xfails); web 212/212; desktop tests incl. `verify_policy` 7/7; fmt, clippy, cargo-deny, licences, notices, pip-audit, web build all green |
+
+### 2.2 Pass/fail per expectation
+
+| ID | Result | Evidence / note |
+|---|---|---|
+| E1.1 wrong key | PASS | L3: "created with a different key"; bundle unchanged |
+| E1.2 unsigned | PASS | live E1.2 (empty and missing `signature`) |
+| E1.3 truncated | PASS | live E1.3 |
+| E1.4 byte flip | PASS | L2 |
+| E1.5 signature of another file | PASS | live E1.5. Observation: the trusted comment's file name is not bound (E1.5b), by design |
+| E1.6/E1.7 rollback, same version | PASS | live E1.6/7. Observation: `0.0.1+1` counts as newer (semver crate orders build metadata; SemVer §10 says it should not) |
+| E1.8 version mismatch | PASS | L4 `SignedVersionMismatch` |
+| E1.9 stable gets a pre-release | **FAIL → DV-5** | stable offers a validly signed `0.0.2-beta.1` |
+| E1.10 http endpoint | PASS | L5a, `verify_endpoint_policy_edge_cases` |
+| E1.11/E1.14 download URL policy | PASS | L5c, live E1.11/14. Observation: any port and any path on an allow-listed host are accepted |
+| E1.12/E1.13 redirects | PASS | live: plain-HTTP and foreign-host targets received **zero** requests |
+| E1.15 oversize manifest | **FAIL → DV-11** | 64 MiB manifest accepted; no cap |
+| E1.16 malformed | PASS | error phase, app keeps running |
+| E1.17 Unicode/non-SemVer | PASS | rejected by the plugin; `v0.0.2` = 0.0.2. In `promote_beta.py` fullwidth digits and a trailing newline map to the ASCII value. That is allowed by the committed criterion ("or treated exactly as the ASCII value"). My first draft of that test was stricter than §1 and was aligned to §1 before it counted |
+| E1.18 pre-release order | PASS | shell/plugin (`verify_semver_order_facts`) and `promote_beta.py` agree with SemVer §11 |
+| E1.19 bad keys refused | PASS | build.rs and the runtime re-check (implementation tests plus `verify_key_validator_refuses_crafted_inputs`) |
+| E1.20 unmarked throwaway key | **FAIL → DV-4** | `testkeys.py` leaves an unmarked `.key.pub`; build.rs classifies it as Production (`verify_unmarked_tauri_key_is_production`) |
+| E1.21 `requireSignedVersion` | PASS | plugin 2.14.1 source: global signature first, then `version:` from the trusted comment, compared as SemVer; a missing version is refused |
+| E2.1 request counts | PASS | L10a/b/c; live: first start (`ask`) makes zero requests, and the process tree and new WebKit pids open loopback sockets only; offline start completes |
+| E2.2 headers | PASS | exactly `host`, `accept: application/json`, `user-agent: tauri-plugin-updater/2.14.1`; no query; beta = 2 manifest GETs + 1 artefact GET |
+| E2.3 dependency trees | PASS | token audit of the venv, npm locks, Cargo locks and the web bundle; `opentelemetry-api` without SDK is a proven no-op |
+| E2.4 guard robustness | **FAIL → DV-7a/b/c** | code after `#[cfg(test)] mod tests`, `build.rs` and the Python sidecar are not scanned. Constructed URLs are an inherent limit (documented, not a defect) |
+| E2.5 sidecar env | **PARTIAL → DV-8** | `-I -B`, OTEL stripped, `OTEL_SDK_DISABLED=true` measured live; `PYTHONSTARTUP` (and every `PYTHON*` other than PATH/HOME) reaches the child env |
+| E3.1/E3.2 deferral | PASS | L6a/L6b/L6c, `verify_install_gate_truth_table` |
+| E3.3 route security | PASS | implementation tests reviewed (401/421/403, agent refusal); my tests add fail-safe behaviour when the registry is full |
+| E3.4 cross-client clear | OBSERVATION | any token holder can clear any client's report (by design: one local user) |
+| E3.5 TTL | PASS | 120 s expiry (implementation test reviewed) |
+| E3.6 stop race | **PLAUSIBLE (code review)** | no quiesce/lock between the idle check and `stop_service`; a job started in that window is killed. Not reproduced live |
+| E3.7 failed install | **PLAUSIBLE (code review)** | after `stop_service` an install error does not restart the service, but the message says "installed version was not changed" |
+| E3.8 unsaved work coverage | **PLAUSIBLE (code review)** | only staged parameter edits report dirty; graph editor, requirements, open dialogs and assistant drafts do not. Confirmation is still required (L6c), so the user is the backstop. WKWebView timer throttling in a hidden window could also let a dirty report lapse (untested) |
+| E4.1 restore | PASS | every mutable file byte-identical after a failing step; L8 |
+| E4.2 downgrade guards | PASS | L9a/L9c, CLI and server exit 3, nothing written |
+| E4.3 interrupted migration | **FAIL → DV-9** | after SIGKILL mid-step the next start migrates the half-migrated home again with a new backup (counter = 2). The original backup stays intact, so recovery is manual |
+| E4.4 ENOSPC | PASS | nothing migrated, home untouched, CLI reports failure |
+| E4.5 mode-000 file | PASS | aborts before any change |
+| E4.6 symlinks in the home | **FAIL → DV-10** | symlinked project contents are not backed up; with a symlinked `config.json` a failed migration reports `restored: True` while `config.json` is missing (it lands in `displaced-*`) |
+| E4.7 home is a symlink | PASS | |
+| E4.8 uninstall keeps data | PASS | L11 |
+| E4.9 traversal | PASS | by name (Python and Rust) and via a crafted manifest |
+| E5.1 permissions | PASS | `permissions: {}`; per-job least privilege |
+| E5.2 secret vs build code | **FAIL → DV-1** | the sign step runs `uv run --locked …` with `TAURI_SIGNING_PRIVATE_KEY` in env. `uv run` without `--no-project` syncs and builds the project (maturin/cargo build scripts, dependency install) inside that environment. The mechanism was demonstrated offline with an in-tree probe backend |
+| E5.3 pins | PASS | 5/5 |
+| E5.4 injection | PASS | no attacker-controlled `${{ }}` in `run:` |
+| E5.5 dispatch | PASS | `sign`/`release` need `push` + tag |
+| E5.6 approval gate | **DESIGN FINDING → DV-2** | draft-only holds; the gate is procedural (see §2.4) |
+| E5.7 platform secrets | **FAIL → DV-6** | job-level `env` in `build` exposes them to `npm ci`/`uv sync` install scripts |
+| E5.8 `verify_release.py` | **FAIL → DV-3** | the version check is a substring test: always satisfied by the file name, and `0.1.0` matches a `0.1.0-beta.1` signature. Observation: the platform key is not bound to the file architecture |
+| E6.1 launch code/token | PASS | none in any log, stdout, event or WebKit/Caches store |
+| E6.2 RW7 | PASS | `Origin: http://127.0.0.1:47611` → 403; no Origin → 401/403; own origin → 200. Observation: `http://localhost:47610` is also accepted, by design |
+| E6.3 RW8 | PASS (assessed) | the UI lives inside the user's app bundle; writing it needs write access to the app. See §2.5 for #28 |
+| E6.4 capabilities | PASS | only the `updates` window has capabilities; the IDE window has none |
+| E6.5 CSP/navigation | PASS | strict CSP (`default-src 'self'`, no inline script, `connect-src ipc:`); navigation allowed for the app and `http://127.0.0.1:47610` only |
+| E6.6 sidecar flags | PASS | as E2.5 (except DV-8) |
+| E7.1 lifecycle | PASS | 22/22 |
+| E7.2 SBOM/notices/UIUC | PASS | notices complete for the shipped set; AeroSandbox and NeuralFoil are **not shipped on this branch** (aerosandbox is only in the oracle group), so the UIUC strip is a no-op here. It is covered by `test_desktop_runtime_policy.py::test_r3`. `installer_notices` writes its files even when it fails (exits 1): observation |
+| E7.3 XFOIL/AVL source | N/A | `SOLVERS.json` has `bundled: []`; feat/avl-xfoil is not merged |
+| E7.4 no global changes | PASS with observation | no new LaunchAgents, Preferences, Application Support, login items, rc-file or `/Applications` entries. WKWebView writes website data and caches to the **real** `~/Library/{WebKit,Caches}/{org.aeroforge.desktop,aeroforge-desktop}` even when HOME is redirected. Each launch on a new port adds another origin directory, and the network cache keeps copies of UI resources. Uninstall docs should mention these paths |
+| E8.1 activity schema | PASS / **DV-12 (nit)** | bounds hold; `CLIENT_ID_RE` uses `$`, so `abcdefgh\n` is accepted over HTTP (200) |
+| E8.2 exit codes | PASS | 0/1/2/3 |
+| E8.3 dirty reporting | PASS with E3.8 caveat | reports and refreshes every 30 s |
+| E8.4 launch listener | PASS | `^[A-Za-z0-9_-]{16,256}$` (JS `$` has no trailing-newline gap); a dispatched code comes from same-origin script, which already holds the token |
+
+### 2.3 Defects
+
+| ID | Severity | Area | Finding | Test |
+|---|---|---|---|---|
+| DV-1 | **High** | release | Sign step runs `uv run --locked` (project build + dependency install) with the minisign private key in env; contradicts the design's T5 ("no build in the sign job"). Fix: `uv run --no-project --with minisign-deps` or a pre-built verifier, secret set only on the one command | `test_sign_step_executes_no_project_build` (xfail) |
+| DV-2 | **High** (design, D-023) | release | Repository secrets + agents using the maintainer's credential (`repo`, `workflow` scopes): any agent can push a workflow or tag that reads `TAURI_SIGNING_PRIVATE_KEY`, or publish/promote a draft. On GitHub Free private the draft gate is procedural only. Fix: maintainer signs offline (key never in GitHub) or a fine-grained agent token without `workflow`/contents:write on tags plus tag protection | report only |
+| DV-3 | Medium | release | `verify_release.py` version binding is a substring test | 2 xfails |
+| DV-4 | Low | keys | `testkeys.py` leaves an unmarked throwaway `.key.pub` on disk, which build.rs classifies as Production | `test_no_unmarked_public_key_file_is_left_on_disk` (xfail) |
+| DV-5 | Low | updater | Stable channel offers a validly signed pre-release | live E1.9 (xfail) |
+| DV-6 | Low | release | Platform signing secrets are job-wide in `build` | xfail |
+| DV-7a/b/c | Low | telemetry | No-telemetry guard skips code after a Rust test module, `build.rs` and the Python sidecar | 3 xfails |
+| DV-8 | Low | shell | `PYTHON*` variables other than PATH/HOME are not stripped (`-I` protects the sidecar itself; solver/child processes inherit them). D-022 text "no `PYTHON*`" is inaccurate | live xfail |
+| DV-9 | Low (latent; Medium once a non-idempotent step exists) | data | Interrupted migration is not detected on restart | xfail |
+| DV-10 | Medium (latent) | data | Symlinks in the home: content not backed up; symlinked `config.json` missing after a "successful" restore | 2 xfails |
+| DV-11 | Low | updater | No size cap on manifest (or artefact) | live xfail |
+| DV-12 | Nit | service | Client-id regex accepts a trailing newline | xfail |
+| P-1 | Low (plausible) | non-interruption | E3.6 stop race | code review |
+| P-2 | Low (plausible) | non-interruption | E3.7 no service restart after a failed install, misleading message | code review |
+| P-3 | Medium (plausible) | non-interruption | E3.8 unsaved work outside staged edits is not reported | code review |
+| P-4 | Low (docs) | privacy | `docs/release/privacy.md:32` says nothing else uses the network; the AI assistant uses a user-configured endpoint | code review |
+
+### 2.4 D-022 and D-023 as written
+
+- **D-022: accept with amendments.** The architecture holds up under attack. Trust chain, HTTPS
+  policy, newer-only, deferral, backups and downgrade guards, offline operation and the absence of
+  telemetry were all measured. Amend: (a) "no `PYTHON*`" is not true today (DV-8): fix the code or
+  the text; (b) "stable and beta channels" should state that stable never offers a pre-release, and
+  the code should enforce it (DV-5); (c) "migrated with verified backups, restored automatically on
+  failure" needs the interrupted-migration and symlink cases (DV-9, DV-10); (d) "work is never
+  interrupted" holds only for jobs and staged edits (P-1, P-3); (e) the `--ui-dir` contract with #28
+  (§2.5) must be settled before both merge.
+- **D-023: do not accept as written.** The draft gate and the workflow hygiene are sound
+  (permissions, pins, dispatch cannot sign, no injection). But "stored as repository secrets read
+  only by the `sign` job" is not an approval boundary when agents hold the maintainer's `repo` and
+  `workflow` scopes (DV-2). The sign job also runs a project build next to the key (DV-1). Accept
+  after either (i) offline signing by the maintainer, with the workflow producing unsigned drafts,
+  or (ii) agents moved to a token that cannot push workflows or `v*` tags, tag protection, and DV-1
+  fixed.
+
+### 2.5 Compatibility with feat/web `b0b2149` (#28): merge hazards for #36
+
+Method: `uitree.py` from `origin/feat/web` was extracted read-only to a scratch directory and run
+with `python -I`. Nothing was merged.
+
+| Item | Result |
+|---|---|
+| `--ui-origin` | **Compatible.** The shell passes `--ui-origin http://127.0.0.1:47610` explicitly, so the new empty default does not apply. The pinned own origins (127.0.0.1/localhost on the port) and the given one are de-duplicated; RW7 stays closed (E6.2) |
+| Shutdown | **Compatible.** uvicorn `timeout_graceful_shutdown=10` matches the shell's 10 s SIGTERM-then-kill grace (only a benign race at exactly 10 s; jobs are threads) |
+| `aeroforge ui` exit 2 | Not used by the shell |
+| **MH-1 /Applications (High; blocks the default macOS install)** | `/Applications` is `drwxrwxr-x root:admin` (group-writable, not sticky). `pin_ui_dir` refuses it as an ancestor: measured `_check(/Applications, strict=False)` → "is group- or world-writable"; a model `Applications` at 0775 → REFUSED, at 0755 → ACCEPTED. The CLI turns this into `ap.error` (exit 2), so a drag-installed app in `/Applications` gets no service and no IDE. The root-owner follow-up does not help (the problem is the mode). **The lifecycle test cannot catch this**: its install path's ancestors are 0755/0700 (my built app in scratch was ACCEPTED). Fix in #28 (accept root-owned admin-group ancestors on macOS, or check ancestors only up to the bundle root) and add an L-check that installs under a 0775 root-owned-like parent |
+| **MH-2 multi-user and system packages (Medium)** | Strict entries must be owned by the *current* user. An app copied by user A is refused for user B even after the root follow-up, unless root owns it. Linux `.deb`/`.rpm` (root-owned `/usr/lib/...`) is refused until the follow-up lands; the AppImage (mounted under sticky `/tmp`) is likely fine |
+| **MH-3 file modes (Low)** | A build machine with umask 002 produces group-writable files, which are refused per request. Normalise modes in the bundle step (`chmod -R go-w`) |
+| Per-request checks | Under MH-1 every request would return 403, not only startup |
+| Windows | Only the inode pin applies; not checked (out of scope) |
+
+### 2.6 Not checked
+
+Windows (no VM, by instruction); macOS x86_64; Linux lifecycle (Docker was not re-run here); real
+GitHub release endpoints; real Apple/Windows code signing and notarisation; the release workflow
+itself (never triggered). Also: the AeroSandbox package (when it ships) contains other datasets
+with unclear provenance outside `airfoil_database`: turbine-engine `.xlsx`, wind `.npy`/`.csv`, the
+`talon.stl`/`yf23.stl` models, and test data including a figure `.jpg`. Re-review licences before
+AeroSandbox is added to the runtime.
+
+### 2.7 Test-harness notes (not product defects)
+
+- The live RW7 probe first reused one launch code across exchanges. Fixed so that every attempt
+  mints a fresh code; the refusals were re-confirmed.
+- Live positive controls read `download.ok is True` (the log carries `{"ok": true, "error": null}`).
+- The dependency audit first matched `unicode-segmentation` by substring; it now matches tokens.
+- The `promote_beta` Unicode test was aligned to the committed E1.17 criterion (see E1.17).

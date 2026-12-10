@@ -48,10 +48,7 @@ fn verify_key_validator_refuses_crafted_inputs() {
         let mut bin = b"ED".to_vec();
         bin.extend_from_slice(&id);
         bin.extend_from_slice(&[7; 32]);
-        STANDARD.encode(format!(
-            "untrusted comment: k\n{}\n",
-            STANDARD.encode(bin)
-        ))
+        STANDARD.encode(format!("untrusted comment: k\n{}\n", STANDARD.encode(bin)))
     };
     assert!(matches!(
         pubkey::validate(&bad_alg),
@@ -78,8 +75,8 @@ fn verify_endpoint_policy_edge_cases() {
         "https://github.com.evil.example/latest.json",
         "https://github.com@evil.example/latest.json",
         "https://evil.example/#@github.com",
-        "https://github.com./x",            // trailing dot: not on the list (fails closed)
-        "https://127.0.0.1/latest.json",    // loopback: test builds only
+        "https://github.com./x", // trailing dot: not on the list (fails closed)
+        "https://127.0.0.1/latest.json", // loopback: test builds only
         "https://[::1]/latest.json",
         "https://localhost/latest.json",
         "file:///etc/passwd",
@@ -130,7 +127,13 @@ fn verify_semver_order_facts() {
     // precedence, so `0.0.1+1` counts as newer than `0.0.1` (measured live in E1.7b).
     assert!(v("0.0.1+1") > v("0.0.1"));
     // non-ASCII and padded versions do not parse
-    for bad in ["\u{ff10}.0.2", "0.0.2\u{200b}", " 0.0.2", "00.0.2", "0.0.2.0"] {
+    for bad in [
+        "\u{ff10}.0.2",
+        "0.0.2\u{200b}",
+        " 0.0.2",
+        "00.0.2",
+        "0.0.2.0",
+    ] {
         assert!(semver::Version::parse(bad).is_err(), "{bad:?}");
     }
 }
