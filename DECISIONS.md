@@ -147,24 +147,43 @@ alerts (a repository setting) stay on. Reinstate hosted CI before any public rel
 Owner decision (re-check finding M5 of PR #18).
 
 **In scope.** Approval integrity holds against any actor using AeroForge's APIs, MCP tools or
-project files through normal operations, including writing, copying or editing files in the
-project directory.
+project files through normal operations, including reading, writing, copying, renaming,
+symlinking and text-editing files in the project directory, and copying files or log lines
+from another project.
 
 **Out of scope.** An adversary executing arbitrary code under the same OS account as the
 human-facing process. Such code can always mint a capability, forge objects, reset in-process
-state, recompute the unkeyed log hash chain, or rewrite any file. AeroForge does not claim
-otherwise.
+state, compute SHA-256 to rebuild the unkeyed log hash chain (or announce a forged line in
+`log.head`), or rewrite any file. An actor who computes hashes over project files is treated
+as executing code and is out of scope. AeroForge does not claim otherwise.
 
-**Implementation.** An approval is valid only if the hash-chained `log.jsonl` holds a matching
-`revision_approved` entry. `Project.approve()` writes that entry, with the full record,
-first (write-ahead, fsynced), then the readable copy `approvals/<rev>.json`. A file without a
+**Implementation.** Each project has a random id, created by `Project.create` and stored in
+`project.json`. Every log event carries it (it is part of each line's chained hash input), and
+so does every approval record; lines or records of another project do not verify. An approval
+is valid only if the hash-chained `log.jsonl` holds a matching `revision_approved` entry whose
+record names this project. `Project.approve()` writes that entry, with the full record, first
+(write-ahead, fsynced), then the readable copy `approvals/<rev>.json`. A file without a
 matching, chain-verified entry is rejected with `ApprovalIntegrityError` and the revision is
-never reported as approved. `log_event()` cannot write the store's own event names. Agent
-context is latched for the life of the process and no API leaves it, so there is no
-"disable" call to audit. In-process code can still reset it deliberately, which cannot be
-prevented or reliably recorded from inside that process. Refused approval attempts are
-logged. The log is crash-consistent: crash leftovers are repaired and recorded, any other
-damage makes every write fail closed until a human reseals the log.
+never reported as approved. `log_event()` cannot write the store's own event names, and
+refuses names and field names that are not exact `str`. Agent context is latched for the
+life of the process and no API leaves it, so there is no "disable" call to audit. In-process
+code can still reset it deliberately, which cannot be prevented or reliably recorded from
+inside that process. Refused approval attempts are logged as `approval_refused`, in
+`approve()` and in `commit(approve=...)`; logging is best effort, so a refusal is still raised
+when the log cannot be written.
+
+**Crash consistency and recovery.** Before every append, `log.head` announces the new line's
+hash; the line is then appended and `log.head` moved to it. Recovery adopts only a line the
+store could have left in its crash window: announced in `log.head`, chained, of this project,
+and consistent with the files on disk (revision file, `project.json` head, approval record).
+It never adopts `log_resealed`; only the human `reseal-log` path writes or completes that
+event. An unparsable torn tail is removed. Repairs are write-ahead: a repair that changes
+bytes is written together with its `log_recovered` record in one atomic replacement, and
+reseal writes its archive, announces its event, replaces the log, then moves `log.head`. A
+crash during an ordinary write can leave an event without its effect, never the reverse; a
+crash during a repair never leaves it unrecorded. Any state recovery does not adopt is
+damage: every write fails closed until a human reseals the log. Appending a line, from
+another project or invented, by file edits alone is therefore damage, not a crash leftover.
 
 **Deployment for real separation.** Run the AI agent's own tools under a separate OS user with
 no write access to the project's `approvals/`, `log.jsonl`, `log.head` (and the other
@@ -172,8 +191,20 @@ project files). Agents change projects only through the AeroForge MCP server, wh
 the owner in agent context and exposes no arbitrary-code tool. AeroForge documents this
 (`docs/modules/graph.md`, "Deployment") but installs nothing system-level.
 
-**Known limits (m3).** The chain is unkeyed and not anchored outside the project. Truncation is
-detected when it removes a `revision_created` event, because every revision file must have
-one. Dropping other trailing events together with a `log.head` rewrite, or deleting the log
-of a project without revisions, is not detected. Within this threat model, that requires
-deliberate file manipulation by the owner account.
+**Known limits (m3).** The chain is unkeyed and not anchored outside the project. These
+remain possible by file edits alone, without computing a hash, and are not detected:
+* Dropping trailing events and rewriting `log.head` to the previous line's hash, which is
+  readable as the next line's `prev`. Truncation is detected when it removes a
+  `revision_created` event, because every revision file must have one. Dropping a trailing
+  `revision_approved` only invalidates the approval (the safe direction); dropping other
+  trailing events (`head_moved`, `approval_refused`, service events) loses their audit record.
+* Deleting `log.jsonl` and `log.head` of a project that has no revision files.
+* Replacing the whole project directory, `project.json` included, with a copy of another
+  project. The result is that other project, with its own genuine approvals; nothing is
+  transplanted into the original project.
+* Restoring an older copy of `log.jsonl` and `log.head` (a rollback), which is the first case.
+Deleting files is possible too: a deleted approval copy leaves the revision approved (the log
+is authoritative and `approve()` restores the copy), and a deleted revision file is not
+reported by `verify_log()` (an event without its effect is a legal crash state), although
+reading that revision fails. The deployment above (no agent write access) is what prevents
+all of these.

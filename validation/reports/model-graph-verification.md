@@ -497,3 +497,43 @@ cargo fmt, clippy and test ok; ruff "All checks passed!"; pytest "491 passed, 18
 28.88s"; cargo deny; Python licences; notices "THIRD_PARTY_NOTICES.md is up to date (69
 crates, 17 Python packages)"; pip-audit "No known vulnerabilities found"; final line "All
 checks passed.".
+
+## Resolution of re-check round 3 (implementer, fix round 3)
+
+Branch `feat/model-graph`, based on the verifier's `ca4e624`. Environment: macOS arm64,
+CPython 3.13.7. Threat model: DECISIONS **D-019** (updated in this round).
+
+Results (copied from test output): `uv run pytest -q tests/verify_recheck2_*.py`: **89
+passed, 1 xfailed** (was 86 passed, 18 xfailed). `tests/verify_*.py`: **289 passed, 1
+xfailed**. New regression suites `tests/test_graph_fix3.py` and `tests/test_project_fix3.py`:
+**19 passed**. `scripts/check.sh` (full) passed: cargo fmt, clippy and test ok; ruff "All
+checks passed!"; pytest "513 passed, 1 xfailed in 39.15s"; cargo deny "advisories ok, bans
+ok, licenses ok, sources ok"; notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17
+Python packages)"; pip-audit "No known vulnerabilities found"; final line "All checks
+passed.". K5: `compute_inputs` on the 32-node graph now takes 5.3 ms (bound 50 ms).
+
+| # | Status | Fix | Tests |
+|---|---|---|---|
+| R1 | **fixed** | Every class-level value across the MRO, and across the metaclass's MRO up to `type`, is canonicalised by current value. Nothing is recorded by type only any more. Functions are hashed by code, closures, defaults and referenced globals. `staticmethod`/`classmethod`/`property`/`cached_property`/`lru_cache`/`partial`/`partialmethod`/`functools.wraps` are hashed through their wrapped functions. Python-defined callable objects and descriptors are hashed by their class's attributes plus instance state. numpy arrays are hashed by dtype, shape and a SHA-256 of their bytes, and numpy's own ufuncs by name. Dataclass fields are hashed too. Anything else makes the node uncacheable. New `AnalysisNode.runtime_state` (frozenset of names) is the documented opt-out for counters, caches, locks and loggers; it is recorded by name only. | 8 former xfail cases and `test_replacing_a_cached_property…` (marker removed, bodies unchanged); `test_graph_fix3.py` |
+| R2 | **fixed** | The globals each hashed function loads (`LOAD_GLOBAL` in its bytecode, nested code included) are resolved in its `__globals__` and hashed by value. Functions and classes defined in the same namespace (including unregistered `exec` namespaces) are followed recursively. Module attribute chains are **resolved**, so `helpers.f()` hashes `helpers.f`. This covers globals rebound or mutated at run time, and the result is deterministic (K3 passes). Still needs a `version` bump: globals of functions defined in *other* modules, imports inside function bodies, and dynamic access. | `test_notebook_helpers_and_constants_enter_the_key` (marker removed); `test_runtime_changes_to_module_globals_are_seen` (pin inverted); `test_graph_fix3.py` (exec, chains, same-module classes) |
+| R3 | **fixed for code reached through names; residual documented** | The code that ran is identified by its code objects and referenced globals (R2), so the mixin's constant enters the key. The module source digest is still read from disk at first use, not at import time. It is now supplementary, and graph.md states precisely what that leaves uncovered (dynamic access within a module edited between its import and first use). | `test_mixin_digest_describes_the_code_that_ran` (marker removed) |
+| R4 | **fixed** | When `model_loader` is set, a model instance is re-validated through its own class and then passed through the loader. A model of any other class is validated as the engine's model type or rejected. | `test_foreign_model_instances_are_validated_as_the_engine_model_type`; the verifier's test is **kept xfail**, see below |
+| R5 | **fixed** | (a) Each project has a random id in `project.json` (`id`). Every event carries it (`"project"`, inside the chained hash input), and every approval record carries it; both are verified. (b) Before each append, `log.head` announces the new line's hash (`<tip> <next>`). Recovery adopts only announced lines that chain, belong to this project and are consistent with the disk (`revision_created`, `head_moved`, `revision_approved` and `project_created` effect checks). It never adopts `log_resealed`. A line appended by file edits alone is therefore damage, because announcing it needs SHA-256, which is out of scope (D-019). | both former xfails (markers removed); `test_project_fix3.py` (transplant with text-edited ids, an inconsistent announced line, a consistent one adopted) |
+| R6 | **fixed** | Torn-tail removal and completion of an unterminated line are written together with their `log_recovered` record in one atomic replacement of `log.jsonl` (via `atomic_write`, so injectable), after announcing the record. The raw `b"\n"` write and `truncate_file` are gone. Reseal is write-ahead: archive, then announce while keeping the old first token (a retry keeps the same prefix, so the `head_moved` window is closed), then atomic log replacement, then `log.head`. A reseal interrupted before its last step is completed by the next `reseal-log`. | 3 former xfail cases (marker removed), and the os._exit variant now compares empty sets; `test_log_resealed_is_never_adopted…` |
+| R7 | **fixed** | `commit(approve=…)` logs `approval_refused` (with `revision: null` and the reason) before raising. | former xfail (marker removed); `test_commit_refusals_record_the_reason` |
+| O2 | **fixed** | `log_event` requires `type(event) is str` (and str field names), and reserves `project`. | `test_str_subclass_is_refused_as_an_event_name` (pin inverted) |
+
+### Edits to the reviewer's tests in this round
+
+| Test | Edit | Why |
+|---|---|---|
+| R1/R2/R3/R5/R6/R7 strict xfails (17 cases) | marker removed, body unchanged | fixed |
+| `test_class_level_object_holes_pinned`, `test_notebook_hole_pinned`, `test_mixin_digest_hole_pinned`, `test_cross_project_transplant_pinned`, `test_hand_appended_store_event_pinned`, `test_repair_crash_windows_pinned`, `test_commit_refusals_pinned` | removed | They asserted the defects' wrong behaviour, which no longer occurs; the former xfails now assert the right behaviour. |
+| `test_mutable_class_state_is_documented_as_not_covered` → `test_mutable_class_state_changes_the_key` | asserts that rebinding and mutating a class list change the key | R1: class state is hashed by value. Stronger. |
+| `test_runtime_changes_to_module_globals_are_not_seen` → `…_are_seen` | asserts re-execution with the new values, and a cache hit after reverting | R2. Stronger. |
+| `test_str_subclass_bypasses…` → `test_str_subclass_is_refused_as_an_event_name` | asserts `TypeError` and that the revision stays a draft | O2 hardening applied. |
+| `test_foreign_model_instances_go_through_the_model_loader` | **kept xfail** (strict, `raises=ValueError`), with a new reason | The fix routes the foreign model through `model_loader` as the test name asks. Its payload is not an aircraft document, so the loader rejects it before any node runs, whereas the body expects `{"value": 80.0}`. Rejection is the required behaviour. The new test covers both a complete document (converted) and this incomplete one (rejected). |
+| `test_foreign_model_instance_hole_pinned` | replaced by `test_foreign_model_instances_are_validated_as_the_engine_model_type` | R4 fixed. |
+| `test_write_sequences_are_what_the_docs_describe` | expected sequences now include the announce step; the reseal check names the file written at each step | The write protocol changed (R5, R6). The test still checks write-ahead order. |
+| `_verify_recheck2_crash.py` | `_append_chained` writes the project id and, for crash states, the `log.head` announcement the store writes before every append. `setup_extended` uses `announce=False`, so it stays a non-crash state. `truncate_file` is dropped from `PRIMITIVES` (the store no longer imports it). | The harness "plays the store" and must follow its protocol; without these changes, its crash states would not be crash states. |
+| `verify_graph_engine.py::test_failure_record_is_retried_not_cached` | the counter is a module-level `itertools.count` declared in `runtime_state`; assertions unchanged | It relied on class-level lists being ignored (the R1 mechanism). It now uses the documented route. |

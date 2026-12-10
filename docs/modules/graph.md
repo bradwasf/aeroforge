@@ -48,47 +48,79 @@ needs: {role: upstream key}, seed}))`.
 
 * **Implementation identity (policy, key schema /3).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will
-  actually run, not frozen at class creation. `impl.code` hashes:
+  actually run, not frozen at class creation. `impl.code` hashes, each **by its current
+  value**:
   * every attribute resolved across the MRO up to `AnalysisNode` (mixins that do not derive
-    from `AnalysisNode` included). Methods, static/class methods, properties and nested
-    classes are hashed by a canonical digest of their code objects: bytecode, constants
+    from `AnalysisNode` included), and every attribute of the metaclass's MRO up to `type`.
+    Functions are hashed by a canonical digest of their code objects: bytecode, constants
     (nested code objects recursively), referenced names, variable names, argument counts,
     flags and exception table — not file names or line numbers — plus default values,
-    keyword defaults and closure-cell values;
-  * framework attributes (`type_id`, `version`, `reads`, `needs`, `solver`, …), immutable
-    class-level data, and the JSON Schemas of `produces` and `settings_model`;
-  * the source of every module that defines a class in that MRO, **as loaded**. The digest
-    is taken when the module is (re)loaded (in practice at node-class creation) and cached
-    for that module object, so it covers module-level constants and same-module helpers
-    (`\r\n` is normalised, so checkouts on different platforms agree).
+    keyword defaults and closure-cell values. `staticmethod`, `classmethod`, `property`,
+    `functools.cached_property`, `functools.lru_cache`, `partial`/`partialmethod` and
+    `functools.wraps` wrappers are hashed through the functions they wrap. Python-defined
+    callable objects and descriptors are hashed by their class (all its attributes) plus
+    their instance state. Data is hashed by value: lists, dicts, sets, tuples, numbers,
+    strings, enums, dataclass fields, and numpy arrays by dtype, shape and a SHA-256 of
+    their bytes. numpy's own ufuncs and C builtins are identified by qualified name;
+  * the **globals each function's code references** (`LOAD_GLOBAL` in the bytecode,
+    including nested functions and comprehensions), resolved in that function's
+    `__globals__` (then the builtins), by current value. A global that is a module is
+    followed through the attribute chain the code uses: `helpers.f()` hashes `helpers.f`
+    (decision for R2: chains are resolved, so other modules' functions reached this way are
+    hashed by their code). Functions and classes defined in the *same namespace* are
+    followed recursively (their own referenced globals and attributes are hashed too). This
+    covers notebook cells, `python -c` and `exec` code, which have no source file, and
+    globals rebound or mutated at run time (configuration dicts, constants): the next key
+    computation sees the new value;
+  * framework attributes (`type_id`, `version`, `reads`, `needs`, `solver`, …,
+    `runtime_state`) and the JSON Schemas of `produces` and `settings_model`;
+  * supplementary: the source file of every module that defines a class in that MRO. It is
+    read from disk the first time the module is needed after it was (re)loaded (in practice
+    at node-class creation, because classes compute their identity then) and cached for
+    that module object, so editing the file afterwards does not change the key of the code
+    still loaded. It makes *any* edit of the module re-run its nodes, including code reached
+    only dynamically. It is **not** taken at import time: a module edited on disk between
+    its import and its first use (e.g. a mixin imported long before a subclass is created)
+    gets the edited file's digest (R3). The code that runs is still identified by its code
+    objects and referenced globals above, so what such an edit can leave unseen is limited
+    to the dynamic routes listed under "still not covered". `\r\n` is normalised, so
+    checkouts on different platforms agree.
 
-  Closure and default values are canonicalised as tagged JSON (plain data, including the
-  *current* value of mutable containers), functions by their code digest (recursively),
-  classes by qualified name (pydantic models also by schema; local classes by their own
-  identity), modules by name. **Uncacheable nodes:** if any such value cannot be
-  canonicalised (a lock, an arbitrary object), `impl.code` is `null`, `impl.uncacheable`
-  says why, and a one-off random `impl.nonce` makes the key unique. The node then always
-  runs, is never served from the cache, its `ResultRecord.uncacheable` carries the reason,
-  and `status()` reports `StaleReason(kind="uncacheable")`. Because its key is unique, its
-  descendants re-run too.
+  **Run-time state (`runtime_state`).** Counters, caches, locks and loggers referenced by a
+  node's code would otherwise change the key on every run (mutable data) or make the node
+  uncacheable (objects). A node declares their names (class attributes or globals) in
+  `runtime_state: ClassVar[frozenset[str]]`; they are recorded by name only. The
+  declaration is part of the identity. Declaring a name whose value affects outputs makes
+  the cache serve stale results: that is the author's responsibility.
 
-  Consequences: factory-made classes with different closure values, `type()`-built classes
-  that differ only in `run`, and a `run` replaced after class creation (monkeypatching) all
-  get different keys (`StaleReason(kind="implementation")`). Bytecode is specific to the
-  Python minor version, so a Python upgrade re-runs nodes (deliberately: results are never
-  reused across bytecode versions). A spawned process node re-imports its class from disk.
-  If that code's identity differs from the key's (the source was edited after the engine
-  imported it), the child refuses to run and the node fails.
+  **Uncacheable nodes:** if any hashed value cannot be canonicalised (a lock, an arbitrary
+  object, a frozen pydantic instance, an object-dtype array, a ufunc made at run time) and
+  is not declared as run-time state, `impl.code` is `null`, `impl.uncacheable` says why,
+  and a one-off random `impl.nonce` makes the key unique. Nothing is ever ignored or
+  recorded by type only. The node then always runs, is never served from the cache, its
+  `ResultRecord.uncacheable` carries the reason, and `status()` reports
+  `StaleReason(kind="uncacheable")`. Because its key is unique, its descendants re-run too,
+  and each run stores one record that is never read again (observation O3).
 
-  **Still not covered — bump `version`:** code in *other* modules reached through attribute
-  access (`helpers.f()`; a function imported by name *into a closure* is hashed, a module
-  global is covered only through its own module's source), mutable class-level state (lists,
-  dicts and arbitrary objects in the class body are treated as runtime state and recorded by
-  type only; their *definition* is still covered by the module digest), and solver
-  internals (covered by the solver id/version). The digest of the node's own module was
-  chosen over hashing referenced globals: it is cheap (one read per module load),
-  deterministic, and conservative. Editing any line of a module, even an unrelated node,
-  re-runs every node defined there.
+  Consequences: factory-made classes that differ in any class-level value, closure value,
+  metaclass attribute or referenced global, `type()`-built classes that differ only in
+  `run`, and anything replaced after class creation (monkeypatching a method, a
+  `cached_property`, a helper or a constant) all get different keys
+  (`StaleReason(kind="implementation")`). Keys do not depend on the process or
+  `PYTHONHASHSEED` (sets are sorted canonically). Bytecode is specific to the Python minor
+  version, so a Python upgrade re-runs nodes (deliberately: results are never reused across
+  bytecode versions). A spawned process node re-imports its class from disk; if that code's
+  identity differs from the key's (the source was edited after the engine imported it, or a
+  global was changed at run time in the parent), the child refuses to run and the node
+  fails.
+
+  **Still not covered — bump `version`:** globals read by functions defined in *other*
+  modules (their code is hashed when the node reaches them through a global, a closure or
+  a default, but not their own globals), imports inside function bodies (`import x` within
+  `run`), code reached only dynamically (`getattr(obj, name)`, `globals()[name]`, `eval`),
+  and solver internals (covered by the solver
+  id/version). Within one module the module digest also covers the dynamic routes as long
+  as the file is not edited between import and first use (R3, above).
 
   Why the schema went from `/2` to `/3`: `/2` hashed class source once at class creation
   and let the three cases above share keys (re-check finding C1), so no `/2` result may be
@@ -102,8 +134,11 @@ needs: {role: upstream key}, seed}))`.
   equivalent `Aircraft` give identical keys and nodes only see canonical SI values.
   `model_loader=None` declares mappings already canonical (generic documents, tests).
   Pydantic model instances are dumped and **re-validated through their own class**, so an
-  unvalidated instance (`Aircraft.model_construct(...)`) cannot inject raw values such as
-  `"80 kg"`: they are converted, or rejected with a validation error.
+  unvalidated instance (`Aircraft.model_construct(...)`, `model_copy(update=...)`,
+  attribute assignment) cannot inject raw values such as `"80 kg"`. With a `model_loader`
+  the result then also goes through the loader, so an instance of any other model class is
+  validated as the engine's model type (`Aircraft` by default) or rejected before any node
+  runs (R4).
 
 * Read patterns are expanded against the model's canonical JSON; each matched subtree is
   included verbatim, so a change anywhere inside a read subtree, or a new match (e.g. a new
@@ -191,40 +226,67 @@ Threat model: DECISIONS **D-019**.
   authenticated local user session (identity is never a request parameter). The MCP server
   calls `enter_agent_context()` at start-up; agent context is latched for the life of the
   process (clearing the environment variable or reloading the module does not leave it, and
-  no API leaves it). Refused attempts are logged as `approval_refused`.
-* **Approvals are bound to the log.** `approve()` first appends a `revision_approved` event
-  that carries the full record and its SHA-256 (write-ahead), then writes the readable copy
-  `approvals/<rev>.json`. `approval()`/`status()` accept an approval only with a matching
-  entry in the verified log. A hand-written, copied or edited approval file raises
+  no API leaves it). Refused attempts are logged as `approval_refused`: in `approve()` (no
+  capability, agent context) and in `commit(approve=...)` (no capability, `ai_agent`
+  author; `revision` is null). Logging is best effort: the refusal is raised even when the
+  log cannot be written (e.g. it is damaged).
+* **Approvals are bound to the log and to the project.** `Project.create` stores a random
+  project id in `project.json` (`id`). Every log event carries it (`"project"`, so it is in
+  each line's chained hash input) and every approval record carries it, and both are
+  checked: a line or an approval record from another project does not verify.
+  `approve()` first appends a `revision_approved` event that carries the full record and its
+  SHA-256 (write-ahead), then writes the readable copy `approvals/<rev>.json`.
+  `approval()`/`status()` accept an approval only with a matching entry in the verified log
+  and a record of this project. A hand-written, copied or edited approval file raises
   `ApprovalIntegrityError` (a `RuntimeError`) and the revision is never reported as approved.
   A crash after the log entry leaves the revision approved (the log is authoritative), and
   the next `approve()` restores the copy. A human re-approving replaces an unconfirmed file
   (`replaced_unverified_record` in the event). `log_event()` refuses the store's own event
-  names, so the API cannot forge approval entries. Entries written before D-019 (hash only)
-  still verify against their file.
+  names and any name or field name that is not an exact `str`, so the API cannot forge
+  approval entries. Entries that log only the record's hash still verify against their file
+  (which must carry this project's id).
 * **In and out of scope (D-019).** Approval integrity holds against any actor using
-  AeroForge's APIs, MCP tools or project files through normal operations. It does **not**
-  hold against code executing under the same OS account: such code can mint a capability,
-  reset the agent-context latch (`object.__setattr__` on the private state, which cannot be
-  prevented or reliably recorded from inside the process), recompute the unkeyed log chain
-  and write a matching entry, or rewrite any file.
+  AeroForge's APIs, MCP tools or project files through normal operations, including
+  reading, writing, copying and text-editing files in the project directory. It does
+  **not** hold against code executing under the same OS account: such code can mint a
+  capability, reset the agent-context latch (`object.__setattr__` on the private state,
+  which cannot be prevented or reliably recorded from inside the process), or compute
+  SHA-256 to rebuild the unkeyed chain, announce a forged line in `log.head` and write
+  matching entries, or rewrite any file. An actor who can compute hashes over the files is
+  treated as such code.
 * **Tamper-evident, crash-consistent log.** Each `log.jsonl` line carries `prev` = SHA-256
-  of the previous line; `log.head` holds the hash of the last line. Every write appends and
-  fsyncs the event before advancing `log.head`, and before writing the effect it describes,
-  so a crash can leave an event without its effect, never the reverse. On open, read and
-  write, recovery runs under the project lock. A complete last line that chains from
-  `log.head` rolls the head forward; an unterminated, unparsable last line is truncated,
-  only after that check. Both are recorded as `log_recovered` events. Everything else is
-  damage: `verify_log()`, `events()` and `status()` raise `LogIntegrityError`, and **every
-  write fails closed** with a hint naming the recovery commands. Readers without write access
-  (no project lock) verify read-only and tolerate the two crash states without repairing.
+  of the previous line and the project id. `log.head` holds the hash of the last adopted
+  line, optionally followed by the hashes of lines *announced* for appending. Every append
+  is three steps: `log.head` announces the new line's hash (`<tip> <next>`), the line is
+  appended and fsynced, then `log.head` moves to it. The event precedes the effect it
+  describes (revision file, head move, approval copy), so after a crash in an ordinary write
+  an event may lack its effect, never the reverse. On open, read and write, recovery runs
+  under the project lock and adopts only what the store itself could have left in its
+  crash window: lines after the tip must be exactly the announced ones (so producing one
+  needs SHA-256), chain correctly, belong to this project, and agree with the disk
+  (`revision_created`: the file, if present, matches its id; `head_moved`: the revision
+  exists and `project.json` names one side of the move; `revision_approved`: the record is
+  this project's, matches the event's hash and any approval file; `project_created`: first
+  line only). `log_resealed` is **never** adopted by recovery. An announced line that is
+  unterminated is completed; an unparsable tail (torn append) is removed. Repairs are
+  write-ahead: the `log_recovered` record is announced first, and a repair that changes
+  bytes is written together with its record in one atomic replacement of `log.jsonl`, so no
+  repair is ever on disk without its record. Everything else is damage: `verify_log()`,
+  `events()` and `status()` raise `LogIntegrityError`, and **every write fails closed** with
+  a hint naming the recovery commands. Readers without write access (no project lock)
+  verify read-only and tolerate pending crash leftovers without repairing.
 * **Recovery commands.** `python -m aeroforge.project verify-log <project>`, `recover-log`
   (explicit crash recovery) and `reseal-log --yes [--note]`. Resealing is human-only and
-  refused in agent context. It archives the log as `log.jsonl.broken-<UTC>` and keeps the
-  trustworthy prefix: up to the line `log.head` names, minus the line before a chain break,
-  or minus an unanchored last line. It then appends a `log_resealed` event that records the
-  archive and adopts revision files that lack events. Approvals whose entries were dropped
-  are rejected until a human re-approves them.
+  refused in agent context. It keeps the trustworthy prefix: up to the line `log.head`'s
+  first token names, minus the line before a chain break, or minus an unanchored last line
+  (a line of another project ends the prefix like a chain break). It is write-ahead: it
+  writes the archive `log.jsonl.broken-<UTC>` first, then announces the `log_resealed`
+  line in `log.head` while keeping the old first token (so a retry keeps the same prefix),
+  then atomically replaces `log.jsonl` with the kept prefix plus that event, then moves
+  `log.head`. The event records the archive and adopts revision files that lack events.
+  If a crash interrupts the last step, the log reports damage until a human runs
+  `reseal-log` again, which completes the pending event instead of resealing anew.
+  Approvals whose entries were dropped are rejected until a human re-approves them.
 * **Truncation (m3).** Every revision file must have a `revision_created` event (or be
   adopted by a reseal), so truncating the log, even with a consistent `log.head` rewrite,
   or deleting both files is detected as long as it removes a revision's event. Still
@@ -235,8 +297,7 @@ Threat model: DECISIONS **D-019**.
   anyone who can run code as the owner can rebuild a consistent chain. That case is out of
   scope (D-019).
 * **Durability.** `append_line` fsyncs the file (and the directory entry when it creates
-  the file), truncation fsyncs, and `atomic_write` fsyncs the temporary file and the
-  directory (POSIX). `os.fsync` maps to `_commit` on Windows; Windows has no directory fsync.
+  the file), and `atomic_write` fsyncs the temporary file and the directory (POSIX). `os.fsync` maps to `_commit` on Windows; Windows has no directory fsync.
   Cross-process locking uses `fcntl.flock` (POSIX) or `msvcrt.locking` (Windows; not
   exercised by the test suite).
 * **Stray files** in `revisions/` (backups, sync-conflict copies) are skipped by `revisions()`
