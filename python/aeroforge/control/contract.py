@@ -8,6 +8,7 @@ the linear (unsaturated, zero-trim) discrete equivalent used for analysis with p
 
 from __future__ import annotations
 
+import bisect
 import copy
 import math
 import re
@@ -97,9 +98,19 @@ def validate(spec: Mapping[str, Any]) -> dict[str, Any]:
                     raise ValueError(f"{bid}: schedule t must be strictly increasing, same length as value")
                 if ref["schedule"].get("interpolation", "linear") not in ("linear", "hold"):
                     raise ValueError(f"{bid}: interpolation must be 'linear' or 'hold'")
-            der = b.get("derivative", {"source": "error"})
+            der = b.get("derivative") or {"source": "error"}
             if der.get("source", "error") == "rate":
+                if "rate_channel" not in der:
+                    raise ValueError(f"{bid}: derivative source 'rate' needs rate_channel")
                 reads.append(der["rate_channel"])
+            kd = float(b["gains"].get("kd", 0.0))
+            if b.get("wrap_error", False) and der.get("source", "error") == "error" and kd != 0:
+                # A wrapped error jumps by 2 pi; differentiating it would kick the output by
+                # 2 pi kd/(tf + h). Use derivative source "measurement" or "rate" instead.
+                raise ValueError(f"{bid}: wrap_error with derivative source 'error' and kd != 0 "
+                                 "is not allowed")
+            if "engage_from" in b and not _readable(b["engage_from"]):
+                raise ValueError(f"{bid}: cannot engage from channel {b['engage_from']!r}")
             outs = [b["output"]]
             _pid_gains(b)  # validates numeric fields
         elif b.get("type") == "state_space":
@@ -140,9 +151,9 @@ def validate(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 def _pid_gains(b: Mapping[str, Any]) -> PIDGains:
     g = b["gains"]
-    der = b.get("derivative", {})
-    lim = b.get("limits", {})
-    aw = b.get("anti_windup", {"method": "none"})
+    der = b.get("derivative") or {}
+    lim = b.get("limits") or {}
+    aw = b.get("anti_windup") or {"method": "none"}
     return PIDGains(
         kp=float(g.get("kp", 0.0)), ki=float(g.get("ki", 0.0)), kd=float(g.get("kd", 0.0)),
         tf=float(der.get("tf", 0.0)), ts=float(b["ts"]),
@@ -154,11 +165,23 @@ def _pid_gains(b: Mapping[str, Any]) -> PIDGains:
 
 
 def _schedule_value(sched: Mapping[str, Any], t: float) -> float:
-    ts, vs = np.asarray(sched["t"], float), np.asarray(sched["value"], float)
+    """Schedule value at ``t`` (contract "Schedules": clamped outside ``[t0, tN]``).
+
+    ``i`` is the largest index with ``t_i <= t``. ``hold``: ``value[i]`` (a breakpoint takes
+    the new segment's value). ``linear``: ``((v[i+1] - v[i]) / (t[i+1] - t[i])) * (t - t[i])
+    + v[i]``, evaluated in exactly that order.
+    """
+    ts = [float(x) for x in sched["t"]]
+    vs = [float(x) for x in sched["value"]]
+    if t <= ts[0]:
+        return vs[0]
+    if t >= ts[-1]:
+        return vs[-1]
+    i = bisect.bisect_right(ts, t) - 1
     if sched.get("interpolation", "linear") == "hold":
-        i = int(np.searchsorted(ts, t, side="right")) - 1
-        return float(vs[max(i, 0)])
-    return float(np.interp(t, ts, vs))  # clamps to end values outside [t0, tN]
+        return vs[i]
+    slope = (vs[i + 1] - vs[i]) / (ts[i + 1] - ts[i])
+    return slope * (t - ts[i]) + vs[i]
 
 
 class _PIDBlock:
@@ -175,7 +198,7 @@ class _PIDBlock:
             r = float(ref["constant"])
         else:
             r = _schedule_value(ref["schedule"], t)
-        der = self.b.get("derivative", {})
+        der = self.b.get("derivative") or {}
         rate = sig[der["rate_channel"]] if der.get("source") == "rate" else None
         return r, sig[self.b["measured"]], rate
 
@@ -187,10 +210,25 @@ class _PIDBlock:
         src = self.b.get("engage_from", self.out)
         if src in sig:  # contract: only blocks whose start source is present engage
             r, y, rate = self._inputs(sig, t)
-            u0 = float(sig[src])
-            self.pid.engage(u0, r, y, rate)
+            u0 = self.pid.engage(float(sig[src]), r, y, rate)
             return {self.out: u0}
         return {}
+
+
+def _dot2(a: np.ndarray, x: list[float], b: np.ndarray, w: list[float]) -> float:
+    """``sum_j a_j x_j + sum_k b_k w_k`` as one left-to-right binary64 sum (contract A5).
+
+    The accumulator starts at the first product (not at 0.0); products and sums are each
+    rounded once (no fused multiply-add). An empty sum is ``0.0``.
+    """
+    terms = [float(a[j]) * x[j] for j in range(len(x))]
+    terms += [float(b[k]) * w[k] for k in range(len(w))]
+    if not terms:
+        return 0.0
+    acc = terms[0]
+    for v in terms[1:]:
+        acc = acc + v
+    return acc
 
 
 class _SSBlock:
@@ -206,14 +244,43 @@ class _SSBlock:
         self.x = np.asarray(b.get("x0", np.zeros(n)), float).copy()
 
     def step(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
-        w = np.array([sig[c] - off for c, off in self.ins])
-        y = self.C @ self.x + self.D @ w
-        self.x = self.A @ self.x + self.B @ w
-        return {c: float(min(max(yk + off, lo), hi))
+        w = [float(sig[c]) - off for c, off in self.ins]
+        x = [float(v) for v in self.x]
+        y = [_dot2(self.C[i], x, self.D[i], w) for i in range(len(self.outs))]
+        self.x = np.array([_dot2(self.A[j], x, self.B[j], w) for j in range(len(x))], float)
+        return {c: min(max(yk + off, lo), hi)
                 for (c, off, lo, hi), yk in zip(self.outs, y, strict=True)}
 
     def engage(self, sig: Mapping[str, float], t: float) -> dict[str, float]:
         return {}
+
+
+def _channels_read(spec: Mapping[str, Any]) -> set[str]:
+    out: set[str] = set()
+    for b in spec["blocks"]:
+        if b["type"] == "pid":
+            out.add(b["measured"])
+            if "channel" in b["reference"]:
+                out.add(b["reference"]["channel"])
+            der = b.get("derivative") or {}
+            if der.get("source") == "rate":
+                out.add(der["rate_channel"])
+            out.add(b.get("engage_from", b["output"]))
+        else:
+            out.update(i["channel"] for i in b["inputs"])
+    return out
+
+
+def _check_finite(signals: Mapping[str, float], reads: frozenset[str], t: float) -> None:
+    for ch in reads:
+        if ch in signals:
+            try:
+                v = float(signals[ch])
+            except (TypeError, ValueError):
+                raise ValueError(f"channel {ch!r} is not a number at t={t}") from None
+            if not math.isfinite(v):
+                raise ValueError(f"channel {ch!r} is not finite ({v}) at t={t}; sample "
+                                 "rejected, controller state unchanged")
 
 
 class ControllerExecutor:
@@ -235,27 +302,61 @@ class ControllerExecutor:
             self.blocks.append((_ratio(float(b["ts"]), self.base_ts), blk))
         self.k = 0
         self.held: dict[str, float] = {}
+        self.reads: frozenset[str] = frozenset(_channels_read(self.spec))
 
     @property
     def time(self) -> float:
         return self.k * self.base_ts
 
+    def _snapshot(self) -> tuple[list[dict[str, Any]], dict[str, float]]:
+        """Mutable state of every block (for the all-or-nothing fault rule)."""
+        states = []
+        for _, blk in self.blocks:
+            if isinstance(blk, _PIDBlock):
+                states.append(dict(vars(blk.pid)))
+            else:
+                states.append({"x": blk.x.copy()})
+        return states, dict(self.held)
+
+    def _restore(self, snap: tuple[list[dict[str, Any]], dict[str, float]]) -> None:
+        states, held = snap
+        for (_, blk), st in zip(self.blocks, states, strict=True):
+            if isinstance(blk, _PIDBlock):
+                vars(blk.pid).update(st)
+            else:
+                blk.x = st["x"]
+        self.held = held
+
     def engage(self, signals: Mapping[str, float]) -> None:
         """Bumpless engagement: PID blocks start from their current output value.
 
         A PID block starts from ``signals[engage_from]`` (default: its own output channel,
-        i.e. the current actuator command) when that channel is present.
+        i.e. the current actuator command) when that channel is present; the start value is
+        clamped to the block's limits first. May be called at any step ``k``; it does not
+        change ``k``. Non-finite read channels raise ``ValueError`` before any change.
         """
+        _check_finite(signals, self.reads, self.time)
+        snapshot = self._snapshot()
         sig = dict(signals)
         for _, blk in self.blocks:
             try:
                 init = blk.engage(sig, self.time)
             except KeyError as exc:
+                self._restore(snapshot)
                 raise ValueError(f"missing channel {exc.args[0]!r} at engagement") from None
             sig.update(init)
             self.held.update(init)
 
     def step(self, signals: Mapping[str, float]) -> dict[str, float]:
+        """Run step ``k`` with telemetry sampled at ``t = k base_ts``; returns held outputs.
+
+        Raises ``ValueError`` (and leaves the executor state, including ``k``, unchanged) if
+        a channel the controller reads is missing or not finite (contract "Faults"):
+        non-finite values are checked before any block runs, and a missing channel found
+        part-way through the step restores the snapshot taken before it.
+        """
+        _check_finite(signals, self.reads, self.time)
+        snapshot = self._snapshot()
         sig = dict(signals)
         t = self.time
         for n, blk in self.blocks:
@@ -263,6 +364,7 @@ class ControllerExecutor:
                 try:
                     self.held.update(blk.step({**sig, **self.held}, t))
                 except KeyError as exc:
+                    self._restore(snapshot)
                     raise ValueError(f"missing channel {exc.args[0]!r} at t={t}") from None
             sig.update(self.held)
         self.k += 1

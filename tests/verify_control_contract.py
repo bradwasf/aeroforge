@@ -316,8 +316,8 @@ def test_pid_rejects_nan_settings():
         PIDGains(kp=1.0, u_max=float("nan"))
 
 
-@pytest.mark.xfail(strict=True, reason="defect: a NaN telemetry sample is accepted and "
-                   "permanently poisons the integrator (NaN forever after); contract silent")
+# Was defect D7 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_executor_rejects_nan_telemetry():
     spec = json.loads(json.dumps(_KITCHEN))
     ex = ControllerExecutor(spec)

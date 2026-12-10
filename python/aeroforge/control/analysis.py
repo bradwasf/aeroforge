@@ -16,7 +16,7 @@ from typing import Any
 import control as ct
 import numpy as np
 
-from aeroforge.control.contract import controller_statespace
+from aeroforge.control.contract import ACTUATOR_CHANNELS, controller_statespace
 from aeroforge.control.lti import (
     LinearModel,
     Margins,
@@ -97,6 +97,91 @@ def loop_at_input(plant_d: LinearModel, ctrl: ct.StateSpace, actuator: str) -> c
     return ct.ss(sys.A, sys.B, -sys.C, -sys.D, dt=sys.dt)
 
 
+def check_channels(plant: LinearModel, ctrl: ct.StateSpace,
+                   step_pairs: Sequence[tuple[str, str]] = ()) -> None:
+    """Raise ``ValueError`` unless every channel resolves against the plant.
+
+    * Every channel the controller reads from outside itself must be a plant output, a
+      scenario command ``cmd_*`` or a constant/schedule reference ``ref_<id>``. A measured
+      channel the plant does not produce (a typo, or ``nz`` on a model without it) would
+      otherwise become an external input and silently leave that loop open.
+    * Every actuator channel the controller writes must be a plant input (``sig_*``
+      channels are internal).
+    * Step pairs must name an external input of the closed loop (a controller reference
+      or an undriven plant input) and a plant output.
+    """
+    missing = [c for c in ctrl.input_labels
+               if c not in plant.outputs and not c.startswith(("cmd_", "ref_"))]
+    if missing:
+        raise ValueError(f"controller reads {missing}, which the plant does not output "
+                         f"(plant outputs: {list(plant.outputs)})")
+    undriven = [c for c in ctrl.output_labels
+                if c in ACTUATOR_CHANNELS and c not in plant.inputs]
+    if undriven:
+        raise ValueError(f"controller writes actuator(s) {undriven}, which are not plant "
+                         f"inputs (plant inputs: {list(plant.inputs)})")
+    external = [c for c in ctrl.input_labels if c not in plant.outputs]
+    external += [u for u in plant.inputs if u not in ctrl.output_labels]
+    for inp, out in step_pairs:
+        if inp not in external:
+            raise ValueError(f"step input {inp!r} is not an external input of the closed "
+                             f"loop (have {external})")
+        if out not in plant.outputs:
+            raise ValueError(f"step output {out!r} is not a plant output")
+
+
+#: Trim headroom below which a ``trim_near_limit`` warning is raised: the smaller distance
+#: from the trim to a limit, as a fraction of the limit range (educational heuristic).
+TRIM_HEADROOM_FRACTION = 0.1
+
+
+def _lim(x: Any, default: float) -> float:
+    return default if x is None else float(x)
+
+
+def trim_flags(spec: Mapping[str, Any],
+               headroom: float = TRIM_HEADROOM_FRACTION) -> list[dict[str, Any]]:
+    """Structured findings for outputs whose trim (bias/offset) is at or near a limit.
+
+    The linear analysis ignores limits, so it is only meaningful while every output can
+    move both ways from its trim. For each PID output (``output_bias``) and state-space
+    output (``offset``) with limits ``[min, max]``:
+
+    * ``trim_at_limit`` (severity ``"error"``): trim ``<= min`` or ``>= max``; the loop has
+      no authority in one direction (e.g. the default throttle trim 0 with limits [0, 1]),
+      so linear margins and poles do not describe the executed controller.
+    * ``trim_near_limit`` (severity ``"warning"``): both limits finite and
+      ``min(trim - min, max - trim) < headroom * (max - min)``.
+
+    Each finding is ``{"code", "severity", "block", "channel", "trim", "limits", "message"}``.
+    """
+    out: list[dict[str, Any]] = []
+    for b in spec["blocks"]:
+        if b["type"] == "pid":
+            lim = b.get("limits") or {}
+            items = [(b["output"], float(b.get("output_bias", 0.0)),
+                      _lim(lim.get("min"), -np.inf), _lim(lim.get("max"), np.inf))]
+        else:
+            items = [(o["channel"], float(o.get("offset", 0.0)), _lim(o.get("min"), -np.inf),
+                      _lim(o.get("max"), np.inf)) for o in b["outputs"]]
+        for ch, trim, lo, hi in items:
+            base = {"block": b["id"], "channel": ch, "trim": trim, "limits": [lo, hi]}
+            if trim <= lo or trim >= hi:
+                side = "lower" if trim <= lo else "upper"
+                out.append({**base, "code": "trim_at_limit", "severity": "error",
+                            "message": f"{ch}: trim {trim:g} is at or beyond its {side} limit "
+                                       f"[{lo:g}, {hi:g}]; the loop can only act in one "
+                                       "direction, so the linear analysis does not apply; "
+                                       f"pass the trim point (trim={{'{ch}': value}})"})
+            elif np.isfinite(lo) and np.isfinite(hi) and \
+                    min(trim - lo, hi - trim) < headroom * (hi - lo):
+                out.append({**base, "code": "trim_near_limit", "severity": "warning",
+                            "message": f"{ch}: trim {trim:g} is within {headroom:.0%} of a "
+                                       f"limit [{lo:g}, {hi:g}]; small perturbations "
+                                       "saturate"})
+    return out
+
+
 @dataclass
 class ClosedLoopAnalysis:
     """Discrete closed-loop poles, input-loop margins and step metrics.
@@ -128,6 +213,12 @@ class ClosedLoopAnalysis:
     system: ct.StateSpace
     warnings: list[str] = field(default_factory=list)
     pruned_states: list[str] = field(default_factory=list)
+    flags: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def status(self) -> str:
+        """``"unvalidated"`` if any flag has severity ``"error"`` (DECISIONS D-015), else ``"ok"``."""
+        return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
     def summary(self) -> dict[str, Any]:
         """JSON-friendly digest (rad/s, deg, dB, s)."""
@@ -142,12 +233,14 @@ class ClosedLoopAnalysis:
             "step": {k: vars(v) for k, v in self.step.items()},
             "warnings": list(self.warnings),
             "pruned_states": list(self.pruned_states),
+            "flags": [dict(f) for f in self.flags],
+            "status": self.status,
         }
 
 
 def analyse(plant: LinearModel, spec: Mapping[str, Any],
             step_pairs: Sequence[tuple[str, str]] = (),
-            t_final: float | None = None) -> ClosedLoopAnalysis:
+            t_final: float | None = None, trim_policy: str = "warn") -> ClosedLoopAnalysis:
     """Analyse ``plant`` in closed loop with ``spec``.
 
     Parameters
@@ -160,9 +253,22 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
         Closed-loop step responses to evaluate, e.g. ``[("cmd_theta", "theta")]``.
     t_final : float, optional
         Step-response horizon, s (python-control default if omitted).
+    trim_policy : {"warn", "raise"}
+        What to do when an output's trim is at a limit (:func:`trim_flags`): ``"warn"``
+        (default) records the structured flag, adds a warning and marks the result
+        ``status == "unvalidated"``; ``"raise"`` raises ``ValueError``.
+
+    Raises
+    ------
+    ValueError
+        Unknown channel (:func:`check_channels`), or a trim at a limit with
+        ``trim_policy="raise"``.
     """
+    if trim_policy not in ("warn", "raise"):
+        raise ValueError("trim_policy must be 'warn' or 'raise'")
     ts = float(spec["base_ts"])
     ctrl = controller_statespace(spec)
+    check_channels(plant, ctrl, step_pairs)
     needed = [c for c in ctrl.input_labels if c in plant.outputs] + [o for _, o in step_pairs]
     reduced = prune_free_integrators(plant, needed)
     pd = discrete_plant(reduced, ts)
@@ -170,6 +276,10 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
     poles = np.linalg.eigvals(cl.A) if cl.nstates else np.array([])
     stable = bool(np.all(np.abs(poles) < 1.0))
     warnings: list[str] = []
+    flags = trim_flags(spec)
+    if trim_policy == "raise" and any(f["severity"] == "error" for f in flags):
+        raise ValueError("; ".join(f["message"] for f in flags if f["severity"] == "error"))
+    warnings += [f["message"] for f in flags]
     if not stable:
         warnings.append("closed loop is unstable")
     margins = {a: loop_margins(loop_at_input(pd, ctrl, a))
@@ -187,4 +297,4 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
             warnings.append(f"{a}: gain margin {m.gain_margin_db:.1f} dB < 6 dB")
     pruned = [s for s in plant.states if s not in reduced.states]
     return ClosedLoopAnalysis(ts, poles, modes_from_poles(poles, ts), stable, margins, step, cl,
-                              warnings, pruned)
+                              warnings, pruned, flags)

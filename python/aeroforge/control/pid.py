@@ -136,7 +136,14 @@ class DiscretePID:
 
     # -- main step ----------------------------------------------------------------------
     def update(self, r: float, y: float, rate: float | None = None) -> float:
-        """Advance one sample: returns the saturated output ``u[k]``."""
+        """Advance one sample: returns the saturated output ``u[k]``.
+
+        Non-finite ``r``, ``y`` or ``rate`` raise ``ValueError`` and leave the state unchanged
+        (a single NaN would otherwise poison the integrator permanently).
+        """
+        vals = (r, y) if rate is None else (r, y, rate)
+        if not all(math.isfinite(v) for v in vals):
+            raise ValueError(f"non-finite PID input {vals}; sample rejected, state unchanged")
         g = self.g
         e = self._error(r, y)
         p = g.kp * e
@@ -154,16 +161,24 @@ class DiscretePID:
         self.last_v, self.last_u = v, u
         return u
 
-    def engage(self, u_current: float, r: float, y: float, rate: float | None = None) -> None:
+    def engage(self, u_current: float, r: float, y: float, rate: float | None = None) -> float:
         """Bumpless transfer: initialise so the next output equals ``u_current``.
 
-        Resets the derivative history (no derivative kick) and sets the integrator to
-        ``u_current - bias - P - D`` evaluated at ``(r, y)``.
+        ``u_current`` is first clamped to ``[u_min, u_max]`` (``u0``), so an out-of-range
+        start value does not wind the integrator up. Resets the derivative history (no
+        derivative kick) and sets the integrator to ``((u0 - bias) - P) - D`` evaluated at
+        ``(r, y)``. Returns ``u0``.
         """
+        vals = (u_current, r, y) if rate is None else (u_current, r, y, rate)
+        if not all(math.isfinite(v) for v in vals):
+            raise ValueError("engage needs finite u_current, r, y and rate")
+        u0 = min(max(float(u_current), self.g.u_min), self.g.u_max)
         self.d_state, self.x_prev = 0.0, None
         e = self._error(r, y)
         d = self._derivative(e, y, rate, commit=False)
-        self.integral = u_current - self.g.bias - self.g.kp * e - d
+        self.integral = u0 - self.g.bias - self.g.kp * e - d
+        self.last_v, self.last_u = u0, u0
+        return u0
 
     def retune(self, gains: PIDGains, r: float, y: float, rate: float | None = None) -> None:
         """Change gains without an output bump.

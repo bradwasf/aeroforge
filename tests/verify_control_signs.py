@@ -208,11 +208,8 @@ def test_wrong_sign_actuator_is_rejected(fn, mdl, col, state):
         fn(bad, ts=TS)
 
 
-@pytest.mark.xfail(strict=True, reason="defect (medium): with default trim (0) the generated "
-                   "throttle block has output_bias 0 equal to its DEFAULT_LIMITS lower bound, "
-                   "so the speed loop can never reduce thrust; the linear analysis ignores "
-                   "limits and reports a stable design without any warning, while the "
-                   "contract executor diverges on a +5 m altitude step")
+# Was defect D6 (strict xfail) in validation/reports/control-verification.md;
+# fixed on feat/control, marker removed.
 def test_default_trim_on_throttle_limit_is_flagged():
     m = long_model()
     d = autopilot.altitude_hold(m, ts=TS)
