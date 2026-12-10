@@ -60,7 +60,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
-ignore = ["E501"]
+# RUF001-003: Greek letters and math symbols (α, β, σ, ², ×) are intentional in scientific
+# docstrings and messages.
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 # engineering notation in docstrings (minus sign, en dash, multiplication sign)
 allowed-confusables = ["−", "–", "×"]
 
