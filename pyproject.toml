@@ -27,6 +27,7 @@ dev = [
   "mypy>=1.13",
   "httpx>=0.28",
   "pip-audit>=2.7",
+  "cyclonedx-bom>=7",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
