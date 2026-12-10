@@ -509,3 +509,223 @@ order), `quantities_by_block` = {elevator: ["Cm"], rudder: ["Cn"]}.
 every canonical-model output changed by RC1 has a new hash; an output changed by efe45cf or
 ee98a56 with an unchanged hash is a defect (checked for native AeroSandbox input, where the
 hash has no translation version).
+
+### Results (round 3)
+
+All numbers below are copied from runs on 2026-12-10 (tests: `tests/verify_aero_r3_flags.py`,
+`tests/verify_aero_r3_orientation.py`; scripts: `validation/scripts/verify_aero_r3_wake_sweep.py`
+with raw data in `validation/reports/aero-r3-wake-sweep.json`, and
+`validation/scripts/verify_aero_r3_residuals.py`). The orchestrator moved `feat/geometry` to
+3ea0146 during this re-check (mitre-trimmed joints; a symmetric y = 0 root with dihedral is now
+stretched by 1/cos Γ). The geometry comparison and the residual classes are reported against
+**3ea0146**, on a throwaway local merge (`verify/aero-r3` + 3ea0146, not pushed).
+
+| ID | Check | Result |
+|---|---|---|
+| E-R1.1 | In-plane fin (tip y = 0 and 0.9e-6 c), AB and LL, β = 2° | **pass**: equal to `symmetric: false` (exact); one flag `translate.symmetric_ignored_in_plane`, status `"warning"`; not unvalidated |
+| E-R1.1 | Table from the in-plane fin | **pass**: flag listed with status `"warning"`, `provenance.unvalidated == false` |
+| E-R1.2 | Tip y = 1.1e-6 c (just outside 1e-6 c) | **fail → N1**: mirrored; CY ×2.0013 (AB), ×1.3503 (LL) against the single fin; only the free-text near-plane warning, no flag |
+| E-R1.3 | 5 % boundary | **pass** (warning at 4.9 %, none at 5.1 %); CY ratio ×1.94 (AB) / ×1.36 (LL) on both sides of it |
+| E-R1.4 | V-tail and inverted V rooted on y = 0, twin fins, flat tail | **pass**: no R1 flag or warning |
+| E-R1.4 | Partly-in-plane surface; LE at y < 0 | **pass**: `SolverInputError`; the y < 0 case is already rejected by the canonical model's validation |
+| E-R2.1 | Mixed elevon command | **pass**: `asb.control_mixed_channel_drag`, unvalidated, quantities {CD, Cn} (flat wing, r_z = 0) |
+| E-R2.2 | Unlisted coefficients vs explicit halves, α 2° and 10° | **pass**. Largest: Cl 2.29e-5 (AB, α 10°) = 0.14 % of ΔCl −0.0167; LL 1.35e-5 (0.13 %); CL ≤ 3.3e-6; Cm ≤ 7.8e-8. Listed Cn: off by 6.7e-5 / 1.30e-4 (AB, α 2° / 10°), 6.1e-5 / 1.10e-4 (LL) |
+| E-R2.1 | One channel commanded | **pass**: no mixed flag |
+| E-R3.1 | L2R tip-to-tip wing (20° sweep, taper 0.4, 4° dihedral, NACA 2412, −2° tip twist) vs mirrored, AB and LL | **pass**: base equal to ≤ 2.2e-16; aileron ±5° increments exact |
+| E-R3.2 | R2L entry (σ = −1, flipped sections) | AB: **flagged** (CL +2.2 % vs mirrored, so the flag is warranted); LL exact (≤ 9.4e-15). VLM differs for both entry orders by CL −1.2 %, caused by **N3** (the mirrored form is the irregular one), not by R3 |
+| E-R3.3 | Mirror tolerance 1e-9 · size | **pass**: 0.5e-9 converted (exact), 2e-9 and 1e-6 flagged (CL +2.23 %) |
+| E-R3.4 | Straight wing + one aileron; swept wing + one aileron | **pass**: unflagged / flagged |
+| E-R4.* | Independent sweep (below) | swept geometries: dominated by **N4**; unswept: singular band ≤ 0.1 c; the round-2 criterion fails at 0.5–0.6 c → **N6** |
+| E-R4.3 | Band edges per leg (outboard 0.5 c_e, inboard 0.595 c_e) | **pass**: flagged at 0.45 and 0.59 c_e, not at 0.61 c_e |
+| E-R5 | 9 configurations incl. 0.5°/0.6° dihedral cut and a σ = −1 half wing | **pass**: all quantity sets as derived |
+| E-R6 | Elevator + rudder blocks | **pass**: `["Cm", "Cn"]`, by block `{elevator: [Cm], rudder: [Cn]}` |
+| Versioning | Native AeroSandbox tip-to-tip swept wing, AB table before/after efe45cf (`_prepare_airplane` identity = 12c9ca7) | **fail → N2**: CL at α = 0.05 changes 0.7724 → 0.7554, `inputs_hash` identical |
+| Versioning | Canonical models | `translate/2` is in the key, so every canonical hash changed at ee98a56. That is conservative: σ = +1 models' outputs did not change, but their hash did. No canonical output changed without a hash change |
+| E-RC1.1 | 36 configurations vs `build_mesh` (3ea0146), every model section | **pass** (on the merge): LE identical (distance 0); over all 84 model sections, TE and the NACA 4412 x/c = 0.5 mean-line point equal the geometry plus the predicted difference to ≤ 5.0e-16 m (TE) and ≤ 4.6e-16 m (camber) (formulas in the test docstring). The camber point at kinks now agrees exactly (old class 1 closed by 3ea0146) |
+| E-RC1.2 | 17 ±y pairs (16 from the list + a 25°-swept, tapered, 6°-dihedral, −3°-twisted cambered wing) × VLM, AB, LL; β 0 and ±3°; VLM β, p, r derivatives | **pass**: 51/51, exact. Mutation check: with σ forced to +1 all 51 fail |
+| E-RC1.3 | D-020 / Stevens & Lewis on σ = −1 surfaces, AB and LL | **pass**: (a) left-half elevator = mirror of right half, ΔCm < 0, with 0° and 8° dihedral; (b) left aileron −δa = mirror of right +δa, +δa on the left gives ΔCl < 0; (c) ventral rudder = Z-reflection of the dorsal one, ΔCn < 0 |
+| Cross-module | Implementer's `verify_geometry_recheck_orientation_aero.py` on the 3ea0146 merge | **6/38 fail** (kink sections with twist: TE 0.023–0.072 m, class T below). It skips on this branch, so this gate passes, but the test will fail once #27 merges |
+
+**R4: independent sweep.** Flap ΔCm in LiftingLine. Reference: resolution 128. Offsets are in
+units of c_e = 1.185 m, the local chord at the flap's outboard edge. Geometries H, I and J
+have a 15° swept wing; K and L are unswept.
+
+| geometry | first unflagged offset | err(8) there | err(8) at 1 c / 3 c | E-R4.1: max ratio at ≥ 0.5 c (N = 8/16/32) | E-R4.4 |
+|---|---|---|---|---|---|
+| H swept wing, α 2°, flap 5° | 0.6 | +31.6 % | +33.7 % / +75.5 % | ≤ 1 up to 1 c (fails only at 3 c, where ΔCm → 0.007) | ok (0.39) |
+| I = H, α 6°, flap 10° | 0.6 | +30.9 % | +32.6 % / +63.2 % | as H | ok (0.39) |
+| J = H, tail swept 30°, taper 0.5 | 0.6 | +59.4 % | +72.3 % / ≫ (ΔCm ≈ 0) | as H | ok (0.41) |
+| K unswept wing | 0.6 | +2.2 % | +1.1 % / +0.1 % | **2.46 / 3.05 / 4.87 at 0.5 c; 2.05 / 2.47 / 3.76 at 0.6 c** | ok (0.07) |
+| L = K, α 6°, flap 10° | 0.6 | +2.3 % | +1.2 % / +0.3 % | **2.31 / 2.64 / 3.48 at 0.5 c; 2.17 / 2.76 at 0.6 c (N = 16/32)** | ok (0.08) |
+
+Findings:
+* **Swept geometries.** The large errors at every offset, 3 c included, are not a wake
+  effect. LiftingLine does not converge on swept surfaces at all (**N4**): wing alone, 30°
+  sweep, CL 0.2785 / 0.2613 / 0.2460 / 0.2394 at resolution 8 / 32 / 128 / 256, against VLM
+  0.302. The same happens on a half wing without the root apex (0.1259 → 0.1121). The unswept
+  wing converges (0.3641 / 0.3582 / 0.3565).
+* **Unswept geometries.** Erratic, non-monotone resolution dependence occurs only at d = 0;
+  from 0.1 c the error decreases monotonically. So the 0.5 c band covers the position-singular
+  region with a margin of at least 5× in K and L.
+* **Criterion.** The pre-agreed criterion, error ≤ 2× the error at 1 c, still fails at 0.5 c and
+  0.6 c, the first unflagged offset (2.05–4.87×) (**N6**). The absolute errors there are small,
+  2.2–2.8 % of ΔCm at the default resolution, and smooth. The implementer's "worst ratio 1.71
+  at ≥ 0.5 c" does not generalise.
+* **Reviewer note on E-R4.2.** The criterion was written without saying relative or absolute.
+  Both are reported: relative it passes for H–J, trivially, because ΔCm(3 c) is small;
+  absolute it fails for all five geometries (2.4–50×).
+* **Judgement.** 0.5 c is supported as the band for the singular cross-coupling. It is not
+  supported as "unflagged ⇒ converged like the far field". Under D-015 item 3(a) the remedy is
+  a numerical error estimate (ΔC between resolution N and 2N) on LiftingLine results, not a
+  wider band.
+
+**Residual section-shape classes against geometry 3ea0146.** Derived in the test docstring and
+verified at every model section of the 36 configurations:
+
+1. *Kink normal stretch* (old class 1): **closed**. The mitre section stretches by
+   1/cos(κ/2) like AeroSandbox; the untwisted camber point agrees exactly.
+2. *Interpolation near kinks* (old class 2, geometry RC3): geometry now lofts each panel in its
+   own frame. What remains is class T at the kink section. Only model sections were compared;
+   interior stations were not.
+3. *New class T, twist at a kink.* AeroSandbox rotates the unstretched chord about the
+   bisector. The mitre section keeps θ in each adjacent panel's own plane. The TE differs by
+   `c sin θ (1/cos(κ/2) − 1)` (winglet joint, θ −2°, κ 75°: 9.1 mm). All three solvers take
+   incidence from the LE/TE points, so the kink sections are under-twisted to
+   `atan(tan θ cos(κ/2))`. This is **representable**: kink-xsec twist `atan(s tan θ)` and chord
+   `c √(cos²θ + s² sin²θ)` reproduce the mitre LE and TE exactly (tested).
+4. *Class M, mirrored root on y = 0 with dihedral.* Geometry cuts at y = 0 and AeroSandbox
+   normal to the panel. Points move along the span by `b tan Γ`, where b is the point's û₀
+   offset: TE `c sin θ tan Γ`, 0.1216 m for the 35° V at 10°; camber point `c y_c tan Γ`. The
+   panel-plane incidence is the same. The aerodynamic problem is that each AeroSandbox half's
+   root section then crosses y = 0 into the other half (**N3**).
+   The tip-to-tip form puts the root in the bisector frame ŷ, stretched by 1/cos Γ, which is
+   the mitre section, plus T for its twist. It is **representable in VLM and LiftingLine**, so
+   the claim "AeroSandbox cannot represent" does not hold for VLM and LL. AeroBuildup
+   re-mirrors such wings (R3) and does not resolve the root anyway.
+
+Aerodynamic impact, α = 4°, Cl at β = 4°. "geometry form" means AeroSandbox with the class
+emulated as above. Values relative to the as-translated result.
+
+| config | solver (default resolution) | class | ΔCL | ΔCm | ΔCl(β 4°) | criterion (0.5 % / 0.002 / 1 %) |
+|---|---|---|---|---|---|---|
+| V-tail 35°, NACA 0012, incidence −2° | VLM | M (+T at root) | −18.6 % | +0.109 | −0.5 % | **exceeded** |
+| same | LiftingLine | M | −25.7 % | +0.175 | −0.5 % | **exceeded** |
+| same | VLM 20 × 10 | M | −18.6 % | +0.108 | −0.9 % | exceeded |
+| V-tail, incidence −10° (re-check case) | VLM 10 / 20 | M | −46 % / +11.6 % (as-translated CL −1.229 vs −0.579: erratic) | | | exceeded |
+| polyhedral wing, κ 8°, NACA 2412, washout −3° | VLM / LL / AB | T | −0.03 / −0.02 / −0.02 % | ≤ 1e-5 | ≤ 0.01 % | below |
+| same | VLM / VLM 20 | M (cambered root, 2° dihedral) | −0.64 % / −1.17 % | 3e-4 / −1e-4 | ≤ 0.02 % | **CL exceeded (VLM)** |
+| same | LL | M | −0.02 % | 1e-5 | 0 | below |
+| wing + 75° winglet, θ −2° at the joint | VLM | T | −5.0 % | +0.0028 | +0.1 % | **exceeded** |
+| same | LiftingLine | T | −4.5 % | +0.0027 | −1.7 % | **exceeded** |
+| same | AeroBuildup | T | −2.8 % | +0.0012 | +1.8 % | **exceeded** |
+
+Interpretation of the V-tail rows:
+* The as-translated mirrored V-tail is the irregular one. Untwisted, both forms are identical
+  to round-off.
+* At −2° incidence, LiftingLine is erratic in the as-translated form: 0.1260 / 0.1068 /
+  0.1076 / 0.0987 at resolution 8 / 16 / 32 / 64. In the tip-to-tip form it gives 0.0936 /
+  0.0903 / 0.0838 / 0.0839.
+* VLM is stable in both forms (0.1099–0.1085 vs 0.0894–0.0880 at resolution 8–32), but the two
+  forms are 19 % apart.
+* Each half's root TE crosses y = 0 by `c sin θ sin Γ` = 2.0 cm. The default root strip is
+  about 0.9 cm wide, so collocation points lie inside the other half's vortex system.
+
+Cambered wing with dihedral, no twist: VLM as-translated vs tip-to-tip, NACA 2412, AR 10:
+
+| dihedral | resolution 10 | 20 | 40 |
+|---|---|---|---|
+| 4° | +0.40 % | +1.09 % | +7.77 % |
+| 7° | +0.74 % | +2.50 % | −0.05 % |
+
+NACA 0012 gives identical results. The Navion reference data (`data/reference/navion`: NACA
+4415 root, 7.5° dihedral) is exactly this case.
+
+**Must the classes be flagged (D-015)?**
+* **M (N3):** yes, or fixed. It is large, unconverged and invisible, and it hits the most
+  common canonical wing: mirrored, cambered, dihedral, root on y = 0. The fix is available in
+  VLM and LL: translate such surfaces tip to tip.
+* **T (N5):** yes, or fixed. It is negligible for polyhedral kinks (≤ 10°) but 3–5 % CL for a
+  twisted winglet joint. It is representable, so the fix is cheap.
+* **Old class 2:** no separate flag. It reduces to T at the sections.
+* **Old class 1:** closed.
+
+**Control signs on σ = −1 surfaces (D-020).** E-RC1.3 passes:
+* Infer_binding reads AeroSandbox's frame, which the flip leaves unchanged.
+* The flipped airfoil is consistent with zg = −û.
+* Exact mirror and Z-reflection relations hold in AB and LL.
+
+**R2/R3, "flag rather than fix" (D-015).**
+* **R2: defensible.** AeroBuildup has no exact single-surface representation of a mixed
+  command on a mirrored wing. An explicit-halves rewrite would be exact in LiftingLine, which
+  agrees to 1e-9 for tip-to-tip wings, so LL could be fixed instead of flagged (suggestion).
+* **R3: defensible.** No exact AeroBuildup form exists for non-mirror-image halves. The R2L
+  entry order of a mirror-image wing could also be re-mirrored by reversing and un-flipping;
+  it is flagged now, correctly (CL +2.2 %).
+
+**Windows (inspection only, no host).** The CTRL_BREAK_EVENT phase goes to the child's own
+process group (`CREATE_NEW_PROCESS_GROUP`). A failure to send is recorded, the job is then
+terminated, and a survivor is reported in `limit_notes` instead of raising. No defect found by
+reading. Still unverified.
+
+### Defects (round 3)
+
+| # | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| N1 | minor | `translate.mirroring` (`NEAR_PLANE_REL` branch) | A mirrored surface with 1e-6 c < max\|y_LE\| < 5 % c nearly coincides with its image and is analysed twice: CY ×2.00 (AB), ×1.35 (LL) at 1.1e-6 c. Only a free-text warning is given, with no `ResultFlag` and no unvalidated status, so R1's silent doubling remains one micrometre outside its tolerance | `verify_aero_r3_flags.py::test_n1_near_plane_mirrored_surface_is_flagged_or_rejected[*]` (strict xfail ×3) |
+| N2 | minor | `database.build_aero_table` (`inputs_hash`) | The hash holds the AeroSandbox version and the translation version but no adapter implementation version. efe45cf changed AeroBuildup outputs (R3 re-representation) for native AeroSandbox input with an identical hash: CL(α 0.05) 0.7724 → 0.7554. Future adapter changes will do the same for canonical input | `::test_n2_adapter_output_change_changes_inputs_hash` (strict xfail) |
+| N3 | **major** | `translate._wing_to_asb` (mirrored wings) + AeroSandbox VLM/LiftingLine | A mirrored surface with dihedral whose root LE is on y = 0, with camber or root twist, has root sections that cross y = 0 into the other half. VLM CL is +0.4 % (4°) / +0.7 % (7°) at the default resolution and erratic under refinement (+7.8 % at 40 strips). A −2° V-tail is 19 % (VLM) or 26 % (LL) above the regular form, and LL is erratic. Unflagged and undocumented. The implementer's class 3 says "zero without root twist", which misses camber. Affects the Navion-type wing. Fix: tip-to-tip translation for VLM/LL, which equals the geometry mitre | `verify_aero_r3_flags.py::test_n3_*`, `verify_aero_r3_orientation.py::test_n3_twisted_*` (strict xfail ×4); characterisation tests pass |
+| N4 | **major** (upstream, undocumented) | AeroSandbox `LiftingLine`; manifest `asb3d.py` | LiftingLine does not converge on swept surfaces: 30° sweep CL −7.9 % (res 8) → −18.6 % (res 128) vs VLM, still falling at 256; also without the root apex. Not in the manifest, no flag, no numerical error estimate (D-015 3a). It also dominates control increments (flap → tail ΔCm 30–70 % off resolution 128 at the default resolution) | `verify_aero_r3_flags.py::test_n4_liftingline_swept_wing_converged_or_flagged` (strict xfail) |
+| N5 | medium | `translate._wing_to_asb` (kink xsecs) | At a kink with twist the translation under-twists both adjacent panels to `atan(tan θ cos(κ/2))` against the geometry mitre section (3ea0146). Winglet, κ 75°, θ −2°: CL −5.0 % VLM, −4.5 % LL, −2.8 % AB; ΔCm up to +0.0028. Representable (kink xsec twist/chord), unflagged | `verify_aero_r3_orientation.py::test_n5_*` (strict xfail ×3) |
+| N6 | minor | `asb3d.COPLANAR_WAKE_BAND_CHORD` | On an independent unswept geometry the first unflagged offset (0.6 c) has 2.05–3.76× the error at 1 c, against the pre-agreed ≤ 2×. The absolute error is small (2.2 % at res 8) and smooth. The band is right for the singularity, but the unflagged result has no numerical error estimate | `verify_aero_r3_flags.py::test_n6_first_unflagged_offset_meets_round2_criterion` (strict xfail) |
+
+Not a defect of this branch, but an integration hazard: the implementer's
+`tests/verify_geometry_recheck_orientation_aero.py` fails 6/38 against feat/geometry 3ea0146
+(class T). It must be updated, ideally together with the N5 fix, when #27 is merged.
+
+### Regression runs (round 3)
+All runs are on 2026-12-10.
+* **New tests:** `verify_aero_r3_flags.py` and `verify_aero_r3_orientation.py` on this
+  branch: 97 passed, 36 skipped, 15 xfailed.
+  * The 36 skips are the E-RC1.1 geometry comparisons, which need `aeroforge.geometry`; the
+    skip reason is visible.
+  * The 15 xfails are strict: N1 ×3, N2, N3 ×6, N4, N5 ×3, N6. N3 includes the two VLM
+    parametrisations of the R3 tip-to-tip test.
+* **Same files on the local merge with feat/geometry 3ea0146:** 133 tests, all 36 geometry
+  comparisons pass.
+* **Full `scripts/check.sh`:** exit 0, "All checks passed".
+  * pytest: **595 passed, 37 skipped, 18 xfailed** (126 s).
+  * The 18 xfails are the 15 above plus the upstream D4 and D5 ×2.
+  * The 37 skips are the 36 above plus the implementer's `verify_geometry_recheck_orientation_aero.py`
+    module skip.
+
+### Recommended status (after round 3)
+| Component | Recommendation |
+|---|---|
+| Translation (`translate.py`): orientation σ, parity, signs, R1 | **numerically verified** for section orientation (36 configurations vs the geometry module, three-solver mirror tests, D-020 signs on σ = −1). Open: N1 (near-plane), N3 (dihedral root on y = 0), N5 (twisted kinks) |
+| `asb.vlm` | **implemented** (downgrade from numerically verified) until N3 is fixed or flagged. Numerically verified only for surfaces without a mirrored, dihedral, cambered or twisted root on y = 0 |
+| `asb.aerobuildup` | **implemented**: R3 fixed (exact or flagged) and R5 correct; N5 applies |
+| `asb.liftingline` | **implemented**: N4 (swept surfaces), N3, N6 |
+| Aero-table builder | **numerically verified** (R6 correct); N2 open |
+| Framework (`execution.py`) | POSIX unchanged (numerically verified); Windows written, inspected, unverified |
+
+### Merge recommendation for PR #20 (depends on PR #18)
+R1–R6 are fixed as described, with R1's gap N1 and R4's residual N6. The RC1 orientation fix is
+correct and independently verified. Nothing in efe45cf or ee98a56 regresses earlier behaviour.
+Two new major findings are pre-existing, not introduced by these commits:
+* N3: AeroSandbox's mirrored root with dihedral on y = 0.
+* N4: LiftingLine on swept wings.
+
+Both silently affect the most common configurations, including the Navion reference wing, so
+D-015 is not met for VLM and LiftingLine results on them.
+
+**Recommendation: do not merge as-is.** A short fix round first:
+1. N3: tip-to-tip translation of mirrored surfaces with a dihedral root on y = 0 for VLM and
+   LL, or at least an unvalidated flag.
+2. N4: manifest limitation plus an unvalidated flag on swept surfaces in LiftingLine.
+3. N5: kink twist/chord correction, or a flag.
+
+N1, N2 and N6 can be tracked as issues. Merge order: #18 first (model; #20 depends on it), then
+#20. When #27 (geometry 3ea0146) merges, update `verify_geometry_recheck_orientation_aero.py`.
+If the orchestrator needs #20 merged now to unblock other work, merging is acceptable only
+with N3, N4 and N5 recorded as blocking issues for any VLM/LL result used in the Navion
+vertical slice.
