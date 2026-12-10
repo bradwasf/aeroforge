@@ -439,7 +439,7 @@ load 11–13 from other work, so these are upper-bound indications, not cost-mod
 | 113×33 (3 584) | 0.009 | 4 361 | ≈ 39 s | 15 000 cap, residual floor 10⁻¹⁰·⁵⁵, 136 s | 31 MB | 1.0051 | 0.03609 |
 | 225×65 (14 336) | 0.042 | 7 591 | ≈ 316 s | 10⁻¹¹ at 10 254 it., 434 s | 89 MB | 1.0805 | 0.01754 |
 | 449×129 (57 344) | 0.178 | 2 202 | ≈ 393 s | 10⁻¹¹ at 2 681 it., 485 s | 320 MB | 1.0964 | 0.01343 |
-| 897×257 (229 376) | 0.64–0.71 | not yet settled at 2 133 it. (cl still drifting 1.0907 → 1.0954 between it. 1 026 and 2 133) | — | still running at time of writing (ρ-residual 10⁻⁹·⁹⁵, cap 6 000 it.) | — | 1.0954 (provisional) | 0.01255 (provisional) |
+| 897×257 (229 376) | 0.62 (0.71 while the other three ran) | 3 281 | ≈ 2 031 s | 10⁻¹¹ at 3 311 it., 2 072 s | 1.24×10⁹ B | 1.0966 | 0.01256 |
 
 For reference, TMR's SA results on the 897×257 grid are cl 1.0909 (CFL3D) and 1.0983 (FUN3D),
 cd 0.01231 and 0.01242; seven SA codes agreed to "max 1% difference in lift, 4% difference in
@@ -692,7 +692,7 @@ thresholds (judgement, with the rationale given), not measurements.
 | CST | weights → shape → least-squares fit → weights | recovered weights to 1×10⁻¹⁰ | exact representability (analytic) |
 | XFOIL adapter states | XFOIL's own per-point log verdicts | exact equality | as E-X1 of verify/avl-xfoil |
 | XFOIL BL dump | invariants: θ > 0, δ* > 0, Hk ≥ 1 on the surface, Cf = 0 in the wake, s monotonic | exact | definitions |
-| SU2 iterative convergence | force history | last 500 iterations: \|Δcl\| ≤ 1×10⁻⁵·\|cl\|, \|Δcd\| ≤ 1×10⁻⁴·cd (policy) | probe A.4 reached the cl band on the three coarser grids within 7 min (cd band and the 500-iteration window not tracked by the probe; 897×257 see App. A.4) |
+| SU2 iterative convergence | force history | last 500 iterations: \|Δcl\| ≤ 1×10⁻⁵·\|cl\|, \|Δcd\| ≤ 1×10⁻⁴·cd (policy) | probe A.4 reached the cl band on all four grids: within 7 min on the three coarser grids, ≈ 34 min on 897×257 (cd band and the 500-iteration window not tracked by the probe) |
 | SU2 grid convergence (TMR **verification** case, α 10°) | TMR SA verification band: cl 1.0912–1.0913, cd 0.01221–0.01222, Cm 0.00677–0.00679 (with point vortex) | \|extrapolated − band\| ≤ U_num(SU2) + 1×10⁻⁴ (cl), + 1×10⁻⁵ (cd), + 1×10⁻⁵ (cm) | the existing "tol + u" rule, with tol = 1 unit in the last published digit of the band; U_num from the triplet |
 | SU2 code-to-code (TMR **validation** grids, 897×257, α 0/10/15°, SA) | CFL3D cl 1.0909/1.5461, cd 0.00819/0.01231/0.02124; FUN3D cl 1.0983/1.5547, cd 0.00812/0.01242/0.02159 | \|Δcl\| ≤ 1 %, \|Δcd\| ≤ 4 % of the CFL3D value | TMR: seven SA codes within "max 1% difference in lift, 4% difference in drag"; SA variant reconciled first (§4.4.4) |
 
@@ -1096,9 +1096,13 @@ confidence at α 5° vs Re 10³…10⁸: 0.390, 0.992, 0.989, 0.971, 0.957, 0.93
 - Grids: SU2 TestCases commit 4d2b372, `rans/naca0012/n0012_{113-33,225-65,449-129,897-257}.su2`
   (sha256 9a872a3d…, 20dfc968…, 2e7d2fee…, 2588fe11…).
 - Runs: §4.4.4 table; fixed-CFL cold start limit cycle on 113×33 recorded there.
-- 897×257 (still running when this table was written, 0.64–0.72 s/iteration): at 2 133 iterations
-  ρ-residual 10⁻⁹·⁹⁵, cl 1.0954, cd 0.01255, cm −0.00549 — provisional, not converged; not used
-  for any conclusion.
+- 897×257: ρ-residual 10⁻¹¹ at 3 311 iterations, 2 072 s wall (2 045 s user), peak RSS 1.24×10⁹ B;
+  cl 1.0966, cd 0.01256, cm −0.00530. Against TMR SA: cl +0.52 % vs CFL3D (1.0909), −0.15 % vs
+  FUN3D (1.0983); cd +2.1 % vs CFL3D (0.01231), +1.2 % vs FUN3D (0.01242). Inside TMR's
+  "1 % lift, 4 % drag" spread, **but** with SU2's default SA-noft2 rather than TMR's SA, one α,
+  and a loaded host, so it is an indication, not the §7.1 code-to-code check. Grid sequence
+  113 → 897: cl 1.0051, 1.0805, 1.0964, 1.0966; cd 0.03609, 0.01754, 0.01343, 0.01256 (cd is not
+  yet in the asymptotic range on the coarser grids).
 - Construct2D 2.1.4 zip sha256 9926dd6c…3159; compiled from `src/` only; NACA 2412 grid and
   SU2 run as in §4.4.3 (SU2 on that grid: all convergence criteria met at 1 703 iterations,
   117 s, 145 MB RSS).
