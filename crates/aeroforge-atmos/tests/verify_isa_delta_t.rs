@@ -129,18 +129,32 @@ fn delta_t_adversarial() {
         us1976_delta_t(f64::NAN, 0.0),
         Err(AtmosError::InvalidInput(_))
     ));
-    // T_std(86 km) ≈ 186.87 K: ΔT = −186.87 K must be rejected (T ≤ 0), −186 K accepted.
+    // T_std(86 km) ≈ 186.87 K: ΔT = −186.87 K must be rejected (T ≤ 0).
     let t86 = us1976(86_000.0).unwrap().temperature;
     assert!(matches!(
         us1976_delta_t(86_000.0, -t86),
         Err(AtmosError::OutOfDomain(_))
     ));
-    assert!(
-        us1976_delta_t(86_000.0, -186.0)
-            .unwrap()
-            .density
-            .is_finite()
-    );
+    // ΔT = −186 K gives T ≈ 0.87 K. Re-check of fixes (verification report, "Re-check of
+    // fixes", R1): this originally required the call to *succeed*, which pinned the lower limit
+    // at T > 0 although no source supports Sutherland, γ = 1.40 or the ideal gas there (air
+    // condenses; N2 boils at 77.3 K). The intent was "no panic, no NaN"; the test now accepts
+    // either rejection (OutOfDomain) or an Ok state whose fields are all finite and positive.
+    match us1976_delta_t(86_000.0, -186.0) {
+        Err(AtmosError::OutOfDomain(_)) => {}
+        Ok(s) => {
+            for x in [
+                s.temperature,
+                s.density,
+                s.speed_of_sound,
+                s.dynamic_viscosity,
+                s.kinematic_viscosity,
+            ] {
+                assert!(x.is_finite() && x > 0.0, "{s:?}");
+            }
+        }
+        Err(e) => panic!("unexpected error {e}"),
+    }
     assert!(isa::sutherland_viscosity(300.0) > 0.0);
 }
 
