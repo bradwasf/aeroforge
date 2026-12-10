@@ -2,6 +2,8 @@
 
 Module doc: [docs/modules/airfoil-cfd-builds.md](../../docs/modules/airfoil-cfd-builds.md).
 Tests: `tests/test_cfd_builds.py` (helpers in `tests/cfd_support.py`).
+Independent verification: [airfoil-cfd-verification.md](airfoil-cfd-verification.md) (PR #37).
+Its defects D1–D14 are answered in §8; §3.4, §3.5 and §6 items 4–7 were added in that fix round.
 
 Every value below was copied from:
 - a build log or `build-info.json` under `.tools/` (git-ignored);
@@ -79,9 +81,9 @@ Further build facts, from `build-info.json` `payload`:
 - Linux: glibc floor **2.38** for all binaries. `construct2d` needs `libc`/`libm` only. omp adds
   `libgomp`; mpi adds `libmpi`, `libopen-pal`, `libpmix`, `libevent*` and `libhwloc` from the
   project-local Open MPI.
-- Source artifacts (`dist/`, the corresponding source) were written for every build, e.g. macOS
-  `su2-8.6.0-serial-source.tar` (sha256 `9f50d5dc…837c`), `construct2d-2.1.4-source.tar`
-  (`f244f2a3…3701`).
+- Source artifacts (`dist/`, the corresponding source) were written for every build. The hashes
+  of this first round (e.g. serial `9f50d5dc…837c`) changed on every build. Since the fix round
+  the tars are bit-reproducible, and the current hashes are in §8.1.
 - Compiler warnings: Construct2D compiles with `-Wmaybe-uninitialized` warnings from upstream
   code (unchanged source). SU2 compiles without errors.
 
@@ -90,14 +92,20 @@ Case: TMR NACA 0012 113×33 C-grid (CC0, `validation/reference/tmr/`), converted
 `cfd_support.cgrid_to_su2`. Settings: the T22 probe A.4 configuration (design §4.4.4: SA,
 M 0.15, Re 6×10⁶, α 10°, adaptive CFL 10 → 1000), 5 000 iterations.
 
-**Reference** (design §4.4.4 / App. A.4): cl **1.0051**, cd **0.03609** (probe, 15 000
-iterations). Probe history at iteration 4 999 (the last of a 5 000-iteration run): cl 1.005132282,
+**Reference: AeroForge's own probe, not TMR data.** Design §4.4.4 / App. A.4 gives cl
+**1.0051**, cd **0.03609**. These come from the T22 design probe, an earlier SU2 8.6.0 run by
+AeroForge on the same grid (15 000 iterations). TMR publishes no SA result on the 113×33 grid:
+its SA validation data exist on the 897×257 grid only, and its grid-convergence families start
+at 14 336 cells (verification B4). **These smoke runs are therefore build-to-build regression
+and self-consistency checks. They are not validation against TMR.** The external check of the
+SU2 build is the 897×257 comparison with TMR's CFL3D and FUN3D results in §3.5. Probe history at iteration 4 999 (the last of a 5 000-iteration run): cl 1.005132282,
 cd 0.03608808199, log₁₀ rms[ρ] −10.04288902 (probe `history.csv`, sha256 `4efdd8aa…a54b`,
 outside the repository).
 
 **Tolerances** (test source, fixed before the first run): |Δcl| ≤ 1×10⁻⁴, |Δcd| ≤ 1×10⁻⁵,
 log₁₀ rms[ρ] ≤ −9.5. The tests give the derivation: rounding of the recorded values, plus the
-iterative band, plus allowance for different build flags.
+iterative band, plus allowance for different build flags. The fix round added the
+convergence criterion of §3.4.
 
 ### 3.1 Converted grid
 | Check | Reference | Measured |
@@ -106,7 +114,7 @@ iterative band, plus allowance for different build flags.
 | Equality with the SU2 TestCases `n0012_113-33.su2` the probe used | point-identical grid | identical coordinates, cells and markers (checked once during development; not a test, since the TestCases file is not committed) |
 
 ### 3.2 Results
-| Run | cl | cd | log₁₀ rms[ρ] | Wall | Peak RSS | Load start → end | Pass |
+| Run | cl | cd | log₁₀ rms[ρ] | Wall | Peak RSS | Load start → end | Pass (probe reference) |
 |---|---|---|---|---|---|---|---|
 | macOS serial | 1.005132282 | 0.03608808199 | −10.04288902 | 41.61 s | 30.3 MB | 6.91 → 6.44 | yes |
 | macOS omp, 2 threads | 1.005133587 | 0.03608811903 | −10.02656065 | 73.67 s (67.5 s user, 28.8 s sys) | 33.8 MB | 24.51 → 14.56 | yes |
@@ -164,32 +172,137 @@ tolerances. It asserts:
 Pre-0002 builds are kept in `.tools/{measure,linux}/pre-0002/` (build records, logs) and are
 not distributed.
 
+### 3.4 Convergence criterion and the SA residual stall (verification D2)
+The run configuration used to carry SU2's `CONV_RESIDUAL_MINVAL= -11` stop, which no run ever
+met:
+- rms[ρ] reaches −10.04 at 5 000 iterations and −10.55 at 15 000;
+- the SA residual log₁₀ rms[ν̃] is flat at −8.4896 from about iteration 500 (verification B4).
+
+The runs were iteration-capped, and only rms[ρ] was tested. Fix:
+- The configuration now states that the run is iteration-capped. SU2's own stop is set out of
+  reach (−14), which changes no result because −11 was never reached.
+- The tests judge convergence by:
+  - **force stationarity over the last 500 iterations**, the design's own SU2
+    iterative-convergence policy (design §7.1): (max − min) cl ≤ 1×10⁻⁵·|cl| and
+    (max − min) cd ≤ 1×10⁻⁴·cd;
+  - **achieved residual levels**: rms[ρ] ≤ −9.5 as before, and log₁₀ rms[ν̃] ≤ −8.0, the
+    measured floor −8.49 with the same 0.5-decade allowance. That bound was set in the fix
+    round with the floor known.
+
+Measured on the 5 000-iteration histories of §3.2 (window: iterations 4 500–4 999):
+
+| Run | (max − min) cl / cl | (max − min) cd / cd | log₁₀ rms[ν̃] | Criterion |
+|---|---|---|---|---|
+| serial (macOS = Linux) | 2.60×10⁻⁶ | 1.73×10⁻⁶ | −8.4896 | met |
+| omp, 2 threads (macOS = Linux) | 3.18×10⁻⁶ | 2.18×10⁻⁶ | −8.4896 | met |
+| mpi, 2 ranks (macOS = Linux) | 2.88×10⁻⁶ | 1.97×10⁻⁶ | −8.4896 | met |
+
+**Why the SA residual stalls.** I restarted serial from its 5 000-iteration solution, ran 3
+iterations, and wrote per-point residuals (`VOLUME_OUTPUT= (COORDINATES, SOLUTION, RESIDUAL)`,
+Tecplot ASCII):
+- 133 of the 3 704 points have ν̃ = 1×10⁻¹⁶, SU2's lower clip on the SA variable
+  (`CTurbSASolver.cpp`: `lowerlimit[0] = EPS`).
+- 69 of them have a residual of fixed negative sign. The SA equation wants ν̃ < 0 there, and
+  the clipped update cannot remove the residual.
+- Those clipped points carry **99.81 %** of Σr²[ν̃]. Without them, rms[ν̃] would be −9.85,
+  close to the flow residual.
+- The ten largest are in the wake and in the outer field, 1–60 chords downstream (x 1.6–60.7,
+  y 0.3–3.6).
+
+So the stall is the SA positivity clip on a coarse grid, not a failing linear solver. The
+forces are unaffected at the 10⁻⁶ level (table above). SA-neg (`SA_OPTIONS= NEGATIVE`) is the
+standard remedy; it is a model choice for T22-09 and is not tested here. T22-09's point-state
+logic (D-028) must not read a stalled rms[ν̃] as divergence, nor as convergence without force
+stationarity.
+
+### 3.5 External evidence: SU2 on the TMR 897×257 grid vs TMR (verification D1)
+TMR's SA validation page tabulates the NACA 0012 at M 0.15, Re 6×10⁶, α 10° on the 897×257 grid.
+At α 10°: CFL3D cl 1.0909146672, cd 0.012310544747 (data file); FUN3D cl 1.0983, cd 0.01242. TMR
+states that seven SA codes agree within "1 % lift, 4 % drag". Grid: SU2 TestCases
+`n0012_897-257.su2` (commit 4d2b372, sha256 `2588fe11…337e`, the design's record).
+Configuration: the smoke-test `SU2_CFG` with the grid changed. SU2 runs SA-noft2 with no
+point-vortex far field; CFL3D's data file has the point vortex on. So this is a code-to-code
+indication, not the like-for-like §7.1 check that T22-09 owns.
+
+**Verifier's run (verification B4a):**
+- mpi build, 8 ranks, stopped by `CONV_RESIDUAL_MINVAL= -10` at iteration 2 886;
+- cl 1.097763 and cd 0.012761, inside the A8 band (cl 1.07821–1.11100, cd 0.011760–0.012948).
+- **Caveat (verifier's):** the forces were still drifting. Over the last 500 iterations cl
+  rose by 2.6×10⁻³ and cd fell by 1.5×10⁻⁴.
+
+**My run, continued to force stationarity (fix round):**
+- Same grid and configuration, `CONV_RESIDUAL_MINVAL= -14`, 12 000-iteration cap.
+- Rebuilt mpi binary (d9297a2), 8 ranks: 230 336 points, 242 908 with halo. The D14 notice
+  was printed once.
+- A watcher applied the design §7.1 window to `history.csv` once a minute and stopped the run
+  when the window was met.
+- The run reproduces the verifier's history: at iteration 2 885, cl is 1.097763, the
+  verifier's stopping value.
+- The window was met at **iteration 8 860**: (max − min) cl/cl 9.18×10⁻⁶ ≤ 1×10⁻⁵, and
+  (max − min) cd/cd 4.42×10⁻⁵ ≤ 1×10⁻⁴.
+- Residuals at the stop: log₁₀ rms[ρ] −12.05. log₁₀ rms[ν̃] stalls at about −9.73 from
+  iteration 2 000 on (−9.76 at 2 000, −9.727 at 8 860); this is the same stall as §3.4, at a
+  lower level on the finer grid.
+- 1 511 s wall (≈ 0.17 s/iteration), load 19.28 → 36.54. The slow tests and the Linux builds
+  ran beside it. Peak RSS was not recorded, because the SIGTERM stop cut off `/usr/bin/time`.
+- History in `.tools/measure/g897/history_at_stop.csv` (git-ignored), sha256
+  `33bfcdf4…2d67`.
+
+| Quantity | SU2, stationary (it. 8 860) | SU2, verifier (it. 2 886) | TMR CFL3D | TMR FUN3D | Δ vs CFL3D | Δ vs FUN3D | Band (A8) |
+|---|---|---|---|---|---|---|---|
+| cl | **1.09670135** | 1.097763 | 1.0909146672 | 1.0983 | +0.53 % | −0.15 % | pass |
+| cd | **0.0125693075** | 0.012761 | 0.012310544747 | 0.01242 | +2.10 % | +1.20 % | pass |
+
+The verifier's iteration error at its stop was therefore **+1.06×10⁻³ in cl and +1.92×10⁻⁴ in
+cd** (+1.5 % of cd). Converged, SU2 sits within TMR's stated code-to-code spread ("1 % lift, 4 %
+drag"), with cl closer to FUN3D than to CFL3D. The design's serial probe on this grid (A.4)
+ended at cl 1.096580724, cd 0.01256341855; it was not stationary (last-500 cl range 3.4×10⁻⁴),
+and it lies 1.2×10⁻⁴ in cl from the stationary value.
+
+This run is evidence, not a gate test: it takes 25 minutes with 8 ranks. T22-09 owns the
+repeatable TMR comparison.
+
 ## 4. Construct2D smoke run (fast test)
 Input: an analytic NACA 2412 (Abbott & von Doenhoff equations, `cfd_support.naca4_coordinates`),
 100 cosine-spaced points per side (199 points, open trailing edge). Default settings; commands
-`GRID`, `SMTH`, `QUIT`. Reference: design §4.4.3 / App. A.4 (probe: NACA 2412, 200 points
-paneled by XFOIL, defaults).
+`GRID`, `SMTH`, `QUIT`. References come from Construct2D itself: the source code (defaults in
+`src/menu.f90`, the wall-spacing formula in `src/surface_util.f90`, the march in
+`src/hyperbolic_surface_grid.f90`) and its user manual. Before the fix round, two of them came
+from the T22 probe (verification D10).
 
 | Check | Reference | Tolerance | macOS | Linux |
 |---|---|---|---|---|
-| First-layer wall distance (printed) | 1.04×10⁻⁵ c (depends only on y⁺ 0.9, Re 10⁶, chord fraction 0.5) | ±5×10⁻⁸ | 1.03985492×10⁻⁵ (pass; = probe log) | same (pass) |
-| Grid size | 250 × 100 (defaults) | exact | (100, 250) (pass) | same |
+| First-layer wall distance (printed) | `wall_distance`: y⁺·L/(Re·√(Cf/2)), Cf = (2 log₁₀Re − 0.65)^−2.3, defaults y⁺ 0.9, Re 10⁶, L 0.5 → 1.0398549233×10⁻⁵ | 1×10⁻⁸ relative (printed precision) | 1.03985492×10⁻⁵ (pass) | same (pass) |
+| Grid size | 250 × 100 (`menu.f90` defaults nsrf, jmax) | exact | (100, 250) (pass) | same |
 | O-grid seam: first and last i lines coincide | topology | `allclose` | pass | pass |
 | Surface (j = 1) vs input outline closed by the blunt-TE base segment | input polyline | < 1×10⁻³ c | max 3.48×10⁻⁴ c (pass) | same |
 | Median first-cell height along j | printed y₀ | < 1×10⁻⁶ | 1.039855×10⁻⁵ (pass) | same |
-| Outer boundary radius from mid-chord | "12–13.6 chords" (design §4.4.3) | 11.95 ≤ min, max ≤ 13.65 | 12.123 … 13.565 (pass) | same |
+| Outer boundary radius from mid-chord | default RADI = 15 c (`menu.f90` `radi = 15.d0`; manual: "can only be approximately specified" for the hyperbolic generator); march sized for RADI·1.2 (`lenscale`) | 0.75·RADI ≤ min, max ≤ 1.2·RADI (11.25 … 18 c); the lower factor is a judgement, see §6 item 6 | 12.123 … 13.565 = 0.81–0.90 RADI (pass) | same |
 | Max skew angle (printed) | generic quality bound | < 45° | 17.27073° (probe 17.33619°, with XFOIL-paneled input) | same |
 | Run time / peak RSS | — | — | 0.10 s / 13.8 MB | 0.12 s / 7.5 MB |
 
 The macOS and Linux grids agree to 1×10⁻¹¹ (9-digit Plot3D output).
 
 ## 5. Gate cost
-Measured with the full gate at commit 8160015, load 7.86 → 16.44:
+**Correction (fix round).** The original text below said the three slow SU2 runs add "about
+2 min". The verifier measured **≈ 175 s** for them (52.1 + 94.3 + 28.4 s, load 10.6 → 13.1;
+verification B7); the OpenMP test is the load-sensitive one. My own standalone run (124.91 s)
+was at a lower load. The honest figure is **124–175 s, load-dependent**, not "about 2 min".
+The verifier's slow tests add another ≈ 225 s to a full gate on a host with the builds.
+
+They are already marked `slow` (`tests/verify_airfoil_cfd_parallel.py`: all three tests; its
+222.8 s `agreement_runs` fixture is used only by those). So `scripts/check.sh --fast`
+deselects them, and the full gate keeps them; no marker change was needed (checked with
+`pytest --collect-only -m "not slow"`: 0 of 3 parallel tests collected). The non-slow verifier
+file `verify_airfoil_cfd_builds.py` runs in < 2 s. The fix-round gate figures are in §8.
+
+Original measurement, at commit 8160015, load 7.86 → 16.44:
 - `scripts/check.sh` took 266.32 s wall in total; its pytest step took 157.87 s (80 passed).
 - The CFD file's 26 fast tests take < 1 s together. `scripts/check.sh --fast` and hosts
   without builds (the binaries are absent, so the SU2/Construct2D run tests skip with a reason
   that names the build script) gain < 1 s.
-- On a host **with** the builds, the three slow SU2 runs add about 2 min: 41 s serial, 60 s
+- On a host **with** the builds, the three slow SU2 runs added 124 s here (see the correction
+  above): 41 s serial, 60 s
   OpenMP and 23 s MPI in the standalone run above; together about 124 s inside the full gate.
   That is about half of the full gate's wall time here. The runs cannot be shortened without
   new reference values: the design's reference is the 5 000-iteration state, and cl first
@@ -204,8 +317,9 @@ Measured with the full gate at commit 8160015, load 7.86 → 16.44:
    the base segment, and the tolerance (1×10⁻³ c) is unchanged. Measured afterwards:
    3.48×10⁻⁴ c.
 2. **Construct2D far-field band** was added after the first macOS and Linux runs, as an extra
-   check. Its bound is the design's recorded "12–13.6 chords" widened by half a unit of the last
-   digit; it is not fitted to the measurement.
+   check. Its bound was the design's recorded "12–13.6 chords" widened by half a unit of the
+   last digit. The verifier showed that this is only the probe's own number (D10); item 6
+   replaces it.
 3. **MPI test** (§3.3): the first version pinned "all 3 704 points on rank 0" as a documented
    limitation. After the Linux and second macOS crashes, it was rewritten for the patched build
    (the partition must be real) *before* the rebuilt binaries were run. Its partition assertion
@@ -215,9 +329,107 @@ Measured with the full gate at commit 8160015, load 7.86 → 16.44:
    "> 3 704", which holds only when a halo exists. This corrects what is measured; it is not a
    tolerance. The cl/cd/residual tolerances are unchanged.
 
+4. **SU2 references relabelled** (D1, fix round): the 113×33 cl/cd are now called the probe
+   (self-consistency) reference everywhere. The values and tolerances are unchanged.
+5. **SU2 convergence criterion** (D2, fix round): §3.4. Added: force stationarity (design
+   policy) and log₁₀ rms[ν̃] ≤ −8.0. The −8.0 bound was set with the −8.49 floor known; it is
+   the floor plus the same 0.5 decade already allowed for rms[ρ]. The configuration's
+   `CONV_RESIDUAL_MINVAL` went from −11 to −14; neither is reached, so no result changes.
+6. **Construct2D references sourced from Construct2D** (D10, fix round):
+   - first-layer distance: the probe's 1.04×10⁻⁵ ± 5×10⁻⁸ became Construct2D's own formula
+     (1×10⁻⁸ relative);
+   - far-field band: 11.95–13.65 c became 0.75–1.2 × RADI (11.25–18 c), with RADI = 15 c the
+     documented default. The upper factor 1.2 is the code's `lenscale`. The manual gives no
+     number for "approximately", so the lower factor 0.75 is a judgement. It was chosen with
+     the measured 0.81–0.90 RADI known, so the band is a regression guard (changed default,
+     broken march), not a validation bound.
+7. **Patch-content tests** follow the new patch format (dated header before `--- a/`; 0002 also
+   prints the D14 notice). The verifier's strict xfails for D3 and D4 now pass, and only their
+   markers were removed.
+
 ## 7. Not covered here
 - Linux x86_64 and Windows builds (module doc §4); macOS x86_64.
 - Parallel scaling and cost-model data (quiet host, T22-09).
 - SU2 grid convergence, the TMR code-to-code comparison and the SA-noft2 vs TMR SA question
   (design §4.4.4; T22-09 / validation tasks).
 - A relocatable package for T23 (absolute `libmpi`/`libgomp` paths on macOS).
+
+## 8. Verification fix round (PR #37)
+The verification report ([airfoil-cfd-verification.md](airfoil-cfd-verification.md), merged
+from `verify/airfoil-cfd` at e93cd4c) listed D1–D14. This round fixes D1–D4, D8 and D10–D14.
+D5, D6, D7 and D9 are release blockers owned by the T23 component recipes (module doc §4) and
+are not fixed here.
+
+**Verifier tests.** Only two strict-xfail markers were removed from
+`tests/verify_airfoil_cfd_builds.py`:
+- D3: `test_su2_patches_carry_dated_modification_notices`;
+- D4: `test_lgpl3_component_is_accompanied_by_the_gpl3_text`.
+
+Both tests now pass. No other line of the verifier's tests was changed. The strict xfails for
+D5 and D6 (two each) stay and still xfail. On the slow marker, see §5: the long verifier tests
+were already marked `slow`, so no marker change was needed.
+
+| Defect | Fix | Test / evidence | Status |
+|---|---|---|---|
+| D1 (claims) | The 113×33 cl/cd are called the probe (self-consistency) reference in the tests, report §3 and the module doc. External evidence: the verifier's 897×257 comparison with TMR CFL3D/FUN3D, with its drift caveat, plus my own run on that grid to force stationarity (§3.5) | `test_cfd_builds.py` docstring and helper names; report §3.5 | fixed |
+| D2 (minor) | Criterion: the design §7.1 force stationarity over the last 500 iterations, plus the achieved residual levels rms[ρ] ≤ −9.5 and rms[ν̃] ≤ −8.0. `CONV_RESIDUAL_MINVAL` −11 → −14 (out of reach; the runs are iteration-capped). The SA stall is diagnosed as the ν̃ positivity clip (§3.4) | serial/omp/mpi smoke tests (`_assert_probe_reference_and_converged`) | fixed; pass on macOS; Linux mpi re-run meets it |
+| D3 (release) | Dated header in both patches; a dated "Modified by AeroForge on 2026-12-10" comment inside each patched file; `AeroForge-MODIFICATIONS.txt` installed with the mpi variant | verifier `test_su2_patches_carry_dated_modification_notices` (marker removed); `test_su2_patches_have_a_dated_header_naming_the_file_they_change` | fixed; pass |
+| D4 (release) | `GPL-3.0.txt` (Eigen's verbatim `COPYING.GPL`) installed in `share/licenses/su2/` | verifier `test_lgpl3_component_is_accompanied_by_the_gpl3_text` (marker removed); SU2 build-record test | fixed; pass |
+| D5 (release) | not in this round: T23 (`MACOSX_DEPLOYMENT_TARGET`) | verifier strict xfail (2) | **open, T23 release blocker** |
+| D6 (release) | not in this round: T23 (relocation of libgomp/libstdc++/libmpi) | verifier strict xfail (2) | **open, T23 release blocker** |
+| D7 (release) | not in this round: T23 (glibc floor 2.38) | verification B6 | **open, T23 release blocker** |
+| D8 (release) | When `nm` finds libquadmath in `construct2d`, the build installs `libquadmath-LGPL-2.1.txt` (GCC `libquadmath/COPYING.LIB`, pinned by sha256) and `libquadmath-SOURCE.txt`, which names the GCC source release and the LGPL-2.1 §6 duty. T23 ships that GCC source, or a written offer, with any binary | Construct2D build-record test (note agrees with `nm`; texts present) | fixed for the licence text; **the GCC source itself ships with T23** |
+| D9 (release) | not in this round: Windows / MS-MPI (T23) | verification B6 | **open, T23 release blocker** |
+| D10 (minor) | Construct2D references from Construct2D: the `wall_distance` formula and the default `radi = 15` c with `lenscale` 1.2; band 0.75–1.2 RADI (the lower factor is a judgement, §6 item 6) | `test_construct2d_generates_default_o_grid`; verifier D10 test passes | fixed |
+| D11 (minor) | The source-tar README gives the rebuild steps. Tars are written by `scripts/lib/repro_tar.py` (sorted entries, owner 0/0, no names, modes 0755/0644, mtime `SOURCE_DATE_EPOCH`, default 0) and are bit-reproducible, across macOS and Linux as well (below) | `test_source_tar_is_bit_reproducible`; SU2/Construct2D build-record tests (README) | fixed |
+| D12 (minor) | `HDF5-COPYING_LBNL_HDF5` fetched from HDF5 1.12.1 (pinned commit and sha256) and installed; it is also in the source tar | SU2 build-record test; `PINS` hash test | fixed |
+| D13 (minor) | uv Python pinned to 3.12.14. The ninja wheel was already hash-pinned (`--require-hashes`). apt cannot be pinned reproducibly: snapshot.ubuntu.com does not serve `ubuntu-ports` (401), and `pkg=version` pins break when the archive moves. So apt is documented as an unpinned build-environment input, and the image records the resolved versions in `/etc/aeroforge-toolchain.txt`. The "no upstream binaries executed" claim is narrowed to the solver upstreams | module doc §2 (unpinned inputs) | fixed (pinned or documented) |
+| D14 (minor) | Patch 0002 prints "AeroForge MPI build: no ParMETIS; linear block partition of the grid points (lower parallel efficiency than a graph partition on large grids)." on rank 0 | MPI smoke test asserts the line; seen in the Linux re-run and the 897×257 run | fixed; pass |
+| Gate cost | "about 2 min" corrected to 124–175 s, load-dependent; the verifier's ≈ 225 s is already `slow` (§5) | `pytest --collect-only -m "not slow"` | fixed |
+
+### 8.1 Rebuilds from the fix-round recipe (commit d9297a2)
+Every record below has `recipe.git_commit` d9297a2 and `recipe_files_modified_since_commit`
+false. The Linux records show `null` because the container has no git. Open MPI was reused,
+not rebuilt. JOBS=8. The host was heavily loaded: the 897×257 run (8 ranks), the slow tests
+and other agents were running.
+
+| Platform | Build | `build_wall_s` | Script total | Peak RSS | Main binary | Installed | Load (1 min) before → after | Source tar sha256 |
+|---|---|---|---|---|---|---|---|---|
+| macOS arm64 | SU2 mpi | 65 s | 67.12 s | 960 MB | 14 504 056 B | 49 083 540 B | 15.60 → 19.24 | `9171517b…2a1c` |
+| macOS arm64 | Construct2D | 4 s | 4.49 s | 94.4 MB | 623 864 B | 688 317 B | 19.24 → 19.70 | `2a63ba28…ff54` |
+| macOS arm64 | SU2 serial | 55 s | 56.92 s | 967 MB | 14 195 944 B | 47 799 119 B | 19.70 → 17.44 | `d3ede19d…0628` |
+| macOS arm64 | SU2 omp (GCC 16.2) | 121 s | 123.83 s | 1.512 GB | 17 238 760 B | 56 932 367 B | 17.44 → 36.09 | `9b941311…57b6` |
+| Linux aarch64 | Construct2D | 3 s | — | — | — | — | VM 0.48 → 0.76 | `2a63ba28…ff54` |
+| Linux aarch64 | SU2 serial | 176 s | 3:13.42 | 1.380 GB | 16 683 952 B | 55 167 487 B | VM 0.16 → 6.87; host 69.7 | `d3ede19d…0628` |
+| Linux aarch64 | SU2 mpi | 179 s | 3:07.68 | 1.385 GB | 17 097 936 B | 56 636 508 B | VM 6.87 → 8.60; host 69.5 | `9171517b…2a1c` |
+
+The Linux omp build was not rebuilt in this round; its record is still from 0acaf30. It runs
+the same `build_su2.sh` steps as serial, plus `-Dwith-omp=true`, and the macOS omp build was
+rebuilt from d9297a2. The Linux Construct2D build ran with its output discarded, so it has no
+script timing.
+
+**Bit-reproducible corresponding source (D11).** The Construct2D, SU2 serial and SU2 mpi
+source tars built on macOS (Apple clang, macOS 27.2) and in the Linux container (Ubuntu 24.04)
+from the same commit have **identical sha256**. The tar holds only the recipe, the pinned
+upstream inputs and the README, not compiler output, so the host does not enter it. An earlier
+mismatch came from the Docker bind mount reporting every file as executable; it was fixed by
+writing all files as 0644 (commit d9297a2). The macOS Construct2D tar also rebuilt identically
+on the same host at fc7b515.
+
+### 8.2 Smoke runs with the rebuilt binaries
+macOS, `uv run pytest tests/test_cfd_builds.py tests/verify_airfoil_cfd_builds.py
+tests/verify_airfoil_cfd_parallel.py`: **57 passed, 4 xfailed** (D5 ×2, D6 ×2, strict), 610.02 s.
+Load 36.68 → 33.35, peaking near 48 while the 897×257 run and the Linux builds ran beside it.
+Longest items:
+- 251.5 s: the verifier's `agreement_runs` fixture;
+- 229.3 s: the OpenMP smoke test (the load-sensitive one, §5);
+- 66.5 s: serial;
+- 56.0 s: MPI.
+
+These are loaded-host figures, not gate-cost data.
+
+Linux mpi re-run (2 ranks, new binary, MINVAL −14):
+- cl 1.00513286, cd 0.03608809937, log₁₀ rms[ρ] −10.04249785: identical to §3.2;
+- window (max − min)/value: cl 2.88×10⁻⁶, cd 1.97×10⁻⁶ (criterion met);
+- the D14 notice is printed;
+- 49.08 s, VM load 0.30 → 2.78.

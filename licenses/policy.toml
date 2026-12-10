@@ -317,7 +317,19 @@ upstream archives + patches + recipe). The MPI variant additionally links Open M
 whole grid and the other ranks crash on empty matrices (measured,
 validation/reports/airfoil-cfd-builds.md); patches/su2/mpi/0002 (an AeroForge modification of
 LGPL-2.1-or-later code, shipped in the source tar) keeps SU2's linear block distribution as the
-partition instead. The OpenMP variant is the other licence-clean parallel route. The OpenMP variant links the compiler's OpenMP and C++ runtimes dynamically (GCC
+partition instead, and prints a one-line run-time notice saying so. The OpenMP variant is the
+other licence-clean parallel route. Licence texts installed with every SU2 build
+(share/licenses/su2/):
+* SU2's LGPL-2.1;
+* Eigen's MPL-2.0, Apache-2.0, BSD, LGPL, MINPACK and README;
+* MEL's LGPL-3.0 plus GPL-3.0.txt, Eigen's verbatim GPL-3.0 text (LGPL-3.0 §4(b) requires the
+  GPL text with the object code);
+* CLI11 and CGNS;
+* HDF5's COPYING plus COPYING_LBNL_HDF5, fetched pinned from HDF5 1.12.1 because SU2's bundled
+  copy lacks it;
+* for the mpi variant, AeroForge-MODIFICATIONS.txt (LGPL-2.1 §2(b): the patches are dated and
+  the patched files carry a dated notice).
+The OpenMP variant links the compiler's OpenMP and C++ runtimes dynamically (GCC
 libgomp/libstdc++: GPL-3.0-or-later WITH GCC-exception-3.1, a system-library/runtime exception
 that adds permissions), so the expression above is unchanged; the libraries are recorded per
 build in build-info.json payload. SU2's own prebuilt release zips include TecIO and, in the MPI builds, ParMETIS;
@@ -348,7 +360,11 @@ libquadmath: LGPL-2.1-or-later), which is why those appear in the expression.
 notes = """
 Separate program driven through stdin and files (airfoil .dat in, Plot3D grid + .nmf out). The
 upstream sample_airfoils/ and doc/user_manual.pdf stay inside the downloaded archive and are not
-copied into the repository.
+copied into the repository. Where libquadmath is statically linked (detected with nm; macOS arm64 yes,
+Linux aarch64 no), the build installs libquadmath-LGPL-2.1.txt (GCC's libquadmath/COPYING.LIB,
+pinned) and libquadmath-SOURCE.txt, which names the GCC source release that is its corresponding
+source. T23 ships that GCC source, or a three-year written offer, with any distributed binary
+(LGPL-2.1 §6).
 """
 
 [[override]]

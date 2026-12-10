@@ -1,8 +1,13 @@
 # Project-local CFD builds: SU2 and Construct2D (T22-05)
 
-Status: **implemented**. Build scripts, build records and smoke tests are in place; the smoke runs
-reproduce the T22 probe values recorded in the design (`validation/reports/airfoil-cfd-builds.md`).
-Module status is set by the orchestrator in `VALIDATION.md`.
+Status: **implemented**. Build scripts, build records and smoke tests are in place. The 113×33
+smoke runs reproduce AeroForge's own T22 probe values. Those values are a self-consistency
+(build-regression) reference, not TMR data: TMR publishes no SA result on that grid. The
+external evidence is the 897×257 comparison with TMR's CFL3D/FUN3D results (report §3.5;
+verification B4a). Run to force stationarity, it gives cl 1.0967 and cd 0.01257: +0.53 % / +2.10 %
+against CFL3D and −0.15 % / +1.20 % against FUN3D. It is a code-to-code indication, not a gate
+test. Reports: `validation/reports/airfoil-cfd-builds.md` and the independent
+`airfoil-cfd-verification.md`. Module status is set by the orchestrator in `VALIDATION.md`.
 
 SU2 (RANS/Euler) and Construct2D (structured airfoil grids) are the top rung of the airfoil
 fidelity ladder (D-026). Both are **separate programs** that AeroForge drives through files; neither
@@ -28,7 +33,8 @@ use `.tools/linux/`).
 Shared helpers live in `scripts/lib/`:
 - `build_common.sh`: verified fetch, safe extraction, platform id, load record;
 - `build_info.py`: writes the build record (stdlib only, run with `python -I`);
-- `build-tools-requirements.txt`: hash-pinned Meson and Ninja.
+- `build-tools-requirements.txt`: hash-pinned Meson and Ninja;
+- `repro_tar.py`: writes the bit-reproducible corresponding-source tars (stdlib only).
 
 They do not depend on the solver being built, so the AVL/XFOIL scripts (feat/avl-xfoil) can adopt
 them later; nothing in those scripts is duplicated or changed here.
@@ -39,9 +45,12 @@ them later; nothing in those scripts is duplicated or changed here.
   file is re-hashed on every run; a mismatch deletes it and fails. Redirects must stay on HTTPS.
 - `af_extract` lists the archive first and refuses absolute paths, `..` components and escaping
   links, then extracts into a fresh, empty directory.
-- **No upstream binaries are executed.** The Construct2D zip ships prebuilt Linux and Windows
-  executables (`bin/x86_64/`); the script deletes them unexecuted. SU2's release zips are not
-  downloaded. Upstream code that does run is the build recipe itself:
+- **No solver binaries from upstream are executed.** The Construct2D zip ships prebuilt Linux
+  and Windows executables (`bin/x86_64/`); the script deletes them unexecuted. SU2's release
+  zips are not downloaded. Build tools are a different case: the PyPI `ninja` wheel contains a
+  prebuilt `ninja` executable, which runs; it is pinned by wheel SHA-256. With uv, the build
+  venv's interpreter is a uv-managed CPython 3.12.14, which uv hash-checks if it has to
+  download it. Upstream code that does run is the build recipe itself:
   - SU2's `meson.build` files, including the 15-line helper `meson_scripts/check_dir.py`;
   - for the MPI variant, Open MPI's `configure` and `make`.
   SU2's `preconfigure.py` and `meson.py`, which would fetch submodules and a bundled meson/ninja
@@ -52,6 +61,13 @@ them later; nothing in those scripts is duplicated or changed here.
   isolated `.tools/buildenv` with `--require-hashes`, through `uv` when present, else `python3 -m
   venv` + pip. MPI is Open MPI built from source into `.tools/opt/openmpi-5.0.11`; no system MPI
   is used.
+- **Build-environment inputs that are not pinned** (verification D13): the host toolchain
+  (C/C++/Fortran compiler, make, patch, zlib, curl, tar, nm), uv itself, and, without uv, the
+  host `python3`. In the Linux container recipe the base image is pinned by digest, but the apt
+  packages resolve against the live Ubuntu archive. Pinning them was tried: snapshot.ubuntu.com
+  does not serve `ubuntu-ports` (arm64), and exact `pkg=version` pins break when the archive
+  drops superseded versions. The image records the resolved versions in
+  `/etc/aeroforge-toolchain.txt`, and every `build-info.json` records the compiler version.
 
 | Input | Pin | Licence |
 |---|---|---|
@@ -60,6 +76,8 @@ them later; nothing in those scripts is duplicated or changed here.
 | MEL at submodule commit 46205ab (GitHub archive) | sha256 `e0f7f95a…177b` | LGPL-3.0-or-later |
 | Open MPI 5.0.11 `.tar.bz2` (MPI variant) | sha256 `e668a3c4…8003` (= value published on open-mpi.org) | BSD-3-Clause-Open-MPI (+ bundled BSD components) |
 | Construct2D 2.1.4 zip (SourceForge) | sha256 `9926dd6c…3159` (= value SourceForge publishes) | GPL-3.0-or-later |
+| HDF5 1.12.1 `COPYING_LBNL_HDF5` (licence text; HDFGroup/hdf5 at tag commit 820695a) | sha256 `d4137959…15d9` | BSD-3-Clause-LBNL (text) |
+| GCC `libquadmath/COPYING.LIB` (licence text; gcc-mirror at the GCC 16.2.0 release commit 78d4ac7; identical in 13.3.0) | sha256 `32434afc…2f2b` | LGPL-2.1 (text) |
 | meson 1.9.1, ninja 1.13.0 (PyPI, build tools only) | `scripts/lib/build-tools-requirements.txt` | Apache-2.0 |
 
 The GitHub/gitlab archives are generated by the forge. They are byte-stable in practice (the
@@ -125,7 +143,15 @@ the production converter and its far-field and y⁺ policy.
 ## 3. Licences (details and evidence: `licenses/policy.toml`, entries `su2`, `construct2d`, `openmpi`)
 - **SU2 binary as built here**: LGPL-2.1-or-later, plus the compiled-in Eigen, MEL, CLI11, CGNS
   and HDF5 (expression in the policy, from a scan of all 1 376 compiled files). All are
-  GPL-3.0-or-later compatible.
+  GPL-3.0-or-later compatible. Installed texts in `share/licenses/su2/`:
+  - SU2's LGPL-2.1;
+  - Eigen's MPL-2.0, Apache-2.0, BSD, LGPL, MINPACK and README;
+  - MEL's LGPL-3.0, plus `GPL-3.0.txt` (Eigen's verbatim GPL-3.0 text). LGPL-3.0 §4(b) requires
+    the GPL text with the object code (verification D4);
+  - CLI11, CGNS;
+  - HDF5 `COPYING` plus `HDF5-COPYING_LBNL_HDF5`. HDF5's COPYING refers to that file, but SU2's
+    bundled copy lacks it, so it is fetched pinned (D12);
+  - for the mpi variant, `AeroForge-MODIFICATIONS.txt` (D3).
 - **Excluded components bundled by SU2**:
   - TecIO is under Tecplot's own licence agreement (clause 4 obliges conveying modified TecIO
     source to Tecplot). It is not needed: AeroForge reads CSV and SU2-native output.
@@ -147,18 +173,35 @@ the production converter and its far-field and y⁺ policy.
     grids it cuts more edges than a ParMETIS partition (more halo traffic), so parallel
     efficiency is lower. The OpenMP variant is the other licence-clean parallel route. A graph
     partitioner under a permissive licence (e.g. a KaHIP- or Scotch-based patch) is open work
-    for T22-09, not done here. Patch 0002 modifies LGPL-2.1-or-later code; it ships in the
-    source tar.
+    for T22-09, not done here. At run time the MPI build prints one line saying so: "AeroForge
+    MPI build: no ParMETIS; linear block partition …" (D14).
+- **AeroForge's modifications of SU2** (LGPL-2.1 §2(b), verification D3): both patches carry a
+  header naming the file changed and the date (2026-12-10). The patched files carry a dated
+  "Modified by AeroForge on 2026-12-10" notice, and the mpi install lists them in
+  `share/licenses/su2/AeroForge-MODIFICATIONS.txt`. The patches ship in the source tar under
+  LGPL-2.1-or-later.
 - **Submodules not compiled** (CoDiPack GPL-3.0, MeDiPack/OpDiLib/Mutation++/FADO LGPL-3.0,
   CoolProp/MLPCpp MIT, Cantera BSD-3-Clause) are recorded in the policy evidence. They matter only
   if AeroForge later enables discrete adjoints (CoDiPack: the AD binaries would then include
   GPL-3.0 code, still compatible with GPL-3.0-or-later) or the thermochemistry libraries.
 - **Construct2D**: GPL-3.0-or-later. Every source header was read; `xfoil_deps.f` contains modified
   XFOIL code (GPL-2.0-or-later). The binary also carries the statically linked GCC Fortran
-  runtime (GPL-3.0-or-later WITH GCC-exception-3.1, libquadmath LGPL-2.1-or-later).
-- **Corresponding source**: `dist/*-source.tar` holds exactly what is needed to rebuild:
-  upstream archives, patches, scripts and pinned build tools. T23 ships it as the `role: source`
-  artifact next to any binary.
+  runtime: libgfortran/libgcc are GPL-3.0-or-later WITH GCC-exception-3.1. **libquadmath** is
+  LGPL-2.1-or-later and ends up in the binary on macOS arm64 (21 symbols; also expected on
+  x86_64 targets) but not on Linux aarch64. The build detects it with `nm` and then installs
+  `libquadmath-LGPL-2.1.txt` and `libquadmath-SOURCE.txt` (D8). The second file names the GCC
+  source release that is libquadmath's corresponding source, which T23 must ship as toolchain
+  source (or a three-year written offer) with any distributed binary (LGPL-2.1 §6).
+- **Corresponding source**: `dist/*-source.tar` holds what is needed to rebuild:
+  - the upstream archives and licence texts, the patches, the scripts and the pinned
+    build-tool list;
+  - a README with step-by-step rebuild instructions that need no source download.
+
+  The tars are **bit-reproducible** (D11): `repro_tar.py` sorts the entries and fixes
+  uid/gid 0, modes (0644/0755) and mtime (`SOURCE_DATE_EPOCH`, default 0) in GNU format.
+  Measured: a rebuild gives the same bytes, and macOS and Linux builds of the Construct2D tar
+  are identical (report §8). T23 ships the tar as the `role: source` artifact next to any
+  binary. The GCC runtime source (libquadmath) is not in it; see above.
 
 ## 4. Platforms
 | Platform | Status | Evidence |
@@ -167,6 +210,17 @@ the production converter and its far-field and y⁺ policy.
 | Linux aarch64 (Ubuntu 24.04 container, GCC 13.3) | Construct2D, SU2 serial, omp, mpi: built and smoke-tested here | report §2–§4 |
 | Linux x86_64 | not built here (no x86_64 host); same scripts and container recipe | SU2 publishes linux64 binaries built by its release workflow |
 | Windows x86_64 | **release requirement (D-018, resolution 8); untested until the release workflow runs it** | below |
+
+**Release blockers owned by the T23 component recipes** (verification D5–D9). These block
+distributing binaries, not merging this task; they are not fixed here:
+- **D5**: no `MACOSX_DEPLOYMENT_TARGET`, so the macOS binaries require macOS 27.x
+  (`LC_BUILD_VERSION minos`);
+- **D6**: absolute non-system load paths: the omp variant loads Homebrew GCC's
+  `libgomp`/`libstdc++`, and the mpi variant loads `libmpi` and the rest of Open MPI from
+  `.tools`;
+- **D7**: the Linux floor is `GLIBC_2.38` + `GLIBCXX_3.4.32` from the Ubuntu 24.04 container,
+  which excludes Ubuntu 22.04, Debian 12 and RHEL 9;
+- **D9**: nothing has run on Windows yet, and the MS-MPI wiring is not implemented.
 
 ### 4.1 Windows route (documented, not yet exercised)
 Evidence that the route exists upstream:
@@ -209,7 +263,13 @@ Until one of these runs in the release workflow and passes the same smoke tests,
   path in `.tools/opt/openmpi-5.0.11`, and the macOS OpenMP build loads GCC's `libgomp` and
   `libstdc++` from the compiler's prefix. Both are recorded in `build-info.json` `payload`; a
   relocatable package needs `@rpath` rewriting or bundling, which belongs to T23's installer.
-- Construct2D's defaults are not a validated meshing policy: the far field sits at 12–13.6
-  chords. T22-09 must enforce the far-field, y⁺ and grid-triplet policy (design §4.4.3).
+- Construct2D's defaults are not a validated meshing policy. The requested far field is
+  RADI = 15 c, but the hyperbolic march realises 12.1–13.6 c from mid-chord (0.81–0.90 RADI).
+  The default first-layer height gives y⁺ ≈ 0.5 at Re 10⁶ but 1.3–2.5 at Re 3–6×10⁶
+  (verification B4). T22-09 must enforce the far-field, y⁺ and grid-triplet policy
+  (design §4.4.3).
+- SU2 convergence on these smoke cases is iteration-capped and judged by force stationarity
+  plus achieved residuals. The SA residual stalls at about −8.5 because of the ν̃ positivity
+  clip (report §3.4). T22-09's point states (D-028) must handle that.
 - Build and run timings in the report were measured on a host loaded by other agents' work and
   are labelled as such (D-018). They are not cost-model data.

@@ -366,3 +366,33 @@ because the OCR text is poor.
   `.nmf` (CC0-1.0). — Used for: the SU2 smoke case (validation/reference/tmr/). — Verified:
   converted grid is point-for-point identical to SU2 TestCases `n0012_113-33.su2` used by the
   probe (max coordinate difference 0.0, 3 704 points, 3 584 cells).
+- [TMR-SA-VAL-897] TMR SA validation page for the 2-D NACA 0012
+  (https://tmbwg.github.io/turbmodels/naca0012_val_sa.html) and the CFL3D data file
+  `n0012clcd_cfl3d_sa.dat`. At M 0.15, Re 6×10⁶, α 10° on the 897×257 grid: CFL3D cl 1.0909146672,
+  cd 0.012310544747; FUN3D cl 1.0983, cd 0.01242; seven SA codes agree within "1 % lift, 4 %
+  drag". — Used for: the external SU2 comparison (validation/reports/airfoil-cfd-builds.md §3.5;
+  verification report B4a), and for the finding that TMR tabulates no SA result on 113×33. —
+  Verified: by the independent verifier (airfoil-cfd-verification.md B4/A8); values copied from
+  that report.
+- [SU2-TESTCASES-897] SU2 TestCases commit 4d2b372, `rans/naca0012/n0012_897-257.su2` (sha256
+  2588fe11…337e, the design's record). — Used for: the 897×257 force-converged run (report
+  §3.5). — Verified: hash of the copy used equals the record.
+- [HDF5-LBNL-1.12.1] HDFGroup/hdf5 `COPYING_LBNL_HDF5` at tag hdf5-1_12_1 (lightweight tag ->
+  commit 820695a78e3a277daea1bdcbb8ad54b8ee6650a5), via raw.githubusercontent.com at that commit,
+  sha256 d4137959…15d9. — Used for: the LBNL licence text that SU2's bundled HDF5 1.12.1 COPYING
+  refers to but does not contain (verification D12). — Verified: `git ls-remote`; downloaded by
+  tag and by commit with identical hashes; text read (BSD-3-Clause-LBNL terms).
+- [GCC-LIBQUADMATH-LIC] gcc-mirror/gcc `libquadmath/COPYING.LIB` at the releases/gcc-16.2.0
+  commit 78d4ac73dd391005b895a6148cd9831e28e1208b (identical at releases/gcc-13.3.0, b71f1de),
+  sha256 32434afc…2f2b. — Used for: the LGPL-2.1 text shipped with Construct2D binaries that
+  statically link libquadmath (verification D8). — Verified: `git ls-remote` for both tags; both
+  files hashed.
+- [CONSTRUCT2D-SRC-DEFAULTS] Construct2D 2.1.4 sources in the pinned zip: `src/menu.f90`
+  defaults (radi 15, ypls 0.9, recd 1e6, cfrc 0.5, nsrf 250, jmax 100); `src/surface_util.f90`
+  `wall_distance`; `src/hyperbolic_surface_grid.f90` (`lenscale = 1.2`); `doc/user_manual.pdf`
+  (RADI: "for the hyperbolic grid generator, the location of the outer boundary can only be
+  approximately specified"). — Used for: the Construct2D smoke-test references (verification
+  D10). — Verified: read in the extracted archive (manual text extracted with pypdf).
+- [UBUNTU-SNAPSHOT] snapshot.ubuntu.com, checked 2026-12-10: `ubuntu/20261201T000000Z/dists/
+  noble/InRelease` HTTP 200; `ubuntu-ports/…` HTTP 401. — Used for: the reason the arm64 apt
+  toolchain cannot be snapshot-pinned (verification D13). — Verified: HTTP status codes.
