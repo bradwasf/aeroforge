@@ -742,3 +742,11 @@ with D-015 (accuracy first):
 Merge once R4-1 and R4-2 are fixed, or listed under "Still not covered — bump `version`" in
 graph.md (the same option the previous round offered), and once R4-4, R4-5 and R4-7 are added
 to D-019's Known limits. The code fixes for R4-3 to R4-7 are small and can follow the merge.
+
+**Suite and gate results.** `uv run pytest -q tests/verify_model_r4_*.py`: **56 passed, 11
+xfailed** (in 8.87 s). `scripts/check.sh` (full, this branch, at `9c24663`) passed. Copied
+from its output: cargo fmt, clippy and tests ok; ruff "All checks passed!"; pytest "569 passed,
+12 xfailed in 40.31s" (the 11 new strict xfails plus the kept round-3 xfail); cargo deny
+"advisories ok, bans ok, licenses ok, sources ok"; notices "THIRD_PARTY_NOTICES.md is up to
+date (69 crates, 17 Python packages)."; pip-audit "No known vulnerabilities found"; final line
+"All checks passed.".
