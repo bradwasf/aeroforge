@@ -15,13 +15,15 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T04 | Canonical model, revision store, analysis graph | worker | T01 | in progress | feat/model-graph | ARCHITECTURE §1–3; invalidation tests |
 | T05 | Solver adapters wave 1 (AeroSandbox, NeuralFoil) | worker | T01 | in progress | feat/adapters-aero | analytic + oracle checks |
 | T06 | Landscape research, capability matrix, reference aircraft data, licensing | worker | — | in progress | feat/research | verified citations only |
-| T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | — | T02,T03 | todo | feat/dynamics | invariants; trim residual; linear≈nonlinear |
-| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | — | T04,T05,T06 | todo | feat/analyses | vertical-slice steps 1–7 |
+| T07 | Rust 6-DOF dynamics, trim, linearisation, bindings | worker | T02,T03 | in progress | feat/dynamics | invariants; trim residual; linear≈nonlinear |
+| T08 | Discipline analyses: sizing, mass, propulsion, performance, stability | worker | T04,T05,T06 | in progress | feat/analyses | vertical-slice steps 1–7 |
 | T09 | Service layer, HTTP API, MCP server, report export | — | T04 | todo | feat/service | every tool backed by real computation |
 | T10 | Web IDE | — | T09 | todo | feat/web | e2e test against live API |
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
-| T12 | Control (python-control) + estimation | — | T07 | todo | feat/control | — |
+| T12 | Control on python-control, PID, sysid, controller contract | worker | — | in progress | feat/control | ARE/margin cross-checks |
+| T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | in progress | feat/estimation | NEES/NIS consistency |
 | T13 | JSBSim cross-check, AVL/XFOIL adapters | — | T07,T05 | todo | feat/adapters-2 | — |
+| T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | in progress | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
 
 ## Blockers / notes
 - GitHub secret scanning is unavailable for this private repository on the current plan (API 422);
