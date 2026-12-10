@@ -86,6 +86,8 @@ ids = [
   "Bitstream-Charter",       # test font, permissive
   "MIT-Modern-Variant",      # HarfBuzz
   "Qhull",                   # notice-only conditions
+  "Bitstream-Vera",          # DejaVu fonts (Bitstream Vera Font License); data files
+  "LicenseRef-Arev-Fonts",   # Arev glyphs in DejaVu (Tavmjong Bah, Vera-style); data files
 ]
 
 # --------------------------------------------------------------------------------------------
@@ -275,7 +277,7 @@ name = "matplotlib"
 versions = ["3.11.2"]
 status = "resolved"
 accepted = true
-expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick"
+expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain"
 evidence = """
 matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for
 matplotlib versions 1.3.0 and later' (PSF-style, no SPDX id exists for it) plus bundled
@@ -283,16 +285,24 @@ components with their own 'License:' lines: AMS/STIX/LastResort fonts OFL-1.1, C
 fonts 'BaKoMa Fonts Licence', ColorBrewer Apache-2.0, Courier 10 test font Bitstream-Charter,
 FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver polyfill
 CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.
+matplotlib/mpl-data/fonts/ttf/LICENSE_DEJAVU (99 lines, read 2026-12-10; not in the dist-info
+LICENSE): the 14 DejaVu fonts are Bitstream Vera fonts (Bitstream-Vera), with glyphs from the
+Arev fonts (Tavmjong Bah licence, no SPDX id: LicenseRef-Arev-Fonts) and DejaVu changes in the
+public domain (LicenseRef-Public-Domain).
 """
 notes = """
 Accepted 2026-12-10 (DECISIONS D-021) as a dependency of the optional `control` extra
-(python-control hard-requires it) and the `report` extra. Evidence: independent licence reviews in
-validation/reports/service-verification.md (licence section: matplotlib PSF-style; dependency
-closure BSD/MIT/MIT-CMU/Apache; native libraries mapped during report generation measured with
-lsof, all permissive or FreeType FTL-or-GPL-2.0+; Qhull notice-only and not loaded on that path)
-and validation/reports/geometry-verification.md (FTL is incompatible only with GPLv2, not GPLv3).
-Elections: FreeType under GPL-2.0-or-later; fonts (OFL-1.1, BaKoMa, Bitstream) are separate data
-files shipped by matplotlib's own wheel (aggregation). Re-review on any version change.
+(python-control hard-requires it). Evidence, all on this branch: licenses/evidence/matplotlib-3.11.2.md
+(verbatim copies, with commit provenance, of the independent licence reviews in the service
+verification §5 and the geometry verification §4, which live on unmerged branches; the
+control-path native-library measurement of validation/reports/control-verification.md §12.3; and
+the DejaVu font licence). Findings: matplotlib PSF-style licence; dependency closure
+BSD/MIT/MIT-CMU/Apache; native libraries mapped on the control and report paths measured with
+lsof, all permissive or FreeType FTL-or-GPL-2.0+; Qhull notice-only and not loaded on either
+path; FTL is incompatible only with GPLv2, not GPLv3. Elections: FreeType under
+GPL-2.0-or-later; fonts (OFL-1.1, BaKoMa, Bitstream-Charter, Bitstream-Vera, Arev, public-domain
+DejaVu changes) are separate data files shipped by matplotlib's own wheel (aggregation).
+Re-review on any version change.
 """
 
 [[override]]
