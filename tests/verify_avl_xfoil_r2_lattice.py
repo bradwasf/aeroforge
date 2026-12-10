@@ -137,7 +137,6 @@ _D10 = ("defect D10: lattice_error applies its round-off exemption only to non-m
         "docstring ('e.g. a quantity that vanishes by symmetry')")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_D10)
 def test_round_off_sequences_count_as_converged_whatever_their_order():
     # Sequence measured on the rectangular wing (CL_delta_aileron, zero by symmetry):
     # changes 5e-17 and 2e-16 are round-off (≤ 1e-10·(1 + |f4|)) and must count as converged
@@ -147,7 +146,6 @@ def test_round_off_sequences_count_as_converged_whatever_their_order():
     assert bool(ok[0]) and float(err[0]) <= 1e-15
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_D10)
 def test_symmetric_zeros_are_not_flagged_unconverged():
     # wing + tail, core-free 16 × 48, α = 2°, β = 0: Cl, CL_β, Cm_β, CL_r, Cm_r vanish by
     # symmetry and must not appear among the unconverged quantities.

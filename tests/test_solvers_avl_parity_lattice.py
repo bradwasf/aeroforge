@@ -231,16 +231,18 @@ def test_elevator_on_a_left_tail_half_pitches_nose_down():
 # D3: lattice refinement study (D-015 §3a)
 # ---------------------------------------------------------------------------------------------
 def test_lattice_error_richardson_on_exact_power_laws():
-    # f(h) = f* + C h^p on h = 1, 1/2, 1/4: Richardson with the observed order is exact.
-    for p in (1.0, 2.0, 3.0):
+    # f(h) = f* + C h^p on h = 1, 1/2, 1/4, observed order exact. Round-2 D9: the indicator never
+    # assumes an order better than 1, i.e. it is max(|d2|, Richardson). Richardson with the
+    # observed order (exact here) is used for 0.5 ≤ p ≤ 1; for p > 1 the indicator is |d2|,
+    # which is (2^p − 1) × the exact error: conservative on an exact power law.
+    for p in (0.6, 0.8, 1.0, 2.0, 3.0, 6.0):
         f1, f2, f4 = (1.0 + 0.3 * h**p for h in (1.0, 0.5, 0.25))
         err, order, ok = lattice_error(f1, f2, f4, 1.0)
-        assert order == pytest.approx(p, rel=1e-12)
-        assert err == pytest.approx(f4 - 1.0, rel=1e-12) and bool(ok)
-    # p = 6 > 4: estimate with p = 4 (conservative: larger than the exact error)
-    f1, f2, f4 = (1.0 + 0.3 * h**6 for h in (1.0, 0.5, 0.25))
-    err, _, _ = lattice_error(f1, f2, f4, 1.0)
-    assert err == pytest.approx((f2 - f4) / 15.0) and err > f4 - 1.0
+        assert order == pytest.approx(p, rel=1e-12) and bool(ok)
+        if p <= 1.0:
+            assert err == pytest.approx(f4 - 1.0, rel=1e-12)
+        else:
+            assert err == pytest.approx(f2 - f4, rel=1e-12) and err > f4 - 1.0
 
 
 def test_lattice_error_refuses_pre_asymptotic_and_divergent_sequences():

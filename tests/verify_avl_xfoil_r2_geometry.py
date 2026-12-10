@@ -236,8 +236,6 @@ def _regular_or_named(y_tip):
 # Only the generic lattice_unconverged flag is raised, and only when the lattice study runs.
 # The AeroSandbox adapter unmirrors such surfaces with a flag (round-3 R1); the AVL writer has
 # no equivalent.
-@pytest.mark.xfail(strict=True, reason="N1a: in-plane mirrored surface duplicated onto itself "
-                   "by YDUPLICATE (singular, CL ~1e26); no rejection, unmirroring or named flag")
 def test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored():
     _regular_or_named(0.0)
 
@@ -247,8 +245,6 @@ def test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored():
 # CL 603 / 110 / 2.9 at y_tip 1e-6 / 1e-4 / 1e-3 c (single fin 0.0005). Flagged only by the
 # generic lattice study (whose message points at the inter-component core), and not at all
 # with convergence=False.
-@pytest.mark.xfail(strict=True, reason="N1b: near-plane mirrored surface gives near-field "
-                   "CL/Cm of order 1e0-1e3; only the generic lattice flag")
 @pytest.mark.parametrize("y_tip", [1e-6, 1e-4, 1e-3])
 def test_n1b_near_plane_mirrored_surface_regular_or_named(y_tip):
     _regular_or_named(y_tip)

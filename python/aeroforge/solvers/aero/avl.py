@@ -124,13 +124,18 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "vortex_core": None,
 }
 
+#: What ``<q>_num_err`` is (round-2 defect D9): an indicator of the discretisation error, not a
+#: bound. Reported in ``settings["lattice_study"]["num_err_kind"]``. See :func:`lattice_error`.
+NUM_ERR_KIND = "indicator"
+
 #: Lattice-refinement study run with every AVL case (DECISIONS D-015 §3a), unless
 #: ``settings["convergence"] = False``. The case is also solved on the lattice halved once and
 #: twice in both directions (``nchord``, ``nspan`` and every ``nspan_by_surface`` / 2 and / 4,
-#: refinement ratio r = 2), and every scalar output gets a Richardson error estimate of the
-#: reported (finest) value (see :func:`lattice_error`). Tolerances, fixed before the first run:
-#: a quantity is *converged* when its error estimate is at most ``rel_tol`` × |value| (floor
-#: ``abs_floor``) or, for neutral points, ``xnp_tol_cbar`` × c̄. They are half of the tightest
+#: refinement ratio r = 2), and every scalar output gets a discretisation-error indicator of
+#: the reported (finest) value (an indicator, not a bound: see :func:`lattice_error`).
+#: Tolerances, fixed before the first run: a quantity is *converged* when its indicator is at
+#: most ``rel_tol`` × |value| (floor ``abs_floor``) or, for neutral points, ``xnp_tol_cbar`` ×
+#: c̄. They are half of the tightest
 #: AVL ↔ AeroSandbox model-form tolerances (2 % on CL_α, 2 % c̄ on x_np, tests/cross_aero.py),
 #: so discretisation cannot consume more than half of a cross-validation tolerance.
 CONVERGENCE_DEFAULTS: dict[str, Any] = {"rel_tol": 0.01, "abs_floor": 1e-4,
@@ -194,6 +199,9 @@ class AvlGeometry:
     #: for the channels of an elevon / ruddervator (same keys as the AeroSandbox adapters).
     control_ids: dict[str, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    #: Structured caveats of the translation (e.g. :data:`FLAG_IN_PLANE_MIRROR`), copied to the
+    #: result flags whether or not the lattice study runs.
+    flags: list[ResultFlag] = field(default_factory=list)
     #: (VRCOREC, VRCOREW) written as AVL ``CORE`` (SRCORE 1.0 = avl.f default); None = defaults.
     vortex_core: tuple[float, float] | None = None
 
@@ -383,7 +391,8 @@ def _chord_points(sec: Any, y_sign: float = 1.0) -> np.ndarray:
     return np.array([le, 0.5 * (le + te), te])
 
 
-def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3) -> dict[str, int]:
+def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
+                        mirrored: Mapping[str, bool] | None = None) -> dict[str, int]:
     """AVL COMPONENT index per wing: surfaces that join are grouped.
 
     avl_doc (COMPONENT keyword): surfaces of one physical component — "a wing SURFACE and a
@@ -392,9 +401,12 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3) -> dict
     (core ∝ strip width), which makes the result depend on the lattice near the junction. Two
     wings are joined when the root or tip chord line of one (LE, mid-chord and TE points, both
     halves of mirrored wings) lies within ``rel_tol`` × that chord of the other's surface
-    (planar panels between consecutive sections, both halves).
+    (planar panels between consecutive sections, both halves). ``mirrored`` overrides
+    ``wing.symmetric`` per wing id (the translation's :func:`mirroring` decision).
     """
     ids = list(wings)
+    mir = {w: bool(wings[w].symmetric) for w in ids}
+    mir.update(dict(mirrored or {}))
     parent = {w: w for w in ids}
 
     def find(w: str) -> str:
@@ -403,18 +415,20 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3) -> dict
             w = parent[w]
         return w
 
-    def quads(wing: Any) -> list[np.ndarray]:
+    def quads(w: str) -> list[np.ndarray]:
+        wing = wings[w]
         out = []
-        for sgn in ((1.0, -1.0) if wing.symmetric else (1.0,)):
+        for sgn in ((1.0, -1.0) if mir[w] else (1.0,)):
             pts = [_chord_points(s, sgn) for s in wing.sections]
             for p0, p1 in itertools.pairwise(pts):
                 out.append(np.array([p0[0], p0[2], p1[2], p1[0]]))
         return out
 
-    def ends(wing: Any) -> list[tuple[np.ndarray, float]]:
+    def ends(w: str) -> list[tuple[np.ndarray, float]]:
+        wing = wings[w]
         out = []
         for sec in (wing.sections[0], wing.sections[-1]):
-            for sgn in ((1.0, -1.0) if wing.symmetric else (1.0,)):
+            for sgn in ((1.0, -1.0) if mir[w] else (1.0,)):
                 out.append((_chord_points(sec, sgn), float(sec.chord)))
         return out
 
@@ -422,8 +436,8 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3) -> dict
         for b in ids[i + 1:]:
             joined = False
             for (x, y) in ((a, b), (b, a)):
-                qs = quads(wings[y])
-                for pts, chord in ends(wings[x]):
+                qs = quads(y)
+                for pts, chord in ends(x):
                     tol = rel_tol * chord
                     if all(min(min(_point_triangle_distance(p, q[0], q[1], q[2]),
                                    _point_triangle_distance(p, q[0], q[2], q[3])) for q in qs)
@@ -436,6 +450,91 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3) -> dict
                 parent[find(a)] = find(b)
     roots: dict[str, int] = {}
     return {w: roots.setdefault(find(w), len(roots) + 1) for w in ids}
+
+
+#: A leading-edge point lies in the plane of symmetry y = 0 when |y_LE| ≤ this × the surface's
+#: largest chord (1 µm on a 1 m chord). Same value and rule as the AeroSandbox translation
+#: (``translate.IN_PLANE_TOL_REL``, feat/adapters-aero ``efe45cf``, re-check R1), so both adapters
+#: treat one canonical model the same way. Far above round-off of coordinates in metres
+#: (~1e-16 relative) and far below any intended lateral offset.
+IN_PLANE_TOL_REL = 1e-6
+#: A mirrored surface whose whole leading-edge trace stays within this fraction of its largest
+#: chord from y = 0 (but outside :data:`IN_PLANE_TOL_REL`) nearly coincides with its YDUPLICATE
+#: image. Same threshold as the AeroSandbox translation's warning (``translate.NEAR_PLANE_REL``).
+NEAR_PLANE_REL = 0.05
+#: Structured warning: a mirrored surface lying in y = 0 was written without YDUPLICATE. The code
+#: is the AeroSandbox translation's (same rule, same meaning), so consumers see one flag for both
+#: adapters.
+FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
+#: Structured warning: a mirrored surface lies within :data:`NEAR_PLANE_REL` × chord of y = 0.
+FLAG_NEAR_PLANE_MIRROR = "avl.near_plane_mirror"
+
+
+def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag]) -> bool:
+    """Whether the canonical wing is written with ``YDUPLICATE 0.0`` (round-2 defects N1a/N1b).
+
+    Port of the AeroSandbox translation's rule (``translate.mirroring``, re-check R1). A section
+    leading edge is *in the plane* when ``|y_LE| ≤ IN_PLANE_TOL_REL · max(chord)``; a panel
+    (consecutive sections) is in the plane when both its ends are. For ``symmetric = True``:
+
+    * every panel in the plane (a centre-line fin left at the schema default
+      ``symmetric: true``) → the surface would coincide with its YDUPLICATE image. AVL then
+      solves a singular system (measured: CL −6.9e26, or NaN totals). It is written **once**,
+      without YDUPLICATE, with a warning and a :data:`FLAG_IN_PLANE_MIRROR` flag;
+    * some panels in the plane and others out of it, or a leading edge at y < −tol →
+      ``SolverInputError`` (part of the surface would be duplicated onto itself, and which
+      part was meant to be mirrored cannot be inferred);
+    * otherwise mirrored. A root on y = 0 is the normal case. If the whole trace stays within
+      ``NEAR_PLANE_REL · max(chord)`` of the plane, the surface and its image are two nearly
+      coincident vortex sheets. AVL solves them as one coupled lattice, so the side force stays
+      regular, but the near-field CL and Cm come from large opposite loads on the two sheets
+      and are meaningless below about 1e-3 c (verifier §14.2 R2-9: CL 603 / 110 / 2.92 at
+      1e-6 / 1e-4 / 1e-3 c, against 0.0005 for the single fin). The surface is written as
+      entered (not snapped to the plane) and a :data:`FLAG_NEAR_PLANE_MIRROR` flag names it and
+      its distance.
+
+    This runs in the translation, so it does not depend on the lattice study.
+    """
+    if not wing.symmetric:
+        return False
+    y = np.array([float(s.leading_edge[1]) for s in wing.sections])
+    cmax = max(float(s.chord) for s in wing.sections)
+    tol = IN_PLANE_TOL_REL * cmax
+    if np.any(y < -tol):
+        raise SolverInputError(
+            f"wing {wid!r} is mirrored (symmetric=True) but sections "
+            f"{np.flatnonzero(y < -tol).tolist()} have leading edges at y < 0: the defined half "
+            "crosses the plane of symmetry and would overlap its mirror image; define the "
+            "starboard half only, or set symmetric=false and enter both halves")
+    on = np.abs(y) <= tol
+    in_plane = on[:-1] & on[1:]
+    if in_plane.all():
+        msg = (f"{wid}: symmetric=True ignored — the surface lies in the plane of symmetry "
+               f"y = 0 (|y_LE| ≤ {tol:.3g} m for every section) and would coincide with its "
+               "YDUPLICATE image (singular AVL system); written once, unmirrored (set "
+               "symmetric: false for centre-line surfaces)")
+        warnings.append(msg)
+        flags.append(ResultFlag(FLAG_IN_PLANE_MIRROR, msg, (), status="warning"))
+        return False
+    if in_plane.any():
+        raise SolverInputError(
+            f"wing {wid!r} is mirrored (symmetric=True) but panels "
+            f"{np.flatnonzero(in_plane).tolist()} lie in the plane of symmetry y = 0 while "
+            f"panels {np.flatnonzero(~in_plane).tolist()} do not: mirroring would analyse the "
+            "in-plane part twice; split it into an unmirrored centre-line surface "
+            "(symmetric: false) and a mirrored one")
+    ymax = float(np.max(np.abs(y)))
+    if ymax < NEAR_PLANE_REL * cmax:
+        msg = (f"{wid}: mirrored surface lies within {ymax:.3g} m ({ymax / cmax:.3g} of its "
+               f"largest chord) of the plane of symmetry y = 0, so it and its YDUPLICATE image "
+               "are nearly coincident vortex sheets. Side force stays regular, but near-field "
+               "CL, Cm (and the moments and derivatives built on them) are dominated by large "
+               "opposite loads on the two sheets and are unreliable (meaningless below about "
+               "1e-3 chord). Check that symmetric=True is intended; a centre-line surface needs "
+               "symmetric: false")
+        warnings.append(msg)
+        flags.append(ResultFlag(FLAG_NEAR_PLANE_MIRROR, msg, (), status="warning"))
+    return True
 
 
 def aircraft_to_avl(
@@ -474,6 +573,7 @@ def aircraft_to_avl(
     opts = {**DEFAULT_OPTIONS, **dict(options or {})}
     geo = aircraft.geometry
     warnings: list[str] = []
+    flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
     mains = [w for w in geo.wings.values() if w.role == "main_wing"]
@@ -521,9 +621,11 @@ def aircraft_to_avl(
     gain_sign: dict[str, float] = {}
     control_ids: dict[str, str] = {}
     by_surface = dict(opts.get("nspan_by_surface") or {})
-    comps = junction_components(geo.wings)
+    mirrored = {wid: mirroring(wid, wing, warnings, flags) for wid, wing in geo.wings.items()}
+    comps = junction_components(geo.wings, mirrored=mirrored)
     for wid, wing in geo.wings.items():
         comp = comps[wid]
+        mir = mirrored[wid]
         secs = list(wing.sections)
         les = np.array([s.leading_edge for s in secs], dtype=float)
         eta = _arc_eta(les)
@@ -579,8 +681,7 @@ def aircraft_to_avl(
             idx = sorted(pos[i] for i in idx_canon)
             xh = 1.0 - float(cs.chord_fraction)
             for ch in channels:
-                sgn_dup = _channel_parity(wid, cid, cs, ch, len(channels), bool(wing.symmetric),
-                                          warnings)
+                sgn_dup = _channel_parity(wid, cid, cs, ch, len(channels), mir, warnings)
                 signs = []
                 for i0, i1 in itertools.pairwise(idx):
                     p0 = np.asarray(avl_secs[i0].le) + np.array([xh * avl_secs[i0].chord, 0, 0])
@@ -615,13 +716,13 @@ def aircraft_to_avl(
                 for i in idx:
                     avl_secs[i].controls.append(AvlControl(name=name, gain=signs[0], xhinge=xh,
                                                             sgn_dup=sgn_dup))
-        if not wing.symmetric:
+        if not mir:
             for cid, cs in wing.control_surfaces.items():
                 if cs.mirror == "antisymmetric" and cs.kind not in ("aileron", "rudder"):
                     warnings.append(f"{wid}.{cid}: antisymmetric mirror ignored on a "
                                     "non-mirrored surface")
         surfaces.append(AvlSurface(
-            name=_safe_name(wid), sections=avl_secs, duplicate=bool(wing.symmetric),
+            name=_safe_name(wid), sections=avl_secs, duplicate=mir,
             nchord=int(opts["nchord"]), cspace=float(opts["cspace"]),
             nspan=int(by_surface.get(wid, opts["nspan"])), sspace=float(opts["sspace"]),
             component=comp))
@@ -641,7 +742,8 @@ def aircraft_to_avl(
     return AvlGeometry(title=aircraft.meta.name, mach=float(mach), reference=ref,
                        surfaces=surfaces, airfoil_files=afiles, control_names=control_names,
                        control_roles=control_roles, control_gain_sign=gain_sign,
-                       control_ids=control_ids, warnings=warnings, vortex_core=core)
+                       control_ids=control_ids, warnings=warnings, flags=flags,
+                       vortex_core=core)
 
 
 def mass_file_text(aircraft: Any) -> str:
@@ -1189,6 +1291,7 @@ class AvlAdapter:
             message="AVL has not been compared with experiment in AeroForge, so its model-form "
                     "uncertainty is unknown (DECISIONS D-015); evidence so far is code-to-code "
                     "(validation/reports/cross-validation-aero.md)")]
+        flags += list(g.flags)
         study_info = self._lattice_study(raw, case, vals, units, warnings, flags)
         dom = check_domain(self.manifest.valid_domain,
                            {"alpha": vals["alpha"], "beta": vals["beta"], "mach": vals["mach"]})
@@ -1247,11 +1350,13 @@ class AvlAdapter:
                 continue
             f1 = np.array([lv[k] for lv in levels[0]], dtype=float)
             f2 = np.array([lv[k] for lv in levels[1]], dtype=float)
-            if k.startswith("x_np"):
+            if k.startswith("x_np"):  # lengths [m]: reference scale c̄
                 tol = np.full(n, cfg["xnp_tol_cbar"] * ref.cbar)
-            else:
+                scale = ref.cbar
+            else:  # coefficients and derivatives (normalised): reference scale 1
                 tol = np.maximum(cfg["rel_tol"] * np.abs(f4), cfg["abs_floor"])
-            err, p, ok = lattice_error(f1, f2, f4, tol)
+                scale = 1.0
+            err, p, ok = lattice_error(f1, f2, f4, tol, scale)
             vals[f"{k}_num_err"], units[f"{k}_num_err"] = err, units.get(k, "1")
             vals[f"{k}_num_order"], units[f"{k}_num_order"] = p, "1"
             conv_all &= ok
@@ -1266,8 +1371,9 @@ class AvlAdapter:
             more = f" and {len(bad) - 8} more" if len(bad) > 8 else ""
             msg = (f"AVL lattice not converged for {len(bad)} quantities at the reported "
                    f"lattice ({' → '.join(lat)}; refinement ratio 2): {listed}{more}. See "
-                   "<q>_num_err (NaN where the observed order is below 0.5, i.e. the error "
-                   "cannot be estimated). A slowly converging x_np, CL_alpha or Cm_q on a wing "
+                   "<q>_num_err, an error indicator, not a bound (NaN where the observed order "
+                   "is below 0.5 or the sequence does not converge, i.e. no indicator can be "
+                   "formed). A slowly converging x_np, CL_alpha or Cm_q on a wing "
                    "+ tail usually comes from AVL's inter-component vortex core (2 × strip "
                    "width): refine nspan, or check sensitivity with options['vortex_core'] "
                    "(avl_doc COMPONENT, CORE)")
@@ -1275,7 +1381,7 @@ class AvlAdapter:
             flags.append(ResultFlag(code="avl.lattice_unconverged", message=msg,
                                     quantities=tuple(b[0] for b in bad), status="unconverged"))
         return {"enabled": True, "lattices": lat, "ratio": 2.0, **cfg,
-                "unconverged": [b[0] for b in bad]}
+                "num_err_kind": NUM_ERR_KIND, "unconverged": [b[0] for b in bad]}
 
 
 def _lattice_label(g: AvlGeometry) -> str:
@@ -1302,23 +1408,49 @@ def _coarsened(options: Mapping[str, Any], f: int) -> dict[str, Any]:
     return out
 
 
-def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarray
+#: Round-off floor of the lattice study (round-2 defect D10), relative to the quantity's
+#: reference scale (see :func:`lattice_error`). AVL runs in double precision and writes 16
+#: significant digits to its MRF files; quantities that vanish by symmetry come out at
+#: 1e-17 … 2e-16 (validation/reports/avl-xfoil-verification.md §14.2 R2-1, R2-4). 1e-10 is six
+#: orders of magnitude above that round-off and six below the study's absolute tolerance floor
+#: (``CONVERGENCE_DEFAULTS["abs_floor"]`` = 1e-4), so it can neither be crossed by round-off nor
+#: hide a discretisation change that matters.
+ROUND_OFF_REL = 1e-10
+
+
+def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarray,
+                  scale: np.ndarray | float = 1.0
                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Error estimate of ``f4`` from three lattices refined by r = 2 (coarse ``f1`` → ``f4``).
+    """Discretisation-error **indicator** for ``f4`` from three lattices refined by r = 2.
 
-    Returns ``(error, observed order, converged)`` elementwise:
+    ``f1`` is the coarsest lattice, ``f4`` the reported one. Returns ``(error, observed order,
+    converged)`` elementwise. The error is an indicator of the size of the discretisation
+    error, **not a bound** (round-2 defect D9): AVL's chordwise and spanwise errors can have
+    opposite signs and partly cancel between the study lattices, so no estimate from one
+    sequence refined in both directions at once bounds the error. Measured on the tapered-swept
+    wing (3x6/6x12/12x24 against 24x96): the indicator still under-estimates CDi_trefftz,
+    CY_r and Cl_r by about 5× (validation/reports/avl-xfoil-verification.md, implementer
+    resolution of round 2).
 
-    * monotone (d1 = f1 − f2 and d2 = f2 − f4 of one sign): observed order
-      p = log2(d1/d2). For 0.5 ≤ p ≤ 4 the Richardson estimate |d2|/(2^p − 1); for p > 4 the
-      same with p = 4 (larger than the observed-order estimate); for p < 0.5 the sequence is
-      not in the asymptotic range and the error cannot be estimated: NaN, never converged.
+    * round-off: if both changes d1 = f1 − f2 and d2 = f2 − f4 are at most
+      :data:`ROUND_OFF_REL` × S, with S = max(``scale``, |f1|, |f2|, |f4|), the quantity is
+      unchanged to round-off (e.g. it vanishes by symmetry). The error is the larger change and
+      it counts as converged, whatever the sign pattern (D10). ``scale`` is the reference scale
+      of the quantity (1 for coefficients and derivatives, which are normalised by q S, S c̄ or
+      S b; c̄ for lengths), so a quantity that is zero does not get a zero floor.
+    * monotone (d1, d2 of one sign): observed order p = log2(d1/d2). For p < 0.5 the sequence
+      is not in the asymptotic range: NaN, never converged. For p ≥ 0.5 the error is
+      max(|d2|, |d2|/(2^p − 1)), with p capped at 4. The Richardson value is used only where it
+      is the larger (0.5 ≤ p < 1). For p ≥ 1 the indicator is |d2|, i.e. it never assumes a
+      better order than 1. The coarse lattices (3 chordwise panels at the default) are
+      pre-asymptotic: the tapered wing gives observed orders of 3.8-7.3 where the next
+      refinement changes the value by more than d2 (D9). Trusting such orders made
+      |d2|/(2^p − 1) under-estimate by up to 80×.
     * not monotone (a sign change or a zero difference): order NaN. If the change decays
-      (|d2| < |d1|) the error is bounded by |d2|: for an alternating sequence converging
-      geometrically, f_k − f* = C(−ρ)^k with ρ = |d2/d1| < 1, the error of ``f4`` is
-      |d2|·ρ/(1 + ρ) ≤ |d2|/2, so |d2| is a conservative estimate. If it does not decay
-      (|d2| ≥ |d1|) the sequence is not converging: NaN, never converged — unless both
-      changes are round-off (≤ 1e-10·(1 + |f4|); AVL's MRF files carry 16 digits), e.g. a
-      quantity that vanishes by symmetry; then the error is the larger change.
+      (|d2| < |d1|), |d2| is a conservative estimate. For an alternating sequence converging
+      geometrically, f_k − f* = C(−ρ)^k with ρ = |d2/d1| < 1, and the error of ``f4`` is
+      |d2|·ρ/(1 + ρ) ≤ |d2|/2. If it does not decay, the sequence is not converging: NaN,
+      never converged.
 
     ``converged`` = error ≤ ``tol`` (False for NaN).
     """
@@ -1326,13 +1458,15 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
     d1, d2 = f1 - f2, f2 - f4
     a1, a2 = np.abs(d1), np.abs(d2)
     mono = d1 * d2 > 0
+    big = np.maximum.reduce([np.broadcast_to(np.asarray(scale, dtype=float), f4.shape),
+                             np.abs(f1), np.abs(f2), np.abs(f4)])
+    noise = np.maximum(a1, a2) <= ROUND_OFF_REL * big
     with np.errstate(divide="ignore", invalid="ignore"):
         p = np.where(mono, np.log2(np.where(mono, d1 / d2, 1.0)), np.nan)
         p_eff = np.minimum(p, 4.0)
-        rich = np.where(p >= 0.5, a2 / (2.0**p_eff - 1.0), np.nan)
-        noise = np.maximum(a1, a2) <= 1e-10 * (1.0 + np.abs(f4))
-        alt = np.where(noise, np.maximum(a1, a2), np.where(a2 < a1, a2, np.nan))
-        err = np.where(mono, rich, alt)
+        rich = np.where(p >= 0.5, np.maximum(a2, a2 / (2.0**p_eff - 1.0)), np.nan)
+        alt = np.where(a2 < a1, a2, np.nan)
+        err = np.where(noise, np.maximum(a1, a2), np.where(mono, rich, alt))
     ok = np.isfinite(err) & (err <= tol)
     return err, p, ok
 
@@ -1382,9 +1516,27 @@ def _unit_of(k: str) -> str:
     return "1"
 
 
+#: Total-force (``FT``) values every condition must provide (aoutmrf.f).
+_FT_REQUIRED = ("Alpha", "Beta", "CXtot", "CYtot", "CZtot", "Cltot", "Cmtot", "Cntot",
+                "CLtot", "CDtot", "CLff", "CDff", "CYff", "e")
+
+
 def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
                    ref: Reference) -> dict[str, Any]:
     ft = parse_mrf_values(rec["ft"])
+    # Round-2 defect D8b: AVL prints "NaN" when its system is singular (e.g. two coincident
+    # vortex sheets). Those tokens are not numbers, so the parser drops the lines and the
+    # totals are missing; report that as a solver failure rather than a KeyError.
+    missing = [k for k in _FT_REQUIRED if k not in ft or not math.isfinite(ft[k])]
+    if missing:
+        nan_lines = [ln.strip() for ln in rec["ft"].splitlines()
+                     if re.search(r"\bnan\b", ln, re.IGNORECASE)]
+        raise SolverError(
+            f"AVL returned no finite value for {', '.join(missing)}"
+            + (f" (it printed NaN: {'; '.join(nan_lines[:3])})" if nan_lines else "")
+            + ". The vortex-lattice system is singular or ill-conditioned, typically because "
+            "two vortex sheets coincide (overlapping surfaces, or a surface on or next to its "
+            "YDUPLICATE image). Check the geometry; no result is returned")
     a, b = fc.alpha, fc.beta
     # sanity: the run used the requested angles (AVL echoes them in degrees)
     if abs(ft["Alpha"] - math.degrees(a)) > 1e-6 or abs(ft["Beta"] - math.degrees(b)) > 1e-6:
