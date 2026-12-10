@@ -44,3 +44,13 @@ and how it was verified. Format:
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
   Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
+
+## Independent software oracles
+- [AMBIANCE] A. Dettmann, *ambiance* 1.3.1 (PyPI, Apache-2.0), ICAO Standard Atmosphere 1993.
+  — Used for: oracle cross-check of `aeroforge_atmos::isa` to 80 km
+  (`validation/scripts/verify_atmos_ambiance.py`, run with `uv run --no-project --with ambiance==1.3.1`;
+  not a project dependency).
+  — Verified (independent review, verify/atmos): constants read from its source (`_CONST`): R = 287.05287,
+  M0 = 28.964420e-3, R* = 8314.32e-3, r = 6356766, beta_s = 1.458e-6, S = 110.4, hard-coded 6-digit ICAO
+  base pressures. These differ from US76 and explain the ≈1e-5 agreement envelope
+  (validation/reports/atmosphere-verification.md §1.5).
