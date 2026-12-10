@@ -21,7 +21,8 @@
  */
 import { app, applyServerEvent, log, patch } from '../state/app';
 import { clearLiveNodes, emptyLive, invalidationsFor, splitType, type ServerEvent } from '../state/events';
-import { eventsUrl } from './client';
+import { api, eventsUrl } from './client';
+import { authStore, getToken, wsProtocols } from './auth';
 import { queryCache } from './query';
 
 function describe(e: ServerEvent): { level: 'info' | 'warn' | 'error'; text: string } {
@@ -90,11 +91,17 @@ function stopSession(s: Session) {
 
 function connect(s: Session) {
   if (s.stopped) return;
+  // Signed out (a 401 somewhere): no reconnect loop; the sign-in screen is shown instead.
+  if (authStore.get().state === 'required') {
+    patch({ connection: 'closed' });
+    return;
+  }
   patch({ connection: 'connecting' });
   const since = app.get().live.lastSeq;
   let sock: WebSocket;
   try {
-    sock = new WebSocket(eventsUrl(since));
+    // The token rides in the subprotocol offer, never in the URL (docs/api.md).
+    sock = new WebSocket(eventsUrl(since), wsProtocols());
   } catch {
     schedule(s);
     return;
@@ -104,8 +111,10 @@ function connect(s: Session) {
   const mine = () => !s.stopped && s.ws === sock;
   /** whether this connection has delivered its first sequenced event yet */
   let first = true;
+  let opened = false;
   sock.onopen = () => {
     if (!mine()) return;
+    opened = true;
     const reconnect = s.opened;
     if (reconnect) log('info', 'events', 'event stream reconnected');
     s.attempt = 0;
@@ -151,6 +160,13 @@ function connect(s: Session) {
     if (!mine()) return;
     s.ws = null;
     patch({ connection: 'closed' });
+    // A refused handshake looks like any other close to a browser (no status). If this socket
+    // never opened, ask REST whether our credential still works: a 401 there signs the tab
+    // out and stops the reconnects (see connect).
+    if (!opened && getToken()) {
+      void api.session().catch(() => undefined).finally(() => schedule(s));
+      return;
+    }
     schedule(s);
   };
 }

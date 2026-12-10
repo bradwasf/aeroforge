@@ -886,3 +886,22 @@ table.grid tbody tr:hover td {
 .cs-none {
   color: var(--fg-2);
 }
+
+/* sign-in screen (App.tsx SignIn) */
+.signin {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 16px;
+}
+.signin-card {
+  max-width: 34rem;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-1);
+}
+.signin-card h1 {
+  font-size: 1.2rem;
+  margin: 0 0 12px;
+}

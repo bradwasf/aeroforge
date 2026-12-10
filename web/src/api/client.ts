@@ -10,20 +10,71 @@
  * WebSocket) to the service on 127.0.0.1:47610.
  *
  * Transport seams. Every HTTP request leaves through `http` (typed) or `rawFetch` (discovered
- * routes, OpenAPI document), and the event socket URL comes from `eventsUrl`. Request-level
- * concerns (e.g. the per-start auth token planned on feat/service) belong in exactly these
- * places: an `http.use({ onRequest })` middleware plus the same header in `rawFetch`, and a
- * WebSocket auth step next to `eventsUrl`/`live.ts` `connect`. No auth is implemented yet.
+ * routes, OpenAPI document, file downloads), and the event socket URL comes from `eventsUrl`.
+ * Both HTTP seams add `Authorization: Bearer <token>` (auth.ts) and report a 401 to the auth
+ * store, which shows the sign-in screen; the socket offers the token as a subprotocol
+ * (live.ts). The token is never put in a URL, so files are fetched with the header and saved
+ * from a `blob:` URL instead of being linked.
  */
 import createClient from 'openapi-fetch';
+import { authHeaders, markUnauthorized } from './auth';
 import type { paths } from './schema.gen';
 import type { Edit, ErrorBody } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
+http.use({
+  onRequest({ request }) {
+    const h = authHeaders();
+    if (h.Authorization) request.headers.set('Authorization', h.Authorization);
+    return request;
+  },
+  onResponse({ response }) {
+    if (response.status === 401) markUnauthorized();
+    return response;
+  },
+});
 
-/** Untyped same-origin GET (OpenAPI document, discovered routes); see "Transport seams". */
-function rawFetch(url: string): Promise<Response> {
-  return fetch(url);
+/** Untyped same-origin GET (OpenAPI document, discovered routes, downloads); see "Transport seams". */
+async function rawFetch(url: string): Promise<Response> {
+  const r = await fetch(url, { headers: authHeaders() });
+  if (r.status === 401) markUnauthorized();
+  return r;
+}
+
+/**
+ * Fetch a file with the token and hand it to the browser as a download (`blob:` URL, so the
+ * token never appears in a URL and the file is not rendered with the UI's privileges).
+ */
+export async function downloadFile(url: string, filename: string): Promise<void> {
+  let r: Response;
+  try {
+    r = await rawFetch(url);
+  } catch (e) {
+    throw new ApiError(0, `API unreachable (${e instanceof Error ? e.message : String(e)})`, null);
+  }
+  if (!r.ok) {
+    const text = await r.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* keep text */
+    }
+    throw new ApiError(r.status, messageOf(r.status, body), body);
+  }
+  const blob = await r.blob();
+  const href = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    a.rel = 'noreferrer';
+    document.body.append(a);
+    a.click();
+    a.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  }
 }
 
 /** Project graph document (`<project>/graph.json`, aeroforge.service.graphdef). */
@@ -95,6 +146,8 @@ const revQ = (revision: string | null) => (revision ? { revision } : {});
 
 export const api = {
   health: () => call(http.GET('/api/health')),
+  /** Cheap authenticated call: confirms the token still works (401 → sign-in screen). */
+  session: () => call(http.GET('/api/session')),
   listSolvers: () => call(http.GET('/api/solvers')),
   listTemplates: () => call(http.GET('/api/graph-templates')),
 

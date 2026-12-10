@@ -2,9 +2,15 @@
  * Report export: generate a report on the service for the viewed revision and list stored
  * reports. Generation is a background job on the service (202 + job); `state/reports.ts` polls
  * it until the report is ready and keeps the state while this tab is hidden.
+ *
+ * Report files need the API token, which never goes into a URL, so they are fetched with the
+ * header and saved as downloads (`blob:`). Opened from disk, report.html enforces its own
+ * Content-Security-Policy (no scripts, no network). It is not rendered inside the UI: an
+ * `about:srcdoc` or `blob:` document inherits the UI's policy, whose `style-src 'self'` would
+ * strip the report's inline styles.
  */
 import { useState } from 'react';
-import { api } from '../api/client';
+import { api, downloadFile } from '../api/client';
 import { useReports, useRevisions } from '../api/hooks';
 import { ErrorBanner, Loading } from '../components/bits';
 import { shortHash } from '../lib/format';
@@ -21,6 +27,7 @@ export function Report() {
   const reports = useReports(project);
   const revs = useRevisions(project);
   const [compareTo, setCompareTo] = useState<string>('');
+  const [downloadError, setDownloadError] = useState<unknown>(null);
   const job = useStore(reportStore, (s) => s);
   const busy = reportBusy(job, project);
   const mine = job.project === project;
@@ -63,6 +70,7 @@ export function Report() {
         <span className="dim">The service writes the report from stored results, with provenance, into the project’s reports/ directory.</span>
       </div>
       {mine && <ErrorBanner error={job.error} />}
+      <ErrorBanner error={downloadError} />
       <div className="panel-body">
         {reports.status === 'loading' && !reports.data && <Loading what="reports" />}
         {reports.error && <ErrorBanner error={reports.error} />}
@@ -77,9 +85,18 @@ export function Report() {
                 <td className="dim">{r.generated_at}</td>
                 <td>
                   {REPORT_FILES.map((f) => (
-                    <a key={f} className="btn ghost" href={api.reportFileUrl(project, r.id, f)} target="_blank" rel="noreferrer">
+                    <button
+                      key={f}
+                      className="btn ghost"
+                      data-testid={`download-${r.id}-${f}`}
+                      title={`Download ${f}`}
+                      onClick={() => {
+                        setDownloadError(null);
+                        downloadFile(api.reportFileUrl(project, r.id, f), `${r.id}-${f}`).catch((e: unknown) => setDownloadError(e));
+                      }}
+                    >
                       {f}
-                    </a>
+                    </button>
                   ))}
                 </td>
               </tr>

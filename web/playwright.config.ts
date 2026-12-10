@@ -3,9 +3,17 @@
  *
  * Both servers are started by Playwright on the reserved ports and stopped afterwards;
  * `reuseExistingServer: false` makes the run fail if a port is already taken rather than
- * silently testing some other process. The API gets an isolated, fresh AEROFORGE_HOME under
- * web/.cache so tests never touch real projects. Run via `npm run e2e` (scripts/e2e.mjs sets
+ * silently testing some other process. The API gets an isolated, fresh AEROFORGE_HOME and
+ * state directory (its token file) under web/.cache so tests never touch real projects or the
+ * user's running server. Run via `npm run e2e` (scripts/e2e.mjs builds the UI and sets
  * PLAYWRIGHT_BROWSERS_PATH to the project-local web/.cache/ms-playwright).
+ *
+ * Two projects, one API server:
+ *  - `dev`: the Vite dev server on the UI port, proxying /api to the API (every spec);
+ *  - `served`: the built UI (web/dist) served by aeroforge-server itself (`--ui-dir`), same
+ *    origin as the API (the security spec: sign-in, socket, CSP, report download).
+ * The API allows the UI port's origins explicitly (`--ui-origin`), so alternate ports work.
+ * Its output goes to web/.cache/e2e-api.log, which the security spec checks for the token.
  */
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +26,10 @@ const home = process.env.AEROFORGE_E2E_HOME ?? path.join(webDir, '.cache', 'e2e-
 const apiPort = Number(process.env.AEROFORGE_E2E_API_PORT ?? 47610);
 const uiPort = Number(process.env.AEROFORGE_E2E_UI_PORT ?? 47611);
 const uiOrigin = `http://127.0.0.1:${uiPort}`;
+const apiOrigin = `http://127.0.0.1:${apiPort}`;
+const stateDir = process.env.AEROFORGE_E2E_STATE ?? path.join(webDir, '.cache', 'e2e-state');
+const apiLog = process.env.AEROFORGE_E2E_API_LOG ?? path.join(webDir, '.cache', 'e2e-api.log');
+const dist = path.join(webDir, 'dist');
 
 export default defineConfig({
   testDir: './e2e',
@@ -34,13 +46,22 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     viewport: { width: 1600, height: 1000 },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 1000 } } }],
+  projects: [
+    { name: 'dev', use: { ...devices['Desktop Chrome'], baseURL: uiOrigin, viewport: { width: 1600, height: 1000 } } },
+    {
+      name: 'served',
+      testMatch: /security\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'], baseURL: apiOrigin, viewport: { width: 1600, height: 1000 } },
+    },
+  ],
   webServer: [
     {
-      command: `uv run --no-sync aeroforge-server --port ${apiPort} --home "${home}"`,
+      command:
+        `uv run --no-sync aeroforge-server --port ${apiPort} --home "${home}" --ui-dir "${dist}" ` +
+        `--ui-origin ${uiOrigin} --ui-origin http://localhost:${uiPort} > "${apiLog}" 2>&1`,
       cwd: repoRoot,
       url: `http://127.0.0.1:${apiPort}/api/health`,
-      env: { AEROFORGE_HOME: home },
+      env: { AEROFORGE_HOME: home, AEROFORGE_STATE_DIR: stateDir },
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'pipe',

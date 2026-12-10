@@ -21,7 +21,8 @@
  *  V7  During the whole session the page makes no request to any origin other than the UI origin.
  *  V8  Layout: no horizontal page scroll at 390 px width; screenshots in light and dark.
  */
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+// Signed-in `page` and token-carrying `request` (fixtures.ts): the API requires its token.
+import { expect, test, type APIRequestContext, type Page } from './fixtures';
 import path from 'node:path';
 
 const MODEL = process.env.AEROFORGE_E2E_MODEL;
