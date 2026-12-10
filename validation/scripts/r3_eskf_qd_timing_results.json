@@ -1,0 +1,35 @@
+{
+ "machine": "arm64 Darwin 3.13.18",
+ "loadavg_before": [
+  10.43603515625,
+  16.3056640625,
+  22.1103515625
+ ],
+ "tactical dt=0.01 / van_loan": {
+  "bare_ms": 0.02588603994809091,
+  "bounded_plus_check_ms": 0.14567125006578863,
+  "added_ms": 0.11978521011769772
+ },
+ "tactical dt=0.01 / first_order": {
+  "bare_ms": 0.008470420143567026,
+  "bounded_plus_check_ms": 0.11212292010895908,
+  "added_ms": 0.10365249996539207
+ },
+ "vrw-only dt=1 (projection path) / van_loan": {
+  "bare_ms": 0.033140205196104944,
+  "bounded_plus_check_ms": 0.23332374985329807,
+  "added_ms": 0.20018354465719312
+ },
+ "vrw-only dt=1 (projection path) / first_order": {
+  "bare_ms": 0.008957709942478687,
+  "bounded_plus_check_ms": 0.10408041503978893,
+  "added_ms": 0.09512270509731026
+ },
+ "eskf_step_ms van_loan": 0.23605249996762723,
+ "eskf_step_ms first_order": 0.1567329149111174,
+ "loadavg_after": [
+  10.64111328125,
+  16.25048828125,
+  22.056640625
+ ]
+}

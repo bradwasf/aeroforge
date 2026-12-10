@@ -1309,3 +1309,108 @@ cause (the assertion or exception it was written for). Pass: same set, same caus
 
 **Gate.** `bash scripts/check.sh` (full) passes; pytest = 669 + my new passing tests, 6 + my new
 strict xfails.
+
+### 15.2 Derivation of the cheap Fréchet bound (independent)
+
+Definitions, as in `discretize._frechet_norm_bound`: `F̃ = FΔt`, `W̃ = WΔt`,
+`A = MΔt = [[−F̃, W̃], [0, F̃ᵀ]]`; φ = `_norm2_upper(F̃)` = min(‖F̃‖_F, √(‖F̃‖₁‖F̃‖_∞)) and
+ω = `_norm2_upper(W̃)`. Both are upper bounds on the spectral norms (‖X‖₂ ≤ ‖X‖_F and
+‖X‖₂² ≤ ‖X‖₁‖X‖_∞). The norm of `L` is the operator norm induced by the Frobenius norm,
+‖L‖ = sup_E ‖L(A, E)‖_F/‖E‖_F. This is the norm in which `expm_cond` defines κ, so
+‖L‖ = κ‖e^A‖_F/‖A‖_F.
+
+1. `L(A, E) = ∫₀¹ e^{A(1−s)} E e^{As} ds`. For `X_ε(t) = e^{(A+εE)t}`,
+   `Ẋ_ε = (A + εE)X_ε`. Differentiating in ε at 0 gives `Ẏ = AY + E e^{At}`, `Y(0) = 0`, so
+   `Y(1) = ∫₀¹ e^{A(1−s)} E e^{As} ds`.
+2. `‖PEQ‖_F ≤ ‖P‖₂‖E‖_F‖Q‖₂`, hence `‖L‖ ≤ ∫₀¹ ‖e^{A(1−s)}‖₂ ‖e^{As}‖₂ ds`.
+3. `e^{As} = [[e^{−F̃s}, X(s)], [0, e^{F̃ᵀs}]]`, where `X(s) = ∫₀ˢ e^{−F̃(s−r)} W̃ e^{F̃ᵀr} dr`
+   (solve `Ẋ = −F̃X + W̃e^{F̃ᵀs}`, `X(0) = 0`).
+   - `‖e^{±F̃s}‖₂ ≤ e^{‖F̃‖₂ s} ≤ e^{φs}`.
+   - `‖X(s)‖₂ ≤ ∫₀ˢ e^{φ(s−r)} ω e^{φr} dr = sωe^{φs}`.
+   - For a block upper-triangular matrix, `‖[[P, R], [0, Q]]‖₂ ≤ ‖diag(P, Q)‖₂ + ‖R‖₂ = max(‖P‖₂, ‖Q‖₂) + ‖R‖₂`.
+   - Hence `‖e^{As}‖₂ ≤ e^{φs}(1 + sω)`.
+4. `∫₀¹ e^{φ(1−s)}(1 + (1−s)ω) e^{φs}(1 + sω) ds = e^φ ∫₀¹ (1 + ω + ω²s(1−s)) ds = e^φ(1 + ω + ω²/6)`.
+
+**The bound is correct.** It is attained for `F = cI`, `W = 0`: then `A = diag(−cI, cI)` and the
+divided difference at the pair (c, c) is e^c.
+
+### 15.3 Results
+
+Fresh `.venv` (CPython 3.13.18, `uv sync --locked --all-extras --all-groups`). The machine was
+shared with other workers (load average 10–25 on 18 cores). New tests:
+`tests/verify_estimation_r3_{alpha,eskf,discretize,noise_cov}.py`. New scripts:
+`validation/scripts/r3_alpha_reproduction.py` (+ `_results.json`, `_study_seeds.json`) and
+`validation/scripts/r3_eskf_qd_timing.py` (+ `_results.json`).
+
+| # | Check (pre-registered in §15.1) | Result | Verdict |
+|---|---|---|---|
+| 1a | No silent α default | Seven constructor paths without α raise `TypeError` citing D-035 and §1.4. `replace`, `copy`, `deepcopy` and pickle keep the caller's α, and `replace(alpha=None)` raises. An AST scan of 56 call sites in `python/`, `tests/`, `validation/`, `scripts/` and `data/` found none relying on a default (the only omissions are the two tests of the error). There is no service, MCP or CLI package on this branch: `aeroforge.estimation` is the only subpackage | **pass** |
+| 1b | §1.4 tables = raw JSON | 520 numbers and ✗ marks checked at printed precision: 0 mismatches | **pass** |
+| 1c | CI method | ANEES/n: normal CI over the N per-run time means (independent runs, not epochs). RMSE ratio: paired percentile bootstrap over runs (same indices for all α) | **pass** |
+| 1d | Independent reproduction (own UKF, own seeds) | UNGM: all 20 comparisons within z ≤ 1.8; the divergent RMSE_T at α ≤ 1e-2 has ratio mine/published 1.000, best-ratio 1.44e5 and 1838. RB-S40: 16 of 20 within z ≤ 3. **The pre-registered criterion failed for RMSE_T at α ≤ 0.5** (z = 3.06–3.54; mine is 8 % lower). Diagnostic (added after the run): my filter on the study's own random streams reproduces those four values to ≤ 1.2e-6 relative. The published sample's standard error is 0.145–0.168, against my 0.046–0.061 (a heavier tail). With both sample SEs, z = 1.45–1.53, so the gap is Monte-Carlo sampling. Qualitative conclusions reproduced: on RB-S40 only α = 1 has ANEES/n in [0.9, 1.1] (mine 0.951; the others 2.80–5.24), its RMSE₁ ratio is 2.72; UNGM α ≤ 1e-2 diverge | **pass with a documented miss** (O1) |
+| 1e | "No new random draws, reproduced exactly" | `_ratio_ci` uses no RNG and runs after the benchmark's only `rng.integers`. All 595 fields present at `57c18e6` are bit-identical at `ba3866f`. My re-run of `ukf_alpha_study3.py` at `ba3866f` (8 workers, 129 s) is **byte-identical** to the committed JSON | **pass** |
+| 2a | Proven vs estimated `atol` | The labels are consistent (`estimate` / `is_rigorous` / `excludes`, docs, D-035). But `van_loan_bounded`'s `atol_rigorous` is **violated** against exact rationals in 7 entries of 5 of 300 normal-range cases (seed 7; up to 77×). In a separate 3,000-case sample, `(|Φ||E₁₂|)ⱼᵢ/(|Φ||E₁₂|)ᵢⱼ` reaches 1.6e24: **R3-D1**. There is no underflow term in either bounded function, and `first_order_bounded([[0]], [[3η]], 0.5)` returns 2η against an exact 1.5η with `atol = 0` while `is_rigorous=True`: **R3-D2**. The total `atol` (with the estimate) covers every R3-D1 entry: error/total atol ≤ 7.2e-18 | **fail** (R3-D1, R3-D2) |
+| 2b | Cheap Fréchet bound | Derived independently (§15.2): **correct**, in the Frobenius-induced operator norm. 131 cases against the exact Kronecker 2-norm, cross-checked with `expm_cond` (agreement 1e-6): random, nilpotent (superdiagonal up to 300), non-normal triangular, skew, ω up to 1e3, F = ±cI. Plus ESKF 30 × 30 at Δt = 0.01 and 1 s. Minimum bound/‖L‖ = 1 − 6.7e-15, at F = cI where the bound is attained exactly. φ > 700 raises (nilpotent superdiagonal 1e3). No counterexample | **pass** |
+| 2c | Failure changes nothing | `propagate` with a poisoned `Q_d`: `CovarianceError` naming Q_d; state, P, t, history, rejections and `last_process_noise` unchanged. Delayed-measurement replay failing at its second step: state, P, t and the whole history unchanged, **but `last_process_noise` is overwritten** by a step of the aborted replay: **R3-D3**. A density of 1e160 raises with no state change: `CovarianceError` for a NumPy float, a bare `OverflowError` from `float**2` in `error_dynamics` for a Python float (pre-existing, N2) | **fail** (R3-D3, low) |
+| 2d | 60/300 | Script's seed (1), my loop: exactly 60 strict rejections, all at Δt = 1 s, 0 declared rejections, max change/atol 1.4280e-11. Own seed (2026_3): 61, all at Δt = 1 s, 0 declared rejections, max 7.7e-12. My "order −1e-38" expectation was **not met**: the most negative variance is −9.2e-37 (seed 1) and −1.6e-36 (own seed). Only 29 of the 60 rejections are negative variances; 29 are correlations > 1 and 2 are negative correlation eigenvalues, all inside the bias block that is exactly zero in exact arithmetic. The docs' "variances ≈ −1.4e-38" is incomplete (N3) | **pass** (claim reproduced; N3) |
+| 2e | Cost | Interleaved, min of 7, 200 tactical states at Δt = 0.01 s: bare Van Loan 0.026 ms, bounded + check 0.146 ms, **added 0.120 ms** (claimed 0.145); ESKF step **0.236 ms** (claimed 0.24). First order: added 0.104 ms, step 0.157 ms. Projection path (VRW-only, Δt = 1 s): added 0.200 ms | **pass** |
+| 3a | Slack rule committed before its results? | `git log -S"smallest power of two" --all` and `-S required_slack_max` both first hit `ba3866f`. The rule and the results arrived in one commit, so the pre-registration claim is not evidenced: **R3-D5** | **fail** (R3-D5, low) |
+| 3b | Is 2× enough for its own family? | The eig-1e-13 family, 10,000 matrices (seed 2026_33): 930 rejected at 1×, 9 at 1.25×, **1 at 2×** (required slack 4.38). That case is accepted at 1.5× but rejected at 2× and 4×. **The declared verdict is not monotone in atol**: `[[1, 1], [1, 1 − 1e-6]]` with `atol = [[1e-20]·, …, 1e-6]` is exactly within atol of the PSD `[[1, 1], [1, 1]]`, yet it is accepted at 1.25× and 4× and rejected at 1×, 1.5×, 2×, 10× and 1000×. The candidates depend on atol, so a "required slack" measured with candidates built from 1·atol does not imply acceptance at 2·atol: **R3-D4** | **fail** (R3-D4) |
+| 3c | Wrongful acceptance | eig family with λ₃ ∈ {−1.2, −1.6, −1.9}e-13 and the atol of −1e-13: 600/600 certified exactly (vᵀMv + \|v\|ᵀatol\|v\| < 0) to be farther than atol from every PSD matrix. Rejected at 1×, **accepted at 2×** (600/600). This is the documented price of slack (module doc §1: "a slack of k accepts matrices up to k·atol from PSD") | finding F1 (documented) |
+| 4a | Test diff | Only `.phi` capture, explicit `alpha=1e-3`, docstring words and the new tests. No assertion or tolerance changed | **pass** |
+| 4b | Captured Φ | `_phi_and_nonlinear` (τ ∈ {1, 100, ∞}, Δt ∈ {0.02, 0.01}, ε ∈ {±0.01, ±0.5, ±1}) and `_phi_and_fd_jacobian` (Δt ∈ {0.04, 0.02, 0.01}): 90 arrays, old tests + old package vs new, **all bit-identical** | **pass** |
+| 4c | Lazy candidates | Vendored 57c18e6 loop vs current on 2,400 matrices (1,743 accepted, 657 rejected) (PSD, indefinite, exact ties, zero rows, unit changes, atol scalar/array/0, asymmetric): identical matrix (bitwise), flags, min_eig, and identical exception and message on every rejection. Ties cannot matter (first in order wins) | **pass** |
+| 5 | Diagonal Qc / R | `Qc` is exactly diagonal with entries ≥ 0 and passes the strict rule unchanged for normal, underflowing (σ = 1e-300) and large finite inputs. `InsNoise` rejects NaN, negative and inf. GNSS `R`: NaN σ and σ² = inf are rejected by the strict rule at `gnss_events`. A negative σ is squared and accepted silently (also `altitude_events`/`heading_events`): PSD holds, but it is inconsistent with `InsNoise` (N1) | **pass** (N1, N2) |
+| 6 | The six xfails | The same six node IDs at `57c18e6` (613 passed, 6 xfailed in the estimation selection) and `ba3866f` (617 passed, 6 xfailed). The H2 reason lost the word "default", nothing else. With `--runxfail` each fails for its stated cause: H2 ANEES at k = 1 is 104.2 (α = 1e-3) and 5.81 (α = 1) against [3.537, 4.495]; T3 ×2: 200/200 strict rejections; −1e-13 test: strict `CovarianceError` (λ_min(C) = −2.3e-13); T5: paired-difference upper CI +0.696 ≥ 0 | **pass** |
+
+**Observations** (not defects).
+- **O1.** The 1d miss above: my pre-registered SE assumption (se_pub := se_mine) was wrong for a heavy-tailed metric.
+- **O2.** On the study's streams my filter matches α ≤ 0.5 to ≤ 1.2e-6, but α = 1 only to 0.3–0.5 %, even at the first update.
+  - Cause: the study passes no `z_mean_fn`, so the package averages raw bearings. At α = 1, n = 40 the sigma points lie ±6.3σ ≈ ±316 m around a target at 200 m, so some pass behind the sensor and their bearings straddle ±π.
+  - My filter averages wrapped offsets from the central point.
+  - The §1.4 conclusions are unchanged. Bearing measurements with wide spreads should pass a circular `z_mean_fn`.
+- **O3.** The UNGM divergence at α ≤ 1e-2 is essentially data-independent: the same RMSE_T (1.12e6, 1.43e4) with different seeds.
+
+### 15.4 Defects and nits of this re-check
+
+| ID | Severity | Defect | Evidence | Suggested fix |
+|---|---|---|---|---|
+| R3-D1 | medium (unsupported "rigorous" claim, D-015; no effect on acceptance measured) | `van_loan_bounded.atol_rigorous` bounds the unsymmetrised `fl(Φ·E₁₂)`, but `Q_d = sym(·)`: the (i, j) error includes ½γ_n(\|Φ\|\|E₁₂\|)ⱼᵢ | `verify_estimation_r3_discretize.py::test_van_loan_atol_rigorous_bounds_the_symmetrised_qd` (strict xfail): 7 entries in 5 of 300 normal-range cases, up to 77× | Use `max(B, Bᵀ)` (B = \|Φ\|\|E₁₂\|) in `e_round`, as is already done for the estimate |
+| R3-D2 | low | No underflow term in `first_order_bounded` (labelled rigorous) or in `van_loan_bounded.atol_rigorous` | `test_rigorous_terms_cover_gradual_underflow` (strict xfail): `first_order_bounded([[0]], [[3η]], 0.5)` gives 2η vs exact 1.5η with atol 0 | Add the η terms of `congruence_bound` (or state "excludes: gradual underflow") |
+| R3-D3 | low | A failed delayed-measurement replay overwrites `last_process_noise` (contradicts "if anything raises … left exactly as they were") | `verify_estimation_r3_eskf.py::test_failed_replay_leaves_last_process_noise_unchanged` (strict xfail) | Set it only when a step is committed, or restore it in `update` on failure |
+| R3-D4 | medium (basis of a published recommendation; failure mode is a spurious rejection, never a false acceptance) | The declared verdict is not monotone in atol, and 2× does not cover its own family (1/10,000 rejected at 2× and 4×, accepted at 1.5×). The "required slack" metric uses candidates built from 1·atol, which does not imply acceptance at k·atol | `verify_estimation_r3_noise_cov.py::test_recommended_two_times_slack_covers_its_own_family`, `::test_declared_verdict_is_monotone_in_atol` (strict xfails) | Either make acceptance monotone (for example, also try the candidates built from the unscaled atol when a slack is declared, or test candidates built at atol against k·atol), or document the non-monotonicity and replace the recommendation with a measured acceptance rate at 2× on ≥ 10⁴ cases |
+| R3-D5 | low (D-015) | "The rule was fixed before the measurement" (D-035 addendum, doc §1, report §14.8, script docstring) is not evidenced: the rule and the results are in the same commit `ba3866f` | `::test_slack_rule_was_committed_before_its_results` (strict xfail) | Reword to "stated with the results in ba3866f", or pre-register in a separate commit before any re-measurement |
+| N1 | nit | `GnssModel`, `altitude_events` and `heading_events` silently square a negative σ | `test_gnss_r_is_psd_or_rejected`, `test_scalar_aiding_variances_from_sigma` | Validate σ ≥ 0 as `InsNoise` does |
+| N2 | nit, pre-existing | `InsNoise` accepts a finite Python-float density whose square overflows; `error_dynamics` then raises a bare `OverflowError` | `test_natural_qd_overflow_surfaces_without_state_change` | Reject σ with σ² = inf in `InsNoise.__post_init__` |
+| N3 | nit | "van_loan returns variances like −1.4e-38" explains only 29 of the 60 rejections. The extreme is −9.2e-37; 29 are correlations > 1 and 2 are negative correlation eigenvalues in the zero bias block | §15.3 2d | Describe it as round-off in the exactly-zero bias block |
+
+### 15.5 Recommended status
+
+| Component | Recommended status |
+|---|---|
+| UKF: α required, no default | **numerically verified** for this property: no silent default on any path. The §1.4 evidence tables are transcribed exactly, two rows were reproduced independently, and the re-run is byte-identical |
+| `_frechet_norm_bound` | **numerically verified**: correct by an independent derivation, no counterexample in 131 adversarial cases |
+| `van_loan_bounded` | **implemented**. Its `atol_rigorous` is not rigorous until R3-D1 (and R3-D2) are fixed; the estimate is correctly labelled |
+| `first_order_bounded` | **implemented**: rigorous for normal-range rounding, not under gradual underflow (R3-D2) |
+| ESKF `Q_d` declared path | **implemented**. The 60/300 claim is reproduced; a failed check leaves state, P and history unchanged (R3-D3 is a diagnostic attribute only); the cost is confirmed |
+| declared-error check and slack recommendation | **implemented**: sufficient, not necessary, and **not monotone in atol** (R3-D4). The 2× recommendation is not a guarantee |
+| changed verifier tests, lazy candidate loop | verified unchanged in effect (bit-identical Φ; identical results on 2,400 matrices) |
+
+### 15.6 Merge recommendation for PR #21
+
+PR #21 is independent of the merge chain. **Merge after small fixes**, without re-running the α
+study:
+- **R3-D1:** symmetrise the rounding bound (one line).
+- **R3-D4:** either fix the monotonicity, or correct D-035, the module doc and the docstrings so
+  that they no longer present 2× as sufficient by construction.
+- **R3-D5:** reword the pre-registration claim.
+
+R3-D2 and R3-D3 can be fixed in the same pass, or recorded as known limitations.
+
+None of the defects causes a false acceptance of an indefinite `Q_d`/`R` or a wrong filter
+output in any measured case. Two pre-registered expectations missed (1d sampling, 2d magnitude);
+both are explained above and neither is a defect.
+
+**Gate** (`bash scripts/check.sh`, full, on this tree before commit): all checks passed. pytest:
+**837 passed, 12 xfailed**, which is 669 + 168 new passing tests, and 6 + 6 new strict xfails
+(R3-D1, R3-D2, R3-D3, R3-D4 ×2, R3-D5). After the gate, only this paragraph was added.
