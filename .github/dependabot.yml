@@ -9,6 +9,8 @@ updates:
   - package-ecosystem: pip
     directory: "/"
     schedule: { interval: weekly }
+    # Exact versions are pinned by uv.lock; only update the lockfile.
+    versioning-strategy: lockfile-only
   - package-ecosystem: github-actions
     directory: "/"
     schedule: { interval: monthly }
