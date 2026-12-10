@@ -149,3 +149,52 @@ with a fresh home under `web/.cache/e2e-home`, and Vite on 47611. Nothing is moc
 - Real-browser macOS Option-key behaviour for D5. Playwright synthesizes US-layout keys. D5 rests
   on the documented `KeyboardEvent.key` semantics, encoded as a unit test.
 - Screen-reader behaviour, and contrast of non-text UI (state dots, focus ring).
+
+---
+
+## 5. Fix round (implementer, `feat/web`)
+
+This section was written by the implementer, not the verifier. Sections 1–4 above are unchanged.
+For each fixed defect, the verifier's `it.fails` / `test.fail` marker was flipped, so the original
+test now runs as a normal test and passes. No verifier assertion was changed. The e2e specs read the
+UI port from `AEROFORGE_E2E_UI_PORT` (default 47611), so they can run on other ports.
+
+`origin/feat/service` (147c6a5) merged cleanly, so the client now targets its schema:
+- `npm run gen:api` was re-run, and `check:api` passes.
+- Reports are polled as 202 jobs.
+- Runs show the 409 `over_budget` refusal, with a human-only override behind an explicit
+  confirmation.
+
+| ID | Status | Fix | Regression tests |
+|---|---|---|---|
+| D1 | fixed | `normalizeMesh` requires `units`, `frame` and `frame.to_three_js`. A missing declaration throws `MeshMetadataError` ("unavailable: mesh lacks frame/units metadata …"), which the viewport shows as an `<Unavailable>` state. | verifier E-M3 ×3; `tests/unit/mesh.test.ts` (7 undeclared variants). The implementer's "plain nested arrays" test now declares a frame and units. |
+| D2 | fixed | The API has no instance/epoch id, so the client detects a **sequence regression**: the first event on a connection opened with `since=N` has `seq ≤ N`. It then resets the high-water mark and live overlay and refetches every query from REST. Every reconnect also refetches all queries, which covers a restart the regression cannot reveal. | verifier "defect D2"; `tests/unit/live.test.ts` (restart; no false positive on the same server; first connection) |
+| D3 | fixed | `parseQuantity` rejects a non-finite SI result with the backend's message. | verifier "defect D3" (oracle corpus); `tests/unit/units.test.ts` |
+| D4 | fixed | CSP meta tag in `index.html`, filled from `csp.ts` by a Vite plugin. The build policy is strict (no inline code, no external origins) and limits `connect-src` to the UI origin (http + ws). The dev-only policy adds inline allowances for Vite. The docs give the production header, with `frame-ancestors 'none'`. Report HTML served by the API still has no CSP header; that is a service change. | verifier E-S4; `tests/unit/csp.test.ts`; e2e V7 passes under the dev CSP |
+| D5 | fixed | Alt+letter combos also match `KeyboardEvent.code`. | verifier E-K2; `tests/unit/keys.test.ts` |
+| D6 | fixed | `sameFrameMatrix` requires finite JS numbers equal to ours. Mesh vertex and index entries must be numbers too. | verifier E-M4; `tests/unit/frames.test.ts`, `mesh.test.ts` |
+| D7 | fixed | `fg-2`, `fg-3`, `muted`, `st-stale` and `st-unavailable` were darkened (light) or lightened (dark). The new tokens are ≥ 4.5:1 on bg-0/1/2 in both themes; fg-2/fg-3/stale/unavailable are ≥ 4.5:1 on bg-3 as well. | verifier E-A1; `tests/unit/contrast.test.ts` (every text token, both themes) |
+| D8 | fixed | `startLive` sessions: stopping detaches handlers before close, and handlers ignore sockets they no longer own. | verifier "defect D8"; `tests/unit/live.test.ts` |
+| D9 | fixed | `generate_notices.py` Part C covers the `web/package-lock.json` production closure, with copyrights and texts from `web/node_modules` (it refuses if out of sync with the lock), and `--check` covers it. The build keeps `@license` comments, adds a banner and emits `dist/THIRD_PARTY_LICENSES.md`. `check.sh` runs the notices check after `npm ci`. | verifier E-L1; `tests/test_generate_notices.py` (3 new) |
+| D10 | fixed | Revision/head events (and local commits and approvals) invalidate `projects`. An unknown count shows "—". | verifier E-E1 and e2e V9; `tests/unit/events.test.ts`, `format.test.ts` |
+| D11 | fixed | At ≤ 760 px the regions become tabs (Explorer, Workspace, Inspector, Output). All stay mounted. | verifier V8b; e2e `shortcuts.spec.ts` S3 |
+| D12 | fixed | View, commit, run and cancel commands are registered globally in `App.tsx`. The actions live in `state/edit.ts`, `state/runs.ts` and `state/reports.ts`, and each opens its panel. | verifier V10b; e2e S1 (every view shortcut from unmounted panels), S2 (Mod+Enter with Parameters hidden, checked through the API) |
+| D13 | **open** (service) | `port_is_free` on feat/service still binds without `SO_REUSEADDR`. That is service code, outside this round. | — |
+| D14 | fixed | `workflow.spec.ts` checks the stored chord (`=== 5.5 × 0.3048`) through the API. It compares every scalar result of every fresh node with `GET …/results`: SI value exactly (`data-value-si`), unit and provenance. The `.catch` was removed. | — |
+| D15 | fixed | The comment now says neither side parses compound expressions. | — |
+| D16 | fixed | `--fast` runs `npm ci`, typecheck, lint and unit tests when `web/package-lock.json` exists. The full gate adds `check:api`, `licenses` and `build`. | — |
+
+**Fix-round results** (measured on this branch after the fixes):
+- **Unit tests.** `npm test`: 21 files, 191 tests, all passing, with no `it.fails` left. The
+  verifier's 12 expected failures (D1 ×3, D2, D3, D4, D5, D6, D7, D8, D9, D10) now run and pass.
+- **Python.** `pytest`: 437 passed, including 3 new `test_generate_notices.py` tests.
+- **e2e.** `npm run e2e` against the live service from this branch (which includes
+  `origin/feat/service` 147c6a5) on 127.0.0.1:47610/47611 ran 9 tests: 8 passed and 1 failed.
+  - The passes are `shortcuts.spec.ts` S1–S3 and `verify_web.spec.ts` V1–V7, V8b, V9, V10a and
+    V10b.
+  - The failure is `workflow.spec.ts`, at its first graph assertion (`[data-testid^="node-"]` not
+    found). The service reports `node_types: 0`, `templates: 0`, `solvers: 0` and no plugin problems,
+    and the UI shows "Missing capability: graph definition". The cause is the same as in §3: no
+    analyses plugin is merged yet. The D14 assertions come after that point and have not yet run
+    against real results.
+- **Gate.** `scripts/check.sh` (full) and `scripts/check.sh --fast` both end "All checks passed."

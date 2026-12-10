@@ -1,7 +1,12 @@
 /**
  * Keyboard shortcut parsing and matching. Combos are written `Mod+Shift+K`, where `Mod` is ⌘ on
- * macOS and Ctrl elsewhere. Keys are matched on `KeyboardEvent.key` (case-insensitive), with
- * `code`-based fallback for digits so `Mod+1` works with Shift layouts.
+ * macOS and Ctrl elsewhere. Keys are matched on `KeyboardEvent.key` (case-insensitive), with a
+ * `KeyboardEvent.code` fallback:
+ *  - digits match `Digit<n>` in every combo, so `Alt+1` works with Shift/Option layouts;
+ *  - letters match `Key<X>` in combos that include Alt. On macOS, Option+letter changes `key`
+ *    (Option+P → "π", Option+I → dead key) while `code` stays `KeyP`/`KeyI`, so `Alt+P`/`Alt+I`
+ *    could never match on `key` alone. Without Alt, `key` is used so that single-letter
+ *    shortcuts follow the user's keyboard layout (AZERTY, Dvorak) rather than physical position.
  */
 export interface KeyLike {
   key: string;
@@ -40,6 +45,7 @@ export function matches(e: KeyLike, combo: Combo, isMac: boolean): boolean {
   const k = e.key.toLowerCase();
   if (k === combo.key) return true;
   if (/^[0-9]$/.test(combo.key) && e.code === `Digit${combo.key}`) return true;
+  if (combo.alt && /^[a-z]$/.test(combo.key) && e.code === `Key${combo.key.toUpperCase()}`) return true;
   return false;
 }
 

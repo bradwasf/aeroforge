@@ -4,45 +4,21 @@
  */
 import { useMemo, useState } from 'react';
 import { GraphEditor } from './GraphEditor';
-import { api } from '../api/client';
 import { useStatus } from '../api/hooks';
-import { queryCache } from '../api/query';
-import type { GraphNodeStatus } from '../api/types';
+import type { EstimateQuantity, GraphNodeStatus } from '../api/types';
 import { ErrorBanner, Loading, Provenance, StateTag, Unavailable } from '../components/bits';
 import { useCommands } from '../lib/commands';
 import { layoutDag } from '../lib/dag';
-import { app, log, patch, useApp } from '../state/app';
+import { formatNumber, shortHash } from '../lib/format';
+import { useStore } from '../lib/store';
+import { app, patch, useApp } from '../state/app';
 import { activeRun, displayState } from '../state/events';
+import { cancelActive, dismissRefusal, overrideBudgetAndRun, runNodes, runStore, type BudgetRefusal } from '../state/runs';
 
 const W = 168;
 const H = 44;
 const GX = 64;
 const GY = 18;
-
-export async function runNodes(targets: string[] | null): Promise<void> {
-  const { project, revision } = app.get();
-  if (!project) return;
-  try {
-    const run = await api.runAnalyses(project, { revision, targets });
-    log('info', project, `run ${run.id.slice(0, 8)} started (${targets ? targets.join(', ') : 'all nodes'})`);
-    queryCache.invalidate(`runs:${project}`);
-  } catch (e) {
-    log('error', project, `run failed to start: ${e instanceof Error ? e.message : String(e)}`);
-  }
-}
-
-export async function cancelActive(): Promise<void> {
-  const { project, live } = app.get();
-  if (!project) return;
-  const r = activeRun(live, project);
-  if (!r) return;
-  try {
-    await api.cancelRun(r.runId);
-    log('warn', project, `cancel requested for run ${r.runId.slice(0, 8)}`);
-  } catch (e) {
-    log('error', project, `cancel failed: ${e instanceof Error ? e.message : String(e)}`);
-  }
-}
 
 function reasonText(n: GraphNodeStatus): string {
   if (n.reasons.length === 0) return n.detail;
@@ -61,33 +37,9 @@ export function GraphView() {
   const [editing, setEditing] = useState(false);
   const layout = useMemo(() => (q.data ? layoutDag(q.data.nodes.map((n) => n.node), q.data.edges) : null), [q.data]);
 
+  // Run/cancel/view commands are global (App.tsx) so their shortcuts work from any panel.
   useCommands(
-    () => [
-      { id: 'graph.runAll', title: 'Run all analyses', group: 'Analysis', shortcut: 'Mod+Shift+Enter', global: true, run: () => runNodes(null) },
-      {
-        id: 'graph.runSelected',
-        title: 'Run selected analysis (and upstream)',
-        group: 'Analysis',
-        shortcut: 'Mod+R',
-        global: true,
-        enabled: () => (app.get().selection?.kind === 'node' ? true : 'select an analysis node first'),
-        run: () => {
-          const s = app.get().selection;
-          if (s?.kind === 'node') return runNodes([s.name]);
-        },
-      },
-      {
-        id: 'graph.cancel',
-        title: 'Cancel running analyses',
-        group: 'Analysis',
-        shortcut: 'Mod+.',
-        global: true,
-        enabled: () => (app.get().project && activeRun(app.get().live, app.get().project as string) ? true : 'nothing is running'),
-        run: cancelActive,
-      },
-      { id: 'graph.edit', title: 'Edit analysis graph…', group: 'Analysis', enabled: () => (app.get().project ? true : 'no project'), run: () => setEditing(true) },
-      { id: 'view.graph', title: 'Show analysis graph', group: 'View', shortcut: 'Alt+2', run: () => patch({ center: 'graph' }) },
-    ],
+    () => [{ id: 'graph.edit', title: 'Edit analysis graph…', group: 'Analysis', enabled: () => (app.get().project ? true : 'no project'), run: () => setEditing(true) }],
     [],
   );
 
@@ -99,6 +51,7 @@ export function GraphView() {
   if (q.data.nodes.length === 0)
     return (
       <>
+        <BudgetRefusalPanel project={project} />
         <Unavailable title="This project has no analysis graph" capability="graph definition (project graph.json)">
           Create the project with a graph template, or add analysis nodes from the node types installed in the service.
           <div style={{ marginTop: 8 }}>
@@ -156,6 +109,7 @@ export function GraphView() {
           Edit graph…
         </button>
       </div>
+      <BudgetRefusalPanel project={project} />
       {editor}
       <div className="split split-row" style={{ flex: 1, minHeight: 0 }}>
         <div className="pane" style={{ flex: 1, overflow: 'auto' }}>
@@ -294,6 +248,68 @@ export function GraphView() {
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+const MiB = 2 ** 20;
+function bytes(q: EstimateQuantity | null | undefined): string {
+  if (!q) return 'unknown';
+  return `${formatNumber(q.value / MiB, 4)} MiB`;
+}
+
+/**
+ * The service refused a run because its pre-run estimate exceeds the memory budget (409
+ * `over_budget`). Overriding is a human decision: it is offered only here, behind an explicit
+ * confirmation, and the service itself accepts `override_budget` only from a human session.
+ */
+function BudgetRefusalPanel({ project }: { project: string }) {
+  const refusal = useStore(runStore, (s) => s.refusal);
+  if (!refusal || refusal.project !== project) return null;
+  return <BudgetRefusalBody key={`${refusal.revision}:${refusal.targets?.join(',') ?? '*'}:${refusal.message}`} refusal={refusal} />;
+}
+
+function BudgetRefusalBody({ refusal }: { refusal: BudgetRefusal }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const t = refusal.totals;
+  return (
+    <div className="banner warn" role="alert" data-testid="over-budget" style={{ display: 'block' }}>
+      <div>
+        <b>Run refused: over the memory budget.</b> {refusal.message}
+      </div>
+      {t && (
+        <div className="mono" style={{ fontSize: 'var(--fs-sm)', marginTop: 4 }} data-testid="over-budget-estimate">
+          estimated peak memory (known bound) {bytes(t.known_peak_memory_bound_bytes)} · budget {bytes(t.memory_budget_bytes)} · {t.nodes_to_run} node(s) ·{' '}
+          {t.max_workers} worker(s)
+          {t.nodes_without_estimate.length > 0 && <> · no estimate for: {t.nodes_without_estimate.join(', ')}</>}
+        </div>
+      )}
+      <div style={{ marginTop: 4 }}>
+        Targets: {refusal.targets ? refusal.targets.join(', ') : 'all nodes'} · revision {refusal.revision ? shortHash(refusal.revision, 7) : 'head'}. You can raise the budget or lower
+        the worker count in the service settings. Overriding the budget is a human decision: only a person can do it, here in the UI, with the confirmation below. The
+        assistant and agent tools cannot override it.
+      </div>
+      <label className="hstack" style={{ marginTop: 6 }}>
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} data-testid="over-budget-confirm" />
+        I have reviewed the estimate and accept that this run may exceed the memory budget.
+      </label>
+      <div className="hstack" style={{ marginTop: 6 }}>
+        <button
+          className="btn danger"
+          disabled={!confirmed || busy}
+          data-testid="over-budget-override"
+          onClick={() => {
+            setBusy(true);
+            void overrideBudgetAndRun(refusal).finally(() => setBusy(false));
+          }}
+        >
+          Run anyway (override budget)
+        </button>
+        <button className="btn ghost" onClick={dismissRefusal} data-testid="over-budget-dismiss">
+          Dismiss
+        </button>
       </div>
     </div>
   );

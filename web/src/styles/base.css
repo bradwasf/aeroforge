@@ -235,6 +235,42 @@ textarea.input {
   flex: none;
 }
 
+/* ---------- narrow (phone) layout: App.tsx NARROW_QUERY ---------- */
+.narrow-main {
+  display: flex;
+  flex-direction: column;
+}
+.narrow-pane {
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.narrow-pane > * {
+  flex: 1;
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  .topbar {
+    gap: var(--sp-3);
+  }
+  .brand {
+    flex: none;
+  }
+  /* keep the location crumbs; drop the revision message and the long palette label */
+  .crumbs .dim {
+    display: none;
+  }
+  .palette-hint {
+    min-width: 0;
+    flex: none;
+  }
+  .palette-hint > span:first-child {
+    display: none;
+  }
+}
+
 /* ---------- split panes ---------- */
 .split {
   display: flex;

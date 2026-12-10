@@ -1,6 +1,10 @@
 /*
  * AeroForge design tokens. Two themes (light/dark) selected by [data-theme] on <html>;
  * "system" follows prefers-color-scheme. Everything else references these variables.
+ *
+ * Text tokens (fg-*, muted, ok/warn/err, st-*, pv-*) meet WCAG 2.x SC 1.4.3 (≥ 4.5:1) against
+ * bg-0, bg-1 and bg-2 in both themes; fg-3/st-unavailable/st-stale also against bg-3 (hover).
+ * Checked by src/verify_static.test.ts (E-A1) and tests/unit/contrast.test.ts.
  */
 :root {
   --font-ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
@@ -42,8 +46,8 @@
   --line-strong: #c3c7cf;
   --fg-0: #15181d;
   --fg-1: #3b414b;
-  --fg-2: #6a717d;
-  --fg-3: #9399a3;
+  --fg-2: #575d68;
+  --fg-3: #5f6570;
   --accent: #2f62d0;
   --accent-fg: #ffffff;
   --focus: #2f62d0;
@@ -52,14 +56,14 @@
   --warn: #a15c00;
   --err: #b3261e;
   --info: #2f62d0;
-  --muted: #6a717d;
+  --muted: #575d68;
 
   --st-fresh: #1d7a46;
-  --st-stale: #b26b00;
+  --st-stale: #935800;
   --st-running: #2f62d0;
   --st-blocked: #7a5bb0;
   --st-failed: #b3261e;
-  --st-unavailable: #8a9099;
+  --st-unavailable: #5f6570;
 
   --pv-ai: #a34a9c;
   --pv-analytical: #2a6f97;
@@ -85,8 +89,8 @@
   --line-strong: #3a3f49;
   --fg-0: #e7e9ed;
   --fg-1: #c3c8d0;
-  --fg-2: #8d94a0;
-  --fg-3: #646b77;
+  --fg-2: #a1a8b3;
+  --fg-3: #8d939d;
   --accent: #6b9cff;
   --accent-fg: #0d1117;
   --focus: #6b9cff;
@@ -95,14 +99,14 @@
   --warn: #e0a040;
   --err: #f07068;
   --info: #6b9cff;
-  --muted: #8d94a0;
+  --muted: #a1a8b3;
 
   --st-fresh: #4fbf7f;
   --st-stale: #e0a040;
   --st-running: #6b9cff;
   --st-blocked: #a58bd6;
   --st-failed: #f07068;
-  --st-unavailable: #737a86;
+  --st-unavailable: #8d939d;
 
   --pv-ai: #d68ccf;
   --pv-analytical: #6fb3d9;

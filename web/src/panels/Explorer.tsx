@@ -7,7 +7,7 @@ import type { RevisionInfo } from '../api/types';
 import { ErrorBanner, Loading } from '../components/bits';
 import { NewProjectDialog } from '../components/NewProjectDialog';
 import { useCommands } from '../lib/commands';
-import { shortHash } from '../lib/format';
+import { revisionCountLabel, shortHash } from '../lib/format';
 import { componentTree, type TreeNode } from '../lib/model';
 import { app, log, patch, selectProject, useApp } from '../state/app';
 
@@ -66,7 +66,7 @@ function Projects() {
             title={p.error ?? p.id}
           >
             <span className="grow">{p.name ?? p.id}</span>
-            {p.error ? <span className="tag st-failed">error</span> : <span className="faint num">{p.revision_count ?? 0} rev</span>}
+            {p.error ? <span className="tag st-failed">error</span> : <span className="faint num" title={p.revision_count == null ? 'revision count unknown' : undefined}>{revisionCountLabel(p.revision_count)}</span>}
           </li>
         ))}
       </ul>
@@ -177,6 +177,7 @@ async function runApprove(project: string, id: string) {
   }
   queryCache.invalidate(`revisions:${project}`);
   queryCache.invalidate(`model:${project}`);
+  queryCache.invalidate('projects');
 }
 
 function TreeItem({ n, depth, open, toggle }: { n: TreeNode; depth: number; open: Set<string>; toggle: (id: string) => void }) {
@@ -237,7 +238,11 @@ function Components({ project }: { project: string }) {
         group: 'View',
         shortcut: 'Mod+Shift+E',
         global: true,
-        run: () => ref.current?.querySelector<HTMLElement>('[data-rove]')?.focus(),
+        run: () => {
+          // in the narrow layout the explorer may be hidden: show it first, then focus
+          patch({ pane: 'explorer' });
+          setTimeout(() => ref.current?.querySelector<HTMLElement>('[data-rove]')?.focus(), 0);
+        },
       },
     ],
     [],

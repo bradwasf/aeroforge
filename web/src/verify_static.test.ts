@@ -73,7 +73,7 @@ describe('E-S3: local only', () => {
 });
 
 describe('E-S4: CSP', () => {
-  it.fails('defect D4: no Content-Security-Policy is declared for the UI', () => {
+  it('defect D4 (fixed): no Content-Security-Policy is declared for the UI', () => {
     const html = read(path.join(webDir, 'index.html'));
     const vite = read(path.join(webDir, 'vite.config.ts'));
     expect(/Content-Security-Policy/i.test(html) || /Content-Security-Policy/i.test(vite)).toBe(true);
@@ -104,7 +104,7 @@ describe('E-K2: Alt-letter shortcuts on macOS', () => {
   it('Alt+digit works via the code fallback', () => {
     expect(matches(ev('¡', 'Digit1'), parseCombo('Alt+1'), true)).toBe(true);
   });
-  it.fails('defect D5: Alt+P / Alt+I never match on macOS (Option changes e.key; no code fallback for letters)', () => {
+  it('defect D5 (fixed): Alt+P / Alt+I never match on macOS (Option changes e.key; no code fallback for letters)', () => {
     expect(matches(ev('π', 'KeyP'), parseCombo('Alt+P'), true)).toBe(true);
     expect(matches(ev('Dead', 'KeyI'), parseCombo('Alt+I'), true)).toBe(true);
   });
@@ -138,7 +138,7 @@ describe('E-A1: text contrast (WCAG 1.4.3, ≥ 4.5:1)', () => {
   it('primary text, accent and error/ok/warn colours pass', () => {
     expect(failures(['fg-0', 'fg-1', 'accent', 'err', 'warn', 'ok'])).toEqual([]);
   });
-  it.fails('defect D7: .faint (fg-3), .dim (fg-2) on inputs, and the stale/unavailable state colours are below 4.5:1', () => {
+  it('defect D7 (fixed): .faint (fg-3), .dim (fg-2) on inputs, and the stale/unavailable state colours are below 4.5:1', () => {
     expect(failures(['fg-2', 'fg-3', 'st-stale', 'st-unavailable'])).toEqual([]);
   });
 });
@@ -158,7 +158,7 @@ describe('E-L1: notices for bundled npm packages', () => {
     expect(runtime.length).toBeGreaterThan(0);
     for (const k of runtime) expect(lock.packages[`node_modules/${k}`]!.license, k).toBe('MIT');
   });
-  it.fails('defect D9: THIRD_PARTY_NOTICES.md does not cover the bundled npm packages', () => {
+  it('defect D9 (fixed): THIRD_PARTY_NOTICES.md does not cover the bundled npm packages', () => {
     const notices = read(path.resolve(webDir, '../THIRD_PARTY_NOTICES.md'));
     expect(runtime.filter((k) => !new RegExp(`(^|[\\s/#])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'm').test(notices))).toEqual([]);
   });

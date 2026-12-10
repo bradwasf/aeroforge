@@ -11,6 +11,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (69 crates)
 - [Part B — Python runtime dependencies](#part-b) (47 packages)
+- [Part C — npm packages bundled into the web UI](#part-c) (7 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -695,9 +696,75 @@ must include the full-text bundle produced by
 | httpx2-jsfetch | (lock) | extra:mcp | not installed on the generating platform | | not audited here |
 | pywin32 | (lock) | extra:mcp | not installed on the generating platform | | not audited here |
 
+<a id="part-c"></a>
+
+## Part C — npm packages bundled into the web UI
+
+The production closure of `web/package-lock.json` (entries without `dev`). The web
+UI build (`web/dist`) bundles these packages; it keeps their `@license` comments and
+ships their licence texts as `THIRD_PARTY_LICENSES.md` next to the bundle.
+Packages that contribute only types are listed too.
+
+### openapi-fetch 0.17.0
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright (c) 2023 Drew Powers
+- Licence texts: [LICENSE](#text-207bf09e9407)
+
+### openapi-typescript-helpers 0.1.0
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright (c) 2023 Drew Powers
+- Licence texts: [LICENSE](#text-207bf09e9407)
+
+### react 19.3.1
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright (c) Meta Platforms, Inc. and affiliates.
+- Licence texts: [LICENSE](#text-69793ded754c)
+
+### react-dom 19.3.1
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright (c) Meta Platforms, Inc. and affiliates.
+- Licence texts: [LICENSE](#text-69793ded754c)
+
+### scheduler 0.28.0
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright (c) Meta Platforms, Inc. and affiliates.
+- Licence texts: [LICENSE](#text-69793ded754c)
+
+### three 0.187.0
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright © 2010-2026 three.js authors
+- Licence texts: [LICENSE](#text-b85d067fab68)
+
+### uplot 1.6.32
+
+- Source: npm registry
+- Declared licence: `MIT`
+- Copyright:
+  - Copyright (c) 2022 Leon Sorokin
+- Licence texts: [LICENSE](#text-8dc6871c5f69)
+
+
 <a id="appendix"></a>
 
-## Appendix — licence texts (Part A)
+## Appendix — licence texts (Parts A and C)
 
 <a id="text-0ffddef9e48f"></a>
 
@@ -2488,6 +2555,36 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+<a id="text-207bf09e9407"></a>
+
+#### Text 207bf09e9407
+
+Used by: openapi-fetch 0.17.0, openapi-typescript-helpers 0.1.0
+
+```text
+MIT License
+
+Copyright (c) 2023 Drew Powers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 <a id="text-6dc6d588fd12"></a>
 
 #### Text 6dc6d588fd12
@@ -3531,6 +3628,36 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
+<a id="text-69793ded754c"></a>
+
+#### Text 69793ded754c
+
+Used by: react 19.3.1, react-dom 19.3.1, scheduler 0.28.0
+
+```text
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 <a id="text-56f10c2821cb"></a>
 
 #### Text 56f10c2821cb
@@ -4035,6 +4162,36 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ```
 
+<a id="text-b85d067fab68"></a>
+
+#### Text b85d067fab68
+
+Used by: three 0.187.0
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 <a id="text-3c2971a948fc"></a>
 
 #### Text 3c2971a948fc
@@ -4331,6 +4488,36 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+```
+
+<a id="text-8dc6871c5f69"></a>
+
+#### Text 8dc6871c5f69
+
+Used by: uplot 1.6.32
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2022 Leon Sorokin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 <a id="text-25c95a7b50ce"></a>

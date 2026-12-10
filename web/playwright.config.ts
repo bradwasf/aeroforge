@@ -14,6 +14,10 @@ import path from 'node:path';
 const webDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(webDir, '..');
 const home = process.env.AEROFORGE_E2E_HOME ?? path.join(webDir, '.cache', 'e2e-home');
+// Reserved ports by default; scripts/e2e.mjs passes alternates when other sessions hold them.
+const apiPort = Number(process.env.AEROFORGE_E2E_API_PORT ?? 47610);
+const uiPort = Number(process.env.AEROFORGE_E2E_UI_PORT ?? 47611);
+const uiOrigin = `http://127.0.0.1:${uiPort}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -25,7 +29,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   outputDir: 'test-results',
   use: {
-    baseURL: 'http://127.0.0.1:47611',
+    baseURL: uiOrigin,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     viewport: { width: 1600, height: 1000 },
@@ -33,9 +37,9 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 1000 } } }],
   webServer: [
     {
-      command: `uv run --no-sync aeroforge-server --port 47610 --home "${home}"`,
+      command: `uv run --no-sync aeroforge-server --port ${apiPort} --home "${home}"`,
       cwd: repoRoot,
-      url: 'http://127.0.0.1:47610/api/health',
+      url: `http://127.0.0.1:${apiPort}/api/health`,
       env: { AEROFORGE_HOME: home },
       reuseExistingServer: false,
       timeout: 120_000,
@@ -43,9 +47,10 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: 'npx vite --host 127.0.0.1 --port 47611 --strictPort',
+      command: `npx vite --host 127.0.0.1 --port ${uiPort} --strictPort`,
       cwd: webDir,
-      url: 'http://127.0.0.1:47611',
+      env: { AEROFORGE_API_ORIGIN: `http://127.0.0.1:${apiPort}` },
+      url: uiOrigin,
       reuseExistingServer: false,
       timeout: 60_000,
     },

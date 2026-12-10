@@ -28,6 +28,17 @@ describe('shortcuts', () => {
   it('matches digits by code', () => {
     expect(matches(ev('!', { code: 'Digit1', altKey: true }), parseCombo('Alt+1'), true)).toBe(true);
   });
+  it('matches Alt+letter by code, as macOS Option changes the key (D5)', () => {
+    expect(matches(ev('π', { code: 'KeyP', altKey: true }), parseCombo('Alt+P'), true)).toBe(true);
+    expect(matches(ev('Dead', { code: 'KeyI', altKey: true }), parseCombo('Alt+I'), true)).toBe(true);
+    expect(matches(ev('p', { code: 'KeyP', altKey: true }), parseCombo('Alt+P'), false)).toBe(true);
+    // another physical key, or missing Alt, still does not match
+    expect(matches(ev('π', { code: 'KeyO', altKey: true }), parseCombo('Alt+P'), true)).toBe(false);
+    expect(matches(ev('π', { code: 'KeyP' }), parseCombo('Alt+P'), true)).toBe(false);
+    // without Alt, letters follow the layout (key), not the physical position (code)
+    expect(matches(ev('a', { code: 'KeyQ' }), parseCombo('A'), false)).toBe(true);
+    expect(matches(ev('q', { code: 'KeyA' }), parseCombo('A'), false)).toBe(false);
+  });
   it('formats for display', () => {
     expect(formatCombo('Mod+Shift+P', true)).toBe('⇧⌘P');
     expect(formatCombo('Mod+Enter', false)).toBe('Ctrl+↵');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeF32, decodeU32, MeshFormatError, normalizeMesh } from '../../src/viewport/mesh';
+import { decodeF32, decodeU32, MeshFormatError, MeshMetadataError, normalizeMesh } from '../../src/viewport/mesh';
 import { structToThreeMatrix4 } from '../../src/lib/frames';
 
 const b64 = (buf: ArrayBuffer) => Buffer.from(buf).toString('base64');
@@ -39,17 +39,43 @@ describe('mesh payload decoding', () => {
     expect(Array.from(m.components[0]!.indices)).toEqual([0, 1, 2]);
   });
 
+  // A declared frame and unit are always required (verify/web D1); plain arrays only change the
+  // buffer encoding.
+  const meta = () => ({ units: 'm', frame: { name: 'structural', to_three_js: structToThreeMatrix4() } });
+
   it('accepts plain nested arrays', () => {
-    const m = normalizeMesh({ components: [{ name: 'b', vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], faces: [[0, 1, 2]] }] });
+    const m = normalizeMesh({ ...meta(), components: [{ name: 'b', vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], faces: [[0, 1, 2]] }] });
     expect(Array.from(m.components[0]!.positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
   });
 
   it('rejects other frames, a mismatching frame matrix, units and malformed data', () => {
-    expect(() => normalizeMesh({ frame: 'body', components: [] })).toThrow(MeshFormatError);
-    expect(() => normalizeMesh({ frame: { name: 'structural', to_three_js: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, components: [] })).toThrow(/differs/);
-    expect(() => normalizeMesh({ units: 'ft', components: [] })).toThrow(/unit/);
-    expect(() => normalizeMesh({ components: [{ vertices: [0, 0], faces: [] }] })).toThrow(/multiple of 3/);
-    expect(() => normalizeMesh({ components: [{ vertices: [0, 0, 0], faces: [0, 0, 1] }] })).toThrow(/out of range/);
-    expect(() => normalizeMesh({ components: [{ vertices: [0, 0, NaN], faces: [] }] })).toThrow(/non-finite/);
+    expect(() => normalizeMesh({ ...meta(), frame: 'body', components: [] })).toThrow(MeshFormatError);
+    expect(() => normalizeMesh({ ...meta(), frame: { name: 'structural', to_three_js: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, components: [] })).toThrow(/differs/);
+    expect(() => normalizeMesh({ ...meta(), units: 'ft', components: [] })).toThrow(/unit/);
+    expect(() => normalizeMesh({ ...meta(), components: [{ vertices: [0, 0], faces: [] }] })).toThrow(/multiple of 3/);
+    expect(() => normalizeMesh({ ...meta(), components: [{ vertices: [0, 0, 0], faces: [0, 0, 1] }] })).toThrow(/out of range/);
+    expect(() => normalizeMesh({ ...meta(), components: [{ vertices: [0, 0, NaN], faces: [] }] })).toThrow(/non-finite/);
+  });
+
+  it('refuses a mesh that does not declare its frame, frame matrix or units (D1)', () => {
+    const comps = [{ name: 'b', vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], faces: [0, 1, 2] }];
+    const cases: Record<string, unknown>[] = [
+      { components: comps },
+      { units: 'm', components: comps },
+      { frame: meta().frame, components: comps },
+      { units: 'm', frame: 'structural', components: comps },
+      { units: 'm', frame: { name: 'structural' }, components: comps },
+      { units: null, frame: meta().frame, components: comps },
+      { units: 'm', frame: null, components: comps },
+    ];
+    for (const c of cases) {
+      expect(() => normalizeMesh(c), JSON.stringify(c)).toThrow(MeshMetadataError);
+      expect(() => normalizeMesh(c)).toThrow(/^unavailable: mesh lacks frame\/units metadata/);
+    }
+  });
+
+  it('refuses null or string vertex/index entries instead of coercing them (D6 sibling)', () => {
+    expect(() => normalizeMesh({ ...meta(), components: [{ vertices: [0, 0, null, 1, 0, 0, 0, 1, 0], faces: [0, 1, 2] }] })).toThrow(/non-numeric/);
+    expect(() => normalizeMesh({ ...meta(), components: [{ vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], faces: ['0', 1, 2] }] })).toThrow(/non-numeric/);
   });
 });

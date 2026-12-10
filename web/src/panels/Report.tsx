@@ -1,12 +1,16 @@
-/** Report export: generate a report on the service for the viewed revision and list stored reports. */
+/**
+ * Report export: generate a report on the service for the viewed revision and list stored
+ * reports. Generation is a background job on the service (202 + job); `state/reports.ts` polls
+ * it until the report is ready and keeps the state while this tab is hidden.
+ */
 import { useState } from 'react';
 import { api } from '../api/client';
 import { useReports, useRevisions } from '../api/hooks';
-import { queryCache } from '../api/query';
 import { ErrorBanner, Loading } from '../components/bits';
-import { useCommands } from '../lib/commands';
 import { shortHash } from '../lib/format';
-import { log, patch, useApp } from '../state/app';
+import { useStore } from '../lib/store';
+import { useApp } from '../state/app';
+import { cancelReport, generateReport, reportBusy, reportStore } from '../state/reports';
 
 /** Files every generated report contains (aeroforge.service.report: report.html, report.md, evidence.json). */
 const REPORT_FILES = ['report.html', 'report.md', 'evidence.json'];
@@ -17,36 +21,34 @@ export function Report() {
   const reports = useReports(project);
   const revs = useRevisions(project);
   const [compareTo, setCompareTo] = useState<string>('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const generate = async () => {
-    if (!project) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.generateReport(project, { revision, compare_to: compareTo || null });
-      log('info', project, `report ${r.id} generated`);
-      await queryCache.invalidate(`reports:${project}`);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  useCommands(
-    () => [
-      { id: 'view.report', title: 'Show report export', group: 'View', shortcut: 'Alt+6', run: () => patch({ center: 'report' }) },
-      { id: 'report.generate', title: 'Generate report for viewed revision', group: 'Report', run: generate, enabled: () => (project ? true : 'no project') },
-    ],
-    [project, revision, compareTo],
-  );
+  const job = useStore(reportStore, (s) => s);
+  const busy = reportBusy(job, project);
+  const mine = job.project === project;
+  const generate = () => project && void generateReport(project, revision, compareTo || null);
   if (!project) return <div className="empty">Select a project.</div>;
   return (
     <div className="panel" data-testid="report">
       <div className="toolbar">
-        <button className="btn primary" onClick={() => void generate()} disabled={busy} data-testid="generate-report">
+        <button className="btn primary" onClick={generate} disabled={busy} data-testid="generate-report">
           {busy ? 'Generating…' : 'Generate report'}
         </button>
+        {busy && (
+          <>
+            <span className="pill st-running" data-testid="report-job" data-state={job.job?.state ?? 'starting'}>
+              <span className="dot" /> {job.job ? `job ${job.job.id.slice(0, 8)}` : 'starting'}
+              {typeof job.job?.progress.stage === 'string' ? ` · ${job.job.progress.stage}` : ''}
+            </span>
+            <button className="btn ghost" onClick={() => void cancelReport()} disabled={!job.job} data-testid="cancel-report">
+              Cancel
+            </button>
+          </>
+        )}
+        {mine && !busy && job.done && (
+          <span className="ok-text" data-testid="report-ready">
+            report {job.done.id} ready
+          </span>
+        )}
+        {mine && !busy && job.job?.state === 'cancelled' && <span className="warn-text">report job cancelled</span>}
         <label className="hstack">
           compare to
           <select className="select mono" value={compareTo} onChange={(e) => setCompareTo(e.target.value)}>
@@ -60,7 +62,7 @@ export function Report() {
         </label>
         <span className="dim">The service writes the report from stored results, with provenance, into the project’s reports/ directory.</span>
       </div>
-      <ErrorBanner error={error} />
+      {mine && <ErrorBanner error={job.error} />}
       <div className="panel-body">
         {reports.status === 'loading' && !reports.data && <Loading what="reports" />}
         {reports.error && <ErrorBanner error={reports.error} />}

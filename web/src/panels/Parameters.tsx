@@ -5,41 +5,17 @@
  * nodes would be invalidated; "Commit" creates a revision (human changes move the head).
  */
 import { useMemo, useState } from 'react';
-import { ApiError, api } from '../api/client';
+import { ApiError } from '../api/client';
 import { useModel } from '../api/hooks';
-import { queryCache } from '../api/query';
-import type { Edit, ImpactPreview } from '../api/types';
+import type { ImpactPreview } from '../api/types';
 import { ErrorBanner, Loading, Provenance, QuantityText, UnitPicker, useDisplayUnit } from '../components/bits';
-import { useCommands } from '../lib/commands';
 import { editableNumber, formatNumber } from '../lib/format';
 import { leafLabel, leaves, type Leaf } from '../lib/model';
 import { fromSi, parseQuantity } from '../lib/units';
-import { editValue, withDisplayUnit } from '../lib/edits';
-import { log, patch, useApp } from '../state/app';
-import { createStore, useStore } from '../lib/store';
-
-/** Staged edits: path → raw text the user typed (sent verbatim to the service). */
-interface Staged {
-  project: string | null;
-  base: string | null;
-  edits: Record<string, { text: string; leaf: Leaf }>;
-}
-export const staged = createStore<Staged>({ project: null, base: null, edits: {} });
-
-function stageEdit(project: string, base: string, leaf: Leaf, text: string) {
-  staged.set((s) => {
-    const fresh = s.project !== project || s.base !== base ? {} : s.edits;
-    return { project, base, edits: { ...fresh, [leaf.path]: { text, leaf } } };
-  });
-}
-
-function unstage(path: string) {
-  staged.set((s) => {
-    const e = { ...s.edits };
-    delete e[path];
-    return { ...s, edits: e };
-  });
-}
+import { withDisplayUnit } from '../lib/edits';
+import { useApp } from '../state/app';
+import { useStore } from '../lib/store';
+import { commitStaged, discardStaged, editUi, previewStaged, stageEdit, staged, unstage } from '../state/edit';
 
 function NumberField({ leaf, project, base, pending }: { leaf: Leaf; project: string; base: string; pending: string | undefined }) {
   const si = leaf.unit ?? '1';
@@ -178,10 +154,7 @@ export function Parameters() {
   const selection = useApp((s) => s.selection);
   const q = useModel(project, revision);
   const st = useStore(staged, (s) => s);
-  const [message, setMessage] = useState('');
-  const [impact, setImpact] = useState<ImpactPreview | null>(null);
-  const [error, setError] = useState<ApiError | Error | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { message, impact, error, busy } = useStore(editUi, (u) => u);
 
   const base = q.data?.revision.id ?? null;
   const pendingHere = st.project === project && st.base === base ? st.edits : {};
@@ -189,76 +162,6 @@ export function Parameters() {
 
   const path = selection?.kind === 'component' ? selection.path : null;
   const fields = useMemo(() => (q.data && path ? leaves(q.data.model, q.data.units, path) : []), [q.data, path]);
-
-  const edits = (): Edit[] => Object.entries(pendingHere).map(([p, { text, leaf }]) => ({ op: 'replace', path: p, value: editValue(leaf, text) }));
-
-  const preview = async () => {
-    if (!project || !base || nPending === 0) return;
-    setBusy(true);
-    setError(null);
-    try {
-      setImpact(await api.impactPreview(project, { edits: edits(), base }));
-    } catch (e) {
-      setImpact(null);
-      setError(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const commit = async () => {
-    if (!project || !base || nPending === 0) return;
-    setBusy(true);
-    setError(null);
-    const msg = message.trim() || `edit ${Object.keys(pendingHere).map((p) => p.split('/').slice(-2).join('/')).join(', ')}`;
-    try {
-      const res = await api.proposeChange(project, { edits: edits(), message: msg, base });
-      const stale = Object.keys(res.impacted_nodes);
-      log('info', project, `revision ${res.revision.id.slice(0, 7)} "${msg}" — ${res.changes.length} change(s), ${stale.length} node(s) stale${stale.length ? `: ${stale.join(', ')}` : ''}`);
-      staged.set({ project: null, base: null, edits: {} });
-      setImpact(null);
-      setMessage('');
-      // follow the new revision if it became the head, otherwise view it explicitly
-      patch({ revision: res.revision.is_head ? null : res.revision.id });
-      for (const k of [`revisions:${project}`, `model:${project}`, `status:${project}`, `results:${project}`, `constraints:${project}`, `project:${project}`])
-        queryCache.invalidate(k);
-    } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  useCommands(
-    () => [
-      {
-        id: 'edit.commit',
-        title: 'Commit staged parameter edits',
-        group: 'Edit',
-        shortcut: 'Mod+Enter',
-        global: true,
-        enabled: () => (Object.keys(staged.get().edits).length ? true : 'no staged edits'),
-        run: () => {
-          (document.activeElement as HTMLElement | null)?.blur();
-          setTimeout(() => void commit(), 0);
-        },
-      },
-      {
-        id: 'edit.discard',
-        title: 'Discard staged parameter edits',
-        group: 'Edit',
-        enabled: () => (Object.keys(staged.get().edits).length ? true : 'no staged edits'),
-        run: () => {
-          staged.set({ project: null, base: null, edits: {} });
-          setImpact(null);
-          setError(null);
-        },
-      },
-      { id: 'edit.preview', title: 'Preview impact of staged edits', group: 'Edit', run: () => void preview() },
-      { id: 'view.parameters', title: 'Show parameters', group: 'View', shortcut: 'Alt+P', run: () => patch({ right: 'parameters' }) },
-    ],
-    [project, base, nPending, message],
-  );
 
   if (!project) return <div className="empty">Select a project.</div>;
   if (q.status === 'loading' && !q.data) return <Loading what="model" />;
@@ -301,7 +204,7 @@ export function Parameters() {
           <div className="section-head">
             Staged edits ({nPending})
             <span className="tools">
-              <button className="btn ghost" onClick={() => runDiscard(setImpact, setError)}>
+              <button className="btn ghost" onClick={discardStaged}>
                 Discard
               </button>
             </span>
@@ -322,15 +225,15 @@ export function Parameters() {
               className="input"
               placeholder="Change message (optional)"
               value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              onChange={(e) => editUi.set((u) => ({ ...u, message: e.target.value }))}
               aria-label="Change message"
               data-testid="commit-message"
             />
             <div className="hstack">
-              <button className="btn" onClick={() => void preview()} disabled={busy || nPending === 0} data-testid="preview-impact">
+              <button className="btn" onClick={() => void previewStaged()} disabled={busy || nPending === 0} data-testid="preview-impact">
                 Preview impact
               </button>
-              <button className="btn primary" onClick={() => void commit()} disabled={busy || nPending === 0} data-testid="commit-edits" title="Commit (⌘↵)">
+              <button className="btn primary" onClick={() => void commitStaged()} disabled={busy || nPending === 0} data-testid="commit-edits" title="Commit (⌘↵)">
                 Commit revision
               </button>
             </div>
@@ -356,10 +259,4 @@ export function Parameters() {
       )}
     </div>
   );
-}
-
-function runDiscard(setImpact: (v: null) => void, setError: (v: null) => void) {
-  staged.set({ project: null, base: null, edits: {} });
-  setImpact(null);
-  setError(null);
 }

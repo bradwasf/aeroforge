@@ -20,7 +20,7 @@ describe('event invalidations', () => {
   it('E-E1: revision events refetch the model, revisions and status', () => {
     expect(invalidationsFor(ev('revision.created'))).toEqual(expect.arrayContaining(['revisions:p1', 'model:p1', 'status:p1']));
   });
-  it.fails('defect D10: revision events do not refetch the project list, so its "N rev" count goes stale', () => {
+  it('defect D10 (fixed): revision events do not refetch the project list, so its "N rev" count goes stale', () => {
     expect(invalidationsFor(ev('revision.created'))).toContain('projects');
   });
 });

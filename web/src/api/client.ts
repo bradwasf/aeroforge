@@ -8,12 +8,23 @@
  *
  * All calls go to same-origin `/api/...`; in development Vite proxies `/api` (HTTP and
  * WebSocket) to the service on 127.0.0.1:47610.
+ *
+ * Transport seams. Every HTTP request leaves through `http` (typed) or `rawFetch` (discovered
+ * routes, OpenAPI document), and the event socket URL comes from `eventsUrl`. Request-level
+ * concerns (e.g. the per-start auth token planned on feat/service) belong in exactly these
+ * places: an `http.use({ onRequest })` middleware plus the same header in `rawFetch`, and a
+ * WebSocket auth step next to `eventsUrl`/`live.ts` `connect`. No auth is implemented yet.
  */
 import createClient from 'openapi-fetch';
 import type { paths } from './schema.gen';
 import type { Edit, ErrorBody } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
+
+/** Untyped same-origin GET (OpenAPI document, discovered routes); see "Transport seams". */
+function rawFetch(url: string): Promise<Response> {
+  return fetch(url);
+}
 
 /** Project graph document (`<project>/graph.json`, aeroforge.service.graphdef). */
 export interface GraphNodeDef {
@@ -114,8 +125,16 @@ export const api = {
 
   getResults: (project: string, revision: string | null) =>
     call(http.GET('/api/projects/{project}/results', { params: { path: { project }, query: revQ(revision) } })),
-  runAnalyses: (project: string, body: { revision: string | null; targets: string[] | null }) =>
-    call(http.POST('/api/projects/{project}/runs', { params: { path: { project } }, body })),
+  /**
+   * Start a run. The service refuses with 409 `over_budget` when the pre-run estimate exceeds
+   * the memory budget; `override_budget` is accepted only from a human session, and the UI
+   * sends it only after an explicit confirmation in the graph view.
+   */
+  runAnalyses: (project: string, body: { revision: string | null; targets: string[] | null; override_budget?: boolean }) =>
+    call(http.POST('/api/projects/{project}/runs', { params: { path: { project } }, body: { ...body, override_budget: body.override_budget ?? false } })),
+  estimateRun: (project: string, body: { revision: string | null; targets: string[] | null }) =>
+    call(http.POST('/api/projects/{project}/estimate', { params: { path: { project } }, body })),
+  getRun: (run_id: string) => call(http.GET('/api/runs/{run_id}', { params: { path: { run_id } } })),
   listRuns: (project: string) => call(http.GET('/api/projects/{project}/runs', { params: { path: { project } } })),
   cancelRun: (run_id: string) => call(http.POST('/api/runs/{run_id}/cancel', { params: { path: { run_id } } })),
 
@@ -124,6 +143,7 @@ export const api = {
   compare: (project: string, a: string, b: string) =>
     call(http.GET('/api/projects/{project}/compare', { params: { path: { project }, query: { a, b } } })),
 
+  /** Start report generation: 202 with a background job (kind `report`); poll with `pollJob`. */
   generateReport: (project: string, body: { revision: string | null; compare_to: string | null }) =>
     call(http.POST('/api/projects/{project}/reports', { params: { path: { project } }, body })),
   listReports: (project: string) => call(http.GET('/api/projects/{project}/reports', { params: { path: { project } } })),
@@ -140,7 +160,7 @@ export const api = {
    * document and returns the GET path template matching `test`, or null if none exists.
    */
   findRoute: async (test: (path: string) => boolean): Promise<string | null> => {
-    const r = await fetch('/openapi.json');
+    const r = await rawFetch('/openapi.json');
     if (!r.ok) throw new ApiError(r.status, `cannot read the service OpenAPI document (HTTP ${r.status})`, null);
     const doc = (await r.json()) as { paths?: Record<string, Record<string, unknown>> };
     return Object.entries(doc.paths ?? {}).find(([p, ops]) => 'get' in ops && test(p))?.[0] ?? null;
@@ -148,7 +168,7 @@ export const api = {
   /** GET a discovered route template (`{project}` substituted, revision as a query parameter). */
   getDiscovered: async (template: string, project: string, revision: string | null): Promise<unknown> => {
     const url = template.replace('{project}', encodeURIComponent(project)) + (revision ? `?revision=${encodeURIComponent(revision)}` : '');
-    const r = await fetch(url);
+    const r = await rawFetch(url);
     const text = await r.text();
     let body: unknown = text;
     try {
@@ -165,7 +185,40 @@ export const api = {
     call(http.POST('/api/assistant/chat', { body })),
 };
 
-/** WebSocket URL of the event stream (same origin; proxied in dev). */
+/**
+ * Poll a background job (`GET /api/runs/{id}`) until it leaves `running`. The interval starts
+ * at `minMs` and doubles up to `maxMs`. Rejects with an `AbortError` DOMException when `signal`
+ * aborts (the job itself keeps running on the service; cancel it with `api.cancelRun`).
+ */
+export async function pollJob(
+  id: string,
+  opts: { signal?: AbortSignal; onProgress?: (job: RunInfoT) => void; minMs?: number; maxMs?: number } = {},
+): Promise<RunInfoT> {
+  const { signal, onProgress, minMs = 250, maxMs = 2000 } = opts;
+  let delay = minMs;
+  for (;;) {
+    signal?.throwIfAborted();
+    const job = await api.getRun(id);
+    signal?.throwIfAborted();
+    if (job.state !== 'running') return job;
+    onProgress?.(job);
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, delay);
+      const onAbort = () => {
+        clearTimeout(t);
+        reject(signal?.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+    delay = Math.min(maxMs, delay * 2);
+  }
+}
+type RunInfoT = Awaited<ReturnType<typeof api.getRun>>;
+
+/** WebSocket URL of the event stream (same origin; proxied in dev). See "Transport seams". */
 export function eventsUrl(since: number): string {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${location.host}/api/events?since=${since}`;

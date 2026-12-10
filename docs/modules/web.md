@@ -12,6 +12,8 @@ web/src
               query.ts (keyed cache + useQuery), hooks.ts (one hook per resource), live.ts (WebSocket)
   state/      app.ts (single store: project, revision, selection, layout, console, live overlay)
               events.ts (pure reducer for service events → node overlay + cache invalidations)
+              edit.ts (staged edits, preview, commit), runs.ts (run/cancel, budget refusal),
+              reports.ts (report job + polling): module state, so shortcuts work from any panel
   lib/        units.ts (unit table mirroring python/aeroforge/units.py), format.ts, frames.ts,
               model.ts (JSON-pointer helpers), dag.ts (layered layout), keys.ts, commands.ts, fuzzy.ts
   components/ bits.tsx (Provenance, QuantityText, Unavailable, …), Split.tsx, CommandPalette.tsx,
@@ -31,11 +33,45 @@ web/src
 
   Authoritative state always comes from REST. The overlay is cleared once the post-run status refetch
   settles.
+- **Socket lifecycle.** Each `startLive()` session owns one socket and one reconnect timer. Stopping it
+  detaches the socket's handlers before closing it. A late `close` event therefore cannot flip the
+  indicator or schedule a reconnect, which matters because React StrictMode runs start → stop → start.
+- **API restarts.** The service's event `seq` is an in-memory counter that restarts at 1 with each
+  process. The API exposes no instance or epoch id: `schemas/openapi.json`, `/api/health` and
+  `service/events.py` on feat/service were checked. The client therefore detects a **sequence
+  regression**:
+  - On one server, every event sent on a connection opened with `since=N` has `seq > N`.
+  - So when the first event on a new connection has `seq ≤ N` (with N > 0), a new process is running.
+  - The client then resets its high-water mark and live overlay, applies the event and refetches every
+    query from REST.
+  - A restarted server whose counter has already passed N is not detectable this way. Every reconnect
+    therefore refetches all queries anyway, so the displayed state stays authoritative. Only console
+    lines for events in that gap are lost.
+  - If the service adds an instance id, compare it instead.
 - **Typed client.** `openapi-typescript` generates types only, from the committed
   `schemas/openapi.json`. `openapi-fetch` (about 6 kB, MIT) is the runtime. The two together check
   paths, path and query parameters, bodies and responses at compile time, without a generated runtime
   or a code generator that needs Java. When the service changes its contract, `tsc` breaks. To
   regenerate, run `npm run gen:api`. `npm run check:api` fails if the generated file is stale.
+- **Transport seams.** HTTP leaves through `http` (typed) or `rawFetch` (the OpenAPI document and
+  discovered routes) in `api/client.ts`. The socket URL comes from `eventsUrl`, and the socket is
+  opened in `live.ts` `connect`. The per-start auth token planned on feat/service will go there: an
+  `http.use({ onRequest })` middleware, the same header in `rawFetch`, and a WebSocket auth step. **No
+  auth is implemented yet.** Report and export links are plain `<a href>` downloads and cannot carry
+  a header, so the token design must cover them too (for example a cookie or a signed URL).
+- **Background jobs.** `POST …/reports` returns 202 with a job of kind `report`. `pollJob` polls
+  `GET /api/runs/{id}` from 250 ms, doubling up to 2 s, until the job leaves `running`. The job's
+  `result` is the report summary. The Report tab shows the job and its stage and can cancel it. The
+  state lives in `state/reports.ts`, so a job keeps going while the tab is hidden.
+- **Run budget.** `POST …/runs` can refuse with 409 `over_budget` when the pre-run estimate exceeds the
+  memory budget. The graph view then shows:
+  - the service's message and estimate: known peak-memory bound, budget, node count, workers, and the
+    nodes without an estimate;
+  - that only a human can override the budget, here in the UI.
+  
+  "Run anyway" is enabled only after an explicit confirmation checkbox, and it resends the same run with
+  `override_budget: true`. The service also accepts that flag only from a human session. No command,
+  shortcut or assistant path sends it, and a unit test checks the call sites.
 - **Units.** The service stores SI. `lib/units.ts` mirrors the Python unit table, and a parity test
   compares the two. You can type input such as `36 ft`, `1.2 m`, `250 kt` or a bare number. A bare
   number takes the display unit chosen for that quantity. The text is sent unchanged to
@@ -58,14 +94,32 @@ is Y-up and right-handed. We use the glTF convention, which matches
 three.x = −struct.y    three.y = struct.z    three.z = −struct.x       (det R = +1)
 ```
 
-So the nose points to three +Z and the right wing to three −X. The decoder `viewport/mesh.ts` checks
-that `frame.to_three_js` in the payload matches this matrix (`sameFrameMatrix`). If it does not, the
-decoder refuses the mesh instead of guessing. The Vitest suite tests the conversion, its inverse,
-handedness, and the buffer transform.
+So the nose points to three +Z and the right wing to three −X. The decoder `viewport/mesh.ts`
+requires the payload to declare all of the following:
+- `units: "m"`;
+- `frame.name: "structural"`;
+- `frame.to_three_js`, which must equal this matrix exactly (`sameFrameMatrix`: 16 entries, each a
+  finite JS number; `null` or `"0"` are refused, not coerced).
+
+A declared mismatch is refused as a format error. A payload that does not declare its frame, matrix or
+units is never assumed to be structural/metres. The viewport shows the unavailable state **"Mesh
+unavailable: mesh lacks frame/units metadata"** instead. Vertex and index entries must be real numbers
+too. The Vitest suite tests the conversion, its inverse, handedness, the buffer transform and these
+refusals.
 
 ## Keyboard map
 
 `Mod` is ⌘ on macOS and Ctrl elsewhere. Every command is also in the palette.
+
+The view shortcuts and the commit, run and cancel shortcuts are registered once, globally, in
+`App.tsx`. A tab panel is mounted only while shown, so it cannot register a shortcut that shows itself.
+Each shortcut works from any panel and opens the panel where its result appears:
+- Mod+Enter shows Parameters.
+- The run and cancel shortcuts show the graph.
+- In the phone layout, the region switches too.
+
+Alt+letter combos also match on `KeyboardEvent.code` (`KeyP`, `KeyI`), because macOS Option changes
+`key` (Option+P → `π`). Shortcuts without Alt match on `key`, so they follow the keyboard layout.
 
 | Keys | Action |
 | --- | --- |
@@ -87,6 +141,51 @@ handedness, and the buffer transform.
 | Arrow keys on a pane gutter | Resize the pane (Shift for larger steps) |
 
 Single-key shortcuts are ignored while a text field has focus.
+
+## Layout
+
+Wide screens get three resizable panes: explorer, workspace with output below, and inspector. At
+760 px and below (`NARROW_QUERY` in `App.tsx`), the minimum pane widths leave no room for a centre.
+The four regions then become tabs, each filling the screen: Explorer, Workspace, Inspector and Output.
+All regions stay mounted, so the WebGL context and every command survive switching. At 390 px the page
+has no horizontal overflow (e2e `S3`, verifier `V8b`).
+
+## Security
+
+- **Content-Security-Policy.** `index.html` carries a CSP `<meta>` tag. `vite.config.ts` fills it from
+  `csp.ts`.
+  - The **build** policy is:
+
+    ```
+    default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
+    connect-src 'self' ws://127.0.0.1:47611; manifest-src 'self'; object-src 'none'; base-uri 'none';
+    form-action 'none'
+    ```
+
+    It has no inline code, no eval and no external origins. `img-src data:` is for the inline favicon.
+    React's `style` props go through the CSSOM, which `style-src` does not restrict.
+  - **Connections.** The browser reaches the API only through the UI origin (relative `/api/…` and
+    `ws(s)://<page host>/api/events`, proxied to the service). `connect-src` therefore allows exactly
+    that origin, over http(s) via `'self'` and over ws(s) explicitly. Set `AEROFORGE_UI_ORIGIN` at build
+    time when the UI is served from another origin.
+  - The **dev** policy (`vite` serve only) adds `'unsafe-inline'` to `script-src` and `style-src`, for
+    the React Fast Refresh preamble and Vite's injected CSS. Its ws origin is the dev server's own.
+  - **Production header (recommended).** Serve the same policy as a `Content-Security-Policy` response
+    header and add `frame-ancestors 'none'`, which a meta tag cannot set:
+
+    ```
+    Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+      font-src 'self'; connect-src 'self' wss://<ui-host>; manifest-src 'self'; object-src 'none';
+      base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+    ```
+
+    The report HTML (`/api/projects/…/reports/…/report.html`) is a separate document served by the
+    API, which sets no CSP of its own yet. That header is a service change.
+- **Licences.** The production npm closure (all MIT) is listed with copyright lines and licence texts
+  in `THIRD_PARTY_NOTICES.md`, Part C. `scripts/generate_notices.py` generates it from
+  `web/package-lock.json` and the installed `web/node_modules`, and `--check` keeps it current. The
+  build keeps the packages' `@license` comments, puts a banner pointing to the licence file at the top
+  of each chunk, and emits `dist/THIRD_PARTY_LICENSES.md` (Vite `build.license`).
 
 ## Honest unavailable states
 
@@ -118,7 +217,8 @@ defaults to `http://127.0.0.1:47610`.
 
 | Script | Purpose |
 | --- | --- |
-| `npm run typecheck` / `lint` / `test` / `build` | The gate run by `scripts/check.sh` |
+| `npm run typecheck` / `lint` / `test` | Run by `scripts/check.sh` and `scripts/check.sh --fast` |
+| `npm run build` / `check:api` / `licenses` | Run by the full `scripts/check.sh` only |
 | `npm run e2e` | Playwright against the real API and UI (see below) |
 | `npm run gen:api` / `check:api` | Regenerate / verify the OpenAPI types |
 | `npm run licenses` | Check that every locked npm package has an allowed licence |
@@ -127,16 +227,28 @@ defaults to `http://127.0.0.1:47610`.
 
 `npm run e2e` (`scripts/e2e.mjs`) runs these steps:
 
-1. Checks that ports 47610 and 47611 are free.
+1. Checks that ports 47610 and 47611 are free. `AEROFORGE_E2E_API_PORT` and `AEROFORGE_E2E_UI_PORT`
+   select others. The service accepts WebSocket connections only from the origin
+   `127.0.0.1:47611` (`ALLOWED_ORIGINS`), so with another UI port the event stream is refused until
+   the service makes that configurable.
 2. Creates a fresh service home in `web/.cache/e2e-home`.
 3. Exports the reference aircraft fixture with `uv run`.
 4. Installs Chromium into `web/.cache/ms-playwright` if missing. This location is set by
    `PLAYWRIGHT_BROWSERS_PATH` and is git-ignored.
 5. Lets Playwright start the real API and UI on the reserved ports.
 
-Nothing is mocked. The flow is: create project → run all → edit the main-wing root chord to `5.5 ft` →
-see the affected nodes go stale with their reasons → re-run → see results with provenance → compare
-revisions.
+Nothing is mocked. The flow is:
+1. Create a project.
+2. Run all.
+3. Edit the main-wing root chord to `5.5 ft`. The API must store exactly `5.5 × 0.3048`.
+4. See the affected nodes go stale with their reasons.
+5. Re-run.
+6. Check that every scalar result of every fresh node matches the API: SI value (`data-value-si`,
+   exact), unit and provenance.
+7. Compare revisions.
+
+`e2e/shortcuts.spec.ts` checks the keyboard map from unmounted panels, Mod+Enter commits, and the
+390 px layout.
 
 The analysis steps need the service to report at least one node type and a graph template. With an
 analyses plugin missing, the test stops at the first graph assertion, and the UI shows the

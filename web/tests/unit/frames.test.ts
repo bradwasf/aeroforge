@@ -47,4 +47,19 @@ describe('structural → three.js frame (glTF convention)', () => {
     expect(sameFrameMatrix([0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])).toBe(false);
     expect(sameFrameMatrix(undefined)).toBe(false);
   });
+
+  it('requires finite numbers, not values Number() would coerce (D6)', () => {
+    const ours = structToThreeMatrix4();
+    const swap = (i: number, v: unknown) => ours.map((x, j) => (j === i ? v : x));
+    const zero = ours.indexOf(0);
+    const one = ours.indexOf(1);
+    expect(sameFrameMatrix(swap(zero, null))).toBe(false);
+    expect(sameFrameMatrix(swap(zero, '0'))).toBe(false);
+    expect(sameFrameMatrix(swap(zero, false))).toBe(false);
+    expect(sameFrameMatrix(swap(zero, []))).toBe(false);
+    expect(sameFrameMatrix(swap(one, '1'))).toBe(false);
+    expect(sameFrameMatrix(swap(one, true))).toBe(false);
+    expect(sameFrameMatrix(swap(zero, NaN))).toBe(false);
+    expect(sameFrameMatrix(swap(zero, -0))).toBe(true); // -0 === 0: the same matrix
+  });
 });

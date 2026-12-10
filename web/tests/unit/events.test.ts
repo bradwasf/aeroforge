@@ -59,6 +59,9 @@ describe('invalidationsFor', () => {
     expect(invalidationsFor(ev('run.completed'))).toContain('status:p');
     expect(invalidationsFor(ev('run.started'))).toEqual([]);
     expect(invalidationsFor(ev('revision.created'))).toContain('revisions:p');
+    // the project list's revision count (D10)
+    expect(invalidationsFor(ev('revision.created'))).toContain('projects');
+    expect(invalidationsFor(ev('head.changed'))).toContain('projects');
   });
 });
 

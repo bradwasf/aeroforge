@@ -33,6 +33,12 @@ describe('parseQuantity', () => {
     expect(parseQuantity('', 'm').ok).toBe(false);
     expect(parseQuantity('1e400 m', 'm').ok).toBe(false);
   });
+  it('rejects results that overflow after conversion, like the backend (D3)', () => {
+    // 1e308 is finite but 1e308 × 1000 is not representable as a double.
+    expect(parseQuantity('1e308 km', 'm')).toEqual({ ok: false, error: 'quantity overflows after unit conversion' });
+    expect(parseQuantity('1e308 m', 'm').ok).toBe(true);
+    expect(parseQuantity('-1e308 km', 'm').ok).toBe(false);
+  });
   it('angles are a separate dimension from ratios (backend convention)', () => {
     expect(parseQuantity('2 deg', '1').ok).toBe(false);
     const r = parseQuantity('180 deg', 'rad');

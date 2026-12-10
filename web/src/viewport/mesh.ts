@@ -5,15 +5,26 @@
  *   { format, units: "m", frame: { name, axes, to_three_js: number[16] }, mesh_sha256,
  *     components: [{ name, kind, parent, source, closed, positions: base64 <f4 xyz,
  *                    indices: base64 <u4, n_vertices, n_triangles }], markers, lines, warnings }
- * Plain JSON arrays (`positions`/`vertices`, `indices`/`faces`, flat or nested) are accepted too.
+ * Component buffers may also be plain JSON arrays (`positions`/`vertices`, `indices`/`faces`,
+ * flat or nested), but the payload-level `units` and `frame` declaration is always required.
  *
- * The payload's declared structural→three.js matrix must equal the one in src/lib/frames.ts;
- * a payload in another frame or unit is rejected rather than silently mis-drawn.
+ * The payload must declare `units: "m"` and `frame: { name: "structural", to_three_js }`, and the
+ * declared structural→three.js matrix must equal the one in src/lib/frames.ts exactly. A payload
+ * in another frame or unit is rejected rather than silently mis-drawn, and a payload that does not
+ * declare its frame or units is refused as well (`MeshMetadataError`): it is never assumed to be
+ * structural/metres.
  */
 import { sameFrameMatrix } from '../lib/frames';
 import type { ComponentMesh } from './scene';
 
 export class MeshFormatError extends Error {}
+
+/** The payload does not declare its frame, frame matrix or units, so it cannot be drawn honestly. */
+export class MeshMetadataError extends MeshFormatError {
+  constructor(missing: string) {
+    super(`unavailable: mesh lacks frame/units metadata (${missing})`);
+  }
+}
 
 function b64bytes(s: string): Uint8Array {
   const bin = atob(s);
@@ -45,9 +56,14 @@ const flat = (a: unknown, what: string): number[] | Float32Array | Uint32Array =
   if (typeof a === 'string') return what.endsWith('indices') ? decodeU32(a) : decodeF32(a);
   if (!Array.isArray(a)) throw new MeshFormatError(`${what} is missing`);
   const out: number[] = [];
+  // Only real numbers: Number(null) === 0 and Number("1") === 1 would silently accept junk.
+  const push = (v: unknown) => {
+    if (typeof v !== 'number') throw new MeshFormatError(`${what} contains a non-numeric entry (${v === null ? 'null' : typeof v})`);
+    out.push(v);
+  };
   for (const x of a) {
-    if (Array.isArray(x)) for (const y of x) out.push(Number(y));
-    else out.push(Number(x));
+    if (Array.isArray(x)) for (const y of x) push(y);
+    else push(x);
   }
   return out;
 };
@@ -61,15 +77,15 @@ export interface MeshPayloadInfo {
 export function normalizeMesh(payload: unknown): MeshPayloadInfo {
   if (!payload || typeof payload !== 'object') throw new MeshFormatError('mesh payload is not an object');
   const p = payload as Record<string, unknown>;
-  if (p.units !== undefined && p.units !== 'm') throw new MeshFormatError(`unsupported mesh unit "${String(p.units)}" (expected "m")`);
+  if (p.units === undefined || p.units === null) throw new MeshMetadataError('no "units" declared');
+  if (p.units !== 'm') throw new MeshFormatError(`unsupported mesh unit "${String(p.units)}" (expected "m")`);
   const frame = p.frame;
-  if (frame !== undefined) {
-    const name = typeof frame === 'string' ? frame : (frame as { name?: unknown }).name;
-    if (name !== 'structural') throw new MeshFormatError(`unsupported mesh frame "${String(name)}" (expected "structural")`);
-    const m = typeof frame === 'object' ? (frame as { to_three_js?: unknown }).to_three_js : undefined;
-    if (m !== undefined && !sameFrameMatrix(m))
-      throw new MeshFormatError('payload frame.to_three_js differs from the viewport frame conversion (src/lib/frames.ts)');
-  }
+  if (frame === undefined || frame === null) throw new MeshMetadataError('no "frame" declared');
+  const name = typeof frame === 'string' ? frame : typeof frame === 'object' ? (frame as { name?: unknown }).name : undefined;
+  if (name !== 'structural') throw new MeshFormatError(`unsupported mesh frame "${String(name)}" (expected "structural")`);
+  const m = typeof frame === 'object' ? (frame as { to_three_js?: unknown }).to_three_js : undefined;
+  if (m === undefined || m === null) throw new MeshMetadataError('frame declares no "to_three_js" matrix');
+  if (!sameFrameMatrix(m)) throw new MeshFormatError('payload frame.to_three_js differs from the viewport frame conversion (src/lib/frames.ts)');
   const comps = p.components;
   if (!Array.isArray(comps)) throw new MeshFormatError('mesh payload has no components array');
   const components = comps.map((c: Record<string, unknown>, i): ComponentMesh => {

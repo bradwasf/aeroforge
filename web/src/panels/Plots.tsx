@@ -8,12 +8,11 @@ import uPlot from 'uplot';
 import { useResults } from '../api/hooks';
 import type { Quantity } from '../api/types';
 import { ErrorBanner, Loading, Provenance, Unavailable, useDisplayUnit } from '../components/bits';
-import { useCommands } from '../lib/commands';
 import { prettyUnit } from '../lib/format';
 import { resolvedTheme, themeStore } from '../lib/theme';
 import { useStore } from '../lib/store';
 import { fromSi } from '../lib/units';
-import { patch, useApp } from '../state/app';
+import { useApp } from '../state/app';
 
 type ArrayQ = Quantity & { value: number[] };
 
@@ -73,7 +72,6 @@ export function Plots() {
   const revision = useApp((s) => s.revision);
   const sel = useApp((s) => (s.selection?.kind === 'node' ? s.selection.name : null));
   const q = useResults(project, revision);
-  useCommands(() => [{ id: 'view.plots', title: 'Show plots', group: 'View', shortcut: 'Alt+3', run: () => patch({ center: 'plots' }) }], []);
 
   const candidates = useMemo(() => {
     const out: { node: string; arrays: ArrayQ[] }[] = [];

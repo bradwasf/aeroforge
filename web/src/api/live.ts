@@ -2,9 +2,25 @@
  * WebSocket event stream: connects to the service, replays from the last seen `seq` after a
  * reconnect, feeds the live-state reducer, invalidates affected queries and writes the
  * console. Reconnects with capped exponential backoff.
+ *
+ * Lifecycle: each `startLive()` is a session that owns at most one socket and one reconnect
+ * timer. Its stop function detaches the socket's handlers before closing it, so a close event
+ * that arrives later (browsers fire it asynchronously; React StrictMode runs start → stop →
+ * start) cannot touch the connection indicator or schedule a reconnect (verify/web D8).
+ *
+ * Server restarts (verify/web D2): the service's event `seq` is an in-memory counter that
+ * restarts at 1 with each process, and the API exposes no instance/epoch id (checked against
+ * `schemas/openapi.json` and `service/events.py` on feat/service 147c6a5). On one server, every
+ * event sent on a connection opened with `since=N` has `seq > N`: the replay is filtered by
+ * `seq > N` and live events are numbered after N was issued. So the first event of a
+ * connection with `seq ≤ N` (N > 0) proves the counter went backwards, that is, a new server
+ * process. The client then resets its high-water mark and live overlay, applies the event and
+ * refetches every query from REST. A restarted server whose counter has already passed N is
+ * not detectable this way; every reconnect therefore also refetches all queries from REST, so
+ * displayed state is still authoritative (only console lines for events in that gap are lost).
  */
 import { app, applyServerEvent, log, patch } from '../state/app';
-import { clearLiveNodes, invalidationsFor, splitType, type ServerEvent } from '../state/events';
+import { clearLiveNodes, emptyLive, invalidationsFor, splitType, type ServerEvent } from '../state/events';
 import { eventsUrl } from './client';
 import { queryCache } from './query';
 
@@ -36,41 +52,75 @@ function describe(e: ServerEvent): { level: 'info' | 'warn' | 'error'; text: str
   return { level: 'info', text: `${e.type}${summary && summary !== '{}' ? ' ' + (summary.length > 240 ? summary.slice(0, 240) + '…' : summary) : ''}` };
 }
 
-let ws: WebSocket | null = null;
-let timer: ReturnType<typeof setTimeout> | null = null;
-let attempt = 0;
-let stopped = false;
-
-export function startLive(): () => void {
-  stopped = false;
-  connect();
-  return () => {
-    stopped = true;
-    if (timer) clearTimeout(timer);
-    ws?.close();
-  };
+interface Session {
+  stopped: boolean;
+  ws: WebSocket | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  attempt: number;
+  /** a socket has opened in this session before (so the next open is a reconnect) */
+  opened: boolean;
 }
 
-function connect() {
-  if (stopped) return;
+let current: Session | null = null;
+
+export function startLive(): () => void {
+  // One session at a time: a start without a matching stop must not leave a socket behind.
+  if (current) stopSession(current);
+  const s: Session = { stopped: false, ws: null, timer: null, attempt: 0, opened: false };
+  current = s;
+  connect(s);
+  return () => stopSession(s);
+}
+
+function stopSession(s: Session) {
+  s.stopped = true;
+  if (s.timer) clearTimeout(s.timer);
+  s.timer = null;
+  const sock = s.ws;
+  s.ws = null;
+  if (sock) {
+    sock.onopen = null;
+    sock.onmessage = null;
+    sock.onclose = null;
+    sock.onerror = null;
+    sock.close();
+  }
+  if (current === s) current = null;
+}
+
+function connect(s: Session) {
+  if (s.stopped) return;
   patch({ connection: 'connecting' });
+  const since = app.get().live.lastSeq;
   let sock: WebSocket;
   try {
-    sock = new WebSocket(eventsUrl(app.get().live.lastSeq));
+    sock = new WebSocket(eventsUrl(since));
   } catch {
-    schedule();
+    schedule(s);
     return;
   }
-  ws = sock;
+  s.ws = sock;
+  /** handlers of a socket this session no longer owns do nothing */
+  const mine = () => !s.stopped && s.ws === sock;
+  /** whether this connection has delivered its first sequenced event yet */
+  let first = true;
   sock.onopen = () => {
-    if (attempt > 0) log('info', 'events', 'event stream reconnected');
-    attempt = 0;
+    if (!mine()) return;
+    const reconnect = s.opened;
+    if (reconnect) log('info', 'events', 'event stream reconnected');
+    s.attempt = 0;
+    s.opened = true;
     patch({ connection: 'open' });
-    // anything may have changed while disconnected
-    queryCache.invalidate('status');
-    queryCache.invalidate('results');
+    // Anything may have changed while disconnected, and the bounded server history (or a
+    // server restart) may not replay all of it: refetch from REST, the authoritative source.
+    if (reconnect) void queryCache.invalidateAll();
+    else {
+      queryCache.invalidate('status');
+      queryCache.invalidate('results');
+    }
   };
   sock.onmessage = (m) => {
+    if (!mine()) return;
     let e: ServerEvent;
     try {
       e = JSON.parse(String(m.data)) as ServerEvent;
@@ -79,6 +129,10 @@ function connect() {
       return;
     }
     if (typeof e.seq !== 'number' || typeof e.type !== 'string') return;
+    if (first) {
+      first = false;
+      if (since > 0 && e.seq <= since) serverRestarted(since, e.seq);
+    }
     if (e.seq <= app.get().live.lastSeq) return;
     applyServerEvent(e);
     const d = describe(e);
@@ -90,19 +144,31 @@ function connect() {
     const rev = e.run_id ? app.get().live.runs[e.run_id]?.revision : null;
     if (domain === 'run' && kind !== 'started' && kind !== 'error' && e.project && rev) {
       const project = e.project;
-      void Promise.all(refetches).then(() => app.set((s) => ({ ...s, live: clearLiveNodes(s.live, project, rev) })));
+      void Promise.all(refetches).then(() => app.set((st) => ({ ...st, live: clearLiveNodes(st.live, project, rev) })));
     }
   };
   sock.onclose = () => {
-    if (ws === sock) ws = null;
+    if (!mine()) return;
+    s.ws = null;
     patch({ connection: 'closed' });
-    schedule();
+    schedule(s);
   };
 }
 
-function schedule() {
-  if (stopped) return;
-  attempt++;
-  const delay = Math.min(10_000, 500 * 2 ** Math.min(attempt, 5));
-  timer = setTimeout(connect, delay);
+/** The event counter went backwards: a new server process. Forget the old one's sequence. */
+function serverRestarted(since: number, seq: number) {
+  log('warn', 'events', `API server restarted (event seq ${seq} after ${since}); resynchronising from REST`);
+  // Runs and node overlays of the old process are gone with it; REST is authoritative.
+  app.set((st) => ({ ...st, live: emptyLive }));
+  void queryCache.invalidateAll();
+}
+
+function schedule(s: Session) {
+  if (s.stopped) return;
+  s.attempt++;
+  const delay = Math.min(10_000, 500 * 2 ** Math.min(s.attempt, 5));
+  s.timer = setTimeout(() => {
+    s.timer = null;
+    connect(s);
+  }, delay);
 }

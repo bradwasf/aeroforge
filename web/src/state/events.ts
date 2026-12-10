@@ -135,8 +135,9 @@ export function invalidationsFor(e: ServerEvent): string[] {
   const [domain, kind] = splitType(e.type);
   if (domain === 'project') return ['projects', ...(p ? [`project:${p}`] : [])];
   if (!p) return [];
+  // `projects` too: the project list shows each project's revision count (verify/web D10).
   if (domain === 'revision' || domain === 'head')
-    return [`project:${p}`, `revisions:${p}`, `model:${p}`, `status:${p}`, `results:${p}`, `constraints:${p}`, `mesh:${p}`];
+    return ['projects', `project:${p}`, `revisions:${p}`, `model:${p}`, `status:${p}`, `results:${p}`, `constraints:${p}`, `mesh:${p}`];
   if (domain === 'graph' && kind === 'changed') return [`graphdef:${p}`, `status:${p}`];
   if (domain === 'run' && kind !== 'started') return [`status:${p}`, `results:${p}`, `runs:${p}`, `constraints:${p}`, `mesh:${p}`];
   if (domain === 'graph' && (kind === 'finished' || kind === 'failed')) return [`results:${p}`];

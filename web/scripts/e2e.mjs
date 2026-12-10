@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * `npm run e2e`: checks the reserved ports are free, prepares a fresh isolated AEROFORGE_HOME
+ * `npm run e2e`: checks the ports are free (reserved 47610/47611 by default; override with
+ * AEROFORGE_E2E_API_PORT / AEROFORGE_E2E_UI_PORT when other sessions hold them), prepares a fresh isolated AEROFORGE_HOME
  * and a test model, installs Chromium into the project-local web/.cache/ms-playwright if
  * missing, then runs Playwright (which starts and stops the real API and UI).
  */
@@ -24,7 +25,9 @@ const portFree = (port) =>
     s.listen(port, '127.0.0.1');
   });
 
-for (const port of [47610, 47611]) {
+const apiPort = Number(process.env.AEROFORGE_E2E_API_PORT ?? 47610);
+const uiPort = Number(process.env.AEROFORGE_E2E_UI_PORT ?? 47611);
+for (const port of [apiPort, uiPort]) {
   if (!(await portFree(port))) {
     console.error(`port ${port} is in use on 127.0.0.1 — stop that process first (e2e never reuses or kills it)`);
     process.exit(2);
@@ -44,7 +47,14 @@ const py = execFileSync(
 );
 writeFileSync(fixture, py);
 
-const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers, AEROFORGE_E2E_HOME: home, AEROFORGE_E2E_MODEL: fixture };
+const env = {
+  ...process.env,
+  PLAYWRIGHT_BROWSERS_PATH: browsers,
+  AEROFORGE_E2E_HOME: home,
+  AEROFORGE_E2E_MODEL: fixture,
+  AEROFORGE_E2E_API_PORT: String(apiPort),
+  AEROFORGE_E2E_UI_PORT: String(uiPort),
+};
 if (!existsSync(browsers)) {
   const r = spawnSync('npx', ['playwright', 'install', 'chromium'], { cwd: webDir, env, stdio: 'inherit' });
   if (r.status !== 0) process.exit(r.status ?? 1);

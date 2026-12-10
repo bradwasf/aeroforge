@@ -182,6 +182,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project}/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate
+         * @description Pre-run resource estimate (CPU time, peak memory, disk) and budget check.
+         *     Nodes without a cost model report ``no estimate available``.
+         */
+        post: operations["estimate_api_projects__project__estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project}/experiments": {
         parameters: {
             query?: never;
@@ -243,7 +264,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run Experiment */
+        /**
+         * Run Experiment
+         * @description Run every case in the background (cancel via ``/api/runs/{id}/cancel``).
+         */
         post: operations["run_experiment_api_projects__project__experiments__experiment__runs_post"];
         delete?: never;
         options?: never;
@@ -415,7 +439,12 @@ export interface paths {
         /** Reports */
         get: operations["reports_api_projects__project__reports_get"];
         put?: never;
-        /** Make Report */
+        /**
+         * Make Report
+         * @description Start generating a report in the background (job kind ``report``, events
+         *     ``report.*``, cancel via ``/api/runs/{id}/cancel``); the job's ``result`` is the
+         *     report summary (id, files, content hash).
+         */
         post: operations["make_report_api_projects__project__reports_post"];
         delete?: never;
         options?: never;
@@ -545,6 +574,8 @@ export interface paths {
         /**
          * Start Run
          * @description Start bringing analyses up to date; progress streams on ``/api/events``.
+         *     409 ``over_budget`` if the pre-run estimate exceeds the memory budget (see
+         *     ``/estimate``) unless ``override_budget``.
          */
         post: operations["start_run_api_projects__project__runs_post"];
         delete?: never;
@@ -597,6 +628,30 @@ export interface paths {
         /** Whoami */
         get: operations["whoami_api_session_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Settings
+         * @description Execution settings (worker count, memory budget) and this machine's resources.
+         */
+        get: operations["settings_api_settings_get"];
+        /**
+         * Update Settings
+         * @description Change execution settings (persisted in ``<home>/config.json``).
+         */
+        put: operations["update_settings_api_settings_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -956,6 +1011,84 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EstimateQuantity */
+        EstimateQuantity: {
+            /** Basis */
+            basis: string;
+            /** Provenance */
+            provenance: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "s" | "B" | "1";
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EstimateRequest */
+        EstimateRequest: {
+            /** Revision */
+            revision?: string | null;
+            /**
+             * Targets
+             * @description Node names; default all
+             */
+            targets?: string[] | null;
+        };
+        /** EstimateResponse */
+        EstimateResponse: {
+            /** Nodes */
+            nodes: components["schemas"]["NodeEstimateEntry"][];
+            /** Revision */
+            revision: string;
+            totals: components["schemas"]["EstimateTotals"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** EstimateTotals */
+        EstimateTotals: {
+            /**
+             * Budget Status
+             * @enum {string}
+             */
+            budget_status: "no_budget" | "within" | "incomplete" | "exceeds";
+            /** Complete */
+            complete: boolean;
+            cpu_seconds: components["schemas"]["EstimateQuantity"] | null;
+            disk_bytes: components["schemas"]["EstimateQuantity"] | null;
+            known_peak_memory_bound_bytes: components["schemas"]["EstimateQuantity"] | null;
+            /** Max Workers */
+            max_workers: number;
+            memory_budget_bytes: components["schemas"]["EstimateQuantity"] | null;
+            /** Nodes To Run */
+            nodes_to_run: number;
+            /** Nodes Without Estimate */
+            nodes_without_estimate: string[];
+            peak_memory_bound_bytes: components["schemas"]["EstimateQuantity"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ExecutionSettingsOut */
+        ExecutionSettingsOut: {
+            /** Max Workers */
+            max_workers: number;
+            /** Memory Budget Bytes */
+            memory_budget_bytes: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ExecutionSettingsUpdate */
+        ExecutionSettingsUpdate: {
+            /** Max Workers */
+            max_workers?: number | null;
+            /**
+             * Memory Budget Bytes
+             * @description Peak-memory budget per run; null clears it
+             */
+            memory_budget_bytes?: number | null;
+        };
         /** ExperimentOut */
         ExperimentOut: {
             /** Definition */
@@ -1028,6 +1161,21 @@ export interface components {
             template: string | null;
             /** Unavailable */
             unavailable: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Hardware */
+        Hardware: {
+            /** Cpu Count */
+            cpu_count: number | null;
+            /** Cpu Count Source */
+            cpu_count_source: string;
+            /** Platform */
+            platform: string;
+            /** Total Memory Bytes */
+            total_memory_bytes: number | null;
+            /** Total Memory Source */
+            total_memory_source: string;
         } & {
             [key: string]: unknown;
         };
@@ -1129,6 +1277,36 @@ export interface components {
             state_a: string;
             /** State B */
             state_b: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NodeEstimate */
+        NodeEstimate: {
+            /** Basis */
+            basis: string;
+            cpu_seconds: components["schemas"]["EstimateQuantity"] | null;
+            disk_bytes: components["schemas"]["EstimateQuantity"] | null;
+            parallel_efficiency: components["schemas"]["EstimateQuantity"] | null;
+            peak_memory_bytes: components["schemas"]["EstimateQuantity"] | null;
+            /** Source */
+            source: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NodeEstimateEntry */
+        NodeEstimateEntry: {
+            estimate: components["schemas"]["NodeEstimate"] | null;
+            /** Node */
+            node: string;
+            /**
+             * Reason
+             * @description Why there is no estimate ('no estimate available: …')
+             */
+            reason: string;
+            /** State */
+            state: string;
+            /** Will Run */
+            will_run: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -1285,27 +1463,6 @@ export interface components {
             message: string;
             /** Move Head */
             move_head?: boolean | null;
-        };
-        /** ReportInfo */
-        ReportInfo: {
-            /** Compare To */
-            compare_to: string | null;
-            /** Compliance Counts */
-            compliance_counts: {
-                [key: string]: number;
-            };
-            /** Content Sha256 */
-            content_sha256: string;
-            /** Files */
-            files: string[];
-            /** Id */
-            id: string;
-            /** Path */
-            path: string;
-            /** Revision */
-            revision: string;
-        } & {
-            [key: string]: unknown;
         };
         /** ReportRequest */
         ReportRequest: {
@@ -1571,6 +1728,12 @@ export interface components {
         };
         /** RunRequest */
         RunRequest: {
+            /**
+             * Override Budget
+             * @description Start even if the pre-run estimate exceeds the memory budget
+             * @default false
+             */
+            override_budget: boolean;
             /** Revision */
             revision?: string | null;
             /**
@@ -1592,6 +1755,17 @@ export interface components {
         SetHead: {
             /** Revision */
             revision: string;
+        };
+        /** SettingsResponse */
+        SettingsResponse: {
+            execution: components["schemas"]["ExecutionSettingsOut"];
+            hardware: components["schemas"]["Hardware"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsUpdate */
+        SettingsUpdate: {
+            execution: components["schemas"]["ExecutionSettingsUpdate"];
         };
         /** SolverIdentity */
         SolverIdentity: {
@@ -2193,6 +2367,77 @@ export interface operations {
             };
         };
     };
+    estimate_api_projects__project__estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     experiments_api_projects__project__experiments_get: {
         parameters: {
             query?: never;
@@ -2471,7 +2716,10 @@ export interface operations {
     };
     run_experiment_api_projects__project__experiments__experiment__runs_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Start even if the estimate exceeds the memory budget */
+                override_budget?: boolean;
+            };
             header?: never;
             path: {
                 project: string;
@@ -3321,12 +3569,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportInfo"];
+                    "application/json": components["schemas"]["RunInfo"];
                 };
             };
             /** @description Forbidden */
@@ -4152,6 +4400,95 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+        };
+    };
+    update_settings_api_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

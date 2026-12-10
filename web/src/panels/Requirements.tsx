@@ -5,9 +5,8 @@
  */
 import { useConstraints } from '../api/hooks';
 import { ErrorBanner, Loading, Provenance, QuantityText } from '../components/bits';
-import { useCommands } from '../lib/commands';
 import { formatNumber, prettyUnit } from '../lib/format';
-import { patch, useApp } from '../state/app';
+import { useApp } from '../state/app';
 
 function Target({ t }: { t: unknown }) {
   if (t && typeof t === 'object' && 'value' in t && 'unit' in t) {
@@ -33,7 +32,6 @@ export function Requirements() {
   const project = useApp((s) => s.project);
   const revision = useApp((s) => s.revision);
   const q = useConstraints(project, revision);
-  useCommands(() => [{ id: 'view.requirements', title: 'Show requirements & compliance', group: 'View', shortcut: 'Alt+5', run: () => patch({ center: 'requirements' }) }], []);
   if (!project) return <div className="empty">Select a project.</div>;
   if (q.status === 'loading' && !q.data) return <Loading what="compliance" />;
   if (q.error && !q.data) return <ErrorBanner error={q.error} />;

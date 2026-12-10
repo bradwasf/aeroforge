@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatNumber, formatPercent, formatQuantity, prettyUnit, relDelta } from '../../src/lib/format';
+import { formatNumber, formatPercent, formatQuantity, prettyUnit, relDelta, revisionCountLabel } from '../../src/lib/format';
 
 describe('formatNumber', () => {
   it('uses 6 significant digits and trims zeros', () => {
@@ -59,5 +59,14 @@ describe('editableNumber', () => {
       expect(r.ok).toBe(true);
       if (r.ok) expect(r.valueSi).toBe(Number(x.toPrecision(10)));
     }
+  });
+});
+
+describe('revisionCountLabel (D10)', () => {
+  it('shows the count, or a dash when the service does not know it', () => {
+    expect(revisionCountLabel(2)).toBe('2 rev');
+    expect(revisionCountLabel(0)).toBe('0 rev');
+    expect(revisionCountLabel(null)).toBe('—');
+    expect(revisionCountLabel(undefined)).toBe('—');
   });
 });

@@ -8,9 +8,8 @@ import { useMemo, useState } from 'react';
 import { useResults } from '../api/hooks';
 import type { Quantity, ResultEntry } from '../api/types';
 import { ErrorBanner, Loading, Provenance, QuantityText, StateTag, UnitPicker } from '../components/bits';
-import { useCommands } from '../lib/commands';
 import { formatDuration, formatNumber, prettyUnit, shortHash } from '../lib/format';
-import { patch, useApp } from '../state/app';
+import { useApp } from '../state/app';
 
 function ArrayValue({ q }: { q: Quantity & { value: number[] } }) {
   const [open, setOpen] = useState(false);
@@ -186,7 +185,6 @@ export function Results() {
   const selection = useApp((s) => s.selection);
   const q = useResults(project, revision);
   const [showAll, setShowAll] = useState(false);
-  useCommands(() => [{ id: 'view.results', title: 'Show results inspector', group: 'View', shortcut: 'Alt+I', run: () => patch({ right: 'results' }) }], []);
   const node = selection?.kind === 'node' ? selection.name : null;
   const list = useMemo(() => {
     const all = q.data?.results ?? [];

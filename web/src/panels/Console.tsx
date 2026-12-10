@@ -1,7 +1,6 @@
 /** Console: the live WebSocket event stream plus UI-side actions, newest at the bottom. */
 import { useEffect, useRef, useState } from 'react';
-import { useCommands } from '../lib/commands';
-import { app, patch, useApp } from '../state/app';
+import { clearConsole, useApp } from '../state/app';
 
 export function Console() {
   const lines = useApp((s) => s.console);
@@ -13,13 +12,6 @@ export function Console() {
     const el = body.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [lines]);
-  useCommands(
-    () => [
-      { id: 'console.clear', title: 'Clear console', group: 'Console', shortcut: 'Mod+Shift+K', run: () => app.set((s) => ({ ...s, console: [] })) },
-      { id: 'view.console', title: 'Show console', group: 'View', shortcut: 'Alt+0', run: () => patch({ bottom: 'console' }) },
-    ],
-    [],
-  );
   const f = filter.toLowerCase();
   const shown = lines.filter(
     (l) => (level === 'all' || (level === 'warn' ? l.level !== 'info' : l.level === 'error')) && (!f || l.text.toLowerCase().includes(f) || l.source.toLowerCase().includes(f)),
@@ -34,7 +26,7 @@ export function Console() {
           <option value="error">errors</option>
         </select>
         <span className="faint">{shown.length} lines</span>
-        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={() => app.set((s) => ({ ...s, console: [] }))}>
+        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={clearConsole}>
           Clear
         </button>
       </div>

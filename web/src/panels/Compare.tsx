@@ -65,7 +65,6 @@ export function Compare() {
   const q = useQuery(project && a && b && a !== b ? `compare:${project}:${a}:${b}` : null, () => api.compare(project as string, a as string, b as string));
   useCommands(
     () => [
-      { id: 'view.compare', title: 'Compare revisions', group: 'View', shortcut: 'Alt+4', run: () => patch({ center: 'compare' }) },
       {
         id: 'compare.swap',
         title: 'Swap compared revisions',

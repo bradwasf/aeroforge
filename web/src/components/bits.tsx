@@ -56,7 +56,7 @@ export function QuantityText({ valueSi, unit, showSi = false }: { valueSi: numbe
   const disp = useDisplayUnit(unit);
   const q = formatQuantity(valueSi, unit, disp);
   return (
-    <span className="num" title={q.si ? `${q.si.text} ${q.si.unit} (SI)` : `${q.text} ${q.unit} (SI)`}>
+    <span className="num" title={q.si ? `${q.si.text} ${q.si.unit} (SI)` : `${q.text} ${q.unit} (SI)`} data-value-si={String(valueSi)} data-unit-si={unit}>
       {q.text}
       {q.unit && <span className="dim"> {q.unit}</span>}
       {showSi && q.si && (

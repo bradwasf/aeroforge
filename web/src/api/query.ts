@@ -92,6 +92,12 @@ export class QueryCache {
     return Promise.all(pending).then(() => undefined);
   }
 
+  /** Mark every key stale and refetch the subscribed ones (full resync from the service). */
+  invalidateAll(): Promise<void> {
+    const prefixes = new Set([...this.entries.keys()].map((k) => k.split(':')[0]!));
+    return Promise.all([...prefixes].map((p) => this.invalidate(p))).then(() => undefined);
+  }
+
   /** Write data directly (after a mutation returned the new value). */
   setData<T>(key: string, data: T): void {
     const e = this.entry(key);

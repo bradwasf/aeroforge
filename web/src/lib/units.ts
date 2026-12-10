@@ -300,10 +300,12 @@ const QTY_RE = new RegExp(String.raw`^\s*(${NUM})\s*(.*?)\s*$`);
 
 /**
  * Parse `"36 ft"`, `"2.5"` or `"-3 deg"` against an expected SI unit (as declared in the
- * model schema). Mirrors `units.parse_quantity` for table units: a bare number is already SI,
- * an unknown unit or a dimension mismatch is an error. Compound unit expressions that are not
- * in the table (e.g. `lbf*s^2/ft`) return an error here with `deferred: true` semantics — the
- * caller may still send the text to the backend, which parses compound expressions.
+ * model schema). Mirrors `aeroforge.model.units.parse_quantity`: a bare number is already SI;
+ * the unit text must be exactly a symbol or alias in the unit table (which lists a few compound
+ * symbols verbatim, e.g. `slug*ft^2`); an unknown unit, an affine temperature unit,
+ * a dimension mismatch, a non-finite number or a result that overflows after conversion is an
+ * error. Neither side parses arbitrary compound expressions (e.g. `lbf*s^2/ft`): both reject them.
+ * The text is still sent to the backend unchanged on commit, and the backend's verdict is final.
  */
 export function parseQuantity(text: string, expectedSi: string | null): ParseResult {
   const m = QTY_RE.exec(text);
@@ -326,5 +328,8 @@ export function parseQuantity(text: string, expectedSi: string | null): ParseRes
       return { ok: false, error: `"${unitText}" is not a unit of ${expectedSi}` };
     }
   }
-  return { ok: true, valueSi: value * u.factor, value, unit: unitText };
+  const valueSi = value * u.factor;
+  // Same check and message as the backend (units.py: "quantity overflows after unit conversion").
+  if (!Number.isFinite(valueSi)) return { ok: false, error: 'quantity overflows after unit conversion' };
+  return { ok: true, valueSi, value, unit: unitText };
 }

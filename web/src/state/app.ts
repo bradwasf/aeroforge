@@ -5,6 +5,8 @@ import { emptyLive, reduceEvent, type LiveState, type ServerEvent } from './even
 export type CenterTab = 'viewport' | 'graph' | 'plots' | 'compare' | 'requirements' | 'report';
 export type RightTab = 'parameters' | 'results' | 'assistant';
 export type BottomTab = 'console' | 'runs';
+/** Which region fills the screen in the narrow (phone) layout; ignored in the wide layout. */
+export type NarrowPane = 'explorer' | 'workspace' | 'inspector' | 'output';
 
 export type Selection = { kind: 'component'; path: string } | { kind: 'node'; name: string } | null;
 
@@ -24,6 +26,7 @@ export interface AppState {
   center: CenterTab;
   right: RightTab;
   bottom: BottomTab;
+  pane: NarrowPane;
   paletteOpen: boolean;
   /** SI unit → preferred display unit. */
   displayUnits: Record<string, string>;
@@ -53,6 +56,7 @@ export const app = createStore<AppState>({
   center: 'viewport',
   right: 'parameters',
   bottom: 'console',
+  pane: 'workspace',
   paletteOpen: false,
   displayUnits: {},
   compare: { a: null, b: null },
@@ -92,3 +96,12 @@ export function applyServerEvent(e: ServerEvent): void {
 export function selectProject(id: string | null): void {
   patch({ project: id, revision: null, selection: null, compare: { a: null, b: null } });
 }
+
+/** Show a workspace tab (and the workspace itself in the narrow layout). */
+export const showCenter = (center: CenterTab) => patch({ center, pane: 'workspace' });
+/** Show an inspector tab (and the inspector itself in the narrow layout). */
+export const showRight = (right: RightTab) => patch({ right, pane: 'inspector' });
+/** Show an output tab (and the output pane itself in the narrow layout). */
+export const showBottom = (bottom: BottomTab) => patch({ bottom, pane: 'output' });
+
+export const clearConsole = () => app.set((s) => ({ ...s, console: [] }));

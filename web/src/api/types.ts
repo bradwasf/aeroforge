@@ -38,7 +38,16 @@ export type ConstraintPair = S['ConstraintDelta'];
 export type Template = S['TemplateInfo'];
 export type NodeTypeInfo = S['NodeTypeInfo'];
 export type SolverInfo = S['SolverOut'];
-export type ReportInfo = S['ReportInfo'];
+/** `result` of a completed report job (aeroforge.service.report.generate). */
+export interface ReportJobResult {
+  id: string;
+  revision: string;
+  compare_to: string | null;
+  content_sha256: string;
+  files: string[];
+}
+export type EstimateTotals = S['EstimateTotals'];
+export type EstimateQuantity = S['EstimateQuantity'];
 export type ReportSummary = S['ReportSummary'];
 export type AssistantStatus = S['AssistantStatus'];
 export type AssistantReply = S['AssistantReply'];

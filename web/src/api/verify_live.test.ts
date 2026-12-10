@@ -99,7 +99,7 @@ describe('live event stream', () => {
   // start → stop → start in development. A browser WebSocket's close event is asynchronous, so
   // the first socket's onclose arrives after the second start. Afterwards exactly one socket may
   // be live and the connection indicator must say "open".
-  it.fails('defect D8: start/stop/start (StrictMode) leaks a second live socket and flips the indicator to "closed"', async () => {
+  it('defect D8 (fixed): start/stop/start (StrictMode) leaks a second live socket and flips the indicator to "closed"', async () => {
     const { startLive, app } = await load();
     FakeWS.prototype.close = function (this: FakeWS) {
       if (this.closed) return;
@@ -126,7 +126,7 @@ describe('live event stream', () => {
     }
   });
 
-  it.fails('defect D2:after an API restart (seq restarts at 1) new events are silently dropped', async () => {
+  it('defect D2 (fixed): after an API restart (seq restarts at 1) new events are silently dropped', async () => {
     const { startLive, app } = await load();
     const stop = startLive();
     const a = FakeWS.all[0]!;

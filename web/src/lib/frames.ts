@@ -62,9 +62,12 @@ export function structToThreeMatrix4(): number[] {
   return out.map((v) => v + 0);
 }
 
-/** True if a mesh payload's declared `to_three_js` matrix equals ours (exactly). */
+/**
+ * True if a mesh payload's declared `to_three_js` matrix equals ours exactly: 16 entries, each a
+ * finite JS number (no `null`, strings or other values that `Number()` would coerce).
+ */
 export function sameFrameMatrix(declared: unknown): boolean {
   if (!Array.isArray(declared) || declared.length !== 16) return false;
   const ours = structToThreeMatrix4();
-  return declared.every((v, i) => Number(v) === ours[i]);
+  return declared.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v === ours[i]);
 }

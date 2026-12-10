@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useHealth, useProjects, useRevisions } from './api/hooks';
 import { startLive } from './api/live';
 import { queryCache } from './api/query';
@@ -20,8 +20,11 @@ import { Report } from './panels/Report';
 import { Requirements } from './panels/Requirements';
 import { Results } from './panels/Results';
 import { Runs } from './panels/Runs';
-import { app, patch, selectProject, useApp, type BottomTab, type CenterTab, type RightTab } from './state/app';
+import { app, clearConsole, patch, selectProject, showBottom, showCenter, showRight, useApp, type BottomTab, type CenterTab, type NarrowPane, type RightTab } from './state/app';
+import { canCommit, commitStaged, discardStaged, previewStaged } from './state/edit';
 import { activeRun } from './state/events';
+import { generateReport } from './state/reports';
+import { cancelActive, runNodes } from './state/runs';
 import { Viewport } from './viewport/Viewport';
 
 const CENTER: { id: CenterTab; label: string; hint: string }[] = [
@@ -41,6 +44,24 @@ const BOTTOM: { id: BottomTab; label: string }[] = [
   { id: 'console', label: 'Console' },
   { id: 'runs', label: 'Runs' },
 ];
+const PANES: { id: NarrowPane; label: string }[] = [
+  { id: 'explorer', label: 'Explorer' },
+  { id: 'workspace', label: 'Workspace' },
+  { id: 'inspector', label: 'Inspector' },
+  { id: 'output', label: 'Output' },
+];
+
+/**
+ * Below this width the three-pane layout cannot fit (explorer 180 px + inspector 260 px minimum
+ * leave no centre on a phone), so the regions become tabs that each fill the screen.
+ */
+export const NARROW_QUERY = '(max-width: 760px)';
+function subscribeNarrow(cb: () => void): () => void {
+  const m = window.matchMedia(NARROW_QUERY);
+  m.addEventListener('change', cb);
+  return () => m.removeEventListener('change', cb);
+}
+const useNarrow = () => useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW_QUERY).matches);
 
 function Logo() {
   return (
@@ -138,7 +159,7 @@ function Center() {
   const tab = useApp((s) => s.center);
   return (
     <div className="panel">
-      <Tabs tabs={CENTER} value={tab} onChange={(t) => patch({ center: t })} label="Workspace" />
+      <Tabs tabs={CENTER} value={tab} onChange={showCenter} label="Workspace" />
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column' }}>
         {/* The viewport stays mounted (WebGL context is expensive); hidden when another tab is active. */}
         <div style={{ display: tab === 'viewport' ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
@@ -158,7 +179,7 @@ function Right() {
   const tab = useApp((s) => s.right);
   return (
     <div className="panel" style={{ borderLeft: '1px solid var(--line)' }}>
-      <Tabs tabs={RIGHT} value={tab} onChange={(t) => patch({ right: t })} label="Inspector" />
+      <Tabs tabs={RIGHT} value={tab} onChange={showRight} label="Inspector" />
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column' }}>
         {tab === 'parameters' && <Parameters />}
         {tab === 'results' && <Results />}
@@ -172,7 +193,7 @@ function Bottom() {
   const tab = useApp((s) => s.bottom);
   return (
     <div className="panel" style={{ borderTop: '1px solid var(--line)' }}>
-      <Tabs tabs={BOTTOM} value={tab} onChange={(t) => patch({ bottom: t })} label="Output" />
+      <Tabs tabs={BOTTOM} value={tab} onChange={showBottom} label="Output" />
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column' }}>
         {tab === 'console' && <Console />}
         {tab === 'runs' && <Runs />}
@@ -180,6 +201,8 @@ function Bottom() {
     </div>
   );
 }
+
+const needProject = () => (app.get().project ? true : 'no project');
 
 function GlobalCommands() {
   const projects = useProjects();
@@ -200,8 +223,71 @@ function GlobalCommands() {
             void queryCache.invalidate(k);
         },
       },
-      { id: 'view.runs', title: 'Show runs', group: 'View', run: () => patch({ bottom: 'runs' }) },
-      { id: 'view.assistant', title: 'Show assistant', group: 'View', run: () => patch({ right: 'assistant' }) },
+      // View switching lives here, not in the target panels: a tab panel is only mounted while
+      // shown, so a shortcut it registered itself could never show it (verify/web D12).
+      { id: 'view.viewport', title: 'Show 3-D viewport', group: 'View', shortcut: 'Alt+1', run: () => showCenter('viewport') },
+      { id: 'view.graph', title: 'Show analysis graph', group: 'View', shortcut: 'Alt+2', run: () => showCenter('graph') },
+      { id: 'view.plots', title: 'Show plots', group: 'View', shortcut: 'Alt+3', run: () => showCenter('plots') },
+      { id: 'view.compare', title: 'Compare revisions', group: 'View', shortcut: 'Alt+4', run: () => showCenter('compare') },
+      { id: 'view.requirements', title: 'Show requirements & compliance', group: 'View', shortcut: 'Alt+5', run: () => showCenter('requirements') },
+      { id: 'view.report', title: 'Show report export', group: 'View', shortcut: 'Alt+6', run: () => showCenter('report') },
+      { id: 'view.parameters', title: 'Show parameters', group: 'View', shortcut: 'Alt+P', run: () => showRight('parameters') },
+      { id: 'view.results', title: 'Show results inspector', group: 'View', shortcut: 'Alt+I', run: () => showRight('results') },
+      { id: 'view.assistant', title: 'Show assistant', group: 'View', run: () => showRight('assistant') },
+      { id: 'view.console', title: 'Show console', group: 'View', shortcut: 'Alt+0', run: () => showBottom('console') },
+      { id: 'view.runs', title: 'Show runs', group: 'View', run: () => showBottom('runs') },
+      { id: 'console.clear', title: 'Clear console', group: 'Console', shortcut: 'Mod+Shift+K', run: clearConsole },
+      // Actions whose state lives in modules (state/edit.ts, state/runs.ts, state/reports.ts),
+      // so they work whichever panel is shown; each shows the panel where its outcome appears.
+      {
+        id: 'edit.commit',
+        title: 'Commit staged parameter edits',
+        group: 'Edit',
+        shortcut: 'Mod+Enter',
+        global: true,
+        enabled: canCommit,
+        run: () => {
+          // leaving the focused field stages its text first
+          (document.activeElement as HTMLElement | null)?.blur();
+          showRight('parameters');
+          setTimeout(() => void commitStaged(), 0);
+        },
+      },
+      { id: 'edit.preview', title: 'Preview impact of staged edits', group: 'Edit', enabled: canCommit, run: () => (showRight('parameters'), previewStaged()) },
+      { id: 'edit.discard', title: 'Discard staged parameter edits', group: 'Edit', enabled: canCommit, run: discardStaged },
+      { id: 'graph.runAll', title: 'Run all analyses', group: 'Analysis', shortcut: 'Mod+Shift+Enter', global: true, enabled: needProject, run: () => runNodes(null) },
+      {
+        id: 'graph.runSelected',
+        title: 'Run selected analysis (and upstream)',
+        group: 'Analysis',
+        shortcut: 'Mod+R',
+        global: true,
+        enabled: () => (app.get().selection?.kind === 'node' ? true : 'select an analysis node first'),
+        run: () => {
+          const s = app.get().selection;
+          if (s?.kind === 'node') return runNodes([s.name]);
+        },
+      },
+      {
+        id: 'graph.cancel',
+        title: 'Cancel running analyses',
+        group: 'Analysis',
+        shortcut: 'Mod+.',
+        global: true,
+        enabled: () => (app.get().project && activeRun(app.get().live, app.get().project as string) ? true : 'nothing is running'),
+        run: () => (showCenter('graph'), cancelActive()),
+      },
+      {
+        id: 'report.generate',
+        title: 'Generate report for viewed revision',
+        group: 'Report',
+        enabled: needProject,
+        run: () => {
+          const { project, revision } = app.get();
+          showCenter('report');
+          if (project) return generateReport(project, revision, null);
+        },
+      },
       ...(projects.data ?? []).map((p) => ({
         id: `project.open.${p.id}`,
         title: `Open ${p.name ?? p.id}`,
@@ -214,26 +300,54 @@ function GlobalCommands() {
   return null;
 }
 
+/** Phone-width layout: one region at a time, chosen by a tab bar. All regions stay mounted. */
+function NarrowMain() {
+  const pane = useApp((s) => s.pane);
+  const show = (p: NarrowPane) => ({ display: pane === p ? 'flex' : 'none' });
+  return (
+    <main className="narrow-main" data-layout="narrow">
+      <Tabs tabs={PANES} value={pane} onChange={(p) => patch({ pane: p })} label="Region" />
+      <div className="narrow-pane" style={show('explorer')}>
+        <Explorer />
+      </div>
+      <div className="narrow-pane" style={show('workspace')}>
+        <Center />
+      </div>
+      <div className="narrow-pane" style={show('inspector')}>
+        <Right />
+      </div>
+      <div className="narrow-pane" style={show('output')}>
+        <Bottom />
+      </div>
+    </main>
+  );
+}
+
 export function App() {
   const palette = useApp((s) => s.paletteOpen);
+  const narrow = useNarrow();
   useEffect(() => installShortcutHandler(), []);
   useEffect(() => startLive(), []);
   return (
     <div className="app">
       <GlobalCommands />
       <TopBar />
-      <main style={{ minHeight: 0 }}>
-        <Split id="left" dir="row" fixed="start" initial={260} min={180} max={560} label="Resize explorer">
-          <Explorer />
-          <Split id="right" dir="row" fixed="end" initial={380} min={260} max={760} label="Resize inspector">
-            <Split id="bottom" dir="col" fixed="end" initial={180} min={60} max={600} label="Resize console">
-              <Center />
-              <Bottom />
+      {narrow ? (
+        <NarrowMain />
+      ) : (
+        <main style={{ minHeight: 0 }} data-layout="wide">
+          <Split id="left" dir="row" fixed="start" initial={260} min={180} max={560} label="Resize explorer">
+            <Explorer />
+            <Split id="right" dir="row" fixed="end" initial={380} min={260} max={760} label="Resize inspector">
+              <Split id="bottom" dir="col" fixed="end" initial={180} min={60} max={600} label="Resize console">
+                <Center />
+                <Bottom />
+              </Split>
+              <Right />
             </Split>
-            <Right />
           </Split>
-        </Split>
-      </main>
+        </main>
+      )}
       <StatusBar />
       {palette && <CommandPalette onClose={() => app.set((s) => ({ ...s, paletteOpen: false }))} />}
     </div>

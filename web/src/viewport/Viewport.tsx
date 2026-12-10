@@ -7,7 +7,7 @@ import { useCommands } from '../lib/commands';
 import { resolvedTheme, themeStore } from '../lib/theme';
 import { useStore } from '../lib/store';
 import { app, patch, useApp } from '../state/app';
-import { normalizeMesh } from './mesh';
+import { MeshMetadataError, normalizeMesh } from './mesh';
 import { ViewportScene, type SceneColors } from './scene';
 
 function colors(): SceneColors {
@@ -40,12 +40,14 @@ export function Viewport() {
     api.getDiscovered(meshRoute as string, project as string, revision),
   );
   const parsed = useMemo(() => {
-    if (!mesh.data) return { comps: null, warnings: [] as string[], error: null as string | null };
+    if (!mesh.data) return { comps: null, warnings: [] as string[], error: null as string | null, noMetadata: null as string | null };
     try {
       const m = normalizeMesh(mesh.data);
-      return { comps: m.components, warnings: m.warnings, error: null };
+      return { comps: m.components, warnings: m.warnings, error: null, noMetadata: null };
     } catch (e) {
-      return { comps: null, warnings: [], error: e instanceof Error ? e.message : String(e) };
+      // A mesh without frame/units metadata is an honest "unavailable" state, not a parse error.
+      if (e instanceof MeshMetadataError) return { comps: null, warnings: [], error: null, noMetadata: e.message };
+      return { comps: null, warnings: [], error: e instanceof Error ? e.message : String(e), noMetadata: null };
     }
   }, [mesh.data]);
 
@@ -85,7 +87,6 @@ export function Viewport() {
   const inViewport = () => (app.get().center === 'viewport' ? true : 'viewport not visible');
   useCommands(
     () => [
-      { id: 'view.viewport', title: 'Show 3-D viewport', group: 'View', shortcut: 'Alt+1', run: () => patch({ center: 'viewport' }) },
       { id: 'viewport.fit', title: 'Fit to view', group: 'Viewport', shortcut: 'F', enabled: inViewport, run: () => scene.current?.fit() },
       {
         id: 'viewport.projection',
@@ -132,6 +133,14 @@ export function Viewport() {
           <Unavailable title="No geometry mesh from the service" capability="geometry mesh route in the service API (geometry module viewport payload)">
             The viewport draws the lofted surfaces computed by the service’s geometry analysis. This service build does not provide them yet, so nothing is drawn
             here rather than an approximation. Components can still be selected and edited from the explorer.
+          </Unavailable>
+        </div>
+      )}
+      {parsed.noMetadata && (
+        <div style={{ position: 'absolute', inset: 0, overflow: 'auto', background: 'var(--vp-bg)' }} data-testid="mesh-no-metadata">
+          <Unavailable title="Mesh unavailable: mesh lacks frame/units metadata" capability="frame and units declaration in the mesh payload">
+            The service sent a mesh without declaring its coordinate frame, its structural→three.js matrix or its length unit ({parsed.noMetadata}). Drawing it
+            would mean guessing the axes and scale, so nothing is drawn.
           </Unavailable>
         </div>
       )}

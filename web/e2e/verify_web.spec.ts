@@ -26,7 +26,7 @@ import path from 'node:path';
 
 const MODEL = process.env.AEROFORGE_E2E_MODEL;
 const SHOTS = process.env.VERIFY_SHOTS_DIR ?? path.join('test-results', 'verify-shots');
-const ORIGIN = 'http://127.0.0.1:47611';
+const ORIGIN = `http://127.0.0.1:${process.env.AEROFORGE_E2E_UI_PORT ?? 47611}`;
 const CHORD = '/geometry/wings/main_wing/sections/0/chord';
 
 async function getJson<T>(request: APIRequestContext, url: string): Promise<T> {
@@ -79,7 +79,7 @@ test('verify/web: units, rounding, errors, XSS, approval, network, layout', asyn
     if (!u.startsWith(ORIGIN) && !u.startsWith('data:') && !u.startsWith('blob:')) foreign.push(u);
   });
   page.on('websocket', (ws) => {
-    if (!ws.url().startsWith('ws://127.0.0.1:47611/')) foreign.push(ws.url());
+    if (!ws.url().startsWith(`${ORIGIN.replace(/^http/, 'ws')}/`)) foreign.push(ws.url());
   });
   const dialogs: string[] = [];
   page.on('dialog', (d) => {
@@ -202,7 +202,7 @@ test('verify/web: units, rounding, errors, XSS, approval, network, layout', asyn
  * Escape closes it and returns focus to the element focused before; Alt+2 shows the graph tab.
  */
 test('V8b: narrow layout (390 px)', async ({ page }) => {
-  test.fail(true, 'defect D11: fixed three-pane layout overflows horizontally at phone width; centre workspace collapses');
+  // defect D11 fixed on feat/web (was test.fail): fixed three-pane layout overflows horizontally at phone width; centre workspace collapses
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'open');
@@ -213,7 +213,7 @@ test('V8b: narrow layout (390 px)', async ({ page }) => {
 });
 
 test('V9: project list revision count follows commits', async ({ page, request }) => {
-  test.fail(true, 'defect D10: revision events do not invalidate the project list; "N rev" stays stale');
+  // defect D10 fixed on feat/web (was test.fail): revision events do not invalidate the project list; "N rev" stays stale
   if (!MODEL) throw new Error('AEROFORGE_E2E_MODEL not set');
   await page.goto('/');
   await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'open');
@@ -248,7 +248,7 @@ test('V10a: palette focus management and Alt+1', async ({ page }) => {
 });
 
 test('V10b: documented view shortcuts work from any tab', async ({ page }) => {
-  test.fail(true, 'defect D12: Alt+2…6 / Alt+P / Alt+I / Alt+0 are registered by the target panel, which is unmounted until shown');
+  // defect D12 fixed on feat/web (was test.fail): Alt+2…6 / Alt+P / Alt+I / Alt+0 are registered by the target panel, which is unmounted until shown
   await page.goto('/');
   await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'open');
   await page.getByTestId('tab-viewport').click();

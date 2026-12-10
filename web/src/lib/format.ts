@@ -92,3 +92,11 @@ export function editableNumber(x: number, sig = 10): string {
   if (!Number.isFinite(x)) return String(x);
   return String(Number(x.toPrecision(sig)));
 }
+
+/**
+ * Project-list revision count. The service may report `null` (count unknown, e.g. a project it
+ * could not fully open); that is shown as "—", never as a made-up "0 rev" (verify/web D10).
+ */
+export function revisionCountLabel(n: number | null | undefined): string {
+  return typeof n === 'number' && Number.isFinite(n) ? `${n} rev` : '—';
+}

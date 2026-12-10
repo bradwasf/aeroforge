@@ -116,7 +116,7 @@ describe('E-U2: UI parser vs backend parse_quantity (oracle)', () => {
     if (ui.ok && ok) expect(ui.valueSi).toBe(Number(val));
   });
 
-  it.fails('defect D3: "1e308 km" overflows to Infinity after conversion but the UI parser accepts it (backend rejects)', () => {
+  it('defect D3 (fixed): "1e308 km" overflows to Infinity after conversion but the UI parser accepts it (backend rejects)', () => {
     const i = CORPUS.findIndex(([t]) => t === '1e308 km');
     expect(oracle[i]![0]).toBe(false);
     const ui = parseQuantity('1e308 km', 'm');

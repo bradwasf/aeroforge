@@ -73,17 +73,17 @@ describe('E-M2: mismatches are refused', () => {
 });
 
 describe('E-M3: undeclared frame/units', () => {
-  it.fails('defect D1: payload without a frame declaration is accepted and assumed structural', () => {
+  it('defect D1 (fixed): payload without a frame declaration is accepted and assumed structural', () => {
     const p: Record<string, unknown> = good();
     delete p.frame;
     expect(() => normalizeMesh(p)).toThrow(MeshFormatError);
   });
-  it.fails('defect D1: frame without to_three_js is accepted (matrix never checked)', () => {
+  it('defect D1 (fixed): frame without to_three_js is accepted (matrix never checked)', () => {
     const g = good();
     const { to_three_js: _drop, ...frame } = g.frame;
     expect(() => normalizeMesh({ ...g, frame })).toThrow(MeshFormatError);
   });
-  it.fails('defect D1: payload without units is accepted and assumed metres', () => {
+  it('defect D1 (fixed): payload without units is accepted and assumed metres', () => {
     const p: Record<string, unknown> = good();
     delete p.units;
     expect(() => normalizeMesh(p)).toThrow(MeshFormatError);
@@ -91,7 +91,7 @@ describe('E-M3: undeclared frame/units', () => {
 });
 
 describe('E-M4: matrix entries must be numbers', () => {
-  it.fails('defect D6: null entries coerce to 0 via Number() and pass the frame check', () => {
+  it('defect D6 (fixed): null entries coerce to 0 via Number() and pass the frame check', () => {
     const nulls = structToThreeMatrix4().map((v) => (v === 0 ? null : v));
     expect(() => normalizeMesh({ ...good(), frame: { ...good().frame, to_three_js: nulls } })).toThrow(MeshFormatError);
   });
