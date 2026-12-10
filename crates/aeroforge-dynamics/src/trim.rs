@@ -20,8 +20,10 @@
 //!
 //! Solver: square systems use `aeroforge_core::roots::newton_system` (damped Newton with LM
 //! fallback, central-difference Jacobian). Non-square systems (e.g. more rotors than
-//! equations) use the local Levenberg–Marquardt least-squares iteration below, because the core
-//! solver is square-only. Controls are **not** clamped during the solve; a solution outside a
+//! equations), and square systems where the core solver fails, use the local
+//! Levenberg–Marquardt least-squares iteration below (the core solver is square-only and does
+//! not return its last iterate); on failure the flags at LM's last iterate are reported, which
+//! identifies conditions made infeasible by table clamping or validity limits. Controls are **not** clamped during the solve; a solution outside a
 //! control's position limits is reported in `saturated` and is an error unless
 //! `allow_saturation` is set.
 use crate::environment::Environment;
@@ -439,26 +441,52 @@ pub fn trim(
     let n = z0.len();
     let m = res_names.len();
     let f = |z: &[f64], r: &mut [f64]| p.residual(z, r);
-    let (z, iterations) = if n == m {
+    // Square systems: core damped Newton first; on failure (or non-square) the local LM, whose
+    // last iterate is used to explain a failure (e.g. table clamping makes trim infeasible).
+    let newton = if n == m {
         let opts = NewtonOptions {
             method: NewtonMethod::DampedNewton,
             ftol: spec.tolerance,
             max_iter: spec.max_iterations,
         };
-        match newton_system(f, &z0, &opts) {
-            Ok(r) => (r.x, r.iterations),
-            Err(e) => {
-                let mut r = vec![0.0; m];
-                p.residual(&z0, &mut r);
+        newton_system(f, &z0, &opts).ok()
+    } else {
+        None
+    };
+    let (z, iterations) = match newton {
+        Some(r) => (r.x, r.iterations),
+        None => match levenberg_marquardt(
+            |z: &[f64], r: &mut [f64]| p.residual(z, r),
+            &z0,
+            m,
+            spec.tolerance,
+            spec.max_iterations,
+        ) {
+            Ok(v) => v,
+            Err(fail) => {
+                let (_, ev) = p.eval(&fail.x);
+                let names = crate::sim::flag_names(ev.flags);
+                let solver = if n == m {
+                    "damped Newton and Levenberg–Marquardt"
+                } else {
+                    "Levenberg–Marquardt"
+                };
                 return Err(DynamicsError::TrimFailed {
-                    reason: format!("Newton solver: {e}"),
-                    residual: DVector::from_vec(r).norm(),
-                    iterations: spec.max_iterations,
+                    reason: format!(
+                        "{solver} did not converge ({}); flags at last iterate: [{}]{}",
+                        fail.why,
+                        names.join(", "),
+                        if names.is_empty() {
+                            ""
+                        } else {
+                            " — a clamped table or validity limit can make the condition infeasible"
+                        }
+                    ),
+                    residual: fail.residual,
+                    iterations: fail.iterations,
                 });
             }
-        }
-    } else {
-        levenberg_marquardt(f, &z0, m, spec.tolerance, spec.max_iterations)?
+        },
     };
     let mut r = vec![0.0; m];
     p.residual(&z, &mut r);
@@ -533,13 +561,20 @@ pub fn trim(
 /// `(JᵀJ + μ diag(JᵀJ) + μ·1e-12 I) δ = −Jᵀr` with central-difference `J`
 /// (`aeroforge_core::numdiff::jacobian`), `μ ← μ/3` on success and `μ ← 4μ` on failure
 /// (Nielsen-style simple schedule). Stops when `‖r‖₂ ≤ tol`.
+struct LmFailure {
+    x: Vec<f64>,
+    residual: f64,
+    iterations: usize,
+    why: &'static str,
+}
+
 fn levenberg_marquardt<F: Fn(&[f64], &mut [f64])>(
     f: F,
     x0: &[f64],
     m: usize,
     tol: f64,
     max_iter: usize,
-) -> Result<(Vec<f64>, usize)> {
+) -> std::result::Result<(Vec<f64>, usize), LmFailure> {
     let n = x0.len();
     let mut x = x0.to_vec();
     let mut r = vec![0.0; m];
@@ -585,20 +620,22 @@ fn levenberg_marquardt<F: Fn(&[f64], &mut [f64])>(
             mu *= 4.0;
         }
         if !improved {
-            return Err(DynamicsError::TrimFailed {
-                reason: "Levenberg–Marquardt could not reduce the residual".into(),
+            return Err(LmFailure {
+                x,
                 residual: rn,
                 iterations: it,
+                why: "no step reduces the residual",
             });
         }
     }
     if rn <= tol {
         Ok((x, max_iter))
     } else {
-        Err(DynamicsError::TrimFailed {
-            reason: "maximum iterations reached".into(),
+        Err(LmFailure {
+            x,
             residual: rn,
             iterations: max_iter,
+            why: "maximum iterations reached",
         })
     }
 }

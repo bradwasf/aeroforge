@@ -3,13 +3,13 @@
 //! Altitude is geometric height above mean sea level, `h = −p_D` (the NED origin is at MSL).
 //!
 //! The [`Environment`] trait is the extension point; [`StandardEnvironment`] is the JSON-
-//! configurable implementation. Atmosphere: U.S. Standard Atmosphere 1976 via
-//! `aeroforge_atmos::isa::us1976` when that crate provides it; until `feat/atmos` is merged a
-//! local implementation of the 1976 temperature/pressure layers (geopotential 0–84.852 km,
-//! valid here for geometric −5 km … 80 km, where the molecular weight is constant) is used —
-//! see [`us1976_local`]. Outside the domain the sample is clamped and flagged.
+//! configurable implementation. Atmosphere: U.S. Standard Atmosphere 1976 (+ΔT) from
+//! `aeroforge_atmos` (geometric −5 km … 86 km); outside the domain the altitude is clamped and
+//! the sample flagged. Gravity: constant or the US 1976 inverse-square law from
+//! `aeroforge_atmos::gravity`. Wind: constant (turbulence is not part of the ODE right-hand side;
+//! see docs/modules/dynamics.md, limitations).
 use aeroforge_core::Vec3;
-use aeroforge_core::constants::{G0, GAMMA_AIR};
+use aeroforge_core::constants::G0;
 use serde::{Deserialize, Serialize};
 
 /// Atmospheric state at a point.
@@ -81,8 +81,8 @@ pub enum GravityModel {
         #[serde(default = "default_g")]
         g: f64,
     },
-    /// Inverse-square with US 1976 effective Earth radius r0 = 6 356 766 m:
-    /// `g(h) = g0 (r0/(r0+h))²`.
+    /// Inverse-square with the US 1976 effective Earth radius (`aeroforge_atmos::gravity`):
+    /// `g(h) = g0 (r0/(r0+h))²`, r0 = 6 356 766 m.
     InverseSquare,
 }
 
@@ -178,7 +178,7 @@ impl StandardEnvironment {
 impl Environment for StandardEnvironment {
     fn atmosphere(&self, h: f64) -> AtmosphereSample {
         match self.atmosphere {
-            AtmosphereModel::Us1976 { delta_t } => us1976_local(h, delta_t),
+            AtmosphereModel::Us1976 { delta_t } => us1976_sample(h, delta_t),
             AtmosphereModel::Constant {
                 density,
                 speed_of_sound,
@@ -198,9 +198,10 @@ impl Environment for StandardEnvironment {
         match self.gravity {
             GravityModel::Constant { g } => Vec3::new(0.0, 0.0, g),
             GravityModel::InverseSquare => {
-                let h = -p.z;
-                let r = R0 / (R0 + h);
-                Vec3::new(0.0, 0.0, G0 * r * r)
+                // aeroforge_atmos::gravity::inverse_square errors only for h ≤ −r0 or non-finite
+                // h; such states are non-physical and give NaN (caught by the simulator).
+                let g = aeroforge_atmos::gravity::inverse_square(-p.z).unwrap_or(f64::NAN);
+                Vec3::new(0.0, 0.0, g)
             }
         }
     }
@@ -213,74 +214,31 @@ impl Environment for StandardEnvironment {
     }
 }
 
-/// US 1976 effective Earth radius for geopotential altitude (m).
-pub const R0: f64 = 6_356_766.0;
-/// US 1976 universal gas constant R* (J/(kmol·K)).
-pub const R_STAR: f64 = 8_314.32;
-/// US 1976 sea-level mean molecular weight M0 (kg/kmol).
-pub const M0: f64 = 28.9644;
-/// Sea-level pressure (Pa).
-pub const P0: f64 = 101_325.0;
-/// Sea-level temperature (K).
-pub const T0: f64 = 288.15;
-/// Lower geometric altitude limit of the local model (m).
-pub const H_MIN: f64 = -5_000.0;
-/// Upper geometric altitude limit of the local model (m) (molecular weight constant below 80 km).
-pub const H_MAX: f64 = 80_000.0;
+/// Lower geometric altitude limit of the US 1976 model (m).
+pub const H_MIN: f64 = aeroforge_atmos::isa::H_GEOMETRIC_MIN;
+/// Upper geometric altitude limit of the US 1976 model (m).
+pub const H_MAX: f64 = aeroforge_atmos::isa::H_GEOMETRIC_MAX;
 
-const LAYER_H: [f64; 8] = [
-    0.0, 11_000.0, 20_000.0, 32_000.0, 47_000.0, 51_000.0, 71_000.0, 84_852.0,
-];
-const LAYER_L: [f64; 7] = [-6.5e-3, 0.0, 1.0e-3, 2.8e-3, 0.0, -2.8e-3, -2.0e-3];
-
-/// Local U.S. Standard Atmosphere 1976 (NOAA-S/T 76-1562, defining constants and layer table)
-/// for geometric altitude `h` (m) and temperature offset `delta_t` (K).
-///
-/// `H = r0 h/(r0 + h)` (geopotential), `T_M = T_b + L_b (H − H_b)`,
-/// `p = p_b (T_b/T_M)^{g0 M0/(R* L_b)}` (L_b ≠ 0) or `p = p_b exp(−g0 M0 (H−H_b)/(R* T_b))`,
-/// `ρ = p M0/(R* T)`, `a = √(γ R* T/M0)`, with `T = T_M + ΔT`. Layer base pressures are
-/// computed by chaining the same formulas from `P0`. Clamped and flagged outside
-/// [`H_MIN`, `H_MAX`]. Stop-gap until `aeroforge_atmos::isa::us1976` is merged.
-pub fn us1976_local(h: f64, delta_t: f64) -> AtmosphereSample {
-    let in_domain = (H_MIN..=H_MAX).contains(&h);
-    let hc = if h.is_nan() {
-        0.0
-    } else {
-        h.clamp(H_MIN, H_MAX)
+/// US 1976 (+ΔT) via `aeroforge_atmos::us1976_delta_t`, with the dynamics convention for
+/// leaving the domain: the altitude is clamped to [`H_MIN`, `H_MAX`] and the sample is flagged
+/// (`in_domain = false`). If the temperature offset makes the temperature non-positive, the
+/// standard day is used and the sample is flagged.
+pub fn us1976_sample(h: f64, delta_t: f64) -> AtmosphereSample {
+    let in_range = (H_MIN..=H_MAX).contains(&h);
+    let hc = if h.is_nan() { 0.0 } else { h.clamp(H_MIN, H_MAX) };
+    let (st, ok) = match aeroforge_atmos::us1976_delta_t(hc, delta_t) {
+        Ok(s) => (s, true),
+        Err(_) => (
+            aeroforge_atmos::us1976(hc).expect("clamped altitude is inside the US 1976 domain"),
+            false,
+        ),
     };
-    let hg = R0 * hc / (R0 + hc);
-    let k = G0 * M0 / R_STAR;
-    let mut tb = T0;
-    let mut pb = P0;
-    let mut i = 0;
-    // walk layers; layer 0 also covers negative H (US 1976 extends the first layer downward)
-    while i < 6 && hg > LAYER_H[i + 1] {
-        let dh = LAYER_H[i + 1] - LAYER_H[i];
-        let l = LAYER_L[i];
-        let t_top = tb + l * dh;
-        pb = if l == 0.0 {
-            pb * (-k * dh / tb).exp()
-        } else {
-            pb * (tb / t_top).powf(k / l)
-        };
-        tb = t_top;
-        i += 1;
-    }
-    let l = LAYER_L[i];
-    let dh = hg - LAYER_H[i];
-    let tm = tb + l * dh;
-    let p = if l == 0.0 {
-        pb * (-k * dh / tb).exp()
-    } else {
-        pb * (tb / tm).powf(k / l)
-    };
-    let t = tm + delta_t;
     AtmosphereSample {
-        density: p * M0 / (R_STAR * t),
-        pressure: p,
-        temperature: t,
-        speed_of_sound: (GAMMA_AIR * R_STAR * t / M0).sqrt(),
-        in_domain: in_domain && t > 0.0,
+        density: st.density,
+        pressure: st.pressure,
+        temperature: st.temperature,
+        speed_of_sound: st.speed_of_sound,
+        in_domain: in_range && ok,
     }
 }
 
@@ -289,29 +247,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sea_level_and_tropopause() {
-        // Sea level: US 1976 tabulates ρ0 = 1.2250 kg/m³ and a0 = 340.294 m/s (rounded to the
-        // printed digits); tolerances are half a unit in the last printed digit.
-        let s = us1976_local(0.0, 0.0);
-        assert!((s.pressure - P0).abs() < 1e-9);
-        assert!((s.density - 1.2250).abs() < 5e-5);
-        assert!((s.speed_of_sound - 340.294).abs() < 5e-4);
-        // At geopotential 11 km: T = 288.15 − 6.5·11 = 216.65 K exactly (defining lapse rate).
-        let h11 = R0 * 11_000.0 / (R0 - 11_000.0); // geometric altitude of H = 11 km
-        let s = us1976_local(h11, 0.0);
-        assert!((s.temperature - 216.65).abs() < 1e-9);
-        // Isothermal layer continuity: just above and below 11 km agree in pressure to 1e-6 rel.
-        let a = us1976_local(h11 - 1e-3, 0.0).pressure;
-        let b = us1976_local(h11 + 1e-3, 0.0).pressure;
-        assert!((a - b).abs() / a < 1e-6);
-        // Out of domain: flagged and clamped.
-        let s = us1976_local(1e6, 0.0);
+    fn delegates_to_atmos_and_flags_out_of_domain() {
+        // Inside the domain the sample is exactly the aeroforge-atmos value.
+        let a = aeroforge_atmos::us1976(3000.0).unwrap();
+        let s = us1976_sample(3000.0, 0.0);
+        assert!(s.in_domain);
+        assert_eq!(s.density, a.density);
+        assert_eq!(s.speed_of_sound, a.speed_of_sound);
+        // Outside: clamped to the boundary value and flagged.
+        let top = aeroforge_atmos::us1976(H_MAX).unwrap();
+        let s = us1976_sample(1.0e6, 0.0);
         assert!(!s.in_domain);
-        assert_eq!(s, us1976_local(1e6, 0.0));
-        // ISA+ΔT: same pressure, density from gas law.
-        let s0 = us1976_local(3000.0, 0.0);
-        let s1 = us1976_local(3000.0, 15.0);
-        assert!((s1.pressure - s0.pressure).abs() < 1e-9);
-        assert!((s1.density * s1.temperature - s0.density * s0.temperature).abs() < 1e-9);
+        assert_eq!(s.density, top.density);
+        let s = us1976_sample(f64::NAN, 0.0);
+        assert!(!s.in_domain);
+        // Impossible ΔT: standard day used, flagged.
+        let s = us1976_sample(0.0, -1000.0);
+        assert!(!s.in_domain);
+        assert!(s.temperature > 0.0);
+    }
+
+    #[test]
+    fn gravity_models() {
+        let e = StandardEnvironment {
+            gravity: GravityModel::InverseSquare,
+            ..Default::default()
+        };
+        let g0 = e.gravity_ned(&Vec3::zeros());
+        assert!((g0.z - G0).abs() < 1e-12 && g0.x == 0.0 && g0.y == 0.0);
+        // analytic inverse square at 10 km
+        let r0 = 6_356_766.0_f64;
+        let g = e.gravity_ned(&Vec3::new(0.0, 0.0, -10_000.0)).z;
+        assert!((g - G0 * (r0 / (r0 + 10_000.0)).powi(2)).abs() < 1e-12);
     }
 }
