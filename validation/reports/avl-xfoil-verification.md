@@ -2126,3 +2126,166 @@ Remaining strict xfails touched by this round:
 - D9-r (§17.4).
 
 Only this §17.6 text was written after the gate.
+
+## 18. Round-4 re-check (independent verifier, fix round `5009874`)
+
+- Verifier: an independent review agent, neither the implementer nor an earlier session.
+  Branch `verify/avl-xfoil-r4`, created from `origin/feat/avl-xfoil` at `5009874`.
+  **No implementation code is changed.**
+- Environment: a fresh worktree. `uv sync --locked --all-extras --all-groups` built this
+  worktree's own `.venv`; `scripts/build_avl.sh` and `scripts/build_xfoil.sh` built AVL 3.52
+  and XFOIL 6.99 into this worktree's `.tools/`. Nothing was copied from other worktrees.
+- Scope: the commits since `6697780` (`b9c045d`, `efd5073`: round-3 verifier; `5009874`:
+  implementer). Tests: `tests/verify_avl_xfoil_r4_*.py`.
+
+### 18.1 Expectations and tolerances (written 2026-12-10T21:21Z, before any measurement)
+Before writing this section I read §16, §17, the local AGENTS.md and DECISIONS.md (D-015,
+D-017), the diff `6697780..5009874`, and AVL 3.52's `aoutmrf.f` / `aoutput.f` write formats.
+Nothing had been run apart from the environment set-up. Where an expectation turns out to be
+wrong, §18.3 says so; the tolerance is not changed.
+
+Reference criteria (round 2's N1 criteria plus round 3's added CY criterion): a result is
+*regular* if CL, CY, Cm are finite and within |ΔCL| ≤ 0.05, |ΔCY| ≤ 0.05, |ΔCm| ≤ 0.01 of the
+physically equivalent single (merged) surface.
+
+Severity rules, fixed now:
+- **False rejection** (`SolverInputError`/`SolverError`) of a legitimate configuration:
+  **medium** if a plausible configuration (one a designer would enter on purpose), **low** if
+  contrived.
+- **Silent wrong result** (no raise, no non-generic flag, outside the regular criteria) from a
+  plausible modelling error: **medium** (same rule as N1c).
+- **Flagged wrong result** (outside the criteria, carrying `avl.near_coincident_surfaces`):
+  **medium** if reachable with default settings (lattice study on), **low** if only with
+  non-default settings (study off).
+- A warning flag on a legitimate configuration is not a defect unless its message is wrong.
+
+**R4-1 — N1c detection (`surface_overlaps`).**
+- Reading the code: sample points are 3 × 3 per *section-to-section* panel (fractions 0.25,
+  0.5, 0.75), not per AVL lattice panel; projections count only inside a panel within 30° of
+  parallel. Predictions from that:
+  - *false negatives*: an overlap confined between sample points is not seen, e.g. two
+    coplanar two-section surfaces whose spans overlap by ≤ 20 % at their ends, or whose chords
+    overlap by ≤ 20 % (LE/TE strip), or a strake lying on the inboard 20 % of a wing panel;
+  - *false positives*: two surfaces crossing along a chordwise line at < 30° where the line
+    passes through a sample row (e.g. mid-span of a two-section surface) give d = 0 and
+    raise "coincide";
+  - panel density does not enter the geometric test; it may change AVL's response (e.g. two
+    fins 1e-12 m apart with different `nspan` need not give NaN).
+  - coordinates are written to the `.avl` file with `.12g`, so two surfaces closer than the
+    12th significant digit of their coordinates (e.g. 1e-12 m at y = 2 m) are exactly
+    coincident in AVL while the translation sees d > 1e-13 c; expected to be caught by the
+    output bound.
+- False positives, translation only (`aircraft_to_avl`; pass = no raise; flags recorded):
+  biplanes at gaps 0.05, 0.1, 0.15 and 0.19 c (unstaggered and staggered 0.3 c); close-coupled
+  canard overlapping the wing in plan at vertical gaps 0.05 and 0.15 c_max; tandem wings;
+  box wing (two wings joined by vertical tip fins); joined wing (front dihedral, rear
+  anhedral, tips joined); slotted flap as a separate surface (plan overlap 0.05 c and 0.3 c,
+  gap 0.02 c); winglets canted 20°, 45°, 70°, 90°; ventral fin; fuselage-side strakes
+  coplanar with and ahead of the wing root. A raise is a defect (severity rule above).
+  Expected: no raise; flags exactly where the gap < 0.1 c with plan overlap.
+- False positives, end to end (AVL; study on and off): the cases above with a flag, run at
+  α 5°. Pass = a result is returned. A bound violation on a legitimate case is a false
+  rejection.
+- Slow AVL tests (`-m slow`, not scanned in §17.1): run with a recording plugin around
+  `surface_overlaps` and `_check_coefficient_bounds`. Expected: no flag and no raise outside
+  tests that build coincident surfaces on purpose.
+- False negatives, end to end: the between-samples overlaps above (spanwise end overlap,
+  chordwise LE/TE overlap, inboard strake on a wing), the 1e-12 m fin pair with `nspan` 12 vs
+  13, surfaces crossing at 10° and 40°, and the `.12g` collapse case. Pass = raise, or
+  non-generic flag, or regular result. Silent irregular = defect (rule above).
+
+**R4-2 — Output bound.**
+- Physical argument, checked by reading: per unit planform area the normal-force slope of a
+  thin lifting surface is ≤ 2π /rad (finite span and low aspect ratio only lower it; AVL has no
+  vortex lift); AVL is linear in incidence, so |C| ≤ 2π · θ_eff · ΣS/S_ref. The factor 10
+  covers θ_eff up to 10 rad, or Prandtl–Glauert 1/β up to 10 (M ≈ 0.995) at 1 rad.
+- Measured margins on legitimate cases (study on), pass = every |coefficient| / bound ≤ 0.2
+  (a 5× margin): rectangular AR 8 wing with a full-span 30 % flap at δ = 30° and α = 15°
+  (target CL ≈ 3–4); AR 0.5 rectangular wing at α 30°; conventional aircraft at α 15°, β 15°,
+  elevator −25°, rudder 25°; p̂ = pb/2V = 0.5 on the rectangular wing; M 0.9.
+- Gaps by reading: the bound applies to CL, CD, CY, Cl, Cm, Cn and the Trefftz values only.
+  Stability and control derivatives and hinge moments are not bounded, so a run whose totals
+  pass but whose derivatives are garbage returns them. Measured on the 1e-4 m half-span pair
+  (study off): if CY_β, Cl_β or Cn_β differs from the single fin by more than 50 % or in sign,
+  the derivative gap is reported (severity by the rules above).
+- Exception mapping: a bound violation raises exactly `SolverInputError` when the geometry
+  carries `avl.near_coincident_surfaces` or `avl.near_plane_mirror`, and exactly
+  `SolverError` (not the subclass) otherwise. Checked on synthetic records fed to the real
+  normaliser (no flag) and on real runs (flag).
+
+**R4-3 — Remaining gap (half-span copy at 1e-4 m, study off, CY +0.284).**
+- Hypothesis H, from §16.2 and AVL's COMPONENT rule: below the 1e-3 c grouping distance both
+  surfaces are one COMPONENT, with no vortex core between them, and the result is regular
+  only when the two lattices coincide in projection (each control point sees the other
+  sheet's vortices symmetrically). The full-span pair has identical lattices; the half-span
+  pair does not.
+- Measurements (study off, 1e-4 m): (a) full-span pair with `nspan` 12 vs 13 (same extents,
+  misaligned lattice); (b) full-span pair with `sspace` changed on one only; (c) half-span pair
+  with `nspan` 6 for the half fin and uniform spacing (lattice aligned with the lower half of the
+  full fin); (d) the original pair.
+- Decision rule:
+  - "matching spanwise extents" separates the cases only if (a) and (b) are regular;
+  - if (a)/(b) are irregular and (c) is regular, the separating variable is lattice
+    alignment. A sound rule then exists: within the un-cored band (same AVL COMPONENT,
+    d < 1e-3 c), reject unless the two lattices coincide in projection. I write it as a strict
+    xfail (half-span 1e-4 m must raise `SolverInputError`) under a new defect ID;
+  - if neither separates, I recommend that results for d < 1e-3 c require an explicit opt-in.
+- Either way the full-span 2e-3 … 5e-2 m results (−0.117 vs −0.100, flagged) are reported
+  against the regular criterion.
+
+**R4-4 — D8c.** A real AVL record (conventional aircraft with elevator, aileron and rudder,
+two conditions, derivatives, strips, hinge moments) is recorded once. Then:
+- every numeric token of FT, ST, SB and HM, and a fixed-seed sample of 300 FS tokens, is
+  replaced in turn by `NaN`, `Infinity`, `-Infinity`, `1.234000000000000+100`,
+  `-1.500000000000000-120` and `***********************` (gfortran overflow);
+- every line of each block is deleted in turn.
+
+Pass for each mutation: `SolverError` (or subclass), or an output identical to the
+unmutated one for tokens AeroForge does not use, or (E-less exponent) the parsed value equals
+the injected number exactly where it is used. Fail: any other exception type, a NaN/Inf in
+`values` without a flag naming it, a changed output with no error for a non-finite token, or a
+dropped line that changes an output silently. Expected from reading:
+- unused ST lines (stability-axis derivatives, `Clb Cnr / Clr Cnb`) are parsed and ignored,
+  not finite-checked: a NaN there leaves the output unchanged, which passes;
+- AVL writes `Xnp = -1.0E30` when its CL_α is exactly 0 (`aoutput.f`): a finite sentinel;
+- E-less exponent `+100` injected into SB gives a 1e100 derivative that is returned (no bound
+  on derivatives; see R4-2), which is a correct parse.
+
+**R4-5 — K1.**
+- `solver_identity` fields equal: the path run, `hashlib.sha256` of that file, the banner, and
+  (AVL) `TRANSLATION_VERSION`; XFOIL has no translation version.
+- Cache: an in-place rewrite of a binary (same path, same inode, same size, `mtime` restored
+  with `os.utime`) must be re-hashed, since `ctime` moves. A digest from before the rewrite must
+  not be returned.
+- Table key: `canonical:avl-translate/<version>:<sha>`; the same binary at two paths gives the
+  same `inputs_hash`.
+- Rebuilt binary: AVL rebuilt from the same source with `-O1` in a scratch tools directory
+  (different SHA-256, same banner). Expected: same CL to ≤ 1e-12 relative or close, different
+  `inputs_hash`. This is conservative and passes.
+- XFOIL: identity carried; no XFOIL translation/normalisation version (asked for in §16.2's
+  fix list). Severity: low (latent) if no XFOIL cache consumer exists on this branch, by
+  §16.1's R3-8 rule.
+- By reading: `find_executable` resolves symlinks, so a symlinked binary is hashed by target;
+  a wrapper script on PATH is hashed as the wrapper (nit).
+
+**R4-6 — D9-r.** My round-3 test hard-codes the old claim 1.40e-6. The report's claim is now
+1.442e-6 (§15.1 corrected, §17.4). I change the claimed value to 1.442e-6 and keep the 1 %
+tolerance. The test checks "measurement matches the report's claim", so the claim must track the
+report; the tolerance is not relaxed. Expected: measured 1.44204e-6, within 0.003 %; the strict
+xfail is removed. The D9 tapered xfail stays strict and cites #39.
+
+**R4-7 — O2.** CN_α is dimensionless (normalised by S_ref), so the threshold is invariant to
+units and geometric scale; checked by running the fin alone at ×0.01 and ×100 scale. Fin-alone
+cases at β = 0°, 2° and 10° (α 2°): pass if both x_np are NaN with the flag. A wing of area
+1e-2 S_ref must keep a finite, unflagged x_np. Defect if a fin-only case returns a finite x_np
+(round-off, or AVL's −1e30 sentinel), since the drag terms in CN_α (CD cos α + CD_α sin α) are
+not round-off at β ≠ 0 and could lift |CN_α| above 1e-6.
+
+**R4-8 — Test edits.** `git diff 6697780 5009874 -- tests/`, and `efd5073..5009874` for the
+round-3 verifier files, which were added inside the range. Expected: only strict-xfail markers
+(N1c ×9 (8 parametrised + 1), D8c ×18, K1 ×3) and the D9 reason text (#39) changed in
+verifier files; no assertion, tolerance or input changed. The implementer's own
+`test_near_plane_flag_does_not_depend_on_the_lattice_study` changed its input from 1e-4 to 0.01 c;
+this is acceptable only if the 1e-4 case is now covered by a test that requires a raise.
+
+**Gate:** `bash scripts/check.sh` exits 0 with the new tests included.
