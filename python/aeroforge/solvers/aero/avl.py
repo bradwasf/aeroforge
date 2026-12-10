@@ -236,6 +236,100 @@ def _required_te(kind: str, y_side: float) -> np.ndarray:
     raise SolverInputError(f"no AeroForge sign convention for control kind {kind!r}")
 
 
+def _point_triangle_distance(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray
+                             ) -> float:
+    """Euclidean distance from point ``p`` to triangle ``abc`` (Ericson, *Real-Time Collision
+    Detection*, 2005, §5.1.5: closest point by Voronoi regions)."""
+    ab, ac, ap = b - a, c - a, p - a
+    d1, d2 = ab @ ap, ac @ ap
+    if d1 <= 0 and d2 <= 0:
+        return float(np.linalg.norm(ap))
+    bp = p - b
+    d3, d4 = ab @ bp, ac @ bp
+    if d3 >= 0 and d4 <= d3:
+        return float(np.linalg.norm(bp))
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0 and d1 >= 0 and d3 <= 0:
+        return float(np.linalg.norm(p - (a + d1 / (d1 - d3) * ab)))
+    cp = p - c
+    d5, d6 = ab @ cp, ac @ cp
+    if d6 >= 0 and d5 <= d6:
+        return float(np.linalg.norm(cp))
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0 and d2 >= 0 and d6 <= 0:
+        return float(np.linalg.norm(p - (a + d2 / (d2 - d6) * ac)))
+    va = d3 * d6 - d5 * d4
+    if va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0:
+        w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        return float(np.linalg.norm(p - (b + w * (c - b))))
+    denom = 1.0 / (va + vb + vc)
+    v, w = vb * denom, vc * denom
+    return float(np.linalg.norm(p - (a + ab * v + ac * w)))
+
+
+def _chord_points(sec: Any, y_sign: float = 1.0) -> np.ndarray:
+    """LE, mid-chord and TE of a section as AVL lays it out (chord along +x; incidence only
+    tilts the panel normals)."""
+    le = np.array(sec.leading_edge, dtype=float) * np.array([1.0, y_sign, 1.0])
+    te = le + np.array([float(sec.chord), 0.0, 0.0])
+    return np.array([le, 0.5 * (le + te), te])
+
+
+def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3) -> dict[str, int]:
+    """AVL COMPONENT index per wing: surfaces that join are grouped.
+
+    avl_doc (COMPONENT keyword): surfaces of one physical component — "a wing SURFACE and a
+    winglet SURFACE", "a T-tail component made up of horizontal and vertical tail SURFACEs" —
+    should share an index, otherwise AVL applies its finite vortex-core model between them
+    (core ∝ strip width), which makes the result depend on the lattice near the junction. Two
+    wings are joined when the root or tip chord line of one (LE, mid-chord and TE points, both
+    halves of mirrored wings) lies within ``rel_tol`` × that chord of the other's surface
+    (planar panels between consecutive sections, both halves).
+    """
+    ids = list(wings)
+    parent = {w: w for w in ids}
+
+    def find(w: str) -> str:
+        while parent[w] != w:
+            parent[w] = parent[parent[w]]
+            w = parent[w]
+        return w
+
+    def quads(wing: Any) -> list[np.ndarray]:
+        out = []
+        for sgn in ((1.0, -1.0) if wing.symmetric else (1.0,)):
+            pts = [_chord_points(s, sgn) for s in wing.sections]
+            for p0, p1 in itertools.pairwise(pts):
+                out.append(np.array([p0[0], p0[2], p1[2], p1[0]]))
+        return out
+
+    def ends(wing: Any) -> list[tuple[np.ndarray, float]]:
+        out = []
+        for sec in (wing.sections[0], wing.sections[-1]):
+            for sgn in ((1.0, -1.0) if wing.symmetric else (1.0,)):
+                out.append((_chord_points(sec, sgn), float(sec.chord)))
+        return out
+
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            joined = False
+            for (x, y) in ((a, b), (b, a)):
+                qs = quads(wings[y])
+                for pts, chord in ends(wings[x]):
+                    tol = rel_tol * chord
+                    if all(min(min(_point_triangle_distance(p, q[0], q[1], q[2]),
+                                   _point_triangle_distance(p, q[0], q[2], q[3])) for q in qs)
+                           <= tol for p in pts):
+                        joined = True
+                        break
+                if joined:
+                    break
+            if joined:
+                parent[find(a)] = find(b)
+    roots: dict[str, int] = {}
+    return {w: roots.setdefault(find(w), len(roots) + 1) for w in ids}
+
+
 def aircraft_to_avl(
     aircraft: Any,
     moment_ref_struct: Sequence[float] | None = None,
@@ -318,7 +412,9 @@ def aircraft_to_avl(
     control_roles: dict[str, str] = {}
     gain_sign: dict[str, float] = {}
     by_surface = dict(opts.get("nspan_by_surface") or {})
-    for comp, (wid, wing) in enumerate(geo.wings.items(), start=1):
+    comps = junction_components(geo.wings)
+    for wid, wing in geo.wings.items():
+        comp = comps[wid]
         secs = list(wing.sections)
         les = np.array([s.leading_edge for s in secs], dtype=float)
         eta = _arc_eta(les)
@@ -933,6 +1029,7 @@ class AvlAdapter:
                 "reference": {"S": ref.S, "b": ref.b, "cbar": ref.cbar,
                               "moment_ref_struct": list(ref.moment_ref_struct)},
                 "derivative_vars": list(case.derivative_vars),
+                "n_vortex": g.n_vortex,
             },
         )
 

@@ -325,3 +325,15 @@ def test_aero_table_from_avl():
     # damping from AVL's analytic rate derivatives: Cm_q < 0, Cl_p < 0, Cn_r < 0
     for k in ("Cm_q", "Cl_p", "Cn_r"):
         assert np.all(np.asarray(tab["damping"][k]) < 0)
+
+
+def test_joined_surfaces_share_a_component():
+    # avl_doc, COMPONENT: "a T-tail component made up of horizontal and vertical tail
+    # SURFACEs" → one index; the main wing (not touching the tail) keeps its own.
+    from aeroforge.solvers.aero.avl import junction_components
+
+    comps = junction_components(conventional().geometry.wings)
+    assert comps["htail"] == comps["fin"] != comps["wing"]
+    text = aircraft_to_avl(conventional()).to_avl_text().splitlines()
+    idx = [text[i + 1] for i, ln in enumerate(text) if ln == "COMPONENT"]
+    assert idx == ["1", "2", "2"]
