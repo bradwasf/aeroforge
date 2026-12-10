@@ -35,6 +35,8 @@ pytestmark = [
 sys.path.insert(0, str(REPO / "desktop" / "scripts"))
 
 T_SIG = 20.0
+STOP_GRACE_S = 15.0
+IDE_SETTLE_S = 8.0
 T_ORPHAN = 15.0
 
 
@@ -117,6 +119,9 @@ def test_o1_termination_signal_stops_the_service_and_exits_zero(L, prepared, tmp
         running = _wait_files(L, env)
         pids = L.service_pids(env)
         assert len(pids) == 1 and _ppid(pids[0]) == p.pid, (pids, p.pid)
+        # let the IDE page finish loading: a request it still has open at the signal triggers
+        # DV-15 (measured 1 in 5 right after service_ready); that case is its own test below
+        time.sleep(IDE_SETTLE_S)
         t = time.time()
         p.send_signal(sig)
         p.wait(T_SIG + 10)
@@ -230,6 +235,42 @@ def test_o8b_two_instances_started_together_leave_one_service_owned_by_a_ready_s
         assert L.server_state_files(env) == [] and L.service_pids(env) == []
     finally:
         _end(L, env, procs)
+
+
+@pytest.mark.xfail(strict=True, reason="defect DV-15 in the real app (see tests/verify_desktop_orphans.py): "
+                   "with a request open at SIGTERM, the service's shutdown never completes (uvicorn awaits "
+                   "Server.wait_closed() after force_exit; no timeout_graceful_shutdown on this branch), "
+                   "so the shell kills it at STOP_GRACE and its token, launch-url and ui-origin files are "
+                   "left. Also seen without any extra client: 1 of 5 SIGTERMs right after service_ready, "
+                   "the IDE page's own connection held it (app exit 15.15 s, files left)")
+def test_dv15_sigterm_with_an_open_request_still_cleans_up_before_the_kill(L, prepared, tmp_path):
+    import socket
+
+    env = L.Env(tmp_path, "held", prepared["n"], prepared["ca"])
+    p = _start_idle(L, env)
+    held = None
+    try:
+        assert env.log.wait("service_ready", L.N, 180, p) is not None
+        _wait_files(L, env)
+        time.sleep(IDE_SETTLE_S)
+        pids = L.service_pids(env)
+        # a script client (token, no Origin) with an unfinished request body
+        held = socket.create_connection(("127.0.0.1", L.API_PORT), timeout=5)
+        held.sendall(b"POST /api/activity/drain HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n"
+                     b"Authorization: Bearer %s\r\nContent-Type: application/json\r\n"
+                     b"Content-Length: 100000\r\n\r\n{" % (L.API_PORT, env.token().encode()))
+        time.sleep(1)
+        t = time.time()
+        p.send_signal(signal.SIGTERM)
+        p.wait(T_SIG + 10)
+        app_s = time.time() - t
+        assert _gone(L, pids, T_SIG) is not None
+        assert app_s < STOP_GRACE_S, ("the shell had to kill its service", round(app_s, 2))
+        assert L.server_state_files(env) == []
+    finally:
+        if held is not None:
+            held.close()
+        _end(L, env, [p])
 
 
 def _same_env(env, mode: str, log: str | None = None) -> dict[str, str]:
