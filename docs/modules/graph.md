@@ -41,12 +41,12 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/5", node_type, version,
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/6", node_type, version,
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
 
-* **Implementation identity (policy, key schemas /4 and /5).** `impl` is recomputed by
+* **Implementation identity (policy, key schemas /4 to /6).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will
   actually run, not frozen at class creation. `impl.code` hashes, each **by its current
   value**:
@@ -59,11 +59,20 @@ needs: {role: upstream key}, seed}))`.
     `functools.cached_property`, `functools.lru_cache`, `partial`/`partialmethod` and
     `functools.wraps` wrappers are hashed through the functions they wrap. Python-defined
     callable objects and descriptors are hashed by their class plus their instance state.
-    numpy's own ufuncs and C builtins are identified by qualified name;
-  * **data by value and exact type** (R4-3): lists, tuples, sets, numbers, strings, dataclass
-    fields, numpy arrays (dtype, shape and a SHA-256 of their bytes) and numpy scalars
-    (`np.float64(1.5)` is not `1.5`). Dicts are hashed **in insertion order**, because
-    iteration order is behaviour (e.g. the order of a floating-point sum). An instance of a
+    Compiled code (C functions, numpy ufuncs, C types, Cython and pybind11 functions) is
+    keyed by the binary that defines it; see "Compiled code" below;
+  * **data by value and exact type** (R4-3, R5-5): lists, tuples, sets, numbers, strings,
+    dataclass fields and dataclass instances (class plus fields), numpy arrays (dtype, shape
+    and a SHA-256 of their bytes) and numpy scalars (`np.float64(1.5)` is not `1.5`). Each
+    value is tagged by its exact type: `set` and `frozenset` differ (a frozenset is
+    hashable), so do `dict` and `types.MappingProxyType` (read-only), `0.0` and `-0.0`, and
+    `nan` and `-nan` (the sign of a NaN is kept; its payload bits are not, because no node
+    output can carry a NaN and only `struct` can observe a payload). Dicts are hashed **in
+    insertion order**, because iteration order is behaviour (e.g. the order of a
+    floating-point sum). pydantic's `PydanticUndefined` ("no default") and
+    `operator.itemgetter`/`attrgetter`/`methodcaller` (by their arguments) are hashed too,
+    so a `frozen=True` model (its generated `__hash__` holds an `itemgetter`) and a
+    `PrivateAttr(default_factory=...)` no longer make a node uncacheable (R5-6). An instance of a
     *subclass* of a builtin type or of `numpy.ndarray` is hashed by its class (below), its
     base value read through the base type's own slots, and its instance state. This covers
     a `defaultdict`'s `default_factory`, `OrderedDict`/`Counter` against `dict`, named tuples
@@ -88,19 +97,73 @@ needs: {role: upstream key}, seed}))`.
       redefinitions, `exec` classes reporting `builtins`) is project code;
     * *the standard library and builtins*: by the interpreter version
       (`cpython-3.13.7-final0`), because the stdlib's code is fixed by it;
-    * *installed third-party distributions*: a file listed in a distribution's `RECORD`
-      (site-packages, or a `--target` directory on `sys.path`) is keyed by the distribution
-      name, its version, the SHA-256 of `RECORD`, which lists every installed file with its
-      own hash, and the digest of the module's own file. Any upgrade, downgrade or rebuild,
-      and a hand edit of that file, therefore changes the key;
+    * *installed third-party distributions* (R5-1): a module counts as installed only if a
+      distribution on `sys.path` has a `RECORD` that lists the module's file **with a
+      hash, and the file's content matches that hash**. It is then keyed by the
+      distribution name, its version, the SHA-256 of `RECORD` (which lists every installed
+      file with its own hash) and the digest of the module's own file, so any upgrade,
+      downgrade or rebuild changes the key. Everything else is project code, hashed by
+      content: an editable install (`RECORD` lists only a `.pth`), a legacy
+      `*.egg-info` / `setup.py develop` layout (`SOURCES.txt` or `installed-files.txt`, no
+      `RECORD`; `importlib.metadata`'s `files` falls back to those lists, which is why
+      `RECORD` itself is required), a file listed without a hash, and an installed file
+      edited by hand after installation;
     * *AeroForge itself* (`aeroforge.*`): by its version plus a SHA-256 over every file of
       the package directory, read once per process. AeroForge's internals hold registries
       and caches (e.g. the type-id owner table) whose run-time values would make keys
       non-deterministic if hashed by value. Any edit of AeroForge between two processes
       re-runs every node that reaches an AeroForge class or module.
 
-    C types are keyed by their origin; a C type of project code (an extension built from
-    the project) is keyed by the digest of its binary.
+    **Compiled code (R5-2).** C functions, numpy ufuncs, C types (static types and the heap
+    types PyO3, nanobind and pybind11 make with `PyType_FromSpec`), Cython functions and
+    pybind11 functions are keyed by the code of the **binary that defines them**, never by
+    name:
+    * the defining module is found from the object itself: a C function's `__self__`
+      module; for a static C type, the binary whose data segment holds the type object
+      (`dladdr` on macOS and Linux, `GetModuleHandleExW` on Windows; numpy's scalar types,
+      for example, are exposed by no extension module under their name); the extension
+      module a heap type names; otherwise every loaded extension module of the same
+      top-level package (then of any package; most ufuncs name no module) that holds the
+      object, matched by identity;
+    * that module's identity is its origin: the interpreter version and implementation for
+      builtins and the stdlib; AeroForge's package tree, which contains its PyO3 binary;
+      for an installed distribution its name, version and `RECORD` hash plus the digest
+      of the binary, which must match `RECORD`; for project code the SHA-256 of the
+      extension binary itself. A rebuild of a project extension, an upgrade of an installed
+      one and a Python patch release (stdlib) therefore re-run the node;
+    * a heap type counts as compiled when its own namespace holds a C method, slot wrapper
+      or member/getset descriptor bound to it (Python code cannot create those, except a
+      Python class's `__slots__`, `__dict__` and `__weakref__` descriptors), a `__new__`
+      written in C, or when the module it names is an extension module;
+    * a method bound to an object (`arr.sum`, `rng.random`) is hashed with that object and
+      its type; a Cython function also with its default values.
+
+    **Compiled code that cannot be attributed to a file makes the node uncacheable**, with
+    a one-time `CacheWarning` (`aeroforge.graph.CacheWarning`) naming the node and the
+    object. The alternative, keying such code by a fingerprint of the whole interpreter and
+    environment, was rejected on evidence: in an environment with numpy, SciPy, pydantic,
+    AeroSandbox, NeuralFoil, CasADi, matplotlib and AeroForge loaded (1456 modules), 5120
+    compiled objects reachable from module namespaces are attributed to a file (2735 C
+    functions, 963 C types, 481 ufuncs, 941 Cython functions) and 58 are not: six codec
+    error handlers (`codecs.strict_errors`, ...), six SciPy `_uarray` backend functions and
+    the 46 `numpy.dtypes.*DType` classes numpy creates at run time. These are rarely
+    reached by node code, so making them uncacheable costs little and keeps every key
+    exact, whereas an environment fingerprint would re-run every such node after any
+    unrelated install. A ufunc made at run time (`np.frompyfunc`) and a Cython closure are
+    unattributable in the same way. Methods bound to stateful objects (a `random.Random`,
+    a compiled regex: 13 in that census) and one Cython function whose default value is a
+    pyarrow `DataType` stay uncacheable, as before.
+
+    **Cost.** Binaries are hashed once per process and file version: digests are cached
+    by `(path, inode, device, size, mtime_ns, ctime_ns)` from `fstat` on the descriptor
+    that is read, and per module object (below). Measured on this machine (Apple silicon,
+    macOS, warm OS page cache; median of 15 fresh processes): AeroForge's PyO3 binary
+    (`_core.abi3.so`, 443 584 bytes) 0.23 ms; numpy's `_multiarray_umath` (3 932 232 bytes)
+    1.62 ms; a cached lookup 11–12 µs; the first identity of `np.add` in a process
+    (metadata lookup, `RECORD` parse and verification, the binary's digest) 7.9 ms, then
+    2.7 µs. `compute_inputs` on the 32-node test graph: 9.65 ms median against 8.95 ms
+    for key schema `/5` (8 interleaved process pairs, median of 20 calls each, load
+    average 11–22).
   * the **globals each function's code references** (`LOAD_GLOBAL` in the bytecode,
     including nested functions and comprehensions), resolved in that function's
     `__globals__` (then the builtins), by current value. A global that is a module is
@@ -133,7 +196,8 @@ needs: {role: upstream key}, seed}))`.
   the cache serve stale results: that is the author's responsibility.
 
   **Uncacheable nodes:** if any hashed value cannot be canonicalised (a lock, an arbitrary
-  object, a frozen pydantic instance, an object-dtype array, a ufunc made at run time) and
+  object, a pydantic model *instance*, an object-dtype array, compiled code that cannot be
+  attributed to a file, such as a ufunc made at run time) and
   is not declared as run-time state, `impl.code` is `null`, `impl.uncacheable` says why,
   and a one-off random `impl.nonce` makes the key unique. Nothing is ever ignored or
   recorded by type only. The node then always runs, is never served from the cache, its
@@ -148,7 +212,8 @@ needs: {role: upstream key}, seed}))`.
   constant) all get different keys (`StaleReason(kind="implementation")`). Editing a helper
   class or an output model's validator in its own module and restarting re-runs the node
   (the 0.3 → 0.3048 m/ft case of the round-4 re-check). Upgrading an installed package that
-  a node reaches re-runs it. Keys do not depend on the process or
+  a node reaches re-runs it, including its C functions, ufuncs and C types (R5-2), and so
+  does rebuilding a project extension. Keys do not depend on the process or
   `PYTHONHASHSEED` (sets are sorted canonically). Bytecode is specific to the Python minor
   version, so a Python upgrade re-runs nodes (deliberately: results are never reused across
   bytecode versions). A spawned process node re-imports its class from disk; if that code's
@@ -164,12 +229,27 @@ needs: {role: upstream key}, seed}))`.
   * imports inside function bodies (`import x` within `run`);
   * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
     walk does not otherwise reach);
-  * **run-time patching** of the stdlib, of AeroForge or of an installed distribution: such
-    code is keyed by its origin, so monkeypatching it inside a process is not seen (editing
-    or upgrading it between processes is);
-  * a distribution whose metadata lists no files (no `RECORD`, e.g. some system packages):
-    its modules are hashed as project code, which is sound, but may make nodes uncacheable
-    when its internals hold objects that cannot be canonicalised;
+  * **run-time patching** of the stdlib, of AeroForge, of an installed distribution or of a
+    compiled type (a Python function assigned onto a PyO3 class, for example): such code is
+    keyed by its origin or its binary, so monkeypatching it inside a process is not seen
+    (editing, rebuilding or upgrading it between processes is);
+  * **hand edits of *other* files of an installed distribution.** A module is verified
+    against `RECORD` only for its own file; `RECORD` does not change on a hand edit, so a
+    hand-edited sibling module that an origin-keyed module calls is not seen. Reinstall
+    instead of editing installed files. (A hand-edited module that a node reaches itself is
+    project code and hashed by content.)
+  * **a binary or module file edited on disk between its import and its first use** in a
+    key computation: its digest is read at first use and then kept for that module object
+    (the R3 window below), so the edited file's digest describes code that was loaded
+    before the edit. An extension module cannot be reloaded, so restart after rebuilding
+    one; the next process sees the new binary;
+  * file digests are cached per process by `(path, inode, device, size, mtime_ns,
+    ctime_ns)`: a rewrite that keeps all six (same size, a file system whose timestamps
+    are coarser than the two writes) is not seen until the next process. APFS, ext4 and
+    NTFS record nanosecond or 100 ns timestamps;
+  * modules whose metadata lists files without hashes, or no `RECORD` at all (some system
+    packages), are hashed as project code: sound, but their internals may hold objects
+    that cannot be canonicalised, which makes the nodes reaching them uncacheable;
   * solver internals (covered by the solver id/version).
 
   Within one module the module digest also covers the dynamic routes as long as the file is
@@ -187,7 +267,15 @@ needs: {role: upstream key}, seed}))`.
   validated a returned `produces` instance a second time before storing it, so a stored
   `/4` output may carry a value-transforming validator applied twice (10 ft → 0.9290304 m
   instead of 3.048 m). No `/4` result may be reused; see "Outputs are validated exactly
-  once" below.
+  once" below. Why `/5` → `/6` (fix round 5, R5-1, R5-2, R5-5, R5-6, R5-3): `/5` keyed a
+  module beside a stale `*.egg-info` as installed (R5-1); keyed C functions and ufuncs by
+  name and walked PyO3-style heap types like Python classes (R5-2); gave `set` and
+  `frozenset`, `dict` and `mappingproxy`, `nan` and `-nan` one tag each (R5-5). Code that
+  behaves differently could share a `/5` key. `/5` records may also hold dict outputs in
+  sorted rather than produced key order and `-0.0` stored as `0.0` (R5-3). No `/5`
+  result may be reused (`test_graph_fix4d.py::test_key_schema_is_v6_and_older_records_are_never_served`
+  runs a `/5` engine against a persistent store and checks that the `/6` engine executes
+  every node again).
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -243,14 +331,32 @@ code), `uncacheable` (always runs), `settings` (paths), `solver`, `seed`, `other
   value-transforming validator runs a second time. `model` nodes become their field schema
   followed by `model_construct`, because pydantic-core would otherwise reuse the class's
   prebuilt validator. Two checks make the rebuild exact. The rebuilt instance must dump to
-  exactly the stored JSON. At the node boundary it must also equal the returned instance
-  (same types and values at every level, private attributes included). A failure of either
-  check fails the node with `OutputRoundTripError`, so no record is written. A validator
+  exactly the stored JSON, **key order and the sign of zero included**. At the node
+  boundary it must also equal the returned instance: same types and values at every level,
+  private attributes included, float bit patterns (`-0.0` is not `0.0`), dict key order,
+  and for datetimes and times the same wall-clock fields, `fold` and time-zone object
+  (R5-3). A failure of either check fails the node with `OutputRoundTripError`, so no
+  record is written.
+* **Stored outputs keep their produced form (R5-3).** Outputs are stored in the exact
+  JSON form (`aeroforge.model.canonical.exact_json`): object keys in insertion order and
+  `-0.0` kept. Sorting happens only in the canonical form used for keys and ids, never in a
+  stored value, so a consumer, a cache hit, a restarted process and `result()` see a dict
+  in the order the node produced it (a left-to-right sum is bit-identical fresh and
+  cached; `test_graph_fix5.py`, nested dicts included). JSON can restore a datetime's UTC
+  offset but not its zone: it restores pydantic's `TzInfo`. A `ZoneInfo` datetime would be
+  served with a fixed offset (wrong for other dates), and a `datetime.timezone` one with a
+  different `tzname()`, so such outputs **fail at the boundary** with
+  `OutputRoundTripError` instead of being served changed. Naive datetimes and datetimes
+  whose zone is a pydantic `TzInfo` (parsed from an ISO string) round-trip exactly. A validator
   wrongly kept or removed by the library-or-user test (pydantic, pydantic-core and stdlib
   callables are kept) therefore fails loudly and never yields a wrong value. Output models
   the rebuild cannot reproduce are rejected: a non-idempotent plain validator, state set
   by a validator in a private attribute, or a `model_post_init`/`__init__` that changes
-  values. Compute derived state in `model_post_init` or a `computed_field` instead.
+  values. Compute derived state in `model_post_init` or a `computed_field` instead:
+  `model_post_init` runs once per instance, rebuilt instances included, so private state it
+  derives (e.g. a `PrivateAttr(default_factory=dict)` it fills) is re-derived on every
+  restore while validators still run exactly once (R5-6). Frozen models restore the same
+  way.
 * **Failure** (exception, invalid output, timeout, unresolvable solver) is recorded as a
   `ResultRecord(status="failed")` in the failure store; all descendants are reported
   `blocked` with `blocked_by`, and never run on stale inputs. Failures are not cached: the next
@@ -271,7 +377,8 @@ code), `uncacheable` (always runs), `settings` (paths), `solver`, `seed`, `other
   projects), created on first use and deleted after success; kept after failure for debugging.
 
 ## Result records
-`ResultRecord`: key, node name/type/version, status, outputs (SI JSON), units per output
+`ResultRecord`: key, node name/type/version, status, outputs (SI JSON, exact form: produced
+key order, `-0.0` kept), units per output
 pointer, provenance class, fidelity, solver identity, input hash (sha256 of the read slices),
 full key document (`inputs`, for reproducibility), seed, start time, wall time, warnings,
 validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason, or null).
@@ -286,13 +393,13 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
 5. Topological order and seeds are deterministic and independent of `max_workers`.
 6. Independent nodes really run concurrently (barrier test).
 7. Distinct node implementations never share cached results (within the identity rules of
-   key schema /5; uncacheable nodes never share a key at all); nodes cannot corrupt their
+   key schema /6; uncacheable nodes never share a key at all); nodes cannot corrupt their
    recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`,
-   `test_graph_fix4.py`).
+   `test_graph_fix4.py`, `test_graph_fix5.py`).
 8. A node's output validators run exactly once, when the output is produced. This holds on
    the fresh-run (thread and process), cache-hit, restart and notebook paths. Consumers,
-   cache hits and `result()` all see the instance the node produced
-   (`test_graph_fix4d.py`).
+   cache hits and `result()` all see the instance the node produced, dict key order and
+   float bits included (`test_graph_fix4d.py`, `test_graph_fix5.py`).
 
 ## Limits
 * Thread nodes that ignore `check_cancelled()` keep their pool thread until they return; the
@@ -308,8 +415,12 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
   (POSIX, local filesystems).
 * Resource limits (memory/CPU) for subprocess solvers are the adapter's responsibility; the
   engine provides `ctx.deadline` and cancellation.
-* The result store is integrity-checked, not authenticated. A record edited without
-  updating its content hash raises `CorruptResultError`. A record edited *and* re-hashed
+* The result store is integrity-checked, not authenticated. Its content hash covers the
+  record's exact JSON (key order and the sign of zero included), and every read checks the
+  envelope key, the record's own `key` field (inside the hashed content) and the hash
+  against the key asked for; the engine checks the record key again for every store. A
+  record edited without updating its content hash, and a record copied over another key's
+  file with only the envelope key edited (R5-4), raise `CorruptResultError`. A record edited *and* re-hashed
   is still validated against `produces` (types, constraints, `extra`, exact round-trip),
   and a failure raises `CorruptResultError`. A re-hashed value that passes those checks is
   served, though, because user validators are not re-run on stored outputs (that would

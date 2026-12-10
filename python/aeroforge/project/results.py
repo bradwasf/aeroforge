@@ -6,26 +6,42 @@ Layout under ``<project>/results/``::
     failures/<key>.json      latest failure record for a key (overwritten on retry)
     refs/<name>.json         small mutable documents (e.g. last key per graph node)
 
-Envelope: ``{"key", "content_sha256", "record"}`` where ``content_sha256`` is the SHA-256 of
-the canonical JSON of ``record``; it is verified on every read. Keys must be 64 lowercase hex
-characters (SHA-256), which also rules out path traversal.
+Envelope: ``{"key", "content_sha256", "record"}``, written in the exact JSON form
+(:func:`aeroforge.model.canonical.exact_json`): object keys in insertion order and ``-0.0``
+kept, so a stored analysis output is read back with the key order and float bits it was
+produced with (R5-3). ``content_sha256`` is the SHA-256 of the exact JSON of ``record``, so
+reordering keys or flipping the sign of a zero is detected like any other edit. A record whose
+keys are sorted at every level (every record written before fix round 5) has the same exact
+and canonical text, so older records still verify.
+
+Every read checks, against the key asked for: the envelope ``key``, the record's own ``key``
+field when the record has one (graph records always do; it lies inside the hashed content),
+and ``content_sha256``. A record copied over another key's file with only the envelope
+``key`` edited is therefore rejected (R5-4). Keys must be 64 lowercase hex characters
+(SHA-256), which also rules out path traversal.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from aeroforge.model.canonical import canonical_json, sha256_hex
+from aeroforge.model.canonical import canonical_json, exact_json
 from aeroforge.project.fsutil import ProjectLock, atomic_write, write_once
 
 __all__ = ["CorruptResultError", "ResultStore"]
 
 _KEY = re.compile(r"^[0-9a-f]{64}$")
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
+
+
+def _content_sha256(record: Any) -> str:
+    """SHA-256 of the exact JSON of ``record`` (key order and the sign of zero included)."""
+    return hashlib.sha256(exact_json(record).encode("utf-8")).hexdigest()
 
 
 class CorruptResultError(RuntimeError):
@@ -50,17 +66,26 @@ class ResultStore:
         return self.root / key[:2] / f"{key}.json"
 
     def _envelope(self, key: str, record: dict[str, Any]) -> bytes:
-        env = {"key": key, "content_sha256": sha256_hex(record), "record": record}
-        return canonical_json(env).encode("utf-8")
+        env = {"key": key, "content_sha256": _content_sha256(record), "record": record}
+        return exact_json(env).encode("utf-8")
 
     def _read(self, path: Path, key: str) -> dict[str, Any] | None:
         try:
-            env = json.loads(path.read_bytes())
+            raw = path.read_bytes()
         except FileNotFoundError:
             return None
-        rec = env.get("record")
-        if env.get("key") != key or sha256_hex(rec) != env.get("content_sha256"):
-            raise CorruptResultError(f"result {path} failed its integrity check")
+        try:
+            env = json.loads(raw)
+        except ValueError as e:
+            raise CorruptResultError(f"result {path} is not valid JSON: {e}") from e
+        rec = env.get("record") if isinstance(env, dict) else None
+        if (
+            not isinstance(rec, dict)
+            or env.get("key") != key
+            or ("key" in rec and rec["key"] != key)
+            or _content_sha256(rec) != env.get("content_sha256")
+        ):
+            raise CorruptResultError(f"result {path} failed its integrity check for key {key}")
         return rec
 
     def put(self, key: str, record: dict[str, Any]) -> bool:

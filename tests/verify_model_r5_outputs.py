@@ -552,39 +552,6 @@ def test_o2_outcomes_table(tmp_path):
 
 
 @pytest.mark.parametrize("name", list(WRONG))
-def test_o2_served_value_differs_from_the_produced_one_evidence(name, tmp_path):
-    """Evidence for R5-3: no error, yet a consumer sees a different value (pinned exactly)."""
-    v = _verdict(_served(*WRONG[name], tmp_path))
-    assert v != "identical" and isinstance(v, dict)
-    if name == "dict key order":
-        # the fresh consumer sees the produced order; only the persistent cache hit differs
-        assert set(v) == {"cache-hit consumer", "result()"}
-        got = _served(*WRONG[name], tmp_path / "again")
-        # a plain left-to-right accumulation (``sum()`` of floats is compensated since 3.12)
-        produced = hit = 0.0
-        for x in got["produced"].w.values():
-            produced += x
-        for x in got["cache-hit consumer"].w.values():
-            hit += x
-        assert produced == 1.0 and hit != 1.0
-    else:
-        assert set(v) == {"fresh consumer", "cache-hit consumer", "result()"}
-    if name == "fixed-offset datetime (tzname)":
-        got = _served(*WRONG[name], tmp_path / "tz")
-        assert (got["produced"].t.tzname(), got["fresh consumer"].t.tzname()) == (
-            "UTC+05:30",
-            "+05:30",
-        )
-
-
-@pytest.mark.parametrize("name", list(WRONG))
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-3: restore_outputs serves a value that differs from the produced instance "
-    "without OutputRoundTripError (dict key order after a persistent-store hit; ZoneInfo "
-    "replaced by a fixed offset; -0.0 served as 0.0; a fixed offset's tzname changed)",
-)
 def test_o2_wrong_value_is_never_served(name, tmp_path):
     v = _verdict(_served(*WRONG[name], tmp_path))
     assert v == "identical" or (isinstance(v, str) and v.startswith("boundary error")), v
@@ -617,22 +584,7 @@ def _uncacheable_reason(model: type[BaseModel]) -> str | None:
     return engine_mod.implementation_identity(Up).get("uncacheable")
 
 
-def test_r5_6_uncacheable_reasons_evidence():
-    assert {k: _uncacheable_reason(m) for k, m in UNCACHEABLE_MODELS.items()} == {
-        "frozen=True": "cannot canonicalise a operator.itemgetter",
-        "PrivateAttr(default_factory=...) (derived state in model_post_init)": (
-            "cannot canonicalise a pydantic_core._pydantic_core.PydanticUndefinedType"
-        ),
-    }
-
-
 @pytest.mark.parametrize("name", list(UNCACHEABLE_MODELS))
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-6: frozen models and PrivateAttr default factories cannot be canonicalised, "
-    "so every node producing (or reaching) them is uncacheable and always re-runs",
-)
 def test_r5_6_ordinary_produces_models_are_cacheable(name):
     assert _uncacheable_reason(UNCACHEABLE_MODELS[name]) is None
 
@@ -686,19 +638,6 @@ def _swap_record(tmp_path: Path) -> tuple[str, float]:
     return r.outcomes["r"], r.records["r"].outputs["value"]
 
 
-def test_o3_record_moved_to_another_key_evidence(tmp_path):
-    """Evidence for R5-4 (pinned): model B is served model A's result. Only the envelope's
-    ``key`` field was edited; ``content_sha256`` covers the record, not that field, and the
-    engine never compares ``record.key`` (or ``record.inputs``) with the key it asked for."""
-    assert _swap_record(tmp_path) == ("cached", 1.0)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-4: a record copied to another key with only the envelope 'key' text edited "
-    "(no hash computed) is served for that key: the result of different inputs",
-)
 def test_o3_record_moved_to_another_key_is_rejected(tmp_path):
     try:
         got = _swap_record(tmp_path)
@@ -717,7 +656,7 @@ def test_v_schema_4_records_are_not_reused(tmp_path, monkeypatch):
     r4 = Engine(g, st, model_loader=None).run({"value": 1.0})
     k4 = r4.records["r"].key
     monkeypatch.undo()
-    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/5"
+    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/6"  # fix round 5: /5 -> /6
     eng = Engine(g, st, model_loader=None)
     state = eng.status({"value": 1.0})["r"]
     assert state.state == "stale" and state.key != k4

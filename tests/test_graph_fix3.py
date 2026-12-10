@@ -16,10 +16,12 @@ from typing import ClassVar
 
 import _verify_graph_nodes as V
 import numpy as np
+import pytest
 
 from aeroforge.graph import (
     AnalysisGraph,
     AnalysisNode,
+    CacheWarning,
     Engine,
     MemoryStore,
     NodeSpec,
@@ -104,12 +106,16 @@ def test_object_arrays_and_runtime_ufuncs_are_uncacheable():
         def run(self, ctx):
             return V.Val(value=1.0)
 
-    class U(AnalysisNode):
-        type_id, version, produces = "fix3.frompyfunc", "1", V.Val
-        op = np.frompyfunc(lambda x: x, 1, 1)
+    # a ufunc made at run time is compiled code no binary defines: uncacheable, with a
+    # one-time CacheWarning (fix round 5, R5-2)
+    with pytest.warns(CacheWarning, match="no loaded extension module defines it"):
 
-        def run(self, ctx):
-            return V.Val(value=1.0)
+        class U(AnalysisNode):
+            type_id, version, produces = "fix3.frompyfunc", "1", V.Val
+            op = np.frompyfunc(lambda x: x, 1, 1)
+
+            def run(self, ctx):
+                return V.Val(value=1.0)
 
     assert _code(N) is None and _code(U) is None
 

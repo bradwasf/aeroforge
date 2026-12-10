@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from datetime import time as dtime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -40,7 +41,7 @@ from aeroforge.graph.node import (
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
-from aeroforge.model.canonical import normalize, sha256_hex
+from aeroforge.model.canonical import exact_json, normalize, sha256_hex
 from aeroforge.model.migrations import load_aircraft
 from aeroforge.project.diff import diff_documents
 from aeroforge.project.results import CorruptResultError
@@ -64,7 +65,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/5"
+KEY_SCHEMA = "aeroforge.graph.key/6"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -85,7 +86,16 @@ be shared by code that behaves differently, so no ``/3`` result may be reused. `
 a returned ``produces`` instance was validated a second time before it was stored, and every
 stored output again when it was loaded, so a value-transforming validator could be applied
 two or three times. Outputs are now validated exactly once; ``/4`` records may hold values
-transformed twice, so no ``/4`` result may be reused.
+transformed twice, so no ``/4`` result may be reused. ``/6`` (2026-12-10, round-5 findings R5-1,
+R5-2, R5-5, R5-6) changes what ``impl.code`` hashes: a module counts as installed only when
+its file is listed in its distribution's ``RECORD`` with a matching hash (a stale
+``*.egg-info`` made project code look installed); C functions, numpy ufuncs and extension
+heap types are keyed by the digest of the extension binary that defines them (they were keyed
+by name); ``set``/``frozenset``, ``dict``/``mappingproxy`` and the sign of NaN get distinct
+tags; frozen pydantic models and ``PrivateAttr`` default factories no longer make a node
+uncacheable. ``/5`` keys could be shared by code that behaves differently, and ``/5`` records
+may hold dict outputs in sorted instead of produced key order and ``-0.0`` stored as ``0.0``
+(R5-3), so no ``/5`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -548,25 +558,48 @@ def restore_outputs(cls: type[BaseModel], data: Mapping[str, Any]) -> BaseModel:
     User-written validators are not run again. Types, constraints, per-model config and
     ``extra`` are enforced by pydantic, and the instance must dump to exactly ``data``;
     otherwise this raises pydantic's ``ValidationError`` or :class:`OutputRoundTripError`
-    (both ``ValueError``)."""
-    want = normalize(dict(data))
+    (both ``ValueError``).
+
+    The comparison is exact (R5-3): object key order and float bit patterns (``-0.0``) must
+    match too, so a stored dict is served in the order it was produced."""
+    want = normalize(dict(data), keep_negative_zero=True)
     inst = _restorer(cls).validate_python(want, by_alias=True, by_name=True)
     if type(inst) is not cls:  # pragma: no cover - the top-level node always builds ``cls``
         raise OutputRoundTripError(f"{cls.__name__}: restored a {type(inst).__name__}")
-    got = normalize(inst.model_dump(mode="json"))
-    if got != want:
+    got = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
+    if exact_json(got) != exact_json(want):
         paths = [c.path for c in diff_documents(want, got, with_units=False)][:5]
+        where = f"differs at {paths}" if paths else "differs in key order or the sign of zero"
         raise OutputRoundTripError(
             f"{cls.__name__}: the stored outputs do not reproduce themselves without "
-            f"re-running validators (differs at {paths})"
+            f"re-running validators ({where})"
         )
     return inst
 
 
+def _same_tz(a: Any, b: Any) -> bool:
+    """Same time zone object: same type and equal (``ZoneInfo`` by key, fixed offsets by
+    offset). A ``ZoneInfo`` or ``datetime.timezone`` is not the pydantic ``TzInfo`` that JSON
+    restores, even at the same offset: other dates and ``tzname()`` can differ."""
+    if a is None or b is None:
+        return a is b
+    return type(a) is type(b) and (a is b or a == b)
+
+
 def _same(a: Any, b: Any) -> bool:
-    """Deep equality that also requires identical types at every level."""
+    """Deep equality that also requires identical types at every level, float bit patterns
+    (``-0.0`` is not ``0.0``), dict key order, and for datetimes and times the same wall
+    fields, ``fold`` and time-zone object (R5-3)."""
     if type(a) is not type(b):
         return False
+    if isinstance(a, float):
+        return a.hex() == b.hex()
+    if isinstance(a, datetime | dtime):
+        return (
+            a.replace(tzinfo=None) == b.replace(tzinfo=None)
+            and a.fold == b.fold
+            and _same_tz(a.tzinfo, b.tzinfo)
+        )
     if isinstance(a, BaseModel):
         return _same_model_state(a, b)
     if isinstance(a, dict):
@@ -605,7 +638,8 @@ def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
         inst = result  # validated when the node constructed it: not validated again
     else:
         inst = produces.model_validate(dict(result))
-    out = normalize(inst.model_dump(mode="json"))  # rejects non-finite values
+    # exact form: key order and -0.0 kept (R5-3); rejects non-finite values
+    out = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
     # the stored form must rebuild exactly this instance without re-running validators (this
     # also type-checks an instance the node built with ``model_construct``); a failure here
     # is the node's failure, never a bad record
@@ -615,7 +649,9 @@ def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
             f"{node.__name__}: the {produces.__name__} instance rebuilt from the stored outputs "
             "differs from the one the node returned (types, values or private attributes); "
             "keep every value in serialised fields and compute derived state in "
-            "model_post_init or a computed_field"
+            "model_post_init or a computed_field; a datetime must carry the tzinfo JSON "
+            "restores (naive, or pydantic's TzInfo from parsing an ISO string), not a "
+            "ZoneInfo or datetime.timezone"
         )
     return out
 
@@ -878,7 +914,7 @@ class Engine:
                 out[name] = NodeState(name=name, key=None, state=st, detail=unavailable[name])
                 continue
             ni = inputs[name]
-            if not _uncacheable(ni) and self.store.get(ni.key) is not None:
+            if not _uncacheable(ni) and self._stored(name, ni.key) is not None:
                 out[name] = NodeState(name=name, key=ni.key, state="fresh")
                 continue
             reasons = explain(self._previous_doc(name, heads), ni.doc)
@@ -906,16 +942,31 @@ class Engine:
         inputs, _ = self.compute_inputs(model)
         if name not in inputs or _uncacheable(inputs[name]):
             return None
-        rec = self.store.get(inputs[name].key)
+        rec = self._stored(name, inputs[name].key)
         if rec is None:
             return None
         record = ResultRecord.model_validate(rec)
-        self._restore(name, record)  # never serve outputs that do not validate
+        self._restore(name, record, inputs[name].key)  # never serve outputs that do not validate
         return record
 
-    def _restore(self, name: str, record: ResultRecord) -> BaseModel:
-        """``produces`` instance of a stored successful record (validators not re-run)."""
+    def _stored(self, name: str, key: str) -> dict[str, Any] | None:
+        """The successful record stored for ``key``, which must be that key's record (R5-4:
+        checked here for every store, not only by ``ResultStore``)."""
+        rec = self.store.get(key)
+        if rec is not None and rec.get("key") != key:
+            raise CorruptResultError(
+                f"stored result for {name!r} under key {key} is the record of key {rec.get('key')}"
+            )
+        return rec
+
+    def _restore(self, name: str, record: ResultRecord, key: str) -> BaseModel:
+        """``produces`` instance of a stored successful record (validators not re-run). The
+        record must be the one stored for ``key`` (R5-4: any store, not only ``ResultStore``)."""
         produces = self.graph.specs[name].node.produces
+        if record.key != key:
+            raise CorruptResultError(
+                f"stored result for {name!r} under key {key} is the record of key {record.key}"
+            )
         if record.status != "ok" or record.outputs is None:
             raise CorruptResultError(f"stored result of {name!r} is not a successful result")
         try:
@@ -975,10 +1026,10 @@ class Engine:
                 self._emit("blocked" if blocked else "unavailable", name, reason=unavailable[name])
                 continue
             ni = inputs[name]
-            rec = None if _uncacheable(ni) else self.store.get(ni.key)
+            rec = None if _uncacheable(ni) else self._stored(name, ni.key)
             if rec is not None:
                 record = ResultRecord.model_validate(rec)
-                outputs[name] = self._restore(name, record)
+                outputs[name] = self._restore(name, record, ni.key)
                 report.records[name] = record
                 report.outcomes[name] = "cached"
                 new_heads[name] = ni.key

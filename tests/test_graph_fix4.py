@@ -110,11 +110,22 @@ def test_exec_class_claiming_a_stdlib_module_is_hashed_by_content():
     assert _key(node(make(1.0))) != _key(node(make(2.0)))
 
 
-def _dist_layout(site: Path, version: str, body: str) -> None:
-    """A minimal installed distribution ``fix4dist`` in ``site`` (wheel layout)."""
+def _record_hash(path: Path) -> str:
+    import base64
+    import hashlib
+
+    digest = hashlib.sha256(path.read_bytes()).digest()
+    return "sha256=" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def _dist_layout(site: Path, version: str, body: str, *, hashed: bool = True) -> None:
+    """A minimal installed distribution ``fix4dist`` in ``site`` (wheel layout). Its
+    ``RECORD`` lists the module with its hash, as pip and uv write it (``hashed=False``:
+    listed without a hash)."""
     pkg = site / "fix4dist"
     pkg.mkdir(exist_ok=True)
-    (pkg / "__init__.py").write_text(body)
+    init = pkg / "__init__.py"
+    init.write_text(body)
     info = site / f"fix4dist-{version}.dist-info"
     for old in site.glob("fix4dist-*.dist-info"):
         for f in old.iterdir():
@@ -122,17 +133,21 @@ def _dist_layout(site: Path, version: str, body: str) -> None:
         old.rmdir()
     info.mkdir()
     (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: fix4dist\nVersion: {version}\n")
+    h = _record_hash(init) if hashed else ""
     (info / "RECORD").write_text(
-        f"fix4dist/__init__.py,,\nfix4dist-{version}.dist-info/METADATA,,\n"
+        f"fix4dist/__init__.py,{h},\nfix4dist-{version}.dist-info/METADATA,,\n"
         f"fix4dist-{version}.dist-info/RECORD,,\n"
     )
 
 
 def _clear_origin_caches() -> None:
-    for f in (node_mod._dist_identity, node_mod._top_level_dists, node_mod._site_dirs):
+    for f in (node_mod._top_level_dists, node_mod._site_dirs):
         f.cache_clear()
     node_mod._origin_cache.clear()
     node_mod._module_digest_cache.clear()
+    node_mod._file_cache.clear()
+    node_mod._record_index_cache.clear()
+    node_mod._definer_cache.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -179,9 +194,23 @@ def test_installed_distribution_classes_are_keyed_by_version_record_and_file(tmp
         assert ident is not None and ident["dist"] == "fix4dist" and ident["version"] == version
         assert node_mod.implementation_identity(n)["code"] is not None
         keys.append(_key(n))
-    # same install: same key; an upgrade changes it; a hand edit of the file changes it
+    # same install: same key; an upgrade changes it; a rebuild of the file changes it
     assert keys[0] == keys[1] and len({keys[1], keys[2], keys[3]}) == 3
+    # a hand edit after installation (the RECORD hash no longer matches) makes the module
+    # project code, hashed by content (R5-1); so does a RECORD entry without a hash
+    init = site / "fix4dist" / "__init__.py"
+    init.write_text(src.format(4.0))
+    _fresh_process_caches()
+    n = _dist_node()
+    assert node_mod._class_origin(sys.modules["fix4dist"].Model) is None
+    assert _key(n) not in keys
+    _dist_layout(site, "2.0", src.format(2.0), hashed=False)
+    _fresh_process_caches()
+    n = _dist_node()
+    assert node_mod._class_origin(sys.modules["fix4dist"].Model) is None
     # documented: run-time patching of an installed class is not seen (keyed by origin)
+    _dist_layout(site, "2.0", src.format(2.0))
+    _fresh_process_caches()
     n = _dist_node()
     k = _key(n)
     monkeypatch.setattr(sys.modules["fix4dist"].Model, "compute", lambda self: 3.0)
@@ -439,7 +468,7 @@ def test_v3_records_are_explained_and_not_reused(tmp_path):
 
     canon = Aircraft.model_validate(example_aircraft_dict()).model_dump(mode="json")
     cur = eng.compute_inputs(canon)[0]["n"].doc
-    assert cur["schema"] == "aeroforge.graph.key/5"  # O-R4-d bumped /4 to /5
+    assert cur["schema"] == "aeroforge.graph.key/6"  # O-R4-d: /5; fix round 5: /6
     # a /3 record: older schema and an implementation identity computed the /3 way
     prev = {**cur, "schema": "aeroforge.graph.key/3", "impl": {**cur["impl"], "code": "0" * 64}}
     assert "implementation" in [r.kind for r in explain(prev, cur)]

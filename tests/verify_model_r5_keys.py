@@ -35,7 +35,6 @@ from pydantic import (
 )
 
 from aeroforge.graph import AnalysisGraph, AnalysisNode, Engine, MemoryStore, NodeSpec
-from aeroforge.graph import node as node_mod
 
 needs_cc = pytest.mark.skipif(not H.have_cc(), reason="no C compiler (cc) on PATH")
 
@@ -149,21 +148,6 @@ def _legacy_develop(root: Path) -> Path:
     return pkg
 
 
-def test_k2_origin_of_a_legacy_develop_install_evidence(importable):
-    """Evidence for K2: the module's origin is a distribution identity (so its classes are
-    keyed by origin, not hashed by content), with ``record`` None."""
-    _legacy_develop(importable)
-    importlib.import_module("legpkg.core")
-    origin = node_mod._module_origin("legpkg.core")
-    assert origin is not None and origin["dist"] == "legpkg" and origin["record"] is None
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-1: a legacy develop/egg-info install (SOURCES.txt, no RECORD) is keyed by "
-    "origin, so an edit of a sibling module between processes serves the stale result",
-)
 def test_k2_legacy_develop_install_edited_between_processes_reruns(tmp_path):
     proj = tmp_path / "proj"
     pkg = _legacy_develop(proj)
@@ -179,12 +163,6 @@ def test_k2_legacy_develop_install_edited_between_processes_reruns(tmp_path):
     assert got == ["executed 1.0", "executed 2.0"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-1: a project class under a legacy develop install is keyed by origin, so "
-    "replacing its method at run time is served the stale result",
-)
 def test_k2_legacy_develop_install_patched_at_run_time_reruns(importable):
     _legacy_develop(importable)
     core = importlib.import_module("legpkg.core")
@@ -254,24 +232,11 @@ def test_k4_project_c_extension_static_type_rebuilt_reruns(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-2: a heap type of a project C extension (PyType_FromSpec, as PyO3/nanobind/"
-    "pybind11 make) lacks Py_TPFLAGS_IMMUTABLETYPE and is walked by method names, not keyed "
-    "by its binary, so a rebuild serves the stale result",
-)
 def test_k4_project_c_extension_heap_type_rebuilt_reruns(tmp_path):
     assert _k4(tmp_path, "projext.HGain().get()", "h") == ["executed 1.0", "executed 2.0"]
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-2: a module-level C function of a project extension is identified by its "
-    "qualified name only, so a rebuild serves the stale result",
-)
 def test_k4_project_c_extension_function_rebuilt_reruns(tmp_path):
     assert _k4(tmp_path, "projext.factor()", "f") == ["executed 1.0", "executed 2.0"]
 
@@ -316,12 +281,6 @@ def test_k5_installed_c_extension_static_type_upgraded_reruns(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-2: a C function of an installed distribution is identified by its qualified "
-    "name only (no origin), so upgrading the distribution serves the stale result",
-)
 def test_k5_installed_c_extension_function_upgraded_reruns(tmp_path):
     assert _k5(tmp_path, "instext.factor()", "f") == ["executed 1.0", "executed 2.0"]
 
@@ -726,13 +685,6 @@ def test_t_exact_type_pairs_get_different_keys():
     assert shared == dict.fromkeys(shared, False)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-5: set and frozenset share the tag 'set', dict and mappingproxy share "
-    "'dict', and nan and -nan share 'nan' (float.hex drops the sign of a NaN); graph.md "
-    "says data is hashed by value and exact type",
-)
 def test_t_set_frozenset_mappingproxy_and_nan_sign_are_tagged_exactly():
     shared = {
         n: _tkey(a, "a") == _tkey(b, "b")

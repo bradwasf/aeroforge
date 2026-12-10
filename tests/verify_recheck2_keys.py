@@ -687,7 +687,7 @@ def test_identity_and_keys_are_independent_of_hash_seed_and_process(tmp_path):
 # =========================================================================================
 def test_key_schema_enters_every_key(monkeypatch):
     ni = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
-    assert ni.doc["schema"] == KEY_SCHEMA == "aeroforge.graph.key/5"  # fix round 4: /4; O-R4-d: /5
+    assert ni.doc["schema"] == KEY_SCHEMA == "aeroforge.graph.key/6"  # O-R4-d: /5; fix round 5: /6
     assert ni.key == sha256_hex(ni.doc)
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/2")
     old = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
@@ -828,7 +828,7 @@ def test_foreign_model_instances_are_validated_as_the_engine_model_type():
     assert _pilot(Loose(**raw)) == ({"value": 80.0}, None)
     with pytest.raises(ValueError, match="schema_version"):
         _pilot(Loose(mass={"items": {"pilot": {"mass": "80 kg"}}}))
-    # without a loader the caller vouches for the documents; models still re-validate
-    # through their own class
+    # without a loader the caller vouches for the documents; a model instance is checked
+    # against its own schema by restore_outputs (O-R4-d), without re-running its validators
     eng = Engine(AnalysisGraph([NodeSpec("m", V.ReadPilotMass)]), model_loader=None)
     assert eng.run(Aircraft.model_validate(example_aircraft_dict())).ok

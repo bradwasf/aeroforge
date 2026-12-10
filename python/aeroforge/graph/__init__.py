@@ -22,6 +22,7 @@ from aeroforge.graph.engine import (
 from aeroforge.graph.node import (
     RUN_PROVENANCE,
     AnalysisNode,
+    CacheWarning,
     ErrorInfo,
     Fidelity,
     NodeCancelledError,
@@ -45,6 +46,7 @@ __all__ = [
     "RUN_PROVENANCE",
     "AnalysisGraph",
     "AnalysisNode",
+    "CacheWarning",
     "Engine",
     "ErrorInfo",
     "Fidelity",

@@ -1420,3 +1420,115 @@ its output:
 * final line "All checks passed.".
 
 This commit changes only this report.
+
+## Implementer resolution of round 5 (fix round 5)
+
+Branch `feat/model-graph`, with the verifier's `verify/model-graph-r5` (`eca0d38`) merged.
+Environment: macOS 27.2 arm64 (APFS, case-insensitive), CPython 3.13.7, pydantic 2.14.4,
+numpy 2.5.5, SciPy, Apple clang 21.0.0 (for the C-extension routes). Cache-key schema:
+`aeroforge.graph.key/6`. Every number below is copied from test or script output.
+
+Results:
+* `uv run pytest -q tests/verify_model_r5_*.py`: **82 passed** (was 76 passed, 13 xfailed).
+  All 13 strict xfails now pass; their markers were removed with bodies unchanged. The 7
+  evidence tests that asserted the defects' behaviour were removed (see the table of edits).
+* `tests/verify_*.py`: **428 passed, 1 xfailed** (the kept round-3 xfail).
+* New regression suite `tests/test_graph_fix5.py` (helper `tests/_fix5_nodes.py`): **26 passed**.
+* Whole suite: **755 passed, 1 xfailed**.
+* Gate: see the last line of this section.
+
+| # | Status | Fix | Tests |
+|---|---|---|---|
+| R5-1 (major) | **fixed** | A module counts as installed only if a distribution on `sys.path` has a `RECORD` that lists the module's file **with a hash its current content matches** (`_dist_of_file`, which reads `RECORD` itself instead of `Distribution.files`, which falls back to `SOURCES.txt` / `installed-files.txt`). Anything else is project code, hashed by content: a stale `*.egg-info` beside a flat layout, an editable install, an entry without a hash, a hand-edited installed file. graph.md says so, and lists hand edits of *other* files of an installed distribution under "Still not covered". | both former xfails (`test_k2_legacy_develop_install_edited_between_processes_reruns`, `…_patched_at_run_time_reruns`); `test_graph_fix5.py::test_stale_egg_info_without_record_is_project_code`; `test_graph_fix4.py::test_installed_distribution_classes_are_keyed_by_version_record_and_file` (now also a hand edit after installation and an entry without a hash: both project code) |
+| R5-2 (major) | **fixed** | Compiled code is keyed by the **binary that defines it**. The defining module is found from the object: a C function's `__self__` module; for a static C type, the binary whose data segment holds the type object (`dladdr`; `GetModuleHandleExW` on Windows, not exercised here); the extension module a heap type names; otherwise every loaded extension module that holds the object, matched by identity (same top-level package first). Its identity is the interpreter version and implementation (builtins, stdlib), AeroForge's package tree (contains its PyO3 binary), the distribution's name, version, `RECORD` hash and the binary's digest, which must match `RECORD` (installed), or the binary's SHA-256 (project). Heap types (PyO3, nanobind, pybind11) are recognised as compiled by C descriptors bound to them, a C `__new__`, or an extension module as their module. Cython and pybind11 functions are attributed the same way. **Unattributable compiled code makes the node uncacheable with a one-time `CacheWarning`**: chosen over an environment fingerprint on the census below. | the 3 former xfails (`test_k4_…_heap_type_rebuilt_reruns`, `test_k4_…_function_rebuilt_reruns`, `test_k5_…_function_upgraded_reruns`); `test_graph_fix5.py`: numpy types, ufuncs (public and private) and functions keyed by numpy's binary; heap-type detection (a PyO3 class yes; slotted, plain and frozen-pydantic classes no); unattributable code is uncacheable with exactly one warning; Cython and pybind11 functions keyed by SciPy's binaries; no lazily loaded module is imported by a key computation |
+| R5-3a (major) | **fixed** | Stored outputs keep their produced form: the result envelope is written in the exact JSON form (`exact_json`: insertion order, `-0.0` kept) and its `content_sha256` covers that exact text, so key order is bound by the hash. Sorting stays only in the canonical form used for keys and ids. `restore_outputs` compares the stored and rebuilt JSON exactly (key order and sign of zero), and the boundary check `_same` compares float bits and dict order. Records written before this round (sorted keys, no `-0.0`) have identical exact and canonical text, so they still verify; they are never served anyway (`/6`). | former xfail `test_o2_wrong_value_is_never_served[dict key order]`; `test_graph_fix5.py`: **bit-identical downstream results fresh, on a cache hit, after a restart in a new process and from `result()`**, for a flat dict, nested dicts, a dict in a nested model, dicts in a list and `extra` fields (left-to-right sums compared by `float.hex`); the stored file holds the produced order; a reordered or sign-flipped stored value raises `CorruptResultError` |
+| R5-4 (minor) | **fixed** | Every `ResultStore` read checks, against the key asked for, the envelope key, the record's own `key` field (inside the hashed content) and the hash. The engine checks `record.key` again for every store, `MemoryStore` included, in `run()`, `result()` and `status()`. A failed check raises `CorruptResultError`. | former xfail `test_o3_record_moved_to_another_key_is_rejected`; `test_graph_fix5.py`: `MemoryStore` swap (run, result, status), `ResultStore` key check |
+| R5-3b (minor) | **fixed** | `-0.0` is stored and restored exactly. `_same` requires the same time-zone object (type and value), wall fields and `fold`. JSON restores a pydantic `TzInfo`, so a `ZoneInfo` or `datetime.timezone` datetime now **fails at the boundary** with `OutputRoundTripError` instead of being served changed. A zone is not representable in the stored ISO string, so outputs carrying one are refused loudly. Naive datetimes and `TzInfo` datetimes (parsed from ISO strings) round-trip exactly. No AeroForge output model has a datetime field. | former xfails `test_o2_wrong_value_is_never_served[-0.0 / ZoneInfo datetime / fixed-offset datetime (tzname)]`; `test_graph_fix5.py` (`-0.0`; `ZoneInfo`, `timezone.utc`, fixed offset refused; `+05:30`, `Z` and naive served identically) |
+| R5-5 (minor) | **fixed** | Exact tags: `frozenset` vs `set`, `mappingproxy` vs `dict`. A NaN keeps its sign (`nan` / `-nan`) in values, float subclasses and code constants. NaN payload bits beyond the sign are not kept: the brief allowed "sign or payload bits", and the verifier's passing `test_t_behaviour_of_the_shared_pairs` pins payload sharing as observation O-R5-d (no output can carry a NaN). | former xfail `test_t_set_frozenset_mappingproxy_and_nan_sign_are_tagged_exactly`; `test_graph_fix5.py::test_exact_tags_for_sets_mappings_and_nan_sign` |
+| R5-6 (minor) | **fixed** | `PydanticUndefined` is hashed as a sentinel; `operator.itemgetter`, `attrgetter` and `methodcaller` (a frozen model's generated `__hash__`) by their arguments. Restoring a model runs `model_construct`, which runs `model_post_init` once per instance, so private state it derives is re-derived on every restore, while validators still run exactly once (O-R4-d). Frozen models restore the same way. | both former xfails (`test_r5_6_ordinary_produces_models_are_cacheable[…]`); `test_graph_fix5.py`: frozen and `PrivateAttr(default_factory)` producers executed, then cached, and restored identical (`repr` and private state); one `model_post_init` per instance; `frozen` and the factory still enter the key |
+| Key schema | **`/6`** | `/5` keys could be shared by code that behaves differently (R5-1, R5-2, R5-5), and `/5` records may hold sorted dicts and `0.0` for `-0.0` (R5-3). | `test_graph_fix4d.py::test_key_schema_is_v6_and_older_records_are_never_served` (extended): a `/5` engine fills a persistent store; the `/6` engine reports both nodes stale, executes both, caches nothing, and `result()` returns `/6` records |
+| O-R5-c | **fixed** | The stale comment at `verify_recheck2_keys.py:831-832` now says a model instance is checked by `restore_outputs` against its own schema, without re-running its validators. Comment only. | — |
+| O-R5-a | **improved** | Dataclass instances (a frozen config object) are hashed by class and fields instead of making the node uncacheable. | `test_graph_fix5.py::test_dataclass_instances_are_cacheable_and_value_sensitive` |
+
+**Compiled-code census (evidence for the uncacheable choice).** A script imported numpy,
+SciPy (`special`, `linalg`, `integrate`, `optimize`), pydantic, pydantic-core, AeroForge,
+AeroSandbox, NeuralFoil, CasADi and matplotlib, 1456 modules in all. It then canonicalised
+every compiled object found in a module namespace:
+
+| Kind | Attributed to a file | Unattributable | Uncacheable for another reason |
+|---|---|---|---|
+| C functions | 2735 | 12 | 13 |
+| C types | 963 | 46 | 0 |
+| numpy ufuncs | 481 | 0 | 0 |
+| Cython functions | 941 | 0 | 1 |
+
+The 58 unattributable objects:
+* the six codec error handlers (`codecs.strict_errors`, …), which name no module;
+* six SciPy `_uarray` backend functions;
+* the 46 `numpy.dtypes.*DType` classes, which numpy creates at run time.
+
+Node code rarely reaches any of them. Keying them by an environment fingerprint would re-run
+such nodes after any unrelated install. Making them uncacheable, with a warning, keeps every
+key exact at little cost.
+
+The 14 "other" objects are methods bound to stateful objects (a `random.Random`, a compiled
+regex) and one Cython function whose default is a pyarrow `DataType`. All were uncacheable
+before this round too.
+
+**Hashing cost** (median of 15 fresh processes, warm OS page cache):
+
+| Item | Size (bytes) | First digest in a process | Cached lookup |
+|---|---|---|---|
+| AeroForge PyO3 binary `_core.abi3.so` | 443 584 | 0.23 ms | 10.9 µs |
+| numpy `_multiarray_umath` binary | 3 932 232 | 1.62 ms | 12.4 µs |
+| identity of `np.add` (metadata lookup, `RECORD` parse and verification, binary digest) | — | 7.9 ms | 2.7 µs |
+| AeroForge package-tree digest (includes `_core.abi3.so`) | — | 1.87 ms | (once per process) |
+
+Digests are cached per process by `(path, inode, device, size, mtime_ns, ctime_ns)`, read
+with `fstat` on the descriptor that is hashed.
+
+`compute_inputs` on the 32-node test graph took a median of 9.65 ms on this branch, against
+8.95 ms for `7f84d08` (key schema `/5`). Each figure is the median of the per-process medians
+of 8 interleaved process pairs, each process making 20 calls; load average 11–22.
+`test_identity_cost_is_small` (bound 50 ms) passes.
+
+**Store format.** Records are now written with keys in insertion order (they were sorted).
+A `results/` file that is not valid JSON now raises `CorruptResultError`; it used to raise
+`json.JSONDecodeError`.
+
+### Edits to the reviewer's tests in this round
+
+| Test | Edit | Why |
+|---|---|---|
+| 13 strict xfails: `verify_model_r5_keys.py` (6) and `verify_model_r5_outputs.py` (7, under 3 markers) | marker removed, body unchanged | fixed |
+| `verify_model_r5_keys.py::test_k2_origin_of_a_legacy_develop_install_evidence`; `verify_model_r5_outputs.py::test_o2_served_value_differs_from_the_produced_one_evidence` (4 cases), `::test_r5_6_uncacheable_reasons_evidence`, `::test_o3_record_moved_to_another_key_evidence` | removed, with the import of `node_mod` that only the first used | They assert the defects' behaviour (an origin with `record: null`; a changed value served; the two uncacheable reasons; B served A's result), which no longer occurs. Their strict-xfail counterparts assert the fix and pass. Keeping them would fail the gate. This follows the round-4 precedent for `…_pinned` tests. The brief said to change only markers; no test was found to be wrong, but these could not be kept passing once the defects were fixed. |
+| `verify_model_r5_outputs.py::test_v_schema_4_records_are_not_reused` | expected `KEY_SCHEMA` `/5` → `/6` | key schema bump (the brief asked for `/6`) |
+| `verify_recheck2_keys.py::test_key_schema_enters_every_key` | expected `/5` → `/6` | key schema bump |
+| `verify_recheck2_keys.py` lines 831–832 | comment only (O-R5-c) | stale since O-R4-d |
+| (implementer's) `test_graph_key3.py::test_key_schema_is_v6`, `test_graph_fix4.py::test_v3_records_are_explained_and_not_reused` | `/6` | key schema bump |
+| (implementer's) `test_graph_fix4.py` | The fake installed distribution's `RECORD` now carries the module's hash, as pip and uv write it. Two cases added: a hand edit and a hashless entry (both project code). The origin-cache reset names the new caches. | R5-1 |
+| (implementer's) `test_graph_fix4d.py::test_key_schema_is_v5_and_v4_records_are_not_reused` → `test_key_schema_is_v6_and_older_records_are_never_served` | extended with a persistent `/5` → `/6` run | asked for in the brief |
+| (implementer's) `test_graph_fix3.py::test_object_arrays_and_runtime_ufuncs_are_uncacheable` | expects the new `CacheWarning` | R5-2 |
+
+No verifier test is believed wrong. `test_t_behaviour_of_the_shared_pairs` still asserts that
+NaN payloads share a key, which matches the sign-only choice for R5-5.
+
+### graph.md "Still not covered" after this round
+
+* globals of other project modules' functions reached through an attribute chain;
+* imports inside function bodies;
+* dynamic access;
+* run-time patching of stdlib, AeroForge, installed-distribution **or compiled** code
+  (keyed by origin or binary);
+* **new:** hand edits of *other* files of an installed distribution (`RECORD` does not
+  change on a hand edit);
+* **new, made explicit:** a binary or module edited on disk between its import and its first
+  use (the R3 window; extension modules cannot be reloaded);
+* **new, made explicit:** a rewrite that keeps path, inode, device, size, `mtime_ns` and
+  `ctime_ns`, seen only by the next process;
+* distributions with no `RECORD`, or entries without hashes: sound (project code), but may
+  make nodes uncacheable;
+* solver internals.
+
+The item "a distribution whose metadata lists no files … is hashed as project code" was
+reworded: R5-1 showed it held only without any file list.

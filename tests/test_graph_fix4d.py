@@ -40,6 +40,7 @@ from aeroforge.graph import (
     OutputRoundTripError,
     restore_outputs,
 )
+from aeroforge.graph import engine as engine_mod
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.model.quantity import Q
 from aeroforge.project import CorruptResultError, ResultStore
@@ -355,14 +356,32 @@ def test_validator_counter_counts_exactly_one_call_per_production():
     assert F.calls() == ["1.0"]
 
 
-def test_key_schema_is_v5_and_v4_records_are_not_reused():
-    assert KEY_SCHEMA == "aeroforge.graph.key/5"
+def test_key_schema_is_v6_and_older_records_are_never_served(tmp_path, monkeypatch):
+    assert KEY_SCHEMA == "aeroforge.graph.key/6"
     store = MemoryStore()
     eng = _engine(F.ReturnsInstance, store)
     ni = eng.compute_inputs({})[0]["up"]
     assert ni.doc["schema"] == KEY_SCHEMA
-    # a /4 key document differs from the /5 one, so it hashes to a different key
-    assert sha256_hex({**ni.doc, "schema": "aeroforge.graph.key/4"}) != ni.key
+    # a /4 or /5 key document differs from the /6 one, so it hashes to a different key
+    for old in ("aeroforge.graph.key/4", "aeroforge.graph.key/5"):
+        assert sha256_hex({**ni.doc, "schema": old}) != ni.key
+    # persistent store: records written by a /5 engine (fix round 4) are never served to the
+    # /6 engine, which executes the nodes again; status() explains them as stale
+    st = ResultStore(tmp_path / "results")
+    monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/5")
+    r5 = _engine(F.ReturnsInstance, st).run({})
+    assert r5.executed == ["up", "c"]
+    old_keys = {n: r5.records[n].key for n in ("up", "c")}
+    assert all(r5.records[n].inputs["schema"] == "aeroforge.graph.key/5" for n in old_keys)
+    monkeypatch.setattr(engine_mod, "KEY_SCHEMA", KEY_SCHEMA)  # (undo() would drop fixtures)
+    eng6 = _engine(F.ReturnsInstance, st)
+    states = eng6.status({})
+    assert {n: s.state for n, s in states.items()} == {"up": "stale", "c": "stale"}
+    assert all(states[n].key != old_keys[n] for n in old_keys)
+    r6 = eng6.run({})
+    assert r6.executed == ["up", "c"] and r6.cached == []
+    assert all(r6.records[n].key != old_keys[n] for n in old_keys)
+    assert all(eng6.result({}, n).inputs["schema"] == KEY_SCHEMA for n in old_keys)
 
 
 def test_restore_rejects_a_model_whose_plain_validator_is_not_idempotent():
