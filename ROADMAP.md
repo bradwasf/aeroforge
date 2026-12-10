@@ -17,6 +17,7 @@ On one publicly documented civilian reference aircraft, end-to-end and reproduci
 Delivered through Python API, HTTP API, MCP tools and the web IDE.
 
 ## Milestone M3 — Breadth and fidelity
+- Rotor force element (momentum theory + blade-element), multirotor/eVTOL example vehicle, rotorcraft analyses
 - AVL / XFOIL subprocess adapters (if buildable locally), JSBSim cross-validation of the 6-DOF
 - Control design workspace (python-control), state estimation (KF/EKF/UKF, GNSS/INS)
 - Monte Carlo and parameter sweeps through the graph; optimisation workspace (SciPy / OpenMDAO)
