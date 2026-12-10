@@ -120,6 +120,8 @@ CHARGE = _d(s=1, A=1)
 CURRENT = _d(A=1)
 FREQUENCY = _d(s=-1)
 MASS_FLOW = _d(kg=1, s=-1)
+STIFFNESS = _d(kg=1, s=-2)
+DAMPING = _d(kg=1, s=-1)  # N*s/m; same dimension as mass flow, named by use
 
 _DIM_NAMES: dict[Dimension, tuple[str, str]] = {
     DIMENSIONLESS: ("dimensionless", "1"),
@@ -147,6 +149,7 @@ _DIM_NAMES: dict[Dimension, tuple[str, str]] = {
     CURRENT: ("electric current", "A"),
     FREQUENCY: ("frequency", "1/s"),
     MASS_FLOW: ("mass flow rate", "kg/s"),
+    STIFFNESS: ("stiffness", "N/m"),
 }
 
 
@@ -263,6 +266,13 @@ def _units() -> dict[str, UnitDef]:
         # frequency
         "1/s": (1.0, FREQUENCY),
         "Hz": (1.0, FREQUENCY),
+        # spring stiffness and damping
+        "N/m": (1.0, STIFFNESS),
+        "kN/m": (1e3, STIFFNESS),
+        "lbf/ft": (LBF / FT, STIFFNESS),
+        "lbf/in": (LBF / INCH, STIFFNESS),
+        "N*s/m": (1.0, DAMPING),
+        "lbf*s/ft": (LBF / FT, DAMPING),
         # mass flow
         "kg/s": (1.0, MASS_FLOW),
         "kg/h": (1.0 / HOUR, MASS_FLOW),

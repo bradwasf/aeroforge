@@ -62,7 +62,7 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
 ignore = ["E501"]
 # engineering notation in docstrings (minus sign, en dash, multiplication sign)
-allowed-confusables = ["−", "–", "×"]
+allowed-confusables = ["−", "–", "×", "σ"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["aeroforge"]

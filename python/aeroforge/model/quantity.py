@@ -185,6 +185,7 @@ class Q:
     unit: str
     gt: float | None = None
     ge: float | None = None
+    lt: float | None = None
     le: float | None = None
 
     @property
@@ -204,7 +205,9 @@ class Q:
             except UnitError as e:
                 raise PydanticCustomError("unit_error", "{msg}", {"msg": str(e)}) from None
 
-        inner = core_schema.float_schema(gt=self.gt, ge=self.ge, le=self.le, allow_inf_nan=False)
+        inner = core_schema.float_schema(
+            gt=self.gt, ge=self.ge, lt=self.lt, le=self.le, allow_inf_nan=False
+        )
         return core_schema.no_info_before_validator_function(validate, inner)
 
     def __get_pydantic_json_schema__(

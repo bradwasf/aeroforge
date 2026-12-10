@@ -20,12 +20,14 @@ variation, integrals evaluated exactly):
 
 from __future__ import annotations
 
+import itertools
 import math
 
-from aeroforge.model.aircraft import Wing
+from aeroforge.model.aircraft import Body, Wing
 
 __all__ = [
     "aspect_ratio",
+    "body_volume",
     "mac_leading_edge",
     "mean_aerodynamic_chord",
     "planform_area",
@@ -97,3 +99,36 @@ def mac_leading_edge(wing: Wing) -> tuple[float, float, float]:
 def aspect_ratio(wing: Wing) -> float:
     """Aspect ratio ``b²/S`` (−)."""
     return span(wing) ** 2 / planform_area(wing)
+
+
+_SHAPE_EXACT = {"ellipse": math.pi / 4.0, "rectangle": 1.0}
+
+
+def _area_factor(shape: str, exponent: float | None) -> float:
+    if shape == "superellipse":
+        assert exponent is not None
+        # area of |2y/w|^n + |2z/h|^n <= 1 is w h Γ(1+1/n)² / Γ(1+2/n)
+        return math.gamma(1.0 + 1.0 / exponent) ** 2 / math.gamma(1.0 + 2.0 / exponent)
+    return _SHAPE_EXACT[shape]
+
+
+def body_volume(body: Body) -> float:
+    """Enclosed volume (m³) of a body lofted linearly in width and height between stations.
+
+    Section area is ``k·w·h`` with ``k`` fixed by the shape (π/4 ellipse, 1 rectangle,
+    Γ(1+1/n)²/Γ(1+2/n) superellipse); with w and h linear in x the area is quadratic, so
+    Simpson's rule per segment is exact. Shifting section centres does not change the volume
+    (Cavalieri). Defined only when every station has the same shape (and exponent);
+    otherwise the loft between different shapes is ambiguous and ``ValueError`` is raised.
+    """
+    kinds = {(s.shape, s.exponent) for s in body.stations}
+    if len(kinds) != 1:
+        raise ValueError("body_volume needs all stations to share one shape/exponent")
+    k = _area_factor(*kinds.pop())
+    vol = []
+    for a, b in itertools.pairwise(body.stations):
+        dx = b.center[0] - a.center[0]
+        a0, a1 = k * a.width * a.height, k * b.width * b.height
+        am = k * (a.width + b.width) / 2.0 * (a.height + b.height) / 2.0
+        vol.append(dx * (a0 + 4.0 * am + a1) / 6.0)
+    return math.fsum(vol)

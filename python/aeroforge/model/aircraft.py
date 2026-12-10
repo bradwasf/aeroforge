@@ -87,10 +87,24 @@ class SourceRef(AFModel):
     """Sign/axis conversions applied at import (conventions.md requires recording them)."""
 
 
+VehicleClass = Literal[
+    "fixed_wing",
+    "rotorcraft",
+    "multirotor",
+    "lift_cruise_evtol",
+    "tiltrotor",
+    "glider",
+    "lighter_than_air",
+    "other",
+]
+
+
 class Meta(AFModel):
-    """Identification and provenance of the aircraft definition."""
+    """Identification and provenance of the vehicle definition."""
 
     name: str = Field(min_length=1)
+    vehicle_class: VehicleClass
+    """Vehicle class; drives the (few, unambiguous) class consistency checks."""
     description: str = ""
     data_status: Literal["public_reference", "user_design", "test_fixture"] = "user_design"
     """``test_fixture`` marks made-up numbers that must never be presented as real data."""
@@ -239,8 +253,8 @@ class Wing(AFModel):
         return self
 
 
-class FuselageStation(AFModel):
-    """A fuselage cross-section."""
+class BodyStation(AFModel):
+    """A body cross-section (normal to the structural x axis)."""
 
     center: Vec3
     """Section centre, structural frame, m. ``center[0]`` is the station (x aft)."""
@@ -259,29 +273,129 @@ class FuselageStation(AFModel):
         return self
 
 
-class Fuselage(AFModel):
-    """A fuselage (or pod/boom) defined by stations ordered nose to tail."""
+class LiftingGas(AFModel):
+    """Buoyant gas contained in a body (lighter-than-air envelopes)."""
 
-    stations: list[FuselageStation] = Field(min_length=2)
+    gas: Literal["helium", "hydrogen", "hot_air"]
+    volume: Annotated[float, Q("m^3", gt=0.0)]
+    """Gas volume at the design (full) condition, m³."""
+
+
+class Body(AFModel):
+    """A non-lifting body (fuselage, nacelle, pod, boom, float, hull, LTA envelope) defined by
+    stations ordered front to back; the surface is lofted linearly between stations."""
+
+    role: Literal["fuselage", "nacelle", "pod", "boom", "float", "hull", "envelope", "other"]
+    stations: list[BodyStation] = Field(min_length=2)
+    lifting_gas: LiftingGas | None = None
+    engine: Id | None = None
+    """Key into ``propulsion.engines`` housed by this body (nacelles)."""
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         xs = [s.center[0] for s in self.stations]
         if any(b <= a for a, b in itertools.pairwise(xs)):
-            raise ValueError("fuselage stations must have strictly increasing x (nose to tail)")
+            raise ValueError("body stations must have strictly increasing x (front to back)")
         return self
 
 
-class Nacelle(AFModel):
-    """An axisymmetric nacelle."""
+class BladeStation(AFModel):
+    """Blade section at a radial station."""
 
-    front_center: Vec3
-    """Centre of the inlet face, structural frame, m."""
-    length: PosLength
-    diameter: PosLength
-    """Maximum diameter, m."""
-    engine: Id | None = None
-    """Key into ``propulsion.engines`` housed by this nacelle."""
+    r: Annotated[float, Q("1", gt=0.0, le=1.0)]
+    """Radial position r/R."""
+    chord: PosLength
+    twist: Angle
+    """Geometric pitch of the chord line relative to the rotor disk plane at zero collective,
+    rad, positive leading edge toward +``spin_axis`` (more thrust)."""
+    airfoil: Id | None = None
+    """Overrides ``Rotor.airfoil`` at this station."""
+
+
+class RotorTilt(AFModel):
+    """Tilt mechanism: ``spin_axis`` rotates about ``axis`` (right-hand rule) by an angle in
+    ``[angle_min, angle_max]``; angle 0 is the ``spin_axis`` as given."""
+
+    axis: UnitVec3
+    angle_min: Angle
+    angle_max: Angle
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _require_unit(self.axis, "tilt axis")
+        if not self.angle_min <= 0.0 <= self.angle_max:
+            raise ValueError("tilt range must contain 0 (the given spin_axis)")
+        return self
+
+
+class Rotor(AFModel):
+    """A rotor or propeller: fixed-wing propellers, lift rotors, main and tail rotors.
+
+    ``spin_axis`` is the unit vector of positive thrust (structural frame). ``rotation`` is
+    ``right_hand`` if the angular velocity points along ``+spin_axis`` (right-hand rule), e.g.
+    a main rotor turning counter-clockwise seen from above with ``spin_axis = [0, 0, 1]``, or a
+    tractor propeller turning clockwise seen from the cockpit with ``spin_axis = [-1, 0, 0]``.
+    Blade geometry is given either by ``stations`` or by ``solidity``.
+    """
+
+    role: Literal["propeller", "lift_rotor", "main_rotor", "tail_rotor", "other"]
+    hub: Vec3
+    """Hub centre, structural frame, m."""
+    spin_axis: UnitVec3
+    rotation: Literal["right_hand", "left_hand"]
+    radius: PosLength
+    blade_count: Annotated[int, Field(ge=1, json_schema_extra={"unit": "1"})]
+    root_cutout: Annotated[float, Q("1", ge=0.0, lt=1.0)] = 0.0
+    """Inner radius of the lifting blade, r/R."""
+    stations: list[BladeStation] | None = None
+    """Root to tip, increasing r/R."""
+    solidity: Annotated[float, Q("1", gt=0.0, le=1.0)] | None = None
+    """Thrust-weighted solidity σ = N·c_e/(πR) when no distribution is given."""
+    airfoil: Id | None = None
+    """Default blade airfoil (key into ``airfoils``)."""
+    pitch_control: Literal["fixed", "ground_adjustable", "variable", "collective_cyclic"] = "fixed"
+    pitch_min: Angle | None = None
+    """Lower collective/pitch-setting limit, rad (variable pitch only)."""
+    pitch_max: Angle | None = None
+    rotation_speed_min: AngularRate | None = None
+    rotation_speed_max: AngularRate | None = None
+    tilt: RotorTilt | None = None
+    powertrain: Id | None = None
+    """Key into ``propulsion.engines`` driving this rotor (None: unpowered, e.g. autogyro)."""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _require_unit(self.spin_axis, "spin_axis")
+        if (self.stations is None) == (self.solidity is None):
+            raise ValueError("give exactly one of 'stations' or 'solidity'")
+        if self.stations is not None:
+            rs = [st.r for st in self.stations]
+            if any(b <= a for a, b in itertools.pairwise(rs)):
+                raise ValueError("blade stations must have strictly increasing r")
+            if rs[0] < self.root_cutout:
+                raise ValueError("first blade station lies inside the root cut-out")
+        variable = self.pitch_control in ("variable", "collective_cyclic")
+        if not variable and (self.pitch_min is not None or self.pitch_max is not None):
+            raise ValueError("pitch limits apply only to variable-pitch rotors")
+        for lo, hi, what in (
+            (self.pitch_min, self.pitch_max, "pitch"),
+            (self.rotation_speed_min, self.rotation_speed_max, "rotation speed"),
+        ):
+            if lo is not None and hi is not None and not lo < hi:
+                raise ValueError(f"{what} min must be < max")
+        return self
+
+
+class GearContact(AFModel):
+    """A landing-gear (or skid/float) ground-contact point."""
+
+    kind: Literal["wheel", "skid", "float", "other"]
+    position: Vec3
+    """Contact point with the strut fully extended, structural frame, m."""
+    stiffness: Annotated[float, Q("N/m", gt=0.0)] | None = None
+    damping: Annotated[float, Q("N*s/m", ge=0.0)] | None = None
+    retractable: bool = False
+    steerable: bool = False
 
 
 class ReferenceValues(AFModel):
@@ -303,8 +417,9 @@ class Geometry(AFModel):
     reference: ReferenceValues | None = None
     wings: dict[Id, Wing] = Field(default_factory=dict)
     """All lifting surfaces, including tails (``role`` distinguishes them)."""
-    fuselages: dict[Id, Fuselage] = Field(default_factory=dict)
-    nacelles: dict[Id, Nacelle] = Field(default_factory=dict)
+    bodies: dict[Id, Body] = Field(default_factory=dict)
+    rotors: dict[Id, Rotor] = Field(default_factory=dict)
+    landing_gear: dict[Id, GearContact] = Field(default_factory=dict)
 
 
 # =========================================================================================
@@ -331,23 +446,18 @@ class Airfoil(AFModel):
 # =========================================================================================
 # propulsion
 # =========================================================================================
-class _EngineBase(AFModel):
-    position: Vec3
-    """Thrust application point, structural frame, m."""
-    thrust_axis: UnitVec3 = (-1.0, 0.0, 0.0)
-    """Unit vector of thrust direction in the structural frame (forward thrust is −x)."""
-    propeller: Id | None = None
-    """Key into ``propulsion.propellers`` (shaft engines only)."""
-
-    @model_validator(mode="after")
-    def _unit_axis(self) -> Self:
-        n = math.sqrt(sum(c * c for c in self.thrust_axis))
-        if abs(n - 1.0) > 1e-9:  # unit vector to round-off; renormalising would hide typos
-            raise ValueError(f"thrust_axis must be a unit vector (|u| = {n!r})")
-        return self
+def _require_unit(v: tuple[float, float, float], what: str) -> None:
+    n = math.sqrt(sum(c * c for c in v))
+    if abs(n - 1.0) > 1e-9:  # unit vector to round-off; renormalising would hide typos
+        raise ValueError(f"{what} must be a unit vector (|u| = {n!r})")
 
 
-class PistonEngine(_EngineBase):
+class _ShaftEngine(AFModel):
+    position: Vec3 | None = None
+    """Installation point, structural frame, m (thrust acts at the driven rotor's hub)."""
+
+
+class PistonEngine(_ShaftEngine):
     type: Literal["piston"] = "piston"
     max_power: Power
     """Rated sea-level shaft power, W."""
@@ -358,7 +468,7 @@ class PistonEngine(_EngineBase):
     fuel_tanks: list[Id] = Field(default_factory=list)
 
 
-class ElectricMotor(_EngineBase):
+class ElectricMotor(_ShaftEngine):
     type: Literal["electric"] = "electric"
     max_power: Power
     """Rated continuous shaft power, W."""
@@ -368,8 +478,10 @@ class ElectricMotor(_EngineBase):
     batteries: list[Id] = Field(default_factory=list)
 
 
-class Turboprop(_EngineBase):
-    type: Literal["turboprop"] = "turboprop"
+class Turboshaft(_ShaftEngine):
+    """Gas-turbine shaft engine (turboprop or helicopter turboshaft)."""
+
+    type: Literal["turboshaft"] = "turboshaft"
     max_power: Power
     """Rated sea-level shaft power, W."""
     psfc: Bsfc | None = None
@@ -377,8 +489,14 @@ class Turboprop(_EngineBase):
     fuel_tanks: list[Id] = Field(default_factory=list)
 
 
-class Turbofan(_EngineBase):
+class Turbofan(AFModel):
+    """Jet engine; thrust acts at ``position`` along ``thrust_axis``."""
+
     type: Literal["turbofan"] = "turbofan"
+    position: Vec3
+    """Thrust application point, structural frame, m."""
+    thrust_axis: UnitVec3 = (-1.0, 0.0, 0.0)
+    """Unit vector of thrust direction, structural frame (forward thrust is −x)."""
     max_thrust: Force
     """Sea-level static thrust, N."""
     tsfc: Tsfc | None = None
@@ -386,14 +504,15 @@ class Turbofan(_EngineBase):
     bypass_ratio: Annotated[float, Q("1", ge=0.0)] | None = None
     fuel_tanks: list[Id] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _require_unit(self.thrust_axis, "thrust_axis")
+        return self
 
-Engine = Annotated[PistonEngine | ElectricMotor | Turboprop | Turbofan, Field(discriminator="type")]
 
-
-class Propeller(AFModel):
-    diameter: PosLength
-    blade_count: Annotated[int, Field(ge=1, json_schema_extra={"unit": "1"})]
-    pitch: Literal["fixed", "ground_adjustable", "constant_speed"] = "fixed"
+Engine = Annotated[
+    PistonEngine | ElectricMotor | Turboshaft | Turbofan, Field(discriminator="type")
+]
 
 
 class FuelTank(AFModel):
@@ -422,7 +541,7 @@ class EnergySystem(AFModel):
 
 class Propulsion(AFModel):
     engines: dict[Id, Engine] = Field(default_factory=dict)
-    propellers: dict[Id, Propeller] = Field(default_factory=dict)
+    """Powertrain units; rotors reference them via ``Rotor.powertrain``."""
     energy: EnergySystem = Field(default_factory=EnergySystem)
 
 
@@ -777,17 +896,28 @@ class Aircraft(AFModel):
                 controls[cid] = wid
         p = self.propulsion
         for eid, e in p.engines.items():
-            if e.propeller is not None and e.propeller not in p.propellers:
-                errs.append(f"/propulsion/engines/{eid}/propeller: unknown {e.propeller!r}")
             for t in getattr(e, "fuel_tanks", []):
                 if t not in p.energy.fuel_tanks:
                     errs.append(f"/propulsion/engines/{eid}/fuel_tanks: unknown {t!r}")
             for b in getattr(e, "batteries", []):
                 if b not in p.energy.batteries:
                     errs.append(f"/propulsion/engines/{eid}/batteries: unknown {b!r}")
-        for nid, n in self.geometry.nacelles.items():
-            if n.engine is not None and n.engine not in p.engines:
-                errs.append(f"/geometry/nacelles/{nid}/engine: unknown {n.engine!r}")
+        for bid, body in self.geometry.bodies.items():
+            if body.engine is not None and body.engine not in p.engines:
+                errs.append(f"/geometry/bodies/{bid}/engine: unknown {body.engine!r}")
+        for rid, r in self.geometry.rotors.items():
+            if r.powertrain is not None:
+                eng = p.engines.get(r.powertrain)
+                if eng is None:
+                    errs.append(f"/geometry/rotors/{rid}/powertrain: unknown {r.powertrain!r}")
+                elif isinstance(eng, Turbofan):
+                    errs.append(
+                        f"/geometry/rotors/{rid}/powertrain: a turbofan cannot drive a rotor"
+                    )
+            afs = [r.airfoil] + [st.airfoil for st in r.stations or []]
+            for af in afs:
+                if af is not None and af not in self.airfoils:
+                    errs.append(f"/geometry/rotors/{rid}: unknown airfoil {af!r}")
         for bid, b in self.structures.wing_boxes.items():
             if b.wing not in self.geometry.wings:
                 errs.append(f"/structures/wing_boxes/{bid}/wing: unknown {b.wing!r}")
@@ -808,11 +938,38 @@ class Aircraft(AFModel):
             for r in c.requirements:
                 if r not in self.requirements:
                     errs.append(f"/constraints/{kid}/requirements: unknown requirement {r!r}")
+        errs.extend(self._check_vehicle_class())
         if self.uncertainty:
             errs.extend(self._check_uncertainty())
         if errs:
             raise ValueError("invalid references:\n  " + "\n  ".join(errs))
         return self
+
+    def _check_vehicle_class(self) -> list[str]:
+        """Only checks that follow from the class definition itself."""
+        vc = self.meta.vehicle_class
+        wings = [w.role for w in self.geometry.wings.values()]
+        rotors = list(self.geometry.rotors.values())
+        roles = [r.role for r in rotors]
+        need: list[tuple[bool, str]] = []
+        if vc in ("fixed_wing", "glider", "lift_cruise_evtol"):
+            need.append(("main_wing" in wings, "a wing with role 'main_wing'"))
+        if vc == "rotorcraft":
+            need.append(("main_rotor" in roles, "a rotor with role 'main_rotor'"))
+        if vc == "multirotor":
+            need.append((roles.count("lift_rotor") >= 2, "at least two 'lift_rotor' rotors"))
+        if vc == "lift_cruise_evtol":
+            need.append(("lift_rotor" in roles, "a rotor with role 'lift_rotor'"))
+        if vc == "tiltrotor":
+            need.append((any(r.tilt is not None for r in rotors), "a rotor with 'tilt'"))
+        if vc == "lighter_than_air":
+            need.append(
+                (
+                    any(b.lifting_gas for b in self.geometry.bodies.values()),
+                    "a body with 'lifting_gas'",
+                )
+            )
+        return [f"/meta/vehicle_class: {vc!r} requires {what}" for ok, what in need if not ok]
 
     def _check_uncertainty(self) -> list[str]:
         from aeroforge.model.introspect import resolve_pointer, unit_at
@@ -856,6 +1013,9 @@ __all__ = [
     "Airfoil",
     "Autopilot",
     "Battery",
+    "BladeStation",
+    "Body",
+    "BodyStation",
     "ChannelMember",
     "Constraint",
     "Control",
@@ -863,30 +1023,31 @@ __all__ = [
     "ElectricMotor",
     "EnergySystem",
     "FuelTank",
-    "Fuselage",
-    "FuselageStation",
+    "GearContact",
     "Geometry",
     "Id",
     "InertiaTensor",
+    "LiftingGas",
     "MassItem",
     "MassProperties",
     "Material",
     "Meta",
-    "Nacelle",
     "NormalDist",
     "OperatingCondition",
     "PistonEngine",
-    "Propeller",
     "Propulsion",
     "ReferenceValues",
     "Requirement",
+    "Rotor",
+    "RotorTilt",
     "SourceRef",
     "Structures",
     "TriangularDist",
     "Turbofan",
-    "Turboprop",
+    "Turboshaft",
     "UncertainParameter",
     "UniformDist",
+    "VehicleClass",
     "Wing",
     "WingBox",
     "WingSection",

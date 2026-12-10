@@ -18,17 +18,28 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
 | `span`, `planform_area`, `mean_aerodynamic_chord`, `mac_leading_edge`, `aspect_ratio`, `section_eta` | derived planform quantities |
 | `parse_quantity`, `to_si`, `parse_unit_expression`, `Quantity`, `Q` | units |
 | `aeroforge.model.pointer` | JSON-pointer resolve / `*` pattern matching |
-| `aeroforge.testing.example_aircraft()` | **test-only** fixture (made-up numbers, `data_status="test_fixture"`) |
+| `body_volume` | enclosed volume of a body loft |
+| `aeroforge.testing.example_aircraft()`, `example_multirotor_dict()` | **test-only** fixtures (made-up numbers, `data_status="test_fixture"`) |
 
 ## Conventions
 - **SI storage**; angles in rad. Each numeric leaf's JSON Schema has `"unit"` (SI symbol) and
   `"x-dimension"`. Inputs may be `"36 ft"`, `{"value": 36, "unit": "ft"}` or a bare number
   (already SI). Unknown units, wrong dimensions, NaN/Inf and affine temperatures (degC/degF)
   are rejected. A test walks the schema and fails if any numeric leaf lacks a unit.
-- **Positions** (`leading_edge`, `center`, `front_center`, `cg`, `position`, `centroid`,
+- **Positions** (`leading_edge`, `center`, `hub`, `cg`, `position`, `centroid`,
   `moment_reference`): structural frame — x aft, y right, z up, origin at `geometry.datum`
   (default nose). `r_body = diag(-1, 1, -1)·(r_struct − r_cg_struct)` (docs/conventions.md).
-  `thrust_axis` is a unit vector in the same frame (forward thrust = `[-1, 0, 0]`).
+  `thrust_axis` (turbofans), `spin_axis` (rotors) and tilt axes are unit vectors in the same
+  frame (forward thrust = `[-1, 0, 0]`); unit vectors must be normalised to 1e-9 (not
+  silently renormalised).
+- **Rotors** (`geometry.rotors`, used for propellers, lift/main/tail rotors): `spin_axis` is
+  the positive-thrust direction; `rotation = right_hand` means the angular velocity points along
+  `+spin_axis` (a US-style main rotor, CCW from above with `spin_axis=[0,0,1]`; a tractor
+  propeller turning clockwise seen from the cockpit with `spin_axis=[-1,0,0]`). Blade geometry
+  is either `stations` (r/R, chord, twist relative to the disk plane at zero collective, LE
+  toward +spin_axis positive) or a thrust-weighted `solidity`. `powertrain` references an
+  engine (a turbofan cannot drive a rotor); `tilt` (axis + angle range containing 0) models
+  tiltrotors.
 - **Inertia** (`InertiaTensor`): about the item CG, structural axes, products by the integral
   definition `ixy = ∫xy dm`; in body FRD `ixz` keeps its sign, `ixy`/`iyz` flip.
 - **Control surfaces**: `chord_fraction` measured from the TE, span range `eta_start..eta_end`
@@ -43,12 +54,14 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
   LE up. Lofting between sections is linear in chord and LE position.
 
 ## Sections (schema version 1)
-`meta` (name, `data_status`, `sources` incl. sign conversions) · `requirements` (id-keyed;
-`target` is a generic `Quantity` whose dimension must match `kind`) · `geometry` (`datum`,
-optional `reference` values, `wings`, `fuselages` by stations with width/height/shape,
-`nacelles`) · `airfoils` (NACA 4/5-digit or Selig coordinates) · `propulsion` (`engines`
-discriminated by `type`: piston/electric/turboprop/turbofan; `propellers`; `energy` fuel tanks
-and batteries) · `mass` (items with mass, CG, optional inertia, `basis` given|estimated; MTOW,
+`meta` (name, **`vehicle_class`** — required, `data_status`, `sources` incl. sign
+conversions) · `requirements` (id-keyed; `target` is a generic `Quantity` whose dimension must
+match `kind`) · `geometry` (`datum`, optional `reference` values, `wings`, `bodies` — fuselage,
+nacelle, pod, boom, float, hull or LTA envelope by stations with width/height/shape and
+optional `lifting_gas` —, `rotors`, `landing_gear` contact points) · `airfoils` (NACA
+4/5-digit or Selig coordinates) · `propulsion` (`engines` discriminated by `type`:
+piston/electric/turboshaft (turboprop or helicopter)/turbofan; `energy` fuel tanks and
+batteries) · `mass` (items with mass, CG, optional inertia, `basis` given|estimated; MTOW,
 MLW) · `structures` (materials, wing boxes) · `operating_conditions` (geometric altitude, exactly
 one of TAS/Mach, ΔISA, load factor, configuration, fixed deflections) · `control` (actuator rate
 limits/lag, pilot channel → surface gearing, autopilot configs with unit-carrying gains) ·
@@ -56,7 +69,12 @@ limits/lag, pilot channel → surface gearing, autopilot configs with unit-carry
 safe grammar, requirement traceability) · `uncertainty` (normal/uniform/triangular on a JSON
 pointer; units must match the target field's unit).
 
-Cross-references (airfoils, propellers, tanks, batteries, nacelle engines, wing-box wing and
+Every component section is optional. Vehicle-class checks are applied only where they follow
+from the class definition: fixed_wing/glider/lift_cruise_evtol need a `main_wing`;
+rotorcraft a `main_rotor`; multirotor ≥ 2 `lift_rotor`s; lift_cruise_evtol a `lift_rotor`;
+tiltrotor a rotor with `tilt`; lighter_than_air a body with `lifting_gas`; `other` nothing.
+
+Cross-references (airfoils incl. rotor blades, rotor powertrains, tanks, batteries, body engines, wing-box wing and
 material, deflection/actuator/channel surfaces, constraint requirements, uncertainty pointers)
 are validated on the whole `Aircraft`.
 
@@ -73,6 +91,10 @@ Plane angle is a separate base dimension (so angles and ratios cannot be confuse
 Compound expressions (`"lbf*s^2/ft"`, `"rad/(rad/s)"`) are parsed from table atoms.
 
 ## Derived planform quantities (`derived.py`)
+`body_volume`: section area `k·w·h` (k = π/4 ellipse, 1 rectangle, Γ(1+1/n)²/Γ(1+2/n)
+superellipse) is quadratic in x for a linear loft, so Simpson per segment is exact; tested
+against elliptic frustum, cone, cylinder and box closed forms.
+
 With `s` the arc length of the LE trace projected on the y–z plane and `k = 2` for symmetric
 surfaces: `b = k·s_tip`, `S = k∫c ds`, `c̄ = ∫c² ds / ∫c ds`, MAC LE `= ∫c·r_LE ds / ∫c ds`
 (starboard half), `AR = b²/S`; per-panel integrals are exact for linear lofts (formulas in the
@@ -89,7 +111,10 @@ synthetic v0.
 ## Limitations
 - Only multiplicative units; affine temperatures rejected by design.
 - `span`/`area` are y–z-arc (“planform”) measures; projected-on-xy variants are not provided.
-- Fuselage/nacelle derived quantities (wetted area, volume) are left to the geometry analysis.
+- `body_volume` is exact for linear lofts with one shape per body; mixed-shape bodies raise
+  (ambiguous). Wetted areas are left to the geometry analysis.
+- Rotor derived quantities (solidity from stations, disk loading) are left to analyses
+  because their weighting conventions differ between methods.
 - Uncertainty supports three distributions; correlations are not modelled.
 - Constraint expressions are evaluated in SI with no unit algebra: the bound's unit is
   documentation and must equal the expression's SI unit.

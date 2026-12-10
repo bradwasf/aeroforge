@@ -8,6 +8,7 @@ from aeroforge.model.aircraft import __all__ as _aircraft_all
 from aeroforge.model.canonical import canonical_json, normalize, sha256_hex
 from aeroforge.model.derived import (
     aspect_ratio,
+    body_volume,
     mac_leading_edge,
     mean_aerodynamic_chord,
     planform_area,
@@ -26,6 +27,7 @@ __all__ = [
     "Quantity",
     "UnitError",
     "aspect_ratio",
+    "body_volume",
     "canonical_json",
     "load_aircraft",
     "mac_leading_edge",
