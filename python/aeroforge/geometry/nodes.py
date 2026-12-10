@@ -1,9 +1,14 @@
 """Analysis-graph node types for geometry, and the on-demand export operation.
 
 * ``geometry.mesh`` — lofts the model's geometry and airfoils; produces the mesh and viewport
-  payload hashes, counts, bounds, per-component topology and the settings used.
+  payload hashes, counts, bounds, per-component topology, structured modelling assumptions
+  (e.g. the rotor pitch axis) and the settings used. A valid model without lofted geometry
+  gives ``status = "no_lofted_geometry"`` (bounds None) rather than an error.
 * ``geometry.properties`` — needs ``mesh``; rebuilds the mesh with the upstream settings,
-  checks the hash, and reports wetted areas, volumes and planform cross-checks.
+  checks the hash, and reports wetted areas, volumes and planform cross-checks, each area and
+  volume with a numerical-error estimate (two-level Richardson extrapolation, D-015 §3a; see
+  :mod:`aeroforge.geometry.properties`). With ``numerical_error = "off"`` the errors are
+  reported as ``"unquantified"`` (None), never 0.
 * :func:`export_geometry` — on-demand (not cached in the graph) export to STL/OBJ/glTF/JSON
   or STEP (optional ``cad`` extra).
 
@@ -17,24 +22,32 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from aeroforge.geometry.export import export_mesh, mesh_payload, payload_sha256
 from aeroforge.geometry.loft import MeshSettings, build_geometry_mesh, build_mesh
 from aeroforge.geometry.mesh import FRAME, UNITS, Mesh
-from aeroforge.geometry.properties import component_properties, planform_checks
+from aeroforge.geometry.properties import (
+    component_properties,
+    planform_checks,
+    refined_settings,
+    richardson_errors,
+)
 from aeroforge.graph import AnalysisNode, NodeContext
 from aeroforge.model import Aircraft, Airfoil, Geometry
 from aeroforge.model.quantity import Q
 
 __all__ = [
+    "Assumption",
     "ExportRecord",
     "GeometryMeshNode",
     "GeometryPropertiesNode",
     "MeshOut",
     "PropertiesOut",
+    "PropertiesSettings",
     "export_geometry",
 ]
 
@@ -58,6 +71,18 @@ def _inputs(ctx: NodeContext) -> tuple[Geometry, dict[str, Airfoil]]:
     return geo, foils
 
 
+class Assumption(BaseModel):
+    """A modelling assumption the geometry makes beyond the canonical model."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    parameter: str
+    value: Annotated[float, Q("1")]
+    """Dimensionless (e.g. a chord fraction)."""
+    unit: Literal["1"]
+    statement: str
+
+
 class ComponentSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -66,12 +91,22 @@ class ComponentSummary(BaseModel):
     representation: str
     n_triangles: _Count
     watertight: bool
-    """Edge-closed, manifold, consistently oriented (top-level components; child patches
-    report the value of their parent shell)."""
+    """Non-empty, edge-closed, manifold, consistently oriented (top-level components; child
+    patches report the value of their parent shell)."""
+    degenerate: bool = False
+    """True if the model object has no lofted extent (e.g. a body with only zero-size
+    stations); such components are empty and never watertight."""
+    assumptions: list[Assumption] = Field(default_factory=list)
+
+
+MeshStatus = Literal["ok", "no_lofted_geometry"]
 
 
 class MeshOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    status: MeshStatus
+    """``ok``, or ``no_lofted_geometry`` when no component produced loft triangles (empty
+    geometry, only degenerate bodies, only rotor disks)."""
     mesh_sha256: str
     payload_sha256: str
     """SHA-256 of the canonical JSON viewport payload (:func:`mesh_payload`)."""
@@ -79,8 +114,9 @@ class MeshOut(BaseModel):
     units: str = UNITS
     n_vertices: _Count
     n_triangles: _Count
-    bounds_min: tuple[_Len, _Len, _Len]
-    bounds_max: tuple[_Len, _Len, _Len]
+    bounds_min: tuple[_Len, _Len, _Len] | None
+    """None when the mesh has no vertices."""
+    bounds_max: tuple[_Len, _Len, _Len] | None
     components: list[ComponentSummary]
     n_markers: _Count
     settings: MeshSettings
@@ -90,7 +126,7 @@ class GeometryMeshNode(AnalysisNode):
     """Loft the canonical geometry into a triangle mesh (hashes, counts, topology)."""
 
     type_id = "geometry.mesh"
-    version = "1"
+    version = "2"
     reads = _READS
     produces = MeshOut
     settings_model = MeshSettings
@@ -103,7 +139,12 @@ class GeometryMeshNode(AnalysisNode):
         mesh = build_geometry_mesh(geo, foils, settings)
         for w in mesh.warnings:
             ctx.warn(w)
-        return mesh_summary(mesh, settings)
+        out = mesh_summary(mesh, settings)
+        if out.status == "no_lofted_geometry":
+            ctx.warn(
+                "no lofted geometry: the model defines no wing, non-degenerate body or bladed rotor"
+            )
+        return out
 
 
 def mesh_summary(mesh: Mesh, settings: MeshSettings) -> MeshOut:
@@ -111,14 +152,19 @@ def mesh_summary(mesh: Mesh, settings: MeshSettings) -> MeshOut:
     water: dict[str, bool] = {}
     for c in mesh.top_level():
         water[c.name] = c.closed and mesh.topology(mesh.group(c.name)).watertight
-    lo, hi = mesh.bounds()
+    b = mesh.bounds()
+    lofted = any(
+        c.representation == "loft" and np.any(mesh.triangle_component == i)
+        for i, c in enumerate(mesh.components)
+    )
     return MeshOut(
+        status="ok" if lofted else "no_lofted_geometry",
         mesh_sha256=mesh.sha256(),
         payload_sha256=payload_sha256(mesh_payload(mesh)),
         n_vertices=mesh.n_vertices,
         n_triangles=mesh.n_triangles,
-        bounds_min=tuple(map(float, lo)),  # type: ignore[arg-type]
-        bounds_max=tuple(map(float, hi)),  # type: ignore[arg-type]
+        bounds_min=None if b is None else tuple(map(float, b[0])),  # type: ignore[arg-type]
+        bounds_max=None if b is None else tuple(map(float, b[1])),  # type: ignore[arg-type]
         components=[
             ComponentSummary(
                 name=c.name,
@@ -127,6 +173,8 @@ def mesh_summary(mesh: Mesh, settings: MeshSettings) -> MeshOut:
                 representation=c.representation,
                 n_triangles=int((mesh.triangle_component == i).sum()),
                 watertight=water[c.parent or c.name],
+                degenerate=bool(c.tags.get("degenerate", False)),
+                assumptions=[Assumption(**a) for a in c.tags.get("assumptions", ())],
             )
             for i, c in enumerate(mesh.components)
         ],
@@ -143,11 +191,23 @@ class ComponentProps(BaseModel):
     wetted_area: Annotated[float, Q("m^2")]
     """Gross surface area of the component's own shell (junctions not removed)."""
     volume: Annotated[float, Q("m^3")] | None
-    """Divergence-theorem volume; None unless the shell is closed and watertight."""
+    """Divergence-theorem volume; None unless the shell is closed and watertight (exactly 0
+    for degenerate components, which are never watertight)."""
     analytic_volume: Annotated[float, Q("m^3")] | None
     """``aeroforge.model.body_volume`` (bodies with one cross-section shape)."""
     watertight: bool
     euler_characteristic: Annotated[int, Field(json_schema_extra={"unit": "1"})]
+    numerical_error_method: str
+    """``richardson`` (two-level, r = 2, p = 2) or ``unquantified: <reason>``."""
+    wetted_area_numerical_error: Annotated[float, Q("m^2")] | None
+    """Estimated magnitude of the discretisation + round-off error of ``wetted_area``;
+    None = unquantified (never reported as 0)."""
+    volume_numerical_error: Annotated[float, Q("m^3")] | None
+    """Same for ``volume``; None when no volume is reported or it is unquantified."""
+    wetted_area_richardson: Annotated[float, Q("m^2")] | None
+    """Richardson-extrapolated wetted area (h → 0)."""
+    volume_richardson: Annotated[float, Q("m^3")] | None
+    """Richardson-extrapolated volume (h → 0)."""
 
 
 class PlanformProps(BaseModel):
@@ -168,16 +228,31 @@ class PropertiesOut(BaseModel):
     planforms: list[PlanformProps]
     total_wetted_area: Annotated[float, Q("m^2")]
     """Sum over closed (lofted) components; disks excluded."""
+    total_wetted_area_numerical_error: Annotated[float, Q("m^2")] | None
+    """Sum of the component error magnitudes (triangle inequality); None if any lofted
+    component is unquantified."""
+    numerical_error_method: str
+    """``richardson`` or ``unquantified: <reason>`` for the whole result."""
+
+
+class PropertiesSettings(BaseModel):
+    """Settings of ``geometry.properties``."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    numerical_error: Literal["richardson", "off"] = "richardson"
+    """``richardson``: one extra loft at doubled resolution (≈ 4× the base triangle count)
+    for the error estimate; ``off``: skip it and report errors as unquantified."""
 
 
 class GeometryPropertiesNode(AnalysisNode):
     """Wetted areas, volumes and planform cross-checks of the lofted geometry."""
 
     type_id = "geometry.properties"
-    version = "1"
+    version = "2"
     reads = _READS
     needs = ("mesh",)
     produces = PropertiesOut
+    settings_model = PropertiesSettings
     fidelity = "high"
     provenance = "analytical"
 
@@ -189,8 +264,16 @@ class GeometryPropertiesNode(AnalysisNode):
         if mesh.sha256() != up.mesh_sha256:
             raise RuntimeError("rebuilt mesh does not match the upstream geometry.mesh hash")
         comps = component_properties(mesh, geo)
+        opts = PropertiesSettings.model_validate(ctx.settings)
+        if opts.numerical_error == "richardson":
+            fine = build_geometry_mesh(geo, foils, refined_settings(up.settings))
+            errs = {e.name: e for e in richardson_errors(mesh, comps, fine)}
+            method = "richardson"
+        else:
+            errs = {}
+            method = "unquantified: numerical_error = off"
         for c in comps:
-            if c.analytic_volume is not None and c.volume is not None:
+            if c.analytic_volume and c.volume is not None:  # skips None and degenerate 0
                 rel = abs(c.volume - c.analytic_volume) / c.analytic_volume
                 ctx.flag_domain(
                     f"{c.name}.volume_discretisation",
@@ -200,9 +283,10 @@ class GeometryPropertiesNode(AnalysisNode):
                     f"mesh volume differs from the analytic loft volume by {rel:.2%}; "
                     "increase body_segments",
                 )
-        return PropertiesOut(
-            mesh_sha256=up.mesh_sha256,
-            components=[
+        rows = []
+        for c in comps:
+            e = errs.get(c.name)
+            rows.append(
                 ComponentProps(
                     name=c.name,
                     kind=c.kind,
@@ -212,11 +296,28 @@ class GeometryPropertiesNode(AnalysisNode):
                     analytic_volume=c.analytic_volume,
                     watertight=c.topology.watertight,
                     euler_characteristic=c.topology.euler_characteristic,
+                    numerical_error_method=e.method if e else method,
+                    wetted_area_numerical_error=e.wetted_area if e else None,
+                    volume_numerical_error=e.volume if e else None,
+                    wetted_area_richardson=e.wetted_area_richardson if e else None,
+                    volume_richardson=e.volume_richardson if e else None,
                 )
-                for c in comps
-            ],
+            )
+        lofted = [r for r in rows if r.representation == "loft" and r.wetted_area > 0.0]
+        area_errs = [r.wetted_area_numerical_error for r in lofted]
+        if not lofted:
+            total_err, method = None, "unquantified: no lofted geometry"
+        elif any(a is None for a in area_errs):
+            total_err = None
+        else:
+            total_err = sum(a for a in area_errs if a is not None)
+        return PropertiesOut(
+            mesh_sha256=up.mesh_sha256,
+            components=rows,
             planforms=[PlanformProps(**p.__dict__) for p in planform_checks(mesh, geo)],
             total_wetted_area=sum(c.wetted_area for c in comps if c.representation == "loft"),
+            total_wetted_area_numerical_error=total_err,
+            numerical_error_method=method,
         )
 
 

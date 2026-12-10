@@ -91,6 +91,9 @@ they turn into failures (XPASS) the moment a fix lands, so the fix must remove t
 
 ## 3. Defects
 
+> **Status (implementer, 2026-12-10):** D1–D5 are fixed on `feat/geometry`; their strict
+> xfail markers are removed and the tests pass. The verifier's text below is unchanged; see §8.
+
 | ID | Severity | Location | Expected | Actual | Test |
 |---|---|---|---|---|---|
 | **D1** | **major** (silently wrong geometry for valid input) | `python/aeroforge/geometry/loft.py:233-237` (`_section_frame`: `û₀ = x̂ × ŝ`), used with ŝ from `loft.py:284-298` | Model (`WingSection.twist`): "positive leading edge up". A single (non-symmetric) surface whose sections run toward −y (e.g. a port-only or oblique wing panel) should be the mirror image of the starboard case: camber toward +z, positive twist raises the LE. | ŝ = −ŷ gives û₀ = −ẑ: the section is upside down (NACA 2412 mean z = −0.0099 c), and +10° twist puts the LE 0.174 c **below** the TE. Symmetric surfaces are unaffected (the port half is a true mirror). | `tests/verify_geometry_loft.py::test_d1_port_going_single_surface_orientation` |
@@ -216,3 +219,39 @@ checked per version).
 | STL / OBJ / GLB / JSON export | numerically verified; GLB conformance confirmed by the Khronos validator and trimesh |
 | STEP export (`cad`) | numerically verified (code); licence: allow-with-conditions (§4) |
 | Graph nodes `geometry.mesh` / `geometry.properties` | **implemented** until D2 and D5 are fixed (read declarations, determinism and provenance verified) |
+
+## 8. Resolution of open items (implementer, 2026-12-10)
+
+Fixed on `feat/geometry` after this verification. The verifier's tests are unchanged except
+that the strict `xfail` markers of D1–D5 are removed (each replaced by a comment), so the
+tests now run and pass. No assertion was edited.
+
+| Item | Fix | Regression tests |
+|---|---|---|
+| **D1** | `loft.py`: section up vector `û₀ = σ (x̂ × ŝ)` with σ fixed per surface: σ = sign(ŝ_y) of the first non-vertical panel, or sign(ŝ_z) if every panel is vertical. Up has a positive z component for dihedral, anhedral and canted panels toward +y or −y. Vertical fins, pointing up or down, have `û₀ = −ŷ`. σ is constant along a surface, so fold-over surfaces stay continuous. Positive twist moves the LE toward `û₀`, which is the model's "positive LE up, in the local frame". Symmetric surfaces and +y single surfaces are unchanged (σ = +1, as before). | `test_d1_port_going_single_surface_orientation`; `tests/test_geometry_orientation.py`: −y surface ≡ mirror of the +y surface (7 configurations, exact vertex and triangle sets, patches, lines); −y single surface ≡ port half of the symmetric surface (6); exact twist offset `c sin θ` along `û₀` for ±y at dihedral 0/7/−15/60°; up and ventral fins; C-shaped fold-over surface watertight |
+| **D2** | `Mesh.bounds()` returns None for a mesh without vertices. `geometry.mesh` output has `status` (`ok` / `no_lofted_geometry`), nullable bounds and a warning. `geometry.properties` also guards the 5 % flag against a zero analytic volume; this second crash, on the all-zero-body case, was found while fixing D2. | `test_d2_empty_geometry_mesh_node[empty, all-zero-body]`; `test_no_lofted_geometry_status` (both nodes execute) |
+| **D3** | `loft_body`: if every station has zero width or zero height, the body becomes an empty component with `closed = False` and `tags.degenerate`, plus a mesh warning. `TopologyReport.watertight` requires at least one triangle. The volume is reported as exactly 0, because the verifier's test keeps that precondition and 0 is the exact value; it is still never reported watertight. | `test_d3_all_zero_body_flagged`; `test_degenerate_body_flagged_not_watertight`; `test_body_with_some_zero_stations_is_still_lofted` |
+| **D4** | Structured record `ROTOR_PITCH_AXIS_ASSUMPTION` (id, parameter `pitch_axis_x_over_c`, value 0.25, unit, statement). It is held in `Component.tags["assumptions"]`, appears as `ComponentSummary.assumptions` in `geometry.mesh`, and is written to the glTF node `extras.assumptions`. The other component tags also go in `extras.tags`. | `test_d4_pitch_axis_assumption_surfaced_in_node_result`; `test_pitch_axis_assumption_is_structured_in_node_result`; `test_pitch_axis_assumption_in_glb_extras` |
+| **D5** | Two-level Richardson extrapolation, on by default. One extra loft is made with every resolution count doubled (≈ 10 ms for the example aircraft). The error is estimated as `|Q(h) − Q(h/2)|·4/3`, plus the summation round-off bound, so it is never 0. Each component reports its wetted-area and volume errors, the extrapolated values and the method; the result also carries a total. Setting `numerical_error = "off"` reports `unquantified` (null). The method is documented in `docs/modules/geometry.md`. Measured estimate/true-error ratios: 0.978–1.014 against exact references, 0.984–1.023 for the example aircraft against an h/8 mesh. The fuselage estimate is 0.65 % (the verifier measured 0.64 %). | `test_d5_numerical_error_estimate_present`; `tests/test_geometry_numerical_error.py` (29 cases: estimate accuracy, nodes, D2–D4) |
+| R-1, R-2 | Source findings, not code defects. Their strict xfails are kept as they are. Both are documented in `docs/modules/geometry.md` (Airfoils → reference data) and `SOURCES.md`: the defining equations are the reference. | — |
+| `cad` licence (§4) | All five conditions are implemented; see the list below. | `tests/test_license_audit.py` (conditional status, pin, bundled evaluation, policy entries, VTK fingerprint) |
+
+The five `cad` conditions are implemented as follows:
+
+1. Policy status `accepted-with-conditions` for `cadquery-ocp` and `vtk`. The overrides carry a `bundled` SPDX expression (built from the §4 evidence), `conditions` and `pinned = true`.
+2. The bundled-distribution obligations are written in `docs/licensing-compliance.md` §9: notices, elections, source offer and the OCCT notice. They are also printed by the audit and included in the full-text notices.
+3. vtk now has an evidence override. Its licence text was also misdetected as BSD-2-Clause; the fingerprint is fixed, so it now reads BSD-3-Clause.
+4. The review is pinned to cadquery-ocp 8.0.1.1.0 and vtk 9.6.2. Any other version is an unacknowledged needs-review and fails the gate.
+5. The matplotlib note is corrected: FTL is GPLv3-compatible and incompatible only with GPLv2.
+
+The policy now also lists LGPL-2.0-or-later as allowed (it is in `deny.toml` too) and OCCT-exception-1.0 as an allowed exception. FTL, IJG, libtiff and libpng-2.0 are added to the review list.
+
+Status after the fixes: wing lofting (all orientations) and the graph nodes meet the criteria
+the verifier gave for **numerically verified** (§7). D1 changes orientation only for single
+surfaces whose first non-vertical panel runs toward −y, and for ventral fins (all-vertical
+surfaces pointing down). The ventral-fin case is a convention change: `û₀` was `+ŷ` and is now
+`−ŷ`, the same as for upward fins. A second review of these fixes by someone other than the
+implementer is still outstanding.
+
+Gate: `scripts/check.sh` (full) on the fix branch: **All checks passed** — pytest 570 passed, 3 xfailed (R-1, R-2 ×2), 0 skipped (`cad` extra installed); cargo test, clippy, cargo deny, licence audit, notices check and pip-audit pass.
+

@@ -133,12 +133,7 @@ def test_determinism_fresh_interpreter_and_dict_order():
     assert h1 == h2 == h3 == out.stdout.strip()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D2: geometry.mesh fails with numpy 'zero-size array to reduction operation "
-    "minimum' for a model with no lofted geometry (empty geometry, e.g. a new project) — "
-    "mesh.py:185-188 bounds() on an empty mesh, called from nodes.py:114",
-)
+# defect D2 (fixed): formerly xfail(strict)
 @pytest.mark.parametrize(
     "geometry",
     [
@@ -160,12 +155,7 @@ def test_d2_empty_geometry_mesh_node(geometry):
     assert rep.outcomes["mesh"] == "executed", rep.records["mesh"].error
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D4: the rotor pitch-axis assumption (x/c = 0.25) is recorded only in "
-    "Component.tags / the viewport payload; geometry.mesh results (ComponentSummary, warnings) "
-    "and the GLB node extras do not carry it (nodes.py:61-71, export.py:244-250)",
-)
+# defect D4 (fixed): formerly xfail(strict)
 def test_d4_pitch_axis_assumption_surfaced_in_node_result():
     d = example_aircraft_dict()
     d["geometry"]["rotors"]["prop"].pop("solidity")
@@ -182,13 +172,7 @@ def test_d4_pitch_axis_assumption_surfaced_in_node_result():
     assert "pitch" in text.lower()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D5 (D-015 §3a): geometry.properties reports wetted areas and volumes of a "
-    "discretised loft (O(h²): 1.58e-4 rel wetted area for a NACA 0012 wing at the default 40 "
-    "intervals; 0.64 % volume for K = 32 bodies) without any numerical error estimate; only "
-    "bodies get a > 5 % volume flag (nodes.py:184-220)",
-)
+# defect D5 (fixed): formerly xfail(strict)
 def test_d5_numerical_error_estimate_present():
     ac = Aircraft.model_validate(example_aircraft_dict())
     eng = _engine()

@@ -6,7 +6,8 @@
   removed.
 * **Volume**: divergence theorem on the closed, consistently oriented shell
   (``V = (1/6) Σ v₀·(v₁ × v₂)``), reported only for components that pass the watertightness
-  check.
+  check — except degenerate bodies (every station of zero width or height), which are empty,
+  flagged, never watertight, and report the exact volume 0.
 * **Planform**: span, area, MAC and aspect ratio from ``aeroforge.model.derived`` (exact for
   the linear loft), compared with the same quantities measured on the lofted leading/trailing
   edge lines (``span_mesh`` from the y–z arc length of the LE line; ``chord_surface_area``
@@ -15,6 +16,19 @@
   non-planar, so its area slightly exceeds the planform area (+8e-5 relative on the
   test-fixture tailplane with −2° root twist).
 * **Body volume**: the model's analytic ``body_volume`` is reported next to the mesh volume.
+* **Numerical error** (D-015 §3a): two-level Richardson extrapolation. The lofted areas and
+  volumes converge as ``Q(h) = Q* + C h^p + O(h^{p+1})`` with formal order ``p = 2`` (piecewise
+  linear interpolation of a smooth surface; observed orders 2.000 for wing wetted area and
+  1.998 for body volume in validation/reports/geometry*.md). With ``Q(h/2)`` from a mesh in
+  which every resolution count is doubled (:func:`refined_settings`), eliminating ``C``
+  gives the error of the reported value ``Q(h) − Q* ≈ (Q(h) − Q(h/2)) · r^p / (r^p − 1)``,
+  ``r = 2`` (factor 4/3). The reported magnitude adds the floating-point summation bound
+  ``N ε Σ|terms|`` (``N`` triangles, ``ε`` = 2.2e-16), so it is never 0 for a non-empty
+  component. Cost: one extra loft and property pass at ``h/2`` (≈ 4× the triangles of the
+  base mesh; ≈ 10 ms for the example aircraft at default settings). Validity: the estimate
+  assumes the asymptotic O(h²) range; sections with non-smooth points (rectangle corners,
+  superellipse exponents ≠ 2, sharp trailing edges) are still second order in the tests but
+  coarse meshes outside the asymptotic range can be mis-estimated.
 """
 
 from __future__ import annotations
@@ -24,6 +38,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from aeroforge.geometry.loft import MeshSettings
 from aeroforge.geometry.mesh import Mesh, TopologyReport
 from aeroforge.model import (
     Aircraft,
@@ -36,11 +51,32 @@ from aeroforge.model import (
 )
 
 __all__ = [
+    "RESOLUTION_FIELDS",
+    "RICHARDSON_ORDER",
+    "RICHARDSON_RATIO",
     "ComponentProperties",
+    "NumericalError",
     "PlanformCheck",
     "component_properties",
     "planform_checks",
+    "refined_settings",
+    "richardson_errors",
 ]
+
+#: Mesh-resolution counts doubled for the refined (h/2) mesh of the Richardson estimate.
+RESOLUTION_FIELDS = (
+    "airfoil_intervals",
+    "spanwise_subdivisions",
+    "body_segments",
+    "body_subdivisions",
+    "blade_subdivisions",
+    "disk_segments",
+)
+RICHARDSON_RATIO = 2.0
+"""Refinement ratio r = h / h_fine."""
+RICHARDSON_ORDER = 2.0
+"""Formal order p of the area / volume discretisation error."""
+_EPS = float(np.finfo(float).eps)
 
 
 @dataclass(frozen=True)
@@ -51,7 +87,8 @@ class ComponentProperties:
     wetted_area: float
     """m² (gross, own shell)."""
     volume: float | None
-    """m³, closed watertight components only."""
+    """m³, closed watertight components; exactly 0 for components tagged ``degenerate``
+    (no cross-section area); None otherwise."""
     analytic_volume: float | None
     """m³, ``aeroforge.model.body_volume`` for single-shape bodies, else None."""
     topology: TopologyReport
@@ -84,7 +121,12 @@ def component_properties(
     for c in mesh.top_level():
         mask = mesh.group(c.name)
         topo = mesh.topology(mask)
-        vol = mesh.volume(mask) if (c.closed and topo.watertight) else None
+        if c.closed and topo.watertight:
+            vol: float | None = mesh.volume(mask)
+        elif c.tags.get("degenerate"):
+            vol = 0.0  # exact: no cross-section area (flagged, not watertight)
+        else:
+            vol = None
         ana = None
         if geo is not None and c.kind == "body" and c.name in geo.bodies:
             try:
@@ -131,6 +173,80 @@ def planform_checks(mesh: Mesh, model: Aircraft | Geometry) -> list[PlanformChec
                 aspect_ratio(w),
                 k * _arc_yz(le),
                 k * _ruled_area(le, te),
+            )
+        )
+    return out
+
+
+# ----------------------------------------------------------------------------------------
+# numerical error (Richardson extrapolation)
+# ----------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class NumericalError:
+    """Estimated magnitude of the numerical error of one component's reported properties."""
+
+    name: str
+    wetted_area: float | None
+    """m²; |Richardson estimate| + summation round-off bound. None if unquantified."""
+    volume: float | None
+    """m³; same, for the volume. None when no volume is reported or it is unquantified."""
+    wetted_area_richardson: float | None
+    """m²; Richardson-extrapolated wetted area ``Q(h) − (Q(h) − Q(h/2))·r^p/(r^p − 1)``."""
+    volume_richardson: float | None
+    """m³; Richardson-extrapolated volume."""
+    method: str
+    """``"richardson"`` or ``"unquantified"`` (with the reason after a colon)."""
+
+
+def refined_settings(settings: MeshSettings) -> MeshSettings:
+    """``settings`` with every resolution count in :data:`RESOLUTION_FIELDS` doubled (h/2).
+
+    Built without validation so the refined mesh may exceed the user-facing upper limits;
+    cosine chordwise stations of ``2n`` intervals contain those of ``n``.
+    """
+    d = settings.model_dump()
+    for k in RESOLUTION_FIELDS:
+        d[k] = 2 * d[k]
+    return MeshSettings.model_construct(**d)
+
+
+def _abs_volume_terms(mesh: Mesh, mask: np.ndarray) -> float:
+    v = mesh.vertices[mesh.triangles[mask]]
+    if not len(v):
+        return 0.0
+    v = v - v.reshape(-1, 3).mean(axis=0)
+    return float(np.sum(np.abs(np.einsum("ij,ij->i", v[:, 0], np.cross(v[:, 1], v[:, 2]))))) / 6
+
+
+def richardson_errors(
+    mesh: Mesh, props: list[ComponentProperties], fine: Mesh
+) -> list[NumericalError]:
+    """Two-level Richardson error estimate of ``props`` (from ``mesh``) using ``fine``.
+
+    ``fine`` must be the same geometry lofted with :func:`refined_settings`. Components with
+    no triangles, or absent / not closed in ``fine``, are reported ``unquantified``.
+    """
+    factor = RICHARDSON_RATIO**RICHARDSON_ORDER / (RICHARDSON_RATIO**RICHARDSON_ORDER - 1.0)
+    fine_props = {p.name: p for p in component_properties(fine)}
+    out = []
+    for p in props:
+        mask = mesh.group(p.name)
+        n = int(np.sum(mask))
+        f = fine_props.get(p.name)
+        if n == 0 or f is None:
+            reason = "no triangles" if n == 0 else "component missing from the refined mesh"
+            out.append(NumericalError(p.name, None, None, None, None, f"unquantified: {reason}"))
+            continue
+        d_area = (p.wetted_area - f.wetted_area) * factor
+        area_err = abs(d_area) + n * _EPS * p.wetted_area
+        vol_err = vol_rich = None
+        if p.volume is not None and f.volume is not None:
+            d_vol = (p.volume - f.volume) * factor
+            vol_err = abs(d_vol) + n * _EPS * _abs_volume_terms(mesh, mask)
+            vol_rich = p.volume - d_vol
+        out.append(
+            NumericalError(
+                p.name, area_err, vol_err, p.wetted_area - d_area, vol_rich, "richardson"
             )
         )
     return out

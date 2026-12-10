@@ -300,12 +300,7 @@ def test_t14_camber_and_twist_orientation_starboard_and_mirrored_port():
     assert v[v[:, 1] > 0.1, 2].mean() > 0 and v[v[:, 1] < -0.1, 2].mean() > 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D1: a non-symmetric surface defined toward −y is lofted upside down "
-    "(û₀ = x̂ × ŝ = −ẑ) — camber points down and positive twist puts the LE DOWN, contrary to "
-    "WingSection.twist ('positive leading edge up') — loft.py:233-237 / :284-298",
-)
+# defect D1 (fixed): formerly xfail(strict) — the section up vector now has σ = sign(ŝ_y)
 def test_d1_port_going_single_surface_orientation():
     th = math.radians(10.0)
     ac = _wing(
@@ -618,12 +613,7 @@ def test_watertight_outward_random_sweep():
 # ======================================================================================
 # degenerate inputs
 # ======================================================================================
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D3: a body whose stations all have zero size is accepted by the model and "
-    "lofted into an EMPTY component that component_properties reports as watertight with "
-    "volume 0.0 and no warning (loft.py:504-546, mesh.py:251-274)",
-)
+# defect D3 (fixed): formerly xfail(strict)
 def test_d3_all_zero_body_flagged():
     st = [
         {"center": [0, 0, 0], "width": 0, "height": 0},

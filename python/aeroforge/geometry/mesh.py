@@ -113,9 +113,13 @@ class TopologyReport:
 
     @property
     def watertight(self) -> bool:
-        """Closed, edge-manifold, consistently oriented, no degenerate triangles."""
+        """Non-empty, closed, edge-manifold, consistently oriented, no degenerate triangles.
+
+        An empty triangle set has no boundary edges but encloses nothing; it is not watertight.
+        """
         return (
-            self.boundary_edges == 0
+            self.n_triangles > 0
+            and self.boundary_edges == 0
             and self.nonmanifold_edges == 0
             and self.inconsistent_edges == 0
             and self.degenerate_triangles == 0
@@ -182,9 +186,14 @@ class Mesh:
         n = np.linalg.norm(acc, axis=1, keepdims=True)
         return np.divide(acc, n, out=np.zeros_like(acc), where=n > 0)
 
-    def bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        """Axis-aligned bounds (min, max) of referenced vertices (m)."""
+    def bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """Axis-aligned bounds (min, max) of referenced vertices (m); None for an empty mesh.
+
+        Without triangles, all vertices count (a mesh with neither has no bounds).
+        """
         used = self.vertices[np.unique(self.triangles)] if self.n_triangles else self.vertices
+        if not len(used):
+            return None
         return used.min(axis=0), used.max(axis=0)
 
     # --- selection --------------------------------------------------------------------

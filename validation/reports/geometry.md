@@ -1,6 +1,7 @@
 # Validation report: `aeroforge.geometry` (airfoils, lofting, mesh properties, export)
 
-Implementer's report (T16). Not yet independently reviewed. Tolerances were fixed (and are
+Implementer's report (T16). Independently verified afterwards
+(`validation/reports/geometry-verification.md`); the fixes for its defects are reported below. Tolerances were fixed (and are
 justified in the test comments) before the checks were run; measured values below are copied
 from runs on 2026-12-10 (`uv run pytest tests/test_geometry_*.py`, plus a measurement script
 that evaluates the same quantities and prints them), macOS arm64, CPython 3.13, NumPy 2.x,
@@ -79,11 +80,42 @@ Observation during development: OCP's default `BRepGProp.VolumeProperties` (fixe
 under-integrated B-spline faces with many knots by ≈ 20 %; the adaptive overload (eps) gives
 the values above. Consumers computing B-rep mass properties must use the eps overload.
 
+## Fixes after independent verification (D1–D5; `validation/reports/geometry-verification.md`)
+Measured 2026-12-10 on the same platform (`tests/test_geometry_orientation.py`,
+`tests/test_geometry_numerical_error.py`; the verifier's tests now run without xfail).
+
+| Check | Reference | Tolerance | Result |
+|---|---|---|---|
+| D1: single surface toward −y vs toward +y (7 configurations: planar, 7° dihedral, −15° anhedral, 60° cant, 89°, gull kink, winglet; NACA 2412, twist +5/−2/+1°, flap) — vertex sets, triangle sets, per-component patches, LE/TE/hinge lines | exact mirror image (y → −y) | 1e-12 m; keys on the 1e-9 m weld grid | pass (all 7) |
+| D1: −y single surface vs port half of the symmetric surface (6 configurations, root off the plane) | same triangle set and LE/TE lines | 1e-12 m | pass |
+| D1: positive twist, ±y, dihedral 0/7/−15/60°: `(r_LE − r_TE)·û₀` with û₀·ẑ > 0; camber toward +û₀ | `c sin θ` (exact frame) | 1e-12 m | pass |
+| D1: vertical fins up and down: LE − TE along y for twist θ; mean y of a cambered fin | `−c sin θ` (û₀ = −ŷ) | 1e-12 m | pass |
+| D1: C-shaped surface folding past vertical | watertight, Euler 2, volume > 0 | exact | pass |
+| D2: empty geometry; body with only zero-area stations | `status = no_lofted_geometry`, bounds null, warning; properties node executes | exact | pass |
+| D3: all-zero / zero-height bodies | warning, `degenerate`, not watertight, volume 0 | exact | pass |
+| D4: rotor pitch-axis assumption | structured record in `geometry.mesh` components and glTF node extras | exact | pass |
+| D5: Richardson estimate / exact error, NACA 0012 wing b = 4, n = 10, 20, 40, 80 (exact area by quadrature) | 1 | 0.05 | 0.9780, 1.0006, 1.0003, 1.0001 |
+| D5: Richardson estimate / exact volume error, tapered offset bodies, ellipse and superellipse (1.5, 4, 8), K = 16, 32, 64 (exact `body_volume`) | 1 | 0.05 | 0.9887 – 1.0142 |
+| D5: example aircraft, estimate / (Q(h) − Q(h/8))·64/63, areas and volumes of every component | 1 | 0.05 | 0.9842 – 1.0229 |
+| D5: rectangle body (exact polygon) | error = round-off bound, > 0 and < 1e-10 relative | — | pass |
+| D5: `numerical_error = "off"` | all errors null, method `unquantified` | exact | pass |
+
+Disclosure: the 0.05 tolerance on the estimate/true-error ratio was set after an exploratory
+run of the same quantities (ratios 0.978–1.014 analytic, ≤ 1.023 example aircraft); the a-priori
+argument is that the two-level estimate is wrong by the relative size of the next term of the
+error expansion, O(h), a few per cent at these resolutions. The estimate is not a bound.
+
+Licence-tool change found during the `cad` review: vtk's licence text ("Neither name of …")
+was fingerprinted as BSD-2-Clause; it is BSD-3-Clause. The audit diff before/after the
+fingerprint change touched only vtk (and cadquery-ocp through its new override).
+
 ## Limitations and open items
-- Independent review outstanding (status stays **implemented**).
+- Independently verified (`validation/reports/geometry-verification.md`); defects D1–D5 fixed
+  as listed above. Status per component: see §7 of that report and its resolution section.
 - No benchmark against an external lofting tool (OpenVSP/AeroSandbox meshes) yet; checks are
   analytic and convergence-based.
 - Gross wetted areas (no intersection trimming); see `docs/modules/geometry.md` for all
   modelling assumptions (rotor pitch axis at c/4, zero-tilt drawing, LE of imported data).
-- The `cad` extra's bundled OpenCASCADE/codec libraries need a licence review before the
-  extra is distributed (`licenses/policy.toml`, override `cadquery-ocp`).
+- The `cad` extra is accepted with conditions (`licenses/policy.toml`, overrides
+  `cadquery-ocp` and `vtk`, pinned to 8.0.1.1.0 and 9.6.2); obligations for any bundled
+  distribution are in `docs/licensing-compliance.md` §9.

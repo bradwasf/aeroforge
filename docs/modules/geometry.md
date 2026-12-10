@@ -59,16 +59,43 @@ surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
   parabolic refinement of the maxima; area by the shoelace formula on the given points (TE
   closed by a straight segment). For NACA cambered sections these vertical measures differ
   slightly from the defining parameters (thickness is applied normal to the mean line).
+- **Reference data: the defining equations are the reference.** Two published tables disagree
+  with their own equations; these are source findings, not code defects, and the verifier's
+  strict-xfail checks against the tables stay on record:
+  - **R-1** — [NACA-R460] Fig. 1 (basic 20 % ordinates) prints 5.925 % at x = 0.05; the
+    report's equation gives 5.92447 % (rounds to 5.924), a last-digit error in the 1933 table
+    (|d| = 5.24e-6 c > the 5e-6 half-unit tolerance; every other station agrees to ≤ 4.96e-6).
+    `tests/verify_geometry_airfoil.py::test_t1_r460_fig1_basic_ordinates`.
+  - **R-2** — [NACA-R824] supplementary ordinate tables deviate from the defining equations by
+    up to 1.84e-4 c (NACA 2412, lower surface, x = 0.60) and 2.99e-4 c (NACA 23012, lower
+    surface, x = 0.0125); the library reproduces the equations to ≤ 1.2e-7 c (interpolation).
+    `tests/verify_geometry_airfoil.py::test_t3_r824_published_ordinates`.
 
 ## Lofting (structural frame, metres)
 **Lifting surfaces.** Chord, LE point, twist and airfoil ordinates vary linearly in the y–z
 arc-length coordinate η between model sections (the model's convention). Each section lies
-in the plane spanned by x̂ and `û₀ = x̂ × ŝ`, where ŝ is the local spanwise direction
-(panel y–z direction; the normalised bisector at kinks; (0, 1, 0) at the root of a symmetric
-surface whose root LE lies on y = 0). Twist θ rotates the section about ŝ through the LE,
-positive LE up: `ĉ = cos θ x̂ − sin θ û₀`, `û = sin θ x̂ + cos θ û₀`, point
-`r = r_LE + c(X ĉ + Y û)`. Sections are not stretched at kinks (as in AVL). For a vertical
-tail (ŝ = +z) `û₀ = −y`, so the airfoil's upper side faces port. Symmetric surfaces are
+in the plane spanned by x̂ and the section up vector `û₀ = σ (x̂ × ŝ)`, where ŝ is the local
+spanwise direction, root → tip (panel y–z direction; the normalised bisector at kinks;
+(0, 1, 0) at the root of a symmetric surface whose root LE lies on y = 0), and σ = ±1 is fixed
+once per surface so that "up" does **not** depend on the sign of the span direction:
+
+- σ = sign(ŝ_y) of the first panel that is not vertical (|ŝ_y| > 1e-12). Then `û₀` has a
+  positive z component on that panel for dihedral, anhedral and canted (V-tail) panels,
+  whether the surface is defined toward +y or −y. A single surface defined toward −y is
+  therefore the exact mirror image of the same surface defined toward +y, and equal to the
+  port half of the corresponding symmetric surface (`tests/test_geometry_orientation.py`).
+- If every panel is vertical (fins), σ = sign(ŝ_z), giving `û₀ = −ŷ`: the airfoil's upper
+  side faces port for a fin pointing up or down (a convention; a vertical surface has no
+  intrinsic "up").
+- σ is constant along a surface, so a surface that folds past the vertical (winglet, C-wing)
+  keeps a continuous section orientation instead of flipping its rings.
+
+Twist θ (model: "positive leading edge up, about the section's local spanwise axis") rotates
+the section about σŝ through the LE, so positive twist moves the LE toward `û₀`:
+`ĉ = cos θ x̂ − sin θ û₀`, `û = sin θ x̂ + cos θ û₀`, point `r = r_LE + c(X ĉ + Y û)`, and
+`(r_LE − r_TE)·û₀ = c sin θ`. Sections are not stretched at kinks (as in AVL). Before the fix
+of verification defect D1, σ was implicitly +1, which built −y-defined single surfaces upside
+down (camber down; positive twist lowered the LE). Symmetric surfaces are
 mirrored about y = 0; if the root LE is on y = 0 the halves form one closed shell (otherwise
 two shells, each with a root cap). The mirrored half uses the mirrored quad diagonal so the
 triangulation itself is mirror-symmetric. Tips are closed by planar caps; an open TE is
@@ -87,11 +114,19 @@ For cambered NACA sections the hinge station is the mean-line abscissa (surface 
 ellipse `(cos, sin)`, superellipse `sgn·|·|^{2/n}`, rectangle `(cos, sin)/max(|cos|, |sin|)`
 (K ≡ 0 mod 8 places the corners exactly). Zero-size stations collapse to apex points (vertex
 welding at 1e-9 m and removal of degenerate triangles); end stations are closed by planar fans.
+A body whose stations **all** have zero width or zero height encloses no volume: it becomes an
+empty component with `closed = False` and `tags.degenerate = True`, plus the mesh warning
+"body <id>: degenerate, not lofted (…)"; it is never reported watertight (an empty triangle
+set is not watertight), and its volume is reported as exactly 0.
 
 **Rotors.** With blade `stations` and an airfoil, every blade is lofted like a wing along
 `ê_r`; chord direction at zero pitch opposite to the blade motion `sense·(â × ê_r)`; positive
 pitch moves the LE toward `+spin_axis`; **pitch axis at the quarter chord** (AeroForge
-assumption — the model has no pitch-axis field). Blade 0 lies along the projection of +z on
+assumption — the model has no pitch-axis field). The assumption is carried as a structured
+record `ROTOR_PITCH_AXIS_ASSUMPTION` (`id = geometry.rotor.pitch_axis_quarter_chord`,
+`parameter = pitch_axis_x_over_c`, `value = 0.25`, `unit = "1"`, `statement`) in
+`Component.tags["assumptions"]`, in the `geometry.mesh` result
+(`components[*].assumptions`) and in the glTF node `extras.assumptions`. Blade 0 lies along the projection of +z on
 the disk plane (+x when |spin_axis·z| ≥ 0.9). Rotors given by `solidity` only, or without an
 airfoil, become a **flagged disk** component (`representation = "disk"`, `closed = False`,
 `tags.reason`, a mesh warning), excluded from volumes and from `total_wetted_area`. Tilt
@@ -116,6 +151,26 @@ only on the model slices and the settings (on one platform's floating-point libr
   linear-loft volume); for circular sections the mesh volume equals it times
   `K sin(2π/K)/(2π)` exactly. `geometry.properties` flags a body whose mesh volume differs
   from the analytic loft volume by more than 5 %.
+- **Numerical error (D-015 §3a).** Every area and volume carries an estimate of its
+  discretisation error by two-level Richardson extrapolation. The loft converges as
+  `Q(h) = Q* + C h^p + O(h^{p+1})` with formal order p = 2 (piecewise-linear interpolation of a
+  smooth surface; measured 2.000 for wing wetted area and 1.998 for body volume). A second mesh
+  is lofted with every resolution count doubled (`refined_settings`: airfoil intervals,
+  spanwise and body subdivisions, body and disk segments, blade subdivisions); with r = 2,
+  `Q(h) − Q* ≈ (Q(h) − Q(h/2))·r^p/(r^p − 1) = 4/3 (Q(h) − Q(h/2))`. The reported magnitude
+  is `|that| + N ε Σ|terms|` (floating-point summation bound; N triangles, ε = 2.2e-16), so it
+  is never 0 for a non-empty component. The Richardson-extrapolated value is reported too.
+  Measured accuracy of the estimate (ratio estimate / true error, `tests/test_geometry_numerical_error.py`):
+  0.978–1.0006 for a NACA 0012 wing (n = 10…80, exact area by quadrature), 0.988–1.014 for
+  ellipse and superellipse (exponent 1.5, 4, 8) bodies at K = 16…64 (exact `body_volume`),
+  0.984–1.023 for the example aircraft (vs an h/8 mesh, whose own error is 1/64 of h's).
+  At default settings the example aircraft's estimated relative errors are 1.5e-4–2.9e-3
+  (wetted area) and 4.7e-4–6.5e-3 (volume; fuselage 0.65 %, matching the verifier's 0.64 %). It is an estimate, not a bound: it assumes
+  the asymptotic O(h²) range, which very coarse meshes may not reach. Cost: one extra loft at
+  ≈ 4× the base triangle count (≈ 10 ms for the example aircraft at default settings);
+  `geometry.properties` setting `numerical_error = "off"` skips it, and every error is then
+  reported as `unquantified` (null), never 0. Empty (degenerate) components are reported
+  `unquantified: no triangles`.
 
 ## Export
 | Format | Content | Frame / units |
@@ -132,8 +187,11 @@ its root object.
 
 **STEP (optional `cad` extra).** Evaluation 2026-12-10: `cadquery-ocp` 8.0.1.1.0 has macOS
 arm64 (and x86_64, manylinux, Windows) wheels for CPython 3.11–3.14; metadata licence
-Apache-2.0 (bindings); it bundles OpenCASCADE (no separate licence file in the wheel —
-`needs-review` in the licence audit) and hard-depends on `vtk` (BSD); installed size ≈ 237 MB
+Apache-2.0 (bindings); it bundles OpenCASCADE and 77 other libraries without licence files
+in the wheel, and hard-depends on `vtk` (BSD-3-Clause, also with bundled third-party
+libraries). Licence status: **accepted with conditions**, pinned to cadquery-ocp 8.0.1.1.0 and
+vtk 9.6.2 (verifier evidence; obligations for any bundled distribution in
+`docs/licensing-compliance.md` §9); installed size ≈ 237 MB
 + 591 MB. `cadquery` itself is not used (it adds numba, casadi, trame). Implementation: the
 mesh loft rings (`Mesh.sections`) become section wires — airfoils: one interpolating B-spline
 from upper TE through LE to lower TE plus a straight TE-base edge; smooth bodies: periodic
@@ -145,8 +203,14 @@ not exported. Without OCP, `cad_available()` is False and `write_step` raises
 ## Graph nodes
 | Type | Reads | Needs | Produces |
 |---|---|---|---|
-| `geometry.mesh` v1 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `mesh_sha256`, `payload_sha256`, counts, bounds (m), per-component kind/parent/representation/triangle count/watertight, marker count, echoed `MeshSettings` |
-| `geometry.properties` v1 | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic; planform checks; total wetted area |
+| `geometry.mesh` v2 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
+| `geometry.properties` v2 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area and its error (sum of component errors) |
+
+A valid model with no lofted geometry (empty geometry, only degenerate bodies, only rotor
+disks) gives `status = "no_lofted_geometry"` and a node warning instead of an error;
+`geometry.properties` then reports a total wetted area of 0 with an `unquantified` error.
+Node versions were bumped to 2 with these output changes (and the D1 loft fix), so cached v1
+results are not reused.
 
 The mesh is not stored in the result store; it is rebuilt deterministically from the model
 and settings (`geometry.properties` rebuilds it and fails if the hash differs). Export is an
@@ -165,5 +229,6 @@ file hashes, settings, provenance `analytical`). Changing `/geometry/reference`,
   c/4 is an assumption. Solidity-only rotors are disks (flagged).
 - LE of imported coordinates is the farthest sample; 5-digit reflexed lines not implemented.
 - Triangulated quads of non-planar strips: volumes and areas carry O(h²) discretisation
-  error (measured second-order convergence, see `validation/reports/geometry.md`).
+  error (measured second-order convergence, see `validation/reports/geometry.md`), reported
+  per component by the Richardson estimate above.
 - `Mesh.sha256` is bit-level: identical on one platform, not guaranteed across libm versions.

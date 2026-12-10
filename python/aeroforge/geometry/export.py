@@ -247,6 +247,8 @@ def glb_bytes(mesh: Mesh, crease_deg: float = 40.0) -> bytes:
                     "source": comp.source,
                     "representation": comp.representation,
                     "closed": comp.closed,
+                    "assumptions": [dict(a) for a in comp.tags.get("assumptions", ())],
+                    "tags": {k: v for k, v in comp.tags.items() if k != "assumptions"},
                 },
             }
         )

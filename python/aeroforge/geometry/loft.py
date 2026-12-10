@@ -6,13 +6,20 @@ Lifting surfaces
     Between model sections chord, leading-edge (LE) point, twist and the airfoil ordinates are
     interpolated **linearly** in the y–z arc-length coordinate η (``aeroforge.model.section_eta``),
     as in the canonical model. Each section lies in the plane spanned by the structural x axis
-    and the section "up" vector ``û₀ = x̂ × ŝ``, where ``ŝ`` is the local spanwise direction (the
-    panel's y–z direction; the normalised bisector at a kink; ``(0, 1, 0)`` at the root of a
-    symmetric surface whose root LE lies on ``y = 0``). Twist θ rotates the section about ``ŝ``
-    through the LE, positive LE up: chord direction ``ĉ = cos θ x̂ − sin θ û₀``, up
-    ``û = sin θ x̂ + cos θ û₀``. A section point ``(X, Y)`` (chord units) maps to
-    ``r = r_LE + c (X ĉ + Y û)``. For a vertical tail (``ŝ = +z``) ``û₀ = −y``: the airfoil
-    upper surface faces port. Sections are not stretched at kinks (as in AVL).
+    and the section "up" vector ``û₀ = σ (x̂ × ŝ)``, where ``ŝ`` is the local spanwise direction
+    (the panel's y–z direction, root → tip; the normalised bisector at a kink; ``(0, 1, 0)`` at
+    the root of a symmetric surface whose root LE lies on ``y = 0``) and ``σ = ±1`` is fixed per
+    surface so that the up vector does not depend on the sign of the span direction:
+    ``σ = sign(ŝ_y)`` of the first panel that is not vertical (``|ŝ_y| > 1e-12``), so ``û₀``
+    has a positive z component there (dihedral, anhedral and canted panels, toward +y or −y,
+    including the mirror image of any starboard surface); for a surface whose panels are all
+    vertical ``σ = sign(ŝ_z)``, which gives ``û₀ = −ŷ`` (airfoil upper surface faces port) for
+    fins pointing up or down. ``σ`` is constant along the surface, so a surface that folds past
+    the vertical keeps a continuous section orientation. Twist θ rotates the section about
+    ``σŝ`` through the LE, positive LE up (toward ``û₀``): chord direction
+    ``ĉ = cos θ x̂ − sin θ û₀``, up ``û = sin θ x̂ + cos θ û₀``. A section point ``(X, Y)``
+    (chord units) maps to ``r = r_LE + c (X ĉ + Y û)``. Sections are not stretched at kinks
+    (as in AVL).
     Symmetric surfaces are mirrored about ``y = 0``; if the root LE lies on ``y = 0`` both
     halves form one closed shell, otherwise two shells with root caps.
 
@@ -29,6 +36,8 @@ Bodies
     ``U, V = cos φ, sin φ`` (ellipse), ``sgn(cos φ)|cos φ|^{2/n}, sgn(sin φ)|sin φ|^{2/n}``
     (superellipse) or ``(cos φ, sin φ)/max(|cos φ|, |sin φ|)`` (rectangle, corners at
     ``φ = π/4 + jπ/2`` require ``K ≡ 0 mod 8``). Zero-size stations collapse to apex points.
+    A body whose stations *all* have zero width or zero height encloses no volume: it becomes
+    an empty, open component tagged ``degenerate`` with a mesh warning (never watertight).
 
 Rotors
     With blade ``stations`` and an airfoil, each blade is lofted like a wing along the radial
@@ -64,6 +73,7 @@ from aeroforge.geometry.mesh import Component, Marker, Mesh, MeshBuilder, Polyli
 from aeroforge.model import Aircraft, Airfoil, Body, Geometry, Rotor, Wing, section_eta
 
 __all__ = [
+    "ROTOR_PITCH_AXIS_ASSUMPTION",
     "MeshSettings",
     "build_geometry_mesh",
     "build_mesh",
@@ -75,6 +85,20 @@ __all__ = [
 
 _Count = Annotated[int, Field(json_schema_extra={"unit": "1"})]
 _WELD = 1e-9  # m; vertices closer than this (per axis, after rounding) are merged
+
+
+#: Structured record of the rotor-blade pitch-axis assumption (the canonical model stores no
+#: pitch-axis location). Carried in ``Component.tags["assumptions"]`` of lofted rotor blades,
+#: the ``geometry.mesh`` node results and the glTF node ``extras``.
+ROTOR_PITCH_AXIS_ASSUMPTION: dict[str, Any] = {
+    "id": "geometry.rotor.pitch_axis_quarter_chord",
+    "parameter": "pitch_axis_x_over_c",
+    "value": 0.25,
+    "unit": "1",
+    "statement": "rotor blade sections are pitched (twisted) about the quarter-chord point, "
+    "which lies on the radial line through the hub; the canonical model stores no pitch-axis "
+    "location (AeroForge assumption)",
+}
 
 
 class MeshSettings(BaseModel):
@@ -230,9 +254,28 @@ def make_airfoil_resolver(
 # ----------------------------------------------------------------------------------------
 # lifting surfaces
 # ----------------------------------------------------------------------------------------
-def _section_frame(s_hat: np.ndarray, twist: float) -> tuple[np.ndarray, np.ndarray]:
+_VERTICAL_TOL = 1e-12  # |ŝ_y| at or below this counts as a vertical panel
+
+
+def _up_sign(panel_dirs: list[np.ndarray]) -> float:
+    """``σ`` of the section up vector ``û₀ = σ (x̂ × ŝ)`` for one surface (module docstring).
+
+    The sign of ``ŝ_y`` of the first non-vertical panel (so that ``û₀ · ẑ > 0`` there, for
+    surfaces defined toward +y or −y alike); for all-vertical surfaces the sign of ``ŝ_z``
+    (so that ``û₀ = −ŷ``).
+    """
+    for d in panel_dirs:
+        if abs(d[1]) > _VERTICAL_TOL:
+            return 1.0 if d[1] > 0.0 else -1.0
+    return 1.0 if panel_dirs[0][2] > 0.0 else -1.0
+
+
+def _section_frame(
+    s_hat: np.ndarray, twist: float, sigma: float = 1.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """Chord direction ``ĉ`` and up ``û`` of a section (positive twist: LE toward ``û₀``)."""
     x = np.array([1.0, 0.0, 0.0])
-    u0 = np.cross(x, s_hat)
+    u0 = sigma * np.cross(x, s_hat)
     c, s = math.cos(twist), math.sin(twist)
     return c * x - s * u0, s * x + c * u0
 
@@ -284,6 +327,7 @@ def loft_wing(
     for a, b in itertools.pairwise(les):
         d = np.array([0.0, b[1] - a[1], b[2] - a[2]])
         dirs.append(_unit(d))
+    sigma = _up_sign(dirs)
     root_on_plane = wing.symmetric and abs(les[0][1]) <= _WELD
     sec_dir = []
     for i in range(len(secs)):
@@ -323,7 +367,7 @@ def loft_wing(
             tw = (1 - u) * secs[i].twist + u * secs[i + 1].twist
             up = (1 - u) * foils[i].upper + u * foils[i + 1].upper
             lo = (1 - u) * foils[i].lower + u * foils[i + 1].lower
-            chat, uhat = _section_frame(d, tw)
+            chat, uhat = _section_frame(d, tw, sigma)
             st_eta.append(e)
             st_rings.append(_ring(le, ch, chat, uhat, up, lo))
             st_le.append(le)
@@ -506,6 +550,27 @@ def loft_body(
 ) -> None:
     """Add the closed shell of one body (fuselage, nacelle, hull, envelope…)."""
     source = source or f"/geometry/bodies/{bid}"
+    if all(st.width == 0.0 or st.height == 0.0 for st in body.stations):
+        # every cross-section has zero area: there is no enclosed volume to loft. Keep a
+        # flagged, empty, open component (never reported watertight) instead of an empty
+        # "closed" shell.
+        reason = "every station has zero width or zero height (no cross-section area)"
+        mb.add_component(
+            Component(
+                bid,
+                "body",
+                source,
+                closed=False,
+                tags={
+                    "role": body.role,
+                    "shapes": sorted({s.shape for s in body.stations}),
+                    "degenerate": True,
+                    "reason": reason,
+                },
+            )
+        )
+        mb.warnings.append(f"body {bid}: degenerate, not lofted ({reason})")
+        return
     K = settings.body_segments
     phi = 2.0 * math.pi * np.arange(K) / K
     uv = [_shape_uv(s.shape, s.exponent, phi) for s in body.stations]
@@ -620,6 +685,7 @@ def loft_rotor(
                 "blade_count": rotor.blade_count,
                 "pitch_axis_x_over_c": 0.25,
                 "note": "pitch axis at quarter chord (AeroForge assumption)",
+                "assumptions": (dict(ROTOR_PITCH_AXIS_ASSUMPTION),),
             },
         )
     )

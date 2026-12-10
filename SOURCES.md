@@ -23,7 +23,8 @@ and how it was verified. Format:
   conditions (report p. 4), four-digit mean line, LE radius 1.10 t² and the
   perpendicular-to-mean-line combination (p. 5) in `aeroforge.geometry.airfoil`.
   — Verified: equations transcribed from the scanned pages (rendered and read 2026-12-10);
-  tests evaluate an independent transcription.
+  tests evaluate an independent transcription. — Erratum R-1 (Fig. 1, x = 0.05: table
+  5.925 %, equation 5.92447 %): see the [NACA-R824] entry.
 - [NACA-R537] E. N. Jacobs, R. M. Pinkerton, *Tests in the Variable-Density Wind Tunnel of
   Related Airfoils Having the Maximum Camber Unusually Far Forward*, NACA Report 537, 1935.
   NTRS 19930091610. — Used for: five-digit simple mean-line equations (p. 521) and Table I
@@ -38,10 +39,13 @@ and how it was verified. Format:
   conditions and Fig. 1 table (20 % basic ordinates), p. 5 mean line, LE radius and Fig. 2
   NACA 6321 worked example; R537 p. 521 equations and Table I (all ten rows); R824 p. 4
   eqs. (1)–(4), p. 5 numbering and the 4:2 / 6:2 scaling sentence, and Supplementary data III
-  (report pp. 98–99 = PDF pp. 103–104) NACA 2412 and NACA 23012 ordinates. Findings: R460
-  Fig. 1 prints 5.925 at x = 0.05 where its equation gives 5.92447; the R824 tables deviate
-  from the defining equations by up to 1.8e-4 c (2412) and 3.0e-4 c (23012) — use the
-  equations, not the tables, as reference (validation/reports/geometry-verification.md).
+  (report pp. 98–99 = PDF pp. 103–104) NACA 2412 and NACA 23012 ordinates. Reference
+  findings (source errata, not code defects; the defining equations are the reference):
+  **R-1** — R460 Fig. 1 prints 5.925 % at x = 0.05 where its own equation gives 5.92447 %
+  (a last-digit error in the 1933 table); **R-2** — the R824 supplementary ordinate tables
+  deviate from the defining equations by up to 1.84e-4 c (2412, lower surface, x = 0.60) and
+  2.99e-4 c (23012, lower surface, x = 0.0125). Use the equations, not the tables, as
+  reference (validation/reports/geometry-verification.md; docs/modules/geometry.md).
 - [GLTF2] Khronos Group, *glTF 2.0 Specification*, version 2.0.1, 2021.
   https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html — Used for: coordinate system and
   units (§3.4: right-handed, +Y up, +Z forward, −X right, metres), GLB container (§4.4: magic
