@@ -79,6 +79,14 @@ ids = [
   "LicenseRef-Public-Domain",
   "OFL-1.1",              # fonts; fine as separate files, check bundling
   "Python-2.0",           # PSF stack incl. CNRI/BeOpen terms; GPL-compatible per FSF, review wording
+  # Licences found only inside the matplotlib wheel (accepted for matplotlib with evidence,
+  # see its [[override]]); listed here so they are never silently allowed for other packages.
+  "Bitstream-Charter",    # test-only font data in matplotlib
+  "LicenseRef-BaKoMa-Fonts",
+  "LicenseRef-Gist-Yorick",
+  "LicenseRef-Matplotlib",
+  "MIT-Modern-Variant",   # HarfBuzz
+  "Qhull",                # notice/attribution conditions; GPLv3 §7(b)/(c) territory
 ]
 
 # --------------------------------------------------------------------------------------------
@@ -266,7 +274,8 @@ also contains project prose, so the automatic fingerprint length limit rejects i
 ecosystem = "python"
 name = "matplotlib"
 versions = ["3.11.2"]
-status = "needs-review"
+status = "resolved"
+accepted = true
 expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick"
 evidence = """
 matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for
@@ -275,13 +284,24 @@ components with their own 'License:' lines: AMS/STIX/LastResort fonts OFL-1.1, C
 fonts 'BaKoMa Fonts Licence', ColorBrewer Apache-2.0, Courier 10 test font Bitstream-Charter,
 FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver polyfill
 CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.
+Independent licence review for the `report` extra: validation/reports/service-verification.md
+section 5 (2026-12-10, macOS arm64): the runtime closure (contourpy, cycler, fonttools,
+kiwisolver, numpy, packaging, pillow, pyparsing, python-dateutil, tzdata) is permissive;
+native code mapped into the process while generating a report (measured with lsof) is
+ft2font with FreeType (elected GPL-2.0-or-later), HarfBuzz (MIT-Modern-Variant), libraqm
+(MIT), SheenBidi (Apache-2.0), and Pillow's libjpeg-turbo, liblzma, OpenJPEG, libtiff,
+libxcb/libXau, zlib-ng (all permissive). Qhull (_qhull) is not loaded on the report path.
+Fonts are data files (aggregation); glyphs embedded in generated SVG/HTML are output that
+OFL-1.1, Bitstream Vera and the BaKoMa licence permit.
 """
 notes = """
-Not distributed today (oracle/notebooks groups). Before matplotlib becomes a runtime or extra
-dependency, review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the
-FSF's treatment of the PSF licence) — confirm; FreeType is elected under GPL-2.0-or-later
-(compatible) instead of FTL (whose advertising clause is GPL-incompatible); OFL-1.1 fonts are
-separate files (aggregation).
+Accepted 2026-12-10 for the optional `report` extra (orchestrator instruction, on the
+verification evidence above). AeroForge declares matplotlib as an optional requirement and
+does not bundle it. The matplotlib licence is PSF-style (GPL-compatible like the PSF licence);
+FreeType is elected under GPL-2.0-or-later (FTL is GPLv2-incompatible, but GPLv3-compatible
+per the FSF); Qhull's notice/attribution terms fall within GPLv3 §7(b)/(c) additional terms
+and Qhull is not loaded by AeroForge (no FSF ruling exists on Qhull). Re-review on any version
+change (the override is pinned to 3.11.2). This is a technical assessment, not legal advice.
 """
 
 [[override]]

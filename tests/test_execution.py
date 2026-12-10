@@ -13,7 +13,7 @@ from pathlib import Path
 import graph_toy_nodes as T
 import pytest
 import service_toy_plugins as TP
-from fastapi.testclient import TestClient
+from api_client import api_client
 
 from aeroforge.server.app import create_app
 from aeroforge.service import (
@@ -196,7 +196,7 @@ def test_over_budget_run_refused_unless_human_overrides(svc, me, project):
 
 
 def test_http_settings_estimate_and_budget(svc, project):
-    c = TestClient(create_app(svc, session=svc.local_session("alice")))
+    c = api_client(create_app(svc, session=svc.local_session("alice")))
     assert c.get("/api/settings").json()["execution"]["memory_budget_bytes"] is None
     r = c.put("/api/settings", json={"execution": {"memory_budget_bytes": 256 * MiB}})
     assert r.status_code == 200 and r.json()["execution"]["memory_budget_bytes"] == 256 * MiB
@@ -255,20 +255,20 @@ SCRIPT = textwrap.dedent(
 
     sys.meta_path.insert(0, Block())
     sys.path[:0] = [{tests!r}]
-    from fastapi.testclient import TestClient
+    from api_client import api_client
     import service_toy_plugins as TP
     from aeroforge.server.app import create_app
     from aeroforge.service import AeroForgeService
 
     # default discovery (whatever plugins are installed) must still serve
-    c = TestClient(create_app(AeroForgeService({home!r})))
+    c = api_client(create_app(AeroForgeService({home!r})))
     h = c.get("/api/health"); assert h.status_code == 200 and h.json()["status"] == "ok", h.text
     assert c.get("/api/solvers").status_code == 200
     assert c.get("/api/node-types").status_code == 200
     assert c.get("/api/settings").status_code == 200
 
     svc = AeroForgeService({home!r} + "2", plugins=TP.plugins())
-    c = TestClient(create_app(svc, session=svc.local_session("alice")))
+    c = api_client(create_app(svc, session=svc.local_session("alice")))
     pid = c.post("/api/projects", json={{"name": "Base", "model": TP.model_dict(),
                                          "template": "toy-fixed-wing"}}).json()["id"]
     assert c.post(f"/api/projects/{{pid}}/estimate", json={{}}).status_code == 200

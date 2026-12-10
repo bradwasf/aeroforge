@@ -123,6 +123,30 @@ def _q(d: dict[str, Any] | None) -> str:
     return f"{_fmt(d.get('value'))}{pm} {d.get('unit', '')}".strip()
 
 
+def _cq(c: dict[str, Any], key: str) -> str:
+    """Constraint value/margin: nominal, rigorous interval enclosure and centred half-width."""
+    d = c.get(key)
+    if not d:
+        return "—"
+    unit = d.get("unit", "")
+    iv = d.get("interval")
+    if iv is not None:
+        return (f"{_fmt(d['value'])} ± {_fmt(d['uncertainty'])} {unit} "
+                f"(enclosure [{_fmt(iv[0])}, {_fmt(iv[1])}])").replace("  ", " ")
+    if c.get("basis") == "within_uncertainty":
+        return f"{_fmt(d['value'])} ± unbounded {unit}".strip()
+    return _q(d)
+
+
+def _cnote(c: dict[str, Any]) -> str:
+    note = c.get("reason", "") or ""
+    lin = c.get("linearised_estimate")
+    if lin:
+        extra = f"linearised estimate ± {_fmt(lin['uncertainty'])} {lin['unit']} (not a bound)"
+        note = f"{note}; {extra}" if note else extra
+    return note
+
+
 def _qv(q: dict[str, Any]) -> str:
     """Analysis quantity as ``value ± total`` (or ``± unquantified``)."""
     t = q.get("total_uncertainty")
@@ -146,34 +170,49 @@ def _benchmark_root() -> Path | None:
     return None if root is None else root / "validation" / "benchmarks" / "results"
 
 
+_SOLVER_KEYS = ("solver", "solver_id", "adapter", "adapter_id")
+
+
 def _benchmarks_for(solver_id: str) -> list[dict[str, Any]]:
-    """Benchmark result files that name ``solver_id`` (in the path, or as ``solver`` /
-    ``adapter`` / ``adapter_id`` in a JSON document)."""
+    """Benchmark result files whose structured metadata names exactly ``solver_id``.
+
+    Only JSON documents count, and only through an exact match of one of the fields
+    ``solver`` / ``solver_id`` / ``adapter`` / ``adapter_id`` (a string, or an object with an
+    ``id``). File and directory names are never used for attribution: a path such as
+    ``not-toy-solver-v2/…`` must not be linked as evidence for ``toy-solver``.
+    """
     root = _benchmark_root()
     if root is None or not root.is_dir():
         return []
     out = []
-    for f in sorted(root.rglob("*")):
-        if not f.is_file() or f.suffix not in (".json", ".csv", ".md", ".yaml", ".yml"):
+    for f in sorted(root.rglob("*.json")):
+        if not f.is_file():
             continue
-        rel = f.relative_to(root).as_posix()
         data = f.read_bytes()
-        hit = solver_id.lower() in rel.lower()
-        summary: dict[str, Any] = {}
-        if f.suffix == ".json":
-            try:
-                doc = json.loads(data)
-            except ValueError:
-                doc = None
-            if isinstance(doc, dict):
-                hit = hit or solver_id in (doc.get("solver"), doc.get("adapter"), doc.get("adapter_id"))
-                summary = {
-                    k: v for k, v in sorted(doc.items())
-                    if isinstance(v, str | int | float | bool) or v is None
-                }
-                summary = dict(list(summary.items())[:20])
-        if hit:
-            out.append({"path": rel, "sha256": hashlib.sha256(data).hexdigest(), "summary": summary})
+        try:
+            doc = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(doc, dict):
+            continue
+        ids = set()
+        for k in _SOLVER_KEYS:
+            v = doc.get(k)
+            if isinstance(v, dict):
+                v = v.get("id")
+            if isinstance(v, str):
+                ids.add(v)
+        if solver_id not in ids:
+            continue
+        summary = {
+            k: v for k, v in sorted(doc.items())
+            if isinstance(v, str | int | float | bool) or v is None
+        }
+        out.append({
+            "path": f.relative_to(root).as_posix(),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "summary": dict(list(summary.items())[:20]),
+        })
         if len(out) >= 50:
             break
     return out
@@ -307,16 +346,19 @@ def _plots(evidence: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, st
         fig = Figure(figsize=(7, 0.6 + 0.45 * len(cons)))
         ax = fig.add_subplot()
         vals = [c["margin"]["value"] / abs(c["bound"]["value"]) for c in cons]
-        errs = [
-            0.0 if c["margin"]["uncertainty"] is None
-            else c["margin"]["uncertainty"] / abs(c["bound"]["value"])
-            for c in cons
-        ]
+        # asymmetric error bars: the rigorous enclosure (none if unquantified or unbounded)
+        lows, highs = [], []
+        for c, v in zip(cons, vals, strict=True):
+            iv = c["margin"].get("interval")
+            scale = abs(c["bound"]["value"])
+            lows.append(0.0 if iv is None else max(v - iv[0] / scale, 0.0))
+            highs.append(0.0 if iv is None else max(iv[1] / scale - v, 0.0))
         palette = {"met": "#2b8a3e", "violated": "#c92a2a", "indeterminate": "#d9822b"}
         colors = [palette[c["status"]] for c in cons]
-        ax.barh([c["id"] for c in cons], vals, xerr=errs, color=colors, capsize=3)
+        ax.barh([c["id"] for c in cons], vals, xerr=[lows, highs], color=colors, capsize=3)
         ax.axvline(0, color="black", linewidth=0.8)
-        ax.set_xlabel("margin / |bound|  [1]  (error bars: propagated uncertainty, if quantified)")
+        ax.set_xlabel("margin / |bound|  [1]  (error bars: rigorous enclosure; none if "
+                      "unquantified or unbounded)")
         ax.set_title("Constraint margins (≥ 0 satisfied)")
         fig.tight_layout()
         save(fig, "constraint-margins", "Constraint margins normalised by |bound|", "compliance")
@@ -375,8 +417,11 @@ def _markdown(ev: dict[str, Any]) -> str:
     L.append("")
     L.append("## Requirements and compliance")
     L.append("")
-    L.append("Compliance accounts for uncertainty (D-015): **met** if margin − U ≥ 0, "
-             "**violated** if margin + U < 0, else **indeterminate** within uncertainty. "
+    L.append("Compliance accounts for uncertainty (D-015). Each margin is enclosed by "
+             "outward-rounded interval arithmetic over the input uncertainty box (a rigorous "
+             "bound; Moore, Kearfott & Cloud 2009): **met** if the whole enclosure is ≥ 0, "
+             "**violated** if it is entirely < 0, else **indeterminate**. The *linearised "
+             "estimate* in the notes is first-order, not a bound, and never decides a status. "
              "Basis `nominal_only` means some input uncertainty is unquantified.")
     L.append("")
     L.append("| Requirement | Kind | Target | Status | Basis | Validity | Constraints |")
@@ -392,8 +437,8 @@ def _markdown(ev: dict[str, Any]) -> str:
         prov = ", ".join(c["value"]["provenance"]) if c.get("value") else "—"
         L.append(
             f"| {c['id']} | `{c['expression']}` | {c['comparator']} {_q(c['bound'])} | "
-            f"{_q(c.get('value'))} | {_q(c.get('margin'))} | **{c['status']}** | "
-            f"{c.get('basis') or '—'} | {c.get('validity') or '—'} | {prov} | {c.get('reason', '')} |"
+            f"{_cq(c, 'value')} | {_cq(c, 'margin')} | **{c['status']}** | "
+            f"{c.get('basis') or '—'} | {c.get('validity') or '—'} | {prov} | {_cnote(c)} |"
         )
     L.append("")
     L.append("## Configuration")
@@ -554,8 +599,11 @@ def _html(ev: dict[str, Any], svgs: dict[str, str]) -> str:
              "are not fresh for this revision are shown as — and never substituted.</p>")
 
     o.append("<h2>Requirements and compliance</h2><p class='mut'>Uncertainty-aware (D-015): "
-             "<b>met</b> if margin − U ≥ 0, <b>violated</b> if margin + U &lt; 0, else "
-             "<b>indeterminate</b>. Basis <code>nominal_only</code>: some input uncertainty is "
+             "each margin is enclosed by outward-rounded interval arithmetic over the input "
+             "uncertainty box (a rigorous bound). <b>met</b> if the whole enclosure is ≥ 0, "
+             "<b>violated</b> if it is entirely &lt; 0, else <b>indeterminate</b>. The "
+             "linearised estimate in the notes is first-order, not a bound, and never decides a "
+             "status. Basis <code>nominal_only</code>: some input uncertainty is "
              "unquantified.</p><table><tr><th>Requirement</th><th>Kind</th>"
              "<th>Target</th><th>Status</th><th>Basis</th><th>Validity</th><th>Constraints</th></tr>")
     for r in ev["compliance"]["requirements"]:
@@ -570,10 +618,10 @@ def _html(ev: dict[str, Any], svgs: dict[str, str]) -> str:
     for c in ev["compliance"]["constraints"]:
         prov = ", ".join(c["value"]["provenance"]) if c.get("value") else "—"
         o.append(f"<tr><td>{e(c['id'])}</td><td><code>{e(c['expression'])}</code></td>"
-                 f"<td>{e(c['comparator'])} {e(_q(c['bound']))}</td><td>{e(_q(c.get('value')))}</td>"
-                 f"<td>{e(_q(c.get('margin')))}</td><td class='{e(c['status'])}'>{e(c['status'])}</td>"
+                 f"<td>{e(c['comparator'])} {e(_q(c['bound']))}</td><td>{e(_cq(c, 'value'))}</td>"
+                 f"<td>{e(_cq(c, 'margin'))}</td><td class='{e(c['status'])}'>{e(c['status'])}</td>"
                  f"<td>{e(c.get('basis') or '—')}</td><td>{e(c.get('validity') or '—')}</td>"
-                 f"<td>{e(prov)}</td><td>{e(c.get('reason', ''))}</td></tr>")
+                 f"<td>{e(prov)}</td><td>{e(_cnote(c))}</td></tr>")
     o.append("</table>")
 
     o.append("<h2>Configuration</h2>")

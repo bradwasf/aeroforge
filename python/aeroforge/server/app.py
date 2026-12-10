@@ -1,10 +1,11 @@
 """FastAPI application: REST under ``/api`` and the ``/api/events`` WebSocket.
 
-The server is a local, single-user process bound to 127.0.0.1. Every request acts as the
-verified human session minted at start-up for the OS user running the server (identity is
-never taken from request bodies). AI agents do not use this API's human endpoints: the
-built-in assistant (``/api/assistant/chat``) goes through the agent tool gateway, exactly
-like the MCP server.
+The server is a local, single-user process bound to 127.0.0.1. Every authenticated request
+acts as the verified human session minted at start-up for the OS user running the server
+(identity is never taken from request bodies). Requests must present the per-start API token
+and pass the Host/Origin/content-type checks of :mod:`aeroforge.server.security`. AI agents do
+not use this API's human endpoints and never receive the token: the built-in assistant
+(``/api/assistant/chat``) goes through the agent tool gateway, exactly like the MCP server.
 """
 
 from __future__ import annotations
@@ -17,18 +18,36 @@ from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from aeroforge.server import PORT
 from aeroforge.server import schemas as S
+from aeroforge.server.security import (
+    DEFAULT_MAX_BODY_BYTES,
+    PUBLIC_PATHS,
+    WS_SUBPROTOCOL,
+    LocalApiGuard,
+    allowed_hosts,
+    new_token,
+)
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ServiceError
 from aeroforge.service.identity import HumanSession
 
-__all__ = ["ALLOWED_ORIGINS", "create_app"]
+__all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app"]
 
 ALLOWED_ORIGINS = ["http://127.0.0.1:47611", "http://localhost:47611"]
 ERR = {
     s: {"model": S.ErrorResponse}
-    for s in (403, 404, 409, 422, 503)
+    for s in (401, 403, 404, 409, 413, 415, 422, 503)
 }
+#: Served with report files (HTML/SVG/Markdown/JSON): an opaque-origin sandbox with no
+#: script, network or form capability, so a report can never act with API access.
+REPORT_HEADERS = {
+    "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; "
+    "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+SECURITY_SCHEME = "apiToken"
 
 Rev = Annotated[str | None, Query(description="Revision id or unique prefix (default: head)")]
 
@@ -38,10 +57,15 @@ def create_app(
     *,
     session: HumanSession | None = None,
     assistant: Any = None,
+    token: str | None = None,
+    port: int = PORT,
+    max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
 ) -> FastAPI:
     """Build the app. ``session`` defaults to the OS user of this process;
     ``assistant`` defaults to one configured from ``<home>/config.json`` (disabled unless
-    enabled there)."""
+    enabled there). ``token`` is the API token every non-public request must present
+    (default: a fresh random one, kept in ``app.state.api_token`` for in-process callers);
+    ``port`` fixes the accepted ``Host`` headers; ``max_body_bytes`` caps request bodies."""
     import aeroforge
 
     svc = service or AeroForgeService()
@@ -58,13 +82,24 @@ def create_app(
         "a provenance class, error bars (null = unquantified) and a validity flag.",
     )
     app.state.service = svc
+    app.state.api_token = token = token or new_token()
+    # Starlette: the last middleware added is the outermost. CORS wraps the guard so that the
+    # UI can read the guard's 401/403/413/415 bodies.
+    app.add_middleware(
+        LocalApiGuard,
+        token=token,
+        hosts=allowed_hosts(port, ALLOWED_ORIGINS),
+        origins=ALLOWED_ORIGINS,
+        max_body_bytes=max_body_bytes,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "OPTIONS"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Authorization", "Content-Type"],
     )
+    _add_security_scheme(app)
 
     @app.exception_handler(ServiceError)
     async def _service_error(request: Request, exc: ServiceError) -> JSONResponse:
@@ -331,8 +366,10 @@ def create_app(
     @app.get("/api/projects/{project}/reports/{report}/{name:path}", responses=ERR,
              tags=["reports"], response_class=Response)
     def report_file(project: str, report: str, name: str) -> Response:
+        """Report file, served sandboxed (CSP ``sandbox``, ``nosniff``): fetch it with the
+        token and show it in a sandboxed frame (see docs/api.md)."""
         body, media = svc.report_file(project, report, name)
-        return Response(body, media_type=media)
+        return Response(body, media_type=media, headers=REPORT_HEADERS)
 
     # --- assistant -----------------------------------------------------------------------------
     @app.get("/api/assistant", response_model=S.AssistantStatus, tags=["assistant"])
@@ -350,12 +387,15 @@ def create_app(
     @app.websocket("/api/events")
     async def events(ws: WebSocket, project: str | None = None, since: int = 0) -> None:
         """Stream service events as JSON (graph progress, revisions, runs, reports).
-        ``since`` replays buffered events with a larger ``seq``."""
+        ``since`` replays buffered events with a larger ``seq``. Host, Origin and token were
+        checked by the guard; the token is offered as subprotocol
+        ``aeroforge.token.<token>`` next to ``aeroforge.v1``, which the server selects."""
         origin = ws.headers.get("origin")
-        if origin is not None and origin not in ALLOWED_ORIGINS:
+        if origin is not None and origin not in ALLOWED_ORIGINS:  # defence in depth
             await ws.close(code=1008)
             return
-        await ws.accept()
+        offered = ws.scope.get("subprotocols") or []
+        await ws.accept(subprotocol=WS_SUBPROTOCOL if WS_SUBPROTOCOL in offered else None)
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=10_000)
 
@@ -392,3 +432,29 @@ def create_app(
 
     del run
     return app
+
+
+def _add_security_scheme(app: FastAPI) -> None:
+    """Declare the bearer token in the OpenAPI document (enforced by the guard)."""
+    base = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        doc = base()
+        doc.setdefault("components", {}).setdefault("securitySchemes", {})[SECURITY_SCHEME] = {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "Per-start API token (docs/api.md, 'Authentication'). Browsers get "
+            "it from the launch URL fragment; scripts read <state dir>/server/api-token-<port>. "
+            "The WebSocket takes it as subprotocol 'aeroforge.token.<token>'.",
+        }
+        doc["security"] = [{SECURITY_SCHEME: []}]
+        for path, ops in doc.get("paths", {}).items():
+            if path in PUBLIC_PATHS:
+                for op in ops.values():
+                    op["security"] = []
+        app.openapi_schema = doc
+        return doc
+
+    app.openapi = openapi  # type: ignore[method-assign]
