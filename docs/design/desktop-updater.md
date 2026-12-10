@@ -78,7 +78,18 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
   that is, the OS trust store *(source: reqwest `async_impl/client.rs`)*. `UpdaterBuilder::configure_client`
   allows `tls_certs_merge` (extra roots), used only by test builds (§6.2).
 - The plugin supports one public key per updater instance, settable at runtime with
-  `UpdaterBuilder::pubkey` *(source)*. Rotation is therefore done with a transitional release (§4.3).
+  `UpdaterBuilder::pubkey` *(source; the docs say "Setting the public key at runtime can be useful to
+  implement a key rotation logic")*. Rotation is done with a transitional release (§4.3).
+- `bundle.createUpdaterArtifacts` stays **false**: with a public key configured and no
+  `TAURI_SIGNING_PRIVATE_KEY`, `tauri build` fails ("A public key has been found, but no private key",
+  tauri-cli `bundle.rs`). Build jobs must not hold the key (T5), so `desktop/scripts/package_updates.py`
+  produces the update artifacts in the plugin's expected formats: macOS `.app.tar.gz` with the `.app`
+  as the first path component (the plugin skips it on extraction, *source*), the NSIS `-setup.exe`
+  and the `.AppImage` as built. The separate `sign` job signs them with
+  `tauri signer sign --app-version`.
+- `plugins.updater.pubkey` in `tauri.conf.json` is the empty string, because the plugin requires the
+  field. The real key is injected by `build.rs` and set with `Builder::pubkey`; an empty key cannot
+  verify anything, so a build that bypassed `build.rs` would refuse every update.
 
 ### 3.2 Python service packaging (R1)
 Choice: **python-build-standalone (PBS) CPython 3.13 + the locked wheels installed into it**,
@@ -92,7 +103,7 @@ webview.
 | Optional solver extras installed later (D-018 "heavy solvers are optional installs") | possible: the bundle is a real interpreter | impossible without rebuilding |
 | Native extension `aeroforge._core` (maturin abi3 wheel) | installed as built | collected by analysis |
 | Reproducibility | `uv python install` pins and verifies the PBS archive's SHA-256 (uv embeds the checksums); wheels from `uv.lock` | analysis-dependent |
-| Licence | PBS build scripts BSD-3-Clause; CPython PSF-2.0; measured on this host: macOS build uses **libedit** (not GNU readline), OpenSSL 3.5 (Apache-2.0), SQLite (public domain); Tcl/Tk removed from the bundle | GPL-2.0-or-later with bootloader exception (compatible) |
+| Licence | PBS project MPL-2.0 (its `LICENSE`); CPython PSF-2.0; PBS builds against **libedit**, not GNU readline, and disables `_gdbm` (PBS docs, running.html). Measured on this host: libedit, OpenSSL 3.5 (Apache-2.0), SQLite (public domain). Tcl/Tk is removed from the bundle | GPL-2.0-or-later with bootloader exception (compatible) |
 | Size | larger (whole interpreter) | smaller |
 
 Every Python package that ships is already covered by `scripts/license_audit.py` (the bundle installs
@@ -324,11 +335,11 @@ Actions minutes are billed.
 
    | Target | Runner |
    |---|---|
-   | `aarch64-apple-darwin` | macOS arm64 |
-   | `x86_64-apple-darwin` | macOS Intel |
-   | `x86_64-unknown-linux-gnu` | Ubuntu 22.04 |
-   | `aarch64-unknown-linux-gnu` | Ubuntu 22.04 arm64 |
-   | `x86_64-pc-windows-msvc` | Windows |
+   | `aarch64-apple-darwin` | `macos-15` |
+   | `x86_64-apple-darwin` | `macos-15-intel` (`macos-13` was retired on 2025-12-04; x86_64 macOS ends with macOS 15 images in fall 2027) |
+   | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (older glibc baseline for the AppImage) |
+   | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` (listed for private repositories) |
+   | `x86_64-pc-windows-msvc` | `windows-2022` |
 
    These are the targets of `licenses/policy.toml` `release_targets`. Each build job:
    - builds the Python runtime, the web dist and the bundles;
@@ -352,8 +363,12 @@ Actions minutes are billed.
   - **publishes it by hand** (web UI or `gh release edit vX --draft=false`);
   - for beta, runs `desktop/scripts/promote-beta.sh vX`.
 - The stable manifest becomes reachable at the moment of publishing.
-- The required-reviewer environment protection is optional (§9: plan availability). The workflow
-  documents how to add `environment: release` to the `release` job where the plan supports it.
+- The required-reviewer environment protection is optional. GitHub: "If you are on a GitHub Free,
+  GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories",
+  and "Users with GitHub Free plans can only configure environments for public repositories"
+  (docs.github.com, Deployments and environments; Managing environments, read 2026-12-10). The
+  workflow documents how to add `environment: release` to the `release` job where the plan
+  supports it (Enterprise, or after the repository becomes public).
 
 ### 5.4 Code signing (summary; details in `docs/release/code-signing.md`)
 Each platform signing step runs only if its secrets are present. Without them the workflow builds

@@ -23,7 +23,13 @@ use tauri::{
 
 use settings::{AutoCheck, Channel, LoadState};
 
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The app version as the updater sees it (`tauri.conf.json` `version`, which
+/// `scripts/version.py` keeps equal to VERSION). Set once at start-up.
+pub static APP_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn app_version() -> &'static str {
+    APP_VERSION.get().map(String::as_str).unwrap_or(env!("CARGO_PKG_VERSION"))
+}
 const AUTO_CHECK_INTERVAL_S: u64 = 24 * 3600;
 const AUTO_CHECK_DELAY: Duration = Duration::from_secs(30);
 
@@ -94,7 +100,7 @@ impl Shell {
             Err(e) => json!({"kind": updater::KEY_KIND, "key_id": null, "problem": e.to_string()}),
         };
         json!({
-            "version": APP_VERSION,
+            "version": app_version(),
             "test_build": updater::TEST_BUILD,
             "key": key,
             "phase": app.state::<updater::Updates>().phase(),
@@ -525,7 +531,8 @@ pub fn run() {
             let handle = app.handle().clone();
             let data = data_dir(&handle);
             std::fs::create_dir_all(&data)?;
-            let store = settings::Store::new(&data, APP_VERSION);
+            let _ = APP_VERSION.set(handle.package_info().version.to_string());
+            let store = settings::Store::new(&data, app_version());
             let loaded = store.load();
             automation::log(
                 "settings_state",
@@ -537,7 +544,7 @@ pub fn run() {
                 state_dir: data.join("state"),
                 home_backups: data.join("backups").join("home"),
                 port: service::API_PORT,
-                app_version: APP_VERSION.into(),
+                app_version: app_version().into(),
             });
             let ask = loaded.settings.auto_check == AutoCheck::Ask;
             let needs_attention = !matches!(

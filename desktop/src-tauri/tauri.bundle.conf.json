@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../runtime/": "runtime/",
+      "../../web/dist/": "web/"
+    }
+  }
+}

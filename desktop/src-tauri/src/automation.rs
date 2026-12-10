@@ -29,7 +29,7 @@ mod imp {
         let line = serde_json::json!({
             "t": crate::settings::now_unix(),
             "pid": std::process::id(),
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": crate::app_version(),
             "event": event,
             "data": data,
         });
