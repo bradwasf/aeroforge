@@ -16,7 +16,7 @@ pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
 
 from _verify_aero_common import DEG, aircraft, ctrl, fc, run, scalar, sec
 
-from aeroforge.solvers.base import SolverInputError
+from aeroforge.solvers.base import SolverError, SolverInputError
 
 FOILS = {"n0012": {"naca": "0012"}, "n2412": {"naca": "2412"}}
 COEF = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -412,3 +412,180 @@ def test_n6_first_unflagged_offset_meets_the_criterion():
         v16, v64 = _dcm(d, 16)[0], _dcm(d, 64)[0]
         e[d] = abs(v16 - v64) / abs(v64)
     assert e[0.9] <= 2 * e[1.0], e
+
+
+# ============================================================================== D12
+# AVL/XFOIL round-2 verification D12: AeroSandbox VLM on cambered wings.
+_DZ = math.tan(3 * DEG)
+#: the verifier's reference (tests/aero_canonical ``conventional`` on verify/avl-xfoil-r2)
+_D12_REF = {"area": 13.017840497972973, "span": 10.013723459979209,
+            "chord": 1.323076923076923, "moment_reference": [0.25, 0.0, 0.0]}
+
+
+def _d12_native(foil="naca2412"):
+    """The D12 wing as native AeroSandbox input: mirrored, rectangular (chord 1.3 m), 3°
+    dihedral, root on y = 0 (the re-check N3 overlap when cambered)."""
+    import aerosandbox as asb
+
+    af = asb.Airfoil(foil)
+    pts = [(0, 0, 0), (0, 2.5, 2.5 * _DZ), (0, 5, 5 * _DZ)]
+    r = _D12_REF
+    return asb.Airplane(name="d12", xyz_ref=r["moment_reference"], s_ref=r["area"],
+                        b_ref=r["span"], c_ref=r["chord"],
+                        wings=[asb.Wing(name="w", symmetric=True, xsecs=[
+                            asb.WingXSec(xyz_le=list(p), chord=1.3, airfoil=af) for p in pts])])
+
+
+def _d12_canonical(foil="n2412"):
+    return _ac({"wing": {"role": "main_wing", "sections": [
+        sec((0, 0, 0), 1.3, 0.0, foil), sec((0, 2.5, 2.5 * _DZ), 1.3, 0.0, foil),
+        sec((0, 5, 5 * _DZ), 1.3, 0.0, foil)]}},
+        _D12_REF)
+
+
+def _d12_settings(n):
+    from aeroforge.solvers.aero._asb import FlightCondition
+
+    return {"conditions": [FlightCondition(velocity=30.0, alpha=2 * DEG)],
+            "options": {"spanwise_resolution": n, "chordwise_resolution": n}}
+
+
+@pytest.mark.slow
+def test_d12_native_overlapping_root_on_a_fine_lattice_is_not_returned():
+    """Reproduction on native AeroSandbox input (the canonical model is unfolded by N3, so
+    native input is where the overlap can still reach the solver): before the D12 fix the
+    adapter returned CL 628.7 at n = 26 per direction with no warning (717f4bf, re-measured);
+    the non-physical guard now raises SolverError."""
+    from aeroforge.solvers.registry import default_registry, execute
+
+    with pytest.raises(SolverError, match="non-physical"):
+        execute(default_registry().get("asb.vlm"),
+                {"airplane": _d12_native(), "moment_ref_struct": [0.25, 0, 0]}, _d12_settings(26))
+
+
+@pytest.mark.slow
+def test_d12_ill_conditioned_lattice_is_flagged(monkeypatch):
+    """With the non-physical guard disabled, the same run carries the condition flag (κ₁ 9.6e5;
+    regular lattices ≤ 5.7e4)."""
+    from aeroforge.solvers.aero import asb3d
+    from aeroforge.solvers.registry import default_registry, execute
+
+    monkeypatch.setattr(asb3d, "NONPHYSICAL_CF_FACTOR", math.inf)
+    out = execute(default_registry().get("asb.vlm"),
+                  {"airplane": _d12_native(), "moment_ref_struct": [0.25, 0, 0]},
+                  _d12_settings(26))
+    (f,) = [g for g in out.flags if g.code == asb3d.FLAG_LATTICE]
+    assert f.status == "unvalidated" and out.unvalidated
+
+
+@pytest.mark.slow
+def test_d12_canonical_wing_converges_and_is_well_conditioned():
+    """The verifier's D12 wing (canonical model, unfolded tip to tip by N3) converges
+    monotonically with shrinking steps under n × n refinement and is never ill-conditioned.
+    Before (717f4bf, re-measured): CL 0.329 / 628.7 / 8844 at n = 16 / 26 / 32, no warning."""
+    from aeroforge.solvers.aero.asb3d import FLAG_LATTICE
+    from aeroforge.solvers.registry import default_registry, execute
+
+    cl = []
+    for n in (16, 26, 32):
+        out = execute(default_registry().get("asb.vlm"), _d12_canonical(), _d12_settings(n))
+        assert FLAG_LATTICE not in _codes(out)
+        cl.append(scalar(out.values, "CL"))
+    assert cl[0] < cl[1] < cl[2] < 0.34 and cl[2] - cl[1] < cl[1] - cl[0], cl
+
+
+def test_d12_regular_configurations_are_not_flagged_ill_conditioned():
+    from _verify_aero_common import conventional
+
+    from aeroforge.solvers.aero.asb3d import FLAG_LATTICE
+
+    for model in (conventional(), _d12_canonical(), _winglet()):
+        out = run("asb.vlm", model, [fc(alpha_deg=4.0)])
+        assert FLAG_LATTICE not in _codes(out)
+
+
+def test_d12_physical_guard():
+    from aeroforge.solvers.aero.asb3d import check_physical
+
+    ok = {"CL": 0.5, "CD": 0.02, "CY": 0.0, "Cl": 0.0, "Cm": -0.1, "Cn": 0.0}
+    check_physical(ok, 16.0, 16.0, "asb.vlm")
+    for bad in ({**ok, "CL": 13.0}, {**ok, "CD": -20.0}, {**ok, "Cm": math.nan}):
+        with pytest.raises(SolverError):
+            check_physical(bad, 16.0, 16.0, "asb.vlm")
+
+
+def _flat_ar10(foil):
+    import aerosandbox as asb
+
+    af = asb.Airfoil(foil)
+    xs = [asb.WingXSec(xyz_le=[0, y, 0], chord=1.0, airfoil=af) for y in (-5, 0, 5)]
+    return asb.Airplane(wings=[asb.Wing(symmetric=False, xsecs=xs)], s_ref=10, b_ref=10,
+                        c_ref=1, xyz_ref=[0.25, 0, 0])
+
+
+@pytest.mark.parametrize("nc", [8, 16])
+def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
+    """Independent check of the root cause and of the estimate: AeroSandbox's own lattice and
+    kernel, re-solved with every normal from the camber slope at the collocation point. The
+    corrected CL is within 0.1 % of CL_asb + the adapter's first-order estimate, and the
+    estimate is zero for a symmetric airfoil."""
+    import aerosandbox as asb
+    from aerosandbox.aerodynamics.aero_3D.singularities.uniform_strength_horseshoe_singularities import (
+        calculate_induced_velocity_horseshoe,
+    )
+
+    from aeroforge.solvers.aero.asb3d import lattice_diagnostics
+
+    v = asb.VortexLatticeMethod(airplane=_flat_ar10("naca2412"),
+                                op_point=asb.OperatingPoint(velocity=1, alpha=2),
+                                spanwise_resolution=8, chordwise_resolution=nc)
+    cl_asb = float(v.run()["CL"])
+    est = lattice_diagnostics(v, 10.0, 1.0)["dCL"]
+    c, lv, rv = v.collocation_points, v.left_vortex_vertices, v.right_vortex_vertices
+    u, vv, ww = calculate_induced_velocity_horseshoe(
+        x_field=c[:, :1], y_field=c[:, 1:2], z_field=c[:, 2:],
+        x_left=lv[None, :, 0], y_left=lv[None, :, 1], z_left=lv[None, :, 2],
+        x_right=rv[None, :, 0], y_right=rv[None, :, 1], z_right=rv[None, :, 2],
+        trailing_vortex_direction=np.array([1.0, 0, 0]), gamma=1.0, vortex_core_radius=1e-8)
+    af, h = asb.Airfoil("naca2412"), 1e-6
+    slope = (np.asarray(af.local_camber(c[:, 0] + h)) - np.asarray(af.local_camber(c[:, 0] - h))
+             ) / (2 * h)  # chord 1 m, LE at x = 0, flat untwisted wing
+    n = np.column_stack([-slope, np.zeros_like(slope), np.ones_like(slope)])
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    vinf = np.array([math.cos(2 * DEG), 0.0, math.sin(2 * DEG)])
+    g = np.linalg.solve(u * n[:, :1] + vv * n[:, 1:2] + ww * n[:, 2:], -(n @ vinf))
+    cl_exact = 2 * float(np.sum(g * (rv[:, 1] - lv[:, 1]))) / 10.0
+    assert abs(cl_asb + est - cl_exact) <= 1e-3 * cl_exact, (cl_asb, est, cl_exact)
+    assert est > 0.02 * cl_asb  # the error is real: ≥ 2 % at 8 and 16 chordwise panels
+    v0 = asb.VortexLatticeMethod(airplane=_flat_ar10("naca0012"),
+                                 op_point=asb.OperatingPoint(velocity=1, alpha=2),
+                                 spanwise_resolution=8, chordwise_resolution=nc)
+    v0.run()
+    assert lattice_diagnostics(v0, 10.0, 1.0)["dCL"] == 0.0
+
+
+def test_d12_camber_discretisation_flag_and_first_order_decay():
+    """Cambered wing at the default chordwise resolution 10: flagged (unvalidated) with the
+    estimate in the message; the estimate halves per chordwise doubling (first order); the
+    uncambered wing is not flagged."""
+    from aeroforge.solvers.aero import asb3d
+
+    def est(nc, foil="n2412"):
+        out = run("asb.vlm", _d12_canonical(foil), [fc(alpha_deg=2.0)],
+                  options={"spanwise_resolution": 4, "chordwise_resolution": nc})
+        return out
+
+    out = est(10)
+    (f,) = [g for g in out.flags if g.code == asb3d.FLAG_CAMBER_BC]
+    assert f.status == "unvalidated" and "ΔCL +" in f.message
+    assert asb3d.FLAG_CAMBER_BC not in _codes(est(10, "n0012"))
+    import aerosandbox as asb
+
+    d = []
+    for nc in (8, 16, 32):
+        v = asb.VortexLatticeMethod(airplane=_flat_ar10("naca2412"),
+                                    op_point=asb.OperatingPoint(velocity=1, alpha=2),
+                                    spanwise_resolution=4, chordwise_resolution=nc)
+        v.run()
+        d.append(asb3d.lattice_diagnostics(v, 10.0, 1.0)["dCL"])
+    assert 1.7 < d[0] / d[1] < 2.6 and 1.7 < d[1] / d[2] < 2.6, d

@@ -446,8 +446,11 @@ _N5_REF_LEAK = pytest.mark.xfail(
     "subdivision of the mitre twist); adapter result is the geometry-faithful one")
 
 
-@pytest.mark.parametrize("method", [pytest.param("asb.vlm", marks=_N5_REF_LEAK),
-                                    "asb.liftingline", "asb.aerobuildup"])
+# D12 update (implementer): the VLM parametrisation now passes unchanged, because the winglet's
+# NACA 2412 result carries the camber-discretisation flag asb.vlm_camber_discretisation
+# (unvalidated; estimated ΔCL +4 % at the default chordwise resolution 10). The reference leak
+# described above is unchanged; strict xfail removed.
+@pytest.mark.parametrize("method", ["asb.vlm", "asb.liftingline", "asb.aerobuildup"])
 def test_n5_twisted_kink_matches_geometry_or_is_flagged(method):
     """Requirement (criterion E-RC1 residuals): |ΔCL| ≤ 0.5 % and |ΔCm| ≤ 0.002 against the
     geometry-faithful emulation, or the result is flagged."""

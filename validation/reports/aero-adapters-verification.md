@@ -746,6 +746,7 @@ under "Round-3 fixes".
 | N4 | **Flagged** (upstream, no adapter fix). LL is unvalidated above 1.5° quarter-chord sweep, and the limit is stated in the manifest | 30° sweep: no flag | Flagged. Study: below, and docs §"Round-3 fixes" |
 | N5 | **Fixed.** Mitre section at kinks (translation). VLM/LL stations interpolated from panel-frame sections (adapter). See the note below on the verifier's reference | Winglet (κ 75°, θ −2°), α 4°: AB 0.55704; VLM 0.46465, and at 8/16/32/64 strips 0.46063 / 0.45759 / 0.45746 / 0.44606 (erratic); LL 0.50438 | AB 0.54127 (equal to the verifier's reference to round-off); VLM 0.46417, and 0.46033 / 0.45779 / 0.45664 / 0.45626 (monotone); LL 0.50390 (flagged, N4) |
 | N6 | **Fixed (band widened)** to 0.75 local chords, from a 9-geometry study (A–G, K, L), criterion unchanged | K: first unflagged offset 0.6 c_e, error ratio 2.44 (res 16 vs 64) | K: 0.6 c_e flagged. First unflagged offset 0.9 c_e, ratio 1.26 (res 16 vs 64), and 1.19 / 1.26 / 1.48 at res 8/16/32 vs 128 |
+| D12 (AVL/XFOIL r2 §14) | **Singular lattices: fixed** (they were N3) **plus a guard and a flag.** **Chordwise first-order convergence on camber: flagged with an estimate, not fixed** (AeroSandbox's mean-slope normal at the ¾ point). No convergence option exists in asb.vlm | Verifier's wing (2412, 3° dihedral) at n × n 16/26/28/30/32: CL 0.329 / 628.7 / 896.2 / 222.9 / 8844.4, no warning. Chordwise 4/16/32 (spanwise 4): 0.30136 / 0.33330 / 0.33853, no flag | 0.32467 / 0.32757 / 0.32791 / 0.32822 / 0.32849 (monotone, κ₁ ≤ 452 at n 32). Native overlapping input: `SolverError` (non-physical) at n ≥ 26, κ₁ flag 4.3e5–4.6e7 if the guard is off. Chordwise 0.30077 / 0.33260 / 0.33782, each flagged with estimated ΔCL +14.9 / +3.1 / +1.4 %. 16 vs 32 still 1.57 % (> the verifier's 1 %) |
 
 ### N3: method
 AeroSandbox keeps each mirrored half's root section normal to its own panel, so it cannot
@@ -823,6 +824,49 @@ which is now inside the band (flagged). That test still fails its 2× criterion 
 stays a strict xfail with an updated reason. The criterion at the new edge is tested in
 `test_solvers_r3_fixes.py::test_n6_first_unflagged_offset_meets_the_criterion`.
 
+### D12: VLM on cambered wings (AVL/XFOIL round-2 verification §14)
+The full method and data are in docs/modules/aero-adapters.md under "D12". In brief:
+
+1. **Singular lattices.** The verifier's CL 629–8844 is the N3 root overlap: the mirrored
+   cambered root sat on y = 0 with dihedral, and a collocation point fell next to another
+   horseshoe's trailing leg. Re-measured at 717f4bf, the before values match the report
+   exactly. With N3 the canonical wing converges.
+2. **Detection, for native input or any other route.**
+   * Non-finite coefficients, or |CL|, |CD|, |CY| > 4π × lifting area / S_ref, raise
+     `SolverError`.
+   * The influence matrix's 1-norm condition number (LAPACK `dgecon`) above 3e5 sets
+     `asb.vlm_lattice_ill_conditioned`.
+   * Regular lattices measured ≤ 5.65e4 (14 configurations, N up to 15 296); the singular
+     ones measured 4.3e5–4.6e7. The residual does not separate the two groups.
+3. **Convergence option.** AeroSandbox's VLM has none. The adapter reports non-convergence
+   through the two checks above and through the camber estimate.
+4. **Root cause of the chordwise non-convergence**, from the source
+   (`vortex_lattice_method.py` lines 219–233): the normal comes from the panel diagonals,
+   which is the mean camber slope, but it is applied at the ¾-chord collocation point. That is
+   a first-order error on curved camber and zero on flat camber.
+   * Proven by re-solving AeroSandbox's own lattice with the slope at the collocation point
+     (AR 10 NACA 2412: 0.36546 / 0.36221 / 0.36182 at 4 / 16 / 64 chordwise panels, against
+     AeroSandbox's 0.31758 / 0.35123 / 0.35972).
+   * The adapter estimates the effect (agreeing with the re-solve to < 0.1 %, test) and flags
+     it (`asb.vlm_camber_discretisation`) above 1 % of CL or 0.002 in Cm. It does not correct
+     the result.
+   * AeroSandbox was not patched, and nothing was filed upstream.
+
+**Status of the verifier's D12 test.**
+`test_asb_vlm_cambered_wing_converges_under_chordwise_refinement` (on `verify/avl-xfoil-r2`,
+not on this branch) still fails as specified, at 1.57 % between 16 and 32 panels. Its strict
+xfail stays correct. The non-convergence is now reported on every such result instead of
+being silent.
+
+Regression tests: `tests/test_solvers_r3_fixes.py::test_d12_*`, 8 tests:
+* native reproduction → `SolverError`;
+* the condition flag;
+* canonical convergence;
+* no condition flag on regular configurations;
+* the guard;
+* the estimate against the exact re-solve (8 and 16 panels);
+* the flag and first-order decay.
+
 ### Verifier tests touched (none weakened)
 **Strict xfails removed** (they pass unchanged):
 * N1 ×3
@@ -831,8 +875,11 @@ stays a strict xfail with an updated reason. The criterion at the new edge is te
 * N4
 * N5 LL and AB
 * N3-twisted LL
+* N5 VLM (after D12)
 
-N5 LL and N3-twisted LL pass because the N4 flag applies. Each removal has a comment.
+N5 LL and N3-twisted LL pass because the N4 flag applies. N5 VLM passes because the winglet's
+NACA 2412 result now carries the D12 camber flag (estimated ΔCL +4.1 % at the default
+resolution). Each removal has a comment.
 
 **Expectations updated for intended behaviour changes**, each with a comment in the test:
 * R1.1 "not unvalidated" now ignores the unrelated N4 flag on the 8.5°-swept fin.
@@ -873,7 +920,9 @@ The merge was the fix commit plus `origin/feat/geometry` 3ea0146. pyproject/uv.l
 Full pytest on the merge: MERGE_FULL_RESULT.
 
 ### Regression runs
-* Aero tests on the branch (`tests/*aero*`, `tests/test_solvers_*`): 491 passed, 37 skipped,
-  6 xfailed before the cross-module additions. The skips are the geometry-gated module and
-  the 36 comparisons.
+* Aero tests on the branch (`tests/*aero*`, `tests/test_solvers_*`):
+  * 491 passed, 37 skipped, 6 xfailed before the cross-module additions;
+  * after D12, 504 passed, 37 skipped, 5 xfailed (`pytest -k "aero or solvers"`).
+
+  The skips are the geometry-gated module and the 36 comparisons, which run on the merge.
 * Gate: GATE_RESULT.

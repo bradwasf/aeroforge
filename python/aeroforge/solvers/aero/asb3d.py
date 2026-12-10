@@ -48,6 +48,7 @@ from aeroforge.solvers.base import (
     Quantity,
     RawOutput,
     ResultFlag,
+    SolverError,
     SolverInputError,
     ValidationStatus,
     check_domain,
@@ -371,7 +372,7 @@ class _AsbAdapterBase:
             wall_time_s=raw.wall_time_s,
             warnings=warnings,
             domain_warnings=dom,
-            flags=list(case.flags),
+            flags=list(case.flags) + self._result_flags(recs),
             settings={
                 "options": dict(case.options),
                 "steps": dict(case.steps),
@@ -398,6 +399,10 @@ class _AsbAdapterBase:
 
     def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
         """Model-form flags for a run with deflected control surfaces (none by default)."""
+        return []
+
+    def _result_flags(self, recs: list[dict[str, Any]]) -> list[ResultFlag]:
+        """Flags found while solving (none by default; VLM: lattice clearance, D12)."""
         return []
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
@@ -957,6 +962,173 @@ def mirrored_root_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
 # Vortex-lattice method
 # --------------------------------------------------------------------------------------------
 
+#: D12 (AVL/XFOIL round-2 verification). A collocation point next to another horseshoe's
+#: trailing leg (1e-8 m core) makes the influence matrix near-singular: measured on a mirrored,
+#: cambered wing whose root sections overlap (re-check N3), CL 629 / 896 / 223 / 8844 at 26 /
+#: 28 / 30 / 32 panels per direction, with 1-norm condition numbers κ₁ 4.3e5 – 4.6e7. Regular
+#: lattices measured κ₁ ≤ 5.65e4 (N 16 – 15 296 panels: wing + tail + fin, the example
+#: aircraft, winglets, V-tails, swept and coplanar-tail wings; docs/modules/aero-adapters.md,
+#: D12), so results with κ₁ > ``LATTICE_COND_MAX`` are flagged unvalidated.
+FLAG_LATTICE = "asb.vlm_lattice_ill_conditioned"
+LATTICE_COND_MAX = 3.0e5
+#: D12: force coefficients beyond this multiple of (panel area / S_ref) cannot come from a
+#: potential-flow lattice (a flat plate's sectional cl is at most 2π); raise instead.
+NONPHYSICAL_CF_FACTOR = 4.0 * math.pi
+#: D12 (root cause of the slow chordwise convergence on cambered surfaces). AeroSandbox takes
+#: each panel's normal from its diagonals, i.e. from the mean camber slope over the panel, but
+#: applies it at the ¾-chord collocation point, an O(h) error on curved camber lines (none on
+#: flat ones). ``lattice_diagnostics`` estimates the resulting coefficient errors per run; above
+#: these tolerances the result is flagged unvalidated.
+FLAG_CAMBER_BC = "asb.vlm_camber_discretisation"
+CAMBER_BC_TOL_CL_REL = 0.01
+CAMBER_BC_TOL_CM = 0.002
+
+
+def _vlm_meshed_wings(vlm: Any) -> list[Any]:
+    """The wings exactly as ``VortexLatticeMethod.run`` meshes them (its spanwise subdivision)."""
+    out = []
+    for w in vlm.airplane.wings:
+        if vlm.spanwise_resolution > 1:
+            w = w.subdivide_sections(ratio=vlm.spanwise_resolution,
+                                     spacing_function=vlm.spanwise_spacing_function)
+        out.append(w)
+    return out
+
+
+def _camber_bc_angles(vlm: Any) -> np.ndarray:
+    """Per panel (AeroSandbox's face order): the angle between the camber slope at the
+    collocation point and the panel's mean (diagonal) slope, in the section plane, with
+    AeroSandbox's kink stretch of the section normal applied."""
+    nc = int(vlm.chordwise_resolution)
+    x = np.asarray(vlm.chordwise_spacing_function(0.0, 1.0, nc + 1), dtype=float)
+    xc = x[:-1] + 0.75 * np.diff(x)
+    h = 1e-6
+    out = []
+    for w in _vlm_meshed_wings(vlm):
+        stretch = kink_stretch([xs.xyz_le for xs in w.xsecs])
+        rows = []
+        for xs, sk in zip(w.xsecs, stretch, strict=True):
+            af = xs.airfoil
+            z = np.asarray(af.local_camber(x_over_c=x), dtype=float)
+            mean = np.diff(z) / np.diff(x)
+            at_c = (np.asarray(af.local_camber(x_over_c=xc + h), dtype=float)
+                    - np.asarray(af.local_camber(x_over_c=xc - h), dtype=float)) / (2 * h)
+            rows.append(np.arctan(sk * at_c) - np.arctan(sk * mean))
+        strips = [0.5 * (rows[i] + rows[i + 1]) for i in range(len(rows) - 1)]
+        half = np.concatenate(strips) if strips else np.zeros(0)
+        out.append(np.concatenate([half, half]) if w.symmetric else half)
+    return np.concatenate(out)
+
+
+def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float]:
+    """D12 diagnostics of a solved ``VortexLatticeMethod`` (no change to its result).
+
+    * ``cond``: 1-norm condition number estimate (LAPACK ``dgecon`` on the LU factors) of the
+      influence matrix, rebuilt with AeroSandbox's own horseshoe kernel, trailing direction and
+      core radius (vortex_lattice_method.py ``run``);
+    * ``dCL``, ``dCm``: first-order estimate of the change if every panel normal were taken
+      from the camber slope at its collocation point (the ¾-point rule) instead of the panel
+      mean: δΓ = A⁻¹(−V·δn − (A_δn) Γ) with the same LU factors, forces by Kutta–Joukowski
+      with the freestream (δF = ρ Σ δΓ V × l), axes and moment reference as AeroSandbox's,
+      coefficients on ``s_ref`` / ``c_ref`` as the adapter's (``coefficients_from_body``).
+    """
+    import scipy.linalg as sla
+    from aerosandbox.aerodynamics.aero_3D.singularities.uniform_strength_horseshoe_singularities import (
+        calculate_induced_velocity_horseshoe,
+    )
+
+    c = np.asarray(vlm.collocation_points, dtype=float)
+    lv = np.asarray(vlm.left_vortex_vertices, dtype=float)
+    rv = np.asarray(vlm.right_vortex_vertices, dtype=float)
+    nn = np.asarray(vlm.normal_directions, dtype=float)
+    direction = (vlm.steady_freestream_direction if vlm.align_trailing_vortices_with_wind
+                 else np.array([1.0, 0.0, 0.0]))
+    u, v, w = calculate_induced_velocity_horseshoe(
+        x_field=c[:, :1], y_field=c[:, 1:2], z_field=c[:, 2:],
+        x_left=lv[None, :, 0], y_left=lv[None, :, 1], z_left=lv[None, :, 2],
+        x_right=rv[None, :, 0], y_right=rv[None, :, 1], z_right=rv[None, :, 2],
+        trailing_vortex_direction=direction, gamma=1.0,
+        vortex_core_radius=vlm.vortex_core_radius)
+    gam = np.asarray(vlm.vortex_strengths, dtype=float)
+    v_ind = np.column_stack([u @ gam, v @ gam, w @ gam])
+    aic = u * nn[:, :1] + v * nn[:, 1:2] + w * nn[:, 2:]
+    del u, v, w
+    anorm = float(np.abs(aic).sum(axis=0).max())
+    lu = sla.lu_factor(aic, overwrite_a=True, check_finite=False)
+    rcond = float(sla.lapack.dgecon(lu[0], anorm, norm="1")[0])
+    out = {"cond": math.inf if rcond <= 0.0 else 1.0 / rcond, "n_panels": float(len(c)),
+           "dCL": 0.0, "dCm": 0.0}
+
+    delta = _camber_bc_angles(vlm)
+    if len(delta) != len(c) or not np.any(delta):
+        return out
+    fl, bl = np.asarray(vlm.front_left_vertices, float), np.asarray(vlm.back_left_vertices, float)
+    fr, br = (np.asarray(vlm.front_right_vertices, float),
+              np.asarray(vlm.back_right_vertices, float))
+    chat = 0.5 * ((bl - fl) + (br - fr))
+    chat -= np.sum(chat * nn, axis=1)[:, None] * nn
+    chat /= np.linalg.norm(chat, axis=1)[:, None]
+    dn = (np.cos(delta)[:, None] - 1.0) * nn - np.sin(delta)[:, None] * chat
+    vfs = np.asarray(vlm.freestream_velocities, dtype=float)
+    rhs = -np.sum(vfs * dn, axis=1) - np.sum(v_ind * dn, axis=1)
+    dgam = sla.lu_solve(lu, rhs, check_finite=False)
+    vinf = np.asarray(vlm.steady_freestream_velocity, dtype=float)
+    rho = float(vlm.op_point.atmosphere.density())
+    leg = rv - lv
+    df = rho * dgam[:, None] * np.cross(vinf[None, :], leg)
+    centres = 0.5 * (lv + rv) - np.asarray(vlm.xyz_ref, dtype=float)[None, :]
+    dm = np.cross(centres, df).sum(axis=0)
+    df = df.sum(axis=0)
+    q = float(vlm.op_point.dynamic_pressure())
+    fw = vlm.op_point.convert_axes(*df, from_axes="geometry", to_axes="wind")
+    mb = vlm.op_point.convert_axes(*dm, from_axes="geometry", to_axes="body")
+    out["dCL"] = float(-fw[2]) / (q * s_ref)
+    out["dCm"] = float(mb[1]) / (q * s_ref * c_ref)
+    return out
+
+
+def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list[ResultFlag]:
+    """D12 flags from :func:`lattice_diagnostics` (worst condition over the run)."""
+    flags = []
+    six = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
+    if diag["cond"] > LATTICE_COND_MAX:
+        flags.append(ResultFlag(
+            FLAG_LATTICE,
+            f"{adapter_id}: the vortex-lattice influence matrix is ill-conditioned (1-norm "
+            f"condition {diag['cond']:.3g}, {int(diag['n_panels'])} panels; regular lattices "
+            f"measure ≤ 5.7e4, flagged above {LATTICE_COND_MAX:.1e}): a collocation point lies "
+            "next to another horseshoe's trailing leg and the result depends erratically on the "
+            "lattice (verification D12: a cambered mirrored root on y = 0 gave CL 223–8844). "
+            "Usual causes: native AeroSandbox input with overlapping surfaces, a lifting surface "
+            "in another's trailing-leg plane. Change the resolution or the geometry.", six))
+    dcl, dcm = diag["dCL"], diag["dCm"]
+    if abs(dcl) > CAMBER_BC_TOL_CL_REL * abs(cl) or abs(dcm) > CAMBER_BC_TOL_CM:
+        flags.append(ResultFlag(
+            FLAG_CAMBER_BC,
+            f"{adapter_id}: chordwise discretisation error on cambered surfaces, estimated "
+            f"ΔCL {dcl:+.4f} ({dcl / cl * 100 if cl else math.inf:+.2f} %), ΔCm {dcm:+.4f} "
+            f"(tolerance {CAMBER_BC_TOL_CL_REL * 100:g} % of CL, {CAMBER_BC_TOL_CM:g} in Cm). "
+            "AeroSandbox applies each panel's mean camber slope at its ¾-chord collocation "
+            "point, a first-order error in the chordwise panel size (verification D12; "
+            "uncambered surfaces converge at second order). The error halves when "
+            "chordwise_resolution doubles.", six))
+    return flags
+
+
+def check_physical(coeffs: Mapping[str, float], panel_area: float, s_ref: float,
+                   adapter_id: str) -> None:
+    """D12: raise ``SolverError`` for a non-finite or non-physical force coefficient."""
+    bound = NONPHYSICAL_CF_FACTOR * panel_area / s_ref
+    bad = {k: coeffs[k] for k in ("CL", "CD", "CY")
+           if not math.isfinite(coeffs[k]) or abs(coeffs[k]) > bound}
+    bad.update({k: coeffs[k] for k in ("Cl", "Cm", "Cn") if not math.isfinite(coeffs[k])})
+    if bad:
+        raise SolverError(
+            f"{adapter_id}: non-physical result {bad}: force coefficients beyond 4π × lifting "
+            f"area / S_ref = {bound:.3g} (or non-finite) mean a near-singular vortex lattice "
+            "(verification D12); not returned")
+
+
 _VLM_DOMAIN = (
     DomainBound("alpha", -10 * DEG, 10 * DEG, "rad",
                 "AeroForge policy for a linear, inviscid method without stall modelling"),
@@ -997,7 +1169,19 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             "fuselages are ignored (only lifting surfaces are meshed)",
             "control-surface deflections are not modelled (rejected with an error)",
             "trailing legs fixed along +x (geometry) unless align_trailing_vortices_with_wind",
-            "dense O(N²) influence matrix rebuilt every call",
+            "dense O(N²) influence matrix rebuilt every call; each base (not perturbed) "
+            "solve builds and factorises it once more for the D12 diagnostics (123 s at N 15 296 "
+            "under load)",
+            "cambered surfaces converge at first order in the chordwise panel size: AeroSandbox "
+            "takes each panel normal from the mean camber slope over the panel but applies it "
+            "at the ¾-chord collocation point (D12; NACA 2412, AR 10: CL 5.0 % low at the default "
+            "10 cosine-spaced chordwise panels, 16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
+            f"({FLAG_CAMBER_BC}) above {CAMBER_BC_TOL_CL_REL * 100:g} % of CL or "
+            f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected",
+            "AeroSandbox's VLM has no lattice-convergence option or check; the adapter flags an "
+            f"ill-conditioned influence matrix ({FLAG_LATTICE}, κ₁ > {LATTICE_COND_MAX:.0e}) and "
+            "raises SolverError for non-finite coefficients or |CL|, |CD|, |CY| > 4π × lifting "
+            "area / S_ref (D12)",
             _VORTEX_MESH_LIMITATION,
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
@@ -1035,9 +1219,20 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
         )
         res = vlm.run()
         out = self._finish(res, fc, ref, opp)
+        check_physical(out["coeffs"], float(np.sum(vlm.areas)), ref.S, self.manifest.id)
         if want_extras:
             out["extras"], out["extras_units"] = _vlm_span_loading(vlm, opp, ap0, ref, options)
+            out["lattice"] = lattice_diagnostics(vlm, ref.S, ref.cbar)
         return out
+
+    def _result_flags(self, recs: list[dict[str, Any]]) -> list[ResultFlag]:
+        by_code: dict[str, ResultFlag] = {}
+        for r in recs:  # one flag per code: the first condition that triggers it
+            b = r["base"]
+            if "lattice" in b:
+                for f in lattice_flags(b["lattice"], b["coeffs"]["CL"], self.manifest.id):
+                    by_code.setdefault(f.code, f)
+        return list(by_code.values())
 
 
 def _vlm_span_loading(vlm: Any, opp: Any, ap0: Any, ref: Reference, options: Mapping[str, Any]):

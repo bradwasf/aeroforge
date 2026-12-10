@@ -280,6 +280,10 @@ entries (VLM ignores deflections).
 
 ## Known limitations (all also in the manifests)
 1. **VLM**: inviscid/incompressible; no fuselage; control deflections not modelled (rejected).
+   Cambered surfaces converge at first order in the chordwise panel size (D12, below): the
+   error is estimated and flagged (`asb.vlm_camber_discretisation`), not corrected. An
+   ill-conditioned influence matrix is flagged (`asb.vlm_lattice_ill_conditioned`) and a
+   non-physical result raises `SolverError`.
 2. **AeroBuildup — induced drag acts at the reference point.** `run()` adds `D_induced` to the
    force but not the moment, so moments do not transfer rigidly:
    `Cm2 = Cm1 + Δx/c̄ (CL cos α + CD sin α − CDi sin α cos β)`, `Cn2 = Cn1 + Δx/b (CY + CDi sin β)`
@@ -496,6 +500,124 @@ at 0.85 c_e is 1.77, at 0.8 c_e 2.09). The band is now 0.75 local chords. On K t
 unflagged offset is 0.9 c_e (inboard leg chord 1.41 m): error 0.342 % against 0.271 % at
 1 c_e (resolution 16 vs 64, ratio 1.26); the old first unflagged offset 0.6 c_e (ratio 2.44)
 is now flagged. The swept re-check geometries H–J are covered by the N4 flag.
+
+## D12: AeroSandbox VLM on cambered wings (implementer, 2026-12-10)
+Reported by the AVL/XFOIL round-2 verification (`verify/avl-xfoil-r2`, report §14, test
+`verify_avl_xfoil_r2_crossval.py::test_asb_vlm_cambered_wing_converges_under_chordwise_refinement`).
+The report found two things: CL does not converge under chordwise refinement, and it goes
+singular on fine lattices (CL 629–8844) with no warning. They have different causes. Measured
+on the verifier's wing (rectangular, chord 1.3 m, span 10 m, 3° dihedral, NACA 2412, α 2°,
+the verifier's reference), AeroSandbox 4.2.10. Scripts are in the session scratch, and the
+regression tests are in `tests/test_solvers_r3_fixes.py` (`test_d12_*`).
+
+**1. Singular lattices are re-check N3, now fixed.** Before the fix the canonical mirrored
+wing was passed to AeroSandbox with its root section on y = 0. The mirrored copy's root
+panels then coincide with the originals. On a cambered, dihedral wing a collocation point
+falls next to another horseshoe's trailing leg (core 1e-8 m), and the influence matrix becomes
+near-singular. Since N3 the adapter unfolds the canonical wing tip to tip, so the overlap
+cannot reach the solver from a canonical model.
+
+| n × n panels per section | 16 | 26 | 28 | 30 | 32 |
+|---|---|---|---|---|---|
+| CL before (717f4bf), canonical model | 0.32901 | 628.72 | 896.16 | 222.89 | 8844.4 |
+| CL after, canonical model | 0.32467 | 0.32757 | 0.32791 | 0.32822 | 0.32849 |
+| Native mirrored input after: result | 0.32901 (N3 flag) | `SolverError` | `SolverError` | `SolverError` | `SolverError` |
+| Native, guard disabled: κ₁ | — | 9.64e5 | 1.49e6 | 4.29e5 | 4.6e7 |
+
+**2. Detection.** This covers native AeroSandbox input and any other route to a singular
+lattice.
+* **Non-physical guard.** Every VLM solve raises `SolverError` when CL, CD or CY is non-finite
+  or exceeds 4π × lifting area / S_ref, or when a moment coefficient is non-finite. A potential-
+  flow lattice cannot exceed that bound, because a flat plate's sectional cl is at most 2π
+  per radian over a ±10° domain.
+* **Condition check.** Each base solve (perturbed derivative solves excluded) rebuilds the
+  influence matrix with AeroSandbox's own kernel, trailing direction and core. It factorises
+  the matrix and estimates the 1-norm condition number κ₁ with LAPACK `dgecon`. Above 3e5 the
+  result carries `asb.vlm_lattice_ill_conditioned` (unvalidated).
+* **Why κ₁ and not the residual.** The residual of the solved system is tiny even for the
+  garbage results, so it does not separate the cases. κ₁ does: regular lattices stay below
+  5.7e4, and the pathological ones measured 4.3e5 or more (table below).
+* **Cost.** One extra influence-matrix build and LU factorisation per base solve; see the
+  measurements below.
+
+Condition numbers κ₁ on regular lattices (α 4°, n × n panels per section; the AeroSandbox
+kernel; maximum over the configurations in each column):
+
+| n | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|
+| Conventional wing + tail + fin | 661 (N 208) | 1.39e3 (832) | 6.26e3 (3328) | 2.63e4 (13 312) |
+| Same, twin fins | 634 | 1.30e3 | 7.14e3 | 2.43e4 |
+| Example aircraft | 7.59e3 (240) | 7.89e3 (960) | 2.31e4 (3840) | **5.65e4** (15 296) |
+| Coplanar-tail band geometry K (tail at 0 / 0.9 c_e) | 142 / 115 | 464 / 281 | 3.97e3 / 510 | 8.02e3 / 1.65e3 |
+| Winglet, V-tail −2°, 30° sweep, dihedral 2412, D12 wing, four orientation cases | ≤ 67 | ≤ 324 | ≤ 443 | ≤ 2.23e3 |
+
+The singular D12 lattices measured 4.29e5 to 4.6e7 (table in 1), so the 3e5 threshold sits
+between the two groups with a factor of 5 on the regular side. κ₁ grows roughly linearly with
+N, so very large regular lattices could eventually cross it; the flag message says so
+implicitly ("change the resolution or the geometry").
+
+The diagnostic costs another dense build and factorisation of the N × N matrix. Measured under
+machine load 10–20: 0.02 s at N 832, 0.46 s at N 3840, 28 s at N 13 312 and 123 s at N 15 296.
+The memory is three N × N float64 matrices, as in AeroSandbox's own solve.
+
+**3. No convergence option.** AeroSandbox's `VortexLatticeMethod` has no lattice-convergence
+option or check (its constructor takes resolutions, spacing functions, the trailing-leg
+alignment and the core radius only). AVL is different: its adapter has one. The adapter
+therefore reports non-convergence through the two flags above and through the estimate in 4.
+
+**4. Root cause of the slow chordwise convergence (AeroSandbox source).**
+`vortex_lattice_method.py` (4.2.10), `run()`:
+* Lines 219–223 take each panel's normal from the cross product of its diagonals, so the
+  normal follows the mean camber slope over the panel.
+* Lines 231–233 put the collocation point at the panel's ¾ chord, where the boundary condition
+  uses that normal.
+
+On a curved camber line the slope at the ¾ point differs from the panel mean by O(h) in the
+chordwise panel size h. The boundary-condition error, and with it the CL error, is therefore
+first order. On a flat camber line the two slopes are equal, which is why NACA 0012 converges
+at second order.
+
+**Proof.** AeroSandbox's own lattice and kernel were re-solved with every normal taken from
+the analytic camber slope at the collocation point (`test_d12_camber_estimate_matches_an_exact_re_solve`;
+flat AR-10 rectangle, chord 1 m, NACA 2412, α 2°, 8 spanwise, cosine chordwise spacing):
+
+| Chordwise panels | 4 | 8 | 10 | 16 | 32 | 64 |
+|---|---|---|---|---|---|---|
+| AeroSandbox CL | 0.31758 | 0.34011 | 0.34459 | 0.35123 | 0.35677 | 0.35972 |
+| Adapter estimate ΔCL | +0.04775 | +0.02219 | +0.01732 | +0.01085 | +0.00494 | +0.00197 |
+| CL + ΔCL | 0.36533 | 0.36230 | 0.36191 | 0.36208 | 0.36171 | 0.36169 |
+| Re-solve with slope at the collocation point | 0.36546 | 0.36254 | — | 0.36221 | 0.36185 | 0.36182 |
+
+* The estimate halves at each chordwise doubling, as a first-order error should. Linear
+  spacing behaves the same (+12.8 / +6.2 / +3.0 / +1.2 / +0.57 % at 4 / 8 / 16 / 32 / 64).
+* For NACA 0012 the estimate is exactly zero, and CL changes by less than 2e-5 between 4 and
+  64 panels.
+* The re-solved CL converges to within 0.1 % from 8 panels upward.
+* A small extra effect: AeroSandbox derives the camber line from the airfoil coordinates.
+  That line gives a CL 0.87 % above the analytic NACA mean line, which is separate from the
+  convergence order.
+
+**The adapter's response.**
+* `lattice_diagnostics` computes the first-order effect of switching to the slope at the
+  collocation point, using the LU factors already built for the condition check. It returns
+  ΔCL and ΔCm in the adapter's coefficient definition.
+* Results with |ΔCL| > 1 % of CL or |ΔCm| > 0.002 carry `asb.vlm_camber_discretisation`
+  (unvalidated), with the estimate in the message.
+* The result itself is not corrected. The estimate is first order in the slope change, and
+  its accuracy beyond the cases measured here is not established.
+
+**On the verifier's wing** (spanwise 4):
+
+| Chordwise panels | 4 | 10 | 16 | 32 |
+|---|---|---|---|---|
+| CL | 0.30077 | 0.32633 | 0.33260 | 0.33782 |
+| Estimated ΔCL | +14.9 % | +5.0 % | +3.1 % | +1.4 % |
+
+* The verifier's criterion (16 vs 32 within 1 %) still fails numerically, at 1.57 %. The
+  defect is not removed, only reported: every one of these results is flagged.
+* NACA 0012 on the same wing: 0.16422 / 0.16427 / 0.16427 / 0.16427, not flagged.
+* At the default resolution (10 × 10) cambered wings are typically flagged. Cross-validation
+  of cambered-wing CL against this VLM needs ≥ 64 chordwise panels or the estimate.
 
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |
