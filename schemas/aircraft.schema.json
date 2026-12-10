@@ -1,0 +1,5611 @@
+{
+  "$defs": {
+    "Actuator": {
+      "additionalProperties": false,
+      "properties": {
+        "rate_limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Maximum deflection rate, rad/s.",
+          "title": "Rate Limit",
+          "unit": "rad/s",
+          "x-dimension": "angular rate"
+        },
+        "time_constant": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "s",
+              "x-dimension": "time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First-order lag time constant, s.",
+          "title": "Time Constant"
+        }
+      },
+      "required": [
+        "rate_limit"
+      ],
+      "title": "Actuator",
+      "type": "object"
+    },
+    "Airfoil": {
+      "additionalProperties": false,
+      "description": "An airfoil: exactly one of a NACA designation or normalised coordinates.",
+      "properties": {
+        "coordinates": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "description": "number followed by a unit, e.g. '36 ft'",
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "unit": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "unit"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "unit": "1",
+                    "x-dimension": "dimensionless"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "description": "number followed by a unit, e.g. '36 ft'",
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "unit": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "unit"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "unit": "1",
+                    "x-dimension": "dimensionless"
+                  }
+                ],
+                "type": "array"
+              },
+              "minItems": 5,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "(x/c, y/c) points in Selig order: TE → upper surface → LE → lower surface → TE.",
+          "title": "Coordinates"
+        },
+        "naca": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}$|^\\d{5}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "NACA 4- or 5-digit designation, e.g. ``\"2412\"``.",
+          "title": "Naca"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "title": "Airfoil",
+      "type": "object"
+    },
+    "Autopilot": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "gains": {
+          "description": "Named gains, each with its own SI unit (e.g. rad/rad, rad/(rad/s)).",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "additionalProperties": false,
+              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+              "properties": {
+                "unit": {
+                  "title": "Unit",
+                  "type": "string"
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "title": "Gains",
+          "type": "object"
+        },
+        "mode": {
+          "enum": [
+            "pitch_attitude_hold",
+            "altitude_hold",
+            "airspeed_hold",
+            "heading_hold",
+            "roll_attitude_hold",
+            "yaw_damper",
+            "other"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+              "properties": {
+                "unit": {
+                  "title": "Unit",
+                  "type": "string"
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "title": "Quantity",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "Autopilot",
+      "type": "object"
+    },
+    "Battery": {
+      "additionalProperties": false,
+      "properties": {
+        "energy": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Nominal stored energy, J.",
+          "title": "Energy",
+          "unit": "J",
+          "x-dimension": "energy"
+        },
+        "max_power": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "W",
+              "x-dimension": "power"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum continuous discharge power, W.",
+          "title": "Max Power"
+        },
+        "nominal_voltage": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "V",
+              "x-dimension": "voltage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nominal Voltage"
+        },
+        "usable_fraction": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 1.0,
+          "title": "Usable Fraction",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        }
+      },
+      "required": [
+        "energy"
+      ],
+      "title": "Battery",
+      "type": "object"
+    },
+    "BladeStation": {
+      "additionalProperties": false,
+      "description": "Blade section at a radial station.",
+      "properties": {
+        "airfoil": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Overrides ``Rotor.airfoil`` at this station.",
+          "title": "Airfoil"
+        },
+        "chord": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Chord",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "r": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Radial position r/R.",
+          "title": "R",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "twist": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Geometric pitch of the chord line relative to the rotor disk plane at zero collective,\nrad, positive leading edge toward +``spin_axis`` (more thrust).",
+          "title": "Twist",
+          "unit": "rad",
+          "x-dimension": "angle"
+        }
+      },
+      "required": [
+        "r",
+        "chord",
+        "twist"
+      ],
+      "title": "BladeStation",
+      "type": "object"
+    },
+    "Body": {
+      "additionalProperties": false,
+      "description": "A non-lifting body (fuselage, nacelle, pod, boom, float, hull, LTA envelope) defined by\nstations ordered front to back; the surface is lofted linearly between stations.",
+      "properties": {
+        "engine": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Key into ``propulsion.engines`` housed by this body (nacelles).",
+          "title": "Engine"
+        },
+        "lifting_gas": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiftingGas"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "enum": [
+            "fuselage",
+            "nacelle",
+            "pod",
+            "boom",
+            "float",
+            "hull",
+            "envelope",
+            "other"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/BodyStation"
+          },
+          "minItems": 2,
+          "title": "Stations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "role",
+        "stations"
+      ],
+      "title": "Body",
+      "type": "object"
+    },
+    "BodyStation": {
+      "additionalProperties": false,
+      "description": "A body cross-section (normal to the structural x axis).",
+      "properties": {
+        "center": {
+          "description": "Section centre, structural frame, m. ``center[0]`` is the station (x aft).",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Center",
+          "type": "array"
+        },
+        "exponent": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 1.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Superellipse exponent n in |2y/w|^n + |2z/h|^n = 1 (required iff shape=superellipse).",
+          "title": "Exponent"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Maximum height (z extent), m.",
+          "title": "Height",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "shape": {
+          "default": "ellipse",
+          "enum": [
+            "ellipse",
+            "rectangle",
+            "superellipse"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Maximum width (y extent), m.",
+          "title": "Width",
+          "unit": "m",
+          "x-dimension": "length"
+        }
+      },
+      "required": [
+        "center",
+        "width",
+        "height"
+      ],
+      "title": "BodyStation",
+      "type": "object"
+    },
+    "ChannelMember": {
+      "additionalProperties": false,
+      "properties": {
+        "gain": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Deflection per unit normalised pilot command (command ∈ [−1, 1]), rad.",
+          "title": "Gain",
+          "unit": "rad",
+          "x-dimension": "angle"
+        },
+        "surface": {
+          "description": "Control-surface id.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+          "title": "Surface",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "gain"
+      ],
+      "title": "ChannelMember",
+      "type": "object"
+    },
+    "Constraint": {
+      "additionalProperties": false,
+      "description": "An inequality constraint ``expression <comparator> bound`` on analysis outputs.\n\nThe expression is evaluated with SI output values; ``bound`` fixes the expected unit.",
+      "properties": {
+        "bound": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        },
+        "comparator": {
+          "enum": [
+            "<=",
+            ">="
+          ],
+          "title": "Comparator",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "expression": {
+          "description": "E.g. ``\"stability.static_margin\"`` or ``\"performance.range - 1.2e6\"``.",
+          "title": "Expression",
+          "type": "string"
+        },
+        "requirements": {
+          "description": "Requirement ids this constraint verifies (traceability).",
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Requirements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "expression",
+        "comparator",
+        "bound"
+      ],
+      "title": "Constraint",
+      "type": "object"
+    },
+    "Control": {
+      "additionalProperties": false,
+      "properties": {
+        "actuators": {
+          "description": "Keyed by control-surface id; position limits come from the control surface.",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Actuator"
+            }
+          },
+          "title": "Actuators",
+          "type": "object"
+        },
+        "autopilots": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Autopilot"
+            }
+          },
+          "title": "Autopilots",
+          "type": "object"
+        },
+        "channels": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/ChannelMember"
+            },
+            "type": "array"
+          },
+          "propertyNames": {
+            "enum": [
+              "pitch",
+              "roll",
+              "yaw",
+              "flap"
+            ]
+          },
+          "title": "Channels",
+          "type": "object"
+        }
+      },
+      "title": "Control",
+      "type": "object"
+    },
+    "ControlSurface": {
+      "additionalProperties": false,
+      "description": "A trailing-edge control surface on a lifting surface.\n\nSign convention (docs/conventions.md, Stevens & Lewis): a positive deflection produces a\nnegative moment about the corresponding body axis — elevator TE down, right aileron TE down\n(left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of\na symmetric surface moves for a positive command.",
+      "properties": {
+        "chord_fraction": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Control chord as a fraction of the local chord, measured forward from the trailing edge\n(hinge line at x/c = 1 − chord_fraction).",
+          "title": "Chord Fraction",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "deflection_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Most positive allowed deflection, rad.",
+          "title": "Deflection Max",
+          "unit": "rad",
+          "x-dimension": "angle"
+        },
+        "deflection_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Most negative allowed deflection, rad.",
+          "title": "Deflection Min",
+          "unit": "rad",
+          "x-dimension": "angle"
+        },
+        "eta_end": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Outboard end, same measure as ``eta_start``.",
+          "title": "Eta End",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "eta_start": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Inboard end as a fraction of the surface's y–z arc length from the first section.",
+          "title": "Eta Start",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "kind": {
+          "enum": [
+            "elevator",
+            "aileron",
+            "rudder",
+            "flap",
+            "elevon",
+            "ruddervator"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mirror": {
+          "anyOf": [
+            {
+              "enum": [
+                "symmetric",
+                "antisymmetric"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and\nsymmetric otherwise (filled at validation).",
+          "title": "Mirror"
+        },
+        "sign_convention": {
+          "const": "aeroforge-1",
+          "default": "aeroforge-1",
+          "description": "docs/conventions.md control sign convention, version 1.",
+          "title": "Sign Convention",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "chord_fraction",
+        "eta_start",
+        "eta_end",
+        "deflection_min",
+        "deflection_max"
+      ],
+      "title": "ControlSurface",
+      "type": "object"
+    },
+    "ElectricMotor": {
+      "additionalProperties": false,
+      "properties": {
+        "batteries": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Batteries",
+          "type": "array"
+        },
+        "efficiency": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Battery-to-shaft efficiency (motor and controller), −.",
+          "title": "Efficiency",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "max_power": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Rated continuous shaft power, W.",
+          "title": "Max Power",
+          "unit": "W",
+          "x-dimension": "power"
+        },
+        "max_rotation_speed": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Max Rotation Speed",
+          "unit": "rad/s",
+          "x-dimension": "angular rate"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Installation point, structural frame, m (thrust acts at the driven rotor's hub).",
+          "title": "Position"
+        },
+        "type": {
+          "const": "electric",
+          "default": "electric",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_power",
+        "max_rotation_speed",
+        "efficiency"
+      ],
+      "title": "ElectricMotor",
+      "type": "object"
+    },
+    "EnergySystem": {
+      "additionalProperties": false,
+      "properties": {
+        "batteries": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Battery"
+            }
+          },
+          "title": "Batteries",
+          "type": "object"
+        },
+        "fuel_tanks": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/FuelTank"
+            }
+          },
+          "title": "Fuel Tanks",
+          "type": "object"
+        }
+      },
+      "title": "EnergySystem",
+      "type": "object"
+    },
+    "FuelTank": {
+      "additionalProperties": false,
+      "properties": {
+        "centroid": {
+          "description": "Tank centroid, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Centroid",
+          "type": "array"
+        },
+        "density": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Fuel density used for mass, kg/m³.",
+          "title": "Density",
+          "unit": "kg/m^3",
+          "x-dimension": "density"
+        },
+        "fuel": {
+          "enum": [
+            "avgas_100ll",
+            "mogas",
+            "jet_a",
+            "jet_a1",
+            "other"
+          ],
+          "title": "Fuel",
+          "type": "string"
+        },
+        "usable_volume": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Usable fuel volume, m³.",
+          "title": "Usable Volume",
+          "unit": "m^3",
+          "x-dimension": "volume"
+        }
+      },
+      "required": [
+        "fuel",
+        "usable_volume",
+        "density",
+        "centroid"
+      ],
+      "title": "FuelTank",
+      "type": "object"
+    },
+    "GearContact": {
+      "additionalProperties": false,
+      "description": "A landing-gear (or skid/float) ground-contact point.",
+      "properties": {
+        "damping": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "N*s/m",
+              "x-dimension": "mass flow rate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Damping"
+        },
+        "kind": {
+          "enum": [
+            "wheel",
+            "skid",
+            "float",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "position": {
+          "description": "Contact point with the strut fully extended, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Position",
+          "type": "array"
+        },
+        "retractable": {
+          "default": false,
+          "title": "Retractable",
+          "type": "boolean"
+        },
+        "steerable": {
+          "default": false,
+          "title": "Steerable",
+          "type": "boolean"
+        },
+        "stiffness": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "N/m",
+              "x-dimension": "stiffness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stiffness"
+        }
+      },
+      "required": [
+        "kind",
+        "position"
+      ],
+      "title": "GearContact",
+      "type": "object"
+    },
+    "Geometry": {
+      "additionalProperties": false,
+      "description": "External geometry.",
+      "properties": {
+        "bodies": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Body"
+            }
+          },
+          "title": "Bodies",
+          "type": "object"
+        },
+        "datum": {
+          "default": "nose",
+          "description": "Description of the structural-frame origin.",
+          "title": "Datum",
+          "type": "string"
+        },
+        "landing_gear": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/GearContact"
+            }
+          },
+          "title": "Landing Gear",
+          "type": "object"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReferenceValues"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rotors": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Rotor"
+            }
+          },
+          "title": "Rotors",
+          "type": "object"
+        },
+        "wings": {
+          "description": "All lifting surfaces, including tails (``role`` distinguishes them).",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Wing"
+            }
+          },
+          "title": "Wings",
+          "type": "object"
+        }
+      },
+      "title": "Geometry",
+      "type": "object"
+    },
+    "InertiaTensor": {
+      "additionalProperties": false,
+      "description": "Inertia about the item's own CG, structural-frame axes, kg·m².\n\nProducts use the integral definition ``ixy = ∫ x y dm`` (tensor entries are ``−ixy``…).\nIn body FRD axes ``ixz`` keeps its sign and ``ixy``, ``iyz`` change sign.",
+      "properties": {
+        "ixx": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Ixx",
+          "unit": "kg*m^2",
+          "x-dimension": "moment of inertia"
+        },
+        "ixy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 0.0,
+          "title": "Ixy",
+          "unit": "kg*m^2",
+          "x-dimension": "moment of inertia"
+        },
+        "ixz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 0.0,
+          "title": "Ixz",
+          "unit": "kg*m^2",
+          "x-dimension": "moment of inertia"
+        },
+        "iyy": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Iyy",
+          "unit": "kg*m^2",
+          "x-dimension": "moment of inertia"
+        },
+        "iyz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 0.0,
+          "title": "Iyz",
+          "unit": "kg*m^2",
+          "x-dimension": "moment of inertia"
+        },
+        "izz": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Izz",
+          "unit": "kg*m^2",
+          "x-dimension": "moment of inertia"
+        }
+      },
+      "required": [
+        "ixx",
+        "iyy",
+        "izz"
+      ],
+      "title": "InertiaTensor",
+      "type": "object"
+    },
+    "LiftingGas": {
+      "additionalProperties": false,
+      "description": "Buoyant gas contained in a body (lighter-than-air envelopes).",
+      "properties": {
+        "gas": {
+          "enum": [
+            "helium",
+            "hydrogen",
+            "hot_air"
+          ],
+          "title": "Gas",
+          "type": "string"
+        },
+        "volume": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Gas volume at the design (full) condition, m³.",
+          "title": "Volume",
+          "unit": "m^3",
+          "x-dimension": "volume"
+        }
+      },
+      "required": [
+        "gas",
+        "volume"
+      ],
+      "title": "LiftingGas",
+      "type": "object"
+    },
+    "MassItem": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "description": "``given``: from a source or measurement; ``estimated``: from a method (say which in\n``source``).",
+          "enum": [
+            "given",
+            "estimated"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "structure",
+            "propulsion",
+            "systems",
+            "equipment",
+            "payload",
+            "crew",
+            "fuel",
+            "battery",
+            "ballast",
+            "other"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "cg": {
+          "description": "Item CG, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Cg",
+          "type": "array"
+        },
+        "inertia": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InertiaTensor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mass": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Mass",
+          "unit": "kg",
+          "x-dimension": "mass"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "mass",
+        "cg",
+        "basis"
+      ],
+      "title": "MassItem",
+      "type": "object"
+    },
+    "MassProperties": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/MassItem"
+            }
+          },
+          "title": "Items",
+          "type": "object"
+        },
+        "max_landing_mass": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg",
+              "x-dimension": "mass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Landing Mass"
+        },
+        "max_takeoff_mass": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg",
+              "x-dimension": "mass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Takeoff Mass"
+        }
+      },
+      "title": "MassProperties",
+      "type": "object"
+    },
+    "Material": {
+      "additionalProperties": false,
+      "properties": {
+        "density": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Density",
+          "unit": "kg/m^3",
+          "x-dimension": "density"
+        },
+        "shear_modulus": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "Pa",
+              "x-dimension": "pressure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shear Modulus"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "ultimate_strength": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "Pa",
+              "x-dimension": "pressure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ultimate Strength"
+        },
+        "yield_strength": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "Pa",
+              "x-dimension": "pressure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yield Strength"
+        },
+        "youngs_modulus": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Youngs Modulus",
+          "unit": "Pa",
+          "x-dimension": "pressure"
+        }
+      },
+      "required": [
+        "density",
+        "youngs_modulus"
+      ],
+      "title": "Material",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "description": "Identification and provenance of the vehicle definition.",
+      "properties": {
+        "data_status": {
+          "default": "user_design",
+          "description": "``test_fixture`` marks made-up numbers that must never be presented as real data.",
+          "enum": [
+            "public_reference",
+            "user_design",
+            "test_fixture"
+          ],
+          "title": "Data Status",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "vehicle_class": {
+          "description": "Vehicle class; drives the (few, unambiguous) class consistency checks.",
+          "enum": [
+            "fixed_wing",
+            "rotorcraft",
+            "multirotor",
+            "lift_cruise_evtol",
+            "tiltrotor",
+            "glider",
+            "lighter_than_air",
+            "other"
+          ],
+          "title": "Vehicle Class",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vehicle_class"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "NormalDist": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "normal",
+          "default": "normal",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mean": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+              "properties": {
+                "unit": {
+                  "title": "Unit",
+                  "type": "string"
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "title": "Quantity",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mean; None means the nominal model value."
+        },
+        "std": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        }
+      },
+      "required": [
+        "std"
+      ],
+      "title": "NormalDist",
+      "type": "object"
+    },
+    "OperatingCondition": {
+      "additionalProperties": false,
+      "description": "A named flight condition. Give exactly one of ``true_airspeed`` or ``mach``.",
+      "properties": {
+        "altitude": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Geometric altitude above mean sea level, m.",
+          "title": "Altitude",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "configuration": {
+          "default": "clean",
+          "enum": [
+            "clean",
+            "takeoff",
+            "landing",
+            "approach",
+            "other"
+          ],
+          "title": "Configuration",
+          "type": "string"
+        },
+        "deflections": {
+          "description": "Fixed control deflections keyed by control-surface id, rad.",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "rad",
+              "x-dimension": "angle"
+            }
+          },
+          "title": "Deflections",
+          "type": "object"
+        },
+        "delta_isa": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 0.0,
+          "description": "Temperature offset from the standard atmosphere, K.",
+          "title": "Delta Isa",
+          "unit": "K",
+          "x-dimension": "temperature"
+        },
+        "load_factor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 1.0,
+          "title": "Load Factor",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "mach": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mach"
+        },
+        "mass": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg",
+              "x-dimension": "mass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aircraft mass for this condition, kg (None: analysis decides, e.g. MTOW).",
+          "title": "Mass"
+        },
+        "throttle": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Throttle"
+        },
+        "true_airspeed": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m/s",
+              "x-dimension": "speed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "True Airspeed"
+        }
+      },
+      "required": [
+        "altitude"
+      ],
+      "title": "OperatingCondition",
+      "type": "object"
+    },
+    "PistonEngine": {
+      "additionalProperties": false,
+      "properties": {
+        "bsfc": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg/J",
+              "x-dimension": "brake-specific fuel consumption"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Brake-specific fuel consumption at rated power, kg/J.",
+          "title": "Bsfc"
+        },
+        "fuel_tanks": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Fuel Tanks",
+          "type": "array"
+        },
+        "max_power": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Rated sea-level shaft power, W.",
+          "title": "Max Power",
+          "unit": "W",
+          "x-dimension": "power"
+        },
+        "max_rotation_speed": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Rated crankshaft speed, rad/s.",
+          "title": "Max Rotation Speed",
+          "unit": "rad/s",
+          "x-dimension": "angular rate"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Installation point, structural frame, m (thrust acts at the driven rotor's hub).",
+          "title": "Position"
+        },
+        "type": {
+          "const": "piston",
+          "default": "piston",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_power",
+        "max_rotation_speed"
+      ],
+      "title": "PistonEngine",
+      "type": "object"
+    },
+    "Propulsion": {
+      "additionalProperties": false,
+      "properties": {
+        "energy": {
+          "$ref": "#/$defs/EnergySystem"
+        },
+        "engines": {
+          "description": "Powertrain units; rotors reference them via ``Rotor.powertrain``.",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "discriminator": {
+                "mapping": {
+                  "electric": "#/$defs/ElectricMotor",
+                  "piston": "#/$defs/PistonEngine",
+                  "turbofan": "#/$defs/Turbofan",
+                  "turboshaft": "#/$defs/Turboshaft"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PistonEngine"
+                },
+                {
+                  "$ref": "#/$defs/ElectricMotor"
+                },
+                {
+                  "$ref": "#/$defs/Turboshaft"
+                },
+                {
+                  "$ref": "#/$defs/Turbofan"
+                }
+              ]
+            }
+          },
+          "title": "Engines",
+          "type": "object"
+        }
+      },
+      "title": "Propulsion",
+      "type": "object"
+    },
+    "ReferenceValues": {
+      "additionalProperties": false,
+      "description": "Declared aerodynamic reference quantities (when not derived from the main wing).",
+      "properties": {
+        "area": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Area",
+          "unit": "m^2",
+          "x-dimension": "area"
+        },
+        "chord": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Reference (mean aerodynamic) chord, m.",
+          "title": "Chord",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "moment_reference": {
+          "description": "Moment reference point, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Moment Reference",
+          "type": "array"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Span",
+          "unit": "m",
+          "x-dimension": "length"
+        }
+      },
+      "required": [
+        "area",
+        "span",
+        "chord",
+        "moment_reference"
+      ],
+      "title": "ReferenceValues",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "description": "A design requirement; its key in ``requirements`` is its traceability id.",
+      "properties": {
+        "comparator": {
+          "anyOf": [
+            {
+              "enum": [
+                ">=",
+                "<=",
+                "=="
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparator"
+        },
+        "kind": {
+          "enum": [
+            "payload",
+            "range",
+            "endurance",
+            "cruise_speed",
+            "cruise_altitude",
+            "takeoff_field_length",
+            "landing_field_length",
+            "climb_rate",
+            "stall_speed",
+            "service_ceiling",
+            "certification_basis",
+            "mission",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "rationale": {
+          "default": "",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+              "properties": {
+                "unit": {
+                  "title": "Unit",
+                  "type": "string"
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "title": "Quantity",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target value (SI). Its dimension must match ``kind`` (e.g. range → length)."
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "title"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "Rotor": {
+      "additionalProperties": false,
+      "description": "A rotor or propeller: fixed-wing propellers, lift rotors, main and tail rotors.\n\n``spin_axis`` is the unit vector of positive thrust (structural frame). ``rotation`` is\n``right_hand`` if the angular velocity points along ``+spin_axis`` (right-hand rule), e.g.\na main rotor turning counter-clockwise seen from above with ``spin_axis = [0, 0, 1]``, or a\ntractor propeller turning clockwise seen from the cockpit with ``spin_axis = [-1, 0, 0]``.\nBlade geometry is given either by ``stations`` or by ``solidity``.",
+      "properties": {
+        "airfoil": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default blade airfoil (key into ``airfoils``).",
+          "title": "Airfoil"
+        },
+        "blade_count": {
+          "minimum": 1,
+          "title": "Blade Count",
+          "type": "integer",
+          "unit": "1"
+        },
+        "hub": {
+          "description": "Hub centre, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Hub",
+          "type": "array"
+        },
+        "pitch_control": {
+          "default": "fixed",
+          "enum": [
+            "fixed",
+            "ground_adjustable",
+            "variable",
+            "collective_cyclic"
+          ],
+          "title": "Pitch Control",
+          "type": "string"
+        },
+        "pitch_max": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "rad",
+              "x-dimension": "angle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pitch Max"
+        },
+        "pitch_min": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "rad",
+              "x-dimension": "angle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lower collective/pitch-setting limit, rad (variable pitch only).",
+          "title": "Pitch Min"
+        },
+        "powertrain": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Key into ``propulsion.engines`` driving this rotor (None: unpowered, e.g. autogyro).",
+          "title": "Powertrain"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Radius",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "role": {
+          "enum": [
+            "propeller",
+            "lift_rotor",
+            "main_rotor",
+            "tail_rotor",
+            "other"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "root_cutout": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 0.0,
+          "description": "Inner radius of the lifting blade, r/R.",
+          "title": "Root Cutout",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "rotation": {
+          "enum": [
+            "right_hand",
+            "left_hand"
+          ],
+          "title": "Rotation",
+          "type": "string"
+        },
+        "rotation_speed_max": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "rad/s",
+              "x-dimension": "angular rate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation Speed Max"
+        },
+        "rotation_speed_min": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "rad/s",
+              "x-dimension": "angular rate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation Speed Min"
+        },
+        "solidity": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 1.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Thrust-weighted solidity σ = N·c_e/(πR) when no distribution is given.",
+          "title": "Solidity"
+        },
+        "spin_axis": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            }
+          ],
+          "title": "Spin Axis",
+          "type": "array"
+        },
+        "stations": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/BladeStation"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Root to tip, increasing r/R.",
+          "title": "Stations"
+        },
+        "tilt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RotorTilt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "role",
+        "hub",
+        "spin_axis",
+        "rotation",
+        "radius",
+        "blade_count"
+      ],
+      "title": "Rotor",
+      "type": "object"
+    },
+    "RotorTilt": {
+      "additionalProperties": false,
+      "description": "Tilt mechanism: ``spin_axis`` rotates about ``axis`` (right-hand rule) by an angle in\n``[angle_min, angle_max]``; angle 0 is the ``spin_axis`` as given.",
+      "properties": {
+        "angle_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Angle Max",
+          "unit": "rad",
+          "x-dimension": "angle"
+        },
+        "angle_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Angle Min",
+          "unit": "rad",
+          "x-dimension": "angle"
+        },
+        "axis": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            }
+          ],
+          "title": "Axis",
+          "type": "array"
+        }
+      },
+      "required": [
+        "axis",
+        "angle_min",
+        "angle_max"
+      ],
+      "title": "RotorTilt",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "A source of data used in this model (provenance).",
+      "properties": {
+        "accessed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date the source was accessed.",
+          "title": "Accessed"
+        },
+        "citation": {
+          "description": "Bibliographic citation or document title.",
+          "title": "Citation",
+          "type": "string"
+        },
+        "notes": {
+          "default": "",
+          "description": "What was taken from the source and how it was verified.",
+          "title": "Notes",
+          "type": "string"
+        },
+        "sign_conversions": {
+          "description": "Sign/axis conversions applied at import (conventions.md requires recording them).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sign Conversions",
+          "type": "array"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "citation"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    },
+    "Structures": {
+      "additionalProperties": false,
+      "properties": {
+        "materials": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/Material"
+            }
+          },
+          "title": "Materials",
+          "type": "object"
+        },
+        "wing_boxes": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/WingBox"
+            }
+          },
+          "title": "Wing Boxes",
+          "type": "object"
+        }
+      },
+      "title": "Structures",
+      "type": "object"
+    },
+    "TriangularDist": {
+      "additionalProperties": false,
+      "properties": {
+        "high": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        },
+        "kind": {
+          "const": "triangular",
+          "default": "triangular",
+          "title": "Kind",
+          "type": "string"
+        },
+        "low": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        },
+        "mode": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        }
+      },
+      "required": [
+        "low",
+        "mode",
+        "high"
+      ],
+      "title": "TriangularDist",
+      "type": "object"
+    },
+    "Turbofan": {
+      "additionalProperties": false,
+      "description": "Jet engine; thrust acts at ``position`` along ``thrust_axis``.",
+      "properties": {
+        "bypass_ratio": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bypass Ratio"
+        },
+        "fuel_tanks": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Fuel Tanks",
+          "type": "array"
+        },
+        "max_thrust": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Sea-level static thrust, N.",
+          "title": "Max Thrust",
+          "unit": "N",
+          "x-dimension": "force"
+        },
+        "position": {
+          "description": "Thrust application point, structural frame, m.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Position",
+          "type": "array"
+        },
+        "thrust_axis": {
+          "default": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "description": "Unit vector of thrust direction, structural frame (forward thrust is −x).",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "1",
+              "x-dimension": "dimensionless"
+            }
+          ],
+          "title": "Thrust Axis",
+          "type": "array"
+        },
+        "tsfc": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg/(N*s)",
+              "x-dimension": "thrust-specific fuel consumption"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Thrust-specific fuel consumption, kg/(N·s).",
+          "title": "Tsfc"
+        },
+        "type": {
+          "const": "turbofan",
+          "default": "turbofan",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "max_thrust"
+      ],
+      "title": "Turbofan",
+      "type": "object"
+    },
+    "Turboshaft": {
+      "additionalProperties": false,
+      "description": "Gas-turbine shaft engine (turboprop or helicopter turboshaft).",
+      "properties": {
+        "fuel_tanks": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Fuel Tanks",
+          "type": "array"
+        },
+        "max_power": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Rated sea-level shaft power, W.",
+          "title": "Max Power",
+          "unit": "W",
+          "x-dimension": "power"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "description": "number followed by a unit, e.g. '36 ft'",
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "unit": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "unit": "m",
+                  "x-dimension": "length"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Installation point, structural frame, m (thrust acts at the driven rotor's hub).",
+          "title": "Position"
+        },
+        "psfc": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "kg/J",
+              "x-dimension": "brake-specific fuel consumption"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Power-specific fuel consumption at rated power, kg/J.",
+          "title": "Psfc"
+        },
+        "type": {
+          "const": "turboshaft",
+          "default": "turboshaft",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_power"
+      ],
+      "title": "Turboshaft",
+      "type": "object"
+    },
+    "UncertainParameter": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "distribution": {
+          "discriminator": {
+            "mapping": {
+              "normal": "#/$defs/NormalDist",
+              "triangular": "#/$defs/TriangularDist",
+              "uniform": "#/$defs/UniformDist"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/NormalDist"
+            },
+            {
+              "$ref": "#/$defs/UniformDist"
+            },
+            {
+              "$ref": "#/$defs/TriangularDist"
+            }
+          ],
+          "title": "Distribution"
+        },
+        "pointer": {
+          "description": "JSON pointer to a numeric model field, e.g. ``/geometry/wings/main_wing/sections/1/chord``.",
+          "pattern": "^(/[^/]+)+$",
+          "title": "Pointer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pointer",
+        "distribution"
+      ],
+      "title": "UncertainParameter",
+      "type": "object"
+    },
+    "UniformDist": {
+      "additionalProperties": false,
+      "properties": {
+        "high": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        },
+        "kind": {
+          "const": "uniform",
+          "default": "uniform",
+          "title": "Kind",
+          "type": "string"
+        },
+        "low": {
+          "additionalProperties": false,
+          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+          "properties": {
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "unit"
+          ],
+          "title": "Quantity",
+          "type": "object"
+        }
+      },
+      "required": [
+        "low",
+        "high"
+      ],
+      "title": "UniformDist",
+      "type": "object"
+    },
+    "Wing": {
+      "additionalProperties": false,
+      "description": "A lifting surface (main wing, tail, canard…) defined by ordered cross-sections.",
+      "properties": {
+        "control_surfaces": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+              "$ref": "#/$defs/ControlSurface"
+            }
+          },
+          "title": "Control Surfaces",
+          "type": "object"
+        },
+        "role": {
+          "enum": [
+            "main_wing",
+            "horizontal_tail",
+            "vertical_tail",
+            "canard",
+            "v_tail",
+            "other"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "sections": {
+          "description": "Root to tip.",
+          "items": {
+            "$ref": "#/$defs/WingSection"
+          },
+          "minItems": 2,
+          "title": "Sections",
+          "type": "array"
+        },
+        "symmetric": {
+          "default": true,
+          "description": "If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored\nabout the structural x–z plane.",
+          "title": "Symmetric",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "role",
+        "sections"
+      ],
+      "title": "Wing",
+      "type": "object"
+    },
+    "WingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "front_spar": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Front spar position, x/c.",
+          "title": "Front Spar",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "material": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+          "title": "Material",
+          "type": "string"
+        },
+        "rear_spar": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Rear spar position, x/c (> front_spar).",
+          "title": "Rear Spar",
+          "unit": "1",
+          "x-dimension": "dimensionless"
+        },
+        "skin_thickness": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Skin Thickness",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "spar_web_thickness": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Spar Web Thickness",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "wing": {
+          "description": "Key into ``geometry.wings``.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+          "title": "Wing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "wing",
+        "front_spar",
+        "rear_spar",
+        "material",
+        "skin_thickness",
+        "spar_web_thickness"
+      ],
+      "title": "WingBox",
+      "type": "object"
+    },
+    "WingSection": {
+      "additionalProperties": false,
+      "description": "One cross-section of a lifting surface.",
+      "properties": {
+        "airfoil": {
+          "description": "Key into ``airfoils``.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$",
+          "title": "Airfoil",
+          "type": "string"
+        },
+        "chord": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Chord length, m.",
+          "title": "Chord",
+          "unit": "m",
+          "x-dimension": "length"
+        },
+        "leading_edge": {
+          "description": "Leading-edge point, structural frame (x aft, y right, z up), m from the datum.",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "unit": "m",
+              "x-dimension": "length"
+            }
+          ],
+          "title": "Leading Edge",
+          "type": "array"
+        },
+        "twist": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value",
+                "unit"
+              ],
+              "type": "object"
+            }
+          ],
+          "default": 0.0,
+          "description": "Incidence of the chord line relative to the structural x axis, rad, positive leading\nedge up, rotation about the section's local spanwise axis through the leading edge.",
+          "title": "Twist",
+          "unit": "rad",
+          "x-dimension": "angle"
+        }
+      },
+      "required": [
+        "leading_edge",
+        "chord",
+        "airfoil"
+      ],
+      "title": "WingSection",
+      "type": "object"
+    }
+  },
+  "$id": "https://aeroforge.dev/schemas/aircraft/1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The canonical aircraft model.",
+  "properties": {
+    "airfoils": {
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+          "$ref": "#/$defs/Airfoil"
+        }
+      },
+      "title": "Airfoils",
+      "type": "object"
+    },
+    "constraints": {
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+          "$ref": "#/$defs/Constraint"
+        }
+      },
+      "title": "Constraints",
+      "type": "object"
+    },
+    "control": {
+      "$ref": "#/$defs/Control"
+    },
+    "geometry": {
+      "$ref": "#/$defs/Geometry"
+    },
+    "mass": {
+      "$ref": "#/$defs/MassProperties"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "operating_conditions": {
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+          "$ref": "#/$defs/OperatingCondition"
+        }
+      },
+      "title": "Operating Conditions",
+      "type": "object"
+    },
+    "propulsion": {
+      "$ref": "#/$defs/Propulsion"
+    },
+    "requirements": {
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+          "$ref": "#/$defs/Requirement"
+        }
+      },
+      "title": "Requirements",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "structures": {
+      "$ref": "#/$defs/Structures"
+    },
+    "uncertainty": {
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
+          "$ref": "#/$defs/UncertainParameter"
+        }
+      },
+      "title": "Uncertainty",
+      "type": "object"
+    }
+  },
+  "required": [
+    "meta"
+  ],
+  "title": "Aircraft",
+  "type": "object",
+  "x-schema-version": 1
+}

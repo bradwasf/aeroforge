@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (69 crates)
-- [Part B — Python runtime dependencies](#part-b) (17 packages)
+- [Part B — Python runtime dependencies](#part-b) (35 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -645,23 +645,42 @@ must include the full-text bundle produced by
 
 | Package | Version | Scope | Declared licence | Elected | Status |
 |---|---|---|---|---|---|
+| AeroSandbox | 4.2.10 | extra:aero, group:oracle | `MIT` |  | pass |
 | annotated-doc | 0.0.7 | extra:server | `MIT` |  | pass |
-| annotated-types | 0.8.0 | extra:server | `MIT` |  | pass |
+| annotated-types | 0.8.0 | runtime | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
+| casadi | 3.8.2 | extra:aero, group:oracle | `LGPL-3.0-or-later` |  | needs-review |
 | click | 8.5.1 | extra:server | `BSD-3-Clause` |  | pass |
+| contourpy | 1.4.0 | extra:aero, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| cycler | 0.12.1 | extra:aero, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| dill | 0.4.1 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
 | fastapi | 0.166.0 | extra:server | `MIT` |  | pass |
+| fonttools | 4.69.1 | extra:aero, group:notebooks, group:oracle | `MIT` |  | pass |
 | h11 | 0.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | idna | 3.21 | extra:server, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
+| kiwisolver | 1.5.1 | extra:aero, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| matplotlib | 3.11.2 | extra:aero, group:notebooks, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick` | needs-review |
+| NeuralFoil | 0.3.3 | extra:aero, group:oracle | `MIT` |  | pass |
 | numpy | 2.5.5 | group:notebooks, group:oracle, runtime | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` |  | pass |
 | opentelemetry-api | 1.46.1 | extra:server | `Apache-2.0` |  | pass |
+| packaging | 26.4 | extra:aero, group:dev, group:notebooks, group:oracle | `Apache-2.0 OR BSD-2-Clause` | `BSD-2-Clause` | pass |
+| pandas | 3.1.2 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
+| pillow | 13.0.0 | extra:aero, group:notebooks, group:oracle | `MIT-CMU` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
-| pydantic | 2.14.4 | extra:server | `MIT` |  | pass |
-| pydantic_core | 2.50.5 | extra:server | `MIT` |  | pass |
+| pydantic | 2.14.4 | runtime | `MIT` |  | pass |
+| pydantic_core | 2.50.5 | runtime | `MIT` |  | pass |
+| pyparsing | 3.3.3 | extra:aero, group:dev, group:notebooks, group:oracle | `MIT` |  | pass |
+| python-dateutil | 4.0.0 | extra:aero, group:dev, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | scipy | 1.18.1 | group:oracle, runtime | `BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later` |  | pass |
+| seaborn | 0.13.2 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
+| sortedcontainers | 2.4.0 | extra:aero, group:dev, group:oracle | `Apache-2.0` |  | pass |
 | starlette | 1.10.0 | extra:server | `BSD-3-Clause` |  | pass |
-| typing_extensions | 4.16.0 | extra:server, group:dev, group:notebooks | `PSF-2.0` |  | pass |
-| typing-inspection | 0.4.5 | extra:server | `MIT` |  | pass |
+| tqdm | 4.70.1 | extra:aero, group:oracle | `MPL-2.0 AND MIT` |  | pass |
+| typing_extensions | 4.16.0 | group:dev, group:notebooks, runtime | `PSF-2.0` |  | pass |
+| typing-inspection | 0.4.5 | runtime | `MIT` |  | pass |
+| tzdata | 2026.6 | extra:aero, group:dev, group:notebooks, group:oracle | `Apache-2.0` |  | pass |
 | uvicorn | 0.56.0 | extra:server | `BSD-3-Clause` |  | pass |
+| colorama | (lock) | extra:aero, group:dev, group:notebooks, group:oracle | not installed on the generating platform | | not audited here |
 
 <a id="appendix"></a>
 
