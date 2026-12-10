@@ -1,5 +1,5 @@
 {
- "schema": "aeroforge.benchmark-case/1",
+ "schema": "aeroforge.benchmark-case/2",
  "id": "jacobs1937.naca0012.vdt",
  "title": "NACA 0012 section characteristics vs effective Reynolds number, NACA VDT (Report 586 Table I)",
  "category": "airfoil_2d",
@@ -93,11 +93,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.2,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+     },
+     "use": "scored"
     },
     {
      "name": "a0",
@@ -106,11 +113,17 @@
      "unit": "1/deg",
      "value": 0.099,
      "as_printed": ".099",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -120,12 +133,18 @@
      "unit": "1",
      "value": 1.66,
      "as_printed": "[A]1.66",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -135,11 +154,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -148,11 +174,17 @@
      "unit": "1",
      "value": 0.0069,
      "as_printed": ".0069",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -162,11 +194,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 3 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-.008'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.005,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+     },
+     "use": "scored"
     },
     {
      "name": "x_ac",
@@ -175,11 +214,17 @@
      "unit": "%c",
      "value": 0.6,
      "as_printed": ".6",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -189,11 +234,17 @@
      "unit": "%c",
      "value": 3.0,
      "as_printed": "3",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 0,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
      "note": "see x_ac"
     }
    ]
@@ -226,11 +277,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.2,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+     },
+     "use": "scored"
     },
     {
      "name": "a0",
@@ -239,11 +297,17 @@
      "unit": "1/deg",
      "value": 0.1,
      "as_printed": ".100",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -253,12 +317,18 @@
      "unit": "1",
      "value": 1.65,
      "as_printed": "[A]1.65",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -268,11 +338,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -281,11 +358,17 @@
      "unit": "1",
      "value": 0.0069,
      "as_printed": ".0069",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -295,11 +378,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 3 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-.008'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.005,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+     },
+     "use": "scored"
     },
     {
      "name": "x_ac",
@@ -308,11 +398,17 @@
      "unit": "%c",
      "value": 0.6,
      "as_printed": ".6",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -322,11 +418,17 @@
      "unit": "%c",
      "value": 3.0,
      "as_printed": "3",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 0,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
      "note": "see x_ac"
     }
    ]
@@ -359,11 +461,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.2,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+     },
+     "use": "scored"
     },
     {
      "name": "a0",
@@ -372,11 +481,17 @@
      "unit": "1/deg",
      "value": 0.097,
      "as_printed": ".097",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -386,12 +501,18 @@
      "unit": "1",
      "value": 1.62,
      "as_printed": "[A]1.62",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -401,11 +522,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -414,11 +542,17 @@
      "unit": "1",
      "value": 0.0073,
      "as_printed": ".0073",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -428,11 +562,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 3 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-.008'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.005,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+     },
+     "use": "scored"
     },
     {
      "name": "x_ac",
@@ -441,11 +582,17 @@
      "unit": "%c",
      "value": 0.8,
      "as_printed": ".8",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -455,11 +602,17 @@
      "unit": "%c",
      "value": 3.0,
      "as_printed": "3",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 0,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
      "note": "see x_ac"
     }
    ]
@@ -492,11 +645,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.2,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+     },
+     "use": "scored"
     },
     {
      "name": "a0",
@@ -505,11 +665,17 @@
      "unit": "1/deg",
      "value": 0.097,
      "as_printed": ".097",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -519,12 +685,18 @@
      "unit": "1",
      "value": 1.49,
      "as_printed": "[A]1.49",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -534,11 +706,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -547,11 +726,17 @@
      "unit": "1",
      "value": 0.0077,
      "as_printed": ".0077",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -561,11 +746,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 3 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-.008'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.005,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+     },
+     "use": "scored"
     },
     {
      "name": "x_ac",
@@ -574,11 +766,17 @@
      "unit": "%c",
      "value": 1.0,
      "as_printed": "1.0",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -588,11 +786,17 @@
      "unit": "%c",
      "value": 4.0,
      "as_printed": "4",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 0,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
      "note": "see x_ac"
     }
    ]
@@ -625,11 +829,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.2,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): the spread of the tabulated alpha_l0 across R_e >= 1.7 M within each cambered section is <= 0.2 deg in Table I"
+     },
+     "use": "scored"
     },
     {
      "name": "a0",
@@ -638,11 +849,17 @@
      "unit": "1/deg",
      "value": 0.096,
      "as_printed": ".096",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -652,12 +869,18 @@
      "unit": "1",
      "value": 1.18,
      "as_printed": "[A]1.18",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -667,11 +890,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -680,11 +910,17 @@
      "unit": "1",
      "value": 0.0075,
      "as_printed": ".0075",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -694,11 +930,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 3 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-.008'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "estimated",
+      "value": 0.005,
+      "basis": "Verifier's estimate, not a value stated by Report 586 (benchmarks-verification.md §4): Report 669 support-interference increment (about 0.002) plus the tabulated scatter across R_e >= 1.7 M of up to 0.005 (NACA 23012: -.007 to -.012)"
+     },
+     "use": "scored"
     },
     {
      "name": "x_ac",
@@ -707,11 +950,17 @@
      "unit": "%c",
      "value": 1.1,
      "as_printed": "1.1",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -721,11 +970,17 @@
      "unit": "%c",
      "value": 3.0,
      "as_printed": "3",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 0,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
      "note": "see x_ac"
     }
    ]
@@ -758,11 +1013,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests; usable range per benchmarks-verification.md §4"
     },
     {
      "name": "a0",
@@ -771,11 +1033,17 @@
      "unit": "1/deg",
      "value": 0.094,
      "as_printed": ".094",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -785,12 +1053,18 @@
      "unit": "1",
      "value": 0.91,
      "as_printed": "[D].91",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -800,11 +1074,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -813,11 +1094,17 @@
      "unit": "1",
      "value": 0.0065,
      "as_printed": ".0065",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     }
    ]
@@ -850,11 +1137,18 @@
      "unit": "deg",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 1 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '-1.2'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
     },
     {
      "name": "a0",
@@ -863,11 +1157,17 @@
      "unit": "1/deg",
      "value": 0.098,
      "as_printed": ".098",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 0.0005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -877,12 +1177,18 @@
      "unit": "1",
      "value": 0.89,
      "as_printed": "[D].89",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.005,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     },
      "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -892,11 +1198,18 @@
      "unit": "1",
      "value": 0.0,
      "as_printed": "0",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "column_digits",
+      "basis": "printed '0' in a Table I column whose other entries are printed to 2 decimal place(s) (e.g. N.A.C.A. 23012, R_e = 8.160 millions: '.08'); the resolution is the column's printed precision, not the magnitude of the zero"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "value": 0.5,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
-     }
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
     },
     {
      "name": "cd0_min",
@@ -905,11 +1218,17 @@
      "unit": "1",
      "value": 0.0105,
      "as_printed": ".0105",
-     "uncertainty": {
-      "kind": "print_resolution",
+     "resolution": {
       "value": 5e-05,
-      "basis": "no numerical accuracy stated for Table I; half a unit in the last printed digit. Accuracy text p.4: results at effective R > 1.7 million comparable with the highest-R tests; drag and moment results below effective R 0.8 million relatively inaccurate."
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
      "note": "minimum section profile-drag coefficient"
     }
    ]

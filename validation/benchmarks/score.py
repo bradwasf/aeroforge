@@ -10,6 +10,13 @@ skipped with a recorded reason — never substituted. Scorer modelling choices t
 not fix (transition model, Mach for unspecified tests, wing twist/thickness interpolation) are
 written into the results next to the numbers they affect. Method: docs/modules/benchmarks.md.
 
+Each transcribed scalar carries a ``use`` (schema /2): ``scored`` values form the statistics that
+may set validated domains; ``reference_only`` values are compared and reported separately
+(``reference_statistics``); ``excluded`` and ``not_scored`` values are listed under ``unscored``
+with their reason. "Within uncertainty" uses the *measurement* uncertainty only (never print
+resolution) and is reported as indeterminate where that is unknown. Wings are run at the test
+Reynolds number (geometry scaled; coefficients are scale-invariant).
+
 Usage::
 
     uv run --extra aero python validation/benchmarks/score.py [--out DIR] [--solvers a,b]
@@ -18,6 +25,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as _dt
 import json
 import math
@@ -47,8 +55,9 @@ PLANNED_ADAPTERS = {
 #: NeuralFoil free-transition amplification factor. The sources do not give a turbulence-based
 #: N; 9 is the conventional e^N value for a low-turbulence tunnel and NeuralFoil's default.
 N_CRIT_FREE = 9.0
-#: Mach used for the 3-D wing tests, whose per-wing Mach is only plotted (TN 1270 Fig. 3,
-#: range 0.06-0.25 stated on p.5). Prandtl-Glauert sensitivity over that range is < 3.2 %.
+#: Nominal Mach for the 3-D wing tests. The per-wing test Mach is unknown (TN 1270 Fig. 3 is a
+#: plot); the cases bound it (``conditions.mach_bounds``, 0.06-0.25 on p.5) and the scorer re-runs
+#: every wing at both bounds, at the same Reynolds number, to report the sensitivity.
 WING_MACH = 0.15
 #: Angle-of-attack sweep for derived 3-D characteristics [deg, root chord].
 WING_ALPHAS = np.arange(-6.0, 22.0 + 1e-9, 1.0)
@@ -124,12 +133,31 @@ def interp_at(xq: float, x: np.ndarray, y: np.ndarray) -> float:
 # ---- point records ----------------------------------------------------------------------------
 
 
+def meas_u(unc: dict | None) -> tuple[float | None, str]:
+    """(half-width, kind) of a *measurement* uncertainty; (None, kind) when it is not known."""
+    if not unc:
+        return None, "missing"
+    kind = unc.get("kind", "missing")
+    if kind == "not_stated" or "value" not in unc:
+        return None, kind
+    return float(unc["value"]), kind
+
+
 def point(case: dict, ds: dict, quantity: str, measured: float, predicted: float,
-          tags: dict[str, str], u_meas: float | None, extra: dict | None = None) -> dict:
+          tags: dict[str, str], unc: dict | None, extra: dict | None = None) -> dict:
+    """One compared value. ``u_measured`` is the measurement uncertainty (None = unknown)."""
     err = predicted - measured if math.isfinite(predicted) else float("nan")
+    u, kind = meas_u(unc)
     return {"case": case["id"], "dataset": ds["id"], "quantity": quantity,
             "measured": measured, "predicted": predicted, "error": err,
-            "u_measured": u_meas, "tags": tags, **(extra or {})}
+            "u_measured": u, "u_kind": kind, "tags": tags, **(extra or {})}
+
+
+def unscored(case: dict, ds: dict, quantity: str, use: str, reason: str,
+             name: str | None = None) -> dict:
+    """A transcribed value that was deliberately not compared, with the reason."""
+    return {"case": case["id"], "dataset": ds["id"], "quantity": quantity,
+            **({"name": name} if name else {}), "use": use, "reason": reason}
 
 
 # ---- 2-D airfoil: polar tables (NeuralFoil) ---------------------------------------------------
@@ -137,7 +165,7 @@ def point(case: dict, ds: dict, quantity: str, measured: float, predicted: float
 
 def score_polar(adapter_id: str, case: dict, ds: dict, run: Callable) -> list[dict]:
     cols = {c["quantity"]: i for i, c in enumerate(ds["columns"])}
-    unc = {c["quantity"]: c.get("uncertainty", {}).get("value") for c in ds["columns"]}
+    unc = {c["quantity"]: c.get("uncertainty") for c in ds["columns"]}
     rows = ds["rows"]
     alpha = np.array([r[cols["alpha"]] for r in rows], float)
     cond = ds["conditions"]
@@ -187,21 +215,59 @@ def section_characteristics(adapter_id: str, view: dict, re: float, mach: float,
             "cm_ac": interp_at(a0, a, cm), "x_ac_ahead": 100.0 * dcm_dcl}
 
 
-def score_section_scalars(adapter_id: str, case: dict, ds: dict, run: Callable) -> list[dict]:
-    view, _ = airfoil_spec(case["geometry"]["definition"]["naca"])
+SECTION_REGIME = {"alpha_l0": "linear", "cl_alpha": "linear", "cm_ac": "linear",
+                  "x_ac_ahead": "linear", "cd_min": "drag", "cl_opt": "drag", "cl_max": "stall"}
+
+
+def score_section_scalars(adapter_id: str, case: dict, ds: dict,
+                          run: Callable) -> tuple[list[dict], list[dict], list[dict]]:
+    """Compare section characteristics; returns (scored, reference-only, unscored) records."""
     re = ds["conditions"]["reynolds"]
+    compared = [v for v in ds["values"] if v["use"] in bl.COMPARED_USES]
+    skipped = [unscored(case, ds, v["quantity"], v["use"], v.get("use_note", ""), v["name"])
+               for v in ds["values"] if v["use"] not in bl.COMPARED_USES]
+    if not compared:
+        return [], [], skipped
+    view, _ = airfoil_spec(case["geometry"]["definition"]["naca"])
     pred = section_characteristics(adapter_id, view, re, 0.0, run)
-    regime = {"alpha_l0": "linear", "cl_alpha": "linear", "cm_ac": "linear", "x_ac_ahead": "linear",
-              "cd_min": "drag", "cl_opt": "drag", "cl_max": "stall"}
-    pts = []
-    for v in ds["values"]:
+    scored, ref = [], []
+    for v in compared:
         q = v["quantity"]
-        if q not in pred or v.get("annotation") == "fn3":
-            continue  # y_ac not scored; footnote-3 values come from another report
-        pts.append(point(case, ds, q, v["value"], pred[q],
-                         {"re_band": re_band(re), "regime": regime[q]},
-                         v.get("uncertainty", {}).get("value"), {"reynolds": re}))
-    return pts
+        if q not in pred:
+            skipped.append(unscored(case, ds, q, "not_applicable",
+                                    f"{adapter_id} section sweep has no {q} output", v["name"]))
+            continue
+        p = point(case, ds, q, v["value"], pred[q],
+                  {"re_band": re_band(re), "regime": SECTION_REGIME[q]},
+                  v.get("uncertainty"), {"reynolds": re, "use": v["use"]})
+        (scored if v["use"] == "scored" else ref).append(p)
+    return scored, ref, skipped
+
+
+def lift_slope_vs_measured(adapter_id: str, case: dict, ds: dict, run: Callable) -> dict:
+    """Lift-curve slope of a measured polar against the solver at the same conditions.
+
+    Measured: least squares over the tabulated points with |alpha| <= 6 deg. Solver: least squares
+    over alpha = -4..6 deg in 0.25 deg steps at the dataset's Re, Mach and transition (the method
+    of validation/scripts/verify_benchmarks_neuralfoil.py, so the two can be compared).
+    """
+    cols = {c["quantity"]: i for i, c in enumerate(ds["columns"])}
+    a = np.array([r[cols["alpha"]] for r in ds["rows"]], float)
+    cl = np.array([r[cols["cl"]] for r in ds["rows"]], float)
+    w = np.abs(a) <= 6.0
+    meas, _ = linear_fit(a[w], cl[w])
+    grid = np.arange(-4.0, 6.0 + 1e-9, 0.25)
+    cond = ds["conditions"]
+    st: dict[str, Any] = {"alpha": np.radians(grid), "reynolds": cond["reynolds"],
+                          "mach": cond.get("mach", 0.0), "n_crit": N_CRIT_FREE}
+    if cond["transition"]["type"] == "fixed":
+        st["xtr_upper"] = cond["transition"]["x_over_c_upper"]
+        st["xtr_lower"] = cond["transition"]["x_over_c_lower"]
+    view, _ = airfoil_spec(case["geometry"]["definition"]["naca"])
+    pred, _ = linear_fit(grid, np.asarray(run(adapter_id, view, st)["cl"], float))
+    return {"case": case["id"], "dataset": ds["id"], "reynolds": cond["reynolds"],
+            "transition": cond["transition"]["type"], "n_measured": int(w.sum()),
+            "cl_alpha_measured": meas, "cl_alpha_predicted": pred, "ratio": pred / meas}
 
 
 # ---- 3-D wings (AeroSandbox VLM / LiftingLine / AeroBuildup) ----------------------------------
@@ -235,11 +301,18 @@ def wing_airplane(case: dict, n_sections: int = 9):
                         s_ref=ref["area_m2"], b_ref=ref["span_m"], c_ref=ref["chord_m"])
 
 
-def wing_characteristics(adapter_id: str, case: dict, run3d: Callable) -> dict[str, float]:
+def wing_characteristics(adapter_id: str, case: dict, run3d: Callable,
+                         mach: float = WING_MACH) -> dict[str, float]:
+    """Derived wing characteristics at ISA sea level and ``mach`` for the geometry as given.
+
+    ``reynolds_mac`` / ``mach_solver`` are the values the solver reports for its run
+    (``reynolds_cref`` on the reference chord); where an adapter does not report them they are
+    computed from the same ISA atmosphere.
+    """
     from aeroforge.solvers.aero._asb import FlightCondition
 
     ap = wing_airplane(case)
-    base = FlightCondition.from_mach(WING_MACH)
+    base = FlightCondition.from_mach(mach)
     conds = [{"velocity": base.velocity, "alpha": math.radians(a)} for a in WING_ALPHAS]
     o = run3d(adapter_id, {"airplane": ap, "moment_ref_struct": case["geometry"]["reference"]
                            ["moment_ref_m"]}, {"conditions": conds})
@@ -249,13 +322,59 @@ def wing_characteristics(adapter_id: str, case: dict, run3d: Callable) -> dict[s
     slope, _ = linear_fit(a[win], CL[win])
     a0 = zero_crossing(a, CL)
     dcm, _ = linear_fit(CL[win], Cm[win])
+    re_mac = (float(np.asarray(o["reynolds_cref"], float)[0]) if _has(o, "reynolds_cref") else
+              base.velocity * case["geometry"]["reference"]["chord_m"] / _nu_sea_level())
+    m_sol = float(np.asarray(o["mach"], float)[0]) if _has(o, "mach") else mach
     res = {"CL_alpha": slope, "alpha_L0": a0, "Cm_L0": interp_at(a0, a, Cm), "dCm_dCL_L0": dcm,
-           "reynolds_mac": base.velocity * case["geometry"]["reference"]["chord_m"]
-           / _nu_sea_level()}
+           "reynolds_mac": re_mac, "mach_solver": m_sol}
     if adapter_id != "asb.vlm":  # VLM drag is inviscid induced drag only; no stall
         res |= {"CD_min": float(CD.min()), "CL_max": float(CL.max()),
                 "LD_max": float(np.max(np.where(CD > 0, CL / CD, -np.inf)))}
     return res
+
+
+def _has(o: Any, key: str) -> bool:
+    try:
+        o[key]
+    except (KeyError, IndexError, TypeError):
+        return False
+    return True
+
+
+def scaled_wing_case(case: dict, k: float) -> dict:
+    """Copy of a wing case with every length multiplied by ``k`` (areas by k^2).
+
+    Force and moment coefficients are invariant under geometric scaling at fixed Re and Mach, so
+    scaling the model is how the scorer reaches the test Reynolds number at a chosen Mach number
+    in ISA sea-level air.
+    """
+    big = copy.deepcopy(case)
+    g = big["geometry"]
+    for s in g["sections"]:
+        for key in ("y_m", "x_le_m", "z_le_m", "chord_m"):
+            s[key] *= k
+    r = g["reference"]
+    r["area_m2"] *= k * k
+    r["span_m"] *= k
+    r["chord_m"] *= k
+    r["moment_ref_m"] = [x * k for x in r["moment_ref_m"]]
+    return big
+
+
+def sea_level_reynolds(case: dict, mach: float) -> float:
+    """Re on the reference chord of the case geometry as given, ISA sea level, at ``mach``."""
+    from aeroforge.solvers.aero._asb import FlightCondition
+
+    v = FlightCondition.from_mach(mach).velocity
+    return v * case["geometry"]["reference"]["chord_m"] / _nu_sea_level()
+
+
+def wing_at_test_reynolds(adapter_id: str, case: dict, re_test: float, mach: float,
+                          run3d: Callable) -> tuple[dict[str, float], float, float]:
+    """Characteristics at Re_MAC = ``re_test`` and ``mach``: (results, length scale, Re unscaled)."""
+    re0 = sea_level_reynolds(case, mach)
+    k = re_test / re0
+    return wing_characteristics(adapter_id, scaled_wing_case(case, k), run3d, mach), k, re0
 
 
 def _nu_sea_level() -> float:
@@ -265,40 +384,103 @@ def _nu_sea_level() -> float:
     return float(atm.dynamic_viscosity() / atm.density())
 
 
-def score_wing(adapter_id: str, case: dict, run3d: Callable) -> list[dict]:
-    pred = wing_characteristics(adapter_id, case, run3d)
+WING_REGIME = {"CL_alpha": "linear", "alpha_L0": "linear", "Cm_L0": "linear",
+               "dCm_dCL_L0": "linear", "CD_min": "drag", "LD_max": "drag", "CL_max": "stall"}
+
+
+def score_wing(adapter_id: str, case: dict,
+               run3d: Callable) -> tuple[list[dict], list[dict], list[dict]]:
+    """Score one wing at its test Re; returns (scored, reference-only, unscored) records.
+
+    The wing is run at the nominal Mach ``WING_MACH`` and, when the case bounds an unknown test
+    Mach (``conditions.mach_bounds``), again at each bound with the Re still matched; each point
+    records the predictions at the bounds (``mach_sensitivity``).
+    """
     ds = next(d for d in case["measurements"] if d["conditions"].get("reynolds"))
-    regime = {"CL_alpha": "linear", "alpha_L0": "linear", "Cm_L0": "linear",
-              "dCm_dCL_L0": "linear", "CD_min": "drag", "LD_max": "drag", "CL_max": "stall"}
-    pts = []
+    cond = ds["conditions"]
+    re_test = cond["reynolds"]
+    pred, k, re0 = wing_at_test_reynolds(adapter_id, case, re_test, WING_MACH, run3d)
+    bounds = cond.get("mach_bounds")
+    sens: dict[str, dict[str, float]] = {}
+    if bounds:
+        if not bounds["min"] <= WING_MACH <= bounds["max"]:
+            raise ValueError(f"nominal Mach {WING_MACH} outside the case bounds {bounds}")
+        for m in (bounds["min"], bounds["max"]):
+            sens[f"{m:g}"] = wing_at_test_reynolds(adapter_id, case, re_test, m, run3d)[0]
+    common = {"reynolds": re_test, "reynolds_solver": pred["reynolds_mac"],
+              "reynolds_unscaled": re0, "length_scale": k, "mach_solver": pred["mach_solver"],
+              "mach_test": cond.get("mach"),
+              **({"mach_test_bounds": [bounds["min"], bounds["max"]]} if bounds else {})}
+    scored, ref, skipped = [], [], []
     for v in ds["values"]:
         q = v["quantity"]
-        if q not in pred:
+        if v["use"] not in bl.COMPARED_USES:
+            skipped.append(unscored(case, ds, q, v["use"], v.get("use_note", ""), v["name"]))
             continue
-        pts.append(point(case, ds, q, v["value"], pred[q],
-                         {"re_band": re_band(ds["conditions"]["reynolds"]), "regime": regime[q]},
-                         v.get("uncertainty", {}).get("value"),
-                         {"reynolds": ds["conditions"]["reynolds"],
-                          "reynolds_solver": pred["reynolds_mac"]}))
-    return pts
+        if q not in pred:
+            skipped.append(unscored(case, ds, q, "not_applicable",
+                                    f"{adapter_id} does not model {q} (inviscid: no profile drag "
+                                    "or stall)" if adapter_id == "asb.vlm" else
+                                    f"{adapter_id} has no {q} output", v["name"]))
+            continue
+        extra = dict(common, use=v["use"])
+        if sens:
+            extra["mach_sensitivity"] = {m: s[q] for m, s in sens.items()}
+        p = point(case, ds, q, v["value"], pred[q],
+                  {"re_band": re_band(re_test), "regime": WING_REGIME[q]}, v.get("uncertainty"),
+                  extra)
+        (scored if v["use"] == "scored" else ref).append(p)
+    return scored, ref, skipped
 
 
 # ---- statistics -------------------------------------------------------------------------------
 
 
 def stats(points: Iterable[dict]) -> dict[str, Any]:
-    pts = [p for p in points if math.isfinite(p["error"])]
+    """Error statistics over compared points.
+
+    ``n`` counts finite predictions (bias/RMS/max are over these). ``n_non_finite`` counts points
+    whose prediction was NaN/inf: solver failures, reported, never dropped silently. The
+    "within measurement uncertainty" fraction is over the points with a *known* measurement
+    uncertainty (``u_measured`` not None), a failed point counting as outside;
+    ``n_meas_uncertainty_unknown`` counts the rest. With no known uncertainty the fraction is
+    absent and the summary prints "indeterminate".
+    """
+    allp = list(points)
+    pts = [p for p in allp if math.isfinite(p["error"])]
+    n_bad = len(allp) - len(pts)
+    known = [p for p in allp if p.get("u_measured") is not None]
+    out: dict[str, Any] = {"n": len(pts), "n_non_finite": n_bad,
+                           "n_meas_uncertainty_unknown": len(allp) - len(known)}
+    if known:
+        out["frac_within_meas_uncertainty"] = float(np.mean(
+            [math.isfinite(p["error"]) and abs(p["error"]) <= p["u_measured"] for p in known]))
     if not pts:
-        return {"n": 0}
+        return out
     e = np.array([p["error"] for p in pts])
     i = int(np.argmax(np.abs(e)))
-    within = [abs(p["error"]) <= p["u_measured"] for p in pts if p.get("u_measured")]
-    out = {"n": len(pts), "bias": float(e.mean()), "rms": float(np.sqrt(np.mean(e**2))),
-           "max_abs": float(abs(e[i])),
-           "max_at": {k: pts[i].get(k) for k in ("case", "dataset", "alpha_deg", "measured",
-                                                  "predicted") if pts[i].get(k) is not None}}
-    if within:
-        out["frac_within_meas_uncertainty"] = float(np.mean(within))
+    out |= {"bias": float(e.mean()), "rms": float(np.sqrt(np.mean(e**2))),
+            "max_abs": float(abs(e[i])),
+            "max_at": {k: pts[i].get(k) for k in ("case", "dataset", "alpha_deg", "measured",
+                                                   "predicted") if pts[i].get(k) is not None}}
+    return out
+
+
+def mach_sensitivity(points: list[dict]) -> dict[str, dict[str, dict[str, float]]]:
+    """Per quantity and Mach bound: bias/RMS if scored there, and max |shift| from nominal."""
+    out: dict[str, dict[str, dict[str, float]]] = {}
+    by_q: dict[str, list[dict]] = defaultdict(list)
+    for p in points:
+        if p.get("mach_sensitivity"):
+            by_q[p["quantity"]].append(p)
+    for q, ps in sorted(by_q.items()):
+        out[q] = {}
+        for m in sorted({m for p in ps for m in p["mach_sensitivity"]}, key=float):
+            e = np.array([p["mach_sensitivity"][m] - p["measured"] for p in ps], float)
+            d = np.array([p["mach_sensitivity"][m] - p["predicted"] for p in ps], float)
+            out[q][m] = {"n": len(ps), "bias": float(e.mean()),
+                         "rms": float(np.sqrt(np.mean(e**2))),
+                         "max_abs_shift_from_nominal": float(np.max(np.abs(d)))}
     return out
 
 
@@ -319,7 +501,7 @@ def aggregate(points: list[dict]) -> dict[str, Any]:
     return out
 
 
-# ---- driver -----------------------------------------------------------------------------------
+# ---- driver ---------------------------------------------------------------------------------
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -349,9 +531,23 @@ def main(argv: list[str] | None = None) -> int:
             "cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 "
             "at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at "
             "cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated)",
-            "wing_conditions": f"ISA sea level, M = {WING_MACH}; alpha sweep -6..22 deg step 1 "
-            f"(root chord); slopes over {WING_FIT} deg; 9 sections with linear chord, twist and "
-            "thickness (geometry.interpolation of each case)",
+            "value_use": "per-value 'use' in the case files: scored -> statistics (may set "
+            "validated domains); reference_only -> reference_statistics (never validated "
+            "domains); excluded / not_scored -> listed under 'unscored' with the reason",
+            "within_uncertainty": "fraction of points with |error| <= the MEASUREMENT uncertainty "
+            "(stated, stated repeatability or a labelled estimate); print resolution is never "
+            "used; indeterminate where the measurement uncertainty is unknown; a non-finite "
+            "prediction counts as a failure (n_non_finite) and as outside",
+            "wing_conditions": f"ISA sea level at M = {WING_MACH} with every length scaled by "
+            "k = Re_test / Re_sea-level(M) so that Re on the M.A.C. equals the test Re; re-run at "
+            "the case's Mach bounds (TN 1270: 0.06 and 0.25, Re still matched) for the Mach "
+            f"sensitivity; alpha sweep -6..22 deg step 1 (root chord); slopes over {WING_FIT} deg; "
+            "9 sections with linear chord, twist and thickness; parabolic tips (outer 5 % of the "
+            "semispan) replaced by the straight construction tip (geometry.interpolation of each "
+            "case)",
+            "lift_slope_diagnostic": "polar cl_alpha: measured least squares over tabulated "
+            "|alpha| <= 6 deg; solver least squares over alpha -4..6 deg step 0.25 at the same "
+            "Re, Mach and transition",
         },
         "skipped": [],
     }
@@ -360,6 +556,9 @@ def main(argv: list[str] | None = None) -> int:
             run_meta["skipped"].append({"solver": sid, "reason": why})
 
     per_solver: dict[str, list[dict]] = defaultdict(list)
+    per_solver_ref: dict[str, list[dict]] = defaultdict(list)
+    per_solver_uns: dict[str, list[dict]] = defaultdict(list)
+    diagnostics: dict[str, dict[str, Any]] = defaultdict(dict)
     for case in cases:
         if case["status"] != "active":
             run_meta["skipped"].append({"case": case["id"], "reason": case.get("status_note", "")})
@@ -375,24 +574,41 @@ def main(argv: list[str] | None = None) -> int:
                     for ds in case["measurements"]:
                         if ds["kind"] == "polar":
                             per_solver[sid] += score_polar(sid, case, ds, run)
+                            diagnostics[sid].setdefault("lift_slope_vs_measured", []).append(
+                                lift_slope_vs_measured(sid, case, ds, run))
                         elif ds["kind"] == "scalars":
-                            per_solver[sid] += score_section_scalars(sid, case, ds, run)
+                            sc, rf, un = score_section_scalars(sid, case, ds, run)
+                            per_solver[sid] += sc
+                            per_solver_ref[sid] += rf
+                            per_solver_uns[sid] += un
                 elif case["category"] == "wing_3d" and sid.startswith("asb."):
-                    per_solver[sid] += score_wing(sid, case, run)
+                    sc, rf, un = score_wing(sid, case, run)
+                    per_solver[sid] += sc
+                    per_solver_ref[sid] += rf
+                    per_solver_uns[sid] += un
                 else:
                     continue  # adapter does not model this category: not a skip, not applicable
             except Exception as e:  # recorded, never hidden
                 run_meta["skipped"].append({"solver": sid, "case": case["id"],
                                             "reason": f"error: {type(e).__name__}: {e}"})
+    for sid, pts in per_solver.items():
+        if any(p.get("mach_sensitivity") for p in pts):
+            diagnostics[sid]["mach_sensitivity"] = mach_sensitivity(pts)
     a.out.mkdir(parents=True, exist_ok=True)
-    for sid, pts in sorted(per_solver.items()):
+    solvers = sorted(set(per_solver) | set(per_solver_ref))
+    for sid in solvers:
         doc = {"solver": sid, "solver_version": avail[sid].version, "run": run_meta,
-               "statistics": aggregate(pts), "points": pts}
+               "statistics": aggregate(per_solver[sid]),
+               "reference_statistics": aggregate(per_solver_ref[sid]),
+               "points": per_solver[sid], "reference_points": per_solver_ref[sid],
+               "unscored": per_solver_uns[sid], "diagnostics": diagnostics.get(sid, {})}
         (a.out / f"{sid}.json").write_text(json.dumps(doc, indent=1, default=float) + "\n")
     (a.out / "run.json").write_text(json.dumps(run_meta, indent=1) + "\n")
-    (a.out / "summary.md").write_text(summary_md(per_solver, run_meta))
-    print(f"scored {sum(len(v) for v in per_solver.values())} points for "
-          f"{len(per_solver)} solvers; {len(run_meta['skipped'])} skips -> {a.out}")
+    (a.out / "summary.md").write_text(summary_md(per_solver, run_meta, per_solver_ref,
+                                                 per_solver_uns, diagnostics, cases))
+    n_ref = sum(len(v) for v in per_solver_ref.values())
+    print(f"scored {sum(len(v) for v in per_solver.values())} points (+{n_ref} reference-only) "
+          f"for {len(solvers)} solvers; {len(run_meta['skipped'])} skips -> {a.out}")
     return 0
 
 
@@ -400,27 +616,123 @@ def _fmt(x: Any, nd: int = 4) -> str:
     return "—" if x is None or (isinstance(x, float) and not math.isfinite(x)) else f"{x:.{nd}g}"
 
 
-def summary_md(per_solver: dict[str, list[dict]], meta: dict) -> str:
+def _within(s: dict[str, Any]) -> str:
+    """Summary cell for the within-measurement-uncertainty fraction."""
+    total = s.get("n", 0) + s.get("n_non_finite", 0)
+    unknown = s.get("n_meas_uncertainty_unknown", 0)
+    if "frac_within_meas_uncertainty" not in s:
+        return "indeterminate"
+    txt = _fmt(s["frac_within_meas_uncertainty"], 2)
+    return txt if unknown == 0 else f"{txt} (u known for {total - unknown}/{total})"
+
+
+def _stat_table(agg: dict[str, Any]) -> list[str]:
+    lines = ["| quantity | regime | n | failed | bias | RMS | max abs | within u |",
+             "|---|---|---|---|---|---|---|---|"]
+    for q, ent in agg.items():
+        rows = [("all", ent["all"])]
+        for dim in ("stall", "re_band", "alpha_band", "transition", "regime"):
+            rows += [(f"{dim}: {k}", v) for k, v in ent.get(dim, {}).items()]
+        for lbl, s in rows:
+            if s.get("n", 0) + s.get("n_non_finite", 0) == 0:
+                continue
+            lines.append(f"| {q} | {lbl} | {s['n']} | {s.get('n_non_finite', 0)} | "
+                         f"{_fmt(s.get('bias'))} | {_fmt(s.get('rms'))} | "
+                         f"{_fmt(s.get('max_abs'))} | {_within(s)} |")
+    return lines
+
+
+def summary_md(per_solver: dict[str, list[dict]], meta: dict,
+               per_solver_ref: dict[str, list[dict]] | None = None,
+               per_solver_uns: dict[str, list[dict]] | None = None,
+               diagnostics: dict[str, dict[str, Any]] | None = None,
+               cases: list[dict] | None = None) -> str:
+    per_solver_ref = per_solver_ref or {}
+    per_solver_uns = per_solver_uns or {}
+    diagnostics = diagnostics or {}
     lines = ["# Benchmark scores (generated by validation/benchmarks/score.py — do not edit)", "",
              f"Run {meta['date_utc']}, git `{meta['git_sha']}`, Python {meta['python']}.", "",
              "Error = predicted − measured, in the quantity's unit (angles deg, slopes 1/deg, "
-             "x_ac in % chord). `n` = compared points; `within u` = fraction of points whose "
-             "|error| is within the stated/print-resolution measurement half-width.", ""]
-    for sid, pts in sorted(per_solver.items()):
-        agg = aggregate(pts)
-        lines += [f"## {sid} ({meta['solver_versions'].get(sid)})", "",
-                  "| quantity | regime | n | bias | RMS | max abs | within u |",
-                  "|---|---|---|---|---|---|---|"]
-        for q, ent in agg.items():
-            rows = [("all", ent["all"])]
-            for dim in ("stall", "re_band", "alpha_band", "transition", "regime"):
-                rows += [(f"{dim}: {k}", v) for k, v in ent.get(dim, {}).items()]
-            for lbl, s in rows:
-                if s.get("n", 0) == 0:
-                    continue
-                lines.append(f"| {q} | {lbl} | {s['n']} | {_fmt(s['bias'])} | {_fmt(s['rms'])} | "
-                             f"{_fmt(s['max_abs'])} | {_fmt(s.get('frac_within_meas_uncertainty'), 2)} |")
+             "x_ac in % chord). `n` = compared points with a finite prediction; `failed` = points "
+             "whose prediction was non-finite (solver failures; counted, not dropped). `within u` "
+             "= fraction of points whose |error| is within the **measurement** uncertainty "
+             "(stated, stated repeatability or a labelled estimate — never print resolution); "
+             "`indeterminate` where the measurement uncertainty is unknown, and the known count "
+             "is shown when only some points have one.", "",
+             "Only the **scored** tables may inform validated domains. **Reference-only** tables "
+             "compare values the case files mark `reference_only` (reason in each case's "
+             "`use_note`); they must not set validated domains or model-form uncertainty.", ""]
+    for sid in sorted(set(per_solver) | set(per_solver_ref)):
+        lines += [f"## {sid} ({meta['solver_versions'].get(sid)})", "", "### Scored", ""]
+        pts = per_solver.get(sid, [])
+        lines += _stat_table(aggregate(pts)) if pts else ["none"]
         lines.append("")
+        ref = per_solver_ref.get(sid, [])
+        if ref:
+            lines += ["### Reference only (not for validated domains)", ""]
+            lines += [*_stat_table(aggregate(ref)), ""]
+        uns = per_solver_uns.get(sid, [])
+        if uns:
+            groups: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+            for u in uns:
+                groups[(u["use"], u["quantity"], u["reason"])].append(u)
+            lines += ["### Not compared", "", "| use | quantity | n | reason |", "|---|---|---|---|"]
+            for (use, q, why), us in sorted(groups.items()):
+                lines.append(f"| {use} | {q} | {len(us)} | {why} |")
+            lines.append("")
+        diag = diagnostics.get(sid, {})
+        if diag.get("lift_slope_vs_measured"):
+            lines += ["### Lift-curve slope against measured polars", "",
+                      "| case | dataset | Re | transition | n | measured [1/deg] | "
+                      "predicted [1/deg] | predicted/measured |", "|---|---|---|---|---|---|---|---|"]
+            for d in diag["lift_slope_vs_measured"]:
+                lines.append(f"| {d['case']} | {d['dataset']} | {d['reynolds']:.3g} | "
+                             f"{d['transition']} | {d['n_measured']} | "
+                             f"{d['cl_alpha_measured']:.4f} | {d['cl_alpha_predicted']:.4f} | "
+                             f"{d['ratio']:.3f} |")
+            lines.append("")
+        wing_pts = [p for p in pts + ref if "length_scale" in p]
+        if wing_pts:
+            lines += ["### Wing flow conditions (test vs solver)", "",
+                      "| case | Re test | Re solver | Re solver/test | length scale | Re unscaled "
+                      "(model size) | Mach solver | Mach test |", "|---|---|---|---|---|---|---|---|"]
+            seen = set()
+            for p in wing_pts:
+                if p["case"] in seen:
+                    continue
+                seen.add(p["case"])
+                mt = (_fmt(p["mach_test"], 3) if p.get("mach_test") is not None else
+                      "unknown" + (f", bounds {p['mach_test_bounds'][0]:g}–"
+                                   f"{p['mach_test_bounds'][1]:g}"
+                                   if p.get("mach_test_bounds") else ""))
+                lines.append(f"| {p['case']} | {p['reynolds']:.4g} | {p['reynolds_solver']:.4g} | "
+                             f"{p['reynolds_solver'] / p['reynolds']:.4f} | "
+                             f"{p['length_scale']:.4f} | {p['reynolds_unscaled']:.4g} | "
+                             f"{p['mach_solver']:.4g} | {mt} |")
+            lines.append("")
+        if diag.get("mach_sensitivity"):
+            lines += ["### Mach sensitivity (test Mach unknown; Re held at the test value)", "",
+                      "| quantity | Mach | bias | RMS | max \\|shift\\| from nominal |",
+                      "|---|---|---|---|---|"]
+            for q, ms in diag["mach_sensitivity"].items():
+                for m, st in ms.items():
+                    lines.append(f"| {q} | {m} | {_fmt(st['bias'])} | {_fmt(st['rms'])} | "
+                                 f"{_fmt(st['max_abs_shift_from_nominal'])} |")
+            lines.append("")
+    if cases:
+        wing_notes: dict[str, list[str]] = defaultdict(list)
+        for c in cases:
+            if c["category"] == "wing_3d" and c["status"] == "active":
+                wing_notes[c["geometry"]["interpolation"]].append(c["id"])
+        if wing_notes:
+            lines += ["## Wing modelling assumptions (not stated in the source)", ""]
+            for txt, ids in wing_notes.items():
+                lines.append(f"- {len(ids)} wing case(s): {txt}")
+            lines += ["- Reynolds number: each wing is run at its tested Reynolds number on the "
+                      "M.A.C. by scaling the geometry (coefficients are scale-invariant).",
+                      f"- Mach number: the test Mach is unknown (TN 1270 Fig. 3 is a plot, bounds "
+                      f"0.06–0.25 on p.5); nominal M = {WING_MACH}, sensitivity at both bounds "
+                      "above.", ""]
     lines += ["## Skipped", ""]
     lines += [
         "- " + " / ".join(f"`{s[k]}`" for k in ("solver", "case") if k in s) + f": {s['reason']}"

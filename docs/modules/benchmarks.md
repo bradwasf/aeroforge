@@ -20,7 +20,7 @@ each adapter's validated domain and model-form uncertainty. This module provides
 
 ```
 validation/benchmarks/
-  schema/benchmark-case.schema.json   JSON Schema (draft 2020-12), id aeroforge.benchmark-case/1
+  schema/benchmark-case.schema.json   JSON Schema (draft 2020-12), id aeroforge.benchmark-case/2
   cases/<case-id>.json                one experiment each (file name = case id)
   transcription/*.first-read.txt      the transcriber's first-read record of every number
   transcription/second-read.json      blind second read of the seeded sample + agreement statistics
@@ -61,10 +61,24 @@ Each case has these parts:
   - `scalars`: named values with `as_printed`, a printed `annotation` (superscripts, footnote
     marks) and the printed column `label`.
   - `references`: `<repo path>#<entry id>` pointers.
-- Uncertainty is attached per column or per value. `kind` is one of `stated`,
-  `stated_repeatability`, `estimated`, `print_resolution` (half a unit in the last printed digit,
-  used when the source gives no accuracy) or `not_stated`. `basis` explains the choice, with a
-  page reference where there is one.
+- **Print resolution and measurement uncertainty are separate fields** (schema /2; PR #32 review
+  defects D2/D3). Print resolution is never presented as accuracy.
+  - `resolution` (every scalar): half a unit in the last printed decimal place, with `decimals`
+    and `rule`. `printed_digits` uses the printed string. `column_digits` applies only to a value
+    printed as a bare integer `"0"`: it takes the printed precision of its table column (e.g. a
+    `0` in Report 586's α_L0 column, printed elsewhere as `-1.2`, has resolution ±0.05°, not
+    ±0.5°). The validator checks the column precision across all cases of the source.
+    Polar cells carry their resolution implicitly in `as_printed_rows`.
+  - `uncertainty` (per polar column or per scalar) is the **measurement** uncertainty. `kind` is
+    `stated`, `stated_repeatability`, `estimated` (a justified estimate; `basis` names the
+    mechanism or data spread and who made it) or `not_stated` (unknown; no value allowed).
+    Every non-derived polar column and every compared scalar must carry one.
+- `use` (every scalar): `scored` values form the statistics that may set validated domains;
+  `reference_only` values are compared and reported separately and must never set validated
+  domains or model-form uncertainty; `excluded` values are not compared because the source or
+  the verification says they are unusable; `not_scored` marks geometry, test conditions and
+  quantities no solver outputs. Anything other than `scored` needs a `use_note` with the reason.
+- `conditions.mach_bounds` bounds a test Mach number the source gives only as a range or a plot.
 - `transcription`: transcriber, date, method, `digitised`, `first_read_file`, `checks`,
   `second_read_file` and `resolutions`. If `digitised` is true, the schema also requires the
   digitisation method, at least two axis calibration points, and an uncertainty statement.
@@ -84,8 +98,15 @@ against the page.
    rounding bound: `|l/d|·(½ulp(c_l)/|c_l| + ½ulp(c_d)/|c_d|) + ½ulp(l/d)`, where ulp is one unit in
    the last printed digit. Any misread digit in c_l, c_d or l/d shows up here.
 6. The case equals its first-read file token for token, so the record and the data cannot diverge.
+   A case with transcribed entries must name a first-read file.
 7. `references` resolve to numeric entries of the reference-data file.
 8. Second-read records only name entries that exist.
+9. Honesty invariants (PR #32 review defect D5): a dataset located in a figure without a table
+   requires `digitised: true`; `conditions.reynolds` must equal the Reynolds number printed for
+   the dataset (block label `R = … x 10^6` / `R_e = … millions`, or a `reynolds_millions` value);
+   every compared value and non-derived polar column carries a measurement uncertainty;
+   `resolution` agrees with the printed digits (or, for `column_digits`, with the column's
+   precision across all cases).
 
 The test suite (`tests/test_benchmarks_validator.py`) runs the validator on the committed cases.
 It also mutates a real case to check that each check catches the defect it exists for.
@@ -149,19 +170,41 @@ Derived section characteristics (Report 586 definitions approximated):
 - c_lmax is the sweep maximum.
 
 Report 586 lists the VDT test Mach number on pages that were not read, so Mach 0 is used. Report
-586 rows marked with footnote 3 (values from another report) are not scored.
+586 rows marked with footnote 3 (values from another report) are excluded.
+
+**Report 586 usage** (PR #32 review defect D4, following the verifier's recommendation in
+validation/reports/benchmarks-verification.md §4), encoded per value in the case files:
+
+- c_lα (a0), c_dmin, c_lmax, c_lopt and the a.c. position are `reference_only` at every R_e: the
+  VDT section values carry the empirical tip corrections (R586 p.18), support interference that
+  Report 669 Table III later corrected, and lift slopes Report 824 p.30 found lower than the
+  LTPT's.
+- α_L0 and c_m,ac are `scored` at R_e ≥ 1.7 M (R586 p.4: comparable accuracy with the highest-R
+  tests) with the verifier's estimated uncertainties ±0.2° and ±0.005 (spread of Table I across
+  R_e ≥ 1.7 M, plus the Report 669 support increment for c_m,ac). At 0.8 ≤ R_e < 1.7 M they are
+  `reference_only`.
+- Every value at R_e < 0.8 M is `excluded` (R586 p.4: "relatively inaccurate"). y_ac is
+  `not_scored` (no solver output).
 
 Wings (TN 1270): `wing_airplane` builds an `asb.Airplane` with 9 spanwise sections. Chord is
 linear (stated). Washout about the quarter-chord line and thickness are interpolated linearly;
 **the source does not state either distribution**. Each section is a NACA 4-digit section from
 AeroSandbox's analytic generator, with fractional thickness where printed (e.g. 4414.7). The
 parabolic tips are replaced by the straight construction tip. The reference S, b and c' (M.A.C.)
-are the printed values; the moment reference is the quarter-chord line. Conditions are ISA sea
-level at M = 0.15: the per-wing Mach number is only plotted in the source (range 0.06–0.25), and
-the Prandtl–Glauert factor across that range is within 2.1 % of its value at M = 0.15 (1.033 at M 0.25 against 1.011 at M 0.15). Sea-level ISA at M = 0.15 gives
-Re_MAC of about 2 million against the test's 2.9–4.3 million. The solver Re is recorded on every
-point, and the mismatch matters for the viscous quantities. The α sweep is −6…22° (root chord),
-and fits use [−4°, 6°].
+are the printed values; the moment reference is the quarter-chord line.
+
+Flow conditions (PR #32 review defect D1): each wing is run **at its test Reynolds number** on
+the M.A.C. The model is run in ISA sea-level air at M = 0.15 with every length scaled by
+k = Re_test / Re_sea-level(M) (1.8–2.7 for these wings). Force and moment coefficients are
+scale-invariant at fixed Re and Mach, so only Re changes. The Re and Mach each point was run at
+are the values the solver itself reports (`reynolds_cref`, `mach`). Before this fix the wings ran
+at the model's own size, Re 0.37–0.55 × the test value; that Re is kept as `reynolds_unscaled`.
+The test Mach number is **unknown**: TN 1270 gives only the programme range 0.06–0.25 (p.5) and a
+plot of Mach against Re per wing (Fig. 3, not digitised). The case records the bounds
+(`conditions.mach_bounds`). The scorer runs M = 0.15 as nominal and re-runs every wing at both
+bounds with Re still matched. Each point stores those predictions (`mach_sensitivity`), and the
+results report bias and the largest shift at each bound. The α sweep is −6…22° (root chord), and
+fits use [−4°, 6°].
 
 **Regimes.** Every point is tagged:
 
@@ -176,7 +219,18 @@ and fits use [−4°, 6°].
 - bias = mean(predicted − measured);
 - RMS;
 - max |error|, with its case and α;
-- the fraction of points whose |error| is within the measurement half-width, where one is given.
+- `n_non_finite`: points whose prediction was NaN or infinite. They are solver failures, are
+  excluded from bias/RMS, and are counted and printed (`failed`), never dropped silently;
+- the fraction of points whose |error| is within the **measurement** uncertainty, over the points
+  where that is known (a failed point counts as outside). Print resolution is never used. Where
+  no point has a known measurement uncertainty, the summary prints `indeterminate`;
+  `n_meas_uncertainty_unknown` gives the count otherwise.
+
+Scored and reference-only values are aggregated separately (`statistics` / `reference_statistics`,
+`points` / `reference_points`). Values not compared (excluded, not scored, or with no solver
+output, e.g. VLM drag) are listed under `unscored` with their reason. Diagnostics: the lift-curve
+slope of each measured polar against the solver at the same conditions, and the wing Mach
+sensitivity.
 
 Results go to `results/<adapter>.json` (statistics plus every point), `results/run.json` (date, git
 SHA, solver versions, scorer choices, skips) and `results/summary.md`.
@@ -213,6 +267,11 @@ reason:
 - 3-D wing geometry needs assumptions (twist and thickness distributions, tips) that the sources
   do not state. These assumptions are part of the model-form error being measured, not separated
   from it.
+- Measurement uncertainty is unknown for every TN 1270 value and for the Report 586 reference-only
+  values, so their "within uncertainty" statistics are indeterminate. The Report 586 α_L0/c_m,ac
+  uncertainties are the verifier's estimates from the table's own spread, not stated values.
+- The TN 1270 test Mach number is unknown within 0.06–0.25; the scores are at M 0.15 and the
+  sensitivity to the bounds is reported, not removed.
 - NeuralFoil is scored at N = 9 for every free-transition case. The tunnels' turbulence (LTPT
   1975: unknown; VDT: high, represented by the effective Re) is not modelled any further.
 - Only cases with tabulated data are included. Plot-only sources (NACA Report 824 section data,

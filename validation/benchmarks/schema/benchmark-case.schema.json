@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://aeroforge.dev/schemas/benchmark-case/1.json",
+  "$id": "https://aeroforge.dev/schemas/benchmark-case/2.json",
   "title": "AeroForge experimental benchmark case",
   "description": "One published experiment (wind-tunnel or flight test) transcribed for solver scoring. Values are stored as printed in the source (source units, source sign conventions); conversions happen in the scorer and are documented in docs/modules/benchmarks.md. See validation/benchmarks/README.md.",
   "type": "object",
@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "aeroforge.benchmark-case/1"
+      "const": "aeroforge.benchmark-case/2"
     },
     "id": {
       "type": "string",
@@ -549,6 +549,29 @@
         },
         "configuration": {
           "type": "string"
+        },
+        "mach_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min",
+            "max",
+            "basis"
+          ],
+          "description": "Bounds on an unknown test Mach number (use instead of 'mach' when the source gives only a range)",
+          "properties": {
+            "min": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max": {
+              "type": "number",
+              "minimum": 0
+            },
+            "basis": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -559,15 +582,16 @@
         "kind",
         "basis"
       ],
+      "description": "MEASUREMENT uncertainty of the value (never print resolution, which is the separate 'resolution' field). Used by the scorer for 'within uncertainty' statistics; not_stated makes those statistics indeterminate.",
       "properties": {
         "kind": {
           "enum": [
             "stated",
             "stated_repeatability",
             "estimated",
-            "print_resolution",
             "not_stated"
-          ]
+          ],
+          "description": "stated / stated_repeatability: given by the source (location required in basis or location); estimated: a justified estimate whose basis names the mechanism or data spread and who made it; not_stated: unknown (no value may be given)"
         },
         "value": {
           "type": "number",
@@ -579,12 +603,54 @@
           "minimum": 0
         },
         "basis": {
-          "type": "string"
+          "type": "string",
+          "minLength": 10
         },
         "location": {
           "$ref": "#/$defs/location"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "not_stated"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "relative"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "anyOf": [
+              {
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "required": [
+                  "relative"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "column": {
       "type": "object",
@@ -623,7 +689,9 @@
         "quantity",
         "unit",
         "value",
-        "as_printed"
+        "as_printed",
+        "resolution",
+        "use"
       ],
       "properties": {
         "name": {
@@ -654,8 +722,62 @@
         "label": {
           "type": "string",
           "description": "Column heading as printed in the source (used in reader locators)"
+        },
+        "resolution": {
+          "$ref": "#/$defs/resolution"
+        },
+        "use": {
+          "enum": [
+            "scored",
+            "reference_only",
+            "excluded",
+            "not_scored"
+          ],
+          "description": "scored: used for validated-domain statistics; reference_only: compared and reported separately, never used for validated domains; excluded: not compared (source or verification says unusable); not_scored: geometry, test conditions or quantities no solver outputs"
+        },
+        "use_note": {
+          "type": "string",
+          "minLength": 10,
+          "description": "Why the value is not 'scored' (required unless use = scored)"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "use": {
+                "enum": [
+                  "scored",
+                  "reference_only"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "uncertainty"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "use": {
+                "enum": [
+                  "reference_only",
+                  "excluded",
+                  "not_scored"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "use_note"
+            ]
+          }
+        }
+      ]
     },
     "reference_value": {
       "type": "object",
@@ -913,6 +1035,49 @@
       "then": {
         "required": [
           "digitisation"
+        ]
+      }
+    },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "decimals",
+        "rule"
+      ],
+      "description": "Print resolution: half a unit in the last printed decimal place. NOT a measurement uncertainty.",
+      "properties": {
+        "value": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "0.5 x 10^-decimals, same unit as the quantity"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rule": {
+          "enum": [
+            "printed_digits",
+            "column_digits"
+          ],
+          "description": "printed_digits: decimals of the printed string; column_digits: a value printed as an integer zero takes the decimals of its table column (the column's other entries)"
+        },
+        "basis": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "properties": {
+          "rule": {
+            "const": "column_digits"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "basis"
         ]
       }
     }

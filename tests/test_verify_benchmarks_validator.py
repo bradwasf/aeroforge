@@ -1,7 +1,7 @@
 """Independent mutation tests of the benchmark validator (T12) — PR #32 verification.
 
 Each mutation is applied to a copy of a committed case; the validator must report it.
-Confirmed gaps are ``xfail(strict=True)`` with defect ID D5.
+Defect D5 (four validator gaps) is fixed; its tests now run normally.
 """
 
 from __future__ import annotations
@@ -69,10 +69,10 @@ def test_t12_duplicate_case_id_and_malformed_json_across_files(tmp_path):
     assert not any(v for k, v in res.items() if not k.startswith("zz-"))
 
 
-D5 = "defect D5: validator does not enforce D-015 / honesty invariants ({})"
+# Defect D5 (validator did not enforce these D-015 / honesty invariants) was fixed in
+# benchlib._honesty_errors; the four tests below were strict xfails before the fix.
 
 
-@pytest.mark.xfail(strict=True, reason=D5.format("figure-located data marked digitised: false"))
 def test_d5_figure_location_requires_digitised_true():
     c = copy.deepcopy(LAD)
     loc = c["measurements"][0]["location"]
@@ -81,21 +81,18 @@ def test_d5_figure_location_requires_digitised_true():
     assert bl.validate_case(c)
 
 
-@pytest.mark.xfail(strict=True, reason=D5.format("first-read file not required"))
 def test_d5_first_read_file_is_required_for_transcribed_cases():
     c = copy.deepcopy(LAD)
     c["transcription"].pop("first_read_file")
     assert bl.validate_case(c)
 
 
-@pytest.mark.xfail(strict=True, reason=D5.format("scored quantity without uncertainty accepted"))
 def test_d5_scored_quantity_requires_uncertainty():
     c = copy.deepcopy(R586)
     c["measurements"][0]["values"][1].pop("uncertainty")  # a0
     assert bl.validate_case(c)
 
 
-@pytest.mark.xfail(strict=True, reason=D5.format("conditions.reynolds not checked vs printed R"))
 def test_d5_reynolds_must_agree_with_printed_block_label():
     c = copy.deepcopy(LAD)
     c["measurements"][0]["conditions"]["reynolds"] = 3.0e6  # block label says 2.00 x 10^6

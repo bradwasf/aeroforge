@@ -1,5 +1,5 @@
 {
- "schema": "aeroforge.benchmark-case/1",
+ "schema": "aeroforge.benchmark-case/2",
  "id": "suit1972.navion.flight-derivatives",
  "title": "Navion (Princeton N91566) flight-extracted stability derivatives, flight condition I (V = 73.2 m/s, flap 0), NASA TN D-6643",
  "category": "aircraft",

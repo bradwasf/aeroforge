@@ -3,7 +3,9 @@
 Tolerances T7-T11 fixed in validation/reports/benchmarks-verification.md §0 before checking.
 Statistics are recomputed here with independent code from the stored per-point predictions;
 NeuralFoil is re-run directly through AeroSandbox (not through score.py or the adapter).
-Confirmed defects are ``xfail(strict=True)`` with their defect ID.
+Confirmed defects were ``xfail(strict=True)`` with their defect ID. After the fixes (schema /2,
+re-scored results) D1-D5, D7 and D8 run normally; D6's original test stays a strict xfail because
+it encodes the report's former "roughly 4 %" claim, which the data contradict (see its reason).
 """
 
 from __future__ import annotations
@@ -25,7 +27,10 @@ CASES = {c["id"]: c for c in bl.load_cases()}
 
 
 def _points(solver: str) -> list[dict]:
-    return json.loads((RES / f"{solver}.json").read_text(encoding="utf-8"))["points"]
+    """Every compared point: scored and reference-only (the latter in its own list since the
+    D4 fix; each point carries its ``use``)."""
+    doc = json.loads((RES / f"{solver}.json").read_text(encoding="utf-8"))
+    return doc["points"] + doc.get("reference_points", [])
 
 
 def _st(errs: list[float]) -> tuple[int, float, float, float]:
@@ -93,12 +98,14 @@ def test_t7_stored_statistics_equal_independent_recomputation():
         if f.name == "run.json":
             continue
         doc = json.loads(f.read_text(encoding="utf-8"))
-        for q, ent in doc["statistics"].items():
-            got = _st([p["predicted"] - p["measured"] for p in doc["points"] if p["quantity"] == q])
-            s = ent["all"]
-            assert s["n"] == got[0]
-            assert abs(s["bias"] - got[1]) <= 1e-9 and abs(s["rms"] - got[2]) <= 1e-9
-            assert abs(s["max_abs"] - got[3]) <= 1e-9
+        for skey, pkey in (("statistics", "points"), ("reference_statistics", "reference_points")):
+            for q, ent in doc.get(skey, {}).items():
+                got = _st([p["predicted"] - p["measured"] for p in doc[pkey]
+                           if p["quantity"] == q])
+                s = ent["all"]
+                assert s["n"] == got[0]
+                assert abs(s["bias"] - got[1]) <= 1e-9 and abs(s["rms"] - got[2]) <= 1e-9
+                assert abs(s["max_abs"] - got[3]) <= 1e-9
 
 
 def test_t9_stall_tags_follow_the_documented_measured_data_rule():
@@ -161,8 +168,6 @@ def test_t5_skipped_solvers_and_cases_are_recorded():
 # ---- defects ----------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="defect D1: 3-D wings scored at 0.37-0.55 x the test "
-                   "Reynolds number (sea level, M 0.15); fixable by scaling geometry or speed")
 def test_d1_wing_solver_reynolds_matches_test_reynolds_within_5_percent():
     # T11: |R_solver / R_test - 1| <= 0.05 for every scored wing point.
     for s in ("asb.liftingline", "asb.aerobuildup", "asb.vlm"):
@@ -171,9 +176,14 @@ def test_d1_wing_solver_reynolds_matches_test_reynolds_within_5_percent():
 
 
 def test_d1_documented_size_of_the_reynolds_mismatch():
-    ratios = [p["reynolds_solver"] / p["reynolds"] for p in _points("asb.liftingline")]
+    # Before the D1 fix the wings ran at the model's own size (sea level, M 0.15); that Re is now
+    # recorded as reynolds_unscaled, and the length scale that removes the mismatch is its inverse.
+    pts = _points("asb.liftingline")
+    ratios = [p["reynolds_unscaled"] / p["reynolds"] for p in pts]
     assert min(ratios) == pytest.approx(0.368, abs=2e-3)
     assert max(ratios) == pytest.approx(0.551, abs=2e-3)
+    assert all(p["length_scale"] * r == pytest.approx(1.0, rel=1e-9)
+               for p, r in zip(pts, ratios, strict=True))
 
 
 def _print_res_u(c: dict, q: str) -> list[tuple[str, float]]:
@@ -182,8 +192,6 @@ def _print_res_u(c: dict, q: str) -> list[tuple[str, float]]:
             and v.get("uncertainty", {}).get("kind") == "print_resolution"]
 
 
-@pytest.mark.xfail(strict=True, reason="defect D2: Report 586 values printed as '0' get a "
-                   "print-resolution 'uncertainty' of 0.5 (deg or coefficient), inflating 'within u'")
 def test_d2_zero_printed_as_integer_does_not_get_a_half_unit_uncertainty():
     for c in CASES.values():
         if c["source"]["key"] != "JACOBS-SHERMAN-R586":
@@ -193,8 +201,6 @@ def test_d2_zero_printed_as_integer_does_not_get_a_half_unit_uncertainty():
                 assert u <= 0.05, (c["id"], q, u)
 
 
-@pytest.mark.xfail(strict=True, reason="defect D3: Report 586 / TN 1270 scored values carry only "
-                   "print resolution, which the scorer treats as measurement uncertainty")
 def test_d3_scored_values_carry_a_measurement_uncertainty_not_print_resolution():
     for c in CASES.values():
         if c["status"] != "active" or c["source"]["key"] == "LADSON-TM4074":
@@ -206,9 +212,6 @@ def test_d3_scored_values_carry_a_measurement_uncertainty_not_print_resolution()
                 assert v["uncertainty"]["kind"] != "print_resolution", (c["id"], v["name"])
 
 
-@pytest.mark.xfail(strict=True, reason="defect D4: Report 586 a0 and c_d0min are recorded as "
-                   "active benchmarks with 0.0005/deg and 0.00005 'uncertainty' despite the 0.96 "
-                   "tip factor (R586 p.18) and the later support-interference correction (R669)")
 def test_d4_report586_slope_and_drag_carry_facility_uncertainty_or_restriction():
     for c in CASES.values():
         if c["source"]["key"] != "JACOBS-SHERMAN-R586":
@@ -219,8 +222,11 @@ def test_d4_report586_slope_and_drag_carry_facility_uncertainty_or_restriction()
             assert u >= 0.0009  # R669 Table III lowers 12 % sections' c_d0min by 0.0009-0.0011
 
 
-@pytest.mark.xfail(strict=True, reason="defect D6: report says NeuralFoil c_l_alpha is 'roughly "
-                   "4 %' above TM-4074; it is 5.6-8.7 % at Re 2-6 M over the same |alpha|<=6 data")
+@pytest.mark.xfail(strict=True, reason="defect D6 (claim fixed in the report): this test encodes "
+                   "the report's former claim that NeuralFoil c_l_alpha is 'roughly 4 %' above "
+                   "TM-4074; the measured excess is 5.6-8.7 % at Re 2-6 M, so the claim must keep "
+                   "failing. The corrected report text is checked by "
+                   "test_d6_report_quotes_the_measured_slope_excess")
 def test_d6_neuralfoil_slope_excess_over_tm4074_is_about_4_percent():
     # NeuralFoil slopes (fit -4..6 deg, M 0.15, N 9 / xtr 0.05) recomputed by the verifier with
     # AeroSandbox 4.2.10 / NeuralFoil 0.3.3 (scratch script recorded in the report §3); TM-4074
@@ -232,15 +238,14 @@ def test_d6_neuralfoil_slope_excess_over_tm4074_is_about_4_percent():
 
 
 def test_stats_drop_non_finite_predictions():
-    """Characterise the latent behaviour behind defect D7."""
+    """Characterised the latent behaviour behind defect D7 (stats() returned {"n": 0}); after the
+    fix the failed point is still excluded from n/bias/RMS but is counted."""
     import score
 
     p = {"error": float("nan"), "u_measured": None}
-    assert score.stats([p]) == {"n": 0}
+    assert score.stats([p]) == {"n": 0, "n_non_finite": 1, "n_meas_uncertainty_unknown": 1}
 
 
-@pytest.mark.xfail(strict=True, reason="defect D7: score.stats silently drops non-finite "
-                   "predictions; the count of failed points is not reported")
 def test_d7_non_finite_predictions_are_counted():
     import score
 
@@ -250,12 +255,26 @@ def test_d7_non_finite_predictions_are_counted():
     assert s.get("n_non_finite") == 1 or s["n"] == 2
 
 
-@pytest.mark.xfail(strict=True, reason="defect D8: the generated output and report omit facts a "
-                   "reader needs: cl_opt (RMS 0.23) is absent from the report; tip-shape and Re "
-                   "mismatch are not stated in summary.md")
 def test_d8_outputs_state_omitted_quantities_and_wing_assumptions():
     report = (ROOT / "validation/reports/benchmarks.md").read_text(encoding="utf-8")
     summary = (RES / "summary.md").read_text(encoding="utf-8")
     # the report names c_lopt as transcribed, but its NeuralFoil score table has no c_lopt row
     assert "| c_lopt |" in report or "| cl_opt |" in report
     assert "tip" in summary.lower() and "reynolds" in summary.lower()
+
+
+def test_d6_report_quotes_the_measured_slope_excess():
+    """After the D6 fix: the report quotes the scorer's lift-slope diagnostic, which reproduces
+    the verifier's ratios (hard-coded above, 4 significant figures each) to 1e-3."""
+    doc = json.loads((RES / "neuralfoil.json").read_text(encoding="utf-8"))
+    got = {d["dataset"]: d["ratio"] for d in doc["diagnostics"]["lift_slope_vs_measured"]}
+    verifier = {"table-I.re-2.00e6": 0.1102 / 0.1031, "table-I.re-3.94e6": 0.1119 / 0.1034,
+                "table-I.re-5.97e6": 0.1128 / 0.1068, "table-IX.re-2.00e6": 0.1136 / 0.1045,
+                "table-IX.re-3.99e6": 0.1144 / 0.1066, "table-IX.re-5.95e6": 0.1148 / 0.1080}
+    for k, r in verifier.items():
+        assert got[k] == pytest.approx(r, abs=1e-3), k
+    low_re = [got[k] for k in verifier]
+    lo, hi = 100 * (min(low_re) - 1), 100 * (max(low_re) - 1)
+    report = (ROOT / "validation/reports/benchmarks.md").read_text(encoding="utf-8")
+    assert f"{lo:.1f}–{hi:.1f} %" in report
+    assert "roughly 4 %" not in report

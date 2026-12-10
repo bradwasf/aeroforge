@@ -150,3 +150,146 @@ def test_compare_counts_agreement():
     st = rec["statistics"]["overall"]
     assert st["sampled"] == len(smp) and st["disagree"] == 1 and st["unresolved"] == 1
     assert tr.same_printed(".0690", "0.069") and not tr.same_printed("[A]1.66", "[D]1.66")
+
+
+# ---- schema /2: resolution vs measurement uncertainty, value use (PR #32 review D2-D5) --------
+
+R586_0012 = BENCH / "cases" / "jacobs1937.naca0012.vdt.json"
+WING = BENCH / "cases" / "neely1947.wing-2.5-8-44.16.json"
+
+
+def _value(case: dict, ds_id: str, name: str) -> dict:
+    ds = next(d for d in case["measurements"] if d["id"] == ds_id)
+    return next(v for v in ds["values"] if v["name"] == name)
+
+
+def test_printed_zero_takes_the_column_resolution_not_half_a_unit():
+    """D2: '0' in a Report 586 column printed to n decimals has resolution 0.5e-n."""
+    case = json.loads(R586_0012.read_text())
+    for name, dec in (("alpha_l0", 1), ("cl_opt", 2), ("cm_ac", 3)):
+        v = _value(case, "naca0012.re-8.370e6", name)
+        assert v["as_printed"] == "0"
+        assert v["resolution"] == pytest.approx(
+            {"value": 0.5 * 10.0**-dec, "decimals": dec, "rule": "column_digits",
+             "basis": v["resolution"]["basis"]})
+    # y_ac is printed as integers in every row, so a printed 0 there keeps +-0.5 (% c)
+    v = _value(json.loads(R586.read_text()), "naca2412.re-0.879e6", "y_ac")
+    assert v["as_printed"] == "0" and v["resolution"]["value"] == 0.5
+
+
+def test_resolution_rules_are_enforced():
+    case = json.loads(R586_0012.read_text())
+    bad = copy.deepcopy(case)
+    _value(bad, "naca0012.re-8.370e6", "a0")["resolution"]["decimals"] = 2
+    assert any("printed decimals" in e for e in _errs(bad, R586_0012))
+    bad = copy.deepcopy(case)
+    r = _value(bad, "naca0012.re-8.370e6", "a0")["resolution"]
+    r.update(rule="column_digits", basis="x")
+    assert any("integer zero" in e for e in _errs(bad, R586_0012))
+    bad = copy.deepcopy(case)
+    _value(bad, "naca0012.re-8.370e6", "a0")["resolution"]["value"] = 0.005
+    assert any("resolution.value" in e for e in _errs(bad, R586_0012))
+
+
+def test_column_decimals_are_checked_across_cases(tmp_path):
+    for p in bl.case_paths():
+        (tmp_path / p.name).write_text(p.read_text())
+    case = json.loads(R586_0012.read_text())
+    r = _value(case, "naca0012.re-8.370e6", "alpha_l0")["resolution"]
+    r.update(value=0.005, decimals=2)  # the column is printed to 1 decimal (e.g. '-1.2')
+    (tmp_path / R586_0012.name).write_text(json.dumps(case))
+    res = bl.validate_all(tmp_path)
+    assert any("column decimals 1" in e for e in res[R586_0012.name]), res[R586_0012.name]
+
+
+def test_measurement_uncertainty_kinds():
+    """D3: print resolution is no longer an uncertainty kind; unknown carries no value."""
+    case = json.loads(WING.read_text())
+    v = _value(case, "w2.5-8-44.16.smooth", "cd_min")
+    assert v["uncertainty"]["kind"] == "not_stated" and "value" not in v["uncertainty"]
+    for kind, extra, msg in (("print_resolution", {"value": 5e-5}, "print_resolution"),
+                             ("not_stated", {"value": 5e-5}, "uncertainty"),
+                             ("estimated", {}, "uncertainty")):
+        bad = copy.deepcopy(case)
+        _value(bad, "w2.5-8-44.16.smooth", "cd_min")["uncertainty"] = {
+            "kind": kind, "basis": "mutation test basis", **extra}
+        assert any(msg in e for e in _errs(bad, WING)), kind
+
+
+def test_value_use_requires_a_reason():
+    case = json.loads(R586_0012.read_text())
+    bad = copy.deepcopy(case)
+    _value(bad, "naca0012.re-8.370e6", "a0").pop("use_note")
+    assert any("use_note" in e for e in _errs(bad, R586_0012))
+    bad = copy.deepcopy(case)
+    _value(bad, "naca0012.re-8.370e6", "a0").pop("use")
+    assert any("'use' is a required property" in e for e in _errs(bad, R586_0012))
+
+
+def test_d5_specific_messages():
+    lad = json.loads(LADSON.read_text())
+    bad = copy.deepcopy(lad)
+    loc = bad["measurements"][0]["location"]
+    loc.pop("table")
+    loc["figure"] = "5"
+    assert any("digitised is false" in e for e in _errs(bad, LADSON))
+    bad = copy.deepcopy(lad)
+    bad["transcription"].pop("first_read_file")
+    assert any("first_read_file is required" in e for e in _errs(bad, LADSON))
+    bad = copy.deepcopy(lad)
+    bad["measurements"][0]["conditions"]["reynolds"] = 2.01e6
+    assert any("!= printed 2e+06" in e for e in _errs(bad, LADSON))
+    bad = copy.deepcopy(lad)
+    bad["measurements"][0]["columns"][2].pop("uncertainty")
+    assert any("no measurement uncertainty" in e for e in _errs(bad, LADSON))
+    wing = json.loads(WING.read_text())
+    _value(wing, "w2.5-8-44.16.smooth", "reynolds_e6").update(value=4.33, as_printed="4.33")
+    assert any("!= printed" in e for e in _errs(wing, WING))
+    nav = json.loads(NAVION.read_text())
+    assert "first_read_file" not in nav["transcription"] and _errs(nav, NAVION) == []
+
+
+def test_report586_usage_policy_is_encoded_in_the_data():
+    """D4: the verifier's recommendation (benchmarks-verification.md §4) as per-value 'use'."""
+    facility = {"cl_alpha", "cd_min", "cl_max", "cl_opt", "x_ac_ahead"}
+    n = {"scored": 0, "reference_only": 0, "excluded": 0, "not_scored": 0}
+    for c in bl.load_cases():
+        if c["source"]["key"] != "JACOBS-SHERMAN-R586":
+            continue
+        for ds in c["measurements"]:
+            re_ = ds["conditions"]["reynolds"]
+            for v in ds["values"]:
+                q, use = v["quantity"], v["use"]
+                n[use] += 1
+                if v.get("annotation") == "fn3":
+                    assert use == "excluded"
+                elif q == "y_ac_above":
+                    assert use == "not_scored"
+                elif re_ < 0.8e6:
+                    assert use == "excluded" and "0.8 M" in v["use_note"]
+                elif q in facility:
+                    assert use == "reference_only"
+                    assert "validated domains" in v["use_note"]
+                    assert v["uncertainty"]["kind"] == "not_stated"
+                elif re_ < 1.7e6:
+                    assert (q, use) in {("alpha_l0", "reference_only"), ("cm_ac", "reference_only")}
+                else:
+                    assert q in ("alpha_l0", "cm_ac") and use == "scored"
+                    u = v["uncertainty"]
+                    assert (u["kind"], u["value"]) == ("estimated", {"alpha_l0": 0.2,
+                                                                     "cm_ac": 0.005}[q])
+                    assert "Verifier's estimate" in u["basis"]
+    # counted by hand from Table I: 16 alpha_l0 + 16 cm_ac at R_e >= 1.7 M; 46 values at
+    # R_e < 0.8 M + 1 footnote-3 value; 20 y_ac; the remaining 113 are reference-only
+    assert n == {"scored": 32, "reference_only": 113, "excluded": 47, "not_scored": 20}
+
+
+def test_report586_estimated_uncertainties_cover_the_tabulated_spread():
+    """The +-0.2 deg / +-0.005 estimates are at least the full spread across R_e >= 1.7 M."""
+    for c in bl.load_cases():
+        if c["source"]["key"] != "JACOBS-SHERMAN-R586":
+            continue
+        for q, u in (("alpha_l0", 0.2), ("cm_ac", 0.005)):
+            vals = [v["value"] for ds in c["measurements"] for v in ds["values"]
+                    if v["quantity"] == q and v["use"] == "scored"]
+            assert vals and max(vals) - min(vals) <= u + 1e-12, (c["id"], q, vals)

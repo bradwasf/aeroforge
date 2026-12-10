@@ -1,5 +1,5 @@
 {
- "schema": "aeroforge.benchmark-case/1",
+ "schema": "aeroforge.benchmark-case/2",
  "id": "ladson1988.naca0012.m015.grit80",
  "title": "NACA 0012 section, M = 0.15, transition fixed with No. 80 grit at 0.05c, R = 2.0-6.0 million (NASA TM-4074 Table IX)",
  "category": "airfoil_2d",

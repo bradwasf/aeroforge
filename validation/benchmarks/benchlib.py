@@ -7,7 +7,11 @@ first-read transcription files.
 Values in case files are stored exactly as printed in the source (``as_printed``) and as numbers
 (``value`` / ``rows``); the checks here guarantee the two agree, that printed derived columns
 (e.g. l/d) are consistent with the transcribed columns, and that the case equals the
-transcriber's first-read record. See docs/modules/benchmarks.md.
+transcriber's first-read record. They also enforce the honesty invariants of D-015: print
+resolution is kept apart from measurement uncertainty, every compared value carries a measurement
+uncertainty (possibly ``not_stated``), figure-located data are flagged as digitised, a first-read
+record exists, and each dataset's Reynolds number equals the one printed in the source.
+See docs/modules/benchmarks.md.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = ROOT / "validation" / "benchmarks"
 CASES_DIR = BENCH_DIR / "cases"
 SCHEMA_PATH = BENCH_DIR / "schema" / "benchmark-case.schema.json"
-SCHEMA_TAG = "aeroforge.benchmark-case/1"
+SCHEMA_TAG = "aeroforge.benchmark-case/2"
 
 #: Units accepted in case files (as printed in sources; conversion happens in the scorer).
 KNOWN_UNITS = frozenset({"1", "deg", "rad", "1/deg", "1/rad", "%c", "m", "m^2", "ft", "ft^2", "in"})
@@ -67,6 +71,34 @@ def decimals(text: str) -> int:
 def half_unit(text: str) -> float:
     """Half a unit in the last printed digit: the rounding bound of a printed number."""
     return 0.5 * 10.0 ** (-decimals(text))
+
+
+def is_integer_zero(text: str) -> bool:
+    """True for a value printed as a bare integer zero (``"0"``), which carries no decimals."""
+    return split_annotation(text)[1].lstrip("+-") == "0"
+
+
+#: Scalar ``use`` values that are compared with solver output (and so need an uncertainty).
+COMPARED_USES = frozenset({"scored", "reference_only"})
+
+_RE_LABEL = (
+    (re.compile(r"\bR = ([\d.]+) x 10\^6\b"), 1e6),
+    (re.compile(r"\bR_e = ([\d.]+) millions\b"), 1e6),
+)
+
+
+def printed_reynolds(ds: dict[str, Any]) -> float | None:
+    """Reynolds number as printed for a dataset: its block label or a ``reynolds_millions`` value.
+
+    Returns ``None`` when the dataset carries no printed Reynolds number.
+    """
+    for rx, scale in _RE_LABEL:
+        if m := rx.search(ds.get("block_label", "")):
+            return float(m.group(1)) * scale
+    for v in ds.get("values", []):
+        if v.get("quantity") == "reynolds_millions":
+            return float(v["value"]) * 1e6
+    return None
 
 
 # ---- loading ----------------------------------------------------------------------------------
@@ -308,9 +340,13 @@ def validate_case(case: dict[str, Any], path: Path | None = None, *, root: Path 
                 ok, msg = _resolve_ref(r["ref"], root)
                 if not ok:
                     errs.append(f"{ds['id']}/{r['name']}: {msg}")
+    errs += _honesty_errors(case)
     tr = case["transcription"]
     if tr.get("first_read_file"):
         errs += _first_read_errors(case, root / tr["first_read_file"])
+    elif any(True for _ in iter_entries(case)):
+        errs.append("transcription.first_read_file is required: the case has transcribed entries "
+                    "(D-015 double transcription)")
     if tr.get("second_read_file"):
         sp2 = root / tr["second_read_file"]
         if not sp2.is_file():
@@ -322,6 +358,78 @@ def validate_case(case: dict[str, Any], path: Path | None = None, *, root: Path 
                 if item["entry"].startswith(cid + ":") and item["entry"] not in known:
                     errs.append(f"second read refers to unknown entry {item['entry']}")
     return errs
+
+
+def _honesty_errors(case: dict[str, Any]) -> list[str]:
+    """D-015 invariants that the schema alone cannot express (defect D5 of the PR #32 review)."""
+    errs: list[str] = []
+    digitised = case["transcription"]["digitised"]
+    for ds in case["measurements"]:
+        loc = ds["location"]
+        if ds["kind"] != "references" and "figure" in loc and "table" not in loc and not digitised:
+            errs.append(f"{ds['id']}: located in Figure {loc['figure']} (no table) but "
+                        "transcription.digitised is false")
+        re_ = ds["conditions"].get("reynolds")
+        if re_ is not None and ds["kind"] != "references":
+            printed = printed_reynolds(ds)
+            if printed is None:
+                errs.append(f"{ds['id']}: conditions.reynolds has no printed counterpart (block "
+                            "label 'R = x 10^6' / 'R_e = millions' or a reynolds_millions value)")
+            elif not math.isclose(re_, printed, rel_tol=1e-9):
+                errs.append(f"{ds['id']}: conditions.reynolds {re_:g} != printed {printed:g}")
+        if ds["kind"] == "polar":
+            for col in ds["columns"]:
+                if not col.get("derived") and "uncertainty" not in col:
+                    errs.append(f"{ds['id']}: column {col['name']!r} has no measurement "
+                                "uncertainty (use kind 'not_stated' if unknown)")
+        for v in ds.get("values", []):
+            where = f"{ds['id']}/{v['name']}"
+            if v["use"] in COMPARED_USES and "uncertainty" not in v:
+                errs.append(f"{where}: compared value ({v['use']}) has no measurement uncertainty")
+            res = v["resolution"]
+            want_dec = decimals(v["as_printed"])
+            if res["rule"] == "printed_digits" and res["decimals"] != want_dec:
+                errs.append(f"{where}: resolution.decimals {res['decimals']} != printed decimals "
+                            f"{want_dec} of {v['as_printed']!r}")
+            if res["rule"] == "column_digits" and not is_integer_zero(v["as_printed"]):
+                errs.append(f"{where}: column_digits resolution applies only to a printed "
+                            f"integer zero, not {v['as_printed']!r}")
+            if not math.isclose(res["value"], 0.5 * 10.0 ** -res["decimals"], rel_tol=1e-12):
+                errs.append(f"{where}: resolution.value {res['value']} != 0.5e-{res['decimals']}")
+    return errs
+
+
+def column_decimals_errors(cases: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Cross-case check of ``column_digits`` resolutions (defect D2 of the PR #32 review).
+
+    A value printed as ``"0"`` takes the printed decimals of its table column. The column is
+    identified by (source key, table, value name); its decimals are those of its non-zero entries
+    across every case, which must agree with each other and with the zero's ``resolution``.
+    """
+    cols: dict[tuple[str, str, str], set[int]] = {}
+    for c in cases:
+        for ds in c["measurements"]:
+            for v in ds.get("values", []):
+                if not is_integer_zero(v["as_printed"]):
+                    key = (c["source"]["key"], ds["location"].get("table", ""), v["name"])
+                    cols.setdefault(key, set()).add(decimals(v["as_printed"]))
+    out: dict[str, list[str]] = {}
+    for c in cases:
+        errs = []
+        for ds in c["measurements"]:
+            for v in ds.get("values", []):
+                if v.get("resolution", {}).get("rule") != "column_digits":
+                    continue
+                key = (c["source"]["key"], ds["location"].get("table", ""), v["name"])
+                got = cols.get(key)
+                if not got or len(got) != 1:
+                    errs.append(f"{ds['id']}/{v['name']}: column {key} has no unique printed "
+                                f"precision ({sorted(got or [])})")
+                elif v["resolution"]["decimals"] != next(iter(got)):
+                    errs.append(f"{ds['id']}/{v['name']}: resolution.decimals "
+                                f"{v['resolution']['decimals']} != column decimals {next(iter(got))}")
+        out[c["id"]] = errs
+    return out
 
 
 def _first_read_errors(case: dict[str, Any], path: Path) -> list[str]:
@@ -355,6 +463,7 @@ def validate_all(cases_dir: Path = CASES_DIR, *, root: Path = ROOT) -> dict[str,
     sources_text = sp.read_text(encoding="utf-8") if sp.is_file() else ""
     out: dict[str, list[str]] = {}
     seen: dict[str, str] = {}
+    valid: list[tuple[str, dict[str, Any]]] = []
     for p in case_paths(cases_dir):
         try:
             case = load_case(p)
@@ -368,6 +477,11 @@ def validate_all(cases_dir: Path = CASES_DIR, *, root: Path = ROOT) -> dict[str,
                 errs.append(f"duplicate case id (also in {seen[cid]})")
             seen[cid] = p.name
         out[p.name] = errs
+        if not errs:
+            valid.append((p.name, case))
+    col = column_decimals_errors([c for _, c in valid])
+    for name, case in valid:
+        out[name] += col.get(case["id"], [])
     return out
 
 

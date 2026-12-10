@@ -1,5 +1,5 @@
 {
- "schema": "aeroforge.benchmark-case/1",
+ "schema": "aeroforge.benchmark-case/2",
  "id": "neely1947.wing-3.5-12-44.22.1",
  "title": "Unswept tapered NACA 44-series wing 3.5-12-44,22.1 (taper 3.5, AR 12.06), Langley 19-ft pressure tunnel, smooth leading edge (NACA TN 1270)",
  "category": "wing_3d",
@@ -126,11 +126,13 @@
      "unit": "1",
      "value": 3.5,
      "as_printed": "3.5",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.05
-     }
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     },
     {
      "name": "aspect_ratio",
@@ -139,11 +141,13 @@
      "unit": "1",
      "value": 12.06,
      "as_printed": "12.06",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.005
-     }
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     },
     {
      "name": "root_section",
@@ -152,11 +156,13 @@
      "unit": "1",
      "value": 4422.1,
      "as_printed": "4422.1",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.05
-     }
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     },
     {
      "name": "tip_section",
@@ -165,11 +171,13 @@
      "unit": "1",
      "value": 4412.0,
      "as_printed": "4412",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.5
-     }
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     },
     {
      "name": "span_ft",
@@ -178,11 +186,13 @@
      "unit": "ft",
      "value": 15.0,
      "as_printed": "15",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.5
-     }
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     },
     {
      "name": "area_ft2",
@@ -191,11 +201,13 @@
      "unit": "ft^2",
      "value": 18.656,
      "as_printed": "18.656",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.0005
-     }
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     },
     {
      "name": "mac_ft",
@@ -204,11 +216,13 @@
      "unit": "ft",
      "value": 1.382,
      "as_printed": "1.382",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.0005
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
      },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model",
      "note": "last digit partly overprinted in the scan; reads 2"
     },
     {
@@ -218,11 +232,13 @@
      "unit": "deg",
      "value": 3.0,
      "as_printed": "3.0",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.05
-     }
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "use": "not_scored",
+     "use_note": "geometry used to build the scored model"
     }
    ],
    "notes": [
@@ -242,10 +258,15 @@
     "reynolds": 4000000.0,
     "reynolds_type": "test",
     "reynolds_basis": "R = rho V c'/mu with c' the M.A.C. (symbols p.3)",
-    "mach_note": "Mach number 0.06-0.25 over the test programme; the Mach-Reynolds relation per wing is given only as a plot (Fig. 3, not digitised). The scorer runs M = 0.15 and records the choice.",
+    "mach_note": "unknown (see mach_bounds); the scorer runs M = 0.15 at the test Reynolds number and reports the sensitivity to M = 0.06 and 0.25",
     "transition": {
      "type": "free",
      "note": "smooth leading edge (sanded aerodynamically smooth); rough-model data (Table III) not transcribed"
+    },
+    "mach_bounds": {
+     "min": 0.06,
+     "max": 0.25,
+     "basis": "test Mach number not transcribed: TN 1270 p.5 gives M 0.06-0.25 over the test programme; the per-wing Mach-Reynolds relation is only plotted (Fig. 3, not digitised). The per-wing test Mach number is unknown within these bounds"
     }
    },
    "values": [
@@ -256,11 +277,17 @@
      "unit": "1",
      "value": 4.0,
      "as_printed": "4.00",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.005
-     }
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy figure for the test Reynolds number; unknown (a test condition, not compared)"
+     },
+     "use": "not_scored",
+     "use_note": "test condition (sets the solver Re)"
     },
     {
      "name": "cd_min",
@@ -269,11 +296,16 @@
      "unit": "1",
      "value": 0.0088,
      "as_printed": ".0088",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 5e-05
-     }
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored"
     },
     {
      "name": "ld_max",
@@ -282,11 +314,16 @@
      "unit": "1",
      "value": 33.0,
      "as_printed": "33.0",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.05
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored",
      "note": "the report states experimental (L/D)max values in Tables II/III were read from faired curves of (L/D)max against Reynolds number (p.7)"
     },
     {
@@ -296,11 +333,16 @@
      "unit": "deg",
      "value": -3.5,
      "as_printed": "-3.5",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.05
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored",
      "note": "angle of attack of the wing root chord"
     },
     {
@@ -310,11 +352,16 @@
      "unit": "1/deg",
      "value": 0.087,
      "as_printed": ".0870",
-     "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 5e-05
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
      },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored",
      "note": "per degree: alpha is in degrees (symbols list p.3); no unit printed in the column header"
     },
     {
@@ -324,11 +371,16 @@
      "unit": "1",
      "value": 1.33,
      "as_printed": "1.33",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.005
-     }
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored"
     },
     {
      "name": "dcm_dcl",
@@ -337,11 +389,16 @@
      "unit": "1",
      "value": 0.015,
      "as_printed": ".015",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.0005
-     }
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored"
     },
     {
      "name": "cm0",
@@ -350,11 +407,16 @@
      "unit": "1",
      "value": -0.088,
      "as_printed": "-.088",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
      "uncertainty": {
-      "kind": "print_resolution",
-      "basis": "no measurement accuracy stated in the report; half a unit in the last printed digit",
-      "value": 0.0005
-     }
+      "kind": "not_stated",
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+     },
+     "use": "scored"
     }
    ]
   }

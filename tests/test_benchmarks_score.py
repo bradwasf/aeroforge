@@ -73,13 +73,125 @@ def _pt(err, u=None, **tags):
 def test_stats_hand_computed():
     pts = [_pt(0.1, 0.05), _pt(-0.3, 0.5), _pt(0.2, 0.25), _pt(float("nan"), 1.0)]
     s = score.stats(pts)
-    assert s["n"] == 3  # the non-finite prediction is excluded, not counted as zero error
+    assert s["n"] == 3  # the non-finite prediction is excluded from bias/RMS, not zero error ...
+    assert s["n_non_finite"] == 1  # ... but counted as a failure (defect D7)
     assert s["bias"] == pytest.approx(0.0)
     assert s["rms"] == pytest.approx(math.sqrt((0.01 + 0.09 + 0.04) / 3))
     assert s["max_abs"] == pytest.approx(0.3)
-    assert s["frac_within_meas_uncertainty"] == pytest.approx(2 / 3)
-    assert score.stats([]) == {"n": 0}
+    # within u over the 4 points with a known uncertainty; the failed point counts as outside
+    assert s["frac_within_meas_uncertainty"] == pytest.approx(2 / 4)
+    assert score.stats([]) == {"n": 0, "n_non_finite": 0, "n_meas_uncertainty_unknown": 0}
     assert "frac_within_meas_uncertainty" not in score.stats([_pt(0.1)])
+
+
+def test_unknown_measurement_uncertainty_is_indeterminate():
+    """D3: unknown measurement uncertainty gives 'indeterminate', never a fraction."""
+    s = score.stats([_pt(0.1), _pt(0.0)])
+    assert s["n_meas_uncertainty_unknown"] == 2 and "frac_within_meas_uncertainty" not in s
+    assert score._within(s) == "indeterminate"
+    s = score.stats([_pt(0.1), _pt(0.0, 0.01)])
+    assert s["frac_within_meas_uncertainty"] == 1.0
+    assert score._within(s) == "1 (u known for 1/2)"
+    assert score.meas_u({"kind": "not_stated", "basis": "x"}) == (None, "not_stated")
+    assert score.meas_u({"kind": "estimated", "value": 0.2, "basis": "x"}) == (0.2, "estimated")
+    assert score.meas_u(None) == (None, "missing")
+
+
+def test_failed_predictions_are_reported_in_the_summary():
+    pts = [dict(_pt(0.1, 0.5), predicted=float("nan"), error=float("nan")), _pt(0.2, 0.5)]
+    md = score.summary_md({"s": pts}, {"date_utc": "d", "git_sha": "x", "python": "3",
+                                       "solver_versions": {"s": "1"}, "skipped": [],
+                                       "scorer_choices": {}})
+    assert "| cl | all | 1 | 1 | 0.2 | 0.2 | 0.2 | 0.5 |" in md
+
+
+def _fake_section_run(calls):
+    def run(_sid, _view, st):
+        calls.append(st["reynolds"])
+        a = np.degrees(st["alpha"])
+        return {"cl": 0.1 * (a + 2.0), "cd": 0.006 + 1e-4 * (a - 1.0) ** 2,
+                "cm": -0.05 + 0.002 * 0.1 * (a + 2.0)}
+    return run
+
+
+def test_section_scalars_follow_value_use():
+    """D4: only 'scored' values enter the statistics; resolution is never the uncertainty."""
+    case = bl.load_case(bl.CASES_DIR / "jacobs1937.naca2412.vdt.json")
+    hi = next(d for d in case["measurements"] if d["id"] == "naca2412.re-8.240e6")
+    calls: list[float] = []
+    sc, ref, uns = score.score_section_scalars("fake", case, hi, _fake_section_run(calls))
+    assert calls == [8.24e6]
+    assert {p["quantity"] for p in sc} == {"alpha_l0", "cm_ac"}
+    assert {p["quantity"] for p in ref} == {"cl_alpha", "cl_max", "cl_opt", "cd_min", "x_ac_ahead"}
+    assert [(u["quantity"], u["use"]) for u in uns] == [("y_ac_above", "not_scored")]
+    u = {p["quantity"]: (p["u_measured"], p["u_kind"]) for p in sc + ref}
+    assert u["alpha_l0"] == (0.2, "estimated") and u["cm_ac"] == (0.005, "estimated")
+    assert u["cl_alpha"] == (None, "not_stated")
+    a = next(p for p in sc if p["quantity"] == "alpha_l0")
+    assert a["predicted"] == pytest.approx(-2.0) and a["error"] == pytest.approx(0.0)
+    lo = next(d for d in case["measurements"] if d["id"] == "naca2412.re-0.438e6")
+    sc, ref, uns = score.score_section_scalars("fake", case, lo, _fake_section_run(calls))
+    assert (sc, ref, calls) == ([], [], [8.24e6])  # all excluded: the solver is not even run
+    assert {u["use"] for u in uns} == {"excluded"} and len(uns) == 5
+
+
+def test_scaled_wing_case_scales_every_length():
+    case = bl.load_case(bl.CASES_DIR / "neely1947.wing-2.5-8-44.16.json")
+    big = score.scaled_wing_case(case, 2.0)
+    g0, g1 = case["geometry"], big["geometry"]
+    for s0, s1 in zip(g0["sections"], g1["sections"], strict=True):
+        for k in ("y_m", "x_le_m", "z_le_m", "chord_m"):
+            assert s1[k] == pytest.approx(2.0 * s0[k])
+        assert s1["twist_deg"] == s0["twist_deg"]
+    r0, r1 = g0["reference"], g1["reference"]
+    assert r1["area_m2"] == pytest.approx(4.0 * r0["area_m2"])
+    assert (r1["span_m"], r1["chord_m"]) == pytest.approx((2 * r0["span_m"], 2 * r0["chord_m"]))
+    assert r1["moment_ref_m"] == pytest.approx([2 * x for x in r0["moment_ref_m"]])
+    assert case["geometry"]["reference"]["chord_m"] == r0["chord_m"]  # original untouched
+
+
+def _fake_wing_run(calls):
+    """Stand-in 3-D solver that reports Re on c_ref and Mach the way the ASB adapters do."""
+    nu = score._nu_sea_level()
+    from aeroforge.solvers.aero._asb import atmosphere
+
+    a_snd = atmosphere(0.0).speed_of_sound()
+
+    def run(_sid, view, st):
+        v = st["conditions"][0]["velocity"]
+        re = v * view["airplane"].c_ref / nu
+        calls.append((re, v / a_snd))
+        al = np.degrees([c["alpha"] for c in st["conditions"]])
+        cl = 0.08 * (al + 3.0)
+        return {"CL": cl, "CD": 0.008 + 0.05 * cl**2, "Cm": -0.09 + 0.01 * cl,
+                "reynolds_cref": np.full(len(al), re), "mach": np.full(len(al), v / a_snd)}
+    return run
+
+
+@pytest.mark.parametrize("sid", ["asb.liftingline", "asb.vlm"])
+def test_wing_is_scored_at_the_test_reynolds_number(sid):
+    """D1: every wing run (nominal and both Mach bounds) is at the test Re on the M.A.C."""
+    pytest.importorskip("aerosandbox")
+    case = bl.load_case(bl.CASES_DIR / "neely1947.wing-2.5-8-44.16.json")
+    calls: list[tuple[float, float]] = []
+    sc, ref, uns = score.score_wing(sid, case, _fake_wing_run(calls))
+    assert [m for _, m in calls] == pytest.approx([score.WING_MACH, 0.06, 0.25])
+    assert all(r == pytest.approx(4.32e6, rel=1e-9) for r, _ in calls)
+    assert ref == [] and sc
+    for p in sc:
+        assert p["reynolds_solver"] == pytest.approx(p["reynolds"], rel=1e-9)
+        assert p["mach_solver"] == pytest.approx(score.WING_MACH)
+        assert p["mach_test"] is None and p["mach_test_bounds"] == [0.06, 0.25]
+        assert set(p["mach_sensitivity"]) == {"0.06", "0.25"}
+        assert p["u_measured"] is None and p["u_kind"] == "not_stated"
+        assert 1.8 < p["length_scale"] < 2.8  # the old sea-level run was at 1/k of the test Re
+    a0 = next(p for p in sc if p["quantity"] == "alpha_L0")
+    assert a0["predicted"] == pytest.approx(-3.0)
+    na = {u["quantity"] for u in uns if u["use"] == "not_applicable"}
+    assert na == ({"CD_min", "CL_max", "LD_max"} if sid == "asb.vlm" else set())
+    assert {u["quantity"] for u in uns if u["use"] == "not_scored"} == {"reynolds_millions"}
+    sens = score.mach_sensitivity(sc)
+    assert sens["CL_alpha"]["0.25"]["max_abs_shift_from_nominal"] == pytest.approx(0.0, abs=1e-12)
 
 
 def test_aggregate_groups_by_every_tag():

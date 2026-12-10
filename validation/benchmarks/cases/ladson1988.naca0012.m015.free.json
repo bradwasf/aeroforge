@@ -1,5 +1,5 @@
 {
- "schema": "aeroforge.benchmark-case/1",
+ "schema": "aeroforge.benchmark-case/2",
  "id": "ladson1988.naca0012.m015.free",
  "title": "NACA 0012 section, M = 0.15, free transition, R = 2.0-18.9 million (NASA TM-4074 Table I)",
  "category": "airfoil_2d",
