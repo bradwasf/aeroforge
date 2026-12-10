@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import socket
 import sys
 
@@ -13,13 +12,13 @@ __all__ = ["main", "port_is_free"]
 
 
 def port_is_free(port: int, host: str = HOST) -> bool:
+    """True if nothing listens on ``host:port`` and it can be bound (portable: no
+    SO_REUSEADDR, so a port held by another process fails to bind on every OS)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         try:
             s.bind((host, port))
-        except OSError as e:
-            if e.errno in (errno.EADDRINUSE, errno.EACCES):
-                return False
-            raise
+        except OSError:
+            return False
     return True
 
 

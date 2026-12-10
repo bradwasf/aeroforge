@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             out = svc.list_projects()
             if a.json:
                 _print(out, True)
-            for pr in out:
+            for pr in [] if a.json else out:
                 print(f"{pr['id']:24} {pr.get('name', '')!s:30} head={str(pr.get('head'))[:12]} ({pr.get('head_status')})")
         elif a.cmd == "status":
             out = svc.graph_status(a.project, a.revision)

@@ -98,7 +98,12 @@ def validate_model(doc: dict[str, Any]) -> Aircraft:
             }
             for err in e.errors(include_url=False)
         ]
-        raise InvalidRequestError("model validation failed", details=details) from None
+        first = details[0] if details else {"path": "", "message": str(e)}
+        more = f" (+{len(details) - 1} more)" if len(details) > 1 else ""
+        raise InvalidRequestError(
+            f"model validation failed: {first['path'] or '/'}: {first['message']}{more}",
+            details=details,
+        ) from None
     except (ValueError, TypeError) as e:
         raise InvalidRequestError(f"model validation failed: {e}") from None
 

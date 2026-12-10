@@ -411,9 +411,12 @@ class AeroForgeService:
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         try:
-            ap = p.approve(rid, actor, note)
-        except P.PermissionDeniedError as e:  # pragma: no cover - checked above
+            cap = P.mint_human_approval_capability(actor.name, session=by.session_id)
+            ap = p.approve(rid, cap, note)
+        except P.PermissionDeniedError as e:
             raise PermissionDeniedError(str(e)) from None
+        finally:
+            cap = None  # the capability lives only for this call
         head = p.head
         if set_head and head != rid:
             rev = p.revision(rid)

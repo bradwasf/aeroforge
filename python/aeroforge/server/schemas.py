@@ -82,6 +82,8 @@ class CreateProject(BaseModel):
 class Approval(_M):
     revision: str
     approved_by: str
+    approver_kind: Literal["human"]
+    session: str
     timestamp: str
     note: str = ""
 

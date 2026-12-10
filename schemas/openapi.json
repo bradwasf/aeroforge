@@ -33,6 +33,11 @@
             "title": "Approved By",
             "type": "string"
           },
+          "approver_kind": {
+            "const": "human",
+            "title": "Approver Kind",
+            "type": "string"
+          },
           "note": {
             "default": "",
             "title": "Note",
@@ -40,6 +45,10 @@
           },
           "revision": {
             "title": "Revision",
+            "type": "string"
+          },
+          "session": {
+            "title": "Session",
             "type": "string"
           },
           "timestamp": {
@@ -50,6 +59,8 @@
         "required": [
           "revision",
           "approved_by",
+          "approver_kind",
+          "session",
           "timestamp"
         ],
         "title": "Approval",
