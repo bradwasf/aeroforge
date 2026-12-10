@@ -168,7 +168,6 @@ _D8CS = ("D8c-s (nit): FS strip rows before the first 'SURFACE' keyword are igno
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_D8CS)
 @pytest.mark.parametrize("conds", [(0,), (0, 1)])
 def test_d8c_s_missing_surface_keyword_line(record, conds):
     raw0, case, ref = record
@@ -234,7 +233,6 @@ _K1B = ("K1b (low, latent): an AVL table (and AVL result) for NACA 5-digit secti
 
 @needs_avl
 @needs_xfoil
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_K1B)
 def test_k1b_naca5_avl_table_key_identifies_the_xfoil_binary(monkeypatch, tmp_path):
     from aeroforge.solvers.aero import database
 

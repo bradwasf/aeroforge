@@ -135,7 +135,16 @@ test that needs it is skipped with that reason.
 - `<C>_delta_<key>` [1/rad] by role and surface id.
 - `x_np_struct = x_ref − Cm_α c̄/CN_α` and AVL's own `Xnp`. Where |CN_α| ≤ 1e-6 /rad (no
   surface lifts with α, e.g. a fin alone) both are NaN, with the flag
-  `avl.neutral_point_undefined`; the ratio would be round-off (round-3 nit O2).
+  `avl.neutral_point_undefined`; the ratio would be round-off (round-3 nit O2). Where CN_α is
+  defined, AVL's `Xnp` must be present and finite (AVL writes −1e30 when its own CL_α is 0):
+  otherwise `SolverError` (round-4 nit D8c-m).
+- Conditioning of x_np_struct (round-4 nit O4): CN_α = CL_α cos α − CL sin α + CD_α sin α +
+  CD cos α. Its condition number κ = Σ|term| / |CN_α| (≥ 1) multiplies the relative error of
+  the terms. Where κ > 2 (`NP_COND_MAX`: more than half the summed magnitude cancels), the flag
+  `avl.neutral_point_ill_conditioned` (`warning`) names κ, x_np_struct and AVL's Xnp. Measured
+  (report §19): wings κ ≤ 1.17 at α −5 … 15°, β 0 or 10°; κ = 1.00 for fins canted 60 … 89.9° at β = 0; a fin canted
+  89° at β 2° κ 5.6 (x_np_struct 2.04 m against Xnp 0.79 m), 89.9° κ 275, 80° at β 10° κ 2.2;
+  a flapped wing beyond any real CL_max (CL 3.8 … 4.6) κ 2.6 … 42.
 - `hinge_coeff_<id>` and `hinge_moment_<id>` [N·m], positive in the AeroForge
   positive-deflection sense.
 - Strip y, z, chord, area, width, cl, c·cn/c̄, cd and cm_c/4.
@@ -149,17 +158,27 @@ test that needs it is skipped with that reason.
     exceeds the tolerance or cannot be estimated.
   - `avl.lattice_not_assessed` (`numerical_error_unknown`): study disabled, or lattice counts
     not divisible by 4.
-  - `avl.near_plane_mirror`, `avl.near_coincident_surfaces`, `avl.neutral_point_undefined`
-    (`warning`): see the sections below and the x_np entry above.
+  - `avl.near_plane_mirror`, `avl.near_coincident_surfaces`, `avl.neutral_point_undefined`,
+    `avl.neutral_point_ill_conditioned` (`warning`): see the sections below and the x_np
+    entries above.
+  - `avl.uncored_overlap_unverified` (`unverified`): an un-cored overlap with misaligned
+    lattices accepted by `options["allow_uncored_overlap"]` (below).
 - `settings["solver_identity"]` (round-3 defect K1): `executable` (path), `executable_sha256`
   (SHA-256 of the binary actually run), `version` (banner) and, for AVL,
   `translation_version` (`avl.TRANSLATION_VERSION`, bumped whenever the translation can change
-  a result). XFOIL results carry the same fields without `translation_version`. The digest is
+  a result). XFOIL results carry the same fields without `translation_version`. When the
+  executable is a `#!` wrapper script, `script_targets` lists every existing executable it names
+  by absolute path (other than the interpreter), with its SHA-256 (round-4 nit K1-n). An AVL
+  model with NACA 5-digit sections, whose ordinates come from XFOIL, carries
+  `ordinate_generator`: XFOIL's own identity (`program`, path, digest, version; round-4 defect
+  K1b). The digest is
   computed once per process per file state: the cache key is (path, inode, device, size,
   mtime_ns, ctime_ns), so a rebuilt or replaced binary is hashed again. The aero-table key of
   an AVL table is `canonical:avl-translate/<TRANSLATION_VERSION>:<model sha>`, and the
-  identity without the path (digest, version, translation version) is part of its settings
-  blob. This is separate from the AeroSandbox translation
+  identity without any path (digests, versions, translation version, script targets' digests
+  and the ordinate generator's digest; `avl.key_identity`) is part of its settings blob, and
+  the table notes name the AVL digest, the translation version and, when used, the XFOIL
+  digest. This is separate from the AeroSandbox translation
   version that PR #20 adds.
 
 ### Sign conventions (derived, then pinned by tests)
@@ -245,25 +264,58 @@ Two *separate* surfaces lying on each other form a singular or ill-conditioned l
 reports no singularity; it returns finite garbage (verifier: CL 1.3e29 for exact
 coincidence; for a half-span copy within 1e-4 m, CL 546, CY up to 1.3e11 or of the wrong
 sign). Two checks catch it.
-- **In the translation** (`surface_overlaps`, ≈ 0.4 ms for two fins): interior points of
-  every panel of one surface (chord and span fractions 0.25/0.5/0.75; both halves of mirrored
-  surfaces) are projected onto the panels of the other. Only projections that land inside a
-  panel whose plane is within 30° of parallel count, so a junction (shared edge) or a
-  crossing (fin through a wing, shared line) is not an overlap. With d the smallest distance
-  and c the larger of the two surfaces' largest chords:
+- **In the translation** (`surface_overlaps`; round-4 defects N1e, N1f).
+  - *Detection.* For every pair of surfaces (both halves of mirrored ones) and every pair of
+    their section-to-section panels whose normals are within 30°, sample points of each panel
+    are projected on the other: the 3 × 3 interior points (chord and span fractions
+    0.25/0.5/0.75) and the two section chord lines (LE, quarter points, TE). The chord lines
+    make a spanwise end overlap of any width visible: the end section of one surface lies
+    inside the other. A point counts only when it is inside the other panel by more than 1e-6
+    × that panel's largest edge, so panels sharing an edge (a cranked wing entered as two
+    surfaces, a winglet on a tip, a strake ahead of a wing) do not overlap, and a crossing (fin
+    through a wing) meets on a line.
+  - *Classification*, exact and independent of where the samples fall: the two panels are
+    projected on a common plane and clipped against each other (Sutherland–Hodgman); the
+    largest separation of the sheets over the common polygon (at its vertices: the separation
+    is linear on planar panels) is the pair's distance. d is the smallest pair distance and c
+    the larger of the two surfaces' largest chords. A crossing at any angle above 0 has a
+    common area away from the crossing line, so d is never ≈ 0 there.
   - d ≤ 1e-13 c (`COINCIDENT_TOL_REL`, floating-point round-off of coordinates of order c):
-    `SolverInputError` naming both surfaces;
+    `SolverInputError` naming both surfaces. Coplanar end overlaps fall here.
   - d < 0.1 c (`NEAR_COINCIDENT_REL`, the sheet separation of the near-plane band above):
     warning and flag `avl.near_coincident_surfaces` (`warning`) naming both surfaces and d.
+  - d ≤ 1e-3 c (`UNCORED_REL`), or near-coincident inside one AVL COMPONENT: the *un-cored
+    band*, checked below.
   Two parallel fins 1e-12 m apart (d = 1e-12 c, chord 1 m) are therefore not rejected here;
   AVL returns NaN for them and the D8b check raises `SolverError`.
+- **Un-cored overlaps** (round-4 defect N1d). Surfaces within 1e-3 c are one AVL COMPONENT, so
+  AVL applies no vortex core between them, and a control point of one sheet sits ≪ a panel
+  from the vortices of the other. The result is right only when the two lattices coincide:
+  verifier §18.2 measured CY +37.9, +0.284 and −0.245 against the single-fin −0.100 for
+  misaligned lattices, and −0.1003 for identical ones. AeroForge reproduces AVL's lattice
+  (`avl_lattice`: SPACER/CSPACER spacing with AVL's truncated π, interior-section node
+  snapping, `.12g` file coordinates, YDUPLICATE mirroring) and checks it against AVL's own FS
+  and FE output to ≤ 8.9e-16 m (8 geometries, 532 strips, 5,727 elements). `lattices_coincide`
+  requires every element of one surface over the other to have a counterpart whose control
+  point and bound-vortex endpoints are within 1e-6 × the smallest element dimension
+  (`ALIGN_TOL_REL`) after projection on the panel plane. That tolerance changes the induced
+  velocities by ≲ 4e-6 relative, far below the lattice error. Identical surfaces, and a
+  sub-lattice whose nodes fall on the other's, pass. Otherwise the run raises
+  `SolverInputError` naming both surfaces, the distance and the mismatch. With
+  `options["allow_uncored_overlap"] = True` it returns the result flagged
+  `avl.uncored_overlap_unverified` (status `unverified`). The check runs after the output
+  bounds below, so garbage is reported with its numbers first.
 - **On the output** (second line of defence): in linear lifting-surface theory the force
   slope per unit planform area is at most 2π /rad and effective incidences stay below 1 rad,
   so |CL|, |CD|, |CY| (and their Trefftz values) above 10 × 2π × ΣS_surf / S_ref, or a moment
   coefficient above that × (largest lattice distance from the moment reference) / (c̄ or b),
   is not a lifting-surface solution. Such a run raises `SolverInputError` when the geometry
   already carries a near-coincident or near-plane flag (the message cites it), otherwise
-  `SolverError`. Measured garbage is 546 … 1.3e29 against bounds of order 1e2. Regular runs at
+  `SolverError`. Measured garbage is 546 … 1.3e29 against bounds of order 1e2. Stability and
+  control derivatives are bounded too (round-4 defect N1d): the coefficient bound per radian
+  bounds the α, β and control derivatives, and × 2 · arm / b (p̂, r̂) or × 2 · arm / c̄ (q̂)
+  the rate derivatives, since a body rate changes the local incidence by at most ω · arm / V.
+  The worst legitimate case measured reaches 1/10 of its bound (CL_α at M 0.9). Regular runs at
   α = 10° and at α = 5°, β = 10° reach 1/70 to 1/78 of their bounds (rectangular, tapered-swept
   and wing + tail fixtures).
 
@@ -272,7 +324,9 @@ AVL writes the MRF files with gfortran `ES23.15`. The parser accepts the three f
 gfortran prints besides ordinary numbers: `NaN`, `Infinity`, and three-digit exponents
 without the `E` (`1.234000000000000+100`). Every block is checked: a line with a token that is
 not a number raises `SolverError` (never dropped), the strip rows of each surface must match
-the strip count in its header, the body-axis derivative block must hold every entry, and any
+the strip count in its header, the file's surface count (`<n> | surfaces`) must equal its
+number of `SURFACE` blocks, a strip header or row before the first `SURFACE` line raises
+(round-4 nit D8c-s), the body-axis derivative block must hold every entry, and any
 non-finite value in the totals, derivatives (SB, ST), hinge moments or strips raises
 `SolverError` naming the block and the quantity.
 
@@ -462,6 +516,14 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   surfaces rejected with both names, near-coincident flagged, no false positives on junctions
   and crossings; output bound; E-less exponents, NaN/Infinity in every block, strip-count
   mismatch; neutral point undefined; executable digest, its cache and the AVL table key.
+- `tests/test_solvers_avl_round4.py` (round-4 defects N1d, N1e, N1f, K1b; nits D8c-s, D8c-m,
+  O4, K1-n): the reproduced lattice against AVL's FS and FE output (1e-12 m, five lattice
+  option sets), coinciding and misaligned lattices, the un-cored rejection naming both
+  surfaces and the `unverified` opt-in, the derivative bound formula and its raise, end
+  overlaps rejected and abutting surfaces accepted, crossings at four positions, the exact
+  overlap distance, the O4 flag and its absence on wings and at β = 0, a NaN, missing or
+  −1e30 Xnp raising, malformed strip files, the XFOIL identity of NACA 5-digit AVL results and
+  the wrapper-script target digests.
 - `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
   reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
   the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the
@@ -483,6 +545,11 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
 - The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
   `<q>_num_err` is an indicator, not a bound: it can under-estimate by ~5× where chordwise
   and spanwise errors cancel (tapered wing CY_r, CDi, Cl_r).
+- Overlap *detection* samples points (the 3 × 3 interior points and the section chord lines of
+  every panel). Two panels whose common area contains none of either's samples, e.g. a narrow
+  panel lying across the middle of another, narrower than the 0.25-chord sample stride and
+  reaching past both its chord lines, are not detected. The *classification* is exact once a
+  pair is detected.
 - Separate AVL surfaces closer than 0.1 c are flagged, not corrected: AVL's result for them is
   only as good as its core model (above). On configurations with separate components, the default core usually leaves the default
   lattice flagged unconverged.

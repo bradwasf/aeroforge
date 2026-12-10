@@ -304,6 +304,16 @@ def naca_coordinates(designation: str, npan: int = 160, *, timeout_s: float = 30
     return xy
 
 
+def _naca_coordinates_identity() -> dict[str, Any]:
+    """Identity of the XFOIL that :func:`naca_coordinates` runs (round-4 defect K1b)."""
+    av = XfoilAdapter().detect()
+    return {"program": "xfoil", **solver_identity(av.location or "", av.executable_sha256,
+                                                  av.version)}
+
+
+naca_coordinates.solver_identity = _naca_coordinates_identity  # type: ignore[attr-defined]
+
+
 _DOMAIN = (
     DomainBound("reynolds", 1.0e4, 1.0e8, "1",
                 "AeroForge policy for the e^N/integral-BL model; low-Re laminar-separation "

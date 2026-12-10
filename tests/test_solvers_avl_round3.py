@@ -12,6 +12,7 @@ import copy
 import hashlib
 import math
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -202,7 +203,7 @@ def test_hinge_non_finite_raises():
 
 def _strip_block(n_rows, n_declared):
     # layout of a real AVL 3.52 FS block (surface name line, then the counts header)
-    head = ("SURFACE\nwing\n"
+    head = ("     1      | surfaces\nSURFACE\nwing\n"
             f"   1    8    {n_declared}    1    | Surface #, # Chordwise, # Spanwise, First strip\n")
     rows = "".join(f"  {i + 1}" + "  0.1" * 14 + "\n" for i in range(n_rows))
     return head + rows
@@ -274,7 +275,10 @@ def test_avl_table_key_uses_the_avl_translation_version(monkeypatch):
 
     kw = dict(alpha=[0.0, R(2.0)], beta=[0.0], mach=[0.1], options={"nchord": 4, "nspan": 8})
     t1 = database.build_aero_table("avl", rectangular_wing(), **kw)
-    assert TRANSLATION_VERSION in t1["provenance"]["notes"]
+    # the note names the digest of the binary run and the translation version exactly
+    sha = hashlib.sha256(Path(ADAPTER.detect().location).read_bytes()).hexdigest()
+    note = f"executable sha256 {sha}; AVL translation {TRANSLATION_VERSION}"
+    assert re.search(rf"(^|; ){re.escape(note)}(;|$)", t1["provenance"]["notes"])
     monkeypatch.setattr(avl, "TRANSLATION_VERSION", TRANSLATION_VERSION + "-test")
     t2 = database.build_aero_table("avl", rectangular_wing(), **kw)
     assert t1["provenance"]["inputs_hash"] != t2["provenance"]["inputs_hash"]

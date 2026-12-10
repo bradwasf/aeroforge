@@ -2654,3 +2654,240 @@ Per file:
 | `verify_avl_xfoil_r3_lattice.py` (D9-r corrected) | directional table and CY_r tests: 5 passed |
 
 Only this §18.7 was written after the gate.
+
+## 19. Implementer resolution of round 4
+Fix round on top of the verifier's `bb9617a`. Every defect of §18.4 is fixed, and each of its
+strict xfails is now a pass: only the markers were removed (N1d ×7, N1e ×6, N1f ×2, D8c-s ×2,
+K1b ×1). No verifier test was otherwise edited. No tolerance was loosened. Numbers below were
+read from command output; the before column is the round-3 code (`5009874`) loaded side by
+side with the new one in one script.
+
+### 19.1 N1d (medium): un-cored overlaps
+**Rule.** Inside the un-cored band, two overlapping surfaces are accepted by default only when
+their AVL vortex lattices coincide. The band is d ≤ 1e-3 c (`UNCORED_REL`, the distance at which
+`junction_components` puts both in one AVL COMPONENT), or near-coincident (< 0.1 c) within one
+COMPONENT through other surfaces. Otherwise the run raises `SolverInputError` naming both
+surfaces, the distance and the in-plane lattice mismatch. An explicit opt-in,
+`options["allow_uncored_overlap"] = True`, returns the result with the flag
+`avl.uncored_overlap_unverified` (status `unverified`). The check runs after the output bounds,
+so a run whose output is already non-physical reports that first, with the numbers.
+
+**Lattice reproduction.** `avl_lattice` rebuilds AVL 3.52's lattice from the same `.avl` file
+content (`amake.f` MAKESURF/SDUPL, `sgutil.f` SPACER/CSPACER):
+- SPACER's truncated π (3.1415926535);
+- interior-section node snapping;
+- CLAF in CSPACER;
+- the `.12g` coordinates and `.6g` spacing parameters actually written;
+- YDUPLICATE mirroring with swapped strip edges.
+
+It was checked against AVL's own output on 8 geometries and lattice-option sets (single,
+mirrored, multi-section wing plus fin; uniform, sine, negative-sine spacing; per-surface
+`nspan`):
+- FS (strip LE, chord, area): 532 strips, max |diff| 8.9e-16 m;
+- FE (bound-vortex midpoint, DX): 5,727 elements, max |diff| 8.9e-16 m.
+
+`test_solvers_avl_round4.py::test_lattice_reproduces_avl_strips_and_elements` keeps five of
+these sets at a fixed 1e-12 m.
+
+**Alignment tolerance** (`ALIGN_TOL_REL` = 1e-6 × the smallest element dimension, chordwise DX
+or strip width, of the two surfaces). Every element of one surface whose control point lies
+over the other must have a counterpart: control point and both bound-vortex endpoints within
+the tolerance, after projection on the panel plane. The derivation:
+- A displacement δ of a control point changes its distance to every vortex of the other sheet
+  by at most δ.
+- The nearest bound vortex is ≥ ¼ element away (vortex at ¼, control point at ¾ of each
+  element; trailing legs at the strip edges).
+- So the induced velocities change by ≲ 4δ/h ≤ 4e-6 relative, far below the lattice error
+  (≥ 1e-4, §15).
+- File round-off (12 significant digits) is ≲ 1e-10 of an element for models up to 100 m with
+  elements ≥ 1 mm, so identical inputs always pass.
+
+**Derivative bounds** (the second line of defence, also asked for):
+- The coefficient bound (10 × 2π × ΣS_surf/S_ref per radian of incidence, × arm/c̄ or arm/b for
+  moments) bounds the α, β and control derivatives directly.
+- Rate derivatives get × 2·arm/b (p̂, r̂) or × 2·arm/c̄ (q̂): a body rate ω changes the local
+  incidence by at most ω·arm/V.
+- A violation raises as the coefficient bound does: `SolverInputError` when the geometry
+  carries a near-coincident or near-plane flag, otherwise `SolverError`.
+- Worst legitimate ratio measured: 1/10 (CL_α, conventional aircraft at M 0.9). Others:
+  1/13 … 1/20 (rectangular p̂ 0.5, tapered α 5° β 5°, moment reference 20 m away, high-lift
+  flaps); AR 0.5 at α 30–60° 1/143.
+
+**Why no tolerance between "coincide" and "misaligned" was needed.** The full-span duplicate
+(the verifier's control) produces identical lattices (mismatch 0), and every N1d reproducer
+is off by a large fraction of an element. The aligned half-span pair (uniform spacing, 12 of
+24 strips) also passes, since its nodes fall on the other's.
+
+### 19.2 N1e (medium) and N1f (low): detection and classification
+- **N1e.** The sample set now includes the two section chord lines of every panel (LE,
+  quarter points and TE at t = 0 and 1) besides the 3 × 3 interior points. A point counts
+  only when it lies inside the other panel by more than 1e-6 × that panel's largest edge
+  (`EDGE_TOL_REL`, the in-plane tolerance of round 2). So the end section of an overlapping
+  surface is always seen, and panels that only share an edge are not.
+- **N1f.** Sampling now only *detects* candidate panel pairs. The distance used for every
+  decision is exact:
+  - both panels are projected on a common plane and clipped against each other
+    (Sutherland–Hodgman);
+  - the pair distance is the largest separation of the two sheets over the common polygon,
+    taken at its vertices (the separation is linear on planar panels);
+  - d is the smallest pair distance over the pairs.
+
+  A crossing at any angle has common area away from the crossing line, so its d is a large
+  fraction of the chord wherever the samples fall. A coplanar overlap has d = 0 everywhere.
+  Coincidence (d ≤ 1e-13 c), near-coincidence (< 0.1 c) and the un-cored band (≤ 1e-3 c) use
+  this d, unchanged from round 3.
+- Remaining limit (module doc): a pair whose common area holds none of either panel's samples
+  is not detected (e.g. a narrow panel across the middle of another, narrower than the
+  0.25-chord stride and extending past both its chord lines). The classification is exact
+  once a pair is detected.
+
+### 19.3 K1b (low) and K1-n (nit): identity
+- **K1b.** When a NACA 5-digit section is written for AVL with XFOIL-generated ordinates, the
+  geometry records the generator's identity: `xfoil.naca_coordinates.solver_identity()`, giving
+  program, path, SHA-256 and version. The AVL result carries it as
+  `settings["solver_identity"]["ordinate_generator"]`. The table key blob includes it without
+  the path (`avl.key_identity`), and the table notes name the XFOIL digest. A NACA 4-digit
+  model has no `ordinate_generator`.
+- **K1-n.**
+  - `execution.script_targets` reads a `#!` script (first 64 KiB) and hashes every existing
+    executable it names by absolute path, other than the interpreter. A wrapper's identity
+    therefore changes when the program it runs changes. This is a textual heuristic: a target
+    built at run time is not seen. That limit is documented.
+  - The round-3 table-key test now asserts the exact note `executable sha256 <sha>; AVL
+    translation <version>` with the digest computed by hashlib, delimited on both sides.
+
+### 19.4 Nits D8c-s, D8c-m, O4
+- **D8c-s.** `parse_mrf_strips` raises `SolverError` in four cases:
+  - a strip header or row before the first `SURFACE` line;
+  - a surface block with no strip-count header;
+  - a file whose `<n> | surfaces` count differs from its number of `SURFACE` blocks;
+  - a missing count line.
+- **D8c-m.** Where CN_α is defined (> 1e-6 /rad), a missing, non-finite or sentinel (|Xnp| ≥
+  1e29: AVL writes −1e30 when its CL_α is 0) `Xnp` now raises `SolverError` naming the value.
+  **Correction to §17.2:** it said a non-finite ST `Xnp` raised; until this round it became
+  NaN (the verifier's D8c-m). The statement is now true. Where CN_α is undefined, both
+  neutral points are NaN with `avl.neutral_point_undefined`, as before.
+- **O4.**
+  - *Criterion.* x_np_struct is flagged `avl.neutral_point_ill_conditioned` (`warning`) where
+    the condition number of CN_α = CL_α cos α − CL sin α + CD_α sin α + CD cos α,
+    κ = Σ|term|/|CN_α|, exceeds 2 (`NP_COND_MAX`). Then more than half the summed magnitude
+    cancels, and the relative error of the terms reaches CN_α, hence x_np − x_ref, multiplied
+    by κ. The message gives κ, x_np_struct and AVL's Xnp.
+  - *Threshold.* The criterion is structural ("CN_α is mostly cancellation"), not fitted to an
+    error budget. The value was set after the measurements below, which are reported in full:
+
+  | case | κ | x_np_struct [m] | AVL Xnp [m] | flagged |
+  |---|---|---|---|---|
+  | fins canted 60, 80, 85, 89, 89.9° at β = 0 | 1.00 | 0.352 … 0.356 | equal to 4 digits | no |
+  | conventional / tapered wings, α −5, 2, 15°, β 0 and 10° | ≤ 1.17 | | | no |
+  | fin 60°, β 10° | 1.14 | 0.585 | 0.563 | no |
+  | fin 80°, β 2° | 1.06 | 0.531 | 0.522 | no |
+  | fin 85°, β 2° | 1.22 | 0.710 | 0.664 | no |
+  | fin 80°, β 10° | 2.22 | 1.211 | 0.846 | yes |
+  | fin 85°, β 10° | 5.64 | 2.042 | 0.791 | yes |
+  | fin 89°, β 2° (§18.2's example) | 5.58 | 2.04 | 0.795 | yes |
+  | fin 89°, β 10° | 89.8 | 7.00 | 0.400 | yes |
+  | fin 89.9°, β 2° | 275 | 10.74 | 0.327 | yes |
+  | fin 89.9°, β 10° | 2557 | 19.61 | 0.265 | yes |
+  | flapped AR 8 wing (NACA 4412, 0.3 c flap), α 15° flap 30° (CL 2.88) | 1.52 | | | no |
+  | same, α 20° flap 45° / α 25° flap 60° / α 30° flap 60° (CL 3.76 / 4.49 / 4.57) | 2.60 / 41.7 / 4.33 | | | yes |
+  | same, α 40° flap 60° (CL 4.60) | 1.53 | | | no |
+
+  The flapped-wing flags are at lift coefficients beyond any real CL_max (linear AVL), where
+  CL sin α does cancel most of CL_α cos α. They are correct warnings, not false positives.
+
+### 19.5 Reproducers before / after
+Fins at α 2°, β 2°, derivatives on (`_fin_pair` of the verifier); single fin CY −0.1003.
+
+| case (study) | before (`5009874`) | after |
+|---|---|---|
+| N1d half-span copy 1e-4 m (off) | CY +0.2839, CY_r −174, flagged near-coincident | `SolverInputError`: non-physical derivatives, CY_p = 609 (bound 415), cause: near-coincident fin, fin2 |
+| N1d duplicate + section, 3e-4 m (on) | CY +21.67 | `SolverInputError`: derivatives, CY_β = 1241 |
+| N1d duplicate + section, 5e-4 m (on) | CY +0.2764 | `SolverInputError`: 'fin' and 'fin2' lie over each other 0.0005 m apart, lattices do not coincide |
+| N1d duplicate + section, 1e-3 m (on) | CY +37.92 | `SolverInputError`: derivatives, CY_β = 2179 |
+| N1d full span, fin2 nspan 25, 1e-4 m | CY −0.2447 | `SolverInputError`: lattices do not coincide |
+| N1d full span, fin2 nspan 28, 1e-4 m | CY +127.6 | `SolverInputError`: derivatives, CY_β = 7311 |
+| control: full span 1e-9 / 1e-6 / 1e-3 m | CY −0.1003 / −0.1003 / −0.1004, flagged | identical |
+| control: aligned half span (uniform, 12 strips) | CY −0.1038, flagged | identical |
+| control: duplicate + section 1.5e-3 / 1e-2 m (cored) | CY −0.1172 / −0.1173, flagged | identical |
+
+Coplanar rectangles (chord 1, y 0–2 and 2−ov … 4), α 5°, study off and on (identical);
+merged wing CL 0.400:
+
+| case | before | after |
+|---|---|---|
+| N1e end overlap 0.01 m | CL 0.976, no flag | `SolverInputError` 'a' and 'b' coincide |
+| N1e end overlap 0.05 m | CL 0.247, no flag | same |
+| N1e end overlap 0.2 m | CL 0.319, no flag | same |
+| control: abutting / single rectangle | CL 0.400 / 0.400 | identical |
+| N1f crossing 10° / 20° through mid-span | `SolverInputError` "coincide" | CL 0.409 / 0.417, no flag |
+| crossing 10° / 20° at 0.4 span | CL 0.411 (flagged near-coincident) / 0.420 | CL 0.411 / 0.420, no flag |
+
+### 19.6 False-positive check after the change
+All of §18.2's legitimate configurations, translated with the round-4 code. I took the
+superset, splitting the biplanes by stagger, both joined-wing variants and all four winglet
+angles:
+- **20 configurations, no flag, no un-cored overlap:**
+  - biplanes at 0.10, 0.15 and 0.19 c, unstaggered and with 0.3 c stagger;
+  - canard at 0.15 c, tandem, box wing;
+  - joined wing (tips joined; rear wing meeting the front one at mid-span);
+  - slotted flap with 0.05 c plan overlap;
+  - winglets at 20°, 45°, 70° and 90°;
+  - ventral fin, side strake ahead, fin through wing, cranked wing as two surfaces.
+- **5 flagged `avl.near_coincident_surfaces` only, none rejected:** biplane at 0.05 c (both
+  staggers), canard at 0.05 c, slotted flap 0.3 c overlap at 0.02 c gap, strake raised 0.05 c.
+- **Rejected, correctly:** strake *on* the wing root ("'wing' and 'strk' coincide", 0.139 m²).
+- End to end: `verify_avl_xfoil_r4_overlap.py::test_close_legitimate_configurations_return_a_result`
+  (the 4 flagged dicts plus joined wing, box wing and 20° winglet, study on and off) passes.
+
+A recording plugin wrapped `surface_overlaps` over the AVL test files, slow ones included:
+`test_cross_avl_asb.py`, `test_solvers_avl*.py` (rounds 1–3) and every `verify_avl_xfoil_*.py`.
+The run gave 554 passed, 2 skipped, 12 xfailed. It recorded 134 events (flags, raises, un-cored
+pairs) in 62 test cases of 24 test functions, all of which build overlapping or
+near-coincident surfaces on purpose:
+- coincident and near-coincident fins (rounds 2–4);
+- N1d/N1e reproducers;
+- the flagged legitimate configurations;
+- the genuine strake.
+
+No other test produced a flag, a raise or an un-cored pair. That includes every conventional,
+tapered, canard, flapped and cross-validation fixture and the slow convergence studies.
+
+### 19.7 The verifier's round-3 control test
+The test the verifier planned to amend is
+`tests/verify_avl_xfoil_r3_robustness.py::test_n1c_nearly_coincident_full_span_pair_is_regular`
+(dy = 1e-9, 1e-6, 1e-3 m). It passes unchanged: the two full-span fins have identical lattices
+(mismatch 0), which is the accepted coinciding case. Amending it to accept a
+`SolverInputError` is harmless but not needed.
+
+### 19.8 Defect → fix → test
+
+| defect | fix | tests |
+|---|---|---|
+| N1d | `avl_lattice`, `lattices_coincide`, un-cored band in `surface_overlaps`, `_check_uncored_overlaps` (raise / `allow_uncored_overlap` → `unverified`), `derivative_bounds` | `verify_avl_xfoil_r4_overlap.py::test_n1d_*` (7, markers removed); `test_solvers_avl_round4.py`: lattice vs AVL FS/FE ×5, coinciding, misaligned, aligned sub-lattice, raise naming both, opt-in, separated, derivative bound formula, derivative raise |
+| N1e | chord-line samples, strict-inside test (`EDGE_TOL_REL`) | `…r4_overlap.py::test_n1e_*` (6, markers removed); own: end overlap ×3, abutting |
+| N1f | exact classification (`_clip`, `_pair_separation`) | `…r4_overlap.py::test_n1f_*` (2, markers removed); own: crossings at 4 positions, exact distance |
+| K1b | `AvlGeometry.ordinate_generator`, `xfoil.naca_coordinates.solver_identity`, `solver_identity(ordinate_generator=…)`, `key_identity`, table notes | `…r4_parse_identity.py::test_k1b_*` (marker removed); own: NACA 5 identity, NACA 4 without |
+| D8c-s | `parse_mrf_strips` structure checks | `…r4_parse_identity.py::test_d8c_s_*` (2, markers removed); own: 4 malformed files |
+| D8c-m | `Xnp` required finite where CN_α is defined; §17.2 corrected | own: NaN, missing, −1e30 |
+| O4 | κ > `NP_COND_MAX` = 2 → `avl.neutral_point_ill_conditioned` | own: flagged ×3, not flagged ×4 (incl. β = 0 and wings); `…r4_parse_identity.py::test_o2_*` still pass |
+| K1-n | `execution.script_targets`; exact note assertion | own: wrapper target hashed (identity changes with the target), binary / missing target; `test_solvers_avl_round3.py::test_avl_table_key_uses_the_avl_translation_version` |
+
+`test_solvers_avl_round4.py`: 40 tests. One fixture of mine was corrected:
+`test_solvers_avl_round3.py::_strip_block` now writes AVL's `1 | surfaces` header, which D8c-s
+requires and real files always have.
+
+### 19.9 Gate
+`bash scripts/check.sh` on the round-4 code, tests, docs and §19.1–19.8: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **865 passed, 2 skipped, 12 xfailed** (§18.7: 807 passed, 2 skipped, 30 xfailed).
+  - +18 passes, −18 xfails: the round-4 strict-xfail markers were removed (N1d ×7, N1e ×6,
+    N1f ×2, D8c-s ×2, K1b ×1).
+  - +40 passing tests of my own in `test_solvers_avl_round4.py`.
+  - The skips are unchanged: the post-#20 comparison (M1) and an XFOIL experiment-table case.
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+Remaining strict xfails: the 12 of §18.7 that are not round-4 defects (D4 experiment bounds,
+D5 cross-validation, D9 tapered ratio #39, D9-r, round-2 D8b trigger, D12, M1).
+
+Only this §19.9 was written after the gate.

@@ -205,6 +205,45 @@ def executable_sha256(path: Path | str) -> str:
     return digest
 
 
+#: Absolute paths named in a script (quoted or not), for :func:`script_targets`.
+_ABS_PATH = re.compile(r"""(?<![\w$.~-])(/[^\s"'`;|&<>()$]+)""")
+
+
+def script_targets(path: Path | str, limit: int = 16) -> list[tuple[str, str]]:
+    """Programs a wrapper *script* at ``path`` runs, with their SHA-256 (round-4 nit K1-n).
+
+    A file starting with ``#!`` is read (first 64 KiB); every absolute path in it that names an
+    existing executable regular file, other than the ``#!`` interpreter, is returned as
+    (path, :func:`executable_sha256`), in order of appearance, at most ``limit``. A binary
+    returns ``[]``. This is a textual heuristic: a script that builds its target's path at run
+    time is identified by its own digest only (which still changes when the script does).
+    """
+    p = Path(path)
+    try:
+        with open(p, "rb") as f:
+            head = f.read(65536)
+    except OSError:
+        return []
+    if not head.startswith(b"#!"):
+        return []
+    text = head.decode("utf-8", errors="replace")
+    first, _, rest = text.partition("\n")
+    interp = first[2:].strip().split()[0] if first[2:].strip() else ""
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in _ABS_PATH.finditer(rest):
+        cand = m.group(1)
+        if cand in seen or cand == interp:
+            continue
+        seen.add(cand)
+        q = Path(cand)
+        if q.is_file() and os.access(q, os.X_OK):
+            out.append((cand, executable_sha256(q)))
+            if len(out) >= limit:
+                break
+    return out
+
+
 def make_run_dir(project_dir: Path | str, adapter_id: str, run_id: str | None = None) -> Path:
     """Create a fresh per-run work directory ``<project>/runs/<adapter_id>/<run_id>``.
 

@@ -199,9 +199,12 @@ def build_aero_table(
     # K1: the digest of the executable actually run (external solvers); None in-process
     solver_identity = base.settings.get("solver_identity")
     if solver_identity:
+        gen = solver_identity.get("ordinate_generator") or {}
         notes.append("executable sha256 " + str(solver_identity.get("executable_sha256"))
                      + (f"; AVL translation {solver_identity['translation_version']}"
-                        if "translation_version" in solver_identity else ""))
+                        if "translation_version" in solver_identity else "")
+                     + (f"; airfoil ordinates by {gen.get('program', 'generator')} sha256 "
+                        f"{gen.get('executable_sha256')}" if gen else ""))
 
     # ---- zero-deflection reference at beta = 0 on (alpha, mach) --------------------------------
     grid2 = list(itertools.product(a_ax, m_ax))  # mach fastest
@@ -285,6 +288,8 @@ def build_aero_table(
         validity[name] = [lo, hi]
     notes.extend(f"warning: {w}" for w in warnings)
 
+    from aeroforge.solvers.aero.avl import key_identity
+
     settings_blob = json.dumps({
         "adapter": adapter_id, "solver_version": solver_version, "alpha": a_ax, "beta": b_ax,
         "mach": m_ax, "altitude": altitude, "controls": {
@@ -294,8 +299,7 @@ def build_aero_table(
         "moment_ref_struct": list(ref.moment_ref_struct),
         # the binary is identified by its digest; its path stays out of the key, so the same
         # build gives the same key in any checkout
-        **({"solver_identity": {k: v for k, v in solver_identity.items() if k != "executable"}}
-           if solver_identity else {}),
+        **({"solver_identity": key_identity(solver_identity)} if solver_identity else {}),
     }, sort_keys=True)
     inputs_hash = hashlib.sha256((geometry_key + settings_blob).encode()).hexdigest()
 

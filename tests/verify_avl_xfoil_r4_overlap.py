@@ -237,7 +237,6 @@ def test_abutting_panels_control(single_wing):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1E)
 @pytest.mark.parametrize("convergence", [False, True])
 @pytest.mark.parametrize("overlap", [0.01, 0.05, 0.2])
 def test_n1e_spanwise_end_overlap_detected_or_regular(single_wing, overlap, convergence):
@@ -270,7 +269,6 @@ def test_crossing_off_the_sample_row_solves(angle):
     assert 0.38 < float(o.values["CL"][0]) < 0.45
 
 
-@pytest.mark.xfail(strict=True, raises=SolverInputError, reason=_N1F)
 @pytest.mark.parametrize("angle", [10.0, 20.0])
 def test_n1f_crossing_through_a_sample_row_is_not_rejected(angle):
     aircraft_to_avl(_crossing(angle, 0.5))
@@ -363,7 +361,6 @@ def test_aligned_half_span_pair_is_regular(single_fin_uniform):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1D)
 def test_n1d_half_span_copy_1e4_study_off(single_fin):
     # the round-3 remaining gap (§17.1): must raise or be regular, a flag is not enough
     ok, m = _raised_or_regular(_attempt(_fin_pair(1e-4, partial=True)), single_fin)
@@ -371,7 +368,6 @@ def test_n1d_half_span_copy_1e4_study_off(single_fin):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1D)
 def test_n1d_half_span_copy_1e4_derivatives(single_fin):
     # derivatives are not bounded: CY_beta +19.7 vs -2.87, CY_r -174 vs +3.3 (study off)
     ref = _run(_fin_pair(0.0, second=False))
@@ -384,7 +380,6 @@ def test_n1d_half_span_copy_1e4_derivatives(single_fin):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1D)
 @pytest.mark.parametrize("dy", [3e-4, 5e-4, 1e-3])
 def test_n1d_duplicate_with_extra_section_default_settings(single_fin, dy):
     # a duplicated fin whose copy has one more section (z = 0.6): default lattice, study on
@@ -394,7 +389,6 @@ def test_n1d_duplicate_with_extra_section_default_settings(single_fin, dy):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1D)
 @pytest.mark.parametrize("nspan2", [25, 28])
 def test_n1d_full_span_pair_with_misaligned_lattice(single_fin, nspan2):
     # same spanwise extents, different strip count: "matching extents" does not separate
