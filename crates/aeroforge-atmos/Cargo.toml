@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 aeroforge-core = { version = "0.1.0", path = "../aeroforge-core" }
+nalgebra = "0.33.3"
 rand = "0.10.5"
 rand_chacha = "0.10.0"
 rand_distr = "0.6.0"
