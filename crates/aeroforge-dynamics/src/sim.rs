@@ -223,6 +223,15 @@ impl CommandSource for InputSchedule {
     }
 }
 
+/// Commands held constant (zero-order hold over one step).
+struct Held<'a>(&'a [f64]);
+
+impl CommandSource for Held<'_> {
+    fn commands(&self, _t: f64, out: &mut [f64]) {
+        out.copy_from_slice(self.0);
+    }
+}
+
 /// The model + environment + command source as an ODE system (core `OdeSystem`).
 pub struct VehicleOde<'a> {
     /// Model.
@@ -349,6 +358,9 @@ pub struct Scenario {
     /// Stop when altitude drops below this (m), if given.
     #[serde(default)]
     pub stop_below_altitude: Option<f64>,
+    /// Attach an integrator error estimate (step doubling or tightened Dopri5 tolerances).
+    #[serde(default)]
+    pub error_estimate: bool,
 }
 
 fn scenario_schema() -> String {
@@ -392,7 +404,30 @@ pub struct Telemetry {
     pub max_quat_norm_error: f64,
     /// True if stopped early (altitude limit).
     pub stopped_early: bool,
+    /// Numerical (integrator) error estimate, if requested (D-015).
+    pub error_estimate: Option<ErrorEstimate>,
 }
+
+/// Integrator error estimate attached to telemetry (D-015).
+///
+/// Fixed-step methods: the run is repeated with `dt/2` (commands still sampled on the same
+/// zero-order-hold grid of the coarse run where switching times are multiples of `dt`) and
+/// the Richardson estimate of the coarse run's error is `|x_dt − x_dt/2|·2^p/(2^p − 1)`
+/// (`p` = method order), maximised over the common output times. Dopri5: repeated with
+/// `rtol/100`, `atol/100`; the estimate is `|x − x_ref|`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ErrorEstimate {
+    /// Description of the method.
+    pub method: String,
+    /// `(channel, max estimated absolute error)` for states and key derived channels.
+    pub channels: Vec<(String, f64)>,
+}
+
+/// Channels included in the error estimate.
+pub const ERROR_CHANNELS: [&str; 20] = [
+    "pN", "pE", "pD", "u", "v", "w", "q0", "q1", "q2", "q3", "p", "q", "r", "airspeed", "alpha",
+    "beta", "phi", "theta", "psi", "altitude",
+];
 
 impl Telemetry {
     /// Channel by name.
@@ -590,11 +625,88 @@ pub struct SimOptions {
     pub renormalize_quaternion: bool,
     /// Stop below this altitude (m).
     pub stop_below_altitude: Option<f64>,
+    /// Attach an integrator error estimate (doubles to triples the cost).
+    pub error_estimate: bool,
 }
 
 /// Simulate from `x0` with commands `commands`. The number of steps is
 /// `n = round(duration/dt)` (duration must be a multiple of dt within 1e-9 relative).
+/// Commands are sampled at each step start and held over the step (zero-order hold).
 pub fn simulate_with(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    commands: &dyn CommandSource,
+    x0: &[f64],
+    opts: &SimOptions,
+) -> Result<Telemetry> {
+    let mut tel = simulate_once(model, env, commands, x0, opts)?;
+    if opts.error_estimate {
+        let (ref_opts, factor, method) = match opts.integrator {
+            Integrator::Dopri5 { rtol, atol } => (
+                SimOptions {
+                    integrator: Integrator::Dopri5 {
+                        rtol: rtol / 100.0,
+                        atol: atol / 100.0,
+                    },
+                    error_estimate: false,
+                    ..*opts
+                },
+                1.0,
+                format!(
+                    "Dopri5 rerun with rtol {:e}, atol {:e}",
+                    rtol / 100.0,
+                    atol / 100.0
+                ),
+            ),
+            m => {
+                let p = match m {
+                    Integrator::Euler => 1,
+                    Integrator::Heun => 2,
+                    _ => 4,
+                };
+                let f = 2f64.powi(p) / (2f64.powi(p) - 1.0);
+                (
+                    SimOptions {
+                        dt: opts.dt / 2.0,
+                        output_every: opts.output_every * 2,
+                        error_estimate: false,
+                        ..*opts
+                    },
+                    f,
+                    format!("step doubling (dt/2), Richardson factor 2^{p}/(2^{p}-1) = {f:.4}"),
+                )
+            }
+        };
+        let r = simulate_once(model, env, commands, x0, &ref_opts)?;
+        let tc = tel.get("t").unwrap_or(&[]);
+        let tr = r.get("t").unwrap_or(&[]);
+        let mut channels = Vec::new();
+        for name in ERROR_CHANNELS {
+            let (Some(a), Some(b)) = (tel.get(name), r.get(name)) else {
+                continue;
+            };
+            let mut e: f64 = 0.0;
+            let mut j = 0;
+            for (i, &t) in tc.iter().enumerate() {
+                while j < tr.len() && tr[j] < t - 1e-9 * opts.dt {
+                    j += 1;
+                }
+                if j < tr.len() && (tr[j] - t).abs() <= 1e-9 * opts.dt.max(t.abs()) {
+                    let mut d = a[i] - b[j];
+                    if matches!(name, "phi" | "psi") {
+                        d = aeroforge_core::rotation::wrap_pi(d);
+                    }
+                    e = e.max(d.abs() * factor);
+                }
+            }
+            channels.push((name.to_string(), e));
+        }
+        tel.error_estimate = Some(ErrorEstimate { method, channels });
+    }
+    Ok(tel)
+}
+
+fn simulate_once(
     model: &AircraftDynamicsModel,
     env: &dyn Environment,
     commands: &dyn CommandSource,
@@ -631,7 +743,7 @@ pub fn simulate_with(
     let mut xdot = vec![0.0; dim];
     let mut cmd = vec![0.0; nc];
     let every = opts.output_every;
-    let cap = if every == 0 { 2 } else { n / every + 2 };
+    let cap = n.checked_div(every).unwrap_or(0) + 2;
     let mut rec = Recorder::new(model, cap);
     let ev = sys.evaluate(0.0, &x, &mut cmd, &mut xdot);
     rec.record(model, 0.0, &x, &ev, &cmd, quat_norm(&x));
@@ -651,9 +763,18 @@ pub fn simulate_with(
     let mut xn = vec![0.0; dim];
     let mut steps = 0usize;
     let mut stopped = false;
+    let mut held = vec![0.0; nc];
     for i in 0..n {
         let t = i as f64 * opts.dt;
         let t1 = (i + 1) as f64 * opts.dt;
+        // Zero-order hold: commands sampled at the step start and held over the step, so the
+        // right-hand side is smooth within every step (no input discontinuity inside a step).
+        commands.commands(t, &mut held);
+        let sys = VehicleOde {
+            model,
+            env,
+            commands: &Held(&held),
+        };
         match opts.integrator {
             Integrator::Euler | Integrator::Heun | Integrator::Rk4 => {
                 let m = match opts.integrator {
@@ -707,6 +828,7 @@ pub fn simulate_with(
         steps,
         max_quat_norm_error: max_qerr,
         stopped_early: stopped,
+        error_estimate: None,
     })
 }
 
@@ -752,6 +874,7 @@ pub fn simulate(model: &AircraftDynamicsModel, sc: &Scenario) -> Result<Telemetr
         output_every: sc.output_every,
         renormalize_quaternion: sc.renormalize_quaternion,
         stop_below_altitude: sc.stop_below_altitude,
+        error_estimate: sc.error_estimate,
     };
     let mut tel = simulate_with(model, env, &sched, &x0, &opts)?;
     tel.trim = tr;

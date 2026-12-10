@@ -1,21 +1,26 @@
 //! Linearisation and modal-analysis verification.
 mod common;
 use aeroforge_core::constants::G0;
-use aeroforge_dynamics::linear::{full_modes, lateral_modes, longitudinal_modes, Mode};
+use aeroforge_dynamics::linear::{Mode, full_modes, lateral_modes, longitudinal_modes};
 use aeroforge_dynamics::model::ElementSpec;
 use aeroforge_dynamics::sim::{InputSchedule, SimOptions, simulate_with};
 use aeroforge_dynamics::{Integrator, LinearizeOptions, TrimSpec, VelocityStates, linearize, trim};
 use common::*;
 use nalgebra::{DMatrix, DVector};
 
-fn level() -> (aeroforge_dynamics::AircraftDynamicsModel, aeroforge_dynamics::TrimResult) {
+fn level() -> (
+    aeroforge_dynamics::AircraftDynamicsModel,
+    aeroforge_dynamics::TrimResult,
+) {
     let m = ga_ideal();
     let r = trim(&m, &std_env(), &TrimSpec::straight_level(50.0, 1000.0)).unwrap();
     (m, r)
 }
 
 fn find<'a>(ms: &'a [Mode], label: &str) -> &'a Mode {
-    ms.iter().find(|m| m.label == label).unwrap_or_else(|| panic!("no {label} in {ms:?}"))
+    ms.iter()
+        .find(|m| m.label == label)
+        .unwrap_or_else(|| panic!("no {label} in {ms:?}"))
 }
 
 #[test]
@@ -24,13 +29,25 @@ fn a_matrix_step_size_insensitive() {
     // are ≤ ~1e-8 relative to max|A| for this smooth model, so entries must agree to 1e-6.
     let (m, r) = level();
     let lin = |h: f64| {
-        linearize(&m, &std_env(), &r, &LinearizeOptions { step: h, ..Default::default() }).unwrap().a
+        linearize(
+            &m,
+            &std_env(),
+            &r,
+            &LinearizeOptions {
+                step: h,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .a
     };
     let (a1, a2, a3) = (lin(1e-4), lin(f64::EPSILON.cbrt()), lin(1e-6));
     let scale = a2.abs().max();
     let d12 = (&a1 - &a2).abs().max() / scale;
     let d23 = (&a3 - &a2).abs().max() / scale;
-    println!("A step sensitivity: |A(1e-4)−A(6e-6)| {d12:.2e}, |A(1e-6)−A(6e-6)| {d23:.2e} (relative to max|A| = {scale:.3})");
+    println!(
+        "A step sensitivity: |A(1e-4)−A(6e-6)| {d12:.2e}, |A(1e-6)−A(6e-6)| {d23:.2e} (relative to max|A| = {scale:.3})"
+    );
     assert!(d12 < 1e-6 && d23 < 1e-6);
 }
 
@@ -73,13 +90,31 @@ fn linear_vs_nonlinear_error_scales_quadratically() {
             [xe0[9], xe0[10], xe0[11]],
             &r.control_vector(&m),
         );
-        let t = simulate_with(&m, &std_env(), &InputSchedule::constant(r.control_vector(&m)), &x0, &SimOptions {
-            dt, duration: tf, integrator: Integrator::Rk4, output_every: 1, renormalize_quaternion: true, stop_below_altitude: None,
-        }).unwrap();
-        let names = ["pN", "pE", "pD", "u", "v", "w", "phi", "theta", "psi", "p", "q", "r"];
+        let t = simulate_with(
+            &m,
+            &std_env(),
+            &InputSchedule::constant(r.control_vector(&m)),
+            &x0,
+            &SimOptions {
+                dt,
+                duration: tf,
+                integrator: Integrator::Rk4,
+                output_every: 1,
+                renormalize_quaternion: true,
+                stop_below_altitude: None,
+                error_estimate: false,
+            },
+        )
+        .unwrap();
+        let names = [
+            "pN", "pE", "pD", "u", "v", "w", "phi", "theta", "psi", "p", "q", "r",
+        ];
         // nominal trajectory: trim state with positions advancing at the trim velocity
-        let xd0 = m.evaluate(&std_env(), 0.0, &r.state, &r.control_vector(&m)).xdot;
+        let xd0 = m
+            .evaluate(&std_env(), 0.0, &r.state, &r.control_vector(&m))
+            .xdot;
         let (mut emax, mut lmax): (f64, f64) = (0.0, 0.0);
+        #[allow(clippy::needless_range_loop)]
         for k in 0..=n {
             let tk = k as f64 * dt;
             for (j, nm) in names.iter().enumerate() {
@@ -99,7 +134,11 @@ fn linear_vs_nonlinear_error_scales_quadratically() {
     let (e3, l3) = err(0.005);
     println!(
         "linear vs nonlinear (10 s): eps 0.02 err {e1:.3e} (rel {:.2e}), 0.01 err {e2:.3e} (rel {:.2e}), 0.005 err {e3:.3e} (rel {:.2e}); ratios {:.3}, {:.3}",
-        e1 / l1, e2 / l2, e3 / l3, e1 / e2, e2 / e3
+        e1 / l1,
+        e2 / l2,
+        e3 / l3,
+        e1 / e2,
+        e2 / e3
     );
     // The neglected Taylor terms are O(ε²) (+ O(ε³)); FD error in A (~1e-9 relative) and RK4
     // error (common to both) are orders of magnitude smaller. Halving ε must divide the error by
@@ -145,7 +184,10 @@ fn modes_vs_textbook_approximations() {
     // ωn² = 2g²/u0² times the pitch-stiffness factor.
     let k_stiff = m_a / (m_a - z_a * m_q / u0);
     let wn_ph_r = wn_ph * k_stiff.sqrt();
-    println!("short period: model wn {:.4} zeta {:.4} | approx wn {wn_sp:.4} zeta {z_sp:.4}", sp.wn, sp.zeta);
+    println!(
+        "short period: model wn {:.4} zeta {:.4} | approx wn {wn_sp:.4} zeta {z_sp:.4}",
+        sp.wn, sp.zeta
+    );
     println!(
         "phugoid:      model wn {:.4} zeta {:.4} | Lanchester wn {wn_ph:.4} ({:+.1} %) zeta {z_ph:.4} | reduced-order wn {wn_ph_r:.4} ({:+.2} %)",
         ph.wn,
@@ -172,10 +214,22 @@ fn modes_vs_textbook_approximations() {
 fn lateral_labels_and_form_invariance() {
     let (m, r) = level();
     let body = linearize(&m, &std_env(), &r, &LinearizeOptions::default()).unwrap();
-    let wind = linearize(&m, &std_env(), &r, &LinearizeOptions { velocity: VelocityStates::Wind, ..Default::default() }).unwrap();
+    let wind = linearize(
+        &m,
+        &std_env(),
+        &r,
+        &LinearizeOptions {
+            velocity: VelocityStates::Wind,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let lat = lateral_modes(&body.lateral(&["aileron", "rudder"]).unwrap().a);
     for l in &lat {
-        println!("lateral {}: re {:.5} im {:.5} wn {:.4} zeta {:.4} tau {:.3}", l.label, l.re, l.im, l.wn, l.zeta, l.time_constant);
+        println!(
+            "lateral {}: re {:.5} im {:.5} wn {:.4} zeta {:.4} tau {:.3}",
+            l.label, l.re, l.im, l.wn, l.zeta, l.time_constant
+        );
     }
     let dr = find(&lat, "dutch_roll");
     let roll = find(&lat, "roll_subsidence");
@@ -192,16 +246,30 @@ fn lateral_labels_and_form_invariance() {
             .iter()
             .map(|mw| ((mb.re - mw.re).powi(2) + (mb.im - mw.im).powi(2)).sqrt())
             .fold(f64::INFINITY, f64::min);
-        assert!(best <= 1e-6 * mb.wn.max(1.0), "mode {mb:?} not found in wind form (min dist {best:e})");
+        assert!(
+            best <= 1e-6 * mb.wn.max(1.0),
+            "mode {mb:?} not found in wind form (min dist {best:e})"
+        );
     }
     // Wind-form decoupled subsystems label the same modes.
     let lw = longitudinal_modes(&wind.longitudinal(&["elevator"]).unwrap().a);
-    assert!(lw.iter().any(|m| m.label == "short_period") && lw.iter().any(|m| m.label == "phugoid"));
+    assert!(
+        lw.iter().any(|m| m.label == "short_period") && lw.iter().any(|m| m.label == "phugoid")
+    );
     // Full-system labelling by matching to decoupled modes (5 % relative distance).
     let long = longitudinal_modes(&body.longitudinal(&["elevator"]).unwrap().a);
     let full = full_modes(&body, &long, &lat, 0.05);
-    for l in ["short_period", "phugoid", "dutch_roll", "roll_subsidence", "spiral"] {
-        assert!(full.iter().any(|m| m.label == l), "{l} missing in full model: {full:?}");
+    for l in [
+        "short_period",
+        "phugoid",
+        "dutch_roll",
+        "roll_subsidence",
+        "spiral",
+    ] {
+        assert!(
+            full.iter().any(|m| m.label == l),
+            "{l} missing in full model: {full:?}"
+        );
     }
     for f in &full {
         println!("full {}: re {:.6} im {:.6}", f.label, f.re, f.im);
@@ -214,9 +282,33 @@ fn actuator_states_in_linear_model() {
     // from the airframe in the A matrix): elevator τ = 0.05 s → −20 1/s.
     let m = ga();
     let r = trim(&m, &std_env(), &TrimSpec::straight_level(50.0, 1000.0)).unwrap();
-    let lm = linearize(&m, &std_env(), &r, &LinearizeOptions { include_actuators: true, ..Default::default() }).unwrap();
+    let lm = linearize(
+        &m,
+        &std_env(),
+        &r,
+        &LinearizeOptions {
+            include_actuators: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(lm.a.nrows(), 16);
-    let i = lm.state_names.iter().position(|s| s == "act_elevator").unwrap();
+    let i = lm
+        .state_names
+        .iter()
+        .position(|s| s == "act_elevator")
+        .unwrap();
     assert!((lm.a[(i, i)] + 20.0).abs() < 1e-6);
     assert!((lm.b[(i, 0)] - 20.0).abs() < 1e-6);
+}
+
+#[test]
+fn step_study_reported() {
+    // D-015: default linearisation carries a step study; for this smooth model the variation is
+    // at the FD noise level (≤ 1e-6 relative, as in a_matrix_step_size_insensitive).
+    let (m, r) = level();
+    let lm = linearize(&m, &std_env(), &r, &LinearizeOptions::default()).unwrap();
+    let st = lm.step_study.unwrap();
+    println!("step study: {st:?}");
+    assert!(st.a_max_rel < 1e-6 && st.b_max_rel < 1e-6 && st.eigenvalue_max_abs < 1e-5);
 }

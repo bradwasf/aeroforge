@@ -162,7 +162,7 @@ impl RotorElement {
     ) -> Result<Self> {
         let bad = |m: &str| Err(DynamicsError::InvalidModel(format!("rotor {}: {m}", s.id)));
         let u = Vec3::from(s.axis_struct);
-        if !((u.norm() - 1.0).abs() < 1e-6) {
+        if (u.norm() - 1.0).abs() >= 1e-6 || u.iter().any(|v| !v.is_finite()) {
             return bad("axis_struct must be a unit vector");
         }
         let pos = [s.radius, s.chord, s.lift_slope];
@@ -231,7 +231,7 @@ impl RotorElement {
         v_edge: f64,
     ) -> RotorState {
         let s = &self.spec;
-        if !(omega > 0.0) || !(rho > 0.0) {
+        if omega.is_nan() || omega <= 0.0 || rho.is_nan() || rho <= 0.0 {
             return RotorState {
                 v_climb: v_c,
                 ..Default::default()

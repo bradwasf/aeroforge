@@ -1,7 +1,10 @@
 //! Force-element, frame and sign-convention checks.
 mod common;
 use aeroforge_core::Vec3;
-use aeroforge_dynamics::aero::{AeroTable, BaseAxes, BaseBlock, ControlAxes, ControlBlock, DampingAxes, DampingBlock, ReferenceGeometry, Validity};
+use aeroforge_dynamics::aero::{
+    AeroTable, BaseAxes, BaseBlock, ControlAxes, ControlBlock, DampingAxes, DampingBlock,
+    ReferenceGeometry, Validity,
+};
 use aeroforge_dynamics::model::{ElementSpec, ModelSpec};
 use aeroforge_dynamics::sim::state_from_euler;
 use aeroforge_dynamics::{AircraftDynamicsModel, Environment, flags};
@@ -13,7 +16,14 @@ fn level_state(m: &AircraftDynamicsModel) -> Vec<f64> {
     let (v, a) = (50.0_f64, 0.05_f64);
     let mut c = m.default_controls();
     c[3] = 0.4;
-    state_from_euler(m, [0.0, 0.0, -1000.0], [v * a.cos(), 0.0, v * a.sin()], [0.0, a, 0.0], [0.0; 3], &c)
+    state_from_euler(
+        m,
+        [0.0, 0.0, -1000.0],
+        [v * a.cos(), 0.0, v * a.sin()],
+        [0.0, a, 0.0],
+        [0.0; 3],
+        &c,
+    )
 }
 
 fn xdot(m: &AircraftDynamicsModel, x: &[f64], c: &[f64]) -> [f64; 13] {
@@ -33,14 +43,29 @@ fn control_sign_conventions() {
         xdot(&m, &x, &c)
     };
     let de = with(0, 0.05);
-    assert!(de[11] < x0[11], "positive elevator must pitch nose down (q̇ decreases)");
+    assert!(
+        de[11] < x0[11],
+        "positive elevator must pitch nose down (q̇ decreases)"
+    );
     let da = with(1, 0.05);
-    assert!(da[10] < x0[10], "positive aileron must roll left (ṗ decreases)");
+    assert!(
+        da[10] < x0[10],
+        "positive aileron must roll left (ṗ decreases)"
+    );
     let dr = with(2, 0.05);
-    assert!(dr[12] < x0[12], "positive rudder (TE left) must yaw left (ṙ decreases)");
-    assert!(dr[4] > x0[4], "positive rudder gives positive side force (v̇ increases)");
+    assert!(
+        dr[12] < x0[12],
+        "positive rudder (TE left) must yaw left (ṙ decreases)"
+    );
+    assert!(
+        dr[4] > x0[4],
+        "positive rudder gives positive side force (v̇ increases)"
+    );
     let dt = with(3, 0.8);
-    assert!(dt[3] > x0[3], "more throttle must accelerate forward (u̇ increases)");
+    assert!(
+        dt[3] > x0[3],
+        "more throttle must accelerate forward (u̇ increases)"
+    );
     // Static stability: more α (w up) → nose-down pitch acceleration (Cm_α < 0).
     let mut xa = x.clone();
     xa[5] += 1.0;
@@ -170,9 +195,7 @@ fn ga_with_table(mrp: [f64; 3]) -> (AircraftDynamicsModel, AircraftDynamicsModel
         // possible, so compare CD separately below (set table CD slope to zero instead).
     }
     let mut table = table_from_derivatives(mrp);
-    for v in &mut table.base.CD {
-        *v = 0.03;
-    }
+    table.base.CD.fill(0.03);
     let mut tspec: ModelSpec = deriv.clone();
     tspec.elements[0] = ElementSpec::AeroTable {
         name: "aero".into(),
@@ -213,7 +236,13 @@ fn moment_reference_transfer() {
     for v in table.base.CL.iter_mut() {
         *v = 0.5;
     }
-    for arr in [&mut table.base.CD, &mut table.base.CY, &mut table.base.Cl, &mut table.base.Cm, &mut table.base.Cn] {
+    for arr in [
+        &mut table.base.CD,
+        &mut table.base.CY,
+        &mut table.base.Cl,
+        &mut table.base.Cm,
+        &mut table.base.Cn,
+    ] {
         arr.iter_mut().for_each(|v| *v = 0.0);
     }
     table.controls.clear();
@@ -225,7 +254,14 @@ fn moment_reference_transfer() {
         control_map: BTreeMap::new(),
     }];
     let m = AircraftDynamicsModel::from_spec(s).unwrap();
-    let x = state_from_euler(&m, [0.0, 0.0, -1000.0], [50.0, 0.0, 0.0], [0.0; 3], [0.0; 3], &m.default_controls());
+    let x = state_from_euler(
+        &m,
+        [0.0, 0.0, -1000.0],
+        [50.0, 0.0, 0.0],
+        [0.0; 3],
+        [0.0; 3],
+        &m.default_controls(),
+    );
     let e = m.evaluate(&std_env(), 0.0, &x, &m.default_controls());
     let l = e.qbar * 16.2 * 0.5;
     assert!((e.force_b - Vec3::new(0.0, 0.0, -l)).norm() < 1e-9 * l);
@@ -245,11 +281,18 @@ fn alpha_dot_is_consistent_with_state_derivative() {
     let e = m.evaluate(&env, 0.0, &x, &c);
     let h = 1e-6;
     let alpha_at = |s: f64| {
-        let xs: Vec<f64> = x.iter().zip(e.xdot.iter()).map(|(a, d)| a + s * d).collect();
+        let xs: Vec<f64> = x
+            .iter()
+            .zip(e.xdot.iter())
+            .map(|(a, d)| a + s * d)
+            .collect();
         m.evaluate(&env, 0.0, &xs, &c).alpha
     };
     let fd = (alpha_at(h) - alpha_at(-h)) / (2.0 * h);
-    println!("alpha_dot: solved {:.12}, finite difference {fd:.12}", e.alpha_dot);
+    println!(
+        "alpha_dot: solved {:.12}, finite difference {fd:.12}",
+        e.alpha_dot
+    );
     assert!((fd - e.alpha_dot).abs() < 1e-7);
 }
 
@@ -266,7 +309,14 @@ fn validity_clamp_and_flags() {
     let e = m.evaluate(&std_env(), 0.0, &x, &[0.0, 0.0, 0.0, 0.4]);
     assert!(e.flags & flags::ATMOSPHERE_OUT_OF_DOMAIN != 0);
     // Zero airspeed: aero skipped, flagged, no NaN.
-    let x = state_from_euler(&m, [0.0; 3], [0.0; 3], [0.0; 3], [0.0; 3], &m.default_controls());
+    let x = state_from_euler(
+        &m,
+        [0.0; 3],
+        [0.0; 3],
+        [0.0; 3],
+        [0.0; 3],
+        &m.default_controls(),
+    );
     let e = m.evaluate(&std_env(), 0.0, &x, &m.default_controls());
     assert!(e.flags & flags::LOW_AIRSPEED != 0);
     assert!(e.xdot.iter().all(|v| v.is_finite()));
@@ -282,7 +332,14 @@ fn wind_gives_air_relative_velocity() {
         }),
         ..std_env()
     };
-    let x = state_from_euler(&m, [0.0, 0.0, -1000.0], [50.0, 0.0, 0.0], [0.0; 3], [0.0; 3], &m.default_controls());
+    let x = state_from_euler(
+        &m,
+        [0.0, 0.0, -1000.0],
+        [50.0, 0.0, 0.0],
+        [0.0; 3],
+        [0.0; 3],
+        &m.default_controls(),
+    );
     let e = m.evaluate(&env, 0.0, &x, &m.default_controls());
     assert!((e.airspeed - 60.0).abs() < 1e-12);
     assert!((env.wind_ned(0.0, &Vec3::zeros()) - Vec3::new(-10.0, 0.0, 0.0)).norm() == 0.0);

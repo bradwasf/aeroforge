@@ -225,7 +225,11 @@ pub const H_MAX: f64 = aeroforge_atmos::isa::H_GEOMETRIC_MAX;
 /// standard day is used and the sample is flagged.
 pub fn us1976_sample(h: f64, delta_t: f64) -> AtmosphereSample {
     let in_range = (H_MIN..=H_MAX).contains(&h);
-    let hc = if h.is_nan() { 0.0 } else { h.clamp(H_MIN, H_MAX) };
+    let hc = if h.is_nan() {
+        0.0
+    } else {
+        h.clamp(H_MIN, H_MAX)
+    };
     let (st, ok) = match aeroforge_atmos::us1976_delta_t(hc, delta_t) {
         Ok(s) => (s, true),
         Err(_) => (

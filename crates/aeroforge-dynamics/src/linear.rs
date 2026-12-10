@@ -55,6 +55,33 @@ pub struct LinearizeOptions {
     /// Relative FD step ε_rel (default ε^{1/3} ≈ 6.06e-6).
     #[serde(default = "step_d")]
     pub step: f64,
+    /// Repeat the Jacobians with steps ×10 and ÷10 and report the variation as the numerical
+    /// error estimate (D-015). Default true.
+    #[serde(default = "true_b")]
+    pub step_study: bool,
+}
+
+fn true_b() -> bool {
+    true
+}
+
+/// Finite-difference step study (D-015): maximum deviation of the matrices and eigenvalues
+/// computed with steps `10·h` and `h/10` from those with `h`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StepStudy {
+    /// Steps used (relative).
+    pub steps: [f64; 3],
+    /// max |ΔA| (absolute).
+    pub a_max_abs: f64,
+    /// max |ΔA| / max|A|.
+    pub a_max_rel: f64,
+    /// max |ΔB| (absolute).
+    pub b_max_abs: f64,
+    /// max |ΔB| / max|B| (0 if B = 0).
+    pub b_max_rel: f64,
+    /// max over eigenvalues of the distance to the nearest eigenvalue of the perturbed-step A
+    /// (1/s).
+    pub eigenvalue_max_abs: f64,
 }
 
 fn step_d() -> f64 {
@@ -67,6 +94,7 @@ impl Default for LinearizeOptions {
             velocity: VelocityStates::Body,
             include_actuators: false,
             step: step_d(),
+            step_study: true,
         }
     }
 }
@@ -94,6 +122,8 @@ pub struct LinearModel {
     pub u0: Vec<f64>,
     /// Operating-point output.
     pub y0: Vec<f64>,
+    /// Numerical error estimate from the step study (None if not requested / for subsystems).
+    pub step_study: Option<StepStudy>,
 }
 
 /// Output names.
@@ -308,48 +338,44 @@ pub fn linearize_at(
             }
         }
     }
-    let m = u0.len();
     let ny = OUTPUT_NAMES.len();
     let mut y0 = vec![0.0; ny];
     let mut xd0 = vec![0.0; n];
     lin.f(&xe, u0, &mut xd0, &mut y0)?;
-    let mut a = DMatrix::zeros(n, n);
-    let mut c = DMatrix::zeros(ny, n);
-    let mut b = DMatrix::zeros(n, m);
-    let mut d = DMatrix::zeros(ny, m);
-    let (mut fp, mut fm) = (vec![0.0; n], vec![0.0; n]);
-    let (mut yp, mut ym) = (vec![0.0; ny], vec![0.0; ny]);
-    let mut xw = xe.clone();
-    for j in 0..n {
-        let h = (xe[j] + opts.step * xe[j].abs().max(1.0)) - xe[j];
-        xw[j] = xe[j] + h;
-        lin.f(&xw, u0, &mut fp, &mut yp)?;
-        xw[j] = xe[j] - h;
-        lin.f(&xw, u0, &mut fm, &mut ym)?;
-        xw[j] = xe[j];
-        for i in 0..n {
-            a[(i, j)] = (fp[i] - fm[i]) / (2.0 * h);
+    let (a, b, c, d) = jacobians(&lin, &xe, u0, opts.step)?;
+    let step_study = if opts.step_study {
+        let mut st = StepStudy {
+            steps: [opts.step / 10.0, opts.step, opts.step * 10.0],
+            a_max_abs: 0.0,
+            a_max_rel: 0.0,
+            b_max_abs: 0.0,
+            b_max_rel: 0.0,
+            eigenvalue_max_abs: 0.0,
+        };
+        let ev0 = a.clone().complex_eigenvalues();
+        for h in [opts.step / 10.0, (opts.step * 10.0).min(0.09)] {
+            let (a2, b2, _, _) = jacobians(&lin, &xe, u0, h)?;
+            let da = (&a2 - &a).abs().max();
+            let db = (&b2 - &b).abs().max();
+            st.a_max_abs = st.a_max_abs.max(da);
+            st.b_max_abs = st.b_max_abs.max(db);
+            st.a_max_rel = st.a_max_rel.max(da / a.abs().max().max(f64::MIN_POSITIVE));
+            if b.abs().max() > 0.0 {
+                st.b_max_rel = st.b_max_rel.max(db / b.abs().max());
+            }
+            let ev2 = a2.complex_eigenvalues();
+            for l in ev0.iter() {
+                let dmin = ev2
+                    .iter()
+                    .map(|k| (l - k).norm())
+                    .fold(f64::INFINITY, f64::min);
+                st.eigenvalue_max_abs = st.eigenvalue_max_abs.max(dmin);
+            }
         }
-        for i in 0..ny {
-            c[(i, j)] = (yp[i] - ym[i]) / (2.0 * h);
-        }
-    }
-    let mut uw = u0.to_vec();
-    for j in 0..m {
-        let h = (u0[j] + opts.step * u0[j].abs().max(1.0)) - u0[j];
-        uw[j] = u0[j] + h;
-        lin.f(&xe, &uw, &mut fp, &mut yp)?;
-        uw[j] = u0[j] - h;
-        lin.f(&xe, &uw, &mut fm, &mut ym)?;
-        uw[j] = u0[j];
-        for i in 0..n {
-            b[(i, j)] = (fp[i] - fm[i]) / (2.0 * h);
-        }
-        for i in 0..ny {
-            d[(i, j)] = (yp[i] - ym[i]) / (2.0 * h);
-        }
-    }
-    let _ = lin.n;
+        Some(st)
+    } else {
+        None
+    };
     Ok(LinearModel {
         a,
         b,
@@ -365,7 +391,53 @@ pub fn linearize_at(
         x0: xe,
         u0: u0.to_vec(),
         y0,
+        step_study,
     })
+}
+
+type Mats = (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>, DMatrix<f64>);
+
+fn jacobians(lin: &Lin<'_>, xe: &[f64], u0: &[f64], step: f64) -> Result<Mats> {
+    let n = lin.n;
+    let m = u0.len();
+    let ny = OUTPUT_NAMES.len();
+    let mut a = DMatrix::zeros(n, n);
+    let mut c = DMatrix::zeros(ny, n);
+    let mut b = DMatrix::zeros(n, m);
+    let mut d = DMatrix::zeros(ny, m);
+    let (mut fp, mut fm) = (vec![0.0; n], vec![0.0; n]);
+    let (mut yp, mut ym) = (vec![0.0; ny], vec![0.0; ny]);
+    let mut xw = xe.to_vec();
+    for j in 0..n {
+        let h = (xe[j] + step * xe[j].abs().max(1.0)) - xe[j];
+        xw[j] = xe[j] + h;
+        lin.f(&xw, u0, &mut fp, &mut yp)?;
+        xw[j] = xe[j] - h;
+        lin.f(&xw, u0, &mut fm, &mut ym)?;
+        xw[j] = xe[j];
+        for i in 0..n {
+            a[(i, j)] = (fp[i] - fm[i]) / (2.0 * h);
+        }
+        for i in 0..ny {
+            c[(i, j)] = (yp[i] - ym[i]) / (2.0 * h);
+        }
+    }
+    let mut uw = u0.to_vec();
+    for j in 0..m {
+        let h = (u0[j] + step * u0[j].abs().max(1.0)) - u0[j];
+        uw[j] = u0[j] + h;
+        lin.f(xe, &uw, &mut fp, &mut yp)?;
+        uw[j] = u0[j] - h;
+        lin.f(xe, &uw, &mut fm, &mut ym)?;
+        uw[j] = u0[j];
+        for i in 0..n {
+            b[(i, j)] = (fp[i] - fm[i]) / (2.0 * h);
+        }
+        for i in 0..ny {
+            d[(i, j)] = (yp[i] - ym[i]) / (2.0 * h);
+        }
+    }
+    Ok((a, b, c, d))
 }
 
 impl LinearModel {
@@ -398,6 +470,7 @@ impl LinearModel {
             x0: si.iter().map(|&i| self.x0[i]).collect(),
             u0: ui.iter().map(|&i| self.u0[i]).collect(),
             y0: self.y0.clone(),
+            step_study: None,
         })
     }
 

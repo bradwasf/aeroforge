@@ -24,6 +24,7 @@ fn sim60(m: &AircraftDynamicsModel, r: &TrimResult) -> aeroforge_dynamics::Telem
             output_every: 10,
             renormalize_quaternion: true,
             stop_below_altitude: None,
+            error_estimate: false,
         },
     )
     .unwrap()
@@ -70,7 +71,9 @@ fn straight_level_trim_and_60s_steady() {
         max_dev(&t, "phi"),
         max_dev(&t, "altitude"),
     );
-    println!("level 60 s drift: V {dv:.2e} m/s, alpha {da:.2e}, theta {dth:.2e}, phi {dph:.2e} rad, h {dh:.2e} m");
+    println!(
+        "level 60 s drift: V {dv:.2e} m/s, alpha {da:.2e}, theta {dth:.2e}, phi {dph:.2e} rad, h {dh:.2e} m"
+    );
     assert!(dv < 1e-6 && da < 1e-7 && dth < 1e-7 && dph < 1e-7 && dh < 1e-4);
     assert_eq!(t.any_flags, 0);
 }
@@ -101,27 +104,48 @@ fn climb_and_descent_trim() {
         };
         let r = trim(&m, &env, &TrimSpec::climb(50.0, 1000.0, gamma)).unwrap();
         let sched = InputSchedule::constant(r.control_vector(&m));
-        let t = simulate_with(&m, &env, &sched, &r.state, &SimOptions {
-            dt: 0.01, duration: 60.0, integrator: Integrator::Rk4, output_every: 10,
-            renormalize_quaternion: true, stop_below_altitude: None,
-        }).unwrap();
+        let t = simulate_with(
+            &m,
+            &env,
+            &sched,
+            &r.state,
+            &SimOptions {
+                dt: 0.01,
+                duration: 60.0,
+                integrator: Integrator::Rk4,
+                output_every: 10,
+                renormalize_quaternion: true,
+                stop_below_altitude: None,
+                error_estimate: false,
+            },
+        )
+        .unwrap();
         let h = t.get("altitude").unwrap();
         let dh = h[h.len() - 1] - h[0];
         let expect = 50.0 * gamma.sin() * 60.0;
-        println!("climb γ={gamma}: Δh = {dh:.9} m (analytic {expect:.9}), throttle {:.5}", r.control("throttle").unwrap());
+        println!(
+            "climb γ={gamma}: Δh = {dh:.9} m (analytic {expect:.9}), throttle {:.5}",
+            r.control("throttle").unwrap()
+        );
         assert!((dh - expect).abs() < 1e-4);
         // Informational: the same trim in US 1976 (density varies along the climb).
         let r = trim(&m, &std_env(), &TrimSpec::climb(50.0, 1000.0, gamma)).unwrap();
         let t = sim60(&m, &r);
         let h = t.get("altitude").unwrap();
-        println!("  (US 1976, not asserted) Δh = {:.6} m", h[h.len() - 1] - h[0]);
+        println!(
+            "  (US 1976, not asserted) Δh = {:.6} m",
+            h[h.len() - 1] - h[0]
+        );
     }
 }
 
 #[test]
 fn coordinated_turn_relations() {
     let m = ga();
-    for spec in [TrimSpec::turn_bank(50.0, 1000.0, 30f64.to_radians()), TrimSpec::turn_rate(50.0, 1000.0, 0.1)] {
+    for spec in [
+        TrimSpec::turn_bank(50.0, 1000.0, 30f64.to_radians()),
+        TrimSpec::turn_rate(50.0, 1000.0, 0.1),
+    ] {
         let r = trim(&m, &std_env(), &spec).unwrap();
         assert!(r.residual_norm <= TOL);
         let e = m.evaluate(&std_env(), 0.0, &r.state, &r.control_vector(&m));
@@ -135,7 +159,14 @@ fn coordinated_turn_relations() {
         let n = e.specific_force_b.norm() / G0;
         println!(
             "turn: phi {:.6} mu {:.6} rad, n {:.9} (1/cos mu {:.9}, 1/cos phi {:.9}), psi_dot {:.9} (g tan mu/V {:.9}, g tan phi/V {:.9})",
-            r.phi, mu, n, 1.0 / mu.cos(), 1.0 / r.phi.cos(), r.psi_dot, G0 * mu.tan() / r.airspeed, G0 * r.phi.tan() / r.airspeed
+            r.phi,
+            mu,
+            n,
+            1.0 / mu.cos(),
+            1.0 / r.phi.cos(),
+            r.psi_dot,
+            G0 * mu.tan() / r.airspeed,
+            G0 * r.phi.tan() / r.airspeed
         );
         // Exact relations, tolerance 1e-8 relative (trim tolerance 1e-10 plus rounding).
         assert!((n - 1.0 / mu.cos()).abs() < 1e-8 * n);
@@ -148,7 +179,12 @@ fn coordinated_turn_relations() {
         // 60 s in the turn: air-relative quantities stay steady (same bound rationale as the
         // level case); heading advances at ψ̇.
         let t = sim60(&m, &r);
-        let (dv, da, db, dph) = (max_dev(&t, "airspeed"), max_dev(&t, "alpha"), max_dev(&t, "beta"), max_dev(&t, "phi"));
+        let (dv, da, db, dph) = (
+            max_dev(&t, "airspeed"),
+            max_dev(&t, "alpha"),
+            max_dev(&t, "beta"),
+            max_dev(&t, "phi"),
+        );
         println!("turn 60 s drift: V {dv:.2e}, alpha {da:.2e}, beta {db:.2e}, phi {dph:.2e}");
         assert!(dv < 1e-6 && da < 1e-7 && db < 1e-7 && dph < 1e-7);
     }
@@ -207,7 +243,10 @@ fn saturation_and_failure_are_reported() {
 fn quadrotor_hover_trim() {
     let m = quad();
     let r = trim(&m, &std_env(), &TrimSpec::hover(100.0)).unwrap();
-    println!("quad hover: omegas {:?}, residual {:.3e}", r.controls, r.residual_norm);
+    println!(
+        "quad hover: omegas {:?}, residual {:.3e}",
+        r.controls, r.residual_norm
+    );
     assert!(r.residual_norm <= TOL && !r.underdetermined);
     // Symmetry: equal rotor speeds; thrust sum = weight; attitude level (analytic).
     let w: Vec<f64> = r.controls.iter().map(|(_, v)| *v).collect();
@@ -222,7 +261,8 @@ fn quadrotor_hover_trim() {
 #[test]
 fn hexacopter_underdetermined_trim_uses_least_squares() {
     // Six rotors (alternating sense) → 6 speeds + θ + φ = 8 unknowns for 6 equations.
-    let mut spec = serde_json::from_str::<aeroforge_dynamics::ModelSpec>(&data("academic_quad.json")).unwrap();
+    let mut spec =
+        serde_json::from_str::<aeroforge_dynamics::ModelSpec>(&data("academic_quad.json")).unwrap();
     let proto = match &spec.elements[0] {
         ElementSpec::Rotor(r) => r.clone(),
         _ => unreachable!(),
@@ -251,8 +291,29 @@ fn hexacopter_underdetermined_trim_uses_least_squares() {
     spec.mass.mass = 2.2;
     let m = AircraftDynamicsModel::from_spec(spec).unwrap();
     let r = trim(&m, &std_env(), &TrimSpec::hover(0.0)).unwrap();
-    println!("hex hover (LM): residual {:.3e}, iterations {}", r.residual_norm, r.iterations);
+    println!(
+        "hex hover (LM): residual {:.3e}, iterations {}",
+        r.residual_norm, r.iterations
+    );
     assert!(r.underdetermined && r.residual_norm <= TOL);
     let e = m.evaluate(&std_env(), 0.0, &r.state, &r.control_vector(&m));
     assert!((e.thrust - 2.2 * G0).abs() < 1e-8 * 2.2 * G0);
+}
+
+#[test]
+fn trim_error_estimates_reported() {
+    // D-015: |J⁺r| (actual) must not exceed the tolerance sensitivity tol·‖row(J⁺)‖ when
+    // ‖r‖ ≤ tol (Cauchy–Schwarz), and both must be finite with a finite condition number.
+    let m = ga();
+    let r = trim(&m, &std_env(), &TrimSpec::turn_bank(50.0, 1000.0, 0.5)).unwrap();
+    println!("trim condition number {:.3e}", r.jacobian_condition);
+    for ((n, e), (_, s)) in r
+        .unknown_error_estimate
+        .iter()
+        .zip(&r.unknown_tolerance_sensitivity)
+    {
+        println!("  {n}: error estimate {e:.2e}, tolerance sensitivity {s:.2e}");
+        assert!(e.is_finite() && s.is_finite() && *e <= *s * (1.0 + 1e-9));
+    }
+    assert!(r.jacobian_condition.is_finite());
 }

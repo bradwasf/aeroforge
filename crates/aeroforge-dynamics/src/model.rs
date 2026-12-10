@@ -490,7 +490,7 @@ impl AircraftDynamicsModel {
                 Some(k) => c.saturate(x[k]),
                 None => {
                     let s = c.saturate(cmd[i]);
-                    if s != cmd[i] && !cmd[i].is_nan() {
+                    if (s - cmd[i]).abs() > 0.0 {
                         fl |= flags::CONTROL_POSITION_LIMIT;
                     }
                     s
@@ -506,12 +506,12 @@ impl AircraftDynamicsModel {
         for (i, c) in self.controls.iter().enumerate() {
             if let Some(k) = c.state_index {
                 let target = c.saturate(cmd[i]);
-                if target != cmd[i] && !cmd[i].is_nan() {
+                if (target - cmd[i]).abs() > 0.0 {
                     fl |= flags::CONTROL_POSITION_LIMIT;
                 }
                 let rate = (target - x[k]) / c.spec.tau;
                 let lim = rate.clamp(-c.rate_max, c.rate_max);
-                if lim != rate && !rate.is_nan() {
+                if (lim - rate).abs() > 0.0 {
                     fl |= flags::CONTROL_RATE_LIMIT;
                 }
                 xdot[k] = lim;

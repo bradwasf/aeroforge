@@ -208,6 +208,13 @@ pub struct TrimResult {
     pub underdetermined: bool,
     /// Flags at the trim point.
     pub flags: u32,
+    /// Estimated error of each unknown implied by the final residual: `|J⁺ r|` (D-015).
+    pub unknown_error_estimate: Vec<(String, f64)>,
+    /// Sensitivity of each unknown to the tolerance: `tol·‖row_i(J⁺)‖₂`, the largest change of
+    /// unknown i compatible with a residual of norm `tol` (D-015).
+    pub unknown_tolerance_sensitivity: Vec<(String, f64)>,
+    /// 2-norm condition number of the residual Jacobian at the solution.
+    pub jacobian_condition: f64,
 }
 
 impl TrimResult {
@@ -347,7 +354,7 @@ pub fn trim(
     {
         return bad("non-finite altitude/gamma/heading".into());
     }
-    if !(spec.tolerance > 0.0) || spec.max_iterations == 0 {
+    if spec.tolerance.is_nan() || spec.tolerance <= 0.0 || spec.max_iterations == 0 {
         return bad("tolerance must be > 0 and max_iterations ≥ 1".into());
     }
     if spec.airspeed == 0.0 && spec.gamma != 0.0 {
@@ -491,7 +498,7 @@ pub fn trim(
     let mut r = vec![0.0; m];
     p.residual(&z, &mut r);
     let rn = DVector::from_vec(r.clone()).norm();
-    if !(rn <= spec.tolerance) {
+    if rn.is_nan() || rn > spec.tolerance {
         return Err(DynamicsError::TrimFailed {
             reason: "residual above tolerance".into(),
             residual: rn,
@@ -530,6 +537,28 @@ pub fn trim(
         0.0
     };
     let n_f = ev.load_factors();
+    // Error estimate (D-015): J⁺ via SVD of the central-difference Jacobian at the solution.
+    let jac =
+        aeroforge_core::numdiff::jacobian(|z: &[f64], out: &mut [f64]| p.residual(z, out), &z, m);
+    let svd = jac.clone().svd(true, true);
+    let smax = svd.singular_values.max();
+    let smin = svd.singular_values.min();
+    let pinv = svd
+        .pseudo_inverse(1e-14 * smax)
+        .unwrap_or_else(|_| nalgebra::DMatrix::zeros(n, m));
+    let dz = &pinv * DVector::from_column_slice(&r);
+    let unknown_error_estimate = p
+        .names
+        .iter()
+        .cloned()
+        .zip(dz.iter().map(|v| v.abs()))
+        .collect();
+    let unknown_tolerance_sensitivity = p
+        .names
+        .iter()
+        .cloned()
+        .zip((0..n).map(|i| spec.tolerance * pinv.row(i).norm()))
+        .collect();
     Ok(TrimResult {
         state: b.x,
         controls: model
@@ -554,6 +583,13 @@ pub fn trim(
         saturated,
         underdetermined: n > m,
         flags: ev.flags,
+        unknown_error_estimate,
+        unknown_tolerance_sensitivity,
+        jacobian_condition: if smin > 0.0 {
+            smax / smin
+        } else {
+            f64::INFINITY
+        },
     })
 }
 

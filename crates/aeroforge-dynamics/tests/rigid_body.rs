@@ -27,7 +27,14 @@ fn body() -> AircraftDynamicsModel {
     .unwrap()
 }
 
-fn run(m: &AircraftDynamicsModel, env: &dyn aeroforge_dynamics::Environment, x0: &[f64], dt: f64, t: f64, renorm: bool) -> Telemetry {
+fn run(
+    m: &AircraftDynamicsModel,
+    env: &dyn aeroforge_dynamics::Environment,
+    x0: &[f64],
+    dt: f64,
+    t: f64,
+    renorm: bool,
+) -> Telemetry {
     let sched = InputSchedule::constant(vec![]);
     simulate_with(
         m,
@@ -41,16 +48,19 @@ fn run(m: &AircraftDynamicsModel, env: &dyn aeroforge_dynamics::Environment, x0:
             output_every: 1,
             renormalize_quaternion: renorm,
             stop_below_altitude: None,
+            error_estimate: false,
         },
     )
     .unwrap()
 }
 
 fn row(t: &Telemetry, i: usize) -> Vec<f64> {
-    ["pN", "pE", "pD", "u", "v", "w", "q0", "q1", "q2", "q3", "p", "q", "r"]
-        .iter()
-        .map(|n| t.get(n).unwrap()[i])
-        .collect()
+    [
+        "pN", "pE", "pD", "u", "v", "w", "q0", "q1", "q2", "q3", "p", "q", "r",
+    ]
+    .iter()
+    .map(|n| t.get(n).unwrap()[i])
+    .collect()
 }
 
 fn invariants(m: &AircraftDynamicsModel, x: &[f64]) -> (f64, Vec3) {
@@ -63,7 +73,14 @@ fn invariants(m: &AircraftDynamicsModel, x: &[f64]) -> (f64, Vec3) {
 fn torque_free_invariants_and_order() {
     let m = body();
     let env = space_env();
-    let x0 = state_from_euler(&m, [0.0; 3], [0.0; 3], [0.2, -0.4, 1.0], [0.8, -0.5, 0.6], &[]);
+    let x0 = state_from_euler(
+        &m,
+        [0.0; 3],
+        [0.0; 3],
+        [0.2, -0.4, 1.0],
+        [0.8, -0.5, 0.6],
+        &[],
+    );
     let (e0, h0) = invariants(&m, &x0);
     let tf = 10.0;
     // Tolerance (fixed before running): RK4 global error ≈ C·T·|ω|⁵·dt⁴ with |ω| ≈ 1.1 rad/s,
@@ -76,21 +93,31 @@ fn torque_free_invariants_and_order() {
         max_e = max_e.max((e - e0).abs() / e0);
         max_h = max_h.max((h - h0).norm() / h0.norm());
     }
-    println!("torque-free dt=0.01: max rel energy err {max_e:.3e}, max rel |H_ned| err {max_h:.3e}");
+    println!(
+        "torque-free dt=0.01: max rel energy err {max_e:.3e}, max rel |H_ned| err {max_h:.3e}"
+    );
     assert!(max_e <= 1e-6 && max_h <= 1e-6);
 
     // Observed order of the final-state error vs a dt/16 reference. Expected 4 (RK4); the
     // quaternion projection is an O(local error) smooth correction and does not change it.
     // Acceptance band [3.5, 4.5] (asymptotic regime: |ω|dt ≤ 0.022).
-    let xref = row(&run(&m, &env, &x0, 0.000625, tf, true), (tf / 0.000625) as usize);
+    let xref = row(
+        &run(&m, &env, &x0, 0.000625, tf, true),
+        (tf / 0.000625) as usize,
+    );
     let err = |dt: f64| {
         let t = run(&m, &env, &x0, dt, tf, true);
         let x = row(&t, (tf / dt).round() as usize);
-        x.iter().zip(&xref).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max)
+        x.iter()
+            .zip(&xref)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
     };
     let (e1, e2, e3) = (err(0.02), err(0.01), err(0.005));
     let (p1, p2) = ((e1 / e2).log2(), (e2 / e3).log2());
-    println!("torque-free state error: dt=0.02 {e1:.3e}, 0.01 {e2:.3e}, 0.005 {e3:.3e}; order {p1:.3}, {p2:.3}");
+    println!(
+        "torque-free state error: dt=0.02 {e1:.3e}, 0.01 {e2:.3e}, 0.005 {e3:.3e}; order {p1:.3}, {p2:.3}"
+    );
     assert!((3.5..=4.5).contains(&p1) && (3.5..=4.5).contains(&p2));
 }
 
@@ -98,7 +125,14 @@ fn torque_free_invariants_and_order() {
 fn quaternion_norm_drift_bounded() {
     let m = body();
     let env = space_env();
-    let x0 = state_from_euler(&m, [0.0; 3], [0.0; 3], [0.2, -0.4, 1.0], [0.8, -0.5, 0.6], &[]);
+    let x0 = state_from_euler(
+        &m,
+        [0.0; 3],
+        [0.0; 3],
+        [0.2, -0.4, 1.0],
+        [0.8, -0.5, 0.6],
+        &[],
+    );
     // With projection: stored quaternions are unit to a few ulp. Bound 1e-15 (≈ 4.5 ε).
     let tel = run(&m, &env, &x0, 0.01, 60.0, true);
     let mut max_dev: f64 = 0.0;
@@ -118,7 +152,10 @@ fn quaternion_norm_drift_bounded() {
     assert!(tel.max_quat_norm_error <= 1e-12);
     // Without projection the drift over 60 s is the accumulated per-step error: ≤ 6000·1e-12.
     let tel = run(&m, &env, &x0, 0.01, 60.0, false);
-    println!("quaternion without projection: max |‖q‖−1| over 60 s = {:.3e}", tel.max_quat_norm_error);
+    println!(
+        "quaternion without projection: max |‖q‖−1| over 60 s = {:.3e}",
+        tel.max_quat_norm_error
+    );
     assert!(tel.max_quat_norm_error <= 6e-9);
 }
 
@@ -143,7 +180,14 @@ fn ballistic_matches_analytic_gravity_solution() {
     }
     // Case 2: tumbling body (ω ≠ 0): the body-axis velocity rotates, the NED trajectory must
     // not. RK4 error ≈ C·T·|v|·|ω|⁴·dt⁴ ≈ 10·50·0.15·1e-8 ≈ 7.5e-7·C m → bound 1e-5 m.
-    let x0r = state_from_euler(&m, p0, [50.0, 3.0, -10.0], [0.1, 0.2, 0.3], [0.3, -0.2, 0.5], &[]);
+    let x0r = state_from_euler(
+        &m,
+        p0,
+        [50.0, 3.0, -10.0],
+        [0.1, 0.2, 0.3],
+        [0.3, -0.2, 0.5],
+        &[],
+    );
     let mut e2: f64 = 0.0;
     let tel = run(&m, &env, &x0r, 0.01, 10.0, true);
     for i in 0..tel.len() {
