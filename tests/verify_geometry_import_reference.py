@@ -651,3 +651,24 @@ def test_r6_gltf_units_conflict_refused(tmp_path):
     with pytest.raises(GeometryImportError):
         import_geometry(p, frame="structural")
     assert import_geometry(p, units="m").report.units.length_factor == 1.0
+
+
+# ----------------------------------------------------------------------------- H1
+def test_h1_not_implemented_items_raise_and_are_unwired():
+    """Wing slicing raises NotImplementedError; no HTTP route or MCP tool for geometry import
+    exists in the code (the PR and docs label them as specified but not merged)."""
+    from aeroforge.io.reference import slice_wing_sections
+
+    with pytest.raises(NotImplementedError):
+        slice_wing_sections(None, [0.1, 0.2])
+    root = Path(__file__).resolve().parents[1]
+    hits = [
+        str(p.relative_to(root))
+        for p in (root / "python").rglob("*.py")
+        if "aeroforge/io/" not in str(p).replace("\\", "/")
+        and (
+            "import_geometry" in p.read_text(errors="replace")
+            or "/imports" in p.read_text(errors="replace")
+        )
+    ]
+    assert hits == [], hits
