@@ -17,6 +17,7 @@ pub mod frames;
 pub mod integrate;
 pub mod interp;
 pub mod numdiff;
+pub mod quadrature;
 pub mod roots;
 pub mod rotation;
 pub mod units;
