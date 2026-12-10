@@ -25,6 +25,8 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | in progress | feat/avl-xfoil | D-015 cross-validation report |
 | T17 | Experimental benchmark database + solver scoring | worker | — | in progress | feat/benchmarks | double transcription; per-solver error stats |
 | T18 | JSBSim cross-validation of 6-DOF | — | T07 | todo | feat/jsbsim | trajectory agreement report |
+| T19 | Execution layer: resource estimation, budgets, portable limits, checkpointing, remote worker | — | T04,T05 | todo (after #18,#20) | feat/execution | D-018 rules; tests on 3 OS where possible |
+| T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | in progress | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
 | T16 | Geometry: airfoils, lofting, mesh properties, STL/OBJ/glTF/STEP | worker | T04 | in progress | feat/geometry | analytic volume/area convergence; export round-trip |
 | T14 | Licence compliance: policy, audits, SBOM, notices, CI | worker | T01 | done (#17) | feat/compliance | CI fails on disallowed licence; SBOMs + notices generated |
 
