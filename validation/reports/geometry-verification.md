@@ -534,3 +534,52 @@ cargo deny, the licence audit (156 packages: 150 pass, 2 accepted-with-condition
 | Licence tooling (RC5–RC7) | fixed |
 | `cad` extra licence | accepted with conditions for macOS arm64/x86_64 (both packages) and Linux cp313 (vtk); needs-review for cadquery-ocp on Linux and Windows, and for vtk on Windows |
 | RC1 | open (cross-module) |
+
+## 11. Round-3 re-check (third independent verifier, 2026-12-10)
+
+Verifier: an independent agent that is neither the implementer nor an earlier verifier.
+Branch `verify/geometry-r3`, created from `origin/feat/geometry` at `3ea0146` (PR #27), the
+commit that addresses RC2–RC8. Platform: macOS arm64, CPython 3.13, a fresh
+`uv sync --all-extras --all-groups` in this worktree (no copied `.venv` or `target/`). The
+implementation was **not modified**. New tests are in `tests/verify_geometry_r3_*.py`.
+
+### 11.1 Expectations and tolerances (written before any check was run)
+
+Geometry (RC2, RC3: mitre-trimmed joints):
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| G1 | Watertightness and outward orientation on every kinked configuration of §9 (item 1 list, the 80° winglet, the 36° kink with −28.6° twist) and on adversarial ones: kinks of 0.5°, 2°, 120°, 150°, 170°; kink + twist + taper together; two or three close consecutive kinks; near-vertical winglets (89°, 89.9°, 90°, 91°); negative dihedral (anhedral) and kinks downward; −y single surfaces (σ = −1) | `TopologyReport.watertight` and consistent orientation, signed volume > 0 (exact) |
+| G2 | No overlap: every station point of panel *i* lies on its own side of each of its joint planes | (r − r_LE,k)·n̂ ≤ 1e-9 m (weld grid) |
+| G3 | Joint rings C₁, C₂ lie in the mitre plane (Newton residual) | \|(r − r_LE,k)·n̂\| ≤ 1e-9 m |
+| G4 | No fold: along every generator the ŝ-coordinate is non-decreasing (ĉ, û ⟂ ŝ, so r·ŝ = r_LE·ŝ is exactly monotone in u on the untrimmed loft; trimming must keep that) | (r_{j+1} − r_j)·ŝ ≥ −1e-12 m |
+| G5 | Area and volume against an **independent oracle** written for this check: the same specification (panel frames, linear chord/LE/twist/ordinates, mitre planes, step face) evaluated by Gauss–Legendre quadrature of the smooth NACA 4-digit surface over the trimmed parameter domain, crossings by `scipy.optimize.brentq`, volume as the sum of the closed trimmed-panel solids (step faces cancel in that sum) | oracle self-convergence ≤ 1e-9 relative; mesh → oracle with observed order 2 ± 0.2 over the finest three levels; prismatic cases also against the closed-form mitre formulas (1e-11 relative) |
+| G6 | Estimate / true-error ratio ρ = estimate / \|Q(default) − Q*\| for wetted area and volume, Q* from G5, at **default settings**, on every model that is not tagged `mitre_fold_risk` | ρ ∈ [0.95, 1.05] (brief). ρ < 0.5: major defect (under-estimate); otherwise outside the band: defect, severity by size. If \|Q(default) − Q*\| is within 10× the round-off floor, only "estimate ≥ true error" is required |
+| G7 | The `unquantified` path | Triggered exactly when a trim exceeds half a panel (both sides of the threshold tested). It must also cover every model on which the estimate is invalid: a number reported on a model failing G2–G4, or with ρ < 0.5, is a defect |
+| G8 | Newton robustness (large twist change on short panels, sharp kinks, thick sections, near-parallel generators) | Crossings converge (G3). Expectation from reading `loft.py:432-445`: there is no convergence check after the 30 iterations, and a point whose derivative test fails is silently left unmoved. If a valid model can end non-converged without a warning or `unquantified`, that is a defect |
+| G9 | Symmetric root on y = 0 with dihedral Γ | Root ring on y = 0 (≤ 1e-9 m). For an untwisted prismatic panel, root point = r_LE + cX x̂ + (cY / cos Γ) ẑ (1e-12 m). The cross-section normal to the panel is the unstretched airfoil. Documented in `docs/modules/geometry.md` and `loft.py` |
+
+Bodies (RC4):
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| B1 | Knife-edge bodies (vertical → horizontal edge; with a middle elliptic station; superellipse and rectangle variants) | watertight, V within 1 % of `body_volume`; with the exact K-polygon factor, 1e-12 relative where the polygon volume has a closed form |
+| B2 | Partly flat bodies | warning naming the flat segment(s), never watertight, volume null, error `unquantified`; degenerate (empty, flagged) **iff** every segment is flat |
+
+Licence tooling (RC5–RC7):
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| L1 | Every `wheels = [{tag, sha256}]` entry against `uv.lock` | the sha256 is a wheel of the pinned version in `uv.lock`, and the tag is one of the tags in that wheel's file name (exact) |
+| L2 | The weaker evidence: cadquery-ocp macOS x86_64 and vtk Linux cp313 wheels accepted on matching library names. Re-examined by downloading the wheels from the `uv.lock` URLs into a fresh empty temporary directory, checking sha256 against the lock, and reading them as zip archives only (never installed or executed) | Same bundled third-party set as the reviewed wheel, judged on names **and** on version strings read from the binaries' bytes. Name equality alone is accepted only if versions also match; any library outside the reviewed `bundled` expression is a defect |
+| L3 | Bypass attempts on a pinned package: `versions = ["*"]`, unpinned second entry, duplicate version, glob-like versions, name spelt differently (case, `_`/`-`/`.`), second entry without `wheels`, an installed wheel with several tags | none makes an unreviewed version or wheel pass; each is a `policy-error` or a needs-review |
+| L4 | Comment-marker stripping | over every licence text installed by `--all-extras --all-groups`, old vs new fingerprints differ only where the old one was a misdetection; synthetic texts whose lines start with `#`, `;`, `--` or `*` as content gain no false match |
+
+Other:
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| O1 | RC8: topology cost and properties overhead re-measured | topology reports identical to the pair-based reference (exact); timings within 2× of the documented ones (host load stated); not gated |
+| O2 | The implementer's edit of E14 ("2" → "3") and removed xfail markers | legitimate iff the diff removes only markers/comments and changes no input, assertion or tolerance, except E14, and every formerly-xfail test passes |
+| O3 | Node version bumps | bumped exactly on the nodes whose outputs changed between `464d9c9` and `3ea0146` (outputs compared on concrete models); no other node consumes the loft |
+| O4 | Gate | `bash scripts/check.sh` passes |
