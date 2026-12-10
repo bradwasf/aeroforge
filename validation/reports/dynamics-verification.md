@@ -1556,3 +1556,81 @@ from Sutherland's law in `aeroforge_atmos`.
     `tests/verify_dynamics_r3_bindings.py`;
   - RC-E2 deleted: `verify_recheck_eom.rs`.
 - Docs: `docs/modules/dynamics.md` (§6, §9, limitations) and `SOURCES.md` ([SELIG1995]).
+
+## 14. Round-4 re-check (fourth independent verifier)
+
+- **Verifier:** a review agent that is neither the implementer nor any earlier verifier.
+- **Date:** 2026-12-10.
+- **Branch:** `verify/dynamics-r4`, created from `origin/feat/dynamics` at fc99253.
+- **Scope:** e9faad9 and fc99253 against 129986c.
+- **Environment:** fresh worktree with its own `.venv` (`uv sync --locked --all-extras
+  --all-groups`) and `target/`, neither copied; macOS arm64.
+- **Rule followed:** §14.1 (expectations and tolerances) was written and committed before any
+  new test was run. Corrections made after a first run are listed in §14.7.
+
+### 14.1 Expectations and tolerances (written before running)
+
+**Sources read before writing this section (§14.2):**
+- the code diff `129986c..fc99253`;
+- [SELIG1995]: `LIFT01.TXT` and Fig. 4.64;
+- [MCCROSKEY1987]: Figs. 13 and 14.
+
+**Monitor oracle (own, used by R4-M1 … R4-M4).**
+- The monitor's contract (module docs §9): a fixed-step run is refused once the accumulated
+  growth `Σ ln|R(dt·λ_worst)|` of a physically decaying mode exceeds ln 2. The monitor
+  approximates this with linearisations held between triggers.
+- My oracle evaluates the same quantity at **every** step, on the crate's own RK4 trajectory:
+  - the telemetry is recorded every step, and the full state (rigid body and actuators) is
+    rebuilt from its channels;
+  - at each step k, I take my own central-difference Jacobian of the 13 rigid-body components
+    of the public `AircraftDynamicsModel::rhs`, with the actuators at x_k, the held command
+    `cmd(t_k)` and the step `1e-6·max(|x_j|, 1)`;
+  - I take its eigenvalues (nalgebra Schur), keep Re λ < 0, and take
+    `g_k = max |R_RK4(dt·λ)|`;
+  - `E(k) = Σ_{i ≤ k} max(0, ln g_i)`. Contraction is not credited, as in the crate.
+- **False negative (too late):** a run returns Ok with `E(end) > ln 4`. That is twice the
+  contract's factor, a margin for the difference between per-step and held linearisations.
+- **False positive (too early):** a run is refused at step k_r with `E(k_r) < ln √2`, i.e. the
+  crate's exposure is more than 2× the oracle's.
+- **Oracle self-check (R4-M0):** on the RC-A4 dive (stiff-roll GA, dt 0.025), the crate's
+  refusal step k_r must satisfy `ln √2 ≤ E(k_r) ≤ ln 4`. My Jacobian eigenvalue at t = 0 must
+  match the λ in the crate's initial-check message (dt 0.04, refused) to 1e-3 relative.
+
+**R3-1 monitor redesign (`tests/verify_r4_monitor.rs`)**
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| R4-M0 | Oracle self-check (above) | pass |
+| R4-M1 | Trigger completeness. Jacobian inputs derived from `Model::evaluate` and the elements (§14.3): v_r, ω, ĝ_b, ρ(h), effective controls, and also **speed of sound a(h)** (Mach in tables and Mach-axis damping), **altitude** (propulsion tables read `ctx.altitude` directly), **\|g\| and the NED direction of g(p)** (custom gravity), and the **spatial wind gradient** ∂w/∂p (position columns). Test: a custom atmosphere that halves a(h) at unchanged ρ below a switch altitude, with a Mach-dependent rate-damping table that moves the roll mode outside RK4's region | code: trigger ignores a, h, \|g\|, ∂w/∂p (defect, low: only reachable with non-physical custom atmospheres or gravity, since in any gas-law atmosphere a 5 % ρ change comes long before a comparable change in a). Test, if a Mach-axis damping table can be built from the public spec: expected **FAIL** (Ok with `E > ln 4`) |
+| R4-M2 | Threshold worst case: a sub-threshold headwind step (4.5 % of airspeed) right after a linearisation, on the stiff-roll GA at a dt that puts the roll mode at dt·λ ≈ −2.76 (\|R\| ≈ 0.96) before the step. Runs end 16, 32, 48 and 63 steps after it. Control: the same runs without the step | control: all Ok, E = 0. With the step: expected **FAIL**, i.e. Ok with E > ln 4. Own estimate: \|R\| ≈ 1.10–1.18 per step, \|R\|^63 ≈ e⁶–e¹⁰. A backstop is possible: the ω criterion fires once the spurious p reaches ≈ 0.1 rad/s, so the result depends on how strongly roll is excited (initial p = 0.002 rad/s). Also combined: airspeed +4.5 % with density ×1.045, expected **FAIL** |
+| R4-M3 | Slow ramp: headwind ramp at 0.5, 1, 2 and 4 m/s² from 50 m/s through the boundary. Reference held or drifting (code reading) | code: the reference is updated only at a re-linearisation, so it is held and does not drift. Test: every Ok run before the refusal has `E ≤ ln 4`, and the refusal is not a false positive. Expected: **pass at the slowest ramps; may fail when a check falls just before the boundary crossing** (worst case: up to one 5 % band of growth uncounted, ≈ e⁵ by my estimate). Reported per ramp |
+| R4-M4 | Credit-back and gusts at every phase. A 3 m/s headwind step at step 200 forces a re-linearisation; a further +12 m/s rectangular gust of D ∈ {2, 4, 7, 10} steps starts at phase j ∈ {0 … 10, 16, 32, 63} steps after it; runs end 0, 8 and 40 steps after the gust ends. Also a 1 − cos gust (peak +12 m/s) of 8 and 16 steps at the same phases | (a) **too late**: a gust that starts *and ends* inside the 8-step deferral window (j ≥ 1, j + D ≤ 8) is linearised only after it has passed, so its growth is never counted. Expected **FAIL** for D = 4 and 7 (\|R\| ≈ 1.6 at 65 m/s, \|R\|^4 ≈ e²), with Ok runs having E > ln 4. A gust still active at the deferred check is credited back: pass. (b) **too early**: no refusal with E(k_r) < ln √2. Expected pass: the credit is (step − detection) × the new ln\|R\|, which can double-count at most 7 steps |
+| R4-M5 | Cost. Interleaved A/B/C of release builds `git archive` 129986c ("old"), fc99253 ("new"), and fc99253 with the monitor disabled (`filter(\|_\| false && n > 0)`, "off"), in separate target directories. Cases: the project bench `sim_throughput`, and a scratch timing example (GA doublet + 3-2-1-1, 60 s, dt 0.01; GA 12 m/s gust, 10 s; stiff-roll dive 3.5 s, dt 0.025; quad doublets 10 s, dt 0.005). Also re-linearisations per run, from a fourth counting copy | measured, not asserted. Expected near the implementer's +11–30 % (bench) and +31–137 % (manoeuvres); the manoeuvre overhead should be explained by the re-linearisation count (26 RHS + Schur each). Propose cheaper equal-coverage triggers, without implementing them |
+
+**R3-3 (`tests/verify_r4_aero.rs`)**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R4-F1 | validated 0.6 > max 0.5: p̂, q̂ and r̂ at ±0.45 (no flag) and ±0.55 (clamped and unvalidated) | pass |
+| R4-F2 | α̇̂ clamp with validated 0.3 > max 0.2 (unmodified GA, low speed as in R3-F1): clamped ⇒ unvalidated; α̇̂ below 0.2 has neither flag | pass |
+| R4-F3 | Is validated > max self-contradictory? Is RC-E1's generator realistic? | judgement in §14.4; expected: not contradictory (the validated range of the data and the numerical clamp are independent), and flagging is correct |
+
+**Quad low-Re stall (`tests/verify_r4_rotor.rs`)**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R4-Q1 | 0.84 vs UIUC: `LIFT01.TXT` NACA 0009, Re 79 900 (run MS00281), and Fig. 4.64 (cont.), p. 142 | (read before writing this section) rising-α max 0.838 at 10.79°, falling 0.841 at 9.85°; plot peak ≈ 0.84 at ≈ 10°: **0.84 confirmed**. The zip and book SHA-256 match SOURCES.md. Own lift-slope fit −2° … 6° (rising) = 5.65 /rad, inside the implementer's 5.6–5.8 |
+| R4-Q2 | Hover collective and stall switch | own closed form: θ0 = 0.25 rad = 14.324°, λ = 0.080643, c̄_l = 0.7355, a·α_75 = 0.8121, switch at 14.714° (crate printed 14.71°, within 1e-9 rad of mine). The crate's operating point must equal my closed form to 1e-12 relative |
+| R4-Q3 | Plausibility of a 0.39° margin | own: for an untwisted blade (`twist` = 0 in the file) with uniform inflow, c_l(r) = a(θ0 − λ/r) rises to the tip. c_l,tip = 0.965 > 0.84, and c_l > 0.84 outboard of r = 0.786R. **Not plausible** as a real NACA 0009 rotor: the outer 21 % of the blade would be past C_l,max in hover. Suspect inputs: the zero twist (real propellers are strongly twisted) and the choice of a symmetric section's cl_max for a blade loaded at C_T/σ = 0.123. Lift slope 5.7 is consistent with the data. Test: the crate's stall flag stays false in hover with cl_max 0.84 although the own tip c_l exceeds it (observation; the flag's 0.75 R definition is documented) |
+| R4-Q4 | Does the quad's blade section resemble NACA 0009? | the data file says "FICTIONAL … values chosen by the dynamics worker; no source; not a real vehicle". It has **no section**, so there is nothing to compare: 0.84 is a sourced value for *a* thin symmetric section, not for this blade |
+| R4-Q5 | Re_75 = 2·10⁵ threshold | it is the lowest Re plotted in McCroskey Fig. 13, which is a data-range boundary, not a physical one. Fig. 13 (read by me) gives C_l,max ≈ 0.88–1.0 at 2·10⁵, ≈ 1.1–1.25 at 10⁶ and ≈ 1.4–1.55 at 3·10⁶. The upper curve approaches 1.7 only near 10⁷. So 1.7 is unrepresentative up to ≈ 3·10⁶, and rotors with 2·10⁵ ≤ Re_75 < 10⁶ are unflagged although their default is ≥ 35 % too high. Test: a rotor without `cl_max` at Re_75 = 10⁶ should carry the flag. Expected **FAIL** (defect, low) |
+| R4-Q6 | UIUC licence: nothing committed | `git rev-list --all --objects` and `git log --all -S` for data-file names and run ids: no data file in history. README01.TXT (read): products using the data must "conspicuously state that it was produced under the UIUC Low-Speed Airfoil Test program". Attribution is in a doc comment, the module docs and SOURCES.md; I judge whether that is conspicuous |
+
+**Tests, revision, docs**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R4-T1 | Every hunk of `git diff 129986c fc99253 -- crates/aeroforge-dynamics/tests/ tests/` and of `b40d911..fc99253` (implementer changes to verifier files) | (read) only: RC-E2 deleted with its helpers and imports, module header updated; `#[ignore]` removed from `r3_m3` and `r3_f2`; strict xfail and `import pytest` removed from `test_r3_p2_…_recorded…`. No assertion or tolerance changed. Run: those tests pass without the markers; no `#[ignore]`/xfail left in the dynamics tests |
+| R4-P1 | PHYSICS_REVISION stays 2 | search of the repo (all worktrees), `origin/main` and every branch: no persisted result, fixture or cache carries a revision. Before R3-2 nothing recorded it, so no saved result can carry "2" from 129986c. Defensible; judgement in §14.5 |
+| R4-D1 | VRS-flag docs (§6): the flag fires on the local descent caused by body rates at zero climb rate; "any axial descent" | test: academic quad at hover trim with p = 0.3 rad/s and zero translational velocity is flagged `rotor_validity`, and with p = 0 it is not (pass expected). Code: the flag needs −2 ≤ x < 0, so a windmill descent x < −2 is unflagged. "Any axial descent" is slightly too broad (nit) |
+| R4-D2 | Suggested-dt and monitor docs (§9, limitations): refusal 3.700 s, 58.1 m/s, λ −112.7, \|R\| 1.049; re-run refused 0.37 s later; f5 to 2.700 s within 3.6e-4 rad/s; cost "10–40 % … ≈ 45 % quad"; "a sub-threshold change … is caught at the next scheduled check" | numbers reproduced from test output, to the printed digits. The cost sentence omits the gust and dive cases (+58–137 %, §13.2): inaccurate (nit). The "caught at the next check" sentence is incomplete if R4-M2 fails: a run that ends before that check is never refused, and the growth before it is not credited |
