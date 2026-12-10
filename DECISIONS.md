@@ -217,7 +217,14 @@ Consequences: workflows that use control (the vertical slice's autopilot step) i
 `aeroforge[control]`; the service treats control node types as an optional plugin, like the aero
 adapters.
 
-### D-022, D-023 — reserved; D-024 onward — airfoil workspace
+### D-022 to D-035 — reserved ranges for parallel branches
+* D-022, D-023: desktop, updater and release (T21, `feat/desktop`).
+* D-024 to D-029: airfoil workspace (T22, `feat/airfoil-workspace`).
+* D-030 to D-034: installation and component manager (T23, `feat/component-manager`).
+* D-035: noise-covariance acceptance rule (estimation fix round, `feat/estimation`).
+* Numbers above D-035 are allocated on main by the orchestrator.
+
+Earlier text of this entry:
 * D-022 (desktop and updater architecture) and D-023 (release approval and key management) are
   being written on `feat/desktop` (T21).
 * Airfoil-workspace decisions (T22, `feat/airfoil-workspace`) start at D-024.
