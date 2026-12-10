@@ -18,6 +18,7 @@ pub mod gravity;
 pub mod isa;
 mod linear;
 pub mod turbulence;
+pub mod uncertainty;
 pub mod wind;
 
 pub use error::{AtmosError, Result};
