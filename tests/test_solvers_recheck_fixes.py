@@ -52,6 +52,7 @@ def test_centre_line_fin_same_with_symmetric_true_or_false(method):
     """A single centre-line fin is one fin whatever its ``symmetric`` flag: with the flag
     ignored for an in-plane surface both models translate to the same AeroSandbox airplane, so
     base forces under sideslip and rudder increments agree to round-off (1e-12 relative)."""
+    from aeroforge.solvers.aero.asb3d import FLAG_LL_SWEPT
     from aeroforge.solvers.aero.translate import FLAG_IN_PLANE_MIRROR
 
     c = [fc(alpha_deg=2, beta_deg=2)]
@@ -67,7 +68,12 @@ def test_centre_line_fin_same_with_symmetric_true_or_false(method):
     assert out[True][1]["Cn"] < 0 and out[True][1]["CY"] > 0
     flagged = out[True][2]
     f = _flag(flagged, FLAG_IN_PLANE_MIRROR)
-    assert f.status == "warning" and not flagged.unvalidated
+    assert f.status == "warning"
+    # The fin's quarter-chord line is swept 7.1°, so LiftingLine also flags it unvalidated for
+    # the swept-surface non-convergence (round-3 N4); the in-plane flag itself stays a warning.
+    unval = {g.code for g in flagged.flags if g.status == "unvalidated"}
+    assert unval == ({FLAG_LL_SWEPT} if method == "asb.liftingline" else set())
+    assert flagged.unvalidated == bool(unval)
     assert any("symmetric=True ignored" in w for w in flagged.warnings)
     assert FLAG_IN_PLANE_MIRROR not in _codes(out[False][2])
 
@@ -102,16 +108,16 @@ def test_wing_rooted_on_the_plane_is_mirrored_without_warning():
     assert not any("plane of symmetry" in w for w in tr.warnings)
 
 
-def test_mirrored_surface_close_to_the_plane_warns():
+def test_mirrored_surface_close_to_the_plane_is_rejected():
     """Fin 1 cm off the centre-line (1.1 % of its 0.9 m chord): its mirror image nearly
-    coincides with it; translated as entered, with a warning."""
+    coincides with it. Round 2 translated it as entered with a warning; the round-3 fix (N1)
+    rejects it as ambiguous, since the doubled fin is almost certainly not what was meant."""
     from aeroforge.solvers.aero.translate import aircraft_to_asb
 
     fin = {"role": "vertical_tail", "symmetric": True,
            "sections": [sec((4, 0.01, 0), 0.9), sec((4.2, 0.01, 1.2), 0.7)]}
-    tr = aircraft_to_asb(aircraft({"wing": WING, "fin": fin}, REF))
-    assert tr.airplane.wings[1].symmetric
-    assert any("nearly coincides" in w for w in tr.warnings)
+    with pytest.raises(SolverInputError, match="nearly coincident"):
+        aircraft_to_asb(aircraft({"wing": WING, "fin": fin}, REF))
 
 
 # ---- R2 ---------------------------------------------------------------------------------------
@@ -235,11 +241,11 @@ def _flap_tail(zt, cw):
                   "sections": [sec((3 + cw, 0, zt), 0.8), sec((3 + cw, 1.5, zt), 0.8)]}}, REF)
 
 
-@pytest.mark.parametrize(("cw", "zt", "flagged"), [(1.0, 0.45, True), (1.0, 0.55, False),
-                                                   (2.0, 0.95, True), (2.0, 1.05, False)])
+@pytest.mark.parametrize(("cw", "zt", "flagged"), [(1.0, 0.70, True), (1.0, 0.80, False),
+                                                   (2.0, 1.45, True), (2.0, 1.55, False)])
 def test_coplanar_band_scales_with_deflected_chord(cw, zt, flagged):
-    """Band = 0.5 × the flap's local chord (asb3d.COPLANAR_WAKE_BAND_CHORD), whatever the
-    reference chord (1 m here) or the spanwise resolution."""
+    """Band = 0.75 × the flap's local chord (asb3d.COPLANAR_WAKE_BAND_CHORD; 0.5 before the
+    round-3 fix N6), whatever the reference chord (1 m here) or the spanwise resolution."""
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
 
     for res in (8, 32):

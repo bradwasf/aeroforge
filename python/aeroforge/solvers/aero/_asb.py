@@ -506,6 +506,168 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
     return hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()
 
 
+# --------------------------------------------------------------------------------------------
+# Implementation version (inputs hash; round-3 defect N2)
+# --------------------------------------------------------------------------------------------
+
+#: Version of the AeroSandbox adapter implementation (``asb3d``, this module and
+#: ``translate``). Bump it whenever an adapter changes its outputs for an unchanged input; it
+#: is part of every result's settings and of the aero-table inputs hash, together with
+#: :func:`implementation_fingerprint`, so results of an older implementation are never taken
+#: for current ones — for native AeroSandbox input as well, where no translation version
+#: applies. 1: up to the round-3 re-check (ee98a56); 2: round-3 fixes N1–N6 (mirrored roots
+#: unfolded tip to tip, mitre kink sections, near-plane rejection, LiftingLine sweep flag,
+#: wider coplanar-wake band).
+ADAPTER_VERSION = 2
+
+_FINGERPRINT_MODULES = (
+    "aeroforge.solvers.aero._asb",
+    "aeroforge.solvers.aero.asb3d",
+    "aeroforge.solvers.aero.translate",
+    "aeroforge.solvers.aero.database",
+)
+
+
+def _code_key(code: Any) -> Any:
+    """Deterministic, location-independent description of a code object (bytecode, names and
+    constants, recursively; no file names or line numbers)."""
+    return ["code", code.co_code.hex(), list(code.co_names), list(code.co_varnames),
+            [_const_key(c) for c in code.co_consts]]
+
+
+def _const_key(c: Any) -> Any:
+    if hasattr(c, "co_code"):
+        return _code_key(c)
+    if isinstance(c, (frozenset, set)):
+        return ["set", sorted(repr(_const_key(x)) for x in c)]
+    if isinstance(c, (tuple, list)):
+        return [type(c).__name__, [_const_key(x) for x in c]]
+    if c is None or isinstance(c, (bool, int, float, complex, str, bytes)):
+        return [type(c).__name__, repr(c)]
+    return [type(c).__name__]
+
+
+def _member_key(obj: Any) -> Any | None:
+    """Key of a module or class member that can change behaviour: functions (incl. static and
+    class methods and properties) by their code, plain data by value; ``None`` otherwise."""
+    if isinstance(obj, (staticmethod, classmethod)):
+        obj = obj.__func__
+    if isinstance(obj, property):
+        return [_member_key(f) for f in (obj.fget, obj.fset, obj.fdel)]
+    code = getattr(obj, "__code__", None)
+    if code is not None:
+        return _code_key(code)
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return [type(obj).__name__, repr(obj)]
+    if isinstance(obj, (tuple, list, frozenset)) and all(
+            isinstance(x, (bool, int, float, str)) for x in obj):
+        return [type(obj).__name__, sorted(map(repr, obj)) if isinstance(obj, frozenset)
+                else [repr(x) for x in obj]]
+    if isinstance(obj, dict) and all(isinstance(k, str) for k in obj):
+        vals = {k: _member_key(v) for k, v in obj.items()}
+        return ["dict", {k: v for k, v in vals.items() if v is not None}]
+    return None
+
+
+def implementation_fingerprint(adapter: Any) -> str:
+    """sha256 of the code that turns an input into an adapter result (round-3 defect N2).
+
+    Covers every function, method and plain constant of the adapter's class hierarchy and of
+    the AeroSandbox adapter modules (translation, shared plumbing, adapters, table builder), read
+    at call time, so any change of behaviour — including one made at run time — changes the
+    fingerprint. Bytecode is Python-version specific, so the fingerprint also changes across
+    interpreter versions (conservative: a cache miss, never a stale hit).
+    """
+    import sys
+
+    parts: list[Any] = [ADAPTER_VERSION, list(sys.version_info[:2])]
+    for cls in type(adapter).__mro__:
+        if cls is object:
+            continue
+        members = {k: _member_key(v) for k, v in sorted(vars(cls).items())}
+        parts.append([cls.__module__, cls.__qualname__,
+                      {k: v for k, v in members.items() if v is not None}])
+    mods = sorted({*_FINGERPRINT_MODULES, type(adapter).__module__})
+    for name in mods:
+        mod = sys.modules.get(name)
+        if mod is None:
+            import importlib
+
+            mod = importlib.import_module(name)
+        members = {}
+        for k, v in sorted(vars(mod).items()):
+            if k.startswith("__"):
+                continue
+            if callable(v) and getattr(v, "__module__", None) != name:
+                continue  # imported from elsewhere (covered by its own module, or third party)
+            key = _member_key(v)
+            if key is None and isinstance(v, type) and v.__module__ == name:
+                key = ["class", {a: _member_key(b) for a, b in sorted(vars(v).items())
+                                 if _member_key(b) is not None}]
+            if key is not None:
+                members[k] = key
+        parts.append([name, members])
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=repr).encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------------------------
+# Kink (mitre) sections and solver-side re-representation (round-3 defects N3, N5)
+# --------------------------------------------------------------------------------------------
+
+
+def _yz_unit(v: np.ndarray) -> np.ndarray:
+    d = np.array([0.0, float(v[1]), float(v[2])])
+    n = float(np.linalg.norm(d))
+    if n == 0.0:
+        raise SolverInputError("lifting surface has a panel with zero y–z extent")
+    return d / n
+
+
+#: ``s − 1`` below which a cross-section is not a kink: ``1/cos(κ/2) − 1 ≈ κ²/8``, so this is
+#: κ ≈ 3e-6 rad, far below any intended kink and far above the round-off of the y–z directions
+#: of collinear panels (~1e-16), which would otherwise perturb collinear xsecs by round-off.
+KINK_TOL = 1e-12
+
+
+def kink_stretch(les: Sequence[Any]) -> list[float]:
+    """``s = 1/cos(κ/2)`` at every cross-section (1 at the ends), κ the turn between the y–z
+    directions of the adjacent panels: AeroSandbox's normal stretch at an interior xsec
+    (``Wing._compute_frame_of_WingXSec``: ``z_scale = √(2/(1 + cos κ))``), and the geometry
+    module's mitre stretch (``loft.py``, joints)."""
+    pts = [np.asarray(p, dtype=float) for p in les]
+    out = [1.0] * len(pts)
+    for k in range(1, len(pts) - 1):
+        c = float(np.dot(_yz_unit(pts[k] - pts[k - 1]), _yz_unit(pts[k + 1] - pts[k])))
+        out[k] = math.sqrt(2.0 / (1.0 + c))
+    return out
+
+
+def mitre_section(twist_deg: float, chord: float, s: float) -> tuple[float, float]:
+    """AeroSandbox ``(twist [deg], chord)`` of a kink xsec whose LE and TE are those of the
+    geometry module's mitre section ``M`` of a panel section ``(θ, c)`` (round-3 defect N5).
+
+    The geometry module (``loft.py``, joints) keeps θ in each adjacent panel's own plane and
+    maps the panel section into the mitre plane: the component along x̂ is kept, the component
+    along the panel's û₀ is stretched by ``s = 1/cos(κ/2)`` and laid along the bisector's û₀.
+    The panel TE ``c (cos θ x̂ − sin θ û₀)`` becomes ``c (cos θ x̂ − s sin θ û_b)``. AeroSandbox
+    rotates its chord about the bisector: TE ``c' (cos θ' x̂ − sin θ' û_b)``. Equal for
+    ``tan θ' = s tan θ`` and ``c' = c √(cos²θ + s² sin²θ)``. A point (X, Y) off the chord line
+    is then off by ``c Y sin θ (s² − 1)`` along x̂ (AeroSandbox stretches the normal of the
+    rotated frame, the mitre the normal of the unrotated one).
+    """
+    th = math.radians(twist_deg)
+    return (math.degrees(math.atan(s * math.tan(th))),
+            chord * math.sqrt(math.cos(th) ** 2 + (s * math.sin(th)) ** 2))
+
+
+def panel_section(twist_deg: float, chord: float, s: float) -> tuple[float, float]:
+    """Inverse of :func:`mitre_section`: the panel section ``(θ [deg], c)`` whose mitre is the
+    given AeroSandbox kink xsec."""
+    th = math.radians(twist_deg)
+    tp = math.atan(math.tan(th) / s)
+    return math.degrees(tp), chord * math.cos(th) / math.cos(tp)
+
+
 @dataclass
 class AsbCase:
     """Translated input for the AeroSandbox 3-D adapters.

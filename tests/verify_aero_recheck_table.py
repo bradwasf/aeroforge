@@ -172,9 +172,11 @@ def _codes(out):
 
 # Band edges updated in fix round 2 (R4): the band is 0.5 × the flap's local chord (1 m here),
 # no longer 0.1 c̄; the first version of this test pinned the 0.1 c̄ edge (0.09 / 0.11).
+# Updated in the round-3 fix (N6): the band is 0.75 × the local chord (convergence study of
+# nine geometries, validation/scripts/aero_r3_band_study.py), so 0.55 is now inside it.
 @pytest.mark.parametrize(("zt", "flagged"), [(0.0, True), (0.05, True), (0.09, True),
-                                             (0.11, True), (0.45, True), (0.55, False),
-                                             (1.0, False)])
+                                             (0.11, True), (0.45, True), (0.55, True),
+                                             (0.70, True), (0.80, False), (1.0, False)])
 def test_coplanar_flag_band(zt, flagged):
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
 

@@ -8,6 +8,14 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   ``asb.WingXSec(xyz_le=leading_edge, chord, twist=degrees(twist))``. Both define twist as a
   LE-up rotation about the local spanwise axis through the leading edge (AeroSandbox uses the
   y–z-projected direction to the next section, bisected at interior sections).
+* Kink sections (round-3 defect N5): at an interior section where the y–z direction turns by
+  κ, the geometry module joins the two panels in the mitre plane and keeps the twist θ in each
+  panel's own plane; AeroSandbox rotates the xsec about the bisector. The kink xsec is emitted
+  with ``tan θ' = tan θ / cos(κ/2)`` and ``c' = c √(cos²θ + sin²θ / cos²(κ/2))``
+  (:func:`~aeroforge.solvers.aero._asb.mitre_section`), so its LE and TE are the geometry's
+  mitre section. AeroBuildup uses the xsecs as given; VortexLatticeMethod and LiftingLine
+  interpolate twist into the panels, so their adapters re-mesh the panels from the panel-frame
+  values (``asb3d``, "solver input").
 * Section orientation (geometry-recheck defect RC1): "up" is the geometry module's
   ``û₀ = σ (x̂ × ŝ)`` (docs/modules/geometry.md, "Lofting"), with σ = sign(ŝ_y) of the first
   panel that is not vertical (|ŝ_y| > :data:`VERTICAL_TOL`), else sign(ŝ_z) (:func:`up_sign`).
@@ -71,7 +79,15 @@ from typing import Any
 
 import numpy as np
 
-from aeroforge.solvers.aero._asb import CHANNEL_SYMMETRIC, CONTROL_ROLES, KIND_CHANNELS, Reference
+from aeroforge.solvers.aero._asb import (
+    CHANNEL_SYMMETRIC,
+    CONTROL_ROLES,
+    KIND_CHANNELS,
+    KINK_TOL,
+    Reference,
+    kink_stretch,
+    mitre_section,
+)
 from aeroforge.solvers.base import ResultFlag, SolverInputError
 
 #: AeroSandbox fuselage ``shape`` used for canonical rectangular stations (see module doc).
@@ -84,15 +100,18 @@ RECTANGLE_SHAPE = 10.0
 IN_PLANE_TOL_REL = 1e-6
 #: A mirrored surface whose whole leading-edge trace stays within this fraction of its largest
 #: chord from y = 0 (but outside :data:`IN_PLANE_TOL_REL`) nearly coincides with its mirror
-#: image; it is translated as entered, with a warning.
+#: image. It is rejected as ambiguous (round-3 defect N1): analysed as entered it counts the
+#: surface twice (side force ×2.00 AeroBuildup, ×1.35 LiftingLine at 1.1e-6 c), and whether a
+#: centre-line surface or a twin pair is meant cannot be inferred.
 NEAR_PLANE_REL = 0.05
 #: Structured warning code: a mirrored surface lying in y = 0 was translated unmirrored (R1).
 FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 #: Version of the canonical model → AeroSandbox mapping. It is part of the aero-table inputs
 #: hash of canonical models (``database.build_aero_table``) and of the adapter result settings,
 #: so results of an older mapping are never mistaken for current ones.
-#: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1).
-TRANSLATION_VERSION = 2
+#: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1);
+#: 3: mitre sections at kinks (round-3 N5) and rejection of near-plane mirrored surfaces (N1).
+TRANSLATION_VERSION = 3
 #: A panel whose unit y–z direction has ``|ŝ_y|`` at or below this counts as vertical for
 #: :func:`up_sign`. Identical to the geometry module's threshold (``loft._VERTICAL_TOL``), so
 #: both modules put the inherent orientation jump at exactly the same place.
@@ -129,13 +148,17 @@ def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag])
       outboard surface), or any leading edge at ``y < −tol`` (the half crosses the plane) →
       ``SolverInputError``: mirroring would duplicate part of the surface or overlap it with its
       image, and which part was meant to be mirrored cannot be inferred;
+    * the whole trace within ``NEAR_PLANE_REL · max(chord)`` of the plane (but not in it) →
+      ``SolverInputError`` (round-3 defect N1): the halves nearly coincide, the surface would be
+      counted twice, and a centre-line surface cannot be told from a twin pair;
     * otherwise the surface is mirrored. A root section on y = 0 is the normal case (one end of
-      the root panel only). If the whole trace stays within ``NEAR_PLANE_REL · max(chord)`` of
-      the plane the halves nearly coincide, which is warned about but translated as entered.
+      the root panel only).
 
-    Twist can move a root section's trailing edge across y = 0 on a dihedral surface; the
-    leading-edge trace defines the planform's side (the canonical model requires y_LE ≥ 0 on
-    mirrored surfaces), so trailing edges are not tested.
+    Twist or camber can move a root section's trailing edge or camber line across y = 0 on a
+    dihedral surface; the leading-edge trace defines the planform's side (the canonical model
+    requires y_LE ≥ 0 on mirrored surfaces), so those points are not tested here. The vortex
+    methods re-represent such a root as the geometry module's mitre joint (round-3 defect N3,
+    ``asb3d.unfold_mirrored_root``).
     """
     if not wing.symmetric:
         return False
@@ -166,10 +189,14 @@ def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag])
             "in-plane part twice; split it into an unmirrored centre-line surface "
             "(symmetric: false) and a mirrored one")
     if float(np.max(np.abs(y))) < NEAR_PLANE_REL * cmax:
-        warnings.append(
-            f"{wid}: mirrored surface lies within {np.max(np.abs(y)):.3g} m of the plane of "
-            "symmetry, so it nearly coincides with its mirror image; check that "
-            "symmetric=True is intended")
+        raise SolverInputError(
+            f"wing {wid!r} is mirrored (symmetric=True) but its whole leading edge lies within "
+            f"{np.max(np.abs(y)):.3g} m (< {NEAR_PLANE_REL:g} × its largest chord) of the "
+            "plane of symmetry y = 0: it is mirrored into two nearly coincident copies, which "
+            "would be analysed as two surfaces (about twice the side force and area). Whether "
+            "one centre-line surface or a twin pair is meant cannot be inferred: set "
+            "symmetric: false for a single centre-line surface, or move the starboard copy "
+            "to its real lateral position")
     return True
 
 
@@ -264,6 +291,12 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
             twist = -twist
         xsecs.append(asb.WingXSec(xyz_le=le.tolist(), chord=float(chord),
                                   twist=math.degrees(twist), airfoil=af))
+    # N5: kink xsecs carry the geometry module's mitre section (LE and TE exact). Cuts inserted
+    # inside a panel are collinear (s = 1) and unchanged.
+    for x, s_k in zip(xsecs, kink_stretch([x.xyz_le for x in xsecs]), strict=True):
+        if s_k > 1.0 + KINK_TOL:
+            tw, ch = mitre_section(float(x.twist), float(x.chord), s_k)
+            x.twist, x.chord = tw, ch
     # AeroSandbox surfaces per canonical surface: (name, symmetric flag) per channel
     asb_surfs: dict[str, list[tuple[str, bool]]] = {}
     for cid, cs in wing.control_surfaces.items():

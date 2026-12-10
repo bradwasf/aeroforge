@@ -48,10 +48,12 @@ from typing import Any
 import numpy as np
 
 from aeroforge.solvers.aero._asb import (
+    ADAPTER_VERSION,
     CONTROL_ROLES,
     FlightCondition,
     Reference,
     airplane_fingerprint,
+    implementation_fingerprint,
 )
 from aeroforge.solvers.base import AnalysisOutput, SolverInputError, SolverTimeoutError
 from aeroforge.solvers.execution import CancelToken, RunLimits
@@ -333,13 +335,20 @@ def build_aero_table(
         if (lo, hi) != (min(ax), max(ax)):
             notes.append(f"{name} validity clipped to the {adapter_id} domain [{lo:.6g}, {hi:.6g}]")
         validity[name] = [lo, hi]
+    notes.append(f"adapter implementation v{ADAPTER_VERSION} "
+                 f"({implementation_fingerprint(adapter)[:12]})")
     notes.extend(limit_notes)
     notes.extend(f"{f['status']} ({code}, {', '.join(f['blocks'])}): {f['message']}"
                  for code, f in flags.items())
     notes.extend(f"warning: {w}" for w in warnings)
 
+    # N2 (round 3): the adapter implementation is part of the key, for native AeroSandbox input
+    # as well (no translation version there): an adapter change of behaviour changes the hash
     settings_blob = json.dumps({
-        "adapter": adapter_id, "solver_version": solver_version, "alpha": a_ax, "beta": b_ax,
+        "adapter": adapter_id, "solver_version": solver_version,
+        "adapter_version": ADAPTER_VERSION,
+        "implementation": implementation_fingerprint(adapter),
+        "alpha": a_ax, "beta": b_ax,
         "mach": m_ax, "altitude": altitude, "controls": {
             r: {"surfaces": surfaces[r], "delta": list(map(float, controls[r]["delta"]))}
             for r in controls},

@@ -84,15 +84,35 @@ def test_r1_in_plane_fin_is_unmirrored_with_warning_flag(method, y_tip):
     assert all(_close(ca[k], cb[k]) for k in COEF), (ca, cb)
     (f,) = _r1_flags(a)
     assert f.status == "warning"
-    assert not any(g.status == "unvalidated" for g in a.flags)
+    # Implementer update (round-3 fix, N4): this fin's quarter chord is swept 8.5°, so a
+    # LiftingLine result now carries the N4 flag asb.liftingline_swept_unconverged
+    # (unvalidated) for a reason unrelated to R1. The expectation "not unvalidated" concerns R1
+    # and is kept for every other flag.
+    assert not any(g.status == "unvalidated" for g in a.flags
+                   if g.code != "asb.liftingline_swept_unconverged")
 
 
 @pytest.mark.parametrize("method", ["asb.aerobuildup", "asb.liftingline"])
 def test_r1_fin_just_outside_tolerance_is_analysed_twice(method):
     """E-R1.2 characterisation: tip LE 1.1e-6 c off the plane → mirrored (two practically
     coincident fins). Records the side-force ratio against the single fin and the absence of a
-    structured flag; the requirement is in the N1 test below."""
-    a = run(method, _fin(1.1e-6, True), [fc(alpha_deg=2.0, beta_deg=2.0)])
+    structured flag; the requirement is in the N1 test below.
+
+    Implementer update (round-3 fix, N1): such a surface is now rejected as ambiguous
+    (``SolverInputError``), which is what the N1 requirement allows; the characterisation of
+    the old behaviour is kept, reached by calling the adapter with the check bypassed."""
+    from aeroforge.solvers.base import SolverInputError
+
+    with pytest.raises(SolverInputError, match="nearly coincident"):
+        run(method, _fin(1.1e-6, True), [fc(alpha_deg=2.0, beta_deg=2.0)])
+    import aeroforge.solvers.aero.translate as tr
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(tr, "NEAR_PLANE_REL", 0.0)  # the round-3 behaviour: mirrored as entered
+    try:
+        a = run(method, _fin(1.1e-6, True), [fc(alpha_deg=2.0, beta_deg=2.0)])
+    finally:
+        mp.undo()
     b = run(method, _fin(1.1e-6, False), [fc(alpha_deg=2.0, beta_deg=2.0)])
     ratio = scalar(a.values, "CY") / scalar(b.values, "CY")
     print(method, "CY mirrored / single =", ratio, "flags:", [f.code for f in a.flags],
@@ -102,14 +122,12 @@ def test_r1_fin_just_outside_tolerance_is_analysed_twice(method):
     # defect criterion of E-R1.2 is applied to AeroBuildup in the N1 test.
     assert ratio > (1.5 if method == "asb.aerobuildup" else 1.2)
     assert not _r1_flags(a)
-    assert any("nearly coincides" in w for w in a.warnings)
 
 
 # N1 (round 3): a mirrored surface within the near-plane band (1e-6 c < max|y_LE| < 5 % c)
 # coincides almost exactly with its mirror image and is analysed twice; only a free-text
 # warning is emitted, no structured flag and no unvalidated status (D-015 item 3).
-@pytest.mark.xfail(strict=True, reason="N1: near-plane mirrored surface counted twice, text "
-                   "warning only (no ResultFlag / unvalidated)")
+# Fixed in the round-3 fix (rejected as ambiguous); strict xfail removed, test unchanged.
 @pytest.mark.parametrize("y_tip", [1.1e-6, 0.01, 0.049])
 def test_n1_near_plane_mirrored_surface_is_flagged_or_rejected(y_tip):
     """Requirement (E-R1.2): when the side force is ≥ 1.5× the single surface's because the
@@ -128,9 +146,18 @@ def test_n1_near_plane_mirrored_surface_is_flagged_or_rejected(y_tip):
 
 @pytest.mark.parametrize(("y_tip", "warned"), [(0.049, True), (0.051, False)])
 def test_r1_near_plane_warning_boundary(y_tip, warned):
-    """E-R1.3: the 5 % near-plane warning boundary (max |y_LE| vs 0.05 c_max = 0.05 m)."""
+    """E-R1.3: the 5 % near-plane warning boundary (max |y_LE| vs 0.05 c_max = 0.05 m).
+
+    Implementer update (round-3 fix, N1): inside the band the surface is now rejected instead
+    of warned about; the boundary itself is unchanged."""
+    from aeroforge.solvers.base import SolverInputError
+
+    if warned:
+        with pytest.raises(SolverInputError, match="nearly coincident"):
+            _translate_flags("asb.aerobuildup", _fin(y_tip, True))
+        return
     case = _translate_flags("asb.aerobuildup", _fin(y_tip, True))
-    assert any("nearly coincides" in w for w in case.warnings) is warned
+    assert not any("nearly coincides" in w for w in case.warnings)
     assert case.airplane.wings[0].symmetric is True
 
 
@@ -275,9 +302,9 @@ def _r3_flagged(out):
 
 @pytest.mark.parametrize("method", [
     "asb.aerobuildup", "asb.liftingline",
-    pytest.param("asb.vlm", marks=pytest.mark.xfail(
-        strict=True, reason="N3: VLM mirrored cambered wing with dihedral rooted on y = 0 is "
-        "near-singular at the root; the tip-to-tip form is the regular one (CL −1.2 %)"))])
+    # N3 fixed in the round-3 fix (canonical mirrored roots on y = 0 unfolded tip to tip);
+    # strict xfail removed, test unchanged
+    "asb.vlm"])
 @pytest.mark.parametrize("order", ["L2R", "R2L"])
 def test_r3_tip_to_tip_equals_mirrored_or_is_flagged(method, order):
     """E-R3.1/E-R3.2: base coefficients (α 3°) of the tip-to-tip wing equal the mirrored wing
@@ -419,7 +446,8 @@ def _native_tip_to_tip():
 
 # N2 (round 3): adapter-side output changes (efe45cf: AeroBuildup R3 re-representation) leave
 # the aero-table inputs_hash unchanged; there is no adapter implementation version in the hash.
-@pytest.mark.xfail(strict=True, reason="N2: adapter output change (R3) without inputs_hash change")
+# Fixed in the round-3 fix (adapter version and implementation fingerprint in the hash);
+# strict xfail removed, test unchanged.
 def test_n2_adapter_output_change_changes_inputs_hash(monkeypatch):
     """Oracle: the AeroBuildup adapter before efe45cf solved the airplane as given
     (``_prepare_airplane`` = identity, as at 12c9ca7). The two builds must differ in CL (sanity,
@@ -459,7 +487,11 @@ def _vlm_wing(symmetric_form, dihedral_deg=4.0, foil="n2412"):
 
 def test_n3_characterisation_vlm_mirrored_root_is_erratic():
     """Records CL of the mirrored and tip-to-tip forms at spanwise resolution 10 (adapter
-    default), 20 and 40 (chordwise 10). Symmetric airfoil: both forms identical (exact)."""
+    default), 20 and 40 (chordwise 10). Symmetric airfoil: both forms identical (exact).
+
+    Implementer update (round-3 fix, N3): the mirrored form is now re-meshed tip to tip with
+    the geometry module's joint, so the cambered wing's two forms are identical (exact) too,
+    and CL converges monotonically (it was erratic: +7.8 % at 40 strips)."""
     for foil in ("n0012", "n2412"):
         rows = []
         for res in (10, 20, 40):
@@ -470,10 +502,9 @@ def test_n3_characterisation_vlm_mirrored_root_is_erratic():
                            options=o).values, "CL")
             rows.append((res, m, t))
             print(foil, res, f"mirrored {m:.5f} tip-to-tip {t:.5f} ({(m / t - 1) * 100:+.2f} %)")
-        if foil == "n0012":
-            assert all(_close(m, t) for _, m, t in rows)
-        else:
-            assert abs(rows[-1][1] / rows[-1][2] - 1) > 0.02  # erratic at 40 strips
+        assert all(_close(m, t) for _, m, t in rows)
+        cl = [m for _, m, _ in rows]
+        assert cl[0] > cl[1] > cl[2] and abs(cl[1] - cl[2]) < abs(cl[0] - cl[1])
 
 
 # N3 (round 3): AeroSandbox VLM on a mirrored, cambered wing with dihedral whose root LE is on
@@ -482,8 +513,7 @@ def test_n3_characterisation_vlm_mirrored_root_is_erratic():
 # +0.4 % (4°) / +0.7 % (7°) at the default resolution and erratic under refinement (+7.8 % at
 # 40 strips), so no refinement-based error estimate is possible. Unflagged, undocumented. The
 # tip-to-tip form is regular and equals the geometry module's mitre root (feat/geometry 3ea0146).
-@pytest.mark.xfail(strict=True, reason="N3: VLM mirrored cambered dihedral root on y = 0 "
-                   "erratic, unflagged")
+# Fixed in the round-3 fix; strict xfail removed, test unchanged.
 @pytest.mark.parametrize("dihedral", [4.0, 7.0])
 def test_n3_vlm_mirrored_cambered_dihedral_root_matches_regular_form_or_is_flagged(dihedral):
     """Requirement: at the default resolution the mirrored form agrees with the regular
@@ -524,7 +554,8 @@ def test_n4_characterisation_liftingline_swept_wing_does_not_converge():
 # under spanwise refinement on swept surfaces: 30° sweep CL 0.2785 / 0.2613 / 0.2460 / 0.2394 at
 # resolution 8 / 32 / 128 / 256 (VLM 0.302), also on a half wing without the root apex. Not in
 # the manifest; no flag. It also dominates the coplanar-wake sweep on swept geometries.
-@pytest.mark.xfail(strict=True, reason="N4: LiftingLine on swept wings unconverged, unflagged")
+# Flagged in the round-3 fix (asb.liftingline_swept_unconverged above 1.5° quarter-chord
+# sweep); strict xfail removed, test unchanged.
 def test_n4_liftingline_swept_wing_converged_or_flagged():
     """Requirement: res 8 vs res 32 CL within 2 % (the unswept wing: 1.6 %), or the result is
     flagged unvalidated."""
@@ -563,22 +594,32 @@ def _band_dcm(d, res):
 def test_r4_band_edges():
     """E-R4.3: the band is 0.5 × the local chord at each leg's origin: outboard leg c = 1.185 m
     (band 0.5925 m = 0.50 c_e), inboard leg c = 1.41 m (band 0.705 m = 0.595 c_e). So the flag
-    is on at 0.45 c_e and 0.59 c_e (inboard leg) and off at 0.61 c_e."""
+    is on at 0.45 c_e and 0.59 c_e (inboard leg) and off at 0.61 c_e.
+
+    Implementer update (round-3 fix, N6): the band is now 0.75 × the local chord (outboard
+    0.889 m = 0.75 c_e, inboard 1.0575 m = 0.892 c_e). The same edges, ±0.05 c_e at the
+    outboard leg and just inside / outside the inboard one, are 0.70, 0.89 and 0.90 c_e; the
+    old edges 0.59 and 0.61 c_e are now both inside the band."""
     from aeroforge.solvers.aero.asb3d import FLAG_COPLANAR_WAKE
 
     def flagged(d):
         return any(g.code == FLAG_COPLANAR_WAKE for g in _band_dcm(d, 8)[1].flags)
 
-    assert flagged(0.45) and flagged(0.59)
-    assert not flagged(0.61)
+    assert flagged(0.59) and flagged(0.61)
+    assert flagged(0.70) and flagged(0.89)
+    assert not flagged(0.90)
 
 
 # N6 (round 3): just outside the 0.5 × local-chord band the coplanar-wake discretisation error
 # still fails the round-2 criterion the band was derived from (error ≤ 2× the error at 1 chord):
 # geometry K, offset 0.6 c_e (first unflagged offset): 2.05× at resolution 8, 2.47× at 16,
 # 3.76× at 32 against resolution 128 (validation/scripts/verify_aero_r3_wake_sweep.py).
-@pytest.mark.xfail(strict=True, reason="N6: 0.5-chord band not supported by the pre-set "
-                   "convergence criterion on an independent geometry")
+# Round-3 fix (implementer): kept as a strict xfail. The test measures LiftingLine itself at
+# the fixed offset 0.6 c_e, which the band widened to 0.75 × the local chord now flags
+# (unvalidated); the criterion at the new first unflagged offset (0.9 c_e) is tested in
+# tests/test_solvers_r3_fixes.py.
+@pytest.mark.xfail(strict=True, reason="N6: LiftingLine error at 0.6 c_e is 2.5× the error at "
+                   "1 c_e; 0.6 c_e is inside the widened band (flagged) since the round-3 fix")
 def test_n6_first_unflagged_offset_meets_round2_criterion():
     """Requirement (E-R4.1, cheaper reference): at 0.6 c_e, |ΔCm(16) − ΔCm(64)| / |ΔCm(64)| ≤ 2 ×
     the same at 1 c_e (measured in the sweep: 0.0067 vs 0.0027 → 2.5×)."""

@@ -146,10 +146,6 @@ def _oracle_frames(les, symmetric):
     return sigma, out
 
 
-def _cu(u0, th):
-    return math.cos(th) * X - math.sin(th) * u0, math.sin(th) * X + math.cos(th) * u0
-
-
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_translation_section_frames_follow_the_geometry_rule(name):
     """LE, TE and hinge (camber) point of every canonical section, AeroSandbox vs the geometry
@@ -170,9 +166,17 @@ def test_translation_section_frames_follow_the_geometry_rule(name):
             xg, _, zg = (np.asarray(v, float) for v in w._compute_frame_of_WingXSec(j))
             le = np.asarray(w.xsecs[j].xyz_le, float)
             assert np.abs(le - les[i]).max() <= TOL
-            c_geo, _ = _cu(u_geo, TH)
-            c_rep, uh_rep = _cu(u_rep, TH)
-            te_asb, te_geo = le + xg, les[i] + c_geo
+            # Round-3 fix N5: at a kink the section is the geometry module's mitre (loft.py):
+            # in-plane chord-line offsets along the panel's û are stretched by
+            # s = 1/cos(κ/2) along the bisector. The translation writes the equivalent
+            # twist/chord (tan θ' = s tan θ, c' = c √(cos²θ + s² sin²θ)), so AeroSandbox's
+            # LE→TE vector is exactly c (cos θ x̂ − s sin θ û_b). s = 1 elsewhere.
+            s = 1.0 / math.cos(0.5 * kink)
+            c_geo = math.cos(TH) * X - s * math.sin(TH) * u_geo
+            c_rep = math.cos(TH) * X - s * math.sin(TH) * u_rep
+            ch = float(w.xsecs[j].chord)
+            assert abs(ch - math.sqrt(math.cos(TH) ** 2 + (s * math.sin(TH)) ** 2)) <= TOL
+            te_asb, te_geo = le + ch * xg, les[i] + c_geo
             # representable frame == AeroSandbox frame exactly (orientation, twist sense)
             assert np.abs(te_asb - (les[i] + c_rep)).max() <= TOL, (i, te_asb, te_geo)
             # root of a mirrored surface on y = 0: the only TE difference, analytic
@@ -185,9 +189,15 @@ def test_translation_section_frames_follow_the_geometry_rule(name):
                 # read from the coordinates (local_camber); the magnitude is the analytic one.
                 y_af = math.copysign(YC, float(af.local_camber(XH)))
                 assert y_af == (YC if sigma > 0 else -YC)
-                h_asb = le + XH * xg + y_af * zg
-                h_rep = les[i] + XH * c_rep + YC * uh_rep / math.cos(0.5 * kink)
-                assert np.abs(h_asb - h_rep).max() <= TOL, (i, h_asb, h_rep)
+                h_asb = le + ch * (XH * xg + y_af * zg)
+                # geometry mitre of the camber point (XH, YC) of the twisted panel section
+                h_geo = (les[i] + (XH * math.cos(TH) + YC * math.sin(TH)) * X
+                         + s * (-XH * math.sin(TH) + YC * math.cos(TH)) * u_rep)
+                # AeroSandbox stretches the whole section normal by s, the mitre only its û
+                # component: the one analytic residual is c·YC·sin θ (s² − 1) along x̂ (zero
+                # away from kinks). It has the sign of the physical twist θ = +TH for σ = ±1.
+                res = YC * math.sin(TH) * (s * s - 1.0) * X
+                assert np.abs(h_asb - h_geo - res).max() <= TOL, (i, h_asb, h_geo, res)
                 # camber on the geometry's side: positive component along û₀
                 assert float(np.dot(y_af * zg, u_geo)) > 0.5 * YC
 
@@ -389,4 +399,4 @@ def test_translation_version_is_in_the_table_hash():
     t = build_aero_table("asb.vlm", ac, alpha=[0.0, 2 * DEG], beta=[0.0], mach=[0.1],
                          damping=False)
     assert f"translate/{TRANSLATION_VERSION}" in t["provenance"]["notes"]
-    assert TRANSLATION_VERSION == 2
+    assert TRANSLATION_VERSION == 3  # 2: σ = −1 fix (round 1); 3: kink mitre (round-3 N5)
