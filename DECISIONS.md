@@ -135,3 +135,10 @@ Enforcement: a regression test asserts that AeroForge adapter runs never map GPL
 plugins. AeroForge code must not call casadi `nlpsol`/`Opti`. If optimisation through CasADi is ever
 wanted, this decision must be revisited first.
 Copyright line: "AeroForge contributors". The repository stays private until the owner authorises release.
+
+### D-017 — 2026-12-10 — Hosted CI removed for now; local quality gate
+Owner directive: CI is unneeded at this stage. `.github/workflows/` is removed. The same checks run
+locally via `scripts/check.sh`: fmt, clippy -D warnings, cargo test, ruff, pytest, cargo-deny
+(advisories, bans, sources, licences), Python licence audit, notices staleness, pip-audit, and web
+checks when present. The orchestrator runs it on every branch before merging to main. Dependabot
+alerts (a repository setting) stay on. Reinstate hosted CI before any public release.
