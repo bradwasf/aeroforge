@@ -2599,3 +2599,242 @@ would also return (not a stale-cache defect).
 42–47 ms). Above either: a finding (cost), not a correctness defect.
 
 **I: gate.** `bash scripts/check.sh` on this branch, exit 0.
+
+### Results
+
+Environment: macOS 27.2 arm64 (APFS), CPython 3.13.18 (uv-managed), numpy 2.5.5, Apple clang;
+fresh `.venv` built in this worktree (`uv sync --all-extras --all-groups`). Linux: the existing
+Docker `gcc:14` image (linux/arm64, Debian CPython 3.13.5, GCC 14), `--network none`, `--rm`,
+container names `af-r8-*`; no other container or image touched. Cython, pybind11 and nanobind
+are **not installed**, so their shapes are reproduced in C (a `type()`-made class claiming an
+extension is exactly what Cython emits for a Python class). Load average 50–110 during the runs.
+Old code for "new or pre-existing" was run from `git archive` copies of `648e738` and
+`b7d178a` on `PYTHONPATH` (same `_core` binary), never from another worktree.
+
+Suite (copied from `uv run pytest -q`): `tests/verify_model_r8_keys.py` **25 passed, 5
+xfailed**. Every xfail is `strict=True, raises=AssertionError` and names its defect.
+Evidence scripts: `tests/_verify_model_r8_linux_probe.py` (+ `.sh`, run in Docker with
+`_native.py` and `node.py` mounted read-only), `tests/_verify_model_r8_census.py`.
+
+#### A: R7-1 heap types, beyond the round-7 reproducers
+
+| Check | Expected | Result | Test (`verify_model_r8_keys.py`) |
+|---|---|---|---|
+| A1 `type()` class made at run time in project code holding `amod.f` (plain, `staticmethod`), claiming `amod` (with and without `amod.T = T`), `classmethod(amod.g)`; `amod` rebuilt | re-run | **pass** (5) | `test_a1_*` |
+| A2 `r8sb.Over` overrides `tp_call` of `r8sa.Base`; `r8sb` rebuilt | re-run | **pass** | `test_a2_overriding_*` |
+| A2 `r8sb.Inh` inherits `tp_call`; `r8sa` rebuilt | re-run | **pass** | `test_a2_inherited_*` |
+| A3 `r8meta.Y`, made by C metaclass `M` inside the same extension | re-run | **pass** | `test_a3_class_made_by_a_c_metaclass_*` |
+| A3 project `class X(metaclass=r8meta.M)`; node calls `X()` (`M.tp_call`); `r8meta` rebuilt | re-run | **fail → R8-2**: `executed 1.0`, `cached 1.0` (same at `648e738` and `b7d178a`) | `test_a3_project_class_with_a_c_metaclass_*` |
+| A3 project Python metaclass `PM.__call__` edited (no compiled code at all) | re-run | **fail → R8-2**: `cached 1.0` (same at `648e738`, `b7d178a`) | `test_a3_project_class_with_a_python_metaclass_*` |
+| A4 `type()` class of an extension with `__slots__ = ("a", "b")` and a C `staticmethod`, as `K.get()` and on an instance | re-run (heap-located member names skipped, not unattributable) | **pass** (2) | `test_a4_*` |
+| A5 `K.get = staticmethod(amod.f)` before the first key; `amod` rebuilt | re-run | **pass** | `test_a5_*` |
+| A6 control: the project helper reached directly; the extension module held as a value | re-run | **pass** (2) | `test_a6_control_*` |
+| A6 `r8cb.f` (C) calls `h`, a project Python function held in `r8cb`'s namespace (Cython's `from r8helper import h`); `r8helper.py` edited | re-run | **fail → R8-1**: `cached 1.0` (same at `648e738`, `b7d178a`) | `test_a6_c_function_calling_*` |
+| A6 `r8cb.K` (`type()` class claiming `r8cb`) holding `staticmethod(h)`; helper edited | re-run | **fail → R8-1**: `cached 1.0` (same at `648e738` and `b7d178a`) | `test_a6_compiled_class_holding_*` |
+| pybind11 / nanobind | — | **not run** (not installed) | — |
+
+**A7 census** (`_verify_model_r8_census.py`; numpy, scipy, pandas, pyarrow, pydantic,
+matplotlib, casadi, AeroSandbox, NeuralFoil, dill, AeroForge imported; 1212 non-stdlib modules,
+fewer than the implementer's 1459 because fewer submodules were imported). Each object
+classified by its full canonical form (`_canon`, so C bases are included):
+
+| attributed | interpreter only, no stdlib module exposes it | stdlib objects re-exported (interpreter, correct) | unattributable | other |
+|---|---|---|---|---|
+| 4128 (1992 C functions, 714 C types, 481 ufuncs, 941 Cython functions) | **1**: `dill._dill.PyCapsuleType` (= `type(capsule)`) | 119 (`itertools.chain` in pydantic, `bisect` in scipy, ...) | **26**: the 24 `numpy.dtypes.*DType` classes, plus `numpy.ctypeslib._ctypeslib._ndptr_base` (`ctypes.c_void_p`) and `scipy._lib._ccallback.PyCFuncPtr` (`_ctypes.CFuncPtr`) | 1 (`pyarrow.json_`, a `DataType` default: uncacheable as before) |
+
+The claim holds for each object's own identity: exactly one interpreter-only object
+(`PyCapsuleType`), and the 24 DType classes are uncacheable. The two extra unattributable
+objects come from R7-3's base walk: their base `_ctypes._CData` is a heap type that `_ctypes`
+does not expose and that has no code of its own outside the interpreter, so every ctypes
+`Structure`, `Union`, `c_void_p` or `CFuncPtr` reached by a node is now uncacheable (at
+`648e738`: keyed by the interpreter). Safe, loud (one `CacheWarning`), but a cacheability
+regression not stated in graph.md (O-R8-c).
+
+#### B: the per-object identity cache
+
+Method: a differential check. After each operation the identity served (cache in use) is
+compared with the identity computed with `_identity_cache` and `_type_code_cache` cleared in
+the same process state.
+
+| Check | Expected | Result | Test |
+|---|---|---|---|
+| B1 `amod` (single-phase), `r7mp` (PEP 489), `r7cls.K` (`type()` class) rebuilt and re-imported through a symlinked directory (second images): old objects | uncacheable, never the new key | **pass**: all four old objects uncacheable; cached = fresh; values 1.0 (old) / 2.0 (new) | `test_b1_to_b4_cached_identity_equals_a_fresh_computation` |
+| B1 new objects; then `importlib.reload(r7mp)` (new spec object) | keyed by the new binary; cached = fresh | **pass** | same |
+| B2/B3 `sys.modules["amod"]` replaced by another module object, then restored | cached = fresh | **pass** while replaced; after restoring, the entry computed while replaced keeps the `{"library": d}` form where a fresh computation gives `{"binary": d}`, **same digest**: a key miss, never stale (O-R8-e) | same (+ probe) |
+| B4 `K.get` replaced, then deleted, after the first key | follows the namespace | **pass** | same |
+| B4 `staticmethod` object in `K`'s namespace re-initialised in place (`K.__dict__["z"].__init__(amod.f)`) | documented ("run-time patching of a compiled type") | snapshot unchanged, cached identity names `r7cls`'s binary while `K.z()` runs `amod`'s code: **documented route** (O-R8-a) | probe only |
+| B5 `id()` reuse: 3000 run-time types and 24 re-imported C functions, one alive at a time | no stale identity | **no reuse occurred**: the snapshot holds the type's own `__dict__`/`__weakref__` getsets, which reference the type, so every keyed mutable heap type stays alive (O-R8-d); re-imported single-phase modules stay alive in the interpreter's extension cache. The guard itself: a planted entry with a dead weak reference under a live object's `id` is recomputed | `test_b5_an_entry_whose_object_died_is_never_served` |
+| B5 objects that cannot be weakly referenced (`np.add`, every ufunc) | not cached | **pass** (recomputed on each call) | probe |
+| B6 16 threads × 10 passes over 16 node classes (numpy, `math`, `amod.f`, `amod.U`, `r7cls.K`, `r7sub.Sub`) while a thread replaces and restores the modules in `sys.modules` | single-threaded keys, no exception | **pass**: 0 wrong keys, 0 errors | `test_b6_threads_compute_the_single_threaded_keys` |
+
+Mutation check (each guard of `_cached_identity` removed in a scratch copy of the tree, never
+committed): no snapshot → `test_r7_1_identity_follows_a_changed_namespace…` and `test_b1…`
+fail; no module-dependency check → `test_cost_identity_cache_is_invalidated…` and `test_b1…`
+fail; no weak-reference check → only `test_b5…` (new this round) fails. Every guard is real;
+the weak-reference guard had no test before this round.
+
+**No path was found on which the cache serves a stale identity** (B4's in-place re-init is the
+documented run-time patching of a compiled type).
+
+#### C: R7-4, linked libraries
+
+| Check | Expected | Result | Test / evidence |
+|---|---|---|---|
+| C1 ext → `libr8mid` → `libr8leaf`; leaf rebuilt (macOS) | re-run | **pass** | `test_c1_transitive_library_rebuilt_reruns` |
+| C1 `libr8mid` without `LC_RPATH`, its `@rpath/libr8leaf` resolved through the extension's run paths (macOS) | re-run | **pass** | `test_c1_rpath_of_the_loader_chain_*` |
+| C2 `@loader_path/libs/…` and an absolute install name (macOS) | re-run | **pass** (2) | `test_c2_install_name_forms_*` |
+| C3 another file with the same base name, other install name, loaded first by ctypes | the extension's copy keyed | **pass** (`executed 1.0`, `executed 2.0`; not 9.0) | `test_c3_*` |
+| C4 weak library absent at run time; extension rebuilt | cacheable, re-run | **pass** | `test_c4_weak_library_missing_*` |
+| C4 weak library present; library rebuilt | re-run | **pass** | `test_c4_weak_library_present_*` |
+| Linux: transitive `DT_RUNPATH $ORIGIN`, both libraries keyed with the right digests; leaf rebuilt in the same process → "not the file on disk" | as stated | **pass** | Docker, mode `transitive` |
+| Linux: `DT_NEEDED libr8leaf.so.1` bound by `DT_SONAME` to `libr8leaf.so.1.2` (loaded first under that name) | keyed by that file | **pass** | Docker, mode `soname` |
+| **C5** Linux: as above, plus a *different* file `other/libr8leaf.so.1` (same `DT_SONAME`) loaded | ambiguous (uncacheable) or the bound file | **fail → R8-3**: `f() == 1.0` (bound to `libr8leaf.so.1.2`, digest `47dd59f8…`) but the key names `other/libr8leaf.so.1` (`403542ae…`) | `test_c5_soname_and_file_name_candidates_are_ambiguous`; Docker, mode `soname_other_basename` |
+
+#### D: R7-6, ELF without build-id (Docker, upstream GCC default: no build-id)
+
+| Check | Overlay root (`/w`) | Bind mount from macOS (`-v …:/bind`) |
+|---|---|---|
+| `/proc/self/maps` device/inode vs `stat` of the file | equal (`0:73`, same inode) | **device differs** (`0:52` vs `0:50`), inode equal |
+| freshly loaded, unchanged library: in-memory id = file id | **yes** (`elf-text:`) | **no** (`elf-stale:`): uncacheable although nothing changed (O-R8-b) |
+| `.data`-only rebuild at a new inode | `elf-stale:` ≠ file id → uncacheable (pass) | uncacheable |
+| in-place overwrite (same inode, `.data` 1 → 7) | check **passes** while the process still returns 1.0: exactly the window graph.md now lists | (fails, false alarm) |
+
+`tmpfs` (`/dev/shm`) is `noexec` in the image: not testable. The in-place window is listed
+honestly and precisely ("read-only pages show the new bytes, writable pages already copied
+keep the old ones").
+
+#### E: "Still not covered"
+
+Every listed item was checked against the code and is stated precisely (the in-place
+overwrite and the weak/run-time/OS library items were also reproduced above). Not listed,
+and each serving a stale result:
+* **R8-1** compiled code calling project Python code (module globals of a Cython/C/PyO3
+  extension, or Python functions held by a compiled class);
+* **R8-2** the metaclass of a reached class (only the node class's own metaclass is keyed,
+  `_identity_doc`);
+* **R8-3** (Linux) a `DT_SONAME` candidate hidden by a file-name candidate.
+
+Not windows but worth a line in graph.md: ctypes types are now uncacheable (O-R8-c); on
+Docker Desktop bind mounts (and file systems whose `stat` device differs from the mapping's,
+e.g. btrfs subvolumes) every ELF without build-id is uncacheable (O-R8-b).
+
+#### F: key schema `/8`
+
+| Check | Result | Test |
+|---|---|---|
+| F1 `/5`, `/6`, `/7` records (own key; key document re-hashed with the old schema) never served; status explains them | **pass** in the gate | `test_graph_fix4d.py::test_key_schema_is_v8_and_older_records_are_never_served[/5,/6,/7]`, `verify_model_r6_keys.py::test_i_…` |
+| F2 a node holding sets, frozensets, a dict, a payload NaN, `complex(nan, -0.0)`, `complex(1.5, -inf)`, `len`, `np.add`, `amod.f`, `r8tw.f` (with its two linked project libraries), `np.float64`, an array: one identity document and digest in 3 processes, `PYTHONHASHSEED` 0, 1, random; `links` present | **pass** | `test_f2_key_is_stable_across_processes_and_hash_seeds` |
+| R7-5 extra: `0j`/`-0j` imaginary, `-0.0` real, NaN payload in the imaginary part, `complex` subclass base view, inside a tuple, `±inf`; same bits same key; code constants | **pass** (all distinct, equal bits equal) | probe |
+| R7-7 extra: depth 198 stored, 199 refused; strings holding `\\`, `\"[[[[`, 10 000 `[`/`{`, escaped quotes before brackets stored and read back; a 100 000-deep file → `CorruptResultError` | **pass** | probe |
+
+#### G: test integrity (AST diff `648e738` → `0fc58e0`, every changed test file)
+
+* Changed bodies are exactly: the `/7` → `/8` literals (`test_graph_key3.py`,
+  `verify_model_r5_outputs.py`, `verify_model_r6_keys.py`, `verify_recheck2_keys.py`,
+  `test_graph_fix4.py::test_v3_…`), the renamed and parametrised
+  `test_graph_fix4d.py::test_key_schema_is_v8_…` (`/7` added to the old schemas), and the
+  cache clears in `test_graph_fix4.py`. Removed decorators: exactly the eight strict xfail
+  markers of `verify_model_r7_*.py`; no body changed. `test_graph_fix7.py` is new.
+* **Cache clears: legitimate.** Removing all three new clears from `_clear_origin_caches`
+  (an autouse fixture, also used to simulate a restart) fails exactly one test,
+  `test_stdlib_and_platform_identities_enter_the_key`, which monkeypatches
+  `_python_identity` to simulate an interpreter upgrade, impossible within a process; the
+  cleared cache then holds the old interpreter's identity for `OrderedDict`, as a real
+  process would. No other test depends on them, so they hide no stale-cache behaviour.
+
+#### H: cost (interleaved, fresh processes, `b7d178a` vs `0fc58e0`)
+
+32 nodes each holding `np.add`, `np.multiply`, `math.sin`, `len` and calling `np.add`
+("compiled"), and the same without compiled references ("control"). Same `_core` binary in
+both trees; variants alternate in each pair; 4 rounds. Ratios only.
+
+| Round | steady, min of 9 calls, 9 processes (load 58–66) | steady, min of 50 calls, 7 processes (load 50–62) | first key (class creation + first `compute_inputs`), min of 50-call run, r8 − r5 |
+|---|---|---|---|
+| 1 | 1.269 (control 1.044) | 1.036 (control 1.053) | +1.1 ms |
+| 2 | 1.215 (control 1.110) | 1.075 (control 0.970) | −0.7 ms |
+| 3 | 1.037 (control 1.011) | 1.183 (control 0.999) | +2.7 ms |
+| 4 | 0.990 (control 1.025) | 1.060 (control 1.018) | +2.5 ms |
+
+* First key: within the 60 ms threshold in every round (−21 to +27 ms in the noisier run):
+  **pass**.
+* Steady state with compiled references: 1.04–1.18 in the steadier run (3 of 4 rounds ≤ 1.08),
+  control 0.97–1.05. Above the 1.10 threshold in one round of each run. The claim "within
+  noise of round 5 (0.93–1.07)" is about right but slightly optimistic: a residual of roughly
+  4–8 % (≈ 0.4–0.7 ms per call of this graph) is likely. In absolute terms this is
+  proportionate (O-R8-f), and far below round 6's 1.14–1.18.
+
+### Defects
+
+| ID | Severity | New / pre-existing | Location | Defect | Recommended fix | Reproducer (strict xfail) |
+|---|---|---|---|---|---|---|
+| R8-1 | **major** (any project Cython module that imports a project helper, the ordinary layout; also C/PyO3 code calling back into Python) | pre-existing (same at `648e738` and `b7d178a`), not reported before | `graph/node.py` `_module_code_identity` (a project binary is keyed by its digest only), `_type_code` (Python functions in a compiled class's namespace are not read) | Compiled code is keyed by its binary; the project Python code it calls, through its module namespace or a compiled class's attributes, never enters the key. Editing that helper serves the old result. | For a project extension module, key its namespace as `_canon_module` already does when the module is held as a value (its Python functions and classes by content); key Python functions in a compiled class's own namespace. List the rest (imports inside compiled code, `PyImport_*` calls) in "Still not covered". | `verify_model_r8_keys.py::test_a6_c_function_calling_a_project_python_function_helper_edited_reruns`, `::test_a6_compiled_class_holding_a_project_python_function_helper_edited_reruns` |
+| R8-2 | **major** (silent stale result from a plain project Python edit; fix ≈ 5 lines) | pre-existing (same at `648e738` and `b7d178a`) | `graph/node.py` `_canon_class` (project classes: `_class_attrs` over the MRO only; C types: code and bases only) | The metaclass of a class a node reaches is not keyed. Editing a project metaclass's `__call__` (or rebuilding the extension of a C metaclass) serves the old result. The node class's own metaclass is keyed (`_identity_doc`), so the rule exists but is not applied to reached classes. | In `_canon_class`, add `type(v)` when it is not `type`, as `_identity_doc` does (by origin/C identity, or by content up to `type`). | `::test_a3_project_class_with_a_c_metaclass_metaclass_rebuilt_reruns`, `::test_a3_project_class_with_a_python_metaclass_edited_reruns` |
+| R8-3 | minor (Linux; two different files with one `DT_SONAME` loaded, one under another file name) | new (R7-4 code) | `graph/node.py` `_resolve_linked` (ELF branch: `DT_SONAME` candidates are consulted only if no file name matches) | glibc binds `DT_NEEDED` to the first loaded object whose `DT_SONAME` matches; the code keys a different loaded file whose base name equals the name, so the bound library's rebuild is not seen. graph.md promises "several matches → uncacheable". | Collect file-name and `DT_SONAME` matches together; more than one → `UnattributableCodeError`. | `::test_c5_soname_and_file_name_candidates_are_ambiguous`; Docker mode `soname_other_basename` |
+
+Observations (not defects):
+* **O-R8-a.** A `staticmethod`/`classmethod` object in a compiled heap type's namespace,
+  re-initialised in place (`__init__` again), changes behaviour without changing the
+  snapshot; covered by "run-time patching of a compiled type".
+* **O-R8-b.** ELF without build-id where the mapping's device differs from `stat`'s (Docker
+  Desktop bind mounts, measured; btrfs subvolumes are known to behave the same): every such
+  binary is `elf-stale`, so every node reaching it is uncacheable. Safe; comparing with
+  `os.stat("/proc/self/map_files/<range>")` (same `st_dev` convention as `stat`) or
+  documenting it would avoid the surprise.
+* **O-R8-c.** `_ctypes._CData` is unattributable since R7-3 walks C bases, so ctypes
+  `Structure`/`Union`/`c_void_p`/`CFuncPtr` make nodes uncacheable (keyed by the interpreter
+  at `648e738`). Safe; key heap types of stdlib extension modules by the interpreter, or
+  document. The census "24 unattributable" is per object; with bases it is 26 here.
+* **O-R8-d.** Each keyed mutable heap type is kept alive for the process by its snapshot
+  (its own getsets reference it), and entries of dead objects are never pruned: unbounded
+  growth for programs that create compiled-claiming classes at run time. Also what makes
+  `id()` reuse unreachable for types.
+* **O-R8-e.** A key computed while a module is momentarily replaced in `sys.modules`
+  caches the binary as `{"library": d}` (no dependency) and keeps it after the module is
+  restored, where a fresh computation gives `{"binary": d}`: same digest, a key miss only.
+* **O-R8-f.** Steady-state cost with compiled references ≈ 1.04–1.18× round 5 (H); the
+  graph.md range 0.93–1.07 is slightly optimistic.
+
+### Docs: graph.md claims
+
+| Claim | Verdict |
+|---|---|
+| Heap types keyed by their own code, never by the interpreter's generic code | True (A1–A5, census) |
+| "A C type's bases are keyed with it" | True (A2); side effect O-R8-c |
+| Linked libraries resolved "as the loader matches … several → uncacheable" | True on macOS (C1–C4) and Linux by file name/`$ORIGIN`/`DT_SONAME` alone; not when a file-name and a `DT_SONAME` candidate coexist (R8-3) |
+| ELF without build-id: device/inode + read-only segments | True on overlay; false alarms on bind mounts (O-R8-b) |
+| In-place overwrite listed as not covered | True and precise (D) |
+| Identity cache "re-derived when the module it depends on is re-registered or replaced, or, for a heap type, when its bases or namespace change" | True (B, mutation check) |
+| Census: 1 interpreter-only, 24 unattributable | True per object; 26 with bases (O-R8-c) |
+| Cost: steady 0.93–1.07 of round 5 | Slightly optimistic (O-R8-f) |
+| "Still not covered" complete | **No**: R8-1, R8-2 (and R8-3) missing |
+
+### Recommendation
+
+**Statuses.** `model` and `project`: unchanged from round 7. `graph`: stays **implemented**.
+
+**PR #18: merge after one small fix round, or merge now with R8-1 and R8-2 listed.** Fix
+round 7 is real: R7-1 to R7-7 hold against every new case (overridden and inherited slots,
+run-time `type()` classes, `__slots__`, reassigned methods, metaclass-made classes,
+transitive, `@rpath`/`@loader_path`/`$ORIGIN`/`DT_SONAME` libraries, a missing weak library,
+`.data`-only ELF rebuilds, complex bits, depth scanning with escapes). The new identity cache
+serves no stale identity on any route tried (reload, re-import, re-registration, mutation,
+`id()` reuse, 16 threads), and each of its guards is pinned by a test. Test edits are exactly
+as stated and legitimate. The defects found are pre-existing key-completeness gaps (R8-1,
+R8-2) and one new Linux corner case (R8-3); none comes from the fix round's cache.
+1. **R8-2 (should fix, ≈ 5 lines):** key the metaclass in `_canon_class`.
+2. **R8-1 (fix or list):** key a project extension's namespace like a module value, or list
+   "compiled code calling project Python code" in "Still not covered" with "bump `version`".
+3. R8-3 (≈ 5 lines) and the O-R8-b/c doc lines may follow the merge.
+
+The PRs that depend on #18 need no API change for any of these and can keep rebasing.
+
+**Gate.** `bash scripts/check.sh` on this branch at `3ff7b6e` (all round-8 tests; the next
+commit changes only this report), macOS arm64, exit code 0. Copied from its output:
+* ruff "All checks passed!"; cargo fmt and clippy clean; cargo test 92 passed, 0 failed, 8 ignored;
+* pytest "929 passed, 8 xfailed in 190.90s": the 5 new strict xfails (R8-1 ×2, R8-2 ×2, R8-3)
+  plus the 3 kept before;
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages
+  (149 pass, 2 needs-review, 2 not-installed, as before);
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
