@@ -271,9 +271,13 @@ impl Sidecar {
             .stdout(Stdio::piped())
             .stderr(logf.try_clone()?)
             .spawn()?;
-        // stdout carries uvicorn's access log and the start-up banner, whose launch URL holds a
-        // live one-time code: copy it to the log line by line, dropping any line with a code
-        // (the shell mints its own code; no usable code ever lands in a log)
+        // `--ui-dir` is always explicit (the bundled IDE, never a checkout default) and
+        // `--ui-origin` is the service's own origin, so no other local origin is accepted.
+        // stdout is a pipe, so the service prints no launch link (it writes one to the
+        // owner-only `<state>/server/launch-url-<port>`, which the shell does not use: it mints
+        // its own code and hands it over in-page). stdout still carries uvicorn's access log;
+        // it is copied to the log line by line, and any line that would carry a launch code is
+        // dropped anyway (defence in depth for older services).
         if let Some(out) = child.stdout.take() {
             std::thread::spawn(move || copy_without_launch_codes(out, logf));
         }
