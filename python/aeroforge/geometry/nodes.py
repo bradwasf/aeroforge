@@ -31,6 +31,7 @@ from aeroforge.geometry.export import export_mesh, mesh_payload, payload_sha256
 from aeroforge.geometry.loft import MeshSettings, build_geometry_mesh, build_mesh
 from aeroforge.geometry.mesh import FRAME, UNITS, Mesh
 from aeroforge.geometry.properties import (
+    coarsened_settings,
     component_properties,
     planform_checks,
     refined_settings,
@@ -126,7 +127,7 @@ class GeometryMeshNode(AnalysisNode):
     """Loft the canonical geometry into a triangle mesh (hashes, counts, topology)."""
 
     type_id = "geometry.mesh"
-    version = "3"
+    version = "4"
     reads = _READS
     produces = MeshOut
     settings_model = MeshSettings
@@ -240,16 +241,17 @@ class PropertiesSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     numerical_error: Literal["richardson", "off"] = "richardson"
-    """``richardson``: one extra loft at doubled resolution (≈ 3–4× the base triangles;
-    measured cost in :mod:`aeroforge.geometry.properties`)
-    for the error estimate; ``off``: skip it and report errors as unquantified."""
+    """``richardson``: two extra lofts, at doubled resolution (≈ 3–4× the base triangles)
+    for the error estimate and at halved wing and blade resolution for the asymptotic-range
+    check (measured cost in :mod:`aeroforge.geometry.properties`); ``off``: skip them and
+    report errors as unquantified."""
 
 
 class GeometryPropertiesNode(AnalysisNode):
     """Wetted areas, volumes and planform cross-checks of the lofted geometry."""
 
     type_id = "geometry.properties"
-    version = "3"
+    version = "4"
     reads = _READS
     needs = ("mesh",)
     produces = PropertiesOut
@@ -268,7 +270,9 @@ class GeometryPropertiesNode(AnalysisNode):
         opts = PropertiesSettings.model_validate(ctx.settings)
         if opts.numerical_error == "richardson":
             fine = build_geometry_mesh(geo, foils, refined_settings(up.settings))
-            errs = {e.name: e for e in richardson_errors(mesh, comps, fine)}
+            coarse_settings, unhalved = coarsened_settings(up.settings)
+            coarse = build_geometry_mesh(geo, foils, coarse_settings)
+            errs = {e.name: e for e in richardson_errors(mesh, comps, fine, coarse, unhalved)}
             method = "richardson"
         else:
             errs = {}

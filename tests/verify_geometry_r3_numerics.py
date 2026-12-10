@@ -577,16 +577,8 @@ def test_oracle_reproduces_the_closed_form_prismatic_mitre_limit():
 
 # ===================================================================== R3-G2
 @pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R3-G2 (minor, D-015 §3a at fine settings): on the outside of a bend the loft "
-    "replaces the end ring by the crossing and joins it to the next station by ONE straight "
-    "segment that is never subdivided (loft.py:442-444), so the loft converges to a surface that "
-    "differs from the documented one (exact loft formula extended to the plane) wherever the "
-    "generator is curved (twist or section change). A12: limit differs by 8.7e-6 relative "
-    "volume; at n = 320, s = 32 rho_V = 0.63 against the documented surface (0.48 at n = 400, "
-    "s = 200). Default settings are within [0.95, 1.05]",
-)
+# R3-G2 fixed (implementer, §12): each generator's stations are spread over its own trimmed
+# range, so the extension beyond a panel end is subdivided with the panel.
 def test_r3_g2_estimate_valid_at_fine_settings_against_the_documented_surface():
     secs, sym = CASES["A12 short twisted 0024 panel after 90 kink"]
     ac = _model(secs, sym)
@@ -634,16 +626,9 @@ _DIVERGED = [
 ]  # fmt: skip
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R3-G1 (minor, robustness; extreme inputs only): loft.py:432-445 has no "
-    "convergence check after the 30 Newton iterations and silently leaves points whose "
-    "derivative test fails; and the fold guard (trim > 0.5) does not see a generator that "
-    "crosses the mitre plane twice. Unflagged: Newton residual 0.123 m (case 1) or folded "
-    "generators (case 2), no warning, shell not watertight, wetted area reported with a "
-    "Richardson error. Flagged only incidentally (case 3): Newton diverges, vertices at 1.2e6 m, "
-    "warning 'trims a panel by 2872141.13 of its length'; no non-convergence report",
-)
+# R3-G1 fixed (implementer, §12): crossings are bracketed and their residual checked, each
+# trimmed generator is certified free of a second crossing, and an invalid joint is flagged
+# (`mitre_invalid`, open shell, no volume, error unquantified).
 @pytest.mark.parametrize(
     ("secs", "sym"),
     [(_UNFLAGGED_NEWTON, True), (_UNFLAGGED_FOLD, False), (_DIVERGED, False)],

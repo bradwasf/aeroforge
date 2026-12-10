@@ -32,17 +32,24 @@
   So both levels discretise the same piecewise-smooth surface and the O(h²) expansion
   holds per smooth piece; measured estimate/true-error ratios are 0.99–1.00 on kinked wings
   (80° winglet, 36° kink with 28.6° twist, symmetric V with a kink; validation/reports/
-  geometry-verification.md §10). Reported as ``unquantified`` (null, with the reason)
-  instead of a number: components without triangles or missing from the refined mesh,
-  wings whose mitre trim exceeds half a panel (``mitre_fold_risk``: the surface may fold,
-  and the asymptotic range is not established), and everything when
-  ``numerical_error = "off"``. Coarse meshes outside the asymptotic range can still be
-  mis-estimated (coarsest allowed settings: ratio 0.86 for a smooth wing).
-  Cost: one extra loft and property pass on a mesh with every resolution count doubled
-  (≈ 3–4× the triangles). Measured on macOS arm64 (18 cores, load average ≈ 10): +17 ms
-  for ``geometry.properties`` in the graph (median of 15; 15 ms → 32 ms) and +20 ms
-  isolated for the example aircraft at default settings (5 678 → 18 118 triangles); +207 ms
-  on a 54 594-triangle mesh (total wall time 4.2× that of the base loft and properties).
+  geometry-verification.md §10).
+  **Asymptotic-range check** (verification R3-G2): ``geometry.properties`` also lofts a coarse
+  (2h) mesh (:func:`coarsened_settings`) and reports a lifting surface's or rotor blade's
+  estimate only if the observed ratio ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))`` of its area and of
+  its volume lies in :data:`OBSERVED_RATIO_BAND` = [3, 5]. Against the verifier's
+  independent oracle (32 wing cases × 42 settings, §12), every accepted estimate has ratio
+  0.983–1.042 (one oracle-side outlier explained there); without the check, coarse or
+  unbalanced settings gave 0.07–0.67.
+  Reported as ``unquantified`` (null, with the reason) instead of a number: components without
+  triangles or missing from the refined or coarse mesh; a closed component that is not
+  watertight; wings with an invalid mitre joint (``mitre_invalid``: no or non-converged
+  crossing, or a folded surface), a trim over half a panel (``mitre_fold_risk``) or a trim
+  through a control-surface limit (``mitre_cs_limit``) on any level; lifting surfaces and
+  blades outside the asymptotic range or whose counts cannot be halved; and everything when
+  ``numerical_error = "off"``. Shell validity is a precondition of every estimate.
+  Cost (macOS arm64, 18 cores, load 8–15, median of 15, isolated): example aircraft at default
+  settings (5 678 triangles; refined 18 118, coarse 2 238) base 11 ms, extra 32 ms; at
+  80/8 and body 64/2 (18 070; 63 234, 6 254) base 28 ms, extra 92 ms.
 """
 
 from __future__ import annotations
@@ -53,7 +60,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from aeroforge.geometry.loft import MeshSettings
-from aeroforge.geometry.mesh import Mesh, TopologyReport
+from aeroforge.geometry.mesh import Component, Mesh, TopologyReport
 from aeroforge.model import (
     Aircraft,
     Geometry,
@@ -65,12 +72,15 @@ from aeroforge.model import (
 )
 
 __all__ = [
+    "COARSE_FIELDS",
+    "OBSERVED_RATIO_BAND",
     "RESOLUTION_FIELDS",
     "RICHARDSON_ORDER",
     "RICHARDSON_RATIO",
     "ComponentProperties",
     "NumericalError",
     "PlanformCheck",
+    "coarsened_settings",
     "component_properties",
     "planform_checks",
     "refined_settings",
@@ -91,6 +101,16 @@ RICHARDSON_RATIO = 2.0
 RICHARDSON_ORDER = 2.0
 """Formal order p of the area / volume discretisation error."""
 _EPS = float(np.finfo(float).eps)
+
+#: Counts each component kind's loft depends on, halved for the coarse (2h) level of the
+#: asymptotic-range check; kinds not listed are not checked (see :func:`richardson_errors`).
+COARSE_FIELDS: dict[str, tuple[str, ...]] = {
+    "lifting_surface": ("airfoil_intervals", "spanwise_subdivisions"),
+    "rotor_blade": ("airfoil_intervals", "blade_subdivisions"),
+}
+_COARSE_MIN = {"airfoil_intervals": 4, "spanwise_subdivisions": 1, "blade_subdivisions": 1}
+OBSERVED_RATIO_BAND = (3.0, 5.0)
+"""Accepted ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))``; ``r^p = 4`` in the asymptotic range."""
 
 
 @dataclass(frozen=True)
@@ -224,6 +244,24 @@ def refined_settings(settings: MeshSettings) -> MeshSettings:
     return MeshSettings.model_construct(**d)
 
 
+def coarsened_settings(settings: MeshSettings) -> tuple[MeshSettings, frozenset[str]]:
+    """The coarse (2h) level of the asymptotic-range check, and the counts it could not halve.
+
+    Every count in :data:`COARSE_FIELDS` that is even and whose half is still an allowed value
+    is halved; the others are left as they are and returned, and components whose loft
+    depends on one of them get no estimate (:func:`richardson_errors`). Cosine stations of
+    ``n`` intervals contain those of ``n/2``, so the three levels are nested.
+    """
+    d = settings.model_dump()
+    kept = set()
+    for k in sorted({f for fs in COARSE_FIELDS.values() for f in fs}):
+        if d[k] % 2 == 0 and d[k] // 2 >= _COARSE_MIN[k]:
+            d[k] //= 2
+        else:
+            kept.add(k)
+    return MeshSettings.model_construct(**d), frozenset(kept)
+
+
 def _abs_volume_terms(mesh: Mesh, mask: np.ndarray) -> float:
     v = mesh.vertices[mesh.triangles[mask]]
     if not len(v):
@@ -232,38 +270,134 @@ def _abs_volume_terms(mesh: Mesh, mask: np.ndarray) -> float:
     return float(np.sum(np.abs(np.einsum("ij,ij->i", v[:, 0], np.cross(v[:, 1], v[:, 2]))))) / 6
 
 
+def _invalid_reason(comp: Component, topo: TopologyReport, n: int) -> str | None:
+    """Why no numerical error may be reported for ``comp`` (None: the shell is valid).
+
+    Precondition of every estimate (verification R3-G1): the component has triangles; a
+    component meant to be closed is watertight; and no wing joint is invalid (non-converged
+    crossing, fold), close to folding (trim over half a panel) or cut through a
+    control-surface limit. Open components by construction (rotor disks, partly flat bodies,
+    whose area estimate was verified in §11) keep their area estimate.
+    """
+    tags = comp.tags
+    if n == 0:
+        return "no triangles"
+    if tags.get("mitre_invalid"):
+        return (
+            f"invalid mitre at section(s) {list(tags['mitre_invalid'])} (no crossing within one "
+            "panel length, non-converged crossing or folded surface; see the mesh warnings)"
+        )
+    if tags.get("mitre_fold_risk"):
+        # a joint trims more than half of a panel: checked not to fold, but the asymptotic
+        # O(h²) behaviour that the estimate relies on is not established for that case
+        return (
+            "mitre trim exceeds half a panel at section(s) "
+            f"{list(tags['mitre_fold_risk'])} (surface may fold)"
+        )
+    if tags.get("mitre_cs_limit"):
+        return (
+            f"mitre trim reaches a control-surface limit on panel(s) {list(tags['mitre_cs_limit'])}"
+        )
+    if comp.closed and not topo.watertight:
+        return "the shell is not watertight"
+    return None
+
+
+def _coarse_reason(
+    p: ComponentProperties,
+    f: ComponentProperties | None,
+    needs: tuple[str, ...],
+    unhalved: frozenset[str],
+    coarse_props: dict[str, ComponentProperties],
+    coarse_comps: dict[str, Component],
+    mesh: Mesh,
+    mask: np.ndarray,
+) -> str | None:
+    assert f is not None
+    missing = sorted(set(needs) & unhalved)
+    if missing:
+        return (
+            f"asymptotic range not checked: {', '.join(missing)} cannot be halved "
+            "(odd or at its minimum); use even counts at least twice the minimum"
+        )
+    c = coarse_props.get(p.name)
+    if c is None:
+        return "component missing from the coarse mesh"
+    cr = _invalid_reason(coarse_comps[p.name], c.topology, 1)
+    if cr is not None:
+        return f"coarse mesh: {cr}"
+    n = int(np.sum(mask))
+    reason = _ratio_reason(
+        "wetted area", c.wetted_area, p.wetted_area, f.wetted_area, 4 * n * _EPS * p.wetted_area
+    )
+    if reason is None and None not in (p.volume, f.volume, c.volume):
+        assert p.volume is not None and f.volume is not None and c.volume is not None
+        floor = 4 * n * _EPS * _abs_volume_terms(mesh, mask)
+        reason = _ratio_reason("volume", c.volume, p.volume, f.volume, floor)
+    return reason
+
+
+def _ratio_reason(what: str, c: float, h: float, f: float, floor: float) -> str | None:
+    """None if ``Q(2h), Q(h), Q(h/2)`` are in the asymptotic range, else why not."""
+    d1, d2 = c - h, h - f
+    if abs(d1) <= floor and abs(d2) <= floor:
+        return None  # converged to round-off at all three levels
+    lo, hi = OBSERVED_RATIO_BAND
+    if d2 != 0.0 and lo <= d1 / d2 <= hi:
+        return None
+    ratio = f"{d1 / d2:.3g}" if d2 != 0.0 else "undefined"
+    return (
+        f"not in the asymptotic range ({what}: observed refinement ratio {ratio}, "
+        f"accepted {lo:g}–{hi:g}; refine the mesh)"
+    )
+
+
 def richardson_errors(
-    mesh: Mesh, props: list[ComponentProperties], fine: Mesh
+    mesh: Mesh,
+    props: list[ComponentProperties],
+    fine: Mesh,
+    coarse: Mesh | None = None,
+    unhalved: frozenset[str] = frozenset(),
 ) -> list[NumericalError]:
-    """Two-level Richardson error estimate of ``props`` (from ``mesh``) using ``fine``.
+    """Richardson error estimate of ``props`` (from ``mesh``) using ``fine``.
 
     ``fine`` must be the same geometry lofted with :func:`refined_settings`. Components with
-    no triangles, or absent / not closed in ``fine``, are reported ``unquantified``.
+    no triangles, absent / not valid in ``fine``, or whose shell is not valid
+    (``_invalid_reason``) are reported ``unquantified``.
+
+    With ``coarse`` (the geometry lofted with the settings of :func:`coarsened_settings`,
+    whose second return value is ``unhalved``), lifting surfaces and rotor blades are also
+    required to be in the asymptotic range: the observed ratio
+    ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))`` of the wetted area and of the volume must lie in
+    :data:`OBSERVED_RATIO_BAND` (4 in theory). Outside it, or when a count they depend on could
+    not be halved, they are ``unquantified``. ``geometry.properties`` always passes
+    ``coarse``; without it the two-level estimate is unchecked (library use).
     """
     factor = RICHARDSON_RATIO**RICHARDSON_ORDER / (RICHARDSON_RATIO**RICHARDSON_ORDER - 1.0)
     fine_props = {p.name: p for p in component_properties(fine)}
+    fine_comps = {c.name: c for c in fine.components}
+    coarse_props = {p.name: p for p in component_properties(coarse)} if coarse else {}
+    coarse_comps = {c.name: c for c in coarse.components} if coarse else {}
     out = []
     for p in props:
         mask = mesh.group(p.name)
         n = int(np.sum(mask))
         f = fine_props.get(p.name)
         comp = next(c for c in mesh.components if c.name == p.name)
-        reason = None
-        if n == 0:
-            reason = "no triangles"
-        elif f is None:
+        reason = _invalid_reason(comp, p.topology, n)
+        if reason is None and f is None:
             reason = "component missing from the refined mesh"
-        elif comp.tags.get("mitre_fold_risk"):
-            # a joint trims more than half of a panel: the trimmed surface may fold back on
-            # itself, and the asymptotic O(h²) behaviour that the estimate relies on is not
-            # established for that case
-            reason = (
-                "mitre trim exceeds half a panel at section(s) "
-                f"{comp.tags['mitre_fold_risk']} (surface may fold)"
-            )
+        if reason is None and f is not None:
+            fr = _invalid_reason(fine_comps[p.name], f.topology, 1)
+            if fr is not None:
+                reason = f"refined mesh: {fr}"
+        needs = COARSE_FIELDS.get(comp.kind) if comp.representation == "loft" else None
+        if reason is None and coarse is not None and needs:
+            reason = _coarse_reason(p, f, needs, unhalved, coarse_props, coarse_comps, mesh, mask)
         if reason is not None:
             out.append(NumericalError(p.name, None, None, None, None, f"unquantified: {reason}"))
             continue
+        assert f is not None
         d_area = (p.wetted_area - f.wetted_area) * factor
         area_err = abs(d_area) + n * _EPS * p.wetted_area
         vol_err = vol_rich = None

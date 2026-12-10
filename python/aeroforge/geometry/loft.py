@@ -23,16 +23,26 @@ Lifting surfaces
     mitre plane through the section LE whose normal is the bisector of the two panels' y–z
     directions; at the root of a symmetric surface whose root LE lies on ``y = 0`` (and whose
     first panel runs toward +y) the joint plane is ``y = 0``. Each chordwise point's spanwise
-    curve is cut where it crosses the plane (Newton's method on the exact loft formula):
+    curve is cut where it crosses the plane (scan of one panel length, then safeguarded
+    Newton on the exact loft formula, iterated to round-off):
     points on the inside of the bend are cut back, points on the outside are extended, so the
     panels meet without overlap and the surface is continuous and piecewise smooth, with the
     joints always loft stations. For panels whose sections do not change along the span this
     is the exact mitre of the two prisms (section stretched by ``1/cos(κ/2)`` along û₀ of the
     bisector, κ the turn between the panels). Otherwise the two cuts differ slightly
     (different sweep or taper), and a planar step face in the mitre plane closes the gap.
-    The LE/TE/hinge lines carry, at a joint, that mitre section ``M``. A trim of more than
-    half a panel is warned (``mitre_fold_risk``), and the numerical error is then
-    unquantified. Earlier versions put the joint section in the bisector plane unstretched
+    Each generator's spanwise stations are spread over its own trimmed range by a
+    piecewise-linear map that keeps the control-surface limits, so the extension is refined
+    with the panel (verification R3-G2); untrimmed generators keep the nominal stations. A
+    joint is **invalid** if a crossing does not exist within one panel length or does not
+    converge, the two ends' trims overlap, the extended section inverts or reaches zero chord,
+    a generator crosses tangentially or inward, or a second crossing is not excluded by the
+    curvature certificate (:func:`_certify`); it is then left untrimmed and warned, and the
+    wing is tagged ``mitre_invalid`` and built as an open shell (no volume, no numerical error;
+    verification R3-G1). The LE/TE/hinge lines carry, at a joint, that mitre section ``M``,
+    and at other stations the model section. A trim of more than half a panel is warned
+    (``mitre_fold_risk``), as is a trim through a control-surface limit (``mitre_cs_limit``),
+    and the numerical error is then unquantified. Earlier versions put the joint section in the bisector plane unstretched
     while the neighbouring stations used the panel frames, so the loft did not converge under
     spanwise refinement at kinks (verification RC3).
     Symmetric surfaces are mirrored about ``y = 0``; if the root LE lies on ``y = 0`` both
@@ -395,54 +405,299 @@ class _PanelGeometry:
         )
         return r, dr
 
+    def grid(self, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """:meth:`points` with ``u`` of shape ``(R, K)`` (``K`` parameters per point)."""
+        w = u[..., None]
+        le = (1 - w) * self.le0 + w * self.le1
+        ch = (1 - w) * self.c0 + w * self.c1
+        tw = (1 - w) * self.t0 + w * self.t1
+        p = (1 - w) * self.p0[:, None, :] + w * self.p1[:, None, :]
+        x = np.array([1.0, 0.0, 0.0])
+        u0 = self.sigma * np.cross(x, self.s_hat)
+        chat = np.cos(tw) * x - np.sin(tw) * u0
+        uhat = np.sin(tw) * x + np.cos(tw) * u0
+        X, Y = p[..., :1], p[..., 1:2]
+        dX, dY = self.dp[:, None, :1], self.dp[:, None, 1:2]
+        r = le + ch * (X * chat + Y * uhat)
+        dr = (
+            self.dle
+            + self.dc * (X * chat + Y * uhat)
+            + ch * (dX * chat + dY * uhat)
+            + ch * self.dt * (-X * uhat + Y * chat)
+        )
+        return r, dr
 
-class _Trimmed:
-    def __init__(self, rings: np.ndarray, max_trim: float) -> None:
-        self.rings, self.max_trim = rings, max_trim
+    def curvature_bound(self, a: np.ndarray, b: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """Upper bound of ``|d²/du² (r(u)·n)|`` on ``[a_i, b_i]`` for each chordwise point.
+
+        ``r·n = (r_LE − o)·n + Re[N̄ e^{−iθ(u)} Z(u)]`` with ``N = n·x̂ + i n·û₀``,
+        ``Z = c(u) W(u)``, ``W = X + iY`` (chord, ordinates and twist linear in u, the LE term
+        linear), so ``|g''| ≤ |N| (|Z''| + 2|θ'||Z'| + θ'²|Z|)`` with ``Z'' = 2 c' W'``; ``|c|``
+        and ``|W|`` are largest at an end of the interval (linear in u).
+        """
+        x = np.array([1.0, 0.0, 0.0])
+        u0 = self.sigma * np.cross(x, self.s_hat)
+        rho = math.hypot(float(n @ x), float(n @ u0))
+        ca = np.abs((1 - a) * self.c0 + a * self.c1)
+        cb = np.abs((1 - b) * self.c0 + b * self.c1)
+        wa = np.linalg.norm((1 - a)[:, None] * self.p0 + a[:, None] * self.p1, axis=1)
+        wb = np.linalg.norm((1 - b)[:, None] * self.p0 + b[:, None] * self.p1, axis=1)
+        cmax, wmax = np.maximum(ca, cb), np.maximum(wa, wb)
+        dw = np.linalg.norm(self.dp, axis=1)
+        dc, dt = abs(self.dc), abs(self.dt)
+        z2 = 2.0 * dc * dw
+        z1 = dc * wmax + cmax * dw
+        return rho * (z2 + 2.0 * dt * z1 + dt * dt * cmax * wmax) * (1.0 + 1e-9) + 1e-300
 
 
-def _trim_panel_end(
-    rings: np.ndarray,
-    geo: _PanelGeometry,
-    origin: np.ndarray,
-    normal: np.ndarray,
-    end: str,
-) -> _Trimmed:
-    """Trim one end of a panel's rings by the mitre plane ``(r − origin)·normal = 0``.
+# A joint plane (r − origin)·n = 0, n oriented away from the panel (outward at that end).
+_Plane = tuple[np.ndarray, np.ndarray]
 
-    Each chordwise point's spanwise curve (generator, ``u ↦ geo.points``) is cut where it
-    crosses the plane; the crossing is found by Newton's method on ``u`` from the panel end,
-    so it lies on the panel surface (extended beyond the end for points outside the bend).
-    The end ring is replaced by the crossings, and interior points beyond the plane are moved
-    to their crossing. Points outside the bend are extended to the plane and points inside
-    it are cut back, so the two panels of a kink meet in the plane without overlap.
-    ``max_trim`` is the largest |Δu| between the end and a crossing.
+_SCAN_STEPS = 256  # bracket scan of a generator over one panel length, per direction
+_U_MAX = 1.0  # a crossing farther than one panel length from the panel end is not accepted
+_CERT_SAMPLES = 64  # initial samples of a generator for the no-second-crossing certificate
+_CERT_DEPTH = 24  # bisections of an undecided certificate interval
+_CERT_MAX_INTERVALS = 200_000  # undecided intervals beyond this are reported, not refined
+
+
+def _outward_normal(geo: _PanelGeometry, normal: np.ndarray, end: str) -> np.ndarray:
+    """``normal`` oriented away from the panel at ``end`` ("lo" or "hi").
+
+    Toward increasing u along the panel's LE direction at a "hi" end, the opposite at "lo".
     """
-    out = rings.copy()
-    k = -1 if end == "hi" else 0
+    n = normal if float(np.dot(geo.dle, normal)) >= 0.0 else -normal
+    return n if end == "hi" else -n
+
+
+def _crossings(
+    geo: _PanelGeometry, plane: _Plane, end: str, scale: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Crossing parameter ``u_i`` of each chordwise generator with ``plane`` near ``end``.
+
+    The generator ``u ↦ r_i(u)`` (exact loft formula, extended beyond the panel end) is
+    scanned from the panel end in :data:`_SCAN_STEPS` steps per panel length, outward when
+    the end point lies inside the plane (extension) and inward when it lies beyond it (cut
+    back), up to :data:`_U_MAX`; the first sign change is refined by safeguarded Newton
+    (bisection whenever a Newton step leaves the bracket). Returns ``(u, status)``: status 0
+    converged; 1 no sign change within the scan (no crossing within one panel length); 2 the
+    final residual ``|(r − o)·n|`` exceeds ``1e-12·scale`` (not converged; ``scale`` ≥ 1 m is
+    the size of the wing). Points with status ≠ 0 keep ``u`` at the end.
+    """
+    tol = 1e-12 * scale
+    eps = float(np.finfo(float).eps)
+    origin, n = plane
+    R = len(geo.p0)
     u_end = 1.0 if end == "hi" else 0.0
-    R = rings.shape[1]
-    _, d_end = geo.points(np.full(R, u_end))
-    # orient n toward increasing u (along the panel at the LE), then outward at a "lo" end
-    n = normal if float(np.dot(d_end[R // 2], normal)) >= 0.0 else -normal
-    if end == "lo":
-        n = -n
+    out_dir = 1.0 if end == "hi" else -1.0  # direction of increasing u that leaves the panel
+    r0, _ = geo.points(np.full(R, u_end))
+    g0 = (r0 - origin) @ n
     u = np.full(R, u_end)
-    scale = max(1.0, float(np.abs(rings).max()))
-    for _ in range(30):
-        r, dr = geo.points(u)
+    ok = g0 == 0.0  # exactly on the plane: no trim
+    todo = ~ok
+    if not np.any(todo):
+        return u, np.zeros(R, dtype=np.int64)
+    # scan direction: away from the panel if the end point is inside (g < 0), else inward
+    d = np.where(g0 < 0.0, out_dir, -out_dir)
+    steps = np.arange(1, _SCAN_STEPS + 1) * (_U_MAX / _SCAN_STEPS)
+    ug = u_end + d[:, None] * steps[None, :]
+    rg, _ = geo.grid(ug)
+    gg = np.einsum("ikj,j->ik", rg - origin, n)
+    gprev = np.concatenate([g0[:, None], gg[:, :-1]], axis=1)
+    change = (np.sign(gg) != np.sign(g0)[:, None]) | (gg == 0.0)
+    change &= np.isfinite(gg)
+    has = np.any(change, axis=1) & todo
+    k = np.argmax(change, axis=1)
+    rows = np.arange(R)
+    hi_u = ug[rows, k]
+    lo_u = np.where(k > 0, ug[rows, np.maximum(k - 1, 0)], u_end)
+    g_hi = gg[rows, k]
+    g_lo = gprev[rows, k]
+    # safeguarded Newton on [lo, hi] (bracket by sign); start at the end nearer the root
+    a_u, b_u = np.minimum(lo_u, hi_u), np.maximum(lo_u, hi_u)
+    ga = np.where(lo_u <= hi_u, g_lo, g_hi)
+    x = np.where(np.abs(g_lo) <= np.abs(g_hi), lo_u, hi_u)
+    for _ in range(100):
+        r, dr = geo.points(x)
         f = (r - origin) @ n
         fp = dr @ n
-        ok = np.abs(fp) > 1e-12 * max(1.0, float(np.abs(dr).max()))
-        step = np.where(ok, f / np.where(ok, fp, 1.0), 0.0)
-        u = u - step
-        if float(np.max(np.abs(f))) <= 1e-15 * scale and float(np.max(np.abs(step))) <= 1e-15:
+        # shrink the bracket
+        same = np.sign(f) == np.sign(ga)
+        a_u = np.where(same, x, a_u)
+        ga = np.where(same, f, ga)
+        b_u = np.where(same, b_u, x)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xn = x - f / fp
+        bad = ~np.isfinite(xn) | (xn <= a_u) | (xn >= b_u)
+        xn = np.where(bad, 0.5 * (a_u + b_u), xn)
+        # iterate to round-off (the acceptance test below is the looser ``tol``)
+        done = (np.abs(f) <= 4.0 * eps * scale) | (
+            b_u - a_u <= 4.0 * eps * np.maximum(1.0, np.abs(x))
+        )
+        x = np.where(done | ~has, x, xn)
+        if bool(np.all(done | ~has)):
             break
-    cross, _ = geo.points(u)
-    beyond = ((rings - origin) @ n) > 0.0  # (m, R): beyond the plane, outside the panel
-    beyond[k] = True
-    out[beyond] = np.broadcast_to(cross, rings.shape)[beyond]
-    return _Trimmed(out, float(np.max(np.abs(u - u_end))) if R else 0.0)
+    r, _ = geo.points(x)
+    res = np.abs((r - origin) @ n)
+    good = has & np.isfinite(res) & (res <= tol)
+    u = np.where(good, x, u)
+    status = np.where(ok | good, 0, np.where(has, 2, 1))
+    return u, status
+
+
+def _certify(
+    geo: _PanelGeometry,
+    a: np.ndarray,
+    b: np.ndarray,
+    planes: dict[str, _Plane],
+    tol: float,
+) -> dict[str, str]:
+    """Check that each trimmed generator ``[a_i, b_i]`` is a valid piece of surface.
+
+    Returns ``{end: reason}`` for each failing end ("lo", "hi"; "both" when the failure is
+    not tied to one joint). Checked, with ``g = (r − o)·n`` for each joint plane of the panel
+    (``n`` outward):
+
+    * ``a_i < b_i`` (the two trims of a short panel do not overlap);
+    * the chord stays positive and no chordwise station's thickness changes sign on the
+      extended range (chord, ordinates linear in u: checked at both ends of the range);
+    * the crossing is transversal: ``dg/du`` points outward at the trimmed end;
+    * no second crossing (fold): ``g ≤ tol`` on the whole range. Certified, not sampled: on
+      each interval ``[u_k, u_k+1]`` of length Δ, with ``M`` a bound of ``|g''|``
+      (:meth:`_PanelGeometry.curvature_bound`), ``max g ≤ min(max(g_k, g_k+1) + MΔ²/8,
+      max(g_k, g_k + g'_k Δ + MΔ²/2), max(g_k+1, g_k+1 − g'_k+1 Δ + MΔ²/2))``; undecided
+      intervals are bisected up to :data:`_CERT_DEPTH` times, then reported.
+    """
+    fails: dict[str, str] = {}
+    width = b - a
+    if np.any(~(width > 1e-9)):
+        return {"both": "the surface folds: the trims at the two ends of the panel overlap"}
+    umin, umax = float(np.min(a)), float(np.max(b))
+    for uu in (umin, umax):
+        if (1 - uu) * geo.c0 + uu * geo.c1 <= 0.0:
+            return {"both": "the surface folds: the chord extended to the joint plane is ≤ 0"}
+    n = (len(geo.p0) - 1) // 2
+    for uu in (umin, umax):
+        if 0.0 <= uu <= 1.0:
+            continue  # the model's own sections
+        p = (1 - uu) * geo.p0 + uu * geo.p1
+        thick = p[n - np.arange(1, n), 1] - p[n + np.arange(1, n), 1]
+        if np.any(thick < 0.0):
+            end = "hi" if uu > 1.0 else "lo"
+            fails[end] = "the surface folds: the section extended to the joint plane inverts"
+    R = len(geo.p0)
+    for end, (origin, nrm) in planes.items():
+        if end in fails:
+            continue
+        sgn = 1.0 if end == "hi" else -1.0
+        uc = b if end == "hi" else a
+        _, drc = geo.points(uc)
+        if np.any(sgn * (drc @ nrm) <= 0.0):
+            fails[end] = (
+                "the surface folds: a generator meets the joint plane tangentially or inward"
+            )
+            continue
+        M = geo.curvature_bound(a, b, nrm)
+        s = np.linspace(0.0, 1.0, _CERT_SAMPLES + 1)
+        U = a[:, None] + width[:, None] * s[None, :]
+        U[:, 0], U[:, -1] = a, b
+        r, dr = geo.grid(U)
+        g = np.einsum("ikj,j->ik", r - origin, nrm)
+        gp = np.einsum("ikj,j->ik", dr, nrm)
+        if np.any(g > tol) or not np.all(np.isfinite(g)):
+            fails[end] = "the surface folds: a generator crosses the joint plane twice"
+            continue
+        # intervals as flat arrays: generator index, u0, u1, g0, g1, g'0, g'1
+        ii = np.repeat(np.arange(R), _CERT_SAMPLES)
+        u0, u1 = U[:, :-1].ravel(), U[:, 1:].ravel()
+        g0, g1 = g[:, :-1].ravel(), g[:, 1:].ravel()
+        p0, p1 = gp[:, :-1].ravel(), gp[:, 1:].ravel()
+        verdict = None
+        for _ in range(_CERT_DEPTH + 1):
+            if len(ii) > _CERT_MAX_INTERVALS:
+                verdict = (
+                    "the surface may fold: a second crossing of the joint plane could not be "
+                    "excluded"
+                )
+                break
+            dlt = u1 - u0
+            m = M[ii]
+            bound = np.minimum.reduce(
+                [
+                    np.maximum(g0, g1) + m * dlt * dlt / 8.0,
+                    np.maximum(g0, g0 + p0 * dlt + m * dlt * dlt / 2.0),
+                    np.maximum(g1, g1 - p1 * dlt + m * dlt * dlt / 2.0),
+                ]
+            )
+            open_ = bound > tol
+            if not np.any(open_):
+                break
+            ii, u0, u1 = ii[open_], u0[open_], u1[open_]
+            g0, g1, p0, p1 = g0[open_], g1[open_], p0[open_], p1[open_]
+            um = 0.5 * (u0 + u1)
+            # evaluate the midpoints of each undecided interval (one generator at a time per
+            # row of a (R, k) grid would waste work; evaluate point by point instead)
+            rm, drm = _points_at(geo, ii, um)
+            gm = (rm - origin) @ nrm
+            gpm = drm @ nrm
+            if np.any(gm > tol) or not np.all(np.isfinite(gm)):
+                verdict = "the surface folds: a generator crosses the joint plane twice"
+                break
+            ii = np.concatenate([ii, ii])
+            u0, u1 = np.concatenate([u0, um]), np.concatenate([um, u1])
+            g0, g1 = np.concatenate([g0, gm]), np.concatenate([gm, g1])
+            p0, p1 = np.concatenate([p0, gpm]), np.concatenate([gpm, p1])
+        else:
+            verdict = (
+                "the surface may fold: a second crossing of the joint plane could not be excluded"
+            )
+        if verdict is not None:
+            fails[end] = verdict
+    return fails
+
+
+def _points_at(
+    geo: _PanelGeometry, idx: np.ndarray, u: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """``r`` and ``∂r/∂u`` of chordwise points ``idx`` at parameters ``u`` (same length)."""
+    w = u[:, None]
+    le = (1 - w) * geo.le0 + w * geo.le1
+    ch = (1 - w) * geo.c0 + w * geo.c1
+    tw = (1 - w) * geo.t0 + w * geo.t1
+    p = (1 - w) * geo.p0[idx] + w * geo.p1[idx]
+    x = np.array([1.0, 0.0, 0.0])
+    u0 = geo.sigma * np.cross(x, geo.s_hat)
+    chat = np.cos(tw) * x - np.sin(tw) * u0
+    uhat = np.sin(tw) * x + np.cos(tw) * u0
+    X, Y = p[:, :1], p[:, 1:2]
+    dX, dY = geo.dp[idx, :1], geo.dp[idx, 1:2]
+    r = le + ch * (X * chat + Y * uhat)
+    dr = (
+        geo.dle
+        + geo.dc * (X * chat + Y * uhat)
+        + ch * (dX * chat + dY * uhat)
+        + ch * geo.dt * (-X * uhat + Y * chat)
+    )
+    return r, dr
+
+
+def _remap(u_nom: np.ndarray, knots: list[float], a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Station parameters ``(R, m)`` of each generator, mapped onto its trimmed range.
+
+    ``φ_i`` is piecewise linear through ``0 → a_i``, ``k → k`` for every kept interior knot
+    (control-surface limits) and ``1 → b_i``: each generator's stations are spread over its
+    own trimmed range ``[a_i, b_i]`` (the extension beyond a panel end is subdivided like the
+    rest of the end interval), and the map does not depend on the mesh resolution, so the
+    loft converges to the documented surface at second order (verification R3-G2).
+    """
+    xs = np.array([0.0, *knots, 1.0])
+    j = np.clip(np.searchsorted(xs, u_nom, side="right") - 1, 0, len(xs) - 2)
+    x0, x1 = xs[j], xs[j + 1]
+    t = (u_nom - x0) / (x1 - x0)
+    y0 = np.where(j == 0, a[:, None], x0[None, :])
+    y1 = np.where(j == len(xs) - 2, b[:, None], x1[None, :])
+    U = y0 + t[None, :] * (y1 - y0)
+    U[:, 0], U[:, -1] = a, b
+    return U
 
 
 def loft_wing(
@@ -499,21 +754,23 @@ def loft_wing(
         pan_geo.append(geo)
 
     pan_nominal = [r.copy() for r in pan_rings]
+    scale = max(1.0, max(float(np.abs(r).max()) for r in pan_nominal))
+    tol = 1e-12 * scale  # m: crossing residual and certificate tolerance (round-off ~1e-15)
     # joints: mitre plane through the section LE, normal to the bisector of the adjacent
     # panels' y–z directions (ŷ at the root of a symmetric surface on y = 0)
     joint_m: dict[int, np.ndarray] = {}
-    fold_risk: list[int] = []
+    joint_n: dict[int, np.ndarray] = {}
+    joint_sides: dict[int, list[tuple[int, str]]] = {}
     for k in range(P + 1):
         if 0 < k < P:
             nb = _unit(dirs[k - 1] + dirs[k])
-            lo_side: tuple[int, str] | None = (k - 1, "hi")
-            hi_side = (k, "lo")
+            joint_sides[k] = [(k - 1, "hi"), (k, "lo")]
         elif k == 0 and root_on_plane:
             nb = np.array([0.0, 1.0, 0.0])
-            lo_side = None
-            hi_side = (0, "lo")
+            joint_sides[k] = [(0, "lo")]
         else:
             continue
+        joint_n[k] = nb
         # mitre section M (line points only): the section in the mitre plane. Offsets along û₀
         # of the adjacent panel's end section are stretched by 1/cos(κ/2) and laid along û₀
         # of the bisector (κ: turn between the panels; at a symmetric root κ/2 = dihedral).
@@ -528,24 +785,125 @@ def loft_wing(
             + np.outer(rel @ x_hat, x_hat)
             + np.outer((rel @ u_in) / float(np.dot(dirs[pi_ref], nb)), u_b)
         )
-        for side in (lo_side, hi_side):
-            if side is None:
+
+    # crossings of every chordwise generator with its joint planes (R3-G1: residual checked)
+    R0 = pan_nominal[0].shape[1]
+    cross: list[dict[str, tuple[np.ndarray, _Plane]]] = [{} for _ in range(P)]
+    invalid: dict[int, str] = {}
+    for k, nb in joint_n.items():
+        for pi, end in joint_sides[k]:
+            plane = (les[k], _outward_normal(pan_geo[pi], nb, end))
+            u, status = _crossings(pan_geo[pi], plane, end, scale)
+            cross[pi][end] = (u, plane)
+            if np.any(status == 1):
+                invalid.setdefault(
+                    k,
+                    f"{int(np.sum(status == 1))} generator(s) do not reach the joint plane "
+                    "within one panel length (the mitre does not fit this panel: thick section, "
+                    "short panel or sharp kink)",
+                )
+            if np.any(status == 2):
+                invalid.setdefault(
+                    k,
+                    f"the crossing of {int(np.sum(status == 2))} generator(s) with the joint "
+                    f"plane did not converge (residual above {1e-12 * scale:.1e} m)",
+                )
+
+    def joint_of(pi: int, end: str) -> int:
+        return pi if end == "lo" else pi + 1
+
+    def trimmed_range(pi: int) -> tuple[np.ndarray, np.ndarray, dict[str, _Plane]]:
+        a, b = np.zeros(R0), np.ones(R0)
+        planes: dict[str, _Plane] = {}
+        for end, (u, plane) in cross[pi].items():
+            if joint_of(pi, end) in invalid:
                 continue
-            pi, end = side
-            trimmed = _trim_panel_end(
-                pan_rings[pi],
-                pan_geo[pi],
-                les[k],
-                nb,
-                end,
-            )
-            pan_rings[pi] = trimmed.rings
-            if trimmed.max_trim > 0.5:
+            planes[end] = plane
+            if end == "lo":
+                a = u
+            else:
+                b = u
+        return a, b, planes
+
+    def build_rings(pi: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[float]]:
+        a, b, _ = trimmed_range(pi)
+        e0, e1 = eta[pi], eta[pi + 1]
+        u_nom = (np.array(pan_eta[pi]) - e0) / (e1 - e0)
+        u_nom[0], u_nom[-1] = 0.0, 1.0
+        brk = [float(x) for x in u_nom[1:-1] if any(abs(x - (e - e0) / (e1 - e0)) <= 1e-12
+                                                    for e in breaks)]  # fmt: skip
+        kept = [x for x in brk if float(np.max(a)) < x - 1e-9 and float(np.min(b)) > x + 1e-9]
+        dropped = [x for x in brk if x not in kept]
+        rings_ = pan_nominal[pi].copy()
+        moved = ~((a == 0.0) & (b == 1.0))
+        if np.any(moved):
+            U = _remap(u_nom, kept, a, b)[moved]
+            idx = np.repeat(np.nonzero(moved)[0], U.shape[1])
+            r, _ = _points_at(pan_geo[pi], idx, U.ravel())
+            rings_[:, moved] = np.swapaxes(r.reshape(*U.shape, 3), 0, 1)
+        return rings_, a, b, dropped
+
+    # certify each trimmed panel (R3-G1: folds, double crossings), then check the rings
+    # themselves against the joint planes; a failing joint is left untrimmed and flagged
+    for _ in range(2 * P + 2):
+        new_bad: dict[int, str] = {}
+        for pi in range(P):
+            a, b, planes = trimmed_range(pi)
+            if not planes:
+                continue
+            for end, why in _certify(pan_geo[pi], a, b, planes, tol).items():
+                for e2 in planes if end == "both" else [end]:
+                    new_bad.setdefault(joint_of(pi, e2), why)
+        if not new_bad:
+            for pi in range(P):
+                _, _, planes = trimmed_range(pi)
+                rr = build_rings(pi)[0]
+                for end, (origin, nrm) in planes.items():
+                    side = float(np.max((rr - origin) @ nrm))
+                    ring_end = rr[0] if end == "lo" else rr[-1]
+                    resid = float(np.max(np.abs((ring_end - origin) @ nrm)))
+                    if side > 1e3 * tol or resid > 1e3 * tol:
+                        new_bad.setdefault(
+                            joint_of(pi, end),
+                            f"the trimmed rings do not respect the joint plane (overlap "
+                            f"{side:.2e} m, end-ring residual {resid:.2e} m)",
+                        )
+        if not new_bad:
+            break
+        invalid.update(new_bad)
+
+    fold_risk: list[int] = []
+    cs_cut: list[int] = []
+    for pi in range(P):
+        rr, a, b, dropped = build_rings(pi)
+        if pi == 0 and 0 in joint_n and 0 not in invalid:
+            rr[0, :, 1] = 0.0  # the symmetric root ring lies in y = 0 (residual ≤ round-off)
+        pan_rings[pi] = rr
+        if dropped:
+            cs_cut.append(pi)
+        for end, (u, _) in cross[pi].items():
+            k = joint_of(pi, end)
+            if k in invalid:
+                continue
+            trim = float(np.max(np.abs(u - (0.0 if end == "lo" else 1.0))))
+            if trim > 0.5:
                 fold_risk.append(k)
                 mb.warnings.append(
-                    f"{wid}: the mitre at section {k} trims a panel by {trimmed.max_trim:.2f} of "
-                    "its length (thick section, short panel or sharp kink); the surface may fold"
+                    f"{wid}: the mitre at section {k} trims a panel by {trim:.2f} of its length "
+                    "(thick section, short panel or sharp kink); the trimmed surface was "
+                    "checked (no fold), but the numerical error is unquantified"
                 )
+    for k in sorted(invalid):
+        mb.warnings.append(
+            f"{wid}: the mitre at section {k} is invalid: {invalid[k]}. The joint is left "
+            "untrimmed, so the shell overlaps itself there: the wing is reported as an invalid "
+            "(open) shell, with no volume and no numerical error"
+        )
+    for pi in cs_cut:
+        mb.warnings.append(
+            f"{wid}: a mitre trim of panel {pi} reaches a control-surface limit, which is "
+            "therefore not kept as a mesh line there; the numerical error is unquantified"
+        )
 
     # assemble the half-surface ring sequence: panel 0, panel 1, … A joint contributes two
     # rings at its η, the crossings C₁ (end of the inboard panel) and C₂ (start of the
@@ -571,7 +929,9 @@ def loft_wing(
                 line_rings.append(joint_m[i])
                 line_eta.append(pan_eta[i][0])
             elif not inb:
-                line_rings.append(pan_rings[i][j])
+                # the model's section at this η (panel frame, constant u), not the skin ring:
+                # near a joint the skin stations are spread over each generator's trimmed range
+                line_rings.append(pan_nominal[i][j])
                 line_eta.append(pan_eta[i][j])
     rings = np.array(ring_list)  # (S, R, 3)
     S, R = rings.shape[:2]
@@ -588,8 +948,11 @@ def loft_wing(
             wid,
             "lifting_surface",
             source,
+            closed=not invalid,
             tags={"role": wing.role, "symmetric": wing.symmetric}
-            | ({"mitre_fold_risk": sorted(set(fold_risk))} if fold_risk else {}),
+            | ({"mitre_fold_risk": sorted(set(fold_risk))} if fold_risk else {})
+            | ({"mitre_invalid": sorted(invalid)} if invalid else {})
+            | ({"mitre_cs_limit": cs_cut} if cs_cut else {}),
         )
     )
     sides = ["starboard", "port"] if wing.symmetric else ["single"]
@@ -822,7 +1185,10 @@ def loft_body(
             bid,
             "body",
             source,
-            tags={"role": body.role, "shapes": sorted({s.shape for s in stn})},
+            # a flat segment is a doubled sheet, not a closed 2-manifold (no volume reported)
+            closed=not flat,
+            tags={"role": body.role, "shapes": sorted({s.shape for s in stn})}
+            | ({"flat_segments": flat} if flat else {}),
         )
     )
     mb.sections.append(

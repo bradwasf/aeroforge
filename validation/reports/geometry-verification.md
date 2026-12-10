@@ -726,3 +726,116 @@ exit 0.
   the notices check and pip-audit.
 
 The gate was run again on the committed tree before pushing.
+
+## 12. Implementer resolution of §11
+
+Implementer: the geometry implementation agent (not a verifier). Branch `feat/geometry`
+(PR #27), after fast-forwarding to `origin/verify/geometry-r3` (91f0a4a). Platform: macOS
+arm64, CPython 3.13. RC1 is cross-module and is **not** addressed here; its four strict xfails
+are unchanged.
+
+### 12.1 Changes to tests (disclosed)
+
+- **Verifier tests.** The strict-xfail decorators of R3-G1 (×3), R3-G2, R3-L1, R3-L2 (×3) and
+  R3-L3 (×3) were replaced by a comment naming the fix. No assertion, tolerance or input of
+  those tests was changed, and each one now passes. The verifier's oracle was not modified.
+- **E14** (`verify_geometry_recheck_numerics.py`) asserted version "3". The fixes below change
+  the outputs of both nodes, so both are at **"4"**, and the assertion now reads "4" (still an
+  exact check), with a comment, as in §10.1.
+- **Implementer's own test** `test_tapered_twisted_kink_converges_and_richardson_is_valid`
+  (`tests/test_geometry_kinks.py`) required spanwise-only halving to at least halve the
+  differences. With the stations now following the trim, it failed on the volume. The cause is
+  not the trim: the fixed quad diagonal of a twisted quad leaves an `h_t·h_s` cross term, so
+  spanwise-only refinement at fixed chordwise resolution is first order in volume. This was
+  measured on an untrimmed twisted panel too, i.e. it predates this change. The Richardson
+  estimate refines both counts together, so the test now checks joint refinement (40·2^k /
+  4·2^k, k = 0…3): successive difference ratios must lie in [3.6, 4.4] (4 ± 10 %) for area and
+  volume. Measured 3.94–4.003.
+- R-1, R-2 and the four RC1 xfails are unchanged and still strict xfail.
+
+### 12.2 Tolerances
+
+- R3-G2 acceptance: the brief's band 0.95 ≤ estimate / |true error| ≤ 1.05, against the
+  verifier's oracle (`_oracle`, documented surface), fixed before the runs.
+- Shell validity (R3-G1): the verifier's G2/G3 ≤ 1e-9 m and G4 ≥ −1e-12 m, and the dense
+  generator check ≤ 1e-9 m, fixed before the runs.
+- The asymptotic-range band [3, 5] of the observed ratio is a design parameter of the fix, not
+  a test tolerance. It was chosen **after** the sweep of §12.3 was run. Every band from [3, 5]
+  to [3.8, 4.2] gave the same result (no accepted estimate out of band apart from the 150°-kink
+  area below); [3, 5] rejects the fewest in-band estimates.
+
+### 12.3 Resolution per finding
+
+| ID | Fix | Evidence (measured) | Tests |
+|---|---|---|---|
+| R3-G1 | `loft.py`. Each crossing: a scan of one panel length from the panel end (256 steps), then safeguarded Newton (bisection when a step leaves the bracket) iterated to round-off; a final residual above 1e-12 × wing size is "not converged", no sign change is "does not reach the joint plane within one panel length". Each trimmed panel end is then certified: trims of the two ends do not overlap; chord extended to the plane > 0; the extended section does not invert; every generator crosses outward; and no second crossing, proved by an interval bound on \|g''\| of `g = (r − o)·n` (exact bound from the loft formula, bisection until each interval is proved root-free or a sign change is found). Finally the trimmed rings are checked against the plane. A joint failing any check is **invalid**: left untrimmed, warned with its reason, the wing tagged `mitre_invalid` and built `closed = false`, so it reports no volume and no estimate. `properties.py`: shell validity (triangles; closed ⇒ watertight; no `mitre_invalid`, `mitre_fold_risk` or `mitre_cs_limit` on the base, refined or coarse mesh) is a precondition of every estimate. | The verifier's three cases: each flagged "the surface folds: a generator crosses the joint plane twice", `unquantified`, no volume. Seeded search on the final code, validity judged independently (verifier ring checks G2/G3/G4, watertightness, dense 4097-point check of every trimmed generator against the verifier's `_Panel`): **extreme** family (twist changes up to ±90°, 3–10× inverse taper, panels 0.05–3 chords, kinks up to ±170°), 2 000 seeds, 1 908 lofted: 806 report an estimate, all watertight, max G2/G3 3.5e-14 m, dense check 3.2e-14 m; 795 `mitre_invalid` (reasons over their 806 invalid joints: 749 no crossing within one panel length, 50 double crossing, 5 inverted section, 2 overlapping trims); 307 fold risk (valid: dense check ≤ 3.7e-14 m; unquantified). **No invalid shell reports an estimate.** **Realistic** family (twist changes ±15°, taper 0.3–1, panels 0.25–6 chords), 1 600 seeds, 1 599 lofted: 1 591 report an estimate (all watertight, max G2/G3 1.6e-14 m, dense 1.6e-14 m), 6 fold risk, 2 invalid (no crossing within one panel length), both genuine by the oracle's own `_crossing`: seed 174 has 51 generators with no crossing within 4 panel lengths, seed 1382 needs 1.198 panel lengths. Before the fix, the verifier found none of its failures in this family either. | `test_r3_g1_…` ×3 (verifier); `tests/test_geometry_mitre_validity.py`: overlap, no crossing, double crossing, fold risk, control-surface limit (×2), not-watertight, flags on the refined/coarse mesh (×6), seeded 60-model search |
+| R3-G2 | `loft.py`: each generator's stations are spread over its own trimmed range `[a_i, b_i]` by a piecewise-linear map of the nominal stations that keeps the ends and the control-surface limits; the extension is refined with the panel, and the loft converges to the documented surface. Generators with `[a_i, b_i] = [0, 1]` keep the nominal stations. A control-surface limit inside a trimmed range is dropped on that panel (warned, `mitre_cs_limit`, unquantified). `properties.py`: **asymptotic-range check**. `geometry.properties` also lofts a coarse mesh (`coarsened_settings`: airfoil intervals, spanwise and blade subdivisions halved) and reports a lifting surface's or blade's estimate only if `(Q(2h) − Q(h)) / (Q(h) − Q(h/2))` of area and volume lies in [3, 5]; odd counts or counts at their minimum (no coarse level) give `unquantified`. | Verifier's R3-G2 case (A12, short twisted 0024 panel after a 90° kink) at 320/32: ρ_A = 0.9997, ρ_V = 1.0007 (verifier: 0.48–0.69); accepted by the check. Sweep of the verifier's 32 wing cases × `airfoil_intervals` {8, 20, 40, 80, 160, 320, 400} × `spanwise_subdivisions` {2, 4, 8, 32, 100, 200}, three levels each (2 688 area and volume estimates): **without the check** ρ 0.675–2.47 (68 out of band; at s = 1 or n = 4, ρ down to 0.07 and 0.09); **with it** 2 488 accepted, all 64 default estimates accepted (ρ_A 0.9949–1.0010, ρ_V 0.9960–1.0006); every accepted estimate has ρ 0.983–1.042, except the area of A4 (150° kink), whose accepted ρ reach 0.81–2.47 against the oracle — an oracle-side error (§12.4): against the corrected reference A4's accepted ρ are 0.975–1.015, so all accepted estimates lie in **0.9745–1.0423**. Bodies (not checked): ρ_V 0.971–1.026 for K = 8…1024 at every `body_subdivisions`. | `test_r3_g2_…` (verifier); `test_wing_estimate_needs_a_coarse_level…` (×5), `test_coarsened_settings_…`, `test_accepted_estimates_are_in_band_against_the_independent_oracle` (×3, slow), `test_untrimmed_wings_never_take_the_remap_path` |
+| R3-L1 | `license_audit.py`. At load, each `wheels` `{tag, sha256}` must be a locked wheel of the pinned version in `uv.lock` whose file name carries that tag. Each entry also carries `record`: the sha256 of the reviewed wheel's own `RECORD` rows, sorted, with installer-written entries removed (`--wheel-record WHEEL` computes it from the wheel; it reads the zip only and checks every member against `RECORD`). In the audit, the installed `RECORD` must have that digest, every file it lists must exist with its recorded size and sha256, and the package's top-level directories may hold no unlisted file; otherwise needs-review (fails). Not verified, and documented: the wheel file's own sha256 (gone after install; uv checks it against `uv.lock`), files outside the package's directories. | The 14 `record` digests were computed from wheels downloaded from the `uv.lock` URLs into an empty temporary directory, each sha256-checked against the lock. Installed digests match: cadquery-ocp 420 files in 0.22 s, vtk 583 files in 0.42 s. The verifier's 0×64 sha256 is now a policy error. A synthetic wheel installed by an installer simulation: a changed file, an extra file and another build of the same version each give needs-review. | `test_l1_…` (verifier); `test_wheel_hash_must_be_the_locked_wheel_of_that_tag`, `test_every_real_wheel_pin_carries_a_record_digest`, `test_installed_files_are_compared_with_the_reviewed_wheel` |
+| R3-L2 | A pinned package must have **exactly one** override; any second override (another exact version, with or without `wheels`, a wildcard or a duplicate) is a policy error, not a merge. A package with a policy error has **no** override applied, so every installed version is an unacknowledged needs-review: no path drops its conditions. | The verifier's three cases now fail the audit with a policy error and needs-review. The real policy loads with no errors. | `test_l3_second_pinned_version…` ×3 (verifier); `test_any_second_override_of_a_pinned_package_is_rejected` |
+| R3-L3 | `versions` must be a TOML list of exact version strings (no wildcards); anything else is a policy error. Matching is list membership, never substring. | The verifier's three cases fail at load. | `test_l3_versions_as_string…` ×3 (verifier); `test_versions_must_be_a_list_of_exact_strings` |
+| RC8 (doc) | The "54 594-triangle mesh: +207 ms" figure did not state its settings and could not be reproduced with any combination of the mesh counts for the example aircraft (default 5 678, refined 18 118). It is **withdrawn**, and the cost is re-measured with stated settings (now including the coarse level) in `properties.py` and `docs/modules/geometry.md`. | macOS arm64, 18 cores, load 8–15, median of 15, isolated: example aircraft at default settings (5 678 triangles; refined 18 118, coarse 2 238): base 11 ms, extra 32 ms (25 ms without the coarse level); at 80/8, body 64/2 (18 070; 63 234; 6 254): base 28 ms, extra 92 ms (81 ms). | — (timing) |
+
+### 12.4 Finding against the verifier's oracle (not fixed here; for the verifier)
+
+On A4 (150° kink) the oracle's step-face area (C₁ → C₂ in the mitre plane) is **0.3437184 m²**.
+A dense polygon between the oracle's own crossing curves (`_crossing` on `_Panel`, the same
+quadrilateral and end-triangle construction, N = 4 000 and 8 000 points, Richardson-extrapolated)
+gives **0.3437269 m²**: the oracle is 8.6e-6 m² (8.2e-7 of A*) low. The mesh's
+Richardson-extrapolated area agrees with the dense polygon, not with the oracle. On all other
+cases the two agree to ≤ 8e-9 of A*, except A3 (120° kink, 7.3e-8). Raising the oracle's inner
+16-point Gauss rule to 1 024 points does not change its value (0.34371837 → 0.34371836), so the
+error is elsewhere in its step-face integral (probably the outer integration across the points
+where C₁ and C₂ cross). This also explains why the verifier exempted A4's area from its own
+order check (`_ORDER_EXEMPT_AREA`). With the step face replaced by the dense polygon, A4's
+accepted ratios are 0.975–1.015.
+
+### 12.5 Other changes and effect on outputs
+
+- **Node versions:** `geometry.mesh` and `geometry.properties` **3 → 4**. Outputs change for
+  wings with mitre-trimmed joints (stations follow the trim; invalid joints are now open shells
+  with no volume), and `geometry.properties` reports `unquantified` for wings and blades
+  outside the asymptotic range or with counts that cannot be halved.
+- **Wings without trimmed joints are bit-identical** to the r3 code (91f0a4a): same
+  `Mesh.sha256`, rings and lines for a rectangular, a symmetric rectangular, a symmetric
+  trapezoid and a tapered, twisted straight wing at 40/4 and 12/3. Example aircraft: vertices
+  move by ≤ 4.4e-16 m (round-off of the crossing, now iterated to round-off, and of the
+  symmetric root ring snapped to y = 0), and every wetted area and volume is identical.
+- **Line points** (LE, TE, hinge) at plain stations come from the model section, not the
+  remapped skin ring, so they follow the model (the verifier's orientation tests E1/E3/E4).
+- **Partly flat bodies** are built `closed = false` (tag `flat_segments`), so an open flat part
+  is not reported as a non-watertight closed shell; their area estimate stays a number, as
+  the verifier's B2 test expects.
+
+### 12.6 Remaining limitations
+
+- The "not converged" crossing (status 2) never occurred in the searches; it is handled, but
+  no regression test constructs it.
+- Rotor blades are subject to the asymptotic-range check but were not measured against an
+  oracle. Rotor disks and bodies are not checked; disks were not measured in this round.
+- `richardson_errors(mesh, props, fine)` without the coarse mesh (library use, and the
+  verifier's tests) gives the unchecked two-level estimate; `geometry.properties` always
+  passes the coarse mesh.
+- Joints flagged invalid are left untrimmed by construction, so the shell overlaps itself
+  there; the wing still reports a wetted area (no volume, no estimate), as for §11's fold-risk
+  observation.
+
+### 12.7 Recommended status after the fixes (implementer's view; for re-verification)
+
+| Component | Status |
+|---|---|
+| Wing lofting with kinks, including extreme inputs | invalid trims detected and reported (R3-G1); pending independent re-check |
+| Numerical error estimates (D5) | valid on accepted estimates at every allowed setting measured (0.9745–1.0423 against the oracle with the corrected A4 step face); unquantified outside the asymptotic range |
+| Licence tooling (R3-L1–L3) | fixed |
+| RC1 | open (cross-module) |
+
+### 12.8 Gate
+
+`bash scripts/check.sh` (full) on the final tree: **All checks passed**, exit 0. The tree was
+identical to the commit except for this subsection's text.
+
+- **pytest:** 989 passed, 7 xfailed, 0 failed, 0 skipped. The xfails are R-1, R-2 ×2 and
+  RC1 ×4; the 11 R3 xfails are removed and their tests pass.
+- **Also passing:** cargo fmt, clippy, cargo test, cargo deny, ruff, the licence audit (156
+  packages: 150 pass, 2 accepted-with-conditions with installed files verified against the
+  reviewed wheels, 2 acknowledged needs-review, 2 not installed), the notices check and
+  pip-audit.

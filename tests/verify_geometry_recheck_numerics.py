@@ -342,4 +342,6 @@ def test_e14_node_versions_bumped():
     # Implementer, RC2–RC4 fix: the loft (mitre trim at joints, per-segment degeneracy) and the
     # properties (unquantified fold-risk wings) changed the outputs again, so both nodes were
     # bumped from "2" to "3" (graph/node.py: helper-module changes require a version bump).
-    assert GeometryMeshNode.version == "3" and GeometryPropertiesNode.version == "3"
+    # Implementer, R3 fix (§12): station remap of trimmed panels, invalid joints left open,
+    # and the asymptotic-range check changed the outputs again: both bumped from "3" to "4".
+    assert GeometryMeshNode.version == "4" and GeometryPropertiesNode.version == "4"

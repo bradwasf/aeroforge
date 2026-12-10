@@ -125,9 +125,45 @@ Richardson estimate relies on. Properties of the construction:
 - The LE, TE and hinge lines carry, at a joint, the mitre section `M` (the section's own
   definition). Its TE and hinge points are within (sweep × trim length) of the mesh's cut
   points; the LE point is exact.
-- A trim longer than half a panel (thick section on a short panel after a sharp kink) is
-  warned ("the mitre at section k trims a panel by …"), tagged `mitre_fold_risk`, and the
-  numerical error of that wing is reported as `unquantified`.
+- **Stations follow the trim** (verification R3-G2). Each generator's spanwise stations are
+  spread over its own trimmed range `[a_i, b_i]` by a piecewise-linear map of the nominal
+  stations that keeps the ends and the control-surface limits, so the extension beyond a panel
+  end is subdivided with the panel and the loft converges to the documented surface under
+  refinement. (Before, the extension was one segment at every resolution, and fine-mesh
+  estimates drifted, e.g. ratio 0.67 at 320/32 on the verifier's short twisted panel.)
+  Generators with `[a_i, b_i] = [0, 1]` are not remapped: wings without trimmed joints are
+  bit-identical to the previous loft (measured: same `Mesh.sha256`, rings and lines for a
+  rectangular, a symmetric rectangular, a symmetric trapezoid and a tapered, twisted straight
+  wing, at 40/4 and 12/3).
+- **Crossing and validity checks** (verification R3-G1). Each crossing is found by a scan of
+  one panel length from the panel end followed by safeguarded Newton iterated to round-off;
+  a crossing whose residual `|(r − o)·n|` exceeds `1e-12 ×` the wing size is "not converged",
+  and a generator with no sign change within one panel length "does not reach the joint
+  plane". The trimmed panel must also pass, per joint end: the two ends' trims do not
+  overlap; the chord extended to the plane is > 0; the extrapolated section does not invert;
+  each generator crosses outward (not tangentially or inward); and no generator crosses the
+  plane a second time inside the trimmed range, which is **certified** by an interval bound
+  on the curvature of `g(u) = (r(u) − o)·n` (exact bound of the loft formula's second
+  derivative; intervals are bisected until the bound proves no second root or a sign change
+  is found). The trimmed rings are finally checked to lie on the plane (residual) and not
+  beyond it. A joint failing any check is **invalid**: it is left untrimmed and warned
+  ("the mitre at section k is invalid: <reason>"), and the wing is tagged `mitre_invalid`
+  and built as an open (`closed = false`) shell, so it reports no volume and no numerical
+  error, whatever its topology. Measured on a seeded random search (validity judged
+  independently of these checks — verifier ring checks, watertightness, and a dense
+  4097-point check of every trimmed generator against the verifier's oracle panel): no
+  invalid shell reports an estimate, out of 2 000 extreme models (twist changes up to ±90°,
+  3–10× inverse taper, panels down to 0.05 chord) and 1 600 realistic ones
+  (validation/reports/geometry-verification.md §12).
+- A trim longer than half a panel (thick section on a short panel after a sharp kink) that
+  passes the checks is warned ("the mitre at section k trims a panel by …"), tagged
+  `mitre_fold_risk`, and the numerical error of that wing is reported as `unquantified`.
+- A trim that reaches a control-surface limit (`eta_start`/`eta_end` inside the trimmed range
+  of some generator) drops that limit as a mesh station on that panel (warned, tagged
+  `mitre_cs_limit`); the numerical error is `unquantified`, because the surface patch
+  boundary is no longer a station at every level.
+- The LE, TE and hinge lines at plain stations use the model section (the nominal ring), not
+  the remapped skin ring, so their orientation and position follow the model.
 - Before this change (verification RC3), the joint section lay in the bisector plane
   unstretched while the neighbouring stations used the panel frames. With twist the TE stepped
   by `2 c sin θ sin(κ/2)` within one spanwise step, and without twist the inside folded once
@@ -136,8 +172,8 @@ Richardson estimate relies on. Properties of the construction:
   small (RC2).
 - Effect on existing models (compared with the previous loft): wings without kinks whose
   root is not a symmetric root on y = 0, and symmetric roots on y = 0 without dihedral, give
-  bit-identical vertices and triangles. Their line points differ by ≤ 9e-16 m, because they
-  are now taken from the mesh rings. A symmetric root on y = 0 with dihedral Γ now has its
+  bit-identical vertices and triangles (their line points differed by ≤ 9e-16 m in r3;
+  since the R3 fix they again come from the model sections). A symmetric root on y = 0 with dihedral Γ now has its
   section stretched by `1/cos Γ` in z (+0.75 % of the root thickness at 7°), the cut of the
   two halves by y = 0. The example aircraft's vertices move by ≤ 1.1e-4 m.
 
@@ -221,19 +257,41 @@ only on the model slices and the settings (on one platform's floating-point libr
   NACA 2412, 80° kink and symmetric 35° V with a kink, observed order 2.000), and
   0.990–1.000 (area) and 0.995–0.998 (volume) on the verifier's tapered, swept 80° winglet
   and 36° kink with −28.6° twist (before the RC2/RC3 fix: ≤ 0.19 and 0.04).
-  It is an estimate, not a bound: it assumes the asymptotic O(h²) range, which very coarse
-  meshes may not reach (coarsest allowed settings: ratio 0.86, §9 item 11).
+  It is an estimate, not a bound: it assumes the asymptotic O(h²) range.
+  **Asymptotic-range check (verification R3-G2).** `geometry.properties` also lofts a coarse
+  mesh (`coarsened_settings`: airfoil intervals, spanwise and blade subdivisions halved) and
+  reports a lifting surface's or rotor blade's estimate only if the observed ratio
+  `(Q(2h) − Q(h)) / (Q(h) − Q(h/2))` of its wetted area and of its volume lies in [3, 5]
+  (4 in theory); otherwise it is `unquantified: not in the asymptotic range (…)`. If a count
+  the component depends on is odd or at its minimum (so it cannot be halved: e.g.
+  `airfoil_intervals` 4 or 41, `spanwise_subdivisions` 1 or 3), the estimate is
+  `unquantified: asymptotic range not checked …`. Measured against the verifier's
+  independent oracle (`tests/verify_geometry_r3_numerics.py`, documented surface) on its 32
+  wing cases × `airfoil_intervals` ∈ {8, 20, 40, 80, 160, 320, 400} ×
+  `spanwise_subdivisions` ∈ {2, 4, 8, 32, 100, 200} (2 688 area and volume estimates): every
+  accepted estimate has ratio 0.983–1.042, except the area of the 150° kink, where the
+  oracle's own step-face integral is 8.2e-7 relative too small (a dense polygon of the
+  oracle's own crossing curves gives 0.3437269 m² against its 0.3437184 m²); against that
+  corrected value its accepted ratios are 0.975–1.015 (§12). Without the check, ratios went
+  down to 0.07 (`spanwise_subdivisions` = 1), 0.09 (`airfoil_intervals` = 4) and 0.67
+  (320/2). At default settings all 64 estimates are accepted. Bodies are not checked: their
+  volume ratio is 0.971–1.026 for `body_segments` 8…1024 at every `body_subdivisions`
+  (bodies change only with `body_segments`). Rotor disks are not checked and were not
+  measured in this round. `richardson_errors(mesh, props, fine)` without the coarse mesh
+  (library use) gives the unchecked two-level estimate.
   **Unquantified** (null, with the reason; never 0): `numerical_error = "off"`; components
-  without triangles (`unquantified: no triangles`) or missing from the refined mesh; wings
-  tagged `mitre_fold_risk`.
-  **Cost** (RC8, measured on macOS arm64, 18 cores, load average ≈ 10): one extra loft and
-  property pass on a mesh with every count doubled (≈ 3–4× the triangles). For the example
-  aircraft at default settings (5 678 → 18 118 triangles) the extra cost is 17 ms in the
-  graph (`geometry.properties`: 15 → 32 ms, median of 15) and 20 ms isolated. On a
-  54 594-triangle mesh it is 207 ms (total wall time 4.2× that of the base loft and
-  properties). The earlier "≈ 10 ms" counted only the refined loft. The measured extra was 47–55 ms, mostly `Mesh.topology`, whose edge
-  counting now uses 1-D int64 keys (identical reports on 240 meshes, 33 → 5.5 ms on the
-  refined example mesh). `numerical_error = "off"` skips the extra pass.
+  without triangles (`unquantified: no triangles`) or missing from the refined or coarse
+  mesh; a closed component that is not watertight; wings tagged `mitre_invalid`,
+  `mitre_fold_risk` or `mitre_cs_limit` on any of the three levels; lifting surfaces and
+  blades outside the asymptotic range or whose counts cannot be halved (above).
+  **Cost** (RC8; macOS arm64, 18 cores, load average 8–15; median of 15, isolated
+  `build_mesh` + `component_properties` + `richardson_errors`): example aircraft at default
+  settings (40/4, body 32/1, blades 2, disk 48: 5 678 triangles; refined 18 118, coarse
+  2 238) base 11 ms, extra 32 ms (25 ms without the coarse level); at 80/8, body 64/2
+  (18 070 triangles; refined 63 234, coarse 6 254) base 28 ms, extra 92 ms (81 ms). The
+  earlier "54 594-triangle mesh, +207 ms" figure did not state its settings and could not be
+  reproduced with any combination of the mesh counts for the example aircraft; it is
+  withdrawn. `numerical_error = "off"` skips the extra passes.
 
 ## Export
 | Format | Content | Frame / units |
@@ -269,15 +327,17 @@ not exported. Without OCP, `cad_available()` is False and `write_step` raises
 ## Graph nodes
 | Type | Reads | Needs | Produces |
 |---|---|---|---|
-| `geometry.mesh` v3 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
-| `geometry.properties` v3 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area and its error (sum of component errors) |
+| `geometry.mesh` v4 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
+| `geometry.properties` v4 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area and its error (sum of component errors) |
 
 A valid model with no lofted geometry (empty geometry, only degenerate bodies, only rotor
 disks) gives `status = "no_lofted_geometry"` and a node warning instead of an error;
 `geometry.properties` then reports a total wetted area of 0 with an `unquantified` error.
 Node versions were bumped to 2 with these output changes (and the D1 loft fix), and to 3 with
 the mitre trim at joints, the per-segment degeneracy test and the `mitre_fold_risk`
-unquantified case (re-check RC2–RC4), so cached results of older versions are not reused.
+unquantified case (re-check RC2–RC4), and to 4 with the station remap of trimmed panels,
+invalid joints left open and the asymptotic-range check (R3-G1, R3-G2), so cached results of
+older versions are not reused.
 
 The mesh is not stored in the result store; it is rebuilt deterministically from the model
 and settings (`geometry.properties` rebuilds it and fails if the hash differs). Export is an

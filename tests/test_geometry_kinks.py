@@ -322,8 +322,16 @@ def _props(ac, **kw):
 @pytest.mark.parametrize(("kink", "twist"), [(80.0, 0.0), (36.0, -28.6)])
 def test_tapered_twisted_kink_converges_and_richardson_is_valid(kink, twist):
     ac = _tapered_winglet(kink, twist)
-    a = [_props(ac, spanwise_subdivisions=s).wetted_area for s in (25, 50, 100)]
-    assert abs(a[2] - a[1]) <= 0.5 * abs(a[1] - a[0])
+    # Joint refinement (chordwise and spanwise doubled together, as in the estimate): the
+    # differences of successive levels fall by 2² (order 2; ±10 % for higher-order terms).
+    # Spanwise-only refinement is not a test of the order on twisted panels: the fixed quad
+    # diagonal on a twisted quad gives an error term ∝ h_t·h_s (first order in h_s alone,
+    # second order under joint refinement); it is present on an untrimmed twisted panel too
+    # (validation/reports/geometry-verification.md §12).
+    lv = [_props(ac, airfoil_intervals=40 * 2**k, spanwise_subdivisions=4 * 2**k) for k in range(4)]
+    for q in ("wetted_area", "volume"):
+        d = np.diff([getattr(p, q) for p in lv])
+        assert all(3.6 <= r <= 4.4 for r in d[:-1] / d[1:]), (q, d)
     f4 = _props(ac, airfoil_intervals=160, spanwise_subdivisions=16)
     f8 = _props(ac, airfoil_intervals=320, spanwise_subdivisions=32)
     a_ref = f8.wetted_area + (f8.wetted_area - f4.wetted_area) / 3

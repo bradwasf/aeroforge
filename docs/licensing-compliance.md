@@ -230,6 +230,30 @@ needs-review and fails until those wheels are inspected the same way and the ove
 updated. The extra's range (`cadquery-ocp>=7.9.3.1,<9`) is wider than the review on purpose:
 the lock decides what is installed, and the audit catches the change.
 
+What the wheel pin checks (geometry-verification.md §11–§12, R3-L1 to R3-L3):
+
+- *When the policy is loaded*: `versions` is a TOML list of exact version strings (a string,
+  wildcard or other type is a policy error; there is no substring matching); a pinned package
+  has exactly one override (a second one, for any version, with or without `wheels`, is a
+  policy error, not a merge); and each `wheels` entry `{tag, sha256}` is a wheel of the pinned
+  version in `uv.lock` whose file name carries that tag. A policy error fails the audit, and
+  no override of that package is applied, so every installed version of it is an
+  unacknowledged needs-review: no path drops its conditions.
+- *Against the installed package*: one of its `WHEEL` `Tag:` lines is listed in `wheels`; and,
+  since every listed wheel also carries a `record` digest (sha256 of the reviewed wheel's own
+  `RECORD` rows, sorted, with installer-written entries removed; computed from the wheel by
+  `license_audit.py --wheel-record WHEEL`), the installed `RECORD` must have the same digest,
+  every file it lists must exist with the recorded size and sha256, and the package's own
+  top-level directories may hold no file that `RECORD` does not list. Any mismatch is a
+  needs-review that fails the audit. (An entry without `record` would be matched by tag only,
+  and the report says so; `tests/test_license_audit.py` requires a `record` on every wheel in
+  the real policy.) Measured: cadquery-ocp 420 files in 0.22 s, vtk 583 files in 0.42 s.
+- *Not checked*: the sha256 of the wheel file itself, which an installed environment no
+  longer has (uv verifies it against `uv.lock` when it installs); the `record` digest binds the
+  installed files to the reviewed wheel's content instead. Files outside the package's own
+  directories (for example a library placed elsewhere on the loader path), and the build
+  provenance of the reviewed wheel beyond its hash, are out of scope.
+
 Platform coverage (implementer, 2026-12-10; geometry-verification.md §10, RC6). Wheels were
 downloaded from the `uv.lock` URLs into an empty temporary directory and checked against the
 lock's sha256. They were read as zip archives only (`WHEEL` tags, and the name, size and CRC-32
@@ -245,7 +269,8 @@ of each native file), never installed or executed.
 
 To accept a needs-review wheel, identify its bundled libraries and versions (and the licence of
 each, as in obligation 2), record the result in the override's evidence, and add the wheel's
-tag and sha256 to `wheels`.
+tag, sha256 (from `uv.lock`) and `record` digest (`license_audit.py --wheel-record WHEEL`) to
+`wheels`.
 
 **4. Known gaps** (from the verification): the bundled libraries were identified from
 upstream sources and recipes read at feedstock `main`, not from per-version licence files; the
