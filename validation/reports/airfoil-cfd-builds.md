@@ -27,6 +27,9 @@ Result:
 - The full gate `bash scripts/check.sh` passed ("All checks passed.", 266.32 s wall) at commit
   8160015.
 - Every build and smoke run listed below passed on macOS arm64 and Linux aarch64.
+- Fix round (§8): the full gate passed again at commit 70f9eae ("All checks passed.", 518.59 s
+  wall; pytest 108 passed, 4 xfailed, 398.41 s; load 36.92 → 17.30). The 4 xfails are the
+  verifier's strict xfails for the T23 release blockers D5 and D6.
 
 ## 1. Hash pinning and supply chain (fast tests, every gate run)
 | Check | Reference | Result |
@@ -433,3 +436,13 @@ Linux mpi re-run (2 ranks, new binary, MINVAL −14):
 - window (max − min)/value: cl 2.88×10⁻⁶, cd 1.97×10⁻⁶ (criterion met);
 - the D14 notice is printed;
 - 49.08 s, VM load 0.30 → 2.78.
+
+### 8.3 Gate
+`bash scripts/check.sh` at commit 70f9eae on macOS arm64, with all builds present:
+- **"All checks passed."**, 518.59 s wall (1 182.54 s user), load 36.92 → 17.30;
+- every cargo step passed;
+- pytest: **108 passed, 4 xfailed, 0 failed, 0 skipped**, 398.41 s. The xfails are the strict
+  D5/D6 markers;
+- ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
+
+This commit changes only this report.
