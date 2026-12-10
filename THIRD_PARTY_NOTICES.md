@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (69 crates)
-- [Part B — Python runtime dependencies](#part-b) (6 packages)
+- [Part B — Python runtime dependencies](#part-b) (17 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -645,23 +645,23 @@ must include the full-text bundle produced by
 
 | Package | Version | Scope | Declared licence | Elected | Status |
 |---|---|---|---|---|---|
+| annotated-doc | 0.0.7 | extra:server | `MIT` |  | pass |
+| annotated-types | 0.8.0 | extra:server | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
+| click | 8.5.1 | extra:server | `BSD-3-Clause` |  | pass |
+| fastapi | 0.166.0 | extra:server | `MIT` |  | pass |
 | h11 | 0.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | idna | 3.21 | extra:server, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
 | numpy | 2.5.5 | group:notebooks, group:oracle, runtime | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` |  | pass |
+| opentelemetry-api | 1.46.1 | extra:server | `Apache-2.0` |  | pass |
+| pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
+| pydantic | 2.14.4 | extra:server | `MIT` |  | pass |
+| pydantic_core | 2.50.5 | extra:server | `MIT` |  | pass |
 | scipy | 1.18.1 | group:oracle, runtime | `BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later` |  | pass |
+| starlette | 1.10.0 | extra:server | `BSD-3-Clause` |  | pass |
 | typing_extensions | 4.16.0 | extra:server, group:dev, group:notebooks | `PSF-2.0` |  | pass |
-| annotated-doc | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| annotated-types | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| click | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| fastapi | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| opentelemetry-api | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| pyarrow | (lock) | extra:io | not installed on the generating platform | | not audited here |
-| pydantic | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| pydantic-core | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| starlette | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| typing-inspection | (lock) | extra:server | not installed on the generating platform | | not audited here |
-| uvicorn | (lock) | extra:server | not installed on the generating platform | | not audited here |
+| typing-inspection | 0.4.5 | extra:server | `MIT` |  | pass |
+| uvicorn | 0.56.0 | extra:server | `BSD-3-Clause` |  | pass |
 
 <a id="appendix"></a>
 
