@@ -111,8 +111,8 @@ class NeuralFoilAdapter:
             "detail beyond that parameterisation is lost",
             "no Mach input in the neural network; compressibility via AeroSandbox fits",
             "flap via AeroSandbox effective-alpha and drag-multiplier fits (not a geometric flap): "
-            "the flap's own nose-down cm increment is NOT modelled (measured |Δcm| < 0.006 vs "
-            "thin-airfoil −0.057 for 5° on a 25 % flap)",
+            "the flap's own nose-down cm increment is NOT modelled (measured Δcm = +0.0007 vs "
+            "thin-airfoil −0.057 for 5° on a 25 % flap, NACA 0012, Re 3e6)",
         ),
         homepage="https://github.com/peterdsharpe/NeuralFoil",
         version_source="importlib.metadata('neuralfoil')",

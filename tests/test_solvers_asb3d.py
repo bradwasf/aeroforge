@@ -129,8 +129,8 @@ def test_derivative_signs_conventional_tail(aid):
     assert g["CY_beta"] < 0
     assert g["Cl_beta"] < 0  # 3° dihedral
     assert g["Cl_p"] < 0 and g["Cm_q"] < 0 and g["Cn_r"] < 0  # damping
-    # CG moved behind the neutral point ⇒ Cm_alpha > 0; NP itself must not move (it is a
-    # property of the configuration): 1e-3·c̄ allows for central-difference truncation.
+    # CG moved behind the neutral point ⇒ Cm_alpha > 0 (NP invariance itself is tested in
+    # test_neutral_point_independent_of_reference_vlm).
     aft = conventional_airplane(x_cg=g["x_np_struct"] + 0.5)
     o2 = run(aid, aft, [{"velocity": 40, "alpha": R(2)}], derivatives=True,
              derivative_vars=["alpha"], options=FAST[aid])
