@@ -119,8 +119,8 @@ def test_v2_v3_approximated_sections_within_tight_bounds(imp):
 @pytest.mark.xfail(
     strict=True,
     reason="GI-V4: OpenVSP 'Tail' (symmetric, rolled 5°, pitched 3°, yawed 4°): the reported "
-    "TE bound for section 0 (0.0277 m) is exceeded (measured 0.0321 m); the yaw puts "
-    "OpenVSP's root TE at y < 0, which a canonical symmetric wing cannot hold.",
+    "TE bound for section 0 (0.0277 m) is exceeded (measured 0.0321 m); the yaw moves "
+    "OpenVSP's root TE to y = +0.0316 m while the canonical symmetric root is cut by y = 0.",
 )
 def test_v2_yawed_symmetric_root_within_bound(imp):
     r, mesh, dump = imp
