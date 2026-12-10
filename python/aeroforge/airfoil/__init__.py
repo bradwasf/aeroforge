@@ -10,11 +10,14 @@ Import, normalisation, repaneling, checks and coordinate edits (T22-06): see
 """
 
 from aeroforge.airfoil.checks import CheckSettings, GeometryProperties, check_geometry
+from aeroforge.airfoil.definition import DefinitionEdit, edit_definition, evaluate_definition
 from aeroforge.airfoil.diagnostics import AirfoilImportError, Diagnostic
 from aeroforge.airfoil.edits import (
     EditRejectedError,
+    EditResult,
     apply_edit,
     apply_edits,
+    edit_coordinates,
     evaluate_constraints,
 )
 from aeroforge.airfoil.importer import (
@@ -33,28 +36,47 @@ from aeroforge.airfoil.normalise import (
     normalise_coordinates,
 )
 from aeroforge.airfoil.repanel import RepanelResult, repanel
+from aeroforge.airfoil.section import (
+    NACA_STATIONS,
+    PropertyEstimate,
+    SectionProperties,
+    property_estimates,
+    section_properties,
+    thickness_table,
+)
 
 __all__ = [
     "FORMATS",
+    "NACA_STATIONS",
     "AirfoilImportError",
     "CheckSettings",
+    "DefinitionEdit",
     "Diagnostic",
     "EditRejectedError",
+    "EditResult",
     "GeometryProperties",
     "ImportLimits",
     "ImportResult",
     "LoopSpline",
     "NormalisationRecord",
+    "PropertyEstimate",
     "RepanelResult",
+    "SectionProperties",
     "apply_edit",
     "apply_edits",
     "check_geometry",
+    "edit_coordinates",
+    "edit_definition",
     "evaluate_constraints",
+    "evaluate_definition",
     "export_text",
     "find_leading_edge",
     "import_airfoil",
     "normalise_coordinates",
     "parse_text",
+    "property_estimates",
     "repanel",
+    "section_properties",
     "sniff_format",
+    "thickness_table",
 ]

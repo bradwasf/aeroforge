@@ -1,7 +1,11 @@
 """Typed edit operations and constraints on coordinate airfoils (design §2.4, D-027).
 
-Edits are pure functions ``coords → coords`` on Selig-ordered points; the point count and
-order are kept. Their parameters follow the ``edit`` definitions of the
+Edits are pure functions ``coords → coords`` on Selig-ordered points; all keep the point
+count and order except ``deflect_flap`` (points added on the gap arc, trimmed in the overlap).
+:func:`edit_coordinates` returns the coordinates with the edit's diagnostics
+(:class:`EditResult`); :func:`apply_edit` returns the coordinates only. Every edit reports a
+change of the trailing-edge gap (``te_gap_changed``) or of the spline leading edge
+(``leading_edge_moved``) as a diagnostic, so neither changes silently. Their parameters follow the ``edit`` definitions of the
 ``airfoil_definition-1`` contract (unknown ops and extra fields are refused). Behavioural
 references (XFOIL 6.99 GDES, read as a specification only; D-027):
 
@@ -26,9 +30,9 @@ references (XFOIL 6.99 GDES, read as a specification only; D-027):
                        multiplied by ``1 − (1 − √factor)·exp(−min(x̄/blend, 15))``
 =====================  =====================================================================
 
-Not implemented in T22-06 (refused with ``edit_not_implemented``): ``deflect_flap``,
-``move_highpoints``, ``smooth``. ``move_control_point`` applies to parametric families only
-(``edit_not_applicable``).
+``deflect_flap``, ``move_highpoints`` (XFOIL ``FLAP``/``SSS`` and ``HIGH``) and ``smooth``
+(AeroForge construction): definitions in :mod:`aeroforge.airfoil.shape_edits`.
+``move_control_point`` applies to parametric families only (``edit_not_applicable``).
 
 Constraints (contract kinds) are measured on the normalised geometry
 (:func:`evaluate_constraints`); ``te_angle`` is in radians as in the contract. A hard
@@ -45,8 +49,9 @@ from typing import Any
 
 import numpy as np
 
+from aeroforge.airfoil import shape_edits
 from aeroforge.airfoil.checks import SurfaceCurve, geometry_properties, thickness_camber
-from aeroforge.airfoil.diagnostics import AirfoilImportError
+from aeroforge.airfoil.diagnostics import AirfoilImportError, Diagnostic, jsonable
 from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge, normalise_coordinates
 
 __all__ = [
@@ -54,8 +59,10 @@ __all__ = [
     "EDIT_OPS",
     "ConstraintResult",
     "EditRejectedError",
+    "EditResult",
     "apply_edit",
     "apply_edits",
+    "edit_coordinates",
     "evaluate_constraints",
 ]
 
@@ -230,12 +237,26 @@ def _rotate(p: np.ndarray, a: float) -> np.ndarray:
     return np.column_stack([ca * p[:, 0] + sa * p[:, 1], ca * p[:, 1] - sa * p[:, 0]])
 
 
-def _not_impl(op: str) -> Callable[..., np.ndarray]:
-    def f(p: np.ndarray, e: dict[str, Any]) -> np.ndarray:
-        raise EditRejectedError("edit_not_implemented", f"edit op {op!r} is not implemented for "
-                                "coordinate airfoils yet (T22-06 follow-up; see "
-                                "docs/modules/airfoil-import.md)")
-    return f
+def _flap(p: np.ndarray, e: dict[str, Any]) -> tuple[np.ndarray, list[Diagnostic]]:
+    return shape_edits.deflect_flap(p, _num(e, "x_hinge"), _num(e, "y_hinge"),
+                                    _num(e, "delta"))
+
+
+def _highpoints(p: np.ndarray, e: dict[str, Any]) -> tuple[np.ndarray, list[Diagnostic]]:
+    xt = _num(e, "x_thickness") if "x_thickness" in e else None
+    xc = _num(e, "x_camber") if "x_camber" in e else None
+    if xt is None and xc is None:
+        return p.copy(), [Diagnostic("highpoints_moved", "info", "nothing to move")]
+    fr, _ = _frame(p)
+    return shape_edits.move_highpoints(p, xt, xc, fr)
+
+
+def _smooth(p: np.ndarray, e: dict[str, Any]) -> tuple[np.ndarray, list[Diagnostic]]:
+    surface = e.get("surface", "both")
+    if surface not in ("upper", "lower", "both"):
+        raise EditRejectedError("invalid_edit", "smooth: surface must be upper, lower or both")
+    fr, _ = _frame(p)
+    return shape_edits.smooth(p, _num(e, "x_from"), _num(e, "x_to"), surface, fr)
 
 
 def _derotate(p: np.ndarray) -> np.ndarray:
@@ -243,7 +264,7 @@ def _derotate(p: np.ndarray) -> np.ndarray:
     return _rotate(p, math.atan2(fr.ex[1], fr.ex[0]))
 
 
-_OPS: dict[str, Callable[[np.ndarray, dict[str, Any]], np.ndarray]] = {
+_OPS: dict[str, Callable[[np.ndarray, dict[str, Any]], Any]] = {
     "translate": lambda p, e: p + np.array([_num(e, "dx"), _num(e, "dy")]),
     "scale": lambda p, e: p * _pos(e, "factor"),
     "rotate": lambda p, e: _rotate(p, _num(e, "angle")),
@@ -255,9 +276,9 @@ _OPS: dict[str, Callable[[np.ndarray, dict[str, Any]], np.ndarray]] = {
     "set_camber": lambda p, e: _set_iter(p, _num(e, "camber"), 1),
     "set_te_gap": lambda p, e: _te_gap(p, _nonneg(e, "gap"), _blend(e)),
     "set_le_radius": lambda p, e: _le_radius(p, _pos(e, "factor"), _blend(e)),
-    "deflect_flap": _not_impl("deflect_flap"),
-    "move_highpoints": _not_impl("move_highpoints"),
-    "smooth": _not_impl("smooth"),
+    "deflect_flap": _flap,
+    "move_highpoints": _highpoints,
+    "smooth": _smooth,
 }
 
 
@@ -282,17 +303,64 @@ def _blend(e: dict[str, Any]) -> float:
     return v
 
 
-def apply_edit(coords: np.ndarray, edit: dict[str, Any]) -> np.ndarray:
-    """Apply one edit (module docstring) and return new coordinates."""
+@dataclass(frozen=True)
+class EditResult:
+    """Result of one edit: new coordinates, the validated edit and its diagnostics."""
+
+    coordinates: np.ndarray
+    edit: dict[str, Any]
+    diagnostics: tuple[Diagnostic, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"edit": jsonable(self.edit), "n_points": len(self.coordinates),
+                "diagnostics": [d.to_dict() for d in self.diagnostics]}
+
+
+#: A TE gap or LE change larger than this (input units) is reported (round-off floor).
+_CHANGE_TOL = 1e-12
+
+
+def _te_le(p: np.ndarray) -> tuple[float, np.ndarray]:
+    sp = LoopSpline(p)
+    return float(np.hypot(*(p[0] - p[-1]))), np.asarray(find_leading_edge(p, sp).point)
+
+
+def edit_coordinates(coords: np.ndarray, edit: dict[str, Any]) -> EditResult:
+    """Apply one edit (module docstring); return coordinates and diagnostics.
+
+    Raises
+    ------
+    EditRejectedError
+        invalid parameters, ``edit_not_applicable``, or the op's own refusals.
+    """
     e = _validate(edit)
     if e["op"] == "move_control_point":
         raise EditRejectedError("edit_not_applicable", "move_control_point applies to "
                                 "parametric (CST/B-spline/PARSEC) definitions, not coordinates")
     p = np.asarray(coords, dtype=float)
-    out = _OPS[e["op"]](p, e)
+    res = _OPS[e["op"]](p, e)
+    out, diags = (res if isinstance(res, tuple) else (res, []))
+    diags = list(diags)
     if not np.all(np.isfinite(out)):
         raise EditRejectedError("invalid_edit", f"{e['op']} produced non-finite coordinates")
-    return out
+    g0, le0 = _te_le(p)
+    g1, le1 = _te_le(out)
+    scale = max(1.0, float(np.max(np.abs(p))))
+    if abs(g1 - g0) > _CHANGE_TOL * scale:
+        diags.append(Diagnostic("te_gap_changed", "info",
+                                f"{e['op']}: trailing-edge gap {g0:.6g} → {g1:.6g}",
+                                data={"before": g0, "after": g1}))
+    if float(np.hypot(*(le1 - le0))) > _CHANGE_TOL * scale:
+        diags.append(Diagnostic("leading_edge_moved", "info",
+                                f"{e['op']}: leading edge ({le0[0]:.6g}, {le0[1]:.6g}) → "
+                                f"({le1[0]:.6g}, {le1[1]:.6g})",
+                                data={"before": le0.tolist(), "after": le1.tolist()}))
+    return EditResult(out, dict(e), tuple(diags))
+
+
+def apply_edit(coords: np.ndarray, edit: dict[str, Any]) -> np.ndarray:
+    """Apply one edit (module docstring) and return new coordinates."""
+    return edit_coordinates(coords, edit).coordinates
 
 
 # ----------------------------------------------------------------------------------------
@@ -368,7 +436,8 @@ def apply_edits(
 ) -> tuple[np.ndarray, list[dict[str, Any]]]:
     """Apply edits in order, enforcing hard constraints (module docstring).
 
-    Returns the coordinates and a log (one entry per edit with the constraint results).
+    Returns the coordinates and a log (one entry per edit with its diagnostics and the
+    constraint results).
 
     Raises
     ------
@@ -379,7 +448,8 @@ def apply_edits(
     before = evaluate_constraints(p, constraints)
     log = []
     for i, e in enumerate(edits):
-        new = apply_edit(p, e)
+        res = edit_coordinates(p, e)
+        new = res.coordinates
         after = evaluate_constraints(new, constraints)
         for b, a in zip(before, after, strict=True):
             if a.hard and b.ok and not a.ok:
@@ -387,6 +457,8 @@ def apply_edits(
                     "constraint_violated",
                     f"edit {i} ({e['op']}) rejected: hard constraint {a.message}",
                     data={"edit_index": i, "op": e["op"], "constraint": a.to_dict()})
-        log.append({"index": i, "op": e["op"], "constraints": [a.to_dict() for a in after]})
+        log.append({"index": i, "op": e["op"],
+                    "diagnostics": [d.to_dict() for d in res.diagnostics],
+                    "constraints": [a.to_dict() for a in after]})
         p, before = new, after
     return p, log

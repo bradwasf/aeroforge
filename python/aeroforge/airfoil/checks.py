@@ -104,7 +104,8 @@ class SurfaceCurve:
         self._x, self._s = xm[keep], s[keep]
         self.x_end = float(self._x[-1])
 
-    def at_x(self, xt: np.ndarray) -> np.ndarray:
+    def s_at_x(self, xt: np.ndarray) -> np.ndarray:
+        """Spline parameter ``s`` of the surface points at chordwise stations ``xt``."""
         xt = np.clip(np.asarray(xt, dtype=float), self._x[0], self._x[-1])
         s = np.interp(xt, self._x, self._s)
         lo, hi = min(self.s_a, self.s_b), max(self.s_a, self.s_b)
@@ -113,7 +114,12 @@ class SurfaceCurve:
             ok = np.abs(dx) > 1e-12
             step = np.where(ok, (self.sp.cx(s) - xt) / np.where(ok, dx, 1.0), 0.0)
             s = np.clip(s - step, lo, hi)
-        return self.sp(s)
+            if not np.any(np.abs(step) > 1e-15 * hi):  # converged (quadratic): stop early
+                break
+        return s
+
+    def at_x(self, xt: np.ndarray) -> np.ndarray:
+        return self.sp(self.s_at_x(xt))
 
 
 def _split(sp: LoopSpline, le: LeadingEdge) -> tuple[SurfaceCurve, SurfaceCurve]:
@@ -148,6 +154,42 @@ def _refine_max(x: np.ndarray, f: np.ndarray) -> tuple[float, float]:
                 c = f1 - a * x1**2 - b * x1
                 return float(a * xv**2 + b * xv + c), float(xv)
     return float(f[j]), float(x[j])
+
+
+def _polish_max(
+    sp: LoopSpline, le: LeadingEdge, xs: np.ndarray, f: np.ndarray, kind: str,
+    sign: float = 1.0,
+) -> tuple[float, float]:
+    """Maximum of ``f`` (thickness, or ``sign`` × camber) over the sampled stations ``xs``,
+    located at the zero of its derivative on the spline: ``t' = y_u' − y_l'``,
+    ``c' = (y_u' + y_l')/2`` with ``y' = (dy/ds)/(dx/ds)`` on each surface, solved by Brent's
+    method in the bracket of samples around the largest one. A stationary point is located to round-off rather than to
+    the dense grid's parabola accuracy (≈ 3e-7 c in x on a smooth maximum; worse where the
+    NACA mean line's curvature jumps). Falls back to the parabola if there is no sign change.
+    """
+    from scipy.optimize import brentq
+
+    fv, xv = _refine_max(xs, f)
+    j = int(np.argmax(f))
+    if not 0 < j < len(f) - 1:
+        return fv, xv
+    up, lo = _split(sp, le)
+
+    def slope(c: SurfaceCurve, x: float) -> float:
+        d = c.sp(float(c.s_at_x(np.array([x]))[0]), 1)
+        return float(d[1] / d[0])
+
+    def deriv(x: float) -> float:
+        su, sl = slope(up, x), slope(lo, x)
+        return su - sl if kind == "thickness" else 0.5 * (su + sl)
+
+    a, b = float(xs[j - 1]), float(xs[j + 1])
+    da, db = deriv(a), deriv(b)
+    if not (da > 0.0 > db or da < 0.0 < db):
+        return fv, xv
+    x = brentq(deriv, a, b, xtol=1e-15, rtol=1e-15, maxiter=200)
+    yu, yl = up.at_x(np.array([x]))[0, 1], lo.at_x(np.array([x]))[0, 1]
+    return float(yu - yl if kind == "thickness" else sign * 0.5 * (yu + yl)), float(x)
 
 
 def _spline_area(sp: LoopSpline) -> float:
@@ -254,6 +296,34 @@ def self_intersections(
     return sorted(set(found))
 
 
+#: Base heights below this (chord units) get the thin-base note of the CFD hint (*policy*:
+#: 0.1 % c, where an O-grid needs very small cells across the base).
+THIN_BASE = 1e-3
+
+
+def _cfd_te_hint(props: GeometryProperties) -> Diagnostic:
+    """Mesh-topology hint for CFD (design §2.5: Construct2D recommends an O-grid for a blunt
+    trailing edge, airfoil-workspace probe A.4). Panel codes (XFOIL) accept either."""
+    data: dict[str, Any] = {"te": "sharp" if props.te_closed else "blunt", "gap": props.te_gap,
+                            "gap_over_max_thickness": props.te_gap / props.max_thickness
+                            if props.max_thickness > 0 else None,
+                            "te_angle_deg": props.te_angle_deg}
+    if props.te_closed:
+        data["recommended_grid"] = "C-grid or O-grid"
+        msg = "CFD: sharp trailing edge; C-grid or O-grid meshes both apply"
+    else:
+        data["recommended_grid"] = "O-grid"
+        data["alternative"] = "close the trailing edge (set_te_gap gap=0) for a C-grid"
+        msg = (f"CFD: blunt trailing edge (base {props.te_gap:.3g} c): use an O-grid "
+               "(Construct2D's recommendation for blunt trailing edges), or close it with "
+               "set_te_gap(0) for a C-grid (moves each TE point by gap/2, blended)")
+        if props.te_gap < THIN_BASE:
+            data["thin_base"] = True
+            msg += f"; the base is thinner than {THIN_BASE:g} c, so an O-grid needs very small "\
+                   "cells across it"
+    return Diagnostic("cfd_te_topology", "info", msg, data=data)
+
+
 def geometry_properties(
     coords: np.ndarray, settings: CheckSettings | None = None, n_dense: int = 2000
 ) -> GeometryProperties:
@@ -265,10 +335,10 @@ def geometry_properties(
     x = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, n_dense + 1)))
     yu, yl, xs = thickness_camber(sp, le, x)
     t = yu - yl
-    tmax, xt = _refine_max(xs, t)
+    tmax, xt = _polish_max(sp, le, xs, t, "thickness")
     cam = 0.5 * (yu + yl)
     sign = 1.0 if abs(cam.max()) >= abs(cam.min()) else -1.0
-    cmax, xc = _refine_max(xs, sign * cam)
+    cmax, xc = _polish_max(sp, le, xs, sign * cam, "camber", sign)
     if abs(cmax) < 1e-12:
         cmax, xc = 0.0, 0.0
     le_r = 0.0 if le.method == "sharp_corner" else float(1.0 / abs(sp.curvature(le.s)))
@@ -414,6 +484,7 @@ def check_geometry(
             "an O-grid or an explicit closure",
             data={"gap": props.te_gap, "te_angle_deg": props.te_angle_deg},
         ))
+    out.append(_cfd_te_hint(props))
     out.append(Diagnostic(
         "leading_edge", "info",
         f"leading edge by {le.method}; radius {props.le_radius:.6g} c",

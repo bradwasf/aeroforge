@@ -66,6 +66,12 @@ from aeroforge.airfoil.checks import CheckSettings, GeometryProperties, check_ge
 from aeroforge.airfoil.diagnostics import AirfoilImportError, Diagnostic, jsonable
 from aeroforge.airfoil.normalise import NormalisationRecord, normalise_coordinates
 from aeroforge.airfoil.repanel import RepanelResult, repanel
+from aeroforge.airfoil.section import (
+    PropertyEstimate,
+    SectionProperties,
+    property_estimates,
+    section_properties,
+)
 
 __all__ = [
     "FORMATS",
@@ -938,6 +944,10 @@ class ImportResult:
     extras: dict[str, Any] = field(default_factory=dict)
     repanel: RepanelResult | None = None
     input_definition: dict[str, Any] | None = None
+    section: SectionProperties | None = None
+    """Section moments of area and thin-wall properties of ``coordinates`` (design §2.6)."""
+    estimates: dict[str, PropertyEstimate] | None = None
+    """Every property with its Richardson discretisation-error estimate (design §2.6)."""
 
     @property
     def errors(self) -> tuple[Diagnostic, ...]:
@@ -959,7 +969,7 @@ class ImportResult:
         return float(np.hypot(*(self.coordinates[0] - self.coordinates[-1])))
 
     def to_definition(
-        self, *, provenance_kind: str = "imported", dataset: dict[str, Any] | None = None,
+        self, *, provenance_kind: str | None = None, dataset: dict[str, Any] | None = None,
         notes: str | None = None,
     ) -> dict[str, Any]:
         """``AirfoilDefinition`` (contract ``airfoil_definition-1``) of family ``coordinates``.
@@ -967,7 +977,20 @@ class ImportResult:
         ``data`` holds the imported coordinates (normalised, Selig order; the repanelled ones
         if a repanel was requested) and ``normalisation`` the import record: the affine map,
         the source hash, format and the diagnostics codes, so the raw file is reproducible.
+
+        Provenance chain: when the source was itself an ``AirfoilDefinition``, its provenance
+        (kind, dataset, parents, notes) is kept unless ``provenance_kind``/``dataset`` are
+        given, its constraints are carried over, and its generator family and edits (already
+        applied to ``data``) are recorded in ``normalisation.source_definition``. Without a
+        source definition the kind defaults to ``imported``.
         """
+        src = self.input_definition if isinstance(self.input_definition, dict) else None
+        src_prov = src.get("provenance") if src and isinstance(src.get("provenance"),
+                                                                dict) else None
+        if provenance_kind is None:
+            provenance_kind = str(src_prov.get("kind", "imported")) if src_prov else "imported"
+        if dataset is None and src_prov and src_prov.get("kind") == provenance_kind:
+            dataset = src_prov.get("dataset")
         if provenance_kind == "database" and dataset is None:
             raise ValueError("provenance kind 'database' needs a dataset record (D-025)")
         coords = self.repanel.coordinates if self.repanel is not None else self.coordinates
@@ -985,19 +1008,32 @@ class ImportResult:
             rec["map"] = self.normalisation.to_dict()
         if self.repanel is not None:
             rec["repanel"] = self.repanel.to_dict()
+        note = f"imported {self.source or 'text'} ({self.format}, sha256 {self.sha256[:12]}…)"
+        parents: list[Any] = []
+        constraints: list[Any] = []
+        if src is not None and "generator" in src:
+            gen = src.get("generator") or {}
+            rec["source_definition"] = {
+                "generator_family": gen.get("family") if isinstance(gen, dict) else None,
+                "edits_applied": jsonable(src.get("edits") or []),
+            }
+            constraints = jsonable(src.get("constraints") or [])
+            if src_prov:
+                parents = jsonable(src_prov.get("parents") or [])
+                if src_prov.get("notes"):
+                    note = f"{src_prov['notes']} | {note}"
         prov: dict[str, Any] = {
             "kind": provenance_kind,
             "dataset": dataset,
-            "parents": [],
-            "notes": notes if notes is not None else (
-                f"imported {self.source or 'text'} ({self.format}, sha256 {self.sha256[:12]}…)"),
+            "parents": parents,
+            "notes": notes if notes is not None else note,
         }
         return {
             "generator": {"family": "coordinates",
                           "params": {"data": jsonable(np.asarray(coords)), "normalisation":
                                      jsonable(rec)}},
             "edits": [],
-            "constraints": [],
+            "constraints": constraints,
             "provenance": prov,
         }
 
@@ -1018,6 +1054,10 @@ class ImportResult:
         }
         if self.repanel is not None:
             d["repanel"] = self.repanel.to_dict()
+        if self.section is not None:
+            d["section"] = self.section.to_dict()
+        if self.estimates is not None:
+            d["estimates"] = {k: v.to_dict() for k, v in self.estimates.items()}
         if include_coordinates:
             d["coordinates"] = jsonable(self.coordinates)
         return d
@@ -1171,6 +1211,7 @@ def import_airfoil(
         elif area2 == 0.0:
             raise AirfoilImportError("zero_area", "the contour encloses no area",
                                      diagnostics=diags)
+        pts = _apply_definition_edits(pf.definition, pts, diags)
         if normalise:
             norm, rec = normalise_coordinates(pts, mode=normalise_mode)
             _normalisation_diagnostics(rec, pts, diags)
@@ -1207,12 +1248,49 @@ def import_airfoil(
         e.diagnostics = (*[d for d in diags if id(d) not in seen], *e.diagnostics)
         raise
     nm = name if name is not None else pf.name
+    sec, est = None, None
+    if not [d for d in diags if d.severity == "error"]:
+        sec = section_properties(norm)
+        try:
+            est = property_estimates(norm, normalise=normalise)
+        except AirfoilImportError as e:  # a coarsened point set can be degenerate
+            diags.append(Diagnostic("estimates_unavailable", "warning", "property error "
+                                    f"estimates unavailable: {e.message}"))
     return ImportResult(
         name=nm, format=pf.format, coordinates=norm, raw_coordinates=pts,
         source_lines=tuple(lines), normalisation=rec, diagnostics=tuple(diags), sha256=sha,
         n_bytes=len(data), source=src_name, properties=props, elements=pf.elements,
-        extras=pf.extras, repanel=rp, input_definition=pf.definition,
+        extras=pf.extras, repanel=rp, input_definition=pf.definition, section=sec,
+        estimates=est,
     )
+
+
+def _apply_definition_edits(defn: dict[str, Any] | None, pts: np.ndarray,
+                            diags: list[Diagnostic]) -> np.ndarray:
+    """Apply the ``edits`` of an imported ``AirfoilDefinition`` in order, enforcing its hard
+    constraints, so the imported geometry is the definition's (generator + edits)."""
+    if not defn or not isinstance(defn, dict) or "generator" not in defn:
+        return pts
+    edits = defn.get("edits") or []
+    cons = defn.get("constraints") or []
+    if not isinstance(edits, list) or not isinstance(cons, list):
+        raise AirfoilImportError("invalid_definition", "edits and constraints must be lists",
+                                 diagnostics=diags)
+    if not edits:
+        return pts
+    from aeroforge.airfoil.edits import EditRejectedError, apply_edits
+
+    try:
+        out, log = apply_edits(pts, edits, cons)
+    except EditRejectedError as e:
+        raise AirfoilImportError("invalid_definition", f"definition edit refused: {e.message}",
+                                 data={"edit_error": e.to_dict()}, diagnostics=diags) from None
+    diags.append(Diagnostic(
+        "definition_edits_applied", "info",
+        f"applied the definition's {len(edits)} edit(s): "
+        + ", ".join(str(e.get("op")) for e in edits),
+        data={"log": log}))
+    return out
 
 
 def _normalisation_diagnostics(rec: NormalisationRecord, raw: np.ndarray,

@@ -69,7 +69,8 @@ class ImportAirfoilRequest(BaseModel):
     spacing: Literal["cosine", "curvature"] = "cosine"
     raise_on_error: bool = True
     include_coordinates: bool = True
-    provenance_kind: Literal["imported", "database"] = "imported"
+    provenance_kind: Literal["imported", "database"] | None = None
+    """None: ``imported``, or the provenance of an imported AirfoilDefinition (kept)."""
     dataset: dict[str, Any] | None = None
 
     @model_validator(mode="after")

@@ -319,9 +319,13 @@ def test_affine_ops(n2412):
 
 
 @pytest.mark.parametrize("edit,code", [
-    ({"op": "deflect_flap", "x_hinge": 0.7, "y_hinge": 0.0, "delta": 0.1}, "edit_not_implemented"),
-    ({"op": "move_highpoints", "x_thickness": 0.3}, "edit_not_implemented"),
-    ({"op": "smooth", "x_from": 0.1, "x_to": 0.3}, "edit_not_implemented"),
+    ({"op": "deflect_flap", "x_hinge": 0.7, "y_hinge": 0.2, "delta": 0.1}, "flap_hinge_outside"),
+    ({"op": "deflect_flap", "x_hinge": 0.7, "y_hinge": 0.0, "delta": 2.0}, "invalid_edit"),
+    ({"op": "move_highpoints", "x_thickness": 1.5}, "invalid_edit"),
+    ({"op": "move_highpoints", "x_thickness": 0.02}, "invalid_edit"),  # map folds
+    ({"op": "smooth", "x_from": 0.005, "x_to": 0.3}, "invalid_edit"),  # nose
+    ({"op": "smooth", "x_from": 0.5, "x_to": 1.0}, "invalid_edit"),  # would move the TE
+    ({"op": "smooth", "x_from": 0.5, "x_to": 0.4}, "invalid_edit"),
     ({"op": "move_control_point", "surface": "upper", "index": 1, "delta": 0.01},
      "edit_not_applicable"),
     ({"op": "explode"}, "invalid_edit"),
