@@ -177,6 +177,13 @@ def test_raymer_ga_matches_aerosandbox() -> None:
     assert mass_ga.air_conditioning_anti_ice(
         design_mass=1100.0, n_people=4, avionics_mass=30.0, mach=float(op.mach())
     ) == pytest.approx(rg.mass_air_conditioning_and_anti_ice(1100.0, 1, 3, 30.0, op), rel=rel)
+    # hydraulics: AeroSandbox derives K_h from its own Mach fit; ours takes K_h explicitly, so feed
+    # the same K_h (the fit expression copied here only to drive the oracle).
+    mach = float(op.mach())
+    k_h = 0.16472092991402892 * mach**0.8327375101470056
+    assert mass_ga.hydraulics(k_h=k_h, fuselage_width=1.2, mach=mach) == pytest.approx(
+        rg.mass_hydraulics(1.2, op), rel=rel
+    )
     # furnishings: AeroSandbox soft max (softness 10 lb) vs hard max; far from the kink the
     # difference is ≤ 10 lb·ln(1+e^{-x/10}) with x ≈ 76 lb ⇒ < 0.01 lb ⇒ rel 1e-3 here.
     assert mass_ga.furnishings(design_mass=1100.0) == pytest.approx(
