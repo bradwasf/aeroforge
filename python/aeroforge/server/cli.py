@@ -108,6 +108,16 @@ def main(argv: list[str] | None = None) -> None:
 
     if in_agent_context():
         sys.exit("aeroforge-server: refusing to start inside an AI-agent process")
+    from aeroforge.project.datastore import DowngradeError, guard
+    from aeroforge.service.paths import default_home
+
+    try:  # downgrade guard: never serve (and so never write) a home from a newer AeroForge
+        guard(Path(args.home).expanduser() if args.home else default_home())
+    except DowngradeError as e:
+        print(f"aeroforge-server: {e}", file=sys.stderr)
+        sys.exit(3)
+    except ValueError as e:
+        sys.exit(f"aeroforge-server: {e}")
     try:
         sock = bind_listener(args.port)
     except PortInUseError:

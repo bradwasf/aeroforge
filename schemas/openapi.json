@@ -1,6 +1,82 @@
 {
   "components": {
     "schemas": {
+      "ActiveJob": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "progress": {
+            "additionalProperties": true,
+            "title": "Progress",
+            "type": "object"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "project",
+          "created",
+          "progress"
+        ],
+        "title": "ActiveJob",
+        "type": "object"
+      },
+      "ActivityOut": {
+        "additionalProperties": true,
+        "description": "What would be interrupted right now: running jobs and unsaved client work.",
+        "properties": {
+          "active_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveJob"
+            },
+            "title": "Active Jobs",
+            "type": "array"
+          },
+          "busy": {
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "client_ttl_s": {
+            "title": "Client Ttl S",
+            "type": "number"
+          },
+          "dirty": {
+            "title": "Dirty",
+            "type": "boolean"
+          },
+          "dirty_clients": {
+            "items": {
+              "$ref": "#/components/schemas/DirtyClient"
+            },
+            "title": "Dirty Clients",
+            "type": "array"
+          }
+        },
+        "required": [
+          "busy",
+          "active_jobs",
+          "dirty",
+          "dirty_clients",
+          "client_ttl_s"
+        ],
+        "title": "ActivityOut",
+        "type": "object"
+      },
       "ApplyTemplate": {
         "additionalProperties": false,
         "properties": {
@@ -315,6 +391,56 @@
           "impacted_nodes"
         ],
         "title": "ChangeResult",
+        "type": "object"
+      },
+      "ClientStateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "dirty": {
+            "title": "Dirty",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dirty"
+        ],
+        "title": "ClientStateIn",
+        "type": "object"
+      },
+      "ClientStateOut": {
+        "additionalProperties": true,
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "dirty": {
+            "title": "Dirty",
+            "type": "boolean"
+          },
+          "ttl_s": {
+            "title": "Ttl S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "client_id",
+          "dirty",
+          "ttl_s"
+        ],
+        "title": "ClientStateOut",
         "type": "object"
       },
       "CompareResponse": {
@@ -871,6 +997,37 @@
           "name"
         ],
         "title": "CreateProject",
+        "type": "object"
+      },
+      "DirtyClient": {
+        "additionalProperties": true,
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "expires_in_s": {
+            "title": "Expires In S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "client_id",
+          "detail",
+          "expires_in_s"
+        ],
+        "title": "DirtyClient",
         "type": "object"
       },
       "Edge": {
@@ -3489,6 +3646,151 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/activity": {
+      "get": {
+        "description": "Running jobs of every kind and UI clients with unsaved work. The desktop app\ndefers installing an update while ``busy`` is true.",
+        "operationId": "activity_api_activity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Activity",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/activity/clients/{client_id}": {
+      "put": {
+        "description": "A UI client reports whether it has unsaved work (expires after ``ttl_s`` unless\nrefreshed; ``dirty: false`` clears it).",
+        "operationId": "client_state_api_activity_clients__client_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientStateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Client State",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/assistant": {
       "get": {
         "operationId": "assistant_status_api_assistant_get",
