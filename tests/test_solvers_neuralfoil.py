@@ -23,6 +23,7 @@ import pytest
 pytest.importorskip("neuralfoil", reason="needs `uv sync --extra aero`")
 
 from aero_checks import naca4_thin_airfoil
+
 from aeroforge.solvers import SolverInputError, default_registry, execute
 from aeroforge.solvers.aero.asb3d import NF_RE_RANGE
 

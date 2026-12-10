@@ -12,6 +12,7 @@ pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
 
 from aero_checks import run
 from aero_geometry import conventional_airplane
+
 from aeroforge.solvers import SolverInputError
 from aeroforge.solvers.aero._asb import FlightCondition
 from aeroforge.solvers.aero.database import build_aero_table, validate_aero_table

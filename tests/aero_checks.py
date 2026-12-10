@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 from aero_geometry import elliptic_wing_airplane, rectangular_wing_airplane
+
 from aeroforge.solvers import default_registry, execute
 
 

@@ -14,6 +14,7 @@ pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
 
 from aero_checks import run
 from aero_geometry import CONTROL_SURFACES, conventional_airplane, rectangular_wing_airplane
+
 from aeroforge.solvers import SolverInputError
 from aeroforge.solvers.aero._asb import infer_binding
 
@@ -209,6 +210,7 @@ def test_coefficients_agree_with_aerosandbox_own_keys(aid, airplane):
     # AeroForge CY_wind = AeroSandbox CY (documented as wind axes). Same numbers through two
     # paths → 1e-12 relative.
     import aerosandbox as asb
+
     from aeroforge.solvers.aero._asb import FlightCondition, Reference, op_point, shift_airplane
 
     fc = FlightCondition(velocity=40, alpha=R(5), beta=R(6))
