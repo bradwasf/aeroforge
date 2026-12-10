@@ -984,7 +984,7 @@ The justification is in its docstring.
 | R4-D4 | medium | exact.py:520–569 (`f_down`, `f_up`, `sqrt_down`, `sqrt_up`) | Conversion of rationals above DBL_MAX raises `OverflowError`, which escapes `loop_margins`. A crossover or peak above ~1.34e154 rad/s, or a magnitude above that, is affected. Returning `inf` from `*_down` would instead be a false lower bound. | `1e155/(s+1)`; a peak of 1e156; `sqrt_down(10**320)`, `f_down(10**400)`. Also hit by 2^±250 spread loops. |
 | R4-D5 | low | `frequency.realisation` → `RationalLoop.from_ss` | The exact transfer function is formed from the matrices *after* `matrix_balance`. When balancing underflows B/s, the data changes silently, and the "exact" result is exact for a different loop: 2 spurious gain crossings, PM 180, status ok, no flag. | balancing-underflow loop in `test_r4_d5_…` |
 
-modal_lowgain (220 loops, seed 4000211): still running when this section was committed; its result follows in §16.10.
+modal_lowgain (220 loops, seed 4000211): see §16.10. 0 issues.
 
 ### 16.6 Performance (re-measured)
 Method: min of 7, three separate processes, interleaved, load ≈ 15.
@@ -1067,7 +1067,7 @@ The union is compatible with R3-L2. SOURCES, NOTICES, pyproject and uv.lock need
 
 ### 16.9 Status and merge recommendation
 - **Crossovers, GM, PM (`loop_margins` / `crossovers`, exact path, n ≤ 20): numerically verified.**
-  - 0 missed crossings in 1010 independent loops, across all families.
+  - 0 missed crossings in 1230 independent loops, across all families (§16.10).
   - Both adjudications confirm the exact path against an independent exact oracle.
   - Every enclosure contains the exact value.
 
@@ -1080,3 +1080,14 @@ The union is compatible with R3-L2. SOURCES, NOTICES, pyproject and uv.lock need
   R4-D2…D5 may merge as tracked strict xfails, with a DECISIONS entry. Resolve the #27 conflict with the policy union in §16.8.
 
 Gate (`bash scripts/check.sh`, run on the test tree of this commit; this section is docs only): **exit 0**. Every stage passed: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; python licences; notices; pip-audit. pytest: 468 passed, 8 xfailed (R4-D1…D5), and 1 warning (scipy `matrix_balance` cast inside the R4-D5 reproducer, part of that defect). The two previously failing verifier tests now pass, retargeted per §16.2.
+
+### 16.10 Last fuzz family (modal_lowgain)
+`modal_lowgain` uses 220 modal loops, n = 1…20, continuous and discrete, seed 4000211. The gain is scaled so that |L| peaks between 10^-0.5 and 10^0.7, which makes both crossings and closed-loop stability likely. Results:
+- 0 issues: 0 transfer-function, crossing, bracket, enclosure, flag or stability mismatches;
+- 56 loops closed-loop stable, with all peak proofs holding;
+- worst module time 0.32 s, worst oracle time 13.6 s, wall time 31 min.
+
+Fuzz totals: 1230 loops, 257 of them closed-loop stable.
+- 0 missed or spurious crossings;
+- 0 enclosure violations;
+- 11 peak violations, all R4-D1 (`upper = 0`).
