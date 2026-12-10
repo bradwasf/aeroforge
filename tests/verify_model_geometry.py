@@ -215,12 +215,6 @@ def test_root_offset_from_centreline_is_excluded_from_span():
     assert planform_area(w) == pytest.approx(3.4, rel=REL)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major): `symmetric` defaults to True and a surface lying entirely in the "
-    "symmetry plane (all y = 0, e.g. a vertical tail) is accepted and mirrored onto itself, "
-    "silently doubling span and area (aircraft.py:238, 245-252)",
-)
 def test_surface_in_symmetry_plane_cannot_be_mirrored():
     try:
         vt = Wing.model_validate(

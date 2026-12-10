@@ -246,6 +246,13 @@ class Wing(AFModel):
     def _check(self) -> Self:
         if self.symmetric and any(s.leading_edge[1] < 0.0 for s in self.sections):
             raise ValueError("symmetric surface: section leading edges must have y >= 0")
+        if self.symmetric and all(s.leading_edge[1] == 0.0 for s in self.sections):
+            # mirroring a surface that lies in the symmetry plane onto itself would double
+            # its span and area (typically a fin given without symmetric=false)
+            raise ValueError(
+                "symmetric surface lies entirely in the symmetry plane (all y = 0); "
+                "set symmetric=false for a single fin"
+            )
         for i in range(len(self.sections) - 1):
             a, b = self.sections[i].leading_edge, self.sections[i + 1].leading_edge
             if math.hypot(b[1] - a[1], b[2] - a[2]) <= 0.0:

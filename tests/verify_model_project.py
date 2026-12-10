@@ -16,11 +16,13 @@ from aeroforge.model.canonical import sha256_hex
 from aeroforge.project import (
     Actor,
     HeadConflictError,
+    LogIntegrityError,
     PermissionDeniedError,
     Project,
     ResultStore,
     RevisionNotFoundError,
     fsutil,
+    mint_human_approval_capability,
 )
 from aeroforge.testing import example_aircraft_dict
 
@@ -114,20 +116,45 @@ def test_ai_agent_cannot_approve_through_api(proj: Project):
 
 
 def test_actor_kind_is_self_asserted_trust_boundary(proj: Project):
-    """Finding (major, design): the library cannot tell who is calling. Any in-process caller
-    can construct Actor(kind='human'); the approval record does not even store the kind. The
-    service/MCP layer MUST map authenticated sessions to Actor and never accept a kind from
-    an agent. This test pins the current behaviour so a future enforcement change is
-    noticed."""
+    """Finding M5 (fixed): a self-asserted Actor(kind='human') no longer approves. Approval
+    needs a HumanApprovalCapability that cannot be constructed, pickled or minted in agent
+    context; the record stores the approver's identity, kind and session."""
     r = proj.commit(named("a"), author="bot", author_kind="ai_agent", message="m")
-    ap = proj.approve(r.id, Actor(name="bot", kind="human"))
-    assert proj.status(r.id) == "approved" and ap.approved_by == "bot"
+    with pytest.raises(PermissionDeniedError):
+        proj.approve(r.id, Actor(name="bot", kind="human"))  # type: ignore[arg-type]
+    from aeroforge.project import HumanApprovalCapability
+
+    with pytest.raises(TypeError):
+        HumanApprovalCapability(name="bot", session="s")
+    assert proj.status(r.id) == "draft"
+    cap = mint_human_approval_capability("ana", session="local-ui-1")
+    ap = proj.approve(r.id, cap)
+    assert (ap.approved_by, ap.approver_kind, ap.session) == ("ana", "human", "local-ui-1")
+    assert proj.status(r.id) == "approved"
+    # an agent-hosting process cannot mint (checked in a fresh interpreter)
+    import subprocess
+    import sys
+
+    code = (
+        "from aeroforge.project import enter_agent_context, mint_human_approval_capability\n"
+        "enter_agent_context()\n"
+        "try:\n    mint_human_approval_capability('x', session='y')\n"
+        "except PermissionError:\n    print('refused')\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "refused"
 
 
 def test_approval_record_bound_to_its_revision(proj: Project):
     """Regression (fixed in this branch, store.py ``approval``): an approval file copied
     onto another revision's name used to make that revision 'approved'."""
-    a = proj.commit(named("a"), author="h", author_kind="human", message="m", approve=True)
+    a = proj.commit(
+        named("a"),
+        author="h",
+        author_kind="human",
+        message="m",
+        approve=mint_human_approval_capability("h", session="s"),
+    )
     b = proj.commit(named("b"), author="bot", author_kind="ai_agent", message="m")
     shutil.copy(proj.root / "approvals" / f"{a.id}.json", proj.root / "approvals" / f"{b.id}.json")
     with pytest.raises(RuntimeError, match="integrity"):
@@ -208,21 +235,21 @@ def test_failed_head_cas_writes_no_head_change(proj: Project):
 
 
 def test_log_is_not_tamper_evident_documented(proj: Project):
-    """Finding (minor): log.jsonl is append-only by convention but not hash-chained; an
-    edited past line is undetectable. Pinned so a future hash chain updates this test."""
+    """Finding m3 (fixed): log.jsonl is hash-chained; an edited past line is detected."""
     proj.commit(named("a"), author="bot", author_kind="ai_agent", message="m")
+    assert proj.verify_log() >= 2
     f = proj.root / "log.jsonl"
     f.write_text(f.read_text().replace('"ai_agent"', '"human"'))
-    assert any(e.get("author_kind") == "human" for e in proj.events())
+    with pytest.raises(LogIntegrityError):
+        list(proj.events())
 
 
 def test_stray_file_in_revisions_breaks_listing_documented(proj: Project):
-    """Finding (minor): any non-hash *.json in revisions/ (editor backup, sync conflict copy)
-    makes ``revisions()`` raise instead of being skipped/reported (store.py:263)."""
-    proj.commit(named("a"), author="h", author_kind="human", message="m")
+    """Finding m4 (fixed): non-hash files in revisions/ are skipped and reported."""
+    r = proj.commit(named("a"), author="h", author_kind="human", message="m")
     (proj.root / "revisions" / "notes.json").write_text("{}")
-    with pytest.raises(RevisionNotFoundError):
-        proj.revisions()
+    assert [x.id for x in proj.revisions()] == [r.id]
+    assert [p.name for p in proj.stray_revision_files()] == ["notes.json"]
 
 
 def test_lock_file_mode_and_project_permissions(proj: Project):

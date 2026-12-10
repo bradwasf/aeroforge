@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from aeroforge.model.aircraft import SCHEMA_VERSION, Aircraft
 
-__all__ = ["MIGRATIONS", "load_aircraft", "migrate"]
+__all__ = ["MIGRATIONS", "load_aircraft", "load_aircraft_file", "load_aircraft_json", "migrate"]
 
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
 MIGRATIONS: dict[int, Migration] = {}
@@ -43,14 +43,30 @@ def migrate(data: dict[str, Any], target: int = SCHEMA_VERSION) -> dict[str, Any
     return out
 
 
-def load_aircraft(source: dict[str, Any] | str | Path) -> Aircraft:
-    """Load, migrate and validate an aircraft document (dict, JSON text, or file path)."""
-    if isinstance(source, Path) or (
-        isinstance(source, str) and not source.lstrip().startswith("{")
-    ):
-        data = json.loads(Path(source).read_text(encoding="utf-8"))
-    elif isinstance(source, str):
-        data = json.loads(source)
-    else:
-        data = source
-    return Aircraft.model_validate(migrate(data))
+def load_aircraft(source: Mapping[str, Any]) -> Aircraft:
+    """Migrate and validate an aircraft document given as a JSON-compatible mapping.
+
+    Text and files have their own functions (:func:`load_aircraft_json`,
+    :func:`load_aircraft_file`) so user-supplied text can never be mistaken for a path.
+    """
+    if not isinstance(source, Mapping):
+        raise TypeError(
+            "load_aircraft takes a mapping; use load_aircraft_json(text) or "
+            "load_aircraft_file(path)"
+        )
+    return Aircraft.model_validate(migrate(dict(source)))
+
+
+def load_aircraft_json(text: str | bytes) -> Aircraft:
+    """Parse JSON text and load it with :func:`load_aircraft`."""
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("aircraft JSON must be an object")
+    return load_aircraft(data)
+
+
+def load_aircraft_file(path: Path) -> Aircraft:
+    """Read an ``aircraft.json`` file and load it with :func:`load_aircraft`."""
+    if not isinstance(path, Path):
+        raise TypeError("load_aircraft_file takes a pathlib.Path")
+    return load_aircraft_json(path.read_bytes())

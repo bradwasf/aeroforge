@@ -18,8 +18,15 @@ detected on read. ``model_hash`` (SHA-256 of the canonical model alone) identifi
 models across revisions.
 
 Status is ``draft`` until an approval record exists. Every revision is created as a draft;
-only an actor with ``kind == "human"`` can approve. ``commit(approve=True)`` is a convenience
-for a human author and is refused for AI agents.
+approval requires a :class:`~aeroforge.project.authority.HumanApprovalCapability`, which only
+the human-facing service layer can mint (see ``authority.py`` for the trust boundary).
+``commit(approve=capability)`` is a convenience for a human author and is refused for AI
+agents. Approval records store the approver's identity, kind and session.
+
+``log.jsonl`` is hash-chained: every line carries ``prev`` = SHA-256 of the previous line
+(64 zeros for the first) and ``log.head`` holds the hash of the last line, so editing,
+deleting or reordering past events is detected by :meth:`Project.verify_log` (also run by
+:meth:`Project.events`).
 
 Head updates are compare-and-swap: committing with ``update_head=True`` requires the parent
 to equal the current head, so two writers starting from the same head cannot silently
@@ -28,6 +35,7 @@ overwrite each other (the second gets :class:`HeadConflictError`).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Iterator
@@ -40,6 +48,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from aeroforge.model.aircraft import Aircraft
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.model.migrations import load_aircraft
+from aeroforge.project.authority import HumanApprovalCapability, in_agent_context
 from aeroforge.project.diff import Change, diff_models
 from aeroforge.project.fsutil import ProjectLock, append_line, atomic_write, write_once
 from aeroforge.project.results import ResultStore
@@ -48,6 +57,7 @@ __all__ = [
     "Actor",
     "Approval",
     "HeadConflictError",
+    "LogIntegrityError",
     "PermissionDeniedError",
     "Project",
     "Revision",
@@ -99,8 +109,18 @@ class Approval(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     revision: str
     approved_by: str
+    approver_kind: Literal["human"]
+    session: str
+    """Session identifier of the human-facing layer that minted the capability."""
     timestamp: str
     note: str = ""
+
+
+class LogIntegrityError(RuntimeError):
+    """``log.jsonl`` does not form an intact hash chain."""
+
+
+_ZERO = "0" * 64
 
 
 def _utcnow() -> str:
@@ -171,7 +191,7 @@ class Project:
         message: str,
         parent: str | Literal["head"] | None = "head",
         update_head: bool = True,
-        approve: bool = False,
+        approve: HumanApprovalCapability | None = None,
     ) -> Revision:
         """Store a new (draft) revision of ``model``.
 
@@ -183,10 +203,12 @@ class Project:
             Move the project head to the new revision. Requires ``parent`` to equal the
             current head at write time (compare-and-swap), else :class:`HeadConflictError`.
         approve
-            Approve immediately (human authors only).
+            A human approval capability to approve immediately (human authors only).
         """
-        if approve and author_kind != "human":
+        if approve is not None and author_kind != "human":
             raise PermissionDeniedError("AI-authored revisions are created as drafts only")
+        if approve is not None and not isinstance(approve, HumanApprovalCapability):
+            raise PermissionDeniedError("approve= requires a HumanApprovalCapability")
         aircraft = model if isinstance(model, Aircraft) else load_aircraft(model)
         model_dict = aircraft.to_canonical_dict()
         with self._lock():
@@ -221,8 +243,8 @@ class Project:
             if update_head:
                 self._set_head(rev_id, expected=head)
             rev = Revision(id=rev_id, **meta)
-            if approve:
-                self.approve(rev_id, Actor(name=author, kind="human"))
+            if approve is not None:
+                self.approve(rev_id, approve)
         return rev
 
     def _revision_path(self, rev_id: str, must_exist: bool = False) -> Path:
@@ -258,9 +280,23 @@ class Project:
             raise RevisionNotFoundError("project has no revisions")
         return self._read_revision_doc(rid)["model"]
 
+    def stray_revision_files(self) -> list[Path]:
+        """Files in ``revisions/`` that are not revision documents (editor backups, sync
+        conflict copies…); ignored by :meth:`revisions`."""
+        return sorted(
+            p
+            for p in (self.root / "revisions").iterdir()
+            if not (p.suffix == ".json" and _REV_ID.match(p.stem))
+        )
+
     def revisions(self) -> list[Revision]:
-        """All revisions, ordered by timestamp then id."""
-        out = [self.revision(p.stem) for p in (self.root / "revisions").glob("*.json")]
+        """All revisions, ordered by timestamp then id (stray files are skipped; see
+        :meth:`stray_revision_files`)."""
+        out = [
+            self.revision(p.stem)
+            for p in (self.root / "revisions").glob("*.json")
+            if _REV_ID.match(p.stem)
+        ]
         return sorted(out, key=lambda r: (r.timestamp, r.id))
 
     def history(self, rev_id: str | None = None) -> list[Revision]:
@@ -288,23 +324,43 @@ class Project:
         self._log("head_moved", revision=rev_id, previous=expected)
 
     # --- approval ----------------------------------------------------------------
-    def approve(self, rev_id: str, actor: Actor, note: str = "") -> Approval:
-        """Approve a revision. Only human actors may approve."""
-        if actor.kind != "human":
-            raise PermissionDeniedError("only a human may approve a revision")
+    def approve(self, rev_id: str, capability: HumanApprovalCapability, note: str = "") -> Approval:
+        """Approve a revision with a human approval capability (see ``authority.py``).
+
+        Self-asserted identities (e.g. an :class:`Actor`) are refused, as is any call made in
+        agent context.
+        """
+        self._revision_path(rev_id, must_exist=True)
+        if not isinstance(capability, HumanApprovalCapability):
+            raise PermissionDeniedError(
+                "approval requires a HumanApprovalCapability minted by the human-facing layer"
+            )
+        if in_agent_context():
+            raise PermissionDeniedError("revisions cannot be approved in agent context")
         with self._lock():
-            self._revision_path(rev_id, must_exist=True)
             existing = self.approval(rev_id)
             if existing is not None:
                 return existing
             ap = Approval(
-                revision=rev_id, approved_by=actor.name, timestamp=self._clock(), note=note
+                revision=rev_id,
+                approved_by=capability.name,
+                approver_kind="human",
+                session=capability.session,
+                timestamp=self._clock(),
+                note=note,
             )
             atomic_write(
                 self.root / "approvals" / f"{rev_id}.json",
                 canonical_json(ap.model_dump()).encode("utf-8"),
             )
-            self._log("revision_approved", revision=rev_id, approved_by=actor.name)
+            self._log(
+                "revision_approved",
+                revision=rev_id,
+                approved_by=capability.name,
+                approver_kind="human",
+                session=capability.session,
+                approval_sha256=sha256_hex(ap.model_dump()),
+            )
         return ap
 
     def approval(self, rev_id: str) -> Approval | None:
@@ -331,10 +387,40 @@ class Project:
             self._log(event, **data)
 
     def _log(self, event: str, **data: Any) -> None:
-        line = canonical_json({"ts": self._clock(), "event": event, **data})
+        head_path = self.root / "log.head"
+        prev = head_path.read_text().strip() if head_path.exists() else _ZERO
+        line = canonical_json({"ts": self._clock(), "event": event, **data, "prev": prev})
         append_line(self.root / "log.jsonl", line)
+        atomic_write(head_path, (_sha(line) + "\n").encode())
+
+    def verify_log(self) -> int:
+        """Check the hash chain of ``log.jsonl``; returns the number of events.
+
+        Raises :class:`LogIntegrityError` if a line was edited, removed, inserted or
+        reordered, or if ``log.head`` does not match the last line (a crash between the
+        append and the head update also shows up here).
+        """
+        prev, n = _ZERO, 0
+        try:
+            with open(self.root / "log.jsonl", encoding="utf-8") as f:
+                for i, raw in enumerate(f, 1):
+                    line = raw.rstrip("\n")
+                    if not line:
+                        continue
+                    if json.loads(line).get("prev") != prev:
+                        raise LogIntegrityError(f"log.jsonl line {i}: broken hash chain")
+                    prev, n = _sha(line), n + 1
+        except FileNotFoundError:
+            pass
+        head_path = self.root / "log.head"
+        head = head_path.read_text().strip() if head_path.exists() else _ZERO
+        if head != prev:
+            raise LogIntegrityError("log.head does not match the last log line")
+        return n
 
     def events(self) -> Iterator[dict[str, Any]]:
+        """Events from ``log.jsonl`` after verifying its hash chain."""
+        self.verify_log()
         try:
             with open(self.root / "log.jsonl", encoding="utf-8") as f:
                 for line in f:
@@ -342,6 +428,10 @@ class Project:
                         yield json.loads(line)
         except FileNotFoundError:
             return
+
+
+def _sha(line: str) -> str:
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()
 
 
 def _pretty(doc: dict[str, Any]) -> bytes:

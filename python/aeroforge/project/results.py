@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from aeroforge.model.canonical import canonical_json, sha256_hex
-from aeroforge.project.fsutil import atomic_write, write_once
+from aeroforge.project.fsutil import ProjectLock, atomic_write, write_once
 
 __all__ = ["CorruptResultError", "ResultStore"]
 
@@ -91,6 +92,18 @@ class ResultStore:
         if not _REF.match(name):
             raise ValueError(f"invalid ref name {name!r}")
         atomic_write(self.root / "refs" / f"{name}.json", canonical_json(doc).encode("utf-8"))
+
+    def update_ref(
+        self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Read-modify-write a ref under an exclusive lock (threads and processes)."""
+        if not _REF.match(name):
+            raise ValueError(f"invalid ref name {name!r}")
+        self.root.mkdir(parents=True, exist_ok=True)
+        with ProjectLock(self.root)():
+            doc = fn(self.get_ref(name))
+            self.set_ref(name, doc)
+            return doc
 
     def get_ref(self, name: str) -> dict[str, Any] | None:
         if not _REF.match(name):

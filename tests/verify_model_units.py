@@ -249,12 +249,6 @@ def test_round_trip_through_si(sym, v):
     assert Quantity.model_validate(q.model_dump()).value == q.value
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (minor): 'kg/m*s' and 'm/s/s' are accepted and silently read "
-    "left-to-right as kg·s/m and m/s²; a solidus followed by * or / without parentheses is "
-    "ambiguous to a human reader and should be rejected (quantity.py:123-133)",
-)
 @pytest.mark.parametrize("ambiguous", ["kg/m*s", "m/s/s"])
 def test_ambiguous_solidus_rejected(ambiguous):
     with pytest.raises(U.UnitError):

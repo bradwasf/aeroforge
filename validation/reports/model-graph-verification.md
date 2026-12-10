@@ -162,3 +162,17 @@ Not tested: Windows locking (`fcntl` is absent there, so only the in-process loc
 | `model.canonical`, `model.pointer` | **numerically verified** | m1 open (minor) |
 | `project` (revision and result store) | **implemented** | Integrity, CAS and traversal verified. M5 needs service-layer enforcement before AI agents get write access. |
 | `graph` (engine) | **implemented** — not verified | C1, M1, M2 and M3 must be fixed before cached results can be trusted |
+
+## Resolution (implementer, PR #18 fix round)
+
+All open findings fixed; every former strict-xfail test now passes without the marker
+(`uv run pytest -q`: 301 passed).
+
+| # | Fix | Commit |
+|---|---|---|
+| C1 | `impl` (module.qualname + source/schema hash) in the cache key; duplicate `type_id` from a different class → `GraphError` | see `graph: key node implementations…` |
+| M1, M2 | deep-copied read slices and upstream outputs per context; input hash taken before run | same |
+| M3 | mappings validated via `load_aircraft` at the engine boundary (`model_loader=None` opt-out used by the raw-document key-mechanics tests) | same |
+| m6 | heads ref merged under thread lock + `flock` (`update_ref`) | same |
+| M4, m1, m2, m5, m7 | self-mirrored surfaces rejected; ASCII-only indices; ambiguous solidus rejected; span convention documented; `load_aircraft` / `_json` / `_file` split | `model: reject self-mirrored surfaces…` |
+| M5, m3, m4 | `HumanApprovalCapability` required for approval (records store kind/session); hash-chained log with `log.head`; stray revision files skipped and reported. The pinned tests now assert the fixed behaviour. | `project: capability-gated approval…` |
