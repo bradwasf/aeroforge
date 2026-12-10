@@ -63,6 +63,57 @@ pub fn bundled_tools(python: &Path) -> Option<PathBuf> {
     t.join("bin").is_dir().then_some(t)
 }
 
+/// T23 adapter (docs/design/component-manager.md §9.2 on feat/component-manager): the installer
+/// ships an official components bundle as `<resources>/components/components.tar`; on the first
+/// start of each installed version the shell imports it into the user's default component store
+/// with `python -I -m aeroforge.components import-bundle <bundle> --json` (signatures verified by
+/// the manager). Inactive until both the bundle and T23's `aeroforge.components` exist; the
+/// interim solver path is `<runtime>/tools` (build_solvers.py). AEROFORGE_COMPONENTS_DIR is never
+/// set by the shell, so the platform default store applies.
+pub fn components_seed_needed(bundle: &Path, marker: &Path) -> bool {
+    bundle.is_file() && !marker.is_file()
+}
+
+/// Marker name for one bundle file of one app version (size + version: no hashing of a large
+/// file at every start).
+pub fn components_marker(state_dir: &Path, bundle: &Path, app_version: &str) -> PathBuf {
+    let size = std::fs::metadata(bundle).map(|m| m.len()).unwrap_or(0);
+    state_dir.join(format!("components-seeded-{app_version}-{size}"))
+}
+
+impl Sidecar {
+    /// Whether the bundled runtime has T23's component manager.
+    pub fn has_component_manager(&self) -> bool {
+        self.python_cmd()
+            .args(["-c", "import aeroforge.components"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    /// Import the installer's components bundle (T23 §9.2). Blocks.
+    pub fn import_components(&self, bundle: &Path) -> Result<serde_json::Value, String> {
+        let out = self
+            .python_cmd()
+            .args(["-m", "aeroforge.components", "import-bundle"])
+            .arg(bundle)
+            .arg("--json")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        let body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(
+            |_| serde_json::json!({"stdout": String::from_utf8_lossy(&out.stdout)}),
+        );
+        if out.status.success() {
+            Ok(body)
+        } else {
+            Err(format!("import-bundle failed ({}): {body}", out.status))
+        }
+    }
+}
+
 /// Locate the interpreter inside the bundled runtime directory.
 pub fn bundled_python(runtime: &Path) -> PathBuf {
     if cfg!(windows) {
@@ -497,6 +548,29 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn components_are_seeded_once_per_bundle_and_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("components.tar");
+        let state = dir.path().join("state");
+        let m = components_marker(&state, &bundle, "1.0.0");
+        assert!(
+            !components_seed_needed(&bundle, &m),
+            "no bundle: nothing to do"
+        );
+        std::fs::write(&bundle, b"tar").unwrap();
+        let m = components_marker(&state, &bundle, "1.0.0");
+        assert!(components_seed_needed(&bundle, &m));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(&m, b"").unwrap();
+        assert!(!components_seed_needed(&bundle, &m));
+        assert_ne!(
+            m,
+            components_marker(&state, &bundle, "1.1.0"),
+            "a new version seeds again"
+        );
+    }
 
     #[test]
     fn launch_codes_never_reach_the_log() {

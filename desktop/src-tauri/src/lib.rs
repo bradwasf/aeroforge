@@ -215,6 +215,7 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
                     .into(),
             );
         }
+        seed_components(&app, &sidecar);
         let mut child = match sidecar.spawn(&shell.data_dir.join("logs").join("service.log")) {
             Ok(c) => c,
             Err(e) => return fail(e.to_string()),
@@ -268,6 +269,37 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
         let _ = app.emit_to("updates", "updates://refresh", ());
         automation::run(app.clone(), shell.clone());
     });
+}
+
+/// T23 pre-seeding (service.rs `components_seed_needed`): import the installer's components
+/// bundle into the user's store on the first start of this version. Failures are reported in
+/// the log and never block the app (the components stay installable from the bundle later).
+fn seed_components<R: Runtime>(app: &AppHandle<R>, sidecar: &service::Sidecar) {
+    let Ok(res) = app.path().resource_dir() else {
+        return;
+    };
+    let bundle = res.join("components").join("components.tar");
+    let marker = service::components_marker(&sidecar.state_dir, &bundle, &sidecar.app_version);
+    if !service::components_seed_needed(&bundle, &marker) {
+        return;
+    }
+    if !sidecar.has_component_manager() {
+        automation::log(
+            "components",
+            json!({"seeded": false, "reason": "no aeroforge.components"}),
+        );
+        return;
+    }
+    let r = sidecar.import_components(&bundle);
+    if r.is_ok() {
+        let _ = std::fs::create_dir_all(&sidecar.state_dir);
+        let _ = std::fs::write(&marker, b"");
+    }
+    log::warn!("components import: {r:?}");
+    automation::log(
+        "components",
+        json!({"seeded": r.is_ok(), "result": r.as_ref().ok(), "error": r.as_ref().err()}),
+    );
 }
 
 /// The IDE page finished loading: give it the pending launch code, once, by dispatching the
