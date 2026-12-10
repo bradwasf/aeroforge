@@ -1408,3 +1408,15 @@ commit. The final gate result is recorded in the commit that follows this report
 * notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
 * pip-audit "No known vulnerabilities found";
 * final line "All checks passed.".
+
+**Final gate.** `bash scripts/check.sh` (full, this branch, at `c8f515d`) passed. Copied from
+its output:
+* cargo fmt, clippy and test ok;
+* ruff "All checks passed!";
+* pytest "723 passed, 14 xfailed in 41.87s";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
+
+This commit changes only this report.
