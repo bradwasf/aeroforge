@@ -57,9 +57,14 @@ def test_q3_neuralfoil_weights_change_the_fingerprint(monkeypatch):
 
 def test_q1_q2_fingerprint_is_identical_across_processes():
     """The fingerprint is a pure function of code, defaults, manifest and dependencies: two fresh
-    interpreters give the same value as this one."""
+    interpreters give the same value as this one, after this one has filled its process caches
+    (a VLM solve through the default registry: the lean VLM class and the registry singleton;
+    the gate run found the cached class hashed)."""
     from aeroforge.solvers.aero._asb import implementation_fingerprint
     from aeroforge.solvers.aero.asb3d import AsbVlmAdapter
+
+    run("asb.vlm", conventional(), [fc(alpha_deg=2.0)],
+        options={"spanwise_resolution": 4, "chordwise_resolution": 4})
 
     code = ("from aeroforge.solvers.aero._asb import implementation_fingerprint as f;"
             "from aeroforge.solvers.aero.asb3d import AsbVlmAdapter as A;print(f(A()))")

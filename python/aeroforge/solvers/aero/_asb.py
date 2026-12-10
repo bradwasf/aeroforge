@@ -555,10 +555,14 @@ _dist_cache: dict[tuple[str, str, tuple[int, int]], tuple[str, str | None]] = {}
 #: ``distribution -> (version, RECORD path)`` found by parsing the distribution's file list
 #: (tens of ms for CasADi), re-validated on every call by the live version and the path.
 _dist_path_cache: dict[str, tuple[str, str | None]] = {}
-#: Module-level process caches: their contents depend on what ran before, not on the code.
+#: Module-level process caches: their contents depend on what ran before, not on the code (the
+#: code that fills them is hashed with the function that builds them: the lean VLM class with
+#: ``lean_vortex_lattice_class``, the default registry with ``default_registry``).
 _FINGERPRINT_EXCLUDE = frozenset({
     ("aeroforge.solvers.aero._asb", "_dist_cache"),
     ("aeroforge.solvers.aero._asb", "_dist_path_cache"),
+    ("aeroforge.solvers.aero.asb3d", "_LEAN_VLM_CLASS"),
+    ("aeroforge.solvers.registry", "_DEFAULT"),
 })
 
 
