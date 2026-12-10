@@ -2768,3 +2768,12 @@ Files added or changed by this re-check:
 - `crates/aeroforge-dynamics/tests/verify_eom.rs` (precondition mask plus the bitwise
   advisory check, §16.6 a);
 - this section.
+
+### 16.11 Gate
+
+`bash scripts/check.sh` at 396a73d **passed** ("All checks passed.", exit 0):
+- fmt and clippy clean;
+- `cargo test --workspace --locked`: 295 passed, 0 failed, 9 ignored. The ignored tests are the
+  8 pre-existing `aeroforge-core` defect markers and R5-1;
+- uv sync, ruff, pytest, cargo deny, the licence audit, the notices check and pip-audit all
+  passed.
