@@ -1,0 +1,301 @@
+"""Solver adapter protocol, manifest, and normalised result types (ARCHITECTURE §4).
+
+Every solver AeroForge integrates — in-process Python library or external executable — is
+wrapped by an object satisfying :class:`SolverAdapter`. The adapter declares what it is and
+where it is valid (:class:`Manifest`), detects whether it can run (:meth:`SolverAdapter.detect`),
+translates a model view into solver input (:meth:`SolverAdapter.translate`), executes
+(:meth:`SolverAdapter.run`) and converts raw solver output into a typed, unit-annotated
+:class:`AnalysisOutput` (:meth:`SolverAdapter.normalize`).
+
+Units are SI and angles radians everywhere in this module (docs/conventions.md).
+"""
+
+from __future__ import annotations
+
+import enum
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from aeroforge.solvers.execution import ExecutionContext
+
+#: Provenance class attached to every result produced through a solver adapter
+#: (ARCHITECTURE §3 "Provenance classes").
+PROVENANCE_SOLVER_OUTPUT = "solver_output"
+
+
+class SolverError(RuntimeError):
+    """Base class for adapter failures (structured; never a silent stale value)."""
+
+
+class SolverUnavailableError(SolverError):
+    """The solver package or executable is not installed / not discoverable."""
+
+
+class SolverInputError(SolverError, ValueError):
+    """The requested analysis cannot be expressed for this solver (bad or unsupported input)."""
+
+
+class SolverTimeoutError(SolverError):
+    """The run exceeded its wall-clock or CPU-time limit and was killed."""
+
+
+class SolverCancelledError(SolverError):
+    """The run was cancelled cooperatively (in-process) or killed (subprocess)."""
+
+
+class Fidelity(enum.StrEnum):
+    """Coarse fidelity class used by the analysis graph to choose among solvers."""
+
+    EMPIRICAL = "empirical"  # handbook / workbook buildup, regression fits
+    SURROGATE = "surrogate"  # machine-learned approximation of a higher-fidelity tool
+    POTENTIAL_FLOW = "potential_flow"  # linear inviscid (VLM, lifting line, panel)
+    POTENTIAL_FLOW_VISCOUS = "potential_flow_viscous"  # potential flow + 2-D viscous data
+    CFD = "cfd"
+
+
+class CostClass(enum.StrEnum):
+    """Order-of-magnitude cost of one evaluation on a laptop-class CPU."""
+
+    TRIVIAL = "trivial"  # < 10 ms
+    SECONDS = "seconds"  # < 10 s
+    MINUTES = "minutes"
+    HOURS = "hours"
+
+
+class ValidationStatus(enum.StrEnum):
+    """Module status vocabulary from AGENTS.md."""
+
+    EXPERIMENTAL = "experimental"
+    IMPLEMENTED = "implemented"
+    NUMERICALLY_VERIFIED = "numerically verified"
+    BENCHMARK_VALIDATED = "benchmark validated"
+
+
+@dataclass(frozen=True)
+class Quantity:
+    """A named input or output with its SI unit and meaning.
+
+    Parameters
+    ----------
+    name : str
+        Key used in :attr:`AnalysisOutput.values` (or in the solver input).
+    unit : str
+        SI unit string (``"1"`` for dimensionless, ``"rad"``, ``"m"``, ``"N/m"`` …).
+    description : str
+        One-line meaning, including frame / reference point where relevant.
+    """
+
+    name: str
+    unit: str
+    description: str
+
+
+@dataclass(frozen=True)
+class DomainBound:
+    """Closed interval ``[lo, hi]`` of one operating variable where the adapter is trusted.
+
+    ``lo``/``hi`` may be ``-inf``/``inf``. ``note`` explains where the bound comes from.
+    """
+
+    variable: str
+    lo: float
+    hi: float
+    unit: str
+    note: str = ""
+
+    def contains(self, value: float) -> bool:
+        return self.lo <= value <= self.hi
+
+
+@dataclass(frozen=True)
+class Manifest:
+    """Static self-description of an adapter (ARCHITECTURE §4).
+
+    All fields are data, so the registry can list them to the UI / MCP without importing the
+    underlying solver.
+    """
+
+    id: str
+    name: str
+    licence: str
+    analysis_types: tuple[str, ...]
+    inputs: tuple[Quantity, ...]
+    outputs: tuple[Quantity, ...]
+    conventions: str
+    valid_domain: tuple[DomainBound, ...]
+    fidelity: Fidelity
+    cost_class: CostClass
+    validation_status: ValidationStatus
+    known_limitations: tuple[str, ...]
+    homepage: str = ""
+    version_source: str = ""  # how ``detect`` finds the version, e.g. "importlib.metadata"
+
+    def output_units(self) -> dict[str, str]:
+        return {q.name: q.unit for q in self.outputs}
+
+
+@dataclass(frozen=True)
+class Availability:
+    """Result of :meth:`SolverAdapter.detect`.
+
+    Parameters
+    ----------
+    available : bool
+        True when the solver can run in this environment.
+    version : str | None
+        Detected version string of the underlying solver, if any.
+    location : str | None
+        Import path of the package or absolute path of the executable.
+    reason : str
+        Why it is unavailable (empty when available).
+    """
+
+    available: bool
+    version: str | None = None
+    location: str | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class DomainWarning:
+    """A validity-domain violation detected during normalisation (not an error)."""
+
+    variable: str
+    value: float
+    bound: DomainBound
+
+    @property
+    def message(self) -> str:
+        return (
+            f"{self.variable}={self.value:.6g} {self.bound.unit} outside adapter domain "
+            f"[{self.bound.lo:.6g}, {self.bound.hi:.6g}] {self.bound.unit}"
+            + (f" ({self.bound.note})" if self.bound.note else "")
+        )
+
+
+@dataclass
+class RawOutput:
+    """Unprocessed solver output plus execution facts (filled by ``run``)."""
+
+    payload: Any
+    wall_time_s: float
+    log: str = ""
+
+
+@dataclass
+class AnalysisOutput:
+    """Normalised, typed result of one adapter execution.
+
+    ``values`` holds floats or NumPy arrays in SI units listed in ``units``. ``provenance`` is
+    always :data:`PROVENANCE_SOLVER_OUTPUT` for adapter results. ``warnings`` contains
+    validity-domain messages and solver-specific caveats; they travel with the result.
+    """
+
+    adapter_id: str
+    solver_version: str | None
+    analysis_type: str
+    values: dict[str, Any]
+    units: dict[str, str]
+    wall_time_s: float
+    provenance: str = PROVENANCE_SOLVER_OUTPUT
+    warnings: list[str] = field(default_factory=list)
+    domain_warnings: list[DomainWarning] = field(default_factory=list)
+    settings: dict[str, Any] = field(default_factory=dict)
+    inputs_hash: str | None = None
+    #: translate + run + normalize wall time [s], set by :func:`aeroforge.solvers.registry.execute`
+    total_wall_time_s: float | None = None
+
+    def __getitem__(self, key: str) -> Any:
+        return self.values[key]
+
+    def to_json_dict(self) -> dict[str, Any]:
+        """JSON-serialisable view (arrays become nested lists)."""
+
+        def conv(v: Any) -> Any:
+            if isinstance(v, np.ndarray):
+                return v.tolist()
+            if isinstance(v, np.generic):
+                return v.item()
+            if isinstance(v, Mapping):
+                return {k: conv(x) for k, x in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [conv(x) for x in v]
+            return v
+
+        return {
+            "adapter_id": self.adapter_id,
+            "solver_version": self.solver_version,
+            "analysis_type": self.analysis_type,
+            "provenance": self.provenance,
+            "values": conv(self.values),
+            "units": dict(self.units),
+            "wall_time_s": self.wall_time_s,
+            "total_wall_time_s": self.total_wall_time_s,
+            "warnings": list(self.warnings) + [w.message for w in self.domain_warnings],
+            "settings": conv(self.settings),
+            "inputs_hash": self.inputs_hash,
+        }
+
+
+def check_domain(
+    bounds: Sequence[DomainBound], conditions: Mapping[str, float | np.ndarray]
+) -> list[DomainWarning]:
+    """Compare operating conditions against declared bounds.
+
+    Parameters
+    ----------
+    bounds : sequence of DomainBound
+        Usually ``manifest.valid_domain``.
+    conditions : mapping
+        Variable name → scalar or array (SI). Arrays are checked element-wise and the most
+        extreme offending value is reported once per variable. Variables without a bound are
+        ignored; bounds without a supplied variable are ignored.
+
+    Returns
+    -------
+    list of DomainWarning
+    """
+    out: list[DomainWarning] = []
+    for b in bounds:
+        if b.variable not in conditions:
+            continue
+        arr = np.atleast_1d(np.asarray(conditions[b.variable], dtype=float)).ravel()
+        if arr.size == 0:
+            continue
+        lo_v = float(arr.min())
+        hi_v = float(arr.max())
+        if lo_v < b.lo:
+            out.append(DomainWarning(b.variable, lo_v, b))
+        if hi_v > b.hi:
+            out.append(DomainWarning(b.variable, hi_v, b))
+    return out
+
+
+@runtime_checkable
+class SolverAdapter(Protocol):
+    """Protocol every solver adapter implements (in-process and subprocess alike)."""
+
+    manifest: Manifest
+
+    def detect(self) -> Availability:
+        """Report whether the solver is installed and its version. Must not raise."""
+        ...
+
+    def translate(self, model_view: Any, settings: Mapping[str, Any]) -> Any:
+        """Convert a model view (canonical-model slice or solver-native objects) to solver input.
+
+        Raises :class:`SolverInputError` if the request cannot be represented.
+        """
+        ...
+
+    def run(self, solver_input: Any, ctx: ExecutionContext) -> RawOutput:
+        """Execute. Honour ``ctx.cancel`` and ``ctx.limits``; write files only in ``ctx.workdir``."""
+        ...
+
+    def normalize(self, raw: RawOutput, solver_input: Any) -> AnalysisOutput:
+        """Convert raw output to typed SI results with units and domain warnings."""
+        ...
