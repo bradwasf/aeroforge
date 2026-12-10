@@ -137,11 +137,6 @@ def test_policy_records_external_aggregate_and_or_later():
     assert "GNU Library General Public License" in head and "any later version" in head
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="defect D6 (licence record, minor): AVL's evidence says "
-                   "'every src/*.f header' is GPL-2.0-or-later, but 15 AVL and 13 XFOIL Fortran "
-                   "sources carry no licence header, and AVL compiles LAPACK 3.10 routines "
-                   "(src/matrix-lapacksubs.f, modified-BSD LAPACK licence) that the record "
-                   "omits (licenses/policy.toml:321-330)")
 def test_policy_evidence_names_lapack_and_unheaded_files():
     pol = tomllib.loads((ROOT / "licenses/policy.toml").read_text())
     ev = next(o for o in pol["override"] if o.get("name") == "avl")["evidence"]
@@ -163,10 +158,6 @@ def test_binaries_in_tools_and_link_no_x11(name):
     assert "X11" not in libs and "libX" not in libs
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="defect D7 (Windows route, by inspection): no "
-                   ".gitattributes, so Git for Windows' default core.autocrlf=true checks out "
-                   "scripts/build_*.sh and patches/xfoil/*.patch with CRLF; MSYS2 bash then "
-                   "fails on 'set -euo pipefail\\r' and patch cannot apply to the LF sources")
 def test_shell_scripts_and_patches_are_pinned_to_lf():
     ga = ROOT / ".gitattributes"
     txt = ga.read_text() if ga.is_file() else ""

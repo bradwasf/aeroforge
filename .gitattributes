@@ -1,0 +1,10 @@
+# Line endings. Git for Windows defaults to core.autocrlf=true, which would check text files out
+# with CRLF: MSYS2 bash then stops at `set -euo pipefail\r` in scripts/build_*.sh, and `patch`
+# cannot apply a CRLF patch to the LF sources of the AVL/XFOIL tarballs
+# (validation/reports/avl-xfoil-verification.md, defect D7).
+* text=auto
+*.sh text eol=lf
+*.bash text eol=lf
+# Patches and replacement sources applied to upstream tarballs: byte-exact, never converted.
+*.patch -text
+patches/** -text
