@@ -1,0 +1,308 @@
+# AeroForge third-party licence policy — single source of truth (DECISIONS.md D-011).
+#
+# Consumers:
+#   * scripts/license_audit.py      Python environment audit (+ shared SPDX/policy engine)
+#   * scripts/generate_notices.py   THIRD_PARTY_NOTICES.md (Rust + Python), elections recorded
+#   * deny.toml [licenses]          cargo-deny; its allow list MUST equal the union of the
+#                                   `allowed` categories below (enforced by tests/test_license_audit.py)
+#
+# Project licence: GPL-3.0-or-later is the primary *candidate* (owner approval pending; Cargo
+# manifests stay `UNLICENSED`, no LICENSE file is added until the owner decides). Every allowed
+# licence below is compatible with distributing the combined work under GPL-3.0-or-later.
+#
+# Rule of evidence: never guess a licence. A licence is taken from package metadata or bundled
+# licence files. Anything ambiguous gets an [[override]] entry with `evidence`, or is marked
+# `status = "needs-review"` with the evidence gathered so far.
+
+schema = 1
+project_licence_candidate = "GPL-3.0-or-later"
+
+# --------------------------------------------------------------------------------------------
+# Allowed licences (any scope, including code linked into / shipped with AeroForge).
+# --------------------------------------------------------------------------------------------
+[allowed.permissive]
+ids = [
+  "0BSD",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSD-3-Clause-Open-MPI",
+  "BSL-1.0",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MIT-CMU",
+  "PSF-2.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Unlicense",
+  "Zlib",
+]
+
+[allowed.weak-copyleft]
+# File-level / library copyleft, compatible with GPL-3.0-or-later.
+# MPL-2.0 §3.3 permits combination with GPL ("Secondary Licenses") unless the file carries
+# Exhibit B ("Incompatible With Secondary Licenses") — check that when reviewing MPL deps.
+ids = [
+  "LGPL-2.1-only",
+  "LGPL-2.1-or-later",
+  "LGPL-3.0-only",
+  "LGPL-3.0-or-later",
+  "MPL-2.0",
+]
+
+[allowed.strong-copyleft]
+# Compatible with (or identical to) GPL-3.0-or-later.
+ids = [
+  "GPL-2.0-or-later",
+  "GPL-3.0-only",
+  "GPL-3.0-or-later",
+]
+
+# SPDX licence exceptions allowed after `WITH` (all only *add* permissions).
+[allowed.exceptions]
+ids = ["LLVM-exception", "GCC-exception-3.1", "Classpath-exception-2.0"]
+
+# --------------------------------------------------------------------------------------------
+# Review list: usable only after a per-package [[override]] with `accepted = true` and evidence.
+# Packages that are never distributed (dev/oracle/notebook tooling) do not need acceptance.
+# --------------------------------------------------------------------------------------------
+[review]
+ids = [
+  "AGPL-3.0-only",        # network-use clause (§13) affects the hosted AeroForge server
+  "AGPL-3.0-or-later",
+  "CC-BY-4.0",            # GPLv3-compatible per FSF, but usually data/docs: track in data-and-models.md
+  "CC-BY-SA-4.0",         # one-way compatible with GPLv3 (CC compatibility list); data/docs
+  "EPL-2.0",              # GPL-compatible only if a Secondary License is designated
+  "HPND",
+  "LicenseRef-Public-Domain",
+  "OFL-1.1",              # fonts; fine as separate files, check bundling
+  "Python-2.0",           # PSF stack incl. CNRI/BeOpen terms; GPL-compatible per FSF, review wording
+]
+
+# --------------------------------------------------------------------------------------------
+# Denied. `linking_only = true` means the licence is incompatible only when the component is
+# combined into one work with GPL-3.0 code; it may be used as a *separate program* (mere
+# aggregation, e.g. a solver executable driven over files/pipes). Such use needs an [[override]]
+# with `aggregate = true` and is flagged in every report. Denials without `linking_only` exclude
+# the component for essential functionality in every scope.
+# --------------------------------------------------------------------------------------------
+[[deny]]
+id = "GPL-2.0-only"
+linking_only = true
+reason = "GPLv2-only cannot be combined with GPLv3 code in one work; separate-program use only"
+
+[[deny]]
+id = "GPL-1.0-only"
+linking_only = true
+reason = "GPLv1-only is incompatible with GPLv3; separate-program use only"
+
+[[deny]]
+id = "LGPL-2.0-only"
+linking_only = true
+reason = "LGPLv2.0-only (Library GPL) lacks the v2.1 upgrade path; review as separate program"
+
+[[deny]]
+id = "EPL-1.0"
+linking_only = true
+reason = "EPL-1.0 is GPL-incompatible (FSF); separate-program use only"
+
+[[deny]]
+id = "MPL-1.1"
+linking_only = true
+reason = "MPL-1.1 is GPL-incompatible (FSF); separate-program use only"
+
+[[deny]]
+id = "CDDL-1.0"
+linking_only = true
+reason = "CDDL is GPL-incompatible (FSF); separate-program use only"
+
+[[deny]]
+id = "BSD-4-Clause"
+linking_only = true
+reason = "advertising clause is GPL-incompatible (FSF); separate-program use only"
+
+[[deny]]
+id = "LicenseRef-Proprietary"
+reason = "proprietary; excluded by D-011"
+
+[[deny]]
+id = "CC-BY-NC-*"
+reason = "non-commercial only; excluded by D-011"
+
+[[deny]]
+id = "CC-BY-NC-SA-*"
+reason = "non-commercial only; excluded by D-011"
+
+[[deny]]
+id = "CC-BY-NC-ND-*"
+reason = "non-commercial only; excluded by D-011"
+
+[[deny]]
+id = "CC-BY-ND-*"
+reason = "no-derivatives; not free software"
+
+[[deny]]
+id = "PolyForm-Noncommercial-*"
+reason = "non-commercial only; excluded by D-011"
+
+[[deny]]
+id = "LicenseRef-Research-Only"
+reason = "research-only; excluded by D-011"
+
+[[deny]]
+id = "LicenseRef-Non-Commercial"
+reason = "non-commercial only; excluded by D-011"
+
+[[deny]]
+id = "SSPL-1.0"
+reason = "not an open-source licence (OSI); excluded"
+
+[[deny]]
+id = "BUSL-1.1"
+reason = "source-available, use-restricted; excluded"
+
+[[deny]]
+id = "Elastic-2.0"
+reason = "source-available, use-restricted; excluded"
+
+[[deny]]
+id = "Commons-Clause"
+reason = "sale restriction; not free software"
+
+[[deny]]
+id = "JSON"
+reason = "'Good, not Evil' field-of-use restriction; not free software"
+
+# --------------------------------------------------------------------------------------------
+# Dual/multi-licence elections. For `A OR B`, AeroForge elects the first option in this list
+# whose licences are all allowed (an AND-term is ranked by its worst member). Rationale: prefer
+# the option with the fewest downstream obligations that is GPL-3.0-or-later compatible.
+# The elected expression is recorded per package in python-licenses.json and in
+# THIRD_PARTY_NOTICES.md.
+# --------------------------------------------------------------------------------------------
+[elections]
+preference = [
+  "MIT",
+  "MIT-0",
+  "0BSD",
+  "ISC",
+  "Zlib",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "Unlicense",
+  "CC0-1.0",
+  "Apache-2.0",
+  "PSF-2.0",
+  "MIT-CMU",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "MPL-2.0",
+  "LGPL-3.0-or-later",
+  "LGPL-3.0-only",
+  "LGPL-2.1-or-later",
+  "LGPL-2.1-only",
+  "GPL-3.0-or-later",
+  "GPL-3.0-only",
+  "GPL-2.0-or-later",
+]
+
+# --------------------------------------------------------------------------------------------
+# Rust specifics.
+# --------------------------------------------------------------------------------------------
+[rust]
+# Targets AeroForge ships binaries/wheels for. Notices cover the union of their dependency
+# graphs (normal + build dependencies; dev-dependencies are never distributed).
+release_targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+
+# --------------------------------------------------------------------------------------------
+# Per-package overrides. Fields:
+#   ecosystem   "python" | "rust"
+#   name        distribution / crate name (case-insensitive, PEP 503 normalised for Python)
+#   versions    list of exact versions the evidence was checked against, or ["*"]
+#   expression  SPDX expression determined from the evidence (LicenseRef-* allowed)
+#   evidence    what was read, where (file path inside the dist / URL), and what it says
+#   status      "resolved" (default) | "needs-review"
+#   accepted    true to accept a licence on the review list after review
+#   aggregate   true when a linking_only-denied component is used only as a separate program
+# If automated detection yields a definite expression that differs from the override, the
+# package is reported as needs-review (metadata changed — re-verify).
+# --------------------------------------------------------------------------------------------
+
+[[override]]
+ecosystem = "python"
+name = "scipy"
+versions = ["1.18.1"]
+expression = "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later"
+evidence = """
+scipy-1.18.1.dist-info/LICENSE.txt (macOS arm64 wheel, read 2026-12-10): lines 1-30 are the
+SciPy BSD-3-Clause text; the file then lists bundled binaries with SPDX ids: OpenBLAS
+(BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), GCC runtime libgfortran/libgcc
+(GPL-3.0-or-later WITH GCC-exception-3.1), libquadmath (LGPL-2.1-or-later). METADATA has no
+License-Expression; License field holds the same text; classifier 'BSD License'.
+"""
+
+[[override]]
+ecosystem = "python"
+name = "kiwisolver"
+versions = ["1.5.1"]
+expression = "BSD-3-Clause"
+evidence = """
+kiwisolver-1.5.1 METADATA License field: 'Kiwi is licensed under the terms of the Modified BSD
+License (also known as New or Revised BSD)' followed by the three-clause text (source, binary,
+'Neither the name of the Nucleic Development Team ...'). Classifier 'BSD License'. The field
+also contains project prose, so the automatic fingerprint length limit rejects it.
+"""
+
+[[override]]
+ecosystem = "python"
+name = "matplotlib"
+versions = ["3.11.2"]
+status = "needs-review"
+expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick"
+evidence = """
+matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for
+matplotlib versions 1.3.0 and later' (PSF-style, no SPDX id exists for it) plus bundled
+components with their own 'License:' lines: AMS/STIX/LastResort fonts OFL-1.1, Computer Modern
+fonts 'BaKoMa Fonts Licence', ColorBrewer Apache-2.0, Courier 10 test font Bitstream-Charter,
+FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver polyfill
+CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.
+"""
+notes = """
+Not distributed today (oracle/notebooks groups). Before matplotlib becomes a runtime or extra
+dependency, review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the
+FSF's treatment of the PSF licence) — confirm; FreeType is elected under GPL-2.0-or-later
+(compatible) instead of FTL (whose advertising clause is GPL-incompatible); OFL-1.1 fonts are
+separate files (aggregation).
+"""
+
+[[override]]
+ecosystem = "python"
+name = "casadi"
+versions = ["3.8.2"]
+status = "needs-review"
+expression = "LGPL-3.0-or-later"
+evidence = """
+casadi-3.8.2 METADATA: License 'GNU Lesser General Public License v3 or later (LGPLv3+)',
+classifier 'License :: OSI Approved' only; no dist-info licence files. The wheel bundles
+third-party solver libraries with their own licences under casadi/include/licenses/ (read
+2026-12-10): Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop —
+EPL-2.0; METIS (coin build) — EPL-1.0; qpOASES — LGPL-2.1; plus MIT/BSD/Zlib components.
+Plugins for commercial solvers (CPLEX, Gurobi, Knitro, SNOPT, MOSEK, Xpress, CONOPT, HSL MA27)
+are adaptors that load a user-supplied library at run time; the commercial libraries are not
+bundled.
+"""
+notes = """
+Reached via aerosandbox (oracle group). If casadi becomes a runtime/extra dependency, review
+whether the EPL-1.0/EPL-2.0 libraries loaded into the same process as GPL-3.0-or-later code
+form one work (EPL-1.0 is GPL-incompatible; EPL-2.0 only via a designated Secondary License,
+which the bundled Ipopt/COIN-OR licence files do not show).
+"""

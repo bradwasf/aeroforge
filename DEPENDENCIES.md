@@ -1,6 +1,8 @@
 # Dependencies
 
 All versions are pinned by lockfiles (`Cargo.lock`, `uv.lock`, `web/package-lock.json`).
+Licences are checked automatically against `licenses/policy.toml`; see
+`docs/licensing-compliance.md` and the generated `THIRD_PARTY_NOTICES.md`.
 
 ## Rust (runtime)
 | Crate | Purpose | Licence |
@@ -22,6 +24,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | fastapi, uvicorn, pydantic | `server` extra | local API for the web UI |
 | pyarrow | `io` extra | Parquet export |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
+| cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
 | control (python-control) | oracle | independent cross-check of control results |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |
 | jupyterlab, matplotlib, nbconvert | notebooks | executable examples |
