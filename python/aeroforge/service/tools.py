@@ -9,11 +9,13 @@ Permission tiers (cumulative; default ``propose``)::
 
     read     list_projects, get_project, get_model, get_requirements, get_history,
              list_solvers, list_node_types, graph_status, get_results, compare_revisions,
-             check_constraints, impact_preview, get_run
+             check_constraints, impact_preview, estimate_run, get_run
     propose  + propose_change
     report   + generate_report
     execute  + run_analyses, only for nodes matching ``run_allowlist`` (node name or type
              id, fnmatch patterns); the selected nodes *and their ancestors* must all match.
+             An agent can never override the user's memory budget (runs over budget are
+             refused with ``over_budget``).
 
 Policy file: ``<AEROFORGE_HOME>/config.json`` section ``"agent"`` (see docs/mcp.md).
 """
@@ -122,8 +124,11 @@ class ProposeArgs(EditArgs):
     message: str = Field(min_length=1, description="Why the change is proposed")
 
 
-class RunArgs(RevArg):
+class TargetsArg(RevArg):
     targets: list[str] | None = Field(default=None, description="Node names (default: all)")
+
+
+class RunArgs(TargetsArg):
     wait_s: float = Field(default=60, ge=0, description="Seconds to wait for completion")
 
 
@@ -290,6 +295,12 @@ def tool_catalog() -> list[ToolSpec]:
         ToolSpec("impact_preview", "read",
                  "Which analyses a proposed edit would invalidate, and why. Stores nothing.",
                  EditArgs, _h(lambda g, a: svc(g).impact_preview(a.project, a.edits, base=a.base))),
+        ToolSpec("estimate_run", "read",
+                 "Pre-run resource estimate (CPU seconds, peak memory, disk; units s and B) for "
+                 "running analyses, and whether it fits the user's memory budget. Nodes without "
+                 "a cost model say 'no estimate available' — do not invent one.",
+                 TargetsArg,
+                 _h(lambda g, a: svc(g).estimate_run(a.project, a.revision, targets=a.targets))),
         ToolSpec("get_run", "read", "Status and progress of an analysis run started earlier.",
                  RunIdArg, _h(lambda g, a: svc(g).get_run(a.run_id))),
         ToolSpec("propose_change", "propose",

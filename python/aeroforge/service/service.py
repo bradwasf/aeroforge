@@ -15,6 +15,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
 from aeroforge import project as P
 from aeroforge.graph import Engine, GraphEvent, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
@@ -26,6 +28,7 @@ from aeroforge.service.errors import (
     ConflictError,
     InvalidRequestError,
     NotFoundError,
+    OverBudgetError,
     PermissionDeniedError,
 )
 from aeroforge.service.events import EventBus
@@ -46,6 +49,7 @@ from aeroforge.service.paths import default_home, project_dir, slugify
 from aeroforge.service.plugins import Plugins, discover, node_type_info
 from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
 from aeroforge.service.runs import Job, JobManager
+from aeroforge.service.settings import ExecutionSettings, SettingsStore, hardware
 
 __all__ = ["AeroForgeService", "evaluate_constraint"]
 
@@ -89,7 +93,9 @@ class AeroForgeService:
     plugins
         Node-type, graph-template and solver registries (default: :func:`discover`).
     max_workers
-        Concurrent analysis nodes per run.
+        Concurrent analysis nodes per run for this process (overrides the persisted
+        execution settings without saving them; default: the settings, see
+        :meth:`get_settings`).
     clock
         Timestamp source for revision records (tests and reproducible fixtures).
     """
@@ -99,19 +105,57 @@ class AeroForgeService:
         home: Path | str | None = None,
         *,
         plugins: Plugins | None = None,
-        max_workers: int = 4,
+        max_workers: int | None = None,
         clock: Callable[[], str] | None = None,
         bus: EventBus | None = None,
     ) -> None:
         self.home = Path(home) if home is not None else default_home()
         self.projects_dir = self.home / "projects"
         self.plugins = plugins if plugins is not None else discover()
-        self.max_workers = max_workers
+        self.settings_store = SettingsStore(self.home)
+        self._settings = self.settings_store.load()
+        if max_workers is not None:
+            self._settings = ExecutionSettings.model_validate(
+                {**self._settings.model_dump(), "max_workers": max_workers}
+            )
         self._clock = clock
         self.bus = bus or EventBus()
         self.jobs = JobManager(self.bus)
         self._graph_lock = threading.Lock()
         self._authority = SessionAuthority()
+
+    # =====================================================================================
+    # execution settings (D-018)
+    # =====================================================================================
+    @property
+    def max_workers(self) -> int:
+        return self._settings.max_workers
+
+    @property
+    def settings(self) -> ExecutionSettings:
+        return self._settings
+
+    def get_settings(self) -> dict[str, Any]:
+        """Execution settings plus this machine's CPU count and memory (from the OS)."""
+        return {"execution": self._settings.model_dump(mode="json"), "hardware": hardware()}
+
+    def update_settings(self, changes: dict[str, Any], *, by: HumanSession) -> dict[str, Any]:
+        """Change and persist execution settings (human sessions only). Takes effect for
+        runs started afterwards."""
+        actor = self._authority.require_human(by, "change execution settings")
+        try:
+            new = ExecutionSettings.model_validate({**self._settings.model_dump(), **changes})
+        except ValidationError as e:
+            raise InvalidRequestError(
+                "invalid execution settings", details=json.loads(e.json(include_url=False))
+            ) from None
+        self.settings_store.save(new)
+        self._settings = new
+        self.bus.publish(
+            "settings.updated", project=None, run_id=None,
+            data={"execution": new.model_dump(mode="json"), "by": actor.name},
+        )
+        return self.get_settings()
 
     # =====================================================================================
     # identity
@@ -711,7 +755,12 @@ class AeroForgeService:
                     [v.model_dump() for v in r.validity],
                 ),
                 "started_at": r.started_at,
-                "wall_time_s": {"value": r.wall_time_s, "unit": "s"},
+                "wall_time_s": {
+                    "value": r.wall_time_s,
+                    "unit": "s",
+                    "provenance": "experimental_data",
+                    "basis": "measured wall-clock time of the run that produced the result",
+                },
             }
         )
         return base
@@ -738,25 +787,9 @@ class AeroForgeService:
     # =====================================================================================
     # running analyses
     # =====================================================================================
-    def run_analyses(
-        self,
-        project_id: str,
-        revision: str | None = None,
-        *,
-        targets: list[str] | None = None,
-        by: Principal,
-        wait: bool = False,
-        timeout: float | None = None,
-    ) -> dict[str, Any]:
-        """Bring ``targets`` (default: every node) up to date in the background.
-
-        Independent nodes run in parallel; progress is published as ``graph.*`` events;
-        :meth:`cancel_run` cancels. With ``wait`` the call blocks up to ``timeout`` seconds.
-        """
-        actor = self._actor(by)
-        p = self._open(project_id)
-        rid = self._resolve(p, revision)
-        built = self._graph(p)
+    def _selection(
+        self, built: BuiltGraph, targets: list[str] | None
+    ) -> set[str]:
         if targets is not None:
             if not targets:
                 raise InvalidRequestError("targets must not be empty (omit it to run all)")
@@ -769,11 +802,100 @@ class AeroForgeService:
                     f"node(s) {missing} cannot run: "
                     + "; ".join(built.excluded[m] for m in missing)
                 )
-        selected = (
+        return (
             set(built.graph.order)
             if targets is None
             else set(targets) | built.graph.ancestors(targets)
         )
+
+    def _estimate(
+        self,
+        p: Project,
+        rid: str,
+        built: BuiltGraph,
+        targets: list[str] | None,
+        *,
+        assume_stale: bool = False,
+    ) -> dict[str, Any]:
+        from aeroforge.service.estimate import budget_check, node_estimate
+
+        selected = self._selection(built, targets)
+        aircraft = p.model(rid)
+        states = self._node_records(p, built, aircraft.to_canonical_dict())
+        nodes: list[dict[str, Any]] = []
+        for name in built.graph.order:
+            if name not in selected:
+                continue
+            st = states[name]["state"]
+            if st == "fresh" and not assume_stale:
+                nodes.append({"node": name, "state": st, "will_run": False, "estimate": None,
+                              "reason": "fresh result in the store: will not run"})
+                continue
+            est, reason = node_estimate(built.graph.specs[name], aircraft, self.plugins.solvers)
+            nodes.append({"node": name, "state": st, "will_run": True, "estimate": est,
+                          "reason": reason})
+        s = self._settings
+        totals = budget_check(
+            [n for n in nodes if n["will_run"]], s.max_workers, s.memory_budget_bytes
+        )
+        return {"revision": rid, "nodes": nodes, "totals": totals}
+
+    def estimate_run(
+        self, project_id: str, revision: str | None = None, *, targets: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Pre-run resource estimate for :meth:`run_analyses` with the same arguments
+        (see :mod:`aeroforge.service.estimate`). Nodes without a cost model say
+        ``"no estimate available"``; nothing is guessed."""
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        return self._estimate(p, rid, self._graph(p), targets)
+
+    def _check_budget(self, estimate: dict[str, Any], override: bool) -> dict[str, Any]:
+        budget = estimate["totals"]
+        if budget["budget_status"] == "exceeds" and not override:
+            raise OverBudgetError(
+                "the estimated peak memory exceeds the memory budget "
+                f"({budget['known_peak_memory_bound_bytes']['value']:.0f} B > "
+                f"{budget['memory_budget_bytes']['value']} B); raise the budget, lower "
+                "max_workers, or override",
+                details={"estimate": estimate},
+            )
+        return {
+            "max_workers": budget["max_workers"],
+            "budget_status": budget["budget_status"],
+            "budget_overridden": bool(override and budget["budget_status"] == "exceeds"),
+            "nodes_without_estimate": budget["nodes_without_estimate"],
+        }
+
+    def run_analyses(
+        self,
+        project_id: str,
+        revision: str | None = None,
+        *,
+        targets: list[str] | None = None,
+        by: Principal,
+        wait: bool = False,
+        timeout: float | None = None,
+        override_budget: bool = False,
+    ) -> dict[str, Any]:
+        """Bring ``targets`` (default: every node) up to date in the background.
+
+        Independent nodes run in parallel (``max_workers`` from the execution settings);
+        progress is published as ``graph.*`` events; :meth:`cancel_run` cancels. The pre-run
+        estimate is checked against the memory budget first: a run that exceeds it is
+        refused (409 ``over_budget``) unless a human session passes ``override_budget``.
+        With ``wait`` the call blocks up to ``timeout`` seconds.
+        """
+        actor = (
+            self._authority.require_human(by, "override the resource budget")
+            if override_budget
+            else self._actor(by)
+        )
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        built = self._graph(p)
+        budget = self._check_budget(self._estimate(p, rid, built, targets), override_budget)
+        selected = self._selection(built, targets)
         model = p.model(rid)
 
         def fn(job: Job, emit: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
@@ -825,7 +947,7 @@ class AeroForgeService:
             "run",
             project_id,
             actor.name,
-            {"revision": rid, "targets": targets},
+            {"revision": rid, "targets": targets, **budget},
             fn,
         )
         if wait:
@@ -1056,10 +1178,21 @@ class AeroForgeService:
         by: Principal,
         wait: bool = False,
         timeout: float | None = None,
+        override_budget: bool = False,
     ) -> dict[str, Any]:
+        """Run every case in the background (job kind ``experiment``, cancellable). The
+        memory budget is checked against the estimate for the experiment's base revision
+        (every target treated as running); per-case variation is not re-estimated."""
         from aeroforge.service import experiments
 
-        return experiments.run(self, project_id, experiment_id, self._actor(by), wait, timeout)
+        actor = (
+            self._authority.require_human(by, "override the resource budget")
+            if override_budget
+            else self._actor(by)
+        )
+        return experiments.run(
+            self, project_id, experiment_id, actor, wait, timeout, override_budget
+        )
 
     def export_model(self, project_id: str, revision: str | None = None) -> tuple[bytes, str, str]:
         from aeroforge.service import export
@@ -1090,10 +1223,32 @@ class AeroForgeService:
         *,
         compare_to: str | None = None,
         by: Principal,
+        background: bool = False,
     ) -> dict[str, Any]:
+        """Write a report (HTML, Markdown, JSON evidence, plots). Returns the report summary,
+        or with ``background`` a job (kind ``report``; events ``report.*``, cancellable)
+        whose ``result`` is that summary."""
         from aeroforge.service import report
 
-        return report.generate(self, project_id, revision, compare_to, self._actor(by))
+        actor = self._actor(by)
+        if not background:
+            return report.generate(self, project_id, revision, compare_to, actor)
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        cmp_id = None if compare_to is None else self._resolve(p, compare_to)
+
+        def fn(job: Job, emit: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
+            def progress(stage: str) -> None:
+                job.progress.update({"stage": stage})
+                emit("report.progress", {"stage": stage})
+
+            return report.generate(
+                self, project_id, rid, cmp_id, actor, cancel=job.cancel, progress=progress
+            )
+
+        return self.jobs.start(
+            "report", project_id, actor.name, {"revision": rid, "compare_to": cmp_id}, fn
+        ).to_dict()
 
     def list_reports(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import report
