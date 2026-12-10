@@ -399,3 +399,186 @@ Sutherland law's validity, which its own doc gives as T ≈ 180–330 K, is not 
 
 Measured results are in `validation/reports/atmosphere.md` §4.3. These fixes have not been
 independently re-verified.
+
+## Re-check of fixes (independent verifier, branch `verify/atmos-fixes`)
+
+Reviewer: independent verification agent (not the implementer). Reviewed head: `228b5a7` (`feat/atmos`
+with `main` merged; fix commits `4ba4c09`, `03ca337`, `79d286d`, `8e25f5d`). Date: 2026-12-10.
+The implementer's addendum above was treated as a list of claims, not as evidence. No
+implementation code was changed by this re-check.
+
+### Expectations (fixed in writing before any check was run)
+
+| ID | Check | Tolerance / expected outcome |
+|---|---|---|
+| E1 | `linear.rs` (compiled unchanged into the test) vs a 150/200-digit oracle; 79 cases: u and v/w at r = V·dt/L ∈ {1e-12, 1e-8, 1e-5, 1e-3, 0.1, 1, 10, 100, 1e6}; rate channels at T_r/T ∈ {1.3e-10, 1e-6, 1e-2, 0.5, 1 − 2⁻⁴⁰, 1, 1 + 2⁻⁴⁰, 2, 1e2, 1e6, 1.3e10} × r ∈ {1e-12, 1e-8, 1e-4, 1e-2, 1, 1e2, 1e6}, restricted to the domain. This covers dt 1e-5…1 s × L/V 1e-2…1e3 s (r 1e-8…1e2), both ends of the domain, and the switch point. | D: \|ΔDᵢⱼ\| ≤ 1e-13\|D_refᵢⱼ\| + 1e-15·min(1, row max), structural zeros exact. GGᵀ, P∞, √P∞√P∞ᵀ: 1e-13·√(XᵢᵢXⱼⱼ) entry by entry. Chain actually simulated (f64 D, G): output variance 1e-12 rel.; autocovariance at k·dt ≈ 0.5T and 2T: 1e-11·Var. Expected pass. |
+| E2 | Taylor truncation (18 terms after scaling) | rigorous bound ≤ 1e-30 normwise at the sub-step; ≤ 1e-25 entrywise after the doublings |
+| E3 | Public generator vs the documented realisation, discretised by `linear.rs` with the documented draw order | ≤ 1e-12·σ over 2000 steps (bitwise expected) |
+| E4 | `stationary_std` (6 outputs) vs √∫Φ dΩ of the MIL-F-8785C spectra, including b = πL/4 and πL/3 ± 1 ulp and T_r/T ≈ 1e±10 | 1e-12 rel. |
+| E5 | Sampled variance and autocovariance (4 streams × 2¹⁹ samples) vs R(ξ) from the cosine transform of the spec PSDs; structure function for slow channels in the former D1 regime | ≤ 5 SE (64 batch means) |
+| E6 | D2: domain corners and the next f64 outside each bound | corners: Ok, finite, σ exact to 1e-12; outside → `OutOfDomain`. Expected concern: subnormal σ cannot reach 1e-12 relative accuracy. |
+| E7 | D4 / D5 | f_ρ ≤ 0, NaN, ±∞ → Err; T = 500 K accepted, next representable T rejected at every altitude |
+| E8 | Regressions | original verifier tests unchanged except removed `#[ignore]`; `scripts/check.sh` passes |
+
+### Method
+
+* **Oracle** `validation/scripts/recheck_dryden_oracle.py`. It uses mpmath 1.3.0 and is run with
+  `uv run --no-project --with mpmath==1.3.0`. It differs from the implementation's Taylor series and doubling:
+  * Φ = `expm(A·dt)`, and P∞ from the continuous Lyapunov equation by Kronecker LU.
+  * Qd = P∞ − ΦP∞Φᵀ. This identity is exact; its cancellation (≤ ~100 digits at r = 1e-12) is absorbed by 150-digit arithmetic.
+  * Every value is recomputed at 200 digits and must agree to 1e-30.
+  * Qd is cross-checked against the block-exponential identity `expm([[−A, Q], [0, Aᵀ]]·dt)`,
+    `Qd = F₂₂ᵀF₁₂`, wherever that identity's own e^{+A dt}·e^{−A dt} cancellation is affordable (max|Aᵢᵢ dt| ≤ 100).
+    The identity is the method associated with Van Loan (1978). That paper was **not** consulted here either. The identity's correctness is established by its agreement with the exact Lyapunov difference (to < 1e-30).
+  * The u channel is also checked against the closed forms expm1(−r), −expm1(−2r) and 1.
+  * The documented realisation is checked against the spec PSD shapes: |C(iωI − A)⁻¹B|²/π versus
+    (1/π)(1+3ω²)/(1+ω²)², and the rate output versus T_r²ω²/(1+T_r²ω²) times the same shape, at 5 × 5 (T_r/T, ω) points, to 1e-14.
+  * σ is computed by quadrature of the spatial spec PSDs along two routes (direct, and Ω = eᵗ), which agree to 1e-15.
+  * R(ξ) is computed by `quadosc` and cross-checked against `C e^{Aξ} P Cᵀ` to 1e-12.
+  * The script writes `crates/aeroforge-atmos/tests/data/recheck_dryden_reference.rs`. A re-run reproduced the file byte for byte, and all oracle cross-checks passed.
+* **Matrix-level access.** `tests/verify_recheck_discretisation.rs` compiles the private
+  `src/linear.rs` unchanged into the test (`#[path]`), so D, G and P∞ are compared entry by entry.
+  A second test shows that the public `DrydenTurbulence` produces exactly the samples of the documented realisation driven through that same file, which ties the matrix-level results to the public generator.
+* **Chain statistics.** For each case, the stationary covariance of the chain actually simulated
+  (x ← x + Dx + Gz with the f64 D and G) is P_ref + Δ, where Δ = Σ ΦᵐEΦᵐᵀ and
+  E = (GGᵀ − Qd_ref) + ΔD·P + P·ΔDᵀ + ΔD·P·Dᵀ + D_ref·P·ΔDᵀ. Only the small correction is computed in f64.
+
+### Results
+
+| Check | Test | Measured | Result |
+|---|---|---|---|
+| E1 D = Φ − I, 79 cases | `verify_recheck_discretisation::discretisation_matches_high_precision_oracle` | worst 4.0e-16 (rel., row floor); structural zeros exact | pass |
+| E1 GGᵀ = Qd entry by entry; G finite | same | worst 4.2e-15·√(QᵢᵢQⱼⱼ); 7.1e-12 relative to the entry itself (an entry with small correlation) | pass |
+| E1 P∞ (impl.) and √P∞√P∞ᵀ | same | 1.9e-15, 4.0e-15·√(PᵢᵢPⱼⱼ) | pass |
+| E1 output variance of the simulated chain (u, v/w, both rate forms) | same | worst 4.1e-15 rel. | pass |
+| E1 output autocovariance of the simulated chain at ≈0.5T, 2T | same | worst 1.8e-15·Var | pass |
+| E2 truncation | oracle script | normwise ≤ 1.9e-28 (actual matrices), ≤ 4.6e-23 for any 3×3; entrywise after doublings ≤ 1.4e-28 (Qd), 3.0e-34 (D) | pass |
+| E3 public generator ≡ documented realisation | `public_generator_equals_documented_realisation` | 6 configurations (former D1, ζ-form, mixed, T_r/T ≈ 1e10 and 1e-10, dt/T = 1e-8) × 2000 steps: **bitwise identical** (max dev 0) | pass |
+| E4 stationary σ vs spec quadrature | `verify_recheck_statistics::stationary_std_matches_spec_quadrature_on_both_sides_of_the_rate_switch` | 36 runs (9 parameter sets × admissible (V, dt) pairs), all six outputs: worst 1.1e-15 rel. | pass |
+| E5 sampled autocovariances, structure functions | `sampled_autocovariances_match_spec_spectra` | 111 checks, worst 1.62 SE; both sides of the q switch (b = πL/4·(1 ∓ 1e-9)) pass | pass |
+| E6 D2 corners | `verify_recheck_domain::dryden_domain_corners_are_finite_and_correct` | 36 corner configurations (σ ∈ {1e-300, 1, 1000}; L, b ∈ {1 mm, 10 000 km}; V·dt at both admissible ends and the middle): Ok, finite, σ, σp, σq, σr to 1e-12 | pass |
+| E6 just outside each bound | `dryden_values_just_outside_each_bound_are_out_of_domain` | σ, L, b (via `new` and via a struct literal), V·dt/L at both ends (exact f64 edge), V·dt overflow/underflow → `OutOfDomain`; NaN/0/neg → `InvalidInput` | pass |
+| E6 subnormal σ (just inside 0) | `dryden_subnormal_sigma_is_finite_with_absolutely_negligible_error` | finite; errors at subnormal resolution (≤ 1e-306 m/s absolute) | pass (observation O-R1) |
+| E7 D4 | `density_factor_domain` | {0, −0, −1, NaN, ±∞} → `InvalidInput`; {5e-324, MIN_POSITIVE, 1e-300, f64::MAX} → `OutOfDomain` or finite positive | pass |
+| E7 D5 | `isa_delta_t_upper_bound_is_exact_at_every_altitude` | at Z ∈ {−5, 0, 11, 47, 86} km, the last accepted T is ≤ 500 K and the next representable T is rejected; 1e300 and f64::MAX are rejected | pass |
+| E8 verifier tests | `git diff e8b88bc 228b5a7 -- tests/verify_*.rs` | the only changes are the 4 removed `#[ignore]` attributes; all tests pass | pass |
+| E8 full gate | `scripts/check.sh` | "All checks passed": fmt, clippy `-D warnings`, `cargo test --workspace` (the only ignored tests are R1 and the original verifier's diagnostic `print_error_table`), uv sync, ruff, pytest (51), cargo deny, licences, notices, pip-audit. Re-run after the final commit. | pass |
+
+**D1 verdict: fixed.** Every claim checks out:
+* the Taylor/doubling discretisation, never forming I + D;
+* Smith-doubling P∞;
+* the scaled states with the ζ/e switch;
+* the diagonally scaled noise factor;
+* 36/36 V/dt combinations (`verify_dryden` passes).
+
+The implementer's "P∞ agrees with a 60-digit re-run to 8e-16" could not be reproduced as stated, because that script was not committed. This committed oracle measures ≤ 1.9e-15·√(PᵢᵢPⱼⱼ) over all 79 cases, including T_r/T = 1.3e±10, which is consistent with it.
+
+**Derivation of the truncation bound (E2).** Let Ah = A·dt/2ˢ, θ₁ = ‖Ah‖₁ ≤ 1/8 (the
+implementation's scaling rule) and θ∞ = ‖Ah‖∞.
+
+* *D*: the remainder after 18 terms is Σ_{k≥19} Ahᵏ/k!, so
+  ‖R_D‖₁ ≤ θ₁¹⁹/19!·1/(1 − θ₁/20). Also ‖D_h‖₁ ≥ θ₁(1 − (e^{θ₁} − 1 − θ₁)/θ₁) ≥ 0.934θ₁.
+  Hence ‖R_D‖/‖D_h‖ ≤ (1/8)¹⁸/19!·1.08 = 4.9e-34.
+* *Qd*: ℒ(X) = AhX + XAhᵀ satisfies ‖ℒ(X)‖₁ ≤ (θ₁ + θ∞)‖X‖₁ =: λ‖X‖₁, so ‖Tₖ‖ ≤ λᵏ/(k+1)!·‖Qh‖.
+  The remainder after 18 terms is ≤ λ¹⁸/19!/(1 − λ/20)·‖Qh‖, and ‖Qd_h‖ ≥ ‖Qh‖(1 − (e^λ − 1 − λ)/λ).
+  * For any 3×3 matrix, θ∞ ≤ 3θ₁, so λ ≤ 1/2 and the relative bound is ≤ 4.6e-23.
+  * For the Dryden matrices on the grid, λ ≤ 1.082·2θ₁ = 0.27, giving ≤ 6e-28 (1.9e-28 computed).
+* *Entrywise*: the absolute-value majorants of the omitted tails are propagated through the s doublings in exact arithmetic:
+  * |ΔQd(dt)| ≤ Σ_{m<2ˢ} |Φ_h|ᵐ·E_Q·(|Φ_h|ᵐ)ᵀ;
+  * |ΔD(dt)| ≤ (|Φ_h| + E_D)^{2ˢ} − |Φ_h|^{2ˢ}.
+
+  |Φ_h| is triangular with diagonal < 1, so both converge. Worst cases: 1.4e-28 relative to √(QdᵢᵢQdⱼⱼ), and 3.0e-34 relative to the row scale of D.
+
+  The truncation is therefore 10¹³ below rounding. Doc nit N1: `linear.rs:47` states ‖Tₖ‖ ≤ (2θ)ᵏ/(k+1)!·‖Qh‖, but the 1-norm of Ahᵀ is ‖Ah‖∞, not θ. The factor should be θ₁ + θ∞. The conclusion is unaffected: the tail is ≤ 15 % of T₀ instead of 14 %.
+
+**D2 verdict: fixed; bounds reasonable.**
+* σ ≤ 1000 m/s is about 3× the sea-level speed of sound.
+* 1 mm ≤ L, b ≤ 10 000 km is a numerical guard far outside physical values.
+* 1e-12 ≤ V·dt/L ≤ 1e6 is generous. A hovering vehicle at V = 1e-6 m/s with L = 533 m and dt = 1 ms is still at 1.9e-12.
+* Every probed corner gives finite and correct output, and every value one ulp outside is rejected.
+* Observation O-R1: for σ < ~4e-301 m/s the output gains (σ·(1 − √3), σ·π/(4b)) are subnormal, so the *relative* accuracy of σ and of the samples degrades. Output stays finite, and the absolute error is ≤ 1e-306 m/s. This is not a defect. Optionally document "σ = 0 or σ ≥ 1e-300".
+
+**D4 verdict: fixed.** **D5 verdict: fixed** (upper bound only; see R1 for the lower bound).
+
+### ISA+ΔT temperature bounds (item 3): evidence and recommendation
+
+The model applies three assumptions at T = T_std + ΔT: ideal gas, constant γ = 1.40, and Sutherland (β = 1.458e-6, S = 110.4 K). Sources actually read (registered in `SOURCES.md`):
+
+| Source | What it supports |
+|---|---|
+| [US76] §1.3.11 (p. 19, page image) | Sutherland "fails for conditions of very high and very low temperatures". No number is given. |
+| [NBS-C564] Table 1-B (p. 10), Table 2-8, p. 18 | Air viscosity A·T^{3/2}/(T+B), A = 145.8, B = 110.4. These are US76's constants. Tabulated 100–1900 K, "reliability … within 2 percent". |
+| [NASA-TND6945] p. 8 | Keyes is better than Sutherland at low T; "above about 111° K … agree within 3 percent". |
+| [NACA-R1135] p. 627 table | γ = 1.400 (278 K), 1.399 (333 K), 1.396 (389 K), 1.392 (444 K), 1.387 (500 K), 1.381 (556 K). So constant γ = 1.40 is 0.93 % high at 500 K, which makes Cs 0.46 % high. |
+| [NIST-WEBBOOK-N2O2] | N₂ boils at 77.34 K and O₂ at 90.2 K (1 atm). Below these, air is not a single-phase gas at ordinary pressures. |
+| [US76] Fig. 25 (p. 25, graph) | The 1 % cold extreme of the real atmosphere below 90 km is ≈ 123 K (near 80 km). The warm extremes are ≈ 310 K. |
+
+**Recommendation.**
+1. **Hard domain (return `OutOfDomain`): 100 K ≤ T ≤ 500 K.**
+   * The lower limit, 100 K, is the bottom of the NBS C564 air-viscosity table from which US76's β and S come. Below it, no consulted source supports Sutherland; Keyes is preferred (TN D-6945). Below about 90 K the air constituents condense (NIST).
+   * The upper limit keeps the implementer's 500 K, where the constant-γ error reaches 0.93 % (NACA R-1135). Sutherland remains within NBS C564's 2 % to 1900 K, so γ is the binding assumption.
+2. **D-015 flag (`unvalidated`) inside the hard domain, once `AtmosphereState` gets a validity field:** T < 111 K (Sutherland versus Keyes > 3 %, TN D-6945) or T > 333 K (γ deviates from 1.40 by > 0.1 %, NACA R-1135). Until the flag exists, document these sub-ranges. Do not reject them: hot-day studies at low altitude and cold mesopause studies legitimately reach them.
+3. **Rejecting below 100 K is preferable to flagging,** for two reasons. First, it is consistent with the project convention (`docs/conventions.md`, "functions that can leave their valid domain return `Result`"). Second, at T ≈ 1 K, as accepted today, the returned ρ, Cs and μ have no physical meaning.
+
+**R1 (defect, low).** `us1976_delta_t` accepts T far below any sourced range (`isa.rs:275`: only `T > 0`).
+* Test: `verify_recheck_domain::delta_t_below_sourced_minimum_is_rejected`, ignored. It requires `OutOfDomain` for T ∈ {0.87, 50, 99} K, and Ok for 101 K and the US76 1 % cold extreme of 123 K.
+* This is not fixed here, because the choice of bound (100 vs 111 K, reject vs flag) is the owner's decision, not an unambiguous one.
+
+**Change to `delta_t_adversarial`.** It required ΔT = −186 K at 86 km (T ≈ 0.87 K) to be *accepted*, which blocked any sourced lower bound. Its intent was no panic and no NaN. It now accepts either `OutOfDomain` or an Ok state whose fields are all finite and positive. Nothing else in the verifier's tests was changed.
+
+### 6-DOF combination note (item 4)
+
+* **Derivation.** Let ρ be a point on the airframe, in body FRD axes. The relative wind there is
+  `v_point − v_air = (v − v_g) + ω×ρ − (ρ·∇)v_g`.
+  * Pitch, ρ = (l, 0, 0): the z-component is (w − w_g) − l(q + ∂w_g/∂x) = (w − w_g) − l(q + q_g).
+  * Roll, ρ = (0, l, 0): the z-component is (w − w_g) + l(p − ∂w_g/∂y) = (w − w_g) + l(p + p_g).
+  * Yaw, ρ = (l, 0, 0): the y-component is (v − v_g) + l(r − ∂v_g/∂x) = (v − v_g) + l(r + r_g).
+
+  The definitions used are MIL-F-8785C §3.7.5: q_g = ∂w_g/∂x, p_g = −∂w_g/∂y, r_g = −∂v_g/∂x.
+  So `v_rel = v − C_bt·v_g` and `ω_aero = ω + C_bt·ω_g`. **Signs confirmed.**
+* **The generated signs agree.** The rate gains are +π/(4b) for q and −π/(3b) for r (E3 confirms bitwise that these are what the generator uses), and the original statistical sign tests pass.
+* **Consistent with `origin/feat/dynamics` (`a87aff3`).**
+  * `model.rs` forms `v_rel = v_b − C_bn·w_ned`, the same convention as the note.
+  * Turbulence is not yet in the ODE right-hand side (`environment.rs` docs).
+  * The force elements receive a single `omega_b` in `EvalContext`, which is also the rate used by the quaternion kinematics.
+
+  When turbulence is integrated, the aero elements must receive `ω + C_bt·ω_g` through a separate field while the kinematics keep ω, as the note says. That is a note for the dynamics integration, not a defect in this branch.
+
+### Sources (item 5) and merge (item 6)
+
+* **Van Loan (1978)** appears only as "background, not consulted":
+  * `linear.rs:13–17`: "That paper was not consulted";
+  * `docs/modules/atmosphere.md:289–291`: "not listed in SOURCES.md".
+
+  It is not in `SOURCES.md`. This is consistent and honest.
+* **MIL-HDBK-1797** appears only as "NOT consulted" (`SOURCES.md:39`, `docs/modules/atmosphere.md:352`). A repository-wide grep finds no other citation.
+* **`SOURCES.md` merge (`228b5a7`)** was checked against merge-base `bb16c64`.
+  * All 36 lines added on `feat/atmos` and all 92 lines added on `main` are present.
+  * The only base text removed is the stale clause "to be re-checked against the document by the research worker" in [NIMA-TR8350.2]. Both sides' new "Verified" entries (T03, and the research worker's) are kept, so dropping the clause is correct.
+  * `Cargo.lock` takes `feat/atmos`'s dependency list for `aeroforge-atmos` (nalgebra, not approx), which matches its `Cargo.toml`.
+* **This re-check adds to `SOURCES.md`:** [NBS-C564], [NACA-R1135], [NASA-TND6945], [NIST-WEBBOOK-N2O2] and [MPMATH], plus a US76 line for §1.3.11 and Fig. 25.
+
+### Defects and observations from the re-check
+
+| ID | Severity | Location | Test | Status |
+|---|---|---|---|---|
+| R1 | low | `crates/aeroforge-atmos/src/isa.rs:275` (lower bound only T > 0) | `verify_recheck_domain::delta_t_below_sourced_minimum_is_rejected` (ignored) | open; recommendation above |
+| N1 | nit (doc) | `crates/aeroforge-atmos/src/linear.rs:47` ((2θ)ᵏ bound should use θ₁ + θ∞) | — (bound derived above) | open |
+| N2 | nit (reproducibility) | `validation/reports/atmosphere.md` §4.3 (60-digit script "not committed") | superseded by `validation/scripts/recheck_dryden_oracle.py` | — |
+| O-R1 | observation | `turbulence.rs:37` (σ lower end) | `dryden_subnormal_sigma_is_finite_with_absolutely_negligible_error` | optional doc |
+
+Test runtime: `verify_recheck_statistics` takes about 47 s in the debug profile, for 8.4 M generator steps.
+
+### Recommended status
+
+| Module | Status |
+|---|---|
+| `isa` | **benchmark validated** (unchanged). D5 fixed; R1 open (low, non-blocking). |
+| `gravity` | **numerically verified** |
+| `wind` | **numerically verified** |
+| `uncertainty` | **numerically verified** (D4 fixed) |
+| `turbulence` (Dryden) | **numerically verified** (D1 and D2 fixed and independently re-verified). It is not benchmark validated, because no independent turbulence implementation or measured data were compared. |
+
+**Merge recommendation: merge PR #19.**
+* D1 (high), D2, D4 and D5 are fixed and independently verified.
+* R1 is low severity and needs an owner decision on the bound. It can be applied before or after the merge; its test is ignored with this reference.

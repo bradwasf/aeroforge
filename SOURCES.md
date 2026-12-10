@@ -26,6 +26,10 @@ and how it was verified. Format:
   pp. 51–68, 77–91, 99–115) and Table 8 into `validation/reference/us1976_table.csv`, with page
   references; 163 comparisons (all within 1 printed ulp) are in `validation/reports/atmosphere.md`. Found one discrepancy in the
   source: Table 8 H at Z = 81.5 km (80468.2 printed vs 80468.32 from eq. 18).
+  — Verified (re-check of atmos fixes, verify/atmos-fixes): §1.3.11 (p. 19) read from the page image:
+  eq. 51 "fails for conditions of very high and very low temperatures"; no numeric range is given.
+  Fig. 25 (p. 25), the range of systematic variability of temperature, read as a graph: the 1 % cold
+  extreme is about 123 K near 80 km. Used for the ISA+ΔT temperature-bound recommendation.
 - [MIL-F-8785C] Department of Defense, *Military Specification: Flying Qualities of Piloted
   Airplanes*, MIL-F-8785C, 5 November 1980 (distribution unlimited). Copy from everyspec.com
   (MIL-F-8785C.028392.pdf, scanned).
@@ -45,6 +49,32 @@ and how it was verified. Format:
   1997 (3rd ed.) + 2000 amendment, not "3rd ed., 2000".
 - [NIST-SP811] A. Thompson, B. N. Taylor, *Guide for the Use of the International System of Units*,
   NIST SP 811, 2008. — Used for: exact conversion factors in `aeroforge_core::units`.
+- [NBS-C564] J. Hilsenrath et al., *Tables of Thermal Properties of Gases*, NBS Circular 564, 1955.
+  https://nvlpubs.nist.gov/nistpubs/Legacy/circ/nbscircular564.pdf
+  — Used for: the sourced lower temperature bound recommended for ISA+ΔT (re-check of atmos fixes,
+  defect R1 test `delta_t_below_sourced_minimum_is_rejected`).
+  — Verified (re-check of atmos fixes): text layer read. Table 1-B (printed p. 10) gives air viscosity
+  as A·T^{3/2}/(T + B) with A = 145.8 and B = 110.4, i.e. US76's β and S. Table 2-8 tabulates
+  100–1900 K. Printed p. 18: "the reliability of the viscosities can be assessed as being within
+  2 percent".
+- [NACA-R1135] Ames Research Staff, *Equations, Tables, and Charts for Compressible Flow*, NACA
+  Report 1135, 1953. https://ntrs.nasa.gov/citations/19930091059
+  — Used for: the γ(T) deviation from 1.40 behind the recommended ISA+ΔT upper bound (re-check of atmos fixes).
+  — Verified (re-check of atmos fixes): table "Variation of ratio of specific heats with
+  temperature" (printed p. 627), read from the page image. γ = 1.400, 1.399, 1.396, 1.392, 1.387 and
+  1.381 at 500, 600, 700, 800, 900 and 1000 °R (thermally perfect air, Θ = 5500 °R).
+- [NASA-TND6945] E. J. Hopkins, *Charts for Predicting Turbulent Skin Friction from the Van Driest
+  Method (II)*, NASA TN D-6945, October 1972. https://ntrs.nasa.gov/citations/19730001588
+  — Used for: the low-temperature limit of Sutherland's law (re-check of atmos fixes).
+  — Verified (re-check of atmos fixes): text layer, PDF p. 8: the Keyes formula "should give more
+  accurate values than the Sutherland formula at low temperatures … At temperatures above about
+  111° K (200° R), these two formulas give values of viscosity that agree within 3 percent."
+- [NIST-WEBBOOK-N2O2] NIST Chemistry WebBook, SRD 69, phase-change data for nitrogen
+  (https://webbook.nist.gov/cgi/cbook.cgi?ID=C7727379&Mask=4) and oxygen
+  (https://webbook.nist.gov/cgi/cbook.cgi?ID=C7782447&Mask=4), accessed 2026-12-10.
+  — Used for: the condensation argument for the ISA+ΔT lower bound (re-check of atmos fixes).
+  — Verified (the verifier's fetch sub-agent read the pages): N2 Tboil 77.34 K and Ttriple 63.14 K;
+  O2 Tboil 90.2 K and Ttriple 54.33 K.
 
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
@@ -59,6 +89,12 @@ and how it was verified. Format:
   M0 = 28.964420e-3, R* = 8314.32e-3, r = 6356766, beta_s = 1.458e-6, S = 110.4, hard-coded 6-digit ICAO
   base pressures. These differ from US76 and explain the ≈1e-5 agreement envelope
   (validation/reports/atmosphere-verification.md §1.5).
+- [MPMATH] F. Johansson et al., *mpmath* 1.3.0 (PyPI, BSD-3-Clause), arbitrary-precision arithmetic.
+  — Used for: the high-precision oracle of the Dryden re-check
+  (`validation/scripts/recheck_dryden_oracle.py`, run with `uv run --no-project --with mpmath==1.3.0`;
+  not a project dependency). It computes expm, the Lyapunov solve and quadrature.
+  — Verified: every reference is computed at 150 and 200 digits and must agree to 1e-30. Qd is
+  computed by two identities (P − ΦPΦᵀ and the block exponential) and σ by two quadrature routes.
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
   BSD-3-Clause, main branch as fetched 2026-12-10.
