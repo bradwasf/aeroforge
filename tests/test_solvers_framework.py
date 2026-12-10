@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from aeroforge.solvers import (
     PROVENANCE_SOLVER_OUTPUT,
     CancelToken,
