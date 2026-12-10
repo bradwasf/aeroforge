@@ -83,43 +83,87 @@ def runtime_extras() -> list[str]:
 
 
 # Package data removed from the bundle (modifications of the packages, recorded in RUNTIME.json
-# and the installer notices). AeroSandbox (MIT) ships UIUC airfoil coordinates without a licence:
-# "needs-review", never redistributed by AeroForge (T22 resolution 6, D-025). AeroForge reads
-# them nowhere (tests/test_desktop_runtime_policy.py); users fetch UIUC data themselves.
-STRIP_PACKAGE_DATA: dict[str, list[tuple[str, str]]] = {
-    "aerosandbox": [("aerosandbox/geometry/airfoil/airfoil_database",
-                     "UIUC airfoil coordinate files (.dat) carry no licence (needs-review); "
-                     "not redistributed (T22 resolution 6, D-025)")],
+# and the installer notices). The full inventory of non-code files in the AeroSandbox and
+# NeuralFoil wheels, with the keep/strip decision and its evidence, is in
+# licenses/data-and-models.md. Rule: a data file is shipped only if its licence permits
+# redistribution AND an API AeroForge calls needs it. tests/test_desktop_runtime_policy.py checks
+# that the APIs AeroForge uses run on a stripped copy without opening any stripped path (R5),
+# and that a rule whose data moved upstream stops the build (fail closed).
+#
+# Each rule: (path relative to site-packages, sentinel file-name glob, reason). If the path is
+# gone but a file matching the sentinel exists anywhere in the package, upstream moved the data:
+# the build stops until the rule is updated.
+STRIP_PACKAGE_DATA: dict[str, list[tuple[str, str, str]]] = {
+    "aerosandbox": [
+        ("aerosandbox/geometry/airfoil/airfoil_database", "*.dat",
+         "UIUC airfoil coordinate files (.dat) carry no licence (needs-review); not redistributed "
+         "(T22 resolution 6, D-025)"),
+        ("aerosandbox/dynamics/visualization/default_assets", "*.stl",
+         "talon.stl / yf23.stl: Thingiverse models (things 4726493, 3322220) with attribution but "
+         "no licence in the package; used only by the default of draw(), never by AeroForge"),
+        ("aerosandbox/library/datasets/turbine_engines", "data.xlsx",
+         "engine database compiled from jet-engine.net, no licence; read by no code (docstrings "
+         "only; the library fits are precomputed)"),
+        ("aerosandbox/library/datasets/winds_and_tropopause_global", "winds_95_vs_*.npy",
+         "wind/tropopause climatology, source and licence not documented in the package; read "
+         "only by aerosandbox.library.winds, which AeroForge does not use"),
+        ("aerosandbox/library/datasets/winds_conus_summer", "wind_99_vs_*.npy",
+         "CONUS wind percentiles, source and licence not documented; not read by any code"),
+        ("aerosandbox/tools/statistics/raw_data.npz", "raw_data.npz",
+         "unused sample data (only named in a comment), provenance not documented"),
+        ("aerosandbox/aerodynamics/aero_3D/test_aero_3D/test_aero_buildup/"
+         "test_low_ar_wings_validation/data", "polhamus_fig_12.jpg",
+         "upstream test data (scanned NASA TN D-3767 figure, WebPlotDigitizer project); tests only"),
+        ("aerosandbox/aerodynamics/aero_3D/test_aero_3D/test_aero_buildup/"
+         "test_low_ar_wings_validation/cache", "naca0010.json",
+         "upstream test cache; tests only"),
+        ("aerosandbox/aerodynamics/aero_3D/test_aero_3D/test_vlm/cache", "sd7037.json",
+         "upstream test cache; tests only"),
+        ("aerosandbox/geometry/airfoil/test_airfoil/naca0012.json", "naca0012.json",
+         "upstream test fixture; tests only"),
+        ("aerosandbox/structures/ignore", "cq.bat", "an unused Windows batch file"),
+    ],
 }
 
 
+def _record_drop(record: Path, rel: str) -> None:
+    keep = [ln for ln in record.read_text().splitlines()
+            if not (ln.split(",", 1)[0] == rel or ln.startswith(rel + "/"))]
+    record.write_text("\n".join(keep) + "\n")
+
+
 def strip_package_data(site: Path) -> list[dict]:
-    """Remove STRIP_PACKAGE_DATA paths and their RECORD lines; return what was removed."""
+    """Remove STRIP_PACKAGE_DATA paths and their RECORD lines; return what was removed.
+
+    Fails closed (SystemExit) when RECORD lists a path that is missing, or when a rule's path
+    is gone but its sentinel file exists elsewhere in the package (upstream moved the data).
+    """
     done = []
     for dist, items in STRIP_PACKAGE_DATA.items():
         infos = list(site.glob(f"{dist}-*.dist-info"))
         if not infos:
             continue
         version = infos[0].name[len(dist) + 1:-len(".dist-info")]
-        for rel, reason in items:
+        record = infos[0] / "RECORD"
+        for rel, sentinel, reason in items:
             target = site / rel
-            record = infos[0] / "RECORD"
             if not target.exists():
                 recorded = record.is_file() and any(
-                    ln.startswith(rel + "/") for ln in record.read_text().splitlines())
+                    ln.split(",", 1)[0] == rel or ln.startswith(rel + "/")
+                    for ln in record.read_text().splitlines())
                 if recorded:  # listed but absent: inconsistent install
                     raise SystemExit(f"{dist} {version}: RECORD lists {rel} but it is missing")
-                if not any(site.glob(f"{dist}/**/airfoil_database")):
-                    continue  # already stripped (RECORD edited by an earlier run)
-                # fail closed: the data moved somewhere this rule does not cover
-                raise SystemExit(f"{dist} {version}: {rel} not found but an airfoil_database "
-                                 "exists elsewhere; update STRIP_PACKAGE_DATA before building")
-            files = [f for f in target.rglob("*") if f.is_file()]
+                if any(site.glob(f"{dist}/**/{sentinel}")):
+                    # fail closed: the data moved somewhere this rule does not cover
+                    raise SystemExit(f"{dist} {version}: {rel} not found but {sentinel} exists "
+                                     "elsewhere in the package; update STRIP_PACKAGE_DATA before "
+                                     "building")
+                continue  # already stripped (RECORD edited by an earlier run)
+            files = [target] if target.is_file() else [f for f in target.rglob("*") if f.is_file()]
             size = sum(f.stat().st_size for f in files)
-            shutil.rmtree(target)
+            shutil.rmtree(target) if target.is_dir() else target.unlink()
             if record.is_file():
-                keep = [ln for ln in record.read_text().splitlines() if not ln.startswith(rel + "/")]
-                record.write_text("\n".join(keep) + "\n")
+                _record_drop(record, rel)
             done.append({"package": dist, "version": version, "licence": "MIT (modification permitted)",
                          "removed": rel, "files": len(files), "bytes": size, "reason": reason})
     return done

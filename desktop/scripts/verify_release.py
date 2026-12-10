@@ -5,13 +5,16 @@ Independent of the Tauri CLI and of the signing step. Checks:
 
 * every ``*.sig`` is a valid minisign signature (Ed25519; ``ED`` = BLAKE2b-512 pre-hashed) of its
   file **by the updater public key** (``desktop/updater/pubkey.txt`` or ``--pubkey``), including
-  the global signature over the trusted comment, and the trusted comment names ``--version``;
+  the global signature over the trusted comment, and the trusted comment's ``version:`` field
+  *equals* ``--version`` (exact, DV-3);
 * ``latest.json``: version equals ``--version``; every platform's ``signature`` equals the
-  ``.sig`` of the file its ``url`` names; every URL is https and under ``--base-url``;
+  ``.sig`` of the file its ``url`` names; every URL is https and under ``--base-url``; each
+  platform key names the file built for it (``darwin-aarch64`` →
+  ``AeroForge_<version>_aarch64.app.tar.gz``, ``linux-x86_64-deb`` → ``…_x86_64.deb``);
 * ``SHA256SUMS`` matches every file it lists, and lists every other file in the directory.
 
-Used by the release workflow's ``sign`` job, by the maintainer on a downloaded draft, and by
-``promote_beta.py``. Needs ``cryptography`` (in uv.lock): ``uv run python desktop/scripts/...``.
+Used by ``scripts/release/sign_release.py`` before it uploads anything, by the maintainer on a
+freshly downloaded draft before publishing, and by ``promote_beta.py``. Needs ``cryptography`` (in uv.lock): ``uv run python desktop/scripts/...``.
 
     verify_release.py --dir dist --version 0.2.0 [--base-url URL] [--pubkey FILE]
 """
@@ -66,6 +69,36 @@ def verify_sig(data: bytes, sig_b64: str, key_id: bytes, pk: Ed25519PublicKey) -
     return trusted
 
 
+def signed_version(trusted: str) -> str | None:
+    """The ``version:`` field of a trusted comment (``timestamp:…\tfile:…\tversion:…``).
+
+    The comment is split into its tab-separated fields and the version compared exactly: the
+    ``file:`` field also contains a version (``AeroForge_0.2.0_…``) and ``0.1.0`` is a prefix of
+    ``0.1.0-beta.1``, so a substring test would accept an artifact signed for another version.
+    Returns ``None`` when the field is missing or appears more than once.
+    """
+    found = [f[len("version:"):] for f in trusted.split("\t") if f.startswith("version:")]
+    return found[0] if len(found) == 1 else None
+
+
+#: Update-artifact suffix per OS (package_updates.py names them ``AeroForge_<v>_<arch><suffix>``).
+_SUFFIX = {"darwin": ".app.tar.gz", "windows": "-setup.exe", "linux": ".AppImage"}
+
+
+def platform_mismatch(key: str, name: str, version: str) -> str | None:
+    """Why ``name`` is not the update artifact for platform ``key`` (``None`` if it is)."""
+    parts = key.split("-")
+    if len(parts) not in (2, 3) or parts[0] not in _SUFFIX or parts[1] not in {"x86_64", "aarch64"}:
+        return f"unknown platform key {key!r}"
+    osname, arch = parts[0], parts[1]
+    suffix = f".{parts[2]}" if len(parts) == 3 else _SUFFIX[osname]
+    if len(parts) == 3 and (osname != "linux" or parts[2] not in {"deb", "rpm"}):
+        return f"unknown platform key {key!r}"
+    if name != f"AeroForge_{version}_{arch}{suffix}":
+        return f"{key} names {name}, not AeroForge_{version}_{arch}{suffix}"
+    return None
+
+
 def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str) -> list[str]:
     errors: list[str] = []
     key_id, pk = load_pubkey(pubkey_text)
@@ -74,7 +107,7 @@ def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str) -> list[s
         target = d / s.name[: -len(".sig")]
         try:
             trusted = verify_sig(target.read_bytes(), s.read_text(), key_id, pk)
-            if version not in trusted:
+            if signed_version(trusted) != version:  # exact, never a substring (DV-3)
                 errors.append(f"{s.name}: trusted comment does not name version {version}: {trusted!r}")
             sigs[target.name] = s.read_text().strip()
         except (OSError, ValueError) as e:
@@ -92,6 +125,8 @@ def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str) -> list[s
         name = url.rsplit("/", 1)[-1]
         if not url.startswith("https://") or not url.startswith(base_url):
             errors.append(f"latest.json {plat}: URL {url} is not under {base_url}")
+        if (why := platform_mismatch(plat, name, version)) is not None:
+            errors.append(f"latest.json {plat}: {why}")
         if sigs.get(name) != entry.get("signature", "").strip():
             errors.append(f"latest.json {plat}: signature differs from {name}.sig")
     listed = set()

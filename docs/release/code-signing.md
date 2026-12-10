@@ -1,17 +1,27 @@
 # Platform code signing
 
 Separate from the updater signature (minisign, `key-management.md`), which protects *updates*.
-Platform signing tells the *operating system* who published the installer. Nothing has been bought;
-the workflow builds unsigned installers and signs automatically once the secrets below exist (each
-step runs only if its secret is set).
+Platform signing tells the *operating system* who published the installer.
+
+**Status: not set up.** Nothing has been bought, and the release workflow holds no secrets of any
+kind (DECISIONS D-023): it builds unsigned installers (macOS: ad-hoc signature). When certificates
+exist, platform signing and notarisation also run **on the maintainer's machine**, like the updater
+signature, unless the owner explicitly authorises another arrangement. A public repository with
+SignPath Foundation signing (below) is an option only after the owner authorises a public release.
+
+Order on the maintainer's machine once certificates exist: download the unsigned draft
+(`sign_release.py` does this and checks `SHA256SUMS`), platform-sign the installers and the update
+artifacts' contents, *then* create the minisign signatures over the final bytes, so the update
+signature covers the platform-signed files. `sign_release.py` does not do platform signing yet;
+add that step to it when a certificate is bought, and test it on a draft before the first real
+release.
 
 ## macOS
 
 | | |
 |---|---|
-| Needs | Apple Developer Program membership (paid, yearly), a "Developer ID Application" certificate, an App Store Connect API key for notarisation |
-| Secrets | `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` (e.g. `Developer ID Application: Name (TEAMID)`); notarisation: `APPLE_API_ISSUER`, `APPLE_API_KEY` (key id), `APPLE_API_KEY_P8` (contents of the `.p8`; the workflow writes it to a temp file for Tauri's `APPLE_API_KEY_PATH`) |
-| Tauri | imports the certificate into a temporary keychain, signs with the hardened runtime, notarises and staples |
+| Needs | Apple Developer Program membership (paid, yearly), a "Developer ID Application" certificate in the maintainer's login keychain, an App Store Connect API key for notarisation |
+| On the maintainer's Mac | `codesign --deep --force --options runtime --timestamp --sign "Developer ID Application: …"` on the `.app` (inside the `.app.tar.gz` update artifact and the `.dmg`), `xcrun notarytool submit … --wait` and `xcrun stapler staple`; or rebuild locally with Tauri's own signing (`APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH` in the local shell only) and use `--compare` to see what differs from the CI build |
 
 **Unsigned (now)**: Apple silicon refuses to run unsigned code, so the build is *ad-hoc* signed
 (`APPLE_SIGNING_IDENTITY=-`). Gatekeeper blocks a downloaded ad-hoc app ("cannot be opened because
@@ -27,15 +37,17 @@ Options, cheapest first:
    SignPath's service with a certificate issued to the Foundation, after an application and a
    review of the project and its build. Requirements include an OSI licence (GPL-3.0 qualifies), a
    public repository and builds on a public CI (GitHub Actions). So this becomes possible only once
-   the repository is public. Integration: the build job uploads the unsigned installer to SignPath
-   (`signpath/github-action-submit-signing-request`, pin by SHA) and downloads the signed one; the
-   NSIS `-setup.exe` must be signed before `package_updates.py` collects it.
+   the owner authorises making the repository public. It signs in CI by design, so it would need
+   the owner's explicit approval of that exception to "signing happens on the maintainer's
+   machine". Integration then: the build job submits the unsigned installer
+   (`signpath/github-action-submit-signing-request`, pinned by SHA) and downloads the signed one,
+   before `package_updates.py` collects it.
 2. **Microsoft Artifact Signing** (formerly Trusted Signing; monthly fee): cloud signing with
-   identity validation; Tauri can call it through `bundle.windows.signCommand`.
-3. **OV/EV certificate** from a CA (yearly fee; EV/OV keys now live on hardware tokens or a cloud
-   HSM). With a `.pfx` usable in CI: set `WINDOWS_CERTIFICATE` (base64 `.pfx`) and
-   `WINDOWS_CERTIFICATE_PASSWORD`; the workflow imports it into the runner's user store and passes
-   the thumbprint to Tauri (`certificateThumbprint`, SHA-256, timestamped).
+   identity validation, called from the maintainer's machine (`signtool` with the Artifact Signing
+   dlib, or Tauri's `bundle.windows.signCommand` in a local build).
+3. **OV/EV certificate** from a CA (yearly fee; the key lives on a hardware token or a cloud HSM):
+   `signtool sign /fd sha256 /tr <timestamp URL> /td sha256 …-setup.exe` on the maintainer's
+   Windows machine.
 
 **Unsigned (now)**: SmartScreen shows "Windows protected your PC" for a new, unsigned installer;
 users choose "More info" → "Run anyway". The per-user installer needs no administrator rights.
@@ -45,15 +57,15 @@ SmartScreen reputation builds over time even for signed files.
 
 No OS-level gate. Offered integrity paths:
 - `SHA256SUMS` and the minisign signatures on every release (`verify_release.py`);
-- AppImage: embedded GPG signature when `APPIMAGE_GPG_KEY` (base64 secret key),
-  `APPIMAGE_GPG_KEY_ID` and `APPIMAGE_GPG_PASSPHRASE` are set (Tauri `SIGN=1`);
-- `.deb`/`.rpm`: detached signatures can be added by the maintainer (`gpg --detach-sign --armor`);
-  a package repository (apt/rpm) is out of scope until the project is public.
+- detached GPG signatures the maintainer can add locally (`gpg --detach-sign --armor` on the
+  `.AppImage`, `.deb`, `.rpm`) and upload to the draft;
+- a package repository (apt/rpm) is out of scope until the project is public.
 
 ## Checklist when a certificate arrives
 
-1. Add the secrets above (repository secrets; environment secrets where available).
-2. Start the workflow by hand (`workflow_dispatch`, builds only) and check the build logs show the
-   signing/notarisation steps; check the downloaded artifacts with `codesign -dv --verbose=4`,
-   `spctl -a -vv`, `Get-AuthenticodeSignature`.
+1. Keep it on the maintainer's machine (keychain, hardware token or cloud HSM); never add it to
+   GitHub unless the owner has authorised that.
+2. Extend `sign_release.py` with the platform step (before the minisign step) and run it on a
+   test draft; check the results with `codesign -dv --verbose=4`, `spctl -a -vv`,
+   `xcrun stapler validate`, `Get-AuthenticodeSignature`.
 3. Note in the release notes that installers are now signed.

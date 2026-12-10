@@ -143,7 +143,19 @@ class AeroForgeService:
     # =====================================================================================
     def activity(self) -> dict[str, Any]:
         """Running jobs of every kind and clients that reported unsaved work."""
-        return self.activity_registry.snapshot(j.to_dict() for j in self.jobs.list())
+        return {**self.activity_registry.snapshot(j.to_dict() for j in self.jobs.list()),
+                "draining": self.jobs.draining()}
+
+    def set_draining(self, draining: bool, *, by: HumanSession) -> dict[str, Any]:
+        """Refuse new jobs (``draining``) or accept them again, then report the activity.
+
+        The desktop app drains before it stops the service to install an update and installs
+        only if this answer is idle, so no job can start between its check and the stop (P-1).
+        Human sessions only; the state expires after 60 s.
+        """
+        self._authority.require_human(by, "pause new runs for an update")
+        self.jobs.set_draining(draining)
+        return {**self.activity(), "draining": self.jobs.draining()}
 
     def report_client_state(self, client_id: str, dirty: bool, detail: str | None = None, *,
                             by: HumanSession) -> dict[str, Any]:

@@ -65,6 +65,11 @@
             },
             "title": "Dirty Clients",
             "type": "array"
+          },
+          "draining": {
+            "default": false,
+            "title": "Draining",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1028,6 +1033,20 @@
           "expires_in_s"
         ],
         "title": "DirtyClient",
+        "type": "object"
+      },
+      "DrainIn": {
+        "additionalProperties": false,
+        "properties": {
+          "draining": {
+            "title": "Draining",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "draining"
+        ],
+        "title": "DrainIn",
         "type": "object"
       },
       "Edge": {
@@ -3843,6 +3862,118 @@
           }
         },
         "summary": "Client State",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/activity/drain": {
+      "post": {
+        "description": "Refuse new runs while the desktop app installs an update (``draining: true``,\nexpires after 60 s) or accept them again; answers the activity after the change.",
+        "operationId": "drain_api_activity_drain_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrainIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Drain",
         "tags": [
           "runs"
         ]

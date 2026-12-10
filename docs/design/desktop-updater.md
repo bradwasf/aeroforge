@@ -23,7 +23,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 | R10 | Auto-check can be disabled; manual install; fully offline; silent failures | §3.9 |
 | R11 | No telemetry; document exactly what is sent; guard check | §3.10 |
 | R12 | Full lifecycle tested locally (macOS arm64); Linux partly in Docker; the rest in the workflow | §6 |
-| R13 | Platform code-signing and notarisation documented; workflows work unsigned and accept secrets | §5.4, `docs/release/code-signing.md` |
+| R13 | Platform code-signing and notarisation documented; workflows work unsigned and hold no secrets (signing on the maintainer's machine, D-023) | §5.4, `docs/release/code-signing.md` |
 | R14 | Private repository: the updater endpoint is unreachable without auth | §3.5, §8 |
 | R15 | Conventional install: no Python, compiler or essential solver installed by hand; GPL source; notices + SBOM; per-user, no global changes; uninstall keeps data; offline variant; measured sizes | §3.12–3.14, `docs/release/third-party.md`, `docs/release/sizes.md` |
 
@@ -98,8 +98,8 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
   tauri-cli `bundle.rs`). Build jobs must not hold the key (T5), so `desktop/scripts/package_updates.py`
   produces the update artifacts in the plugin's expected formats: macOS `.app.tar.gz` with the `.app`
   as the first path component (the plugin skips it on extraction, *source*), the NSIS `-setup.exe`
-  and the `.AppImage` as built. The separate `sign` job signs them with
-  `tauri signer sign --app-version`.
+  and the `.AppImage` as built. The maintainer signs them on their own machine with
+  `scripts/release/sign_release.py` (`tauri signer sign --app-version`; §5.2, D-023).
 - `plugins.updater.pubkey` in `tauri.conf.json` is the empty string, because the plugin requires the
   field. The real key is injected by `build.rs` and set with `Builder::pubkey`; an empty key cannot
   verify anything, so a build that bypassed `build.rs` would refuse every update.
@@ -225,7 +225,9 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
     - `dirty_clients`: clients that reported unsaved work and have not expired.
   - `PUT /api/activity/clients/{client_id}` with `{dirty, detail}`: the IDE reports staged
     (uncommitted) parameter edits. Each report expires after 120 s, and the IDE refreshes it every
-    30 s while edits are staged.
+    30 s while edits are staged, and also for every draft the IDE registers (P-3).
+  - `POST /api/activity/drain` with `{draining}` (human session only): while draining, new runs
+    are refused with 503; the state expires after 60 s unless renewed (P-1).
 - Install flow:
   1. The user chooses "Install".
   2. The shell calls `/api/activity`.
@@ -234,7 +236,11 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   4. The shell polls every 30 s.
   5. When the service is idle, the shell asks the user again. It never installs without that
      confirmation.
-  6. Only after the confirmation does it stop the sidecar gracefully, install and restart.
+  6. Only after the confirmation does it drain the service and check `/api/activity` again; if
+     anything appeared it undrains and defers. Otherwise it stops the sidecar gracefully
+     (SIGTERM; a kill only after `STOP_GRACE` = the server's `SHUTDOWN_GRACE_S` + 5 s, one
+     contract checked by a unit test, O3), installs and restarts. A failed install restarts the
+     service and reports only what is known (P-2).
 - A shell-side unit test asserts that `install` is unreachable unless `activity.busy == false` and a
   confirmation token from the user is present.
 
@@ -370,17 +376,17 @@ Host/Origin/token guard; the existing security tests pass):
 | T1 | Network attacker modifies manifest or artifact | HTTPS with OS trust store; minisign over the artifact; https-only redirects | — |
 | T2 | Tampered/compromised manifest offers an *older* signed build (rollback) | strict-greater comparator; `requireSignedVersion` binds the signature to the announced version | — |
 | T3 | Freeze attack (manifest withheld or kept stale) | the manifest is unsigned and has no expiry in Tauri's format; the "last successful check" time is shown | users may miss updates during an attack; documented |
-| T4 | Attacker replaces a release asset on GitHub (account or token compromise) | the artifact signature fails without the offline key; CI never holds the key except in the `sign` job | a stolen key **and** asset write together defeat this → key hygiene (§4.3) |
-| T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key is exposed only to the `sign` job: no build, no `npm` scripts (`--ignore-scripts`), pinned CLI; build jobs never see secrets | the pinned tauri CLI itself is trusted |
-| T6 | Workflow tampering (unpinned or modified actions) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only | maintainers with write access can change workflows |
+| T4 | Attacker replaces a release asset on GitHub (account or token compromise) | the artifact signature fails without the offline key; the key is never on GitHub (no secret, no job) | a stolen key **and** asset write together defeat this → key hygiene (§4.3) |
+| T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key never reaches CI (D-023); the workflow reads no secrets. Locally, `sign_release.py` runs outside the project environment (`uv run --no-project`), with `npm ci --ignore-scripts` and the pinned CLI | the pinned tauri CLI and the maintainer's machine are trusted |
+| T6 | Workflow tampering (unpinned or modified actions; a token with `workflow` scope, DV-2) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only; no secrets to steal | a tampered workflow can build tampered *unsigned* artifacts: the maintainer reviews workflow changes before signing and can `--compare` with their own build |
 | T7 | CI publishes a release without approval | CI creates only a **draft**; the stable manifest is reachable only after a human publishes; the beta pointer moves only by maintainer command | — |
 | T8 | Placeholder, test or missing public key shipped | `build.rs` refusal (§3.4); runtime re-check; workflow guard step | — |
-| T9 | Update interrupts a simulation or loses unsaved edits | activity check, deferral, explicit confirmation (§3.8) | work done outside the IDE (CLI against the same home) is not reported |
+| T9 | Update interrupts a simulation or loses unsaved edits | activity check, deferral, explicit confirmation, drain + re-check before the stop (P-1), restart after a failed install (P-2), every registered IDE draft reported (P-3) (§3.8) | work done outside the IDE (CLI against the same home) is not reported; a tab whose report lapsed is not seen |
 | T10 | Update corrupts or migrates data irreversibly | backup + verify + restore; downgrade guard (§3.7) | disk full during backup → migration aborted, data untouched |
 | T11 | Local process or web page abuses the API used for activity checks | the service's existing Host/Origin/token guard; the token never leaves the shell and the IDE tab | — |
 | T12 | Telemetry or fingerprinting introduced later | no-telemetry check in the gate; documented request contents | — |
 | T13 | Privilege escalation through the updater on macOS (admin prompt when the app is in a root-owned location) | plugin asks the OS for authorisation; AeroForge does not add helpers | — |
-| T14 | Unsigned binaries (no Apple/Windows certificates yet) | documented Gatekeeper/SmartScreen behaviour; SHA-256 sums and minisign signatures published; workflows accept signing secrets when added | users must verify sums manually until code signing exists |
+| T14 | Unsigned binaries (no Apple/Windows certificates yet) | documented Gatekeeper/SmartScreen behaviour; SHA-256 sums and minisign signatures published; platform signing will run on the maintainer's machine when certificates exist | users must verify sums manually until code signing exists |
 
 ### 4.3 Key management (summary; procedures in `docs/release/`)
 - **Generation**: the maintainer generates the key offline, with a strong password:
@@ -388,9 +394,10 @@ Host/Origin/token guard; the existing security tests pass):
   `desktop/updater/pubkey.txt`.
 - **Backups**: `age` (or `gpg --symmetric`) encrypted copies on two offline media; the passphrase is
   stored separately.
-- **CI**: repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
-  read only by the `sign` job. On plans that support environments for private repositories, move them
-  into a protected `release` environment.
+- **Use**: only on the maintainer's machine, by `scripts/release/sign_release.py` (key from a
+  file path, password from a prompt). Never a GitHub secret of any kind (D-023; verification report
+  DV-2: on GitHub Free a private repository has no reviewer-protected environments, and a token with
+  the `workflow` scope can run any workflow with the repository's secrets).
 - **Rotation**: Tauri embeds one public key. Rotation steps:
   1. release **R_t**, signed with the **old** key, that embeds the **new** public key;
   2. wait until most users have R_t;
@@ -430,28 +437,32 @@ Actions minutes are billed.
    | `x86_64-pc-windows-msvc` | `windows-2022` |
 
    These are the targets of `licenses/policy.toml` `release_targets`. Each build job:
-   - builds the Python runtime, the web dist and the bundles;
-   - optionally codesigns, only if the platform secrets exist;
-   - produces update artifacts that are **unsigned** by minisign;
+   - builds the Python runtime, the web dist and the bundles (after `chmod -R go-w` on the UI and
+     runtime, so the installed UI is no more writable than the service's own code, MH-3);
+   - produces installers and update artifacts that are **unsigned** (macOS: ad-hoc);
    - uploads them as workflow artifacts.
 
-   No secrets except the optional platform code-signing secrets.
+   No secrets.
 3. `lifecycle` (`macos-15` and `windows-2022`): `lifecycle_test.py` with all three stages; builds
    N and N+1 with a throwaway key generated in the job, serves them over local HTTPS with a
    throwaway CA trusted only by the test binary, and runs the suite (§6). Linux has no driver yet
    (§8).
-4. `sign` (Linux, tags only, needs build + lifecycle): signs every update artifact with `tauri
-   signer sign --app-version`, writes `SHA256SUMS` and `latest.json`, then verifies the result
-   independently with `desktop/scripts/verify_release.py` (full minisign verification against
-   `desktop/updater/pubkey.txt`, manifest URLs and signatures, sums), and uploads it. It holds the
-   only reference to the minisign secrets; `npm ci --ignore-scripts`.
-5. `release` (Linux, needs sign, tags only): creates a **draft** release (prerelease for `-beta`/`-rc`)
-   with every asset, using `gh release create --draft --verify-tag`.
+4. `release` (Linux, tags only, needs build + lifecycle): `python3 -I
+   desktop/scripts/make_release.py --unsigned` (standard library, no project build) writes the
+   manifest template `latest.unsigned.json` and `SHA256SUMS`; `gh release create --draft
+   --verify-tag` creates a **draft** (prerelease for `-beta`/`-rc`) with every asset. No secret.
+5. On the maintainer's machine, `scripts/release/sign_release.py`: downloads the draft, verifies
+   `SHA256SUMS` and the template (version, URLs, platform ↔ file, hashes), optionally compares with
+   a local build, signs each update artifact with `tauri signer sign --app-version`, writes
+   `latest.json` and a new `SHA256SUMS`, verifies everything with `verify_release.py` against
+   `desktop/updater/pubkey.txt`, and uploads after confirmation. It never publishes.
 
 ### 5.3 Maintainer approval gate (works on every plan)
-- CI only ever creates a **draft** release. Drafts are visible only to users with write access.
+- CI only ever creates an **unsigned draft** release. Drafts are visible only to users with write
+  access, and nothing in an unsigned draft is accepted by an installed app.
 - The maintainer:
-  - downloads and verifies the draft (sums, signatures, smoke install);
+  - signs the draft locally (§5.2 step 5);
+  - downloads it again and verifies it (sums, signatures, smoke install);
   - **publishes it by hand** (web UI or `gh release edit vX --draft=false`);
   - for beta, runs `desktop/scripts/promote_beta.py vX` (verifies again, refuses a downgrade,
     dry run unless `--yes`).
@@ -459,20 +470,17 @@ Actions minutes are billed.
 - The required-reviewer environment protection is optional. GitHub: "If you are on a GitHub Free,
   GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories",
   and "Users with GitHub Free plans can only configure environments for public repositories"
-  (docs.github.com, Deployments and environments; Managing environments, read 2026-12-10). The
-  workflow documents how to add `environment: release` to the `release` job where the plan
-  supports it (Enterprise, or after the repository becomes public).
+  (docs.github.com, Deployments and environments; Managing environments, read 2026-12-10). Where
+  the plan supports it, an environment can be added to the `release` job; it does not replace
+  offline signing.
 
 ### 5.4 Code signing (summary; details in `docs/release/code-signing.md`)
-Each platform signing step runs only if its secrets are present. Without them the workflow builds
-unsigned artifacts:
-- **macOS**: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`; for
-  notarisation `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_P8`. Unsigned builds are ad-hoc
-  signed, which Apple silicon requires.
-- **Windows**: an Authenticode `.pfx` (`WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`) or a
-  documented SignPath integration.
-- **Linux**: AppImage GPG signature (`APPIMAGE_GPG_KEY`, …) and detached `.asc` signatures for
-  `.deb`/`.rpm`.
+Not set up; nothing was purchased and the workflow holds no secrets. Unsigned macOS builds are
+ad-hoc signed, which Apple silicon requires. When certificates exist, Apple signing and
+notarisation and Windows Authenticode signing run on the maintainer's machine before the minisign
+step, unless the owner authorises otherwise; SignPath Foundation (Windows, CI-based) is an option
+only after the owner authorises a public release. Linux: `SHA256SUMS`, minisign and optional
+detached GPG signatures made locally.
 
 ## 6. Test plan (acceptance criteria fixed before implementation)
 
@@ -496,7 +504,8 @@ Setup:
   `127.0.0.1`, all in a temp dir.
 - Build test version N (`0.0.1`) and N+1 (`0.0.2`, with the synthetic settings migration) with
   `--features throwaway-test-key`.
-- Package and sign the update artifact of N+1 exactly as the `sign` job does.
+- Package the update artifact of N+1 and release it exactly as a real release is: `make_release.py
+  --unsigned`, then `sign_release.py --from-dir … --no-upload` with the throwaway key.
 - Serve the manifest and artifact from a local HTTPS server (Python `ssl`) on 127.0.0.1.
 - The test binaries trust the CA only through `configure_client(tls_certs_merge)`, read from a path
   given by `AEROFORGE_TEST_EXTRA_CA`; that code exists only with the test feature.

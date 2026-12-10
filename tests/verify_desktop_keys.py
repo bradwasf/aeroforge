@@ -42,9 +42,6 @@ def test_returned_public_key_is_marked(tmp_path):
 
 
 @needs_cli
-@pytest.mark.xfail(strict=True, reason="defect DV-4: testkeys.py leaves Tauri's UNMARKED `<name>.key.pub` "
-                   "beside the throwaway private key (and lifecycle --keep keeps it); pubkey.rs classifies it "
-                   "as a production key, so build.rs would embed a throwaway key in a release build")
 def test_no_unmarked_public_key_file_is_left_on_disk(tmp_path):
     try:
         testkeys.generate(tmp_path / "k", "t")

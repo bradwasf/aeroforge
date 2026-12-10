@@ -220,3 +220,111 @@ def test_server_refuses_a_newer_home(tmp_path):
     assert p.returncode == 3, p.stderr
     assert "newer than" in p.stderr
     assert not (tmp_path / "state").exists(), "no token may be minted for a refused home"
+
+
+# ---------------------------------------------------------------------------------------------
+# DV-9: the migration journal; DV-10: symbolic links inside the home
+# ---------------------------------------------------------------------------------------------
+def test_successful_migration_leaves_no_journal(tmp_path, legacy_home):
+    res = DS.migrate(legacy_home, tmp_path / "b", migrations=_chain(), target=3)
+    assert res["state"] == "migrated" and not res["resumed_after_interruption"]
+    assert not (legacy_home / DS.JOURNAL_NAME).exists()
+
+
+def test_failed_migration_leaves_no_journal(tmp_path, legacy_home):
+    with pytest.raises(DS.MigrationFailed):
+        DS.migrate(legacy_home, tmp_path / "b", migrations=_chain(fail_at=1), target=3)
+    assert not (legacy_home / DS.JOURNAL_NAME).exists()
+
+
+def _interrupt(tmp_path: Path, home: Path) -> Path:
+    """Simulate a kill after the backup and part of step 0: backup, journal, a half edit."""
+    backup = DS.create_backup(home, tmp_path / "b", from_version=0, to_version=3)
+    DS._write_journal(home, backup, 0, 3)
+    (home / "config.json").write_text('{"half": true}')
+    (home / "stray-from-step0.txt").write_text("x")
+    return backup
+
+
+def test_interrupted_migration_is_undone_then_run_once(tmp_path, legacy_home):
+    before = _tree(legacy_home)
+    backup = _interrupt(tmp_path, legacy_home)
+    res = DS.migrate(legacy_home, tmp_path / "b", migrations=_chain(), target=3)
+    assert res["resumed_after_interruption"] and res["backup"] == str(backup), "backup reused"
+    cfg = json.loads((legacy_home / "config.json").read_text())
+    assert cfg == {"execution": {"max_workers": 2}, "step0": True, "step1": True, "step2": True}
+    assert not (legacy_home / "stray-from-step0.txt").exists(), "moved aside, not migrated"
+    assert not (legacy_home / DS.JOURNAL_NAME).exists()
+    # the backup is still the pre-migration home
+    DS.restore(legacy_home, backup)
+    assert {k: v for k, v in _tree(legacy_home).items() if k != DS.MANIFEST_NAME} == before
+
+
+def test_interrupted_migration_with_a_damaged_backup_migrates_nothing(tmp_path, legacy_home):
+    backup = _interrupt(tmp_path, legacy_home)
+    (backup / "files" / "config.json").write_text("tampered")
+    half = _tree(legacy_home)
+    with pytest.raises(DS.MigrationFailed) as ei:
+        DS.migrate(legacy_home, tmp_path / "b", migrations=_chain(), target=3)
+    assert ei.value.restored is False
+    assert _tree(legacy_home) == half, "nothing is migrated on top of a half-migrated home"
+    assert (legacy_home / DS.JOURNAL_NAME).exists(), "the next start tries again"
+
+
+def test_interrupted_migration_with_a_missing_backup_is_reported(tmp_path, legacy_home):
+    backup = _interrupt(tmp_path, legacy_home)
+    import shutil
+
+    shutil.rmtree(backup)
+    code, out = _cli("migrate", "--home", str(legacy_home), "--backups", str(tmp_path / "b"))
+    assert code == 1 and out["error"] == "migration_failed" and out["restored"] is False
+
+
+def test_restore_moves_aside_whatever_replaced_a_link(tmp_path, legacy_home):
+    target = tmp_path / "dotfiles" / "config.json"
+    target.parent.mkdir()
+    target.write_text((legacy_home / "config.json").read_text())
+    (legacy_home / "config.json").unlink()
+    (legacy_home / "config.json").symlink_to(target)
+    backup = DS.create_backup(legacy_home, tmp_path / "b", from_version=0, to_version=1)
+    assert json.loads((backup / "manifest.json").read_text())["links"] == {"config.json": str(target)}
+    (legacy_home / "config.json").unlink()
+    (legacy_home / "config.json").mkdir()  # something that cannot simply be replaced
+    (legacy_home / "config.json" / "x").write_text("x")
+    res = DS.restore(legacy_home, backup)  # moved aside, link re-created
+    assert (legacy_home / "config.json").is_symlink() and res["displaced"]
+
+
+def test_link_loops_and_dangling_links_are_backed_up_safely(tmp_path, legacy_home):
+    (legacy_home / "projects" / "loop").symlink_to(legacy_home / "projects", target_is_directory=True)
+    (legacy_home / "dangling.json").symlink_to(tmp_path / "nowhere.json")
+    backup = DS.create_backup(legacy_home, tmp_path / "b", from_version=0, to_version=1)
+    doc = json.loads((backup / "manifest.json").read_text())
+    assert set(doc["links"]) == {"dangling.json", "projects/loop"}
+    assert not any(k.startswith("projects/loop/") for k in doc["files"]), "a loop is walked once"
+    (legacy_home / "dangling.json").unlink()
+    (legacy_home / "projects" / "loop").unlink()
+    DS.restore(legacy_home, backup)
+    assert (legacy_home / "dangling.json").is_symlink() and (legacy_home / "projects" / "loop").is_symlink()
+
+
+def test_incomplete_restore_is_never_reported_as_restored(tmp_path, legacy_home, monkeypatch):
+    target = tmp_path / "dotfiles" / "config.json"
+    target.parent.mkdir()
+    target.write_text((legacy_home / "config.json").read_text())
+    (legacy_home / "config.json").unlink()
+    (legacy_home / "config.json").symlink_to(target)
+
+    def no_links(*a, **kw):
+        raise OSError("symlink refused (injected)")
+
+    monkeypatch.setattr(DS.os, "symlink", no_links)
+    def replace_link_then_fail(home: Path) -> None:
+        DS.atomic_write(home / "config.json", b"{}")  # replaces the link with a regular file
+        raise RuntimeError("synthetic failure")
+
+    chain = {0: DS.Migration(0, "replace then fail", replace_link_then_fail)}
+    with pytest.raises(DS.MigrationFailed) as ei:
+        DS.migrate(legacy_home, tmp_path / "b", migrations=chain, target=1)
+    assert ei.value.restored is False
+    assert (legacy_home / DS.JOURNAL_NAME).exists()

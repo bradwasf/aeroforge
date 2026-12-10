@@ -8,19 +8,26 @@ header and field). This check fails if
 1. a dependency of any shipped part is a known telemetry, analytics or crash-reporting
    SDK (desktop ``Cargo.lock``, the root ``Cargo.lock``, ``uv.lock``, ``web/package-lock.json``,
    ``desktop/package-lock.json``);
-2. desktop shell code outside its unit tests contains a URL whose host is not loopback, a
-   Tauri-internal origin, or the project's own GitHub Releases;
+2. desktop shell code outside its unit-test modules (every ``#[cfg(test)] mod … { … }`` block
+   is cut out by brace matching; code after it is still scanned), its build script
+   ``build.rs``, its ``tauri.conf.json`` or its splash UI contains a URL whose host is not
+   loopback, a Tauri-internal origin, or the project's own GitHub Releases;
+2b. the Python service (``python/aeroforge``, the sidecar every desktop user runs) contains a
+   string literal, other than a docstring, with a URL to any host but loopback; the two
+   JSON Schema identifiers (``$id``/``$schema``, never fetched) are the only exceptions;
 3. web UI source uses a beacon/analytics API (``navigator.sendBeacon``, a ``gtag``/``analytics``
    global) or a hard-coded absolute http(s) URL to a non-loopback host in a network call;
 4. an update endpoint carries a template variable (``{{target}}``, ``{{current_version}}``,
    ...), which would send installation details to the server.
 
-Standard library only. ``--root`` points it at another tree (its tests use that).
+A text scan cannot see a URL assembled at run time (``format!("https://{}", host)``); the
+measured request capture in ``tests/verify_desktop_live.py`` covers that. Standard library only. ``--root`` points it at another tree (its tests use that).
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -51,6 +58,8 @@ ALLOWED_HOSTS = {
 }
 ALLOWED_GITHUB_PREFIX = "github.com/bradwasf/aeroforge/releases"
 URL = re.compile(r"\bhttps?://([A-Za-z0-9.-]+)(?::[0-9{}]+)?(/[^\s\"'`)<>]*)?")
+#: Python string literals that look like URLs but are identifiers, never requested.
+PY_ALLOWED_PREFIXES = ("aeroforge.dev/schemas/", "json-schema.org/draft/")
 WEB_FORBIDDEN = re.compile(r"navigator\.sendBeacon|\bgtag\(|window\.analytics|\bdataLayer\.push")
 
 
@@ -72,10 +81,104 @@ def lock_packages(root: Path) -> dict[str, list[str]]:
     return out
 
 
+_TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*([{;])")
+
+
+def _block_end(text: str, open_at: int) -> int:
+    """Index just past the ``}`` matching the ``{`` at ``open_at``; strings, chars and
+    comments are skipped. Returns ``len(text)`` if it never closes."""
+    depth, i, n = 0, open_at, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        elif m := re.match(r'r(#*)"', text[i:i + 260]) if c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) else None:
+            close = '"' + m.group(1)
+            j = text.find(close, i + len(m.group(0)))
+            i = n if j < 0 else j + len(close)
+            continue
+        elif c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif c == "'" and (m := re.match(r"'(?:\\.|[^\\'])'", text[i:i + 12])):
+            i += len(m.group(0))
+            continue
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
 def non_test_rust(text: str) -> str:
-    """Source before the unit-test module (``#[cfg(test)]`` + ``mod tests``)."""
-    m = re.search(r"#\[cfg\(test\)\]\s*mod tests", text)
-    return text[: m.start()] if m else text
+    """Rust source without its unit-test modules (``#[cfg(test)] mod name { … }`` or ``;``).
+
+    Only the module's own brace-balanced block is removed: code after it is kept and scanned
+    (DV-7a). An unterminated block removes the rest of the file, which only ever happens
+    for source that does not compile.
+    """
+    out, pos = [], 0
+    while m := _TEST_MOD.search(text, pos):
+        out.append(text[pos:m.start()])
+        pos = m.end() if m.group(1) == ";" else _block_end(text, m.end() - 1)
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def python_strings(source: str) -> list[tuple[int, str]]:
+    """(line, value) of every string literal in ``source`` except docstrings and bare string
+    statements (which are comments in effect)."""
+    tree = ast.parse(source)
+    skip: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            skip.add(id(node.value))
+    return [(n.lineno, n.value) for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
+
+
+def _url_problems(where: str, text: str) -> list[str]:
+    problems = []
+    for m in URL.finditer(text):
+        host, path = m.group(1).lower(), m.group(2) or ""
+        if host not in ALLOWED_HOSTS:
+            problems.append(f"{where}: URL to non-allowed host {m.group(0)!r}")
+        elif host == "github.com" and not (host + path).startswith(ALLOWED_GITHUB_PREFIX):
+            problems.append(f"{where}: GitHub URL outside the project's releases {m.group(0)!r}")
+        if "{{" in path:
+            problems.append(f"{where}: template variable in an endpoint {m.group(0)!r}")
+    return problems
+
+
+def check_python(root: Path) -> list[str]:
+    """DV-7c: the sidecar may only name loopback URLs (plus the schema identifiers)."""
+    problems = []
+    pkg = root / "python" / "aeroforge"
+    for f in sorted(pkg.rglob("*.py")):
+        rel = f.relative_to(root)
+        try:
+            strings = python_strings(f.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError as e:
+            problems.append(f"{rel}: cannot parse for the telemetry scan ({e.msg})")
+            continue
+        for line, value in strings:
+            for m in URL.finditer(value):
+                host, path = m.group(1).lower(), m.group(2) or ""
+                if host in {"127.0.0.1", "localhost"}:
+                    continue
+                if any((host + path).startswith(p) for p in PY_ALLOWED_PREFIXES):
+                    continue
+                problems.append(f"{rel}:{line}: URL to non-loopback host {m.group(0)!r}")
+    return problems
 
 
 def check(root: Path) -> list[str]:
@@ -89,23 +192,17 @@ def check(root: Path) -> list[str]:
                     problems.append(f"{lock}: {n!r} together with {enablers} could export telemetry")
             elif forbidden(n):
                 problems.append(f"{lock}: telemetry/analytics package {n!r}")
-    src = root / "desktop" / "src-tauri" / "src"
-    files = list(src.rglob("*.rs")) + list((root / "desktop" / "ui").rglob("*.[jh]*"))
-    conf = root / "desktop" / "src-tauri" / "tauri.conf.json"
-    if conf.is_file():
-        files.append(conf)
+    tauri = root / "desktop" / "src-tauri"
+    files = list((tauri / "src").rglob("*.rs")) + list((root / "desktop" / "ui").rglob("*.[jh]*"))
+    for extra in (tauri / "tauri.conf.json", tauri / "build.rs"):  # build.rs: DV-7b
+        if extra.is_file():
+            files.append(extra)
     for f in files:
         text = f.read_text(errors="replace")
         if f.suffix == ".rs":
             text = non_test_rust(text)
-        for m in URL.finditer(text):
-            host, path = m.group(1).lower(), m.group(2) or ""
-            if host not in ALLOWED_HOSTS:
-                problems.append(f"{f.relative_to(root)}: URL to non-allowed host {m.group(0)!r}")
-            elif host == "github.com" and not (host + path).startswith(ALLOWED_GITHUB_PREFIX):
-                problems.append(f"{f.relative_to(root)}: GitHub URL outside the project's releases {m.group(0)!r}")
-            if "{{" in path:
-                problems.append(f"{f.relative_to(root)}: template variable in an endpoint {m.group(0)!r}")
+        problems += _url_problems(str(f.relative_to(root)), text)
+    problems += check_python(root)
     web = root / "web" / "src"
     for f in list(web.rglob("*.ts")) + list(web.rglob("*.tsx")):
         if ".test." in f.name:

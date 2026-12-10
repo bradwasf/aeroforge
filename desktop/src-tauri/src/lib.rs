@@ -71,13 +71,16 @@ impl updater::Host for Shell {
     fn stop_service(&self) {
         self.stop_service_now();
     }
+    fn restart_service<R: Runtime>(this: Arc<Self>, app: &AppHandle<R>) {
+        start_service(app.clone(), this, false);
+    }
 }
 
 impl Shell {
     pub fn stop_service_now(&self) {
         *self.pending_launch.lock().unwrap() = None;
         if let Some(mut c) = self.child.lock().unwrap().take() {
-            service::stop(&mut c, Duration::from_secs(10));
+            service::stop(&mut c, service::STOP_GRACE);
         }
         *self.token.lock().unwrap() = None;
     }
@@ -184,7 +187,9 @@ fn allowed_navigation(url: &tauri::Url) -> bool {
             && url.port() == Some(service::API_PORT))
 }
 
-fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
+/// Start (or, after a failed install, restart) the service. `first` runs the test-build
+/// automation scenario once it is up; a restart does not run it again.
+fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) {
     std::thread::spawn(move || {
         let fail = |msg: String| {
             *shell.service_error.lock().unwrap() = Some(msg.clone());
@@ -198,7 +203,9 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
             show_updates_window(&app, true);
             let _ = app.emit_to("updates", "updates://refresh", ());
             // test builds: run the scenario anyway (it logs the failure and exits)
-            automation::run(app.clone(), shell.clone());
+            if first {
+                automation::run(app.clone(), shell.clone());
+            }
         };
         let Some(sidecar) = shell.sidecar.clone() else {
             return fail(shell.missing.clone().unwrap_or_default());
@@ -267,7 +274,9 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
         }
         automation::log("service_ready", json!({}));
         let _ = app.emit_to("updates", "updates://refresh", ());
-        automation::run(app.clone(), shell.clone());
+        if first {
+            automation::run(app.clone(), shell.clone());
+        }
     });
 }
 
@@ -697,7 +706,7 @@ pub fn run() {
             if (ask || needs_attention) && automation::mode().is_none() {
                 show_updates_window(&handle, needs_attention);
             }
-            start_service(handle.clone(), shell.clone());
+            start_service(handle.clone(), shell.clone(), true);
             schedule_auto_check(handle, shell);
             Ok(())
         })

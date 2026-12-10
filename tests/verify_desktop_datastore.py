@@ -127,9 +127,6 @@ def test_interrupted_migration_leaves_the_pre_migration_backup_intact(tmp_path):
     assert _tree(home) != before, "the step's partial edit is on disk"
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-9: an interrupted migration is not detected; the next "
-                   "start backs up the HALF-migrated home and runs the non-idempotent step again "
-                   "(config counter 0 -> 2 instead of 1); the intact pre-migration backup is ignored")
 def test_restart_after_an_interrupted_migration_starts_from_the_original_data(tmp_path):
     home = _v1_home(tmp_path)
     _kill_mid_migration(tmp_path, home)
@@ -195,9 +192,6 @@ def test_unreadable_file_aborts_before_any_change(tmp_path):
 # ---------------------------------------------------------------------------------------------
 # E4.6 symlinks inside the home; E4.7 a symlinked home
 # ---------------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="defect DV-10: a symlinked project directory inside the home is "
-                   "skipped by the backup (os.walk does not descend symlinked dirs) but a migration "
-                   "still edits it through the link; after a failed step the restore cannot put it back")
 def test_symlinked_project_is_protected_by_the_backup(tmp_path):
     home = _v1_home(tmp_path)
     outside = tmp_path / "external-drive" / "gamma"
@@ -210,9 +204,6 @@ def test_symlinked_project_is_protected_by_the_backup(tmp_path):
     assert (outside / "project.json").read_bytes() == original, "the linked project stays migrated"
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-10 (file form): a symlinked config.json is not backed "
-                   "up; the step's atomic write replaces the link with a regular file, and the restore "
-                   "then moves that file to displaced-*, leaving the home with NO config.json")
 def test_symlinked_config_survives_a_failed_migration(tmp_path):
     home = _v1_home(tmp_path)
     real_cfg = tmp_path / "dotfiles" / "aeroforge-config.json"

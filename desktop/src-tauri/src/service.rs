@@ -130,6 +130,91 @@ impl Sidecar {
     }
 }
 
+/// Variables the sidecar may inherit (case-insensitive names). Everything else is dropped.
+const ENV_ALLOW: &[&str] = &[
+    // POSIX essentials
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    // the user's own TLS trust and proxy settings (the opt-in assistant's HTTPS requests)
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    // Windows essentials
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "USERPROFILE",
+    "USERNAME",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "COMMONPROGRAMFILES",
+    "SYSTEMDRIVE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+];
+/// Allowed name prefixes: locale, XDG base directories, AeroForge's own settings.
+const ENV_ALLOW_PREFIX: &[&str] = &["LC_", "XDG_", "AEROFORGE_"];
+/// Never passed, whatever the allow-list says (the assistant key name included).
+const ENV_DENY_PREFIX: &[&str] = &["PYTHON", "OTEL_", "FASTAPI_OTEL", "DYLD_", "LD_"];
+
+/// Whether the sidecar inherits variable `name`. `key_var` is the variable the opt-in AI
+/// assistant reads its API key from (`assistant.api_key_env` in the home's config.json);
+/// names ending in `_API_KEY` pass too, so a key named after the service starts still works.
+pub fn env_allowed(name: &str, key_var: Option<&str>) -> bool {
+    let up = name.to_ascii_uppercase();
+    if ENV_DENY_PREFIX.iter().any(|p| up.starts_with(p)) {
+        return false;
+    }
+    ENV_ALLOW.contains(&up.as_str())
+        || ENV_ALLOW_PREFIX.iter().any(|p| up.starts_with(p))
+        || up.ends_with("_API_KEY")
+        || key_var == Some(name)
+}
+
+/// The sidecar's environment: the allow-listed subset of `parent`.
+pub fn sidecar_env(
+    parent: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    key_var: Option<&str>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    parent
+        .filter(|(k, _)| k.to_str().is_some_and(|k| env_allowed(k, key_var)))
+        .collect()
+}
+
+/// `assistant.api_key_env` from `<home>/config.json`, if it is a plain variable name.
+fn assistant_key_var(home: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(home.join("config.json")).ok()?;
+    let doc: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let name = doc.get("assistant")?.get("api_key_env")?.as_str()?;
+    let valid = !name.is_empty()
+        && name.len() <= 128
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && !name.starts_with(|c: char| c.is_ascii_digit());
+    valid.then(|| name.to_string())
+}
+
 /// Locate the interpreter inside the bundled runtime directory.
 pub fn bundled_python(runtime: &Path) -> PathBuf {
     if cfg!(windows) {
@@ -146,16 +231,12 @@ impl Sidecar {
         // -B: never write bytecode: the installed bundle stays byte-identical (its signature,
         // read-only install locations, update integrity); the runtime ships precompiled .pyc.
         c.args(["-I", "-B"]);
-        c.env_remove("PYTHONPATH").env_remove("PYTHONHOME");
-        // No telemetry (docs/release/privacy.md): FastAPI >= 0.166 can export OpenTelemetry
-        // data when FASTAPI_OTEL_AUTO_CONFIGURE/OTEL_* are set and an SDK is installed (none
-        // is bundled). Never inherit such settings from the user's environment.
-        for (k, _) in std::env::vars_os() {
-            let k = k.to_string_lossy().to_string();
-            if k.starts_with("OTEL_") || k.starts_with("FASTAPI_OTEL") {
-                c.env_remove(&k);
-            }
-        }
+        // An allow-listed environment (DV-8): no PYTHON*, no OTEL_*/FASTAPI_OTEL* (no
+        // telemetry, docs/release/privacy.md), no loader injection; solver processes the
+        // service starts inherit exactly this.
+        let key_var = assistant_key_var(&self.home);
+        c.env_clear();
+        c.envs(sidecar_env(std::env::vars_os(), key_var.as_deref()));
         c.env("OTEL_SDK_DISABLED", "true");
         // bundled solvers first, else `<app data>/tools` (choose_tools); with neither, a user's
         // own AEROFORGE_TOOLS_DIR and PATH stay in effect
@@ -355,7 +436,21 @@ pub fn port_in_use(port: u16) -> bool {
     .is_ok()
 }
 
+/// The server's own shutdown bound: at SIGTERM it waits at most this long for open HTTP
+/// requests and WebSockets (uvicorn `timeout_graceful_shutdown`), then runs its cleanup
+/// (removes the token file) and exits. Contract: equals `SHUTDOWN_GRACE_S` in
+/// `python/aeroforge/server/cli.py`; the test `stop_grace_matches_the_server_contract` reads
+/// that file and fails if the two drift apart.
+pub const SERVER_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+/// Extra time after the server's bound for its cleanup and interpreter exit.
+pub const STOP_MARGIN: Duration = Duration::from_secs(5);
+/// How long the shell waits after SIGTERM before it kills the service (O3): the server's bound
+/// plus a margin, so a request held open at shutdown never makes the kill land first.
+pub const STOP_GRACE: Duration = SERVER_SHUTDOWN_GRACE.saturating_add(STOP_MARGIN);
+const _: () = assert!(STOP_GRACE.as_secs() >= SERVER_SHUTDOWN_GRACE.as_secs() + 5);
+
 /// Stop the service: SIGTERM (POSIX, so it removes its token file), then kill after `grace`.
+/// A normal stop passes [`STOP_GRACE`].
 pub fn stop(child: &mut Child, grace: Duration) {
     if let Ok(Some(_)) = child.try_wait() {
         return;
@@ -547,7 +642,32 @@ pub async fn gate(port: u16, token: Option<&str>) -> Gate {
     let Some(token) = token else {
         return Gate::NotRunning;
     };
-    match get_json(port, "/api/activity", Some(token), Duration::from_secs(5)).await {
+    gate_from(get_json(port, "/api/activity", Some(token), Duration::from_secs(5)).await)
+}
+
+/// `POST /api/activity/drain` (P-1): the service refuses new runs (`on`) or accepts them
+/// again, and answers its activity *after* the change. A run is either visible in that answer
+/// or refused, so an idle answer means nothing can start before the service is stopped. The
+/// service lets a drain lapse after 60 s.
+pub async fn drain(port: u16, token: Option<&str>, on: bool) -> Gate {
+    let Some(token) = token else {
+        return Gate::NotRunning;
+    };
+    let body = serde_json::json!({ "draining": on });
+    gate_from(
+        post_json(
+            port,
+            "/api/activity/drain",
+            Some(token),
+            &body,
+            Duration::from_secs(5),
+        )
+        .await,
+    )
+}
+
+fn gate_from(answer: Result<serde_json::Value, String>) -> Gate {
+    match answer {
         Ok(v) => match serde_json::from_value::<Activity>(v) {
             Ok(a) if a.busy || a.dirty || !a.active_jobs.is_empty() => Gate::Busy { activity: a },
             Ok(_) => Gate::Idle,
@@ -568,6 +688,139 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `SHUTDOWN_GRACE_S = <n>` in the server CLI, if the server defines a bound.
+    fn server_shutdown_grace_s(cli: &str) -> Option<u64> {
+        cli.lines().find_map(|l| {
+            let v = l.trim().strip_prefix("SHUTDOWN_GRACE_S")?.trim_start();
+            v.strip_prefix('=')?.split('#').next()?.trim().parse().ok()
+        })
+    }
+
+    #[test]
+    fn stop_grace_matches_the_server_contract() {
+        let cli = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python/aeroforge/server/cli.py"),
+        )
+        .expect("server CLI source");
+        assert_eq!(
+            server_shutdown_grace_s("SHUTDOWN_GRACE_S = 12  # s"),
+            Some(12)
+        );
+        assert!(STOP_GRACE >= SERVER_SHUTDOWN_GRACE + Duration::from_secs(5));
+        match server_shutdown_grace_s(&cli) {
+            Some(n) => {
+                assert_eq!(
+                    Duration::from_secs(n),
+                    SERVER_SHUTDOWN_GRACE,
+                    "server SHUTDOWN_GRACE_S changed: update SERVER_SHUTDOWN_GRACE"
+                );
+                assert!(cli.contains("timeout_graceful_shutdown=SHUTDOWN_GRACE_S"));
+            }
+            // Before the server bound lands (feat/web), nothing may set a different one.
+            None => assert!(!cli.contains("timeout_graceful_shutdown")),
+        }
+    }
+
+    #[cfg(unix)]
+    fn sh(script: &str) -> Child {
+        let c = Command::new("/bin/sh")
+            .args(["-c", script])
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(300)); // let the trap be installed
+        c
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_waits_for_a_service_that_shuts_down_within_the_grace() {
+        use std::os::unix::process::ExitStatusExt as _;
+        // Like the server holding a request open: it exits by itself 1.5 s after SIGTERM.
+        let mut c = sh("trap 'sleep 1.5; exit 7' TERM; while :; do sleep 0.1; done");
+        let t = Instant::now();
+        stop(&mut c, Duration::from_secs(4));
+        let st = c.wait().unwrap();
+        assert_eq!(
+            (st.code(), st.signal()),
+            (Some(7), None),
+            "was killed: {st:?}"
+        );
+        assert!(t.elapsed() >= Duration::from_millis(1400));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_kills_a_service_that_outlives_the_grace() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let mut c = sh("trap '' TERM; while :; do sleep 0.1; done");
+        let t = Instant::now();
+        stop(&mut c, Duration::from_millis(500));
+        assert_eq!(c.wait().unwrap().signal(), Some(9));
+        assert!(t.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn sidecar_env_is_allow_listed() {
+        let os = |a: &str, b: &str| (std::ffi::OsString::from(a), std::ffi::OsString::from(b));
+        let parent = vec![
+            os("PATH", "/usr/bin"),
+            os("HOME", "/Users/u"),
+            os("LC_ALL", "C"),
+            os("PYTHONSTARTUP", "/tmp/evil.py"),
+            os("PYTHONPATH", "/x"),
+            os("PYTHONWARNINGS", "error"),
+            os("OTEL_EXPORTER_OTLP_ENDPOINT", "https://x"),
+            os("FASTAPI_OTEL_AUTO_CONFIGURE", "true"),
+            os("DYLD_INSERT_LIBRARIES", "/tmp/x.dylib"),
+            os("LD_PRELOAD", "/tmp/x.so"),
+            os("AWS_SECRET_ACCESS_KEY", "s"),
+            os("MY_LLM_KEY", "k"),
+            os("OPENAI_API_KEY", "k"),
+            os("AEROFORGE_TOOLS_DIR", "/t"),
+            os("SystemRoot", "C:\\Windows"),
+        ];
+        let names: Vec<String> = sidecar_env(parent.clone().into_iter(), None)
+            .into_iter()
+            .map(|(k, _)| k.into_string().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "PATH",
+                "HOME",
+                "LC_ALL",
+                "OPENAI_API_KEY",
+                "AEROFORGE_TOOLS_DIR",
+                "SystemRoot"
+            ]
+        );
+        let with_key = sidecar_env(parent.into_iter(), Some("MY_LLM_KEY"));
+        assert!(with_key.iter().any(|(k, _)| k == "MY_LLM_KEY"));
+        assert!(
+            !env_allowed("PYTHONHOME", Some("PYTHONHOME")),
+            "deny beats the key name"
+        );
+    }
+
+    #[test]
+    fn assistant_key_var_is_read_from_the_home_config() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(assistant_key_var(d.path()), None);
+        std::fs::write(
+            d.path().join("config.json"),
+            r#"{"assistant": {"api_key_env": "MY_LLM_KEY"}}"#,
+        )
+        .unwrap();
+        assert_eq!(assistant_key_var(d.path()).as_deref(), Some("MY_LLM_KEY"));
+        std::fs::write(
+            d.path().join("config.json"),
+            r#"{"assistant": {"api_key_env": "bad name"}}"#,
+        )
+        .unwrap();
+        assert_eq!(assistant_key_var(d.path()), None);
+    }
 
     #[test]
     fn components_are_seeded_once_per_bundle_and_version() {
@@ -705,6 +958,40 @@ mod tests {
             let g = gate(1, Some("tok")).await;
             assert!(matches!(g, Gate::Unreachable { .. }));
             assert_eq!(gate(port, None).await, Gate::NotRunning);
+        });
+    }
+
+    #[test]
+    fn drain_posts_and_reads_the_answer_after_the_change() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let body = r#"{"busy":false,"active_jobs":[],"dirty":false,"dirty_clients":[],"client_ttl_s":120.0,"draining":true}"#;
+            let server = tokio::spawn(async move {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                s.write_all(resp.as_bytes()).await.unwrap();
+                req
+            });
+            let g = drain(port, Some("tok"), true).await;
+            let req = server.await.unwrap();
+            assert!(req.to_ascii_lowercase().starts_with("post /api/activity/drain http/1.1"), "{req}");
+            assert!(req.ends_with(r#"{"draining":true}"#), "{req}");
+            assert_eq!(g, Gate::Idle);
+            // a service that cannot drain (or answer) never lets an install through
+            assert!(!may_install(&drain(1, Some("tok"), true).await, true));
+            assert_eq!(drain(port, None, true).await, Gate::NotRunning);
         });
     }
 }

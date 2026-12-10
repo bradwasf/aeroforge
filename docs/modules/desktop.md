@@ -28,7 +28,7 @@ desktop/
   updater/            pubkey.txt (production public key; maintainer only; absent until then)
   scripts/            build_runtime, build_solvers, installer_notices, components_bundle,
                       package_updates, make_release, verify_release, promote_beta, testkeys,
-                      lifecycle_test
+                      lifecycle_test   (signing: scripts/release/sign_release.py, D-023)
   tests/              lifecycle test plugin (test only)
 ```
 
@@ -38,11 +38,16 @@ desktop/
 2. The AeroForge home is migrated with a backup (`python -m aeroforge.project.datastore migrate`).
 3. On the first start of an installer that ships a T23 components bundle, it is imported.
 4. The bundled Python runs `aeroforge.server.cli` on 127.0.0.1:47610 with `--ui-dir` (the bundled
-   IDE) and `--ui-origin` (its own origin) under `-I -B`, without `PYTHON*`/`OTEL*` variables.
+   IDE) and `--ui-origin` (its own origin) under `-I -B`, with an allow-listed environment (no
+   `PYTHON*`, `OTEL*`, `DYLD_*` or `LD_*` variables; `service::sidecar_env`).
 5. The shell mints a one-time launch code with the service token and hands it to the IDE page
    in-page after `load`; the IDE exchanges it. No code or token in URLs or logs.
 6. Updates: off until the user allows checks (`ask`), at most daily; install deferred while the
    service reports running jobs or unsaved work, and always confirmed by the user.
+7. On quit (or before an install) the service gets SIGTERM and is killed only after
+   `service::STOP_GRACE`: the server's shutdown bound (`SHUTDOWN_GRACE_S` in
+   `python/aeroforge/server/cli.py`, 10 s) plus 5 s, so its cleanup always runs first. The unit
+   test `stop_grace_matches_the_server_contract` fails if the two drift apart.
 
 ## Building locally
 

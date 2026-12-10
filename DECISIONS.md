@@ -173,46 +173,100 @@ Consequences for existing code:
 
 ### D-022 — 2026-12-10 — PROPOSED — Desktop app: Tauri v2 shell, bundled Python service, signed updates
 Proposed by T21 (feat/desktop); the orchestrator/owner decides. Design and evidence:
-`docs/design/desktop-updater.md`.
+`docs/design/desktop-updater.md`. Amended 2026-12-10 after the independent verification
+(`validation/reports/desktop-verification.md`, defects DV-n and P-n; each fixed defect's verifier
+test now passes).
 - Shell: Tauri 2.13 with the system webview, in its own Cargo workspace (`desktop/src-tauri`), so
   the main workspace never builds it. The IDE is the existing web UI, served by the Python service
   itself (`--ui-dir`) on 127.0.0.1:47610 and signed in with a one-time launch code that the shell
   hands to the page in-page; the IDE window has no Tauri capabilities.
+- `--ui-dir` contract with the service (#28, report MH-1/MH-3): the shell always passes the UI
+  inside its own bundle (`<resources>/web`), never a checkout default. **The UI tree must be no
+  more writable than the server's own code in the same bundle**: the bundle step runs
+  `chmod -R go-w` on the UI and the runtime (release workflow and lifecycle build), and lifecycle
+  L12b checks the installed modes. The server side must accept that tree where the platform puts
+  it, e.g. under `/Applications` (mode 0775 root:admin); lifecycle L12a installs under a 0775
+  folder. Merge order: #28 merges only once it carries that fix (L12a fails on #28 without it).
 - Service: python-build-standalone CPython 3.13 with the locked wheels of every extra, started as a
-  child process with `-I -B` and a sanitised environment (no `PYTHON*`, no `OTEL*`). Chosen over
+  child process with `-I -B` and an **allow-listed** environment (DV-8: system essentials, locale,
+  TLS/proxy settings, `AEROFORGE_*`, the assistant's key variable; every `PYTHON*`, `OTEL_*`,
+  `FASTAPI_OTEL*`, `DYLD_*`, `LD_*` dropped; solver processes inherit exactly this). Chosen over
   PyInstaller because plugins (entry points), optional installs (D-018) and the native extension
-  work unchanged. AeroSandbox's UIUC coordinate files are removed (test-proven unused; recorded).
+  work unchanged. Package data without a redistribution licence or not needed by AeroForge's code
+  paths is stripped (AeroSandbox: UIUC coordinates, Thingiverse models, engine and wind datasets,
+  test data; inventory and evidence in `licenses/data-and-models.md`, fail-closed if upstream
+  moves them).
 - Updates: tauri-plugin-updater with minisign signatures bound to the version
   (`requireSignedVersion`), HTTPS only (including the download URL and redirects, checked by
-  AeroForge), GitHub Releases as the only host, stable and beta channels, strict "newer only".
-  Release builds refuse a missing, test or placeholder key (`build.rs` and at run time).
-- Work is never interrupted: installs wait for `GET /api/activity` (no running job, no unsaved
-  client state) and always for the user's confirmation. Updates are opt-in (`ask`), at most daily,
-  silent on failure; the app works offline.
+  AeroForge), GitHub Releases as the only host, stable and beta channels, strict "newer only" by
+  SemVer precedence (build metadata is not newer). **The stable channel never offers a
+  pre-release** (DV-5, enforced in the version comparator; a beta announced in the stable manifest
+  is ignored). The manifest is fetched by the shell with a 1 MiB cap and downloads stop past 1 GiB
+  (DV-11). Release builds refuse a missing, test or placeholder key (`build.rs` and at run time);
+  throwaway test keys are marked, and no unmarked copy is ever written (DV-4).
+- Work is not interrupted, within these limits: installs wait for `GET /api/activity` (no
+  running job, no unsaved client state) and always for the user's confirmation. Before stopping
+  the service the shell drains it (`POST /api/activity/drain`: new runs are refused) and checks
+  again, so no run can start between the check and the stop (P-1); if anything appeared the
+  install is deferred again. If the install then fails the service is restarted and the message
+  says only what is known (P-2). Unsaved client state covers staged parameter edits and every
+  draft the IDE registers: graph editor form, typed-but-unstaged parameter text, the new-project
+  dialog, an unsent or in-flight assistant message (P-3). Not covered: browser tabs that do not
+  report (e.g. closed or throttled long enough for the 120 s report to lapse), and edits made in
+  the instant between the final check and the stop. Stopping the service is SIGTERM, then a kill
+  only after `STOP_GRACE` = the server's own shutdown bound (`SHUTDOWN_GRACE_S`, 10 s) + 5 s, so
+  a request held open never makes the kill land before the server's cleanup (O3); the two values
+  are one contract, checked by a desktop unit test that reads the server CLI. Updates are opt-in
+  (`ask`), at most daily, silent on failure; the app works offline.
 - Data: desktop settings and the AeroForge home are versioned, migrated with verified backups,
   restored automatically on failure, protected by downgrade guards; rollback = previous installer +
-  restore of the pre-migration backup.
+  restore of the pre-migration backup. Qualifications: an **interrupted** migration (process
+  killed mid-step) is detected by a journal in the home and undone from its backup on the next
+  start before migrating again, never re-migrated on top of half-migrated data; if that backup is
+  missing or damaged nothing is migrated and the failure is reported (DV-9). **Symbolic links**
+  in the home are followed: the backup copies what they lead to and records the links; restore
+  re-creates a replaced link and writes through it; "restored" is reported only when every file
+  and link verifies (DV-10). Write-once `revisions/` and `results/` are never copied.
 - Installers: conventional, per-user, no global changes; essential solvers bundled (XFOIL/AVL with
   their source); per-installer notices and SBOM; uninstall keeps user data; component pre-seeding
   only through T23's own bundle format.
-- No telemetry, enforced by `scripts/check_no_telemetry.py` and measured in the lifecycle test.
+- No telemetry, enforced by `scripts/check_no_telemetry.py` (locks, all non-test desktop Rust
+  code including `build.rs`, the Python service's string literals, the web UI) and measured in the
+  lifecycle test. The only other network use is the opt-in AI assistant, which talks only to the
+  endpoint the user configures (`docs/release/privacy.md`).
 Consequences: large installers (~166 MB DMG, ~500 MB installed; `docs/release/sizes.md`); the
 desktop crate graph is audited separately (cargo-deny on the release targets); Linux has no
 lifecycle driver yet; the Windows path is written but unexecuted until the workflow or a VM runs it.
 
-### D-023 — 2026-12-10 — PROPOSED — Release approval and signing keys
-Proposed by T21; the owner decides. Details: `docs/release/`.
-- Approval gate = **draft releases**: the tag-triggered workflow only creates a draft; the
-  maintainer verifies (`verify_release.py`) and publishes by hand; the beta pointer moves only by
-  the maintainer's `promote_beta.py`. Reason: required reviewers and environments are unavailable
-  for private repositories on GitHub Free (GitHub Docs, quoted in `docs/release/process.md`).
-  Add an environment with required reviewers when the plan allows (public repository/Enterprise).
-- The workflow runs only on version tags and `workflow_dispatch` (build and test only), with
-  `permissions: {}`, per-job least privilege, SHA-pinned actions and no caches. It is not CI;
-  D-017 stands for development.
-- The minisign private key is generated offline by the maintainer, backed up encrypted
-  (age/gpg) on two offline media, stored as repository secrets read only by the `sign` job, and
-  rotated through a transitional release. Agents never see, generate or store it; tests use
-  throwaway keys generated per run and deleted.
-- Platform code signing (Apple, Windows, Linux) is optional and secret-driven; unsigned builds are
-  the default until certificates exist (no purchases made).
+### D-023 — 2026-12-10 — PROPOSED — Release approval and signing keys (rewritten)
+Proposed by T21; the owner decides. Details: `docs/release/`. Rewritten 2026-12-10 after the
+verification (report §2.4, DV-1, DV-2, DV-6).
+- **The minisign updater private key never enters GitHub**: no repository, environment or
+  organisation secret, no workflow step. Reason (DV-2): on GitHub Free a private repository has no
+  required reviewers or environment protection (GitHub Docs, quoted in `docs/release/process.md`),
+  and anyone (or any agent) holding a token with the `repo` and `workflow` scopes can push a
+  workflow change or a tag that runs with the repository's secrets, so "stored as a secret read
+  only by the `sign` job" is not an approval boundary. Keeping the key off GitHub removes that path
+  and, by construction, DV-1 (a project build next to the key) and DV-6 (platform secrets in
+  build steps).
+- The release workflow (version tags and `workflow_dispatch` only; `permissions: {}`, per-job least
+  privilege, SHA-pinned actions, no caches, **no secrets**) builds UNSIGNED artifacts and, for a
+  tag, creates a **draft** release holding them, `SHA256SUMS` and the manifest template
+  `latest.unsigned.json`. `workflow_dispatch` builds and tests only. It is not CI; D-017 stands.
+- The maintainer signs on their own machine with `scripts/release/sign_release.py`: download the
+  draft into a new directory, verify `SHA256SUMS` and the template, optionally compare with their
+  own build (bit-reproducibility is not yet established, so differences are reported, not
+  assumed away), sign each update artifact with the project-local Tauri CLI (key from a file path,
+  password from a prompt; never printed or logged), write the `.sig` files, `latest.json` and a
+  new `SHA256SUMS`, verify them against the committed public key, and upload them to the draft
+  after confirmation. Then: download the draft again, `verify_release.py`, publish by hand. The
+  beta pointer moves only by the maintainer's `promote_beta.py`.
+- Approval gate = the maintainer's own signature plus the manual publish of a draft. Add an
+  environment with required reviewers if the plan ever allows; it would not replace offline signing.
+- The key is generated offline by the maintainer, backed up encrypted (age/gpg) on two offline
+  media and rotated through a transitional release (`docs/release/key-management.md`). Agents never
+  see, generate or store it; tests use throwaway keys generated per run and deleted.
+- Platform code signing (Apple Developer ID + notarisation, Windows Authenticode) is not set up and
+  nothing was purchased. When certificates exist, signing and notarisation also run on the
+  maintainer's machine, unless the owner authorises otherwise. A public repository using SignPath
+  Foundation for Windows signing is an option only after the owner authorises a public release.

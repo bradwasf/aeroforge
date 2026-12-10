@@ -18,6 +18,21 @@ python  lifecycle_test.py --stages run --work W                                 
 Without `--keep` the work directory (keys, certificates, app copies, data) is deleted at the end.
 With `--keep`, delete it yourself: it holds throwaway private keys.
 
+The update artifact is released exactly as a real release is (D-023): `make_release.py --unsigned`
+writes the draft (template + `SHA256SUMS`), then `scripts/release/sign_release.py --from-dir …
+--no-upload` checks it, signs with the throwaway key, writes `latest.json` and verifies the result.
+The build stage applies `chmod -R go-w` to the runtime and the UI like the release workflow (MH-3).
+
+L12 (macOS) installs the app in an `Applications` folder of mode 0775, as `/Applications` is, and
+requires that the service starts with the bundled UI and the IDE signs in (L12a), and that no
+bundled UI or runtime file is group/other-writable (L12b). **Merge-order dependency:** L12a passes on
+feat/desktop alone; #28 (feat/web) adds `pin_ui_dir`, which refuses a 0775 ancestor, so L12a fails on
+a tree that merges #28 before its MH-1 fix. Merge #28 only once it carries that fix and run L12
+on the merged tree.
+
+With a kept work directory, the verifier's live tests run against the real test build:
+`AEROFORGE_VERIFY_DESKTOP_WORK=W uv run pytest -m slow tests/verify_desktop_live.py`.
+
 ### Running it in a Windows VM
 
 What the VM run needs, exactly:
@@ -47,10 +62,11 @@ on the first VM or workflow run.
 
 | Area | Status | Evidence |
 |---|---|---|
-| macOS arm64, full lifecycle L0–L11 (22 checks) on fresh builds | **tested, 22/22 pass** | 2026-12-10, macOS 27.2 arm64, commit with feat/web 775e293 merged; work directory with the throwaway keys deleted after the run |
+| macOS arm64, full lifecycle L0–L12 (24 checks) on fresh builds, D-023 signing path (unsigned draft → `sign_release.py` with a throwaway key) | **tested, 24/24 pass** | 2026-12-10, macOS 27.2 arm64, feat/desktop fix round (verify/desktop merged, feat/web not merged); work directory with the throwaway keys deleted after the run. An earlier run of the same round failed (shell panicked building its manifest client without a TLS provider); fixed and covered by a unit test |
+| Verifier live tests (`verify_desktop_live.py`, 32) against that lifecycle's builds | **tested, 32/32 pass** | same run; E1-7b inverted with the precedence fix |
 | macOS arm64, `run` stage alone from a copied `prepared/` dir with a bare Python (VM-style) | **tested, 22/22 pass** | same day, earlier build; no keys in the guest copy |
-| Desktop unit tests (Rust, 24), clippy incl. test features, fmt; cargo-deny on release targets | **tested** (macOS) | `scripts/check.sh` |
-| Python tests for activity, datastore, version, no-telemetry, runtime policy (UIUC), release verifier; service security tests | **tested** (macOS) | `scripts/check.sh` |
+| Desktop unit tests (Rust, 34), clippy incl. test features, fmt; cargo-deny on release targets | **tested** (macOS) | `scripts/check.sh` |
+| Python tests for activity (drain), datastore (journal, links), version, no-telemetry, runtime policy (UIUC, AeroSandbox package data R5/R6), release verifier, `sign_release.py`; service security tests | **tested** (macOS) | `scripts/check.sh` |
 | Linux arm64 in Docker (Ubuntu 22.04, glibc 2.35): desktop fmt/clippy/tests, 127 Python tests, version and no-telemetry checks, runtime build, notices + SBOM, deb + AppImage bundling (throwaway key), deb smoke test (bundled runtime imports the service; notices present; no UIUC data) | **tested, pass** | `desktop/docker/` (2026-12-10); the image was removed afterwards |
 | Linux arm64: XFOIL/AVL build (`build_solvers.py --strict`) | **fails — finding for feat/avl-xfoil**: upstream `Makefile_gfortran` passes `-m64`, which gfortran on aarch64 Linux rejects ("unrecognized command-line option '-m64'"). Affects the `aarch64-unknown-linux-gnu` release job; macOS arm64 builds fine | same run |
 | Release verifier against real `tauri signer` output (good dir passes; wrong key fails) | **tested** (lifecycle work dir) | |

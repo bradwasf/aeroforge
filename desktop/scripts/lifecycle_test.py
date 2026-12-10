@@ -14,7 +14,8 @@ It builds two test versions of the app with ``--features throwaway-test-key``: N
 N+1 = 0.0.2 (also ``test-settings-v2``, a synthetic desktop-settings migration). The runtime
 includes a test-only plugin (``desktop/tests/lifecycle_plugin``) whose node holds a graph run
 open, so deferral is tested against a real service job. N+1's update artifact is packaged and
-signed with ``package_updates.py`` and ``make_release.py`` exactly as the release workflow does,
+signed with ``package_updates.py``, ``make_release.py --unsigned`` and
+``scripts/release/sign_release.py`` exactly as a release is (D-023: CI drafts, the maintainer signs),
 and served by a local HTTPS server (Python ``ssl``) on 127.0.0.1.
 
 The app is driven by its test-only automation hook (``AEROFORGE_TEST_AUTOMATION``; see
@@ -26,7 +27,9 @@ Scenarios (pass criteria in the design doc): L0 IDE sign-in by launch code; L1 u
 L2 tampered artifact; L3 wrong key; L4 signed-version mismatch; L5 HTTPS requirement (http
 endpoint, untrusted CA, http download URL); L6 deferral (running job, unsaved client state);
 L7 migration with backup and readable home; L8 failed migration; L9 rollback (reinstall N,
-downgrade guards, restore); L10 offline / auto-check off (exact requests recorded).
+downgrade guards, restore); L10 offline / auto-check off (exact requests recorded); L11
+uninstall keeps data (Windows); L12 install under a mode-0775 Applications folder and bundle
+file modes (macOS; merge-order dependency on #28, see scenario_install_location).
 
 Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
 scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
@@ -50,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import http.server
 import json
@@ -57,6 +61,7 @@ import os
 import platform
 import plistlib
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -240,12 +245,28 @@ def tauri_build(version: str, features: str, pubkey: str, out: Path) -> Path:
     return dest
 
 
+def harden_modes(*roots: Path) -> None:
+    """``chmod -R go-w``: bundled files no more writable than the shell itself (MH-3)."""
+    if IS_WIN:
+        return
+    for root in roots:
+        for p in [root, *root.rglob("*")]:
+            if not p.is_symlink():
+                p.chmod(p.stat().st_mode & ~0o022)
+
+
+def group_or_world_writable(*roots: Path) -> list[str]:
+    return [str(p) for root in roots for p in [root, *root.rglob("*")]
+            if not p.is_symlink() and p.stat().st_mode & 0o022][:10]
+
+
 def build_all(work: Path, pubkey: str, key_file: Path, wrong_key: Path) -> dict[str, Path]:
     whl = plugin_wheel(work / "wheel")
     run([sys.executable, str(HERE / "build_runtime.py"), "--out", str(RUNTIME_DIR),
          "--extra-package", str(whl)])
     run([sys.executable, str(HERE / "build_solvers.py"), "--runtime", str(RUNTIME_DIR)])
     run(["npm", "run", "build"], cwd=REPO / "web")  # always: the bundle must match this checkout
+    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as the release workflow does (MH-3)
     builds = work / "builds"
     app_n = tauri_build(N, "throwaway-test-key", pubkey, builds)
     app_n1 = tauri_build(N1, "throwaway-test-key,test-settings-v2", pubkey, builds)
@@ -492,6 +513,21 @@ class Env:
         return subprocess.Popen([str(self.drv.exe())], env=env, stdout=out, stderr=out,
                                 stdin=subprocess.DEVNULL)
 
+    def reap_strays(self) -> None:
+        """After killing a hung app, stop what it started (its service) and could not stop
+        itself: processes running from this scenario's own install folder (POSIX; on Windows
+        the uninstall step ends them)."""
+        if IS_WIN:
+            return
+        root = str(self.dir.resolve()) + os.sep
+        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True)
+        for line in ps.stdout.splitlines():
+            pid, _, cmd = line.strip().partition(" ")
+            if pid.isdigit() and int(pid) != os.getpid() and cmd.startswith(root):
+                with contextlib.suppress(OSError):
+                    os.kill(int(pid), signal.SIGTERM)
+        wait_port_free(30)
+
     def run_mode(self, mode: str, endpoint: str | None = None, timeout: float = 240,
                  **extra: str) -> dict[str, Any]:
         """Start, wait for the process to exit, return the events of this run."""
@@ -502,6 +538,7 @@ class Env:
         except subprocess.TimeoutExpired:
             p.terminate()  # our own child
             p.wait(20)
+            self.reap_strays()
             raise SystemExit(f"app run '{mode}' did not finish within {timeout} s") from None
         wait_port_free(30)
         evs = self.log.events()[before:]
@@ -680,6 +717,56 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
             "platform": env.drv.kind})
 
 
+def scenario_install_location(work: Path, b: dict[str, Path], ca: Path) -> None:
+    """L12 (verification report MH-1, MH-3), macOS: the app in an ``Applications`` folder of
+    mode 0775, as ``/Applications`` is (``drwxrwxr-x root:admin``). The service must start
+    with the bundled UI (``--ui-dir`` inside the bundle) and the IDE must sign in; no bundled
+    UI or runtime file may be group/other-writable.
+
+    MERGE ORDER: on feat/desktop alone this passes (the explicit ``--ui-dir`` has no ancestor
+    check here). #28 (feat/web) adds ``pin_ui_dir``, which as verified refuses a 0775 ancestor:
+    merged before its MH-1 fix, L12a FAILS. Merge #28 only once it carries that fix, then run
+    this again; L12a passing on the merged tree is the acceptance check for the contract
+    "the UI tree must be no more writable than the server's own code in the same bundle".
+    """
+    if IS_WIN:
+        return  # per-user install under %LOCALAPPDATA%; the ancestor modes do not apply
+    env = Env(work, "applications-0775", b["n"], ca)
+    apps = env.drv.app.parent
+    apps.chmod(0o775)
+    mark = len(env.log.events())
+    p = env.start("idle", AEROFORGE_TEST_IDLE_S="10")
+    ready = env.log.wait("service_ready", N, 180, p, since=mark)
+    served = None
+    signed_in = False
+    if ready is not None:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{API_PORT}/", timeout=10) as r:
+                served = r.status == 200 and b"<html" in r.read(4096).lower()
+        except OSError as e:
+            served = f"error: {e}"
+        for _ in range(50):
+            logtxt = (env.data / "logs" / "service.log").read_text(errors="replace")
+            if '"POST /api/auth/exchange HTTP/1.1" 200' in logtxt:
+                signed_in = True
+                break
+            time.sleep(0.2)
+    p.wait(120)
+    wait_port_free(30)
+    errors = [e for e in env.log.events()[mark:] if e["event"] == "service_error"]
+    record("L12a", "installed in a mode-0775 Applications folder (as /Applications): service "
+                   "starts with the bundled UI and the IDE signs in [MERGE ORDER: requires #28's "
+                   "MH-1 fix once #28 is merged]",
+           ready is not None and served is True and signed_in,
+           {"apps_mode": oct(apps.stat().st_mode & 0o777), "service_ready": ready is not None,
+            "ui_served": served, "exchange_200": signed_in,
+            "service_error": errors[-1]["data"] if errors else None, "depends_on": "#28 MH-1 fix"})
+    res = env.drv.app / "Contents" / "Resources"
+    writable = group_or_world_writable(res / "runtime", res / "web")
+    record("L12b", "no bundled UI or runtime file is group- or world-writable (MH-3)",
+           writable == [], {"writable": writable})
+
+
 def scenario_failed_migration(work: Path, b: dict[str, Path], ca: Path) -> None:
     env = Env(work, "failmig", b["n"], ca)
     env.run_mode("report")
@@ -758,9 +845,21 @@ def make_manifests(work: Path, dist: Path, key: Path, wrong_key: Path, port: int
         if f.is_file():
             shutil.copy2(f, good / f.name)
     base = f"https://127.0.0.1:{port}/good/"
-    run([sys.executable, str(HERE / "make_release.py"), "--dir", str(good), "--version", N1,
-         "--notes-text", "Lifecycle test release (throwaway key; never distributed).",
-         "--base-url", base, "--key-file", str(key)])
+    # the production path (D-023): an unsigned draft as CI makes it, then sign_release.py as the
+    # maintainer runs it (here with the throwaway key, an empty password and no upload)
+    unsigned = serve / "unsigned"
+    shutil.move(str(good), unsigned)
+    run([sys.executable, str(HERE / "make_release.py"), "--unsigned", "--dir", str(unsigned),
+         "--version", N1, "--notes-text", "Lifecycle test release (throwaway key; never distributed).",
+         "--base-url", base])
+    for meta in unsigned.glob("artifacts-*.json"):
+        meta.unlink()  # build metadata is never uploaded to the draft
+    pub_file = key.parent / "test.pub.marked"  # the marked throwaway public key (build stage)
+    subprocess.run([sys.executable, str(REPO / "scripts" / "release" / "sign_release.py"),
+                    "--tag", f"v{N1}", "--from-dir", str(unsigned), "--work", str(good),
+                    "--key", str(key), "--pubkey", str(pub_file), "--password-stdin",
+                    "--base-url", base, "--no-upload"], input="\n", text=True, check=True)
+    shutil.rmtree(unsigned)
     manifest = json.loads((good / "latest.json").read_text())
     plat_key = next(iter(manifest["platforms"]))
     art_name = manifest["platforms"][plat_key]["url"].rsplit("/", 1)[1]
@@ -846,6 +945,8 @@ def stage_run(work: Path, only: set[str]) -> dict[str, Any]:
             scenario_failed_migration(work, b, ca)
         if not only or "update" in only:
             scenario_update_chain(work, b, srv, ca)
+        if not only or "location" in only:
+            scenario_install_location(work, b, ca)
     finally:
         srv.close()
         untrusted.close()
@@ -862,7 +963,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="local HTTPS port for the manifests")
     ap.add_argument("--keep", action="store_true", help="keep the work directory (holds THROWAWAY keys)")
     ap.add_argument("--report", type=Path, help="write the results as JSON here")
-    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline")
+    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline,location")
     args = ap.parse_args()
     stages = set(args.stages.split(","))
     if sys.platform not in ("darwin", "win32"):

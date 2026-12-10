@@ -109,9 +109,6 @@ def test_verify_release_catches_a_wrong_signed_version_when_the_name_lacks_the_v
     assert any("does not name version 0.2.0" in e for e in errs), errs
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-3: verify_release.py checks `version in trusted_comment` "
-                   "(substring); the trusted comment also holds `file:AeroForge_<version>_...`, so an "
-                   "artifact signed with --app-version 0.1.0 passes verification as 0.2.0")
 def test_verify_release_rejects_an_artifact_signed_for_another_version(tmp_path):
     k = ThrowawayKey()
     d, base = release_dir(tmp_path, k, file_version="0.2.0", signed_version="0.1.0",
@@ -120,8 +117,6 @@ def test_verify_release_rejects_an_artifact_signed_for_another_version(tmp_path)
     assert errs, "a release whose signatures bind version 0.1.0 verified as 0.2.0"
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-3 (second form): `0.1.0` is a substring of "
-                   "`version:0.1.0-beta.1`, so a beta-signed artifact verifies as the stable 0.1.0")
 def test_verify_release_rejects_a_prerelease_signature_for_the_stable_version(tmp_path):
     k = ThrowawayKey()
     d, base = release_dir(tmp_path, k, file_version="x", signed_version="0.1.0-beta.1",
@@ -166,9 +161,9 @@ def test_triggers_are_tags_and_dispatch_only(wf):
 def test_top_level_permissions_empty_and_least_privilege_per_job(wf):
     assert wf["permissions"] == {}
     perms = {name: job.get("permissions") for name, job in wf["jobs"].items()}
+    # D-023 as amended: no `sign` job; the maintainer signs locally (sign_release.py)
     assert perms == {"verify": {"contents": "read"}, "build": {"contents": "read"},
-                     "lifecycle": {"contents": "read"}, "sign": {"contents": "read"},
-                     "release": {"contents": "write"}}
+                     "lifecycle": {"contents": "read"}, "release": {"contents": "write"}}
 
 
 def test_every_action_is_pinned_to_a_full_sha(wf):
@@ -176,20 +171,24 @@ def test_every_action_is_pinned_to_a_full_sha(wf):
     assert uses and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in uses), uses
 
 
-def test_dispatch_can_never_sign_or_release(wf):
-    for name in ("sign", "release"):
-        cond = wf["jobs"][name]["if"]
-        assert "github.event_name == 'push'" in cond and "github.ref_type == 'tag'" in cond
-    assert wf["jobs"]["release"]["needs"] == "sign"
+def test_dispatch_can_never_release_and_a_tag_only_drafts(wf):
+    cond = wf["jobs"]["release"]["if"]
+    assert "github.event_name == 'push'" in cond and "github.ref_type == 'tag'" in cond
+    assert sorted(wf["jobs"]["release"]["needs"]) == ["build", "lifecycle"]
     text = WORKFLOW.read_text()
     assert "gh release create" in text and "--draft" in text
     assert "--draft=false" not in text and "gh release edit" not in text
 
 
-def test_only_the_sign_job_references_the_minisign_secret(wf):
+def test_no_job_references_any_secret_or_signing_key(wf):
+    """D-023 as amended (removes DV-1 and DV-6 by construction): the workflow reads no secret at
+    all; the minisign key exists only on the maintainer's machine."""
+    text = WORKFLOW.read_text()
+    assert not re.search(r"\bsecrets\.[A-Za-z_]", text), "a secrets.<NAME> expression"
     for name, job in wf["jobs"].items():
         blob = json.dumps(job)
-        assert ("TAURI_SIGNING_PRIVATE_KEY" in blob) == (name == "sign"), name
+        assert "TAURI_SIGNING_PRIVATE_KEY" not in blob, name
+        assert "signer sign" not in blob and "--key-file" not in blob, name
 
 
 def test_no_attacker_controlled_expression_in_shell(wf):
@@ -198,11 +197,6 @@ def test_no_attacker_controlled_expression_in_shell(wf):
     for name, job in wf["jobs"].items():
         for s in job["steps"]:
             assert not risky.search(s.get("run", "")), (name, s.get("name"))
-
-
-def _sign_steps_with_secret(wf: dict) -> list[dict]:
-    return [s for s in wf["jobs"]["sign"]["steps"]
-            if "TAURI_SIGNING_PRIVATE_KEY" in json.dumps(s.get("env", {}))]
 
 
 def test_uv_run_builds_the_project_with_the_callers_environment(tmp_path):
@@ -245,21 +239,31 @@ def get_requires_for_build_editable(config_settings=None): return []
     assert "TAURI_SIGNING_PRIVATE_KEY" in seen.read_text()
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-1: the sign step holding TAURI_SIGNING_PRIVATE_KEY runs "
-                   "`uv run --locked`, which builds the aeroforge project (maturin/cargo build scripts of "
-                   "the whole Rust graph) and installs every locked dependency with the key in the "
-                   "environment, contradicting design T5 'no build in the sign job'")
-def test_sign_step_executes_no_project_build(wf):
-    steps = _sign_steps_with_secret(wf)
-    assert steps
-    for s in steps:
-        run = s.get("run", "")
-        for m in re.finditer(r"\buv run\b[^\n]*", run):
-            assert "--no-project" in m.group(0) or "--no-sync" in m.group(0), m.group(0)
+def test_no_step_with_signing_material_builds_the_project(wf):
+    """DV-1, now by construction: no workflow step holds a signing key, and the release job
+    that assembles the draft runs a bare ``python3 -I`` (no ``uv run``, so no project build)."""
+    release_runs = [s.get("run", "") for s in wf["jobs"]["release"]["steps"]]
+    assert any("python3 -I desktop/scripts/make_release.py --unsigned" in r for r in release_runs)
+    assert not any(re.search(r"\buv run\b", r) for r in release_runs)
+    signer = (REPO / "scripts" / "release" / "sign_release.py").read_text()
+    assert "--no-project" in signer, "sign_release.py documents running outside the project env"
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-6: platform code-signing secrets (Apple certificate and "
-                   "API key, Windows .pfx, AppImage GPG key) are job-level env in `build`, visible to "
-                   "`npm ci` install scripts, the uv/maturin build and every other step")
-def test_platform_signing_secrets_are_step_scoped(wf):
-    assert not any("secrets." in str(v) for v in wf["jobs"]["build"].get("env", {}).values())
+def test_platform_signing_secrets_are_not_in_the_workflow(wf):
+    """DV-6, now by construction: platform code signing is not done in CI at all."""
+    for name, job in wf["jobs"].items():
+        assert not any("secrets." in str(v) for v in job.get("env", {}).values()), name
+        for st in job["steps"]:
+            assert not any("secrets." in str(v) for v in st.get("env", {}).values()), (name, st.get("name"))
+    text = WORKFLOW.read_text()
+    for name in ("APPLE_CERTIFICATE", "WINDOWS_CERTIFICATE", "APPIMAGE_GPG_KEY", "APPLE_API_KEY"):
+        assert name not in text, name
+
+
+def test_bundled_resources_are_made_not_group_or_world_writable(wf):
+    """MH-3: the bundle step removes group/other write permission from the UI and runtime."""
+    steps = wf["jobs"]["build"]["steps"]
+    i_chmod = next(i for i, st in enumerate(steps) if "chmod -R go-w" in st.get("run", ""))
+    i_build = next(i for i, st in enumerate(steps) if "tauri build" in st.get("run", ""))
+    assert i_chmod < i_build
+    assert "web/dist" in steps[i_chmod]["run"] and "desktop/runtime" in steps[i_chmod]["run"]

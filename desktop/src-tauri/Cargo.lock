@@ -19,6 +19,7 @@ dependencies = [
  "hyper-util",
  "log",
  "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

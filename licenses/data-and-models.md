@@ -35,8 +35,41 @@ NeuralFoil 0.3.3.
 | ISA sample tables (`isa_data/`) | `aerosandbox/atmosphere/isa_data/` | No (AeroForge implements its own atmosphere) | Unknown | `isa_data/CITATION.md`: layer table "pulled from" Wikipedia, sample values from engineeringtoolbox.com, retrieved 2021-01-31. No licence file. | not-used — do not use as test references; cite the primary standard instead |
 | Turbine engine dataset (`data.xlsx`) | `aerosandbox/library/datasets/turbine_engines/` | No | Unknown | `README.md`: "All data compiled from Nathan Meier at jet-engine.net"; also contains military engines. No licence file. | not-used / **needs-review** if ever considered |
 | Wind / tropopause statistics (`*.npy`, `strat-height-monthly.csv`) | `aerosandbox/library/datasets/winds_*` | No | Unknown | `aerosandbox/library/winds.py` docstring: "aggregate of data from 1972 to 2019"; no source dataset or licence named. | not-used |
-| 3-D visualisation assets (`yf23`, `talon`) | `aerosandbox/dynamics/visualization/default_assets/` | No | Unknown | `README.md`: both models "from" thingiverse.com items 3322220 and 4726493, modified; Thingiverse licences vary per item (often CC-BY-NC) and were not read. | not-used — **must not** be shipped by AeroForge |
+| 3-D visualisation assets (`yf23`, `talon`) | `aerosandbox/dynamics/visualization/default_assets/` | No | Unknown | `README.md`: both models "from" thingiverse.com items 3322220 and 4726493, modified; Thingiverse licences vary per item (often CC-BY-NC) and were not read. | not-used — stripped from the desktop installer (below) |
 | Matplotlib bundled fonts (DejaVu/STIX/Computer Modern/LastResort) | `matplotlib/mpl-data/fonts/` | Only via plotting in notebooks/oracle tests | OFL-1.1, BaKoMa Fonts Licence, Bitstream-Charter (test font) | `matplotlib-3.11.2.dist-info/LICENSE` sections (see the `matplotlib` override in `licenses/policy.toml`) | needs-review if matplotlib becomes a runtime dependency |
+
+### Desktop installer: every non-code file of the AeroSandbox and NeuralFoil wheels
+
+Inventory of AeroSandbox 4.2.10 and NeuralFoil 0.3.3 as installed from `uv.lock` (2026-12-10;
+`.py`/`.pyc` excluded). The rule (`desktop/scripts/build_runtime.py` `STRIP_PACKAGE_DATA`): the
+installer ships a data file only if its licence permits redistribution **and** an API AeroForge
+calls needs it. Everything stripped is listed in the runtime's `RUNTIME.json` and the installer
+notices as a modification of the MIT package. Evidence that AeroForge never reads a stripped file:
+`tests/test_desktop_runtime_policy.py` R5 strips a copy of the installed wheels with the same
+rules, runs every AeroSandbox/NeuralFoil call the aero adapters make (`Atmosphere(method="isa")`,
+`Airfoil("nacaXXXX")`, `Airfoil(coordinates=…)`, `get_aero_from_neuralfoil`, `Airplane`, `Wing`,
+`WingXSec`, `ControlSurface`, `Fuselage`, `VortexLatticeMethod`, `AeroBuildup`, `LiftingLine`) on
+it with an audit hook on `open`, and requires that they succeed and open no stripped path; R1/R2
+check AeroForge's own sources and start-up for the airfoil database; R6 checks that each rule
+stops the build if upstream moves its data (a sentinel file found elsewhere in the package).
+
+| Path (in the wheel) | Files, size | What reads it | Decision | Why |
+|---|---|---|---|---|
+| `aerosandbox/geometry/airfoil/airfoil_database/` | 2 174 `.dat`, 4.2 MiB | `asb.Airfoil(name)` for non-NACA names | **strip** | UIUC coordinates, no licence (row above; D-025) |
+| `aerosandbox/dynamics/visualization/default_assets/` | `talon.stl`, `yf23.stl`, README; 2.1 MiB | default of `draw()` only | **strip** | Thingiverse models, licence not stated |
+| `aerosandbox/library/datasets/turbine_engines/` | `data.xlsx`, README; 300 KiB | nothing (named in docstrings; fits are precomputed) | **strip** | jet-engine.net compilation, no licence |
+| `aerosandbox/library/datasets/winds_and_tropopause_global/` | 3 `.npy`, 1 `.csv`; 321 KiB | `aerosandbox.library.winds` only | **strip** | source and licence not documented; AeroForge does not use it |
+| `aerosandbox/library/datasets/winds_conus_summer/` | 3 `.npy`; 28 KiB | nothing | **strip** | as above |
+| `aerosandbox/tools/statistics/raw_data.npz` | 42 KiB | nothing (named in a comment) | **strip** | provenance not documented |
+| `aerosandbox/aerodynamics/aero_3D/test_aero_3D/…/test_low_ar_wings_validation/data/` | NASA TN D-3767 figure (`.jpg`), WebPlotDigitizer project (`.tar`), `.csv`; 2.8 MiB | upstream tests only | **strip** | test data, not needed at run time |
+| `…/test_low_ar_wings_validation/cache/`, `…/test_vlm/cache/`, `geometry/airfoil/test_airfoil/naca0012.json` | 4 `.json`; 77 KiB | upstream tests only | **strip** | test caches |
+| `aerosandbox/structures/ignore/cq.bat` | 37 B | nothing | **strip** | unused Windows batch file |
+| `aerosandbox/atmosphere/isa_data/` | `isa_table.csv`, `isa_sample_values.csv`, `CITATION.md`; 3 KiB | **`import aerosandbox`** (module-level `pd.read_csv` in `_isa_atmo_functions.py`) | **keep** | required to import the package at all; the table holds the ISA layer constants (a published standard's values, retrieved from Wikipedia per `CITATION.md`); the sample values are read by upstream tests only and are kept with the table |
+| `neuralfoil/nn_weights_and_biases/` | 9 `.npz`; 7.2 MiB | `get_aero_from_neuralfoil` | **keep** | the NeuralFoil model itself; MIT (row in "Model weights") |
+| `README.md` files (11) | 12 KiB | nothing | keep | MIT documentation of the packages |
+
+Re-run the inventory when AeroSandbox or NeuralFoil changes version: R5 fails if a rule no longer
+matches the installed wheel, so a new data file is noticed at the next gate.
 
 ## Reference aircraft and validation data
 

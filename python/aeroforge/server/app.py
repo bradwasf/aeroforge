@@ -417,6 +417,12 @@ def create_app(
         defers installing an update while ``busy`` is true."""
         return svc.activity()
 
+    @app.post("/api/activity/drain", response_model=S.ActivityOut, responses=ERR, tags=["runs"])
+    def drain(body: S.DrainIn) -> Any:
+        """Refuse new runs while the desktop app installs an update (``draining: true``,
+        expires after 60 s) or accept them again; answers the activity after the change."""
+        return svc.set_draining(body.draining, by=me)
+
     @app.put("/api/activity/clients/{client_id}", response_model=S.ClientStateOut,
              responses=ERR, tags=["runs"])
     def client_state(client_id: str, body: S.ClientStateIn) -> Any:

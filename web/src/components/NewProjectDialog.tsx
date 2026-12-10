@@ -8,6 +8,7 @@ import { ApiError, api } from '../api/client';
 import { useTemplates } from '../api/hooks';
 import { queryCache } from '../api/query';
 import { log, selectProject } from '../state/app';
+import { useDraft } from '../state/drafts';
 
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
@@ -15,6 +16,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [templateChoice, setTemplate] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ msg: string; details: { loc: string; msg: string }[] } | null>(null);
+  useDraft(name.trim() || model ? 'new project not yet created' : null);
   const templates = useTemplates();
   // default: pick by vehicle class when the service has templates, else an empty graph
   const template = templateChoice ?? (templates.data && templates.data.length > 0 ? 'auto' : 'none');

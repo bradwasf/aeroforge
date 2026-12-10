@@ -13,7 +13,21 @@ migration, and restores the backup if a step fails (`docs/design/desktop-updater
 Inside the app data directory: `desktop-settings.json`, `home/` (projects; `datastore.json` holds
 its `data_version`), `backups/desktop-settings/` and `backups/home/`, `logs/`.
 **Uninstalling removes only the app** (Windows: the uninstaller's "delete application data" box is
-unchecked by default; leave it unchecked).
+unchecked by default; leave it unchecked). On macOS the system webview also keeps its own caches
+(no project data) in `~/Library/WebKit/org.aeroforge.desktop/`, `~/Library/Caches/org.aeroforge.desktop/`
+and, for some macOS versions, `~/Library/WebKit/aeroforge-desktop/` and
+`~/Library/Caches/aeroforge-desktop/`; delete them by hand for a complete removal.
+
+**Interrupted migration** (the app was killed or the machine lost power while the data was being
+migrated): the home holds `.migration-in-progress.json`, naming the backup taken just before.
+The next start restores that backup first and then migrates again from the original data. If that
+backup is missing or damaged, the app migrates nothing, keeps the journal and reports the failure;
+restore a backup by hand (below) and delete `.migration-in-progress.json` only afterwards.
+
+**Symbolic links** in the home (for example `projects/<id>` pointing to another drive, or a
+`config.json` kept with your dotfiles) are followed: the backup holds the files they lead to and
+records the links; a restore re-creates a link a migration replaced and writes the contents back
+through it. A link to a very large tree makes the backup equally large.
 
 ## Go back to the previous app version
 

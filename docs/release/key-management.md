@@ -5,9 +5,12 @@ embeds the matching **public** key and refuses any update not signed by it
 (`docs/design/desktop-updater.md` §3.4). Whoever holds the private key can ship code to every
 installed copy, so the key is handled only by the maintainer, offline.
 
-Nobody else generates, sees or stores the production key: not an agent, not CI except the `sign`
-job's secret, not this repository. Test keys are generated at test time, marked
-`AEROFORGE THROWAWAY TEST KEY`, and refused by release builds.
+Nobody else generates, sees or stores the production key: not an agent, not CI, not GitHub in any
+form (no repository, environment or organisation secret; DECISIONS D-023), not this repository.
+It is used only on the maintainer's machine by `scripts/release/sign_release.py` (`process.md`).
+Test keys are generated at test time, marked `AEROFORGE THROWAWAY TEST KEY` (the public key file
+the Tauri CLI writes is overwritten with the marked one, so no unmarked copy exists), and refused
+by release builds.
 
 ## 1. Generate (once, offline)
 
@@ -48,26 +51,26 @@ Keep the backup passphrase separate from the key password. Test a restore once
 then delete `/tmp/check`). Losing the key means installed apps can no longer be updated
 automatically: users must install the next version by hand.
 
-## 3. Repository secrets (restricted CI)
+## 3. Using the key (local signing only)
 
-```
-gh secret set TAURI_SIGNING_PRIVATE_KEY --repo bradwasf/aeroforge < /path/offline/aeroforge-updater.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo bradwasf/aeroforge     # paste when prompted
-```
+The key never goes to GitHub. Why (verification report DV-2): this private repository is on GitHub
+Free, where environments with required reviewers are not available, and anyone or anything holding
+a token with the `repo` and `workflow` scopes (an agent, a leaked CLI login) can push a workflow
+change or a tag that runs with the repository's secrets. A secret "read only by one job" is
+therefore not an approval boundary here. Keeping the key offline also means no build step, npm
+install script or compromised action can ever run next to it.
 
-(Reading from a file or prompt keeps the key out of shell history.) Then remove the key from the
-online machine.
+To sign a release, put the key file where `sign_release.py` can read it for the session (an
+encrypted volume or the offline medium), run the script (`process.md`), and remove it again. The
+script takes the key as a file path and the password from a prompt; it never reads them from the
+environment and never prints or logs them. Do not run it through a plain `uv run` in the checkout
+(that builds the project, including third-party build scripts, while the password is in reach);
+use `uv run --no-project --with cryptography`.
 
-Only the `sign` job references these secrets. It runs only for a pushed version tag, after every
-build and lifecycle job passed, installs npm packages with `--ignore-scripts`, and verifies its own
-output. Remaining exposure, and how to keep it small:
-- Anyone with write access can push a tag, or change the workflow on a branch and tag that commit:
-  the workflow at the tagged commit is what runs. Keep write access to the maintainer; review every
-  change to `.github/workflows/` before tagging.
-- Where the plan allows (public repository or Enterprise), move both secrets into an environment
-  `release` with required reviewers and reference it from the `sign` job (`process.md`), and protect
-  `v*` tags with a ruleset.
-- Rotate the key password if a collaborator with access leaves.
+Hygiene: sign on a machine you trust with an up-to-date OS; prefer a separate user account for
+releases; review every change to `.github/workflows/` and `desktop/` since the previous release
+before signing (you are vouching for the bytes the workflow built; `--compare` against your own
+build helps); keep write access to the repository to the maintainer.
 
 ## 4. Rotation (planned)
 
@@ -75,18 +78,18 @@ The app trusts exactly one public key, compiled in. To change keys without stran
 
 1. Generate the new key pair (§1, §2). Keep the old one.
 2. **Transitional release R_t**: commit the *new* public key in `desktop/updater/pubkey.txt`, but
-   sign R_t with the *old* private key (the secrets still hold the old key). Installed apps verify
+   sign R_t with the *old* private key (`sign_release.py --key <old key>`). Installed apps verify
    R_t with the old key they embed, and R_t itself now embeds the new key.
 3. Wait until most users run R_t (download counts, `process.md`). Say in R_t's notes that a key
    change is in progress.
-4. Replace the secrets with the new private key. R_t+1 and later are signed with the new key.
+4. Sign R_t+1 and later with the new private key.
 5. Users who skipped R_t cannot verify R_t+1: their app reports a signature failure and offers the
    manual download. For a while, keep R_t available and mention it in the notes.
 
 ## 5. Compromise (unplanned)
 
 If the private key (or both the key and its password) may be exposed:
-1. Delete the repository secrets immediately; revoke any token that could write releases.
+1. Revoke any token that could write releases; delete any draft you did not create.
 2. Check every published release with `verify_release.py` and against your own records; delete
    assets you did not produce.
 3. Generate a new key. The only automatic path to users is still a release signed with the

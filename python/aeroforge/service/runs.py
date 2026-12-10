@@ -4,6 +4,7 @@ wait. Every job runs on its own thread so no request thread ever waits on comput
 from __future__ import annotations
 
 import threading
+import time
 import traceback
 import uuid
 from collections.abc import Callable
@@ -11,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from aeroforge.service.errors import NotFoundError
+from aeroforge.service.errors import NotFoundError, UnavailableError
 from aeroforge.service.events import EventBus
 
 __all__ = ["Job", "JobCancelled", "JobManager"]
@@ -66,17 +67,38 @@ JobFn = Callable[[Job, Callable[[str, dict[str, Any]], None]], dict[str, Any]]
 class JobManager:
     """Runs jobs on daemon threads; keeps the most recent ``keep`` jobs in memory."""
 
-    def __init__(self, bus: EventBus, keep: int = 200) -> None:
+    def __init__(self, bus: EventBus, keep: int = 200, *,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.bus = bus
         self.keep = keep
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self._clock = clock
+        self._drain_until: float | None = None
+
+    # -- draining (desktop update install, D-022 / P-1) ------------------------------------
+    def set_draining(self, on: bool, ttl_s: float = 60.0) -> bool:
+        """While draining, :meth:`start` refuses new jobs. The flag expires after ``ttl_s``
+        seconds unless set again, so a shell that crashed mid-install cannot leave the service
+        refusing work. Returns the new state."""
+        with self._lock:
+            self._drain_until = self._clock() + ttl_s if on else None
+        return on
+
+    def draining(self) -> bool:
+        with self._lock:
+            return self._drain_until is not None and self._clock() < self._drain_until
 
     def start(
         self, kind: str, project: str, actor: str, params: dict[str, Any], fn: JobFn
     ) -> Job:
         job = Job(id=uuid.uuid4().hex, kind=kind, project=project, actor=actor, params=params)
         with self._lock:
+            # checked under the same lock that set_draining takes: a job is either registered
+            # (and visible to the activity check that follows a drain) or refused
+            if self._drain_until is not None and self._clock() < self._drain_until:
+                raise UnavailableError("AeroForge is installing an update; start the run again "
+                                       "in a moment")
             self._jobs[job.id] = job
             if len(self._jobs) > self.keep:
                 for jid in [j.id for j in self._jobs.values() if j.done.is_set()][

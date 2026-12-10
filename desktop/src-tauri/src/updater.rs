@@ -5,6 +5,12 @@
 //! idle and confirmed → stop the service → install → restart; busy, dirty or unknown → deferred,
 //! polled every 30 s, and when idle the user is asked again. Nothing installs without
 //! `service::may_install(gate, confirmed)`.
+//!
+//! The manifest is fetched here, not by the plugin, so its size is capped
+//! ([`MAX_MANIFEST_BYTES`], DV-11); the plugin then builds the update from it with
+//! `restore_update`, which applies the same target selection and version comparator and
+//! always requires the signature to bind the announced version. The stable channel never
+//! offers a pre-release ([`offered`], DV-5).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,6 +32,15 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 pub const DEFER_POLL: Duration = Duration::from_secs(30);
 pub const MAX_REDIRECTS: usize = 5;
+/// A real manifest is about 2 KiB; anything over 1 MiB is refused unread (DV-11).
+pub const MAX_MANIFEST_BYTES: usize = 1 << 20;
+/// Update artifacts are buffered in memory; the measured macOS one is 165 MiB
+/// (docs/release/sizes.md). A download growing past 1 GiB is abandoned (DV-11).
+pub const MAX_ARTIFACT_BYTES: u64 = 1 << 30;
+const _: () = assert!(MAX_ARTIFACT_BYTES >= 4 * 173_184_540 && MAX_MANIFEST_BYTES >= 64 * 1024);
+/// The exact User-Agent the plugin itself sends (docs/release/privacy.md lists it); a unit
+/// test keeps it equal to the locked plugin version.
+pub const MANIFEST_USER_AGENT: &str = "tauri-plugin-updater/2.14.1";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "phase", rename_all = "snake_case")]
@@ -88,6 +103,10 @@ pub trait Host: Send + Sync + 'static {
     fn record_successful_check(&self, unix: u64);
     /// Stop the service before the app files are replaced.
     fn stop_service(&self);
+    /// Start the service again (after a failed install, P-2).
+    fn restart_service<R: Runtime>(this: Arc<Self>, app: &AppHandle<R>)
+    where
+        Self: Sized;
 }
 
 impl Updates {
@@ -167,23 +186,90 @@ fn configure(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     b
 }
 
+/// Whether `remote` is offered to a build at `current`: strictly newer (never a downgrade or
+/// a reinstall), and a pre-release only on the beta channel (DV-5).
+pub fn offered(current: &semver::Version, remote: &semver::Version, channel: Channel) -> bool {
+    // SemVer precedence ignores build metadata: `0.1.0+1` is not newer than `0.1.0`
+    remote.cmp_precedence(current).is_gt() && (channel == Channel::Beta || remote.pre.is_empty())
+}
+
+/// Read a response body, refusing it as soon as it exceeds `max` bytes.
+async fn read_capped(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
+    if res.content_length().is_some_and(|n| n > max as u64) {
+        return Err(format!("the update manifest is larger than {max} bytes"));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > max {
+            return Err(format!("the update manifest is larger than {max} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+/// The client for the manifest request. reqwest is built without a TLS crypto provider (the
+/// plugin's `rustls-tls` feature), and building a client without one panics, so install the
+/// same provider the plugin installs (ring) first, as the plugin does.
+fn manifest_client(timeout: Duration) -> Result<reqwest::Client, String> {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // The provider is process-wide and the plugin installs this same one for the download,
+        // so both requests use identical TLS. rustls 0.23.48 deprecates it only for lacking
+        // post-quantum key exchange; switching (aws-lc-rs) belongs with the plugin's own switch.
+        // `install_default` fails only if another thread installed one first: just as good.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    configure(reqwest::Client::builder())
+        .user_agent(MANIFEST_USER_AGENT)
+        .timeout(timeout)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// GET a manifest under the update policy (https only, policy-checked redirects, timeout)
+/// with the plugin's own headers; `None` for 204 No Content.
+async fn fetch_manifest(url: &str, timeout: Duration) -> Result<Option<serde_json::Value>, String> {
+    let client = manifest_client(timeout)?;
+    let res = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if res.status() == reqwest::StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
+    if !res.status().is_success() {
+        return Err(format!("update endpoint returned {}", res.status()));
+    }
+    let body = read_capped(res, MAX_MANIFEST_BYTES).await?;
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(|e| format!("the update manifest is not JSON: {e}"))
+}
+
 async fn check_one<R: Runtime>(
     app: &AppHandle<R>,
     url: &str,
     timeout: Duration,
+    channel: Channel,
 ) -> Result<Option<Update>, String> {
     let u = endpoints::check(url).map_err(|e| e.to_string())?;
     let updater = app
         .updater_builder()
-        .endpoints(vec![u])
+        .endpoints(vec![u.clone()])
         .map_err(|e| e.to_string())?
         .timeout(timeout)
         .configure_client(configure)
-        // strict "newer than": a manifest can never offer a downgrade
-        .version_comparator(|current, remote| remote.version > current)
+        .version_comparator(move |current, remote| offered(&current, &remote.version, channel))
         .build()
         .map_err(|e| e.to_string())?;
-    updater.check().await.map_err(|e| e.to_string())
+    let Some(raw) = fetch_manifest(u.as_str(), timeout).await? else {
+        return Ok(None);
+    };
+    // same target selection and comparator as check(), signed version always required
+    updater.restore_update(raw).map_err(|e| e.to_string())
 }
 
 /// Check the channel's manifests; for beta take the highest version offered.
@@ -208,8 +294,9 @@ pub async fn check<R: Runtime, H: Host>(
     let mut best: Option<Update> = None;
     let mut errors = Vec::new();
     let mut any_ok = false;
-    for url in endpoints::manifests(host.channel()) {
-        match check_one(app, &url, CHECK_TIMEOUT).await {
+    let channel = host.channel();
+    for url in endpoints::manifests(channel) {
+        match check_one(app, &url, CHECK_TIMEOUT, channel).await {
             Ok(found) => {
                 any_ok = true;
                 if let Some(u) = found {
@@ -263,7 +350,7 @@ pub async fn check<R: Runtime, H: Host>(
 
 fn semver_gt(a: &str, b: &str) -> bool {
     match (semver::Version::parse(a), semver::Version::parse(b)) {
-        (Ok(a), Ok(b)) => a > b,
+        (Ok(a), Ok(b)) => a.cmp_precedence(&b).is_gt(),
         _ => false,
     }
 }
@@ -300,26 +387,34 @@ pub async fn download<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let v2 = version.clone();
     let mut received: u64 = 0;
     let mut last_emit = 0u64;
-    let result = update
-        .download(
-            move |chunk, total| {
-                received += chunk as u64;
-                if received - last_emit >= 256 * 1024 || Some(received) == total {
-                    last_emit = received;
-                    let s = app2.state::<Updates>();
-                    s.set(
-                        &app2,
-                        Phase::Downloading {
-                            version: v2.clone(),
-                            received,
-                            total,
-                        },
-                    );
-                }
-            },
-            || {},
-        )
-        .await;
+    let too_big = Arc::new(tokio::sync::Notify::new());
+    let too_big2 = too_big.clone();
+    let download = update.download(
+        move |chunk, total| {
+            received += chunk as u64;
+            if received > MAX_ARTIFACT_BYTES || total.is_some_and(|t| t > MAX_ARTIFACT_BYTES) {
+                too_big2.notify_one();
+            }
+            if received - last_emit >= 256 * 1024 || Some(received) == total {
+                last_emit = received;
+                let s = app2.state::<Updates>();
+                s.set(
+                    &app2,
+                    Phase::Downloading {
+                        version: v2.clone(),
+                        received,
+                        total,
+                    },
+                );
+            }
+        },
+        || {},
+    );
+    // dropping the download future stops it; nothing of it is kept
+    let result = tokio::select! {
+        r = download => r.map_err(|e| e.to_string()),
+        _ = too_big.notified() => Err(format!("the update is larger than {MAX_ARTIFACT_BYTES} bytes")),
+    };
     match result {
         Ok(bytes) => {
             {
@@ -353,8 +448,7 @@ pub async fn request_install<R: Runtime, H: Host>(
     crate::automation::log("gate", serde_json::to_value(&gate).unwrap_or_default());
     // the button press is the confirmation for an install that interrupts nothing
     if service::may_install(&gate, true) {
-        install(app, host, &version).await?;
-        return Ok("installing".into());
+        return install(app, host, &version).await.map(String::from);
     }
     defer(app, host, version, &gate);
     Ok("deferred".into())
@@ -425,8 +519,7 @@ pub async fn confirm_install<R: Runtime, H: Host>(
     };
     let gate = service::gate(service::API_PORT, host.token().as_deref()).await;
     if service::may_install(&gate, true) {
-        install(app, host, &version).await?;
-        Ok("installing".into())
+        install(app, host, &version).await.map(String::from)
     } else {
         defer(app, host, version, &gate);
         Ok("deferred".into())
@@ -446,11 +539,13 @@ pub fn cancel_install<R: Runtime>(app: &AppHandle<R>) {
     st.set(app, Phase::Ready { version });
 }
 
+/// Install after the gate said idle: drain, check again, stop the service, install.
+/// Returns "installing" (the app restarts) or "deferred" (work appeared meanwhile).
 async fn install<R: Runtime, H: Host>(
     app: &AppHandle<R>,
     host: &Arc<H>,
     version: &str,
-) -> Result<(), String> {
+) -> Result<&'static str, String> {
     let st = app.state::<Updates>();
     let (update, bytes) = {
         let i = st.inner.lock().unwrap();
@@ -459,6 +554,16 @@ async fn install<R: Runtime, H: Host>(
             _ => return Err("the downloaded update is missing".into()),
         }
     };
+    // P-1: the service refuses new runs from here on, and its answer is checked again, so a
+    // run started after the first check defers the install instead of being stopped.
+    let token = host.token();
+    let drained = service::drain(service::API_PORT, token.as_deref(), true).await;
+    crate::automation::log("drain", serde_json::to_value(&drained).unwrap_or_default());
+    if !service::may_install(&drained, true) {
+        let _ = service::drain(service::API_PORT, token.as_deref(), false).await;
+        defer(app, host, version.to_string(), &drained);
+        return Ok("deferred");
+    }
     st.set(
         app,
         Phase::Installing {
@@ -477,14 +582,102 @@ async fn install<R: Runtime, H: Host>(
             app.restart();
         }
         Err(e) => {
-            let m = format!("installation failed: {e}. The installed version was not changed.");
+            // P-2: the service was stopped for an install that did not happen: start it
+            // again, and say only what can be seen on disk.
+            let intact = std::env::current_exe().is_ok_and(|p| p.is_file());
+            let m = install_failed_message(&e, intact);
+            crate::automation::log(
+                "install_failed",
+                serde_json::json!({"error": e, "app_intact": intact}),
+            );
             st.set(app, Phase::Error { message: m.clone() });
+            if intact {
+                H::restart_service(host.clone(), app);
+            }
             Err(m)
         }
+    }
+}
+
+/// The Updates window's message after a failed install (P-2).
+pub fn install_failed_message(error: &str, app_intact: bool) -> String {
+    if app_intact {
+        format!(
+            "Installation failed: {error}. The update was not installed; this version of \
+             AeroForge is still in place and its service is starting again."
+        )
+    } else {
+        format!(
+            "Installation failed: {error}. The installed app may be incomplete: quit AeroForge \
+             and install it again from the Releases page. Your projects and settings are not \
+             affected (they are not stored in the app)."
+        )
     }
 }
 
 /// Last successful check in this session (Unix seconds).
 pub fn last_check_ok<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
     app.state::<Updates>().inner.lock().unwrap().last_check_ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_manifest_client_builds_with_a_tls_provider() {
+        // building a reqwest client without a provider panics (lifecycle finding, 2026-12-10)
+        let c = std::thread::spawn(|| manifest_client(Duration::from_secs(1)).map(|_| ()))
+            .join()
+            .expect("building the manifest client panicked");
+        assert_eq!(c, Ok(()));
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
+
+    fn v(s: &str) -> semver::Version {
+        semver::Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn stable_never_offers_a_prerelease_and_nothing_offers_a_downgrade() {
+        let cur = v("0.1.0");
+        assert!(offered(&cur, &v("0.1.1"), Channel::Stable));
+        assert!(!offered(&cur, &v("0.2.0-beta.1"), Channel::Stable), "DV-5");
+        assert!(offered(&cur, &v("0.2.0-beta.1"), Channel::Beta));
+        assert!(offered(&cur, &v("0.2.0"), Channel::Beta));
+        for ch in [Channel::Stable, Channel::Beta] {
+            assert!(!offered(&cur, &v("0.1.0"), ch), "no reinstall");
+            assert!(!offered(&cur, &v("0.0.9"), ch), "no downgrade");
+            assert!(
+                !offered(&cur, &v("0.1.0-rc.1"), ch),
+                "a pre-release of the current one is older"
+            );
+        }
+        assert!(
+            !offered(&cur, &v("0.1.0+1"), Channel::Beta),
+            "build metadata is not newer"
+        );
+        // a beta user on a pre-release moves to the final release on either channel
+        assert!(offered(&v("0.2.0-beta.1"), &v("0.2.0"), Channel::Stable));
+    }
+
+    #[test]
+    fn failed_install_message_says_only_what_is_known() {
+        let ok = install_failed_message("disk full", true);
+        assert!(ok.contains("disk full") && ok.contains("starting again"));
+        let bad = install_failed_message("rename failed", false);
+        assert!(bad.contains("may be incomplete") && !bad.contains("starting again"));
+        assert!(!ok.contains("was not changed"), "P-2: no unverified claim");
+    }
+
+    #[test]
+    fn manifest_user_agent_is_the_locked_plugin_version() {
+        let lock = include_str!("../Cargo.lock");
+        let at = lock
+            .find("name = \"tauri-plugin-updater\"\nversion = \"")
+            .expect("tauri-plugin-updater in Cargo.lock");
+        let rest = &lock[at + "name = \"tauri-plugin-updater\"\nversion = \"".len()..];
+        let ver = &rest[..rest.find('"').unwrap()];
+        assert_eq!(MANIFEST_USER_AGENT, format!("tauri-plugin-updater/{ver}"));
+    }
 }

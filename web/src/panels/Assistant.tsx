@@ -10,6 +10,7 @@ import { ApiError, api } from '../api/client';
 import { useQuery, queryCache } from '../api/query';
 import type { AssistantReply } from '../api/types';
 import { ErrorBanner, Loading, Provenance, Unavailable } from '../components/bits';
+import { useDraft } from '../state/drafts';
 import { useApp } from '../state/app';
 
 interface Turn {
@@ -25,6 +26,7 @@ export function Assistant() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  useDraft(busy ? 'assistant reply in progress' : text.trim() ? 'unsent assistant message' : null);
 
   if (q.status === 'loading' && !q.data) return <Loading what="assistant status" />;
   if (q.error && !q.data) {

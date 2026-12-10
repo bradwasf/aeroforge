@@ -51,3 +51,27 @@ def test_violations_are_reported(tmp_path):
                    "@sentry/browser", "posthog-js", "sendBeacon", "api.example.net",
                    "'opentelemetry-api' together with ['opentelemetry-sdk']"):
         assert needle in text, needle
+
+
+def test_only_the_test_module_block_is_cut_out_braces_in_strings_included():
+    src = ("fn a() { let s = \"}\"; let c = '{'; /* } */ // }\n}\n"
+           "#[cfg(test)]\nmod tests { fn x() { let u = \"https://hidden.example\"; let r = r#\"}\"#; } }\n"
+           "fn after() -> &'static str { \"https://after.example/x\" }\n"
+           "#[cfg(test)] mod other;\nfn z() {}\n")
+    out = T.non_test_rust(src)
+    assert "hidden.example" not in out and "after.example" in out and "fn z() {}" in out
+
+
+def test_python_docstrings_and_schema_ids_are_not_endpoints(tmp_path):
+    root = tree(tmp_path)
+    pkg = root / "python" / "aeroforge"
+    pkg.mkdir(parents=True)
+    (pkg / "m.py").write_text(
+        '"""See https://docs.example/x for background."""\n'
+        'ID = "https://aeroforge.dev/schemas/aircraft/1.json"\n'
+        'S = "https://json-schema.org/draft/2020-12/schema"\n'
+        'LOCAL = "http://127.0.0.1:47610/api"\n'
+        'def f():\n    """https://also.example in a docstring."""\n')
+    assert T.check(root) == []
+    (pkg / "n.py").write_text('URL = f"https://api.example/v1/{1}"\n')
+    assert any("api.example" in p for p in T.check(root))

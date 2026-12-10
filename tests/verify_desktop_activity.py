@@ -46,9 +46,6 @@ def test_any_token_holder_can_clear_another_clients_report(client):
     assert client.get("/api/activity").json()["busy"] is False
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-12 (Nit): CLIENT_ID_RE is anchored with `$`, which "
-                   "also matches before a trailing newline, so 'abcdefgh\\n' is a valid client id; "
-                   "use \\Z or fullmatch")
 def test_client_id_pattern_rejects_a_trailing_newline():
     assert not CLIENT_ID_RE.match("abcdefgh\n")
 

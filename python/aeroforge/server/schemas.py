@@ -584,6 +584,14 @@ class ActivityOut(_M):
     dirty: bool
     dirty_clients: list[DirtyClient]
     client_ttl_s: float
+    draining: bool = False
+    """New runs are refused because the desktop app is about to install an update."""
+
+
+class DrainIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    draining: bool
 
 
 class ClientStateIn(BaseModel):

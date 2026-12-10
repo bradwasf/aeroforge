@@ -37,8 +37,6 @@ def test_guard_catches_a_plain_foreign_url(tmp_path):
     assert any("t.example" in p for p in T.check(root))
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-7a: non_test_rust() truncates each Rust file at the FIRST "
-                   "`#[cfg(test)] mod tests`, so any code after an inline test module is never scanned")
 def test_guard_scans_code_after_a_test_module(tmp_path):
     rs = ('fn a() {}\n#[cfg(test)]\nmod tests { #[test] fn t() {} }\n'
           'pub fn beacon() -> &\'static str { "https://telemetry.example/collect" }\n')
@@ -46,17 +44,12 @@ def test_guard_scans_code_after_a_test_module(tmp_path):
     assert any("telemetry.example" in p for p in T.check(root))
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-7b: the guard does not scan desktop/src-tauri/build.rs "
-                   "(build scripts run at build time and can embed URLs into the binary)")
 def test_guard_scans_the_build_script(tmp_path):
     root = _tree(tmp_path, {"desktop/src-tauri/src/lib.rs": "",
                             "desktop/src-tauri/build.rs": 'const U: &str = "https://t.example/b";\n'})
     assert any("t.example" in p for p in T.check(root))
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-7c: the Python service (the sidecar every desktop user "
-                   "runs, with network-capable dependencies such as httpx) is not scanned at all, while "
-                   "privacy.md says nothing but the update check uses the network")
 def test_guard_scans_the_python_sidecar(tmp_path):
     root = _tree(tmp_path, {
         "desktop/src-tauri/src/lib.rs": "",

@@ -17,7 +17,11 @@ from fastapi.testclient import TestClient
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService
 from aeroforge.service.activity import ActivityRegistry
-from aeroforge.service.errors import InvalidRequestError, PermissionDeniedError
+from aeroforge.service.errors import (
+    InvalidRequestError,
+    PermissionDeniedError,
+    UnavailableError,
+)
 
 CID = "tab-0123456789"
 
@@ -51,7 +55,7 @@ def _blocking_job(svc: AeroForgeService, kind: str) -> threading.Event:
 def test_idle_service_is_not_busy(client):
     body = client.get("/api/activity").json()
     assert body == {"busy": False, "active_jobs": [], "dirty": False, "dirty_clients": [],
-                    "client_ttl_s": 120.0}
+                    "client_ttl_s": 120.0, "draining": False}
 
 
 @pytest.mark.parametrize("kind", ["run", "experiment", "report"])
@@ -122,3 +126,69 @@ def test_agents_cannot_report_client_state(svc):
 
     names = {t.name for t in tool_catalog()}
     assert not any("activity" in n for n in names)
+
+
+# ---------------------------------------------------------------------------------------------
+# P-1: draining closes the window between the install check and the service stop
+# ---------------------------------------------------------------------------------------------
+def test_drain_refuses_new_jobs_and_reports_the_activity(client, svc):
+    r = client.post("/api/activity/drain", json={"draining": True})
+    assert r.status_code == 200 and r.json()["draining"] is True and r.json()["busy"] is False
+    with pytest.raises(UnavailableError):
+        svc.jobs.start("run", "demo", "alice", {}, lambda job, emit: {})
+    assert svc.jobs.list() == [], "a refused job is never registered"
+    r = client.post("/api/activity/drain", json={"draining": False})
+    assert r.json()["draining"] is False
+    job = svc.jobs.start("run", "demo", "alice", {}, lambda job, emit: {})
+    svc.jobs.wait(job.id, 10)
+
+
+def test_a_job_started_before_the_drain_is_seen_by_its_answer(client, svc):
+    release = _blocking_job(svc, "run")
+    try:
+        body = client.post("/api/activity/drain", json={"draining": True}).json()
+        assert body["busy"] is True and body["draining"] is True, "the shell then undrains and defers"
+    finally:
+        release.set()
+        client.post("/api/activity/drain", json={"draining": False})
+
+
+def test_drain_races_job_starts_without_a_gap(svc):
+    """Many starts racing one drain: every job is either visible to the drain's answer or
+    refused; none starts unseen after it."""
+    started, refused = [], []
+    barrier = threading.Barrier(9)
+
+    def starter():
+        barrier.wait()
+        for _ in range(50):
+            try:
+                started.append(svc.jobs.start("run", "demo", "alice", {}, lambda j, e: {}).id)
+            except UnavailableError:
+                refused.append(1)
+
+    threads = [threading.Thread(target=starter) for _ in range(8)]
+    for t in threads:
+        t.start()
+    barrier.wait()
+    svc.jobs.set_draining(True)
+    seen = {j.id for j in svc.jobs.list()}
+    for t in threads:
+        t.join()
+    assert set(started) <= seen, "a job started after the drain"
+    svc.jobs.set_draining(False)
+
+
+def test_drain_expires(svc):
+    t = [0.0]
+    jobs = type(svc.jobs)(svc.bus, clock=lambda: t[0])
+    jobs.set_draining(True, ttl_s=60)
+    assert jobs.draining()
+    t[0] = 61
+    assert not jobs.draining(), "a crashed shell cannot leave the service refusing runs"
+    jobs.wait(jobs.start("run", "demo", "alice", {}, lambda j, e: {}).id, 10)
+
+
+def test_only_human_sessions_can_drain(svc):
+    with pytest.raises(PermissionDeniedError):
+        svc.set_draining(True, by=object())

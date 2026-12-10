@@ -5,9 +5,12 @@
 # never signs or creates a release). Actions minutes may be billed for this private repository;
 # the owner decides when it runs.
 #
-# Result of a tag run: a DRAFT GitHub release. Nothing is public until the maintainer has checked
-# the draft and published it by hand (docs/release/process.md). Only the `sign` job can read the
-# minisign secrets; build jobs see at most the optional platform code-signing secrets.
+# Result of a tag run: a DRAFT GitHub release holding UNSIGNED artifacts, SHA256SUMS and the
+# manifest template latest.unsigned.json (DECISIONS D-023). This workflow uses NO secrets at all:
+# the minisign updater key never enters GitHub. The maintainer signs on their own machine with
+# scripts/release/sign_release.py, verifies with desktop/scripts/verify_release.py and publishes by
+# hand (docs/release/process.md). Platform code signing (Apple, Windows) is not set up; when
+# certificates exist it also runs on the maintainer's machine (docs/release/code-signing.md).
 #
 # Every third-party action is pinned to a full commit SHA (the tag in the comment is informational;
 # verify with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`). No caches: a release build
@@ -90,19 +93,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      # Optional platform code signing: each step below runs only when its secret is set.
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-      APPIMAGE_GPG_KEY: ${{ secrets.APPIMAGE_GPG_KEY }}
-      APPIMAGE_GPG_KEY_ID: ${{ secrets.APPIMAGE_GPG_KEY_ID }}
-      APPIMAGE_GPG_PASSPHRASE: ${{ secrets.APPIMAGE_GPG_PASSPHRASE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,45 +148,28 @@ jobs:
           else
             echo 'config={}' >> "$GITHUB_OUTPUT"
           fi
-      - name: macOS notarisation key (optional; Tauri reads APPLE_API_KEY_PATH)
-        if: runner.os == 'macOS' && env.APPLE_API_KEY_P8 != ''
-        run: |
-          umask 077
-          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
-          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
-      - name: Windows code-signing certificate (optional)
-        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''
-        shell: pwsh
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
-          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
-          $c = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
-          Remove-Item $pfx
-          $cfg = @{ bundle = @{ windows = @{ certificateThumbprint = $c.Thumbprint; digestAlgorithm = "sha256";
-                   timestampUrl = "http://timestamp.digicert.com" } } } | ConvertTo-Json -Compress -Depth 5
-          "WINDOWS_SIGN_CONFIG=$cfg" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      - name: Linux AppImage signing key (optional)
-        if: runner.os == 'Linux' && env.APPIMAGE_GPG_KEY != ''
-        run: |
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
-          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
-          printf '%s' "$APPIMAGE_GPG_KEY" | base64 -d | gpg --batch --import
-      - name: Build the app and installers (unsigned update artifacts)
-        working-directory: desktop
-        env:
-          # macOS without a certificate: ad-hoc signature (required on Apple silicon)
-          APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY || '-' }}
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-          # Tauri's AppImage signing (embedded GPG signature) when a key was imported above
-          SIGN: ${{ env.APPIMAGE_GPG_KEY != '' && '1' || '0' }}
-          SIGN_KEY: ${{ env.APPIMAGE_GPG_KEY_ID }}
-          APPIMAGETOOL_SIGN_PASSPHRASE: ${{ env.APPIMAGE_GPG_PASSPHRASE }}
+      - name: Bundled files are no more writable than the shell (MH-3)
+        if: runner.os != 'Windows'
+        # The installed UI and runtime must not be group/other-writable: the service serves the
+        # UI from the bundle (--ui-dir) and refuses a UI tree writable by others (#28, MH-1).
         run: |
           set -euo pipefail
-          cfg=(--config src-tauri/tauri.bundle.conf.json --config '${{ steps.components.outputs.config }}')
-          [[ -n "${WINDOWS_SIGN_CONFIG:-}" ]] && cfg+=(--config "$WINDOWS_SIGN_CONFIG")
-          npx --no-install tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${cfg[@]}"
+          for d in desktop/runtime web/dist desktop/notices-out desktop/bundle-extra; do
+            if [[ -e "$d" ]]; then chmod -R go-w "$d"; fi
+          done
+          # symlinks always show mode 777; their targets are checked themselves
+          writable=$(find desktop/runtime web/dist ! -type l \( -perm -g+w -o -perm -o+w \) | head -5)
+          test -z "$writable" || { echo "still group/other-writable: $writable"; exit 1; }
+      - name: Build the app and installers (unsigned; ad-hoc signature on macOS)
+        working-directory: desktop
+        env:
+          # no certificate in CI (D-023): ad-hoc signature, required on Apple silicon
+          APPLE_SIGNING_IDENTITY: "-"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          npx --no-install tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} \
+            --config src-tauri/tauri.bundle.conf.json --config '${{ steps.components.outputs.config }}'
       - name: Collect installers and update artifacts
         run: >-
           uv run --locked python desktop/scripts/package_updates.py
@@ -208,10 +181,9 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf src-tauri/target/${{ matrix.target }}/release/bundle/nsis
-          cfg=(--config src-tauri/tauri.bundle.conf.json --config '${{ steps.components.outputs.config }}'
-               --config src-tauri/tauri.windows-offline.conf.json)
-          [[ -n "${WINDOWS_SIGN_CONFIG:-}" ]] && cfg+=(--config "$WINDOWS_SIGN_CONFIG")
-          npx --no-install tauri build --target ${{ matrix.target }} --bundles nsis "${cfg[@]}"
+          npx --no-install tauri build --target ${{ matrix.target }} --bundles nsis \
+            --config src-tauri/tauri.bundle.conf.json --config '${{ steps.components.outputs.config }}' \
+            --config src-tauri/tauri.windows-offline.conf.json
           exe=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe)
           # same naming as package_updates.py: AeroForge_<version>_<arch>-offline-setup.exe
           target='${{ matrix.target }}'
@@ -272,59 +244,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  sign:
-    # The only job that can read the minisign secrets; tags only (a manual run never signs).
+  release:
+    # Creates a DRAFT of UNSIGNED artifacts only (D-023). No secret is read anywhere in this
+    # workflow. The maintainer signs locally (scripts/release/sign_release.py), verifies the draft
+    # (desktop/scripts/verify_release.py) and publishes by hand (docs/release/process.md).
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, lifecycle]
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-      - name: Tauri CLI only (no install scripts)
-        working-directory: desktop
-        run: npm ci --no-audit --no-fund --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-      - name: Sign update artifacts; write latest.json and SHA256SUMS
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "minisign secret not configured"; exit 1; }
-          v=$(cat VERSION)
-          uv run --locked python desktop/scripts/make_release.py --dir dist --version "$v" \
-            --notes "docs/release/notes/$v.md"
-      - name: Independent verification (minisign signatures by the trusted key, manifest, sums)
-        run: |
-          rm -f dist/artifacts-*.json  # build metadata, not release assets
-          uv run --locked python desktop/scripts/verify_release.py --dir dist --version "$(cat VERSION)"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release
-          path: dist/
-          if-no-files-found: error
-          retention-days: 14
-
-  release:
-    # Creates a DRAFT only. The maintainer verifies and publishes it by hand (docs/release/process.md).
-    # Where the plan supports environment protection (public repository, or Enterprise), add
-    #   environment: release
-    # with required reviewers; on GitHub Free with a private repository it is not available.
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: sign
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -335,9 +260,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          pattern: dist-*
           path: dist
-      - name: Create the draft release
+          merge-multiple: true
+      - name: Manifest template and SHA256SUMS (standard library only; no project build)
+        run: |
+          set -euo pipefail
+          v=$(cat VERSION)
+          python3 -I desktop/scripts/make_release.py --unsigned --dir dist --version "$v" \
+            --notes "docs/release/notes/$v.md"
+          rm -f dist/artifacts-*.json  # build metadata, not release assets
+          ls -l dist | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Create the draft release (unsigned)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -346,4 +280,4 @@ jobs:
           v=$(cat VERSION)
           pre=(); [[ "$v" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${pre[@]}" \
-            --title "AeroForge $v" --notes-file "docs/release/notes/$v.md" dist/*
+            --title "AeroForge $v (unsigned draft)" --notes-file "docs/release/notes/$v.md" dist/*

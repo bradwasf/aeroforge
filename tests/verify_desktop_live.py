@@ -268,17 +268,15 @@ def test_e1_6_7_rollback_and_same_version_are_not_offered(rig, version):
     assert r["check"] == {"found": None}, r
 
 
-def test_e1_7b_build_metadata_counts_as_newer(rig):
-    """Observation: semver's Ord orders build metadata (0.0.1+1 > 0.0.1) although SemVer §10
-    says it has no precedence; a maintainer-signed `0.0.1+1` would be offered to 0.0.1. Needs
-    a signature for exactly that version, so it is not an attack path; recorded as Info."""
+def test_e1_7b_build_metadata_is_not_newer(rig):
+    """Observation (Info), since resolved: semver's Ord orders build metadata (0.0.1+1 > 0.0.1)
+    although SemVer §10 says it has no precedence, so a maintainer-signed `0.0.1+1` used to be
+    offered to 0.0.1. The shell now compares by precedence (`cmp_precedence`, D-022), so it is
+    not offered; this test was inverted by T21 with that change."""
     r = rig["check"](rig["publish"]("buildmeta", rig["manifest"]("0.0.1+1")))
-    assert r["check"] == {"found": "0.0.1+1"}, r
+    assert r["check"] == {"found": None}, r
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-5: the stable channel offers a pre-release; nothing binds "
-                   "a manifest or signature to a channel, so a beta build announced in the stable "
-                   "manifest (operator mistake or asset-write compromise) reaches stable users")
 def test_e1_9_stable_channel_never_offers_a_prerelease(rig):
     r = rig["check"](rig["publish"]("beta-on-stable", rig["manifest"]("0.0.2-beta.1")))
     assert r["check"] == {"found": None}, r
@@ -313,8 +311,6 @@ def test_e1_12_13_redirects_leaving_the_policy_are_refused(rig):
     assert rig["check"](https.url("/redir-ok/latest.json"))["check"] == {"found": "0.0.2"}
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-11 (Low): no size bound on the manifest (and none on the "
-                   "artifact, which is buffered in memory); a 64 MiB manifest is parsed and offered")
 def test_e1_15_oversize_manifest_is_refused(rig):
     big = rig["manifest"]("0.0.2")
     big["notes"] = "x" * (64 << 20)
@@ -447,9 +443,6 @@ def test_e2_5_e6_6_sidecar_is_isolated_and_otel_is_stripped(idle_run):
     assert "OTEL_SDK_DISABLED=true" in cmd
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-8 (Low): D-022 says the sidecar gets a sanitised "
-                   "environment with no PYTHON* variables; only PYTHONPATH/PYTHONHOME are removed. `-I` "
-                   "makes the sidecar's own interpreter ignore them, but every child process inherits them")
 def test_e2_5_sidecar_env_has_no_python_variables(idle_run):
     cmd = _sidecar_cmd(idle_run)
     leaked = re.findall(r"\b(PYTHON[A-Z_]*)=", cmd)

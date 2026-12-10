@@ -24,6 +24,21 @@ except the content-addressed, write-once directories ``projects/*/revisions/`` a
 this by listing those directories before and after). Restore never deletes: files that are
 not in the backup are moved to ``<backups>/displaced-<UTC>/``.
 
+Symbolic links inside the home (a project kept on another drive, a ``config.json`` kept with
+the user's dotfiles) are followed: the backup copies the files they lead to (a directory
+reached twice is copied once) and records every link with its target in the manifest's
+``links``. Restore re-creates a link a step replaced, then writes the backed-up contents
+*through* the link, and verifies both the links and the contents; only then is the home
+reported as restored (DV-10).
+
+Interrupted migrations (DV-9): once the backup is verified, :func:`migrate` writes the journal
+``<home>/.migration-in-progress.json`` naming it, and removes the journal only after the
+home is stamped and verified (or restored). A journal found on the next start means the
+previous migration was killed part-way: the home is first restored from the journaled
+backup and the migration then starts again from the original data. A journal whose backup
+is missing or damaged stops the migration (exit 1, ``restored: false``); nothing is
+migrated twice.
+
 Command line (used by the desktop app before it starts the service)::
 
     python -m aeroforge.project.datastore status  --home H [--json]
@@ -76,6 +91,9 @@ BACKUP_FORMAT = "aeroforge.home-backup"
 IMMUTABLE_DIRS = frozenset({"revisions", "results"})
 #: Exit code of the CLI for a home newer than this build (downgrade guard).
 EXIT_DOWNGRADE = 3
+#: Present in a home only while a migration runs (see the module docstring, DV-9).
+JOURNAL_NAME = ".migration-in-progress.json"
+JOURNAL_FORMAT = "aeroforge.home-migration"
 
 
 class DowngradeError(RuntimeError):
@@ -139,7 +157,8 @@ class Status:
 # reading the version
 # =========================================================================================
 def _has_content(home: Path) -> bool:
-    return home.is_dir() and any(p.name != ".DS_Store" for p in home.iterdir())
+    return home.is_dir() and any(p.name not in {".DS_Store", JOURNAL_NAME}
+                                 for p in home.iterdir())
 
 
 def read_data_version(home: Path) -> int | None:
@@ -203,19 +222,48 @@ def _is_immutable(rel: PurePosixPath) -> bool:
     return len(parts) >= 3 and parts[0] == "projects" and parts[2] in IMMUTABLE_DIRS
 
 
-def _mutable_files(home: Path) -> Iterator[tuple[PurePosixPath, Path]]:
-    """(relative posix path, absolute path) of every regular file outside immutable dirs."""
+def _walk(home: Path) -> Iterator[tuple[str, PurePosixPath, Path]]:
+    """Everything a backup covers, outside the write-once directories and the journal.
+
+    Yields ``("link", rel, path)`` for every symbolic link and ``("file", rel, path)`` for
+    every regular file, following links to files and directories (a directory reached a
+    second time, e.g. through a loop, is not walked again).
+    """
     if not home.is_dir():
         return
-    for dirpath, dirnames, filenames in os.walk(home):
-        d = Path(dirpath)
-        rel_dir = PurePosixPath(d.relative_to(home).as_posix()) if d != home else PurePosixPath()
-        dirnames[:] = sorted(n for n in dirnames if not _is_immutable(rel_dir / n / "x"))
-        for name in sorted(filenames):
-            p = d / name
-            if p.is_symlink() or not p.is_file():
+    seen: set[str] = set()
+
+    def visit(d: Path, rel_dir: PurePosixPath) -> Iterator[tuple[str, PurePosixPath, Path]]:
+        real = os.path.realpath(d)
+        if real in seen:
+            return
+        seen.add(real)
+        with os.scandir(d) as it:
+            entries = sorted(it, key=lambda e: e.name)
+        for e in entries:
+            rel = rel_dir / e.name
+            if rel == PurePosixPath(JOURNAL_NAME) or _is_immutable(rel / "x"):
                 continue
-            yield rel_dir / name, p
+            p = Path(e.path)
+            if e.is_symlink():
+                yield "link", rel, p
+            if e.is_dir():  # follows links
+                yield from visit(p, rel)
+            elif e.is_file():  # follows links; dangling links are neither
+                yield "file", rel, p
+
+    yield from visit(home, PurePosixPath())
+
+
+def _mutable_files(home: Path) -> Iterator[tuple[PurePosixPath, Path]]:
+    """(relative posix path, absolute path) of every file a backup holds (links followed)."""
+    for kind, rel, p in _walk(home):
+        if kind == "file":
+            yield rel, p
+
+
+def _links(home: Path) -> dict[str, str]:
+    return {str(rel): os.readlink(p) for kind, rel, p in _walk(home) if kind == "link"}
 
 
 def _sha256(path: Path) -> str:
@@ -251,6 +299,7 @@ def create_backup(home: Path, backups: Path, *, from_version: int, to_version: i
     dest = backups / f"{_now()}-v{from_version}-to-v{to_version}{suffix}"
     dest.mkdir(parents=True, exist_ok=False)
     files: dict[str, str] = {}
+    links = _links(home)
     for rel, src in _mutable_files(home):
         target = dest / "files" / Path(*rel.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -267,6 +316,7 @@ def create_backup(home: Path, backups: Path, *, from_version: int, to_version: i
         "to_version": to_version,
         "app_version": app_version,
         "files": files,
+        "links": links,
     }
     atomic_write(dest / "manifest.json", (json.dumps(manifest, indent=2) + "\n").encode())
     return dest
@@ -276,6 +326,13 @@ def _load_backup(backup: Path) -> dict[str, Any]:
     doc = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
     if doc.get("format") != BACKUP_FORMAT or not isinstance(doc.get("files"), dict):
         raise ValueError(f"{backup}: not an AeroForge home backup")
+    links = doc.setdefault("links", {})
+    if not isinstance(links, dict) or not all(isinstance(t, str) for t in links.values()):
+        raise ValueError(f"{backup}: malformed links in manifest")
+    for rel in links:
+        p = PurePosixPath(rel)
+        if p.is_absolute() or ".." in p.parts or not p.parts:
+            raise ValueError(f"{backup}: unsafe path {rel!r} in manifest")
     for rel, digest in doc["files"].items():
         p = PurePosixPath(rel)
         if p.is_absolute() or ".." in p.parts:
@@ -303,37 +360,102 @@ def list_backups(backups: Path) -> list[dict[str, Any]]:
     return out
 
 
-def restore(home: Path, backup: Path, *, displaced_root: Path | None = None) -> dict[str, Any]:
-    """Put the files of ``backup`` back into ``home`` and verify them.
+def _displace(p: Path, rel: str, displaced_dir: Path) -> None:
+    target = displaced_dir / Path(*PurePosixPath(rel).parts)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(p), target)
 
-    Mutable files present in ``home`` but not in the backup are *moved* to
+
+def restore(home: Path, backup: Path, *, displaced_root: Path | None = None) -> dict[str, Any]:
+    """Put the links and files of ``backup`` back into ``home`` and verify them.
+
+    Mutable files (and links) present in ``home`` but not in the backup are *moved* to
     ``<displaced_root>/displaced-<UTC>/`` (default: next to the backup), never deleted.
-    Write-once directories are left untouched.
+    Write-once directories are left untouched. Raises ``OSError`` unless every recorded link
+    and every file is back exactly as backed up.
     """
     doc = _load_backup(backup)
     wanted: dict[str, str] = doc["files"]
+    links: dict[str, str] = doc["links"]
     displaced_dir = (displaced_root or backup.parent) / f"displaced-{_now()}"
-    displaced = []
-    for rel, p in list(_mutable_files(home)):
-        if str(rel) not in wanted:
-            target = displaced_dir / Path(*rel.parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(p), target)
+    displaced: list[str] = []
+    # 1. links first (shallowest first), so the files below are written through them
+    for rel in sorted(links, key=lambda r: len(PurePosixPath(r).parts)):
+        dst = home / Path(*PurePosixPath(rel).parts)
+        if dst.is_symlink() and os.readlink(dst) == links[rel]:
+            continue
+        if dst.is_symlink() or dst.exists():
+            _displace(dst, rel, displaced_dir)
+            displaced.append(rel)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(links[rel], dst)
+    # 2. anything the backup does not hold moves aside
+    for kind, rel, p in list(_walk(home)):
+        if not (p.is_symlink() or p.exists()):
+            continue  # already moved with a displaced parent
+        if (kind == "file" and str(rel) not in wanted and not p.is_symlink()) or (
+                kind == "link" and str(rel) not in links):
+            _displace(p, str(rel), displaced_dir)
             displaced.append(str(rel))
+    # 3. contents, written through any link to the file it leads to
     for rel, digest in wanted.items():
         src = backup / "files" / Path(*PurePosixPath(rel).parts)
-        dst = home / Path(*PurePosixPath(rel).parts)
-        if dst.exists() and _sha256(dst) == digest:
+        dst = Path(os.path.realpath(home / Path(*PurePosixPath(rel).parts)))
+        if dst.is_file() and _sha256(dst) == digest:
             continue
         atomic_write(dst, src.read_bytes())
         shutil.copystat(src, dst)
+    # 4. verify everything, links included
     bad = [rel for rel, digest in wanted.items()
-           if _sha256(home / Path(*PurePosixPath(rel).parts)) != digest]
+           if not (home / Path(*PurePosixPath(rel).parts)).is_file()
+           or _sha256(home / Path(*PurePosixPath(rel).parts)) != digest]
+    bad += [rel for rel, target in links.items()
+            if not (home / Path(*PurePosixPath(rel).parts)).is_symlink()
+            or os.readlink(home / Path(*PurePosixPath(rel).parts)) != target]
     if bad:
-        raise OSError(f"restore verification failed for {bad}")
-    return {"backup": str(backup), "restored": len(wanted), "displaced": displaced,
-            "displaced_dir": str(displaced_dir) if displaced else None,
+        raise OSError(f"restore verification failed for {sorted(bad)}")
+    return {"backup": str(backup), "restored": len(wanted), "links": len(links),
+            "displaced": displaced, "displaced_dir": str(displaced_dir) if displaced else None,
             "data_version": read_data_version(home)}
+
+
+# =========================================================================================
+# journal of a running migration (DV-9)
+# =========================================================================================
+def _write_journal(home: Path, backup: Path, start: int, target: int) -> None:
+    doc = {"format": JOURNAL_FORMAT, "backup": str(backup), "from_version": start,
+           "to_version": target, "started": datetime.now(UTC).isoformat()}
+    atomic_write(home / JOURNAL_NAME, (json.dumps(doc, indent=2) + "\n").encode())
+
+
+def _clear_journal(home: Path) -> None:
+    (home / JOURNAL_NAME).unlink(missing_ok=True)
+
+
+def _recover_interrupted(home: Path) -> Path | None:
+    """Undo a migration that was killed part-way; return its (verified) backup.
+
+    Returns ``None`` when no journal exists. Raises :class:`MigrationFailed` with
+    ``restored=False`` when the journal or its backup cannot be used: the home then stays as
+    the interrupted migration left it and nothing is migrated again.
+    """
+    journal = home / JOURNAL_NAME
+    if not journal.is_file():
+        return None
+    backup: Path | None = None
+    try:
+        doc = json.loads(journal.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or doc.get("format") != JOURNAL_FORMAT:
+            raise ValueError("not a migration journal")
+        backup = Path(str(doc["backup"]))
+        restore(home, backup)
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as e:
+        raise MigrationFailed(
+            f"an earlier migration of {home} was interrupted and could not be undone ({e}); "
+            "nothing was migrated again. Restore a backup by hand (docs/release/recovery.md)",
+            backup=backup, restored=False) from e
+    _clear_journal(home)
+    return backup
 
 
 # =========================================================================================
@@ -362,6 +484,7 @@ def migrate(
     Returns ``{"state", "from", "to", "backup", "steps"}``. Raises :class:`DowngradeError`
     (nothing written) or :class:`MigrationFailed` (backup restored when possible).
     """
+    resumed = _recover_interrupted(home)
     st = status(home, supported=target)
     if st.state == "newer_than_supported":
         raise DowngradeError(st.data_version or 0, target, home)
@@ -377,8 +500,10 @@ def migrate(
     if missing:
         raise MigrationFailed(f"no migration from data version {missing[0]}", backup=None,
                               restored=True)
-    backup = create_backup(home, backups, from_version=start, to_version=target,
-                           app_version=app_version)
+    reuse = resumed is not None and _backup_covers(resumed, start, target)
+    backup = resumed if reuse and resumed is not None else create_backup(
+        home, backups, from_version=start, to_version=target, app_version=app_version)
+    _write_journal(home, backup, start, target)
     immutable_before = _immutable_listing(home)
     steps = []
     try:
@@ -395,15 +520,25 @@ def migrate(
     except BaseException as e:
         try:
             restore(home, backup)
-            restored = True
-        except Exception as re:  # pragma: no cover - reported, never hidden
+        except Exception as re:
+            # the journal stays: the next start tries the restore again, never the migration
             raise MigrationFailed(
                 f"migration failed ({e}) and the restore failed too ({re}); the backup is "
                 f"intact at {backup}", backup=backup, restored=False) from e
+        _clear_journal(home)
         raise MigrationFailed(f"migration failed at step {len(steps)} ({e}); the home was "
-                              f"restored from {backup}", backup=backup, restored=restored) from e
+                              f"restored from {backup}", backup=backup, restored=True) from e
+    _clear_journal(home)
     return {"state": "migrated", "from": start, "to": target, "backup": str(backup),
-            "steps": steps}
+            "steps": steps, "resumed_after_interruption": resumed is not None}
+
+
+def _backup_covers(backup: Path, start: int, target: int) -> bool:
+    try:
+        doc = _load_backup(backup)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
+    return doc.get("from_version") == start and doc.get("to_version") == target
 
 
 # =========================================================================================
