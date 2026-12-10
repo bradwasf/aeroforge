@@ -939,3 +939,76 @@ No tolerance in a verifier test was loosened.
 - O8 and O9 are open.
 - The forward-flight reference in `verify_ref` is implementer-written and should be re-checked
   independently.
+
+## 12. Round-3 re-check (third independent verifier)
+
+- **Verifier:** a review agent that is neither the implementer nor either earlier verifier. It
+  did not reuse the implementer's numbers or the implementer-written forward-flight reference
+  (`verify_ref::ff_momentum_roots`, `johnson_g_ff`, `bet_ff_quadrature`, `bemt_ff`).
+- **Date:** 2026-12-10.
+- **Branch:** `verify/dynamics-r3`, created from `origin/feat/dynamics` at 129986c (the fix
+  commit under review).
+- **Environment:** fresh worktree, no copied `target/` or `.venv`; `uv sync --all-extras
+  --all-groups`; macOS arm64.
+- **Rule followed:** §12.1 (expectations and tolerances) was written and committed to this file
+  before any new test was run against the crate. Corrections after a first run are listed in
+  §12.8.
+
+### 12.1 Expectations and tolerances (written before running)
+
+Sources were read by this verifier (§12.2) before the expectations were fixed. Probe values
+below that come from this verifier's own Python exploration of its *own* reference (not of the
+crate) are marked "(own exploration)".
+
+**R2, forward-flight inflow (`tests/verify_r3_rotor.rs`)**
+
+| ID | Check | Expectation / tolerance |
+|---|---|---|
+| R3-A1 | Johnson's coefficients from the source; c re-derived by solving Glauert's relation at V_x = 1, V_z = −1.5 with own bisection | a = √5/6, b = (4√5−3)/6 to 1e-15; own c rounds to the printed 0.598 (\|c − 0.598\| ≤ 5e-4); `VRS_BASELINE_C` = 0.598, `VRS_EDGEWISE_LIMIT` = 0.95 = V_xM (Table 4) |
+| R3-A2 | Blade-element thrust vs the source: Johnson p. 3, rigid rotor, `3/2(B²−r_c²)λ = −6C_T/(σa) + θ75(B³−r_c³)(1 + 3/2 μ²)` with B = 1, r_c = 0 | untwisted blade: crate (C_T, λ) satisfies it to 1e-12 relative; twisted blade: the crate is the exact linear-twist integral, so it must differ from the θ75 form by exactly σa·θ_tw·μ²/16 (own derivation) to 1e-12; crate closed form = own exact (r, ψ) quadrature to 1e-13 |
+| R3-A3 | Operating point vs own reference: own G(x, y) (momentum roots by dense scan + bisection of Glauert's relation, branch by Johnson's construction, cubic inside the ellipse) and own outer solve (scan of the consistency residual in λ for **all** roots, then bisection) | relative ΔT ≤ 1e-9 wherever own reference has exactly one root and the crate does not report `root_on_law_jump`; ≥ 1 sample per regime; quadcopter rotor (R = 0.12 m, 2 blades) and helicopter-size rotor; μ ∈ [0, 0.3], λ_c ∈ [−0.5, 0.15] |
+| R3-A4 | Uniqueness | every sample whose own scan finds more than one consistent λ or a sign change across a law jump is flagged `invalid`; unflagged samples have exactly one root |
+| R3-A5 | Continuity: (i) at the solver switch 3μ² = λ_c² (fast path ↔ bracketed path); (ii) across μ = mu_max (flag only); (iii) μ → 0 at generic points and exactly at x = −1, −2; (iv) V_c sweeps through VRS into windmill at V_x/v_h,hover ∈ {0, 0.3, 0.6, 0.9, 1.2} | (i), (ii): \|ΔT\|/T ≤ 1e-9; (iii): \|ΔC_T\|/C_T → 0 as μ → 0 (≤ 1e-6 at μ = 1e-9; monotone decrease over μ = 1e-3 … 1e-9); (iv): thrust continuous (relative step change ≤ 1e-3 for a 1e-5·v_h step) except at the ellipse edge, and every such jump is inside the flagged range |
+| R3-A6 | Own maximum jump of G on the ellipse edge | (own exploration: 0.0625 at (−1.937, 0.398)); crate's printed claim 0.0625 at (−1.94, 0.40) agrees to 1e-3 |
+| R3-A7 | Windmill and normal branches exist at the ellipse edges (own turning points by golden-section search on x(u)) | left edge ≤ local max of x(u), right edge ≥ local min, for all y ∈ (0, 0.8165) |
+| R3-A8 | Quadcopter regimes on the academic quad rotor: hover; forward flight with disk tilt, μ = 0.05 … 0.3; vertical descent 0 … 3 v_h | hover thrust = own reference to 1e-12; forward flight: own reference to 1e-9, thrust increases with μ at fixed Ω and tilt (translational lift), flagged iff μ > 0.1 or stall; descent: flagged from x = 0⁻ to x = −2, windmill unflagged unless stall |
+| R3-A9 | Public test data | attempt a comparison with NASA multicopter tests [RUSSELL2016]; done only if the data needed (blade geometry and tabulated rotor loads) are available |
+
+**R1, blade stall flag**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R3-B1 | McCroskey 1987 Fig. 13 read by this verifier | upper curve ≈ 1.7 at Re ≈ 10⁷ – 2·10⁷; 1.7 is a fair upper bound |
+| R3-B2 | `cl_mean` and `alpha_75` vs own formulas from own reference solution; `stall` = (c̄_l > cl_max) ∨ (a\|α_75\| > cl_max) | exact outside a 1e-9 band; default `cl_max` = 1.7 when absent; values ≤ 0 or non-finite rejected |
+| R3-B3 | Flag boundary in collective (bisection on θ0) | the flag switches where own c̄_l (or a\|α_75\|) crosses cl_max, to 1e-9 in θ0 |
+| R3-B4 | Relevance for quadcopters (active scope) | report the section Reynolds number of the academic quad rotor and Fig. 13's C_l,max at the lowest plotted Re (observation, not asserted) |
+
+**R3, thrust > 0 ⇔ θe − λ_c/2 > 0**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R3-C1 | Proof check (own, §12.4) plus the lemma it needs: λ_i > 0 on every piece of the law | λ_i/v_h > 0 on a grid x ∈ [−6, 3], y ∈ [0, 3] (cubic piece: also analytically) |
+| R3-C2 | margin ≤ 0 ⇒ thrust 0 and flagged; margin > 0 ⇒ thrust > 0; own scan finds no consistent λ when margin ≤ 0 | exact (sign) |
+| R3-C3 | C_T → 0 continuously as margin → 0⁺ | C_T ≤ (σa/2)·margin (own bound from λ > λ_c) |
+
+**R4, stability monitor (`tests/verify_r3_monitor.rs`)**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R3-M1 | False positives in normal flight: GA 600 s doublet + 3-2-1-1 (RK4, dt 0.01); GA 30° bank turn 120 s; GA in 15 m/s constant wind; quad hover with rotor-speed doublets (RK4, dt 0.005 and 0.01); Euler and Heun at dt = 0.002 on GA (60 s) | all Ok |
+| R3-M2 | Late slow instability (RC-A4 dive): the last run that is accepted (t_end = refusal time − dt), with an aileron pulse placed just before the refusal | Ok runs must agree with Dopri5 to \|Δp\| ≤ 1e-2 rad/s (RC-A4's "silently wrong" threshold), otherwise a false negative |
+| R3-M3 | Instability caused by an airspeed change without an inertial-speed change (headwind gust step through a custom `Environment`) near the end of a run | refused or \|Δp\| ≤ 1e-2 rad/s vs Dopri5; expected to **fail**: the re-linearisation trigger uses inertial speed |
+| R3-M4 | Reported dt bound: \|R(dt_b·λ)\| ≤ 1 < \|R(1.001·dt_b·λ)\| (public `stability_function`); a re-run at 0.999·dt_b | the bound is exact for the reported mode; the re-run is expected to be refused again later in a dive (the bound is local to the linearisation) |
+| R3-M5 | Cost of the monitor (A/B: same commit with the monitor disabled in a scratch copy, interleaved runs of the existing bench and of the dive) | measured, not asserted |
+
+**R5, R6, rate flag, revision, test changes**
+
+| ID | Check | Expectation |
+|---|---|---|
+| R3-E1 | Per-state table (dt = 0.02, true error vs dt/32): own old-scheme full-state RK4 vs crate | old/new within ±10 % of the implementer's 5.0, 61, 19.7, 6.0, 5.0, 0.43 |
+| R3-E2 | Why the altitude error grew: (a) order of the new altitude error (dt = 0.04, 0.02, 0.01); (b) signed decomposition e_old = e_new + d, d = actuator-integration contribution | (a) observed order in [3.6, 4.4] (a coupling defect would show ≤ 3); hypothesis (b): at the time of the largest new altitude error, d has the opposite sign (cancellation in the old scheme) |
+| R3-P1 | Python `TrimResult.warnings/seed_attempts/initial_alpha_used` typed and equal to `raw` | pass |
+| R3-P2 | `PHYSICS_REVISION` = 2 in Rust and Python; recorded in result provenance (telemetry `meta`) | exposed: pass; recorded: expected **fail** (no code writes it) |
+| R3-P3 | Files without `cl_max` / `nondim_rate_validated` load, with the defaults | pass |
+| R3-F1 | Rate flag: p̂, q̂, r̂, α̇̂ each at 0.25·(1 ± 1e-9); values bit-identical to an unbounded model below the clamp; default 0.25; ≤ 0 rejected | flag iff > 0.25 |
+| R3-F2 | `nondim_rate_validated` > `nondim_rate_max` | either rejected, or a clamped sample is also flagged unvalidated |
