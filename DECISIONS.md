@@ -79,3 +79,13 @@ sum of force elements (aero table, rotor/propeller, buoyancy, gear) on a general
 Engineering analysis of military airframes (aerodynamics, performance, handling) is in scope; weapon
 guidance, targeting, interception, fire control and engagement remain excluded (AGENTS.md rule 4).
 Vertical slice still uses one fixed-wing reference aircraft first; rotorcraft/multirotor follow.
+
+### D-013 — 2026-12-10 — Canonical model schema choices (from T04, PR #18)
+- Named collections are maps keyed by id, so JSON-pointer paths (`/geometry/wings/<id>/…`) stay stable
+  for invalidation and diffs; all lifting surfaces live in `geometry.wings` with a `role`.
+- `meta.vehicle_class` is required. Propellers are rotors with role `propeller`. Fuselages and nacelles
+  are generic `bodies`. Shaft engines (piston, turboshaft, electric) drive rotors and carry no thrust axis.
+- Rotor `spin_axis` is the positive-thrust direction; `rotation = right_hand` means rotation is
+  right-handed about `+spin_axis`.
+- Plane angle is its own dimension in the unit system, so radians cannot silently substitute for
+  dimensionless ratios. °C/°F are rejected as inputs (affine units).
