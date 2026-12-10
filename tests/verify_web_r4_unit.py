@@ -147,13 +147,15 @@ def test_e5_directory_acls_alone_only_deny_service(tmp_path):
     _acl(dist, "everyone allow add_file,delete_child")
     c = _client(tmp_path, pinned)
     assert c.get("/").status_code == 200  # ACL on a directory: still served (no write to files)
-    real_owner = uitree._owner
+    # c6160f8 retarget (verifier, §10): the test seam is now _meta(path, st) -> (uid, gid, mode)
+    real_meta = uitree._meta
     planted = dist / "assets" / "app.js"
     try:
-        uitree._owner = lambda p, st: 4242 if Path(p) == planted else real_owner(p, st)
+        uitree._meta = lambda p, st: ((4242, *real_meta(p, st)[1:]) if Path(p) == planted
+                                      else real_meta(p, st))
         assert c.get("/assets/app.js").status_code == 403
     finally:
-        uitree._owner = real_owner
+        uitree._meta = real_meta
 
 
 # =========================================================================================
@@ -376,27 +378,31 @@ def test_e5_fact_check_then_open_by_path_is_not_atomic(tmp_path, monkeypatch):
 # E5 (viii) — the owner seam cannot be reached from configuration
 # =========================================================================================
 def test_e5_owner_seam_is_unreachable_from_config_env_or_cli():
+    """c6160f8 retarget (verifier, §10): the seam is ``_meta`` and the explicit rule takes a
+    ``code_dir`` (tests and ``dry_run_ui_dir`` only); neither is reachable from production."""
     pkg = ROOT / "python" / "aeroforge"
     users = [str(f.relative_to(ROOT)) for f in pkg.rglob("*.py")
-             if re.search(r"\b_owner\b|root_owner_ok", f.read_text())]
+             if re.search(r"\b_meta\b|code_dir=", f.read_text())]
     assert users == ["python/aeroforge/server/uitree.py"], users
     src = (pkg / "server" / "uitree.py").read_text()
     assert "environ" not in src and "getenv" not in src
-    assert re.search(r"root_owner_ok=root_ok\)", src) and "root_ok = root is None" in src
     cli = (pkg / "server" / "cli.py").read_text()
     opts = set(re.findall(r'add_argument\("(--[a-z-]+)"', cli))
     assert opts == {"--port", "--home", "--workers", "--max-body-bytes", "--state-dir",
                     "--ui-origin", "--ui-dir", "--no-serve-ui"}, opts
-    # the default tree is pinned with root=<checkout>: root_owner_ok is False there
-    assert "pin_ui_dir(dist, root=root, full_tree=True)" in cli
+    assert "pin_ui_dir(args.ui_dir)" in cli  # no code_dir from the CLI
+    assert "pin_ui_dir(dist, root=root, full_tree=True)" in cli  # default: the checkout rule
 
 
 @posix_only
 def test_e5_default_tree_never_gets_root_owner_ok(tmp_path):
+    """c6160f8 retarget (verifier, §10): the default tree's writer set is the user alone."""
     root = _checkout(tmp_path)
     _, pinned, why = _pin_default(root)
-    assert pinned is not None and not pinned.root_owner_ok, why
-    assert pin_ui_dir(_explicit(tmp_path)).root_owner_ok
+    assert pinned is not None, why
+    me = ("uid", os.getuid())
+    assert pinned.tree_writers == frozenset({me})
+    assert {me, ("uid", 0)} <= pin_ui_dir(_explicit(tmp_path)).tree_writers
 
 
 # =========================================================================================
