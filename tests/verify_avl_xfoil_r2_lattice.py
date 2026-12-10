@@ -74,10 +74,11 @@ def test_no_false_converged_flag_on_single_wings(single_wing_tables, case):
     assert not bad, bad
 
 
-_D9 = ("defect D9: <q>_num_err from the 3x6/6x12/12x24 study underestimates the true "
-       "discretisation error of the default lattice (tapered wing: only 11 of 22 measurable "
-       "quantities within [0.5, 5]x; CL 0.043x, CDi 0.012x, Cl_r 0.018x, CY_r 0.012x) — "
-       "pre-asymptotic coarse levels give observed orders 3.8-7.3 and estimates |d2|/15")
+_D9 = ("defect D9 (known limitation; issue to be filed, §16.6): <q>_num_err is an indicator, "
+       "not a bound (num_err_kind). Since 6697780 (never better than first order) the "
+       "tapered wing has 17 of 22 measurable quantities within [0.5, 5]x, worst CY_r 0.18x, "
+       "CDi 0.19x, Cl_r 0.27x: chordwise and spanwise errors cancel in the coupled study "
+       "step (round 1: 11 of 22, worst 0.012x)")
 
 
 @pytest.mark.parametrize("case", ["rectangular", pytest.param("tapered_swept", marks=[

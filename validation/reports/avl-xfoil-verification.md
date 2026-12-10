@@ -1546,3 +1546,403 @@ against one fin and against the twin fin of twice the span loading.
   §15.1 states.
 
 **Gate:** `bash scripts/check.sh` exits 0 with the new tests included.
+
+### 16.2 Results
+
+Measured on macOS arm64 with this worktree's AVL 3.52 and XFOIL 6.99 builds (GNU Fortran 16.2),
+plus one linux/arm64 container (W4). Scratch scripts are not committed. Every number below is
+reproduced by a committed test or was read from a command's output.
+
+**R3-1 — N1a: pass. Same rule, same flag, same result in both adapters.**
+- Constants and flag code are identical: 1e-6, 0.05 and `translate.symmetric_ignored_in_plane`.
+- `avl.mirroring` and `ee98a56`'s `translate.mirroring` were executed on the same 15 wings.
+  `translate` was run from an export of the `ee98a56` package tree, since its `_asb` differs
+  from this branch's. Every decision and every exception type is equal, and so is the
+  in-plane flag. Results:
+  - exactly 1e-6 c_max: in the plane (the test is ≤);
+  - 1.000001e-6 c_max: mirrored;
+  - tapered fin, tip at 0.9e-6 × c_max (= 2.3e-6 × c_tip): in the plane. Both rules use the
+    largest chord;
+  - dihedral roots at 5°, 45° and 89.9°: mirrored, with no in-plane flag. At 90° (and
+    90° − 1e-7°): in the plane;
+  - two root sections on y = 0, then an outboard tip: `SolverInputError` in both;
+  - root at 0.5e-6 c with the tip outboard: mirrored.
+- y < 0 cannot be entered through the canonical model, which rejects y_LE < 0 on mirrored
+  surfaces. Those branches were checked on duck-typed wings: −1e-6 c is in the plane, and
+  −1.1e-6 c raises `SolverInputError` (both as read in `ee98a56`).
+- The one asymmetry: in the near-plane band, ASB only appends a warning string, while AVL also
+  raises the structured flag `avl.near_plane_mirror`. Decisions are identical. Nit **N1b-p**,
+  in #20's domain.
+- End to end, round 2's fin at α 2°, β 2° (in-plane vs `symmetric: false`; difference over
+  every output):
+
+  | | CL | CY | Cl | Cm | Cn | max difference |
+  |---|---|---|---|---|---|---|
+  | AVL | 4.789e-4 | −0.100271 | −0.075000 | −1.602e-3 | 7.480e-3 | 0 |
+  | ASB VLM (`ee98a56`) | 5.262e-4 | −0.109578 | −0.081903 | −1.765e-3 | 8.728e-3 | 0 |
+
+  The AVL/ASB CY ratio is 0.915065 for both entries. AVL is also equal at 1e-9 c and 1e-6 c,
+  with the lattice study on and off, on CL, CD, CY, Cl, Cm, Cn, CY_β, Cn_β and Cl_β. The
+  9 % AVL/ASB difference at ASB's default lattice is outside this scope.
+
+**R3-2 — D8b: pass for the totals. New D8c (other MRF blocks).**
+- Retargeted trigger: two separate fins 1e-12 m apart (also 1e-11 and 1e-10 m) make AVL
+  print NaN totals. `execute` raises `SolverError`, naming CXtot … e and quoting the NaN line,
+  with the lattice study on and off. My round-2 test
+  (`verify_avl_xfoil_r2_geometry.py::test_d8b_avl_nan_output_maps_to_solver_error`) now uses
+  this geometry with its assertion unchanged. It passes, so its strict xfail is removed.
+- The old trigger, the 1e-9 c mirrored fin, now falls under N1a. It gives the single-fin
+  result to 1e-12 and carries the in-plane flag (`verify_avl_xfoil_r3_mirroring.py`).
+- AVL writes every MRF number as `ES23.15` (`aoutmrf.f`). A two-line gfortran program shows
+  how it prints the special values:
+  - NaN as `NaN` and ±∞ as `Infinity`;
+  - **any value with a three-digit exponent without the `E`**: `1.234000000000000+100`,
+    `1.500000000000000-120`.
+
+  `_NUM` rejects all three forms, and the line is dropped. Only the `FT` block is checked
+  (the D8b fix).
+- Each token was injected into one line of a real record (conventional aircraft, 2
+  conditions, derivatives, strips, hinge moments), which was then normalised with the real
+  case:
+
+  | block | NaN | Infinity | `…+100` |
+  |---|---|---|---|
+  | FT (totals) | SolverError ✓ | SolverError ✓ | SolverError ✓ |
+  | SB control derivatives | SolverError ✓ | SolverError ✓ | SolverError ✓ |
+  | SB stability derivatives (`CXu` line) | raw `KeyError('CXu')` | raw KeyError | raw KeyError |
+  | ST `Xnp` | `x_np_avl_struct` NaN, no flag | same | same |
+  | HM hinge line | `hinge_coeff/moment` NaN, no flag | inf, no flag | raw `ValueError` (`float()`) |
+  | FS strip row, one of two conditions | raw `ValueError` (ragged array) | same | same |
+  | FS strip row, every condition | strip arrays silently one strip short (79 of 80) | same | same |
+  | coarse study level, FT | SolverError ✓ | ✓ | ✓ |
+  | coarse study level, SB | raw `KeyError('CXu')` | same | same |
+
+  None of these was reached by real AVL in my probes. Every singular case I built (1e-12 m
+  fins, coincident fins with rudders and hinge moments) printed NaN totals as well, and was
+  caught by the FT check. So **D8c is low**: an incomplete mapping, cheap to complete. Apply
+  the finite check to SB, ST, HM and FS, and accept AVL's E-less three-digit exponent in
+  `_NUM`/`_f`.
+- Pre-existing observation **O2** (not a D8 route): `x_np_struct` is NaN (single fin) or
+  round-off garbage (6.83 m, for the 1e-9 m fin pair) when CN_α ≈ 0 (a fin-only model), with no
+  flag. Nit.
+
+**R3-3 — D9: relabelling honest and complete in substance. Explanation reproduced.**
+- Directional table (tapered-swept wing, α 2°, M 0; mine vs §15.1):
+
+  | quantity | chord step | span step | coupled 6×12→12×24 | true error | (\|c\|+\|s\|)/\|t\| |
+  |---|---|---|---|---|---|
+  | CL | −8.675e-4 (−8.68e-4) | +1.427e-3 (1.43e-3) | +3.381e-4 (3.39e-4) | −5.923e-4 (−5.92e-4) | 3.9 |
+  | CDi_trefftz | −1.710e-5 | +2.383e-5 | +2.282e-6 | −1.232e-5 | 3.3 |
+  | CY_r | −6.624e-5 | +6.991e-5 | **+1.442e-6 (claimed 1.40e-6, 3 %)** | −7.947e-6 | 17.1 |
+  | Cl_r | −1.594e-4 | +2.135e-4 | +3.209e-5 | −1.212e-4 | 3.1 |
+
+  15 of 16 entries are within the pre-registered 1 %. CY_r's coupled step is off by 3 %, a
+  transcription slip that changes no conclusion (strict xfail, nit). Next coupled step for CL
+  (12×24 → 24×48): +4.114e-4 > d2, as claimed.
+- **The cancellation explanation holds** for all four quantities:
+  - the chordwise and spanwise changes have opposite signs;
+  - |Δchord| + |Δspan| is 3.1–17× the true error;
+  - the coupled step is smaller than either directional step.
+- `estimator_table`:
+  - rectangular 20/22 within [0.5, 5]× (outside: CD_q 0.431, Cl_r 0.434);
+  - tapered 17/22, worst 0.181× (outside: CY_r 0.181, CDi_trefftz 0.185, Cl_r 0.265,
+    CY_β 0.423, CD_q 15.26);
+  - no false "converged" on either wing.
+
+  These are exactly the implementer's numbers.
+- Where `num_err` is surfaced:
+  - `settings["lattice_study"]["num_err_kind"] = "indicator"`;
+  - the `avl.lattice_unconverged` message says "an error indicator, not a bound";
+  - the `lattice_error` docstring, `NUM_ERR_KIND`, the module doc's lattice section and
+    Limitations;
+  - no other module in `python/aeroforge` reads `_num_err`. Aero tables carry no `num_err`,
+    only the warning text. Nothing uses it as a bound.
+
+  Nits (**D9-w**), three phrases left unqualified: `avl.py:115` ("carries a
+  lattice-refinement error estimate"), and module doc lines 140 and 146 ("Numerical error",
+  "whose error estimate exceeds the tolerance"). The "~5×" in the doc matches the measured
+  worst case (0.18× ≈ 5.5×).
+
+  D-015 §3 is headed "error bars", but §3a only asks for "a numerical error estimate where
+  computable". An indicator honestly labelled as such meets the letter of §3a. It is not yet
+  an error bar in the sense of the heading, and the module doc says so.
+- Related follow-up, not a D9 defect: the cross-validation report's own "converged" criterion
+  (§1, 0.5 ≤ p ≤ 4 Richardson ≤ tol/2) trusts high observed orders in the way D9 showed to be
+  unreliable. It decides only "pass" vs "inconclusive".
+- **Recommendation on the tapered-wing xfail: keep it**, as a documented known limitation.
+  The relabelling is complete, and no consumer treats the indicator as a bound.
+  - AGENTS.md rule 3 needs an issue reference and a PROGRESS.md entry. No GitHub issue exists
+    yet (open issues: #25, #26). The orchestrator should file one, e.g. "AVL lattice-study
+    indicator under-estimates where chordwise/spanwise errors cancel; evaluate the
+    directional study". Its number then goes in the xfail reason.
+  - I re-worded the reason to the current numbers (17/22, worst 0.18×). The assertion is
+    unchanged.
+  - Retargeting it would lower the criterion after the fact.
+
+**R3-4 — N1b: pass.**
+- Round 2's fin, largest chord 1:
+  - the flag appears at 0.0499 c, and not at 0.05 c or 0.0501 c (strict <);
+  - the same holds with the study on and off;
+  - status `warning`, and the message names the surface;
+  - the written section y equals the input (0.0499, not snapped);
+  - `duplicate` stays True.
+- A mirrored fin pair canted 2° with span = chord (tip y = 0.035 c) is flagged. The control,
+  span 1.5 c (0.052 c), is not.
+
+**R3-5 — D10: pass in every branch.**
+- With both changes 0.9e-10 × S, `lattice_error` gives converged and error = max(|d1|, |d2|) in
+  all six branches: monotone p ≥ 1, monotone 0.5 ≤ p < 1, monotone p < 0.5, alternating
+  decaying, alternating growing, and a zero difference.
+- At 1.01e-10 × S each case falls through to its own rule: |d2|, Richardson, NaN, |d2|, NaN,
+  NaN.
+- Scale: c̄ for `x_np*` and 1 otherwise, from the source. Of the 86 quantities assessed on the
+  conventional aircraft, 35 have unit "1", 49 "1/rad" and 2 "m" (`x_np_struct`,
+  `x_np_avl_struct`). Hinge moments [N·m] are derived after the study and are not assessed. No
+  dimensional quantity gets scale 1.
+
+**R3-6 — W1, W2, W4, D6b: pass.**
+- W1:
+  - "12,345 K", "12.345 K", "12 345 K", U+00A0 and U+202F all parse to 12345 × 1024;
+  - "N/A" and "" give None.
+- W2:
+  - `avl.exe` wins over `avl` with PATHEXT `.COM;.EXE;.BAT;.CMD`, `.com;.exe` and
+    ` .EXE ; .BAT `;
+  - the bare name is tried last.
+- W4 flags (the script's lines run with `uname -m` stubbed):
+  - `-m64` on x86_64, amd64 and AMD64 only, not on arm64, aarch64 or i686;
+  - the other flags are identical everywhere (`-O2 -fdefault-real-8`;
+    `-O2 -DUNDERSCORE -I/usr/X11/include`);
+  - XFOIL's own `bin/` make line gets no FFLAGS/CFLAGS override;
+  - the guard accepts upstream's line and rejects `-O3` and `-ffast-math` variants.
+
+  The guard checks FFLAGS only, not CFLAGS. That is acceptable, because the tarball is
+  SHA-256-pinned, so upstream lines cannot change unnoticed.
+- W4 bytes on macOS arm64. Two builds in scratch tools directories:
+  - forced `-m64` (upstream's flags): all 10 plotlib objects and `xfoil` are byte-identical to
+    this worktree's build (`cmp`; `xfoil` SHA-256 252d783a…);
+  - unchanged script, as a control: also identical.
+
+  `libPlt_gDP.a` differs in both, by archive timestamps only. **The claim holds.**
+- W4 on linux/arm64. Docker, existing `gcc:14` image (GNU Fortran 14.4.0, aarch64),
+  `--network none`, `--rm`; nothing pulled, and no container is left:
+  - the `1b77c63` script fails with `gfortran: error: unrecognized command-line option '-m64'`;
+  - the fixed script builds XFOIL 6.99 (no `-m64` in the log), and `build_avl.sh` builds
+    AVL 3.52;
+  - an inviscid NACA 0012 polar at α 2° and 4° (cl 0.2416 / 0.4829, cm −0.0028 / −0.0056)
+    equals the macOS build's.
+
+  I did not repeat the implementer's container pytest run.
+- D6b: the round-2 test passes.
+
+**R3-7 — N1c: confirmed, and broader than reported. Medium.**
+- Round 2's fin plus a second, separate unmirrored fin offset by dy, at α 2°, β 2°. Single
+  fin: CL 4.79e-4, CY −0.1003, Cm −1.60e-3.
+
+  | second fin | dy | AVL COMPONENTs | CL | CY | Cm | reported |
+  |---|---|---|---|---|---|---|
+  | full span | 0 | 1, 1 | **1.33e29** | 0 | **−8.3e28** | generic flag only (none with the study off) |
+  | full span | 1e-12 … 1e-10 m | 1, 1 | — | — | — | SolverError (D8b) ✓ |
+  | full span | 1e-9 … 1e-3 m | 1, 1 | 4.79e-4 | −0.1003 | −1.60e-3 | = single fin (one sheet) ✓ |
+  | full span | 2e-3, 1e-2 m | 1, 2 | 5.59e-4 | −0.1173 | −1.84e-3 | — |
+  | lower half | 0 | 1, 1 | **546** | −0.106 | **−236** | generic only |
+  | lower half | 1e-12 m | 1, 1 | 546 | **7.6e8** | −236 | generic only |
+  | lower half | 1e-9 m | 1, 1 | 546 | **7.6e11** | −236 | generic only |
+  | lower half | 1e-6 m | 1, 1 | −1.06 | **1.3e11** | −0.74 | generic only |
+  | lower half | 1e-4 m | 1, 1 | 4.97e-4 | **+0.284** | −1.9e-3 | generic only |
+  | lower half | 1e-3 m | 1, 1 | 5.88e-4 | −0.119 | −1.8e-3 | — |
+
+- **Severity: medium**, by the pre-registered rule. A plausible modelling action triggers it
+  silently: a surface duplicated under a second id, a flap, strake or dorsal extension entered
+  as a separate surface lying on the main one, or a component imported twice.
+  - The output is finite and meaningless, so the D8b mapping does not see it.
+  - With the default study on, the only report is `avl.lattice_unconverged`, whose message
+    points at the inter-component core. With the study off there is none.
+  - Aero tables take the values with that text note only.
+  - It is not the default path, unlike N1a, which is why it is medium rather than higher.
+- **Detection is cheap.** `junction_components` already computes point-to-panel distances for
+  root and tip chord lines (0.03 ms on this fixture). Two possible checks:
+  - extend it to interior sample points: section and mid-panel chord points of each surface,
+    with the shared junction edge excluded. Points of A lying on B's panels within 1e-3 × chord
+    over a non-zero area means overlapping surfaces → `SolverInputError`. This covers the exact
+    and the partial case, and costs O(sections × panels) per pair;
+  - a cheaper backstop: |CL|, |CY| or |Cm| above ~1e3, or a Trefftz/near-field CL mismatch,
+    → `SolverError`.
+
+  A condition-number check is not available: AVL's `matrix*.f` LU reports no singularity,
+  and the solve runs inside the binary.
+- Observation **O3** (pre-existing, low): the junction grouping switches between 1e-3 m and
+  2e-3 m. The full-span pair's CY jumps from −0.1004 to −0.1173 (+17 %) across that boundary,
+  from AVL's inter-component core. A continuous geometric change gives a discontinuous result,
+  with no flag. The N1b near-plane rule exists only for mirrored surfaces; the same check for
+  near-coincident separate surfaces would cover this.
+
+**R3-8 — Cache-key soundness: (a) and (c) not invalidated, and (b) not invalidated for tables.
+New K1 (low, latent) and merge hazard M3.**
+- Identity fields:
+  - `AnalysisOutput` carries `adapter_id`, `solver_version` (the banner: "3.52" / "6.99") and
+    `settings`;
+  - `inputs_hash` is set only when the caller passes one;
+  - there is no executable digest, no build-flag record and no record of AeroForge's XFOIL
+    patch (`patches/xfoil/0001-…patch`), and `avl.py` has no translation version.
+
+  `_DETECT_CACHE` is keyed by (path, mtime).
+- This branch's `database.py`: `geometry_key = "canonical:" + sha256(model)`, with
+  `solver_version` in the settings blob. #20's version (`ee98a56`):
+  `canonical:translate/{TRANSLATION_VERSION}:` + sha256, where `TRANSLATION_VERSION` is
+  **AeroSandbox's** translation version (2), and it has no AVL table support.
+- #18's graph (`feat/model-graph` `7f84d08`):
+  - keys on `SolverIdentity(id, detected version)` plus a digest of the AeroForge package
+    tree;
+  - its docstring states that solver internals are "covered by the solver id/version".
+- Demonstrations:
+  - XFOIL rebuilt with `-O0` (plotlib and program; SHA-256 461aa5c9… vs 252d783a…): polars
+    for NACA 4412 at Re 2e5, 0012 at Re 1e5 and 23012 at Re 3e6, α −6 … 20° (157 points),
+    are bit-identical at the polar resolution. The adapter identity is also identical;
+  - AVL: an `avl` wrapper (a different file under the same banner) gives the same aero-table
+    `inputs_hash` (strict xfail);
+  - so (a) and (c) are invisible to every key. (b): a change to `avl.py` changes #18's
+    package digest, but not this branch's or #20's table hash.
+- Consumers: on #18, #20 and #34 no graph node runs AVL or XFOIL, nothing implements
+  `SolverResolver`, and the aero-table `inputs_hash` is only recorded in provenance, never
+  looked up. No stale result can be served today. **K1 is therefore low (latent)**, by the
+  pre-registered rule.
+  - Every future consumer would inherit the gap: the resolver, the result store, table
+    caching.
+  - The `-O0` result shows that flag changes need not change results. A patch change or a
+    future XFOIL/AVL upstream re-release under the same banner would, unseen.
+  - Fix:
+    - add the SHA-256 of the executable (computed in `detect`, cached by path, mtime and
+      size) to `Availability` and `AnalysisOutput`;
+    - add `avl.TRANSLATION_VERSION`, and an XFOIL input-writer version covering the
+      normalisation;
+    - put all of them in the table key and in `SolverIdentity.version`.
+- **M3 (merge hazard):** when this branch's `database.py` is merged with #20's, the canonical
+  key must not take AeroSandbox's `TRANSLATION_VERSION` for an `avl` table. It needs the AVL
+  translation version (K1) or a per-adapter one.
+
+**R3-9 — Test edits: pass.**
+- `git diff 1b77c63 6697780 -- tests/` contains the round-2 verifier files themselves,
+  because `1cfd298` lies inside the range. So `1cfd298..6697780` was checked as well:
+  - verifier files: only xfail markers removed (N1a, N1b ×3, D10 ×2, W1 ×2, W2) and the D6b
+    `pytest.xfail` branch;
+  - no assertion, tolerance or input was changed;
+  - the D8b and D9 xfails were left in place, as §15 says.
+- Round-1 verifier files (`verify_avl_xfoil_{avl,xfoil,crossval,build}.py`) are unchanged since
+  `1b77c63`.
+- The implementer's `test_lattice_error_richardson_on_exact_power_laws` changed only as §15.1
+  states:
+  - exact for 0.5 ≤ p ≤ 1;
+  - `err == |d2|` and `err > exact error` for p > 1;
+  - p values 0.6, 0.8, 1, 2, 3, 6.
+
+  This is a specification change, not a loosening. The old p = 6 / cap-4 check is gone,
+  because the cap no longer affects the indicator (max(|d2|, |d2|/(2^p − 1)) = |d2| for
+  p ≥ 1).
+- In this round I edited only my own round-2 D8b test (trigger, above) and the D9 xfail
+  reason text.
+
+### 16.3 Expectations that were wrong or incomplete (tolerances not changed)
+- R3-1: the y < 0 cases cannot be entered through the canonical model, so they were run on
+  duck-typed wings.
+- R3-2: I expected some real-AVL route into the non-FT blocks. None was found; D8c rests on
+  injected records.
+- R3-3: "each entry within 1 %" fails for one entry (CY_r coupled, 3 %). It is kept as a
+  strict xfail (report slip), not tolerated.
+- R3-7: the pre-registered N1 criteria (CL, Cm) miss the 1e-4 m partial overlap. There CL and
+  Cm are near the single fin, but CY has the wrong sign (+0.284 vs −0.100). A CY criterion is
+  added, **marked as added after measurement** (`test_n1c_partial_overlap_side_force`).
+- R3-8: the `-O0` rebuild was expected to change at least one printed digit, but it changed
+  none. The key-insensitivity is shown by identity equality and the wrapper test, not by a
+  changed result.
+- R3-5: "dimensional" was meant as "not normalised". Rate and angle derivatives have unit
+  "1/rad" and are normalised, so scale 1 is correct for them.
+
+### 16.4 Defects (round 3)
+
+| ID | severity | where | summary | test |
+|---|---|---|---|---|
+| N1c | **medium** | `avl.py` translation (no overlap check) | Separate surfaces that coincide exactly, or overlap partly within ~1e-4 m, give finite meaningless output (CL 1.3e29; partial: CL 546, CY up to 1.3e11, CY sign reversed at 1e-4 m). There is no error, only the generic lattice flag, and nothing with the study off. Plausible modelling error; detection is cheap. | `verify_avl_xfoil_r3_robustness.py::test_n1c_*` (strict xfail ×9) |
+| D8c | low | `avl.py` `_normalize_one`, `parse_mrf_hinge`, `parse_mrf_strips`, `_NUM` | NaN, Infinity or E-less three-digit exponents (gfortran `ES23.15`) outside FT: raw KeyError (SB, also in study levels), raw ValueError (HM `…+100`; FS ragged), unflagged NaN (ST Xnp, HM), strips silently missing (FS). Injected records only. | `…robustness.py::test_d8c_*` (strict xfail ×18) |
+| K1 | low (latent) | `Availability`, `AnalysisOutput`, `database.py`, #18 `SolverIdentity` | No executable digest, build-flag or patch identity, and no AVL translation version. A rebuilt or patched binary, or a changed translation, leaves the table key (and the graph key for binaries) unchanged. No consumer caches AVL/XFOIL yet. | `verify_avl_xfoil_r3_build.py::test_k1_*` (strict xfail ×3) |
+| D9-w | nit | `avl.py:115`, `docs/modules/avl-xfoil.md` 140, 146 | Three remaining unqualified "error estimate" phrasings. | none (inspection) |
+| D9-r | nit | §15.1 table | CY_r coupled step given as 1.40e-6; measured 1.442e-6 (3 %). | `verify_avl_xfoil_r3_lattice.py::test_cy_r_coupled_step_matches_the_claim` (strict xfail) |
+| N1b-p | nit (#20) | `translate.mirroring` (`ee98a56`) | Near-plane band: ASB warns without a structured flag; AVL flags `avl.near_plane_mirror`. | none |
+| O2 | nit (pre-existing) | `_normalize_one` x_np | `x_np_struct` NaN or round-off garbage when CN_α ≈ 0, unflagged. | none |
+| O3 | low (pre-existing) | `junction_components` / AVL core | +17 % CY jump when two separate surfaces cross the 1e-3 c grouping distance; no flag. | none |
+| M3 | merge hazard | `database.py` (#20 vs #34) | #20 keys canonical tables with AeroSandbox's `TRANSLATION_VERSION`. An AVL table must not use it. | K1 tests + review |
+
+**Closed in this round:** N1a, D8b (totals), N1b, D10, W1, W2, W4, D6b, D11 (doc, not
+re-measured). D9 stays a documented known limitation (strict xfail, issue to be filed).
+
+### 16.5 Pass/fail summary (round 3)
+
+| item | result |
+|---|---|
+| R3-1 N1a rule identity, edge cases, same result in AVL and ASB | **pass** |
+| R3-2 D8b retargeted (1e-12 m fins → SolverError) | **pass**; new **D8c** (low) |
+| R3-3 D9 reproduction / cancellation / relabelling | **pass** (one table entry 3 %: nit D9-r; wording nits D9-w) |
+| R3-4 N1b threshold, study on/off, y unchanged | **pass** |
+| R3-5 D10 floor in every branch, scales | **pass** |
+| R3-6 W1 / W2 / W4 (flags, guard, macOS bytes, linux/arm64 build) / D6b | **pass** |
+| R3-7 N1c | **fail** (medium, broader than reported) |
+| R3-8 cache keys | **fail** for (a) and (c), and (b) for tables: **K1** (low, latent), **M3** |
+| R3-9 test edits | **pass** |
+
+New tests: `tests/verify_avl_xfoil_r3_{mirroring,robustness,lattice,build}.py`. The edited
+round-2 test is `verify_avl_xfoil_r2_geometry.py::test_d8b_avl_nan_output_maps_to_solver_error`.
+Per-file counts are in §16.7. All xfails are strict. Each was re-run with `--runxfail` and
+fails on its intended assertion: the raw exception or NaN key named in the table above, or the
+N1c coefficients.
+
+### 16.6 Merge recommendation for PR #34
+**Merge after #18 and #20**, with the following done before or during the merge:
+1. **N1c (medium): fix before merge.** It is cheap and silent, and accuracy is the top
+   priority (D-015). Minimum fix:
+   - an overlap check in the translation, interior chord points of each surface against the
+     other surfaces' panels, giving `SolverInputError`;
+   - or, as a backstop, an output sanity check (|coefficient| > 1e3 → `SolverError`).
+
+   If the orchestrator prefers to merge first, track it as a release blocker with an issue
+   and keep the strict xfails.
+2. **Merge hazards:**
+   - **M1**: keep #20's `translate.py`, then un-mark the round-2 ventral-fin tripwire.
+     `test_rule_matches_the_live_aerosandbox_rule` then runs.
+   - **M2**: keep the PATHEXT `.exe`-first lookup.
+   - **M3 (new)**: in `database.py`, do not key AVL tables with AeroSandbox's
+     `TRANSLATION_VERSION`. Keep `"avl"` in `TABLE_ADAPTERS` with its own key component.
+   - After the merge, `avl.mirroring` may import the constants from `translate`. The
+     constants test and `ASB_EE98A56` pin them.
+3. **Follow-ups (track, not blocking):**
+   - K1: executable digest and translation versions in identities, table keys and
+     `SolverIdentity`, needed before any cache consumer of AVL/XFOIL lands (#18 resolver);
+   - D8c: finite check on SB/ST/HM/FS, and E-less exponents;
+   - D9: file the issue and add its number to the xfail reason. Also D9-w, D9-r, N1b-p, O2
+     and O3;
+   - the cross-validation convergence criterion's trust in high observed orders.
+
+### 16.7 Gate
+`bash scripts/check.sh` on this branch, with all new and edited tests: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **656 passed, 2 skipped, 43 xfailed**. §15.5 had 567 passed, 1 skipped,
+  13 xfailed.
+  - The new skip is `test_rule_matches_the_live_aerosandbox_rule`, which waits for #20.
+  - +30 xfails: 31 new strict xfails, and the round-2 D8b xfail removed.
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+After the gate, only the D9 xfail *reason string* in `verify_avl_xfoil_r2_lattice.py` was
+re-worded. That file was re-run alone: 8 passed, 1 xfailed.
+
+Per file:
+
+| file | result |
+|---|---|
+| `verify_avl_xfoil_r3_mirroring.py` | 30 passed, 1 skipped (post-#20 comparison) |
+| `verify_avl_xfoil_r3_robustness.py` | 14 passed, 27 xfailed (D8c ×18, N1c ×9) |
+| `verify_avl_xfoil_r3_lattice.py` | 25 passed, 1 xfailed (D9-r) |
+| `verify_avl_xfoil_r3_build.py` | 19 passed, 3 xfailed (K1) |
+| `verify_avl_xfoil_r2_geometry.py` (D8b retargeted) | 19 passed |
+| `verify_avl_xfoil_r2_lattice.py` | 8 passed, 1 xfailed (D9, kept) |
+
+Environment note: `uv sync` in this worktree resolved a uv-managed CPython 3.13.18 that lives
+in another worktree's cache (`.worktrees/desktop/desktop/.cache/python/`). If that worktree is
+removed, this `.venv` stops working. That does not affect the results.

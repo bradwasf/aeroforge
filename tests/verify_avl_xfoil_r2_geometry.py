@@ -250,11 +250,20 @@ def test_n1b_near_plane_mirrored_surface_regular_or_named(y_tip):
     _regular_or_named(y_tip)
 
 
-# D8b (round 2): when AVL prints NaN totals (here a mirrored fin 1e-9 c off y = 0; also
-# 1e-12, 1e-10), the force-file parser drops the NaN lines and ``_normalize_one`` raises a raw
-# KeyError('CXtot') out of ``execute``, instead of a SolverError.
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="D8b: AVL NaN totals escape as KeyError('CXtot'), not SolverError")
+# D8b (round 2): when AVL prints NaN totals, the force-file parser dropped the NaN lines and
+# ``_normalize_one`` raised a raw KeyError('CXtot') out of ``execute``, instead of a
+# SolverError. Retargeted in round 3 (§16.2 R3-2): the original trigger, a mirrored fin 1e-9 c
+# off y = 0, now falls inside N1a's in-plane band (≤ 1e-6 c), is written once and never
+# reaches AVL's singular system (covered by verify_avl_xfoil_r3_mirroring.py). Two separate
+# unmirrored fins 1e-12 m apart still make AVL print NaN totals (measured round 3; also
+# 1e-11, 1e-10 m). The assertion is unchanged.
 def test_d8b_avl_nan_output_maps_to_solver_error():
-    r = _attempt(1e-9)
+    fins = {n: {"role": "vertical_tail", "symmetric": False,
+                "sections": [_sec((0, y, 0), 1.0), _sec((0.3, y, 1.5), 0.7)]}
+            for n, y in (("fin", 0.0), ("fin2", 1e-12))}
+    try:
+        r = _run(_ac(fins, S=1.0, b=1.0, c=1.0, xref=0.25, vehicle="other"), DEFAULT_OPTIONS,
+                 alpha=2.0, beta=2.0, convergence=True)
+    except Exception as e:
+        r = e
     assert isinstance(r, SolverError), repr(r)
