@@ -820,3 +820,13 @@ Also in this round:
 | `verify_recheck2_keys.py::test_key_schema_enters_every_key` | expected schema `/4` | key schema bump |
 | `verify_recheck_fixes.py::test_log_tail_truncation_detected_unless_head_also_rewritten` | Dropping the last `head_moved` with a `log.head` rewrite now expects `LogIntegrityError`. The "still undetected" case uses a trailing service event instead. | R4-5 detects the former case; the characterisation of the remaining limit is kept. |
 | (implementer's) `test_graph_key3.py::test_key_schema_is_v4`, `test_project_log_recovery.py::test_crash_after_head_event_before_project_json` | `/4`; recovery now completes the interrupted head move and records it | protocol change (R4-5) |
+
+**Gate.** `bash scripts/check.sh` (full, this branch, at `604dae9`) passed. Copied from its
+output:
+* cargo fmt, clippy and test ok;
+* ruff "All checks passed!";
+* pytest "621 passed, 1 xfailed in 43.87s";
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* notices "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages).";
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
