@@ -28,6 +28,6 @@ Delivered through Python API, HTTP API, MCP tools and the web IDE.
 - AI assistant panel (OpenAI-compatible endpoint, user-configured, off by default)
 
 ## Later (extension points only for now)
-Other vehicle types (helicopters, tiltrotors, eVTOL lift+cruise, lighter-than-air), higher-fidelity CFD (SU2/OpenFOAM), FEA (CalculiX), aeroelasticity, thermal, electrical, hydraulics,
+Multi-element (high-lift) airfoil sections and transonic coupled section solvers; other vehicle types (helicopters, tiltrotors, eVTOL lift+cruise, lighter-than-air), higher-fidelity CFD (SU2/OpenFOAM), FEA (CalculiX), aeroelasticity, thermal, electrical, hydraulics,
 landing gear, manufacturing, cost, airworthiness requirements management, collaboration,
 distributed execution.
