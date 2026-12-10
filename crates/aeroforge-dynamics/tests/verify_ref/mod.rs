@@ -216,6 +216,8 @@ pub struct RefEval {
     /// Scale of the terms summed in each derivative (for mixed abs/rel tolerances).
     pub scale: [f64; 13],
     pub thrust_sum: f64,
+    /// A nondimensional rate (p̂, q̂, r̂ or α̇̂) was clamped (RE-CHECK, D3).
+    pub rate_clamped: bool,
 }
 
 fn getp(p: &Param, names: &[String], u: &[f64]) -> f64 {
@@ -271,59 +273,69 @@ pub fn bemt(
     }
     let mut lam = 0.5 * (lo + hi);
     let mut ct = sigma * a / 2.0 * (te - lam / 2.0);
-    // EXTENSION by the implementer for the D1 fix (validation/reports/dynamics-verification.md
-    // §9): in descent beyond V_c/v_h = −1 the crate now uses Johnson's (2004) empirical baseline
-    // curve for −2 < x < −1 and the windmill-brake momentum branch for x ≤ −2. This reference
-    // keeps the verifier's normal-working root for x ≥ −1 and otherwise solves
-    // 2λ_h² = (σa/2)(θe − λ_h G(λ_c/λ_h)/2) for λ_h by bisection, with G built here from the
-    // momentum branches and a cubic x(a x² − b) whose a, b are obtained by solving the two
-    // matching conditions numerically (not copied from the crate's closed forms).
-    if lc < 0.0 && lc / (ct / 2.0).sqrt() < -1.0 {
-        // matching: x(a x² − b) = G_momentum(x) at x = −1 (normal) and x = −2 (windmill)
-        let g_n = |x: f64| x / 2.0 + (x * x / 4.0 + 1.0).sqrt();
-        let g_w = |x: f64| x / 2.0 - (x * x / 4.0 - 1.0).max(0.0).sqrt();
-        // [−1  1][a]   [g_n(−1)]      (x³ a − x b at x = −1: −a + b)
-        // [−8  2][b] = [g_w(−2)]      (at x = −2: −8a + 2b)
-        let (r1, r2) = (g_n(-1.0), g_w(-2.0));
-        // Cramer's rule for [[m11, m12], [m21, m22]]·[a, b] = [r1, r2]
-        let (m11, m12, m21, m22) = (-1.0, 1.0, -8.0, 2.0);
-        let det = m11 * m22 - m12 * m21;
-        let ca = (r1 * m22 - m12 * r2) / det;
-        let cb = (m11 * r2 - m21 * r1) / det;
-        let g = |x: f64| {
-            if x >= -1.0 {
-                g_n(x)
-            } else if x > -2.0 {
-                x * (ca * x * x - cb)
-            } else {
-                g_w(x)
-            }
-        };
-        let sa = sigma * a;
-        let r = |lh: f64| 2.0 * lh * lh - sa / 2.0 * (te - lh * g(lc / lh) / 2.0);
-        let (mut lo, mut hi) = (0.0, 1.0);
-        while r(hi) < 0.0 {
-            hi *= 2.0;
-        }
-        for _ in 0..400 {
-            let mid = 0.5 * (lo + hi);
-            if mid <= lo || mid >= hi {
-                break;
-            }
-            if r(mid) < 0.0 {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let lh = 0.5 * (lo + hi);
-        lam = lh * g(lc / lh);
-        ct = sa / 2.0 * (te - lam / 2.0);
+    // RE-CHECK VERIFIER (2026-12-10; validation/reports/dynamics-verification.md §10). The
+    // implementer's extension of this branch was removed and replaced by the re-check
+    // verifier's own descent solver, `descent_ct_lambda`, written from [JOHNSON2004] as read
+    // by the re-check verifier (not from the crate). It covers the whole descent range
+    // (λ_c < 0), so the normal-working root above is used only in climb and hover.
+    if lc < 0.0 {
+        (ct, lam) = descent_ct_lambda(sigma * a, te, lc);
     }
     let t = ct * rho * area * vt * vt;
     let vi = (lam - lc) * vt;
     let p = t * (v_c + kappa * vi) + rho * area * vt.powi(3) * sigma * cd0 / 8.0;
     (t, vi, p, p / omega)
+}
+
+/// Johnson's (2004) axial inflow law `G(x) = (V_z + v)/v_h`, `x = V_z/v_h` (V_z positive up =
+/// climb, v positive down), written by the re-check verifier from the text of [JOHNSON2004]:
+/// * p. 2, momentum theory: `v = −V_z/2 + √((V_z/2)² + v_h²)` (normal working) and
+///   `v = −V_z/2 − √((V_z/2)² − v_h²)` "for V_z < −2v_h" (windmill brake);
+/// * p. 14, "simpler baseline model": `V_z + v = V_z(a V_z² − b + c V_x²)` "for
+///   (1.5V_x² + (2V_z + 3)²) < 1", i.e. −2 < V_z < −1 at V_x = 0, with "a = √5/6 = 0.373 and
+///   b = (4√5–3)/6 = 0.991";
+/// * the momentum root is used for −1 ≤ x < 0 (Johnson p. 2: for small descent rates "the
+///   momentum theory solution still gives a reasonable estimate of the power").
+pub fn johnson_g(x: f64) -> f64 {
+    let r5 = 5f64.sqrt();
+    let (ja, jb) = (r5 / 6.0, (4.0 * r5 - 3.0) / 6.0);
+    if x >= -1.0 {
+        x + (-x / 2.0 + (x * x / 4.0 + 1.0).sqrt())
+    } else if (2.0 * x + 3.0).powi(2) < 1.0 {
+        x * (ja * x * x - jb)
+    } else {
+        x + (-x / 2.0 - (x * x / 4.0 - 1.0).max(0.0).sqrt())
+    }
+}
+
+/// Re-check verifier's descent solution `(C_T, λ)` for `λ_c < 0`: bisection on **C_T** (the
+/// implementer's code bisects on λ_h) of `f(C_T) = C_T − (σa/2)(θe − λ(C_T)/2)` with
+/// `λ = λ_h·G(λ_c/λ_h)`, `λ_h = √(C_T/2)`. `f(0+) = −(σa/2)(θe − λ_c/2) < 0` (as C_T → 0 the
+/// windmill root gives λ → λ_c) and f → +∞, so a sign change is bracketed; uniqueness is checked
+/// separately by a sign-change scan in `verify_recheck_rotor.rs`.
+pub fn descent_ct_lambda(sa: f64, te: f64, lc: f64) -> (f64, f64) {
+    let lam_of = |ct: f64| {
+        let lh = (ct / 2.0).sqrt();
+        lh * johnson_g(lc / lh)
+    };
+    let f = |ct: f64| ct - sa / 2.0 * (te - lam_of(ct) / 2.0);
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    while f(hi) <= 0.0 {
+        hi *= 2.0;
+    }
+    for _ in 0..3000 {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            break;
+        }
+        if f(mid) > 0.0 {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let ct = 0.5 * (lo + hi);
+    (ct, lam_of(ct))
 }
 
 /// Independent flat-Earth 6-DOF right-hand side for models made of `derivatives`,
@@ -373,6 +385,8 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
     // α̇ dependence: F(α̇) = f_ad * α̇, M(α̇) = m_ad * α̇
     let mut f_ad = [0.0; 3];
     let mut m_ad = [0.0; 3];
+    let mut ad_lim = f64::INFINITY;
+    let mut rate_clamped = false;
     for e in &spec.elements {
         match e {
             ElementSpec::Derivatives { derivatives, .. } => {
@@ -383,9 +397,19 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
                 let rf = dm.reference.or(spec.reference).unwrap();
                 let a = alpha.clamp(dm.validity.alpha[0], dm.validity.alpha[1]);
                 let b = beta.clamp(dm.validity.beta[0], dm.validity.beta[1]);
-                let ph = w[0] * rf.b / (2.0 * vt);
-                let qh = w[1] * rf.cbar / (2.0 * vt);
-                let rh = w[2] * rf.b / (2.0 * vt);
+                // RE-CHECK (D3): the crate now evaluates the rate terms at rates clamped to
+                // ±validity.nondim_rate_max (docs/contracts/aero-table.md); the reference does
+                // the same with its own clamp and records whether it was active.
+                let rmax = dm.validity.nondim_rate_max;
+                let clampr = |v: f64, act: &mut bool| {
+                    if v.abs() > rmax {
+                        *act = true;
+                    }
+                    v.max(-rmax).min(rmax)
+                };
+                let ph = clampr(w[0] * rf.b / (2.0 * vt), &mut rate_clamped);
+                let qh = clampr(w[1] * rf.cbar / (2.0 * vt), &mut rate_clamped);
+                let rh = clampr(w[2] * rf.b / (2.0 * vt), &mut rate_clamped);
                 let mut cls = dm.CL0 + dm.CL_alpha * a;
                 let (mut cd, mut cy, mut cl, mut cm, mut cn) = (0.0, 0.0, 0.0, 0.0, 0.0);
                 for (cname, cdv) in &dm.controls {
@@ -421,6 +445,8 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
                 let dma = add([0.0, k * rf.cbar * dm.Cm_alphadot, 0.0], cross(r, dfa));
                 f_ad = add(f_ad, dfa);
                 m_ad = add(m_ad, dma);
+                // |α̇̂| = |α̇|c̄/(2V) ≤ rmax ⇔ |α̇| ≤ rmax·2V/c̄ (RE-CHECK, D3)
+                ad_lim = ad_lim.min(rmax * 2.0 * vt / rf.cbar);
             }
             ElementSpec::PropulsionTable {
                 table,
@@ -496,8 +522,9 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
     }
     let jw = mv(&jm, w);
     // v̇_b and the α̇ it implies, as a function of a trial α̇
+    let eff = |ad: f64| ad.max(-ad_lim).min(ad_lim);
     let accel = |ad: f64| -> V3 {
-        let f = add(f0, scl(f_ad, ad));
+        let f = add(f0, scl(f_ad, eff(ad)));
         sub(add(scl(f, 1.0 / m), g_b), cross(w, v))
     };
     let alpha_dot_of = |vd: V3| -> f64 {
@@ -526,9 +553,34 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
             }
         }
         ad = a1;
+        if ad.abs() > ad_lim || g(ad).abs() > 1e-14 * (1.0 + ad.abs()) {
+            // RE-CHECK (D3): with the clamp active g is piecewise linear; the secant root of
+            // the unclamped line is not a root. Bracket and bisect g (strictly decreasing
+            // when the apparent-mass ratio k < 1) to adjacent floating-point numbers.
+            let (mut lo, mut hi) = (-1.0f64, 1.0f64);
+            while g(lo) <= 0.0 {
+                lo *= 2.0;
+            }
+            while g(hi) >= 0.0 {
+                hi *= 2.0;
+            }
+            for _ in 0..3000 {
+                let mid = 0.5 * (lo + hi);
+                if mid <= lo || mid >= hi {
+                    break;
+                }
+                if g(mid) > 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            ad = 0.5 * (lo + hi);
+        }
+        rate_clamped |= ad.abs() > ad_lim;
     }
-    let force = add(f0, scl(f_ad, ad));
-    let moment = add(m0, scl(m_ad, ad));
+    let force = add(f0, scl(f_ad, eff(ad)));
+    let moment = add(m0, scl(m_ad, eff(ad)));
     let vdot = accel(ad);
     let wdot = mv(&jinv, sub(moment, cross(w, jw)));
     let pdot = mv(&cnb, v);
@@ -573,6 +625,7 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
         v_rel_dot: vrd,
         scale,
         thrust_sum,
+        rate_clamped,
     }
 }
 

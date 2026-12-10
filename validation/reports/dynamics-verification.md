@@ -55,10 +55,10 @@ which come from the separately verified `aeroforge-atmos` crate.
 
 | ID | Severity | Status |
 |---|---|---|
-| D1 | medium | **fixed by the implementer** (see §9); needs independent re-verification |
-| D2 | medium | **fixed by the implementer** (see §9); needs independent re-verification |
-| D3 | medium | **fixed by the implementer** (see §9); needs independent re-verification |
-| D4 | low | **fixed by the implementer** (see §9); needs independent re-verification |
+| D1 | medium | **fixed by the implementer** (§9); **fix verified by the re-check (§10)**; follow-ups R1–R3 open |
+| D2 | medium | **fixed by the implementer** (§9); **fix verified by the re-check (§10)**; follow-up R4 open |
+| D3 | medium | **fixed by the implementer** (§9); **fix verified by the re-check (§10)** |
+| D4 | low | **fixed by the implementer** (§9); **fix verified by the re-check (§10)**; follow-up R6 (Python) open |
 | D5 | low | **fixed by the verifier**: a one-line, unambiguous fix |
 
 **Observations.** There are seven (O1–O7, §5). None changes a result.
@@ -465,3 +465,278 @@ should be re-checked by the next reviewer; it was exercised in 65 reference-RHS 
 - The fixed-step stability check uses the initial-state linearisation only.
 - The aero-table contract gained an optional field (`validity.nondim_rate_max`,
   docs/contracts/aero-table.md); the orchestrator may want a DECISIONS.md entry.
+
+## 10. Re-check of fixes (second independent verifier)
+
+- **Re-check verifier:** a review agent that is neither the implementer nor the first verifier.
+  It did not reuse the implementer's numbers, and it replaced the implementer-written part of the
+  verifier reference (see 10.1).
+- **Date:** 2026-12-10.
+- **Branch:** `verify/dynamics-fixes`, created from `feat/dynamics` at ce9ded2.
+- **Environment:** a fresh worktree with no copied `target/` or `.venv`. The venv was built with
+  `uv sync --locked --all-extras --all-groups`; macOS arm64.
+- **Where the numbers come from:** every number below is copied from the output of
+  `cargo test -p aeroforge-dynamics --test 'verify_recheck_*' -- --include-ignored --nocapture`
+  and `uv run pytest -rxX tests/verify_dynamics_recheck_bindings.py`.
+- **How expectations were fixed:** the expectations and tolerances were written in each test
+  header before the test's first run. Corrections made after a first run are recorded in the
+  header and in 10.8.
+
+### 10.1 Sources read and the reference that was replaced
+
+**Johnson (2004).** I fetched and read [JOHNSON2004] myself. The text was extracted with
+pdfminer.six, and minus signs and radicals are legible in it:
+
+- p. 2 gives the momentum branches, including the windmill-brake root
+  `v = −V_z/2 − √((V_z/2)² − v_h²)` "for V_z < −2v_h". It defines the four flow states and says
+  "only in these regions is momentum theory valid".
+- p. 14 gives the "simpler baseline model" `V_z + v = V_z(a V_z² − b + c V_x²)` "for
+  (1.5V_x² + (2V_z + 3)²) < 1". At V_x = 0 this is −2 < V_z < −1, with
+  "a = √5/6 = 0.373 and b = (4√5–3)/6 = 0.991".
+
+The implementer's description of these passages is correct, including the page and the domain.
+
+**Reference replaced.** In `tests/verify_ref/mod.rs` I removed the implementer's extension of
+`bemt` and replaced it with my own code:
+
+- `johnson_g` is written from Johnson's printed expressions.
+- `descent_ct_lambda` solves the whole descent range by bisection on **C_T**. The crate bisects on
+  λ_h and uses per-branch closed forms.
+- The climb root is still the first verifier's.
+
+I also added the D3 rate clamp to the reference: p̂, q̂ and r̂ are clamped, and the
+piecewise-linear α̇ equation is solved by bracketing bisection. The reference reports whether a
+clamp was active.
+
+All original verifier tests pass against the new reference (T-RHS: max scaled |Δẋ| = 7.0e-16 on 400 random states).
+
+**Stall and damping-rate sources:**
+- [MCCROSKEY1987] Fig. 13: NACA 0012 C_l,max ≤ ≈ 1.7 for Re = 2·10⁵ to 2·10⁷. The PDF is a scan;
+  I read the page images.
+- [BRANDON2004], [HOE-FASER-FO], [DENHAM-FASER-RB] and [NACA-R755]: text extracted and the quoted
+  passages checked by me. A research sub-agent found these documents; I re-read every quote used
+  here.
+
+All are added to SOURCES.md.
+
+### 10.2 Expectations and results
+
+| ID | Check (expectation fixed before the run) | Result | Measured |
+|---|---|---|---|
+| RC-R1 | Johnson's a, b equal the momentum-matching solution (own derivation) to 1e-15 and round to 0.373/0.991; crate `axial_inflow_ratio` = own `johnson_g` to 1e-14 on [−6, 3] | **pass** | a = 0.3726779962499649 both ways; b differs by 1 ulp; max \|ΔG\| 1.08e-16 |
+| RC-R2/R3 | Crate `operating_point` vs own reference, 5457 points over 3 × 4 × 3 rotors and λ_c ∈ [+0.1, −0.5]: C_T and λ to 1e-10; regime labels; momentum identity per branch to 1e-12; windmill flow upward at disk and far wake; VRS and turbulent wake flagged, windmill brake not | **pass** | ΔC_T 4.91e-14; Δλ 2.97e-14; momentum 6.81e-14; regimes [normal 657, VRS 457, turbulent wake 1560, windmill 2783] |
+| RC-R4 | Continuity at x = −1 and −2 (points built exactly on the boundary; λ_c × (1 ± 1e-8)): ΔC_T/C_T ≤ 1e-6 | **pass** | ≤ 3.4e-9 at x = −1; ≤ 2.0e-8 at x = −2 |
+| RC-R5 | Uniqueness: f(C_T) strictly increasing on a 4000-point log grid with exactly one sign change, for 300 random (σa, θe, λ_c); crate root inside the bracketing cell | **pass** | all 300 |
+| RC-R6 | Extreme and boundary-hugging inputs (chord 1e-5…3, θ0 1e-8…0.6, λ_c −1e3…5, ±1 ulp around x = −1, −2): finite; BET residual ≤ 1e-12 × summed-term scale; vs reference ≤ 1e-9 | **pass** (after scale correction, 10.8) | max 5.27e-16 |
+| RC-R7 | Thrust non-increasing in V_c (−60…0 m/s) at fixed collective | **pass** | — |
+| RC-R8 | Implementer's claim of 49.8 kN at −6 v_h,hover (to 0.1 %); then flagged unless 6C_T/σ ≤ 1.7 ([MCCROSKEY1987]) | claim **reproduced**; **FAIL: defect R1** | T = 49840.6 N, x = −2.100 (windmill brake), C_T/σ = 0.3014, 6C_T/σ = 1.808, α_75 = 16.68°, **not flagged** |
+| RC-R8b | (informative) Windmill brake reachable with attached flow at low collective | **pass** | θ0 = 0.11: windmill brake at V_c = −17.4 m/s with 6C_T/σ = 0.528, α_75 = 4.73° |
+| RC-R9 | Edgewise flight μ ≤ mu_max (unflagged): axial-only thrust within 10 % of BET + Glauert momentum ([JOHNSON2004] p. 2; 10 % ≈ Johnson's κ = 1.10–1.15), or flagged | **FAIL: defect R2** (pre-existing) | μ = 0.02: −5.4 %; μ = 0.05 (V_x/v_h = 1.33): **−21.7 %**, unflagged |
+| RC-R10 | Thrust continuous in collective across θe = 0 in descent (a unique positive-thrust solution exists while θe − λ_c/2 > 0) | **FAIL: defect R3** (pre-existing, flagged) | λ_c = −0.04: T = 2125.0 N at θe = +1e-6 and 0 N (flagged) at −1e-6; own-law solution 2124.8 N |
+| RC-A1 | `actuator_exact` vs own piecewise solution to 1e-15; flow property φ(s₁+s₂) = φ(s₂)∘φ(s₁) (splits across the slew → linear switch) to 1e-14; fine RK4 (h = τ/4000) to 1e-10 | **pass** | 1.11e-16; 1.11e-16; 5.55e-14 |
+| RC-A2 | `simulate_with` act_elevator vs own piecewise solution, dt/τ = 2, switches inside steps: 1e-14 | **pass** | 2.78e-17 |
+| RC-A3 | Coupling: rigid states vs own full-state RK4 oracle (h = dt/64). Lag only: observed order in [3.7, 4.3] | **pass** | errors 2.12e-5, 1.51e-6, 9.96e-8; orders **3.81, 3.93** |
+| RC-A3b | Coupling with rate limits: e·h⁻³ bounded, max/min ≤ 2.5 over dt = 1/32…1/256 (criterion corrected, 10.8) | **pass** | e/h³ = 3.45, 2.31, 3.67, 2.40 (max/min 1.59) |
+| RC-A4 | A run stable at t = 0 that leaves the RK4 stability region later (dive, roll subsidence ∝ V) must be refused, flagged or fail | **FAIL: defect R4** | dt = 0.025 accepted; t_end = 6 s returns **Ok** with p_end = −2.07 rad/s vs 2.2e-6 (Dopri5); only `control_rate_limit` (0x400) set; t_end = 8–10 s likewise Ok and unflagged with \|Δp\| up to 4.5 rad/s; at 11 s (V = 574 m/s) it is flagged only indirectly, through α/Mach/rate clamps (0xc05) |
+| RC-A4b | (mitigation) A requested D-015 error estimate exposes it | **pass** | estimate 2.46 vs true 2.31 rad/s |
+| RC-C1 | Normal flight unchanged by the clamp: bit-identical telemetry with default vs 1e12; flag never set; rates < 0.25 | **pass** | doublet: max \|p̂\| 0.0070; full-aileron roll + pull: \|p̂\| 0.119, \|r̂\| 0.059, \|q̂\| 0.0068, \|α̇̂\| 0.0035; identical |
+| RC-C2 | \|F_aero\| ≤ q̄S·C_max (own bound C_max = 4.636) at V = 1…1.001e-3 m/s; cutoff jump ≤ ½ρV_MIN²S·C_max | **pass** | max \|F\|/(q̄S C_max) = 0.422; jump ≤ 3.5e-6 N (bound 4.2e-5 N); the unclamped model gives 109 N at V = 1e-3 |
+| RC-C3 | Contract: field optional (default 0.5); explicit value used; 0 and negative rejected | **pass** | a misspelt key (`nondim_rate_mx`) is silently ignored (observation O9) |
+| RC-E1 | T-RHS at 1e-10 on 900 random states including low-airspeed clamp states and axial rotor flows over all regimes; crate flag = reference clamp detection; ≥ 20 cases per regime and clamped | **pass** | 6.57e-16; α̇ 1.86e-14; clamp active in 330; regimes [27, 44, 152, 77] |
+| RC-E2 | Implementer's claim that errors are "2–60× smaller" after the exact actuator advance: old/new ≥ 1.8 for w, q, p, θ, α, altitude (own old-scheme integrator, dt = 1/64) | **FAIL: defect R5** (report) | w 4.80, q 58.2, p 19.8, θ 5.73, α 4.81, **altitude 0.39** (larger after the change; the implementer's own table shows the same, 1.576e-7 → 3.656e-7) |
+| RC-T1 | D4: guess for a fixed or default (non-free) control ignored (exact), with a warning; free + fixed and NaN guess are InvalidInput; free-control guess gives the same solution | **pass** | warning "initial guess 0.3 for 'rudder' ignored: the control is not free (held at 0)" |
+| RC-T2 | O3 on a model with two level-flight equilibria (α = 0.18024 pre-stall, 0.39203 post-stall): each is found from a nearby seed without a warning, and both are equilibria (\|v̇\|/g, \|ω̇\| ≤ 1e-8); a failing requested seed that lands on the other branch says so | **pass** | requested 0.6 → α = 0.18024 from fallback 0.05, attempts 2, warning "converged from fallback α seed 0.05 rad … requested 0.6 rad; check that this is the intended equilibrium" |
+| RC-T3 | O4 with lagged actuators: post-switch command at the switch sample; actuator state, forces, u, w, q, M, Fz, nz bit-identical to the run without the switch | **pass** | — |
+| RC-T4 | O7: near-pure sideslip flagged `alpha_dot_singular` when α̇ terms exist, not flagged without them | **pass** | — |
+| RC-PY1/2 | Python: D4 warning present in `raw`; `nondim_rate_clamped` = 1 << 11; old JSON without the field trims | **pass** | — |
+| RC-PY3 | Python `TrimResult` exposes warnings, seed_attempts and initial_alpha_used | **xfail (strict): defect R6** | only in `.raw` |
+| Regression | All original verifier tests, the implementer's tests, and `scripts/check.sh` (full) | **pass** | see 10.9 |
+
+### 10.3 Defects found in the re-check
+
+| ID | Severity | Location | Finding | Test |
+|---|---|---|---|---|
+| R1 | medium | `src/rotor.rs:437` (flag logic); `docs/modules/dynamics.md:292` | Blade stall is not flagged. The windmill-brake branch is unflagged, and at positive collective it returns thrust above any attainable lift: 49.8 kN at −6 v_h,hover is 8.2× the hover thrust, with mean c_l = 6C_T/σ = 1.81 above every NACA 0012 C_l,max in [MCCROSKEY1987] Fig. 13. `alpha_75` = 16.7° is reported but not flagged. Under D-015 a result outside the model's domain (linear lift, no stall) must be flagged | `verify_recheck_rotor.rs::rc_r8_blade_stall_region_is_flagged` (`#[ignore = "defect R1 …"]`) |
+| R2 | medium, **pre-existing** | `src/rotor.rs:417` and `:133` (`mu_max` default 0.1) | Edgewise speed is ignored in the inflow, and only μ > 0.1 is flagged. For the test rotor (v_h/ΩR = 0.038), μ = 0.05 means V_x/v_h = 1.33. There the axial-only thrust is 21.7 % below BET + Glauert momentum ([JOHNSON2004] p. 2), which is translational lift, and the sample is unflagged | `rc_r9_edgewise_inflow_error_is_flagged_below_mu_max` (`#[ignore = "defect R2 …"]`) |
+| R3 | low, **pre-existing** (flagged) | `src/rotor.rs:418` | For θe ≤ 0 the thrust is set to 0 even in descent, where the BET + inflow law has a unique positive-thrust solution (the doc §6 argument needs only θe − λ_c/2 > 0). Thrust jumps from 2125 N to 0 as θ_75 crosses 0, which matters when lowering collective at autorotation entry. The sample is flagged, so the result is not silent | `rc_r10_thrust_continuous_in_collective_across_zero_pitch_in_descent` (`#[ignore = "defect R3 …"]`) |
+| R4 | medium | `src/sim.rs:774` (check), `:864` (initial state only) | The fixed-step stability check uses the initial-state linearisation only. A run that becomes unstable later because speed builds up in a dive (roll subsidence ∝ V) returns `Ok` with wrong results and no flag: p = −2.07 rad/s against 2e-6 at 6 s. It is detectable only if the user requested `error_estimate` | `verify_recheck_actuator.rs::rc_a4_step_size_instability_entered_after_start_is_not_silent` (`#[ignore = "defect R4 …"]`) |
+| R5 | low (report accuracy) | `validation/reports/dynamics.md:332` | "errors are 2–60× smaller" is false for altitude: the error is 2.6× **larger** (0.39×). The implementer's own table shows altitude estimate 1.576e-7 (db38a29) → 3.656e-7 (ce9ded2). The error estimate itself is unaffected | `verify_recheck_eom.rs::rc_e2_claimed_error_reduction_from_exact_actuators` (`#[ignore = "defect R5 …"]`) |
+| R6 | low | `python/aeroforge/dynamics.py:92` | The D4/O3 notes (`warnings`, `seed_attempts`, `initial_alpha_used`) reach Python only through `TrimResult.raw`. A Python user never sees "guess ignored" or "converged from fallback seed" | `tests/verify_dynamics_recheck_bindings.py::test_rc_py3_trim_notes_are_typed_fields` (`xfail(strict=True)`) |
+| R7 | medium (process); **fixed by the re-check verifier** | `pyproject.toml` | pytest's default pattern (`test_*.py`) did not collect `tests/verify_*.py`. The first verifier's 19 Python tests had therefore **never run in `scripts/check.sh`**: `--collect-only` found 0. Added `python_files = ["test_*.py", "verify_*.py"]`. This is a trivial config fix and changes no implementation code. All 19 pass, plus the 3 new ones | — |
+
+**For the orchestrator.** AGENTS.md requires a PROGRESS.md entry for every ignored or xfail
+test. The verifier does not edit PROGRESS.md, so entries are needed for R1–R6.
+
+### 10.4 Per-item verdicts
+
+**D1, rotor descent: the fix is correct.**
+- The inflow law matches Johnson's printed model and momentum branches exactly. Its coefficients
+  re-derive to 1 ulp.
+- The solution is unique, continuous at x = −1 and −2, and robust at extreme inputs.
+- The crate matches my independent C_T-bisection reference to 5e-14 over all regimes.
+- The proof in module doc §6 checks: on each branch G − xG' equals `1/√(x²/4+1)`, `−2ax³` and
+  `1/√(x²/4−1)` respectively. R(0+) = −(σa/2)(θe − λ_c/2) < 0.
+- Open: R1 (stall unflagged) and the pre-existing R2 and R3.
+
+**D2, actuators: the fix is correct.**
+- The exact solution and its switching inside a step are exact to rounding.
+- Forces are evaluated with mid-step actuator positions: the rigid body keeps order 4 with lags,
+  and the error is O(h³) only at the C¹ kink of a rate-limit switch.
+- The stability check is correct at t = 0 but not sufficient (R4). Recommendation: re-run the
+  check on the Jacobian every N steps, or monitor |R(dt·λ)| along the trajectory and flag; at
+  minimum, flag runs whose dt is within a factor 2 of the initial stability limit.
+
+**D3, rate clamp: the fix is correct and backward compatible in schema.**
+- Normal flight is bit-identical with and without the clamp.
+- The force is bounded by q̄S·C_max, so it vanishes as V², and the cutoff jump is bounded.
+- Results change only for old tables evaluated at |rate| > 0.5, which are now clamped and flagged.
+- The contract id `aeroforge.aero_table/1` was kept, which is acceptable because the field is
+  optional.
+
+**D4: the fix is correct** (RC-T1). R6 concerns the Python surface only.
+
+**O-items:**
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| O1 | done | the report §5 now carries the verifier's explanation |
+| O2 | done | the check is labelled informative |
+| O3 | passes | the fallback is never silent. With two equilibria, a branch change through a fallback seed carries a warning naming both seeds. The solver does not enumerate equilibria and stops at the first converged seed, so "different seeds, different solutions" cannot arise within one call. The warning would be more useful if it also stated \|α − requested seed\| |
+| O4 | passes | including with lagged actuators |
+| O5 | done | `linear.rs:645` |
+| O6 | done | module doc §8.3 |
+| O7 | passes | — |
+
+**New observations (no defect):**
+- **O8.** In the crate's climb/hover closed form, C_T = (σa/2)(θe − λ/2) cancels catastrophically
+  at tiny collective: about 9 digits are lost at θ0 = 1e-8 rad, where T = 2e-10 N. This has no
+  practical effect. Evaluating C_T = 2λ_iλ instead would avoid the cancellation.
+- **O9.** `validity` accepts unknown keys, so a misspelt `nondim_rate_max` silently gives the
+  default 0.5.
+- **O10.** With several aero elements, the smallest α̇ bound applies to all of them. This is
+  documented and is the conservative choice.
+
+### 10.5 Recommendations
+
+**Blade stall (R1).** Based on D-015 and on what the model represents:
+
+- **Do not flag the windmill-brake regime as such.** Johnson p. 2 states that momentum theory is
+  valid there. RC-R8b shows it can be entered with attached flow (mean c_l 0.53 at low
+  collective).
+- **Do flag outputs whose blade loading leaves the linear-lift domain.** The model is linear-lift
+  BET: the T&θ inflow method in [JOHNSON2004] p. 3 explicitly "depends on the assumptions of no
+  stall and constant lift-curve slope".
+  - Add an optional `cl_max` (or `alpha_stall`) to `RotorSpec`.
+  - Flag `rotor_validity`, i.e. `unvalidated` under D-015, when the mean blade lift coefficient
+    6C_T/σ exceeds it. Optionally also flag when the 0.75R section c_l = a·α_75 exceeds it, or
+    when |λ|/0.75 leaves the small-angle range.
+  - Without a producer value, use **1.7**. That is the highest NACA 0012 C_l,max in
+    [MCCROSKEY1987] Fig. 13 (Re up to 2·10⁷, M < 0.25), so it flags only states no conventional
+    section can reach.
+  - Producers should supply the section- and Mach-specific value, which is lower at rotor Mach
+    numbers.
+- **The 49.8 kN is not physically meaningful.** It comes from extrapolating linear lift to
+  c̄_l = 1.81. Real blades stall, so thrust saturates or drops.
+
+**Edgewise flight (R2).** Flag when V_edge > k·v_h rather than on μ alone, or implement Glauert's
+forward-flight momentum, which the module already cites, in place of the axial law.
+
+**Rate clamp (D3).**
+- No public source gives a validity limit for linear damping derivatives in nondimensional rate.
+  The value 0.5 is therefore not sourceable.
+- The sourced evidence:
+  - Linear damping derivatives are measured by forced oscillation at |p̂| ≤ 0.113 (transport) and
+    ≤ 0.238 (fighter) [BRANDON2004], and at |r̂| ≤ 0.133 [HOE-FASER-FO].
+  - Flight values are pb/2V ≥ 0.07 for satisfactory roll [NACA-R755] and up to 0.22 for a small
+    UAV [HOE-FASER-FO].
+  - Rotary-balance tests go to ±0.5 because the data become nonlinear there at high α
+    [DENHAM-FASER-RB].
+- Under D-015 an unsourced default is acceptable only as documented and flagged. The implementer
+  did document it. However, the flag should fire where the linear data stop being measured, not
+  at 2× that.
+- **Recommendation: default `nondim_rate_max` = 0.25**, justified as just above the largest
+  forced-oscillation \|p̂\| (0.238) in [BRANDON2004]. Producers should set it from their own data.
+  RC-C1 shows normal manoeuvres stay below it: a full-aileron roll reaches \|p̂\| = 0.119.
+- If a separate numerical safeguard is wanted for D3, keep 0.5 as the clamp and 0.25 as the
+  flag threshold.
+
+### 10.6 Regression evidence
+
+- **Original verifier tests** (`verify_eom`, `verify_elements`, `verify_trim`,
+  `verify_integration`) and the implementer's `verification_fixes.rs`: all pass with the
+  re-check verifier's reference. T-RHS: 7.0e-16, with α̇ at 1.1e-15.
+- **Navion:** the original verifier tests T-NAV-DIM/PUB/IMPL/REP are now actually collected and
+  pass. Eigenvalues match the verifier's own implementation to 6.9e-12, so the modes are unchanged.
+- **RK4 error-estimate table:**
+  - true/estimate stays within the gate's [0.5, 2] check. The implementer's table reports 0.990–1.000, which I did not re-measure;
+  - the claimed reductions are reproduced for w, q, p, θ and α (4.8–58×);
+  - the claim is false for altitude (R5).
+- **Full gate:** `scripts/check.sh` (full, not `--fast`) passed; see 10.9.
+
+### 10.7 Recommended status per component
+
+| Component | Recommended status |
+|---|---|
+| Rigid-body EOM, kinematics, inertia, gyroscopic term | **numerically verified** (unchanged; RC-E1) |
+| α̇ implicit solve, including the clamped fixed point | **numerically verified** (RC-E1: 330 clamped states) |
+| Aero table and derivative elements, including the rate clamp and the low-speed bound | **numerically verified** (D3 closed). Recommend default 0.25 (10.5) |
+| Rotor BEMT, hover and climb, μ = 0 | **numerically verified** |
+| Rotor BEMT, axial descent inflow law (D1) | **numerically verified** as an implementation of Johnson's baseline model and momentum theory |
+| Rotor element as a whole | **implemented**, until R1 (stall flag) and R2 (edgewise flag) are fixed. Not benchmark validated in any regime |
+| Actuators (exact lag and rate limit) | **numerically verified** (D2 closed) |
+| Simulation and fixed-step stability guard | **numerically verified** for the integrators. The guard is partial (R4, open) |
+| Trim (D4, O3) | **numerically verified** |
+| Python bindings | **numerically verified**. R6 (low) is open |
+| Linearisation and Navion | unchanged: **numerically verified**, and benchmark validated against published model results |
+
+### 10.8 Corrections made by the re-check verifier after a first run
+
+Each correction is also recorded in the header of its test.
+
+1. **RC-R6:** the BET residual and the reference comparison were scaled by C_T or T. At
+   θ0 = 1e-8 those quantities are 8e6× smaller than the terms they are the difference of. The
+   scale is now the summed-term magnitude, as in T-RHS. The bounds 1e-12 and 1e-9 are unchanged.
+   The crate matched the reference to 1e-16 in C_T there.
+2. **RC-A3:** the first switch times (multiples of 0.04 s) were not on every floating-point
+   grid, which shifted the zero-order hold by one step. This was a test-design error. The test
+   now uses binary step sizes and switch times; expectations are unchanged.
+3. **RC-A3b:** the pairwise observed order (3.58, 2.33) is not a robust measure for an O(h³)
+   kink whose position inside the step moves with dt. The criterion is replaced by "e·h⁻³
+   bounded, max/min ≤ 2.5". A first- or second-order coupling error would grow it 64× or 8×.
+4. **RC-E1:** the first sampling gave 17 windmill-brake cases, below my own coverage minimum of
+   20. The sampled range was widened and the case count raised to 900. The tolerance is
+   unchanged.
+5. **RC-R2 and RC-R4 setup:** the first sweep included climb points with θe − λ_c/2 ≤ 0, where
+   the documented thrust is 0. Boundary points at x = −2 with θe ≤ 0 led to finding R3. These
+   points are now handled separately.
+6. **RC-T1:** fixing the rudder at 0.01 in a wings-level trim is infeasible, so it now uses 0.0.
+
+### 10.9 Files added or changed by the re-check verifier
+
+- **Added:**
+  - `crates/aeroforge-dynamics/tests/verify_recheck_rotor.rs`
+  - `crates/aeroforge-dynamics/tests/verify_recheck_actuator.rs`
+  - `crates/aeroforge-dynamics/tests/verify_recheck_aero.rs`
+  - `crates/aeroforge-dynamics/tests/verify_recheck_eom.rs`
+  - `crates/aeroforge-dynamics/tests/verify_recheck_trim.rs`
+  - `tests/verify_dynamics_recheck_bindings.py`
+- **Changed:**
+  - `crates/aeroforge-dynamics/tests/verify_ref/mod.rs`: own descent branch and rate clamp;
+    the implementer's extension was removed;
+  - `pyproject.toml`: R7;
+  - `SOURCES.md`: [JOHNSON2004] re-verification; [MCCROSKEY1987], [BRANDON2004],
+    [HOE-FASER-FO], [DENHAM-FASER-RB] and [NACA-R755] added;
+  - this section.
+- **Not changed:** no implementation code.
+
+**Full gate:** `scripts/check.sh` (full) passed on this branch (exit 0; `All checks passed.`): fmt, clippy `-D warnings`, all cargo tests (re-check defect tests ignored), pytest 80 passed + 1 xfailed (before R7 the verifier's 19 Python tests were not collected), ruff, licences, notices, pip-audit.
+
+**Merge recommendation.**
+- The D1–D4 fixes and O1–O7 are verified correct, with no regressions.
+- Merging `feat/dynamics` is acceptable, provided that:
+  1. R1, R2, R4, R5 and R6 are recorded in PROGRESS.md with their ignored or xfail tests;
+  2. the rotor element is labelled **implemented**, not numerically verified as a whole, until
+     R1 and R2 are fixed;
+  3. the R7 collection fix is merged with it, so the verifier's Python tests run in the gate.
+- R1 and R2 should be fixed before the rotor element is used for any VTOL, multirotor or
+  helicopter analysis that reports results to users.

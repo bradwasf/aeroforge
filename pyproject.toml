@@ -50,6 +50,9 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# verify_*.py: independent-verifier test files (validation/reports/*-verification.md); without
+# this pattern pytest's default (test_*.py) never collected them in scripts/check.sh.
+python_files = ["test_*.py", "verify_*.py"]
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
 pythonpath = ["scripts"]
 addopts = "-ra --strict-markers"
