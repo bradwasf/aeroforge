@@ -115,6 +115,7 @@ from the parity; on an unmirrored wing every panel is checked on its own side (f
 | elevator, flap | −z | +180/π deg per rad |
 | aileron | −z on a right-hand panel, +z on a left-hand panel (a panel on y = 0 is ambiguous) | +180/π on the right; −180/π on a left-hand panel whose sections run tip→root (span direction +y, normal +z) |
 | rudder (fin built root→tip along +z) | −y (left) | **−180/π** (section normal is −y) |
+| rudder on a ventral fin (built root→tip along −z) | −y (left) | +180/π (AeroSandbox section normal is +y; the section itself is mirrored, see "Section orientation") |
 
 Gains are recorded per AeroSandbox surface in the result settings
 (`control_gains_deg_per_rad[key][surface]`) and in the table notes. Channels derived from a
@@ -147,6 +148,67 @@ surface is translated antisymmetric with a warning; explicit contradictions for
 elevator/flap/aileron are kept and rejected when bound. Controls can be addressed by role (all
 channels of that role) or by canonical surface id (`<id>:<channel>` for elevons and
 ruddervators).
+
+**Section orientation (geometry re-check RC1; `translate.up_sign`).** Aero and geometry describe
+the same section shape. The geometry module (docs/modules/geometry.md "Lofting", branch
+`feat/geometry`) puts each section in the plane of x̂ and `û₀ = σ (x̂ × ŝ)`, ŝ the panel's unit
+y–z direction (root → tip as entered), σ = sign(ŝ_y) of the first panel with |ŝ_y| > 1e-12, else
+sign(ŝ_z); positive twist moves the LE toward û₀ and the airfoil's upper side faces û₀. So a
+single surface defined toward −y is the mirror image of the same surface defined toward +y,
+and fins pointing up or down both have their upper side to port (û₀ = −ŷ). AeroSandbox's
+section normal is `zg = x̂ × ŝ` with no σ (`Wing._compute_frame_of_WingXSec`), i.e. −û₀ when
+σ = −1. Before the fix every σ = −1 surface (single surfaces toward −y, ventral fins, wings
+entered starboard tip → port tip) was therefore analysed upside down: opposite camber and
+twist, TE 2c sin θ away from the geometry's (0.347 m at c = 1 m, θ = 10°). Measured
+consequences (tests/test_solvers_orientation.py): a cambered, +3°-twisted −y wing gave
+CL = −0.737 instead of its +y mirror's +2.923 (VLM, α = 3°); a cambered ventral fin at β = 4°
+gave CY = +0.012 instead of −0.324 (VLM).
+
+Fix: when σ = −1 the translation mirrors each section about its chord line — airfoil y → −y
+(`Airfoil.scale(1, −1)`, name `<name>~flipped`) and twist → −twist — and keeps the xsec order.
+With `xg = cos(−θ) x̂ − sin(−θ)(−û₀) = ĉ` and `zg = −û`, every airfoil point
+`LE + c(X xg + (−Y) zg) = LE + c(X ĉ + Y û)` is the geometry module's. Reversing the xsec
+order (the re-check's suggested fix) gives the same section shapes but is wrong for
+AeroBuildup, which takes the taper ratio (`xsecs[-1].chord / xsecs[0].chord`) and the mean
+sweep (`xsecs[0]` → `xsecs[-1]`) of a wing from its first and last xsec: measured ΔCm = −0.56 on
+a 31°-swept, tapered −y wing. NeuralFoil evaluates every airfoil together with its flipped
+twin (exact antisymmetry in α), so the mirrored representation reproduces the +y mirror image
+to round-off in all three 3-D methods (max |Δ| ≤ 1.1e-13). Control signs need no change: the
+deflection sign is inferred from AeroSandbox's frame (`infer_binding`), which the flip does not
+alter.
+
+Agreement with the geometry module, measured on a local merge with `feat/geometry` (36
+configurations of the geometry re-check: ±y planar, dihedral 7°, anhedral −15°, canted ±10,
+±45, ±80, ±89.9° on both sides, winglet folding through vertical on both sides, first panel
+vertical up or down then ±y, dorsal and ventral fin, V-tail and inverted V with the root on
+and off y = 0, twin fins, a mirrored surface running inboard; both halves of mirrored
+surfaces): LE ≤ 6.7e-16 m at every loft station; TE ≤ 5.6e-17 m at every model section
+except the y = 0 root of a mirrored surface with dihedral (item 3); TE and hinge (NACA 4412
+mean line, x/c = 0.5) ≤ 8.9e-16 m at every loft station of the 28 surfaces without a kink or
+such a root. Three differences remain; none is orientation and each is the same for σ = +1
+and σ = −1:
+
+1. *Kinks.* AeroSandbox stretches the section normal by 1/cos(κ/2) at a kink of angle κ;
+   geometry does not ("as in AVL"). LE and TE are unaffected; the camber point moves by
+   `c y_c (1/cos(κ/2) − 1)` along û (1.6 cm at a 90° kink for NACA 4412 at x/c = 0.5).
+2. *Panels next to a kink, with twist.* AeroSandbox interpolates the surface linearly between
+   its xsecs; geometry uses the panel frame inside the panel and the bisector frame at the
+   kink (geometry re-check RC3). Interior TE points differ by up to 0.092 m (90° kink, θ = 10°,
+   c = 1 m) and agree again at the sections.
+3. *Root of a mirrored surface on y = 0 with dihedral Γ.* Geometry rotates the root section
+   about ŷ (so both halves close), AeroSandbox about the panel direction: the root TE differs
+   by `2 c sin θ sin(Γ/2)` (0.104 m for the 35° V-tail at θ = 10°; 7 mm for c = 1.6 m,
+   θ = 3°, Γ = 5°). With zero root twist the difference vanishes.
+
+AeroSandbox cannot represent 1 and 3 (its sections are always normal to the local span
+direction, stretched at kinks); 2 is a geometry-side choice. They are listed in
+validation/reports/aero-adapters-fixes.md ("RC1") for the geometry owners.
+
+**Translation version.** `translate.TRANSLATION_VERSION` (now 2; 1 before RC1) is part of the
+canonical-model key of the aero-table `inputs_hash`, is named in the table notes
+("canonical model translated by aeroforge translate/2") and is reported as
+`settings["translation_version"]` of every 3-D result computed from a canonical model (None for
+native AeroSandbox input), so results of the old mapping are never mistaken for new ones.
 
 **Surfaces in the plane of symmetry (re-check R1).** A wing with `symmetric: true` (the schema
 default) whose leading-edge trace lies in y = 0 — every section with |y_LE| ≤ 1e-6 × its
@@ -181,7 +243,7 @@ schema exists. Mapping:
 | `damping.{CL_q, Cm_q, CY_p, Cl_p, Cn_p, CY_r, Cl_r, Cn_r}` f(α, M) | central differences in p̂, q̂, r̂ at β = 0 |
 | `damping.CL_alphadot, Cm_alphadot` | **omitted** (= 0 per contract): quasi-steady methods; stated in notes |
 | `validity` | grid extents ∩ adapter `valid_domain` (clipping noted) |
-| `provenance.solver, solver_version, inputs_hash, notes` | adapter id/version; sha256 of model hash (canonical) or geometry fingerprint + sweep settings; notes list frames, control gains, omissions, all warnings, and "provenance class: solver_output" |
+| `provenance.solver, solver_version, inputs_hash, notes` | adapter id/version; sha256 of translation version + model hash (canonical) or geometry fingerprint + sweep settings; notes list frames, control gains, omissions, all warnings, and "provenance class: solver_output" |
 | `provenance.flags, unvalidated` (optional keys) | model-form flags of the adapter runs (`AnalysisOutput.flags`, DECISIONS D-015): one entry per code with the table blocks it affects (`controls.flap`, …), `quantities` = the union over those blocks and `quantities_by_block` = each block's own list (re-check R6; before, the first block's quantities were kept) |
 | `provenance.extrapolated_deflections` (optional key) | δ values outside the canonical model's `deflection_min/max`, present only with `allow_extrapolated_deflections=True` (otherwise such δ raise) |
 

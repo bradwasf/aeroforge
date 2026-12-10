@@ -159,3 +159,65 @@ plus the re-check's own tests, whose xfail markers were removed for R1–R6.
 * **Windows** (inspection only): graceful CTRL_BREAK_EVENT phase on timeout/cancel; the final
   wait no longer raises. The CreateProcess → job assignment race and the missing CPU/AS/RSS
   limits remain documented in `execution.py`.
+
+# Fix round 3 — geometry re-check defect RC1 (implementer)
+
+Source: validation/reports/geometry-verification.md §9 on `verify/geometry-fixes` (RC1, item 6).
+The geometry module (`feat/geometry`, D1 fix) orients each section by `û₀ = σ (x̂ × ŝ)`, with σ =
+sign(ŝ_y) of the first panel with |ŝ_y| > 1e-12, else sign(ŝ_z) (docs/modules/geometry.md
+"Lofting"; `loft._up_sign`). `translate.py` emitted `WingXSec(xyz_le, chord, twist)` in entered
+order, and AeroSandbox's normal is `x̂ × ŝ` with no σ, so every σ = −1 surface was analysed upside
+down: single surfaces toward −y, ventral fins, and wings entered starboard tip → port tip.
+
+**Fix.** `translate.up_sign` reimplements the geometry rule with the same 1e-12 threshold. When
+σ = −1 each AeroSandbox section is mirrored about its chord line (airfoil `scale(1, −1)`, named
+`<name>~flipped`; twist negated) and the xsec order is kept. The re-check suggested reversing the
+xsec order instead. That was implemented first and gives identical section shapes, but it was
+rejected: AeroBuildup reads taper and mean sweep from `xsecs[0]` → `xsecs[-1]`. Measured on a
+31°-swept, tapered −y wing at α = 3°, AeroBuildup ΔCm = −0.563 against the +y mirror, versus
+≤ 1e-14 with the chord-line mirror. VLM and LiftingLine agreed either way.
+`translate.TRANSLATION_VERSION` = 2. It is in the canonical aero-table `inputs_hash`, in the
+table notes, and in `settings["translation_version"]` of 3-D results. Control-sign inference is
+unchanged, because it reads AeroSandbox's frame, which the flip does not alter.
+docs/modules/aero-adapters.md has a new section, "Section orientation".
+
+**Checks** (expectations and tolerances written before running; measured values copied from the
+run):
+
+| Check | Reference | Tolerance | Measured |
+|---|---|---|---|
+| AeroSandbox xsec frames vs the geometry rule: LE, TE and NACA 4412 mean-line point at x/c = 0.5, every section, 36 re-check configurations (`test_translation_section_frames_follow_the_geometry_rule`) | oracle written from geometry.md (σ, bisector at kinks, ŷ at a mirrored y = 0 root); the two representation differences below asserted to their analytic values | 1e-12 m | 36 configurations × 2 airfoils pass |
+| Same, against the real geometry lines (`build_mesh` on a local merge of this branch with `origin/feat/geometry` 3f2fc49; `tests/verify_geometry_recheck_orientation_aero.py`, plus a scratch probe over every loft station) | geometry module output | 1e-12 m | LE ≤ 6.7e-16 at all stations, all 36. TE ≤ 5.6e-17 at model sections, except mirrored y = 0 roots with dihedral. TE and hinge ≤ 8.9e-16 at all stations of the 28 surfaces without a kink or such a root. 38/38 tests pass |
+| Verifier's E6, σ = −1 ×4 (copied; its `_asb_te` now uses `aircraft_to_asb`) | as above | 1e-12 m | pass (before the fix: 0.347 / 0.345 / 0.246 / 0.347 m) |
+| Vertical threshold: up fin δ = +1e-6, +1e-11, ±1e-13 → port; −1e-11, −1e-6 → starboard; ventral fin mirrored | re-check item 3 | sign | pass |
+| −y wing (NACA 2412, +3° twist, 3.4° dihedral, taper 0.67) vs its +y mirror, α = 3°: CL, CD, Cm equal; CY, Cl, Cn opposite | reflection R = diag(1, −1, 1) | 1e-9 rel, 1e-12 abs | VLM 0; AeroBuildup ≤ 1.5e-14; LiftingLine ≤ 1.1e-13 (CL = 2.9226 / 3.3816 / 3.2341). Pre-fix mapping: −y CL = −0.737 / −1.145 / −0.891 |
+| Ventral fin (NACA 2412, +2° twist) vs the dorsal fin, α = 0, β = 0 and 4°: CY and Cn equal, Cl opposite; CY < 0, Cl > 0 | z-reflection Z = diag(1, 1, −1); fin camber and twist to port (geometry û₀ = −ŷ) | 1e-9 rel, 1e-12 abs | max \|Δ\| 2.1e-14; ventral CY at β = 4°: −0.324 (VLM), −0.417 (AeroBuildup), −0.394 (LiftingLine). Pre-fix: +0.012, +0.127, +0.009 (wrong sign); at β = 0, +0.169 vs −0.169 (VLM) |
+| D-020 / Stevens & Lewis signs on σ = −1 surfaces, AeroBuildup and LiftingLine, α = 2°, δ = 5°: +δe → ΔCm < 0 (both tail halves, port half entered toward −y); +δa → ΔCl < 0 (single wings toward +y and −y); +δr on a ventral fin → ΔCn < 0, ΔCY > 0, ΔCl < 0 | conventions.md; force opposite to TE motion | sign | AeroBuildup: ΔCm −0.267 (each half −0.133), ΔCl −0.0411 (left −0.0208, right −0.0203), rudder ΔCn −0.0114, ΔCY +0.0282, ΔCl −0.0016. LiftingLine: −0.207, −0.0317, −0.0069 / +0.0169 / −0.0008 |
+| Control span range on a flipped surface: aileron η 0.5–0.95 on a −y wing | arc length | 1e-12 m, bitwise airfoil mirror | xsecs at y = 0, −2.5, −4.75, −5; surface on panel 1 only; coordinates = reversed ref × (1, −1) bitwise |
+| Translation version in the table hash and notes | — | exact | pass |
+
+The left and right ailerons differ by 2 % (AeroBuildup, α = 2°) because an up-going and a
+down-going aileron are not antisymmetric at α ≠ 0. The two elevator halves deflect the same
+way and agree exactly.
+
+**Not fixed: representation differences, not orientation, equal for σ = ±1** (details in
+docs/modules/aero-adapters.md):
+1. AeroSandbox stretches the section normal by 1/cos(κ/2) at a kink. The camber/hinge point
+   differs by `c y_c (1/cos(κ/2) − 1)`: 1.6e-2 m at a 90° kink, 1.4e-3 m at 30°. LE and TE agree.
+2. Next to a kink, AeroSandbox interpolates linearly, while geometry uses the panel frame
+   inside the panel (geometry RC3). Interior TE differs by up to 0.092 m (90° kink, θ = 10°,
+   c = 1 m). The model sections agree.
+3. At the y = 0 root of a mirrored surface with dihedral Γ, geometry rotates about ŷ and
+   AeroSandbox about the panel. The TE differs by `2 c sin θ sin(Γ/2)`: 0.104 m for the 35°
+   V-tail at θ = 10°, zero without root twist.
+
+AeroSandbox cannot represent 1 and 3. Item 2 is the geometry re-check's RC3 (its suggested fix,
+interpolating the frame within each panel, would close it). The 1e-12 agreement asked for
+therefore holds at all model sections for LE and TE, except item 3. It holds everywhere for
+surfaces without kinks or a twisted, dihedral y = 0 root.
+
+**Other branches.** The verifier's original `test_e6_…_sigma_minus_one` on
+`verify/geometry-fixes` builds its own `asb.Wing` the way the old translate.py did. It stays
+xfail until its `_asb_te` calls `aircraft_to_asb`, as the copy here does. `avl.py` on
+`feat/avl-xfoil` was not changed; it is being checked separately. AVL sections take twist
+about the local spanwise axis in AVL's own frame, so the same σ question applies there.

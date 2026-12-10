@@ -157,13 +157,17 @@ def build_aero_table(
     limit_notes: list[str] = []
     if isinstance(airplane, Aircraft):
         from aeroforge.model import sha256_hex
-        from aeroforge.solvers.aero.translate import aircraft_to_asb
+        from aeroforge.solvers.aero.translate import TRANSLATION_VERSION, aircraft_to_asb
 
         tr = aircraft_to_asb(airplane, moment_ref_struct)
         ref = tr.reference
         view: dict[str, Any] = {"aircraft": airplane,
                                 "moment_ref_struct": list(ref.moment_ref_struct)}
-        geometry_key = "canonical:" + sha256_hex(airplane)
+        # the translation version is part of the key: a canonical model analysed through an
+        # older mapping (e.g. before the RC1 section-orientation fix) gives other results
+        geometry_key = f"canonical:translate/{TRANSLATION_VERSION}:" + sha256_hex(airplane)
+        limit_notes.append(f"canonical model translated by aeroforge translate/"
+                           f"{TRANSLATION_VERSION}")
         surfaces = {role: list(spec.get("surfaces") or tr.control_surfaces.get(role, []))
                     for role, spec in controls.items()}
         for role, names in surfaces.items():

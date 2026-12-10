@@ -530,6 +530,9 @@ class AsbCase:
         Central-difference half-steps: ``alpha``, ``beta`` [rad]; ``p_hat``, ``q_hat``, ``r_hat`` [-].
     options : dict
         Solver-specific options (mesh resolution, NeuralFoil model size).
+    translation_version : int or None
+        ``translate.TRANSLATION_VERSION`` when the airplane was translated from a canonical
+        model, else None (native AeroSandbox input).
     """
 
     airplane: Any
@@ -543,3 +546,4 @@ class AsbCase:
     options: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     flags: list[Any] = field(default_factory=list)  # aeroforge.solvers.base.ResultFlag
+    translation_version: int | None = None

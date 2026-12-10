@@ -196,8 +196,9 @@ class _AsbAdapterBase:
         warnings: list[str] = []
         tr_flags: list[ResultFlag] = []
         roles: dict[str, str] = {}
+        translation_version: int | None = None
         if aircraft is not None:
-            from aeroforge.solvers.aero.translate import aircraft_to_asb
+            from aeroforge.solvers.aero.translate import TRANSLATION_VERSION, aircraft_to_asb
 
             if not isinstance(aircraft, Aircraft):
                 raise SolverInputError("'aircraft' must be an aeroforge.model.Aircraft")
@@ -206,6 +207,7 @@ class _AsbAdapterBase:
             tr_flags = list(tr.flags)
             surfaces = {**tr.control_surfaces, **dict(settings.get("control_surfaces", {}))}
             roles = dict(tr.control_roles)
+            translation_version = TRANSLATION_VERSION
         else:
             airplane = model_view.get("airplane") if isinstance(model_view, Mapping) else (
                 model_view)
@@ -263,6 +265,7 @@ class _AsbAdapterBase:
             options={**self.default_options(), **dict(settings.get("options", {}))},
             warnings=warnings,
             flags=tr_flags,
+            translation_version=translation_version,
         )
         deflected = apply_controls(airplane, bindings, controls) if controls else airplane
         if not self.supports_controls and any_deflected(deflected):
@@ -366,6 +369,7 @@ class _AsbAdapterBase:
                 "options": dict(case.options),
                 "steps": dict(case.steps),
                 "derivative_vars": list(case.derivative_vars),
+                "translation_version": case.translation_version,
                 "controls_rad": dict(case.controls),
                 "control_gains_deg_per_rad": {
                     k: b.gains_by_surface for k, b in case.bindings.items()

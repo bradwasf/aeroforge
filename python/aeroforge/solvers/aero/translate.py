@@ -8,6 +8,21 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   ``asb.WingXSec(xyz_le=leading_edge, chord, twist=degrees(twist))``. Both define twist as a
   LE-up rotation about the local spanwise axis through the leading edge (AeroSandbox uses the
   y–z-projected direction to the next section, bisected at interior sections).
+* Section orientation (geometry-recheck defect RC1): "up" is the geometry module's
+  ``û₀ = σ (x̂ × ŝ)`` (docs/modules/geometry.md, "Lofting"), with σ = sign(ŝ_y) of the first
+  panel that is not vertical (|ŝ_y| > :data:`VERTICAL_TOL`), else sign(ŝ_z) (:func:`up_sign`).
+  AeroSandbox's section frame is ``zg = x̂ × ŝ_asb`` with ŝ_asb the direction of increasing
+  xsec index, i.e. it always has σ = +1. When σ = −1 (a single surface whose first
+  non-vertical panel runs toward −y, a ventral fin, a surface defined starboard tip → port tip)
+  AeroSandbox's normal is therefore −û₀, and the section is emitted **mirrored about its chord
+  line**: airfoil ``y → −y`` (``Airfoil.scale(1, −1)``, renamed ``<name>~flipped``) and
+  ``twist → −twist``. With ``xg = cos(−θ) x̂ − sin(−θ)(−û₀) = ĉ`` and ``zg = −û`` every
+  section point ``LE + c(X xg + (−Y) zg) = LE + c(X ĉ + Y û)`` is the geometry module's.
+  The xsec order (root first, as entered) is kept on purpose: AeroBuildup takes the taper
+  ratio and the mean sweep from ``xsecs[0]`` → ``xsecs[-1]``, so reversing the order instead
+  (the other exact fix of the section shape) would flip the sweep sign and invert the taper
+  (measured: ΔCm = −0.56 on a 31°-swept −y wing). Before the fix such a surface was analysed
+  with opposite camber and twist (TE off by 2c sin θ).
 * Mirroring (re-check defect R1): a surface marked ``symmetric`` whose leading-edge trace lies
   in the plane of symmetry y = 0 (every section's |y_LE| ≤ :data:`IN_PLANE_TOL_REL` × its largest
   chord; e.g. a centre-line fin with the schema default ``symmetric: true``) would be reflected
@@ -48,6 +63,7 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -72,6 +88,15 @@ IN_PLANE_TOL_REL = 1e-6
 NEAR_PLANE_REL = 0.05
 #: Structured warning code: a mirrored surface lying in y = 0 was translated unmirrored (R1).
 FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
+#: Version of the canonical model → AeroSandbox mapping. It is part of the aero-table inputs
+#: hash of canonical models (``database.build_aero_table``) and of the adapter result settings,
+#: so results of an older mapping are never mistaken for current ones.
+#: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1).
+TRANSLATION_VERSION = 2
+#: A panel whose unit y–z direction has ``|ŝ_y|`` at or below this counts as vertical for
+#: :func:`up_sign`. Identical to the geometry module's threshold (``loft._VERTICAL_TOL``), so
+#: both modules put the inherent orientation jump at exactly the same place.
+VERTICAL_TOL = 1e-12
 
 
 @dataclass
@@ -167,6 +192,41 @@ def _arc_eta(sections: Sequence[Any]) -> np.ndarray:
     return s / s[-1]
 
 
+def up_sign(sections: Sequence[Any]) -> float:
+    """σ of the section up vector ``û₀ = σ (x̂ × ŝ)`` of a lifting surface (geometry rule).
+
+    ŝ is the unit y–z direction of each panel (consecutive leading edges, root → tip as
+    entered). σ = sign(ŝ_y) of the first panel with ``|ŝ_y| > VERTICAL_TOL``, so that û₀ has a
+    positive z component there for surfaces defined toward +y or −y alike; if every panel is
+    vertical, σ = sign(ŝ_z), giving û₀ = −ŷ (upper side to port) for fins pointing up or down.
+    This is the rule of the geometry module (``aeroforge.geometry.loft._up_sign``,
+    docs/modules/geometry.md "Lofting"), reimplemented here so that aero and geometry describe
+    the same section shape.
+
+    Parameters
+    ----------
+    sections
+        Canonical ``WingSection`` objects (``leading_edge`` in m, structural frame).
+
+    Returns
+    -------
+    float
+        +1.0 or −1.0.
+    """
+    dirs = []
+    for a, b in itertools.pairwise(sections):
+        d = np.array([0.0, float(b.leading_edge[1]) - float(a.leading_edge[1]),
+                      float(b.leading_edge[2]) - float(a.leading_edge[2])])
+        n = float(np.linalg.norm(d))
+        if n == 0.0:  # pragma: no cover - the model rejects zero y–z separation
+            raise SolverInputError("lifting surface has a panel with zero y–z extent")
+        dirs.append(d / n)
+    for d in dirs:
+        if abs(d[1]) > VERTICAL_TOL:
+            return 1.0 if d[1] > 0.0 else -1.0
+    return 1.0 if dirs[0][2] > 0.0 else -1.0
+
+
 def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
                  flags: list[ResultFlag]):
     import aerosandbox as asb
@@ -174,6 +234,8 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
     mirrored = mirroring(wid, wing, warnings, flags)
     secs = list(wing.sections)
     eta = _arc_eta(secs)
+    # RC1: σ = −1 → AeroSandbox's normal is −û₀; mirror each section about its chord line
+    flip = up_sign(secs) < 0.0
     # breakpoints: existing sections plus control-surface η limits
     cuts = set(np.round(eta, 15).tolist())
     for cs in wing.control_surfaces.values():
@@ -196,6 +258,10 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
         else:
             af = af_a.blend_with_another_airfoil(_asb_airfoil(aircraft, b.airfoil),
                                                  blend_fraction=t)
+        if flip:
+            af = af.scale(1.0, -1.0)
+            af.name = f"{af.name}~flipped"
+            twist = -twist
         xsecs.append(asb.WingXSec(xyz_le=le.tolist(), chord=float(chord),
                                   twist=math.degrees(twist), airfoil=af))
     # AeroSandbox surfaces per canonical surface: (name, symmetric flag) per channel
