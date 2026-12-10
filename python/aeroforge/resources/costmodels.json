@@ -3,7 +3,8 @@
   "arch": "arm64",
   "cpu_model": "Apple M5 Pro",
   "git_commits": [
-   "15934cc6c8c983a75d36f2d7ee9d930fc8545372"
+   "15934cc6c8c983a75d36f2d7ee9d930fc8545372",
+   "cd671a8f7767c739aa7f2fbe4339cc296a43dbe5"
   ],
   "host_loaded": true,
   "logical_cores": 18,
@@ -81,8 +82,8 @@
   "core.dopri5": {
    "ns_per_rhs": {
     "coef": [
-     15.389167709358373,
-     3.3833186780852875
+     10.670993051550665,
+     3.5529054905876962
     ],
     "dof": 23,
     "gtg_inv": [
@@ -97,33 +98,33 @@
     ],
     "model": "linear",
     "n": 25,
-    "r2": 0.999543978864989,
-    "resid_std": 29.170781380096383,
+    "r2": 0.9998258552651055,
+    "resid_std": 18.927369999227338,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.33855432199049956,
+       "median_rel_residual": -0.1814761063323864,
        "x": 2.0
       },
       {
-       "median_rel_residual": -0.24137845134391106,
+       "median_rel_residual": -0.17614708367736004,
        "x": 12.0
       },
       {
-       "median_rel_residual": -0.004354435741230572,
+       "median_rel_residual": -0.0127915495294234,
        "x": 64.0
       },
       {
-       "median_rel_residual": 0.028435827238838512,
+       "median_rel_residual": 0.020718427558753694,
        "x": 256.0
       },
       {
-       "median_rel_residual": -0.004470537611569435,
+       "median_rel_residual": -0.002843106925771945,
        "x": 1024.0
       }
      ],
-     "max_abs_rel": 0.3477842982147879,
-     "rmse": 27.979630580465987
+     "max_abs_rel": 0.1899063671583351,
+     "rmse": 18.15449553913958
     },
     "x_name": "state_dim",
     "x_range": [
@@ -137,8 +138,8 @@
   "core.grid_eval": {
    "ns_per_eval": {
     "coef": [
-     -39.463675122637035,
-     48.51853305021045
+     -98.89660690951644,
+     76.68766895432817
     ],
     "dof": 23,
     "gtg_inv": [
@@ -153,33 +154,33 @@
     ],
     "model": "loglinear",
     "n": 25,
-    "r2": 0.7066801312575515,
-    "resid_std": 29.41381619543246,
+    "r2": 0.6914269284316823,
+    "resid_std": 48.207633878302794,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": 0.6518726531076123,
+       "median_rel_residual": 1.5796595065265029,
        "x": 5.0
       },
       {
-       "median_rel_residual": -0.12134098981227548,
+       "median_rel_residual": -0.17045065614872063,
        "x": 10.0
       },
       {
-       "median_rel_residual": -0.3351083601617721,
+       "median_rel_residual": -0.502952338105368,
        "x": 20.0
       },
       {
-       "median_rel_residual": -0.1337536883717005,
+       "median_rel_residual": -0.15252094165681201,
        "x": 40.0
       },
       {
-       "median_rel_residual": 0.2438176209121119,
+       "median_rel_residual": 0.18318964748458233,
        "x": 60.0
       }
      ],
-     "max_abs_rel": 0.7295642033207752,
-     "rmse": 28.21274138619624
+     "max_abs_rel": 1.7609032585744095,
+     "rmse": 46.23913804357655
     },
     "x_name": "points_per_axis",
     "x_range": [
@@ -193,8 +194,8 @@
   "core.grid_memory": {
    "peak_rss_bytes": {
     "coef": [
-     2240260.2045151107,
-     8.0001596927358
+     2240882.487753248,
+     8.00011922467267
     ],
     "dof": 16,
     "gtg_inv": [
@@ -209,37 +210,37 @@
     ],
     "model": "linear",
     "n": 18,
-    "r2": 0.9999999996780352,
-    "resid_std": 10936.36047608604,
+    "r2": 0.9999999996106425,
+    "resid_std": 12026.53913215196,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.0022966799179210805,
+       "median_rel_residual": -0.002497450365460915,
        "x": 103823.0
       },
       {
-       "median_rel_residual": -4.1003909519577586e-05,
+       "median_rel_residual": -9.781391059645653e-05,
        "x": 1000000.0
       },
       {
-       "median_rel_residual": -0.0001152443060955113,
+       "median_rel_residual": -0.00011783209555338068,
        "x": 10077696.0
       },
       {
-       "median_rel_residual": 3.490460952984278e-05,
+       "median_rel_residual": 3.8395554356190666e-05,
        "x": 50243409.0
       },
       {
-       "median_rel_residual": 4.675783515812623e-06,
+       "median_rel_residual": 8.948703099138467e-06,
        "x": 100544625.0
       },
       {
-       "median_rel_residual": -3.9397767378053595e-06,
+       "median_rel_residual": -9.491659166487799e-06,
        "x": 200201625.0
       }
      ],
-     "max_abs_rel": 0.0022966799179210805,
-     "rmse": 10310.899538854635
+     "max_abs_rel": 0.002497450365460915,
+     "rmse": 11338.729832733368
     },
     "x_name": "values_held",
     "x_range": [
@@ -251,8 +252,8 @@
    },
    "setup_s": {
     "coef": [
-     0.0022309427456811783,
-     2.4893260120013734e-09
+     -0.0001405061099189768,
+     2.8643215317541935e-09
     ],
     "dof": 16,
     "gtg_inv": [
@@ -267,37 +268,37 @@
     ],
     "model": "linear",
     "n": 18,
-    "r2": 0.9963447751614316,
-    "resid_std": 0.011486929162577403,
+    "r2": 0.997585960188606,
+    "resid_std": 0.010734671502207941,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.9056496541305111,
+       "median_rel_residual": 0.607686619982852,
        "x": 103823.0
       },
       {
-       "median_rel_residual": -0.5182037047575787,
+       "median_rel_residual": -0.022250561234572298,
        "x": 1000000.0
       },
       {
-       "median_rel_residual": -0.11940210424326411,
+       "median_rel_residual": 0.0149126425054241,
        "x": 10077696.0
       },
       {
-       "median_rel_residual": 0.030266649043993066,
+       "median_rel_residual": -0.06259660980980135,
        "x": 50243409.0
       },
       {
-       "median_rel_residual": 0.016746735754563265,
+       "median_rel_residual": 0.05063979284204868,
        "x": 100544625.0
       },
       {
-       "median_rel_residual": -0.036815659390851505,
+       "median_rel_residual": 0.009885895499833465,
        "x": 200201625.0
       }
      ],
-     "max_abs_rel": 0.9082940748941464,
-     "rmse": 0.010829980674490654
+     "max_abs_rel": 1.0815247901035667,
+     "rmse": 0.010120745350694956
     },
     "x_name": "values_held",
     "x_range": [
@@ -311,8 +312,8 @@
   "core.quat": {
    "elapsed_s": {
     "coef": [
-     -0.0005352335777777528,
-     6.514219530930935e-08
+     0.000780407266666742,
+     6.537126978378383e-08
     ],
     "dof": 13,
     "gtg_inv": [
@@ -327,25 +328,25 @@
     ],
     "model": "linear",
     "n": 15,
-    "r2": 0.9998637735900775,
-    "resid_std": 0.0036508528146774522,
+    "r2": 0.9997845441252274,
+    "resid_std": 0.0046077040522748015,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": 0.055983246903313605,
+       "median_rel_residual": -0.11169421524724056,
        "x": 100000.0
       },
       {
-       "median_rel_residual": -0.003324653036992412,
+       "median_rel_residual": -0.00654068150261082,
        "x": 1000000.0
       },
       {
-       "median_rel_residual": 0.0016445342216866387,
+       "median_rel_residual": -0.004935149170118821,
        "x": 10000000.0
       }
      ],
-     "max_abs_rel": 0.06769777517763775,
-     "rmse": 0.0033987590045750286
+     "max_abs_rel": 0.15055061010354465,
+     "rmse": 0.00428953902910748
     },
     "x_name": "steps",
     "x_range": [
@@ -359,8 +360,8 @@
   "core.rk4": {
    "ns_per_step": {
     "coef": [
-     16.238568923671206,
-     1.253335495735938
+     13.925358952839344,
+     1.2785544462043674
     ],
     "dof": 23,
     "gtg_inv": [
@@ -375,33 +376,33 @@
     ],
     "model": "linear",
     "n": 25,
-    "r2": 0.9997993889185396,
-    "resid_std": 7.166415588753153,
+    "r2": 0.9984905242342907,
+    "resid_std": 20.066607205480725,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": 0.20655364254522338,
+       "median_rel_residual": 0.40008467785280216,
        "x": 2.0
       },
       {
-       "median_rel_residual": 0.2135257147810361,
+       "median_rel_residual": 0.2924082613760579,
        "x": 12.0
       },
       {
-       "median_rel_residual": -0.08458961153877878,
+       "median_rel_residual": -0.04726867642438923,
        "x": 64.0
       },
       {
-       "median_rel_residual": -0.00962034413990822,
+       "median_rel_residual": -0.05278757735973969,
        "x": 256.0
       },
       {
-       "median_rel_residual": -0.002696283885438083,
+       "median_rel_residual": -0.016747792128111498,
        "x": 1024.0
       }
      ],
-     "max_abs_rel": 0.23728623864821782,
-     "rmse": 6.87378435794041
+     "max_abs_rel": 0.4031752941252934,
+     "rmse": 19.24721348039572
     },
     "x_name": "state_dim",
     "x_range": [
@@ -413,7 +414,7 @@
    },
    "peak_rss_bytes": {
     "coef": [
-     2214461.4400000004
+     2212495.3600000003
     ],
     "dof": 24,
     "gtg_inv": [
@@ -424,32 +425,32 @@
     "model": "constant",
     "n": 25,
     "r2": null,
-    "resid_std": 31258.67975203048,
+    "resid_std": 27772.370146844387,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.008582420834566623,
+       "median_rel_residual": -0.007701421800948018,
        "x": 2.0
       },
       {
-       "median_rel_residual": -0.008582420834566623,
+       "median_rel_residual": -0.007701421800948018,
        "x": 12.0
       },
       {
-       "median_rel_residual": -0.008582420834566623,
+       "median_rel_residual": -0.007701421800948018,
        "x": 64.0
       },
       {
-       "median_rel_residual": -0.0011837821840783144,
+       "median_rel_residual": -0.0002962085308058387,
        "x": 256.0
       },
       {
-       "median_rel_residual": 0.02841077241787492,
+       "median_rel_residual": 0.021919431279620698,
        "x": 1024.0
       }
      ],
-     "max_abs_rel": 0.02841077241787492,
-     "rmse": 30627.126170217147
+     "max_abs_rel": 0.029324644549762878,
+     "rmse": 27211.25432298923
     },
     "x_name": "state_dim",
     "x_range": [
@@ -701,7 +702,7 @@
   "python.import[aeroforge._core]": {
    "import_s": {
     "coef": [
-     0.0005325040896423161
+     0.000725100009003654
     ],
     "dof": 9,
     "gtg_inv": [
@@ -712,16 +713,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 2.4840560527663645e-05,
+    "resid_std": 0.00010978171449579034,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": 0.0032796513067612837,
+       "median_rel_residual": 0.014974460435821728,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 0.06808228359765744,
-     "rmse": 2.3565824886807358e-05
+     "max_abs_rel": 0.21597019112751317,
+     "rmse": 0.00010414807897350629
     },
     "x_name": "none",
     "x_range": [
@@ -735,7 +736,7 @@
   "python.import[aeroforge]": {
    "import_s": {
     "coef": [
-     0.0006408250075764952
+     0.0007664581935387104
     ],
     "dof": 9,
     "gtg_inv": [
@@ -746,16 +747,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.0003200894118734366,
+    "resid_std": 0.0001247588022309533,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.15402018030263837,
+       "median_rel_residual": 0.02101133979738163,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 1.4129708167006383,
-     "rmse": 0.00030366347892714113
+     "max_abs_rel": 0.30029846248588815,
+     "rmse": 0.0001183565919612926
     },
     "x_name": "none",
     "x_range": [
@@ -769,7 +770,7 @@
   "python.import[fastapi]": {
    "import_s": {
     "coef": [
-     0.13167974170064553
+     0.14610996249830352
     ],
     "dof": 9,
     "gtg_inv": [
@@ -780,16 +781,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.0656722863692156,
+    "resid_std": 0.017265806674668,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.16171267835527664,
+       "median_rel_residual": -0.013516244698370518,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 1.4159604044679461,
-     "rmse": 0.06230220122326526
+     "max_abs_rel": 0.3160584445002622,
+     "rmse": 0.01637978241962661
     },
     "x_name": "none",
     "x_range": [
@@ -803,7 +804,7 @@
   "python.import[numpy]": {
    "import_s": {
     "coef": [
-     0.029660750116454436
+     0.033456424879841504
     ],
     "dof": 9,
     "gtg_inv": [
@@ -814,16 +815,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.003619121211838585,
+    "resid_std": 0.003276830179890356,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.036170834676801045,
+       "median_rel_residual": -0.020700683468611373,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 0.3120720774481878,
-     "rmse": 0.003433399847291601
+     "max_abs_rel": 0.16570410913454878,
+     "rmse": 0.003108674062209841
     },
     "x_name": "none",
     "x_range": [
@@ -837,7 +838,7 @@
   "python.import[pyarrow]": {
    "import_s": {
     "coef": [
-     0.14574607500690034
+     0.08475636230432426
     ],
     "dof": 9,
     "gtg_inv": [
@@ -848,16 +849,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.2641468500470851,
+    "resid_std": 0.022932960716021675,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.5730476789106153,
+       "median_rel_residual": -0.058770511874967374,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 5.157330480199261,
-     "rmse": 0.25059170487232324
+     "max_abs_rel": 0.7456835919994874,
+     "rmse": 0.021756116806138315
     },
     "x_name": "none",
     "x_range": [
@@ -871,7 +872,7 @@
   "python.import[pydantic]": {
    "import_s": {
     "coef": [
-     0.03009023338672705
+     0.024123337503988294
     ],
     "dof": 9,
     "gtg_inv": [
@@ -882,16 +883,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.034207314906692994,
+    "resid_std": 0.00387412491410463,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.36444979494158203,
+       "median_rel_residual": -0.025222981554392367,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 3.234588292949398,
-     "rmse": 0.03245190832313401
+     "max_abs_rel": 0.39438972758236934,
+     "rmse": 0.003675317600572444
     },
     "x_name": "none",
     "x_range": [
@@ -905,7 +906,7 @@
   "python.import[scipy.integrate]": {
    "import_s": {
     "coef": [
-     0.2673187418025918
+     0.23285012500709854
     ],
     "dof": 9,
     "gtg_inv": [
@@ -916,16 +917,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.03768749505809527,
+    "resid_std": 0.013552493633568571,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": 0.05938980591031105,
+       "median_rel_residual": -0.01998871590865993,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 0.2217468623659519,
-     "rmse": 0.035753497106976256
+     "max_abs_rel": 0.13906423697345344,
+     "rmse": 0.012857024357102424
     },
     "x_name": "none",
     "x_range": [
@@ -939,7 +940,7 @@
   "python.import[scipy.interpolate]": {
    "import_s": {
     "coef": [
-     0.26646886240341694
+     0.2639797666925005
     ],
     "dof": 9,
     "gtg_inv": [
@@ -950,16 +951,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.017093937789714544,
+    "resid_std": 0.01861526945050805,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.0006527813125983498,
+       "median_rel_residual": -0.012675907830655222,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 0.10594666544798777,
-     "rmse": 0.016216733279016703
+     "max_abs_rel": 0.10605604613440728,
+     "rmse": 0.017659995216406953
     },
     "x_name": "none",
     "x_range": [
@@ -973,7 +974,7 @@
   "python.import[scipy]": {
    "import_s": {
     "coef": [
-     0.04175161250168457
+     0.04646124980645253
     ],
     "dof": 9,
     "gtg_inv": [
@@ -984,16 +985,16 @@
     "model": "constant",
     "n": 10,
     "r2": null,
-    "resid_std": 0.0024229934851314762,
+    "resid_std": 0.0033624955048477427,
     "residuals": {
      "by_size": [
       {
-       "median_rel_residual": -0.0044651093968084135,
+       "median_rel_residual": -0.012970041000360675,
        "x": 1.0
       }
      ],
-     "max_abs_rel": 0.11360470163444623,
-     "rmse": 0.0022986534506294373
+     "max_abs_rel": 0.11692270907767141,
+     "rmse": 0.0031899433252189835
     },
     "x_name": "none",
     "x_range": [
@@ -1009,7 +1010,8 @@
  "source": {
   "results": [
    "benchmarks/results/darwin-arm64-apple-m5-pro-18c-48g/20261210T171915Z.json",
-   "benchmarks/results/darwin-arm64-apple-m5-pro-18c-48g/20261210T172133Z.json"
+   "benchmarks/results/darwin-arm64-apple-m5-pro-18c-48g/20261210T172133Z.json",
+   "benchmarks/results/darwin-arm64-apple-m5-pro-18c-48g/20261210T172850Z.json"
   ]
  }
 }
