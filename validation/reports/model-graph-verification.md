@@ -2012,3 +2012,18 @@ against 10.39–14.06 ms (8 interleaved pairs, load average 17–33).
 Also new in graph.md: a `RECORD` entry that reaches a package only through `..` makes no
 file installed (project code, sound), and `model_post_init` side effects repeat on every
 rebuild.
+
+**Gate (fix round 6).** `bash scripts/check.sh` on `8471636`, macOS arm64, exit code 0. Copied
+from its output:
+* cargo fmt clean; clippy clean with `-D warnings`; cargo test 92 passed, 0 failed, 8 ignored
+  (the documented core defects);
+* ruff "All checks passed!";
+* pytest `829 passed, 3 xfailed in 104.50s`: the kept round-3 xfail, plus the two
+  marked conflicts above;
+* cargo deny "advisories ok, bans ok, licenses ok, sources ok";
+* licence audit 153 packages (149 pass, 2 needs-review, 2 not-installed, as before);
+* notices up to date (69 crates, 17 Python packages);
+* pip-audit "No known vulnerabilities found";
+* final line "All checks passed.".
+
+This commit changes only this report.
