@@ -310,9 +310,12 @@ class Project:
     def approval(self, rev_id: str) -> Approval | None:
         p = self.root / "approvals" / f"{self._revision_path(rev_id).stem}.json"
         try:
-            return Approval.model_validate_json(p.read_bytes())
+            ap = Approval.model_validate_json(p.read_bytes())
         except FileNotFoundError:
             return None
+        if ap.revision != rev_id:  # e.g. an approval file copied onto another revision
+            raise RuntimeError(f"approval for {rev_id} failed its integrity check")
+        return ap
 
     def status(self, rev_id: str) -> Literal["draft", "approved"]:
         return "approved" if self.approval(rev_id) is not None else "draft"
