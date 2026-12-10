@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Iterable
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
@@ -22,18 +24,24 @@ from aeroforge.server import PORT
 from aeroforge.server import schemas as S
 from aeroforge.server.security import (
     DEFAULT_MAX_BODY_BYTES,
+    EXCHANGE_PATH,
     PUBLIC_PATHS,
     WS_SUBPROTOCOL,
+    LaunchCodes,
     LocalApiGuard,
     allowed_hosts,
+    launch_url,
     new_token,
+    validate_ui_origin,
 )
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ServiceError
 from aeroforge.service.identity import HumanSession
 
-__all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app"]
+__all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app", "ui_csp"]
 
+#: Default UI origins (the web IDE's dev/preview server). ``create_app(ui_origins=…)`` and
+#: ``aeroforge-server --ui-origin`` replace them with other exact loopback origins.
 ALLOWED_ORIGINS = ["http://127.0.0.1:47611", "http://localhost:47611"]
 ERR = {
     s: {"model": S.ErrorResponse}
@@ -43,11 +51,63 @@ ERR = {
 #: script, network or form capability, so a report can never act with API access.
 REPORT_HEADERS = {
     "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; "
-    "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 SECURITY_SCHEME = "apiToken"
+#: Never cache responses that carry a launch code or the token.
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+def ui_csp(host: str) -> str:
+    """``Content-Security-Policy`` header for the built web UI served by this app.
+
+    The build policy of ``web/csp.ts`` (no inline script or style, no eval, no external
+    origins) plus ``frame-ancestors 'none'``, which only a header can set. ``connect-src``
+    allows the page's own origin over http ('self') and its WebSocket origin (``host`` is the
+    request's ``Host``, already checked against the allow-list).
+    """
+    return ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            f"font-src 'self'; connect-src 'self' ws://{host}; manifest-src 'self'; "
+            "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+class _UiFiles:
+    """The built web UI (``web/dist``) as static files, with security headers."""
+
+    def __init__(self, directory: Path) -> None:
+        from starlette.staticfiles import StaticFiles
+
+        self.files = StaticFiles(directory=directory, html=True)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "websocket":  # only /api/events is a WebSocket: refuse the rest
+            await receive()
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":
+            return
+        host = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"host"), "")
+
+        async def send_with_headers(msg: Any) -> None:
+            if msg["type"] == "http.response.start":
+                hdrs = [(k, v) for k, v in msg.get("headers", [])
+                        if k.lower() not in (b"content-security-policy", b"cache-control")]
+                ctype = next((v for k, v in hdrs if k.lower() == b"content-type"), b"")
+                hdrs += [
+                    (b"content-security-policy", ui_csp(host.lower()).encode("latin-1")),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"cross-origin-opener-policy", b"same-origin"),
+                    (b"cross-origin-resource-policy", b"same-origin"),
+                    (b"cache-control", b"no-cache" if ctype.startswith(b"text/html")
+                     else b"public, max-age=3600"),
+                ]
+                msg = {**msg, "headers": hdrs}
+            await send(msg)
+
+        await self.files(scope, receive, send_with_headers)
 
 Rev = Annotated[str | None, Query(description="Revision id or unique prefix (default: head)")]
 
@@ -60,13 +120,36 @@ def create_app(
     token: str | None = None,
     port: int = PORT,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+    ui_origins: Iterable[str] | None = None,
+    ui_dir: Path | str | None = None,
+    launch_codes: LaunchCodes | None = None,
 ) -> FastAPI:
     """Build the app. ``session`` defaults to the OS user of this process;
     ``assistant`` defaults to one configured from ``<home>/config.json`` (disabled unless
     enabled there). ``token`` is the API token every non-public request must present
     (default: a fresh random one, kept in ``app.state.api_token`` for in-process callers);
-    ``port`` fixes the accepted ``Host`` headers; ``max_body_bytes`` caps request bodies."""
+    ``port`` fixes the accepted ``Host`` headers; ``max_body_bytes`` caps request bodies.
+
+    ``ui_origins`` replaces :data:`ALLOWED_ORIGINS` (exact loopback origins only, see
+    :func:`~aeroforge.server.security.validate_ui_origin`); it applies to CORS, the Origin
+    check of HTTP requests and of the WebSocket, and the ``Host`` allow-list. ``ui_dir``
+    serves a built web UI (``web/dist``) from this app's own origin
+    (``http://127.0.0.1:<port>``, ``http://localhost:<port>``), which then joins the UI
+    origins and becomes the launch origin. ``launch_codes`` issues the one-time codes that
+    the UI exchanges for the token (``POST /api/auth/exchange``)."""
     import aeroforge
+
+    origins = [validate_ui_origin(o) for o in (ALLOWED_ORIGINS if ui_origins is None
+                                               else list(ui_origins))]
+    if not origins and ui_dir is None:
+        raise ValueError("at least one UI origin is required")
+    ui_path: Path | None = None
+    if ui_dir is not None:
+        ui_path = Path(ui_dir).resolve()
+        if not (ui_path / "index.html").is_file():
+            raise ValueError(f"{ui_path} has no index.html (build the UI: cd web && npm run build)")
+        own = [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+        origins = own + [o for o in origins if o not in own]
 
     svc = service or AeroForgeService()
     me = session or svc.local_session()
@@ -76,6 +159,12 @@ def create_app(
         assistant = Assistant(svc, load_ai_config(svc.home))
 
     app = FastAPI(
+        # No Swagger UI / ReDoc pages: FastAPI's defaults pull unpinned JavaScript from a CDN
+        # (no SRI) onto the API origin, where a user would paste the token (RS1). The
+        # machine-readable contract stays at /openapi.json and schemas/openapi.json.
+        docs_url=None,
+        redoc_url=None,
+        swagger_ui_oauth2_redirect_url=None,
         title="AeroForge API",
         version=getattr(aeroforge, "__version__", "0"),
         description="Local engineering API for the AeroForge IDE. Numbers carry SI units, "
@@ -83,18 +172,23 @@ def create_app(
     )
     app.state.service = svc
     app.state.api_token = token = token or new_token()
+    codes = launch_codes or LaunchCodes(token)
+    app.state.ui_origins = list(origins)
+    app.state.launch_origin = origins[0]
+    app.state.launch_codes = codes
     # Starlette: the last middleware added is the outermost. CORS wraps the guard so that the
     # UI can read the guard's 401/403/413/415 bodies.
     app.add_middleware(
         LocalApiGuard,
         token=token,
-        hosts=allowed_hosts(port, ALLOWED_ORIGINS),
-        origins=ALLOWED_ORIGINS,
+        hosts=allowed_hosts(port, origins),
+        origins=origins,
         max_body_bytes=max_body_bytes,
+        serve_ui=ui_path is not None,
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
+        allow_origins=origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
@@ -138,6 +232,32 @@ def create_app(
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:
         return {"user": me.user, "kind": "human"}
+
+    # --- web UI sign-in (launch codes) ----------------------------------------------------
+    @app.post("/api/auth/launch-code", response_model=S.LaunchCode, responses=ERR,
+              tags=["auth"])
+    def new_launch_code() -> Any:
+        """Mint a one-time launch code and its UI URL (``aeroforge ui`` uses this). Needs
+        the token. The code, not the token, is what travels in the URL fragment."""
+        code = codes.mint()
+        return JSONResponse(
+            {"code": code, "url": launch_url(app.state.launch_origin, code),
+             "expires_in_s": codes.ttl_s},
+            headers=NO_STORE,
+        )
+
+    @app.post(EXCHANGE_PATH, response_model=S.TokenGrant, responses=ERR, tags=["auth"])
+    def exchange_launch_code(body: S.LaunchExchange) -> Any:
+        """Swap a launch code for the API token. No token needed; the guard requires an
+        ``Origin`` that is one of the UI origins. Each code works once, within its lifetime."""
+        if not codes.redeem(body.code):
+            return JSONResponse(
+                status_code=401, headers={**NO_STORE, "WWW-Authenticate": 'Bearer realm="aeroforge"'},
+                content={"error": {"code": "invalid_launch_code",
+                                   "message": "launch code unknown, already used or expired; "
+                                   "run `aeroforge ui` for a new one", "details": None}},
+            )
+        return JSONResponse({"token": token}, headers=NO_STORE)
 
     # --- projects -------------------------------------------------------------------------
     @app.get("/api/projects", response_model=list[S.ProjectSummary], tags=["projects"])
@@ -391,7 +511,7 @@ def create_app(
         checked by the guard; the token is offered as subprotocol
         ``aeroforge.token.<token>`` next to ``aeroforge.v1``, which the server selects."""
         origin = ws.headers.get("origin")
-        if origin is not None and origin not in ALLOWED_ORIGINS:  # defence in depth
+        if origin is not None and origin not in origins:  # defence in depth
             await ws.close(code=1008)
             return
         offered = ws.scope.get("subprotocols") or []
@@ -430,6 +550,10 @@ def create_app(
             unsubscribe()
             closed.cancel()
 
+    if ui_path is not None:
+        # Last, so every API route (and /openapi.json, /docs) matches first.
+        app.mount("/", _UiFiles(ui_path), name="ui")
+
     del run
     return app
 
@@ -446,12 +570,13 @@ def _add_security_scheme(app: FastAPI) -> None:
             "type": "http",
             "scheme": "bearer",
             "description": "Per-start API token (docs/api.md, 'Authentication'). Browsers get "
-            "it from the launch URL fragment; scripts read <state dir>/server/api-token-<port>. "
+            "it by exchanging the one-time launch code from the launch URL fragment at "
+            "POST /api/auth/exchange; scripts read <state dir>/server/api-token-<port>. "
             "The WebSocket takes it as subprotocol 'aeroforge.token.<token>'.",
         }
         doc["security"] = [{SECURITY_SCHEME: []}]
         for path, ops in doc.get("paths", {}).items():
-            if path in PUBLIC_PATHS:
+            if path in PUBLIC_PATHS or path == EXCHANGE_PATH:
                 for op in ops.values():
                     op["security"] = []
         app.openapi_schema = doc

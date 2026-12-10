@@ -415,9 +415,6 @@ def test_reported_intervals_contain_the_exact_enclosure_and_the_nominal():
 # =========================================================================================
 # R14: report display of enclosures
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason="RS3: report prints enclosure endpoints with %.6g "
-                   "round-to-nearest, so the printed 'enclosure' can be narrower than the "
-                   "real one (report.py _cq/_fmt)")
 def test_printed_enclosure_is_not_narrower_than_the_real_one():
     from aeroforge.service.report import _cq
 

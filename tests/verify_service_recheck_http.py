@@ -427,9 +427,6 @@ def test_r9_ws_rebinding_host_is_refused(app, tok):
 # =========================================================================================
 # R7 / R16 — docs page and docs-vs-behaviour
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason="RS1: /docs (Swagger UI, recommended in docs/api.md for "
-                   "use with the token) loads unpinned third-party JavaScript from "
-                   "cdn.jsdelivr.net without SRI")
 def test_r7_docs_page_loads_no_third_party_script(good):
     html = good.get("/docs").text
     ext = re.findall(r"<script[^>]+src=[\"'](https?://[^\"']+)", html)
@@ -444,8 +441,6 @@ def test_r7_fact_docs_page_script_sources(good):
     assert all("integrity=" not in html for _ in [0])  # no SRI attribute anywhere
 
 
-@pytest.mark.xfail(strict=True, reason="RS5: SECURITY.md lists only /api/health and the "
-                   "OpenAPI document as token-free; /docs and /redoc are public too")
 def test_r16_security_md_lists_every_public_path():
     text = (ROOT / "SECURITY.md").read_text()
     # the policy names /api/health and "the OpenAPI document"; the guard also serves these
@@ -758,8 +753,6 @@ def test_live_r5_token_absent_from_access_log_and_error_bodies(live):
     assert log.count(live.token) <= 1  # at most the start-up launch line (RS2)
 
 
-@pytest.mark.xfail(strict=True, reason="RS2: aeroforge-server prints the long-lived bearer "
-                   "token on stdout as a 'one-time' launch URL; any redirected log holds it")
 def test_live_r6_token_not_printed_on_stdout(live):
     live.stop()
     assert live.token not in live.log.read_text(), "the bearer token is in the server log"

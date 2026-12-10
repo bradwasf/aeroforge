@@ -22,6 +22,13 @@ OS user and, through the user's browser, by any web page. This module closes tho
 * **JSON only**: a request body must be ``application/json`` (**415** otherwise), whatever
   the FastAPI version does with untyped bodies.
 * **Body size**: ``Content-Length`` or the streamed body above ``max_body_bytes`` → **413**.
+* **Launch-code exchange** (:data:`EXCHANGE_PATH`): the one ``POST`` served without a token,
+  and only to a request whose ``Origin`` is a UI origin (browsers always send it on ``POST``;
+  without an ``Origin`` the token is required as everywhere else). It is how the web UI
+  obtains the token without the token ever appearing in a URL: the launch URL carries a
+  single-use, short-lived *launch code* (:func:`mint_launch_code`, :class:`LaunchCodes`) in
+  its fragment, and the UI swaps it for the token in a same-origin ``POST``. No other web
+  origin can read the token from the response.
 
 The token is written to ``<state dir>/server/api-token-<port>`` with mode 0600 at creation
 (``os.open`` with ``O_CREAT | O_EXCL | O_NOFOLLOW``), so it is never readable by other users,
@@ -32,11 +39,17 @@ enforced; the file relies on the per-user profile ACL of ``%LOCALAPPDATA%``.
 
 from __future__ import annotations
 
+import base64
+import contextlib
+import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
 import sys
+import threading
+import time
 from collections.abc import Awaitable, Callable, Iterable, MutableMapping
 from pathlib import Path
 from typing import Any
@@ -44,17 +57,24 @@ from urllib.parse import urlsplit
 
 __all__ = [
     "DEFAULT_MAX_BODY_BYTES",
+    "EXCHANGE_PATH",
+    "LAUNCH_CODE_TTL_S",
     "PUBLIC_PATHS",
     "TOKEN_SUBPROTOCOL_PREFIX",
     "WS_SUBPROTOCOL",
+    "LaunchCodes",
     "LocalApiGuard",
     "allowed_hosts",
     "launch_url",
+    "mint_launch_code",
     "new_token",
+    "read_launch_origin",
     "read_token",
     "remove_token_file",
     "state_dir",
     "token_file",
+    "validate_ui_origin",
+    "write_launch_origin",
     "write_token_file",
 ]
 
@@ -66,12 +86,17 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 #: Default request-body limit (10 MiB). Model documents are far smaller (kilobytes).
 DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024
-#: Paths served without a token (still Host-checked). No project data.
-PUBLIC_PATHS = frozenset({"/api/health", "/openapi.json", "/docs", "/docs/oauth2-redirect",
-                          "/redoc"})
+#: Paths served without a token (still Host-checked). No project data. The Swagger UI and
+#: ReDoc pages (``/docs``, ``/redoc``) are disabled: FastAPI's defaults load unpinned scripts
+#: from a CDN onto the API origin (verification RS1).
+PUBLIC_PATHS = frozenset({"/api/health", "/openapi.json"})
 #: WebSocket subprotocol the server selects; the token rides in a second offered entry.
 WS_SUBPROTOCOL = "aeroforge.v1"
 TOKEN_SUBPROTOCOL_PREFIX = "aeroforge.token."
+#: Swaps a one-time launch code for the token (no token; UI ``Origin`` required).
+EXCHANGE_PATH = "/api/auth/exchange"
+#: Lifetime of a launch code (seconds). It is also single-use.
+LAUNCH_CODE_TTL_S = 300.0
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -132,18 +157,37 @@ def write_token_file(path: Path, token: str) -> None:
 
 def remove_token_file(path: Path, token: str) -> None:
     """Delete ``path`` if it still holds ``token`` (best effort, at shutdown), and the
-    ``aeroforge ui`` redirect page for the same port if it carries that token."""
+    ``aeroforge ui`` redirect page for the same port."""
     try:
         if path.read_text(encoding="ascii").strip() == token:
             path.unlink()
     except OSError:
         pass
+    # The ``aeroforge ui`` redirect page of this port (it holds only a launch code, which dies
+    # with this server anyway) and the launch-origin note.
     page = path.with_name(path.name.replace("api-token-", "open-ui-") + ".html")
+    for extra in (page, _launch_origin_file(path)):
+        with contextlib.suppress(OSError):
+            extra.unlink()
+
+
+def _launch_origin_file(token_path: Path) -> Path:
+    return token_path.with_name(token_path.name.replace("api-token-", "ui-origin-"))
+
+
+def write_launch_origin(token_path: Path, origin: str) -> None:
+    """Record the running server's launch origin next to its token file (owner-only), so
+    ``aeroforge ui`` opens the right UI (the served one with ``--ui-dir``)."""
+    write_token_file(_launch_origin_file(token_path), validate_ui_origin(origin))
+
+
+def read_launch_origin(port: int, base: Path | None = None) -> str | None:
+    """The launch origin recorded by the server on ``port``, or None if there is none."""
     try:
-        if token in page.read_text(encoding="utf-8"):
-            page.unlink()
-    except OSError:
-        pass
+        return validate_ui_origin(
+            _launch_origin_file(token_file(port, base)).read_text(encoding="ascii").strip())
+    except (OSError, ValueError):
+        return None
 
 
 def read_token(port: int, base: Path | None = None) -> str:
@@ -172,10 +216,123 @@ def read_token(port: int, base: Path | None = None) -> str:
             os.close(fd)
 
 
-def launch_url(ui_origin: str, token: str) -> str:
-    """One-time UI launch URL: the token travels in the fragment, which browsers never send
-    to a server; the UI moves it to sessionStorage and strips it (see docs/api.md)."""
-    return f"{ui_origin.rstrip('/')}/#token={token}"
+def launch_url(ui_origin: str, code: str) -> str:
+    """One-time UI launch URL carrying a :class:`LaunchCodes` code (never the token) in the
+    fragment, which browsers never send to a server or put in ``Referer``. The UI strips it
+    from the address bar at once and exchanges it at :data:`EXCHANGE_PATH` (docs/api.md)."""
+    return f"{ui_origin.rstrip('/')}/#launch={code}"
+
+
+_LAUNCH_CONTEXT = b"aeroforge-launch-code-v1"
+_LAUNCH_LEN = 8 + 16 + 32  # expiry (s, big-endian) + nonce + HMAC-SHA256
+
+
+def _launch_key(token: str) -> bytes:
+    """Key for launch-code MACs, derived from the token (the code never reveals the token)."""
+    return hmac.new(token.encode("ascii"), _LAUNCH_CONTEXT, hashlib.sha256).digest()
+
+
+def mint_launch_code(token: str, ttl_s: float = LAUNCH_CODE_TTL_S,
+                     now: float | None = None) -> str:
+    """A launch code for the server holding ``token``, valid for ``ttl_s`` seconds.
+
+    ``base64url(expiry ‖ nonce ‖ HMAC-SHA256(K, context ‖ expiry ‖ nonce))`` with
+    ``K = HMAC-SHA256(token, context)``: 56 bytes, 75 characters, 128-bit random nonce. Whoever
+    can read the token file can mint one offline (``aeroforge ui`` does, without any network
+    client); nobody else can, and a code does not reveal the token. The server accepts each
+    nonce once (:class:`LaunchCodes`).
+    """
+    expiry = int((time.time() if now is None else now) + ttl_s)
+    head = expiry.to_bytes(8, "big") + secrets.token_bytes(16)
+    mac = hmac.new(_launch_key(token), _LAUNCH_CONTEXT + head, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(head + mac).rstrip(b"=").decode("ascii")
+
+
+class LaunchCodes:
+    """Verifies launch codes (:func:`mint_launch_code`) for one server and token.
+
+    A code is accepted at most once (its nonce is remembered until it expires) and only while
+    it is live: ``now < expiry <= now + ttl_s + 5`` on the wall clock, so a code minted for a
+    longer life is refused. A copy left in a terminal, a log, the browser history or the
+    ``aeroforge ui`` redirect page is worthless once used or expired.
+    """
+
+    def __init__(self, token: str, ttl_s: float = LAUNCH_CODE_TTL_S,
+                 clock: Callable[[], float] = time.time) -> None:
+        if not token or ttl_s <= 0:
+            raise ValueError("a token and ttl_s > 0 are required")
+        self._token = token
+        self._key = _launch_key(token)
+        self.ttl_s = float(ttl_s)
+        self._clock = clock
+        self._used: dict[bytes, int] = {}
+        self._lock = threading.Lock()
+
+    def mint(self) -> str:
+        return mint_launch_code(self._token, self.ttl_s, now=self._clock())
+
+    def redeem(self, code: object) -> bool:
+        """True exactly once for a live, authentic code; False for anything else."""
+        if not isinstance(code, str) or len(code) != 75:
+            return False
+        try:
+            raw = base64.urlsafe_b64decode(code + "=")
+        except (ValueError, TypeError):
+            return False
+        if len(raw) != _LAUNCH_LEN:
+            return False
+        head, mac = raw[:24], raw[24:]
+        want = hmac.new(self._key, _LAUNCH_CONTEXT + head, hashlib.sha256).digest()
+        if not hmac.compare_digest(mac, want):
+            return False
+        expiry = int.from_bytes(head[:8], "big")
+        now = self._clock()
+        if not now < expiry <= now + self.ttl_s + 5:
+            return False
+        nonce = head[8:]
+        with self._lock:
+            self._used = {n: e for n, e in self._used.items() if e > now}
+            if nonce in self._used:
+                return False
+            self._used[nonce] = expiry
+        return True
+
+
+_LOOPBACK_NAMES = {"localhost", "127.0.0.1", "[::1]"}
+
+
+def validate_ui_origin(origin: str) -> str:
+    """Return ``origin`` if it is an exact loopback web origin, else raise ``ValueError``.
+
+    Accepted: ``http://`` or ``https://``, host ``127.0.0.1`` (any ``127.0.0.0/8`` literal),
+    ``localhost`` or ``[::1]``, an explicit port, nothing else (no path, query, fragment,
+    userinfo, wildcard or trailing slash). UI origin hosts join the ``Host`` allow-list, so a
+    non-loopback name would reopen DNS rebinding; wildcards would admit look-alikes.
+    """
+    if not isinstance(origin, str) or "*" in origin or origin != origin.strip():
+        raise ValueError(f"UI origin must be an exact origin without wildcards: {origin!r}")
+    u = urlsplit(origin)
+    if u.scheme not in ("http", "https") or u.path or u.query or u.fragment or "@" in u.netloc:
+        raise ValueError(f"UI origin must be scheme://host:port and nothing else: {origin!r}")
+    try:
+        port = u.port
+    except ValueError:
+        port = None
+    if port is None or not 1 <= port <= 65535:
+        raise ValueError(f"UI origin needs an explicit port: {origin!r}")
+    host = (u.hostname or "").lower()
+    loopback = host == "localhost" or host == "::1"
+    if not loopback:
+        try:
+            loopback = ipaddress.IPv4Address(host).is_loopback
+        except ValueError:
+            loopback = False
+    netloc_host = u.netloc.rsplit(":", 1)[0].lower()
+    if not loopback or (netloc_host not in _LOOPBACK_NAMES and not netloc_host[:1].isdigit()):
+        raise ValueError(f"UI origin must be on loopback (127.0.0.1, localhost, [::1]): {origin!r}")
+    if origin != f"{u.scheme}://{u.netloc}" or u.netloc != u.netloc.lower():
+        raise ValueError(f"UI origin must be written exactly (lower case): {origin!r}")
+    return origin
 
 
 # =========================================================================================
@@ -212,6 +369,7 @@ class LocalApiGuard:
         origins: Iterable[str],
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         public_paths: Iterable[str] = PUBLIC_PATHS,
+        serve_ui: bool = False,
     ) -> None:
         if not token:
             raise ValueError("an API token is required")
@@ -221,6 +379,16 @@ class LocalApiGuard:
         self.origins = frozenset(origins)
         self.max_body_bytes = int(max_body_bytes)
         self.public = frozenset(public_paths)
+        #: the built web UI is served from this app: GET/HEAD outside ``/api`` is public
+        #: (static files only; they hold no secrets). Still Host-checked.
+        self.serve_ui = bool(serve_ui)
+
+    def _is_public(self, path: str, method: str) -> bool:
+        if method not in ("GET", "HEAD"):
+            return False
+        if path in self.public:
+            return True
+        return self.serve_ui and path != "/api" and not path.startswith("/api/")
 
     # --- checks --------------------------------------------------------------------------
     def _host_error(self, scope: Scope) -> tuple[int, str, str] | None:
@@ -284,8 +452,15 @@ class LocalApiGuard:
                     return await self._reject(send, *self._too_large())
         # Origin and token before reading any body: an unauthenticated client never makes the
         # server buffer its upload.
-        public = scope["path"] in self.public and method in ("GET", "HEAD")
-        if not public and method != "OPTIONS":
+        public = self._is_public(scope["path"], method)
+        if scope["path"] == EXCHANGE_PATH and method == "POST" and _header(scope, b"origin"):
+            # Launch-code exchange from a page: no token (that is what it hands out), but the
+            # Origin must be one of the UI origins. Without an Origin the usual rule applies
+            # (a token is required), so other local processes get 401 like everywhere else.
+            err = self._origin_error(scope)
+            if err:
+                return await self._reject(send, *err)
+        elif not public and method != "OPTIONS":
             err = self._origin_error(scope)
             if err:
                 return await self._reject(send, *err)

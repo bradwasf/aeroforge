@@ -2,8 +2,9 @@
 
 Start-up order: bind the listening socket (a clean error if another listener holds the
 port), mint the per-start API token, write it owner-only to
-``<state dir>/server/api-token-<port>``, print the one-time UI launch URL, serve. The token
-file is removed again at shutdown.
+``<state dir>/server/api-token-<port>``, print a UI launch URL that carries a single-use,
+short-lived launch code (never the token), serve. The token file is removed again at
+shutdown. The token itself is never printed or logged.
 
 Binding: on POSIX the socket gets ``SO_REUSEADDR`` (as uvicorn's own binding does), so
 connections left in TIME_WAIT by a previous server do not block a restart, while a socket
@@ -99,11 +100,28 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--state-dir", type=Path, default=None,
                     help="per-user state directory for the token file (default: "
                     "$AEROFORGE_STATE_DIR or the platform's per-user state directory)")
+    ap.add_argument("--ui-origin", action="append", default=None, metavar="ORIGIN",
+                    help="exact web UI origin allowed to call the API and open the event "
+                    "WebSocket, e.g. http://127.0.0.1:5173 (loopback only, explicit port, no "
+                    "wildcards; repeat for several). Replaces the defaults "
+                    "http://127.0.0.1:47611 and http://localhost:47611")
+    ap.add_argument("--ui-dir", type=Path, default=None,
+                    help="serve a built web UI (web/dist) from this server's own origin, "
+                    "with a strict Content-Security-Policy header")
     args = ap.parse_args(argv)
     if not 1 <= args.port <= 65535:
         ap.error("--port must be 1..65535")
     if args.max_body_bytes < 1024:
         ap.error("--max-body-bytes must be at least 1024")
+    from aeroforge.server.security import validate_ui_origin
+
+    for origin in args.ui_origin or []:
+        try:
+            validate_ui_origin(origin)
+        except ValueError as e:
+            ap.error(f"--ui-origin: {e}")
+    if args.ui_dir is not None and not (args.ui_dir / "index.html").is_file():
+        ap.error(f"--ui-dir: {args.ui_dir} has no index.html (cd web && npm run build)")
     from aeroforge.project.authority import in_agent_context
 
     if in_agent_context():
@@ -114,28 +132,35 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"aeroforge-server: {HOST}:{args.port} is already in use by another listener")
     import uvicorn
 
-    from aeroforge.server.app import ALLOWED_ORIGINS, create_app
+    from aeroforge.server.app import create_app
     from aeroforge.server.security import (
+        LaunchCodes,
         launch_url,
         new_token,
         remove_token_file,
         token_file,
+        write_launch_origin,
         write_token_file,
     )
     from aeroforge.service import AeroForgeService
 
     token = new_token()
     tfile = token_file(args.port, args.state_dir)
+    codes = LaunchCodes(token)
     try:
         app = create_app(
             AeroForgeService(args.home, max_workers=args.workers),
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
+            ui_origins=args.ui_origin, ui_dir=args.ui_dir, launch_codes=codes,
         )
         write_token_file(tfile, token)
+        write_launch_origin(tfile, app.state.launch_origin)
         print(
             f"AeroForge API on http://{HOST}:{args.port}\n"
-            f"Open the web IDE with this one-time link (it carries the session token; do not "
-            f"share it):\n  {launch_url(ALLOWED_ORIGINS[0], token)}\n"
+            f"Open the web IDE with this link (single use, valid {codes.ttl_s:.0f} s; it "
+            f"holds a launch code, not the token):\n"
+            f"  {launch_url(app.state.launch_origin, codes.mint())}\n"
+            f"Later or in another tab: run `aeroforge ui --port {args.port}`.\n"
             f"Token file for scripts (owner-only): {tfile}",
             flush=True,
         )
