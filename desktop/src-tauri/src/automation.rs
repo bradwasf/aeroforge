@@ -146,6 +146,12 @@ mod imp {
                     Ok(None) => log("check", serde_json::json!({"found": null})),
                     Err(e) => log("check", serde_json::json!({"error": e})),
                 },
+                // TEST BUILDS ONLY: the shell dies abruptly (as on a crash) with its service
+                // running; the service must notice on its own (lifecycle L13c)
+                "crash" => {
+                    log("crashing", serde_json::json!({}));
+                    std::process::abort();
+                }
                 "restore-settings-latest" => {
                     let latest = shell.store.list_backups().into_iter().find(|b| b.intact);
                     let r = match latest {

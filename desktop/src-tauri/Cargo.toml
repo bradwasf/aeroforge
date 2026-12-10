@@ -43,7 +43,7 @@ reqwest = { version = "0.13", default-features = false }
 # same TLS provider the updater plugin installs (its `rustls-tls` feature builds reqwest
 # without one); needed by the shell's own manifest client
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt"] }
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt", "signal"] }
 hyper = { version = "1", features = ["http1", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"

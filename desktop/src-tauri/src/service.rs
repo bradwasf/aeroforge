@@ -364,7 +364,11 @@ impl Sidecar {
             .arg(&self.web_root)
             .arg("--ui-origin")
             .arg(self.origin())
-            .stdin(Stdio::null())
+            // The service exits with the shell even when the shell cannot stop it (SIGKILL,
+            // crash): it watches this pipe, whose write end only the shell holds (in the
+            // `Child`, never written), for end-of-file, plus its parent process as a fallback.
+            .arg("--exit-with-parent-pipe")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(logf.try_clone()?)
             .spawn()?;
@@ -449,29 +453,70 @@ pub const STOP_MARGIN: Duration = Duration::from_secs(5);
 pub const STOP_GRACE: Duration = SERVER_SHUTDOWN_GRACE.saturating_add(STOP_MARGIN);
 const _: () = assert!(STOP_GRACE.as_secs() >= SERVER_SHUTDOWN_GRACE.as_secs() + 5);
 
-/// Stop the service: SIGTERM (POSIX, so it removes its token file), then kill after `grace`.
-/// A normal stop passes [`STOP_GRACE`].
+/// Stop the service gracefully, then kill it after `grace`. Closing its stdin pipe asks it to
+/// shut down on every platform (`--exit-with-parent-pipe`); on POSIX it also gets SIGTERM.
+/// Either way it runs its cleanup (token, launch-link and origin files). A normal stop passes
+/// [`STOP_GRACE`].
 pub fn stop(child: &mut Child, grace: Duration) {
+    drop(child.stdin.take());
     if let Ok(Some(_)) = child.try_wait() {
         return;
     }
     #[cfg(unix)]
-    {
-        let _ = Command::new("kill")
-            .args(["-TERM", &child.id().to_string()])
-            .status();
-        let deadline = Instant::now() + grace;
-        while Instant::now() < deadline {
-            if let Ok(Some(_)) = child.try_wait() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
         }
+        std::thread::sleep(Duration::from_millis(100));
     }
-    #[cfg(not(unix))]
-    let _ = grace;
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Resolves when the operating system asks the shell to terminate: SIGTERM, SIGINT or SIGHUP
+/// on macOS and Linux; Ctrl-C, Ctrl-Break, close, logoff or shutdown on Windows (console
+/// events). Returns the signal's name. Never resolves if the handlers cannot be installed.
+pub async fn termination_signal() -> &'static str {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (Ok(mut t), Ok(mut i), Ok(mut h)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::hangup()),
+        ) else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = t.recv() => "SIGTERM",
+            _ = i.recv() => "SIGINT",
+            _ = h.recv() => "SIGHUP",
+        }
+    }
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
+        let (Ok(mut c), Ok(mut b), Ok(mut cl), Ok(mut lo), Ok(mut sd)) = (
+            ctrl_c(),
+            ctrl_break(),
+            ctrl_close(),
+            ctrl_logoff(),
+            ctrl_shutdown(),
+        ) else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = c.recv() => "CTRL_C",
+            _ = b.recv() => "CTRL_BREAK",
+            _ = cl.recv() => "CTRL_CLOSE",
+            _ = lo.recv() => "CTRL_LOGOFF",
+            _ = sd.recv() => "CTRL_SHUTDOWN",
+        }
+    }
 }
 
 /// GET a JSON document from the local service (loopback HTTP/1.1, token, no Origin).
@@ -748,6 +793,39 @@ mod tests {
             "was killed: {st:?}"
         );
         assert!(t.elapsed() >= Duration::from_millis(1400));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_closes_the_pipe_first_so_the_service_can_exit_on_its_own() {
+        // ignores SIGTERM (inherited by `cat`), so only the end of its stdin can end it
+        let mut c = Command::new("/bin/sh")
+            .args(["-c", "trap '' TERM; cat >/dev/null; exit 5"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        stop(&mut c, Duration::from_secs(5));
+        assert_eq!(c.wait().unwrap().code(), Some(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_termination_signal_is_caught_not_fatal() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let got = rt.block_on(async {
+            let sig = tokio::spawn(termination_signal());
+            tokio::time::sleep(Duration::from_millis(300)).await; // handlers installed
+            Command::new("kill")
+                .args(["-HUP", &std::process::id().to_string()])
+                .status()
+                .unwrap();
+            tokio::time::timeout(Duration::from_secs(5), sig).await
+        });
+        assert_eq!(got.unwrap().unwrap(), "SIGHUP");
     }
 
     #[cfg(unix)]

@@ -161,6 +161,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-serve-ui", action="store_true",
                     help="do not serve a built web UI (dev mode: the launch link targets the "
                     "first UI origin, e.g. the Vite dev server)")
+    ap.add_argument("--exit-with-parent-pipe", action="store_true",
+                    help="shut down gracefully when stdin reaches end-of-file or the parent "
+                    "process exits (for a supervising parent such as the desktop app, which "
+                    "holds stdin open; aeroforge.server.parent_watch)")
     args = ap.parse_args(argv)
     if args.no_serve_ui and args.ui_dir is not None:
         ap.error("--no-serve-ui and --ui-dir exclude each other")
@@ -243,7 +247,12 @@ def main(argv: list[str] | None = None) -> None:
                   f"Token file for scripts (owner-only): {tfile}"]
         print("\n".join(lines), flush=True)
         config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info")
-        _Server(config, cleanup=lambda: remove_token_file(tfile, token)).run(sockets=[sock])
+        server = _Server(config, cleanup=lambda: remove_token_file(tfile, token))
+        if args.exit_with_parent_pipe:
+            from aeroforge.server.parent_watch import stop_server_with_parent
+
+            stop_server_with_parent(server)
+        server.run(sockets=[sock])
     finally:
         sock.close()
         remove_token_file(tfile, token)

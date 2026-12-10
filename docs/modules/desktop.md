@@ -44,10 +44,16 @@ desktop/
    in-page after `load`; the IDE exchanges it. No code or token in URLs or logs.
 6. Updates: off until the user allows checks (`ask`), at most daily; install deferred while the
    service reports running jobs or unsaved work, and always confirmed by the user.
-7. On quit (or before an install) the service gets SIGTERM and is killed only after
-   `service::STOP_GRACE`: the server's shutdown bound (`SHUTDOWN_GRACE_S` in
-   `python/aeroforge/server/cli.py`, 10 s) plus 5 s, so its cleanup always runs first. The unit
-   test `stop_grace_matches_the_server_contract` fails if the two drift apart.
+7. On quit (or before an install) the shell closes the service's stdin pipe and sends SIGTERM,
+   and kills it only after `service::STOP_GRACE`: the server's shutdown bound
+   (`SHUTDOWN_GRACE_S` in `python/aeroforge/server/cli.py`, 10 s) plus 5 s, so its cleanup
+   always runs first. The unit test `stop_grace_matches_the_server_contract` fails if the two
+   drift apart.
+8. The service never outlives the shell. On SIGTERM, SIGINT or SIGHUP (Windows: console
+   Ctrl-C, close, logoff, shutdown) the shell drains and stops the service, then exits. If
+   the shell cannot (SIGKILL, a crash), the service, started with `--exit-with-parent-pipe`,
+   sees end-of-file on the stdin pipe only the shell held, or its parent watchdog fires, and
+   shuts down gracefully by itself. Lifecycle L13a/b/c check all three.
 
 ## Building locally
 

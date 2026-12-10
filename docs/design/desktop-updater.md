@@ -243,6 +243,10 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
      service and reports only what is known (P-2).
 - A shell-side unit test asserts that `install` is unreachable unless `activity.busy == false` and a
   confirmation token from the user is present.
+- The service never outlives the shell: the shell catches SIGTERM/SIGINT/SIGHUP (Windows
+  console events) and drains and stops the service; for SIGKILL or a crash the service,
+  started with `--exit-with-parent-pipe`, notices end-of-file on the stdin pipe only the shell
+  holds (or its parent watchdog fires) and shuts down gracefully. Lifecycle L13a/b/c.
 
 ### 3.9 User control and offline operation (R4, R10)
 - `auto_check: "ask" | "on" | "off"`. The default `ask` makes **no network request**. On first run,

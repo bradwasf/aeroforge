@@ -30,6 +30,13 @@ feat/desktop alone; #28 (feat/web) adds `pin_ui_dir`, which refuses a 0775 ances
 a tree that merges #28 before its MH-1 fix. Merge #28 only once it carries that fix and run L12
 on the merged tree.
 
+L13 checks that the service never outlives the app: the app is ended by SIGTERM (L13a: it
+drains and stops its service, then exits 0), SIGKILL (L13b) and a crash (L13c: test-build mode
+`crash`, `abort()`; macOS writes a crash report for the test app). In each case the service
+process must be gone and the port free within `STOP_GRACE` (15 s) + 5 s, with no token,
+launch-link, origin or redirect file left. On Windows L13a does not apply (a GUI process gets
+no SIGTERM); L13b/L13c run there.
+
 With a kept work directory, the verifier's live tests run against the real test build:
 `AEROFORGE_VERIFY_DESKTOP_WORK=W uv run pytest -m slow tests/verify_desktop_live.py`.
 
@@ -62,11 +69,11 @@ on the first VM or workflow run.
 
 | Area | Status | Evidence |
 |---|---|---|
-| macOS arm64, full lifecycle L0–L12 (24 checks) on fresh builds, D-023 signing path (unsigned draft → `sign_release.py` with a throwaway key) | **tested, 24/24 pass** | 2026-12-10, macOS 27.2 arm64, feat/desktop fix round (verify/desktop merged, feat/web not merged); work directory with the throwaway keys deleted after the run. An earlier run of the same round failed (shell panicked building its manifest client without a TLS provider); fixed and covered by a unit test |
+| macOS arm64, full lifecycle L0–L13 (27 checks) on fresh builds, D-023 signing path (unsigned draft → `sign_release.py` with a throwaway key) | **tested, 27/27 pass** | 2026-12-10, macOS 27.2 arm64, feat/desktop fix round (verify/desktop merged, feat/web not merged); L13a/b/c: service gone 0.2–0.4 s after SIGTERM, SIGKILL, crash, no files left; work directory with the throwaway keys deleted after the run. An earlier run of the round failed (shell panicked building its manifest client without a TLS provider); fixed and covered by a unit test |
 | Verifier live tests (`verify_desktop_live.py`, 32) against that lifecycle's builds | **tested, 32/32 pass** | same run; E1-7b inverted with the precedence fix |
 | macOS arm64, `run` stage alone from a copied `prepared/` dir with a bare Python (VM-style) | **tested, 22/22 pass** | same day, earlier build; no keys in the guest copy |
-| Desktop unit tests (Rust, 34), clippy incl. test features, fmt; cargo-deny on release targets | **tested** (macOS) | `scripts/check.sh` |
-| Python tests for activity (drain), datastore (journal, links), version, no-telemetry, runtime policy (UIUC, AeroSandbox package data R5/R6), release verifier, `sign_release.py`; service security tests | **tested** (macOS) | `scripts/check.sh` |
+| Desktop unit tests (Rust, 36), clippy incl. test features, fmt; cargo-deny on release targets | **tested** (macOS) | `scripts/check.sh` |
+| Python tests for activity (drain), datastore (journal, links), version, no-telemetry, runtime policy (UIUC, AeroSandbox package data R5/R6), release verifier, `sign_release.py`, supervised mode (`--exit-with-parent-pipe`: pipe and parent watchdog, live server); service security tests | **tested** (macOS) | `scripts/check.sh` |
 | Linux arm64 in Docker (Ubuntu 22.04, glibc 2.35): desktop fmt/clippy/tests, 127 Python tests, version and no-telemetry checks, runtime build, notices + SBOM, deb + AppImage bundling (throwaway key), deb smoke test (bundled runtime imports the service; notices present; no UIUC data) | **tested, pass** | `desktop/docker/` (2026-12-10); the image was removed afterwards |
 | Linux arm64: XFOIL/AVL build (`build_solvers.py --strict`) | **fails — finding for feat/avl-xfoil**: upstream `Makefile_gfortran` passes `-m64`, which gfortran on aarch64 Linux rejects ("unrecognized command-line option '-m64'"). Affects the `aarch64-unknown-linux-gnu` release job; macOS arm64 builds fine | same run |
 | Release verifier against real `tauri signer` output (good dir passes; wrong key fails) | **tested** (lifecycle work dir) | |

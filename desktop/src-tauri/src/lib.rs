@@ -189,6 +189,36 @@ fn allowed_navigation(url: &tauri::Url) -> bool {
 
 /// Start (or, after a failed install, restart) the service. `first` runs the test-build
 /// automation scenario once it is up; a restart does not run it again.
+/// How long a termination signal waits for the drain answer before stopping anyway.
+const SIGNAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// On SIGTERM/SIGINT/SIGHUP (Windows: console close, logoff, shutdown, Ctrl-C) stop the
+/// service the way an install does (drain: no new runs; then stop, bounded by
+/// `service::STOP_GRACE`) and exit. Without this the default action would end the shell at
+/// once and leave the service to notice on its own (it does: `--exit-with-parent-pipe`).
+fn exit_on_termination_signal<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
+    tauri::async_runtime::spawn(async move {
+        let sig = service::termination_signal().await;
+        automation::log("signal_shutdown", json!({ "signal": sig }));
+        // the handlers replaced the default action: make sure the process ends regardless
+        std::thread::spawn(|| {
+            std::thread::sleep(SIGNAL_DRAIN_TIMEOUT + service::STOP_GRACE + Duration::from_secs(3));
+            std::process::exit(0);
+        });
+        let token = shell.token.lock().unwrap().clone();
+        let drained = tokio::time::timeout(
+            SIGNAL_DRAIN_TIMEOUT,
+            service::drain(service::API_PORT, token.as_deref(), true),
+        )
+        .await;
+        automation::log("drain", json!({ "for": sig, "answered": drained.is_ok() }));
+        let s = shell.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || s.stop_service_now()).await;
+        automation::log("signal_stopped", json!({ "signal": sig }));
+        app.exit(0);
+    });
+}
+
 fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) {
     std::thread::spawn(move || {
         let fail = |msg: String| {
@@ -706,6 +736,7 @@ pub fn run() {
             if (ask || needs_attention) && automation::mode().is_none() {
                 show_updates_window(&handle, needs_attention);
             }
+            exit_on_termination_signal(handle.clone(), shell.clone());
             start_service(handle.clone(), shell.clone(), true);
             schedule_auto_check(handle, shell);
             Ok(())

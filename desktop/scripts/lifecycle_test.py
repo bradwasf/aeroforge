@@ -29,7 +29,8 @@ endpoint, untrusted CA, http download URL); L6 deferral (running job, unsaved cl
 L7 migration with backup and readable home; L8 failed migration; L9 rollback (reinstall N,
 downgrade guards, restore); L10 offline / auto-check off (exact requests recorded); L11
 uninstall keeps data (Windows); L12 install under a mode-0775 Applications folder and bundle
-file modes (macOS; merge-order dependency on #28, see scenario_install_location).
+file modes (macOS; merge-order dependency on #28, see scenario_install_location); L13 the
+service never outlives the app (SIGTERM, SIGKILL, crash).
 
 Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
 scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
@@ -767,6 +768,113 @@ def scenario_install_location(work: Path, b: dict[str, Path], ca: Path) -> None:
            writable == [], {"writable": writable})
 
 
+#: The shell's ``service::STOP_GRACE`` (the server's shutdown bound + 5 s) and the margin L13
+#: allows on top of it.
+STOP_GRACE_S = 15
+ORPHAN_MARGIN_S = 5
+SERVER_STATE_FILES = ("api-token-", "launch-url-", "ui-origin-", "open-ui-")
+
+
+def service_pids(env: Env) -> list[int]:
+    """POSIX: the service processes running from this scenario's installation."""
+    root = str(env.dir.resolve()) + os.sep
+    ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True)
+    out = []
+    for line in ps.stdout.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if pid.isdigit() and cmd.startswith(root) and "aeroforge.server.cli" in cmd:
+            out.append(int(pid))
+    return out
+
+
+def pid_gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return not st.strip() or st.strip().startswith("Z")
+
+
+def server_state_files(env: Env) -> list[str]:
+    d = env.data / "state" / "server"
+    return sorted(f.name for f in d.iterdir() if f.name.startswith(SERVER_STATE_FILES)) if d.is_dir() else []
+
+
+def scenario_orphans(work: Path, b: dict[str, Path], ca: Path) -> None:
+    """L13: the service never outlives the app. The app is ended three ways while its
+    service runs: (a) SIGTERM (the shell catches it, drains and stops the service), (b)
+    SIGKILL and (c) a crash (``abort``; test-build mode ``crash``), where the shell can do
+    nothing and the service must notice on its own (``--exit-with-parent-pipe``: end-of-file
+    on the pipe the shell held, or its parent watchdog). Pass: the service process is gone and
+    the port free within STOP_GRACE + margin, and none of its token, launch-link, origin or
+    redirect files is left behind."""
+    env = Env(work, "orphans", b["n"], ca)
+    limit = STOP_GRACE_S + ORPHAN_MARGIN_S
+    cases = [("L13a", "SIGTERM to the app: it stops its service and exits", "term"),
+             ("L13b", "SIGKILL to the app: the service notices and shuts down on its own", "kill"),
+             ("L13c", "app crash (abort): the service notices and shuts down on its own", "crash")]
+    for sid, name, how in cases:
+        if IS_WIN and how == "term":
+            record(sid, name + " [not applicable on Windows: a GUI process gets no SIGTERM; "
+                   "console events are handled, ending the process is L13b]", True, {"skipped": "windows"})
+            continue
+        go = env.dir / f"go-{how}"
+        go.unlink(missing_ok=True)
+        mark = len(env.log.events())
+        mode = "crash" if how == "crash" else "idle"
+        p = env.start(mode, AEROFORGE_TEST_IDLE_S="600", AEROFORGE_TEST_GO_FILE=str(go))
+        ready = env.log.wait("service_ready", N, 180, p, since=mark)
+        files_before: list[str] = []
+        for _ in range(100):
+            files_before = server_state_files(env)
+            if any(f.startswith("launch-url-") for f in files_before):
+                break
+            time.sleep(0.1)
+        pids = [] if IS_WIN else service_pids(env)
+        t0 = time.time()
+        if how == "term":
+            p.send_signal(signal.SIGTERM)
+        elif how == "kill":
+            p.kill()
+        else:
+            go.write_text("go")  # the app aborts once it sees this file
+        try:
+            p.wait(limit + 30)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(10)
+        gone_after = None
+        while time.time() - t0 < limit + 30:
+            if all(pid_gone(x) for x in pids) and port_free():
+                gone_after = round(time.time() - t0, 2)
+                break
+            time.sleep(0.1)
+        left = server_state_files(env)
+        evs = env.log.events()[mark:]
+        evidence: dict[str, Any] = {
+            "service_ready": ready is not None, "service_pids": pids,
+            "files_while_running": files_before, "app_returncode": p.returncode,
+            "service_gone_after_s": gone_after, "limit_s": limit, "files_left": left}
+        ok = (ready is not None and bool(pids or IS_WIN) and gone_after is not None
+              and gone_after <= limit and left == []
+              and any(f.startswith("launch-url-") for f in files_before))
+        if how == "term":
+            stopped = ev(evs, "signal_stopped")
+            evidence["signal_stopped"] = stopped["data"] if stopped else None
+            ok = ok and stopped is not None and p.returncode == 0
+        else:
+            ok = ok and p.returncode != 0 and ev(evs, "signal_shutdown") is None
+            if how == "crash":
+                evidence["crashing_logged"] = ev(evs, "crashing") is not None
+                ok = ok and evidence["crashing_logged"]
+        if gone_after is None:
+            env.reap_strays()
+        record(sid, name, ok, evidence)
+
+
 def scenario_failed_migration(work: Path, b: dict[str, Path], ca: Path) -> None:
     env = Env(work, "failmig", b["n"], ca)
     env.run_mode("report")
@@ -947,6 +1055,8 @@ def stage_run(work: Path, only: set[str]) -> dict[str, Any]:
             scenario_update_chain(work, b, srv, ca)
         if not only or "location" in only:
             scenario_install_location(work, b, ca)
+        if not only or "orphans" in only:
+            scenario_orphans(work, b, ca)
     finally:
         srv.close()
         untrusted.close()
@@ -963,7 +1073,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="local HTTPS port for the manifests")
     ap.add_argument("--keep", action="store_true", help="keep the work directory (holds THROWAWAY keys)")
     ap.add_argument("--report", type=Path, help="write the results as JSON here")
-    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline,location")
+    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline,location,orphans")
     args = ap.parse_args()
     stages = set(args.stages.split(","))
     if sys.platform not in ("darwin", "win32"):
