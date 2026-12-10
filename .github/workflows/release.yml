@@ -1,0 +1,341 @@
+# Desktop release pipeline (docs/design/desktop-updater.md §5; DECISIONS D-022, D-023).
+#
+# NOT a CI workflow: development has no hosted CI (D-017). This runs only on a version tag pushed
+# by the maintainer, or when started by hand (workflow_dispatch: build + lifecycle tests only; it
+# never signs or creates a release). Actions minutes may be billed for this private repository;
+# the owner decides when it runs.
+#
+# Result of a tag run: a DRAFT GitHub release. Nothing is public until the maintainer has checked
+# the draft and published it by hand (docs/release/process.md). Only the `sign` job can read the
+# minisign secrets; build jobs see at most the optional platform code-signing secrets.
+#
+# Every third-party action is pinned to a full commit SHA (the tag in the comment is informational;
+# verify with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`). No caches: a release build
+# must not restore state written by another run.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  # no telemetry from build tools either
+  DO_NOT_TRACK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  UV_NO_PROGRESS: "1"
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Linux packages (Tauri, solvers)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev gfortran
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Version is the single source of truth; tag matches
+        run: |
+          uv run --locked python scripts/version.py check
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(cat VERSION)" || { echo "tag $GITHUB_REF_NAME != v$(cat VERSION)"; exit 1; }
+          fi
+      - name: Production updater public key is present (build.rs validates it)
+        run: |
+          test -s desktop/updater/pubkey.txt || {
+            echo "desktop/updater/pubkey.txt is missing: see docs/release/key-management.md"; exit 1; }
+      - name: No telemetry
+        run: uv run --locked python scripts/check_no_telemetry.py
+      - name: cargo-deny
+        run: cargo install --locked cargo-deny@0.22.2
+      - name: Full quality gate
+        run: bash scripts/check.sh
+
+  build:
+    needs: verify
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-15, bundles: "app,dmg" }
+          - { target: x86_64-apple-darwin, os: macos-15-intel, bundles: "app,dmg" }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, bundles: "appimage,deb,rpm" }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, bundles: "appimage,deb,rpm" }
+          - { target: x86_64-pc-windows-msvc, os: windows-2022, bundles: "nsis" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Optional platform code signing: each step below runs only when its secret is set.
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      APPIMAGE_GPG_KEY: ${{ secrets.APPIMAGE_GPG_KEY }}
+      APPIMAGE_GPG_KEY_ID: ${{ secrets.APPIMAGE_GPG_KEY_ID }}
+      APPIMAGE_GPG_PASSPHRASE: ${{ secrets.APPIMAGE_GPG_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Linux packages (Tauri, solvers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev gfortran xdg-utils file
+      - name: macOS Fortran compiler (solvers; Homebrew bottle for this macOS)
+        if: runner.os == 'macOS'
+        run: brew install gcc
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Version
+        id: v
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Web IDE bundle
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Tauri CLI (project-local)
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Python runtime
+        run: uv run --locked python desktop/scripts/build_runtime.py --out desktop/runtime
+      - name: Essential solvers (XFOIL, AVL) with their source and licences
+        if: runner.os != 'Windows' # Windows: guided install until T23 components ship them
+        run: uv run --locked python desktop/scripts/build_solvers.py --runtime desktop/runtime --strict
+      - name: Third-party notices, licence check, SBOM
+        run: >-
+          uv run --locked python desktop/scripts/installer_notices.py --runtime desktop/runtime
+          --target ${{ matrix.target }} --out desktop/notices-out
+      - name: Release runtime has no test-only packages
+        run: |
+          uv run --locked python - <<'EOF'
+          import json, sys
+          r = json.load(open("desktop/runtime/RUNTIME.json"))
+          sys.exit(f"test packages in runtime: {r['test_only_extra_packages']}" if r["test_only_extra_packages"] else 0)
+          EOF
+      - name: Components bundle (T23 adapter)
+        id: components
+        run: |
+          uv run --locked python desktop/scripts/components_bundle.py --out desktop/bundle-extra
+          if [[ -f desktop/bundle-extra/components/components.tar ]]; then
+            echo 'config={"bundle":{"resources":{"../bundle-extra/components/":"components/"}}}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'config={}' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Windows code-signing certificate (optional)
+        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $c = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+          Remove-Item $pfx
+          $cfg = @{ bundle = @{ windows = @{ certificateThumbprint = $c.Thumbprint; digestAlgorithm = "sha256";
+                   timestampUrl = "http://timestamp.digicert.com" } } } | ConvertTo-Json -Compress -Depth 5
+          "WINDOWS_SIGN_CONFIG=$cfg" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Linux AppImage signing key (optional)
+        if: runner.os == 'Linux' && env.APPIMAGE_GPG_KEY != ''
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          printf '%s' "$APPIMAGE_GPG_KEY" | base64 -d | gpg --batch --import
+      - name: Build the app and installers (unsigned update artifacts)
+        working-directory: desktop
+        env:
+          # macOS without a certificate: ad-hoc signature (required on Apple silicon)
+          APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY || '-' }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          # Tauri's AppImage signing (embedded GPG signature) when a key was imported above
+          SIGN: ${{ env.APPIMAGE_GPG_KEY != '' && '1' || '0' }}
+          SIGN_KEY: ${{ env.APPIMAGE_GPG_KEY_ID }}
+          APPIMAGETOOL_SIGN_PASSPHRASE: ${{ env.APPIMAGE_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          cfg=(--config src-tauri/tauri.bundle.conf.json --config '${{ steps.components.outputs.config }}')
+          [[ -n "${WINDOWS_SIGN_CONFIG:-}" ]] && cfg+=(--config "$WINDOWS_SIGN_CONFIG")
+          npx --no-install tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${cfg[@]}"
+      - name: Collect installers and update artifacts
+        run: >-
+          uv run --locked python desktop/scripts/package_updates.py
+          --bundle-dir desktop/src-tauri/target/${{ matrix.target }}/release/bundle
+          --target ${{ matrix.target }} --version ${{ steps.v.outputs.version }} --out dist
+      - name: Windows offline installer variant (WebView2 runtime embedded)
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          rm -rf src-tauri/target/${{ matrix.target }}/release/bundle/nsis
+          cfg=(--config src-tauri/tauri.bundle.conf.json --config '${{ steps.components.outputs.config }}'
+               --config src-tauri/tauri.windows-offline.conf.json)
+          [[ -n "${WINDOWS_SIGN_CONFIG:-}" ]] && cfg+=(--config "$WINDOWS_SIGN_CONFIG")
+          npx --no-install tauri build --target ${{ matrix.target }} --bundles nsis "${cfg[@]}"
+          exe=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe)
+          cp "$exe" "../dist/$(basename "${exe%-setup.exe}")-offline-setup.exe"
+      - name: Notices and SBOM next to the installers
+        run: |
+          cp desktop/notices-out/sbom.cdx.json dist/sbom-${{ matrix.target }}.cdx.json
+          cp desktop/notices-out/THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES-${{ matrix.target }}.md
+      - name: Sizes
+        run: du -h dist/* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  lifecycle:
+    # Full update lifecycle on the real app with THROWAWAY keys generated inside the job
+    # (desktop/scripts/lifecycle_test.py; docs/release/testing.md). No secrets.
+    needs: verify
+    permissions:
+      contents: read
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2022 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Dependencies
+        run: (cd web && npm ci --no-audit --no-fund) && (cd desktop && npm ci --no-audit --no-fund)
+      - name: Lifecycle test (build, prepare, run)
+        run: >-
+          uv run --locked python desktop/scripts/lifecycle_test.py
+          --report lifecycle-${{ matrix.target }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lifecycle-${{ matrix.target }}
+          path: lifecycle-${{ matrix.target }}.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  sign:
+    # The only job that can read the minisign secrets; tags only (a manual run never signs).
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, lifecycle]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Tauri CLI only (no install scripts)
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Sign update artifacts; write latest.json and SHA256SUMS
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "minisign secret not configured"; exit 1; }
+          v=$(cat VERSION)
+          uv run --locked python desktop/scripts/make_release.py --dir dist --version "$v" \
+            --notes "docs/release/notes/$v.md"
+      - name: Independent verification (minisign signatures by the trusted key, manifest, sums)
+        run: |
+          rm -f dist/artifacts-*.json  # build metadata, not release assets
+          uv run --locked python desktop/scripts/verify_release.py --dir dist --version "$(cat VERSION)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    # Creates a DRAFT only. The maintainer verifies and publishes it by hand (docs/release/process.md).
+    # Where the plan supports environment protection (public repository, or Enterprise), add
+    #   environment: release
+    # with required reviewers; on GitHub Free with a private repository it is not available.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: sign
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          v=$(cat VERSION)
+          pre=(); [[ "$v" == *-* ]] && pre=(--prerelease)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag "${pre[@]}" \
+            --title "AeroForge $v" --notes-file "docs/release/notes/$v.md" dist/*

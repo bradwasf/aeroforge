@@ -256,14 +256,14 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
                 ));
             }
         }
-        if let Some(w) = app.get_webview_window("main") {
-            if let Ok(url) = format!("{}/", sidecar.origin()).parse() {
-                let r = w.navigate(url);
-                automation::log(
-                    "navigate",
-                    json!({"ok": r.is_ok(), "error": r.err().map(|e| e.to_string())}),
-                );
-            }
+        if let Some(w) = app.get_webview_window("main")
+            && let Ok(url) = format!("{}/", sidecar.origin()).parse()
+        {
+            let r = w.navigate(url);
+            automation::log(
+                "navigate",
+                json!({"ok": r.is_ok(), "error": r.err().map(|e| e.to_string())}),
+            );
         }
         automation::log("service_ready", json!({}));
         let _ = app.emit_to("updates", "updates://refresh", ());
@@ -365,16 +365,15 @@ fn schedule_auto_check<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
 }
 
 fn set_menu_update_label<R: Runtime>(app: &AppHandle<R>, version: Option<&str>) {
-    if let Some(menu) = app.menu() {
-        if let Some(item) = menu
+    if let Some(menu) = app.menu()
+        && let Some(item) = menu
             .get("check_updates")
             .and_then(|i| i.as_menuitem().cloned())
-        {
-            let _ = item.set_text(match version {
-                Some(v) => format!("Update Available: {v}…"),
-                None => "Check for Updates…".into(),
-            });
-        }
+    {
+        let _ = item.set_text(match version {
+            Some(v) => format!("Update Available: {v}…"),
+            None => "Check for Updates…".into(),
+        });
     }
 }
 
@@ -718,10 +717,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the AeroForge desktop app");
     app.run(|app, event| {
-        if let tauri::RunEvent::Exit = event {
-            if let Some(shell) = app.try_state::<Arc<Shell>>() {
-                shell.stop_service_now();
-            }
+        if let tauri::RunEvent::Exit = event
+            && let Some(shell) = app.try_state::<Arc<Shell>>()
+        {
+            shell.stop_service_now();
         }
     });
 }

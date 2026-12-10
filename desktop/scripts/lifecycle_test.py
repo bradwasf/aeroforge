@@ -28,10 +28,22 @@ endpoint, untrusted CA, http download URL); L6 deferral (running job, unsaved cl
 L7 migration with backup and readable home; L8 failed migration; L9 rollback (reinstall N,
 downgrade guards, restore); L10 offline / auto-check off (exact requests recorded).
 
-macOS arm64 or x86_64 only (the .app bundle format). Needs port 47610 free; it never stops a
-process it did not start. Usage::
+Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
+scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
+docs/release/testing.md). Needs 127.0.0.1:47610 free; it never stops a process it did not start.
 
-    python3 desktop/scripts/lifecycle_test.py [--skip-build] [--keep] [--report out.json]
+Stages (``--stages``, default all three):
+
+* ``build``   — throwaway keys, test runtime, N and N+1 builds, N+1's update artifact (needs the
+  toolchains: Rust, Node, uv; Windows also NSIS via the Tauri CLI);
+* ``prepare`` — throwaway CAs/certs for 127.0.0.1 and the signed manifests for a fixed local
+  port (``--port``), into ``<work>/prepared`` — self-contained, **no signing keys**;
+* ``run``     — serve ``prepared`` on 127.0.0.1 and run the scenarios. Needs only Python 3.11+
+  (standard library) and the prepared directory, so it can run in a VM that has no toolchain::
+
+    python3 desktop/scripts/lifecycle_test.py [--keep] [--report out.json]
+    python3 desktop/scripts/lifecycle_test.py --stages build,prepare --keep --work W   # build host
+    python  lifecycle_test.py --stages run --work W                                    # VM / guest
 """
 
 from __future__ import annotations
@@ -62,8 +74,11 @@ DESKTOP = HERE.parent
 REPO = DESKTOP.parent
 TAURI_DIR = DESKTOP / "src-tauri"
 sys.path.insert(0, str(HERE))
-import make_release  # noqa: E402
-import testkeys  # noqa: E402
+try:  # build/prepare only (they need the Tauri CLI); the run stage needs neither
+    import make_release
+    import testkeys
+except ImportError:  # pragma: no cover - a guest with only this file
+    make_release = testkeys = None
 
 API_PORT = 47610
 N, N1 = "0.0.1", "0.0.2"
@@ -71,6 +86,8 @@ RUNTIME_DIR = DESKTOP / "runtime-lifecycle"
 PLUGIN_SRC = DESKTOP / "tests" / "lifecycle_plugin" / "aeroforge_lifecycle_plugin.py"
 APP_NAME = "AeroForge.app"
 EXE_REL = Path("Contents/MacOS/aeroforge-desktop")
+IS_WIN = sys.platform == "win32"
+DEFAULT_PORT = 47690
 CLIENT_ID = "lifecycle-test-client"
 
 results: list[dict[str, Any]] = []
@@ -134,7 +151,7 @@ def make_ca_and_server(d: Path, name: str) -> tuple[Path, Path, Path]:
 class Served:
     """HTTPS static file server on 127.0.0.1 that records every request (method, path, headers)."""
 
-    def __init__(self, root: Path, cert: Path, key: Path) -> None:
+    def __init__(self, root: Path, cert: Path, key: Path, port: int = 0) -> None:
         self.root = root
         self.requests: list[dict[str, Any]] = []
         served = self
@@ -152,7 +169,7 @@ class Served:
                                         "t": time.time()})
                 super().do_GET()
 
-        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(cert), str(key))
@@ -199,18 +216,27 @@ def plugin_wheel(out: Path) -> Path:
 
 
 def tauri_build(version: str, features: str, pubkey: str, out: Path) -> Path:
+    """Build one test version; return the macOS .app or the Windows NSIS setup.exe (a copy)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("AEROFORGE_", "TAURI_SIGNING"))}
     env["AEROFORGE_TEST_UPDATER_PUBKEY"] = pubkey
     resources = {"bundle": {"resources": {"../runtime-lifecycle/": "runtime/", "../../web/dist/": "web/"}}}
-    run([*testkeys.tauri_cli(), "build", "--features", features, "--bundles", "app",
+    bundle = TAURI_DIR / "target" / "release" / "bundle"
+    if IS_WIN:  # package_updates expects exactly one setup.exe: drop the previous version's output
+        shutil.rmtree(bundle / "nsis", ignore_errors=True)
+    run([*testkeys.tauri_cli(), "build", "--features", features, "--bundles", "nsis" if IS_WIN else "app",
          "--config", json.dumps(resources), "--config", json.dumps({"version": version})],
         cwd=DESKTOP, env=env)
-    app = TAURI_DIR / "target" / "release" / "bundle" / "macos" / APP_NAME
-    dest = out / version / APP_NAME
-    if dest.exists():
-        shutil.rmtree(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(app, dest, symlinks=True)
+    dest_dir = out / version
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    dest_dir.mkdir(parents=True)
+    if IS_WIN:
+        setup = next(f for f in (bundle / "nsis").glob(f"*_{version}_*-setup.exe"))
+        dest = dest_dir / setup.name
+        shutil.copy2(setup, dest)
+        return dest
+    dest = dest_dir / APP_NAME
+    shutil.copytree(bundle / "macos" / APP_NAME, dest, symlinks=True)
     return dest
 
 
@@ -232,8 +258,9 @@ def build_all(work: Path, pubkey: str, key_file: Path, wrong_key: Path) -> dict[
 
 
 def host_target() -> str:
-    arch = {"arm64": "aarch64", "x86_64": "x86_64"}[platform.machine()]
-    return f"{arch}-apple-darwin"
+    arch = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64"}[
+        platform.machine().lower()]
+    return f"{arch}-pc-windows-msvc" if IS_WIN else f"{arch}-apple-darwin"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -309,24 +336,135 @@ class Log:
         return None
 
 
+class MacDriver:
+    """macOS: the "installation" is an .app bundle in a per-test Applications folder."""
+
+    kind = "macos"
+
+    def __init__(self, env_dir: Path) -> None:
+        self.app = env_dir / "Applications" / APP_NAME
+
+    def install(self, src: Path) -> None:
+        """Manual install (drag to Applications): replace the bundle with a copy of ``src``."""
+        if self.app.exists():
+            shutil.rmtree(self.app)
+        self.app.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, self.app, symlinks=True)
+
+    def reinstall_older(self, src: Path) -> None:
+        self.install(src)
+
+    def uninstall(self) -> None:
+        shutil.rmtree(self.app)  # macOS uninstall = move the app to the Trash
+
+    def installed(self) -> bool:
+        return (self.app / EXE_REL).is_file()
+
+    def exe(self) -> Path:
+        return self.app / EXE_REL
+
+    def version(self) -> str:
+        return bundle_version(self.app)
+
+    def content_hash(self) -> str:
+        return tree_hash(self.app)
+
+    def runtime_python(self) -> Path:
+        return self.app / "Contents" / "Resources" / "runtime" / "bin" / "python3"
+
+
+class WinDriver:
+    """Windows: the NSIS per-user installer (installMode currentUser, no admin), run silently.
+
+    NOT YET EXERCISED (no Windows host here): written against Tauri's NSIS template behaviour
+    (per-user install under %LOCALAPPDATA%, HKCU uninstall key named after the product, silent
+    mode ``/S``, uninstaller ``uninstall.exe``). The workflow / VM run is its first execution.
+    """
+
+    kind = "windows"
+    KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AeroForge"
+
+    def __init__(self, env_dir: Path) -> None:
+        self.env_dir = env_dir
+
+    def _reg(self, name: str) -> str | None:
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.KEY) as k:
+                return str(winreg.QueryValueEx(k, name)[0])
+        except OSError:
+            return None
+
+    def install_dir(self) -> Path:
+        loc = self._reg("InstallLocation")
+        if loc:
+            return Path(loc.strip('"'))
+        return Path(os.environ["LOCALAPPDATA"]) / "AeroForge"
+
+    def install(self, src: Path) -> None:
+        run([str(src), "/S"])
+        for _ in range(600):
+            if self.exe().is_file() and self._reg("DisplayVersion"):
+                return
+            time.sleep(0.5)
+        raise SystemExit(f"silent install of {src.name} did not finish")
+
+    def reinstall_older(self, src: Path) -> None:
+        """Manual rollback path on Windows: uninstall (user data stays), install the older one."""
+        self.uninstall()
+        self.install(src)
+
+    def uninstall(self) -> None:
+        d = self.install_dir()
+        run([str(d / "uninstall.exe"), "/S"])
+        for _ in range(600):  # the NSIS uninstaller re-launches itself from %TEMP% and returns
+            if not self.exe().is_file() and self._reg("DisplayVersion") is None:
+                return
+            time.sleep(0.5)
+        raise SystemExit("silent uninstall did not finish")
+
+    def installed(self) -> bool:
+        return self.exe().is_file()
+
+    def exe(self) -> Path:
+        # Tauri's NSIS template records the main binary as DisplayIcon; its file name follows
+        # productName/mainBinaryName, so read it rather than assume it.
+        icon = self._reg("DisplayIcon")
+        if icon:
+            return Path(icon.strip('"').split(",")[0])
+        exes = [f for f in self.install_dir().glob("*.exe") if f.name.lower() != "uninstall.exe"]
+        return exes[0] if len(exes) == 1 else self.install_dir() / "AeroForge.exe"
+
+    def version(self) -> str:
+        return self._reg("DisplayVersion") or "?"
+
+    def content_hash(self) -> str:
+        return tree_hash(self.install_dir())
+
+    def runtime_python(self) -> Path:
+        return self.install_dir() / "runtime" / "python.exe"
+
+
 class Env:
-    """One test installation: an app copy, a data directory and a log."""
+    """One test installation: the app (via the platform driver), a data directory and a log."""
 
     def __init__(self, root: Path, name: str, app_src: Path, ca: Path) -> None:
         self.dir = root / "env" / name
-        self.app = self.dir / "Applications" / APP_NAME
+        self.drv = WinDriver(self.dir) if IS_WIN else MacDriver(self.dir)
         self.data = self.dir / "data"
         self.log = Log(self.dir / "events.jsonl")
         self.ca = ca
         self.dir.mkdir(parents=True, exist_ok=True)
+        if IS_WIN and self.drv.installed():
+            if self.drv.version() not in (N, N1):  # never remove a real installation
+                raise SystemExit(f"AeroForge {self.drv.version()} is installed for this user; the "
+                                 "lifecycle test only replaces its own 0.0.1/0.0.2 test builds. Abort.")
+            self.drv.uninstall()  # each scenario starts from a clean installation
         self.install(app_src)
 
     def install(self, app_src: Path) -> None:
-        """Manual install path: replace the app bundle with a copy of ``app_src``."""
-        if self.app.exists():
-            shutil.rmtree(self.app)
-        self.app.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(app_src, self.app, symlinks=True)
+        self.drv.install(app_src)
 
     @property
     def settings(self) -> Path:
@@ -351,7 +489,7 @@ class Env:
         })
         env.update(extra)
         out = open(self.dir / f"stdout-{len(list(self.dir.glob('stdout-*')))}.txt", "w")
-        return subprocess.Popen([str(self.app / EXE_REL)], env=env, stdout=out, stderr=out,
+        return subprocess.Popen([str(self.drv.exe())], env=env, stdout=out, stderr=out,
                                 stdin=subprocess.DEVNULL)
 
     def run_mode(self, mode: str, endpoint: str | None = None, timeout: float = 240,
@@ -402,7 +540,7 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
         st["data"]["key"]["kind"] == "test" and ev(r["events"], "service_ready") is not None
     record("L7a", "first start of N creates v1 settings and home; service ready", ok,
            {"settings_state": st and st["data"]["settings_state"], "home": st and st["data"]["home_state"]})
-    hash_before = tree_hash(env.app)
+    hash_before = env.drv.content_hash()
 
     # --- L6: deferral with a running job and unsaved client state
     go, hold = env.dir / "go", env.dir / "hold-release"
@@ -413,7 +551,7 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
         raise SystemExit("N did not reach the automation gate (see the env's events.jsonl)")
     tok = env.token()
     model = json.loads(subprocess.run(
-        [str(env.app / "Contents/Resources/runtime/bin/python3"), "-I", "-c",
+        [str(env.drv.runtime_python()), "-I", "-B", "-c",
          "import json; from aeroforge.testing import example_aircraft_dict as f; print(json.dumps(f()))"],
         check=True, capture_output=True, text=True).stdout)
     api(tok, "POST", "/api/projects", {"name": "Lifecycle", "id": "lifecycle", "model": model})
@@ -426,7 +564,7 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
     go.touch()
     deferred = env.log.wait("request_install", N, 300, p)
     defer_ok = deferred is not None and deferred["data"]["result"] == {"Ok": "deferred"}
-    unchanged = tree_hash(env.app) == hash_before and bundle_version(env.app) == N
+    unchanged = env.drv.content_hash() == hash_before and env.drv.version() == N
     record("L6a", "install deferred while a job runs and a client is dirty; bundle unchanged",
            defer_ok and unchanged and act["busy"] and act["dirty"],
            {"activity": {k: act[k] for k in ("busy", "dirty")}, "active_jobs": [j["kind"] for j in act["active_jobs"]],
@@ -438,7 +576,7 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
         time.sleep(0.2)
     job_state = api(tok, "GET", f"/api/runs/{run_info['id']}")["state"]
     time.sleep(3.0)  # ≥ 5 polls at 500 ms with the client still dirty
-    still_waiting = not env.log.find("confirmation_requested", N) and tree_hash(env.app) == hash_before
+    still_waiting = not env.log.find("confirmation_requested", N) and env.drv.content_hash() == hash_before
     record("L6b", "job finished but unsaved client state still defers (no confirmation asked)",
            job_state == "completed" and still_waiting, {"job_state": job_state, "still_waiting": still_waiting})
     api(tok, "PUT", f"/api/activity/clients/{CLIENT_ID}", {"dirty": False})
@@ -458,7 +596,7 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
     phases = [e["data"] for e in env.log.find("phase", N)]
     progress = [ph for ph in phases if ph.get("phase") == "downloading"]
     started_n1 = env.log.find("started", N1)
-    ver_after = bundle_version(env.app)
+    ver_after = env.drv.version()
     ok = done is not None and ver_after == N1 and bool(started_n1) and len(progress) >= 2 and \
         progress[-1].get("received") == progress[-1].get("total")
     record("L1", "N detects, downloads with progress, verifies, installs and restarts as N+1", ok,
@@ -497,8 +635,8 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
                  "(exchange 200 in the service log; no code or token in the log)",
            signed_in and not leaked, {"exchange_200": signed_in, "code_or_token_in_log": leaked})
 
-    # --- L9: rollback to N by reinstalling it
-    env.install(b["n"])
+    # --- L9: rollback to N by reinstalling it (Windows: uninstall, then install N)
+    env.drv.reinstall_older(b["n"])
     h_v2 = file_hash(env.settings)
     r = env.run_mode("report")
     st = ev(r["events"], "started")
@@ -531,6 +669,16 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
            {"home_state": home_state, "service_started": ev(r["events"], "service_ready") is not None})
     marker.write_text(original)
 
+    # --- L11: uninstall removes the app and keeps the user's data
+    data_files = sorted(str(f.relative_to(env.data)) for f in env.data.rglob("*") if f.is_file()
+                        and "logs" not in f.parts)
+    env.drv.uninstall()
+    kept = all((env.data / f).is_file() for f in data_files)
+    record("L11", "uninstall removes the application and keeps every user data file",
+           not env.drv.installed() and kept and (env.data / "home" / "projects" / "lifecycle").is_dir(),
+           {"app_removed": not env.drv.installed(), "data_files_kept": len(data_files) if kept else "missing",
+            "platform": env.drv.kind})
+
 
 def scenario_failed_migration(work: Path, b: dict[str, Path], ca: Path) -> None:
     env = Env(work, "failmig", b["n"], ca)
@@ -554,11 +702,11 @@ def scenario_refusals(work: Path, b: dict[str, Path], srv: Served, untrusted: Se
         ("L5c", "an http:// download URL in the manifest is refused", "httpurl/latest.json"),
     ]
     env = Env(work, "refusals", b["n"], ca)
-    h0 = tree_hash(env.app)
+    h0 = env.drv.content_hash()
     for sid, name, rel in cases:
         r = env.run_mode("check", srv.url(rel))
         chk, dl = ev(r["events"], "check"), ev(r["events"], "download")
-        unchanged = tree_hash(env.app) == h0
+        unchanged = env.drv.content_hash() == h0
         refused = chk is not None and chk["data"].get("found") and dl is not None and dl["data"]["ok"] is False
         record(sid, name, bool(refused) and unchanged,
                {"found": chk and chk["data"].get("found"), "download": dl and dl["data"], "bundle_unchanged": unchanged})
@@ -649,53 +797,47 @@ def make_manifests(work: Path, dist: Path, key: Path, wrong_key: Path, port: int
     return serve
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--skip-build", type=Path, metavar="WORK",
-                    help="reuse builds from an earlier --keep run's work directory")
-    ap.add_argument("--keep", action="store_true", help="keep the temp directory (holds THROWAWAY keys)")
-    ap.add_argument("--report", type=Path, help="write the results as JSON here")
-    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline")
-    args = ap.parse_args()
-    if sys.platform != "darwin":
-        raise SystemExit("the lifecycle test drives the macOS .app bundle; run it on macOS")
-    wait_port_free(5)
+def stage_prepare(work: Path, port: int) -> None:
+    """Certificates and signed manifests for a fixed port, into <work>/prepared.
 
-    if args.skip_build:
-        work = args.skip_build.resolve()
-        for d in ("env", "serve", "tls"):
-            shutil.rmtree(work / d, ignore_errors=True)
-    else:
-        work = Path(tempfile.mkdtemp(prefix="aeroforge-lifecycle-"))
-    say(f"work directory (THROWAWAY keys inside; deleted at the end unless --keep): {work}")
-    servers: list[Served] = []
+    The result holds no signing key (only signatures, the test builds, the throwaway CA
+    certificates and the 2-day localhost TLS certificate/key the run stage serves with)."""
+    prep = work / "prepared"
+    shutil.rmtree(prep, ignore_errors=True)
+    prep.mkdir(parents=True)
+    keys = work / "keys"
+    make_ca_and_server(prep / "tls" / "trusted", "A")
+    make_ca_and_server(prep / "tls" / "untrusted", "B")
+    for f in (prep / "tls").rglob("*"):
+        if f.name in ("ca.key", "srv.csr", "ca.srl", "openssl.cnf"):
+            f.unlink()  # the run stage needs the CA certificate and the server cert/key only
+    make_manifests(prep, work / "dist", keys / "test.key", keys / "wrong.key", port)
+    builds = prep / "builds"
+    try:  # hard links: same volume, no second copy of ~0.8 GB
+        shutil.copytree(work / "builds", builds, symlinks=True, copy_function=os.link)
+    except OSError:
+        shutil.rmtree(builds, ignore_errors=True)
+        shutil.copytree(work / "builds", builds, symlinks=True)
+    n = next(p for p in (builds / N).iterdir())
+    n1 = next(p for p in (builds / N1).iterdir())
+    (prep / "prepared.json").write_text(json.dumps({
+        "platform": "windows" if IS_WIN else "macos", "port": port,
+        "n": str(n.relative_to(prep)), "n1": str(n1.relative_to(prep)),
+    }, indent=2) + "\n")
+
+
+def stage_run(work: Path, only: set[str]) -> dict[str, Any]:
+    prep = work / "prepared"
+    meta = json.loads((prep / "prepared.json").read_text())
+    if meta["platform"] != ("windows" if IS_WIN else "macos"):
+        raise SystemExit(f"prepared for {meta['platform']}, running on {sys.platform}")
+    b = {"n": prep / meta["n"], "n1": prep / meta["n1"]}
+    tls = prep / "tls"
+    ca = tls / "trusted" / "ca.pem"
+    srv = Served(prep / "serve", tls / "trusted" / "srv.pem", tls / "trusted" / "srv.key", meta["port"])
+    untrusted = Served(prep / "serve", tls / "untrusted" / "srv.pem", tls / "untrusted" / "srv.key")
     try:
-        keys = work / "keys"
-        if args.skip_build:
-            key, wrong = keys / "test.key", keys / "wrong.key"
-            pub = (keys / "test.pub.marked").read_text().strip()
-        else:
-            key, pub = testkeys.generate(keys, "test")
-            (keys / "test.pub.marked").write_text(pub)
-            wrong, _ = testkeys.generate(keys, "wrong")
-        t0 = time.time()
-        b = ({"n": work / "builds" / N / APP_NAME, "n1": work / "builds" / N1 / APP_NAME, "dist": work / "dist"}
-             if args.skip_build else build_all(work, pub, key, wrong))
-        build_s = time.time() - t0
-        ca, crt, k = make_ca_and_server(work / "tls" / "trusted", "A")
-        _, crt2, k2 = make_ca_and_server(work / "tls" / "untrusted", "B")
-        # the served tree is built after the port is known (URLs inside the manifests)
-        placeholder = work / "serve"
-        placeholder.mkdir(exist_ok=True)
-        srv = Served(placeholder, crt, k)
-        servers.append(srv)
-        shutil.rmtree(placeholder)
-        srv.root = make_manifests(work, b["dist"], key, wrong, srv.port)
-        untrusted = Served(srv.root, crt2, k2)
-        servers.append(untrusted)
-        sizes = {"app_bytes": sum(f.stat().st_size for f in b["n1"].rglob("*") if f.is_file() and not f.is_symlink()),
-                 "update_artifact_bytes": sum(f.stat().st_size for f in b["dist"].glob("*.tar.gz"))}
-        only = set(filter(None, args.only.split(",")))
+        shutil.rmtree(work / "env", ignore_errors=True)
         if not only or "refusals" in only:
             scenario_refusals(work, b, srv, untrusted, ca)
         if not only or "offline" in only:
@@ -705,17 +847,54 @@ def main() -> int:
         if not only or "update" in only:
             scenario_update_chain(work, b, srv, ca)
     finally:
-        for s in servers:
-            s.close()
+        srv.close()
+        untrusted.close()
+    art = list((prep / "serve" / "good").glob("*.tar.gz")) + list((prep / "serve" / "good").glob("*-setup.exe"))
+    return {"update_artifact_bytes": sum(f.stat().st_size for f in art),
+            "installed_bytes_n1": sum(f.stat().st_size for f in b["n1"].rglob("*") if f.is_file() and not f.is_symlink())
+            if b["n1"].is_dir() else b["n1"].stat().st_size}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--stages", default="build,prepare,run")
+    ap.add_argument("--work", type=Path, help="work directory (default: a new temp directory)")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="local HTTPS port for the manifests")
+    ap.add_argument("--keep", action="store_true", help="keep the work directory (holds THROWAWAY keys)")
+    ap.add_argument("--report", type=Path, help="write the results as JSON here")
+    ap.add_argument("--only", default="", help="comma list: update,failmig,refusals,offline")
+    args = ap.parse_args()
+    stages = set(args.stages.split(","))
+    if sys.platform not in ("darwin", "win32"):
+        raise SystemExit("the lifecycle test drives the macOS .app or the Windows NSIS installer")
+    if "run" in stages:
+        wait_port_free(5)
+    work = (args.work or Path(tempfile.mkdtemp(prefix="aeroforge-lifecycle-"))).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    say(f"work directory (THROWAWAY keys inside; deleted at the end unless --keep): {work}")
+    report: dict[str, Any] = {"host": f"{platform.system()} {platform.machine()} {platform.release()}",
+                              "versions": {"n": N, "n1": N1}, "stages": sorted(stages)}
+    try:
+        if "build" in stages:
+            keys = work / "keys"
+            key, pub = testkeys.generate(keys, "test")
+            (keys / "test.pub.marked").write_text(pub)
+            testkeys.generate(keys, "wrong")
+            t0 = time.time()
+            build_all(work, pub, key, keys / "wrong.key")
+            report["build_seconds"] = round(time.time() - t0)
+        if "prepare" in stages:
+            stage_prepare(work, args.port)
+        if "run" in stages:
+            report["sizes"] = stage_run(work, set(filter(None, args.only.split(","))))
+    finally:
         if args.keep:
             say(f"kept {work} (contains THROWAWAY test keys: delete it when done)")
         else:
             shutil.rmtree(work, ignore_errors=True)
             say(f"deleted {work} (throwaway keys, certificates, app copies, data)")
     failed = [r for r in results if not r["pass"]]
-    report = {"host": f"{platform.system()} {platform.machine()} {platform.mac_ver()[0]}",
-              "versions": {"n": N, "n1": N1}, "build_seconds": round(build_s), "sizes": sizes,
-              "results": results, "passed": len(results) - len(failed), "failed": len(failed)}
+    report.update({"results": results, "passed": len(results) - len(failed), "failed": len(failed)})
     if args.report:
         args.report.write_text(json.dumps(report, indent=2, default=str) + "\n")
     say(f"{report['passed']} passed, {report['failed']} failed")

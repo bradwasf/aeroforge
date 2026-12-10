@@ -157,12 +157,11 @@ fn configure(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     {
         // TEST BUILDS ONLY: trust a throwaway CA for the local HTTPS test server. The system
         // trust store is never modified; release builds do not contain this code.
-        if let Ok(path) = std::env::var("AEROFORGE_TEST_EXTRA_CA") {
-            if let Ok(pem) = std::fs::read(&path) {
-                if let Ok(cert) = reqwest::Certificate::from_pem(&pem) {
-                    b = b.tls_certs_merge([cert]);
-                }
-            }
+        if let Ok(path) = std::env::var("AEROFORGE_TEST_EXTRA_CA")
+            && let Ok(pem) = std::fs::read(&path)
+            && let Ok(cert) = reqwest::Certificate::from_pem(&pem)
+        {
+            b = b.tls_certs_merge([cert]);
         }
     }
     b
