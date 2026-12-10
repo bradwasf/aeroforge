@@ -7,18 +7,27 @@ Guarantees and limits
   either the old or the new file, never a partial one (POSIX rename semantics; on Windows
   ``os.replace`` is atomic for same-volume files but directory fsync is skipped).
 * ``ProjectLock`` serialises writers: a per-path ``threading.RLock`` (threads of one process)
-  plus an advisory ``fcntl.flock`` on ``<project>/.lock`` (separate processes on the same
-  host, POSIX only). Advisory locks do not protect against writers that ignore them, and
-  ``flock`` is unreliable on some network filesystems (NFS). On platforms without ``fcntl``
-  only the in-process lock applies.
+  plus a cross-process lock on ``<project>/.lock``: ``fcntl.flock`` on POSIX, and on Windows
+  ``msvcrt.locking`` on the file's first byte (a byte-range lock the OS releases when the
+  process dies, so no stale lock survives a crash). Both are advisory towards writers that do
+  not use ``ProjectLock``, and ``flock`` is unreliable on some network filesystems (NFS). Where
+  neither exists, :attr:`ProjectLock.cross_process` is False and only the in-process lock
+  applies; the store then never repairs its log (``store.py``, RW15).
+* ``open_regular`` opens a file without following a symlink (``O_NOFOLLOW``), without blocking
+  on a FIFO (``O_NONBLOCK``) and in binary mode, and refuses anything but a regular file
+  (``fstat`` after the open), so a planted symlink, directory or FIFO is reported rather than
+  followed or waited on (RW14). ``append_line`` uses it.
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
+import stat
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -26,8 +35,31 @@ try:  # POSIX
     import fcntl
 except ImportError:  # pragma: no cover - Windows
     fcntl = None  # type: ignore[assignment]
+try:  # Windows
+    import msvcrt
+except ImportError:  # POSIX
+    msvcrt = None  # type: ignore[assignment]
 
-__all__ = ["ProjectLock", "append_line", "atomic_write", "write_once"]
+__all__ = ["ProjectLock", "append_line", "atomic_write", "open_regular", "write_once"]
+
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
+
+def open_regular(path: Path, flags: int, mode: int = 0o644) -> int:
+    """``os.open`` that never follows a symlink, never blocks on a FIFO, and returns a
+    descriptor only for a regular file (``OSError`` otherwise)."""
+    if not _O_NOFOLLOW and os.path.islink(path):  # pragma: no cover - Windows
+        raise OSError(errno.ELOOP, "is a symlink", str(path))
+    fd = os.open(path, flags | _O_NOFOLLOW | _O_NONBLOCK | _O_BINARY, mode)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(path))
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def _fsync_dir(path: Path) -> None:
@@ -81,7 +113,7 @@ def append_line(path: Path, line: str) -> None:
     if "\n" in line:
         raise ValueError("log line must not contain a newline")
     data = (line + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    fd = open_regular(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
     try:
         os.write(fd, data)
         os.fsync(fd)
@@ -94,8 +126,30 @@ _thread_locks: dict[str, threading.RLock] = {}
 _depth = threading.local()  # per thread: {project key: nesting depth}
 
 
+def _win_lock(fd: int) -> None:  # pragma: no cover - Windows
+    delay = 0.005
+    while True:
+        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return
+        except OSError:
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
+
+
+def _win_unlock(fd: int) -> None:  # pragma: no cover - Windows
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
 class ProjectLock:
     """Re-entrant exclusive lock on a project directory (threads + processes)."""
+
+    @property
+    def cross_process(self) -> bool:
+        """True if the lock also excludes other processes (``flock`` or ``msvcrt.locking``)."""
+        return fcntl is not None or msvcrt is not None
 
     def __init__(self, root: Path) -> None:
         self._root = root
@@ -109,14 +163,27 @@ class ProjectLock:
             depths: dict[str, int] = _depth.__dict__.setdefault("d", {})
             depth = depths.get(self._key, 0)
             fd = None
-            if depth == 0 and fcntl is not None:
-                fd = os.open(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
-                fcntl.flock(fd, fcntl.LOCK_EX)
+            flock, wlock = fcntl, msvcrt  # read once: tests may clear them
+            if depth == 0 and (flock is not None or wlock is not None):
+                fd = os.open(self._root / ".lock", os.O_RDWR | os.O_CREAT | _O_BINARY, 0o644)
+                try:
+                    if flock is not None:
+                        flock.flock(fd, flock.LOCK_EX)
+                    else:  # pragma: no cover - Windows
+                        _win_lock(fd)
+                except BaseException:
+                    os.close(fd)
+                    raise
             depths[self._key] = depth + 1
             try:
                 yield
             finally:
                 depths[self._key] = depth
                 if fd is not None:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-                    os.close(fd)
+                    try:
+                        if flock is not None:
+                            flock.flock(fd, flock.LOCK_UN)
+                        else:  # pragma: no cover - Windows
+                            _win_unlock(fd)
+                    finally:
+                        os.close(fd)

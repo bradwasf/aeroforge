@@ -130,12 +130,6 @@ def test_f4_crash_inside_the_repair_itself_is_repaired_on_the_next_open(tmp_path
     '{"event":"x","prev":"%s","ts":"t","v":Infinity}',
     '{"event":"x","prev":"%s","ts":"t","v":' + "[" * 100_000 + "]" * 100_000 + "}",
 ], ids=["NaN", "Infinity", "deeply-nested"])
-@pytest.mark.xfail(strict=True, reason="RW12: Project.open now reads the end of log.jsonl; "
-                   "_is_record catches only ValueError around json.loads and calls "
-                   "canonical_json (allow_nan=False) outside the try, so a last line chained "
-                   "onto the head that holds NaN/Infinity, or is nested deeply enough for "
-                   "RecursionError, makes Project.open raise: the project cannot be opened at "
-                   "all instead of being reported log_integrity=broken")
 def test_f4_rw12_a_malformed_last_line_is_reported_not_fatal(tmp_path, line):
     p = _project(tmp_path)
     with open(p.root / "log.jsonl", "a") as f:
@@ -160,11 +154,12 @@ def test_f4_fact_rw12_the_service_lists_such_a_project_as_an_error(tmp_path):
     with open(log, "a") as f:
         f.write('{"event":"x","prev":"%s","ts":"t","v":NaN}\n' % head)
     (s,) = svc.list_projects()
-    assert "error" in s and "NaN" in s["error"], s
-    assert "log_integrity" not in s
-    with pytest.raises(ValueError):
-        svc.open_project("demo")
-    assert svc.log_problems() == [("demo", s["error"])]
+    # RW12 retarget (implementer, web-verification.md §13): the line is "not a record", so the project opens
+    # and is reported broken (was: listed with ``error``, every route failing).
+    assert "error" not in s and s["log_integrity"] == "broken", s
+    assert "not a JSON record" in s["log_problem"], s
+    assert svc.open_project("demo")["log_integrity"] == "broken"
+    assert svc.log_problems() == [("demo", s["log_problem"])]
 
 
 @pytest.mark.parametrize("kind", ["valid_json_wrong_prev", "dup_key", "spaces", "extra_ws_end",
@@ -208,13 +203,6 @@ def test_f4_fact_a_forged_canonical_record_chained_onto_the_head_is_advanced(tmp
     assert q.log_integrity() is None
 
 
-@pytest.mark.xfail(strict=True, reason="RW13: _log_tail drops blank lines inside its 64 KiB "
-                   "window and then assumes the record before the last one is the start of "
-                   "the log (prev = zeros), so with the head missing, a log padded with >= 64 "
-                   "KiB of blank lines and a first-record-shaped last line is 'advanced over': "
-                   "log.head is written and an event appended, although the state is not "
-                   "'head exactly one record behind' (the chain stays broken; it is altered "
-                   "rather than only reported)")
 def test_f4_rw13_a_padded_log_with_a_missing_head_is_not_altered(tmp_path):
     p = _project(tmp_path)
     zero = "0" * 64
@@ -239,7 +227,8 @@ def test_f4_fact_rw13_the_padded_log_stays_reported(tmp_path):
         f.write((canonical_json({"event": "x", "prev": zero, "ts": "t"}) + "\n").encode())
     (p.root / "log.head").unlink()
     q = Project.open(p.root)
-    assert (p.root / "log.head").exists()  # altered
+    # RW13 retarget (implementer, web-verification.md §13): not altered any more (was: log.head written)
+    assert not (p.root / "log.head").exists()
     assert "broken hash chain" in (q.log_integrity() or "")
 
 
@@ -320,21 +309,19 @@ def test_f6_fact_a_directory_at_the_quarantine_name_blocks_writes(tmp_path, capl
         f.write(torn)
     with caplog.at_level("WARNING", logger="aeroforge.project"):
         q = Project.open(p.root)
-    assert "log recovery skipped" in caplog.text
-    assert q.log_integrity() is not None
-    with pytest.raises(OSError):
-        q.log_event("later", actor="alice")
+    # O12 retarget (implementer, web-verification.md §13): the torn bytes go to the next free name (-1) and
+    # writes continue (was: "log recovery skipped", every later append raising).
+    assert "torn last log record" in caplog.text
+    assert (p.root / f"log.torn-{_sha(torn)[:16]}-1").read_bytes() == torn
+    assert q.log_integrity() is None
+    q.log_event("later", actor="alice")
+    q.verify_log()
 
 
 # =========================================================================================
 # F4 (c, d): what opening a crafted project folder does outside it
 # =========================================================================================
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW14: the repair follows a symlinked log.jsonl "
-                   "(open(..., 'r+b') + truncate, then append_line), so merely opening a "
-                   "crafted project folder (e.g. listing projects at server start) truncates "
-                   "and appends to a file outside the project. Before 876f21e opening never "
-                   "wrote; appends already followed the symlink on explicit writes")
 def test_f4_rw14_opening_a_project_never_writes_outside_it(tmp_path):
     from aeroforge.testing import example_aircraft_dict
 
@@ -360,11 +347,15 @@ def test_f4_fact_a_fifo_log_blocks_open(tmp_path):
     p = _project(tmp_path)
     (p.root / "log.jsonl").unlink()
     os.mkfifo(p.root / "log.jsonl")
-    code = "import sys; from aeroforge.project.store import Project; Project.open(sys.argv[1])"
-    r = subprocess.Popen([sys.executable, "-c", code, str(p.root)])
+    code = ("import sys; from aeroforge.project.store import Project; "
+            "print(Project.open(sys.argv[1]).log_integrity())")
+    r = subprocess.Popen([sys.executable, "-c", code, str(p.root)], stdout=subprocess.PIPE,
+                         text=True)
     try:
-        with pytest.raises(subprocess.TimeoutExpired):
-            r.wait(5)
+        # O11 retarget (implementer, web-verification.md §13): O_NONBLOCK + regular-file check, so open returns
+        # and reports the log (was: blocked, TimeoutExpired).
+        out, _ = r.communicate(timeout=60)
+        assert r.returncode == 0 and "not a regular file" in out, out
     finally:
         r.kill()
         r.wait(10)
@@ -441,10 +432,18 @@ def test_f5_fact_log_integrity_is_transiently_broken_during_an_append(tmp_path, 
     try:
         assert reached.wait(30)
         reader = Project(p.root)  # no open-time repair, as the cached service object
-        assert "log.head does not match" in (reader.log_integrity() or "")
+        # O10 retarget (implementer, web-verification.md §13): a failure seen without the lock is re-checked
+        # under it, so the reader waits for the writer and then says "ok" (was: "broken").
+        got: list = []
+        r = threading.Thread(target=lambda: got.append(reader.log_integrity()))
+        r.start()
+        r.join(0.5)
+        assert r.is_alive()  # waiting for the writer's lock
     finally:
         release.set()
         t.join(30)
+    r.join(30)
+    assert got == [None]
     assert Project(p.root).log_integrity() is None
 
 
@@ -505,12 +504,6 @@ def test_f5_with_flock_a_reader_process_waits_for_a_live_append(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW15 (Windows; NFS): Project.open now writes (repairs). "
-                   "Where there is no cross-process lock (fsutil: fcntl is None on Windows), a "
-                   "process that only opens or lists a project while another process is between "
-                   "its append and its head update 'recovers' the live record: a spurious "
-                   "log_head_recovered event, then the writer's own head update lands behind it "
-                   "and the log reads broken until the next open repairs it again")
 def test_f5_rw15_without_flock_a_reader_process_never_repairs_a_live_append(tmp_path):
     p = _live_append_then_open(tmp_path, "noflock")
     q = Project(p.root)

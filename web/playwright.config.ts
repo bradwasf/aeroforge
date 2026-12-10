@@ -50,7 +50,7 @@ export default defineConfig({
     { name: 'dev', use: { ...devices['Desktop Chrome'], baseURL: uiOrigin, viewport: { width: 1600, height: 1000 } } },
     {
       name: 'served',
-      testMatch: /security\.spec\.ts$/,
+      testMatch: /(security|layout)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'], baseURL: apiOrigin, viewport: { width: 1600, height: 1000 } },
     },
   ],

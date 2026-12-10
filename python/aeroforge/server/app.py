@@ -90,7 +90,11 @@ class _UiFiles:
             def lookup_path(self, path: str) -> tuple[str, Any]:
                 if pinned.passes_symlink(path):
                     return "", None  # no symlinks inside the served tree: 404
-                full, st = super().lookup_path(path)
+                try:
+                    full, st = super().lookup_path(path)
+                except PermissionError:  # e.g. an ACL denying readsecurity: not 401 (O17)
+                    raise HTTPException(503, "the web UI directory cannot be checked") \
+                        from None
                 if st is not None:
                     try:
                         pinned.check(full)

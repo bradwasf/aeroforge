@@ -147,12 +147,11 @@ def test_e4_kill_mid_result_write_never_truncates_a_file(tmp_path):
     assert r.returncode == 9, r.stderr[-800:]
     out = _reopen(home)
     assert "log_error" not in out, out  # the log was not being written
-    # evidence.json and report.md were complete when the kill came; report.html never
-    # replaced anything: the report is listed but its HTML is missing, never truncated
-    (rid,) = out["reports"]
-    assert isinstance(out["files"][f"{rid}/evidence.json"], int)
-    assert isinstance(out["files"][f"{rid}/report.md"], int)
-    assert out["files"][f"{rid}/report.html"] != 0  # an error, never an empty/partial file
+    # O13 retarget (implementer, web-verification.md §13): the report is built in a hidden directory and
+    # swapped in whole, so a first generation killed mid-write is not listed at all (was:
+    # listed, with evidence.json and report.md present and report.html an error). Nothing is
+    # truncated either way.
+    assert out["reports"] == [] and out["files"] == {}
     assert out["open_ok"]
     print(out)
 
@@ -166,10 +165,9 @@ def test_e4_fact_kill_after_evidence_lists_an_incomplete_report(tmp_path):
     r = _child(home, "kill_after_evidence")
     assert r.returncode == 9, r.stderr[-800:]
     out = _reopen(home)
-    (rid,) = out["reports"]
-    assert isinstance(out["files"][f"{rid}/evidence.json"], int)
-    assert not isinstance(out["files"][f"{rid}/report.md"], int)
-    assert not isinstance(out["files"][f"{rid}/report.html"], int)
+    # O13 retarget (implementer, web-verification.md §13): the incomplete build is hidden, never listed (was:
+    # listed with evidence.json only).
+    assert out["reports"] == [], out
     print(out)
 
 

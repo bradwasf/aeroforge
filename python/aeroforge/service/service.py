@@ -222,7 +222,7 @@ class AeroForgeService:
         chain check runs once per change of ``log.jsonl``/``log.head`` (stamped with inode,
         size, mtime, ctime and the head), not on every request."""
         try:
-            st = os.stat(p.root / "log.jsonl")
+            st = os.lstat(p.root / "log.jsonl")
             stamp: tuple[Any, ...] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
                                       p._log_head())
         except FileNotFoundError:

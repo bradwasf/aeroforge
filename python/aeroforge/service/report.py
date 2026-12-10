@@ -25,6 +25,8 @@ import math
 import os
 import platform
 import re
+import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -876,22 +878,39 @@ def generate(
 
     stage("write")
     report_id = short if cmp_id is None else f"{short}-vs-{cmp_id[:12]}"
-    out = p.root / "reports" / report_id
-    (out / "plots").mkdir(parents=True, exist_ok=True)
-    # O4: every file is replaced atomically, but a process killed between them leaves a
-    # partial set. Drop the old documents first so a regeneration cut short is listed as
-    # incomplete (list_reports: complete/missing), never as a mix of old and new files.
-    for name in ("report.html", "report.md"):
-        (out / name).unlink(missing_ok=True)
-    for f, svg in svgs.items():
-        atomic_write(out / f, svg.encode("utf-8"))
-    atomic_write(
-        out / "evidence.json",
-        (json.dumps(evidence, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"),
-    )
-    atomic_write(out / "report.md", _markdown(evidence).encode("utf-8"))
-    atomic_write(out / "report.html", _html(evidence, svgs).encode("utf-8"))
-    p.log_event("report_generated", report=report_id, revision=rid, actor=actor.name)
+    reports = p.root / "reports"
+    reports.mkdir(exist_ok=True)
+    out = reports / report_id
+    # O4/O13: the whole report is built in a hidden directory and swapped in under the project
+    # lock, so a reader sees the old complete set or the new one, never a mix, and two
+    # regenerations of one report cannot interleave their files. A crash while building leaves
+    # only the hidden directory (never listed).
+    build = reports / f".build-{report_id}-{secrets.token_hex(8)}"
+    old: Path | None = None
+    try:
+        (build / "plots").mkdir(parents=True)
+        for f, svg in svgs.items():
+            atomic_write(build / f, svg.encode("utf-8"))
+        atomic_write(
+            build / "evidence.json",
+            (json.dumps(evidence, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+            .encode("utf-8"),
+        )
+        atomic_write(build / "report.md", _markdown(evidence).encode("utf-8"))
+        atomic_write(build / "report.html", _html(evidence, svgs).encode("utf-8"))
+        with p._lock():
+            for stale in reports.glob(f".old-{report_id}-*"):  # left by a crash mid-swap
+                shutil.rmtree(stale, ignore_errors=True)
+            if os.path.lexists(out):
+                old = reports / f".old-{report_id}-{secrets.token_hex(8)}"
+                os.replace(out, old)
+            os.replace(build, out)
+            p.log_event("report_generated", report=report_id, revision=rid, actor=actor.name)
+    except BaseException:
+        shutil.rmtree(build, ignore_errors=True)
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)
     svc.bus.publish("report.generated", project=project_id, data={"report": report_id})
     return {
         "id": report_id,
@@ -916,6 +935,8 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
     root = svc._open(project_id).root / "reports"
     out = []
     for d in sorted(root.iterdir()) if root.is_dir() else []:
+        if d.name.startswith("."):
+            continue  # a report being built or swapped (O13)
         f = d / "evidence.json"
         if f.is_file():
             ev = json.loads(f.read_bytes())
@@ -935,9 +956,16 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
 
 
 def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:
-    """The files of a report that are not there (O4): the job writing it stopped part-way
-    (evidence.json is written after the plots and before report.md and report.html)."""
-    names = ["report.md", "report.html", *(m["file"] for m in evidence.get("plots") or [])]
+    """The files of a report that are not there (O4). Reports are swapped in whole (O13), so
+    this flags damage after the fact. Only plot names the read path would serve
+    (``plots/<name>.svg``) are probed; anything else in ``evidence.json`` is ignored, so a
+    crafted entry can neither probe paths outside the report nor break the listing (O14)."""
+    plots = evidence.get("plots")
+    names = ["report.md", "report.html"]
+    for m in plots if isinstance(plots, list) else []:
+        f = m.get("file") if isinstance(m, dict) else None
+        if isinstance(f, str) and _PLOT.match(f):
+            names.append(f)
     return [n for n in names if not (d / n).is_file()]
 
 

@@ -184,11 +184,19 @@ writesecurity, chown), read with `acl_get_link_np`/`acl_get_file`, and Linux nam
 named-group entries of `system.posix_acl_access` that allow write after the mask. On Linux the
 mode's group bits show the mask, so *some* ACL write grant is visible in the mode alone, but not
 *whose*: a named user would hide behind a trusted group. ACL writers get no sticky exemption, and
-an ACL that cannot be read refuses the entry. Check an install location read-only with
+an ACL that cannot be read refuses the entry (on Linux any `getxattr` error other than "no ACL"
+or "not supported"). On Linux a directory of the served tree (and the checkout's `web/` and root)
+is also judged by its default ACL (`system.posix_acl_default`), which sets the permissions of
+files created in it later: the new file's group if the mask (or, without one, the owning-group
+entry) allows write, everyone if "other" does, and named users and groups with write after the
+mask. A default ACL replaces the umask, so these entries alone decide, and the start-up check
+then agrees with the per-request check of rebuilt files (O9). If the stat of a file fails with a
+permission error (for example a macOS `deny readsecurity` entry), the answer is 503, not
+Starlette's 401. Check an install location read-only with
 `aeroforge.server.uitree.dry_run_ui_dir(path, code_dir=…)`: for an existing directory it lists
 every problem in the tree (symlinks and special files included, which the server would not
 serve), and for a path not yet installed it judges the resolved existing prefix and its
-ancestors.
+ancestors, following a dangling symlink to where installing through it would write.
 The default `web/dist` must be the user's. No served tree may contain symlinks: a request whose path passes through one gets 404. A
 refused default falls back to dev mode and prints why (fix with `chmod go-w`); a refused
 `--ui-dir` exits 2. The server serves the resolved directory it checked and pins its inode:

@@ -498,7 +498,9 @@ def test_f2_real_unreadable_acl_fails_closed(tmp_path):
     # alone gives 503, test_f2_an_acl_that_cannot_be_read_fails_closed_everywhere). Never 200.
     with pytest.raises(PermissionError):
         os.stat(app)
-    assert c.get("/assets/app.js").status_code == 401
+    # O17 retarget (implementer, web-verification.md §13): a PermissionError in Starlette's own lookup is now
+    # the documented 503 (was: Starlette's 401). Never 200 either way.
+    assert c.get("/assets/app.js").status_code == 503
     assert any("cannot be checked" in p for p in uitree.dry_run_ui_dir(ui, code_dir=code))
     # on the code side: lstat itself fails (EACCES) on this macOS, so code_writers skips the
     # component as if it did not exist. That only narrows the set (safe), and does not crash.
@@ -579,6 +581,11 @@ def test_f3_linux_default_acls_are_not_read(monkeypatch, tmp_path):
     d.mkdir()
     assert uitree._acl_writers(d) == frozenset()
     assert asked == ["system.posix_acl_access"]
+    # O9 retarget (implementer, web-verification.md §13): a directory's default ACL is now read too (was: only
+    # the access ACL), and judged like the files it would create.
+    asked.clear()
+    uitree._check(d, (frozenset({("uid", os.getuid())}), False))
+    assert asked == ["system.posix_acl_access", "system.posix_acl_default"]
 
 
 @pytest.mark.skipif(os.environ.get("AEROFORGE_VERIFY_DOCKER") != "1",
@@ -609,8 +616,12 @@ def test_f3_linux_real_acls_in_a_container(tmp_path):
     assert res["hide.request"].startswith("403")
     assert res["anc.pin"].startswith("refused")
     assert "access control list that lets uid 2000" in res["anc_sticky.pin"]
-    assert res["dflt.pin"] == "pass" and res["dflt.dry_run"] == []
-    assert res["dflt.after_rebuild"].startswith("403")
+    # O9 retarget (implementer, web-verification.md §13): the default ACL is refused at start-up and in the
+    # dry run, consistently with the 403 its rebuilt files get (was: "pass" and []).
+    assert res["dflt.pin"].startswith("refused") and "default access control list" in \
+        res["dflt.pin"]
+    assert res["dflt.dry_run"] and "default access control list" in res["dflt.dry_run"][0]
+    assert "default access control list" in str(res["dflt.after_rebuild"])
     assert res["dflt.kernel_lets_2000_write_rebuilt"] is True
     assert res["late"] == ["served", res["late"][1], res["late"][2], "served"]
     assert res["late"][1].startswith("403") and res["late"][2].startswith("403")

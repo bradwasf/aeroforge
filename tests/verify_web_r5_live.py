@@ -122,10 +122,11 @@ def test_f7_start_up_warning_and_api_surfacing(tmp_path):
         warnings = [ln for ln in err.splitlines() if ln.startswith("WARNING: project")]
         assert any("'tampered'" in w and "broken hash chain" in w for w in warnings), err
         assert not any("'demo'" in w or "'crash'" in w for w in warnings), warnings
-        # the crafted project's error text reaches the terminal with its control characters:
-        # recorded fact (Info, §12.3); the id is repr()'d, the problem text is not
+        # O15 fixed: the crafted project's error text reaches the terminal escaped, with no
+        # raw control characters - retarget (implementer, web-verification.md §13)
         crafted = [w for w in warnings if "'crafted'" in w]
-        assert crafted and "\x1b]0;owned\x07" in crafted[0], warnings
+        assert crafted and "\\x1b]0;owned\\x07" in crafted[0], warnings
+        assert not any(c in err for c in "\x1b\x07"), warnings
         token = _token(tmp_path, port)
         by_id = {s["id"]: s for s in _get(port, "/api/projects", token)}
         assert by_id["demo"]["log_integrity"] == "ok" and by_id["demo"]["log_problem"] is None

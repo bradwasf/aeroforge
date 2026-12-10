@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.server import HOST, PORT
+from aeroforge.textsafe import printable
 
 __all__ = ["SHUTDOWN_GRACE_S", "PortInUseError", "bind_listener", "choose_ui_dir",
            "default_ui_dir", "default_ui_problem", "main"]
@@ -217,7 +218,7 @@ def main(argv: list[str] | None = None) -> None:
         try:
             pinned = pin_ui_dir(args.ui_dir)
         except UnsafeUiDirError as e:
-            ap.error(f"--ui-dir: {e}")
+            ap.error(f"--ui-dir: {printable(e)}")
         ui_dir = args.ui_dir
     elif not args.no_serve_ui and args.ui_origin is None:  # as choose_ui_dir
         # The check and the pin are one step: the inode served is the one checked (RW8).
@@ -260,9 +261,9 @@ def main(argv: list[str] | None = None) -> None:
         service = AeroForgeService(args.home, max_workers=args.workers)
         # RW10: opening each project repairs a crash between log append and head update; a log
         # that still fails its integrity check is reported here (and in /projects summaries).
-        for pid, problem in service.log_problems():
-            print(f"WARNING: project {pid!r}: event log integrity check failed: {problem}",
-                  file=sys.stderr, flush=True)
+        for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
+            print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
+                  f"{printable(problem)}", file=sys.stderr, flush=True)
         app = create_app(
             service,
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
@@ -277,8 +278,8 @@ def main(argv: list[str] | None = None) -> None:
         if pinned is not None:
             lines.append(f"Serving the built web UI from {ui_dir} on this origin")
         elif refused is not None:
-            lines.append(f"Not serving the built web UI: {refused}. Fix the permissions "
-                         "(e.g. chmod go-w) or pass --ui-dir; using dev mode.")
+            lines.append(f"Not serving the built web UI: {printable(refused)}. Fix the "
+                         "permissions (e.g. chmod go-w) or pass --ui-dir; using dev mode.")
         life = f"single use, valid {codes.ttl_s:.0f} s; it holds a launch code, not the token"
         if _is_terminal(sys.stdout):
             lines += [f"Open the web IDE with this link ({life}):", f"  {url}"]

@@ -540,7 +540,8 @@ def _ui_headers_ok(h: dict[str, str]) -> list[str]:
 
 @posix_only
 def test_f11_every_static_status_carries_the_ui_headers(served, tmp_path):
-    # a directory without search permission: StaticFiles' stat fails with EACCES -> 401
+    # a directory without search permission: StaticFiles' stat fails with EACCES -> 503
+    # (was 401; O17 fix maps PermissionError to 503 - retarget (implementer, web-verification.md §13))
     os.chmod(tmp_path / "dist" / "lockdir", 0o000)
     try:
         cases = [
@@ -549,7 +550,7 @@ def test_f11_every_static_status_carries_the_ui_headers(served, tmp_path):
             ("GET", "/../secret", {}, 404),
             ("GET", "/a%00b", {}, 404),
             ("GET", "/" + "a" * 300, {}, 404),
-            ("GET", "/lockdir/f.js", {}, 401),
+            ("GET", "/lockdir/f.js", {}, 503),
             ("get", "/", {}, 405),
             ("POST", "/", served.auth(), 405),
             ("PUT", "/index.html", served.auth(), 405),

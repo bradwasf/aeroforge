@@ -137,7 +137,9 @@ def test_f10_fact_a_dangling_symlink_in_the_install_path_is_not_judged(tmp_path)
     ok.mkdir()
     os.chmod(ok, 0o755)
     (ok / "web").symlink_to(ww / "target")  # dangling until the install
-    assert dry_run_ui_dir(ok / "web", code_dir=code) == []
+    # O16 retarget (implementer, web-verification.md §13): the dry run follows the dangling link to where
+    # installing through it writes, and reports the world-writable directory (was: []).
+    assert any("ww" in p for p in dry_run_ui_dir(ok / "web", code_dir=code))
     (ww / "target").mkdir()
     os.chmod(ww / "target", 0o755)
     (ww / "target" / "index.html").write_text("<p>")
@@ -156,4 +158,5 @@ def test_f10_fact_dry_run_has_unreachable_code():
     fn = ast.parse(textwrap.dedent(inspect.getsource(uitree.dry_run_ui_dir))).body[0]
     tops = fn.body
     first_return = next(i for i, s in enumerate(tops) if isinstance(s, ast.Return))
-    assert len(tops) > first_return + 1  # dead statements follow
+    # O8 retarget (implementer, web-verification.md §13): the leftover statements were removed (was: > first + 1)
+    assert len(tops) == first_return + 1

@@ -35,7 +35,12 @@ or remove entries they do not own there, so they cannot swap the served director
   permission, bounded by the mask, includes write adds that uid or gid. The mode's group bits
   already show the mask, so *some* ACL write is visible without this, but not *whose*; a
   trusted group could otherwise hide an untrusted named user. ACL writers never get the sticky
-  exemption. An ACL that cannot be read fails closed.
+  exemption. An ACL that cannot be read fails closed (on Linux every ``getxattr`` error except
+  ENODATA and EOPNOTSUPP). macOS inheritable entries are part of the extended ACL above; on
+  Linux a directory judged with the tree rule is also judged by its default ACL
+  (``system.posix_acl_default``, :func:`linux_default_acl_writers`): the principals that files
+  created in it later would give write to, so a tree whose rebuilt files would get 403 is
+  refused at start-up instead (round-5 re-check, O9).
 * **No symlinks** inside the served tree: the default ``web/dist`` is walked at start-up, and
   for every request each path component below the served directory, as requested, is
   ``lstat``-ed; a request that passes through a symlink gets 404.
@@ -64,6 +69,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import errno
 import os
 import stat
 import struct
@@ -123,7 +129,10 @@ _DARWIN_ACL_EXTENDED_ALLOW = 1
 _DARWIN_ID_TYPE_UID, _DARWIN_ID_TYPE_GID = 0, 1
 _DARWIN_EVERYONE_GID = 12  # the "everyone" group of macOS directory services
 _LINUX_ACL_XATTR = "system.posix_acl_access"
+_LINUX_ACL_DEFAULT_XATTR = "system.posix_acl_default"
 _LINUX_ACL_USER, _LINUX_ACL_GROUP, _LINUX_ACL_MASK = 0x02, 0x08, 0x10
+_LINUX_ACL_GROUP_OBJ, _LINUX_ACL_OTHER = 0x04, 0x20
+_LINUX_ENODATA, _LINUX_EOPNOTSUPP = 61, 95  # no such xattr; filesystem without ACLs (= ENOTSUP)
 
 
 class _DarwinAcl:
@@ -221,17 +230,60 @@ def _acl_writers(path: Path, *, follow: bool = False) -> frozenset[Principal]:
             _darwin_acl = _DarwinAcl()
         return _darwin_acl.writers(path, follow)
     if sys.platform.startswith("linux"):
-        try:
-            blob = os.getxattr(path, _LINUX_ACL_XATTR, follow_symlinks=follow)
-        except OSError as e:
-            if e.errno in (61, 95, 22):  # ENODATA (no ACL), EOPNOTSUPP, EINVAL
-                return frozenset()
-            raise
+        blob = _linux_xattr(path, _LINUX_ACL_XATTR, follow)
+        if blob is None:
+            return frozenset()
         try:
             return linux_acl_writers(blob)
         except ValueError as e:  # fail closed: an ACL we cannot parse is not "no ACL"
-            raise OSError(22, f"cannot read the ACL: {e}", str(path)) from None
+            raise OSError(errno.EINVAL, f"cannot read the ACL: {e}", str(path)) from None
     return frozenset()
+
+
+def _linux_xattr(path: Path, name: str, follow: bool) -> bytes | None:
+    """The xattr's bytes, ``None`` if absent or unsupported by the filesystem. Any other
+    error (``EINVAL`` included, O18) propagates: the entry "cannot be checked"."""
+    try:
+        return os.getxattr(path, name, follow_symlinks=follow)
+    except OSError as e:
+        if e.errno in (_LINUX_ENODATA, _LINUX_EOPNOTSUPP):  # Linux-only branch: Linux numbers
+            return None
+        raise
+
+
+def linux_default_acl_writers(blob: bytes, *, new_gid: int) -> frozenset[Principal]:
+    """Who could write a file created later in a directory with this default ACL
+    (``system.posix_acl_default``), as the per-request check will judge it (O9): named users and
+    groups with write after the mask, the new file's group (``new_gid``) if the group class
+    (the mask, or the owning-group entry without one) has write, and everyone if "other" has
+    write. A default ACL replaces the umask, and creators usually ask for 0666/0777, so the
+    entries alone decide. The owner is the creator, who can already write the directory."""
+    named = linux_acl_writers(blob)
+    entries = [struct.unpack_from("<HHI", blob, 4 + 8 * i) for i in range((len(blob) - 4) // 8)]
+    perms = {tag: perm for tag, perm, _ in entries}
+    out: set[Principal] = set(named)
+    group_class = perms.get(_LINUX_ACL_MASK, perms.get(_LINUX_ACL_GROUP_OBJ, 0))
+    if group_class & 0o2:
+        out.add(("gid", new_gid))
+    if perms.get(_LINUX_ACL_OTHER, 0) & 0o2:
+        out.add(EVERYONE)
+    return frozenset(out)
+
+
+def _default_acl_writers(path: Path, st: os.stat_result, *,
+                         follow: bool = False) -> frozenset[Principal]:
+    """Linux only (macOS inheritable entries are already in the extended ACL): writers that a
+    directory's default ACL would give files created in it. A seam for tests."""
+    if not sys.platform.startswith("linux") or not stat.S_ISDIR(st.st_mode):
+        return frozenset()
+    blob = _linux_xattr(path, _LINUX_ACL_DEFAULT_XATTR, follow)
+    if blob is None:
+        return frozenset()
+    new_gid = st.st_gid if st.st_mode & stat.S_ISGID else os.getegid()
+    try:
+        return linux_default_acl_writers(blob, new_gid=new_gid)
+    except ValueError as e:
+        raise OSError(errno.EINVAL, f"cannot read the default ACL: {e}", str(path)) from None
 
 
 def writers(path: Path, st: os.stat_result, *, sticky_protects: bool,
@@ -327,6 +379,12 @@ def _check(path: Path, rule: Rule, *, follow: bool = False) -> os.stat_result:
             raise UnsafeUiDirError(f"{path} {_describe(by_mode - allowed, allowed)}")
         if by_acl - allowed:
             raise UnsafeUiDirError(f"{path} {_describe(by_acl - allowed, allowed, acl=True)}")
+        if not sticky_protects:  # the served tree (and the checkout's own directories)
+            later = _default_acl_writers(path, st, follow=follow) - allowed
+            if later:
+                names = ", ".join(sorted(_name(q) for q in later))
+                raise UnsafeUiDirError(f"{path} has a default access control list that would "
+                                       f"let {names} write files created in it")
     return st
 
 
@@ -481,16 +539,19 @@ def dry_run_ui_dir(directory: Path | str, *, code_dir: Path | None = None) -> li
             problems.append(f"{e.filename or p} cannot be checked: {e.strerror}")
         return None
 
-    existing = path
-    while not existing.exists() and existing != existing.parent:
+    # realpath (not strict) also follows a dangling symlink to where installing through it
+    # would write, so that location is judged, not the link's parent (O16)
+    target = Path(os.path.realpath(path))
+    existing = target
+    while not os.path.lexists(existing) and existing != existing.parent:
         existing = existing.parent
     try:
         real = existing.resolve(strict=True)
     except OSError as e:
         return [f"{existing} cannot be read: {e.strerror or e}"]
-    if existing == path and not real.is_dir():
+    if existing == target and not real.is_dir():
         return [f"{path} is not a directory"]
-    if existing != path:
+    if existing != target:
         for d in (real, *real.parents):
             judge(d, rule)
         return problems
@@ -515,12 +576,4 @@ def dry_run_ui_dir(directory: Path | str, *, code_dir: Path | None = None) -> li
                 problems.append(f"{p} is not a regular file or directory")
             else:
                 judge(p, tree_rule)
-    return problems
-    for d in (existing, *existing.parents):
-        try:
-            _check(d, (allowed, True))
-        except UnsafeUiDirError as e:
-            problems.append(str(e))
-        except OSError as e:
-            problems.append(f"{d} cannot be checked: {e.strerror}")
     return problems

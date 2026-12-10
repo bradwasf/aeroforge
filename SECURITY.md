@@ -44,17 +44,25 @@ replaced directory gets 503, a file another user could write 403. "Writable" inc
 control lists (RW9): on macOS every extended ACL entry that allows write, append, delete,
 add_file, add_subdirectory, delete_child, writeattr, writeextattr, writesecurity or chown names a
 writer (read with the libc ACL API; deny entries only remove rights), and on Linux every named
-user or group whose POSIX access ACL entry allows write after the mask does. ACL writers get no
-sticky exemption, and an ACL that cannot be read refuses the entry.
+user or group whose POSIX access ACL entry allows write after the mask does. On Linux a
+directory of the served tree is also judged by its default ACL, which decides the permissions of
+files created in it later (a rebuild): the new file's group if the mask (or the owning-group
+entry) allows write, everyone if "other" does, and named users and groups. So a tree is refused at
+start-up, rather than its rebuilt files getting 403. ACL writers get no sticky exemption, and an
+ACL that cannot be read (any `getxattr` error but "no ACL" and "not supported") refuses the entry.
 
 At shutdown the server waits at most 10 s for open requests, then the process exits. Analysis,
 experiment and report jobs are not requests, so this limit does not apply to them, but they run on
-threads inside that process and die with it: an in-flight job is abandoned, its results are not
-stored, and after a restart it is unknown (`404`; jobs live in memory). Files a job was writing
-are replaced atomically, so none is left truncated; a report killed mid-write is listed as
-incomplete. The project's event log repairs a stop between appending an event and updating its
-head when the project is next opened, and any log that still fails its integrity check is
-reported at start-up and in project summaries (`log_integrity`). The server removes only the
+threads inside that process and die with it: an in-flight job is abandoned and after a restart
+it is unknown (`404`; jobs live in memory). Results of the nodes that had already finished are
+stored (the engine stores each node's result as it finishes, and a re-run reuses them); results
+of nodes that had not finished are not. Files a job was writing are replaced atomically, so none
+is left truncated, and a report is built in a hidden directory and swapped in whole, so a
+report killed mid-write leaves the previous version (or none). The project's event log repairs
+a stop between appending an event and updating its head when the project is next opened (only
+under the cross-process project lock, and only that exact state or a torn last line), and any
+log that still fails its integrity check is reported at start-up and in project summaries
+(`log_integrity`). Text from project files is printed with control characters escaped. The server removes only the
 state files it wrote that are still its own, so a newer server on the same port keeps its token,
 origin and launch-link files. Details: `docs/api.md` ("Authentication") and
 `docs/modules/web.md` ("Token bootstrap").

@@ -91,10 +91,6 @@ def test_f8_fact_finished_nodes_of_an_abandoned_run_are_stored(tmp_path):
     assert records, sorted(str(p) for p in store.rglob("*"))
 
 
-@pytest.mark.xfail(strict=True, reason="RW16 (Info, docs): SECURITY.md says an abandoned job's "
-                   "'results are not stored', but the engine stores each node's result as it "
-                   "finishes (test_f8_fact_finished_nodes_of_an_abandoned_run_are_stored), so "
-                   "the finished part of an abandoned run is stored and reused by a re-run")
 def test_f8_rw16_security_md_says_what_an_abandoned_job_leaves():
     sec = " ".join((ROOT / "SECURITY.md").read_text().split())
     assert "its results are not stored" not in sec
@@ -190,7 +186,11 @@ def test_f9_fact_two_concurrent_regenerations_can_leave_a_complete_mixed_set(tmp
     a.join(60)
     (r,) = svc.list_reports("demo")
     assert r["complete"] is True
-    assert _gen_by(d) == {"evidence.json": "bob", "report.md": "alice", "report.html": "alice"}
+    # O13 retarget (implementer, web-verification.md §13): each regeneration is built aside and swapped in
+    # whole under the project lock, so the last swap wins entirely (was: evidence from B,
+    # documents from A).
+    assert _gen_by(d) == {"evidence.json": "alice", "report.md": "alice", "report.html": "alice"}
+    assert not [x for x in d.parent.iterdir() if x.name.startswith(".")]
 
 
 def test_f9_fact_missing_probes_names_from_evidence(tmp_path):
@@ -207,11 +207,14 @@ def test_f9_fact_missing_probes_names_from_evidence(tmp_path):
                    {"file": "/etc/hosts"}]
     (d / "evidence.json").write_text(json.dumps(ev))
     (r,) = svc.list_reports("demo")
-    assert r["missing"] == ["/nonexistent/zzz"]  # the two existing outside paths are not listed
-    ev["plots"] = ["not-a-dict"]
+    # O14 retarget (implementer, web-verification.md §13): only plots/<name>.svg names are probed (was:
+    # ["/nonexistent/zzz"], an existence oracle), and a malformed entry no longer breaks the
+    # listing (was: TypeError).
+    assert r["missing"] == [] and r["complete"] is True
+    ev["plots"] = ["not-a-dict", {"file": 3}, {"file": "plots/gone.svg"}]
     (d / "evidence.json").write_text(json.dumps(ev))
-    with pytest.raises(TypeError):
-        svc.list_reports("demo")
+    (r,) = svc.list_reports("demo")
+    assert r["missing"] == ["plots/gone.svg"]
 
 
 @pytest.mark.parametrize("name", ["../log.jsonl", "plots/../../../log.jsonl", "/etc/hosts",

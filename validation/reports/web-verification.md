@@ -1432,3 +1432,128 @@ It covered:
 - **What changed:** this report, five new `tests/verify_web_r5_*.py` files and the container
   script `tests/verify_web_r5_linux_acl.txt`. `AGENTS.md` and the other local-state files were
   not modified.
+
+## 13. Implementer resolution of RW12–RW16 and the §12.4 observations
+
+Base: `origin/verify/web-r5` at 31866c0, merged into `feat/web` (fast-forward from 876f21e).
+My regression tests are in `tests/test_server_web_r6_fixes.py` (41 tests). The local-only state
+files (AGENTS.md, DECISIONS.md and the others) were read from the main checkout and not
+edited. Decision text is in this section and in the PR description.
+
+### 13.1 Defect → fix → test
+
+| ID | Fix | Tests |
+|---|---|---|
+| RW12 (Low) | `_is_record` wraps both `json.loads` and `canonical_json` and treats `ValueError`, `RecursionError` and `TypeError` as "not a record". `json.loads` gets a `parse_constant` that refuses `NaN`, `Infinity` and `-Infinity`. `verify_log` catches `RecursionError` too and refuses those constants on any line ("line N: not a JSON record"). The project opens and is reported `broken`. | The verifier xfail (×3) passes. Mine: 6 odd values (NaN, ±Infinity, 50 000-deep nesting, `1e400`, a lone surrogate) are left untouched and reported; the constants are refused anywhere in the log; the service lists the project as broken, not as an error, and keeps serving it. |
+| RW13 (Low) | `_log_tail` keeps blank lines, so the last two lines it returns are exactly adjacent. It also says whether they are the whole file. The head is advanced only if the last line is a record chained onto the head **and** directly follows a non-blank line that hashes to the head, or the file holds exactly one line and there is no head. A blank last line, or a blank line before it, means "not provably one behind": nothing is repaired, including a torn tail after a blank line. | The verifier xfail passes. Mine: a blank line before a stale record; a missing head with a blank line before the only record; a trailing blank line plus torn bytes; the two genuine states are still repaired. |
+| RW14 (Low) | New `fsutil.open_regular`: `O_NOFOLLOW \| O_NONBLOCK \| O_BINARY`, then `fstat`, and anything but a regular file is refused. Everything the log code touches goes through it: the tail read, the head read, the truncate (`ftruncate` on the same descriptor), `verify_log`, `events` and `append_line`. The quarantine file and `log.head` are written by `atomic_write` (rename, so a planted symlink is replaced, not followed). A symlinked, FIFO or directory `log.jsonl`/`log.head` is reported ("is not a regular file"); appends to it raise. | The verifier xfail passes. Mine: `log.jsonl` symlinked to a file, to a directory and dangling, with the target unchanged and appends refused; a symlinked head; a FIFO at either name returns at once; `append_line` refuses a symlink. |
+| RW15 (Low) | **Choice:** a real Windows lock, plus degrade where there is none. `ProjectLock` now uses `msvcrt.locking` on byte 0 of `.lock` on Windows, polling with `LK_NBLCK` and backoff (`LK_LOCK` gives up after 10 s). The OS releases it when the process dies, so a crash leaves no stale lock. An O_EXCL lock file was rejected: a crash leaves it behind, and telling a stale lock from a live one needs PIDs, which are unreliable across hosts. `LockFileEx` through ctypes would work equally well, but `msvcrt` is in the standard library. `ProjectLock.cross_process` is true with `flock` or `msvcrt`. When it is false, neither `open` nor an append repairs anything (report only). So a process that only opens or lists a project never writes while another may be appending, and an appending process does not "recover" another's live record. **Interpretation:** with a cross-process lock, `open` still repairs, because RW10 requires it; the brief's "a process that only opens or lists a project must never write" is applied where no such lock exists. **Residual:** NFS that silently ignores `flock` cannot be detected (documented in `fsutil`). The Windows branch was run here against a stand-in `msvcrt` built on `lockf` (it seeks to byte 0, waits across processes, and releases), not on real Windows. | The verifier xfail passes. Mine: without a lock, `open` and `log_event` never repair and the log stays reported; the Windows branch excludes a second process and still lets `open` repair; `cross_process` follows the platform. |
+| RW16 (docs) | SECURITY.md: the finished nodes of an abandoned job have their results stored and reused by a re-run; unfinished nodes do not. api.md says the same. | The verifier xfail passes. |
+
+### 13.2 §12.4 observations
+
+| Obs. | Status | Fix | Tests |
+|---|---|---|---|
+| O15 control characters | **fixed** (required) | New `aeroforge.textsafe.printable`: escapes C0, DEL, C1 and the Unicode bidi controls (`\xNN`/`\uNNNN`); it keeps tabs, and newlines only for multi-line terminal output. It is used for: the server's start-up warning (project id and problem); the refused-UI message and the `--ui-dir` error (paths from the UI tree); every store warning (project paths and errors); and every line the `aeroforge` CLI prints (`_say`; JSON output is already escaped by `json.dumps`). uvicorn's access log percent-quotes request paths, so it needed no change. | Mine: `printable` unit test; `aeroforge list` with an ESC/BEL project name; a store warning for a project directory named with ESC; a live server whose crafted `project.json` puts OSC/CSI sequences into the warning. |
+| O13 concurrent regeneration | **fixed** (required) | The report is built in `reports/.build-<id>-<random>` and swapped in under the project lock: the old directory is renamed to `.old-<id>-*`, the new one into place, and the old one removed. Dot directories are never listed or served (`validate_id` refuses them as ids). A crash while building leaves only the hidden directory, so the previous version stays listed. A crash between the two renames leaves the report unlisted, with its files in `.old-*`, until the next generation clears it. `rename(2)` cannot replace a non-empty directory, so the one-rename swap (`renameat2(RENAME_EXCHANGE)`/`renamex_np`) would be platform-specific; not done. | The verifier's concurrent fact (retargeted) shows the last swap winning entirely. Mine: a stop between the renames (report hidden, old version kept, cleared next time); hidden directories never listed or served; the r4 O4 test now keeps the previous report. |
+| O9 Linux default ACLs | **fixed** (required) | `linux_default_acl_writers`: who a later-created file would let write. That is the new file's group (the directory's gid if setgid, else the creator's egid) if the group class allows write (the mask, or the owning-group entry without one), everyone if "other" does, and named users and groups after the mask. A default ACL replaces the umask, so these entries alone decide. `_check` applies it to every directory judged with the tree rule (no sticky exemption: the served tree, and the checkout's `web/` and root), at start-up, in the dry run and per request. Ancestors are not judged by it: entries created there are not served. **Real Linux kernel, `python:3.13-slim` (`--rm --network none`):** the verifier's `dflt` tree is now refused at start-up and in the dry run ("would let gid 1000, uid 2000 write files created in it"). A file created there got 0664, and the kernel let uid 2000 write it, so the prediction matches. A benign default ACL (group, other and named entries `r-x`) passes, and its new file got 0644. A default mask with `w` is refused. | The verifier's default-ACL fact and container assertions (retargeted). The opt-in container test was run and passes (`AEROFORGE_VERIFY_DOCKER=1`). Mine: the parser on 6 synthetic ACLs; a tree directory refused at start-up, in the dry run and per request, while an ancestor is not; setgid gives the directory's group. |
+| O8 dead code | fixed | The leftover statements after `return problems` were removed. | The verifier fact (retargeted). |
+| O10 transient "broken" | fixed | `log_integrity` re-checks a failure under the project lock (re-entrant), so an append in progress is waited for. If the lock cannot be taken (read-only), the lock-free answer stands. | The verifier fact (retargeted: the reader waits, then says ok). Mine: a real break is still reported after the re-check. |
+| O11 FIFO log | fixed | `O_NONBLOCK` plus the regular-file check (RW14). | The verifier fact (retargeted). Mine: a FIFO at either name. |
+| O12 directory at the quarantine name | fixed | The next free name `log.torn-<sha>-<n>` is used; a regular file or symlink at the name is still replaced. | The verifier fact (retargeted: writes continue). Mine: two planted directories are skipped. |
+| O14 `missing` probes | fixed | Only plot names the read path would serve (`plots/<name>.svg`) are probed; other entries are ignored, so a malformed entry no longer breaks the listing. | The verifier fact (retargeted). |
+| O16 dangling symlink in the dry run | fixed | `os.path.realpath` (non-strict) first, so a dangling link is followed to where installing through it would write. | The verifier fact (retargeted). |
+| O17 401 for an unreadable entry | fixed | A `PermissionError` from Starlette's own lookup is answered 503 ("cannot be checked"), as documented. | The verifier's real `deny readsecurity` test (retargeted 401 → 503). |
+| O18 `EINVAL` = no ACL | fixed | Only ENODATA (61) and EOPNOTSUPP (95) mean "no ACL"; every other `getxattr` error refuses the entry. These are Linux numbers, because the branch is Linux-only (macOS has different values). | Mine: EINVAL, EIO and EACCES fail closed; 61 and 95 mean no ACL. |
+| O18 `acl_get_entry` errors | **left** | On macOS `acl_get_entry` returns -1 with `EINVAL` at the end of the list as well as on an error, so the two cannot be told apart. The verifier found it unreachable in practice. | — |
+| F4 (b) forged canonical record | **left (by design)** | The chain is an unkeyed SHA-256: anyone who can append can rewrite it whole. The repair is recorded as an event. | — |
+
+**Also changed:** `open_regular` opens with `O_BINARY`, so on Windows `append_line` no longer
+writes through a text-mode descriptor (which would turn `\n` into `\r\n` and break the hashes;
+pre-existing, found while reading).
+
+### 13.3 Verifier tests I changed, and why
+
+Every change is marked in the source with "… retarget (implementer, web-verification.md §13)".
+- **5 strict-xfail markers removed** (RW12, which is parametrised ×3, RW13, RW14, RW15 and
+  RW16): their bodies are unchanged and they pass.
+- **Facts that pinned a fixed observation now assert the fixed behaviour.** The setup is
+  unchanged.
+  - `verify_web_r5_store.py`:
+    - RW12 service fact: listed as broken, not as an error;
+    - RW13 fact: the head is not written;
+    - O12: writes continue;
+    - O11: open returns;
+    - O10: the reader waits, then says ok.
+  - `verify_web_r5_reports.py`:
+    - O13: the last swap wins whole;
+    - O14: no probe outside `plots/<name>.svg`, and no `TypeError`.
+  - `verify_web_r5_dryrun.py`: O16 and O8.
+  - `verify_web_r5_acl.py`:
+    - O17: 401 → 503;
+    - O9: the default ACL is read, and the opt-in container assertions now expect refusals.
+- **`verify_web_r5_linux_acl.txt`** (the container script): `check_req` now runs the
+  "rebuild" setup even when start-up refuses the tree. Otherwise the later facts about the
+  rebuilt file have nothing to inspect.
+- **`verify_web_r4_store.py`** (O13): a first generation killed mid-write is not listed at all.
+  Before, it was listed and incomplete.
+- **`verify_web_r3_live.py`** (F11, O17): the unreadable `lockdir` case now expects 503, not
+  401. The headers check on every status is unchanged.
+- **`verify_web_r5_live.py`** (F7, O15): the crafted project's warning now carries the escaped
+  `\x1b]0;owned\x07` text, and the start-up stderr holds no raw ESC or BEL.
+
+### 13.4 Mutation checks
+
+Each mutation was applied alone and the file restored afterwards
+(`scratchpad/mut6.py`, which restores in a `finally`). All 21 were caught:
+
+| Mutation | Caught by |
+|---|---|
+| M1 `RecursionError` not caught in `_is_record` | 3 |
+| M2 `verify_log` accepts `NaN` | 4 |
+| M3 blank lines ignored by the repair | 2 |
+| M4 no `O_NOFOLLOW` | 5 |
+| M5 no regular-file check | 3 |
+| M6 `open` repairs without a cross-process lock | 2 |
+| M7 append repairs without a cross-process lock | 1 |
+| M8 no locked re-check in `log_integrity` | 1 |
+| M9 fixed quarantine name | 2 |
+| M10 hidden report directories listed | 2 |
+| M11 report written in place (no swap) | 19 |
+| M12 plot names not filtered | 1 |
+| M13 default ACL not checked | 1 |
+| M14 mask ignored for the group class | 1 |
+| M15 CLI output not escaped | 1 |
+| M16 start-up warning not escaped | 1 |
+| M17 dry run without `realpath` | 1 |
+| M18 `PermissionError` not mapped to 503 | 1 |
+| M19 `EINVAL` treated as no ACL | 1 |
+| M20 Windows lock not at byte 0 | 2 |
+| M21 dead code restored | 1 |
+
+### 13.5 UI layout defects (orchestrator addition)
+
+| ID | Defect | Fix | Test |
+|---|---|---|---|
+| L1 | Parameters panel: each value field and its unit select sat a row above their label. The `dd` wrapped in the narrow inspector (the 130 px input on one line, the unit select on the next), so the row grew to about 50 px. The `dt` was centred in that taller row, a line below the field. | `dl.props.params` grid: `grid-template-columns: fit-content(50%) minmax(0, 1fr)` and `align-items: start`. The label is a `span` cut with an ellipsis (full path in the `dt` title). The input and the unit picker sit in a `.field-row` that never wraps. The input shrinks (`flex: 0 1 130px`, min 56 px). The unit select keeps its natural width (`flex: none`), so its text (`rad`) is never clipped. The inline grid and width styles were removed from `Parameters.tsx`. | `web/e2e/layout.spec.ts` L1, on `main_wing`, `htail` and `fuselage`. For every `param-*` input, the input's box overlaps its label's box vertically, and their centres are within a third of a row. The unit select is on the same row, is not narrower than its natural width, and is not cut off by any clipping ancestor. All labels start at one x. |
+| L2 | Console: the 80 px source column wrapped `demo-aircraft-test-fixture` onto five lines. | `.k` is a fixed `18ch` column with `nowrap` and an ellipsis, and carries a `title` with the full source. The message (`.m`) takes the rest of the line. | L2 in the same spec. A project named with more than 20 characters is created. Every source's text lays out as one line box (counted with a DOM `Range`, because a long message wraps and the flex row stretches the source cell with it), and its `title` equals its text. Timestamps share one x, and sources share one x. Each message starts on its source's row. |
+
+Both tests run in the `dev` and `served` Playwright projects. The `served` project's `testMatch`
+now also takes `layout.spec.ts`; the two projects share one service home, so each run names its
+projects after the Playwright project. Mutation checks: the original CSS fails L1 (the centre
+check) and L2 (the source laid out on 7 lines). Removing the select's `flex: none` fails L1 (the
+unit select is squeezed). Screenshots taken after the fix confirm aligned rows, an unclipped
+`rad` and one-line sources.
+
+### 13.6 Results
+
+- **Gate:** `bash scripts/check.sh` with `web/dist` built: exit 0. pytest: 1785 passed and 2
+  skipped (the opt-in Docker and browser checks), with 0 xfailed. cargo: 92 passed and 8
+  ignored. Web unit tests: 209 passed. Typecheck and lint are clean.
+- **Opt-in container check:** `AEROFORGE_VERIFY_DOCKER=1` (`python:3.13-slim`,
+  `--rm --network none`) passes (§13.2, O9).
+- **e2e** on 47794/47795: 30 passed, 1 failed and 1 skipped.
+  - The failure is `workflow.spec.ts` (C22), which is pre-existing: no analyses plugin.
+  - The skip is B7 in the `dev` project.
+  - The 4 new runs (L1 and L2, `dev` and `served`) pass.
+- **Not run here:** real Windows (the `msvcrt` lock branch ran only against a stand-in) and NFS.

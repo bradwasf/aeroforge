@@ -241,8 +241,9 @@ def test_rw9_linux_path_reads_the_xattr_and_fails_closed(tmp_path, monkeypatch):
     state = {"blob": None}
 
     def getxattr(path, name, *, follow_symlinks=True):
-        assert name == "system.posix_acl_access"
-        if Path(path) == target and state["blob"] is not None:
+        assert name in ("system.posix_acl_access", "system.posix_acl_default")
+        if name == "system.posix_acl_access" and Path(path) == target \
+                and state["blob"] is not None:
             return state["blob"]
         raise OSError(61, "No data available", str(path))  # ENODATA: no ACL
 
@@ -584,10 +585,14 @@ def test_o4_a_missing_file_is_listed_and_explained(tmp_path):
     assert svc.report_file("demo", r["id"], "report.md")[0]
 
 
-def test_o4_a_regeneration_cut_short_is_incomplete_not_mixed(tmp_path, monkeypatch):
+def test_o4_a_regeneration_cut_short_keeps_the_previous_report(tmp_path, monkeypatch):
+    """Since round 6 (O13) a report is built aside and swapped in whole: a regeneration
+    stopped part-way leaves the previous complete report, and no hidden build directory."""
     from aeroforge.service import report as report_mod
 
-    svc, me, _r = _svc_with_report(tmp_path)
+    svc, me, r = _svc_with_report(tmp_path)
+    d = Path(r["path"])
+    before = {f.name: f.read_bytes() for f in d.iterdir() if f.is_file()}
     real = report_mod.atomic_write
 
     def fail_at_md(path, data):
@@ -599,4 +604,6 @@ def test_o4_a_regeneration_cut_short_is_incomplete_not_mixed(tmp_path, monkeypat
     with pytest.raises(KeyboardInterrupt):
         svc.generate_report("demo", by=me)
     (s,) = svc.list_reports("demo")
-    assert s["complete"] is False and s["missing"] == ["report.md", "report.html"]
+    assert s["complete"] is True and s["missing"] == []
+    assert {f.name: f.read_bytes() for f in d.iterdir() if f.is_file()} == before
+    assert not [x for x in d.parent.iterdir() if x.name.startswith(".")]
