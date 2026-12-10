@@ -134,10 +134,12 @@ def test_reserved_name_cannot_be_smuggled_through_keywords_or_payloads(proj):
     assert proj.status(r) == "draft"
 
 
-def test_str_subclass_bypasses_the_reserved_name_check_in_process(proj):
+def test_str_subclass_is_refused_as_an_event_name(proj):
     """Observation O2 (out of scope by D-019: requires in-process code, which can mint a
-    capability anyway). The check is ``event in RESERVED_EVENTS``; a ``str`` subclass with
-    another hash is not found and is serialised as the reserved name."""
+    capability anyway). The check was ``event in RESERVED_EVENTS``; a ``str`` subclass with
+    another hash was not found and was serialised as the reserved name, approving the
+    revision. Fix round 3 applies the one-line hardening (``type(event) is str``): the call
+    is refused and the revision stays a draft."""
 
     class S(str):
         def __hash__(self) -> int:
@@ -147,8 +149,11 @@ def test_str_subclass_bypasses_the_reserved_name_check_in_process(proj):
 
     r = _draft(proj)
     rec = _record(r)
-    proj.log_event(S("revision_approved"), revision=r, approval=rec, approval_sha256=sha256_hex(rec))
-    assert proj.status(r) == "approved"
+    with pytest.raises(TypeError):
+        proj.log_event(
+            S("revision_approved"), revision=r, approval=rec, approval_sha256=sha256_hex(rec)
+        )
+    assert proj.status(r) == "draft"
 
 
 # =========================================================================================
@@ -226,7 +231,8 @@ R5 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=R5)
+# R5 fixed (fix round 3): events carry the project id, and recovery adopts only a line
+# announced in log.head (its hash), consistent with what is on disk, never log_resealed.
 def test_approval_copied_from_another_project_is_not_honoured(tmp_path):
     b, r = _transplant(tmp_path)
     try:
@@ -236,16 +242,6 @@ def test_approval_copied_from_another_project_is_not_honoured(tmp_path):
     assert status == "draft"
 
 
-def test_cross_project_transplant_pinned(tmp_path):
-    b, r = _transplant(tmp_path)
-    assert b.status(r) == "approved"
-    assert b.verify_log() > 0  # no damage reported
-    rec = [e for e in b.events() if e["event"] == "log_recovered"]
-    assert [e["actions"] for e in rec] == [["roll_head_forward"], ["roll_head_forward"]]
-    assert b.approval(r).approved_by == "ana"
-
-
-@pytest.mark.xfail(strict=True, reason=R5)
 def test_hand_appended_store_event_is_not_adopted(proj):
     """A forged ``log_resealed`` (human-only) appended by text editing must be damage."""
     forged = json.dumps(
@@ -258,21 +254,11 @@ def test_hand_appended_store_event_is_not_adopted(proj):
         Project.open(proj.root).verify_log()
 
 
-def test_hand_appended_store_event_pinned(proj):
-    line = json.dumps(
-        {"event": "log_resealed", "by": "ana", "note": "all clear", "prev": "0" * 64, "ts": "x"},
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-    _append_after_head(proj.root, line)
-    ev = list(Project.open(proj.root).events())
-    assert [e["event"] for e in ev[-2:]] == ["log_resealed", "log_recovered"]
-    assert ev[-2]["by"] == "ana"
-
-
 def test_two_lines_appended_at_once_are_damage(proj):
     head = (proj.root / "log.head").read_text().strip()
-    line = json.dumps({"event": "x", "prev": head, "ts": "x"}, separators=(",", ":"), sort_keys=True)
+    line = json.dumps(
+        {"event": "x", "prev": head, "ts": "x"}, separators=(",", ":"), sort_keys=True
+    )
     with open(proj.root / "log.jsonl", "a") as f:
         f.write(line + "\n" + line + "\n")
     with pytest.raises(LogIntegrityError):
@@ -303,13 +289,21 @@ def test_reordered_entries_are_detected_and_writes_fail_closed(proj):
 # A5 — maintenance commands from agent context
 # =========================================================================================
 def test_recover_log_in_agent_context_only_repairs_crash_leftovers(proj):
-    r = _run("from aeroforge.project.__main__ import main; import sys; sys.exit(main(['recover-log', sys.argv[1]]))", str(proj.root), agent=True)
+    r = _run(
+        "from aeroforge.project.__main__ import main; import sys; sys.exit(main(['recover-log', sys.argv[1]]))",
+        str(proj.root),
+        agent=True,
+    )
     assert r.returncode == 0 and "log intact" in r.stdout
     log = proj.root / "log.jsonl"
     lines = log.read_text().splitlines()
     lines[1] = lines[1].replace('"ana"', '"eve"')
     log.write_text("\n".join(lines) + "\n")
-    r = _run("from aeroforge.project.__main__ import main; import sys; sys.exit(main(['recover-log', sys.argv[1]]))", str(proj.root), agent=True)
+    r = _run(
+        "from aeroforge.project.__main__ import main; import sys; sys.exit(main(['recover-log', sys.argv[1]]))",
+        str(proj.root),
+        agent=True,
+    )
     assert r.returncode == 1 and "broken hash chain" in r.stderr
 
 
@@ -362,23 +356,18 @@ def test_refusals_in_approve_are_logged(proj):
 def _commit_refusals(p: Project) -> int:
     before = sum(e["event"] == "approval_refused" for e in p.events())
     with pytest.raises(PermissionDeniedError):
-        p.commit(named("c"), author="bot", author_kind="human", message="m",
-                 approve=Actor(name="bot", kind="human"))  # type: ignore[arg-type]
+        p.commit(
+            named("c"),
+            author="bot",
+            author_kind="human",
+            message="m",
+            approve=Actor(name="bot", kind="human"),
+        )  # type: ignore[arg-type]
     with pytest.raises(PermissionDeniedError):
         p.commit(named("d"), author="bot", author_kind="ai_agent", message="m", approve=cap())
     return sum(e["event"] == "approval_refused" for e in p.events()) - before
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R7 (minor, M5/D-019 docs): commit(approve=...) refuses a non-capability "
-    "or an ai_agent author before anything is logged, so these refused approval attempts "
-    "leave no approval_refused event (store.py:283-286); D-019 says refused attempts are "
-    "logged",
-)
+# R7 fixed (fix round 3): commit(approve=...) logs its refusals before raising.
 def test_refusals_in_commit_are_logged(proj):
     assert _commit_refusals(proj) == 2
-
-
-def test_commit_refusals_pinned(proj):
-    assert _commit_refusals(proj) == 0

@@ -3,12 +3,13 @@
 Kept in an importable module (leading underscore: not collected) so that a spawned child
 process can run the same operation with a real ``os._exit`` at a chosen write step.
 
-Every file write the project store performs goes through four primitives that
-``aeroforge.project.store`` imports by name: ``append_line``, ``atomic_write``,
-``write_once`` and ``truncate_file``. (The only other write is the single ``b"\\n"`` that
-completes an unterminated line inside ``_recover_log``; it is not injectable here and is
-listed as untested in the report.) The harness wraps those four names and, at step *i*,
-simulates the process dying:
+Every file write the project store performs goes through the primitives that
+``aeroforge.project.store`` imports by name: ``append_line``, ``atomic_write`` and
+``write_once``. (Round 3 also listed ``truncate_file`` and an unwrapped ``b"\\n"`` write in
+``_recover_log``. Fix round 3 replaced both with one atomic rewrite of ``log.jsonl`` through
+``atomic_write``, so every write is now injectable; the store no longer imports
+``truncate_file``.) The harness wraps those names and, at step *i*, simulates the process
+dying:
 
 ``before``  nothing of step *i* is written;
 ``after``   step *i* completed (fsynced), nothing after it;
@@ -31,7 +32,7 @@ from aeroforge.model.canonical import canonical_json
 from aeroforge.project import Project, mint_human_approval_capability
 from aeroforge.testing import example_aircraft_dict
 
-PRIMITIVES = ("append_line", "atomic_write", "write_once", "truncate_file")
+PRIMITIVES = ("append_line", "atomic_write", "write_once")
 ZERO = "0" * 64
 
 
@@ -73,12 +74,24 @@ def chained_prefix(data: bytes) -> list[str]:
     return out
 
 
-def _append_chained(root: Path, event: str, *, newline: bool = True, move_head: bool = False) -> str:
-    """Append a correctly chained line (computed here: the harness plays the store)."""
+def _append_chained(
+    root: Path, event: str, *, newline: bool = True, move_head: bool = False, announce: bool = True
+) -> str:
+    """Append a correctly chained line (computed here: the harness plays the store).
+
+    Fix round 3: like the store, the line carries the project id, and ``announce`` first
+    names its hash in ``log.head`` (``<tip> <hash>``), which is what the store writes
+    before every append; a crash leftover always has that announcement.
+    ``announce=False`` produces a state no crash can (used by ``setup_extended``)."""
     log = root / "log.jsonl"
     lines = complete_lines(log.read_bytes())
     tip = sha(lines[-1]) if lines else ZERO
-    line = canonical_json({"ts": "2026-12-10T00:00:00+00:00", "event": event, "prev": tip})
+    pid = json.loads((root / "project.json").read_text())["id"]
+    line = canonical_json(
+        {"ts": "2026-12-10T00:00:00+00:00", "event": event, "project": pid, "prev": tip}
+    )
+    if announce and not move_head:
+        (root / "log.head").write_text(f"{tip} {sha(line)}\n")
     with open(log, "ab") as f:
         f.write(line.encode() + (b"\n" if newline else b""))
     if move_head:
@@ -134,8 +147,8 @@ def setup_edited(root: Path) -> dict[str, Any]:
 def setup_extended(root: Path) -> dict[str, Any]:
     """Two chained lines beyond ``log.head`` (not a crash state: needs a reseal)."""
     ctx = setup_clean(root)
-    _append_chained(root, "note_a")
-    _append_chained(root, "note_b")
+    _append_chained(root, "note_a", announce=False)
+    _append_chained(root, "note_b", announce=False)
     return ctx
 
 
@@ -143,7 +156,9 @@ def _cap():
     return mint_human_approval_capability("ana", session="crash-test")
 
 
-OPS: dict[str, tuple[Callable[[Path], dict[str, Any]], Callable[[Project, dict[str, Any]], Any]]] = {
+OPS: dict[
+    str, tuple[Callable[[Path], dict[str, Any]], Callable[[Project, dict[str, Any]], Any]]
+] = {
     "commit": (
         setup_clean,
         lambda p, c: p.commit(named("b"), author="bot", author_kind="ai_agent", message="m"),

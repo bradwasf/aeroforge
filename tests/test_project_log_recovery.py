@@ -120,13 +120,21 @@ def test_unterminated_but_complete_line_is_completed_not_dropped(proj, monkeypat
 
 
 def _crash_on_head_write(monkeypatch):
-    real = store_mod.atomic_write
+    """Crash at the ``log.head`` update that follows an append (the store first announces
+    the line in ``log.head``, then appends it, then moves ``log.head`` to it)."""
+    real_write, real_append = store_mod.atomic_write, store_mod.append_line
+    appended = []
+
+    def append(path, line):
+        real_append(path, line)
+        appended.append(line)
 
     def guarded(path, data):
-        if Path(path).name == "log.head":
+        if Path(path).name == "log.head" and appended:
             raise Crash
-        return real(path, data)
+        return real_write(path, data)
 
+    monkeypatch.setattr(store_mod, "append_line", append)
     monkeypatch.setattr(store_mod, "atomic_write", guarded)
 
 
@@ -380,7 +388,7 @@ def test_edited_approval_record_is_rejected(proj):
 def test_pre_d019_approval_entries_still_verify(proj):
     """Old projects logged only ``approval_sha256``; the record file must match it."""
     r = proj.commit(named("b"), author="h", author_kind="human", message="m").id
-    doc = _approval_doc(r)
+    doc = _approval_doc(r, project=proj.project_id)
     with proj._lock():
         proj._log("revision_approved", revision=r, approval_sha256=sha256_hex(doc))
     f = proj.root / "approvals" / f"{r}.json"

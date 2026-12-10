@@ -125,9 +125,7 @@ def check(root: Path, op: str, pre: bytes, pre_head: str, written: list[str]) ->
                     archived |= set(H.complete_lines(a.read_bytes()))
         for x in H.complete_lines(pre):
             if x not in lines and x not in archived:
-                v.append(
-                    f"E5 line dropped without a log_resealed record: {json.loads(x)['event']}"
-                )
+                v.append(f"E5 line dropped without a log_resealed record: {json.loads(x)['event']}")
     else:
         for x in H.chained_prefix(pre):
             if x not in lines:
@@ -216,19 +214,45 @@ def run_in_subprocess(op: str, tmp: Path) -> dict[str, list[str]]:
     return out
 
 
-SOUND_OPS = ["commit", "commit_approve", "approve", "log_event", "recover_roll", "recover_unterminated"]
+SOUND_OPS = [
+    "commit",
+    "commit_approve",
+    "approve",
+    "log_event",
+    "recover_roll",
+    "recover_unterminated",
+]
 
 
 def test_write_sequences_are_what_the_docs_describe(tmp_path):
     """Write-ahead order (expected from the docs): each event is appended before log.head
-    moves and before the effect it describes."""
+    moves and before the effect it describes.
+
+    Fix round 3 (R5, R6) adds a step: ``log.head`` first announces the hash of the line
+    about to be appended (``announce``), so recovery adopts only announced lines; reseal
+    writes the archive, announces, replaces the log (kept prefix plus ``log_resealed``)
+    atomically, then moves ``log.head``."""
+    ann, app, head = "atomic_write", "append_line", "atomic_write"
     assert _steps("commit", tmp_path / "a") == [
-        "append_line", "atomic_write", "write_once", "append_line", "atomic_write", "atomic_write",
+        ann, app, head, "write_once", ann, app, head, "atomic_write",
     ]  # fmt: skip
-    assert _steps("approve", tmp_path / "b") == ["append_line", "atomic_write", "atomic_write"]
-    assert _steps("reseal_extended", tmp_path / "c") == [
-        "atomic_write", "atomic_write", "atomic_write", "append_line", "atomic_write",
-    ]  # fmt: skip
+    assert _steps("approve", tmp_path / "b") == [ann, app, head, "atomic_write"]
+    root = tmp_path / "c" / "p"
+    H.setup_extended(root)
+    inj = H.Injector(None, "before", lambda: None)
+    mp = pytest.MonkeyPatch()
+    try:
+        inj.install(mp.setattr)
+        Project(root).reseal_log(H._cap())
+    finally:
+        mp.undo()
+    calls = [(c, f if not f.startswith("log.jsonl.broken-") else "archive") for c, f in inj.calls]
+    assert calls == [
+        ("atomic_write", "archive"),
+        ("atomic_write", "log.head"),
+        ("atomic_write", "log.jsonl"),
+        ("atomic_write", "log.head"),
+    ]
 
 
 @pytest.mark.parametrize("op", SOUND_OPS)
@@ -252,38 +276,10 @@ R6 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=R6)
+# R6 fixed (fix round 3): repairs are written together with their record (write-ahead).
 @pytest.mark.parametrize("op", ["recover_torn", "reseal_edited", "reseal_extended"])
 def test_repairs_survive_a_crash_at_every_step(op, tmp_path):
     assert run_in_process(op, tmp_path) == {}
-
-
-def test_repair_crash_windows_pinned(tmp_path):
-    """Characterisation of R6: exactly which crash points lose the record (so that a fix,
-    or any new window, shows up). Everything else about recovery and reseal holds."""
-    got = {op: run_in_process(op, tmp_path / op) for op in ["recover_torn", "reseal_edited", "reseal_extended"]}
-    assert got["recover_torn"] == {
-        "0:truncate_file:after": ["E6 torn bytes removed without a log_recovered record"],
-        "1:append_line:before": ["E6 torn bytes removed without a log_recovered record"],
-        "1:append_line:torn": ["E6 torn bytes removed without a log_recovered record"],
-    }
-    # "2:atomic_write:before" is the same on-disk state as "1:atomic_write:after"
-    windows = {
-        "1:atomic_write:after",
-        "2:atomic_write:before",
-        "2:atomic_write:after",
-        "3:append_line:before",
-        "3:append_line:torn",
-    }
-    assert set(got["reseal_edited"]) == set(got["reseal_extended"]) == windows
-    for op in ("reseal_edited", "reseal_extended"):
-        for k in windows:  # the originally dropped events are referenced by no log_resealed
-            assert any("without a log_resealed record" in m for m in got[op][k]), (op, k)
-    # log rewritten but log.head not yet: the human's retry drops one more, valid line
-    # (head_moved), after which project.json names a head no event moved to
-    retry = got["reseal_edited"]["1:atomic_write:after"]
-    assert "E5 reseal dropped a line the rule keeps: head_moved" in retry
-    assert "E3 project.json head without head_moved" in retry
 
 
 @pytest.mark.slow
@@ -315,7 +311,9 @@ def test_concurrent_processes_recover_once_and_lose_nothing(setup, tmp_path):
     pre_lines = H.chained_prefix((root / "log.jsonl").read_bytes())
     ctx = multiprocessing.get_context("spawn")
     barrier, q = ctx.Barrier(6), ctx.Queue()
-    procs = [ctx.Process(target=_open_and_commit, args=(str(root), n, barrier, q)) for n in range(6)]
+    procs = [
+        ctx.Process(target=_open_and_commit, args=(str(root), n, barrier, q)) for n in range(6)
+    ]
     for p in procs:
         p.start()
     results = [q.get(timeout=120) for _ in procs]

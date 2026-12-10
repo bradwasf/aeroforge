@@ -3,12 +3,13 @@
 Layout::
 
     <project>/
-      project.json            {"format", "format_version", "name", "created", "head"}
+      project.json            {"format", "format_version", "id", "name", "created", "head"}
       revisions/<id>.json     immutable revision documents (content-addressed)
       approvals/<id>.json     human approval records
       results/                analysis result store (see results.py)
       reports/                generated reports
-      log.jsonl               append-only event log
+      log.jsonl               append-only, hash-chained event log
+      log.head                hash of the last adopted line [+ announced line hashes]
       .lock                   advisory lock file
 
 A revision document is ``{"revision": {model_hash, parent, timestamp, author, author_kind,
@@ -27,20 +28,27 @@ hash-chained log holds a matching ``revision_approved`` entry (which carries the
 with :class:`ApprovalIntegrityError`.
 
 ``log.jsonl`` is hash-chained: every line carries ``prev`` = SHA-256 of the previous line
-(64 zeros for the first) and ``log.head`` holds the hash of the last line, so editing,
-deleting or reordering past events is detected by :meth:`Project.verify_log` (also run by
+(64 zeros for the first) and ``project`` = the random project id from ``project.json``;
+``log.head`` holds the hash of the last line, so editing, deleting, reordering or importing
+events from another project is detected by :meth:`Project.verify_log` (also run by
 :meth:`Project.events` and before every write). Every revision file must have a
-``revision_created`` entry, which also detects a truncated or deleted log.
+``revision_created`` entry, which also detects a truncated or deleted log. Approval records
+carry the project id as well.
 
-Crash consistency (write-ahead). An event is appended (and fsynced) before ``log.head`` is
-updated, and before the effect it describes (revision file, head move, approval copy) is
-written. On open, read and write the log is recovered under the project lock: a complete last
-line that chains from ``log.head`` rolls ``log.head`` forward; a torn (unparsable,
-unterminated) last line is truncated; both are recorded as ``log_recovered`` events. Anything
-else is an integrity failure: every write then fails closed with :class:`LogIntegrityError`
-until a human runs ``python -m aeroforge.project reseal-log <project>``
-(:meth:`Project.reseal_log`). A crash can therefore leave an event whose effect is missing
-(e.g. ``revision_created`` without the file), never an effect without its event.
+Crash consistency (write-ahead). Every append first announces the new line's hash in
+``log.head`` (``<tip> <next>``), then appends and fsyncs the line, then moves ``log.head`` to
+it; the event precedes the effect it describes (revision file, head move, approval copy).
+On open, read and write the log is recovered under the project lock. Recovery adopts only
+lines the store could have left in its crash window: announced in ``log.head``, chained, of
+this project, consistent with the files on disk, and never ``log_resealed``. An announced
+unterminated line is completed and an unparsable (torn) tail removed; the ``log_recovered``
+record of a repair is announced first and written together with the repaired bytes in one
+atomic replacement of ``log.jsonl``. Anything else is an integrity failure: every write then
+fails closed with :class:`LogIntegrityError` until a human runs
+``python -m aeroforge.project reseal-log <project>`` (:meth:`Project.reseal_log`, also
+write-ahead). A crash during an ordinary write can therefore leave an event whose effect is
+missing (e.g. ``revision_created`` without the file), never an effect without its event,
+and a crash during a repair never leaves the repair unrecorded.
 
 Head updates are compare-and-swap: committing with ``update_head=True`` requires the parent
 to equal the current head, so two writers starting from the same head cannot silently
@@ -52,15 +60,15 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import os
 import re
+import secrets
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aeroforge.model.aircraft import Aircraft
 from aeroforge.model.canonical import canonical_json, sha256_hex
@@ -71,7 +79,6 @@ from aeroforge.project.fsutil import (
     ProjectLock,
     append_line,
     atomic_write,
-    truncate_file,
     write_once,
 )
 from aeroforge.project.results import ResultStore
@@ -91,6 +98,7 @@ __all__ = [
 FORMAT = "aeroforge-project"
 FORMAT_VERSION = 1
 _REV_ID = re.compile(r"^[0-9a-f]{64}$")
+_PROJECT_ID = re.compile(r"^[0-9a-f]{32}$")
 
 AuthorKind = Literal["human", "ai_agent"]
 
@@ -131,6 +139,9 @@ class Revision(BaseModel):
 
 class Approval(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+    project: str
+    """Id of the project whose human approved (``project.json`` ``id``): a record copied
+    from another project does not verify."""
     revision: str
     approved_by: str
     approver_kind: Literal["human"]
@@ -186,7 +197,13 @@ class _LogState:
     torn: bytes
     """Bytes after the last newline (a crash leftover), usually empty."""
     head: str | None
-    """Content of ``log.head`` (None if missing)."""
+    """First token of ``log.head``: hash of the last adopted line (None if missing)."""
+    announced: list[str]
+    """Further tokens of ``log.head``: hashes of lines announced for appending."""
+    data: bytes
+    """Raw content of ``log.jsonl``."""
+    pid: str
+    """Project id the lines were verified against."""
 
     @property
     def tip(self) -> str:
@@ -221,6 +238,7 @@ class Project:
             doc = {
                 "format": FORMAT,
                 "format_version": FORMAT_VERSION,
+                "id": secrets.token_hex(16),
                 "name": name,
                 "created": p._clock(),
                 "head": None,
@@ -281,8 +299,10 @@ class Project:
             A human approval capability to approve immediately (human authors only).
         """
         if approve is not None and author_kind != "human":
+            self._log_refusal(None, "commit(approve=...) by an ai_agent author")
             raise PermissionDeniedError("AI-authored revisions are created as drafts only")
         if approve is not None and not isinstance(approve, HumanApprovalCapability):
+            self._log_refusal(None, "commit(approve=...) without a HumanApprovalCapability")
             raise PermissionDeniedError("approve= requires a HumanApprovalCapability")
         aircraft = model if isinstance(model, Aircraft) else load_aircraft(model)
         model_dict = aircraft.to_canonical_dict()
@@ -430,6 +450,7 @@ class Project:
                     atomic_write(path, canonical_json(existing.model_dump()).encode("utf-8"))
                 return existing
             ap = Approval(
+                project=self.project_id,
                 revision=rev_id,
                 approved_by=capability.name,
                 approver_kind="human",
@@ -452,7 +473,7 @@ class Project:
             atomic_write(path, canonical_json(record).encode("utf-8"))
         return ap
 
-    def _log_refusal(self, rev_id: str, reason: str) -> None:
+    def _log_refusal(self, rev_id: str | None, reason: str) -> None:
         """Best effort: a refusal must be raised even if the log cannot be written."""
         with contextlib.suppress(LogIntegrityError, OSError), self._lock():
             self._log("approval_refused", revision=rev_id, reason=reason)
@@ -465,17 +486,31 @@ class Project:
         edited), and :class:`LogIntegrityError` if the log itself is damaged.
         """
         path = self.root / "approvals" / f"{self._revision_path(rev_id).stem}.json"
+        pid = self.project_id
+        entries = self._verified_state().entries  # a damaged log is reported first
         try:
             on_disk: Approval | None = Approval.model_validate_json(path.read_bytes())
         except FileNotFoundError:
             on_disk = None
+        except ValidationError as e:
+            raise ApprovalIntegrityError(
+                f"approval for {rev_id} failed its integrity check: approvals/{rev_id}.json is "
+                "not a valid approval record of this project, so it was not written by "
+                "Project.approve (hand-written or from an older build). The revision is NOT "
+                "approved; delete the file or have a human approve the revision."
+            ) from e
         if on_disk is not None and on_disk.revision != rev_id:  # copied onto another id
             raise ApprovalIntegrityError(
                 f"approval for {rev_id} failed its integrity check: the record names "
                 f"revision {on_disk.revision}"
             )
+        if on_disk is not None and on_disk.project != pid:  # copied from another project
+            raise ApprovalIntegrityError(
+                f"approval for {rev_id} failed its integrity check: the record belongs to "
+                "another project"
+            )
         event = None
-        for e in self._verified_state().entries:
+        for e in entries:
             if e.get("event") == "revision_approved" and e.get("revision") == rev_id:
                 event = e  # the last one wins
         if event is None:
@@ -489,8 +524,17 @@ class Project:
             )
         logged = event.get("approval")
         if logged is not None:
-            ap = Approval.model_validate(logged)
-            if ap.revision != rev_id or sha256_hex(ap.model_dump()) != event.get("approval_sha256"):
+            try:
+                ap = Approval.model_validate(logged)
+            except ValidationError as e:
+                raise ApprovalIntegrityError(
+                    f"approval for {rev_id} failed its integrity check: logged record invalid"
+                ) from e
+            if (
+                ap.revision != rev_id
+                or ap.project != pid
+                or sha256_hex(ap.model_dump()) != event.get("approval_sha256")
+            ):
                 raise ApprovalIntegrityError(
                     f"approval for {rev_id} failed its integrity check: logged record mismatch"
                 )
@@ -522,12 +566,15 @@ class Project:
         """Append an event to ``log.jsonl`` (for service-layer use).
 
         Event names the store itself writes (:data:`RESERVED_EVENTS`, e.g.
-        ``revision_approved``) are refused, so this API cannot forge them.
+        ``revision_approved``) are refused, so this API cannot forge them. The name must be
+        an exact ``str`` (a subclass could hash differently from the name it serialises to).
         """
+        if type(event) is not str or any(type(k) is not str for k in data):
+            raise TypeError("event names and field names must be str")
         if event in RESERVED_EVENTS:
             raise PermissionDeniedError(f"event {event!r} is written only by the project store")
-        if "prev" in data or "ts" in data:
-            raise ValueError("'prev' and 'ts' are set by the log")
+        if "prev" in data or "ts" in data or "project" in data:
+            raise ValueError("'prev', 'ts' and 'project' are set by the log")
         with self._lock():
             self._log(event, **data)
 
@@ -540,12 +587,19 @@ class Project:
     def _head_path(self) -> Path:
         return self.root / "log.head"
 
-    def _scan_log(self) -> _LogState:
-        """Parse and chain-verify the complete lines of ``log.jsonl`` (no repair)."""
-        try:
-            data = self._log_path.read_bytes()
-        except FileNotFoundError:
-            data = b""
+    @property
+    def project_id(self) -> str:
+        """Random identity of this project, created by :meth:`create` and stored in
+        ``project.json``. Every log event and approval record carries it."""
+        pid = self._project_doc().get("id")
+        if not isinstance(pid, str) or not _PROJECT_ID.match(pid):
+            raise LogIntegrityError(f"project.json has no valid project id. {RECOVERY_HINT}")
+        return pid
+
+    def _parse_lines(self, data: bytes, pid: str) -> tuple[list[dict[str, Any]], list[str], int]:
+        """Chain-verify the complete lines of ``data``: (entries, line hashes, byte offset
+        after the last complete line). Raises :class:`LogIntegrityError` on a line that is not
+        JSON, does not chain, or belongs to another project."""
         entries: list[dict[str, Any]] = []
         hashes: list[str] = []
         prev, pos, lineno = _ZERO, 0, 0
@@ -564,66 +618,170 @@ class Project:
                 raise LogIntegrityError(
                     f"log.jsonl line {lineno}: broken hash chain. {RECOVERY_HINT}"
                 )
+            if obj.get("project") != pid:
+                raise LogIntegrityError(
+                    f"log.jsonl line {lineno}: the event belongs to another project (copied "
+                    f"from another project's log?). {RECOVERY_HINT}"
+                )
             prev = _sha(line)
             entries.append(obj)
             hashes.append(prev)
+        return entries, hashes, pos
+
+    def _scan_log(self) -> _LogState:
+        """Parse and chain-verify the complete lines of ``log.jsonl`` (no repair)."""
+        pid = self.project_id
         try:
-            head: str | None = self._head_path.read_text(encoding="utf-8").strip()
+            data = self._log_path.read_bytes()
         except FileNotFoundError:
-            head = None
-        return _LogState(entries, hashes, pos, data[pos:], head)
+            data = b""
+        entries, hashes, end = self._parse_lines(data, pid)
+        try:
+            tokens = self._head_path.read_text(encoding="utf-8").split()
+        except FileNotFoundError:
+            tokens = []
+        if any(not _REV_ID.match(t) for t in tokens):
+            raise LogIntegrityError(f"log.head is malformed. {RECOVERY_HINT}")
+        head = tokens[0] if tokens else None
+        return _LogState(entries, hashes, end, data[end:], head, tokens[1:], data, pid)
+
+    def _adoptable(self, e: dict[str, Any], first: bool) -> str | None:
+        """Why ``e`` (a pending line announced in ``log.head``) cannot have been written by
+        the store in its crash window, or None if its on-disk effect (if any) is
+        consistent with it. ``log_resealed`` is never adopted (only :meth:`reseal_log`
+        completes it)."""
+        ev = e.get("event")
+        if ev == "log_resealed":
+            return "log_resealed is written only by reseal-log"
+        if ev == "project_created":
+            return None if first else "project_created after the first line"
+        if ev == "revision_created":
+            rid = str(e.get("revision"))
+            if not _REV_ID.match(rid):
+                return "revision_created without a revision id"
+            p = self.root / "revisions" / f"{rid}.json"
+            if p.exists() and not self._revision_intact(rid):
+                return "revision file does not match its id"
+            return None
+        if ev == "head_moved":
+            rid = str(e.get("revision"))
+            if not (_REV_ID.match(rid) and self._revision_intact(rid)):
+                return "head_moved to a missing or damaged revision"
+            if self._project_doc().get("head") not in (e.get("previous"), rid):
+                return "project.json head matches neither side of head_moved"
+            return None
+        if ev == "revision_approved":
+            rid = str(e.get("revision"))
+            try:
+                ap = Approval.model_validate(e.get("approval"))
+            except ValidationError:
+                return "revision_approved without a valid approval record"
+            if (
+                ap.revision != rid
+                or ap.project != self.project_id
+                or sha256_hex(ap.model_dump()) != e.get("approval_sha256")
+            ):
+                return "approval record does not match the event or this project"
+            if not (_REV_ID.match(rid) and self._revision_intact(rid)):
+                return "approval of a missing or damaged revision"
+            path = self.root / "approvals" / f"{rid}.json"
+            if path.exists() and path.read_bytes() != canonical_json(ap.model_dump()).encode():
+                return "approval file does not match the event"
+            return None
+        return None  # events without an on-disk effect: the announcement vouches for them
+
+    def _revision_intact(self, rid: str) -> bool:
+        try:
+            self._read_revision_doc(rid)
+        except (OSError, ValueError, RuntimeError, RevisionNotFoundError):
+            return False
+        return True
 
     def _plan_recovery(self, st: _LogState) -> list[str]:
         """Repairs needed to make ``st`` consistent (crash leftovers only); raises
-        :class:`LogIntegrityError` for anything a crash cannot produce."""
+        :class:`LogIntegrityError` for anything a crash cannot produce.
+
+        A crash leftover is a line the store announced in ``log.head`` (``<tip> <next>…``)
+        before appending it: complete lines after the tip must be exactly the announced
+        ones, chained, of this project, and consistent with what is on disk (see
+        :meth:`_adoptable`); an unterminated last line must be the next announced line; an
+        unparsable tail is a torn append and is removed (and recorded).
+        """
+        damage = "log.head does not match the log (the log was truncated, extended or replaced)"
         actions: list[str] = []
-        tip, before_tip = st.tip, (st.hashes[-2] if len(st.hashes) > 1 else _ZERO)
+        head = _ZERO if st.head is None else st.head
+        if head == _ZERO:
+            k = 0
+        elif head in st.hashes:
+            k = st.hashes.index(head) + 1
+        else:
+            raise LogIntegrityError(f"{damage}. {RECOVERY_HINT}")
+        pending = st.hashes[k:]
+        if pending != st.announced[: len(pending)] or len(pending) > len(st.announced):
+            raise LogIntegrityError(f"{damage}. {RECOVERY_HINT}")
+        for i, e in enumerate(st.entries[k:]):
+            why = self._adoptable(e, first=k + i == 0)
+            if why:
+                raise LogIntegrityError(f"log.jsonl: {why}; not adopted. {RECOVERY_HINT}")
         if st.torn:
             try:
                 obj = json.loads(st.torn.decode("utf-8"))
             except ValueError:
                 obj = None  # unparsable: an incomplete append
             if isinstance(obj, dict):
-                if obj.get("prev") != tip:
+                nxt = st.announced[len(pending)] if len(st.announced) > len(pending) else None
+                if obj.get("prev") != st.tip:
                     raise LogIntegrityError(
                         f"log.jsonl: unterminated last line does not chain. {RECOVERY_HINT}"
                     )
+                if _sha(st.torn.decode("utf-8")) != nxt or obj.get("project") != st.pid:
+                    raise LogIntegrityError(
+                        "log.jsonl: unterminated last line was not announced in log.head. "
+                        f"{RECOVERY_HINT}"
+                    )
+                why = self._adoptable(obj, first=not st.hashes)
+                if why:
+                    raise LogIntegrityError(f"log.jsonl: {why}; not adopted. {RECOVERY_HINT}")
                 actions.append("complete_unterminated_line")
-                before_tip, tip = tip, _sha(st.torn.decode("utf-8"))
             else:
                 actions.append("truncate_torn_tail")
-        head = _ZERO if st.head is None else st.head
-        if head == tip:
-            return actions
-        if tip != _ZERO and head == before_tip:
-            return [*actions, "roll_head_forward"]
-        raise LogIntegrityError(
-            "log.head does not match the last log line (the log was truncated, extended or "
-            f"replaced). {RECOVERY_HINT}"
-        )
+        if pending or "complete_unterminated_line" in actions:
+            actions.append("roll_head_forward")
+        return actions
 
     def _recover_log(self) -> _LogState:
-        """Repair crash leftovers (caller holds the lock); returns the consistent state."""
+        """Repair crash leftovers (caller holds the lock); returns the consistent state.
+
+        Write-ahead and idempotent: the ``log_recovered`` record is announced in
+        ``log.head`` first; a repair that removes or adds bytes (torn tail, missing newline)
+        is written together with the record in one atomic replacement of ``log.jsonl``; then
+        ``log.head`` moves to the record. A crash at any step leaves a state that the next
+        recovery repairs again, and no repair is ever on disk without its record.
+        """
         st = self._scan_log()
         actions = self._plan_recovery(st)
         if not actions:
             return st
         record: dict[str, Any] = {"actions": actions}
+        base, chain = st.data[: st.end], list(st.hashes)
         if "truncate_torn_tail" in actions:
             # verified above: the trailing bytes are unterminated and not a complete entry
             record["torn_bytes"] = len(st.torn)
             record["torn_sha256"] = hashlib.sha256(st.torn).hexdigest()
-            truncate_file(self._log_path, st.end)
         if "complete_unterminated_line" in actions:
-            with open(self._log_path, "ab") as f:
-                f.write(b"\n")
-                f.flush()
-                os.fsync(f.fileno())
-        st = self._scan_log()
-        if "roll_head_forward" in actions or "complete_unterminated_line" in actions:
-            atomic_write(self._head_path, (st.tip + "\n").encode())
-            st.head = st.tip
-        self._append_entry(st, "log_recovered", record)
+            base = st.data + b"\n"
+            chain.append(_sha(st.torn.decode("utf-8")))
+        tip = chain[-1] if chain else _ZERO
+        line = self._event_line("log_recovered", record, prev=tip, pid=st.pid)
+        old_tip = _ZERO if st.head is None else st.head
+        k = 0 if old_tip == _ZERO else chain.index(old_tip) + 1
+        announced = [*chain[k:], _sha(line)]
+        atomic_write(self._head_path, (" ".join([old_tip, *announced]) + "\n").encode())
+        if base != st.data:
+            atomic_write(self._log_path, base + line.encode("utf-8") + b"\n")
+        else:
+            append_line(self._log_path, line)
+        atomic_write(self._head_path, (_sha(line) + "\n").encode())
         return self._scan_log()
 
     def _verified_state(self) -> _LogState:
@@ -643,16 +801,16 @@ class Project:
         """m3 cross-check: every revision file needs a ``revision_created`` event (or was
         adopted by a ``log_resealed`` event), so truncating or deleting the log is detected
         as long as revisions exist."""
-        missing = self._unlogged_revisions(st)
+        missing = self._unlogged_revisions(st.entries)
         if missing:
             raise LogIntegrityError(
                 f"{len(missing)} revision file(s) have no revision_created event (first: "
                 f"{missing[0]}): log.jsonl was truncated, replaced or deleted. {RECOVERY_HINT}"
             )
 
-    def _unlogged_revisions(self, st: _LogState) -> list[str]:
+    def _unlogged_revisions(self, entries: list[dict[str, Any]]) -> list[str]:
         logged: set[str] = set()
-        for e in st.entries:
+        for e in entries:
             if e.get("event") == "revision_created":
                 logged.add(str(e.get("revision")))
             elif e.get("event") == "log_resealed":
@@ -665,11 +823,19 @@ class Project:
         )
         return sorted(files - logged)
 
+    def _event_line(self, event: str, data: dict[str, Any], *, prev: str, pid: str) -> str:
+        return canonical_json(
+            {"ts": self._clock(), "event": event, **data, "project": pid, "prev": prev}
+        )
+
     def _append_entry(self, st: _LogState, event: str, data: dict[str, Any]) -> None:
-        """Append one event chained from ``st.tip`` (fsynced), then advance ``log.head``."""
-        line = canonical_json({"ts": self._clock(), "event": event, **data, "prev": st.tip})
+        """Append one event chained from ``st.tip``: announce its hash in ``log.head``,
+        append it (fsynced), then advance ``log.head`` to it."""
+        line = self._event_line(event, data, prev=st.tip, pid=st.pid)
+        h = _sha(line)
+        atomic_write(self._head_path, f"{st.tip} {h}\n".encode())
         append_line(self._log_path, line)
-        atomic_write(self._head_path, (_sha(line) + "\n").encode())
+        atomic_write(self._head_path, (h + "\n").encode())
 
     def _log(self, event: str, **data: Any) -> None:
         """Write an event (caller holds the lock). Fails closed on a damaged log."""
@@ -682,8 +848,9 @@ class Project:
         """Recover crash leftovers, then verify the log; returns the number of events.
 
         Raises :class:`LogIntegrityError` if a line was edited, removed, inserted or
-        reordered, if ``log.head`` does not match the last line (other than the crash window,
-        which is repaired), or if a revision file has no ``revision_created`` event.
+        reordered, if a line belongs to another project, if ``log.head`` does not match the
+        last line (other than an announced line left by a crash, which is repaired), or if a
+        revision file has no ``revision_created`` event.
         """
         return len(self._verified_state().entries)
 
@@ -696,6 +863,21 @@ class Project:
             st = self._recover_log()
         return [e for e in st.entries[n:] if e.get("event") == "log_recovered"]
 
+    def _pending_reseal(self) -> dict[str, Any] | None:
+        """A ``log_resealed`` line that :meth:`reseal_log` wrote but whose ``log.head``
+        update a crash prevented (the only state in which the line is not adopted yet)."""
+        try:
+            st = self._scan_log()
+        except LogIntegrityError:
+            return None
+        if st.torn or st.head is None or st.head not in st.hashes:
+            return None
+        k = st.hashes.index(st.head) + 1
+        if len(st.entries) != k + 1 or st.announced != [st.hashes[k]]:
+            return None
+        e = st.entries[k]
+        return e if e.get("event") == "log_resealed" else None
+
     def reseal_log(self, capability: HumanApprovalCapability, note: str = "") -> dict[str, Any]:
         """Human repair of a damaged log: archive it, keep its trustworthy prefix and append
         a ``log_resealed`` event that records the archive and adopts revision files that have
@@ -703,10 +885,18 @@ class Project:
         (re-approve them). Requires a human capability; refused in agent context and when
         the log is intact.
 
-        Kept prefix: the chain-consistent lines up to the one whose hash ``log.head`` names.
-        If the chain breaks at line *n*, line *n − 1* is dropped too (an edit of it is what
-        breaks the link); if ``log.head`` names no line, the last chain-consistent line is
-        dropped (nothing vouches for it). Dropped lines stay in the archive.
+        Kept prefix: the chain-consistent lines up to the one whose hash ``log.head`` names
+        (its first token). If the chain breaks at line *n*, line *n − 1* is dropped too (an
+        edit of it is what breaks the link); if ``log.head`` names no line, the last
+        chain-consistent line is dropped (nothing vouches for it). Lines of another project
+        end the chain-consistent prefix. Dropped lines stay in the archive.
+
+        Write-ahead: the archive is written first, then ``log.head`` announces the new
+        ``log_resealed`` line while still naming the kept prefix (so a retry keeps the same
+        prefix), then the new log (kept prefix plus the event) atomically replaces
+        ``log.jsonl``, then ``log.head`` moves to the event. Crash recovery never adopts a
+        ``log_resealed`` line; if a crash interrupts this last step, running reseal-log
+        again completes it.
 
         Returns the ``log_resealed`` event.
         """
@@ -719,6 +909,12 @@ class Project:
                 pass
             else:
                 raise ValueError("the log is intact; nothing to reseal")
+            pending = self._pending_reseal()
+            if pending is not None:
+                atomic_write(self._head_path, (self._scan_log().hashes[-1] + "\n").encode())
+                fields = {k: v for k, v in pending.items() if k not in ("ts", "prev", "project")}
+                return fields
+            pid = self.project_id
             try:
                 data = self._log_path.read_bytes()
             except FileNotFoundError:
@@ -735,7 +931,8 @@ class Project:
                     continue
                 try:
                     line = raw.decode("utf-8")
-                    ok = json.loads(line).get("prev") == prev
+                    obj = json.loads(line)
+                    ok = obj.get("prev") == prev and obj.get("project") == pid
                 except (ValueError, AttributeError):
                     ok = False
                 if not ok:
@@ -745,35 +942,37 @@ class Project:
                 hashes.append(prev)
                 ends.append(pos)
             try:
-                old_head: str | None = self._head_path.read_text(encoding="utf-8").strip()
+                tokens = self._head_path.read_text(encoding="utf-8").split()
             except FileNotFoundError:
-                old_head = None
+                tokens = []
+            old_head: str | None = tokens[0] if tokens else None
             if first_bad is None and old_head in hashes:
                 n_keep = hashes.index(old_head) + 1
             else:
                 n_keep = max(0, len(hashes) - 1)
             keep = ends[n_keep - 1] if n_keep else 0
             new_tip = hashes[n_keep - 1] if n_keep else _ZERO
+            kept, _, _ = self._parse_lines(data[:keep], pid)
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
             archive = f"log.jsonl.broken-{stamp}"
-            atomic_write(self.root / archive, data)
-            atomic_write(self._log_path, data[:keep])
-            atomic_write(self._head_path, (new_tip + "\n").encode())
-            st = self._scan_log()
             event = {
                 "archived_log": archive,
                 "archived_sha256": hashlib.sha256(data).hexdigest(),
                 "archived_bytes": len(data),
-                "kept_events": len(st.entries),
-                "dropped_lines": total - len(st.entries),
+                "kept_events": len(kept),
+                "dropped_lines": total - len(kept),
                 "first_bad_line": first_bad,
                 "old_head": old_head,
-                "adopted_revisions": self._unlogged_revisions(st),
+                "adopted_revisions": self._unlogged_revisions(kept),
                 "by": capability.name,
                 "session": capability.session,
                 "note": note,
             }
-            self._append_entry(st, "log_resealed", event)
+            line = self._event_line("log_resealed", event, prev=new_tip, pid=pid)
+            atomic_write(self.root / archive, data)
+            atomic_write(self._head_path, f"{new_tip} {_sha(line)}\n".encode())
+            atomic_write(self._log_path, data[:keep] + line.encode("utf-8") + b"\n")
+            atomic_write(self._head_path, (_sha(line) + "\n").encode())
         return {"event": "log_resealed", **event}
 
     def events(self) -> Iterator[dict[str, Any]]:
