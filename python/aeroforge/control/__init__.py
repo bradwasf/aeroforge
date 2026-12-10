@@ -19,6 +19,14 @@ robustness
     Parametric-uncertainty Monte Carlo.
 """
 
+try:
+    import control as _python_control  # noqa: F401
+except ImportError as exc:  # pragma: no cover - exercised in a subprocess test
+    raise ImportError(
+        "aeroforge.control needs the optional 'control' extra (python-control). "
+        "Install it with: pip install 'aeroforge[control]'  (DECISIONS D-021)"
+    ) from exc
+
 from aeroforge.control.analysis import ClosedLoopAnalysis, analyse
 from aeroforge.control.contract import SCHEMA, ControllerExecutor, controller_statespace, validate
 from aeroforge.control.lti import LinearModel, Margins, loop_margins

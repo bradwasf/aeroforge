@@ -79,6 +79,13 @@ ids = [
   "LicenseRef-Public-Domain",
   "OFL-1.1",              # fonts; fine as separate files, check bundling
   "Python-2.0",           # PSF stack incl. CNRI/BeOpen terms; GPL-compatible per FSF, review wording
+  # Component licences bundled in matplotlib (D-021); each needs a per-package acceptance.
+  "LicenseRef-Matplotlib",   # PSF-style matplotlib licence (no SPDX id)
+  "LicenseRef-BaKoMa-Fonts", # Computer Modern Type 1 fonts; permits redistribution/embedding
+  "LicenseRef-Gist-Yorick",  # LLNL BSD-style notice on gist/yorick colormaps
+  "Bitstream-Charter",       # test font, permissive
+  "MIT-Modern-Variant",      # HarfBuzz
+  "Qhull",                   # notice-only conditions
 ]
 
 # --------------------------------------------------------------------------------------------
@@ -266,7 +273,8 @@ also contains project prose, so the automatic fingerprint length limit rejects i
 ecosystem = "python"
 name = "matplotlib"
 versions = ["3.11.2"]
-status = "needs-review"
+status = "resolved"
+accepted = true
 expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick"
 evidence = """
 matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for
@@ -277,11 +285,14 @@ FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver 
 CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.
 """
 notes = """
-Not distributed today (oracle/notebooks groups). Before matplotlib becomes a runtime or extra
-dependency, review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the
-FSF's treatment of the PSF licence) — confirm; FreeType is elected under GPL-2.0-or-later
-(compatible) instead of FTL (whose advertising clause is GPL-incompatible); OFL-1.1 fonts are
-separate files (aggregation).
+Accepted 2026-12-10 (DECISIONS D-021) as a dependency of the optional `control` extra
+(python-control hard-requires it) and the `report` extra. Evidence: independent licence reviews in
+validation/reports/service-verification.md (licence section: matplotlib PSF-style; dependency
+closure BSD/MIT/MIT-CMU/Apache; native libraries mapped during report generation measured with
+lsof, all permissive or FreeType FTL-or-GPL-2.0+; Qhull notice-only and not loaded on that path)
+and validation/reports/geometry-verification.md (FTL is incompatible only with GPLv2, not GPLv3).
+Elections: FreeType under GPL-2.0-or-later; fonts (OFL-1.1, BaKoMa, Bitstream) are separate data
+files shipped by matplotlib's own wheel (aggregation). Re-review on any version change.
 """
 
 [[override]]

@@ -18,12 +18,14 @@ name = "aeroforge"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "control" },
     { name = "numpy" },
     { name = "scipy" },
 ]
 
 [package.optional-dependencies]
+control = [
+    { name = "control" },
+]
 io = [
     { name = "pyarrow" },
 ]
@@ -57,7 +59,7 @@ oracle = [
 
 [package.metadata]
 requires-dist = [
-    { name = "control", specifier = ">=0.10.1" },
+    { name = "control", marker = "extra == 'control'", specifier = ">=0.10.1" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "pyarrow", marker = "extra == 'io'", specifier = ">=18" },
@@ -65,7 +67,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.14" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
 ]
-provides-extras = ["server", "io"]
+provides-extras = ["server", "io", "control"]
 
 [package.metadata.requires-dev]
 dev = [

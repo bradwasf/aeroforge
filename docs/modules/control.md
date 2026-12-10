@@ -7,6 +7,12 @@ sweeps. Status: **implemented** (validation/reports/control.md). Independently r
 validation/reports/control-verification.md; the defects found there (D1–D10) are fixed on
 `feat/control` and await re-verification. Scope: civilian and academic only — no guidance, targeting or interception.
 
+**Install.** python-control is an optional extra (DECISIONS D-021): `pip install 'aeroforge[control]'`
+(or `uv sync --extra control`). It hard-requires matplotlib (≈58 MB with its dependencies) and
+imports `matplotlib.pyplot` on import, so it is kept out of the base install; importing
+`aeroforge.control` without it raises `ImportError` naming the extra. Licences of the whole
+closure were reviewed and accepted (`licenses/policy.toml`, matplotlib override).
+
 Units: SI, angles rad, rates rad/s, frequencies rad/s; phase in deg and gain margins in dB only
 in reported results.
 
