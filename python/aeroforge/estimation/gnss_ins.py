@@ -1,0 +1,140 @@
+"""Driver that runs :class:`~aeroforge.estimation.ins.GnssInsEskf` over simulated data.
+
+It replays IMU samples on their grid, delivers each aiding measurement when it becomes available
+(``t_available``) at its time of validity (``t_valid``), and records the real-time estimate,
+its covariance, the NEES against truth and every NIS.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+
+from aeroforge.estimation._linalg import FloatArray
+from aeroforge.estimation.consistency import nees
+from aeroforge.estimation.ins import (
+    AltitudeMeasurement,
+    GnssInsEskf,
+    HeadingMeasurement,
+    Measurement,
+    NavState,
+    PositionMeasurement,
+    VelocityMeasurement,
+)
+from aeroforge.estimation.sensors import GnssFix, GnssModel, ImuOutput, ScalarSample
+from aeroforge.estimation.trajectory import TruthSamples
+
+
+@dataclass(frozen=True)
+class AidingEvent:
+    """A measurement with its time of validity and time of availability (s)."""
+
+    t_valid: float
+    t_available: float
+    measurement: Measurement
+
+
+def gnss_events(
+    fixes: Iterable[GnssFix], model: GnssModel, use_velocity: bool = True
+) -> list[AidingEvent]:
+    """Position (and optionally velocity) events with ``R`` from the receiver model."""
+    rp = np.diag(np.square(model.position_sigma))
+    rv = np.diag(np.square(model.velocity_sigma))
+    out = []
+    for f in fixes:
+        out.append(AidingEvent(f.t_valid, f.t_available, PositionMeasurement(f.position, rp)))
+        if use_velocity:
+            out.append(AidingEvent(f.t_valid, f.t_available, VelocityMeasurement(f.velocity, rv)))
+    return out
+
+
+def altitude_events(
+    samples: Iterable[ScalarSample], sigma: float, h_ref: float = 0.0
+) -> list[AidingEvent]:
+    """Barometric-altitude events (no latency)."""
+    return [AidingEvent(s.t, s.t, AltitudeMeasurement(s.value, sigma**2, h_ref)) for s in samples]
+
+
+def heading_events(samples: Iterable[ScalarSample], sigma: float) -> list[AidingEvent]:
+    """Magnetic-heading events (no latency)."""
+    return [AidingEvent(s.t, s.t, HeadingMeasurement(s.value, sigma**2)) for s in samples]
+
+
+@dataclass(frozen=True)
+class InsRun:
+    """Recorded real-time filter output at every IMU epoch.
+
+    Attributes
+    ----------
+    t : (K,) ndarray
+        Time (s).
+    error : (K, 15) ndarray
+        Error state (truth ⊖ estimate).
+    sigma : (K, 15) ndarray
+        Square root of the diagonal of ``P``.
+    nees : (K,) ndarray
+        ``δxᵀ P⁻¹ δx`` (χ²(15) if consistent).
+    nis : list of (t, dof, value)
+        Every applied measurement's NIS.
+    dropped : int
+        Measurements that arrived after leaving the history window.
+    """
+
+    t: FloatArray
+    error: FloatArray
+    sigma: FloatArray
+    nees: FloatArray
+    nis: list[tuple[float, int, float]]
+    dropped: int
+
+
+def truth_state(truth: TruthSamples, imu: ImuOutput, k: int) -> NavState:
+    """True navigation state at grid index ``k`` (biases are the realised sensor biases)."""
+    return NavState(truth.p[k], truth.v[k], truth.q[k], imu.gyro_bias[k], imu.accel_bias[k])
+
+
+def run_gnss_ins(
+    eskf: GnssInsEskf,
+    truth: TruthSamples,
+    imu: ImuOutput,
+    events: Sequence[AidingEvent],
+) -> InsRun:
+    """Run the filter from grid index 0 (filter time must equal ``truth.t[0]``)."""
+    t = truth.t
+    if abs(eskf.t - t[0]) > 1e-9:
+        raise ValueError("filter time must equal the first truth time")
+    pending = sorted(events, key=lambda e: (e.t_available, e.t_valid))
+    ip = 0
+    k_n = t.size
+    err = np.empty((k_n, 15))
+    sig = np.empty((k_n, 15))
+    ne = np.empty(k_n)
+    nis_log: list[tuple[float, int, float]] = []
+    tol = 1e-9 * max(1.0, float(t[-1]))
+
+    def deliver(now: float) -> None:
+        nonlocal ip
+        while ip < len(pending) and pending[ip].t_available <= now + tol:
+            ev = pending[ip]
+            res = eskf.update(ev.measurement, ev.t_valid)
+            if res is not None:
+                nis_log.append((ev.t_valid, res.innovation.size, res.nis))
+            ip += 1
+
+    def record(k: int) -> None:
+        e = eskf.error(truth_state(truth, imu, k))
+        err[k] = e
+        sig[k] = np.sqrt(np.diag(eskf.P))
+        ne[k] = nees(e, eskf.P)
+
+    deliver(float(t[0]))
+    record(0)
+    for k in range(k_n - 1):
+        eskf.propagate(
+            imu.gyro[k], imu.accel[k], imu.gyro[k + 1], imu.accel[k + 1], float(t[k + 1] - t[k])
+        )
+        deliver(float(t[k + 1]))
+        record(k + 1)
+    return InsRun(t.copy(), err, sig, ne, nis_log, eskf.dropped_measurements)
