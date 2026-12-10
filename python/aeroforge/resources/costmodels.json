@@ -1,0 +1,1015 @@
+{
+ "calibration": {
+  "arch": "arm64",
+  "cpu_model": "Apple M5 Pro",
+  "git_commits": [
+   "15934cc6c8c983a75d36f2d7ee9d930fc8545372"
+  ],
+  "host_loaded": true,
+  "logical_cores": 18,
+  "machine_id": "darwin-arm64-apple-m5-pro-18c-48g",
+  "os": "Darwin 27.2.1",
+  "ram_bytes": 51539607552
+ },
+ "models": {
+  "build.rust_extension[aeroforge-py]": {
+   "peak_rss_bytes": {
+    "coef": [
+     1294778367.9999995
+    ],
+    "dof": 1,
+    "gtg_inv": [
+     [
+      0.5
+     ]
+    ],
+    "model": "constant",
+    "n": 2,
+    "r2": null,
+    "resid_std": 27202137.656951007,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 3.686287386450715e-16,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.014855682235185817,
+     "rmse": 19234816.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "peak_rss_bytes",
+    "y_unit": "bytes"
+   },
+   "wall_s": {
+    "coef": [
+     15.99516593801672
+    ],
+    "dof": 1,
+    "gtg_inv": [
+     [
+      0.5
+     ]
+    ],
+    "model": "constant",
+    "n": 2,
+    "r2": null,
+    "resid_std": 2.2291767848501802,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 3.3306690738754696e-16,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.09854640002732215,
+     "rmse": 1.5762660210311878
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "wall_s",
+    "y_unit": "s"
+   }
+  },
+  "core.dopri5": {
+   "ns_per_rhs": {
+    "coef": [
+     15.389167709358373,
+     3.3833186780852875
+    ],
+    "dof": 23,
+    "gtg_inv": [
+     [
+      0.059683596184881275,
+      -7.247274000324476e-05
+     ],
+     [
+      -7.247274000324474e-05,
+      2.6683630339928107e-07
+     ]
+    ],
+    "model": "linear",
+    "n": 25,
+    "r2": 0.999543978864989,
+    "resid_std": 29.170781380096383,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.33855432199049956,
+       "x": 2.0
+      },
+      {
+       "median_rel_residual": -0.24137845134391106,
+       "x": 12.0
+      },
+      {
+       "median_rel_residual": -0.004354435741230572,
+       "x": 64.0
+      },
+      {
+       "median_rel_residual": 0.028435827238838512,
+       "x": 256.0
+      },
+      {
+       "median_rel_residual": -0.004470537611569435,
+       "x": 1024.0
+      }
+     ],
+     "max_abs_rel": 0.3477842982147879,
+     "rmse": 27.979630580465987
+    },
+    "x_name": "state_dim",
+    "x_range": [
+     2.0,
+     1024.0
+    ],
+    "y_name": "ns_per_rhs",
+    "y_unit": "ns"
+   }
+  },
+  "core.grid_eval": {
+   "ns_per_eval": {
+    "coef": [
+     -39.463675122637035,
+     48.51853305021045
+    ],
+    "dof": 23,
+    "gtg_inv": [
+     [
+      0.4639013740344562,
+      -0.1442726742421957
+     ],
+     [
+      -0.1442726742421957,
+      0.04910247007433109
+     ]
+    ],
+    "model": "loglinear",
+    "n": 25,
+    "r2": 0.7066801312575515,
+    "resid_std": 29.41381619543246,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.6518726531076123,
+       "x": 5.0
+      },
+      {
+       "median_rel_residual": -0.12134098981227548,
+       "x": 10.0
+      },
+      {
+       "median_rel_residual": -0.3351083601617721,
+       "x": 20.0
+      },
+      {
+       "median_rel_residual": -0.1337536883717005,
+       "x": 40.0
+      },
+      {
+       "median_rel_residual": 0.2438176209121119,
+       "x": 60.0
+      }
+     ],
+     "max_abs_rel": 0.7295642033207752,
+     "rmse": 28.21274138619624
+    },
+    "x_name": "points_per_axis",
+    "x_range": [
+     5.0,
+     60.0
+    ],
+    "y_name": "ns_per_eval",
+    "y_unit": "ns"
+   }
+  },
+  "core.grid_memory": {
+   "peak_rss_bytes": {
+    "coef": [
+     2240260.2045151107,
+     8.0001596927358
+    ],
+    "dof": 16,
+    "gtg_inv": [
+     [
+      0.09478981009186273,
+      -6.499841553317723e-10
+     ],
+     [
+      -6.499841553317725e-10,
+      1.0768126148322698e-17
+     ]
+    ],
+    "model": "linear",
+    "n": 18,
+    "r2": 0.9999999996780352,
+    "resid_std": 10936.36047608604,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.0022966799179210805,
+       "x": 103823.0
+      },
+      {
+       "median_rel_residual": -4.1003909519577586e-05,
+       "x": 1000000.0
+      },
+      {
+       "median_rel_residual": -0.0001152443060955113,
+       "x": 10077696.0
+      },
+      {
+       "median_rel_residual": 3.490460952984278e-05,
+       "x": 50243409.0
+      },
+      {
+       "median_rel_residual": 4.675783515812623e-06,
+       "x": 100544625.0
+      },
+      {
+       "median_rel_residual": -3.9397767378053595e-06,
+       "x": 200201625.0
+      }
+     ],
+     "max_abs_rel": 0.0022966799179210805,
+     "rmse": 10310.899538854635
+    },
+    "x_name": "values_held",
+    "x_range": [
+     103823.0,
+     200201625.0
+    ],
+    "y_name": "peak_rss_bytes",
+    "y_unit": "bytes"
+   },
+   "setup_s": {
+    "coef": [
+     0.0022309427456811783,
+     2.4893260120013734e-09
+    ],
+    "dof": 16,
+    "gtg_inv": [
+     [
+      0.09478981009186273,
+      -6.499841553317723e-10
+     ],
+     [
+      -6.499841553317725e-10,
+      1.0768126148322698e-17
+     ]
+    ],
+    "model": "linear",
+    "n": 18,
+    "r2": 0.9963447751614316,
+    "resid_std": 0.011486929162577403,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.9056496541305111,
+       "x": 103823.0
+      },
+      {
+       "median_rel_residual": -0.5182037047575787,
+       "x": 1000000.0
+      },
+      {
+       "median_rel_residual": -0.11940210424326411,
+       "x": 10077696.0
+      },
+      {
+       "median_rel_residual": 0.030266649043993066,
+       "x": 50243409.0
+      },
+      {
+       "median_rel_residual": 0.016746735754563265,
+       "x": 100544625.0
+      },
+      {
+       "median_rel_residual": -0.036815659390851505,
+       "x": 200201625.0
+      }
+     ],
+     "max_abs_rel": 0.9082940748941464,
+     "rmse": 0.010829980674490654
+    },
+    "x_name": "values_held",
+    "x_range": [
+     103823.0,
+     200201625.0
+    ],
+    "y_name": "setup_s",
+    "y_unit": "s"
+   }
+  },
+  "core.quat": {
+   "elapsed_s": {
+    "coef": [
+     -0.0005352335777777528,
+     6.514219530930935e-08
+    ],
+    "dof": 13,
+    "gtg_inv": [
+     [
+      0.1123456790123457,
+      -1.2345679012345678e-08
+     ],
+     [
+      -1.2345679012345681e-08,
+      3.33667000333667e-15
+     ]
+    ],
+    "model": "linear",
+    "n": 15,
+    "r2": 0.9998637735900775,
+    "resid_std": 0.0036508528146774522,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.055983246903313605,
+       "x": 100000.0
+      },
+      {
+       "median_rel_residual": -0.003324653036992412,
+       "x": 1000000.0
+      },
+      {
+       "median_rel_residual": 0.0016445342216866387,
+       "x": 10000000.0
+      }
+     ],
+     "max_abs_rel": 0.06769777517763775,
+     "rmse": 0.0033987590045750286
+    },
+    "x_name": "steps",
+    "x_range": [
+     100000.0,
+     10000000.0
+    ],
+    "y_name": "elapsed_s",
+    "y_unit": "s"
+   }
+  },
+  "core.rk4": {
+   "ns_per_step": {
+    "coef": [
+     16.238568923671206,
+     1.253335495735938
+    ],
+    "dof": 23,
+    "gtg_inv": [
+     [
+      0.059683596184881275,
+      -7.247274000324476e-05
+     ],
+     [
+      -7.247274000324474e-05,
+      2.6683630339928107e-07
+     ]
+    ],
+    "model": "linear",
+    "n": 25,
+    "r2": 0.9997993889185396,
+    "resid_std": 7.166415588753153,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.20655364254522338,
+       "x": 2.0
+      },
+      {
+       "median_rel_residual": 0.2135257147810361,
+       "x": 12.0
+      },
+      {
+       "median_rel_residual": -0.08458961153877878,
+       "x": 64.0
+      },
+      {
+       "median_rel_residual": -0.00962034413990822,
+       "x": 256.0
+      },
+      {
+       "median_rel_residual": -0.002696283885438083,
+       "x": 1024.0
+      }
+     ],
+     "max_abs_rel": 0.23728623864821782,
+     "rmse": 6.87378435794041
+    },
+    "x_name": "state_dim",
+    "x_range": [
+     2.0,
+     1024.0
+    ],
+    "y_name": "ns_per_step",
+    "y_unit": "ns"
+   },
+   "peak_rss_bytes": {
+    "coef": [
+     2214461.4400000004
+    ],
+    "dof": 24,
+    "gtg_inv": [
+     [
+      0.04
+     ]
+    ],
+    "model": "constant",
+    "n": 25,
+    "r2": null,
+    "resid_std": 31258.67975203048,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.008582420834566623,
+       "x": 2.0
+      },
+      {
+       "median_rel_residual": -0.008582420834566623,
+       "x": 12.0
+      },
+      {
+       "median_rel_residual": -0.008582420834566623,
+       "x": 64.0
+      },
+      {
+       "median_rel_residual": -0.0011837821840783144,
+       "x": 256.0
+      },
+      {
+       "median_rel_residual": 0.02841077241787492,
+       "x": 1024.0
+      }
+     ],
+     "max_abs_rel": 0.02841077241787492,
+     "rmse": 30627.126170217147
+    },
+    "x_name": "state_dim",
+    "x_range": [
+     2.0,
+     1024.0
+    ],
+    "y_name": "peak_rss_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[all-extras]": {
+   "disk_bytes": {
+    "coef": [
+     232476913.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[base]": {
+   "disk_bytes": {
+    "coef": [
+     92024335.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[extra-io]": {
+   "disk_bytes": {
+    "coef": [
+     222147296.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[extra-server]": {
+   "disk_bytes": {
+    "coef": [
+     102354000.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[group-dev]": {
+   "disk_bytes": {
+    "coef": [
+     288608379.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[group-notebooks]": {
+   "disk_bytes": {
+    "coef": [
+     293824726.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "install.footprint[group-oracle]": {
+   "disk_bytes": {
+    "coef": [
+     388852310.0
+    ],
+    "dof": 0,
+    "gtg_inv": [
+     [
+      1.0
+     ]
+    ],
+    "model": "constant",
+    "n": 1,
+    "r2": null,
+    "resid_std": null,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.0,
+     "rmse": 0.0
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "disk_bytes",
+    "y_unit": "bytes"
+   }
+  },
+  "python.import[aeroforge._core]": {
+   "import_s": {
+    "coef": [
+     0.0005325040896423161
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 2.4840560527663645e-05,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.0032796513067612837,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.06808228359765744,
+     "rmse": 2.3565824886807358e-05
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[aeroforge]": {
+   "import_s": {
+    "coef": [
+     0.0006408250075764952
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.0003200894118734366,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.15402018030263837,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 1.4129708167006383,
+     "rmse": 0.00030366347892714113
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[fastapi]": {
+   "import_s": {
+    "coef": [
+     0.13167974170064553
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.0656722863692156,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.16171267835527664,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 1.4159604044679461,
+     "rmse": 0.06230220122326526
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[numpy]": {
+   "import_s": {
+    "coef": [
+     0.029660750116454436
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.003619121211838585,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.036170834676801045,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.3120720774481878,
+     "rmse": 0.003433399847291601
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[pyarrow]": {
+   "import_s": {
+    "coef": [
+     0.14574607500690034
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.2641468500470851,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.5730476789106153,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 5.157330480199261,
+     "rmse": 0.25059170487232324
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[pydantic]": {
+   "import_s": {
+    "coef": [
+     0.03009023338672705
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.034207314906692994,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.36444979494158203,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 3.234588292949398,
+     "rmse": 0.03245190832313401
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[scipy.integrate]": {
+   "import_s": {
+    "coef": [
+     0.2673187418025918
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.03768749505809527,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": 0.05938980591031105,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.2217468623659519,
+     "rmse": 0.035753497106976256
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[scipy.interpolate]": {
+   "import_s": {
+    "coef": [
+     0.26646886240341694
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.017093937789714544,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.0006527813125983498,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.10594666544798777,
+     "rmse": 0.016216733279016703
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  },
+  "python.import[scipy]": {
+   "import_s": {
+    "coef": [
+     0.04175161250168457
+    ],
+    "dof": 9,
+    "gtg_inv": [
+     [
+      0.1
+     ]
+    ],
+    "model": "constant",
+    "n": 10,
+    "r2": null,
+    "resid_std": 0.0024229934851314762,
+    "residuals": {
+     "by_size": [
+      {
+       "median_rel_residual": -0.0044651093968084135,
+       "x": 1.0
+      }
+     ],
+     "max_abs_rel": 0.11360470163444623,
+     "rmse": 0.0022986534506294373
+    },
+    "x_name": "none",
+    "x_range": [
+     1.0,
+     1.0
+    ],
+    "y_name": "import_s",
+    "y_unit": "s"
+   }
+  }
+ },
+ "schema_version": 1,
+ "source": {
+  "results": [
+   "benchmarks/results/darwin-arm64-apple-m5-pro-18c-48g/20261210T171915Z.json",
+   "benchmarks/results/darwin-arm64-apple-m5-pro-18c-48g/20261210T172133Z.json"
+  ]
+ }
+}
