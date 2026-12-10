@@ -1012,3 +1012,293 @@ crate) are marked "(own exploration)".
 | R3-P3 | Files without `cl_max` / `nondim_rate_validated` load, with the defaults | pass |
 | R3-F1 | Rate flag: p̂, q̂, r̂, α̇̂ each at 0.25·(1 ± 1e-9); values bit-identical to an unbounded model below the clamp; default 0.25; ≤ 0 rejected | flag iff > 0.25 |
 | R3-F2 | `nondim_rate_validated` > `nondim_rate_max` | either rejected, or a clamped sample is also flagged unvalidated |
+
+### 12.2 Sources read by this verifier
+
+All PDFs were downloaded from NTRS into fresh empty temporary directories and treated as
+untrusted data (text extracted with PyMuPDF, scanned pages read as rendered images).
+
+- [JOHNSON2004] W. Johnson, *Model for Vortex Ring State Influence on Rotorcraft Flight
+  Dynamics*, NASA/TM-2005-213477 (NTRS 20060024029).
+  - p. 3: Glauert's relation `v = v_h²/√(V_x² + (V_z + v)²)`. The rigid-rotor T&θ relation
+    `3/2(B² − r_c²)λ = −6C_T/(σa) + θ75(B³ − r_c³)(1 + 3/2 μ²)` (flapping rotor: factors
+    `1 − ½μ²` and `1 − μ² + 9/4 μ⁴`), and "This result depends on the assumptions of no stall
+    and constant lift-curve slope".
+  - p. 14: the baseline model `(V_z + v)/v_h = V_z(a V_z² − b + c V_x²)` inside
+    `1.5V_x² + (2V_z + 3)² < 1`, with `a = √5/6 = 0.373` and `b = (4√5 − 3)/6 = 0.991`, and
+    `c = 0.598` matched at `V_x = 1`, `V_z = −1.5`. It says there are "small jumps at the
+    transitions … for V_x > 0". Table 4 gives `V_xM = 0.95` (VRS boundary closes) and
+    `V_zD = −0.2`, `V_zN = −0.45`, `V_zX = −1.5`, `V_zE = −2.0`.
+  - Every coefficient the crate uses is in the source. `VRS_BASELINE_C = 0.598` and
+    `VRS_EDGEWISE_LIMIT = 0.95` are the printed values. My own solution of Glauert's relation
+    at (1, −1.5) gives c = 0.598020 (R3-A1).
+- [MCCROSKEY1987] W. J. McCroskey, *A Critical Assessment of Wind Tunnel Results for the NACA
+  0012 Airfoil*, NASA TM-100019 (NTRS 19880002254), Fig. 13 (scan, read from the page image).
+  - The upper curve reaches ≈ 1.72 at Re ≈ 2·10⁷, and the highest data point is ≈ 1.69, so
+    1.7 is in the figure as its upper bound.
+  - At the lowest plotted Re (2·10⁵), C_l,max ≈ 0.87–1.0 (my reading).
+- [BRANDON2004] NTRS 20040110349, Table 2: maximum |p̂| per configuration is 0.018–0.113
+  (transport) and 0.005–0.238 (fighter). The text says the variation between configurations
+  is large. The default 0.25 is just above 0.238, as the crate's doc comment states.
+- [HOE-FASER-FO] NTRS 20120014506, Table 3: forced-oscillation |p̂| from 0.01 to 0.098 and
+  |r̂| from 0.01 to 0.133. Flight data reached p̂ ≈ ±0.1, some ±0.22. This is consistent with
+  0.25.
+- [RUSSELL2016] C. Russell et al., *Wind Tunnel and Hover Performance Test Results for
+  Multicopter UAS Vehicles*, NASA/TM-2016-219071 (NTRS 20160007399).
+  - Isolated-rotor forward-flight data are given only as plots and without blade geometry
+    (chord, twist), so a quantitative comparison is not possible (R3-A9).
+
+### 12.3 Results
+
+Commands:
+- `cargo test --release -p aeroforge-dynamics --test 'verify_r3_*' -- --include-ignored
+  --nocapture`
+- `uv run pytest -rxX tests/verify_dynamics_r3_bindings.py`
+
+All values below are printed by those runs.
+
+| ID | Result | Measured |
+|---|---|---|
+| R3-A1 | pass | a = 0.37267799625, b = 0.99071198500; own c = 0.598020; crate constants 0.598 and 0.95 |
+| R3-A2 | pass | untwisted vs Johnson's T&θ 3.4e-16; twisted vs θ75 form − σaθ_twμ²/16: 9.6e-16; vs own (r, ψ) quadrature 9.5e-16 |
+| R3-A3 | pass | 3996 unique-root samples, max relative ΔC_T **2.6e-11** (tol 1e-9). Regimes [normal, VRS-momentum, turbulent/cubic, windmill] = [593, 749, 693, 1961]. Own law vs brute-force scan: 3.9e-14 on 2730 points |
+| R3-A4 | pass | 0 own multi-root samples; the 17 crate `root_on_law_jump` samples are exactly own jump crossings; 0 unflagged non-unique samples |
+| R3-A5 | pass | (i) solver switch 2.5e-12; (ii) mu_max 9.5e-13; (iii) μ → 0 is O(μ) everywhere (quad x = −1: 4.4e-5 at μ = 1e-3, down to 2e-16), see §12.8 item 2; (iv) see below |
+| R3-A5 (iv) | pass | Quad descent sweeps: thrust steps > 1e-3 occur only at the ellipse edges and are all flagged. V_x/v_h,hover = 0: none (max step 4.6e-6). 0.3: one step of 1.44e-3 at x = −1.180. 0.6: one step of 2.18e-3 at x = −1.333. 0.9: none above 1e-3 (12 samples on a law jump, flagged). 1.2: 101 steps up to 0.70 % in x ∈ [−2.1065, −2.1042] (root alternates across the left-edge jump; 230 samples flagged `root_on_law_jump`) |
+| R3-A6 | pass | own max jump 0.06251 at (−1.9367, 0.3977); crate law 0.06251 |
+| R3-A7 | pass | left margin min 1.25e-9 (→ 0 as y → 0, the branch exists), right margin 0.5798 |
+| R3-A8 | pass | Hover: T = 3.7366 N, v_h = 5.806 m/s, c̄_l = 0.736, a·α75 = 0.812; matches own closed form to 0 (bit-equal). Forward flight matches own reference to 1e-9 and is flagged iff μ > 0.1. Thrust at tilt 0° rises 3.776 → 6.573 N (μ 0.02 → 0.3); at tilt 20° it falls to 2.818 N (§12.8 item 5). Descent: flagged from x = 0⁻ to −2; no unflagged windmill point within 3 v_h |
+| R3-A9 | not done | [RUSSELL2016] has no tabulated isolated-rotor loads or blade geometry (§12.2) |
+| R3-B1 | pass | Fig. 13 upper curve ≈ 1.72, highest data point ≈ 1.69 |
+| R3-B2 | pass | flag = (c̄_l > cl_max) ∨ (a\|α75\| > cl_max) exact on 2520 samples (896 attached, 1624 stalled); defaults and rejection as specified |
+| R3-B3 | pass | quad boundary θ0* = 0.456211 rad (26.14°; c̄_l 1.587, a·α75 triggers first); heli 0.536399 rad (30.73°; c̄_l 1.604) |
+| R3-B4 | observation | academic quad Re_75 = 73 935, below Fig. 13's lowest Re (2·10⁵, C_l,max ≈ 0.87–1.0); see O-R3-1 |
+| R3-C1 | pass | min (G − x) = 0.15215 (crate and own); cubic piece analytically: max(ax² + cy²) on the ellipse 1.4929 < 1 + b = 1.9907 |
+| R3-C2/C3 | pass | 900 samples with margin ≤ 0 → T = 0 and flagged; 900 with margin > 0 → 0 < C_T ≤ (σa/2)·margin; includes θe < 0 in descent |
+| R3-M1 | pass | All Ok, no monitor refusal: GA 600 s RK4 dt 0.01 (flags 0); Euler and Heun dt 0.002 60 s; 30° bank turn 120 s; 15 m/s wind 60 s. Quad doublets at dt 0.005 and 0.01: Ok. ROTOR_VALIDITY is set from t = 1.1 s, at near-zero climb rate (presumably local rotor descent from the body rates; not isolated); the open-loop quad then diverges (58 m/s sink by 20 s), so most flagged samples are a real fall |
+| R3-M2 | pass | dive refused at 3.925 s for every pulse time. The run to 3.925 s is accepted and matches Dopri5 to \|Δp\| = 8.6e-4, 1.98e-3, 1.08e-3, 1.70e-3 rad/s (pulse 3.725, 3.525, 3.325, 2.925 s; tol 1e-2): no false negative |
+| R3-M3 | **FAIL, defect R3-1** | 12 m/s headwind step at 5 s (airspeed 50 → 62 m/s, inertial speed unchanged), dt 0.025. Runs ending 8, 16, 24, 32, 40, 48 steps after the gust all return Ok with flags 0 and \|Δp\| vs Dopri5 of 3.9e-3, **4.5e-2, 0.49, 1.68, 1.68, 1.68 rad/s**. The same run to 9 s is refused at 6.45 s (58 steps after the gust) |
+| R3-M4 | pass (bound local) | refusal at 3.925 s, λ = −112.10, hint 2.4846e-2: \|R(dt_b λ)\| = 0.999914, \|R(1.001 dt_b λ)\| = 1.004121 (exact for that mode). Re-run at 0.999·dt_b is refused again at 4.046 s with λ = −117.82 and a new hint of 2.3641e-2 (O-R3-3) |
+| R3-M5 | measured | see §12.5 |
+| R3-E1 | pass | old/new = 5.009, 61.08, 19.70, 6.040, 5.017, 0.425 (w, q, p, θ, α, altitude); all within 1.1 % of the implementer's table |
+| R3-E2 | pass | see §12.6 |
+| R3-F1 | pass | p̂, q̂, r̂ at ±0.25(1 ± 1e-9), 0.4 and 0.5(1 ± 1e-9): 30 samples, flags exact, force and moment bit-identical below the clamp. α̇̂ threshold at V = 5.3756071 m/s is exact. 0, −0.1 and NaN rejected; default 0.25 |
+| R3-F2 | **FAIL, defect R3-3** | validated 0.6 > max 0.5 is accepted; at p̂ = 0.55 the sample is clamped but not flagged unvalidated |
+| R3-P1 | pass | typed annotations and runtime types; equal to `raw`. A far α seed (0.6, 0.9, 1.2, −0.9) converges from the fallback seed 0.05 with `seed_attempts` 2 and the fallback warning; a direct convergence has neither |
+| R3-P2 | exposed: pass; recorded: **FAIL, defect R3-2** | `PHYSICS_REVISION` = `_core.dynamics_physics_revision()` = 2. Telemetry `meta` keys are any_flags, error_estimate, flag_names, max_quat_norm_error, steps, stopped_early, trim; trim `raw` keys do not contain it either |
+| R3-P3 | pass | test data last changed in f53ca6e (before the new fields) load in Rust and Python with the defaults; `nondim_rate_unvalidated` = 1 << 12, and p̂ = 0.3 is flagged through `simulate` |
+
+### 12.4 R3: proof that thrust > 0 ⇔ θe − λ_c/2 > 0
+
+Notation: BET `C_T(λ) = (σa/2)(θe − λ/2)`, `λ = λ_c + λ_i`. The inflow law is
+`λ_i = λ_h·(G(x, y) − x)`, with `λ_h = √(C_T/2)`, `x = λ_c/λ_h`, `y = μ/λ_h`.
+Let `m = θe − λ_c/2`. Positive thrust requires `λ < 2θe`.
+
+1. **Lemma: λ_i > 0 whenever C_T > 0.**
+   - Momentum pieces: Glauert's relation gives `v = v_h²/√(…) > 0`.
+   - Cubic piece: `G − x = x(ax² + cy² − (1 + b))`. On the ellipse `x ∈ (−2, −1)`, and
+     `ax² + cy² ≤ 1.4929 < 1 + b`, so the product is positive.
+   - Numerically, min(G − x) = 0.152 on x ∈ [−6, 3], y ∈ [0, 3] (R3-C1).
+2. **If m ≤ 0:** a consistent solution needs `λ > λ_c` (lemma) and `λ < 2θe ≤ λ_c`. The
+   interval is empty, so there is no positive-thrust solution. The crate returns T = 0,
+   flagged (R3-C2).
+3. **If m > 0:** let `F(λ) = λ − λ_c − λ_i(C_T(λ))` on `(λ_c, 2θe)`.
+   - At `λ_c⁺`: `C_T = (σa/2)m > 0`, so `F = −λ_i < 0`.
+   - As `λ → 2θe⁻`: `C_T → 0` and `λ_i → 0`. The cases are:
+     - climb: `λ_i ≈ λ_h²/λ_c`;
+     - windmill: `λ_i ≈ λ_h²/|λ_c|`;
+     - `λ_c = 0`: `λ_i ≤ λ_h`.
+
+     So `F → 2m > 0`.
+   - F changes sign. Where the law is continuous, there is a root with
+     `C_T ∈ (0, (σa/2)m)` (R3-C3 bound).
+   - Where the sign change is across a jump of the empirical law at the ellipse edge, there is
+     no exact root. The crate returns the jump point and flags it `root_on_law_jump` (R3-A4,
+     R3-A5 iv).
+
+The equivalence therefore holds in this sense: positive thrust ⇔ m > 0, and the result is a
+consistent root or a flagged jump point. The implementer's E9 test and §11 statement are
+correct. The implementer removed the `θe ≤ 0` cut-off from the predecessor's reference `bemt`.
+That is consistent with step 3, because θe ≤ 0 < m is possible in descent; R3-C2 covers θe < 0.
+
+### 12.5 R4 monitor cost (R3-M5)
+
+**Method.**
+- Interleaved A/B of `git archive 129986c`, built twice in separate target directories under
+  `target/r3-ab/`. A shared target directory reused the first binary for both, so that attempt
+  was discarded.
+- The "off" copy differs in one line only: `filter(|_| false && n > 0)` on the monitor
+  construction in `simulate_once`.
+- Release builds, macOS arm64. The host was heavily loaded (load average 14–18), so treat the
+  absolute numbers with caution. The on/off ratios were stable across rounds.
+
+The project's `sim_throughput` bench (2 interleaved rounds; µs per step, median of 5):
+
+| Case | Monitor on | Monitor off | Overhead |
+|---|---|---|---|
+| Derivative aero, telemetry every step | 0.993 / 0.985 | 0.848 / 0.844 | +17 % |
+| Derivative aero, no telemetry | 0.650 / 0.644 | 0.528 / 0.550 | +19–23 % |
+| Aero table, telemetry every step | 1.951 / 1.932 | 1.701 / 1.735 | +11–15 % |
+| Aero table, no telemetry | 1.425 / 1.431 | 1.186 / 1.185 | +20 % |
+
+A scratch example (not committed; min of 9 runs, 4 interleaved rounds):
+
+| Case | On (ms) | Off (ms) | Overhead |
+|---|---|---|---|
+| GA, 60 s | 3.83–4.16 | 3.02–3.24 | +27 % |
+| GA dive, speed change, 10 s | 0.643–0.647 | 0.510–0.520 | +26 % |
+| Quad hover doublet, dt 0.005, 10 s | 8.56–9.59 | 7.46–7.53 | +15 % |
+
+The monitor costs 0.12–0.24 µs per step, or 15–27 % of run time on these models. The
+implementer's §11 reported this cost as "not measured"; it is now measured, and it is not
+negligible. A cheaper trigger, or an opt-out for runs that request `error_estimate`, could be
+considered. This is not a defect.
+
+### 12.6 R5: why the altitude error grew (R3-E2)
+
+**Hypothesis.**
+- The new scheme integrates the rigid body by RK4 with the actuator positions exact at the
+  stage times, so its error is `E_rigid`.
+- The old scheme integrates the lags by RK4 as well, so its error is `E_rigid + E_act`.
+- For altitude, the two terms have opposite signs.
+
+**Evidence.** Max-over-time error against a 0.0125/32 s reference. Orders are log₂ of the
+ratios between successive dt values:
+
+| Channel | New: dt 0.05 / 0.025 / 0.0125 (order) | Old (order) | \|d\| = \|x_old − x_new\| (order) |
+|---|---|---|---|
+| w | 1.29e-4 / 7.77e-6 / 4.71e-7 (4.05, 4.04) | 1.03e-3 / 4.26e-5 / 2.17e-6 (4.60, 4.30) | 9.35e-4 / 3.66e-5 / 1.80e-6 |
+| q | 4.46e-6 / 2.66e-7 / 1.61e-8 (4.07, 4.05) | 4.32e-4 / 1.77e-5 / 8.99e-7 | 4.35e-4 / 1.79e-5 / 9.08e-7 |
+| altitude | 1.39e-5 / 8.89e-7 / 5.61e-8 (**3.96, 3.99**) | 8.43e-6 / 4.16e-7 / 2.01e-8 (4.34, 4.37) | 9.67e-6 / 6.35e-7 / 4.07e-8 (3.93, 3.96) |
+
+1. **The new scheme is fourth order in altitude** (3.96, 3.99) and converges to the same
+   solution as the old scheme. A defect in the coupling between the exact actuator advance and
+   the kinematics would show order ≤ 3 or a different limit. There is none.
+2. **Cancellation.**
+   - At dt = 0.025, the largest new altitude error is at t = 1.750 s, during the elevator
+     doublet: `e_new = +8.89e-7` and `d = −6.28e-7`, so `e_old = +2.61e-7`.
+   - Over the whole run, the correlation of e_new and d is −0.742.
+   - In the old scheme, the RK4 error of the elevator lag partly cancelled the rigid-body
+     error in the altitude integral. The sign relation is measured (correlation −0.742);
+     the mechanism behind it was not analysed further.
+   - Removing the lag error therefore exposes the larger rigid-body error. For w, q, p, θ and
+     α, the lag error dominated (|d| ≈ |e_old|), so those errors shrank.
+3. The implementer's table is reproduced to ≤ 1.1 % (R3-E1).
+
+**Conclusion.** The larger altitude error is expected behaviour, not a defect. The withdrawn
+claim and the new per-state table in report §7 are correct.
+
+### 12.7 Implementer changes to earlier tests (items 9 and 10 of the brief)
+
+| Test | Change | Verdict |
+|---|---|---|
+| `verification_fixes.rs::d1` | invalid ⇔ VRS ∨ c_l > 1.7 (stall added) | legitimate: the R1 fix extends the flag contract. It uses the crate's `alpha_75` output, which R3-B2 checks independently |
+| `verify_recheck_rotor.rs` RC-R2/R3 | stall expectation from the reference solution, with a 1e-9 band, in the windmill branch | legitimate. The band is the solver's agreement (1e-10) with margin |
+| `verify_recheck_actuator.rs` RC-A4b | an Err (monitor refusal) is an acceptable outcome | legitimate: a refusal is not a silent wrong result, which is what RC-A4b guards against |
+| `verify_ref::bemt` | `θe ≤ 0` cut-off removed | legitimate (§12.4 step 3; R3-C2 covers θe < 0) |
+| `rotor_edgewise.rs` E3 at y = 0 | bound 10h + √(2h) | legitimate: the √ singularity of the law at x = −2, y → 0 (R3-A5 iii shows the O(y) jump at the left edge) |
+| `rates_and_stability_monitor.rs` F5 | 1e-6 → 1e-2 rad/s | Acceptable as a reclassification: RK4 is stable but inaccurate at hλ ≈ −2.5. The new bound is post hoc and loose, and F5 checks a run that ends 1 s before the refusal. R3-M2 independently checks the last accepted run (up to the refusal time) and finds ≤ 2.0e-3 rad/s, so the loose bound hides nothing |
+| `verify_recheck_eom.rs` RC-E2 | kept `#[ignore]` as evidence of the withdrawn claim | **Not appropriate as is.** The test asserts a claim that is now known to be false, so it can never pass. Its ignore reason cites a report, not an issue (AGENTS.md: no `#[ignore]` on a failing test without an issue reference). Recommendation: replace it with a passing test of the corrected table. `verify_r3_eom.rs::r3_e1` now does that (±10 %), and `r3_e2` documents the cause. Then delete RC-E2 or rewrite it to assert the corrected ratios |
+| `verify_dynamics_recheck_bindings.py` | R6 strict xfail removed | legitimate: the defect is fixed (R3-P1) |
+
+### 12.8 Corrections after the first run
+
+Tolerances were not loosened. The changes below are corrections to test design or to
+expectations that were wrong.
+
+1. **R3-A5 (ii), mu_max sub-test.** The zero-thrust case was skipped (relative difference NaN
+   at T = 0); it is covered by R3-C2.
+2. **R3-A5 (iii), μ → 0.**
+   - The expectation of a monotone decrease was wrong. The law has an O(y) jump at the left
+     ellipse edge x = −2, of size ≈ y/√8.
+   - In the heli case at x = −2, the solution sits on that jump (flagged `root_on_law_jump`
+     at μ = 1e-3, 1e-4, 1e-5 and 1e-7), so the difference is non-monotone: 1.7e-3, 1.8e-4,
+     1.8e-5, 4.6e-12, 1.8e-7, then 3e-16.
+   - The criterion is now an O(μ) bound, `1.1·μ/(√8(2θe − λ))` (derivation in the test).
+     The ≤ 1e-6 requirement at μ = 1e-9 is kept and met (≤ 1.7e-15).
+3. **R3-B3, heli bisection.** The lower bracket gave θe < 0 (no thrust). It now starts at
+   θ0 = 0.15 rad. This is a test-design change.
+4. **R3-A5 (iv).** Reporting of `root_on_law_jump` counts and the jump band was added. The
+   assertion is unchanged.
+5. **R3-A8.**
+   - The expectation "thrust increases with μ at fixed tilt" was wrong for large forward disk
+     tilts. The tilt adds an axial inflow `V sin τ` that grows with μ and outweighs
+     translational lift: at 20°, thrust peaks near μ = 0.08 and falls to 2.818 N at μ = 0.3.
+   - The monotonicity assertion now applies to tilt ≤ 5° and μ ≤ 0.1. The comparison with my
+     own reference (1e-9) is asserted for all tilts.
+6. **R3-E2 (set when writing the test, before it first ran; it differs from §12.1).** The
+   grid dt = 0.04/0.02/0.01 puts the doublet switch at 1.5 s off the step grid, so
+   zero-order-hold sampling would add an O(dt) error. I used 0.05/0.025/0.0125 instead. The
+   tolerance [3.6, 4.4] is unchanged.
+7. **R3-M2 (clarification).** The monitor checks before each step, so the last accepted run
+   ends at the refusal time t_r, not at t_r − dt. The test runs to t_r, and those runs return
+   Ok.
+
+### 12.9 Defects and observations
+
+| ID | Severity | Location | Description | Test |
+|---|---|---|---|---|
+| R3-1 | medium | `src/sim.rs` (`StabilityMonitor` re-linearisation trigger) | The trigger watches *inertial* speed (> 5 %) and altitude (> 500 m), not airspeed. A wind change (gust) that raises airspeed from 50 to 62 m/s moves the roll mode outside RK4's region, but it is not re-checked for up to 64 steps. Runs ending in that window return Ok with flags 0 and \|Δp\| up to 1.68 rad/s. **Fix:** trigger on airspeed (and dynamic pressure) changes as well, or re-check at the last step | `verify_r3_monitor.rs::r3_m3_…` (`#[ignore = "defect R3-1 …"]`) |
+| R3-2 | low | `crates/aeroforge-py/src/dynamics.rs` (meta), `src/sim.rs`, `src/trim.rs` | `PHYSICS_REVISION` is exposed but not recorded in telemetry `meta` or trim results, so saved results do not carry the revision that produced them. The docs ask users to put it in cache keys themselves | `tests/verify_dynamics_r3_bindings.py::test_r3_p2_…_recorded_…` (strict xfail) |
+| R3-3 | low | `src/aero.rs` `Validity::validate` | `nondim_rate_validated > nondim_rate_max` is accepted. Clamped samples are then flagged `nondim_rate_clamped` but not `nondim_rate_unvalidated`. **Fix:** reject the combination, or set both flags when clamping | `verify_r3_aero.rs::r3_f2_…` (`#[ignore = "defect R3-3 …"]`) |
+
+Observations (no test asserts them as defects):
+- **O-R3-1 (important for the active quadcopter scope).**
+  - The default `cl_max` = 1.7 is in [MCCROSKEY1987] Fig. 13, but only at Re ≈ 10⁷.
+  - The academic quad rotor runs at Re_75 ≈ 7.4·10⁴, below the figure's range. At the lowest
+    plotted Re (2·10⁵), C_l,max ≈ 0.87–1.0.
+  - The quad's stall flag first triggers at θ0 = 26° (c̄_l 1.59), so it is nearly inert for
+    small rotors.
+  - Recommendation: require `cl_max` for rotors (no default), or document that 1.7 is a
+    high-Re upper bound that producers must override for small rotors.
+- **O-R3-2.** The VRS flag fires for any descent at the rotor hub (x < 0). In a quad doublet
+  it is set at near-zero climb rate, from the local descent caused by body rates.
+  - This is conservative and documented.
+  - A threshold based on Johnson's Table 4 boundary parameters (for example V_zD = −0.2 or
+    V_zN = −0.45) would make the flag more specific. This is not evaluated here.
+- **O-R3-3.** The monitor's dt hint applies to the reported mode at the current linearisation
+  only. A re-run at 0.999× the hint is refused again 0.12 s later (R3-M4).
+  - My exploration of the RK4 polynomial found that, when the hint comes from the worst-|R|
+    mode only, another complex mode can need a step ≈ 0.1 % smaller.
+  - Recommendation: word the hint as "at least below" and suggest Dopri5 for accelerating
+    trajectories.
+- **O-R3-4.** Near x ≈ −2.1 at V_x ≈ 1.2 v_h,hover, the operating point alternates across the
+  left-edge jump: 101 thrust steps of up to 0.70 % in a 0.002 v_h band. Every sample is
+  flagged.
+- **O-R3-5.** No tip loss and no root cut-out (B = 1, r_c = 0 in Johnson's T&θ). This is
+  consistent with the documented model, but κ = 1.15 is the only loss factor.
+
+### 12.10 Status per component (recommended)
+
+| Component | Status |
+|---|---|
+| Rotor forward-flight inflow (R2): Glauert + Johnson baseline VRS | **verified** against an independent reference (2.6e-11), source coefficients confirmed, non-uniqueness and jumps flagged |
+| Blade stall flag (R1) | **verified** (logic and source); default value not representative for small rotors (O-R3-1) |
+| Positive-thrust condition (R3) | **verified** (proof §12.4 and R3-C2/C3) |
+| Along-trajectory stability monitor (R4) | **verified with defect R3-1 (medium)**: no false positives found; late slow instability caught; gust-induced instability near the end of a run missed. Cost 15–27 % |
+| Error table / exact actuators (R5) | **verified**: table reproduced to ≤ 1.1 %; altitude growth explained by cancellation in the old scheme, no defect |
+| Typed TrimResult fields (R6) | **verified** |
+| Rate-validity flag (0.25 / 0.5) | **verified**; sources confirmed; defect R3-3 (low) |
+| PHYSICS_REVISION | **exposed, verified**; not recorded in results (R3-2, low) |
+
+### 12.11 Merge recommendation for PR #30
+
+**Merge, with follow-up issues.**
+- No defect found here produces wrong results in the normal use the round-2 fixes targeted:
+  - R2, R1, R3, R5 and R6 are verified;
+  - the monitor is a strict improvement over round 2, which had no along-trajectory check.
+- Before merge or immediately after:
+  1. open an issue for R3-1 and reference it from the `#[ignore]`;
+  2. open issues for R3-2 and R3-3;
+  3. replace RC-E2 as described in §12.7 (it violates the AGENTS.md issue-reference rule as
+     it stands).
+- Before reporting quadcopter results to users, resolve O-R3-1 (per-rotor `cl_max`).
+  Fix R3-1 before any gust or turbulence work with fixed-step integrators. Until then, users
+  should request `error_estimate` or use Dopri5 for runs with wind changes.
+
+Files added by this re-check:
+- `crates/aeroforge-dynamics/tests/verify_r3_rotor.rs`
+- `crates/aeroforge-dynamics/tests/verify_r3_monitor.rs`
+- `crates/aeroforge-dynamics/tests/verify_r3_eom.rs`
+- `crates/aeroforge-dynamics/tests/verify_r3_aero.rs`
+- `tests/verify_dynamics_r3_bindings.py`
