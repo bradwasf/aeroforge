@@ -370,6 +370,6 @@ re-run at 31dcf65 is a reproduction of the 582a6fc run.
 | R7c | Full reproduction | `score.py --out <tmp>` at 31dcf65 (scoring inputs identical to 582a6fc) reproduces every stored point's `predicted` within 1e-12 absolute, with identical point counts. `run.json` records `git_sha` 582a6fc without `-dirty` | Clean-tree claim |
 | R8 | Integrity | (a) A fresh SHA-256 of all 4 PDFs from NTRS equals `pdf_sha256`, and the page counts are equal. (b) The NTRS API gives `GOV_PUBLIC_USE_PERMITTED` and `PUBLIC`. (c) The transcription files (first, second and third read) are byte-identical to fe01c03. (d) Every transcribed entry's `as_printed` and `value` (and every polar row) is identical between fe01c03 (schema /1) and 31dcf65 (schema /2): 1038 of 1038. (e) The `source` blocks are identical apart from key order. (f) `validate.py` reports 14/14 valid | The migration must not touch data |
 
-Severity scale as in §0 above. New tests: `tests/test_verify_benchmarks_recheck_*.py`, with a
-strict xfail naming the defect ID for each confirmed defect. (pytest collects `test_*.py` only;
-see the naming note in §1.)
+Severity scale as in §0 above. New tests: `tests/verify_benchmarks_recheck_*.py`, with a
+strict xfail naming the defect ID for each confirmed defect. pyproject.toml now collects
+`verify_*.py` (`python_files`), so the requested name is used.
