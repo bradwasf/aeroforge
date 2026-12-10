@@ -234,6 +234,40 @@ First run of `bash scripts/check.sh` on 0aeecff: **failed** at pytest, 2 failed 
 
 The steps before pytest passed: fmt, clippy, cargo test, uv sync, ruff. The second run is recorded below.
 
+Second run, on 9d723c2 (VA-18 reproducers added, the verifier's fuzzers derandomised,
+`.hypothesis` cleared, `AEROFORGE_XFOIL` set): **All checks passed**. That covers cargo fmt,
+clippy, cargo test, uv sync, ruff, pytest, cargo deny, the licence audit, the notices check
+and pip-audit ("No known vulnerabilities found"). pytest reported 1414 passed, 5 skipped and
+57 xfailed in 224 s. The skips are the 4 opt-in network tests and 1 hypothesis-free skip; the
+verifier's UIUC test was run separately with `AEROFORGE_NETWORK_TESTS=1` and passed.
+**Caveat:** the PR's `test_mutated_corpus` still fails on ≈ 17 % of Hypothesis seeds (VA-18),
+so this pass is not a guarantee for every run.
+
+## Recommendation
+**Status: keep `implemented`.** Do not promote to `numerically verified`. The numerical core
+verifies well:
+- the LE matches XFOIL 6.99 to 1.4e-8 c and the verifier's spline LE to 5e-14 c;
+- normalisation is exact to round-off;
+- `set_te_gap` equals XFOIL TGAP;
+- the repanel thickness, camber, area and TE-gap claims hold on cambered sections;
+- every round trip is bit-exact;
+- the 18 UIUC files read correctly.
+
+What blocks promotion:
+- the owner's headline requirement, robust custom-file import with "refuse rather than
+  guess", is broken by silent misreads (VA-1, VA-2, VA-3);
+- the untyped-error contract is broken, including from the service (VA-5, VA-6, VA-8, VA-18);
+- one D-044 claim is false (VA-11).
+
+**Merge: not yet.** Fix the high and medium items, then re-check:
+- high: VA-1, VA-2, VA-18;
+- medium: VA-3, VA-5, VA-6, VA-8, VA-11.
+
+Before D-044 is accepted, narrow or restate its LE-radius clause and correct the TGAP note
+(VA-14). The low items (VA-4, VA-7, VA-9, VA-10, VA-12, VA-13, VA-15, VA-16, VA-17) can be
+fixed in the same pass or tracked as follow-ups. Each has a strict xfail that will turn into
+an XPASS, and so fail the gate, once it is fixed. Remove the xfail mark at that point.
+
 ### Reproducing
 ```
 uv sync --all-extras --all-groups
