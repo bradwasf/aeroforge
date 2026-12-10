@@ -359,3 +359,153 @@ pass, `PARENT_GONE_GRACE_S` = `SHUTDOWN_GRACE_S` by construction (`grace_s=SHUTD
 no other change is needed. A needed change the note does not mention = note incomplete (Low).
 
 **Gate.** `bash scripts/check.sh` exit 0 on verify/desktop-r2 with all new xfails strict.
+
+### 3.2 Results
+
+Host: macOS 27.2 (Darwin 27.2.0) arm64, load average 20–33 from other workers throughout. Fresh
+`uv sync --all-extras --all-groups`, `npm ci` (web, desktop), desktop `target/` and app builds in
+this worktree. Throwaway keys and certificates only, in the scratch work directory, deleted at
+the end. No GitHub endpoint was contacted by the app, no workflow ran, nothing was published.
+
+#### Evidence
+
+| Source | Result |
+|---|---|
+| Lifecycle build + prepare (fresh N = 0.0.1, N+1 = 0.0.2, signed through `sign_release.py` with a throwaway key) | rc 0, 3 min 28 s; update artifact 165,743,406 B; N+1 installed 513,375,712 B |
+| Lifecycle run L0–L13 on those builds | **27/27 PASS**. L13a/b/c: service gone after 0.31 / 0.36 / 0.42 s, no file left; L12a (0775 Applications) and L12b (no g/o-writable file) pass |
+| `tests/verify_desktop_orphans.py` (new, service level) | 5 passed, 3 strict xfails (DV-13, DV-15 ×2), 1 strict xfail DV-14 |
+| `tests/verify_desktop_orphans_live.py` (new, real app) | 6 passed (SIGTERM, SIGINT, SIGHUP, 5 back-to-back cycles, two instances ×2), 1 strict xfail (DV-15 live) |
+| `tests/verify_desktop_r2.py` (new) | 39 passed, 4 strict xfails (DV-16 ×3, DV-17) |
+| `tests/verify_desktop_r2_live.py` (new) + round-1 `tests/verify_desktop_live.py` | **32/32** round-1 live tests pass on my builds (E1-7b inverted, DV-5/DV-8/DV-11 now pass), my exact-header test 1/1. In the first run the module's first 6 tests timed out together (environmental: the app was blocked before setup, T-2, while another session's lifecycle shared the host and port 47610); a rerun of those 8 cases passed |
+| `desktop/src-tauri/tests/verify_r2.rs` (new) | 4 passed, 1 ignored (`#[ignore = "defect DV-18 …"]`; fails when run) |
+| Desktop Rust unit tests (implementer) + round-1 `verify_policy.rs` | 36 + 7 passed |
+| Trial merge 42949f6 + origin/feat/web `876f21e` (`git merge-tree`, extracted to scratch, never pushed) | conflicts only in `cli.py` and `docs/api.md`, as the port note says; with the note applied: 298 passed (parent-watch, server, activity suites and my orphan tests), DV-14 and both DV-15 tests **pass** (strict-xfail XPASS), DV-13 still fails |
+| `bash scripts/check.sh` | **PASS** (exit 0, 6 min 40 s, at `262bbba`): pytest 1384 passed, 40 skipped, 8 xfailed (exactly the new strict xfails DV-13, DV-14, DV-15 ×2, DV-16 ×3, DV-17; live tests not enabled); vitest 214/214; desktop Rust incl. `verify_policy` and `verify_r2` (DV-18 ignored); fmt, clippy, cargo-deny, licences, notices, telemetry guard, web build green |
+
+#### Mutation checks (fix reverted locally, never committed; restored with `git checkout`)
+
+| Fix | Mutation | Guarding test(s) that failed |
+|---|---|---|
+| rustls provider | skip `install_default` (`… && false`) | `the_manifest_client_builds_with_a_tls_provider`, in the full lib test binary (no order dependence: no other test installs a provider) |
+| DV-5 stable | drop `remote.pre.is_empty()` | `stable_never_offers_a_prerelease_and_nothing_offers_a_downgrade` |
+| DV-5 precedence | `remote > current` | same test (build-metadata case) |
+| DV-8 | drop `PYTHON` from the deny list | `sidecar_env_is_allow_listed` |
+| 42949f6 pipe first | drop `drop(child.stdin.take())` in `stop()` | `stop_closes_the_pipe_first_so_the_service_can_exit_on_its_own` |
+| O3 | `STOP_MARGIN` 5 s → 1 s | compile-time `const` assert (build fails) |
+| O3 on the merged tree | `SHUTDOWN_GRACE_S = 12`; and `timeout_graceful_shutdown=10` literal | `stop_grace_matches_the_server_contract` fails for both (run against the merged `cli.py`) |
+| DV-3 | round-1 substring test `version not in trusted` | round-1 `…signed_for_another_version` and my 6 forms. **The round-1 `…prerelease_signature_for_the_stable_version` did NOT fail** (T-1 below); tightened, now fails |
+| DV-7a | cut the rest of the file at the first test module | round-1 and implementer tests |
+| DV-9 | `resumed = None` (journal ignored) | 8 tests (round-1, implementer, mine) |
+| DV-10 | skip re-creating links | 3 tests |
+| DV-12 | back to `^…$` | round-1 test |
+| AeroSandbox fail-closed | sentinel check disabled | R3, R6 |
+
+#### Pass/fail per expectation (§3.1)
+
+| ID | Result | Evidence / note |
+|---|---|---|
+| R-DV1/2/6 | PASS | no `secrets.` expression in `.github/` (2 hits, both comments); only `GH_TOKEN: ${{ github.token }}` for the draft; no signing variable; `APPLE_SIGNING_IDENTITY: "-"` (ad hoc) |
+| R-DV3 | PASS | 6 malformed trusted comments rejected with the version error; mutation-checked. Observations: `"platforms": {}` verifies (offers nothing); `<base>../v0.1.0/<name>` passes the prefix test (harmless: the signature binds 0.2.0) |
+| R-DV4 | PASS | round-1 test passes |
+| R-DV5 | PASS | unit + live E1.9 + mutation |
+| R-DV7 | PASS with **DV-16** | 7 brace-in-test-module forms (string, char, raw, comments, `'\u{7d}'`, escaped quote) do not hide later code; a raw byte / C string (`br"\"`, `cr"\"`, `br#"\"#`) does |
+| R-DV8 | PASS | 22 secret/loader/Python/OTEL names dropped, case-insensitive; live E2.5 (round-1 test). Observation: every `*_API_KEY` passes to the service and its solvers |
+| R-DV9 | PASS | missing backup, damaged file, damaged manifest: `MigrationFailed(restored=False)` twice in a row, home byte-identical to the interrupted state, journal kept, CLI exit 1 |
+| R-DV10 | PASS | round-1 tests; mutation-checked |
+| R-DV11 | PASS (live) | round-1 E1.15 passes on the real build. Observation: the caps have no unit test (`read_capped` is private); only the opt-in live test guards them, so the gate does not |
+| R-DV12 | PASS | mutation-checked |
+| R-P1 | PASS | drain under the job lock, 60 s expiry, install re-checks (code + implementer tests); L6a–c |
+| R-P2 | PASS | code review + unit test |
+| R-P3 | PASS | vitest in the gate |
+| R-P4 | PASS | `docs/release/privacy.md` §assistant and the allow-list paragraph |
+| R-MH | PASS | workflow step before `tauri build`; L12a/L12b |
+| R-O3 | PASS | branch: the test asserts no other bound exists (no `timeout_graceful_shutdown`); merged tree: enforces equality and the `+5 s`, mutation-checked. Observation: `PARENT_GONE_GRACE_S` is not part of the Rust contract test (my `verify_o3…` pins it at 10) |
+| R-AS | PASS | R3/R5/R6 pass; fail-closed mutation-checked. AeroSandbox is still not in the bundled runtime, so the strip is exercised only on test copies |
+| R-TLS | PASS | mutation-checked in the full test binary |
+| O-1 SIGTERM/SIGINT/SIGHUP | PASS (live) with **DV-15** | each: app exit 0, `signal_stopped` names the signal, service gone, no file left. Right after `service_ready` (IDE still loading) 1 of 5 SIGTERMs took 15.15 s and left all three files: DV-15 |
+| O-2 SIGKILL / O-3 crash | PASS | L13b/c and 2 kill cycles in O-7 |
+| O-4 pipe closed, parent alive | PASS | 10 cycles, every stop < 3 s, exit 0, no file; also when closed during start-up |
+| O-5 grandchild holds the pipe | PASS, with **DV-13** | watchdog fires < 1 s + 3 s; but not if the parent died during the server's start-up |
+| O-6 held request | **FAIL → DV-15** | orphaned server alive at 40 s; exits 0.08 s after the client closes |
+| O-7 rapid cycles | PASS | service level 10 cycles; app level 5 back-to-back (term, kill, term, kill, term) |
+| O-8 two instances | PASS (app) with **DV-14** (service level) | second instance reports "already in use", neither adopts nor disturbs the first; started together: exactly one service, owned by the shell that reports ready. Service level: a late cleanup deletes the next server's `launch-url`/`ui-origin` |
+| O-9 stop bound | PASS | `stop()` kills after `grace` + ≤ 0.5 s; shell fallback 20 s (code) |
+| O-10 flag off | PASS | EOF and a dead parent are ignored |
+| O-11 Windows (reading) | PASS with **DV-18** and observations W-1…W-3 | see below |
+| C D-023 scripts | PASS | round-1 + implementer + my 9 `check_draft` and 6 tag forms; **DV-17** (Nit). Downgrade / pre-release-on-stable / size: not checked by the scripts; the client refuses all three (observation, as committed) |
+| D privacy | PASS | measured, exact: manifest GET `{host, accept: application/json, user-agent: tauri-plugin-updater/2.14.1}`; artifact GET `{host, accept: application/octet-stream, user-agent: tauri-plugin-updater/2.14.1}`; no cookie, query, `content-length` or body; the shell's own manifest client sends the plugin's exact headers. L10a: zero requests with auto-check off; round-1 E2.1 (loopback-only sockets at start) and E2.5 (allow-listed sidecar env, `OTEL_SDK_DISABLED=true`) pass. The shell adds only `OTEL_SDK_DISABLED` and `AEROFORGE_TOOLS_DIR`; no identifier anywhere |
+| E port note | PASS | complete and correct against `876f21e`; see above |
+
+#### Windows code paths (read, not run)
+
+- **Console handler** (`termination_signal`, tokio `ctrl_c/break/close/logoff/shutdown`): correct
+  as written, but a release build is a GUI-subsystem process without a console, so it receives
+  none of these (the PR says so). W-1 (observation): at logoff/shutdown Windows ends the shell;
+  the service then sees the pipe close.
+- **DV-18** (Medium, pre-existing, code review): no `CREATE_NO_WINDOW` anywhere. Each `python.exe`
+  started by the GUI shell gets its own visible console window; closing the service's window
+  sends it CTRL_CLOSE, which ends it without the shell's drain and without the token cleanup.
+  The Windows lifecycle has never run, so this was not seen.
+- **Parent handle** (`OpenProcess(SYNCHRONIZE)` on `os.getppid()` at start-up): correct; a parent
+  already gone gives a null handle, which is treated as gone (unlike POSIX, DV-13). W-2 (nit):
+  if `WaitForSingleObject` ever returned `WAIT_FAILED` the watchdog would spin without waiting
+  (unreachable with a valid handle).
+- **Pipe semantics**: Rust std makes the shell's end non-inheritable, so no other child holds
+  it; reading the child end after the shell's end closes fails with `ERROR_BROKEN_PIPE`, which
+  `_read_until_eof` treats as end-of-file (`OSError` → return). Correct.
+- **`stop()`**: pipe close is the only graceful path on Windows, then `TerminateProcess` after
+  `STOP_GRACE`. Correct. W-3 (observation): on POSIX `stop()` runs `kill` through `PATH`, not
+  the syscall.
+
+#### Port note for #28
+
+Checked against the current origin/feat/web `876f21e` (the note names `c6160f8`; `876f21e`
+contains it). `git merge-tree` reports conflicts only in `python/aeroforge/server/cli.py` and
+`docs/api.md`. Applying the note verbatim to feat/web's `cli.py` (one argument; the
+`server = _Server(…)` / `stop_server_with_parent(server, grace_s=SHUTDOWN_GRACE_S)` /
+`server.run(…)` hook) needs nothing else: `test_parent_watch.py`, all server and activity tests
+and my orphan tests pass, and the desktop contract test passes and catches both drifts.
+`grace_s=SHUTDOWN_GRACE_S` makes the parent-gone bound the same value by construction. It also
+fixes DV-14 (feat/web's stamp-checked cleanup) and DV-15 (`timeout_graceful_shutdown` bounds
+`wait_closed`), so both are branch-local. DV-13 remains after the merge.
+
+#### Defects (round 2)
+
+| ID | Severity | New / pre-existing | Finding | Reproducer |
+|---|---|---|---|---|
+| DV-15 | **Medium** (this branch; fixed by #28 on merge) | new (42949f6 claim) | "forced after 10 s" does not hold: after `force_exit` uvicorn 0.56 still awaits `Server.wait_closed()`, which on Python ≥ 3.12 waits for every open connection, and this branch sets no `timeout_graceful_shutdown`. An orphaned service with one open request lives indefinitely; with the shell alive, SIGTERM ends in the kill at `STOP_GRACE` and the token, launch-url and ui-origin files are left. Seen in the real app without any extra client (1/5 SIGTERMs right after start). The lifecycle's L13a is exposed to the same 1-in-5 race | `verify_desktop_orphans.py::test_o6…`, `::test_o9…`, `verify_desktop_orphans_live.py::test_dv15…` (strict xfails) |
+| DV-18 | Medium (Windows; code review) | pre-existing | sidecar `python.exe` started without `CREATE_NO_WINDOW`: a visible console window per Python process; closing it kills the service ungracefully | `verify_r2.rs::verify_dv18…` (`#[ignore]`) |
+| DV-13 | Low | new | POSIX watchdog binds to the parent PID read after the app import (seconds after spawn); a parent that died earlier is never noticed when the pipe's write end is held elsewhere (double fault: today only the shell holds it) | `verify_desktop_orphans.py::test_o5b…` |
+| DV-14 | Low (this branch; fixed by #28 on merge) | new (exposed by 42949f6) | `remove_token_file` deletes the port's `ui-origin`/`launch-url`/`open-ui` files unconditionally; a late cleanup of a shutting-down server deletes the next server's | `verify_desktop_orphans.py::test_o8…` |
+| DV-16 | Low | residual of DV-7a | raw byte / C strings inside a test module hide all later code from the telemetry scan | `verify_desktop_r2.py::test_dv16…` (×3) |
+| DV-17 | Nit | new (sign_release.py) | `TAG_RE` uses `\d`, so non-ASCII digits are accepted as a tag | `verify_desktop_r2.py::test_sign_release_refuses_a_malformed_tag[…]` |
+
+Round-1 defects DV-1…DV-12, P-1…P-4, MH-1/MH-3 (on this branch), O3, the AeroSandbox stripping and
+the rustls provider panic are **fixed**, each guarded by a test that fails when the fix is
+reverted (table above), except DV-11's caps, which only the opt-in live test guards.
+
+#### Test-harness notes
+
+- T-1: the round-1 test `…prerelease_signature_for_the_stable_version` asserted only that some
+  error exists; since the platform/file-name binding its fixture fails for its file name, so it
+  passed with the DV-3 fix reverted. It now asserts the version error.
+- T-2: after a SIGKILL of the app, macOS shows "reopen windows?" (`NSPersistentUIRestorer`) on the
+  next launch of the same bundle id, a modal that blocks the app before `setup`. My first live
+  run lost every test to it. My live tests pass `-ApplePersistenceIgnoreState YES` (argument
+  domain only; nothing written to the user's defaults). The lifecycle and round-1 live tests do
+  not, and can hit the same modal after L13b/c.
+- T-3: `.venv`'s base interpreter is a uv-managed CPython inside another worktree's
+  `desktop/.cache/python` (uv's shared install dir), not inside this worktree.
+
+#### Status and merge recommendation
+
+- Status: **implemented** (unchanged). The trust chain, data safety and orphan handling are
+  measured with stated tolerances and mutation-checked, but Windows, x86_64 and the release
+  workflow have never run, and DV-15/DV-18 are open. "Numerically verified" does not apply to
+  this module.
+- D-022: accept as amended, after correcting "forced after 10 s" (true only with feat/web's
+  `timeout_graceful_shutdown`). D-023 (rewritten): **accept**. No secret in any workflow, signing
+  is local and verified, the draft gate holds.
+- Merge: **merge after #28**, in the stated order (#18 → #31 → #28 → #36), applying the port
+  note: on that tree DV-14 and DV-15 are fixed (measured). Do not merge #36 before #28: on its own
+  it ships DV-15. Fix DV-18 before the first Windows build, and DV-13/DV-16/DV-17 at leisure.
