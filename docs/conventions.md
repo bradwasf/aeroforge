@@ -16,7 +16,8 @@ Every module, binding, data file and UI must follow these. A change requires a D
 |---|---|---|
 | ECEF | WGS 84 Earth-centred, Earth-fixed | geodetic lat/lon/height on WGS 84 ellipsoid |
 | NED  | x north, y east, z down | local level, origin at a reference point; flat-Earth 6-DOF uses NED as inertial |
-| Body (FRD) | x forward (nose), y right wing, z down | origin at the reference CG |
+| Structural (geometry) | x aft, y right (starboard), z up | origin at a declared datum (default: nose). All canonical-model geometry, CG and mass-item positions use this frame (same as JSBSim's structural frame; matches AeroSandbox/AVL/OpenVSP axes) |
+| Body (FRD) | x forward (nose), y right wing, z down | origin at the CG; `r_body = diag(-1, 1, -1)·(r_struct − r_cg_struct)` |
 | Stability | body rotated by −α about y | x along projection of relative wind on symmetry plane |
 | Wind | x along relative wind | `C_wb = R(β) R(−α)` per Stevens, Lewis & Johnson (2016) §2.3 |
 
