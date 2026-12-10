@@ -28,6 +28,10 @@ What is not in these numbers:
   automatically, minus the UIUC coordinate directory). Measure again after that merge.
 - **Windows offline installer**: the `*-offline-setup.exe` embeds the WebView2 offline installer,
   about 127 MB more than the normal installer (Tauri documentation; not measured here).
+- **Linux arm64** (Docker, Ubuntu 22.04, same commit, without solvers because of the aarch64 build
+  issue in `testing.md`): `AeroForge_0.1.0_arm64.deb` 232,979,082 bytes (222.2 MiB),
+  `AeroForge_0.1.0_aarch64.AppImage` 268,757,512 bytes (256.3 MiB); runtime 632,364 KiB on disk
+  (manylinux wheels carry their own shared libraries).
 - **Other platforms**: measured by the workflow's "Sizes" step (job summary) on each runner.
 
 The lifecycle test builds (same runtime plus a test plugin, no solvers) measured 165,695,486 bytes

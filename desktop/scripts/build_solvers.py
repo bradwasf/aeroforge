@@ -160,6 +160,7 @@ def main() -> int:
         text = log.read_text(errors="replace")
         if rc != 0:
             tail = "\n".join(text.splitlines()[-20:])
+            shutil.rmtree(tools_out, ignore_errors=True)  # never leave a half-filled tools dir
             raise SystemExit(f"building {name} failed (exit {rc}); last lines of {log}:\n{tail}")
         newer = sorted(set(re.findall(r"built for newer '?macOS'? version \(([\d.]+)\)", text)))
         if newer:

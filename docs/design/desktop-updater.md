@@ -581,6 +581,9 @@ The lifecycle test is too slow for every gate run (two release builds). It runs 
   in Docker and by the workflow's build.
 - Windows ships without XFOIL/AVL until a Windows Fortran build or T23 components exist (guided
   install meanwhile).
+- Linux aarch64: feat/avl-xfoil's XFOIL build passes `-m64` (upstream makefile) and fails with
+  gfortran on aarch64 (measured in Docker); its `--strict` release step fails until that script is
+  fixed.
 - Unsigned builds trigger Gatekeeper and SmartScreen warnings until certificates are added.
 
 ## 9. Sources

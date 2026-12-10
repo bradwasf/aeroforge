@@ -51,7 +51,8 @@ on the first VM or workflow run.
 | macOS arm64, `run` stage alone from a copied `prepared/` dir with a bare Python (VM-style) | **tested, 22/22 pass** | same day, earlier build; no keys in the guest copy |
 | Desktop unit tests (Rust, 24), clippy incl. test features, fmt; cargo-deny on release targets | **tested** (macOS) | `scripts/check.sh` |
 | Python tests for activity, datastore, version, no-telemetry, runtime policy (UIUC), release verifier; service security tests | **tested** (macOS) | `scripts/check.sh` |
-| Linux: desktop crate tests, Python tests, runtime + solver build, deb/AppImage bundling in Docker (Ubuntu 22.04 arm64) | see the T21 report for the run's outcome | `desktop/docker/` |
+| Linux arm64 in Docker (Ubuntu 22.04, glibc 2.35): desktop fmt/clippy/tests, 127 Python tests, version and no-telemetry checks, runtime build, notices + SBOM, deb + AppImage bundling (throwaway key), deb smoke test (bundled runtime imports the service; notices present; no UIUC data) | **tested, pass** | `desktop/docker/` (2026-12-10); the image was removed afterwards |
+| Linux arm64: XFOIL/AVL build (`build_solvers.py --strict`) | **fails — finding for feat/avl-xfoil**: upstream `Makefile_gfortran` passes `-m64`, which gfortran on aarch64 Linux rejects ("unrecognized command-line option '-m64'"). Affects the `aarch64-unknown-linux-gnu` release job; macOS arm64 builds fine | same run |
 | Release verifier against real `tauri signer` output (good dir passes; wrong key fails) | **tested** (lifecycle work dir) | |
 | DMG build and sizes | **measured** | `sizes.md` |
 | Windows (install, update, refusals, deferral, migration, rollback, uninstall) | **not tested** — script ready, needs a Windows build machine/VM or the workflow | above |
