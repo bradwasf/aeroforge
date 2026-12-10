@@ -1,6 +1,8 @@
 # Design: desktop application, secure updater and release pipeline (T21)
 
-Status: **design, fixed before implementation** (2026-12-10). Proposed decision records: D-022
+Status: design fixed before implementation (2026-12-10), then revised during implementation for the
+feat/web launch-code model (§2), the installer scope (§3.12–3.14) and the Windows test plan (§6.5).
+Module status: **experimental** (`docs/modules/desktop.md`). Proposed decision records: D-022
 (desktop and updater architecture) and D-023 (release approval and key management).
 Evidence sources are listed in §9 and recorded in `SOURCES.md`. Facts marked *(source)* were read
 in the dependency source code at the pinned version, under `~/.cargo/registry/src/*/`.
@@ -23,6 +25,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 | R12 | Full lifecycle tested locally (macOS arm64); Linux partly in Docker; the rest in the workflow | §6 |
 | R13 | Platform code-signing and notarisation documented; workflows work unsigned and accept secrets | §5.4, `docs/release/code-signing.md` |
 | R14 | Private repository: the updater endpoint is unreachable without auth | §3.5, §8 |
+| R15 | Conventional install: no Python, compiler or essential solver installed by hand; GPL source; notices + SBOM; per-user, no global changes; uninstall keeps data; offline variant; measured sizes | §3.12–3.14, `docs/release/third-party.md`, `docs/release/sizes.md` |
 
 ## 2. Architecture
 
@@ -32,31 +35,41 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
  │    1. desktop settings: load → (backup → migrate) or downgrade guard        [Rust, settings.rs]
  │    2. AeroForge home: python -m aeroforge.project.datastore migrate         [Python, datastore.py]
  │       (downgrade guard, backup, migrate, verify; restore on failure)
- │    3. spawn sidecar: <runtime>/python -I -m aeroforge.server.cli
- │         --port 47610 --home <data>/home --state-dir <data>/state
- │       read the per-start token from <data>/state/server/api-token-47610
- │    4. UI server 127.0.0.1:47611: serves the bundled web/dist, proxies /api (HTTP + WebSocket)
- │       and /openapi.json to 127.0.0.1:47610 unchanged                          [Rust, uiserver.rs]
- │    5. main window → http://127.0.0.1:47611/#token=<token>  (web IDE, NO Tauri IPC)
+ │    3. first start of this installer only: import the bundled components (T23 adapter, §3.13)
+ │    4. spawn sidecar: <runtime>/python -I -B -m aeroforge.server.cli --port 47610
+ │         --home <data>/home --state-dir <data>/state
+ │         --ui-dir <resources>/web --ui-origin http://127.0.0.1:47610
+ │       stdout is filtered line by line into <data>/logs/service.log: any line holding a
+ │       launch URL ("launch=") is replaced by a placeholder, so no code reaches a log
+ │    5. read the per-start token (<data>/state/server/api-token-47610), mint a one-time launch
+ │       code (POST /api/auth/launch-code, 300 s, single use) and navigate the main window to
+ │       http://127.0.0.1:47610/ (no code, token or fragment in the URL)
+ │    6. after the page's `load` event: evaluate a script in the page that dispatches
+ │       CustomEvent("aeroforge:launch", {detail: code}); the IDE exchanges it
+ │       (POST /api/auth/exchange, UI Origin required) for its session  (web IDE, NO Tauri IPC)
  ├── Updates window (local page desktop/ui, IPC allowed): status, channel, auto-check toggle,
  │    "Check for updates", download progress, install (deferred while busy), manual-install link,
- │    data backups and restore
+ │    data backups and restore, bundled solvers and guided install for missing ones
  └── updater.rs: tauri-plugin-updater (minisign, HTTPS, requireSignedVersion), channel logic,
       deferral via GET /api/activity (token, no Origin), restart
 ```
 
-- **Why a UI server and proxy in the shell** (instead of loading the IDE over `tauri://`): the
-  service accepts only the UI origins `http://127.0.0.1:47611` and `http://localhost:47611`, and
-  only the Host values of the API and UI ports (`aeroforge.server.security`). Serving the IDE from
-  that origin and proxying `/api` exactly as the Vite dev server does keeps the service's security
-  model byte-identical. The IDE window gets no Tauri capability (capabilities are granted only to the
-  local `updates` window), so web content cannot call native commands.
-- The IDE needs the documented web token bootstrap (`docs/api.md`, "Web UI token bootstrap"). It was
-  specified for feat/web but not implemented there yet. This branch adds that minimal client change
-  (header, WebSocket subprotocol, fragment → `sessionStorage`), because the desktop IDE cannot work
-  without it.
-- Ports 47610/47611 are fixed by the service's origin allow-list. If either is busy (for example a
-  dev server), the desktop app reports it and does not start a second service.
+- **Served UI, launch code** (feat/web 7dedf16, which replaced the earlier token-in-fragment design
+  and this branch's UI proxy): the service serves the built IDE itself (`--ui-dir`), so the IDE runs
+  on the service's own origin and the service's Host allow-list, Origin check and token rules apply
+  unchanged. `--ui-origin` replaces the default UI origins (47611), so no other local origin is
+  accepted. The shell holds the token; the IDE receives only a one-time code, delivered in-page by
+  the shell (never in a URL, a log or IPC the page can call). The IDE window has **no Tauri
+  capability** (capabilities are granted only to the local `updates` window).
+- **Why wait for `load`**: WebKit reports `PageLoadEvent::Finished` while `readyState` is still
+  `interactive`, before the IDE's module script has installed its listener (measured: the first
+  implementation lost the event). The script waits for `readyState === "complete"` or `load`.
+- Port 47610 is fixed by the service's defaults. If it is busy (for example a dev service), the app
+  reports it and does not start a second service.
+- Environment hardening of the sidecar: `-I` (isolated: no user site, no `PYTHON*` variables),
+  `-B` (no bytecode writes into the signed bundle: the runtime is precompiled with
+  `--invalidation-mode unchecked-hash`), `PYTHONPATH`/`PYTHONHOME` and every `OTEL_*` /
+  `FASTAPI_OTEL*` variable removed, `OTEL_SDK_DISABLED=true` (§3.10).
 
 ## 3. Decisions and evidence
 
@@ -106,9 +119,15 @@ webview.
 | Licence | PBS project MPL-2.0 (its `LICENSE`); CPython PSF-2.0; PBS builds against **libedit**, not GNU readline, and disables `_gdbm` (PBS docs, running.html). Measured on this host: libedit, OpenSSL 3.5 (Apache-2.0), SQLite (public domain). Tcl/Tk is removed from the bundle | GPL-2.0-or-later with bootloader exception (compatible) |
 | Size | larger (whole interpreter) | smaller |
 
-Every Python package that ships is already covered by `scripts/license_audit.py` (the bundle installs
-a subset of the audited lock: base + `server` + `report`). PBS components are recorded in
-`licenses/data-and-models.md`-style notes in `docs/release/third-party.md`.
+The runtime installs **every** extra of `pyproject.toml` (the whole audited lock: no functionality is
+dropped to shrink the installer, owner instruction). Every package that ships is judged by
+`scripts/license_audit.py` again, from the built runtime's own `dist-info`
+(`desktop/scripts/installer_notices.py`, §3.12). One modification: AeroSandbox's bundled UIUC
+airfoil coordinate directory (`aerosandbox/geometry/airfoil/airfoil_database/`) is removed, after
+`tests/test_desktop_runtime_policy.py` showed that no AeroForge code path reads it (static scan plus
+an audit-hook run that imports every AeroForge module and starts the service); the removal is
+recorded in the runtime's `RUNTIME.json`, the notices and the SBOM as a modification of the
+MIT-licensed package.
 
 ### 3.3 Separate Cargo workspace (R1)
 `desktop/src-tauri/Cargo.toml` declares its own `[workspace]`, with its own `Cargo.lock` and
@@ -143,7 +162,7 @@ the licence audit (`cargo deny`) on the desktop lock too.
     exactly when the maintainer publishes the draft (§5.3).
   - beta: `https://github.com/bradwasf/aeroforge/releases/download/channel-beta/latest.json`, a
     pointer release that the maintainer updates explicitly after publishing a beta
-    (`desktop/scripts/promote-beta.sh`, which verifies signatures before uploading).
+    (`desktop/scripts/promote_beta.py`, which verifies signatures before uploading).
   - The beta channel checks both manifests and offers the higher version, so beta users also get
     stable releases. The version comparator is strict "greater than"; downgrades are never offered.
 - **Assets per release**: installers (`.dmg`, `-setup.exe` NSIS, `.AppImage`, `.deb`, `.rpm`), update
@@ -234,9 +253,10 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
 What the update check sends — nothing else, and only when checks are enabled:
 1. A TLS connection to `github.com` (then GitHub's CDN for the download). The server sees the
    source IP address and the TLS client hello.
-2. `GET <manifest URL>` with exactly `User-Agent: tauri-plugin-updater/2.14.1`,
-   `Accept: application/json`, plus reqwest's transport headers (`Host`, `accept-encoding` if
-   enabled). No version, target or architecture is sent: AeroForge URLs use no `{{…}}` variables.
+2. `GET <manifest URL>` with exactly `user-agent: tauri-plugin-updater/2.14.1`,
+   `accept: application/json` and `host` — **measured** in lifecycle test L10b, which records every
+   request header at the local server; nothing else is sent. No version, target or architecture:
+   AeroForge URLs use no `{{…}}` variables.
 3. On download: `GET <artifact URL>` with the same User-Agent and
    `Accept: application/octet-stream`.
 
@@ -265,6 +285,71 @@ Maintainer analytics are limited to GitHub's aggregate download counts
   - `tauri.conf.json`.
 - `scripts/version.py set X.Y.Z` rewrites them all.
 - The release workflow additionally requires `tag == "v" + VERSION`.
+
+### 3.12 Installers: what ships and how it is checked (R15)
+Each installer contains, and the user installs nothing else by hand:
+- the shell, the AeroForge Rust extension (in the AeroForge wheel), the private Python runtime with
+  the locked dependencies (§3.2) and the built IDE;
+- the essential solvers: AeroSandbox and NeuralFoil (Python, in the runtime), and **XFOIL 6.99 and
+  AVL 3.52** once feat/avl-xfoil (their build scripts and adapters) is merged:
+  `desktop/scripts/build_solvers.py` builds them with the project's scripts, links the Fortran
+  runtime statically (`-static-libgfortran -static-libgcc -static-libquadmath`; the binaries then
+  depend only on the OS C library, checked with `otool -L`/`ldd`), and places them in
+  `<runtime>/tools/bin`, found by the service through `AEROFORGE_TOOLS_DIR` (set by the shell).
+  On macOS they target the app's minimum, macOS 15.0 (`--strict` fails on objects built for a newer
+  macOS; measured here: Homebrew's `libgfortran.a` on a macOS 26 host targets 26, so local builds are
+  for testing and the release builds on the `macos-15` runner). Windows: XFOIL/AVL are not built
+  yet (no Fortran toolchain in the workflow); the Updates window shows a guided install
+  (`docs/install/solvers.md`) until T23 components provide them;
+- **GPL compliance**: XFOIL/AVL (GPL-2.0-or-later) ship with their complete corresponding source in
+  the same installer (`<runtime>/tools/source`: verified upstream tarballs, patches, build scripts,
+  flags), so no written offer is needed. AeroForge itself (GPL-3.0-or-later) ships `LICENSE`; its
+  source is the tagged repository (a written offer is in the notices while the repository is
+  private);
+- **notices and SBOM per installer** (`installer_notices.py`): Rust crates for the target
+  (`cargo metadata`), every Python distribution in the built runtime, CPython and the libraries PBS
+  links, the npm production closure of the IDE, the solvers and the GCC runtime (with the Runtime
+  Library Exception), and the modifications. Output: `licenses/THIRD_PARTY_NOTICES.md`,
+  `licenses/sbom.cdx.json` (CycloneDX 1.5) and `licenses/LICENSE` inside the app; the workflow also
+  attaches the notices and SBOM to the release. The step fails on a licence violation, an
+  unacknowledged needs-review, or a test-only package in the runtime.
+
+Isolation (all platforms): no global changes. The app does not touch the system Python, `PATH`,
+shell files or registry keys other than its own uninstall entry; the runtime is private and started
+with `-I`. Windows: NSIS `installMode: currentUser` (per-user, no administrator), WebView2 via the
+embedded bootstrapper. macOS: drag-to-Applications (or any folder). Linux: AppImage (no install) or
+`.deb`/`.rpm`. **Uninstall removes the app and keeps user data** (`<app data>/home`, settings,
+backups, components): tested as L11 (§6.2).
+
+Offline installer variants: macOS `.dmg`, Linux AppImage/`.deb`/`.rpm` and the Windows installer
+contain everything except, on Windows, the WebView2 runtime, which Windows 10/11 normally provide;
+`*-offline-setup.exe` additionally embeds the WebView2 offline installer (about +127 MB,
+`tauri.windows-offline.conf.json`). Measured sizes: `docs/release/sizes.md`.
+
+### 3.13 Components pre-seeding (T23 adapter)
+The component manager (T23, feat/component-manager, `docs/design/component-manager.md`) owns the
+component format; this branch invents none. Its contract for installers: ship an official,
+maintainer-signed bundle as `<resources>/components/components.tar` and run
+`python -I -m aeroforge.components import-bundle <bundle> --json` once on first start, with the
+store under the app's local data directory (`AEROFORGE_COMPONENTS_DIR` unset).
+- `desktop/scripts/components_bundle.py` (release build step): T23 absent → nothing to bundle (the
+  interim path is §3.12's `<runtime>/tools`); T23 present → a bundle made and signed with T23's
+  tooling is required (exit 2 without one), sanity-checked (`index.json` + `index.json.minisig`) and
+  placed as the resource. Signature verification stays with the manager at import time.
+- `service.rs` `import_components`: runs only if the bundle exists and the runtime has the component
+  manager, once per (app version, bundle size) marker; a failure is logged and the app still
+  starts (the solvers are then missing, not the app).
+
+### 3.14 Activity and launch-code integration with the service and web IDE
+Service/web changes made on this branch relative to feat/web (all behind the existing
+Host/Origin/token guard; the existing security tests pass):
+- service: `aeroforge.service.activity` and `service.py` (activity registry), routes and schemas in
+  `aeroforge.server.app` / `schemas.py` (§3.8), `aeroforge.project.datastore` (home versioning,
+  backup, migrate, restore, downgrade guard, CLI) and a guard in `aeroforge.server.cli` that refuses
+  to serve a home written by a newer AeroForge;
+- web: `src/state/dirty.ts` (dirty-state reporting) and its call in `main.tsx`,
+  `reportClientState` in `src/api/client.ts`, the `aeroforge:launch` listener in `src/api/auth.ts`,
+  and `src/api/schema.gen.ts` regenerated from the new OpenAPI (`npm run check:api`).
 
 ## 4. Threat model (update path)
 
@@ -319,8 +404,8 @@ Maintainer analytics are limited to GitHub's aggregate download counts
 Actions minutes are billed.
 
 ### 5.1 Triggers and permissions
-- `on: push: tags: ['v*.*.*']` and `workflow_dispatch` (input `ref`; dispatch runs build and test
-  only and **never** create a release).
+- `on: push: tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']` and `workflow_dispatch`
+  (dispatch runs verify, build and lifecycle only; it **never** signs or creates a release).
 - `permissions: {}` at the workflow level; each job asks for `contents: read`; only `release` asks
   for `contents: write`.
 - `concurrency` per ref. No `pull_request` or `push` to branches (D-017 unchanged for development).
@@ -348,11 +433,15 @@ Actions minutes are billed.
    - uploads them as workflow artifacts.
 
    No secrets except the optional platform code-signing secrets.
-3. `lifecycle` (same matrix): builds N and N+1 with a throwaway key, serves them over local
-   HTTPS with a throwaway CA trusted only by the test binary, and runs the lifecycle suite (§6).
-4. `sign` (Linux, needs build + lifecycle): signs every update artifact with `tauri signer sign
-   --app-version`, writes `SHA256SUMS` and `latest.json`, and uploads them as workflow artifacts.
-   It holds the only reference to the minisign secrets.
+3. `lifecycle` (`macos-15` and `windows-2022`): `lifecycle_test.py` with all three stages; builds
+   N and N+1 with a throwaway key generated in the job, serves them over local HTTPS with a
+   throwaway CA trusted only by the test binary, and runs the suite (§6). Linux has no driver yet
+   (§8).
+4. `sign` (Linux, tags only, needs build + lifecycle): signs every update artifact with `tauri
+   signer sign --app-version`, writes `SHA256SUMS` and `latest.json`, then verifies the result
+   independently with `desktop/scripts/verify_release.py` (full minisign verification against
+   `desktop/updater/pubkey.txt`, manifest URLs and signatures, sums), and uploads it. It holds the
+   only reference to the minisign secrets; `npm ci --ignore-scripts`.
 5. `release` (Linux, needs sign, tags only): creates a **draft** release (prerelease for `-beta`/`-rc`)
    with every asset, using `gh release create --draft --verify-tag`.
 
@@ -361,7 +450,8 @@ Actions minutes are billed.
 - The maintainer:
   - downloads and verifies the draft (sums, signatures, smoke install);
   - **publishes it by hand** (web UI or `gh release edit vX --draft=false`);
-  - for beta, runs `desktop/scripts/promote-beta.sh vX`.
+  - for beta, runs `desktop/scripts/promote_beta.py vX` (verifies again, refuses a downgrade,
+    dry run unless `--yes`).
 - The stable manifest becomes reachable at the moment of publishing.
 - The required-reviewer environment protection is optional. GitHub: "If you are on a GitHub Free,
   GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories",
@@ -395,9 +485,9 @@ unsigned artifacts:
 | U7 | install gate (Rust unit) | install refused when busy, dirty, unreachable or unconfirmed; allowed only when idle **and** confirmed |
 | U8 | no-telemetry check | passes on the tree; fails on a fixture with a denied dependency or a templated URL |
 | U9 | desktop fmt, clippy `-D warnings`, cargo test; cargo-deny licences on the desktop lock | clean |
-| U10 | web token bootstrap and dirty reporting (vitest) | fragment → sessionStorage and removed from the URL; header on every request; WebSocket subprotocols; dirty PUT on staging/unstaging |
+| U10 | web launch handoff and dirty reporting (vitest) | an `aeroforge:launch` event with a well-formed code starts the exchange, a malformed one is ignored; dirty PUT on staging/unstaging |
 
-### 6.2 Lifecycle on macOS arm64 (`desktop/scripts/lifecycle_test.py`, local and in the workflow)
+### 6.2 Lifecycle (`desktop/scripts/lifecycle_test.py`; macOS here and in the workflow, Windows in the workflow or a VM)
 Setup:
 - Generate a throwaway minisign key (marked test) and a throwaway CA plus server certificate for
   `127.0.0.1`, all in a temp dir.
@@ -412,6 +502,7 @@ Setup:
 
 | ID | Scenario | Pass criterion |
 |---|---|---|
+| L0 | IDE sign-in | the IDE window exchanges a one-time launch code handed over in-page (`POST /api/auth/exchange` 200 in the service log); neither the code nor the token appears in the log |
 | L1 | update N → N+1 over HTTPS | N detects 0.0.2, downloads with progress events, verifies, installs, restarts; the bundle's `CFBundleShortVersionString` = 0.0.2; N+1 reports its version |
 | L2 | tampered artifact (one byte flipped, original signature) | install refused with a signature error; installed bundle unchanged (hash) |
 | L3 | wrong key (artifact signed by a second throwaway key) | refused; bundle unchanged |
@@ -421,11 +512,20 @@ Setup:
 | L7 | migration + backup | N+1 migrates desktop settings v1 → v2 at first start, writes a backup whose hash equals the N-era file, and the home stays readable (projects listed by the service) |
 | L8 | failed migration | N+1 with `AEROFORGE_TEST_FAIL_MIGRATION=1` restores the v1 file byte-identical and starts |
 | L9 | rollback | reinstall N over N+1 (manual install path); N's downgrade guard refuses the v2 settings (file unchanged); restore of the pre-migration backup brings v1 back; N runs |
-| L10 | offline | with auto-check off, no connection is attempted (the local server sees zero requests); with the server down, the check fails silently and start-up completes |
+| L10 | offline | with auto-check off, no connection is attempted (the local server sees zero requests); positive control: with auto-check on, exactly one manifest request (headers recorded); with the server down, the check fails silently and start-up completes |
+| L11 | uninstall | the app is removed (macOS: bundle deleted; Windows: silent NSIS uninstaller) and every user data file is still present |
 
 The tests drive the real app through a test-only automation hook (`AEROFORGE_TEST_AUTOMATION=<script>`,
 compiled only with the test feature), which writes JSON events to a log file. "User confirmation" in
 L6 is given by that script, and the test asserts that the confirmation was requested.
+
+Stages, so the same scenarios run where no toolchain exists: `build` (keys, runtime, N and N+1,
+update artifact), `prepare` (throwaway CAs/certificates and the signed manifests for a fixed port,
+47690, into `<work>/prepared`: **no signing keys**), `run` (serve `prepared` on 127.0.0.1 and run
+the scenarios; needs only Python 3.11+ and the prepared directory). Platform drivers: macOS copies
+the `.app`; Windows runs the NSIS installer silently (`/S`, per-user), reads the version from its
+HKCU uninstall entry, rolls back by uninstall + install of N, and refuses to touch an AeroForge
+installation that is not one of its own test versions.
 
 ### 6.3 Linux in Docker (if available)
 - Container: Ubuntu 22.04 (arm64, the host's architecture), built from a Dockerfile in
@@ -435,10 +535,25 @@ L6 is given by that script, and the test asserts that the confirmation was reque
 - Only images and containers created by this task are removed.
 
 ### 6.4 Not testable here (run by the workflow, not run by us)
-- Windows (NSIS install mode, app exit during install).
+- Windows (NSIS install mode, app exit during install) — the Windows driver has not run yet.
 - macOS x86_64 and Linux x86_64.
 - Real code signing and notarisation (no certificates).
 - The real GitHub endpoints (private repository; nothing published).
+
+### 6.5 Windows lifecycle in a VM (prepared, not run here)
+The orchestrator will create a Windows 11 ARM64 VM later; the implementer does not create or start
+one. What the run needs (procedure in `docs/release/testing.md`):
+1. **Installer artifacts**: the `prepared/` directory from `--stages build,prepare` run **on
+   Windows** (the NSIS test installers N and N+1 are Windows builds; they cannot be cross-built on
+   macOS). Either the workflow's `lifecycle` job (its artifact) or a Windows build machine.
+2. **Test keys**: none in the guest. `prepared/` holds only signatures and public data plus a
+   2-day throwaway TLS certificate/key for 127.0.0.1; the minisign test keys stay on the build side
+   and are deleted there.
+3. **Manifest server**: none on the host. The run stage serves `prepared/serve` itself on the
+   guest's own 127.0.0.1:47690 (the port baked into the signed manifests), so no host↔guest network
+   path is needed.
+4. In the guest: Python 3.11+ (python.org installer, per-user) and `lifecycle_test.py`; run
+   `python lifecycle_test.py --stages run --work <dir containing prepared>`. Port 47610 must be free.
 
 ## 7. Gate integration
 `scripts/check.sh` gains:
@@ -446,7 +561,9 @@ L6 is given by that script, and the test asserts that the confirmation was reque
 - `no telemetry`;
 - `desktop: fmt`, `desktop: clippy`, `desktop: test`, using a shared `desktop/src-tauri/target`, an
   incremental build of about 1–2 min warm;
-- `desktop: cargo deny`, full mode only.
+- full mode only: `desktop: cargo deny` (on the release targets of `licenses/policy.toml`, so a
+  wasm32-only data crate that never ships is not judged), and `desktop: clippy` with the test
+  features and a throwaway key generated in a temp directory that is deleted afterwards.
 
 The lifecycle test is too slow for every gate run (two release builds). It runs on demand with
 `desktop/scripts/lifecycle_test.py` and in the release workflow.
@@ -457,6 +574,10 @@ The lifecycle test is too slow for every gate run (two release builds). It runs 
 - No delta updates.
 - Private repository: no auto-update until the repository is public (R14).
 - Windows and the other architectures are tested only by the workflow, which has not been run.
+- Linux has no lifecycle driver (AppImage self-update under Xvfb); Linux is covered by unit tests
+  in Docker and by the workflow's build.
+- Windows ships without XFOIL/AVL until a Windows Fortran build or T23 components exist (guided
+  install meanwhile).
 - Unsigned builds trigger Gatekeeper and SmartScreen warnings until certificates are added.
 
 ## 9. Sources
