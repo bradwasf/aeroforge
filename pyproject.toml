@@ -53,6 +53,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/verify_*.py: independent verification suites written by reviewers (VALIDATION.md)
+python_files = ["test_*.py", "verify_*.py"]
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
 pythonpath = ["scripts"]
 addopts = "-ra --strict-markers"
