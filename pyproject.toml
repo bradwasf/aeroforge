@@ -47,6 +47,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# verify_*.py: independent reviewer verification suites (validation/reports/*-verification.md)
+python_files = ["test_*.py", "verify_*.py"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",
