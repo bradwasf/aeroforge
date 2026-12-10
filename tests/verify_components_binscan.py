@@ -324,3 +324,41 @@ def test_fuzz_macho_never_crashes(tmp_path: Path) -> None:
             binscan.read_binary(p, "f")
         except ValueError:
             pass
+
+
+# ---------------------------------------------------------------------------------------
+# T22-05 release blockers D5-D8 (origin/verify/airfoil-cfd): what the scan would catch today
+# ---------------------------------------------------------------------------------------
+def test_d5_missing_deployment_target_only_raises_the_declared_floor(tmp_path: Path) -> None:
+    # No MACOSX_DEPLOYMENT_TARGET: minos becomes the SDK version. The scan only requires the
+    # declared floor to be >= the measured one; an honest high floor is accepted.
+    t = tree(tmp_path, {"bin/su2": macho(minos="26.0")})
+    assert binscan.scan(t, {"os": "macos", "arch": "aarch64", "macos_min": "26.0"}).problems == []
+    low = binscan.scan(t, {"os": "macos", "arch": "aarch64", "macos_min": "11.0"}).problems
+    assert any("below the measured 26.0" in p for p in low)
+
+
+def test_d6_homebrew_absolute_load_paths_and_rpaths_are_reported(tmp_path: Path) -> None:
+    t = tree(tmp_path, {"bin/su2": macho(
+        loads=("/usr/lib/libSystem.B.dylib", "/opt/homebrew/opt/open-mpi/lib/libmpi.40.dylib",
+               "@rpath/libomp.dylib"),
+        rpaths=("/opt/homebrew/opt/libomp/lib",))})
+    probs = binscan.scan(t, {"os": "macos", "arch": "aarch64", "macos_min": "13.0"}).problems
+    assert any("libmpi.40.dylib outside the payload" in p for p in probs)
+    assert any("absolute LC_RPATH /opt/homebrew/opt/libomp/lib" in p for p in probs)
+    assert any("libomp.dylib does not resolve" in p for p in probs)
+
+
+def test_d7_glibc_floor_is_measured_and_unbundled_libstdcxx_is_reported(tmp_path: Path) -> None:
+    lin = {"os": "linux", "arch": "aarch64", "libc": "glibc", "libc_min": "2.38"}
+    t = tree(tmp_path / "a", {"bin/su2": elf(needed=("libc.so.6", "libstdc++.so.6"), glibc=("2.38",))})
+    rep = binscan.scan(t, lin)
+    assert rep.glibc_min == "2.38"
+    assert any("needs libstdc++.so.6, which is neither glibc nor bundled" in p for p in rep.problems)
+    # bundled via $ORIGIN: accepted. GLIBCXX_* needs are not measured (only GLIBC_*), so the
+    # bundled libstdc++ must itself pass the glibc floor (it is scanned like any other ELF).
+    t2 = tree(tmp_path / "b", {
+        "bin/su2": elf(needed=("libc.so.6", "libstdc++.so.6"), runpath="$ORIGIN/../lib", glibc=("2.38",)),
+        "lib/libstdc++.so.6": elf(needed=("libc.so.6",), glibc=("2.34",), executable=False)})
+    assert binscan.scan(t2, lin).problems == []
+    assert binscan.scan(t2, {**lin, "libc_min": "2.36"}).problems  # floor below measured: refused
