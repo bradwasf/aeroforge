@@ -5,10 +5,15 @@ Module: `validation/benchmarks/` (docs/modules/benchmarks.md). Status claimed: *
 needed before these scores set adapter validated domains (D-015 §2).
 
 Environment: macOS arm64, CPython 3.13.7, aerosandbox 4.2.10, neuralfoil 0.3.3. Scores are
-copied from `validation/benchmarks/results/summary.md`, which
-`uv run --extra aero python validation/benchmarks/score.py` generated on 2026-12-10 (git SHA in
-`results/run.json`). Tests: `tests/test_benchmarks_validator.py` and
-`tests/test_benchmarks_score.py`.
+copied from `validation/benchmarks/results/summary.md` and the per-solver JSON files, which
+`uv run --extra aero python validation/benchmarks/score.py` generated on 2026-12-10 at git
+`582a6fc` (clean tree; recorded in `results/run.json`). Tests: `tests/test_benchmarks_validator.py`,
+`tests/test_benchmarks_score.py` and the verifier's `tests/test_verify_benchmarks_*.py`.
+
+**Revision (after independent verification).** `validation/reports/benchmarks-verification.md`
+found eight defects (D1–D8). All are addressed in this revision (§6). The scores below replace the
+first run's: the 3-D wings are now scored at their test Reynolds number, Report 586 is split into
+scored and reference-only values, and "within uncertainty" uses measurement uncertainty only.
 
 ## 1. Datasets
 
@@ -81,45 +86,69 @@ Two known source issues are recorded in the cases and are not "fixed":
 - One Report 586 value is marked with footnote 3, "From reference 7": NACA 23012 c_d0min at
   Re 8.37 M. It is transcribed with its annotation and not scored.
 - Report 586 omits c_lopt and the a.c. below an effective Re of 0.8 M, because drag and moment
-  results there are "relatively inaccurate" (p.4). That is why c_m,ac and x_ac have fewer scored
-  points than α_L0.
+  results there are "relatively inaccurate" (p.4). Since the revision, every Report 586 value
+  below R_e 0.8 M is excluded from scoring (§3).
 
 ## 3. Scoring setup (decided before the run)
 
 - No tolerances are asserted. This is a characterisation, and its output is the error itself.
-- Measurement uncertainty is used only to report the fraction of points that fall within it:
-  - TM-4074 stated repeatability: c_l ±0.004, c_d ±0.0002, c_m ±0.0002;
-  - otherwise half a unit in the last printed digit.
+- **Value use** is encoded per value in the case files (schema `aeroforge.benchmark-case/2`,
+  field `use`, reason in `use_note`), following the verifier's recommendation
+  (benchmarks-verification.md §4):
+  - TM-4074 polars and the TN 1270 wing characteristics are `scored`.
+  - Report 586 α_L0 and c_m,ac at R_e ≥ 1.7 M are `scored` (R586 p.4: results above R_e 1.7 M are
+    comparable in accuracy with the highest-R tests).
+  - Report 586 c_lα (a0), c_dmin, c_lmax, c_lopt and x_ac at every R_e, and α_L0 and c_m,ac at
+    0.8 ≤ R_e < 1.7 M, are `reference_only`. Reasons: the empirical tip corrections a0'' = 0.96 a0'
+    and c_lmax'' = 1.03 c_lmax' (R586 p.18); support interference, which Report 669 Table III
+    later corrected by about −0.001 in c_d0min; and Report 824 p.30, which found LTPT lift slopes
+    higher than the VDT's. These values are compared and reported in a separate table, and
+    **must not set validated domains or model-form uncertainty**.
+  - Every Report 586 value at R_e < 0.8 M (R586 p.4: "relatively inaccurate"), and the
+    footnote-3 value from another report, is `excluded`. y_ac is `not_scored` (no solver output).
+- **Print resolution is not measurement uncertainty.** Each scalar stores `resolution` (half a
+  unit in the last printed place; a value printed "0" takes the printed precision of its table
+  column) separately from `uncertainty`, the measurement uncertainty. "Within u" uses only the
+  latter:
+  - TM-4074: stated repeatability, c_l ±0.004, c_d ±0.0002, c_m ±0.0002 (p.2);
+  - Report 586 α_L0 ±0.2° and c_m,ac ±0.005 (scored values only): **the verifier's estimates**
+    from the spread of Table I across R_e ≥ 1.7 M (plus the Report 669 support increment for
+    c_m,ac), not values stated by the report;
+  - TN 1270 and the Report 586 reference-only values: **unknown** (no accuracy is stated), so
+    "within u" is reported as *indeterminate*.
+- Non-finite predictions are counted as failures (`failed` column). None occurred in this run.
 - Scorer choices are recorded in `results/run.json` and docs/modules/benchmarks.md:
   - NeuralFoil N = 9 for free transition; trip location for fixed;
   - Mach 0 for the VDT (not stated in the pages read);
-  - wings at ISA sea level, M = 0.15;
-  - linear interpolation of twist and thickness (not stated in the source).
+  - **wings at their test Reynolds number**: ISA sea level, M 0.15, every length scaled by
+    k = Re_test / Re_sea-level = 1.81–2.72. The first run used the model's own size, which gave
+    Re 0.368–0.551 × the test value (defect D1);
+  - the TN 1270 test Mach number is **unknown**. Fig. 3 plots it per wing and was not
+    digitised; p.5 gives the programme range 0.06–0.25. The cases record those bounds, and every
+    wing is re-run at M 0.06 and 0.25 with the Re still matched (§4.3);
+  - linear interpolation of twist and thickness, and parabolic tips replaced by the straight
+    construction tip (neither is stated in the source).
 
-## 4. First scores
+## 4. Scores
 
-Error = predicted − measured. Statistics come from `results/summary.md`.
+Error = predicted − measured. Statistics come from `results/summary.md` and `results/*.json`.
+"Within u" = fraction of points with |error| ≤ the measurement uncertainty.
 
-### NeuralFoil 0.3.3 (2-D)
+### 4.1 NeuralFoil 0.3.3 (2-D), scored
 
-| Quantity | Regime | n | Bias | RMS | Max \|e\| |
-|---|---|---|---|---|---|
-| c_l | pre-stall (TM-4074) | 130 | +0.036 | 0.056 | 0.14 |
-| c_l | \|α\| ≤ 4° | 31 | +0.003 | 0.012 | 0.025 |
-| c_l | 8° < \|α\| ≤ 12° | 27 | +0.059 | 0.063 | 0.11 |
-| c_l | post-stall | 14 | +0.41 | 0.45 | 0.75 (Re 2 M, α 16.25°: 1.50 vs 0.753) |
-| c_d | pre-stall | 130 | −0.0007 | 0.0027 | 0.019 |
-| c_d | \|α\| ≤ 4° | 31 | −0.0008 | 0.0010 | 0.0019 |
-| c_d | post-stall | 11 | −0.20 | 0.20 | 0.23 |
-| c_m,c/4 | \|α\| ≤ 4° | 31 | −0.0004 | 0.0010 | 0.0027 |
-| c_m,c/4 | pre-stall | 130 | −0.012 | 0.022 | 0.11 |
-| α_L0 [deg] | R586, all Re | 31 | −0.06 | 0.15 | 0.41 |
-| c_lα [1/deg] | R586 | 29 | **+0.0147** | 0.0149 | 0.020 |
-| c_lmax | R586, Re ≥ 3 M | 13 | +0.021 | 0.078 | 0.13 |
-| c_lmax | R586, Re < 1 M | 14 | +0.23 | 0.25 | 0.42 |
-| c_dmin | R586 | 31 | −0.0037 | 0.0045 | 0.012 |
-| c_m,ac | R586 | 20 | −0.0048 | 0.0069 | 0.014 |
-| x_ac ahead of c/4 [% c] | R586 | 20 | −1.1 | 1.2 | 2.5 |
+| Quantity | Regime | n | Bias | RMS | Max \|e\| | Within u |
+|---|---|---|---|---|---|---|
+| c_l | pre-stall (TM-4074) | 130 | +0.036 | 0.056 | 0.14 | 0.06 |
+| c_l | \|α\| ≤ 4° | 31 | +0.003 | 0.012 | 0.025 | 0.19 |
+| c_l | 8° < \|α\| ≤ 12° | 27 | +0.059 | 0.063 | 0.11 | 0.00 |
+| c_l | post-stall | 14 | +0.41 | 0.45 | 0.75 (Re 2 M, α 16.25°: 1.50 vs 0.753) | 0.00 |
+| c_d | pre-stall | 130 | −0.0007 | 0.0027 | 0.019 | 0.18 |
+| c_d | \|α\| ≤ 4° | 31 | −0.0008 | 0.0010 | 0.0019 | 0.29 |
+| c_d | post-stall | 11 | −0.20 | 0.20 | 0.23 | 0.00 |
+| c_m,c/4 | \|α\| ≤ 4° | 31 | −0.0004 | 0.0010 | 0.0027 | 0.29 |
+| c_m,c/4 | pre-stall | 130 | −0.012 | 0.022 | 0.11 | 0.08 |
+| α_L0 [deg] | R586, R_e ≥ 1.7 M | 16 | −0.092 | 0.125 | 0.28 | 0.94 (u ±0.2°, estimated) |
+| c_m,ac | R586, R_e ≥ 1.7 M | 16 | −0.0050 | 0.0072 | 0.014 | 0.56 (u ±0.005, estimated) |
 
 Pre-stall breakdown by Ladson run:
 
@@ -128,43 +157,114 @@ Pre-stall breakdown by Ladson run:
 | Free (85 points) | +0.029 / 0.049 | −0.0009 / 0.0032 | −0.013 / 0.024 |
 | Grit (45 points) | +0.050 / 0.068 | −0.0002 / 0.0012 | −0.009 / 0.016 |
 
+### 4.2 NeuralFoil 0.3.3 against Report 586, reference only (not for validated domains)
+
+Measurement uncertainty unknown for every row, so "within u" is indeterminate.
+
+| Quantity | Regime | n | Bias | RMS | Max \|e\| |
+|---|---|---|---|---|---|
+| c_lα [1/deg] | R_e ≥ 0.8 M | 21 | +0.0147 | 0.0148 | 0.020 |
+| c_dmin | R_e ≥ 0.8 M | 21 | −0.0026 | 0.0027 | 0.0040 |
+| c_lmax | R_e ≥ 0.8 M | 21 | +0.10 | 0.17 | 0.42 |
+| c_lmax | R_e ≥ 3 M | 13 | +0.021 | 0.078 | 0.13 |
+| c_lmax | 0.8 M ≤ R_e < 1 M | 4 | +0.28 | 0.30 | 0.42 |
+| c_lopt | R_e ≥ 0.8 M | 21 | +0.17 | 0.26 | 0.66 (NACA 4412, R_e 6.1 M: 0.88 vs 0.22) |
+| x_ac ahead of c/4 [% c] | R_e ≥ 0.8 M | 20 | −1.1 | 1.2 | 2.5 |
+| α_L0 [deg] | 0.8 M ≤ R_e < 1.7 M | 5 | −0.083 | 0.099 | 0.16 |
+| c_m,ac | 0.8 M ≤ R_e < 1.7 M | 4 | −0.0040 | 0.0055 | 0.0082 |
+
+Not compared (listed with reasons in `results/neuralfoil.json` → `unscored` and in
+`summary.md`): 46 Report 586 values at R_e < 0.8 M and the footnote-3 value (`excluded`), and
+the 20 y_ac values (`not_scored`, no solver output).
+
 Reading the NeuralFoil results:
 
-- **Linear range.** NeuralFoil matches TM-4074 to about the measurement repeatability for
-  |α| ≤ 4°.
+- **Linear range.** For |α| ≤ 4°, NeuralFoil's c_l error against TM-4074 (bias +0.003, RMS
+  0.012) is about three times the stated repeatability of ±0.004; 19 % of the points fall within
+  it. c_d and c_m are within the repeatability for 29 % of the points.
 - **Near stall.** Lift is over-predicted as stall approaches.
 - **Post-stall.** NeuralFoil does not capture the abrupt trailing-edge/leading-edge stall of the
   0012 at Re 2 M. Post-stall points must stay outside the validated domain.
-- **Report 586 lift slope.** The +0.015/deg bias (about +15 %) is systematic across all four
-  sections and all Re. Part of it lies in the VDT data:
-  - R586 a0 is 0.096–0.100/deg;
-  - a least-squares fit to TM-4074 Table I (|α| ≤ 6°, Re 2–6 M) gives 0.103–0.107/deg;
-  - NeuralFoil gives about 0.111/deg, roughly 4 % above TM-4074.
+- **Lift-curve slope** (scorer diagnostic, `diagnostics.lift_slope_vs_measured`; measured: least
+  squares over the tabulated |α| ≤ 6° points; NeuralFoil: α −4…6° at the same conditions):
+  - TM-4074 at Re 2–6 M gives 0.1031–0.1068/deg free and 0.1045–0.1080/deg with grit;
+    NeuralFoil gives 0.1102–0.1148/deg.
+  - NeuralFoil is therefore **5.6–8.7 % above TM-4074 at Re 2–6 M** (free and grit runs), and
+    2.4–4.9 % above at Re 8.9–18.9 M. The first version of this report understated this as about
+    4 % (defect D6).
+  - Report 586 a0 is 0.094–0.100/deg at R_e ≥ 0.8 M, and NeuralFoil exceeds it by +0.0147/deg
+    on average (about 15 %; §4.2). Roughly half of that is the VDT data (6–9 % below TM-4074 at
+    matched Re, of which the empirical 0.96 tip factor is about 4 %; benchmarks-verification.md
+    §4), and the other half is NeuralFoil's own excess above. The Report 586 slope is therefore
+    reference-only.
+- **Report 586 c_dmin and c_lopt.** c_dmin is under-predicted by about 0.0026. This is
+  consistent with VDT support interference (Report 669 lowers c_d0min by about 0.001) and the
+  high-turbulence VDT, which is not modelled beyond the effective Re. c_lopt, the c_l at minimum
+  drag, is the worst Report 586 quantity (RMS 0.26). It depends on the flat bottom of the drag
+  polar, so small drag differences move it a long way.
 
-  The VDT data are therefore weak evidence for c_lα. c_lmax at Re < 1 M (bias +0.23) is also
-  unreliable as a test of the solver.
-- **Report 586 c_dmin.** Under-predicted by about 0.004. This is consistent with the
-  high-turbulence VDT, which is not modelled beyond the effective Re.
+### 4.3 AeroSandbox 4.2.10, 3-D, seven TN 1270 wings at the test Reynolds number
 
-### AeroSandbox 4.2.10, 3-D, seven TN 1270 wings
+Flow conditions (`summary.md`, "Wing flow conditions"): Re on the M.A.C. 2.87–4.32 M, equal to
+the test value for every wing (solver/test ratio 1.0000, reported by the solver itself as
+`reynolds_cref`); solver Mach 0.15; test Mach unknown, bounds 0.06–0.25.
 
 | Quantity | VLM bias / RMS | Lifting line bias / RMS | AeroBuildup bias / RMS | Measured range |
 |---|---|---|---|---|
-| C_Lα [1/deg] | +0.0027 / 0.0029 | +0.0066 / 0.0067 | +0.0060 / 0.0061 | 0.0795–0.087 |
-| α_L0 [deg] | +0.68 / 0.72 | +0.29 / 0.34 | −0.52 / 0.58 | −3.5 to −2.9 |
-| C_m (L = 0) | −0.011 / 0.012 | −0.0057 / 0.0071 | −0.0056 / 0.0070 | −0.099 to −0.084 |
-| dC_m/dC_L (L = 0) | −0.010 / 0.013 | −0.010 / 0.012 | +0.0009 / 0.0064 | 0.000 to 0.021 |
-| C_Dmin | — (inviscid) | −0.00037 / 0.00049 | −0.00071 / 0.00085 | 0.0074–0.0091 |
-| C_Lmax | — | −0.16 / 0.19 | +0.15 / 0.17 | 1.27–1.54 |
-| (L/D)max | — | +1.0 / 1.3 | −1.1 / 1.4 | 26.1–33.4 |
+| C_Lα [1/deg] | +0.0027 / 0.0029 | +0.0083 / 0.0083 | +0.0079 / 0.0079 | 0.0795–0.087 |
+| α_L0 [deg] | +0.68 / 0.72 | +0.30 / 0.35 | −0.51 / 0.57 | −3.5 to −2.9 |
+| C_m (L = 0) | −0.011 / 0.012 | −0.0057 / 0.0072 | −0.0056 / 0.0071 | −0.099 to −0.084 |
+| dC_m/dC_L (L = 0) | −0.010 / 0.013 | −0.015 / 0.017 | −0.0045 / 0.0083 | 0.000 to 0.021 |
+| C_Dmin | — (inviscid) | −0.00121 / 0.00126 | −0.00158 / 0.00165 | 0.0074–0.0091 |
+| C_Lmax | — | −0.11 / 0.15 | +0.22 / 0.23 | 1.27–1.54 |
+| (L/D)max | — | +2.6 / 2.7 | +0.59 / 1.01 | 26.1–33.4 |
+
+n = 7 per cell. "Within u" is indeterminate for every wing quantity (TN 1270 states no accuracy).
+
+**Change from the first run** (Re 0.37–0.55 × test; `results/` as committed at fe01c03, scorer
+at 329d5eb). VLM is inviscid and unchanged. For the viscous methods:
+
+| Quantity | Lifting line: first run → test Re | AeroBuildup: first run → test Re |
+|---|---|---|
+| C_Dmin bias | −0.00037 → −0.00121 | −0.00071 → −0.00158 |
+| (L/D)max bias | +1.0 → +2.6 | −1.1 → +0.59 (sign change) |
+| C_Lmax bias | −0.16 → −0.11 | +0.15 → +0.22 |
+| C_Lα bias [1/deg] | +0.0066 → +0.0083 | +0.0060 → +0.0079 |
+| dC_m/dC_L bias | −0.010 → −0.015 | +0.0009 → −0.0045 |
+
+The minimum-drag bias is 2.2–3.3 times larger at the correct Re, and the AeroBuildup (L/D)max
+bias changes sign, as the verifier predicted (benchmarks-verification.md §5; these numbers match
+its re-scoring to the digits it printed).
+
+**Mach sensitivity** (`diagnostics.mach_sensitivity`; Re held at the test value; bias at the
+bound, and the largest per-wing change from M 0.15):
+
+| Quantity | Lifting line, M 0.06 / 0.25 | AeroBuildup, M 0.06 / 0.25 | Largest shift |
+|---|---|---|---|
+| C_Lα bias [1/deg] | +0.0074 / +0.0101 | +0.0072 / +0.0093 | 0.0019 |
+| C_m (L = 0) bias | −0.0048 / −0.0077 | −0.0047 / −0.0076 | 0.0020 |
+| C_Lmax bias | −0.12 / −0.088 | +0.21 / +0.25 | 0.032 |
+| α_L0 bias [deg] | +0.30 / +0.30 | −0.50 / −0.53 | 0.021 |
+| C_Dmin bias | −0.00121 / −0.00119 | −0.00158 / −0.00157 | 0.000034 |
+| (L/D)max bias | +2.6 / +2.5 | +0.60 / +0.58 | 0.092 |
+
+**Compressibility flag.** The unknown test Mach number matters for C_Lα: across 0.06–0.25 it
+moves the lifting-line C_Lα bias from +0.0074 to +0.0101/deg (measured slopes 0.0795–0.087/deg;
+the largest per-wing shift from M 0.15 is 0.0019/deg, about 2 % of the slope), and C_m(L = 0)
+and C_Lmax move by up to 0.002 and 0.03. C_Dmin, α_L0 and (L/D)max are
+insensitive. VLM shows no Mach dependence at all (largest change below 4e-9), i.e. the AeroSandbox
+VLM path models no compressibility, so its C_Lα score is valid only to the extent that the test
+Mach was low. Digitising TN 1270 Fig. 3 would remove this uncertainty.
 
 Reading the 3-D results:
 
 - VLM gives the best C_Lα, with an over-prediction of about 3 %. Lifting line and AeroBuildup
-  over-predict C_Lα by about 8 %.
-- The α_L0 and C_m errors of all three include the **unstated twist distribution**
-  (linear washout assumed) and the sea-level Re of about 2 M against the test's 2.9–4.3 M (§3).
-  They are model-plus-assumption errors, not pure solver error.
+  over-predict C_Lα by about 10 % at the test Re.
+- Both viscous methods under-predict C_Dmin by 0.0012–0.0016 on average at the correct Re
+  (measured 0.0074–0.0091).
+- The α_L0 and C_m errors of all three include the **unstated twist distribution** (linear
+  washout assumed), the unstated thickness distribution and the replaced parabolic tips. They are
+  model-plus-assumption errors, not pure solver error.
 - n = 7 per quantity, so these numbers are indicative only.
 
 **Skipped, with recorded reasons:**
@@ -186,8 +286,25 @@ Reading the 3-D results:
 4. **AVL and XFOIL** will be scored when `feat/avl-xfoil` merges. The harness already lists them
    as planned skips.
 5. **Unknown test conditions.**
-   - The per-wing Mach number in TN 1270 is plotted only. The VDT test Mach number is in pages
-     not read.
-   - Both are represented by fixed scorer values (M 0.15 and M 0) and are documented above.
-6. A human should review the scores before they become `valid_domain` and model-form
-   uncertainty entries in the adapter manifests.
+   - The per-wing Mach number in TN 1270 is plotted only (Fig. 3). It is bounded (0.06–0.25)
+     and its effect is reported (§4.3); digitising Fig. 3 would remove it.
+   - The VDT test Mach number is in pages not read; M 0 is used.
+6. **Measurement uncertainty.** TN 1270 states none, so every wing "within u" is indeterminate.
+   The Report 586 α_L0 and c_m,ac uncertainties are the verifier's estimates. Report 669 Table
+   III (same VDT models, later corrections) would be a better 2-D source for c_lα and c_dmin.
+7. A human should review the scores before they become `valid_domain` and model-form
+   uncertainty entries in the adapter manifests. Only the **scored** tables (§4.1, §4.3) are
+   candidates; the reference-only table (§4.2) is not.
+
+## 6. Response to the independent verification
+
+| ID | Defect | Fix | Test |
+|---|---|---|---|
+| D1 | Wings scored at 0.37–0.55 × test Re | Geometry scaled to the test Re at M 0.15; the solver-reported Re and Mach are stored next to the test values; test Mach recorded as unknown with bounds 0.06–0.25 and a sensitivity run at both bounds | `test_d1_*` (verifier), `test_wing_is_scored_at_the_test_reynolds_number` |
+| D2 | Printed "0" given ±0.5 | `resolution` uses the column's printed decimals (`column_digits`), checked across cases | `test_d2_*`, `test_printed_zero_takes_the_column_resolution_not_half_a_unit`, `test_column_decimals_are_checked_across_cases` |
+| D3 | Print resolution used as measurement uncertainty | Schema /2: separate `resolution` and `uncertainty`; `print_resolution` is no longer an uncertainty kind; unknown → `not_stated`, reported as indeterminate | `test_d3_*`, `test_measurement_uncertainty_kinds`, `test_unknown_measurement_uncertainty_is_indeterminate` |
+| D4 | R586 slope/drag used as active benchmarks | Per-value `use`: reference_only / scored (α_L0, c_m,ac at R_e ≥ 1.7 M with ±0.2°, ±0.005 verifier estimates) / excluded (R_e < 0.8 M) | `test_d4_*`, `test_report586_usage_policy_is_encoded_in_the_data`, `test_section_scalars_follow_value_use` |
+| D5 | Validator gaps | Enforces digitised for figure data, a first-read file, uncertainty on compared values, Re = printed Re, resolution consistency | `test_d5_*` (4), `test_d5_specific_messages` |
+| D6 | Slope excess understated ("~4 %") | Replaced by the scorer's measured 5.6–8.7 % (Re 2–6 M) and 2.4–4.9 % (8.9–18.9 M) | `test_d6_report_quotes_the_measured_slope_excess`. The verifier's original test stays a strict xfail: it asserts the old claim, which is false |
+| D7 | Non-finite predictions dropped silently | Counted (`n_non_finite`), printed as `failed`, and counted as outside u | `test_d7_*`, `test_failed_predictions_are_reported_in_the_summary` |
+| D8 | c_lopt score and wing caveats missing | c_lopt row in §4.2; y_ac listed as not scored; `summary.md` states the tip replacement, the twist/thickness assumptions, and the Re and Mach used | `test_d8_*` |

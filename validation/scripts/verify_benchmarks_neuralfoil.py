@@ -20,7 +20,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "validation" / "benchmarks"
-POINTS = json.loads((BENCH / "results" / "neuralfoil.json").read_text())["points"]
+_DOC = json.loads((BENCH / "results" / "neuralfoil.json").read_text())
+# reference-only points (Report 586 a0 etc.) are stored separately since the D4 fix
+POINTS = _DOC["points"] + _DOC.get("reference_points", [])
 CASES = {d["id"]: d for d in (json.loads(p.read_text()) for p in (BENCH / "cases").glob("*.json"))}
 LADSON = ("ladson1988.naca0012.m015.free", "ladson1988.naca0012.m015.grit80")
 

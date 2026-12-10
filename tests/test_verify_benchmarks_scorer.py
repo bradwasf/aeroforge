@@ -55,17 +55,21 @@ def _stall_alpha() -> dict[tuple[str, str], float]:
 # ---- T7: recompute the reported statistics ----------------------------------------------------
 
 # (quantity, selector, n, bias, rms) as printed in validation/reports/benchmarks.md §4; compared at
-# the printed precision (half a unit in the last printed digit).
+# the printed precision (half a unit in the last printed digit). Updated for the revised report
+# (D1-D8 fixes): Report 586 rows are now split into scored (R_e >= 1.7 M alpha_l0, cm_ac) and
+# reference-only rows (§4.2); the TM-4074 rows are unchanged.
 REPORTED_2D = [
     ("cl", "pre", 130, "+0.036", "0.056"), ("cl", "a4", 31, "+0.003", "0.012"),
     ("cl", "a8_12", 27, "+0.059", "0.063"), ("cl", "post", 14, "+0.41", "0.45"),
     ("cd", "pre", 130, "-0.0007", "0.0027"), ("cd", "a4", 31, "-0.0008", "0.0010"),
     ("cd", "post", 11, "-0.20", "0.20"), ("cm_c4", "a4", 31, "-0.0004", "0.0010"),
     ("cm_c4", "pre", 130, "-0.012", "0.022"),
-    ("alpha_l0", "all", 31, "-0.06", "0.15"), ("cl_alpha", "all", 29, "+0.0147", "0.0149"),
-    ("cl_max", "re_ge3", 13, "+0.021", "0.078"), ("cl_max", "re_lt1", 14, "+0.23", "0.25"),
-    ("cd_min", "all", 31, "-0.0037", "0.0045"), ("cm_ac", "all", 20, "-0.0048", "0.0069"),
-    ("x_ac_ahead", "all", 20, "-1.1", "1.2"),
+    ("alpha_l0", "scored", 16, "-0.092", "0.125"), ("cm_ac", "scored", 16, "-0.0050", "0.0072"),
+    ("cl_alpha", "ref", 21, "+0.0147", "0.0148"), ("cd_min", "ref", 21, "-0.0026", "0.0027"),
+    ("cl_max", "ref", 21, "+0.10", "0.17"), ("cl_max", "ref_re_ge3", 13, "+0.021", "0.078"),
+    ("cl_max", "ref_re_lt1", 4, "+0.28", "0.30"), ("cl_opt", "ref", 21, "+0.17", "0.26"),
+    ("x_ac_ahead", "ref", 20, "-1.1", "1.2"), ("alpha_l0", "ref", 5, "-0.083", "0.099"),
+    ("cm_ac", "ref", 4, "-0.0040", "0.0055"),
 ]
 
 
@@ -82,9 +86,10 @@ def test_t7_reported_neuralfoil_statistics_recompute(q, sel, n, bias, rms):
         "post": lambda p: p["alpha_deg"] > stall[(p["case"], p["dataset"])],
         "a4": lambda p: abs(p["alpha_deg"]) <= 4.0,
         "a8_12": lambda p: 8.0 < abs(p["alpha_deg"]) <= 12.0,
-        "all": lambda p: True,
-        "re_ge3": lambda p: p["reynolds"] >= 3e6,
-        "re_lt1": lambda p: p["reynolds"] < 1e6,
+        "scored": lambda p: p.get("use") == "scored",
+        "ref": lambda p: p.get("use") == "reference_only",
+        "ref_re_ge3": lambda p: p.get("use") == "reference_only" and p["reynolds"] >= 3e6,
+        "ref_re_lt1": lambda p: p.get("use") == "reference_only" and p["reynolds"] < 1e6,
     }[sel]
     got = _st([p["predicted"] - p["measured"] for p in pts if pick(p)])
     assert got[0] == n
