@@ -23,7 +23,7 @@ Owned by the orchestrator. Last updated: 2026-12-10.
 | T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22: verified (LQR/PID/sysid/signs ok; margins D1/D2 high, D3–D10); fix round running; python-control 0.10.2 margin bug documented, not relied on | feat/control | ARE/margin cross-checks |
 | T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | PR #21: verified (equations correct; D1–D9 robustness); fix round running | feat/estimation | NEES/NIS consistency |
 | T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | in progress | feat/avl-xfoil | D-015 cross-validation report |
-| T17 | Experimental benchmark database + solver scoring | worker | — | in progress | feat/benchmarks | double transcription; per-solver error stats |
+| T17 | Experimental benchmark database + solver scoring | worker | — | PR #32 (14 cases, 1038 values, 313/313 blind second read); in verification (verify/benchmarks) | feat/benchmarks | double transcription; per-solver error stats |
 | T18 | JSBSim cross-validation of 6-DOF | — | T07 | todo | feat/jsbsim | trajectory agreement report |
 | T19 | Execution layer: resource estimation, budgets, portable limits, checkpointing, remote worker | — | T04,T05 | todo (after #18,#20) | feat/execution | D-018 rules; tests on 3 OS where possible |
 | T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | in progress | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
