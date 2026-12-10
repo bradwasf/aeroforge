@@ -1026,3 +1026,27 @@ Decision rule, step by step:
   stated). Higham 2002, Al-Mohy & Higham 2009 and the UNGM's earlier sources are cited as
   attributions only and are marked as not consulted.
 * `DECISIONS.md`: D-035 (number allocated by the orchestrator).
+
+### 14.7 Gate, status and open points
+
+**Gate** (`bash scripts/check.sh`, full, at `4ec988e`): all checks passed. pytest: **664 passed,
+6 xfailed**. Re-check 2 had 639 passed and 13 xfailed. The six remaining strict xfails are:
+T3 ×2 (by design, D-035), the earlier −1e-13 round-off test (by design, D-035), T5 (the α = 1
+claim, which is false and no longer made), and H2 ×2 (UKF inconsistency on strong
+range–bearing, a method limitation). The final commit adds only this section and a comment
+correction, and the gate was re-run on it before the push.
+
+| Component | Recommended status |
+|---|---|
+| `as_noise_covariance` (strict rule), `congruence_bound`, `first_order_bounded` | **implemented**, with exact-arithmetic tests. Needs an independent re-check before it is called **numerically verified** |
+| declared-error check | **implemented**. It is sufficient, not necessary; it fails on 12/100 matrices whose `atol` has no slack (§14.2) |
+| `van_loan_bounded` | **implemented**. Its expm term is an estimate, not a bound |
+| UKF (stable UT form) | as §13.8, plus the before/after round-off of §14.3. The default α = 1e-3 is the literature fallback, not a measured optimum (§14.5) |
+
+**Open, for the owner:**
+1. The pre-registered fallback gives α = 1e-3, which diverges on UNGM. Requiring α explicitly
+   (no default) is the alternative the orchestrator allowed. I did not adopt it, because the
+   protocol fixed the fallback before the run.
+2. The ESKF does not re-validate its internally computed `Q_d`. Doing so through the declared
+   path would cost an `expm_cond` per step if `van_loan_bounded` were used, so the cheaper
+   rigorous part alone would need its own decision.

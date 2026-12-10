@@ -232,7 +232,7 @@ def _strict(a: FloatArray, name: str) -> tuple[FloatArray, bool, float]:
 #: :func:`check_noise_covariance`): ``(θ, scaling)`` with ``S′ = S + θ·diag(atol)``. "plain" is
 #: no scaling (the Frobenius-nearest PSD matrix in M's own units), "white" scales by
 #: ``√atolᵢᵢ`` (the error-whitened form), "corr" by ``√|S′ᵢᵢ|`` and "mixed" by
-#: ``√(|S′ᵢᵢ| + atolᵢᵢ)``. The set was chosen on measured families (report §14.1): the plain
+#: ``√(|S′ᵢᵢ| + atolᵢᵢ)``. The set was chosen on measured families (report §14.2): the plain
 #: clip is exact when the error is one low-rank term, the whitened clip changes error-dominated
 #: components by about the actual error, and the correlation clips keep precision when ``atol``
 #: is many orders of magnitude below the variances.
