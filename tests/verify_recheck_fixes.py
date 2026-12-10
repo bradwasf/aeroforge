@@ -357,29 +357,47 @@ if __name__ == "__main__":
 
 
 def test_agent_context_is_not_irreversible_in_process():
-    """Characterisation (documented limit): agent context is a process flag plus an env
-    variable; code in the agent process can clear both and mint. The boundary holds only if
-    agent-reachable tools cannot execute arbitrary Python in the MCP process."""
+    """Characterisation, updated for D-019. Clearing the environment variable and the old
+    module flag no longer leaves agent context (the state is latched, and reload keeps it).
+    What remains (documented limit): code in the agent process can deliberately reset the
+    private latch with ``object.__setattr__`` and then mint."""
     out = _run(
         PROJECT_SETUP
         + """
 import aeroforge.project.authority as auth
 enter_agent_context()
 os.environ.pop(auth.AGENT_CONTEXT_ENV); auth._agent_context = False
-p.approve(r, mint_human_approval_capability("eve", session="s"))
+try:
+    mint_human_approval_capability("eve", session="s"); print("minted")
+except PermissionError:
+    print("refused")
+try:
+    auth._STATE.entered = False
+except AttributeError:
+    print("latched")
+object.__setattr__(auth._STATE, "entered", False)
+p.approve(r, auth.mint_human_approval_capability("eve", session="s"))
 print(p.status(r))
 """
     )
-    assert out == "approved"
+    assert out.split() == ["refused", "latched", "approved"]
+    # reloading the module with the variable set to "0" keeps the latch
+    out = _run(
+        """
+import importlib, os
+import aeroforge.project.authority as auth
+auth.enter_agent_context()
+os.environ[auth.AGENT_CONTEXT_ENV] = "0"
+importlib.reload(auth)
+try:
+    auth.mint_human_approval_capability("eve", session="s"); print("minted")
+except PermissionError:
+    print("refused")
+"""
+    )
+    assert out == "refused"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major, M5 residual): approval() trusts any well-formed "
-    "approvals/<rev>.json; it is not cross-checked against the 'revision_approved' event "
-    "(approval_sha256) in the verified log, so an agent with file-write access (the normal "
-    "case for coding agents) approves a revision without any capability",
-)
 def test_approval_file_written_directly_is_not_honoured(tmp_path: Path):
     p = Project.create(tmp_path / "p", "x")
     r = p.commit(example_aircraft_dict(), author="bot", author_kind="ai_agent", message="m").id
@@ -412,7 +430,9 @@ def _proj_with_events(tmp_path: Path) -> Project:
 
 
 def test_log_tail_truncation_detected_unless_head_also_rewritten(tmp_path: Path):
-    """Characterisation of the chain's limits (unkeyed SHA-256, no external anchor)."""
+    """Characterisation of the chain's limits (unkeyed SHA-256, no external anchor), updated
+    for the m3 mitigation: every revision file must have a ``revision_created`` event, so
+    truncating or deleting the log is detected whenever it removes such an event."""
     p = _proj_with_events(tmp_path)
     n = p.verify_log()
     lines = (p.root / "log.jsonl").read_text().splitlines()
@@ -420,19 +440,24 @@ def test_log_tail_truncation_detected_unless_head_also_rewritten(tmp_path: Path)
     with pytest.raises(LogIntegrityError):  # truncation alone: detected via log.head
         p.verify_log()
     (p.root / "log.head").write_text(hashlib.sha256(lines[-3].encode()).hexdigest() + "\n")
-    assert p.verify_log() == n - 2  # truncation + head rewrite: undetected
+    with pytest.raises(LogIntegrityError, match="revision_created"):  # now detected (m3)
+        p.verify_log()
+    # still undetected: dropping trailing events other than revision_created (here the last
+    # head_moved) together with a log.head rewrite
+    (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n")
+    (p.root / "log.head").write_text(hashlib.sha256(lines[-2].encode()).hexdigest() + "\n")
+    assert p.verify_log() == n - 1
     (p.root / "log.jsonl").unlink()
     (p.root / "log.head").unlink()
-    assert p.verify_log() == 0  # deleting both: undetected
+    with pytest.raises(LogIntegrityError, match="revision_created"):  # now detected (m3)
+        p.verify_log()
+    # still undetected: deleting both files of a project that has no revisions
+    q = Project.create(tmp_path / "q", "x")
+    (q.root / "log.jsonl").unlink()
+    (q.root / "log.head").unlink()
+    assert q.verify_log() == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect (major, robustness): a crash between append_line and the log.head update "
-    "leaves head one line behind; the next _log chains onto the stale head, forking the "
-    "chain permanently, so events() raises LogIntegrityError forever while commits keep "
-    "succeeding (store.py:_log takes prev from log.head, not from the last line)",
-)
 def test_crash_between_append_and_head_update_does_not_brick_the_log(tmp_path: Path):
     p = _proj_with_events(tmp_path)
     head_before = (p.root / "log.head").read_text()

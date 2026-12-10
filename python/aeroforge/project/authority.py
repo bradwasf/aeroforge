@@ -16,15 +16,27 @@ cannot authenticate callers on its own):
   inherited environment variable, in its children), so no tool can obtain approval power.
   MCP tools never accept an actor kind or identity as a parameter.
 
-Limits: this is a capability discipline inside one trusted codebase, not a cryptographic
-guarantee. Hostile code running in a human-facing process could still call the minting
-function (or forge an instance with ``object.__new__``); process separation (agents never
-run inside the HTTP/CLI process) is what makes the boundary hold. Agent context is a
-process flag plus an environment variable, so code executing inside the agent process can
-clear it; and an agent that can write files in the project directory can create
-``approvals/<rev>.json`` directly (approval records are not yet cross-checked against the
-log). Approval records store the approver's identity, kind and session, and
-approval events are part of the hash-chained ``log.jsonl``.
+Approvals are bound to the project log (DECISIONS D-019): an approval is valid only if a
+matching ``revision_approved`` entry exists in the hash-chained ``log.jsonl``, which only
+:meth:`~aeroforge.project.Project.approve` writes. A hand-written ``approvals/<rev>.json``
+is rejected.
+
+Threat model (D-019). In scope: any actor using AeroForge's APIs, MCP tools or project files
+through normal operations (writing, copying or editing project files included). Out of scope:
+an adversary executing arbitrary code under the same OS account as the human-facing
+process. Such code can always mint a capability, forge objects, recompute the unkeyed log
+hash chain, or rewrite any file. Real separation comes from the OS: run the AI agent's own
+tools (shell, file editing, code execution) under a separate OS user that has no write access
+to the project's ``approvals/``, ``log.jsonl`` and ``log.head``; agents change projects only
+through the AeroForge MCP server, which runs as the project owner in agent context (see
+``docs/modules/graph.md``, "Deployment").
+
+Agent context is *latched*: once entered (or once the environment variable has been seen)
+it stays on for the life of the process, survives ``importlib.reload`` and cannot be turned
+off through any AeroForge API, so there is no "disable" call to audit. In-process code can
+still reset the private state deliberately (``object.__setattr__`` on ``_STATE``), and that
+cannot be prevented or reliably recorded from inside the same process. Refused approval
+attempts are written to the project log as ``approval_refused`` events.
 """
 
 from __future__ import annotations
@@ -43,7 +55,28 @@ __all__ = [
 ]
 
 AGENT_CONTEXT_ENV = "AEROFORGE_AGENT_CONTEXT"
-_agent_context = False
+
+
+class _AgentContextState:
+    """Process-wide agent-context latch: can be set, never cleared through attributes."""
+
+    __slots__ = ("entered",)
+
+    def __setattr__(self, key: str, value: Any) -> None:
+        if key != "entered" or value is not True:
+            raise AttributeError("agent context cannot be left once entered")
+        object.__setattr__(self, key, True)
+
+
+def _new_state() -> _AgentContextState:
+    st = object.__new__(_AgentContextState)
+    object.__setattr__(st, "entered", False)
+    return st
+
+
+# reload-safe: ``importlib.reload`` re-executes this module in the same namespace, so an
+# existing latch is kept instead of being replaced by a fresh one
+_STATE: _AgentContextState = globals().get("_STATE") or _new_state()
 
 
 class HumanApprovalCapability:
@@ -75,15 +108,19 @@ class HumanApprovalCapability:
 def enter_agent_context() -> None:
     """Mark this process (and child processes started afterwards) as hosting AI agents.
 
-    There is no API to leave agent context, but it is a flag, not a sandbox: code running in
-    this process can reset it."""
-    global _agent_context
-    _agent_context = True
+    The state is latched: no API leaves agent context, and clearing the environment variable
+    afterwards has no effect in this process. It is still a flag, not a sandbox (see the
+    module docstring)."""
+    _STATE.entered = True
     os.environ[AGENT_CONTEXT_ENV] = "1"
 
 
 def in_agent_context() -> bool:
-    return _agent_context or os.environ.get(AGENT_CONTEXT_ENV, "") not in ("", "0")
+    """True if this process has entered agent context or inherited the environment marker
+    (seeing the marker latches the state)."""
+    if os.environ.get(AGENT_CONTEXT_ENV, "") not in ("", "0"):
+        _STATE.entered = True
+    return bool(_STATE.entered)
 
 
 def mint_human_approval_capability(name: str, *, session: str) -> HumanApprovalCapability:
