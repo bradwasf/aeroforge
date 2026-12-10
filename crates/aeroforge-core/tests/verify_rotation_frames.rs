@@ -209,7 +209,6 @@ fn v_rot_wrap_pi_range_and_congruence() {
 }
 
 #[test]
-#[ignore = "defect D1: quat_from_array/normalize_quat reject finite quaternions whose squared norm overflows (e.g. [1e200,0,0,0]) (see validation/reports/core-verification.md)"]
 fn v_rot_quat_from_array_large_but_finite_input() {
     // A quaternion scaled by 1e200 represents the same rotation; the docs only reject
     // non-finite input or norm < 1e-12. Squaring overflows to inf in the naive norm.
@@ -450,7 +449,6 @@ fn v_frames_aero_angle_signs_from_flight_geometry() {
 }
 
 #[test]
-#[ignore = "defect D3: aero_angles returns Ok(V = inf) for finite velocities whose squared norm overflows (see validation/reports/core-verification.md)"]
 fn v_frames_aero_angles_extreme_magnitudes() {
     // Finite input whose squared norm overflows: V must be finite (≈ 1.414e200) or an Err;
     // Ok(inf) is a silently wrong airspeed.
