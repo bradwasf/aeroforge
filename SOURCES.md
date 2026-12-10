@@ -49,7 +49,22 @@ and how it was verified. Format:
 
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
-  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
+  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md); flat-Earth
+  6-DOF equations, stability→body force transform and inertia-tensor convention in
+  `aeroforge-dynamics` (docs/modules/dynamics.md §3–4). — Not re-opened during T07: the equations
+  are standard and are checked by the analytic tests in validation/reports/dynamics.md §1–2.
+- [NELSON1998] R. C. Nelson, *Flight Stability and Automatic Control*, 2nd ed., McGraw-Hill, 1998,
+  ch. 4. — Used for: short-period approximation and Lanchester phugoid formulas, used only for the
+  approximation check (docs/modules/dynamics.md §8.4). — Not opened during T07: the formulas were
+  written from standard knowledge, the reduced-order phugoid (§8.3) was derived in the module doc,
+  and none of these sets a validation reference value. To be checked against the text by the
+  research worker.
+- [LEISHMAN2006] J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed., Cambridge
+  University Press, 2006, ch. 2–3. — Used for: axial momentum theory and the combined
+  blade-element/momentum hover-climb inflow equation (docs/modules/dynamics.md §6). — Not opened
+  during T07: the inflow equation is derived step by step in the module doc and verified by tests
+  (ideal hover P = T^1.5/√(2ρA), climb inflow); chapter attribution to be checked by the research
+  worker.
 
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
@@ -77,7 +92,9 @@ and how it was verified. Format:
   1969. https://ntrs.nasa.gov/citations/19690022405 — Used for: Navion nominal condition, estimated
   nondimensional/dimensional derivatives, transfer-function/mode factors (Section X, Tables X-A…X-H);
   control-sign definitions (App. A p.A-4). — Verified: image + text layer; three OCR errors found and
-  resolved from the image (Iz, Mach, CYδr).
+  resolved from the image (Iz, Mach, CYδr). Also used by T07 (`crates/aeroforge-dynamics/tests/navion.rs`):
+  estimated derivatives and mode characteristics read from source-data.json for the linear-mode
+  comparison in validation/reports/dynamics.md §5 (the PDF was not re-read by T07).
 - [SHIVERS-TND5857] J. P. Shivers, M. P. Fink, G. M. Ware, *Full-Scale Wind-Tunnel Investigation of
   the Static Longitudinal and Lateral Characteristics of a Light Single-Engine Low-Wing Airplane*,
   NASA TN D-5857, 1970. https://ntrs.nasa.gov/citations/19700022370 — Used for: tunnel-airplane
