@@ -385,3 +385,127 @@ re-verify. The R-tests above run without xfail now; regression tests are in
 | R6 | fixed | Provenance entry: `quantities` = union over blocks, new `quantities_by_block` (contract doc updated; `test_provenance_flags_structure_and_unvalidated` now checks the extended key set exactly). |
 | nit | fixed | conventions.md and the `_asb.py` docstring/error now say *crosses or lies in* y = 0. |
 | Windows | partly fixed | Graceful phase added (CTRL_BREAK_EVENT to the child's process group, then `kill_grace_s`, then job termination) on timeout/cancel; the final `proc.wait` no longer raises `TimeoutExpired` (reported in `limit_notes`, `returncode=None`). Still open (documented in `execution.py`): the CreateProcess → AssignProcessToJobObject race (closing it needs a suspended start and an untestable resume path), no RSS/CPU/AS limits. The POSIX pgid-reuse assumption (no foreign reaping of the child) is now stated in the module comment. All Windows code remains written, unverified. |
+
+## Round-3 re-check (fix rounds efe45cf R1–R6 and ee98a56 RC1)
+
+Reviewer: independent re-verification agent (neither the implementer nor the round-2
+reviewer). Branch `verify/aero-r3` from `origin/feat/adapters-aero` at ee98a56. The
+implementer's notes (`aero-adapters-fixes.md`, fix rounds 2 and 3), tests
+(`test_solvers_recheck_fixes.py`, `test_solvers_orientation.py`) and sweep script were read but
+are not used as evidence. New tests are in `tests/verify_aero_r3_*.py`; the independent sweep
+is `validation/scripts/verify_aero_r3_wake_sweep.py`. Geometry comparisons use a throwaway
+local merge with `origin/feat/geometry` (not pushed). Environment: macOS 27.2 arm64,
+CPython 3.13, aerosandbox 4.2.10, `uv sync --all-extras --all-groups`.
+
+### Expectations and tolerances (written before any check was run)
+
+Symbols: R = diag(1, −1, 1) (x–z reflection: F → RF, M → −RM), Z = diag(1, 1, −1).
+"Exact" comparisons of two AeroSandbox runs that should see identical or mirror-image inputs
+use 1e-9 relative + 1e-12 absolute (round-off of a dense solve on O(10³) unknowns; NeuralFoil
+is evaluated on an airfoil and on its flipped twin, so round-off only).
+
+**R1 — in-plane mirrored surfaces.**
+* E-R1.1: a mirrored fin with every |y_LE| ≤ 1e-6 · c_max is translated unmirrored: the
+  coefficients equal those of the same fin with `symmetric: false` (exact), a
+  `translate.symmetric_ignored_in_plane` flag with status `"warning"` is present, the result
+  is not `unvalidated`, and a table built from it has `provenance.unvalidated == false`.
+* E-R1.2 (tolerance boundary 1e-6 c): tip LE at y = 0.9e-6 c behaves as E-R1.1; at
+  y = 1.1e-6 c the surface is mirrored, i.e. two practically coincident fins. Expected (and
+  required by D-015 item 3, since the user cannot see that the surface is counted twice): a
+  structured flag or an error. A free-text warning alone is a defect if the side force at
+  β = 2° is ≥ 1.5× the unmirrored fin's.
+* E-R1.3 (5 % boundary): a mirrored fin leaning so its tip LE is at 4.9 % c_max gets the
+  near-plane warning, at 5.1 % none; the side-force ratio against the unmirrored fin is
+  reported for both (≈ 2 expected for a fin and its almost coincident image).
+* E-R1.4 (not over-broad): a mirrored V-tail (Γ = 35°) and inverted V rooted on y = 0, twin
+  fins at y = 1.5 m and a flat tail rooted on y = 0 carry neither the flag nor any R1 warning.
+  A surface with one in-plane panel and one outboard panel, and one whose LE crosses to
+  y < −1e-6 c, raise `SolverInputError`.
+
+**R2 — mixed-channel drag.** Reference: the same physical deflection entered on explicit
+halves (one surface per half at the net deflection), which is exact superposition of the
+effective-α shift and evaluates the drag factor once (re-check method; rectangular wing so R3
+does not enter). At α = 2° and α = 10°, AeroBuildup and LiftingLine:
+* E-R2.1: the flag `asb.control_mixed_channel_drag` is present iff two co-located surfaces
+  are deflected on one section; its quantities follow `r × ΔD x̂` (CD; Cm iff |r_z| ≥ 1 %
+  |r_yz|; Cn iff |r_y| ≥ 1 % |r_yz|).
+* E-R2.2 (completeness): for every coefficient *not* listed, the mixed-vs-explicit
+  difference is ≤ 1 % of that coefficient's control increment (or ≤ 1e-5 absolute when the
+  increment is below 1e-3). At α = 10° the drag vector has a body-z component, so Cl is
+  reached by `r_y ΔD sin α`; expected ≪ 1 % of the aileron ΔCl.
+* Judgement (D-015): flag instead of fix is acceptable if no exact representation exists in
+  the solver; it is not acceptable if one exists and is cheap.
+
+**R3 — AeroBuildup tip-to-tip wings.** Wing: LE sweep 20°, taper 0.4, dihedral 4°, NACA 2412,
+−2° tip twist. α = 3°.
+* E-R3.1: entered left tip → right tip, AeroBuildup equals the mirrored wing (exact), base
+  and aileron (±δ) increments; no R3 flag.
+* E-R3.2 (RC1 × R3): the same wing entered right tip → left tip (σ = −1, flipped sections)
+  either equals the mirrored wing (exact) or carries the R3 flag; it must never be unflagged
+  and different. VLM and LiftingLine equal the mirrored wing (exact) for both entry orders.
+* E-R3.3 (boundary 1e-9 · size): halves asymmetric by 0.5e-9 · size → converted, unflagged;
+  by 2e-9 · size → flagged; the flagged result is reported against the mirrored wing.
+* E-R3.4 (not over-broad): a straight (constant chord, LE x and z) wing with one aileron
+  deflected alone is unflagged; a mirror-image wing with a single aileron deflected is flagged.
+
+**R4 — coplanar-wake band 0.5 × local chord.** Independent sweep with geometries the
+implementer did not use: (H) swept, tapered, cambered wing (root chord 1.5 m, tip 0.6 m, LE
+sweep 15°, half-span 6 m, NACA 2412), flap η 0.10–0.35, tail (chord 0.7 m, half-span 3 m,
+NACA 0012) with its LE 6 m aft of the wing root LE; (I) = H at α = 6° and flap 10°; (J) = H
+with the tail swept 30° and tapered 0.5. Tail offsets d in units of the local wing chord at
+the flap's outboard edge: 0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 1, 1.5, 2, 3. Spanwise
+resolutions 8, 16, 32, 64, 128. Quantity: flap ΔCm (and ΔCL). Reference value: resolution 128.
+* E-R4.1 (the round-2 criterion, for comparability): error(N) ≤ 2 × error(N) at 1 c for
+  N = 8, 16, 32 at every offset ≥ 0.5 c.
+* E-R4.2 (far-field criterion, added here): error(8) at every offset ≥ 0.5 c is ≤ 2 ×
+  error(8) at 3 c, where the tail is far from the legs. If it fails, the band is too narrow
+  for an *unflagged* result at the default resolution.
+* E-R4.3: flag present at 0.45 c and absent at 0.55 c for each leg (band edges, ±0.05 c).
+* E-R4.4: the reference itself: res 64 vs res 128 must differ by ≤ ½ of the res 8 error at
+  1 c (first-order convergence), otherwise the reference is not converged enough to judge.
+
+**R5 — section-moment flag parity.** Expected quantities from `(I − sR) m h`, h the strip
+axis (h_x = 0): elevator on flat tail and on a 35° V-tail → {Cm}; rudder channel on the V-tail
+→ {Cn}; aileron on a flat wing → no flag; aileron on 10° dihedral → {Cn}; rudder on an
+unmirrored centre-line fin → {Cn}; flap on an unmirrored −y half wing (σ = −1) with 5°
+dihedral → {Cm, Cn}. Boundary of the 1 % reach: aileron on 0.5° dihedral (sin 0.5° = 0.0087)
+→ no Cn; on 0.6° (0.0105) → {Cn}.
+
+**R6.** A table with elevator and rudder blocks: `quantities` = ["Cm", "Cn"] (union, table
+order), `quantities_by_block` = {elevator: ["Cm"], rudder: ["Cn"]}.
+
+**RC1 — section orientation.**
+* E-RC1.1: for all 36 configurations of the geometry re-check (copied from
+  `origin/verify/geometry-fixes:tests/verify_geometry_recheck_orientation.py`), the
+  AeroSandbox section points (LE, TE, NACA 4412 mean line at x/c = 0.5) built from
+  `aircraft_to_asb` equal the geometry module's `build_mesh` lines at every model section
+  (1e-12 m), except where one of the three documented classes applies; there the difference
+  must equal the documented analytic value (1e-12 m).
+* E-RC1.2 (mirror test, three solvers): each configuration that is a single unmirrored
+  surface and its y-mirror (σ flips) give equal CL, CD, Cm and opposite CY, Cl, Cn, at α = 3°,
+  β = 0, and at β = +3° against β = −3° (exact). VLM additionally for p and r derivatives
+  (mirror: lateral-by-longitudinal and longitudinal-by-lateral derivatives change sign, the
+  others are equal). Includes a swept (25°), tapered (0.5), dihedral (6°), twisted (−3°)
+  cambered wing, so sweep, taper and dihedral are covered in AeroBuildup.
+* E-RC1.3 (D-020 and Stevens & Lewis on σ = −1): exact relations, AeroBuildup and
+  LiftingLine, α = 2°: (a) a left-half elevator (port half entered toward −y) at +δe equals the
+  mirror of the right-half elevator at +δe (ΔCL, ΔCm equal; ΔCl, ΔCn opposite) and ΔCm < 0;
+  (b) a left aileron at −δa equals the mirror of the right aileron at +δa, and +δa on the left
+  gives ΔCl < 0; (c) at α = 0, a ventral-fin rudder at +δr equals the Z-reflection of the
+  dorsal-fin rudder at +δr (ΔCY, ΔCn equal, ΔCl opposite) and ΔCn < 0.
+* Residual classes. Criterion for "must be flagged under D-015": the class changes CL by
+  more than 0.5 % of CL, Cm by more than 0.002, or Cl (at β = 4°) by more than 1 % of Cl, for a
+  realistic configuration, in any of the three solvers. Configurations: (V) a mirrored V-tail,
+  Γ = 35°, root on y = 0, root chord 1.0 m, tip 0.6 m, span 1.5 m, NACA 0012, incidence −2°
+  (and the geometry re-check's 10° for scale), alone and behind a wing; (K) a mirrored wing
+  with 10° polyhedral kink at 50 % span (NACA 2412, −2° tip twist) and (W) a wing with a 75°
+  winglet. The geometry module's shape is emulated in AeroSandbox where possible (class 1:
+  kink airfoil pre-scaled by cos(κ/2); class 2: extra xsecs 1 % of the panel either side of
+  the kink with the geometry's twist; class 3 in VLM/LiftingLine: the mirrored surface entered
+  tip to tip so the y = 0 root takes the bisector frame ŷ). A claim "AeroSandbox cannot
+  represent" is checked against these emulations.
+
+**Versioning.** `inputs_hash` and `translation_version` change exactly where outputs change:
+every canonical-model output changed by RC1 has a new hash; an output changed by efe45cf or
+ee98a56 with an unchanged hash is a defect (checked for native AeroSandbox input, where the
+hash has no translation version).
