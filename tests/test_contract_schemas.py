@@ -12,6 +12,7 @@ import copy
 import hashlib
 import itertools
 import json
+import math
 from collections.abc import Callable
 from pathlib import Path
 
@@ -216,6 +217,25 @@ PROJECT_MUTATIONS = {
     "bspline degree too high": _set(
         "airfoils.bs1.generator.params.upper", {"control": [0, 0.05, 0], "degree": 3}
     ),
+    # round 2 (VD-14, VD-15): PARSEC outer bounds and the 16-series design-lift bound, one ulp out
+    "naca16 cl_i above 1.5": _set("airfoils.n16_212.generator.params.cl_i", math.nextafter(1.5, 2)),
+    "naca16 cl_i below -1.5": _set(
+        "airfoils.n16_212.generator.params.cl_i", math.nextafter(-1.5, -2)
+    ),
+    "parsec x_crest below 0.05": _set(
+        "airfoils.parsec1.generator.params.upper.x_crest", math.nextafter(0.05, 0)
+    ),
+    "parsec x_crest above 0.95": _set(
+        "airfoils.parsec1.generator.params.lower.x_crest", math.nextafter(0.95, 1)
+    ),
+    "parsec z_crest above 1": _set("airfoils.parsec1.generator.params.upper.z_crest", 1.0000001),
+    "parsec z_te below -1": _set("airfoils.parsec1.generator.params.lower.z_te", -1.0000001),
+    "parsec le_radius above 0.5": _set("airfoils.parsec1.generator.params.upper.le_radius", 0.5001),
+    "parsec slope_te above 10": _set("airfoils.parsec1.generator.params.upper.slope_te", 10.001),
+    "parsec curvature below -1000": _set(
+        "airfoils.parsec1.generator.params.upper.curvature_crest", -1000.1
+    ),
+    "parsec z_crest 1e305 (VD-14)": _set("airfoils.parsec1.generator.params.upper.z_crest", 1e305),
 }
 
 
@@ -237,6 +257,22 @@ def test_finite_guard_accepts_large_finite_numbers_and_domain_edges() -> None:
     validator("airfoil_project-1.schema.json").validate(doc)
     p.update({"le_index": 8, "x_max": 0.6})
     del p["d1"]
+    validator("airfoil_project-1.schema.json").validate(doc)
+    # round 2 bounds (VD-14, VD-15): both edges are valid
+    doc["airfoils"]["n16_212"]["generator"]["params"]["cl_i"] = -1.5
+    doc["airfoils"]["parsec1"]["generator"]["params"]["upper"].update(
+        {
+            "x_crest": 0.05,
+            "z_crest": 1.0,
+            "curvature_crest": -1000,
+            "z_te": -1.0,
+            "slope_te": 10.0,
+            "le_radius": 0.5,
+        }
+    )
+    doc["airfoils"]["parsec1"]["generator"]["params"]["lower"]["x_crest"] = 0.95
+    validator("airfoil_project-1.schema.json").validate(doc)
+    doc["airfoils"]["n16_212"]["generator"]["params"]["cl_i"] = 1.5
     validator("airfoil_project-1.schema.json").validate(doc)
     polar = json.loads((FIX / "section_polar_valid.json").read_text())
     polar["provenance"]["settings"] = {"tol": 1e-300}

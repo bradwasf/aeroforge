@@ -158,23 +158,29 @@ def test_R3_1_nonfinite_in_any_type_raises_value_error(value) -> None:
 
 
 def test_R3_1_signalling_nan_decimal_measured() -> None:
-    """Decimal('sNaN') at a0/d1 reaches the lru_cache hash before require_finite (C.B.3)."""
+    """Decimal('sNaN') at a0/d1 reached the lru_cache hash before require_finite (C.B.3):
+    round 1 measured {"4m a0": "TypeError", "4m d1": "TypeError"}. Since round 2 (VD-13) the
+    arguments are checked before the cache lookup, so every route raises ValueError."""
     got = {k: _outcome(f) for k, f in _routes(Decimal("sNaN")).items()}
     other = {k: v for k, v in got.items() if v != "ValueError"}
-    assert other == {"4m a0": "TypeError", "4m d1": "TypeError"}
+    assert other == {}
 
 
 def test_R3_2_huge_int_measured() -> None:
+    # round 1: OverflowError at every route; round 2 (VD-13): ValueError
     got = {k: _outcome(f) for k, f in _routes(10**400).items()}
-    assert set(got.values()) == {"OverflowError"}, got
+    assert set(got.values()) == {"ValueError"}, got
 
 
-# Schema-valid finite values (C.B.3), measured outcome.
+# Finite values (C.B.3), measured outcome. Round 1: the three PARSEC cases were NONFINITE
+# (schema-valid then; VD-14) and the 4-digit-modified case raised ZeroDivisionError (VD-13).
+# Round 2: the PARSEC values are outside the new schema bounds and the code raises ValueError on
+# overflow; the 4-digit-modified solve raises ValueError.
 OVERFLOW_RECORDED = {
-    "parsec z_crest 1e305": "NONFINITE",
-    "parsec le_radius 1e308": "NONFINITE",
-    "parsec curvature_crest 1e307": "NONFINITE",
-    "4m x_max 1e-300 with d1": "ZeroDivisionError",
+    "parsec z_crest 1e305": "ValueError",
+    "parsec le_radius 1e308": "ValueError",
+    "parsec curvature_crest 1e307": "ValueError",
+    "4m x_max 1e-300 with d1": "ValueError",
     "naca6 two lines cl 1e308": "finite",
     "cst weights 1e308": "finite",
     "naca16 cl 100": "ValueError",
@@ -209,12 +215,6 @@ def test_R3_3_finite_values_overflowing_inside_measured() -> None:
     assert got == OVERFLOW_RECORDED
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-13: generator entry points raise OverflowError (int 1e400, any parameter), "
-    "TypeError (Decimal sNaN as a0/d1, hashed by lru_cache before require_finite) and "
-    "ZeroDivisionError (4-digit-modified x_max = 1e-300 with d1) instead of ValueError",
-)
 def test_R3_2_only_value_error_escapes() -> None:
     outs = [_outcome(f) for f in _routes(10**400).values()]
     outs += [_outcome(_routes(Decimal("sNaN"))["4m a0"])]
@@ -222,12 +222,6 @@ def test_R3_2_only_value_error_escapes() -> None:
     assert set(outs) <= {"ValueError", "finite"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-14: schema-valid finite PARSEC parameters (z_crest >= 1e305, curvature_crest, "
-    "slope_te, z_te >= 1e307, le_radius 1e308) give inf/NaN coordinates without an error; "
-    "airfoil-project.md says a schema-valid params object generates finite geometry",
-)
 def test_R3_3_schema_valid_finite_inputs_never_give_nonfinite_output() -> None:
     assert "NONFINITE" not in {_outcome(f) for f in _overflow_cases().values()}
 

@@ -20,6 +20,17 @@ from aeroforge.airfoil.types import combine_normal, cosine_stations
 STANDARD = (20, 60, 100, 200, 400, 1000)
 
 
+def _w(s):
+    """Blend weight and dw/ds as stated in the module doc after round 2 (VD-11): the quintic
+    smootherstep 10s^3 - 15s^4 + 6s^5 on [0, 1), 1 beyond (re-implemented here, not imported).
+    Round 1 used w = s (linear); the round-1 measurements are kept in comments below."""
+    s = np.asarray(s, dtype=float)
+    sc = np.clip(s, 0.0, 1.0)
+    inside = s < 1.0
+    return (np.where(inside, sc**3 * (10 - 15 * sc + 6 * sc * sc), 1.0),
+            np.where(inside, 30 * sc * sc * (1 - sc) ** 2, 0.0))  # fmt: skip
+
+
 def _parts(t: float, cl: float, x: np.ndarray):
     yt, dyt = nm.four_digit_modified(t, 4.0, 0.5).half_thickness(x)
     yc, dyc = n6.mean_line_a(x, 1.0, cl)
@@ -49,7 +60,8 @@ def _one_sided_tangents(t: float, cl: float, x0: float, length: float):
 
     x_u = x - y_t sin(w δ), y_u = y_c + y_t cos(w δ); lower with the signs swapped;
     tan δ = y_c', δ' = y_c''/(1 + y_c'^2), y_c'' = -(c_li/4π)/(x(1-x)); w = 1 ahead of 1 - L and
-    (1-x)/L aft, so w' jumps from 0 to -1/L.
+    w(s), s = (1-x)/L, aft, so w' jumps from 0 to -w_s(1)/L. Round 1 (linear weight) had
+    w_s(1) = 1; the C2 weight of round 2 has w_s(1) = 0.
     """
     x = np.array([x0])
     yt, dyt, _, _ = _parts(t, cl, x)
@@ -61,8 +73,11 @@ def _one_sided_tangents(t: float, cl: float, x0: float, length: float):
     out = {}
     for side, sg in (("upper", -1.0), ("lower", 1.0)):
         angles = []
-        for wp in (0.0, -1.0 / length):  # ahead, aft
-            w = (1.0 - x0) / length if wp else 1.0
+        for wp in (
+            0.0,
+            -float(_w(np.nextafter(1.0, 0.0))[1]) / length,
+        ):  # ahead, aft (w_s at s -> 1-)
+            w = 1.0
             de, dde = w * d, wp * d + w * dd
             xp = 1.0 + sg * (dyt[0] * math.sin(de) + yt[0] * math.cos(de) * dde)
             ypr = yp - sg * (dyt[0] * math.cos(de) - yt[0] * math.sin(de) * dde)
@@ -153,9 +168,12 @@ def _sup_shift(t: float, cl: float) -> tuple[float, float]:
 # Measured (C.B.1): sup over x < 1 and the value at x = 1, where the exact normal (slope -inf)
 # puts the points at (1 ± y_t(1), 0) and the blend at (1, ±y_t(1)), i.e. √2·y_t(1).
 SHIFT_RECORDED = {(0.12, 0.2): (6.2752e-4, 1.6971e-3), (0.39, 1.5): (4.8638e-3, 5.5154e-3)}
-# at cosine stations, excluding x = 1 (where the implementer's figures come from)
-SHIFT_COSINE = {(0.12, 0.2): {200: 1.7658e-4, 1000: 2.4245e-4},
-                (0.39, 1.5): {200: 3.2663e-3, 1000: 3.7243e-3}}  # fmt: skip
+# at cosine stations, excluding x = 1 (where the implementer's round-1 figures came from).
+# Round 1 (linear weight, ladder L): 16-212 1.7658e-4 / 2.4245e-4, t 0.39 c_li 1.5
+# 3.2663e-3 / 3.7243e-3. Re-measured after the round-2 C2 weight and bisected L (VD-11); the sup
+# over x < 1 and the value at x = 1 above do not depend on the weight and are unchanged.
+SHIFT_COSINE = {(0.12, 0.2): {200: 1.7552e-4, 1000: 2.4294e-4},
+                (0.39, 1.5): {200: 3.4996e-3, 1000: 3.7254e-3}}  # fmt: skip
 
 
 @pytest.mark.parametrize("case", sorted(SHIFT_RECORDED))
@@ -169,16 +187,18 @@ def test_R1_4_displacement_measured(case) -> None:
         assert float(_shift(t, cl, cosine_stations(n))[:-1].max()) == pytest.approx(v, rel=1e-4)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-12: module doc §3.1/§8.6 and report §12 state the blend moves points by at most "
-    "2.4e-4 c (16-212) and 3.3e-3 c overall; those are values at particular cosine station sets "
-    "with x = 1 excluded (1000 and 200 intervals). The sup over x < 1 is 6.28e-4 c (16-212) and "
-    "4.86e-3 c (t 0.39, c_li 1.5); at x = 1 the shift is sqrt(2) y_t(1) = 1.70e-3 / 5.52e-3 c",
-)
+# The documented figures (module doc §3.1 and §8, report §13 after VD-12): the largest shift is
+# at x = 1 itself, sqrt(2) y_t(1); the sup over x < 1 is stated separately. Round 1 documented
+# 2.4e-4 c (16-212) and 3.3e-3 c, values at particular cosine station sets with x = 1 excluded;
+# this test held those figures and failed (VD-12 strict xfail). Only the figures were updated.
+DOC_SHIFT = {(0.12, 0.2): (6.28e-4, 1.70e-3), (0.39, 1.5): (4.86e-3, 5.52e-3)}
+
+
 def test_R1_4_documented_displacement_bounds_hold() -> None:
-    assert _sup_shift(0.12, 0.2)[0] <= 2.4e-4 * 1.05
-    assert _sup_shift(0.39, 1.5)[0] <= 3.3e-3 * 1.05
+    for (t, cl), (doc_sup, doc_max) in DOC_SHIFT.items():
+        sup, at1 = _sup_shift(t, cl)
+        assert sup <= doc_sup * 1.05
+        assert max(sup, at1) <= doc_max * 1.05
 
 
 # --------------------------------------------------------------------------------------------
@@ -197,9 +217,8 @@ def _min_xprime(t: float, cl: float, length: float, x: np.ndarray) -> float:
     yp = k * (np.log1p(-x) - np.log(x))
     d = np.arctan(yp)
     dd = (-k / (x * (1 - x))) / (1 + yp * yp)
-    inside = (1 - x) < length
-    w = np.where(inside, (1 - x) / length, 1.0)
-    de, dde = w * d, np.where(inside, -d / length, 0.0) + w * dd
+    w, ws = _w((1 - x) / length)
+    de, dde = w * d, -ws / length * d + w * dd
     s, c = np.sin(de), np.cos(de)
     return float(min(np.min(1 - dyt * s - yt * c * dde), np.min(1 + dyt * s + yt * c * dde)))
 
@@ -208,23 +227,19 @@ def _criterion(t: float, cl: float, length: float) -> bool:
     return _min_xprime(t, cl, length, _GRID) > 0.0
 
 
-# Measured (C.B.1): L*/L, L* the bisected infimum. The ladder starts at y_t(1), so for small
-# |c_li| L is up to 3.6 times what monotonicity needs; the doc's wording ("the smallest
-# y_t(1)·1.1^k") is accurate.
-L_RATIO = {(0.12, 0.1): 0.2263, (0.12, 0.2): 0.4316, (0.12, 0.5): 0.8559, (0.12, 1.5): 0.9686,
-           (0.39, 1.5): 0.9434, (0.02, -0.5): 0.8559, (0.12, 1.0): 0.9598}  # fmt: skip
+# Measured: L*/L, L* the bisected infimum of the verifier's criterion (x' > 0 on _GRID) with the
+# round-2 C2 weight. Round 1 (linear weight, L from the ladder y_t(1)·1.1^k) measured 0.2263,
+# 0.4316, 0.8559, 0.9686, 0.9434, 0.8559 and 0.9598 (Note N-6: up to 4.4 times too long). Since
+# round 2 L is bisected per section with x' >= 1e-3 (module doc §3.1), so L* is just below L.
+L_RATIO = {(0.12, 0.1): 0.9991, (0.12, 0.2): 0.9991, (0.12, 0.5): 0.9990, (0.12, 1.5): 0.9988,
+           (0.39, 1.5): 0.9978, (0.02, -0.5): 0.9991, (0.12, 1.0): 0.9989}  # fmt: skip
 
 
 @pytest.mark.parametrize("case", sorted(L_RATIO))
 def test_R1_5_blend_length_against_infimum(case) -> None:
     t, cl = case
     length = nm.sixteen_te_blend_length(t, cl)
-    yte = 0.002 * t / 0.2
-    k = round(math.log(length / yte) / math.log(1.1))
-    assert length == pytest.approx(yte * 1.1**k, rel=1e-12)  # on the ladder
     assert _criterion(t, cl, length)
-    if k > 0:
-        assert not _criterion(t, cl, length / 1.1)  # smallest on the ladder
     lo, hi = 1e-7, length
     for _ in range(50):
         mid = math.sqrt(lo * hi)
@@ -232,10 +247,10 @@ def test_R1_5_blend_length_against_infimum(case) -> None:
     assert hi / length == pytest.approx(L_RATIO[case], abs=2e-3)
 
 
-# Measured (C.B.1, Note): below the code's grid floor the analytic x' of the chosen L dips
-# slightly below 0 for some cases, only within 1 - x < ~1e-15 (no double lies between such x
-# and 1 except a handful, and R1.6 finds no decrease in floating point).
-BELOW_FLOOR = {(0.12, 0.2): 0.4828, (0.12, 0.5): 0.0419, (0.12, 1.0): -0.0189, (0.12, 1.5): -0.0073}
+# Measured: below the code's grid floor (1 - x < 1e-13). Round 1 (linear weight): 0.4828, 0.0419,
+# -0.0189, -0.0073 (Note N-2: x' dipped below 0 within 1 - x < ~1e-15). With the C2 weight
+# w ~ 10 s^3 near the TE the blend term vanishes there and x' -> 1.
+BELOW_FLOOR = {(0.12, 0.2): 1.0, (0.12, 0.5): 1.0, (0.12, 1.0): 1.0, (0.12, 1.5): 1.0}
 
 
 @pytest.mark.parametrize("case", sorted(BELOW_FLOOR))
@@ -277,10 +292,12 @@ def test_R1_7_c0_at_the_blend_start() -> None:
             assert np.max(np.abs(np.diff(p[1:4], axis=0))) <= 1e-15
 
 
-# Measured (C.B.1): tangent-angle jump at x = 1 - L in degrees (upper, lower), analytic and
-# confirmed by finite differences of the code's own output (h = 1e-7: 2.1925 / 1.8348 for 16-212).
-KINK_RECORDED = {(0.12, 0.2): (2.192, 1.835), (0.12, 1.5): (10.978, 4.703),
-                 (0.30, -1.5): (12.862, 27.733), (0.02, 0.2): (0.413, 0.333)}  # fmt: skip
+# Measured: tangent-angle jump at x = 1 - L in degrees (upper, lower), analytic and confirmed by
+# finite differences of the code's own output. Round 1 (linear weight): (2.192, 1.835),
+# (10.978, 4.703), (12.862, 27.733), (0.413, 0.333) (VD-11). Round 2 (C2 weight): none; the
+# finite-difference residual at h = 1e-7 is <= 1.3e-3 deg and falls in proportion to h.
+KINK_RECORDED = {(0.12, 0.2): (0.0, 0.0), (0.12, 1.5): (0.0, 0.0),
+                 (0.30, -1.5): (0.0, 0.0), (0.02, 0.2): (0.0, 0.0)}  # fmt: skip
 
 
 @pytest.mark.parametrize("case", sorted(KINK_RECORDED))
@@ -301,16 +318,17 @@ def test_R1_7_tangent_jump_at_blend_start_measured(case) -> None:
         assert abs(a2 - a1) == pytest.approx(j, abs=0.01)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-11: the linear weight w = min(1, (1-x)/L) has a slope jump, so the 16-series "
-    "surface has a corner at x = 1 - L: 2.19/1.83 deg on 16-212, up to 27.7 deg (t 0.30, "
-    "c_li -1.5) inside |c_li| <= 1.5; not disclosed (pre-registered threshold 1 deg)",
-)
 def test_R1_7_blend_is_c1_within_one_degree_on_16_212() -> None:
     length = nm.sixteen_te_blend_length(0.12, 0.2)
     tang = _one_sided_tangents(0.12, 0.2, 1.0 - length, length)
     assert max(abs(a - b) for a, b in tang.values()) < 1.0
+    # and on the code's own coordinates (one-sided differences, h = 1e-7), not only the model
+    x0, h = 1.0 - length, 1e-7
+    sec = nm.naca16_section(0.12, 0.2, stations=np.array([0.0, x0 - h, x0, x0 + h, 1.0]))
+    for p in (sec.upper, sec.lower):
+        a1 = math.degrees(math.atan2(*(p[2] - p[1])[::-1]))
+        a2 = math.degrees(math.atan2(*(p[3] - p[2])[::-1]))
+        assert abs(a2 - a1) < 1.0
 
 
 def _te_angle(sec) -> float:
@@ -319,10 +337,12 @@ def _te_angle(sec) -> float:
     return math.degrees(abs(math.atan2(tu[1], tu[0]) - math.atan2(tl[1], tl[0])))
 
 
-# Measured (C.B.1): last-panel included TE angle (deg) at n cosine intervals.
+# Measured: last-panel included TE angle (deg) at n cosine intervals. Round 1 (linear weight,
+# ladder L): 16-212 30.866 / 32.735 / 33.318 / 34.854 and 16-512 30.634 / 39.535 / 41.968 /
+# 47.197. Round 2 (C2 weight, bisected L) below.
 TE_ANGLE = {0.0: {20: 30.910, 100: 31.167, 200: 31.176, 1000: 31.178},
-            0.2: {20: 30.866, 100: 32.735, 200: 33.318, 1000: 34.854},
-            0.5: {20: 30.634, 100: 39.535, 200: 41.968, 1000: 47.197}}  # fmt: skip
+            0.2: {20: 30.866, 100: 49.804, 200: 33.719, 1000: 29.889},
+            0.5: {20: 30.634, 100: 40.697, 200: 28.240, 1000: 24.431}}  # fmt: skip
 
 
 def test_R1_8_te_angle_measured() -> None:
@@ -333,9 +353,12 @@ def test_R1_8_te_angle_measured() -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="VD-11: the blend's rotation rate (δ' ≈ -δ/L) also opens the last-panel TE angle "
-    "with camber: 16-212 +11.8 % and 16-512 +51 % over 16-012 at 1000 intervals (C.A.1 R1.8 "
-    "expected within 10 %)",
+    reason="VD-11 (round 2, open): with the C2 weight and the smallest monotone L the "
+    "last-panel TE angle is 16-212 +59.8 % at 100 intervals (the last panel spans the whole "
+    "blend) and 16-512 -21.6 % at 1000. The fine-spacing shrinkage is the a = 1 mean line's "
+    "own: its slope diverges at x = 1, and no constant thickness direction over the last panel "
+    "gives more than 27.4 deg (-12 %) for 16-512 at 1000 intervals (report §13). Round 1: "
+    "16-212 +11.8 %, 16-512 +51 % at 1000",
 )
 def test_R1_8_te_angle_within_ten_percent_of_uncambered() -> None:
     for n in (100, 200, 1000):

@@ -29,9 +29,9 @@ Coordinates are in chord units (x/c, y/c), and angles are in radians.
 | `naca5_reflexed` | `designation` (`LP1TT`, P = 2..5, TT = 01..39) | `naca_modified.naca5_reflexed_section` |
 | `naca6` | `series` 63–67, `t`, `mean_lines` [{`a`, `cl_i`}], optional `low_drag_subscript` | `aeroforge.airfoil.naca6.naca6_section` |
 | `naca6a` | `series` 63A–65A, `t`, `cl_i` | `naca6.naca6a_section` |
-| `naca16` | `t`, `cl_i` | `naca_modified.naca16_section` |
+| `naca16` | `t`, `cl_i` (\|c_li\| ≤ 1.5) | `naca_modified.naca16_section` |
 | `cst` | `upper`, `lower` weights, `te_upper`, `te_lower`, `n1`, `n2` | `families.cst.CSTAirfoil` |
-| `parsec` | `upper`, `lower`: {`x_crest`, `z_crest`, `curvature_crest`, `z_te`, `slope_te`, `le_radius`} | `families.parsec.ParsecAirfoil` (per-surface form; see module doc) |
+| `parsec` | `upper`, `lower`: {`x_crest` ∈ [0.05, 0.95], `z_crest`, `z_te` ∈ [−1, 1], `curvature_crest` ∈ [−1000, 1000], `slope_te` ∈ [−10, 10], `le_radius` ∈ [0, 0.5]} | `families.parsec.ParsecAirfoil` (per-surface form; bounds derived in module doc §5) |
 | `bspline` | `upper`, `lower`: {`control`, `degree`}, `len(control)` ≥ `degree` + 1 | `families.bspline.BSplineAirfoil` |
 | `coordinates` | `data` [[x, y], ...] in Selig order, optional `normalisation` record | imported data (design §2.2) |
 | `derived` | `parent` (airfoil id in the same project) | the parent's geometry followed by this definition's edits |
@@ -42,6 +42,16 @@ Coordinates are in chord units (x/c, y/c), and angles are in radians.
 half-thickness cross zero. The generator then raises `ValueError` and never returns negative
 thickness (verification VD-09). Mean lines in `naca6.mean_lines` may have opposite-sign `cl_i`;
 the end slopes are the analytic limits of the sum (VD-02).
+
+Round 2 of the verification added two bounds, both stricter than the code:
+- `naca16.cl_i` is limited to [−1.5, 1.5], the range over which the trailing-edge blend is measured
+  and documented (L ≤ 0.0122 c). The generator accepts larger values while a monotone blend exists
+  (VD-15).
+- The PARSEC bounds in the table keep every schema-valid surface finite: each ordinate is linear
+  in the six parameters, and over these bounds it is at most 4.25×10⁴ c. The generator accepts
+  0 < x_crest < 1 and raises `ValueError` if the coefficients or ordinates overflow (VD-14).
+
+Every invalid argument to a generator raises `ValueError`, never another exception type (VD-13).
 
 **Numbers.** Every number is finite. JSON (RFC 8259) has no NaN or Infinity, but Python's `json`
 reads and writes the tokens `NaN`/`Infinity` by default. Rules (verification VD-03):

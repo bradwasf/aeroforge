@@ -8,10 +8,15 @@ so the two can be merged when that branch lands.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import functools
+import inspect
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 import numpy as np
+
+T = TypeVar("T")
 
 NOSE_REGION = 0.05
 """Generating stations below this x/c form the "nose region" of design §2.5, where x need not be
@@ -82,25 +87,83 @@ class SectionCoordinates:
         return np.vstack([self.upper[::-1], self.lower[1:]])
 
 
+MAX_STATIONS = 10_000_000
+"""Upper limit on the number of cosine intervals accepted by :func:`resolve_stations`."""
+
+
 def require_finite(**values: float | Iterable[float] | None) -> None:
     """Raise ``ValueError`` naming the first parameter that is NaN or infinite.
 
     Scalars and iterables of numbers are accepted; ``None`` (an omitted optional) is skipped.
-    Every generator entry point calls this on its numeric inputs (verification VD-03).
+    Every generator entry point calls this on its numeric inputs, before any other use of them
+    and before any cache lookup (verification VD-03, VD-13). A value that cannot be converted to
+    a finite double (an integer beyond the double range, a signalling-NaN ``Decimal``, a
+    non-numeric object) also raises ``ValueError``, never ``OverflowError`` or ``TypeError``.
     """
     for name, value in values.items():
         if value is None:
             continue
-        arr = np.asarray(value, dtype=float)
+        try:
+            arr = np.asarray(value, dtype=float)
+        except (TypeError, ValueError, OverflowError, ArithmeticError) as exc:
+            raise ValueError(f"{name} must be a finite number (got {value!r}: {exc})") from None
         if not np.all(np.isfinite(arr)):
             raise ValueError(f"{name} must be finite (got {value!r})")
 
 
+def finite_cache(maxsize: int | None = 128) -> Callable[[Callable[..., T]], Callable[..., T]]:
+    """``functools.lru_cache`` that runs :func:`require_finite` on the arguments first (VD-13).
+
+    ``lru_cache`` hashes its arguments before the function body runs, so a value such as
+    ``Decimal('sNaN')`` would raise ``TypeError`` from the hash instead of the function's own
+    ``ValueError``. Every argument that is not a string, a bool or ``None`` is checked before the
+    cache lookup. ``cache_clear``, ``cache_info`` and ``__wrapped__`` behave as for
+    ``lru_cache``.
+    """
+
+    def decorate(fn: Callable[..., T]) -> Callable[..., T]:
+        cached = functools.lru_cache(maxsize=maxsize)(fn)
+        signature = inspect.signature(fn)
+
+        @functools.wraps(fn)
+        def wrapper(*args: object, **kwargs: object) -> T:
+            try:
+                bound = signature.bind(*args, **kwargs)
+            except TypeError as exc:
+                raise ValueError(f"{fn.__name__}: {exc}") from None
+            require_finite(
+                **{
+                    k: v
+                    for k, v in bound.arguments.items()
+                    if not isinstance(v, (str, bool)) and v is not None
+                }
+            )
+            try:
+                hash(tuple(bound.arguments.values()))
+            except TypeError as exc:
+                raise ValueError(f"{fn.__name__} takes scalar arguments ({exc})") from None
+            return cached(*args, **kwargs)
+
+        wrapper.cache_clear = cached.cache_clear  # type: ignore[attr-defined]
+        wrapper.cache_info = cached.cache_info  # type: ignore[attr-defined]
+        return wrapper
+
+    return decorate
+
+
 def resolve_stations(stations: np.ndarray | int) -> np.ndarray:
-    """Generating stations: ``n`` cosine intervals, or an explicit ascending array from 0 to 1."""
+    """Generating stations: ``n`` cosine intervals, or an explicit ascending array from 0 to 1.
+
+    ``n`` must lie in [2, ``MAX_STATIONS``]; the upper limit only guards memory.
+    """
     if isinstance(stations, (int, np.integer)):
+        if not (2 <= stations <= MAX_STATIONS):
+            raise ValueError(f"number of station intervals must be in [2, {MAX_STATIONS}]")
         return cosine_stations(int(stations))
-    x = np.asarray(stations, dtype=float)
+    try:
+        x = np.asarray(stations, dtype=float)
+    except (TypeError, ValueError, OverflowError, ArithmeticError) as exc:
+        raise ValueError(f"stations must be numbers (got {stations!r}: {exc})") from None
     if (
         x.ndim != 1
         or x.size < 3

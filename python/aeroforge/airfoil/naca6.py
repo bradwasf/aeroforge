@@ -52,7 +52,7 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cache, lru_cache
+from functools import cache
 
 import numpy as np
 from scipy.interpolate import CubicSpline
@@ -63,6 +63,7 @@ from aeroforge.airfoil.types import (
     NumericalError,
     SectionCoordinates,
     combine_normal,
+    finite_cache,
     monotonicity_warnings,
     require_finite,
     resolve_stations,
@@ -179,6 +180,8 @@ def _mapping(family: str, stride: int = 1) -> _Mapping:
 
 
 def _check_family(family: str) -> str:
+    if not isinstance(family, str):
+        raise ValueError(f"family must be a string (got {family!r})")
     fam = family.upper()
     if fam not in FAMILIES:
         raise ValueError(
@@ -281,7 +284,7 @@ def _data_rounding_bound(s: _Scaled) -> float:
     return float(np.max(bound) * s.k * 5e-6 / s.chord)
 
 
-@lru_cache(maxsize=256)
+@finite_cache(maxsize=256)
 def thickness_form(
     family: str, thickness: float, *, rtol: float = 1e-12, max_iter: int = 60
 ) -> ThicknessForm:
@@ -588,6 +591,12 @@ def naca6_section(
     if isinstance(mean_lines, str):
         raise ValueError("use naca6a_section() for the 6A modified mean line")
     require_finite(thickness=thickness)
+    try:
+        mean_lines = [(a, cl) for a, cl in mean_lines]
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"mean_lines must be a sequence of (a, c_li) pairs (got {mean_lines!r})"
+        ) from None
     for a, cl in mean_lines:
         require_finite(a=a, cl_i=cl)
     x = resolve_stations(stations)
@@ -638,6 +647,8 @@ def naca6(designation: str, *, stations: np.ndarray | int = 100) -> SectionCoord
     mean line is a = 1.0 unless ``a=…`` is given ([NACA-R824] p. 5: "a = 1.0" is implied when a is
     not stated). 6A-series: ``6FA LTT`` with the a = 0.8 (modified) line.
     """
+    if not isinstance(designation, str):
+        raise ValueError(f"designation must be a string (got {designation!r})")
     d = designation.strip().upper().replace("NACA", "").strip()
     if m := _SIX_A.match(d):
         fam, cl, t = f"6{m.group(1)}A", int(m.group(2)) / 10.0, int(m.group(3)) / 100.0

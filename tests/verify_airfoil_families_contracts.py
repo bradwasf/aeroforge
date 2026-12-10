@@ -161,7 +161,9 @@ AGREE = [  # schema-valid params the generator must accept with finite output
     ("cst", {"upper": [0.2], "lower": [-0.2]}),
     ("cst", {"upper": [0.2, 0.1], "lower": [-0.1], "n1": 0, "n2": 0}),
     ("parsec", {"upper": {**PS, "le_radius": 0}, "lower": {**PL, "le_radius": 0}}),
-    ("parsec", {"upper": {**PS, "x_crest": 1e-3}, "lower": {**PL, "x_crest": 0.999}}),
+    # round 1 used x_crest 1e-3 / 0.999 here; round 2 bounds x_crest to [0.05, 0.95] in the
+    # schema (VD-14), so the edge case moved to the new bounds
+    ("parsec", {"upper": {**PS, "x_crest": 0.05}, "lower": {**PL, "x_crest": 0.95}}),
     ("bspline", {"upper": {"control": [0, 0.05, 0.03, 0], "degree": 3},
                  "lower": {"control": [0, -0.03, 0], "degree": 2}}),
     ("bspline", {"upper": {"control": [0.0] * 8 + [0.001], "degree": 7},
@@ -302,7 +304,9 @@ RANDOM_RECORDED: dict[str, dict[str, int]] = {
     "naca6a": {"ok": 300},
     "naca16": {"ok": 300},
     "cst": {"ok": 300},
-    "parsec": {"ok": 300},
+    # round 1: {"ok": 300}; 43 draws have x_crest outside the round-2 schema bound [0.05, 0.95]
+    # (draws from (0.01, 0.99)); the code still generates them (VD-14)
+    "parsec": {"ok": 257, "schema_invalid_code_ok": 43},
     # 173 = the former value_errors (degree >= len(control)), now rejected by the schema (VD-08)
     "bspline": {"ok": 127, "schema_invalid": 173},
 }
@@ -317,8 +321,14 @@ def test_A6_2_random_schema_valid_params(family: str) -> None:
         p = _random_params(family, rng)
         c = classify(family, p)
         if not v.is_valid(definition(family, p)):
-            assert c != "ok", (family, p)  # the schema is no stricter than the code
-            c = "schema_invalid"
+            # the schema is no stricter than the code, except the round-2 PARSEC crest bound
+            # (VD-14: x_crest in [0.05, 0.95] in the schema, (0, 1) in the code)
+            if family == "parsec" and c == "ok":
+                assert any(not (0.05 <= q["x_crest"] <= 0.95) for q in p.values()), p
+                c = "schema_invalid_code_ok"
+            else:
+                assert c != "ok", (family, p)
+                c = "schema_invalid"
         counts[c] = counts.get(c, 0) + 1
     assert not any(k.startswith("other:") for k in counts), counts
     assert counts == RANDOM_RECORDED[family], counts

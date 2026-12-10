@@ -233,9 +233,13 @@ PROPERTY_RECORDED = {
                        (True, "value_error"): 201, (False, "ok"): 20},
     "naca6": {(True, "ok"): 1847, (False, "value_error"): 1153},
     "naca6a": {(True, "ok"): 2019, (False, "value_error"): 981},
-    "naca16": {(True, "ok"): 1671, (True, "value_error"): 851, (False, "value_error"): 478},
+    # round 1: naca16 {(True, ok): 1671, (True, value_error): 851, (False, value_error): 478};
+    # round 2 bounds |c_li| <= 1.5 in the schema (VD-15), so no schema-valid draw is rejected
+    "naca16": {(True, "ok"): 1155, (False, "ok"): 516, (False, "value_error"): 1329},
     "cst": {(True, "ok"): 2257, (False, "value_error"): 743},
-    "parsec": {(True, "ok"): 1992, (False, "value_error"): 1008},
+    # round 1: parsec {(True, ok): 1992, (False, value_error): 1008}; round 2 bounds x_crest to
+    # [0.05, 0.95] in the schema (VD-14), stricter than the code's (0, 1)
+    "parsec": {(True, "ok"): 1570, (False, "ok"): 422, (False, "value_error"): 1008},
     "bspline": {(True, "ok"): 1743, (False, "value_error"): 1198, (False, "ok"): 59},
 }  # fmt: skip
 
@@ -252,15 +256,17 @@ def test_R5_2_schema_valid_implies_code_ok_except_documented(fam: str) -> None:
         oc, msg = _outcome(fam, p)
         counts[(sv, oc)] += 1
         if sv and oc != "ok":
-            # the only schema-valid rejections: VD-09 (documented) and VD-15 (naca16 c_li)
+            # the only schema-valid rejections: VD-09 (documented). Before round 2 also VD-15
+            # (naca16 |c_li| > 16, "no monotone TE blend"); the schema now bounds |c_li| <= 1.5.
             assert oc == "value_error", (fam, p, oc, msg)
-            if fam == "naca4_modified":
-                assert "crosses zero" in msg and "d1" in p
-            else:
-                assert fam == "naca16" and "no monotone TE blend" in msg and abs(p["cl_i"]) > 16
+            assert fam == "naca4_modified" and "crosses zero" in msg and "d1" in p
         if (not sv) and oc == "ok":  # the schema is stricter than the code: acceptable
             if fam == "bspline":
                 assert max(p["upper"]["degree"], p["lower"]["degree"]) > 7
+            elif fam == "naca16":  # VD-15 schema bound, round 2
+                assert abs(p["cl_i"]) > 1.5
+            elif fam == "parsec":  # VD-14 schema bounds, round 2
+                assert any(not (0.05 <= q["x_crest"] <= 0.95) for q in (p["upper"], p["lower"]))
             else:
                 assert fam == "naca4_modified"
     assert dict(counts) == PROPERTY_RECORDED[fam]
@@ -296,21 +302,28 @@ def test_R5_2_boundary_points(fam: str, p: dict, expect: bool) -> None:
     assert (oc == "ok") == expect
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-15: the schema leaves naca16 cl_i unbounded, but naca16_section raises 'no "
-    "monotone TE blend found' above |c_li| ~ 16 (t 0.39), 52 (t 0.12), 314 (t 0.02); the blend "
-    "length also exceeds the documented 0.0076 c for |c_li| > 1.5 (0.051 c at t 0.39, c_li 5)",
-)
 def test_R5_2_schema_valid_naca16_generates() -> None:
+    """Schema-valid naca16 parameters generate (VD-15). Round 1 drew (t 0.39, c_li 20), which the
+    schema accepted and the code rejected (strict xfail). Round 2 bounds |c_li| <= 1.5 in the
+    schema, so the case is now schema-invalid; the test asserts the agreement instead, at that
+    point and at both edges of the new bound with t at both edges of its domain."""
+    v = vc.validator(vc.DEF)
     p = {"t": 0.39, "cl_i": 20.0}
-    assert vc.validator(vc.DEF).is_valid(vc.definition("naca16", p))
-    assert _outcome("naca16", p)[0] == "ok"
+    assert not v.is_valid(vc.definition("naca16", p))
+    for t in (1e-6, 0.12, math.nextafter(0.4, 0.0)):
+        for cl in (-1.5, 1.5):
+            p = {"t": t, "cl_i": cl}
+            assert v.is_valid(vc.definition("naca16", p)), p
+            assert _outcome("naca16", p)[0] == "ok", p
+            assert nm.sixteen_te_blend_length(t, cl) <= 0.0122  # documented bound
+        for cl in (math.nextafter(-1.5, -2.0), math.nextafter(1.5, 2.0)):
+            assert not v.is_valid(vc.definition("naca16", {"t": t, "cl_i": cl}))
 
 
 def test_R5_2_naca16_blend_length_beyond_documented_range_measured() -> None:
+    # round 1 (linear weight, ladder): {1.5: 0.0076, 2.0: 0.0122, 5.0: 0.0511}
     got = {cl: round(nm.sixteen_te_blend_length(0.39, cl), 4) for cl in (1.5, 2.0, 5.0)}
-    assert got == {1.5: 0.0076, 2.0: 0.0122, 5.0: 0.0511}
+    assert got == {1.5: 0.0115, 2.0: 0.019, 5.0: 0.0912}
 
 
 # ============================================================================================

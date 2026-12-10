@@ -98,7 +98,8 @@ def test_A5_1_cambered_sixteen_series_te_measured() -> None:
     """Records the VD-01 resolution exactly (implementer, fix round): the TE points are
     (1, y_c(1) ± y_t(1)) (naca456's end-station convention), x is monotone on both surfaces, and
     the thickness direction departs from the mean-line normal only over the last
-    L = sixteen_te_blend_length(t, c_li) of chord (L = y_t(1) = 0.0012 here)."""
+    L = sixteen_te_blend_length(t, c_li) of chord. L was y_t(1) = 0.0012 with the round-1 linear
+    blend; since round 2 (VD-11: C2 weight, L the bisected minimum) it is 3.100e-4 here."""
     t, cl = 0.12, 0.2
     sec = nm.naca16_section(t, cl, stations=100)
     ytte = 0.002 * t / 0.2
@@ -107,7 +108,7 @@ def test_A5_1_cambered_sixteen_series_te_measured() -> None:
     assert monotone_beyond_nose(sec) and sec.warnings == ()
     assert self_intersections(closed_polygon(sec)) == 0
     length = nm.sixteen_te_blend_length(t, cl)
-    assert length == pytest.approx(ytte, rel=1e-12)
+    assert length == pytest.approx(3.100008e-4, rel=1e-6)  # round 1: ytte (0.0012)
     x = sec.stations
     keep = x <= 1.0 - length  # outside the blend: the exact normal combination (R824 eqs. 1-4)
     yt = nm.four_digit_modified(t, 4.0, 0.5).half_thickness(x)[0]

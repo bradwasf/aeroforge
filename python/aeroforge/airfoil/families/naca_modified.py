@@ -33,7 +33,6 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from functools import lru_cache
 
 import numpy as np
 
@@ -42,6 +41,7 @@ from aeroforge.airfoil.types import (
     SectionCoordinates,
     combine_normal,
     cosine_stations,  # noqa: F401  (part of this module's namespace; used by callers)
+    finite_cache,
     monotonicity_warnings,
     require_finite,
     resolve_stations,
@@ -127,7 +127,7 @@ class FourDigitModified:
         return self.scale * y, self.scale * slope
 
 
-@lru_cache(maxsize=256)
+@finite_cache(maxsize=256)
 def four_digit_modified(
     thickness: float,
     le_index: float = 6.0,
@@ -164,6 +164,30 @@ def four_digit_modified(
             )
         d1 = D1_TABLE[key]
     a0v = a0_from_le_index(le_index) if a0 is None else float(a0)
+    try:
+        a1, a2, a3, d2, d3 = _solve_constants(m, a0v, float(d1))
+    except (ArithmeticError, np.linalg.LinAlgError) as exc:
+        raise ValueError(
+            f"NACA 4-digit-modified constants cannot be solved for x_max = {m:g}, d1 = {d1:g}, "
+            f"a0 = {a0v:g} ({type(exc).__name__}: {exc}); x_max is too close to 0 or 1"
+        ) from None
+    if not all(math.isfinite(v) for v in (a1, a2, a3, d2, d3)):
+        raise ValueError(
+            f"NACA 4-digit-modified constants are not finite for x_max = {m:g}, d1 = {d1:g}, "
+            f"a0 = {a0v:g}; x_max is too close to 0 or 1"
+        )
+    form = FourDigitModified(
+        thickness=float(thickness),
+        x_max=m,
+        a=(a0v, a1, a2, a3),
+        d=(D0, float(d1), d2, d3),
+    )
+    _check_positive(form)
+    return form
+
+
+def _solve_constants(m: float, a0v: float, d1: float) -> tuple[float, float, float, float, float]:
+    """a1, a2, a3, d2, d3 from the TM-4741 conditions (module docstring)."""
     u = 1.0 - m
     # aft: y(u) = d0 + d1 u + d2 u^2 + d3 u^3 with y(U) = 0.1, y'(U) = 0
     d2, d3 = np.linalg.solve(
@@ -176,14 +200,7 @@ def four_digit_modified(
         np.array([[m, m * m, m**3], [1.0, 2.0 * m, 3.0 * m * m], [0.0, 2.0, 6.0 * m]]),
         np.array([0.1 - a0v * sm, -0.5 * a0v / sm, ypp + 0.25 * a0v / (m * sm)]),
     )
-    form = FourDigitModified(
-        thickness=float(thickness),
-        x_max=m,
-        a=(a0v, float(a1), float(a2), float(a3)),
-        d=(D0, float(d1), float(d2), float(d3)),
-    )
-    _check_positive(form)
-    return form
+    return float(a1), float(a2), float(a3), float(d2), float(d3)
 
 
 def _check_positive(form: FourDigitModified) -> None:
@@ -302,6 +319,7 @@ def naca4_modified_section(
     ``a0`` and ``d1`` override the LE-index rule and the d1 table, as in
     :func:`four_digit_modified` (the TM X-3284 program takes them as inputs).
     """
+    require_finite(thickness=thickness, le_index=le_index, x_max=x_max, a0=a0, d1=d1)
     x = resolve_stations(stations)
     form = four_digit_modified(float(thickness), float(le_index), float(x_max), a0=a0, d1=d1)
     yt, _ = form.half_thickness(x)
@@ -326,16 +344,18 @@ def naca16_section(
     """NACA 16-series section: 4-digit-modified (I = 4, m = 0.5) plus the a = 1.0 mean line.
 
     The thickness is laid off normal to the mean line ([NASA-TM4741] p. 9) except over the last
-    :func:`sixteen_te_blend_length` of chord, where the direction is blended linearly to the
-    chord normal (AeroForge convention, verification VD-01). Reason: the a = 1 line's slope is
-    infinite at the trailing edge (``(c_li/4π) ln(1 - x)``) and the 16-series TE is open
-    (``y_t(1) = 0.002 (t/c)/0.2``), so the exact normal puts the TE points at
-    ``(1 ± y_t(1), 0)``, the TE base along the chord, and folds the lower surface (its radius of
-    curvature falls below ``y_t``). The [NASA-TMX3284] listing does the same (label 330,
-    ``Z1 = -10**10`` at x = 1). The PDAS naca456 program instead takes the slope as 0 at the end
-    stations (``MeanLine6``, ``|1 - x| < 1e-7``), i.e. lays the TE thickness perpendicular to the
-    chord; the blend gives the same TE points, ``(1, y_c(1) ± y_t(1))``, and keeps x strictly
-    monotone on both surfaces between the nose region and the TE.
+    L = :func:`sixteen_te_blend_length` of chord, where the direction angle is blended to the
+    chord normal with the C2 weight :func:`te_blend_weight` (AeroForge convention, verification
+    VD-01 and VD-11). Reason: the a = 1 line's slope is infinite at the trailing edge
+    (``(c_li/4π) ln(1 - x)``) and the 16-series TE is open (``y_t(1) = 0.002 (t/c)/0.2``), so the
+    exact normal puts the TE points at ``(1 ± y_t(1), 0)``, the TE base along the chord, and
+    folds a surface (the mean line's radius of curvature falls below ``y_t``). The
+    [NASA-TMX3284] listing does the same (label 330, ``Z1 = -10**10`` at x = 1). The PDAS naca456
+    program instead takes the slope as 0 at the end stations (``MeanLine6``, ``|1 - x| < 1e-7``),
+    i.e. lays the TE thickness perpendicular to the chord, but leaves the fold just ahead of it.
+    The blend gives naca456's TE points, ``(1, y_c(1) ± y_t(1))``, keeps x strictly increasing on
+    both surfaces, has continuous slope and curvature at ``x = 1 - L``, and leaves every station
+    ahead of ``1 - L`` bit-identical to the normal combination.
     """
     require_finite(thickness=thickness, cl_i=cl_i)
     x = resolve_stations(stations)
@@ -346,7 +366,7 @@ def naca16_section(
         upper, lower = combine_normal(x, yt, yc, dyc)
     else:
         length = sixteen_te_blend_length(float(thickness), float(cl_i))
-        delta = np.clip((1.0 - x) / length, 0.0, 1.0) * np.arctan(dyc)
+        delta = te_blend_weight((1.0 - x) / length)[0] * np.arctan(dyc)
         sd, cd = np.sin(delta), np.cos(delta)
         upper = np.column_stack([x - yt * sd, yc + yt * cd])
         lower = np.column_stack([x + yt * sd, yc - yt * cd])
@@ -356,54 +376,127 @@ def naca16_section(
     )
 
 
-_TE_GRID = np.unique(
-    np.concatenate(
-        [1.0 - np.logspace(-13.0, math.log10(0.95), 6000), np.linspace(0.05, 1.0, 4001)[:-1]]
-    )
-)
+def te_blend_weight(s: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:
+    """C2 blend weight ``w(s)`` and ``dw/ds`` for ``s = (1 - x)/L`` (VD-11).
 
-
-@lru_cache(maxsize=1024)
-def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
-    """Chord length L over which the 16-series thickness direction is blended (VD-01).
-
-    The direction angle is ``w(x) δ(x)`` with ``tan δ = dy_c/dx`` and ``w = min(1, (1 - x)/L)``.
-    L is the smallest of ``y_t(1)·1.1^k`` (k = 0, 1, ...) for which both surfaces satisfy
-    ``dx_surface/dx > 0`` on a dense grid (log-spaced down to 1 - x = 1e-13), evaluated from the
-    analytic derivatives: ``x_u' = 1 - y_t' sin δ_e - y_t cos δ_e δ_e'`` and
-    ``x_l' = 1 + y_t' sin δ_e + y_t cos δ_e δ_e'``, with ``δ' = y_c''/(1 + y_c'^2)`` and
-    ``y_c'' = -(c_li/4π)/(x(1 - x))``. Monotone derivatives make the surfaces monotone at any
-    stations. For t/c = 0.12, c_li = 0.2, L = y_t(1) = 0.0012.
+    ``w = 10 s^3 - 15 s^4 + 6 s^5`` on ``0 <= s < 1`` and ``w = 1`` for ``s >= 1`` (the quintic
+    "smootherstep"): ``w(0) = 0``, ``w(1) = 1`` and ``w'``, ``w''`` vanish at both ends, so the
+    blended direction angle ``w δ`` joins the normal-combination angle δ with continuous first and
+    second derivatives. The surfaces therefore have continuous slope and curvature at
+    ``x = 1 - L``; the earlier linear weight had a corner there (2.19° on 16-212, VD-11).
     """
-    require_finite(thickness=thickness, cl_i=cl_i)
-    form = four_digit_modified(thickness, 4.0, 0.5)
-    x = _TE_GRID
+    s = np.atleast_1d(np.asarray(s, dtype=float))
+    inside = s < 1.0
+    sc = np.clip(s, 0.0, 1.0)
+    w = np.where(inside, sc**3 * (10.0 + sc * (-15.0 + 6.0 * sc)), 1.0)
+    dw = np.where(inside, 30.0 * sc * sc * (1.0 - sc) ** 2, 0.0)
+    return w, dw
+
+
+TE_BLEND_MARGIN = 1e-3
+"""Lower bound required on ``dx_surface/dx`` in :func:`sixteen_te_blend_length`.
+
+With ``dx_surface/dx >= 1e-3`` a station gap of 1e-12 c moves the surface x by at least 1e-15 c,
+several units in the last place at x ≈ 1, so the computed coordinates stay strictly increasing
+(not merely non-decreasing) at any resolvable station spacing."""
+
+TE_BLEND_MIN_LENGTH = 1e-12
+"""Shortest blend length considered; a criterion met at this length is returned as it."""
+
+_S_GRID = np.unique(np.concatenate([np.logspace(-12.0, 0.0, 2401), np.linspace(0.0, 1.0, 1201)]))[
+    1:
+]
+_AHEAD = np.linspace(0.0, 1.0, 3001)
+
+
+def _te_blend_min_slope(form: FourDigitModified, cl_i: float, length: float) -> float:
+    """Smallest ``dx_surface/dx`` of either 16-series surface for x >= 0.05 and blend length L.
+
+    Analytic derivatives (own derivation): with ``θ = w δ``, ``tan δ = y_c'``,
+    ``δ' = y_c''/(1 + y_c'^2)``, ``y_c'' = -(c_li/4π)/(x(1 - x))`` and ``w' = -w_s/L``,
+    ``x_u' = 1 - y_t' sin θ - y_t cos θ θ'`` and ``x_l' = 1 + y_t' sin θ + y_t cos θ θ'``.
+    Evaluated on ``1 - x = L s`` (2400 log-spaced s from 1e-12 plus 1200 uniform s in (0, 1]) and
+    on 3000 log-spaced ``1 - x`` from L to 0.95 ahead of the blend.
+    """
+    ahead = np.exp(np.log(length) + _AHEAD * (math.log(0.95) - math.log(length)))
+    om = np.concatenate([length * _S_GRID, ahead])
+    x = 1.0 - om
+    x = x[(x < 1.0) & (x >= 0.05)]
+    om = 1.0 - x
     yt, dyt = form.half_thickness(x)
     k = cl_i / (4.0 * math.pi)
-    yp = k * (np.log1p(-x) - np.log(x))
-    ypp = -k / (x * (1.0 - x))
+    yp = k * (np.log(om) - np.log(x))
     d = np.arctan(yp)
-    dd = ypp / (1.0 + yp * yp)
-    length = form.te_half_thickness
-    while length < 0.5:
-        inside = (1.0 - x) < length
-        w = np.where(inside, (1.0 - x) / length, 1.0)
-        de = w * d
-        dde = np.where(inside, -d / length, 0.0) + w * dd
-        sd, cd = np.sin(de), np.cos(de)
-        if (
-            np.min(1.0 - dyt * sd - yt * cd * dde) > 0.0
-            and np.min(1.0 + dyt * sd + yt * cd * dde) > 0.0
-        ):
-            return float(length)
-        length *= 1.1
-    raise ValueError(f"no monotone TE blend found for t/c = {thickness:g}, c_li = {cl_i:g}")
+    dd = (-k / (x * om)) / (1.0 + yp * yp)
+    w, ws = te_blend_weight(om / length)
+    th = w * d
+    thp = -ws / length * d + w * dd
+    a = dyt * np.sin(th) + yt * np.cos(th) * thp
+    return float(min(np.min(1.0 - a), np.min(1.0 + a)))
+
+
+@finite_cache(maxsize=1024)
+def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
+    """Chord length L over which the 16-series thickness direction is blended (VD-01, VD-11).
+
+    L is the smallest length for which both surfaces satisfy ``dx_surface/dx >=``
+    :data:`TE_BLEND_MARGIN` for every x >= 0.05 (:func:`_te_blend_min_slope`, analytic
+    derivatives), found per section by bisection on log L:
+
+    1. Start at ``L = y_t(1)``; double until the criterion holds (``ValueError`` if no
+       L <= 0.5 does), or halve until it fails (returning :data:`TE_BLEND_MIN_LENGTH` if it
+       still holds there).
+    2. Bisect between the failing and the passing length to a relative width of 1e-9 and return
+       the passing end.
+
+    Positive derivatives make the surfaces monotone at any stations. Only for ``c_li = 0`` is no
+    blend needed; :func:`naca16_section` then uses the plain normal combination.
+    """
+    if cl_i == 0.0:
+        raise ValueError("no TE blend is used for c_li = 0")
+    form = four_digit_modified(thickness, 4.0, 0.5)
+
+    def ok(length: float) -> bool:
+        return _te_blend_min_slope(form, cl_i, length) >= TE_BLEND_MARGIN
+
+    hi = form.te_half_thickness
+    if ok(hi):
+        lo = hi
+        while True:
+            lo *= 0.5
+            if lo < TE_BLEND_MIN_LENGTH:
+                if ok(TE_BLEND_MIN_LENGTH):
+                    return TE_BLEND_MIN_LENGTH
+                lo = TE_BLEND_MIN_LENGTH
+                break
+            if not ok(lo):
+                break
+            hi = lo
+    else:
+        lo = hi
+        while not ok(hi):
+            lo = hi
+            hi *= 2.0
+            if hi > 0.5:
+                raise ValueError(
+                    f"no monotone 16-series TE blend with L <= 0.5 for t/c = {thickness:g}, "
+                    f"c_li = {cl_i:g}"
+                )
+    while hi / lo > 1.0 + 1e-9:
+        mid = math.sqrt(lo * hi)
+        if ok(mid):
+            hi = mid
+        else:
+            lo = mid
+    return float(hi)
 
 
 def naca5_reflexed_section(
     designation: str, *, stations: np.ndarray | int = 100
 ) -> SectionCoordinates:
     """Reflexed NACA 5-digit section ``L P 1 TT`` (e.g. ``"23112"``) with 4-digit thickness."""
+    if not isinstance(designation, str):
+        raise ValueError(f"designation must be a string (got {designation!r})")
     d = designation.strip().upper().replace("NACA", "").strip()
     if not re.fullmatch(r"[0-9]{5}", d) or d[2] != "1":
         raise ValueError("expected a reflexed 5-digit designation L P 1 T T, e.g. '23112'")
@@ -434,6 +527,8 @@ _SIXTEEN = re.compile(r"^16-([0-9])([0-9]{2})$")
 
 def naca_modified(designation: str, *, stations: np.ndarray | int = 100) -> SectionCoordinates:
     """Section from ``"0012-64"`` (4-digit-modified), ``"16-212"`` or a reflexed ``"23112"``."""
+    if not isinstance(designation, str):
+        raise ValueError(f"designation must be a string (got {designation!r})")
     d = designation.strip().upper().replace("NACA", "").strip()
     if m := _FOUR_MOD.match(d):
         return naca4_modified_section(

@@ -105,10 +105,30 @@ class ParsecSurface:
                 sign * np.sqrt(2.0 * self.le_radius),
             ]
         )
-        return np.linalg.solve(m, p)
+        with np.errstate(over="ignore", invalid="ignore"):
+            a = np.linalg.solve(m, p)
+        if not np.all(np.isfinite(a)):
+            raise ValueError(
+                "PARSEC coefficients overflow for these parameters (x_crest = "
+                f"{self.x_crest:g}, z_crest = {self.z_crest:g}, curvature_crest = "
+                f"{self.curvature_crest:g}, z_te = {self.z_te:g}, slope_te = {self.slope_te:g}, "
+                f"le_radius = {self.le_radius:g}); see the schema bounds (VD-14)"
+            )
+        return a
 
     def __call__(self, x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
-        return basis(x, derivative) @ self.coefficients()
+        """Surface ordinate (or derivative) at x; ``ValueError`` if any value is not finite."""
+        with np.errstate(over="ignore", invalid="ignore"):
+            out = basis(x, derivative) @ self.coefficients()
+        xs = np.atleast_1d(np.asarray(x, dtype=float))
+        # derivatives of x^(1/2) are infinite at x = 0 by definition; only ordinates must be finite
+        check = out if derivative == 0 else out[xs > 0.0]
+        if not np.all(np.isfinite(check)):
+            raise ValueError(
+                "PARSEC surface ordinates overflow for these parameters; see the schema bounds "
+                "(VD-14)"
+            )
+        return out
 
 
 @dataclass(frozen=True)
