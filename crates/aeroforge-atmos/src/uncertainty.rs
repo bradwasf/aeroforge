@@ -19,7 +19,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_distr::StandardNormal;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Result, require_finite, require_non_negative};
+use crate::error::{AtmosError, Result, require_finite, require_non_negative, require_positive};
 use crate::isa::{AtmosphereState, us1976_delta_t};
 
 /// Parameters of the environmental uncertainty distributions.
@@ -71,14 +71,26 @@ impl EnvironmentUncertainty {
 
 /// Atmosphere at geometric altitude `h_geometric` (m) under an environmental sample: ISA+ΔT, then
 /// density multiplied by `density_factor` and kinematic viscosity recomputed.
+///
+/// Errors: [`AtmosError::InvalidInput`] unless `density_factor` is finite and > 0 (a density
+/// must stay positive; [`EnvironmentSample`] has public fields, so this is checked here rather
+/// than relied on from [`EnvironmentUncertainty::sample`], which always yields > 0);
+/// [`AtmosError::OutOfDomain`] if the factor is so extreme that ρ or ν = μ/ρ is not a finite
+/// positive number (e.g. a subnormal factor); otherwise as [`us1976_delta_t`].
 pub fn perturbed_atmosphere(
     h_geometric: f64,
     sample: &EnvironmentSample,
 ) -> Result<AtmosphereState> {
-    require_finite("density_factor", sample.density_factor)?;
+    require_positive("density_factor", sample.density_factor)?;
     let mut s = us1976_delta_t(h_geometric, sample.delta_t)?;
     s.density *= sample.density_factor;
     s.kinematic_viscosity = s.dynamic_viscosity / s.density;
+    if !(s.density.is_finite() && s.density > 0.0 && s.kinematic_viscosity.is_finite()) {
+        return Err(AtmosError::OutOfDomain(format!(
+            "density factor {} gives a non-representable state (ρ = {:e}, ν = {:e})",
+            sample.density_factor, s.density, s.kinematic_viscosity
+        )));
+    }
     Ok(s)
 }
 
@@ -114,6 +126,29 @@ mod tests {
         assert!((mean_t - 2.0).abs() < 0.177, "mean ΔT {mean_t}");
         assert!((var_t / 25.0 - 1.0).abs() < 0.05, "var ΔT {var_t}");
         assert!((mean_f - 1.0).abs() < 1.1e-3, "mean f {mean_f}");
+    }
+
+    #[test]
+    fn density_factor_domain() {
+        // D4 regression: non-positive factors are invalid; factors so extreme that ρ or ν
+        // over/underflow are out of domain; the boundary of a representable state is accepted.
+        let at = |f: f64| {
+            perturbed_atmosphere(
+                1000.0,
+                &EnvironmentSample {
+                    delta_t: 0.0,
+                    density_factor: f,
+                },
+            )
+        };
+        for f in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(matches!(at(f), Err(AtmosError::InvalidInput(_))), "f={f}");
+        }
+        for f in [f64::MIN_POSITIVE / 1e10, f64::MAX] {
+            assert!(matches!(at(f), Err(AtmosError::OutOfDomain(_))), "f={f}");
+        }
+        let s = at(1e-200).unwrap();
+        assert!(s.density > 0.0 && s.kinematic_viscosity.is_finite());
     }
 
     #[test]

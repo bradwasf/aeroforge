@@ -147,9 +147,6 @@ fn uncertainty_adversarial_inputs() {
 }
 
 #[test]
-#[ignore = "defect D4 (low): perturbed_atmosphere accepts density_factor ≤ 0 (EnvironmentSample has \
-            pub fields and derives Deserialize) and returns Ok with ρ ≤ 0 and ν = ±inf — see \
-            validation/reports/atmosphere-verification.md"]
 fn non_positive_density_factor_is_rejected() {
     for f in [0.0, -1.0] {
         let s = EnvironmentSample {
