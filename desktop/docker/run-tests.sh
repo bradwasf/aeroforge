@@ -30,11 +30,11 @@ if [[ -d /solvers/scripts ]]; then
   stage "solvers build (strict: glibc-only dependencies)" \
     uv run python desktop/scripts/build_solvers.py --runtime desktop/runtime --scripts-root /solvers --strict --require
 fi
+stage "web + Tauri CLI install, web build" bash -c \
+  '(cd web && npm ci --no-audit --no-fund && npm run build) && (cd desktop && npm ci --no-audit --no-fund)'
 stage "installer notices + SBOM" uv run python desktop/scripts/installer_notices.py \
   --runtime desktop/runtime --target "$target" --out desktop/notices-out
 build_bundles() {
-  (cd web && npm ci --no-audit --no-fund && npm run build) || return 1
-  (cd desktop && npm ci --no-audit --no-fund) || return 1
   local tk; tk=$(mktemp -d)
   AEROFORGE_TEST_UPDATER_PUBKEY=$(uv run python desktop/scripts/testkeys.py --dir "$tk") || return 1
   export AEROFORGE_TEST_UPDATER_PUBKEY APPIMAGE_EXTRACT_AND_RUN=1

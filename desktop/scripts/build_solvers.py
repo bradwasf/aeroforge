@@ -155,9 +155,12 @@ def main() -> int:
         log = build_tools / f"build-{name}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         with open(log, "w") as f:
-            subprocess.run(["bash", str(root / "scripts" / script)], cwd=root, env=env,
-                           stdout=f, stderr=subprocess.STDOUT, check=True)
+            rc = subprocess.run(["bash", str(root / "scripts" / script)], cwd=root, env=env,
+                                stdout=f, stderr=subprocess.STDOUT).returncode
         text = log.read_text(errors="replace")
+        if rc != 0:
+            tail = "\n".join(text.splitlines()[-20:])
+            raise SystemExit(f"building {name} failed (exit {rc}); last lines of {log}:\n{tail}")
         newer = sorted(set(re.findall(r"built for newer '?macOS'? version \(([\d.]+)\)", text)))
         if newer:
             problems.append(f"{name}: linked objects target macOS {', '.join(newer)} > "
