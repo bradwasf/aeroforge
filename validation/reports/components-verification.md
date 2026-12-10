@@ -581,3 +581,9 @@ and missed by round 1.
   that becomes an XPASS (strict failure) when fixed. The Low items can follow in a later PR. The
   Numerical Recipes item goes to the owner before any public release of XFOIL/AVL payloads; it
   does not block merging code that is not yet released.
+
+### B2.8 Gate
+`bash scripts/check.sh` (full) on `2c3900e`: **All checks passed** (exit 0). cargo fmt, clippy,
+cargo test, uv sync, ruff, pytest (**420 passed, 23 xfailed**: the 23 strict xfails are the
+R2-* reproducers above), cargo deny, licence audit, notices up to date, pip-audit (no known
+vulnerabilities). The commit adding this section changes only this report.
