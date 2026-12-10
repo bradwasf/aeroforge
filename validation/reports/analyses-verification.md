@@ -101,3 +101,115 @@ Remaining open items:
 - Raymer's book itself is still unread; 0.873 rests on public reproductions.
 - Mach and Reynolds number are checked only where the polar's settings state a range. No
   default range is invented.
+
+## Re-check of fixes (independent verifier, branch `verify/analyses-fixes`, 2026-12-10)
+
+Verifier: an agent independent of the implementer, working from `feat/analyses` at b034153
+(PR #29). The implementation was not modified. Tests: `tests/verify_analyses/test_recheck_*.py`.
+Confirmed defects are `xfail(strict=True, reason="defect Rn: …")`.
+
+### Expectations and tolerances (written and committed before any new check was run)
+
+**D2 — mission tolerance study.** The reference is an independent re-implementation of the
+mission equations in 40-digit `decimal` arithmetic. The ODEs are integrated by classical RK4
+on graded meshes with two Richardson levels. Thrust comes from the actuator-disk cubic solved
+in closed form plus Newton polishing, not Brent. The end-of-cruise mass is found by a secant
+iteration, and cruise and loiter are integrated in mass or time. Missions:
+- M1: the node test mission, piston, `max_range`.
+- M2: a climb to 6.9 km at 46 m/s, ending with RC ≈ 0.1 m/s. This is a near-ceiling,
+  near-singular 1/RC integrand.
+- M3: a constant-C_L cruise starting at C_L ≈ 1.40 with C_Lmax = 1.5 (near stall).
+- M4: an electric climb to 12 km, which crosses the tropopause kink.
+- M5: M1 in `fixed` mode.
+
+For range, fuel_used, time and energy_used, the expectation is
+`|x_node − x_ref| ≤ numerical_error + e_ref + 1e-14·|x|`. Here `e_ref` is the reference's own
+Richardson error, which must be below 1e-3 of the allowance. The `1e-14·|x|` term is the
+float64 evaluation floor, about 45 ε. The successive study differences must shrink, with no
+"not converging" warning. Every quantity must carry a non-None error.
+
+Prediction: range passes, because the 1e-4 m bracket dominates. Fuel, time and energy carry
+no floor term, so they may fail where the middle and fine levels agree more closely than the
+middle level agrees with the truth.
+
+**D3 — domain flags.** Each probe sets a bound at the verifier's own value × (1 ± 1e-9). That
+is about 4.5e6 ε, far outside the 16 ε slack and far inside any physical tolerance. Expected:
+no flag at +1e-9 inside, and exactly the named flag at 1e-9 outside. The verifier's values for
+C_L, Mach and Re come from its own ISA and Sutherland code, so Re must agree with the node to
+better than 1e-9.
+
+Probes:
+- Mission: C_L fit max and min, C_L/C_Lmax, Mach low and high, Re low and high.
+- Envelope: Mach and Re at the row extremes.
+- Polar: the relative RMS limit.
+- Stability: the linear-residual limit.
+- Sizing: the search edge, with the optimum 1e-4 relative inside and outside the grid.
+- Mass: case mass against MTOM.
+
+Coverage expectations:
+- A domain that excludes everything flags both ends of every air segment, the takeoff
+  ground-roll C_L, and the payload–range corners B, C and D.
+- An unstated range produces a warning on the polar, envelope and mission nodes, and leaves
+  `mach_range` / `reynolds_range` as None.
+
+Expected to fail:
+- D-015 §3 requires every reported result computed outside the polar's domain to be flagged.
+  The envelope checks only V_stall and V_max, and it accepts C_L up to C_Lmax beyond the fit
+  range. V_y, V_min-power and the ceilings are therefore expected to escape flagging.
+- Flags are expected not to propagate from an outside-domain polar to its consumers.
+- The mass node's estimates are expected not to become `outside_domain` when its MTOM flag
+  fires.
+
+**D5 — Navion.** Recomputed from the JSON with 1e-12 algebra. Predicted:
+- x_np = 42.78 / 42.28 %MAC; implied test CG 28.23 / 27.88 %MAC.
+- σ(x_np) from the printed σ: 0.141 / 0.392 %MAC when the corrected C_mα is used in the C_Lα
+  term, or 0.141 / 0.350 when the test-CG C_mα is used, which is the correct propagation
+  because x_np = x_test − C_mα,test/C_Lα.
+- Gap / σ ≈ 14.9 / 6.6.
+- C_mα needed to match: −0.861 / −0.966 (15.2σ / 11.5σ). C_Lα 10.6 % / 13.1 % lower.
+- C_mα error explaining the gap: 0.091 / 0.126 with Suit's C_Lα, or 0.093 / 0.113 with Teper's.
+
+Expected wording issues:
+- The C_Lα ≈ −C_Zα paragraph omits the first-order `C_X cos α` term of dC_L/dα.
+- "power on" for FTC I has no source in the JSON.
+
+**D1.** `vertical_tail(2S)/vertical_tail(S) = 2^0.873` exactly (1e-12), with no hand formula
+involved. The CODE Lab page was re-read by the verifier on 2026-12-10: it prints
+`Svt**0.873` and the sentence "The horizontal and vertical tail weights are computed using
+Raymer equation 15.47 and 15.48". SOURCES.md must not claim that the CEST paper was read.
+
+**D6.** From momentum theory, `P(V_c) = T(V_c+v_i) + T v_h(1/FM − 1)`, checked against the
+verifier's own bisection solution of `T = 2ρA(V_c+v_i)v_i` to 1e-12. Behaviour at the FM
+limits:
+- FM = 1 is accepted and returns the ideal power.
+- FM = 1 + 1e-12 raises an error.
+- FM ≤ 0 raises an error.
+
+**D4.** Probe V_max with `v_upper = V_root·(1 ∓ 1e-9)`. Inside, the result must be a lower
+bound with a flag and no error value. Outside, it must be a root with no flag. In every row,
+the lower-bound marker and the `T_avail/D` flag must agree.
+
+**D7.** The inertia rounding bound must contain the exact rational error for an adversarial
+case: items at |r| ≈ 1e4 m with millimetre offsets and masses spread over 1e-3–1e3 kg.
+
+**D8.** The W/S and loading errors must contain the exact design point in three cases:
+- a kink design point, cruise meeting takeoff, with the reference from root-finding on the
+  curve difference;
+- a sustained-turn interior minimum, which has a closed form;
+- a climb-gradient interior minimum, which has a closed form.
+
+**D9.** Over 20 000 random (C_Lmax, altitude, mass) combinations, the C_L excursion at V_stall
+must stay below 16 ε (predicted ≤ 6 ε). Excursions of 1e-12 must still be flagged.
+
+**D10/D11.**
+- No literal unit factors (0.3048, 4.44822, 745.69…, 9.80665, 9.81, 1.225, 6894.75) in the
+  analyses.
+- The node table must match every node's `reads`.
+
+**Rewritten tests.** These are judged by whether each would still fail on the defective code.
+
+**Versioning.** The verifier runs the fa82f27 and b034153 node code on identical inputs. Every
+node whose JSON output differs must have a higher version. `propulsion.table` must produce
+identical output and stay at version 1.
+
+**Regressions.** The full `scripts/check.sh` must pass.
