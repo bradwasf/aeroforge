@@ -846,3 +846,264 @@ the code.
 | G1 | The round-1 and round-2 verifier suites and the implementer's suites at 6300372 | all pass, and the only xfail is R1.8 |
 | G2 | `git diff 6ccda97 6300372 -- tests/verify_airfoil_*`: every removed assertion or tolerance | only xfail markers, re-pins of values that the fixes changed (with the old value kept in a comment), and the R3_6 directory. No tolerance is loosened |
 | G3 | Per family against the round-1 and round-2 oracles, re-run at the new head: 4-digit thickness, reflexed (R537), a-series and 6A mean lines (loading quadrature), 6-series thickness (Fourier oracle, PHEP63), PHEP64 ε (50 entries), the naca456 fixture (4-digit-modified, 16-series, mean lines; 1×10⁻⁶ c), the R824/R903 tables with their pinned exceedances, CST and B-spline (properties), and PARSEC (recover/fit round-trip) | every tolerance as in A.3, C.A, and the implementer's §7.1. **The 16-series is compared ahead of 1 − L only**, because the blend is AeroForge's own (C.B.1) |
+
+## D.B Results
+
+**Environment.**
+* Python 3.13.18, NumPy 2.5.5, SciPy 1.18.1, jsonschema 4.26.0, NeuralFoil 0.3.3, macOS 27.2
+  arm64, host load average 60–80.
+* The worktree `.venv` was built fresh with `uv sync --all-extras --all-groups`. Its CPython lives
+  in another worktree's uv cache (N-10, unchanged).
+* XFOIL 6.99 is the project-local build (SHA-256 `252d783a…32ae`, equal to the #34 report),
+  copied unchanged to a scratch directory and run there.
+* NACA TN 1546 was downloaded from NTRS (19930082349) into an empty scratch directory outside the
+  repository. Its SHA-256 is `7c8439ab42d4ccaa4e744b1bb23dc80a6a539c796dda02b7bc67374493f5ee55`.
+  Pages were rendered to PNG and read by eye, and the PDF is not committed.
+
+**New verifier files.**
+* `tests/verify_airfoil_families_r3_te16.py`: 83 tests, 82 passed and 1 strict xfail (VD-18).
+* `tests/verify_airfoil_families_r3_contracts.py`: 24 tests, 10 passed and 14 strict xfails
+  (VD-16 ×13, VD-17).
+* Scripts:
+  * `validation/scripts/verify_r3_te16_xfoil.py` and `…_xfoil_summary.py` (XFOIL study);
+  * `…_neuralfoil.py` (NeuralFoil study);
+  * `…_mutations.py` (R11.8).
+
+### Deviations from the pre-registered plan
+
+* **XFOIL station counts.** XFOIL 6.99 cannot load more than 600 buffer points (`SPLIND: array
+  overflow, increase NMAX`, and the 1480-point `LOAD` buffer). So 500 and 1000 intervals were
+  impossible, and the counts became 60, 80, 100, 130, 160, 200, 250 and 299 (299 instead of 300).
+  Raw-panel runs (no `PANE`) are limited to ≤ 360 nodes: 60, 80, 100, 130 and 160.
+* **Additions after D.A, labelled as such and not used in the pre-registered decision rule:**
+  1. Treatment **C**, taken from NACA TN 1546 Table II (PDF p. 18, printed p. 16). That table
+     prints a **finite** a = 1 end slope, ±0.62234·c_li at x = 0 and 100 %, which is the
+     formula's slope at x₀ = 4.0124×10⁻⁴. Treatment C is the normal combination with the TE slope
+     limited to that printed value. It is the verifier's construction from the table, not a code
+     option.
+  2. NeuralFoil (the D-026 screening tier) on the same geometries.
+  3. A regression check of the code against TN 1546 Table II.
+  4. A json-writer allowlist test (M5).
+* **R11.1.** D.A gave a tolerance for `dw` only. The test also compares w itself, at 4×10⁻¹⁵,
+  which is a few ulp for a different evaluation order. The first run at 1×10⁻¹⁵ showed
+  1.8×10⁻¹⁵ differences.
+* **R11.3 and R11.4.** The full 40-section study ran as an exploration script, with the
+  pre-registered grid and 300 lengths each. The gate runs 5 of the sections (`@slow`).
+* **The test-matrix leak count** (R13.1, 65) was pinned from the first run. The initial
+  placeholder in the test was wrong (75).
+
+### D.B.1 VD-11 to VD-15
+
+| ID | Result | Measured |
+|---|---|---|
+| R11.1 C2 weight | **pass** | The code's `dw` equals the own w′ = 30s²(1 − s)² to 1×10⁻¹⁵. Central differences of `dw` at s = 1⁻ and 0⁺ fall ≥ 5× per decade of h, so w″ → 0 at both ends |
+| R11.2 C2 surfaces | **pass** | One-sided 3-point differences of the **code's coordinates** at x₀ = 1 − L, with h = L·10⁻², 10⁻³, 10⁻⁴. The tangent jump falls about 100× per decade (third-order formula residual): 16-212 upper 1.32×10⁻² → 1.37×10⁻⁴ → 1.25×10⁻⁶°. The curvature jump falls 10× per decade (first order): 202 → 20.9 → 2.07 c⁻¹ against a local curvature of 5.1. The same pattern holds for 16-512, t 0.39 ±1.5 and t 0.12 −0.5. A C1-only join would leave a constant curvature jump |
+| R11.3 L minimal | **pass** (Note N-11) | 40 sections (t 0.001–0.3999 × c_li ±0.01/0.2/0.9/1.5). The own bisection on the own derivatives and a denser grid (2×10⁵ log points plus 2×10⁴ per blend) gives L_code/L_own = 0.999998–1.000000. At L_code the denser grid finds min x′ = 0.999×10⁻³, i.e. 10⁻⁶ relative below the margin and never ≤ 0 (N-11) |
+| R11.4 interval | **pass** | For each of the 40 sections, all 300 lengths in (L, 0.5] pass. The only "failure" in the exploration was L_code itself, at margin equality |
+| R11.5 dense monotone | **pass** | 40 sections, 1000 cosine intervals plus 10⁵ log stations to 1 − x = 10⁻¹⁵: x is non-decreasing beyond 0.05, and strictly increasing wherever the gap is ≥ 10⁻¹² |
+| R11.6 bit-identity | **pass** | 200 random sections, cosine and explicit stations: `array_equal` with `combine_normal` ahead of 1 − L |
+| R11.7 TE angles | **pass** | Code (A): 16-212 30.87 / 49.80 / 33.72 / 29.89° and 16-512 30.63 / 40.70 / 28.24 / 24.43°, from both the code and the own re-implementation. Floor option (B), own implementation: 16-212 31.16 / 30.46 / 29.88° and 16-512 31.04 / 27.15 / 24.43°, all ±0.01° |
+| R11.8 mutations | **pass** | Every mutation is caught, and the implementer's suite catches each one alone. Failing tests (implementer / round-1 verifier / round-2 verifier): m1 linear weight 20 / 1 / 15; m2 C1 smoothstep 6 / 1 / 11 (smoothstep with the C2-optimal L is also non-monotone on 16-212); m3 L×2 45 / 1 / 10; m4 L×½ 51 / 2 / 30; m5 round-1 ladder 45 / 1 / 10 |
+| R12.1 | **pass** | The maximum shift is at x = 1 and equals √2·y_t(1) to 1×10⁻¹² (16-212, 16-512, t 0.39 c_li 1.5, t 0.02 c_li −0.9). No x < 1 reaches it |
+| R12.2 | **pass, Note N-12** | 6.275×10⁻⁴, 1.120×10⁻³ and 4.86×10⁻³ equal the closed form 2·y_t·sin(\|δ\|/2) at **x = 1 − 2⁻⁵³**, the last double below 1, to 1 %. The real supremum over x < 1 is √2·y_t(1): \|δ\| = 89° needs 1 − x < exp(−tan 89°/\|k\|), which is below 2⁻⁵³ even at c_li 1.5. Report §13.2 calls the figure the "supremum over x < 1" and says it is "approached where w → 0". It is the maximum over representable x (wording, N-12) |
+| R13.1 | **fail: VD-16 (Minor)** | 65 of 242 (route, bad value) pairs still raise `TypeError`, `OverflowError` or `UFuncTypeError`. All are loud, and none returns non-finite coordinates. Examples: `naca16_section(None, 0.2)`, `naca16_section(0.12, [0.2])`, `naca6_section("64", None, …)`, `naca6a_section("64A", 0.12, "0.12")`, `naca4_modified_section(0.12, 6, None)`, `four_digit_modified("0.12", 4, 0.5)`, `sixteen_te_blend_length(0.12, "nan")`, `thickness_form("64", 0.1, rtol="nan")`, `mean_line_a(10**400, 1, 0.2)`, and `ParsecSurface(0.3, None, …)`. The causes: `require_finite` skips `None` and accepts iterables for scalar parameters; `finite_cache` exempts strings; and the mean-line helpers convert x before checking it. None of these inputs is schema-valid JSON, so only Python callers reach them |
+| R13.2 | **pass** | the 21 `VD13_INVALID` routes raise `ValueError` |
+| R13.3 | **pass** | 1, 10⁷ + 1, `True` and `2.0` are rejected; 2, `np.int64(40)` and `MAX_STATIONS` are accepted |
+| R14.1 | **pass** | Own M assembly, a 361 × 2001 grid, then bounded refinement. The sup is attained at x_crest = 0.95 (the boundary), x* = 0.26365668. The 40-digit mpmath value is **42462.725057 c**, against the documented 42462.72 (1.2×10⁻⁷ relative) |
+| R14.2 | **1.6×10⁴ pass; 1.2×10⁷ fail: VD-17 (Minor, doc)** | Maximum ordinate change per unit parameter: 1.621×10⁴ c at x_crest 0.95 (z_crest), and 1.48×10³ at 0.05. At x_crest 0.01 it is **4.895×10⁵ c**, from both the own basis and the code (`ParsecSurface` difference). Module doc §5 and the schema `x_crest` description say 1.2×10⁷ c, 25× too high; that value belongs to x_crest ≈ 0.004. The conclusion (bound 0.05) is unaffected |
+| R14.3 | **pass** | 3000 uniform schema-valid draws plus 64 corners × 2 surfaces: all accepted by the schema, all finite, max \|s\| ≤ 42462.725 |
+| R14.4 | **pass** | every bound accepted, and one ulp outside rejected, for all 6 parameters |
+| R15.1 | **pass** | ±1.5 valid; ±1.5 one ulp outward invalid |
+| R15.2 | **pass** | 12 t (10⁻⁹ … 0.4⁻) × 31 c_li × {20, 100, 1000} intervals: finite, monotone, no warnings, and L ≤ 0.0122 c |
+| R15.3 | **pass** | 0.99× the documented limits (16.1, 52.3, 315) is accepted and 1.01× is rejected |
+
+### D.B.2 The 16-series TE treatment (R1.8): evidence and recommendation
+
+**Blend lengths.**
+* 16-212: A L = 3.100×10⁻⁴ c, B 1.2×10⁻³.
+* 16-512: A 7.216×10⁻⁴, B 1.2×10⁻³.
+* C changes the slope only where 1 − x < 4.0×10⁻⁴.
+
+**Run statistics.** 240 runs: 4 treatments × 2 sections, plus U0, × 8 station counts × viscous
+and inviscid, × PANE and raw. Spreads are max − min over the station counts, in units of the
+noise floor (cl and cm 2×10⁻⁴, cd 2×10⁻⁵). The worst entry is taken over α = 0, 2 and 4° and
+over cl, cm and cd. Re = 3×10⁶, M = 0.
+
+| Worst spread / floor (failed points) | 16-012 U0 | 16-212 A | 16-212 B | 16-212 C | 16-212 U | 16-512 A | 16-512 B | 16-512 C | 16-512 U |
+|---|---|---|---|---|---|---|---|---|---|
+| inviscid, PANE | 0.0 | 9.0 | 4.5 | 3.5 | 68.5 | 18.5 | 11.0 | 7.0 | 141 |
+| viscous, PANE | 1.5 | 2.5 (1) | 3.0 | 2.5 | all 24 fail | 7.5 (1) | 7.0 | 3.5 | 25.0 (10) |
+| inviscid, raw | 1.0 | **204.5** | 28.0 | 29.5 | 328 | **212.5** | 85.0 | 66.5 | 636 |
+| viscous, raw | 4.5 | **71.5** | 11.5 | 16.5 | all 15 fail | **88.5** (2) | 35.0 | 36.5 | all 15 fail |
+
+**Absolute figures behind the table.**
+* 16-212 inviscid raw cl at α = 0, at 60/80/100/130/160 intervals:
+  * A: 0.2461 / 0.2627 / **0.2870** / 0.2733 / 0.2519;
+  * B: 0.2391 / 0.2353 / 0.2335 / 0.2342 / 0.2362;
+  * the PANE values of both are 0.221–0.222.
+* With PANE, the cl spread at α = 0 is:
+  * 16-212: A 0.0017 inviscid and 0.0003 viscous; B 0.0008 and 0.0002;
+  * 16-512: A 0.0037 and 0.0006; B 0.0022 and 0.0004.
+
+**Failed points.** XFOIL failed to converge (`VISCAL`) on 4 points for A:
+* 16-212, 160 intervals, α 0, PANE;
+* 16-512, 299 intervals, PANE;
+* 16-512, 100 and 130 intervals, raw.
+
+It failed on 0 points for B and 0 for C.
+
+**Pre-registered decision rule (D.A.6), applied in order:**
+1. **Criterion 1** (PANE spread, one treatment ≥ 2× the other and above the floor): A's worst is
+   18.5 and B's is 11.0. The ratio is 1.7, so the criterion is not met.
+2. **Criterion 2** (difference from U): U is not a usable reference. The un-blended geometry
+   itself spreads 68–141 floors (inviscid PANE), and the viscous runs fail at 34 of 48 points
+   (16-212 at every count). The worst |A − U| and |B − U| are equal (59.5 / 116 / 430 floors), so
+   criterion 2 ties.
+3. **Criterion 3**, the raw-panel runs: A's spread is **7.3×** B's (16-212 inviscid), 6.2×
+   (16-212 viscous), 2.5× (16-512 both). This is consistent with the geometric proxy: A's 16-212
+   last-panel TE angle is +59.8 % at 100 intervals; B's stays within +4.2 / −2.8 % at 60–299
+   intervals.
+
+**Recommendation: adopt option B, L = max(L_min, y_t(1)).**
+* It is the implementer's one-line change in `sixteen_te_blend_length`, with the C2 weight kept.
+* B is never worse than A beyond the noise, and it is 2.5–7× more stable for any solver that
+  panels the given points.
+* It has no convergence failures, against 4 for A.
+* The costs: a blend about 4× longer on 16-212 (1.2×10⁻³ c), and the minimality claim becomes
+  "the smallest monotone L, but not shorter than y_t(1)".
+* R1.8 stays open for 16-512 at fine spacing under every option, because the a = 1 slope
+  diverges at x = 1 (B: +23.6 % at 60 intervals to −15.6 % at 299).
+
+**Exploratory treatment C** (not part of the decision rule):
+* It has the smallest PANE spreads (3.5 / 7.0), and raw-panel spreads like B's.
+* It has no failures, and it is monotone on 64 grid sections up to t 0.3999 and c_li ±1.5.
+* It is the only option with a published basis (TN 1546 Table II's finite end slope).
+* It moves the TE points off x = 1 (16-212: x = 1 ± 1.48×10⁻⁴), which changes the documented TE
+  contract, and it was not pre-registered. It is reported as an owner option, not recommended
+  here.
+
+**NeuralFoil** (`xlarge`, Re 3×10⁶, 60–1000 intervals) does not discriminate:
+* A, B and C give identical spreads: cl 3.24×10⁻³ (16-212) and 3.5×10⁻³ (16-512), with cd
+  ≤ 1.4×10⁻⁴;
+* those spreads come from its coordinate fit (16-012: 7×10⁻⁶).
+
+**Published data: NACA TN 1546** (Lindsey, Stevenson and Daley, 1948).
+* Fig. 3(p), NACA 16-512, Langley 24-inch high-speed tunnel. Table I shows no 16-212 test.
+* At M = 0.30 (the lowest Mach number; Re ≈ 0.85×10⁶, p. 3), cl was read off the figure, ±0.01:
+  0.18, 0.33, 0.535 and 0.695 at α = −2.23, −0.23, 1.77 and 3.77°.
+* The report states accidental errors of ±0.005 in cl and ±0.0005 in cd (p. 5).
+
+XFOIL at the same M, Re and α (Ncrit 9):
+
+| Treatment, intervals | α = −2.23° | −0.23° | 1.77° | 3.77° |
+|---|---|---|---|---|
+| A, 100 | 0.1793 | 0.3614 | 0.6033 | 0.7899 |
+| A, 200 | 0.1581 | 0.3709 | 0.5950 | 0.7888 |
+| B, 100 | fail | 0.3645 | 0.6041 | 0.7900 |
+| B, 200 | 0.1832 | 0.3633 | 0.6056 | 0.7892 |
+| C, 100 | 0.1740 | 0.3561 | 0.5980 | 0.7907 |
+| C, 200 | 0.1761 | 0.3567 | 0.5983 | 0.7903 |
+
+* XFOIL minus experiment is +0.03 to +0.10 at α ≥ −0.23°.
+* At the same station count, the treatments differ by ≤ 0.008. The only larger value is
+  α = −2.23° at 200 intervals, 0.025, where A's own station-count change is 0.021.
+* As expected, the experiment cannot discriminate between the treatments.
+* TN 1546's Table II gives the source basis for C (above).
+
+### D.B.3 Merge integrity
+
+| ID | Result | Evidence |
+|---|---|---|
+| M1 | **pass** | None of the 8 local-only files is in the 6300372 tree. D-024 to D-030 in the local DECISIONS.md equal 62a486b's tracked text, whitespace aside. The local D-031 equals 62a486b's D-031 plus amendment 2, which is verbatim the PR #35 description text, plus a port note |
+| M2 | **pass** | `git diff 93f4696 37f6ad0 -- pyproject.toml` is the single line `"jsonschema>=4.23"` in `dev`. `uv.lock` adds the two matching entries. `python_files` appears once, with main's comment |
+| M3 | **pass** | `generate_notices.py --check`: up to date (60 crates, 17 Python packages). `git merge-tree --write-tree 62a486b 93f4696` merges THIRD_PARTY_NOTICES.md cleanly, to the committed content |
+| M4 | **pass** | The merge-tree result differs from 37f6ad0 only in DECISIONS.md (deleted, as main) and pyproject.toml (conflict markers removed). There are no silent reverts |
+| M5 | **pass, Note N-13** | (a) Only the scanned directory changed. (b) `dynamics._to_json` serialises the dynamics model mapping for the Rust core. (c) No module outside `aeroforge.airfoil` names an airfoil contract. The retarget is legitimate. It would miss a future contract writer outside the airfoil package (e.g. the T22-11 store), so `test_M5_…` adds an allowlist of all `json.dump(s)` writers in `python/aeroforge` (now only dynamics.py), which fails on any new writer. Out of scope: `_to_json` uses the default `allow_nan=True`; serde_json rejects the `NaN` token loudly |
+
+### D.B.4 Regression sweep
+
+| ID | Result | Evidence |
+|---|---|---|
+| G1 | **pass** | The 11 airfoil suites at 6300372: 745 passed, 1 skipped (live naca456 binary not built) and 1 xfailed (R1.8) |
+| G2 | **pass** | The diff 6ccda97..6300372 in the verifier tests removes only these: xfail markers; the ladder assertions (L is now bisected); the round-1 displacement figures (replaced by the corrected ones, same 5 % slack); the 16-212 L re-pin (old value in a comment); the naca16 "\|c_li\| > 16" and PARSEC x_crest categories (now schema-stricter); and the R3_6 directory. No atol, rtol or bound was loosened |
+| G3 | **pass** | Per family, see the table below |
+
+| Family | Status at 6300372 | Oracles re-run |
+|---|---|---|
+| 4-digit thickness | verified | A3.1 polynomial ≤ 1×10⁻¹⁴ |
+| 4-digit-modified | verified | A3.5 own 5×5 solve ≤ 1×10⁻¹²; naca456 fixture ≤ 1×10⁻⁶; VD-09 Sturm oracle; R4.1–R4.3 |
+| 16-series | verified, own TE convention (D.B.2); VD-18 open | ahead of 1 − L: naca456 fixture, bit-identity; TN 1546 Table II: 16-009 thickness and a = 1 line within ½ printed unit except 11 recorded stations (S-5) |
+| reflexed 5-digit | verified | A3.2 R537 cubic pair ≤ 1×10⁻¹³; R5.1 exhaustive 10 000 designations |
+| a-series mean lines | verified | A2.1 loading quadrature ≤ 3×10⁻¹⁶; R824 constants (S-2); VD-02 60-digit limits |
+| 6A mean line | verified | listing latch, step +5.908×10⁻⁴·c_li (R5.3) |
+| 6-series thickness | verified | A3.4 Fourier oracle (63-012 7.0×10⁻⁷, 63-018 1.07×10⁻⁶, 64-010 4.7×10⁻⁷); R824 tables with pinned exceedances; PHEP63 25 values; **PHEP64** 50 ε (39 equal, 11 within 1 unit; regridded 50/50) |
+| CST, B-spline | verified | properties, fuzz and schema agreement (A5, R5.2) |
+| PARSEC | verified (secondary source) | recover/fit round-trip; R14 bound and box |
+
+**Source observation S-5 (TN 1546 Table II)**, against the code, which is confirmed elsewhere to
+1×10⁻⁶ c or better:
+* The 16-009 ordinates differ by more than ½ unit at x = 0.6 % (+1.0×10⁻⁵) and 25 %
+  (+1.46×10⁻⁵).
+* The a = 1 ordinate at 0.6 % is printed .295 against the formula's .2919 (3 units, likely a print
+  error).
+* 8 printed slopes are 0.5–1.3 units of the 5th decimal from the formula, which is consistent
+  with 1948 log tables.
+
+All of these are pinned in `test_TN1546_*`.
+
+### D.B.5 Defects (round 3)
+
+The status of the round-2 defects: **VD-11, VD-12, VD-14 and VD-15 are fixed** (R11, R12, R14.1,
+R14.3–4, R15). **VD-13 is fixed for its 21 routes, but incomplete** (VD-16).
+
+| ID | Severity | Defect | Reproducer (strict xfail) |
+|---|---|---|---|
+| VD-16 | Minor | VD-13 is incomplete. Public numeric entry points still raise `TypeError`, `OverflowError` or `UFuncTypeError` for `None`, sequences or 2-D arrays in scalar slots, numeric strings in `finite_cache` functions, and `mean_line_a(x = 10**400)`: 65 of 242 probe pairs. All are loud, none is reachable from schema-valid JSON, and no non-finite output results | `test_R13_1_only_value_error_escapes` (13 cases); count pinned in `test_R13_1_leak_matrix_measured` |
+| VD-17 | Minor (doc) | Module doc §5 and the schema's `x_crest` description give the PARSEC sensitivity at x_crest = 0.01 as 1.2×10⁷ c per unit parameter. It is 4.895×10⁵ c (25× lower); 1.2×10⁷ corresponds to x_crest ≈ 0.004. The bound and the conclusion are unaffected | `test_R14_2_documented_sensitivity_at_x_crest_0_01` |
+| VD-18 | Minor | The smallest-monotone-L blend makes the last panel span the whole blend at ordinary spacing (16-212 TE angle +59.8 % at 100 intervals). Solvers that panel the given points then depend on the station count: the XFOIL raw-panel cl spread is 0.041 (A) against 0.0056 (B), and XFOIL failed to converge 4 times for A and 0 times for B. With `PANE`, the effect is ≤ 0.0037 in cl. Fix: option B (D.B.2) | `test_VD18_16_212_te_angle_stable_over_xfoil_station_counts`; B passes it (`test_VD18_floor_option_meets_it_on_16_212`) |
+
+R1.8 (TE angle within 10 % of 16-012 at all spacings) stays a strict xfail. No treatment meets it
+for 16-512 at fine spacing (report §13.1, confirmed: B gives −15.6 % at 299 intervals).
+
+Notes (no action required):
+* N-11: at L_code, the denser grid gives min x′ = 0.999×10⁻³ (10⁻⁶ relative below the margin).
+* N-12: "sup over x < 1" in report §13.2 is the maximum over representable x; the real supremum is
+  √2·y_t(1).
+* N-13: the R3_6 retarget is legitimate. An allowlist of JSON writers is added, so that a future
+  airfoil-contract writer outside the package is caught.
+* S-5: TN 1546 Table II precision (above).
+
+No Critical or Major defect.
+
+### D.B.6 Status and merge recommendation for #35
+
+**Status.**
+* T22-01 (6/6A) and T22-03 (families): **verified**. Every family passes its round-1 and round-2
+  oracles at the new head, and the 16-series TE convention is verified as specified.
+* T22-02 (contracts): **accepted**. Round 2's non-finite guard holds. The PARSEC and naca16
+  bounds are correct, and their derived finiteness bound is reproduced to 1.2×10⁻⁷.
+
+**Merge integrity:** 37f6ad0 and 6300372 are correct (M1–M5).
+
+**Recommendation: merge #35** under C.A.8: no Critical or Major defect is open.
+* Before merge, if the owner agrees (one line, recommended): adopt the TE option B,
+  L = max(L_min, y_t(1)), which closes VD-18. This changes the pinned 16-212 L and TE-angle values
+  in the implementer's and round-2 tests. The changed values are listed in D.B.2 and R11.7.
+* Open as follow-up issues: VD-16 (route `None`, sequences and strings through `require_finite`
+  in every public numeric function), VD-17 (correct the 1.2×10⁷ figure), and the R1.8 residual
+  (16-512 fine spacing).
+* Suggested D-031 amendment (owner): add TN 1546 Table II as a further printed check of the
+  16-series thickness and the a = 1 line (S-5).
+
+### D.B.7 Gate
+
+`bash scripts/check.sh` (full) at commit `ea5381d`, the round-3 tests and scripts, **all checks
+passed** (exit 0).
+* Steps: cargo fmt, clippy, test, uv sync, ruff, pytest, cargo deny, licences, notices and
+  pip-audit.
+* pytest: **928 passed, 1 skipped, 16 xfailed**, 1 warning.
+  * The skip is the live naca456 test; the binary is not built.
+  * The 16 xfails are R1.8, VD-16 ×13, VD-17 and VD-18, all strict.
+* This report section is the only change after `ea5381d` (text only).
+* `git status --porcelain --ignored` was identical before and after the gate.
+* XFOIL ran only in a scratch directory outside the repository.
