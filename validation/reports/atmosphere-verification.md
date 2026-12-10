@@ -582,3 +582,12 @@ Test runtime: `verify_recheck_statistics` takes about 47 s in the debug profile,
 **Merge recommendation: merge PR #19.**
 * D1 (high), D2, D4 and D5 are fixed and independently verified.
 * R1 is low severity and needs an owner decision on the bound. It can be applied before or after the merge; its test is ignored with this reference.
+
+## Resolution of R1 (orchestrator, branch `feat/atmos`)
+
+The owner decision on R1 is to adopt the re-check's recommended bound.
+* `isa::TEMPERATURE_MIN = 100.0` K was added, and `us1976_delta_t` returns `OutOfDomain` when T < 100 K.
+* The sources are those this re-check registered: NBS Circular 564 (the lowest tabulated viscosity point that Sutherland's constants are fitted to), NIST (the N₂/O₂ boiling points) and US76 Fig. 25.
+* `verify_recheck_domain::delta_t_below_sourced_minimum_is_rejected` is no longer ignored, and it passes.
+* The original verifier's `verify_isa_delta_t` already accepts either rejection or a finite, positive state, so it still passes unchanged.
+* `docs/modules/atmosphere.md` §1 and `validation/reports/atmosphere.md` were updated to match.

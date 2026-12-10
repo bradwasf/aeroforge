@@ -293,10 +293,6 @@ fn isa_delta_t_upper_bound_is_exact_at_every_altitude() {
 }
 
 #[test]
-#[ignore = "defect R1 (low): us1976_delta_t accepts kinetic temperatures far below any sourced \
-            validity range (only T > 0 is required; T = 0.87 K is Ok). Recommended hard minimum \
-            100 K (NBS Circular 564 air-viscosity table range; N2/O2 boil at 77.3/90.2 K) — see \
-            validation/reports/atmosphere-verification.md, Re-check of fixes"]
 fn delta_t_below_sourced_minimum_is_rejected() {
     // T = T_std(Z) + ΔT. Required: T < 100 K → OutOfDomain at every altitude; T ≥ 101 K and the
     // US76 Fig. 25 1 % cold extreme (≈ 123 K at 80 km) → Ok (they occur in the real atmosphere).

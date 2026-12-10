@@ -85,7 +85,7 @@ hydrostatically re-integrated: in reality, a uniformly warmer column has a highe
 at a given geometric altitude. Callers who need that effect must integrate the hydrostatic
 equation with their own temperature profile.
 
-**Temperature domain.** `0 < T_std(Z) + ΔT ≤ TEMPERATURE_MAX = 500 K`; outside, `OutOfDomain`
+**Temperature domain.** `TEMPERATURE_MIN = 100 K ≤ T_std(Z) + ΔT ≤ TEMPERATURE_MAX = 500 K`; outside, `OutOfDomain`
 (NaN/inf ΔT: `InvalidInput`).
 * The upper limit is an engineering bound derived from the model's own assumptions, not a value
   from the standard. ISA+ΔT keeps the 1976 thermodynamic model: dry air of fixed composition, a
@@ -95,10 +95,13 @@ equation with their own temperature profile.
   sensitivity studies. Above it, vibrational excitation of N₂ and O₂ raises the specific heats,
   so a constant γ (and `Cs = (γR*T/M)^½`) is no longer an appropriate model. The bound also
   keeps `T^{3/2}` finite (verification defect D5: ΔT = 10³⁰⁰ K returned μ = ν = ∞).
-* The lower limit stays at T > 0. Every formula is finite down to T → 0⁺, and the verifier's
-  test requires ΔT = −186 K at 86 km (T ≈ 0.87 K) to be accepted. Sutherland's law is equally
-  unreliable at very low temperatures, so offsets that take T far below the standard's minimum
-  (186.87 K) are the caller's responsibility.
+* The lower limit is 100 K (independent re-check of PR #19, defect R1). It used to be only
+  T > 0, which accepted physically meaningless states such as ΔT = −186 K at 86 km
+  (T ≈ 0.87 K). 100 K is the lowest temperature of the tabulated air viscosity data that the
+  Sutherland constants are fitted to (NBS Circular 564), and it sits safely above the normal
+  boiling points of N₂ (77.34 K) and O₂ (90.2 K) (NIST), where the perfect-gas assumption
+  ends. The coldest naturally observed temperatures cited by US76 (Fig. 25, near 123 K) lie
+  inside the domain. Sources are listed in `SOURCES.md`.
 
 ### Validity and limitations
 * Domain Z ∈ [−5 000 m, 86 000 m]. Anything outside returns `OutOfDomain`. Above 86 km the

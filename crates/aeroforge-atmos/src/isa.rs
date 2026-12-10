@@ -58,7 +58,19 @@ pub const H_GEOMETRIC_MAX: f64 = 86_000.0;
 /// excitation of N₂ and O₂ raises the specific heats, so a constant γ = 1.40 (and hence
 /// `Cs = (γR*T/M)^½`) is no longer an appropriate model; the bound also keeps `T^{3/2}` in
 /// Sutherland's law finite (verification defect D5: ΔT = 10³⁰⁰ K gave μ = ν = ∞).
+/// Corroborated by the re-check: NACA Report 1135 gives γ = 1.387 at 500 K, so constant
+/// γ = 1.40 is 0.93 % high there (speed of sound 0.46 % high).
 pub const TEMPERATURE_MAX: f64 = 500.0;
+
+/// Lowest kinetic temperature (K) accepted by [`us1976_delta_t`].
+///
+/// The US76 Sutherland constants (β = 1.458e-6, S = 110.4 K) come from the NBS Circular 564
+/// air-viscosity table, whose range starts at 100 K and which is stated reliable "within
+/// 2 percent"; nitrogen and oxygen boil at 77.34 K and 90.2 K (NIST), so below 100 K the dry
+/// perfect-gas model has no physical meaning. Temperatures between 100 K and the standard's own
+/// minimum still occur (US76 Fig. 25 shows cold extremes near 123 K) and are accepted
+/// (independent re-check of PR #19, defect R1; sources in SOURCES.md).
+pub const TEMPERATURE_MIN: f64 = 100.0;
 
 /// Layer base geopotential altitudes Hb, m' ([US76] Table 4; H7 = 84.8520 km').
 pub const LAYER_BASE_H: [f64; 8] = [
@@ -259,11 +271,10 @@ pub fn us1976(h_geometric: f64) -> Result<AtmosphereState> {
 /// `ρ = P·M/(R*·T)`, `Cs = (γ R* T / M)^½`, `μ = Sutherland(T)`, `ν = μ/ρ`, `TM = T·M0/M`.
 ///
 /// Domain: as [`us1976`]; additionally `delta_t` must be finite ([`AtmosError::InvalidInput`]
-/// otherwise) and `0 < T_std + ΔT ≤` [`TEMPERATURE_MAX`] = 500 K ([`AtmosError::OutOfDomain`]
-/// otherwise). The lower end is only `T > 0`: every formula stays finite and positive down to
-/// T → 0⁺, but Sutherland's law (see [`sutherland_viscosity`]) is equally unreliable at very
-/// low temperatures, so offsets that take T far below the standard's 186.87 K minimum are the
-/// caller's responsibility.
+/// otherwise) and [`TEMPERATURE_MIN`] = 100 K `≤ T_std + ΔT ≤` [`TEMPERATURE_MAX`] = 500 K
+/// ([`AtmosError::OutOfDomain`] otherwise). Inside that range Sutherland's law and constant γ
+/// lose accuracy towards both ends (> 3 % viscosity disagreement with the Keyes formula below
+/// ≈ 111 K, NASA TN D-6945; γ off 1.40 by > 0.1 % above ≈ 333 K, NACA Report 1135).
 pub fn us1976_delta_t(h_geometric: f64, delta_t: f64) -> Result<AtmosphereState> {
     check_domain(h_geometric)?;
     require_finite("delta_t", delta_t)?;
@@ -272,9 +283,10 @@ pub fn us1976_delta_t(h_geometric: f64, delta_t: f64) -> Result<AtmosphereState>
     let ratio = mm0_unchecked(h_geometric);
     let molecular_weight = M0 * ratio;
     let temperature = tm_std * ratio + delta_t;
-    if temperature <= 0.0 {
+    if temperature < TEMPERATURE_MIN {
         return Err(AtmosError::OutOfDomain(format!(
-            "temperature offset {delta_t} K gives non-positive temperature {temperature} K"
+            "temperature offset {delta_t} K gives T = {temperature} K below the ISA+ΔT limit \
+             {TEMPERATURE_MIN} K (Sutherland constants fitted from 100 K; air liquefies below ≈ 90 K)"
         )));
     }
     if temperature > TEMPERATURE_MAX {
