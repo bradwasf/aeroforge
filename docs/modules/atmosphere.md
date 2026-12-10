@@ -109,8 +109,10 @@ equation with their own temperature profile.
   - φ is geodetic latitude in rad and h is ellipsoidal height in m. The accepted range is
     h ∈ [−5 km, 86 km].
   - The source introduces eq. 4-3 for "near-surface" heights "when sub-microgal precision is not
-    necessary". The neglected third-order term is of relative order (h/a)³ ≈ 2.4×10⁻⁶ at 86 km.
-    This is an order-of-magnitude estimate, not a bound given by the source.
+    necessary". Measured against the exact ellipsoidal formulas (eqs. 4-4…4-15, implemented in
+    `tests/verify_gravity.rs` as an oracle), its error is ≈ 1.0×10⁻⁵ relative (≈ 1×10⁻⁴ m/s²) at
+    86 km, dominated by the neglected point-mass cubic term 4(h/a)³, and up to ≈ 7×10⁻⁷ m/s² near
+    the surface from neglected O(f²) terms of the linear coefficient.
   - The ellipsoidal-coordinate formulas (eqs. 4-4 and 4-16) and the small northward component
     γφ are **not** implemented.
 

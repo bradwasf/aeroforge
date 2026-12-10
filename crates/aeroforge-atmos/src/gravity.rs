@@ -87,9 +87,11 @@ pub fn wgs84_normal_gravity_ellipsoid(lat_geodetic: f64) -> Result<f64> {
 /// `γh = γ [1 − (2/a)(1 + f + m − 2 f sin²φ) h + (3/a²) h²]`.
 ///
 /// The source presents eq. 4-3 for "near-surface" heights "when sub-microgal precision is not
-/// necessary". It is accepted here on `h ∈ [−5 km, 86 km]` (the atmosphere domain); the neglected
-/// third-order term is of relative size ~(h/a)³ ≈ 2.4×10⁻⁶ at 86 km (order-of-magnitude
-/// estimate from the inverse-square series, not a bound from the source).
+/// necessary". It is accepted here on `h ∈ [−5 km, 86 km]` (the atmosphere domain). Measured
+/// against the exact ellipsoidal formulas (TR8350.2 eqs. 4-4…4-15, `tests/verify_gravity.rs`), the
+/// truncation error is ≈ 1.0×10⁻⁵ relative (≈ 1×10⁻⁴ m/s²) at 86 km, dominated by the neglected
+/// point-mass cubic term 4(h/a)³, and up to ≈ 7×10⁻⁷ m/s² near the surface (h = −5 km, equator)
+/// from the neglected O(f²) part of the linear coefficient.
 pub fn wgs84_normal_gravity(lat_geodetic: f64, h: f64) -> Result<f64> {
     let gamma = wgs84_normal_gravity_ellipsoid(lat_geodetic)?;
     require_finite("h", h)?;
