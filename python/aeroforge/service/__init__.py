@@ -13,6 +13,7 @@ from aeroforge.service.errors import (
     UnavailableError,
 )
 from aeroforge.service.events import EventBus
+from aeroforge.service.identity import AgentPrincipal, HumanSession, Principal
 from aeroforge.service.plugins import (
     GraphTemplate,
     NodeTypeRegistry,
@@ -22,20 +23,22 @@ from aeroforge.service.plugins import (
     StaticSolverCatalog,
     discover,
 )
-from aeroforge.service.service import HUMAN, AeroForgeService
+from aeroforge.service.service import AeroForgeService
 
 __all__ = [
-    "HUMAN",
     "Actor",
     "AeroForgeService",
+    "AgentPrincipal",
     "ConflictError",
     "EventBus",
     "GraphTemplate",
+    "HumanSession",
     "InvalidRequestError",
     "NodeTypeRegistry",
     "NotFoundError",
     "PermissionDeniedError",
     "Plugins",
+    "Principal",
     "ServiceError",
     "SolverInfo",
     "StaticSolver",

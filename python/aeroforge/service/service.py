@@ -36,15 +36,19 @@ from aeroforge.service.graphdef import (
     build_graph,
     parse_definition,
 )
+from aeroforge.service.identity import (
+    AgentPrincipal,
+    HumanSession,
+    Principal,
+    SessionAuthority,
+)
 from aeroforge.service.paths import default_home, project_dir, slugify
 from aeroforge.service.plugins import Plugins, discover, node_type_info
 from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
 from aeroforge.service.runs import Job, JobManager
 
-__all__ = ["HUMAN", "AeroForgeService"]
+__all__ = ["AeroForgeService", "evaluate_constraint"]
 
-HUMAN = Actor(name="local-user", kind="human")
-"""Default actor for local human clients (CLI, web UI)."""
 
 _REV_PREFIX = re.compile(r"^[0-9a-f]{8,64}$")
 
@@ -107,6 +111,25 @@ class AeroForgeService:
         self.bus = bus or EventBus()
         self.jobs = JobManager(self.bus)
         self._graph_lock = threading.Lock()
+        self._authority = SessionAuthority()
+
+    # =====================================================================================
+    # identity
+    # =====================================================================================
+    def local_session(self, user: str | None = None) -> HumanSession:
+        """Mint a verified human session (default: the OS user running this process).
+
+        Call this **only** from human-facing layers (HTTP app, CLI). Agent-facing layers
+        (MCP server, AI assistant) receive an :class:`AgentPrincipal` instead.
+        """
+        return self._authority.mint(user)
+
+    @staticmethod
+    def agent(name: str = "ai-agent") -> AgentPrincipal:
+        return AgentPrincipal(name)
+
+    def _actor(self, by: Principal) -> Actor:
+        return self._authority.verify(by)
 
     # =====================================================================================
     # projects
@@ -151,7 +174,7 @@ class AeroForgeService:
         project_id: str | None = None,
         model: dict[str, Any] | None = None,
         template: str | None = None,
-        actor: Actor = HUMAN,
+        by: Principal,
         message: str = "initial model",
     ) -> dict[str, Any]:
         """Create a project; optionally commit an initial model (draft) and a graph template.
@@ -159,6 +182,7 @@ class AeroForgeService:
         ``template="auto"`` picks the single template registered for the model's vehicle
         class (error if none or several match).
         """
+        actor = self._actor(by)
         pid = project_id if project_id is not None else slugify(name)
         root = project_dir(self.projects_dir, pid)
         if root.exists():
@@ -288,11 +312,12 @@ class AeroForgeService:
         model: dict[str, Any],
         *,
         message: str,
-        actor: Actor = HUMAN,
+        by: Principal,
         base: str | None = "head",
         move_head: bool | None = None,
     ) -> dict[str, Any]:
         """Store a full model document as a new draft revision (import / replace)."""
+        actor = self._actor(by)
         p = self._open(project_id)
         aircraft = validate_model(model)
         parent = None if (base is None or p.head is None) else self._resolve(p, base)
@@ -304,7 +329,7 @@ class AeroForgeService:
         edits: list[Edit] | list[dict[str, Any]],
         *,
         message: str,
-        actor: Actor,
+        by: Principal,
         base: str | None = None,
         move_head: bool | None = None,
     ) -> dict[str, Any]:
@@ -313,6 +338,7 @@ class AeroForgeService:
         AI agents never move the head (their proposal waits for human approval); human
         changes move the head by default when ``base`` is the head.
         """
+        actor = self._actor(by)
         if not message.strip():
             raise InvalidRequestError("a change needs a message")
         p = self._open(project_id)
@@ -371,7 +397,7 @@ class AeroForgeService:
         project_id: str,
         revision: str,
         *,
-        actor: Actor,
+        by: HumanSession,
         note: str = "",
         set_head: bool = True,
         force: bool = False,
@@ -381,8 +407,7 @@ class AeroForgeService:
         Moving the head requires the revision's parent to be the current head (or ``force``),
         so approving an old draft cannot silently drop newer work.
         """
-        if actor.kind != "human":
-            raise PermissionDeniedError("only a human may approve a revision")
+        actor = self._authority.require_human(by, "approve a revision")
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         try:
@@ -409,10 +434,9 @@ class AeroForgeService:
         )
         return info
 
-    def set_head(self, project_id: str, revision: str, *, actor: Actor) -> dict[str, Any]:
-        """Check out ``revision`` as the head (human actors only)."""
-        if actor.kind != "human":
-            raise PermissionDeniedError("only a human may move the project head")
+    def set_head(self, project_id: str, revision: str, *, by: HumanSession) -> dict[str, Any]:
+        """Check out ``revision`` as the head (verified human sessions only)."""
+        self._authority.require_human(by, "move the project head")
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         p.set_head(rid)
@@ -487,10 +511,9 @@ class AeroForgeService:
         }
 
     def set_graph_definition(
-        self, project_id: str, definition: dict[str, Any], *, actor: Actor = HUMAN
+        self, project_id: str, definition: dict[str, Any], *, by: HumanSession
     ) -> dict[str, Any]:
-        if actor.kind != "human":
-            raise PermissionDeniedError("only a human may change the analysis graph")
+        actor = self._authority.require_human(by, "change the analysis graph")
         p = self._open(project_id)
         defn = parse_definition(definition)
         build_graph(defn, self.plugins.node_types)
@@ -506,12 +529,12 @@ class AeroForgeService:
         template: str,
         *,
         revision: str | None = None,
-        actor: Actor = HUMAN,
+        by: HumanSession,
     ) -> dict[str, Any]:
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         defn = self._template_definition(template, p.model(rid).to_canonical_dict())
-        return self.set_graph_definition(project_id, defn.model_dump(mode="json"), actor=actor)
+        return self.set_graph_definition(project_id, defn.model_dump(mode="json"), by=by)
 
     def _engine(
         self,
@@ -718,7 +741,7 @@ class AeroForgeService:
         revision: str | None = None,
         *,
         targets: list[str] | None = None,
-        actor: Actor = HUMAN,
+        by: Principal,
         wait: bool = False,
         timeout: float | None = None,
     ) -> dict[str, Any]:
@@ -727,6 +750,7 @@ class AeroForgeService:
         Independent nodes run in parallel; progress is published as ``graph.*`` events;
         :meth:`cancel_run` cancels. With ``wait`` the call blocks up to ``timeout`` seconds.
         """
+        actor = self._actor(by)
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         built = self._graph(p)
@@ -1004,10 +1028,12 @@ class AeroForgeService:
     # =====================================================================================
     # experiments, export, reports (implemented in sibling modules)
     # =====================================================================================
-    def define_experiment(self, project_id: str, definition: dict[str, Any], *, actor: Actor = HUMAN) -> dict[str, Any]:
+    def define_experiment(
+        self, project_id: str, definition: dict[str, Any], *, by: Principal
+    ) -> dict[str, Any]:
         from aeroforge.service import experiments
 
-        return experiments.define(self, project_id, definition, actor)
+        return experiments.define(self, project_id, definition, self._actor(by))
 
     def list_experiments(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import experiments
@@ -1024,13 +1050,13 @@ class AeroForgeService:
         project_id: str,
         experiment_id: str,
         *,
-        actor: Actor = HUMAN,
+        by: Principal,
         wait: bool = False,
         timeout: float | None = None,
     ) -> dict[str, Any]:
         from aeroforge.service import experiments
 
-        return experiments.run(self, project_id, experiment_id, actor, wait, timeout)
+        return experiments.run(self, project_id, experiment_id, self._actor(by), wait, timeout)
 
     def export_model(self, project_id: str, revision: str | None = None) -> tuple[bytes, str, str]:
         from aeroforge.service import export
@@ -1060,11 +1086,11 @@ class AeroForgeService:
         revision: str | None = None,
         *,
         compare_to: str | None = None,
-        actor: Actor = HUMAN,
+        by: Principal,
     ) -> dict[str, Any]:
         from aeroforge.service import report
 
-        return report.generate(self, project_id, revision, compare_to, actor)
+        return report.generate(self, project_id, revision, compare_to, self._actor(by))
 
     def list_reports(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import report
