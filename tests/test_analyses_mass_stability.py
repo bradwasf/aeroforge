@@ -126,9 +126,16 @@ def test_raymer_ga_matches_aerosandbox() -> None:
     assert mass_ga.horizontal_tail(**common) == pytest.approx(
         rg.mass_hstab(w, 1100.0, 5.7, op), rel=rel
     )
-    assert mass_ga.vertical_tail(**common, t_tail=True) == pytest.approx(
-        rg.mass_vstab(w, 1100.0, 5.7, op, is_t_tail=True), rel=rel
-    )
+    # Known upstream deviation (verification defect D1): AeroSandbox 4.2.10 uses S_vt^0.876;
+    # Raymer eq. 15.48 as publicly reproduced has S_vt^0.873 (mass_ga.vertical_tail docstring).
+    # The ratio must be exactly (S_vt/ft²)^(0.876 − 0.873); everything else agrees to 1e-10.
+    from aeroforge.model.units import FT2
+
+    vt_ratio = (common["area"] / FT2) ** (0.876 - 0.873)
+    vt_asb = rg.mass_vstab(w, 1100.0, 5.7, op, is_t_tail=True)
+    vt_af = mass_ga.vertical_tail(**common, t_tail=True)
+    assert vt_af * vt_ratio == pytest.approx(vt_asb, rel=rel)
+    assert vt_af != pytest.approx(vt_asb, rel=1e-4)  # the deviation is real, not hidden
     fus = asb.Fuselage(
         xsecs=[
             asb.FuselageXSec(xyz_c=[x, 0, 0], radius=r)

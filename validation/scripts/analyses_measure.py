@@ -154,6 +154,64 @@ def main() -> None:
     print("|---|---|---|")
     for name, err, tol in rows:
         print(f"| {name} | {err:.2e} | {tol} |")
+    tolerance_studies()
+
+
+def tolerance_studies() -> None:
+    """Mission tolerance study (node levels) and sizing design-point error (fix of D2, D8).
+
+    Mirrors tests/test_analyses_fixes.py: the mission is climb + max-range cruise + reserve
+    loiter on 100 kg of fuel; the reference is one level tighter than the node's finest.
+    """
+    from aeroforge.analyses.fixed_wing import mission as ms
+    from aeroforge.analyses.fixed_wing.sizing import Cruise as CruiseC
+    from aeroforge.analyses.fixed_wing.sizing import Propulsion, Stall, constraint_analysis
+    from aeroforge.analyses.nodes.performance import _STUDY_LEVELS
+
+    ac = PerformanceAircraft(
+        S, P, 1.6, PistonPropulsion(120e3, 8.5e-8, ConstantEfficiencyPropeller(0.8))
+    )
+    segs = [
+        ms.Climb(2500.0, 40.0),
+        ms.Cruise(0.0, 2500.0, 55.0),
+        ms.Loiter(1800.0, 2500.0, 35.0, reserve=True),
+    ]
+
+    def solve(rtol: float, xtol: float) -> float:
+        return solve_cruise_distance(
+            ac, segs, 1150.0, fuel_available=100.0, rtol=rtol, xtol=xtol
+        ).range
+
+    r = [solve(*lv) for lv in _STUDY_LEVELS]
+    ref = solve(1e-13, 1e-6)
+    print()
+    print("| level (rtol, xtol m) | range m | |Δ| to previous level m |")
+    print("|---|---|---|")
+    for k, ((rt, xt), x) in enumerate(zip(_STUDY_LEVELS, r, strict=True)):
+        d = "—" if k == 0 else f"{abs(x - r[k - 1]):.3e}"
+        print(f"| ({rt:.0e}, {xt:g}) | {x:.6f} | {d} |")
+    err = abs(r[1] - r[2]) + _STUDY_LEVELS[2][1]
+    print(f"| reference (1e-13, 1e-06) | {ref:.6f} | |R_mid − R_ref| = {abs(r[1] - ref):.3e} |")
+    print(f"\nmission range numerical_error estimate: {err:.3e} m")
+
+    rho0 = isa(0.0).density
+    q = 0.5 * rho0 * 80.0**2
+    res = constraint_analysis(
+        [CruiseC(80.0, 0.0, ParabolicPolar(0.03, 0.05)), Stall(60.0, 2.0, name="stall")],
+        Propulsion("jet"),
+        [300 + (6000 - 300) * i / 59 for i in range(60)],
+    )
+    dp = res.design_point
+    assert dp is not None
+    ws_star, l_star = q * math.sqrt(0.03 / 0.05), 2 * math.sqrt(0.03 * 0.05)
+    print()
+    print("| design point (cruise-only, analytic optimum) | actual error | estimated error |")
+    print("|---|---|---|")
+    print(
+        f"| W/S ({res.design_point_kind}) | {abs(dp['wing_loading'] - ws_star):.3e} Pa | "
+        f"{dp['wing_loading_error']:.3e} Pa |"
+    )
+    print(f"| T/W | {abs(dp['loading'] - l_star):.3e} | {dp['loading_error']:.3e} |")
 
 
 if __name__ == "__main__":

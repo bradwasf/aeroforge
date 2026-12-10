@@ -181,11 +181,6 @@ def _vtail_raymer(s: float, ar: float, sw: float, lam: float, tc: float) -> floa
 VT = dict(s=1.6, ar=1.4, sw=math.radians(30.0), lam=0.55, tc=0.12)  # S_vt ≈ 17.2 ft²
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D1: vertical-tail area exponent is 0.876 (AeroSandbox transcription); "
-    "Raymer eq. 15.48 as publicly reproduced has S_vt^0.873",
-)
 def test_raymer_vtail_matches_eq_15_48() -> None:
     got = mass_ga.vertical_tail(
         area=VT["s"],
@@ -201,7 +196,13 @@ def test_raymer_vtail_matches_eq_15_48() -> None:
 
 
 def test_raymer_vtail_discrepancy_is_exactly_the_exponent() -> None:
-    """Quantifies D1: implementation / Raymer = (S_vt/ft²)^0.003 (algebra, 1e-12)."""
+    """Quantifies D1: the AeroSandbox 0.876 form / Raymer = (S_vt/ft²)^0.003 (algebra, 1e-12).
+
+    Before the D1 fix the implementation *was* the 0.876 form; after it the implementation
+    equals Raymer exactly and the 0.876 factor remains only as the documented upstream
+    deviation (implementer's change: the assertion target moved from the implementation to a
+    hand-written 0.876 variant; the quantification is unchanged).
+    """
     got = mass_ga.vertical_tail(
         area=VT["s"],
         aspect_ratio=VT["ar"],
@@ -212,7 +213,9 @@ def test_raymer_vtail_discrepancy_is_exactly_the_exponent() -> None:
         design_mass=GA["W"],
         ultimate_load_factor=GA["Nz"],
     )
-    ratio = got / _vtail_raymer(**VT)
+    assert got == pytest.approx(_vtail_raymer(**VT), rel=REL)
+    asb_form = _vtail_raymer(**VT) * (VT["s"] / FT_**2) ** (0.876 - 0.873)
+    ratio = asb_form / got
     assert ratio == pytest.approx((VT["s"] / FT_**2) ** 0.003, rel=REL)
     assert ratio - 1 == pytest.approx(0.00856, abs=5e-5)  # +0.86 % at 17.2 ft²
 
@@ -337,11 +340,6 @@ def test_rotor_hover_climb_forward_identities() -> None:
     assert multirotor_hover_power(m, n, r, RHO, fm, eta) == pytest.approx(ref, rel=REL)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D6: axial_climb_power divides the useful climb power T·V_c by the hover FM; "
-    "its own stated assumption (profile power ≈ hover value) gives P = T(V_c+v_i) + P_h(1/FM−1)",
-)
 def test_axial_climb_power_consistent_with_constant_profile_power() -> None:
     # FM = P_h,ideal / P_h ⇒ hover profile power P0 = P_h,ideal (1/FM − 1). With P0 constant in
     # climb (the docstring's assumption): P(V_c) = T(V_c + v_i) + P0. At V_c = v_h, FM = 0.7:

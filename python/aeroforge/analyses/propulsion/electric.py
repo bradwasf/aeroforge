@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import math
 
+from aeroforge.analyses._atmosphere import G0
+
 __all__ = [
     "battery_endurance",
     "electric_endurance_constant_ld",
@@ -65,7 +67,7 @@ def electric_range_hepperle(
     total_efficiency: float,
     lift_to_drag: float,
     mass: float,
-    g: float = 9.80665,
+    g: float = G0,
 ) -> float:
     """Hepperle (2012) eq. (8) range for constant mass and L/D, m.
 
@@ -97,7 +99,7 @@ def electric_endurance_constant_ld(
     lift_to_drag: float,
     mass: float,
     airspeed: float,
-    g: float = 9.80665,
+    g: float = G0,
 ) -> float:
     """Endurance ``E η L/D / (m g V)`` at constant airspeed (Hepperle eqs. 2, 6), s."""
     _pos("airspeed", airspeed)

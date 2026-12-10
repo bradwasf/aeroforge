@@ -29,14 +29,42 @@ field declares its unit, so the graph's unit check covers it.
 | field | meaning |
 |---|---|
 | `value` | SI value |
-| `numerical_error`, `numerical_error_method` | estimated absolute numerical error and how it was obtained. Methods used: re-running at a tighter ODE tolerance, root-finder `xtol`, regression standard error by the delta method, and a floating-point summation bound. `None` when the error cannot be computed. |
-| `model_uncertainty`, `model_uncertainty_basis` | relative 1σ model-form uncertainty, filled **only** when a source states one. No source used here states one, so every output currently has `None` / "unquantified …". |
+| `numerical_error`, `numerical_error_method` | estimated absolute numerical error and how it was obtained. Methods used: a three-level tolerance study (mission), a perturbation study (sizing design point), root-finder and minimiser bracket bounds, regression standard error by the delta method, and floating-point rounding bounds (mass, CG, inertia). `None` when the error cannot be computed, or when the value is not a converged quantity (V_max at the search bound). |
+| `model_uncertainty`, `model_uncertainty_basis` | relative 1σ model-form uncertainty, filled **only** when a source or benchmark statistic states one. None exists yet, so every output has `None` and a basis starting "unquantified". Where a single benchmark measurement exists, the basis quotes it: inertias cite the Navion Ixx errors of the radius-of-gyration method (+44.4 % / +65.7 %, validation report §8). One aircraft is not a scatter statistic, so no 1σ is derived from it. |
 | `validity` | `unvalidated` is the default: no benchmark has scored these methods yet. `outside_domain` means the engine's domain checks or the method's own checks fired. `validated` is not yet produced by any output. |
 | `mc_mean`, `mc_std`, `mc_samples` | seeded Monte Carlo propagation of the model's `uncertainty` section. Only `mass.buildup` does this, because it is cheap; the other nodes would need a full re-solve per sample. |
 
 `sample_uncertain` draws normal, uniform and triangular distributions using the canonical
 model's distribution kinds. It works on copies of the read slices, so the inputs are never
 mutated.
+
+### Validity-domain checks (D-015 §3)
+Nodes raise graph validity flags (`ctx.flag_domain`) for every out-of-domain input they can
+detect, and those flags set `validity = outside_domain` on the node's estimates:
+
+| node | checks |
+|---|---|
+| `performance.drag_polar` | relative RMS fit residual ≤ `max_relative_rms` (default 2 %); stated Mach / Reynolds ranges must contain the sweep's own condition (warning) |
+| `performance.envelope` | C_L at V_stall and V_max inside [fit min, max(fit max, C_Lmax)]; Mach and Re inside the polar's stated ranges; `T_avail/D ≤ 1` at `v_upper` (otherwise V_max is the search bound, a lower bound) |
+| `performance.mission` | at both ends of every air segment of the flown mission and of each payload–range corner: C_L inside the polar fit range, C_L ≤ C_Lmax, Mach and Re inside the polar's stated ranges; the takeoff ground-roll C_L inside the fit range |
+| `sizing.constraints` | design point on the edge of the W/S search grid with the required loading still falling towards it (the optimum lies outside the searched range) |
+| `stability.static` | linear-fit residual ≤ `max_linear_residual` (default 0.01) |
+| `mass.buildup` | case mass ≤ MTOM |
+| `propulsion.table` | none beyond the atmosphere's altitude domain, which raises an error |
+
+All checks use `nodes._common.flag_range`, which ignores excursions within `DOMAIN_RTOL = 16ε`
+(≈ 3.6e-15) of a bound. A value derived from the bound by a short chain of floating-point
+operations, such as C_L at V_stall computed from C_Lmax (about a dozen rounded operations,
+with the square of a rounded square root doubling the error, ≈ 8ε), would otherwise exceed it
+by rounding alone. The flag records the unslackened bound.
+
+**Mach and Reynolds number.** The `aero_sweep` contract has optional `mach` and `reynolds`
+(based on `mac`) fields. The polar node's `mach_range` and `reynolds_range` settings state the
+polar's validity domain. These are the user's or the upstream solver's statement; no default
+range is invented. When a range is not stated, the consuming nodes warn that it was not
+checked. Reynolds numbers use Sutherland's law `μ = βT^{3/2}/(T + S)` with β = 1.458e-6
+kg/(m·s·K^½) and S = 110.4 K (`_atmosphere.dynamic_viscosity`). The constants are taken from
+AeroSandbox 4.2.10 and oracle-tested against it; the US 1976 document itself was not opened.
 
 ## Methods and derivations
 
@@ -72,8 +100,13 @@ Tabulated maps use the standard definitions:
 
 Rotorcraft (`rotorcraft/momentum.py`) applies the same theory:
 - hover: `v_h = √(T/2ρA)`, `P = T v_h / FM`. FM is a user input; no default is shipped.
-- axial climb: `v_i/v_h = −V_c/2v_h + √((V_c/2v_h)² + 1)`. Descent is rejected because of the
-  vortex-ring state.
+- axial climb: `v_i/v_h = −V_c/2v_h + √((V_c/2v_h)² + 1)`, shaft power
+  `P = T(V_c + v_i) + T v_h (1/FM − 1)`. FM is defined in hover only, so `P_0 = T v_h(1/FM − 1)`
+  is the hover profile and non-ideal power. Following Leishman, *Principles of Helicopter
+  Aerodynamics*, ch. 2–3, it is held constant in climb. The function docstring gives the
+  derivation; the book was not re-read for it. The earlier form `T(V_c + v_i)/FM` scaled the
+  profile loss with climb rate (verification defect D6: +12.9 % at V_c = v_h, FM = 0.7).
+  Descent is rejected because of the vortex-ring state.
 - edgewise flight, Glauert: `v_i = v_h²/√(V² + v_i²)`, so `v_i² = (−V² + √(V⁴ + 4v_h⁴))/2`.
   This gives **induced power only**: profile and parasite power need blade and body data that
   momentum theory does not supply.
@@ -114,9 +147,11 @@ finite.
 ### Drag polar
 Fit: `C_D = C_D0 + K (C_L − C_L,minD)²`. It is a linear least-squares fit in (1, C_L, C_L²), or
 in (1, C_L²) when `symmetric`. Standard errors of the coefficients come from the residual
-variance via the delta method. If the relative RMS residual exceeds 2 %, a warning says the
-data are not parabolic, for example from separation or drag rise. The fit is used only inside
-the fitted C_L range.
+variance via the delta method. If the relative RMS residual exceeds `max_relative_rms`
+(default 2 %), the data are not parabolic, for example from separation or drag rise. That
+raises a domain flag and marks C_D0 and K `outside_domain`. The fit is valid only inside the
+fitted C_L range, and inside the Mach and Reynolds ranges when the settings state them;
+downstream nodes check both.
 
 ### Optimal lift coefficients (symmetric polar)
 These follow from setting derivatives to zero:
@@ -155,9 +190,26 @@ The constraints derived from this:
 | takeoff | inverts the ground-roll or total-distance model below for the required T/W (or P/W) at each W/S. Brent root-finding on log T/W. |
 | landing | caps W/S |
 
-The design point is the minimum of the upper envelope of required loading, refined with Brent
-root-finding. If the stall or landing W/S cap binds first, the design point is at the cap.
-`feasibility_report` gives the margin of each requirement id at the chosen point.
+The design point is the minimum of the upper envelope of required loading on the W/S grid,
+refined by SciPy's bounded Brent minimiser between the neighbouring grid points. If the stall
+or landing W/S cap binds first, the design point is at the cap. `feasibility_report` gives the
+margin of each requirement id at the chosen point.
+
+Numerical error of the design point (`ConstraintResult.design_point_kind`):
+- W/S from the minimiser: SciPy stops when the minimum is bracketed within
+  `2(√ε|W/S| + xatol/3)` (`_minimize_scalar_bounded`), about 3e-8 relative. The earlier
+  `1e-10·W/S_max` understated this.
+- W/S at a grid point: exact.
+- W/S at a cap: 8ε for the closed-form stall cap; the landing cap is a Brent root on V_S with
+  xtol 1e-12 m/s.
+- Loading: a perturbation study. The envelope is re-evaluated at `W/S ± δ(W/S)`, and the
+  largest change is taken (second order at a smooth minimum, |slope|·δ at a kink or cap). Each
+  curve's own evaluation error, `CURVE_EVAL_RTOL = 2e-12` relative (takeoff Brent xtol 1e-12 on
+  ln loading, quad epsrel 1e-12), is added. This replaces a hard-coded 0 (defect D8).
+
+If the design point lies on the edge of the W/S grid and the envelope still falls towards that
+edge, the true optimum lies outside the searched range. The node raises a domain flag; widen
+`wing_loading_min`/`max`.
 
 ### Point performance, envelope, glide
 Steady level flight solves `T_avail(V,h) = D(V,h)` with Brent root-finding. The envelope returns,
@@ -166,6 +218,12 @@ per altitude:
 - V_y and the maximum rate of climb (maximum of `(T−D)V/W`);
 - V_x and the maximum climb gradient;
 - V_min-power and V_max-L/D.
+
+V_max is the Brent root of `T_avail − D` above V_y (xtol 1e-10 m/s). If thrust still exceeds
+drag at `v_upper`, no root exists inside the search range. The search is not extended, because
+`v_upper` is the input domain limit (V_NE, aero-data Mach). V_max is then reported as
+`v_upper` with `v_max_is_lower_bound = true`, a domain flag `T_avail/D ≤ 1`, `numerical_error =
+None` and a method saying it is a lower bound, not a root (defect D4).
 
 The ceilings are absolute (`RC_max = 0`) and service (`RC_max = 0.508 m/s`), found by Brent
 root-finding with xtol 0.1 m and a 20 km search limit. Glide results are the best glide ratio
@@ -190,9 +248,20 @@ DOP853 at rtol 1e-10 (adjustable):
 - outputs per segment: fuel or energy, time and distance;
 - reserve segments are excluded from range.
 
-`solve_cruise_distance` finds the cruise length that uses the available fuel (Brent, xtol 1 m).
-`payload_range` returns corner points A, B, C and D (MTOM, fuel capacity, ferry). The node's
-range `numerical_error` is `|R(rtol) − R(rtol/100)| + xtol`.
+`solve_cruise_distance` finds the cruise length that uses the available fuel by Brent's method
+with root tolerance `xtol` (default 1 m); every evaluation integrates at the given `rtol`.
+`payload_range` returns corner points A, B, C and D (MTOM, fuel capacity, ferry).
+
+**Mission numerical error: a three-level tolerance study.** The node flies the mission at
+(rtol, xtol) = (1e-8, 1 m), (1e-10, 1e-2 m) and (1e-12, 1e-4 m). It reports the middle level and
+returns all three as `tolerance_study`. For range, the error is
+`|R_mid − R_fine| + 1e-4 m`, the fine root's bracket. For fuel, time and energy it is
+`|x_mid − x_fine|`. The successive differences must shrink. If they do not, the node warns and
+reports the larger one. On the test mission (validation report §7) the range differences are
+0.122 m, then 1.3e-8 m.
+
+Before the fix (defect D2), `solve_cruise_distance` did not pass `rtol` to `fly_mission`. Both
+runs were then identical, and the "error" was always exactly the 1 m xtol.
 
 ### Field lengths
 The ground roll integrates `m dV/dt = T(V) − D − μ(W − L)` with `quad`: `s = ∫V/a dV` and
@@ -225,7 +294,14 @@ obstacle and their own procedures, and no regulatory factors are applied.
 `fixed_wing/mass_ga.py` contains the Raymer GA statistical component weights (*Aircraft Design*,
 5th ed., §15.3.3). They were transcribed from AeroSandbox 4.2.10
 `raymer_general_aviation_weights.py` (MIT). The book was not read.
-- Each function is checked against the AeroSandbox function as an oracle.
+- **One known deviation from AeroSandbox:** the vertical-tail area exponent is `S_vt^0.873`
+  (Raymer eq. 15.48), not AeroSandbox's 0.876. The value 0.873 is printed in the CODE Lab
+  *Aircraft Design* "Weights" page, which attributes its tail weights to Raymer eqs.
+  15.47–15.48 and was read 2026-12-10, and in a CEST-2018 paper found by the verifier
+  (defect D1). The difference is −0.85 % at 17 ft².
+- Each function is checked against the AeroSandbox function as an oracle. For the vertical
+  tail, the test first removes the documented `(S_vt/ft²)^0.003` factor and asserts that it is
+  present.
 - AeroSandbox defines the slug as 14.59390 kg, which makes its psf and psi about 2e-7 low. The
   test feeds AeroSandbox the same dynamic pressure, so the residual is round-off only.
 - No scatter is stated in the source used, so these weights are "unquantified" estimates.
@@ -235,6 +311,16 @@ obstacle and their own procedures, and no regulatory factors are applied.
 `Izz = m(R̄z (b+L)/4)²`. The class constants come from JSBSim aeromatic++ (LGPL-2.1-or-later;
 the code comment says "Roskam's formulae"). The original Roskam tables were not read. Aeromatic
 applies the estimate to the *empty* aircraft; see the Navion comparison in the validation report.
+The measured Ixx error, +44.4 % (Suit) and +65.7 % (Teper), is exported as
+`RADII_OF_GYRATION_EVIDENCE` and quoted in the mass node's inertia basis.
+
+`mass.buildup` reports all six inertia components per case as Estimates (defect D7):
+- the numerical error is a first-order rounding bound of the parallel-axis sum;
+- Monte Carlo spread comes from the uncertainty section;
+- the basis states that items without their own inertia are point masses, which makes the
+  totals low by Σ I_own;
+- item inertias are used as given, and the basis quotes the radius-of-gyration evidence above
+  for items whose inertia comes from that method.
 
 ### Static stability
 `fit_longitudinal_slopes` fits `C_L(α)` and `C_m(α)` lines to the linear part of an α-sweep
@@ -245,20 +331,25 @@ about the sweep's moment reference x_ref, with standard errors. Then:
   margin.
 
 The moment transfer is linear: it neglects drag and vertical offsets, and this is stated in the
-output basis. If the sweep's linear-fit residual exceeds 0.01, the result is flagged
-`outside_domain`.
+output basis. If the sweep's linear-fit residual exceeds `max_linear_residual` (default 0.01),
+the node raises a domain flag and the result is `outside_domain`.
+
+Per-case static margins are Estimates (defect D7). The numerical error is
+`hypot(σ_x_np, δx_cg)/c̄`, where σ_x_np is the neutral point's regression standard error and
+δx_cg the mass node's CG rounding bound. The model-form basis and validity match the neutral
+point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM).
 
 ## Graph nodes (`aeroforge.analyses.nodes.NODE_TYPES`)
 
 | type_id | v | reads | needs | produces |
 |---|---|---|---|---|
-| `mass.buildup` | 2 | /mass, /propulsion/energy, /uncertainty | — | per-case mass, CG, inertia (Estimates, MC) |
+| `mass.buildup` | 3 | /mass, /propulsion/energy, /uncertainty | — | per-case mass, CG, inertia (Estimates, MC) |
 | `propulsion.table` | 1 | /propulsion/engines, /geometry/rotors, /propulsion/energy | — | propulsion table (contract format) |
-| `performance.drag_polar` | 2 | — | `aero_sweep` | C_D0, K, C_L,minD with standard errors |
-| `sizing.constraints` | 2 | /requirements, /mass/max_takeoff_mass, reference geometry, engines, rotors | — | constraint curves, design point, feasibility per requirement id |
-| `performance.envelope` | 2 | MTOM, reference geometry, propulsion | `polar` | per-altitude speeds, ceilings, glide |
-| `performance.mission` | 2 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
-| `stability.static` | 2 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
+| `performance.drag_polar` | 3 | — | `aero_sweep` | C_D0, K, C_L,minD with standard errors |
+| `sizing.constraints` | 3 | /requirements, /mass/max_takeoff_mass, reference geometry, engines, rotors | — | constraint curves, design point, feasibility per requirement id |
+| `performance.envelope` | 3 | MTOM, reference geometry, propulsion | `polar` | per-altitude speeds, ceilings, glide |
+| `performance.mission` | 3 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
+| `stability.static` | 3 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
 
 **`aero_sweep` contract.** The input is an α-sweep with `alpha`, `CL`, `CD`, `Cm`,
 `moment_ref_x`, `reference_area` and `mac`. No graph node that wraps the aero adapters
@@ -288,8 +379,11 @@ identical and piston or electric. They report the assumptions they use, as warni
 - **Propulsion.** No turbofan or turboprop lapse (no verified source). Piston BSFC is constant.
   `k_loss` and FM are assumptions or user inputs.
 - **Accuracy metadata.** Model-form uncertainty is "unquantified" everywhere, because no source
-  read states the scatter of Raymer, the radii-of-gyration method or Gagg–Ferrar. Monte Carlo
-  propagation is done only in the mass node.
+  read states the scatter of Raymer, the radii-of-gyration method or Gagg–Ferrar. The one
+  benchmark measurement, Navion Ixx at +44–66 %, is quoted in the inertia basis but is not a 1σ
+  statistic. Monte Carlo propagation is done only in the mass node.
+- **Domain checks.** Mach and Reynolds number are checked only against ranges the polar's
+  settings state. C_L along climb and descent segments is checked at the segment ends only.
 - **Dynamics.** No dynamic-stability node: feat/dynamics has not landed on main.
 - **Navion.** The reference data has no engine power curve, propeller map, drag polar or
   performance data, and no tail arm or fuselage geometry from which to derive aerodynamics. As a

@@ -163,14 +163,31 @@ against the atmosphere module/reference of T03.
   `library/weights/raymer_general_aviation_weights.py` (Raymer GA component weights, transcribed);
   `library/field_lengths.py` `field_length_analysis_torenbeek` (airborne segments and landing roll,
   transcribed); `library/propulsion_propeller.py` `propeller_shaft_power_from_thrust` (oracle and
-  the default loss factor 0.8); `Atmosphere(method="isa")` (oracle for the ISA stand-in).
-  — Verified: oracle tests against each function (validation/reports/analyses.md §4, §6, §7).
+  the default loss factor 0.8); `Atmosphere(method="isa")` (oracle for the ISA stand-in);
+  `Atmosphere.dynamic_viscosity` (Sutherland constants β = 1.458e-6 kg/(m·s·K^½), S = 110.4 K,
+  read in the source, used by `_atmosphere.dynamic_viscosity` for Reynolds-number domain checks,
+  and its oracle). — Verified: oracle tests against each function (validation/reports/analyses.md §4, §6, §7).
   Note: AeroSandbox defines slug = 14.59390 kg, so its psf and psi are about 2e-7 low; the tests
   account for this.
 - [RAYMER-2012] D. P. Raymer, *Aircraft Design: A Conceptual Approach*, 5th ed., AIAA, 2012,
   §15.3.3. — Cited by [ASB-4.2.10] for the GA weights. — Verified: **not read**. The equations come
   only from AeroSandbox, and their statistical scatter is not available (outputs are
-  "unquantified").
+  "unquantified"). Exception: the vertical-tail exponent comes from [RAYMER-VT-PUBLIC].
+- [RAYMER-VT-PUBLIC] Public reproductions of Raymer eq. 15.48 (GA vertical-tail weight):
+  (a) CODE Lab, *Aircraft Design* online text, "Weights" page,
+  https://computationaldesignlab.github.io/aircraft-design/weight_and_balance/weight.html
+  (accessed 2026-12-10). Its Python code has `Svt**0.873` and the page attributes its tail
+  weights to "Raymer equation 15.47 and 15.48". — Verified: read by the implementer.
+  (b) A CEST-2018 conference paper hosted at books.aijr.org, found by the analyses verifier
+  (validation/reports/analyses-verification.md, D1), with S_vt^0.873. — Verified: the
+  implementer's fetch was refused (HTTP 403); only a search-result excerpt showing 0.873 was
+  seen. — Used for: `S_vt^0.873` in `mass_ga.vertical_tail` instead of AeroSandbox's 0.876.
+- [LEISHMAN-2006] J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed., Cambridge
+  University Press, 2006, ch. 2 (momentum theory, hover and axial flight) and ch. 3 (blade-element analysis).
+  — Cited for: the momentum-theory climb relations and the figure-of-merit definition behind
+  `rotorcraft.momentum.axial_climb_power`. — Verified: **not read** in these tasks. The function's
+  derivation is self-contained algebra from FM = P_ideal/P (hover) and the stated
+  constant-profile-power assumption.
 - [TORENBEEK-1976] E. Torenbeek, *Synthesis of Subsonic Airplane Design*, Delft University Press,
   1976, §5.4.5–5.4.6. — Cited by [ASB-4.2.10] for field lengths. — Verified: **not read**.
 - [JSBSIM-AEROMATIC] JSBSim aeromatic++, `utils/aeromatic++/Aircraft.cpp` and the class files

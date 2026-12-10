@@ -20,7 +20,7 @@ Units: wing loading N/m², thrust loading N/N, power loading W/N.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -370,6 +370,12 @@ class ConstraintResult:
     loading_unit: str
     requirement_ids: dict[str, str | None]
     warnings: list[str]
+    design_point_kind: str | None = None
+    """``grid``, ``minimiser`` (interior minimum) or ``limit`` (stall/landing W/S limit)."""
+    design_point_search_edge: tuple[str, float] | None = None
+    """(``lower``/``upper``, one-sided d(loading)/d(W/S)) when the design point lies on the edge
+    of the W/S search grid. A negative slope at the upper edge (positive at the lower) means the
+    unconstrained optimum lies outside the searched range."""
 
 
 def constraint_analysis(
@@ -410,6 +416,8 @@ def constraint_analysis(
     env = np.nanmax(np.vstack(list(curves.values())), axis=0) if curves else np.zeros_like(ws)
     feasible = (ws <= ws_max) & np.isfinite(env)
     dp: dict[str, float] | None = None
+    design_kind: str | None = None
+    edge: tuple[str, float] | None = None
     if np.any(feasible) and curves:
 
         def envelope_at(w: float) -> float:
@@ -437,8 +445,44 @@ def constraint_analysis(
         # lowest loading; exact ties go to the higher wing loading (smaller wing)
         l_dp, w_dp = min(cands, key=lambda c: (c[0], -c[1]))
         dp = {"wing_loading": w_dp, "loading": l_dp}
+        # numerical error of the design point (see _design_point_errors)
+        if math.isfinite(ws_max) and w_dp == ws_max:
+            binding = min(limits, key=lambda k: limits[k])
+            kind, dw = (
+                "limit",
+                _limit_error(
+                    next(c for c, n in zip(constraints, names, strict=True) if n == binding), w_dp
+                ),
+            )
+        elif w_dp == float(ws[best]) and l_dp == float(env[best]):
+            kind, dw = "grid", 0.0
+        else:
+            # scipy's bounded Brent stops when the minimum is bracketed within
+            # 2·(sqrt(2.2e-16)·|x| + xatol/3) of the returned x (_minimize_scalar_bounded)
+            kind, dw = "minimiser", 2 * (math.sqrt(2.2e-16) * abs(w_dp) + 1e-10 * hi / 3)
+        dp.update(_design_point_errors(envelope_at, w_dp, l_dp, dw))
+        design_kind = kind
+        # a design point on the edge of the W/S search range is a true minimum only if the
+        # envelope rises beyond it; record the one-sided slope there (checked by callers)
+        if kind != "limit" and w_dp in (float(ws[0]), float(ws[-1])):
+            upper = w_dp == float(ws[-1])
+            h = 1e-6 * w_dp
+            inner = w_dp - h if upper else w_dp + h
+            try:
+                slope = (l_dp - envelope_at(inner)) / (w_dp - inner)
+            except ValueError:
+                slope = math.nan
+            edge = ("upper", slope) if upper else ("lower", slope)
     elif not curves and math.isfinite(ws_max):
-        dp = {"wing_loading": ws_max, "loading": 0.0}
+        binding = min(limits, key=lambda k: limits[k])
+        c_b = next(c for c, n in zip(constraints, names, strict=True) if n == binding)
+        dp = {
+            "wing_loading": ws_max,
+            "loading": 0.0,
+            "wing_loading_error": _limit_error(c_b, ws_max),
+            "loading_error": 0.0,
+        }
+        design_kind = "limit"
     return ConstraintResult(
         ws,
         curves,
@@ -449,7 +493,47 @@ def constraint_analysis(
         "W/N" if prop.kind == "prop" else "N/N",
         req,
         warnings,
+        design_kind,
+        edge,
     )
+
+
+#: Relative error of one evaluation of a required-loading curve: the takeoff curve is a Brent
+#: root on ln(loading) with xtol 1e-12 (≤ 1e-12 + 4ε|ln L| relative in L) of a ground roll
+#: integrated by quad with epsrel 1e-12; climb curves are bounded minimisations over speed whose
+#: value error is second order in the speed tolerance (≈ 1e-15); the rest are closed forms.
+CURVE_EVAL_RTOL = 2e-12
+
+
+def _limit_error(c: Constraint, ws_limit: float) -> float:
+    """Numerical error (N/m²) of a stall or landing wing-loading limit."""
+    eps = float(np.finfo(float).eps)
+    if isinstance(c, Landing):
+        # W/S ∝ V_S²; V_S is a Brent root with xtol 1e-12 m/s (+ 4ε|V_S| relative)
+        rho = isa(c.altitude, c.delta_isa).density
+        vs = math.sqrt(2 * c.weight_fraction * ws_limit / (rho * c.cl_max))
+        return 2 * ws_limit * (1e-12 + 4 * eps * vs) / vs
+    return 8 * eps * ws_limit  # closed form ½ρV²C_L/β: a few rounded operations
+
+
+def _design_point_errors(
+    envelope_at: Callable[[float], float], w: float, loading: float, dw: float
+) -> dict[str, float]:
+    """Perturbation study of the design point: the required loading re-evaluated at
+    ``w ± dw`` (the wing-loading numerical error) bounds the loading's sensitivity to it, plus
+    the curves' own evaluation error ``CURVE_EVAL_RTOL``. At a smooth interior minimum the
+    first term is second order; at a kink (two curves crossing) or a limit it is |slope|·dw."""
+    pert = 0.0
+    if dw > 0:
+        for x in (w - dw, w + dw):
+            try:
+                pert = max(pert, abs(envelope_at(x) - loading))
+            except ValueError:
+                pass
+    return {
+        "wing_loading_error": dw,
+        "loading_error": pert + CURVE_EVAL_RTOL * abs(loading),
+    }
 
 
 def feasibility_report(

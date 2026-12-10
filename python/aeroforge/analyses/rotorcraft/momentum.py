@@ -7,7 +7,8 @@ All relations follow from Rankine–Froude momentum theory for a uniformly loade
 * figure of merit ``FM = P_ideal/P_actual`` (a user input — measured or from a blade-element
   analysis; no default value is shipped);
 * axial climb at ``V_c ≥ 0``: ``v_i/v_h = −V_c/(2v_h) + sqrt((V_c/(2v_h))² + 1)``, ideal power
-  ``P = T(V_c + v_i)``;
+  ``P = T(V_c + v_i)``; shaft power adds the hover profile power ``T v_h (1/FM − 1)``, held
+  constant in climb (see :func:`axial_climb_power`);
 * edgewise forward flight with the disk parallel to the flow (Glauert's momentum relation
   ``v_i = v_h² / sqrt(V² + v_i²)``): ``v_i² = (−V² + sqrt(V⁴ + 4 v_h⁴))/2``, induced power
   ``T v_i``. Profile and parasite power are **not** modelled here (they need blade data); the
@@ -20,6 +21,8 @@ rejected. Non-uniform inflow, tip losses and blade profile drag enter only throu
 from __future__ import annotations
 
 import math
+
+from aeroforge.analyses._atmosphere import G0
 
 __all__ = [
     "axial_climb_power",
@@ -51,18 +54,37 @@ def hover_ideal_power(thrust: float, rho: float, disk_area: float) -> float:
 def axial_climb_power(
     thrust: float, climb_speed: float, rho: float, disk_area: float, figure_of_merit: float
 ) -> float:
-    """Shaft power in axial climb, W: ideal momentum power divided by the hover FM.
+    """Shaft power in axial climb, W: ``P = T (V_c + v_i) + P_h,ideal (1/FM − 1)``.
 
-    Using the hover FM in climb is an approximation (profile power changes little with V_c at
-    moderate climb rates); it is exact for the ideal part.
+    Derivation (momentum theory as in Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed.,
+    2006, ch. 2, momentum theory in hover and axial flight, and ch. 3, blade-element analysis;
+    SOURCES.md [LEISHMAN-2006]: the book was not read for this function, and the algebra below
+    is self-contained):
+
+    1. Rankine–Froude momentum theory in axial climb gives the ideal (induced + useful) power
+       ``P_ideal(V_c) = T (V_c + v_i)`` with ``v_i/v_h = −V_c/(2v_h) + sqrt((V_c/(2v_h))² + 1)``.
+    2. The figure of merit is defined in hover only: ``FM = P_h,ideal / P_h`` with
+       ``P_h,ideal = T v_h``. Writing the actual hover power as ideal power plus a profile
+       (and non-ideal-loss) power ``P_0`` gives ``P_0 = P_h,ideal (1/FM − 1)``.
+    3. Assumption: ``P_0`` stays at its hover value in climb (profile drag changes little with
+       V_c at moderate climb rates and fixed thrust; non-uniform-inflow and tip losses are
+       lumped into it). Then ``P(V_c) = T (V_c + v_i) + P_0``.
+
+    The useful climb power ``T V_c`` and the induced power are *not* divided by FM: dividing the
+    whole ideal climb power by the hover FM (the earlier form) scales the profile loss with the
+    climb rate, which contradicts assumption 3 (+12.9 % at ``V_c = v_h``, FM = 0.7). At
+    ``V_c = 0`` both forms reduce to ``P_h,ideal / FM``.
     """
     _pos(figure_of_merit=figure_of_merit)
+    if figure_of_merit > 1:
+        raise ValueError("figure_of_merit must be ≤ 1")
     if climb_speed < 0:
         raise ValueError("descent is outside momentum-theory validity (vortex-ring state)")
     vh = hover_induced_velocity(thrust, rho, disk_area)
     x = climb_speed / (2 * vh)
     vi = vh * (-x + math.sqrt(x * x + 1))
-    return thrust * (climb_speed + vi) / figure_of_merit
+    p0 = thrust * vh * (1.0 / figure_of_merit - 1.0)
+    return thrust * (climb_speed + vi) + p0
 
 
 def forward_flight_induced_power(
@@ -83,7 +105,7 @@ def multirotor_hover_power(
     rho: float,
     figure_of_merit: float,
     electrical_efficiency: float,
-    g: float = 9.80665,
+    g: float = G0,
 ) -> float:
     """Battery power to hover, W: ``n · (T_i^{3/2}/sqrt(2ρA_i)) / (FM η)``, ``T_i = m g / n``.
 

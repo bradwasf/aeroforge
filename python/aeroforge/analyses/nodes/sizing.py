@@ -98,7 +98,7 @@ class ConstraintAnalysisNode(AnalysisNode):
     """Propeller-aircraft constraint diagram (P_SL/W_TO vs W_TO/S) from requirements."""
 
     type_id = "sizing.constraints"
-    version = "2"
+    version = "3"
     reads = ("/requirements", "/mass/max_takeoff_mass", *REFERENCE_READS, *PROPULSION_READS)
     produces = SizingOutput
     fidelity = "empirical"
@@ -273,21 +273,45 @@ class ConstraintAnalysisNode(AnalysisNode):
             "(settings); Torenbeek field-length approximations; no benchmark yet"
         )
         dpw = dpl = None
+        if dp is not None and res.design_point_search_edge is not None:
+            side, slope = res.design_point_search_edge
+            # inside the search range only if the envelope rises beyond the edge
+            ctx.flag_domain(
+                f"d(P/W)/d(W/S)@{side} search edge",
+                slope,
+                0.0 if side == "upper" else None,
+                0.0 if side == "lower" else None,
+                message=f"design point on the {side} edge of the W/S search range and the "
+                f"required loading still falls towards it (slope {slope:.3g} W/N per Pa): the "
+                "optimum lies outside [wing_loading_min, wing_loading_max]; widen the range",
+            )
         if dp is not None:
+            kind = res.design_point_kind
+            w_method = {
+                "minimiser": "bounded-Brent bracket on W/S: 2·(√ε_machine·|W/S| + xatol/3)",
+                "grid": "grid point (exact W/S value)",
+                "limit": "binding stall/landing W/S limit: closed form (8ε) or Brent root on "
+                "V_S (xtol 1e-12 m/s)",
+            }.get(kind or "", "")
             dpw = estimate(
                 "Pa",
                 dp["wing_loading"],
-                numerical_error=1e-10 * st.wing_loading_max,
-                method="bounded scalar minimisation xatol (or exact limit value)",
+                numerical_error=dp["wing_loading_error"],
+                method=w_method,
                 basis=basis,
+                validity="outside_domain" if ctx.validity else "unvalidated",
+                notes=[f"design point type: {kind}"],
             )
             dpl = estimate(
                 "W/N",
                 dp["loading"],
-                numerical_error=0.0,
-                method="evaluated at the design wing loading (constraint roots: Brent "
-                "xtol 1e-12 on log loading)",
+                numerical_error=dp["loading_error"],
+                method="perturbation study: max |P/W(W/S ± δ(W/S)) − P/W| with δ(W/S) the "
+                "wing-loading numerical error, plus 2e-12 relative curve-evaluation error "
+                "(takeoff Brent xtol 1e-12 on ln loading, quad epsrel 1e-12)",
                 basis=basis,
+                validity="outside_domain" if ctx.validity else "unvalidated",
+                notes=[f"design point type: {kind}"],
             )
         return SizingOutput(
             design_wing_loading_estimate=dpw,

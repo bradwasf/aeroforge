@@ -2,7 +2,7 @@
 
 | type_id | needs | reads | provenance |
 |---|---|---|---|
-| ``mass.buildup`` | — | ``/mass``, ``/propulsion/energy`` | analytical |
+| ``mass.buildup`` | — | ``/mass``, ``/propulsion/energy``, ``/uncertainty`` | analytical |
 | ``propulsion.table`` | — | engines, rotors, energy | analytical |
 | ``sizing.constraints`` | — | requirements, MTOM, reference, propulsion | analytical |
 | ``performance.drag_polar`` | ``aero_sweep`` | — | solver_output |

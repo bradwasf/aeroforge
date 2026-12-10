@@ -19,11 +19,11 @@ at a1ba1d4), 2026-12-10. The implementation was not modified. Tests:
 |---|---|---|
 | Unit constants vs exact NIST definitions | `test_units_module_matches_exact_definitions` | pass |
 | Raymer GA eqs. 15.46, 15.47, 15.49–15.59 (all coefficients and exponents) | `test_raymer_*` (hand formulas) | pass |
-| Raymer eq. 15.48, vertical tail | `test_raymer_vtail_matches_eq_15_48` | **fail: D1** |
+| Raymer eq. 15.48, vertical tail | `test_raymer_vtail_matches_eq_15_48` | fail: D1 → **fixed** (see Resolution) |
 | Gagg–Ferrar `(σ−0.117)/0.883`; agrees with `σ−(1−σ)/7.55` to < 6e-5 | `test_gagg_ferrar_matches_published_forms` | pass |
 | Actuator disk: T = 2ρA(V+v_i)v_i, η_i = TV/P_i, inverse | `test_actuator_disk_momentum_and_energy_identities` | pass |
 | Rotor hover, climb momentum, Glauert edgewise, multirotor | `test_rotor_hover_climb_forward_identities` | pass |
-| Climb power with FM | `test_axial_climb_power_consistent_with_constant_profile_power` | **fail: D6** |
+| Climb power with FM | `test_axial_climb_power_consistent_with_constant_profile_power` | fail: D6 → **fixed** (see Resolution) |
 | Breguet prop/jet range, jet endurance (own quadrature) | `test_breguet_prop_and_jet_by_independent_quadrature` | pass |
 | Constant-altitude, constant-C_L prop endurance and jet range | `test_constant_altitude_cl_forms_by_independent_quadrature` | pass |
 | Hepperle eq. (8), checked against the PDF (p. 9-14; eqs. 2 and 6 as cited) | `test_hepperle_eq8` | pass |
@@ -37,17 +37,17 @@ at a1ba1d4), 2026-12-10. The implementation was not modified. Tests:
 | Determinism; the seed affects only mass MC and its consumer | `test_determinism_and_seed_scope` | pass |
 | Nodes do not mutate the model | `test_nodes_do_not_mutate_inputs` | pass |
 | Every estimate carries validity and basis; no invented percentages | `test_every_estimate_has_d015_fields` | pass |
-| Inertia and static margin carry estimates | `test_inertia_and_static_margin_carry_estimates` | **fail: D7** |
-| Sizing numerical error | `test_sizing_design_loading_error_is_not_a_hard_zero` | **fail: D8** |
-| Mission numerical-error estimate (rtol re-run) | `test_solve_cruise_distance_forwards_rtol` | **fail: D2** |
-| Mission out-of-domain flagging | `test_mission_flags_cl_outside_polar_range` | **fail: D3** |
-| Envelope V_max at the search bound | `test_envelope_vmax_at_search_bound_is_flagged` | **fail: D4** |
-| Envelope stall-speed flag | `test_envelope_no_spurious_flag_at_stall` | **fail: D9** |
+| Inertia and static margin carry estimates | `test_inertia_and_static_margin_carry_estimates` | fail: D7 → **fixed** (see Resolution) |
+| Sizing numerical error | `test_sizing_design_loading_error_is_not_a_hard_zero` | fail: D8 → **fixed** (see Resolution) |
+| Mission numerical-error estimate (rtol re-run) | `test_solve_cruise_distance_forwards_rtol` | fail: D2 → **fixed** (see Resolution) |
+| Mission out-of-domain flagging | `test_mission_flags_cl_outside_polar_range` | fail: D3 → **fixed** (see Resolution) |
+| Envelope V_max at the search bound | `test_envelope_vmax_at_search_bound_is_flagged` | fail: D4 → **fixed** (see Resolution) |
+| Envelope stall-speed flag | `test_envelope_no_spurious_flag_at_stall` | fail: D9 → **fixed** (see Resolution) |
 | Navion Ixx +44.4 % / +65.7 %, recomputed and reported verbatim, radii not retuned | `test_ixx_errors_recomputed_and_honestly_reported` | pass |
 | Teper derivatives normalised with S = 184 ft², not 180 | `test_teper_nondimensional_derivatives_use_184_sqft` | pass |
 | The four conflicting flap-20° Suit lateral values are not used anywhere | `test_conflicting_flap20_lateral_values_not_used_as_targets` | pass |
-| Suit neutral point | `test_suit_neutral_point_uses_consistent_cg_reference` | **fail: D5** |
-| No literal conversion factors | `test_no_literal_conversion_factors_in_analyses` | **fail: D10** |
+| Suit neutral point | `test_suit_neutral_point_uses_consistent_cg_reference` | fail: D5 → **fixed** (see Resolution) |
+| No literal conversion factors | `test_no_literal_conversion_factors_in_analyses` | fail: D10 → **fixed** (see Resolution) |
 | `validation/scripts/analyses_measure.py` and `analyses_navion_reference.py` reproduce every number in `analyses.md` | re-run by the verifier | pass |
 
 ## Defects
@@ -72,3 +72,32 @@ at a1ba1d4), 2026-12-10. The implementation was not modified. Tests:
 - The aeromatic++ R̄ tables against JSBSim source. They were not re-fetched; the Navion check only uses R̄x = 0.27.
 - Navion Iyy and Izz, because no fuselage length is published in the transcribed sources.
 - The history of node version bumps. Behaviour changes before this commit cannot be reconstructed from the diff alone.
+
+## Resolution (implementer, 2026-12-10, branch feat/analyses)
+
+Every defect above was fixed. Each verifier test that was marked `xfail(strict=True)` now runs
+without the marker and passes. Two verifier tests encoded the defective behaviour itself and
+were changed by the implementer to assert the corrected behaviour, keeping the quantification:
+- `test_raymer_vtail_discrepancy_is_exactly_the_exponent`: the (S_vt/ft²)^0.003 ratio is now
+  asserted between a hand-written AeroSandbox 0.876 form and the implementation.
+- `test_d2_consequence_identical_results_for_any_rtol`: now asserts that the rtol 1e-3 and
+  1e-12 ranges differ, by ≤ 1e-3 relative.
+
+| ID | Status | Fix |
+|---|---|---|
+| D1 | fixed | `S_vt^0.873`. Cites Raymer eq. 15.48 via the CODE Lab *Aircraft Design* "Weights" page (read by the implementer; 0.873 in its code) and the CEST-2018 paper (found by the verifier; the implementer's fetch was refused with HTTP 403, and only the search-result text, which shows 0.873, was seen). The oracle test now asserts the documented upstream factor. |
+| D2 | fixed | `rtol` forwarded. The node runs a three-level tolerance study (rtol 1e-8/1e-10/1e-12, xtol 1/1e-2/1e-4 m) with a convergence check, and outputs `tolerance_study`. Measured: Δ 0.175 m then 1.1e-8 m; the estimate of 1e-4 m bounds the actual 2.7e-9 m against a tighter reference. The implementer's bound test was replaced. |
+| D3 | fixed | Mission: every air segment (both ends) and every payload–range corner is checked for C_L in the fit range, C_L ≤ C_Lmax, and Mach and Re inside the polar's stated ranges (new optional `mach` / `reynolds` on `aero_sweep` and polar settings). The takeoff ground-roll C_L is also checked. Audit of the other nodes: polar non-parabolic fit, stability linear residual and the sizing search-range edge are now domain flags. |
+| D4 | fixed | V_max at `v_upper` is reported as a lower bound (`v_max_is_lower_bound`, flag `T_avail/D ≤ 1`, no root error). The search is not extended past the input domain limit. |
+| D5 | fixed | Suit C_mα −0.77 / −0.84 at 25 % MAC gives x_np 42.8 / 42.3 %MAC (σ 0.14 / 0.39) and SM 17.8 / 17.3. The "agree within one point" conclusion is withdrawn. The 2.1–2.6 %MAC gap to Teper's estimate is reported as a real source disagreement, with plausible causes (report §8). |
+| D6 | fixed | `P = T(V_c+v_i) + T v_h(1/FM − 1)`, with the derivation in the docstring; FM > 1 is rejected. |
+| D7 | fixed | Inertias carry a rounding bound, Monte Carlo spread and a basis quoting the Navion Ixx evidence. No 1σ is set from a single aircraft, which `test_every_estimate_has_d015_fields` also requires. Per-case static margins propagate the neutral-point SE and the CG bound. |
+| D8 | fixed | Minimiser bracket `2(√ε|W/S| + xatol/3)`, landing-cap Brent tolerance, a perturbation study for the loading, and 2e-12 curve-evaluation error. |
+| D9 | fixed | `flag_range` with 16ε relative slack (derivation in `nodes/_common.py`). |
+| D10 | fixed | `FPM`, `G0`. |
+| D11 | fixed | `nodes/__init__.py` table. |
+
+Remaining open items:
+- Raymer's book itself is still unread; 0.873 rests on public reproductions.
+- Mach and Reynolds number are checked only where the polar's settings state a range. No
+  default range is invented.

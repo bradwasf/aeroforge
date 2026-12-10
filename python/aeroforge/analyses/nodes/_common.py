@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 from typing import Annotated, Any
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict
 
+from aeroforge.analyses._atmosphere import G0, dynamic_viscosity, isa
 from aeroforge.analyses.propulsion.models import (
     ActuatorDiskPropeller,
     ElectricPropulsion,
@@ -144,3 +146,121 @@ def total_fuel_mass(ctx: NodeContext) -> float:
 def usable_battery_energy(ctx: NodeContext) -> float:
     bats = (ctx.read("/propulsion/energy") or {}).get("batteries", {})
     return float(sum(b["energy"] * b.get("usable_fraction", 1.0) for b in bats.values()))
+
+
+#: Relative slack of every analyses domain check (D-015 flags): 16 ε ≈ 3.6e-15.
+#: A value derived from a domain bound by a short chain of floating-point operations can exceed
+#: it by rounding alone, e.g. C_L = 2mg/(ρSV²) evaluated at V_stall = sqrt(2mg/(ρS C_Lmax)):
+#: about a dozen correctly rounded operations (each ≤ ε/2 relative), with the square of the
+#: rounded square root doubling that error, bound the round trip by ≈ 8 ε. 16 ε covers it with
+#: a factor 2 and is still 1e-12 times smaller than any physically meaningful excursion.
+DOMAIN_RTOL = 16 * float(np.finfo(float).eps)
+
+
+def flag_range(
+    ctx: NodeContext,
+    parameter: str,
+    value: float,
+    lo: float | None,
+    hi: float | None,
+    message: str,
+) -> bool:
+    """``ctx.flag_domain`` with the stated bounds, ignoring excursions within ``DOMAIN_RTOL``.
+
+    Returns True when ``value`` is inside the (slackened) domain. The flag, when raised, records
+    the unslackened bounds.
+    """
+    lo_s = None if lo is None or not math.isfinite(lo) else lo - DOMAIN_RTOL * abs(lo)
+    hi_s = None if hi is None or not math.isfinite(hi) else hi + DOMAIN_RTOL * abs(hi)
+    inside = (lo_s is None or value >= lo_s) and (hi_s is None or value <= hi_s)
+    if inside:
+        return True
+    ctx.flag_domain(
+        parameter,
+        value,
+        None if lo is None or not math.isfinite(lo) else lo,
+        None if hi is None or not math.isfinite(hi) else hi,
+        message=message,
+    )
+    return False
+
+
+def check_flight_condition(
+    ctx: NodeContext,
+    polar: Any,
+    label: str,
+    *,
+    mass: float,
+    airspeed: float,
+    altitude: float,
+    wing_area: float,
+    delta_isa: float = 0.0,
+    cl_upper: float | None = None,
+    cl_max: float | None = None,
+    cl_value: float | None = None,
+) -> None:
+    """Flag a quasi-steady level-flight condition outside the drag polar's validity domain.
+
+    Checks (each a D-015 domain flag): ``C_L = m g/(q S)`` inside the polar's fitted C_L range
+    (upper end ``cl_upper`` if given, else the fit maximum); ``C_L ≤ cl_max`` (below stall)
+    when ``cl_max`` is given; Mach ``V/a`` inside the polar's ``mach_range`` and Reynolds number
+    ``ρ V L/μ`` (``L`` = the sweep's reference length, Sutherland viscosity) inside its
+    ``reynolds_range`` when the polar states them. ``polar`` is the polar node's output.
+
+    ``cl_value`` (e.g. a ground-roll C_L): check only that C_L against the fit range; the
+    flight condition arguments are then ignored.
+    """
+    lo, hi = polar.cl_fit_min, polar.cl_fit_max if cl_upper is None else cl_upper
+    if cl_value is not None:
+        flag_range(
+            ctx,
+            f"CL@{label}",
+            cl_value,
+            lo,
+            hi,
+            f"{label}: C_L={cl_value:.3f} outside polar fit range [{lo:.3f}, {hi:.3f}]",
+        )
+        return
+    atm = isa(altitude, delta_isa)
+    q = 0.5 * atm.density * airspeed * airspeed
+    cl = mass * G0 / (q * wing_area)
+    lo, hi = polar.cl_fit_min, polar.cl_fit_max if cl_upper is None else cl_upper
+    flag_range(
+        ctx,
+        f"CL@{label}",
+        cl,
+        lo,
+        hi,
+        f"{label}: C_L={cl:.3f} outside polar fit range [{lo:.3f}, {hi:.3f}]",
+    )
+    if cl_max is not None:
+        flag_range(
+            ctx,
+            f"CL/CLmax@{label}",
+            cl,
+            None,
+            cl_max,
+            f"{label}: C_L={cl:.3f} above C_Lmax={cl_max:.3f} (airspeed below stall)",
+        )
+    mr = getattr(polar, "mach_range", None)
+    if mr is not None:
+        mach = airspeed / atm.speed_of_sound
+        flag_range(
+            ctx,
+            f"Mach@{label}",
+            mach,
+            mr[0],
+            mr[1],
+            f"{label}: Mach {mach:.3f} outside polar validity [{mr[0]:.3f}, {mr[1]:.3f}]",
+        )
+    rr = getattr(polar, "reynolds_range", None)
+    if rr is not None:
+        re = atm.density * airspeed * polar.reynolds_ref_length / dynamic_viscosity(atm.temperature)
+        flag_range(
+            ctx,
+            f"Re@{label}",
+            re,
+            rr[0],
+            rr[1],
+            f"{label}: Reynolds number {re:.3g} outside polar validity [{rr[0]:.3g}, {rr[1]:.3g}]",
+        )

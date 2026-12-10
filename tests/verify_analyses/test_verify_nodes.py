@@ -250,11 +250,6 @@ def test_every_estimate_has_d015_fields() -> None:
     assert found >= 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D7: mass-node inertias and stability per-case static margins are plain "
-    "floats without D-015 numerical-error / model-uncertainty / validity metadata",
-)
 def test_inertia_and_static_margin_carry_estimates() -> None:
     rep = run(model_dict())
     case = rep.records["mass"].outputs["cases"][0]
@@ -263,11 +258,6 @@ def test_inertia_and_static_margin_carry_estimates() -> None:
     assert isinstance(sm, dict) and "numerical_error" in sm
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D8: sizing design_power_loading numerical_error is the constant 0.0 although "
-    "the value comes from Brent roots (xtol 1e-12 on log loading) and bounded minimisation",
-)
 def test_sizing_design_loading_error_is_not_a_hard_zero() -> None:
     est = run(model_dict()).records["sizing"].outputs["design_power_loading_estimate"]
     assert est["numerical_error"] > 0.0
@@ -281,11 +271,6 @@ def _ac() -> PerformanceAircraft:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D2: solve_cruise_distance does not pass rtol to fly_mission, so the mission "
-    "node's 'rtol 1e-10 vs 1e-12' numerical-error estimate compares two identical runs",
-)
 def test_solve_cruise_distance_forwards_rtol() -> None:
     seen: list[Any] = []
     orig = ms.fly_mission
@@ -302,14 +287,20 @@ def test_solve_cruise_distance_forwards_rtol() -> None:
 
 
 def test_d2_consequence_identical_results_for_any_rtol() -> None:
-    """Demonstrates D2: range is bit-identical for rtol 1e-3 and 1e-12 (no effect)."""
+    """Demonstrated D2: range was bit-identical for rtol 1e-3 and 1e-12 (no effect).
+
+    After the fix (implementer's change) rtol reaches the integrator, so the two results must
+    differ, and by no more than the coarse tolerance allows (1e-3 relative, a loose a-priori
+    bound for a DOP853 run at rtol 1e-3 on this smooth problem).
+    """
     r = [
         ms.solve_cruise_distance(
             _ac(), [ms.Cruise(0.0, 2500.0, 55.0)], 1150.0, fuel_available=100.0, rtol=tol
         ).range
         for tol in (1e-3, 1e-12)
     ]
-    assert r[0] == r[1]
+    assert r[0] != r[1]
+    assert abs(r[0] - r[1]) <= 1e-3 * r[1]
 
 
 # ----------------------------------------------------------------------------- domain flags
@@ -330,11 +321,6 @@ def test_mission_cruise_cl_is_outside_polar_fit_range() -> None:
     assert cl < pol["cl_fit_min"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D3: mission node never flags out-of-domain inputs (cruise C_L outside the "
-    "fitted polar range still yields validity='unvalidated' and no validity flag)",
-)
 def test_mission_flags_cl_outside_polar_range() -> None:
     rep = run(model_dict(), polar_settings=NARROW_POLAR)
     rec = rep.records["mission"]
@@ -342,11 +328,6 @@ def test_mission_flags_cl_outside_polar_range() -> None:
     assert rec.outputs["range_estimate"]["validity"] == "outside_domain"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D4: envelope returns V_max = v_upper (the search bound) when T > D there, "
-    "labelled as a Brent root with numerical_error 1e-10 and no domain flag",
-)
 def test_envelope_vmax_at_search_bound_is_flagged() -> None:
     # cl_max 0.9 lies inside the fitted polar range (≤ 0.946), so no other flag can mask D4
     rep = run(model_dict(), env={"cl_max": 0.9, "v_upper": 45.0})
@@ -358,11 +339,6 @@ def test_envelope_vmax_at_search_bound_is_flagged() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D9: envelope flags C_L at V_stall as outside the polar domain when cl_max is "
-    "the domain's upper end, depending only on floating-point rounding of 2mg/(ρSV_S²)",
-)
 @pytest.mark.parametrize("cl_max", [1.2, 1.3, 1.4, 1.5])
 def test_envelope_no_spurious_flag_at_stall(cl_max: float) -> None:
     # The node's domain upper bound is max(polar fit max, cl_max) = cl_max here, and at V_stall

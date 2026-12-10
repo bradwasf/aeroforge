@@ -34,6 +34,7 @@ from scipy.optimize import brentq, minimize_scalar
 from aeroforge.analyses._atmosphere import G0, isa
 from aeroforge.analyses.fixed_wing.polar import ParabolicPolar
 from aeroforge.analyses.propulsion.models import PropulsionModel
+from aeroforge.model.units import FPM
 
 __all__ = [
     "PerformanceAircraft",
@@ -201,12 +202,22 @@ class EnvelopePoint:
     max_climb_gradient: float
     v_min_power: float
     v_max_ld: float
+    v_max_at_search_bound: bool = False
+    """True when available thrust still exceeds drag at ``v_upper``: ``v_max`` is then the
+    search limit, a *lower bound* on the true maximum level-flight speed, not a root."""
 
 
 def envelope_at(
     ac: PerformanceAircraft, mass: float, altitude: float, v_upper: float
 ) -> EnvelopePoint:
-    """Speeds at one altitude. ``v_upper`` bounds the search (e.g. a Mach / V_NE limit)."""
+    """Speeds at one altitude. ``v_upper`` bounds the search (e.g. a Mach / V_NE limit).
+
+    ``v_max`` is the Brent root of ``T_avail − D`` above ``V_y`` (xtol 1e-10 m/s). If thrust
+    still exceeds drag at ``v_upper`` there is no root inside the search range: ``v_max`` is
+    then set to ``v_upper`` and ``v_max_at_search_bound`` is True — the value is a lower bound
+    on the aircraft's maximum level speed. The search is deliberately not extended past
+    ``v_upper``, because that bound is the limit of the inputs' validity (V_NE, aero-data Mach).
+    """
     vs = ac.v_stall(mass, altitude)
     if v_upper <= vs:
         raise ValueError("v_upper must exceed the stall speed")
@@ -218,10 +229,12 @@ def envelope_at(
     vmp = _argmax(lambda v: -ac.drag(mass, v, altitude) * v, vs, v_upper)
     vmd = _argmax(lambda v: -ac.drag(mass, v, altitude), vs, v_upper)
     v_max = v_min = math.nan
+    bounded = False
     if excess(vy) > 0:
-        v_max = v_upper if excess(v_upper) >= 0 else brentq(excess, vy, v_upper, xtol=1e-10)
+        bounded = excess(v_upper) >= 0
+        v_max = v_upper if bounded else brentq(excess, vy, v_upper, xtol=1e-10)
         v_min = vs if excess(vs) >= 0 else brentq(excess, vs, vy, xtol=1e-10)
-    return EnvelopePoint(altitude, vs, v_min, v_max, vy, vx, rc, grad, vmp, vmd)
+    return EnvelopePoint(altitude, vs, v_min, v_max, vy, vx, rc, grad, vmp, vmd, bounded)
 
 
 def _max_rc(ac: PerformanceAircraft, mass: float, h: float, v_upper: float) -> float:
@@ -237,7 +250,7 @@ def flight_envelope(
     mass: float,
     altitudes: np.ndarray | list[float],
     v_upper: float,
-    service_rate: float = 100 * 0.3048 / 60,
+    service_rate: float = 100 * FPM,
     h_search_max: float = 20_000.0,
 ) -> dict[str, object]:
     """Envelope on an altitude grid plus absolute and service ceilings (bisection, 0.1 m)."""

@@ -15,7 +15,7 @@ fuel.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -442,7 +442,8 @@ def solve_cruise_distance(
 ) -> MissionResult:
     """Longest ``cruise_name`` distance for which fuel (or battery energy) is exactly used up.
 
-    Brent's method on the cruise distance (fuel use is monotonic in it), ``xtol = 1 m``.
+    Brent's method on the cruise distance (fuel use is monotonic in it), root tolerance
+    ``xtol`` (m, default 1 m); every mission evaluation integrates with ``rtol``.
     """
     if (fuel_available is None) == (energy_available is None):
         raise ValueError("give exactly one of fuel_available / energy_available")
@@ -461,6 +462,7 @@ def solve_cruise_distance(
             start_altitude=start_altitude,
             fuel_available=fuel_available,
             energy_available=energy_available,
+            rtol=rtol,
         )
 
     def surplus(dist: float) -> float:
@@ -491,11 +493,14 @@ def payload_range(
     max_fuel: float,
     max_takeoff_mass: float,
     cruise_name: str = "cruise",
+    on_result: Callable[[str, MissionResult], None] | None = None,
 ) -> list[dict[str, float]]:
     """Corner points of the fuel-aircraft payload–range diagram (A, B, C, D).
 
     A: max payload, zero range; B: max payload with fuel to MTOW (or tank limit); C: max fuel
     with payload to MTOW; D: max fuel, zero payload (ferry). Ranges include reserve segments.
+    ``on_result(label, mission)`` is called with each corner's flown mission (e.g. for domain
+    checks by the caller).
     """
     pts: list[dict[str, float]] = [
         {"point": 0.0, "payload": max_payload, "fuel": 0.0, "range": 0.0}
@@ -511,6 +516,8 @@ def payload_range(
     for k, (pay, fuel) in enumerate(cases, start=1):
         tom = operating_empty_mass + pay + fuel
         r = solve_cruise_distance(ac, segments, tom, cruise_name=cruise_name, fuel_available=fuel)
+        if on_result is not None:
+            on_result("BCD"[k - 1] if len(cases) == 3 else "BD"[k - 1], r)
         pts.append(
             {
                 "point": float(k),

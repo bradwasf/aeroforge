@@ -4,8 +4,11 @@ Source: D. P. Raymer, *Aircraft Design: A Conceptual Approach*, 5th ed., AIAA, 2
 "General Aviation Weights" — **as transcribed in AeroSandbox 4.2.10**
 (``aerosandbox/library/weights/raymer_general_aviation_weights.py``, MIT licence). The book was
 not available to us; every equation below is copied from that implementation (exponents and
-coefficients identical) and re-expressed with scalar SI inputs. Oracle tests compare each
-function with the AeroSandbox function to ~1e-12 relative.
+coefficients identical) and re-expressed with scalar SI inputs, with **one known deviation**:
+the vertical-tail area exponent is 0.873 (Raymer eq. 15.48 as publicly reproduced) where
+AeroSandbox has 0.876 (see :func:`vertical_tail`). Oracle tests compare each function with the
+AeroSandbox function to ~1e-12 relative, the vertical tail after removing that documented
+factor.
 
 Equations are in imperial units internally (lb, ft, ft², psf, US gal, in) exactly as in the
 source; conversions use NIST exact factors. The fuel-in-wing factor ``W_fw^0.0035`` is used
@@ -135,7 +138,19 @@ def vertical_tail(
     ultimate_load_factor: float,
     t_tail: bool = False,
 ) -> float:
-    """Vertical tail mass, kg (``t_tail`` adds 20 % as in the source)."""
+    """Vertical tail mass, kg (``t_tail`` adds 20 % as in the source).
+
+    Raymer eq. 15.48 (*Aircraft Design: A Conceptual Approach*, §15.3.3). The area exponent is
+    ``S_vt^0.873``, **not** the 0.876 of the AeroSandbox 4.2.10 transcription this module
+    otherwise follows: 0.873 is printed in the public reproduction by the CODE Lab *Aircraft
+    Design* text, "Weights" page
+    (https://computationaldesignlab.github.io/aircraft-design/weight_and_balance/weight.html,
+    read 2026-12-10, which attributes its tail weights to Raymer eqs. 15.47–15.48), and in a
+    CEST-2018 conference paper found by the independent verifier
+    (validation/reports/analyses-verification.md, D1). The book itself was not read. The
+    difference is a factor ``(S_vt/ft²)^-0.003`` (−0.85 % at 17 ft²) relative to AeroSandbox;
+    the oracle test documents it.
+    """
     _pos(
         area=area,
         aspect_ratio=aspect_ratio,
@@ -150,7 +165,7 @@ def vertical_tail(
         * (1 + (0.2 if t_tail else 0))
         * (_lb(design_mass) * ultimate_load_factor) ** 0.376
         * (dynamic_pressure / PSF) ** 0.122
-        * (area / FT2) ** 0.876
+        * (area / FT2) ** 0.873
         * (100 * thickness_ratio / cs) ** -0.49
         * (aspect_ratio / cs**2) ** 0.357
         * taper_ratio**0.039

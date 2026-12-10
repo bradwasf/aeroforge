@@ -139,7 +139,7 @@ def test_graph_end_to_end_and_incremental() -> None:
     x_ref = mac_leading_edge(w)[0] + 0.25 * mac
     x_np = x_ref - stub.CM_ALPHA / stub.CL_ALPHA * mac
     assert out["stability"]["neutral_point_x"] == pytest.approx(x_np, rel=1e-12)
-    assert out["stability"]["cases"][0]["static_margin"] == pytest.approx(
+    assert out["stability"]["cases"][0]["static_margin"]["value"] == pytest.approx(
         (x_np - case["cg_x"]["value"]) / mac, rel=1e-10
     )
 
@@ -205,9 +205,22 @@ def test_accuracy_fields_and_mass_monte_carlo() -> None:
     rep2 = Engine(graph(), base_seed=7).run(m)
     assert rep2.records["mass"].outputs == rep.records["mass"].outputs
 
-    mi = rep.records["mission"].outputs["range_estimate"]
-    # bound: root xtol (1 m) + integration difference, which at rtol 1e-10 should be ≪ 1e-6 R
-    assert 1.0 <= mi["numerical_error"] <= 1.0 + 1e-6 * mi["value"]
+    # Mission numerical error: a real tolerance study (verification defect D2). The former
+    # check here, 1 m ≤ err ≤ 1 m + 1e-6 R, passed only because rtol never reached the
+    # integrator (err was always exactly the 1 m root xtol); it is replaced by checks on the
+    # study itself. Exact (1e-12 relative) bookkeeping checks; convergence is a strict
+    # inequality, no tolerance.
+    out_m = rep.records["mission"].outputs
+    mi = out_m["range_estimate"]
+    study = out_m["tolerance_study"]
+    assert [row["rtol"] for row in study] == [1e-8, 1e-10, 1e-12]
+    assert [row["xtol"] for row in study] == [1.0, 1e-2, 1e-4]
+    ranges = [row["range"] for row in study]
+    assert mi["value"] == ranges[1]  # the reported value is the middle level
+    d_coarse, d_fine = abs(ranges[0] - ranges[1]), abs(ranges[1] - ranges[2])
+    assert d_fine < d_coarse  # successive differences shrink: the study converges
+    assert mi["numerical_error"] == pytest.approx(d_fine + 1e-4, rel=1e-12)
+    assert "tolerance study" in mi["numerical_error_method"]
     assert mi["model_uncertainty"] is None and "unquantified" in mi["model_uncertainty_basis"]
     pol = rep.records["polar"].outputs["cd0_estimate"]
     assert pol["numerical_error"] < 1e-12  # noise-free stub data ⇒ zero regression error

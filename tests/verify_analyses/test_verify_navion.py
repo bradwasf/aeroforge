@@ -116,12 +116,6 @@ def test_suit_cm_alpha_correction_implies_test_cg_not_25pct() -> None:
     assert x_test == pytest.approx(0.282, abs=0.002)  # printed precision of Cmα (±0.005/4.33)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D5: report §8 pairs Suit's Cmα at the (unstated) test CG with x_cg = 25 % "
-    "MAC, ignoring source conflict 4; with Cmα corrected to 25 % (Table VII) x_np ≈ 42.8 / 42.3 "
-    "%MAC, not 39.5 / 39.4",
-)
 def test_suit_neutral_point_uses_consistent_cg_reference() -> None:
     import importlib.util
 
@@ -141,12 +135,6 @@ def test_suit_neutral_point_uses_consistent_cg_reference() -> None:
 
 
 # ----------------------------------------------------------------------------- hygiene
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect D10: literal conversion factors / constants outside aeroforge.units and the "
-    "core constants (performance.py `100 * 0.3048 / 60`; `g = 9.80665` defaults in "
-    "electric.py and rotorcraft/momentum.py)",
-)
 def test_no_literal_conversion_factors_in_analyses() -> None:
     bad = []
     for f in ROOT.glob("python/aeroforge/analyses/**/*.py"):

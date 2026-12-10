@@ -8,12 +8,13 @@ import numpy as np
 from pydantic import Field
 
 from aeroforge.analyses.accuracy import estimate, estimate_type, sample_uncertain
-from aeroforge.analyses.mass_properties import MassItemData, combine
-from aeroforge.analyses.nodes._common import INERTIA, KG, Frozen
+from aeroforge.analyses.mass_properties import RADII_OF_GYRATION_EVIDENCE, MassItemData, combine
+from aeroforge.analyses.nodes._common import KG, Frozen
 from aeroforge.graph import AnalysisNode, NodeContext
 
 EstKg = estimate_type("kg")
 EstM = estimate_type("m")
+EstI = estimate_type("kg*m^2")
 _EPS = float(np.finfo(float).eps)
 
 
@@ -46,12 +47,14 @@ class CaseResult(Frozen):
     cg_x: EstM  # type: ignore[valid-type]
     cg_y: EstM  # type: ignore[valid-type]
     cg_z: EstM  # type: ignore[valid-type]
-    ixx: INERTIA
-    iyy: INERTIA
-    izz: INERTIA
-    ixy: INERTIA
-    ixz: INERTIA
-    iyz: INERTIA
+    ixx: EstI  # type: ignore[valid-type]
+    iyy: EstI  # type: ignore[valid-type]
+    izz: EstI  # type: ignore[valid-type]
+    ixy: EstI  # type: ignore[valid-type]
+    ixz: EstI  # type: ignore[valid-type]
+    iyz: EstI  # type: ignore[valid-type]
+    """Inertia tensor about the case CG, structural axes (product integrals), with D-015
+    metadata."""
     breakdown: dict[str, KG]
 
 
@@ -87,16 +90,39 @@ def _case(mass_doc: dict[str, Any], tanks: dict[str, Any], case: LoadingCase) ->
                     "fuel",
                 )
             )  # type: ignore[arg-type]
-    out = combine(data).as_dict()
+    mp = combine(data)
+    out = mp.as_dict()
     out["n_items"] = len(data)
+    out["inertia_error_bound"] = _inertia_rounding_bound(data, mp.cg)
     return out
+
+
+def _inertia_rounding_bound(data: list[MassItemData], cg: np.ndarray) -> float:
+    """First-order floating-point rounding bound (kg·m²) for every inertia component.
+
+    The parallel-axis sum ``Σ I_i + Σ m_i (|d|² 1 − d dᵀ)`` with ``d = r_i − r_cg``: the CG
+    carries a summation error ≤ 2nε·max|r|, each ``d`` adds ε|r_i|, so a term
+    ``m_i d²`` errs by ≤ 2 m_i |d_i| |δd_i| + 3ε m_i d_i²; the final sums add 2nε Σ|terms|.
+    """
+    n = len(data)
+    eps = _EPS
+    r_max = max(float(np.max(np.abs(it.cg))) for it in data)
+    total = 0.0
+    sum_abs = 0.0
+    for it in data:
+        d = float(np.linalg.norm(np.asarray(it.cg, float) - cg))
+        dd = eps * float(np.max(np.abs(it.cg))) + 2 * n * eps * r_max
+        own = 0.0 if it.inertia is None else float(np.max(np.abs(it.inertia)))
+        total += 2 * it.mass * d * dd + 3 * eps * it.mass * d * d
+        sum_abs += own + it.mass * d * d
+    return total + 2 * n * eps * sum_abs
 
 
 class MassBuildupNode(AnalysisNode):
     """Σ mass, CG moment balance and parallel-axis inertia in the structural frame."""
 
     type_id = "mass.buildup"
-    version = "2"
+    version = "3"
     reads = ("/mass", "/propulsion/energy", "/uncertainty")
     produces = MassOutput
     fidelity = "empirical"
@@ -124,6 +150,19 @@ class MassBuildupNode(AnalysisNode):
             "item masses as given in the model; their uncertainty is carried only by the "
             "model's uncertainty section"
             + (f"; estimated items {estimated}: unquantified" if estimated else "")
+        )
+        n_items = len(items)
+        inertia_basis = (
+            "unquantified: rigid-body parallel-axis sum is exact for the given items, but "
+            + (
+                f"{len(no_inertia)} of {n_items} items carry no own inertia (point masses), so "
+                "their own moments are missing and the totals are low by Σ I_own; "
+                if no_inertia
+                else ""
+            )
+            + "item inertias are taken as given (method and accuracy per item source). "
+            + "If items' inertias come from estimate_inertia_radii_of_gyration: "
+            + RADII_OF_GYRATION_EVIDENCE
         )
         samples = []
         if st.mc_samples and unc:
@@ -185,12 +224,18 @@ class MassBuildupNode(AnalysisNode):
                     cg_x=est("m", cg[0], [s["cg"][0] for s in mc], val_scale=scale),
                     cg_y=est("m", cg[1], [s["cg"][1] for s in mc], val_scale=scale),
                     cg_z=est("m", cg[2], [s["cg"][2] for s in mc], val_scale=scale),
-                    ixx=mp["ixx"],
-                    iyy=mp["iyy"],
-                    izz=mp["izz"],
-                    ixy=mp["ixy"],
-                    ixz=mp["ixz"],
-                    iyz=mp["iyz"],
+                    **{
+                        c: estimate(
+                            "kg*m^2",
+                            mp[c],
+                            numerical_error=mp["inertia_error_bound"],
+                            method="exact arithmetic; first-order floating-point rounding bound "
+                            "of the parallel-axis sum",
+                            basis=inertia_basis,
+                            mc=[s[c] for s in mc] or None,
+                        )
+                        for c in ("ixx", "iyy", "izz", "ixy", "ixz", "iyz")
+                    },
                     breakdown=mp["breakdown"],
                 )
             )

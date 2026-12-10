@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from typing import Annotated
 
 from pydantic import Field
 
-from aeroforge.analyses.accuracy import estimate, estimate_type
+from aeroforge.analyses.accuracy import Validity, estimate, estimate_type
 from aeroforge.analyses.fixed_wing.stability import (
     cg_envelope_check,
     fit_longitudinal_slopes,
     neutral_point,
     neutral_point_standard_error,
 )
-from aeroforge.analyses.nodes._common import ONE, Frozen, M
+from aeroforge.analyses.nodes._common import ONE, Frozen, M, flag_range
 from aeroforge.analyses.nodes.aero import sweep_arrays
 from aeroforge.graph import AnalysisNode, NodeContext
 from aeroforge.model.quantity import Q
@@ -24,21 +25,26 @@ class StabilitySettings(Frozen):
     """Lower end of the linear α fit window, rad (default −5°)."""
     alpha_max: float = 0.1396
     """Upper end, rad (default 8°)."""
+    max_linear_residual: float = Field(0.01, gt=0)
+    """Largest |residual| of the linear C_L(α), C_m(α) fits for which the slopes (and the
+    neutral point) are within the method's domain; exceeding it raises a domain flag."""
     min_static_margin: float = Field(0.05, ge=0.0)
     """Required static margin (fraction of MAC) — a design choice, set it per programme."""
     x_cg_forward_limit: float | None = None
     x_cg_aft_limit: float | None = None
 
 
+EstM = estimate_type("m")
+EstOne = estimate_type("1")
+
+
 class CaseMargin(Frozen):
     name: str
     x_cg: M
-    static_margin: ONE
+    static_margin: EstOne  # type: ignore[valid-type]
+    """``(x_np − x_cg)/c̄`` with D-015 metadata (fraction of MAC)."""
     ok: bool
     issues: list[str]
-
-
-EstM = estimate_type("m")
 
 
 class StabilityOutput(Frozen):
@@ -55,7 +61,7 @@ class StabilityOutput(Frozen):
 
 class StaticStabilityNode(AnalysisNode):
     type_id = "stability.static"
-    version = "2"
+    version = "3"
     needs = ("aero_sweep", "mass")
     reads = ("/geometry/wings/*", "/geometry/reference")
     produces = StabilityOutput
@@ -72,15 +78,20 @@ class StaticStabilityNode(AnalysisNode):
         sl = fit_longitudinal_slopes(
             a["alpha"], a["CL"], a["Cm"], a["moment_ref_x"], (st.alpha_min, st.alpha_max)
         )
-        if sl.max_residual > 0.01:
-            ctx.warn(
-                f"linear fit residual {sl.max_residual:.3g}: aero data not linear in the α window"
-            )
+        linear = flag_range(
+            ctx,
+            "linear_fit_max_residual",
+            sl.max_residual,
+            None,
+            st.max_linear_residual,
+            f"linear fit residual {sl.max_residual:.3g}: aero data not linear in the α window",
+        )
         mac = a["mac"]
         if abs(mac - ref.mac) > 1e-6 * ref.mac:
             ctx.warn("aero_sweep MAC differs from model reference MAC; using the aero_sweep value")
         x_np = neutral_point(sl, mac)
-        cases = [{"name": c.name, "x_cg": c.cg_x.value} for c in ctx.input("mass").cases]  # type: ignore[attr-defined]
+        mass_cases = list(ctx.input("mass").cases)  # type: ignore[attr-defined]
+        cases = [{"name": c.name, "x_cg": c.cg_x.value} for c in mass_cases]
         rows = cg_envelope_check(
             cases,
             x_np,
@@ -90,15 +101,47 @@ class StaticStabilityNode(AnalysisNode):
             x_cg_aft_limit=st.x_cg_aft_limit,
         )
         se = neutral_point_standard_error(sl, mac)
+        basis = (
+            "inherits the aero solver's model-form uncertainty (unquantified until "
+            "benchmarked); linear moment transfer neglects drag and vertical offsets"
+        )
+        validity: Validity = "unvalidated" if linear else "outside_domain"
+        margins = []
+        for row, mc in zip(rows, mass_cases, strict=True):
+            cg_err = mc.cg_x.numerical_error or 0.0
+            notes = []
+            if mc.cg_x.mc_samples:
+                notes.append(
+                    f"CG Monte Carlo σ(x_cg) = {mc.cg_x.mc_std:.4g} m ⇒ σ(SM) = "
+                    f"{mc.cg_x.mc_std / mac:.4g} MAC from the mass node's uncertainty sampling"
+                )
+            margins.append(
+                CaseMargin(
+                    name=str(row["name"]),
+                    x_cg=float(row["x_cg"]),  # type: ignore[arg-type]
+                    static_margin=estimate(
+                        "1",
+                        float(row["static_margin"]),  # type: ignore[arg-type]
+                        numerical_error=math.hypot(se or 0.0, cg_err) / mac,
+                        method="hypot(neutral-point regression standard error"
+                        + (" [exact 2-point fit: 0]" if se is None else "")
+                        + ", CG rounding bound) / MAC",
+                        basis=basis,
+                        validity=validity,
+                        notes=notes,
+                    ),
+                    ok=bool(row["ok"]),
+                    issues=list(row["issues"]),  # type: ignore[call-overload]
+                )
+            )
         return StabilityOutput(
             neutral_point=estimate(
                 "m",
                 x_np,
                 numerical_error=se,
                 method="regression standard error of the α-sweep slopes (delta method)",
-                basis="inherits the aero solver's model-form uncertainty (unquantified until benchmarked); "
-                "linear moment transfer neglects drag and vertical offsets",
-                validity="outside_domain" if sl.max_residual > 0.01 else "unvalidated",
+                basis=basis,
+                validity=validity,
             ),
             cl_alpha=sl.cl_alpha,
             cm_alpha=sl.cm_alpha,
@@ -106,6 +149,6 @@ class StaticStabilityNode(AnalysisNode):
             neutral_point_x=x_np,
             neutral_point_mac_fraction=(x_np - ref.mac_le_x) / mac,
             mac=mac,
-            cases=[CaseMargin(**r) for r in rows],
+            cases=margins,
             all_ok=all(r["ok"] for r in rows),
         )

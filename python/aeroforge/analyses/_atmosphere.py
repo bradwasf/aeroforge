@@ -28,7 +28,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-__all__ = ["G0", "AtmosphereState", "density", "isa", "sigma"]
+__all__ = ["G0", "AtmosphereState", "density", "dynamic_viscosity", "isa", "sigma"]
 
 #: Standard acceleration of gravity, m/s² (exact; also aeroforge_core::constants::G0).
 G0 = 9.80665
@@ -104,6 +104,25 @@ def isa(altitude: float, delta_isa: float = 0.0) -> AtmosphereState:
         raise ValueError("delta_isa gives non-positive temperature")
     rho = p / (_R * t)
     return AtmosphereState(t, p, rho, math.sqrt(_GAMMA * _R * t))
+
+
+#: Sutherland's-law constants as used by US1976 (β, kg/(m·s·K^½); S, K). Taken from the
+#: AeroSandbox 4.2.10 ``Atmosphere.dynamic_viscosity`` source (which cites Sutherland's law);
+#: the US1976 document itself was not opened (SOURCES.md [US1976]). Oracle-tested against
+#: AeroSandbox in tests/test_analyses_fixes.py.
+_SUTHERLAND_BETA = 1.458e-6
+_SUTHERLAND_S = 110.4
+
+
+def dynamic_viscosity(temperature: float) -> float:
+    """Dynamic viscosity of air by Sutherland's law ``μ = β T^{3/2} / (T + S)``, kg/(m·s).
+
+    Used only for Reynolds-number domain checks of drag polars (not for aerodynamics).
+    """
+    t = float(temperature)
+    if not (math.isfinite(t) and t > 0):
+        raise ValueError("temperature must be finite and > 0 K")
+    return _SUTHERLAND_BETA * t**1.5 / (t + _SUTHERLAND_S)
 
 
 def density(altitude: float, delta_isa: float = 0.0) -> float:

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 __all__ = [
+    "RADII_OF_GYRATION_EVIDENCE",
     "ROSKAM_RADII_AEROMATIC",
     "MassItemData",
     "MassProperties",
@@ -128,13 +129,28 @@ ROSKAM_RADII_AEROMATIC: Mapping[str, Sequence[tuple[float, float, float]]] = {
 }
 
 
+#: Model-form evidence for the radius-of-gyration method (DECISIONS D-015 §3), measured by
+#: validation/scripts/analyses_navion_reference.py (report validation/reports/analyses.md §8):
+#: light-GA single-engine R̄x = 0.27 applied at the stated gross mass overpredicts the Navion roll
+#: inertia by +44.4 % (Suit, NASA TN D-6643, Table I) and +65.7 % (Teper, NASA CR-96008,
+#: Table X-A). One aircraft is a single benchmark, not a scatter statistic, so no 1σ fraction
+#: is derived from it; Iyy and Izz are unbenchmarked.
+RADII_OF_GYRATION_EVIDENCE = (
+    "radius-of-gyration method measured on one aircraft only: Navion Ixx error +44.4 % "
+    "(Suit TN D-6643) and +65.7 % (Teper CR-96008), validation/reports/analyses.md §8; "
+    "Iyy/Izz unbenchmarked; no 1σ statistic exists, so the uncertainty stays unquantified"
+)
+
+
 def estimate_inertia_radii_of_gyration(
     mass: float, span: float, length: float, vehicle_class: str, n_engines: int
 ) -> dict[str, float]:
     """Principal inertias (kg·m²) from nondimensional radii of gyration (aeromatic++ method).
 
     Products of inertia are not estimated (returned as 0). Accuracy: class-statistical; no
-    uncertainty band is given by the source — treat as a first estimate only.
+    uncertainty band is given by the source. Measured accuracy (see
+    :data:`RADII_OF_GYRATION_EVIDENCE`): Ixx +44.4 % and +65.7 % against two published Navion
+    inertias — treat results as order-of-magnitude estimates only.
     """
     if vehicle_class not in ROSKAM_RADII_AEROMATIC:
         raise ValueError(
