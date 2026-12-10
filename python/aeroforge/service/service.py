@@ -8,6 +8,7 @@ a provenance class (see :mod:`aeroforge.service.quantities`).
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import threading
@@ -1024,12 +1025,10 @@ class AeroForgeService:
                 "requirements": list(c.requirements),
                 "inputs": inputs,
             }
-            if not problems and len(names) == 1 and c.expression.strip() == names[0]:
-                u = inputs[0]["unit"]
-                if not _same_unit(u, c.bound.unit):
-                    problems.append(
-                        f"unit mismatch: {names[0]} is in {u!r}, bound is in {c.bound.unit!r}"
-                    )
+            if not problems:
+                unit_problem = _unit_problem(c, names, inputs)
+                if unit_problem:
+                    problems.append(unit_problem)
                     entry["status"] = "error"
             if problems:
                 entry.setdefault("status", "unknown")
@@ -1287,50 +1286,141 @@ def _same_unit(a: str, b: str) -> bool:
     return da == db and abs(fa - fb) <= 1e-12 * max(abs(fa), abs(fb))
 
 
+def _unit_problem(c: Any, names: list[str], inputs: list[dict[str, Any]]) -> str | None:
+    """Dimensional analysis of the whole expression against the bound (D8); a message if
+    inconsistent, else None."""
+    from aeroforge.model.quantity import parse_unit_expression
+    from aeroforge.service.constraint_math import UnitMismatch, expression_dimension
+
+    if len(names) == 1 and c.expression.strip() == names[0]:
+        u = inputs[0]["unit"]
+        if not _same_unit(u, c.bound.unit):
+            return f"unit mismatch: {names[0]} is in {u!r}, bound is in {c.bound.unit!r}"
+        return None
+    try:
+        dims = {i["name"]: parse_unit_expression(i["unit"])[1] for i in inputs}
+        _, bound_dim = parse_unit_expression(c.bound.unit)
+    except ValueError as e:
+        return f"unit check impossible: {e}"
+    try:
+        d = expression_dimension(c.expression, dims)
+    except UnitMismatch as e:
+        return f"unit mismatch in expression: {e}"
+    except (ValueError, RecursionError) as e:
+        return f"invalid constraint expression: {e}"
+    if d is not None and d != bound_dim:
+        from aeroforge.model.units import si_unit_symbol
+
+        return (
+            f"unit mismatch: the expression has unit {si_unit_symbol(d) or '1'!r}, "
+            f"bound is in {c.bound.unit!r}"
+        )
+    return None
+
+
+def _linearised_estimate(c: Any, values: dict[str, float], inputs: list[dict[str, Any]]) -> float:
+    """First-order secant estimate ``Σ_i |f(x + u_i e_i) − f(x − u_i e_i)| / 2``.
+
+    Displayed only, labelled "linearised estimate": it is **not a bound** (it is 0 for
+    ``abs(x)`` or ``x²`` at ``x = 0``) and never decides a verdict.
+    """
+    est = 0.0
+    for i in inputs:
+        u = i["total_uncertainty"]
+        if u > 0:
+            n = i["name"]
+            hi = evaluate_expression(c.expression, {**values, n: values[n] + u})
+            lo = evaluate_expression(c.expression, {**values, n: values[n] - u})
+            est += abs(hi - lo) / 2
+    return est
+
+
+LINEARISED_LABEL = (
+    "linearised estimate (first-order secant sum; not a bound, not used for the verdict)"
+)
+
+
 def evaluate_constraint(c: Any, inputs: list[dict[str, Any]]) -> dict[str, Any]:
     """Value, margin and uncertainty-aware status of a constraint (D-015).
 
-    Each input ``x_i`` carries a half-width ``u_i`` (``total_uncertainty``). The expression's
-    half-width is the first-order worst-case sum of secant sensitivities
-    ``U = Σ_i |f(x + u_i e_i) − f(x − u_i e_i)| / 2``; the bound is exact, so the margin has
-    the same ``U``. Status: ``met`` if ``margin − U ≥ 0``, ``violated`` if ``margin + U < 0``,
-    otherwise ``indeterminate``. If any input's uncertainty is unquantified, ``U`` is unknown:
-    the status is the nominal comparison and ``basis`` is ``nominal_only``.
+    Each input ``x_i`` with half-width ``u_i`` (``total_uncertainty``) spans the interval
+    ``[x_i − u_i, x_i + u_i]``. The expression is evaluated with outward-rounded interval
+    arithmetic (:mod:`aeroforge.service.constraint_math`; Moore, Kearfott & Cloud 2009), which
+    gives an enclosure ``[v_lo, v_hi]`` of every value the expression takes over that box. The
+    bound is exact, so the margin interval follows directly. Status: ``met`` if the whole
+    margin interval is ≥ 0, ``violated`` if it is entirely < 0, otherwise ``indeterminate``
+    (also when no finite enclosure exists, e.g. a division by an interval containing 0).
+    ``uncertainty`` is the half-width of the smallest interval centred on the nominal value
+    that contains the enclosure. The first-order secant sum is reported separately as
+    ``linearised_estimate`` and never decides the verdict.
+
+    If any input's uncertainty is unquantified, there is no box: the status is the nominal
+    comparison and ``basis`` is ``nominal_only``.
     """
+    from aeroforge.service.constraint_math import (
+        Interval,
+        Unbounded,
+        centred_halfwidth,
+        interval_evaluate,
+    )
+
     values = {i["name"]: float(i["value"]) for i in inputs}
     try:
         v = evaluate_expression(c.expression, values)
         m = c.margin(values)
-        unc: float | None = 0.0
-        for i in inputs:
-            u = i.get("total_uncertainty")
-            if u is None:
-                unc = None
-                break
-            if u > 0:
-                hi = evaluate_expression(c.expression, {**values, i["name"]: values[i["name"]] + u})
-                lo = evaluate_expression(c.expression, {**values, i["name"]: values[i["name"]] - u})
-                unc += abs(hi - lo) / 2
-    except (ArithmeticError, ValueError) as err:
-        return {"status": "error", "reason": str(err), "value": None, "margin": None}
+        if not (math.isfinite(v) and math.isfinite(m)):
+            raise ArithmeticError("the expression evaluates to a non-finite number")
+    except (ArithmeticError, ValueError, TypeError, RecursionError) as err:
+        return {"status": "error", "reason": str(err) or type(err).__name__, "value": None,
+                "margin": None}
     prov = sorted({i["provenance"] for i in inputs})
     validity = "validated" if all(i["validity"] == "validated" for i in inputs) else "unvalidated"
-    if unc is None:
+    unquantified = sorted(i["name"] for i in inputs if i.get("total_uncertainty") is None)
+    value_iv: list[float] | None = None
+    margin_iv: list[float] | None = None
+    unc: float | None = None
+    margin_unc: float | None = None
+    linear: float | None = None
+    if unquantified:
         status = "met" if m >= 0 else "violated"
         basis = "nominal_only"
-        missing = sorted(i["name"] for i in inputs if i.get("total_uncertainty") is None)
-        note = "nominal comparison only: uncertainty unquantified for " + ", ".join(missing)
+        note = "nominal comparison only: uncertainty unquantified for " + ", ".join(unquantified)
     else:
         basis = "within_uncertainty"
-        status = "met" if m - unc >= 0 else "violated" if m + unc < 0 else "indeterminate"
-        note = "" if status != "indeterminate" else "bound lies within the uncertainty band"
-    q = {"unit": c.bound.unit, "uncertainty": unc, "provenance": prov, "validity": validity}
-    out = {
+        note = ""
+        try:
+            linear = _linearised_estimate(c, values, inputs)
+        except (ArithmeticError, ValueError):
+            linear = None  # e.g. a perturbed input hits a pole: no linearised estimate
+        b = Interval.point(float(c.bound.value))
+        try:
+            box = {
+                i["name"]: Interval.around(values[i["name"]], float(i["total_uncertainty"]))
+                for i in inputs
+            }
+            iv = interval_evaluate(c.expression, box)
+            miv = (b - iv) if c.comparator == "<=" else (iv - b)
+            status = "met" if miv.lo >= 0 else "violated" if miv.hi < 0 else "indeterminate"
+            value_iv, margin_iv = list(iv.floats()), list(miv.floats())
+            unc, margin_unc = centred_halfwidth(v, iv), centred_halfwidth(m, miv)
+            if status == "indeterminate":
+                note = "bound lies within the uncertainty interval"
+        except Unbounded as err:
+            status, value_iv, margin_iv, unc, margin_unc = "indeterminate", None, None, None, None
+            note = f"no finite bound over the uncertainty box: {err}"
+        except (ArithmeticError, ValueError) as err:
+            return {"status": "error", "reason": str(err), "value": None, "margin": None}
+    q = {"unit": c.bound.unit, "provenance": prov, "validity": validity}
+    out: dict[str, Any] = {
         "status": status,
         "basis": basis,
+        "method": "interval_arithmetic" if basis == "within_uncertainty" else "nominal",
         "validity": validity,
-        "value": {"value": v, **q},
-        "margin": {"value": m, **q},
+        "value": {"value": v, "uncertainty": unc, **q, "interval": value_iv},
+        "margin": {"value": m, "uncertainty": margin_unc, **q, "interval": margin_iv},
+        "linearised_estimate": None
+        if linear is None
+        else {"uncertainty": linear, "unit": c.bound.unit, "label": LINEARISED_LABEL},
     }
     if note:
         out["reason"] = note

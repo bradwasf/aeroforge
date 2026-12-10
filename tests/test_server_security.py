@@ -1,0 +1,735 @@
+"""Regression tests for the HTTP security fixes (verification report D1–D4, D10, D13).
+
+Unit level: the guard (Host, Origin, token, content type, body size) through the ASGI app,
+the token file, the listener binding. Live level: a real ``aeroforge-server`` subprocess on a
+free port in 47660–47679 (127.0.0.1 only), attacked with raw ``http.client`` requests and
+WebSocket handshakes exactly as a rebound page, a cross-site page or another local user would
+send them. Every process started here is stopped here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import errno
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+import service_toy_plugins as TP
+from api_client import BASE_URL, api_client
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
+from starlette.websockets import WebSocketDisconnect
+
+from aeroforge.server.app import ALLOWED_ORIGINS, REPORT_HEADERS, create_app
+from aeroforge.server.cli import PortInUseError, bind_listener
+from aeroforge.server.security import (
+    DEFAULT_MAX_BODY_BYTES,
+    TOKEN_SUBPROTOCOL_PREFIX,
+    WS_SUBPROTOCOL,
+    launch_url,
+    read_token,
+    token_file,
+    write_token_file,
+)
+from aeroforge.service import AeroForgeService
+
+UI = ALLOWED_ORIGINS[0]
+EVIL = "http://evil.example"
+POSIX = os.name != "nt"
+
+
+@pytest.fixture
+def svc(tmp_path):
+    return AeroForgeService(tmp_path / "home", plugins=TP.plugins())
+
+
+@pytest.fixture
+def app(svc):
+    return create_app(svc, session=svc.local_session("alice"))
+
+
+@pytest.fixture
+def client(app):
+    return api_client(app)
+
+
+@pytest.fixture
+def anon(app):
+    """Loopback Host, no token, no Origin: another local process or OS user."""
+    return TestClient(app, base_url=BASE_URL)
+
+
+@pytest.fixture
+def demo(client):
+    r = client.post("/api/projects", json={"name": "Demo", "model": TP.model_dict(),
+                                           "template": "toy-fixed-wing"})
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    r = client.post(f"/api/projects/{pid}/changes", json={
+        "edits": [{"op": "replace", "path": "/mass/items/pilot/mass", "value": "81 kg"}],
+        "message": "pilot"})
+    assert r.status_code == 201
+    return pid
+
+
+def raw(app, method, path, headers, body=b"", chunks=None):
+    """Send one request straight to the ASGI app (exact header list, optional chunked body)."""
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+             "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
+             "query_string": b"", "root_path": "",
+             "headers": [(k.lower().encode(), v.encode()) for k, v in headers],
+             "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 47610)}
+    parts = list(chunks) if chunks is not None else [body]
+    out = {"status": None, "body": b"", "read": 0}
+
+    async def receive():
+        if parts:
+            c = parts.pop(0)
+            out["read"] += len(c)
+            return {"type": "http.request", "body": c, "more_body": bool(parts)}
+        await asyncio.sleep(3600)
+
+    async def send(msg):
+        if msg["type"] == "http.response.start":
+            out["status"] = msg["status"]
+            out["headers"] = dict(msg["headers"])
+        elif msg["type"] == "http.response.body":
+            out["body"] += msg.get("body", b"")
+
+    asyncio.run(app(scope, receive, send))
+    return out
+
+
+# =========================================================================================
+# Host allow-list (D2)
+# =========================================================================================
+@pytest.mark.parametrize("host", ["127.0.0.1:47610", "localhost:47610", "[::1]:47610",
+                                  "LOCALHOST:47610", "127.0.0.1:47611", "localhost:47611"])
+def test_loopback_and_ui_proxy_hosts_are_served(app, host):
+    """UI hosts are accepted because the web IDE's dev server proxies /api with the browser's
+    Host (vite ``changeOrigin: false``); a rebound page can never send them."""
+    c = api_client(app, base_url=f"http://{host}")
+    assert c.get("/api/projects").status_code == 200
+
+
+@pytest.mark.parametrize("host", ["attacker.example:47610", "127.0.0.1", "localhost",
+                                  "127.0.0.1:80", "0.0.0.0:47610", "127.1:47610", "[::ffff:127.0.0.1]:47610"])
+def test_foreign_hosts_get_421_even_with_the_token(app, host):
+    c = api_client(app, base_url=f"http://{host}")
+    for path in ("/api/projects", "/api/health"):
+        r = c.get(path)
+        assert r.status_code == 421 and r.json()["error"]["code"] == "bad_host", (path, r.text)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:47610.evil.example",
+                                  "127.0.0.1:47610@evil.example", "127.0.0.1:047610"])
+def test_lookalike_host_values_get_421(app, host):
+    hdrs = [("host", host), ("authorization", f"Bearer {app.state.api_token}")]
+    assert raw(app, "GET", "/api/projects", hdrs)["status"] == 421
+
+
+def test_missing_or_repeated_host_is_400(app):
+    tok = ("authorization", f"Bearer {app.state.api_token}")
+    assert raw(app, "GET", "/api/projects", [tok])["status"] == 400
+    r = raw(app, "GET", "/api/projects", [("host", "127.0.0.1:47610"),
+                                          ("host", "attacker.example"), tok])
+    assert r["status"] == 400
+
+
+def test_host_allow_list_follows_the_configured_port(svc):
+    a = create_app(svc, session=svc.local_session("alice"), port=47662)
+    assert api_client(a, base_url="http://127.0.0.1:47662").get("/api/projects").status_code == 200
+    assert api_client(a, base_url="http://127.0.0.1:47610").get("/api/projects").status_code == 421
+
+
+# =========================================================================================
+# token (D3)
+# =========================================================================================
+def test_every_non_public_endpoint_needs_the_token(app, anon, demo):
+    for path in ("/api/projects", f"/api/projects/{demo}/model", "/api/session",
+                 "/api/settings", f"/api/projects/{demo}/compliance", "/api/assistant"):
+        r = anon.get(path)
+        assert r.status_code == 401, path
+        assert r.headers["www-authenticate"].startswith("Bearer")
+        assert r.json()["error"]["code"] == "unauthorized"
+    for method, path, body in (("post", f"/api/projects/{demo}/revisions/head/approve", {}),
+                               ("put", "/api/settings", {"execution": {"max_workers": 1}}),
+                               ("put", f"/api/projects/{demo}/head", {"revision": "head"}),
+                               ("post", f"/api/projects/{demo}/runs", {}),
+                               ("post", "/api/projects", {"name": "X"})):
+        assert getattr(anon, method)(path, json=body).status_code == 401, path
+
+
+def test_public_endpoints_need_no_token(anon):
+    assert anon.get("/api/health").status_code == 200
+    spec = anon.get("/openapi.json")
+    assert spec.status_code == 200 and "apiToken" in spec.json()["components"]["securitySchemes"]
+
+
+@pytest.mark.parametrize("auth", ["Bearer wrong", "Bearer ", "Basic Zm9vOmJhcg==", "Bearer",
+                                  "bearer {tok}x", "Token {tok}", "Bearer {tok} extra"])
+def test_wrong_or_malformed_token_is_401(app, demo, auth):
+    c = TestClient(app, base_url=BASE_URL,
+                   headers={"Authorization": auth.format(tok=app.state.api_token)})
+    r = c.post(f"/api/projects/{demo}/revisions/head/approve", json={})
+    assert r.status_code == 401
+    assert api_client(app).get(f"/api/projects/{demo}/revisions/head").json()["status"] == "draft"
+
+
+def test_token_is_not_accepted_in_the_query_string_or_a_cookie(app, demo):
+    c = TestClient(app, base_url=BASE_URL, cookies={"token": app.state.api_token})
+    assert c.get("/api/projects", params={"token": app.state.api_token}).status_code == 401
+
+
+def test_scheme_name_is_case_insensitive(app):
+    c = TestClient(app, base_url=BASE_URL,
+                   headers={"Authorization": f"bearer {app.state.api_token}"})
+    assert c.get("/api/projects").status_code == 200
+
+
+def test_each_app_has_its_own_random_token(svc):
+    a, b = create_app(svc), create_app(svc)
+    assert a.state.api_token != b.state.api_token and len(a.state.api_token) >= 43
+    assert api_client(a, headers={"Authorization": f"Bearer {b.state.api_token}"}).get(
+        "/api/projects").status_code == 401
+
+
+def test_guard_compares_tokens_in_constant_time():
+    import inspect
+
+    from aeroforge.server import security
+
+    src = inspect.getsource(security.LocalApiGuard._token_ok)
+    assert "hmac.compare_digest" in src and "==" not in src
+    assert "secrets.token_urlsafe(32)" in inspect.getsource(security.new_token)
+
+
+# =========================================================================================
+# Origin (D1)
+# =========================================================================================
+@pytest.mark.parametrize("origin", [EVIL, "null", "http://localhost:47612", "https://127.0.0.1:47611",
+                                    "http://127.0.0.1:47611.evil.example", "http://127.0.0.1:47610"])
+def test_foreign_origin_is_403_with_a_valid_token_for_reads_and_writes(client, demo, origin):
+    h = {"Origin": origin}
+    assert client.get("/api/projects", headers=h).status_code == 403
+    r = client.post(f"/api/projects/{demo}/revisions/head/approve", json={}, headers=h)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden_origin"
+    assert client.get(f"/api/projects/{demo}/revisions/head").json()["status"] == "draft"
+
+
+def test_two_origin_headers_are_refused(app):
+    r = raw(app, "GET", "/api/projects", [("host", "127.0.0.1:47610"), ("origin", UI),
+                                          ("origin", EVIL),
+                                          ("authorization", f"Bearer {app.state.api_token}")])
+    assert r["status"] == 403
+
+
+def test_missing_origin_is_allowed_only_with_the_token(client, anon, demo):
+    assert anon.post(f"/api/projects/{demo}/revisions/head/approve", json={}).status_code == 401
+    r = client.post(f"/api/projects/{demo}/revisions/head/approve", json={"note": "cli"})
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+
+
+def test_unauthenticated_body_is_never_read(app, demo):
+    hdrs = [("host", "127.0.0.1:47610"), ("content-type", "application/json")]
+    r = raw(app, "POST", f"/api/projects/{demo}/impact", hdrs, chunks=[b"x" * 1024] * 4)
+    assert r["status"] == 401 and r["read"] == 0
+
+
+def test_csrf_untyped_body_without_token_is_refused_even_from_the_ui_origin(anon, demo):
+    """The FastAPI-0.115 attack shape (no Content-Type, no preflight): no token → 401."""
+    r = anon.post(f"/api/projects/{demo}/revisions/head/approve", content=b'{"note": "x"}',
+                  headers={"Origin": UI})
+    assert r.status_code == 401
+
+
+# =========================================================================================
+# content type and body size (D1, D4)
+# =========================================================================================
+@pytest.mark.parametrize("ctype", [None, "text/plain", "application/x-www-form-urlencoded",
+                                   "multipart/form-data; boundary=x", "application/jsonx",
+                                   "text/json"])
+def test_bodies_must_be_json(client, demo, ctype):
+    headers = {"Origin": UI} | ({"Content-Type": ctype} if ctype else {})
+    r = client.post(f"/api/projects/{demo}/revisions/head/approve", content=b'{"note": "x"}',
+                    headers=headers)
+    assert r.status_code == 415 and r.json()["error"]["code"] == "unsupported_media_type"
+    assert client.get(f"/api/projects/{demo}/revisions/head").json()["status"] == "draft"
+
+
+def test_json_with_charset_and_empty_bodies_are_accepted(client, demo):
+    r = client.post(f"/api/projects/{demo}/revisions/head/approve", content=b'{"note": "x"}',
+                    headers={"Content-Type": "Application/JSON; charset=utf-8"})
+    assert r.status_code == 200
+    run = client.post(f"/api/projects/{demo}/runs", json={}).json()
+    assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200  # no body, no type
+
+
+def test_declared_oversized_body_is_413_before_reading(app, demo):
+    hdrs = [("host", "127.0.0.1:47610"), ("authorization", f"Bearer {app.state.api_token}"),
+            ("content-type", "application/json"),
+            ("content-length", str(DEFAULT_MAX_BODY_BYTES + 1))]
+    r = raw(app, "POST", f"/api/projects/{demo}/impact", hdrs, chunks=[b"x" * 10])
+    assert r["status"] == 413 and r["read"] == 0
+
+
+def test_streamed_oversized_body_is_413(app, demo):
+    hdrs = [("host", "127.0.0.1:47610"), ("authorization", f"Bearer {app.state.api_token}"),
+            ("content-type", "application/json")]  # chunked: no Content-Length
+    chunk = b" " * (1024 * 1024)
+    r = raw(app, "POST", f"/api/projects/{demo}/impact", hdrs, chunks=[chunk] * 12)
+    assert r["status"] == 413 and json.loads(r["body"])["error"]["code"] == "payload_too_large"
+    assert r["read"] <= DEFAULT_MAX_BODY_BYTES + len(chunk)
+
+
+def test_body_limit_is_configurable(svc, demo):
+    small = create_app(svc, session=svc.local_session("alice"), max_body_bytes=2048)
+    c = api_client(small)
+    assert c.post(f"/api/projects/{demo}/impact", json={"edits": []}).status_code != 413
+    big = {"edits": [{"op": "replace", "path": "/meta/description", "value": "x" * 4096}]}
+    assert c.post(f"/api/projects/{demo}/impact", json=big).status_code == 413
+
+
+def test_body_at_the_limit_is_accepted(svc, demo):
+    body = json.dumps({"edits": [{"op": "replace", "path": "/meta/description",
+                                  "value": "x"}]}).encode()
+    a = create_app(svc, session=svc.local_session("alice"), max_body_bytes=len(body))
+    r = api_client(a).post(f"/api/projects/{demo}/impact", content=body,
+                           headers={"Content-Type": "application/json"})
+    assert r.status_code == 200, r.text
+
+
+# =========================================================================================
+# WebSocket (D1–D3)
+# =========================================================================================
+def test_ws_token_in_subprotocol_is_accepted_and_v1_selected(app):
+    c = TestClient(app, base_url=BASE_URL)
+    with c.websocket_connect(
+        "ws://127.0.0.1:47610/api/events", headers={"Origin": UI},
+        subprotocols=[WS_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX + app.state.api_token],
+    ) as ws:
+        assert ws.accepted_subprotocol == WS_SUBPROTOCOL
+        assert ws.receive_json()["type"] == "subscribed"
+
+
+def test_ws_bearer_header_works_for_non_browser_clients(client):
+    with client.websocket_connect("/api/events") as ws:
+        assert ws.receive_json()["type"] == "subscribed"
+
+
+@pytest.mark.parametrize("protos", [[WS_SUBPROTOCOL], [WS_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX],
+                                    [WS_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX + "wrong"]])
+def test_ws_without_valid_token_is_denied_401(app, protos):
+    c = TestClient(app, base_url=BASE_URL)
+    with pytest.raises(WebSocketDenialResponse) as ei, c.websocket_connect(
+        "ws://127.0.0.1:47610/api/events", headers={"Origin": UI}, subprotocols=protos
+    ):
+        pass
+    assert ei.value.status_code == 401
+
+
+def test_ws_token_in_query_string_is_not_accepted(app):
+    c = TestClient(app, base_url=BASE_URL)
+    with pytest.raises(WebSocketDenialResponse) as ei, c.websocket_connect(
+        f"ws://127.0.0.1:47610/api/events?token={app.state.api_token}", headers={"Origin": UI}
+    ):
+        pass
+    assert ei.value.status_code == 401
+
+
+def test_ws_rebinding_host_is_denied_421(app):
+    c = TestClient(app)
+    with pytest.raises(WebSocketDenialResponse) as ei, c.websocket_connect(
+        "ws://attacker.example:47610/api/events",
+        headers={"Origin": "http://attacker.example:47610"},
+        subprotocols=[WS_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX + app.state.api_token],
+    ):
+        pass
+    assert ei.value.status_code == 421
+
+
+def test_ws_foreign_origin_with_token_is_closed_1008(client):
+    with pytest.raises(WebSocketDisconnect) as ei, client.websocket_connect(
+        "/api/events", headers={"Origin": EVIL}
+    ) as ws:
+        ws.receive_json()
+    assert ei.value.code == 1008
+
+
+# =========================================================================================
+# report headers (D10) and OpenAPI
+# =========================================================================================
+def test_report_files_are_sandboxed_and_nosniff(client, svc, demo):
+    job = client.post(f"/api/projects/{demo}/reports", json={}).json()
+    rep = svc.wait_run(job["id"], 120)
+    assert rep["state"] == "completed", rep
+    for f in rep["result"]["files"]:
+        r = client.get(f"/api/projects/{demo}/reports/{rep['result']['id']}/{f}")
+        assert r.status_code == 200
+        csp = r.headers["content-security-policy"]
+        assert csp.startswith("sandbox;") and "default-src 'none'" in csp
+        assert "script-src" not in csp  # default-src 'none' covers scripts
+        assert r.headers["x-content-type-options"] == "nosniff"
+    assert REPORT_HEADERS["X-Content-Type-Options"] == "nosniff"
+
+
+def test_openapi_declares_the_bearer_scheme_and_public_paths():
+    spec = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "openapi.json")
+                      .read_text())
+    assert spec["components"]["securitySchemes"]["apiToken"] == {
+        "type": "http", "scheme": "bearer",
+        "description": spec["components"]["securitySchemes"]["apiToken"]["description"]}
+    assert spec["security"] == [{"apiToken": []}]
+    assert spec["paths"]["/api/health"]["get"]["security"] == []
+    approve = spec["paths"]["/api/projects/{project}/revisions/{revision}/approve"]["post"]
+    assert "security" not in approve and {"401", "413", "415"} <= set(approve["responses"])
+
+
+def test_fastapi_floor_is_the_tested_version():
+    import fastapi
+
+    py = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
+    assert '"fastapi>=0.166"' in py
+    major, minor = (int(x) for x in fastapi.__version__.split(".")[:2])
+    assert (major, minor) >= (0, 166)
+
+
+# =========================================================================================
+# token file
+# =========================================================================================
+@pytest.mark.skipif(not POSIX, reason="POSIX mode bits (Windows relies on the profile ACL)")
+def test_token_file_is_owner_only_from_creation_even_with_umask_0(tmp_path):
+    path = token_file(47660, tmp_path / "state")
+    old = os.umask(0)
+    try:
+        write_token_file(path, "t0k")
+    finally:
+        os.umask(old)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert path.read_text().strip() == "t0k"
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
+def test_token_file_never_writes_through_a_planted_symlink(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    path = token_file(47661, tmp_path / "state")
+    path.parent.mkdir(parents=True)
+    path.symlink_to(victim)
+    write_token_file(path, "t0k")
+    assert victim.read_text() == "keep" and not path.is_symlink()
+    assert path.read_text().strip() == "t0k"
+
+
+def test_read_token_round_trip_and_refusals(tmp_path, monkeypatch):
+    base = tmp_path / "state"
+    write_token_file(token_file(47662, base), "abc")
+    assert read_token(47662, base) == "abc"
+    with pytest.raises(FileNotFoundError):
+        read_token(47663, base)
+    monkeypatch.setenv("AEROFORGE_AGENT_CONTEXT", "1")
+    with pytest.raises(PermissionError):
+        read_token(47662, base)
+
+
+@pytest.mark.skipif(not POSIX, reason="POSIX mode bits")
+def test_read_token_refuses_a_group_or_world_readable_file(tmp_path):
+    p = token_file(47664, tmp_path / "state")
+    write_token_file(p, "abc")
+    p.chmod(0o644)
+    with pytest.raises(PermissionError):
+        read_token(47664, tmp_path / "state")
+
+
+def test_state_dir_is_per_user_and_overridable(monkeypatch, tmp_path):
+    from aeroforge.server.security import state_dir
+
+    monkeypatch.setenv("AEROFORGE_STATE_DIR", str(tmp_path / "s"))
+    assert state_dir() == tmp_path / "s"
+    monkeypatch.delenv("AEROFORGE_STATE_DIR")
+    assert Path.home() in state_dir().parents
+
+
+def test_launch_url_carries_the_token_only_in_the_fragment():
+    u = launch_url(UI, "tok")
+    assert u == "http://127.0.0.1:47611/#token=tok"
+
+
+def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypatch):
+    """No MCP/assistant tool output contains the token or the token file's path."""
+    from aeroforge.service.tools import AgentGateway, AgentPermissions
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("AEROFORGE_STATE_DIR", str(state))
+    tok = "TOKEN-" + "z" * 40
+    write_token_file(token_file(47610), tok)
+    me = svc.local_session("alice")
+    pid = svc.create_project("Demo", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
+    g = AgentGateway(svc, permissions=AgentPermissions(tier="execute", run_allowlist=["*"]))
+    head = svc.get_revision(pid)["id"]
+    calls = {
+        "list_projects": {}, "get_project": {"project": pid}, "get_model": {"project": pid},
+        "get_requirements": {"project": pid}, "get_history": {"project": pid},
+        "list_solvers": {}, "list_node_types": {}, "graph_status": {"project": pid},
+        "get_results": {"project": pid}, "compare_revisions": {"project": pid, "a": head, "b": head},
+        "check_constraints": {"project": pid}, "estimate_run": {"project": pid},
+        "impact_preview": {"project": pid, "edits": [{"op": "replace",
+                                                      "path": "/mass/items/pilot/mass",
+                                                      "value": "83 kg"}]},
+        "propose_change": {"project": pid, "message": "m", "edits": [
+            {"op": "replace", "path": "/mass/items/pilot/mass", "value": "83 kg"}]},
+        "generate_report": {"project": pid},
+        "run_analyses": {"project": pid, "wait_s": 60},
+    }
+    assert set(calls) | {"get_run"} == {t.name for t in g.tools()}
+    outs = []
+    for name, args in calls.items():
+        outs.append(json.dumps(g.call(name, args), default=str))
+    run = json.loads(outs[-1])
+    outs.append(json.dumps(g.call("get_run", {"run_id": run["id"]}), default=str))
+    text = "\n".join(outs)
+    assert tok not in text and str(state) not in text and "api-token" not in text
+
+
+# =========================================================================================
+# listener binding (D13)
+# =========================================================================================
+def test_bind_listener_survives_time_wait_and_refuses_a_real_listener():
+    s1 = bind_listener(0)
+    port = s1.getsockname()[1]
+    cli = socket.create_connection(("127.0.0.1", port))
+    conn, _ = s1.accept()
+    conn.close()  # server side closes first: its end of the connection enters TIME_WAIT
+    time.sleep(0.05)
+    cli.close()
+    s1.close()
+    if POSIX:  # control: without SO_REUSEADDR the port is blocked by TIME_WAIT (D13)
+        probe = socket.socket()
+        with pytest.raises(OSError) as ei:
+            probe.bind(("127.0.0.1", port))
+        probe.close()
+        assert ei.value.errno == errno.EADDRINUSE
+    s2 = bind_listener(port)  # the fix: binds despite TIME_WAIT
+    try:
+        with pytest.raises(PortInUseError):
+            bind_listener(port)  # a real listener still makes it fail
+    finally:
+        s2.close()
+
+
+def test_server_cli_never_uses_so_reuseport():
+    from aeroforge.server import cli
+
+    src = Path(cli.__file__).read_text()
+    assert "SO_REUSEPORT" not in src.replace("``SO_REUSEPORT`` is never used", "")
+
+
+# =========================================================================================
+# live server: real uvicorn, raw attacks
+# =========================================================================================
+def _free_port() -> int:
+    for p in range(47660, 47680):
+        try:
+            s = bind_listener(p)
+        except OSError:
+            continue
+        s.close()
+        return p
+    pytest.skip("no free port in 47660-47679")
+
+
+def _start_server(tmp_path: Path, port: int, tag: str) -> subprocess.Popen:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
+    env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
+    log = (tmp_path / f"server-{tag}.log").open("wb")  # holds the launch URL: never printed
+    return subprocess.Popen(
+        [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
+         "--port", str(port), "--home", str(tmp_path / "home")],
+        stdout=log, stderr=subprocess.STDOUT, env=env, cwd=tmp_path,
+    )
+
+
+def _wait_ready(proc: subprocess.Popen, port: int, tfile: Path) -> str:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        assert proc.poll() is None, "server exited early"
+        if tfile.exists():
+            with contextlib.suppress(OSError):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                c.request("GET", "/api/health", headers={"Host": f"127.0.0.1:{port}"})
+                if c.getresponse().status == 200:
+                    return tfile.read_text().strip()
+        time.sleep(0.1)
+    raise AssertionError("server did not become ready")
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(10)
+
+
+def _req(port, method, path, headers, body=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+    for k, v in headers.items():
+        c.putheader(k, v)
+    if body is not None and "Content-Length" not in headers:
+        c.putheader("Content-Length", str(len(body)))
+    c.endheaders(body)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, data
+
+
+def test_live_server_attacks_and_restart(tmp_path):
+    from websockets.exceptions import InvalidStatus
+    from websockets.sync.client import connect
+
+    from aeroforge.testing import example_aircraft_dict
+
+    port = _free_port()
+    host = f"127.0.0.1:{port}"
+    tfile = token_file(port, tmp_path / "state")
+    proc = _start_server(tmp_path, port, "1")
+    try:
+        tok = _wait_ready(proc, port, tfile)
+        if POSIX:
+            assert tfile.stat().st_mode & 0o777 == 0o600
+        auth = {"Authorization": f"Bearer {tok}"}
+        json_h = {"Content-Type": "application/json"}
+        # a legitimate client (no Origin, token): create a project with an unapproved head
+        st, b = _req(port, "POST", "/api/projects", {"Host": host, **auth, **json_h},
+                     json.dumps({"name": "Live", "model": example_aircraft_dict()}).encode())
+        assert st == 201, b
+        pid = json.loads(b)["id"]
+        st, b = _req(port, "POST", f"/api/projects/{pid}/changes",
+                     {"Host": host, **auth, **json_h},
+                     json.dumps({"edits": [{"op": "replace", "path": "/meta/description",
+                                            "value": "draft"}], "message": "d"}).encode())
+        assert st == 201, b
+        approve = f"/api/projects/{pid}/revisions/head/approve"
+        body = b'{"note": "attack"}'
+
+        def head_status():
+            s, hb = _req(port, "GET", f"/api/projects/{pid}/revisions/head", {"Host": host, **auth})
+            assert s == 200
+            return json.loads(hb)["status"]
+
+        assert head_status() == "draft"
+        # D2: DNS rebinding (same-origin page on attacker.example resolving to 127.0.0.1)
+        atk = {"Host": f"attacker.example:{port}", "Origin": f"http://attacker.example:{port}"}
+        assert _req(port, "GET", "/api/projects", atk)[0] == 421
+        assert _req(port, "POST", approve, {**atk, **json_h}, body)[0] == 421
+        # D1: cross-site simple POST (untyped body; text/plain), no token
+        assert _req(port, "POST", approve, {"Host": host, "Origin": EVIL}, body)[0] == 403
+        assert _req(port, "POST", approve, {"Host": host, "Origin": EVIL,
+                                            "Content-Type": "text/plain"}, body)[0] == 403
+        # D3: another local user / process: loopback, no Origin, no token
+        assert _req(port, "POST", approve, {"Host": host, **json_h}, body)[0] == 401
+        assert _req(port, "GET", "/api/projects", {"Host": host})[0] == 401
+        # D4: declared oversized body refused from the headers alone
+        assert _req(port, "POST", approve, {"Host": host, **auth, **json_h,
+                                            "Content-Length": str(64 * 1024 * 1024)},
+                    b"")[0] == 413
+        assert head_status() == "draft"
+        # WebSocket: browser-style token subprotocol works; foreign origin / no token refused
+        uri = f"ws://{host}/api/events"
+        with connect(uri, origin=UI, subprotocols=[WS_SUBPROTOCOL,
+                                                   TOKEN_SUBPROTOCOL_PREFIX + tok]) as ws:
+            assert ws.subprotocol == WS_SUBPROTOCOL
+            types = []
+            while "subscribed" not in types:  # replayed events come first
+                types.append(json.loads(ws.recv(timeout=10))["type"])
+            assert "project.created" in types
+        for origin, protos, status in (
+            (EVIL, [WS_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX + tok], 403),
+            ("null", [WS_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX + tok], 403),
+            (UI, [WS_SUBPROTOCOL], 401),
+        ):
+            with pytest.raises(InvalidStatus) as ei, connect(uri, origin=origin,
+                                                             subprotocols=protos):
+                pass
+            assert ei.value.response.status_code == status, origin
+        # the human with the token approves
+        st, b = _req(port, "POST", approve, {"Host": host, "Origin": UI, **auth, **json_h},
+                     b'{"note": "ok"}')
+        assert st == 200 and json.loads(b)["status"] == "approved"
+    finally:
+        _stop(proc)
+    assert proc.returncode is not None
+    assert not tfile.exists(), "token file must be removed at shutdown"
+    # D13: an immediate restart on the same port succeeds despite TIME_WAIT connections
+    proc2 = _start_server(tmp_path, port, "2")
+    try:
+        tok2 = _wait_ready(proc2, port, tfile)
+        assert tok2 != tok
+        assert _req(port, "GET", "/api/projects", {"Host": host,
+                                                   "Authorization": f"Bearer {tok}"})[0] == 401
+    finally:
+        _stop(proc2)
+    assert proc2.returncode is not None
+    s = bind_listener(port)  # nothing of ours is left listening
+    s.close()
+
+
+def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
+    port = _free_port()
+    holder = bind_listener(port)
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
+        env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
+        r = subprocess.run([sys.executable, "-c", "from aeroforge.server.cli import main; main()",
+                            "--port", str(port), "--home", str(tmp_path / "home")],
+                           capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
+    finally:
+        holder.close()
+    assert r.returncode == 1 and "already in use" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert not token_file(port, tmp_path / "state").exists()
+
+
+# =========================================================================================
+# CLI: aeroforge ui reads the token file (never puts the token on a command line)
+# =========================================================================================
+def test_cli_ui_opens_an_owner_only_redirect_page(tmp_path, monkeypatch, capsys):
+    import webbrowser
+
+    from aeroforge.cli import main
+    from aeroforge.server.security import remove_token_file
+
+    opened: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: opened.append(url) or True)
+    monkeypatch.delenv("AEROFORGE_AGENT_CONTEXT", raising=False)
+    state = tmp_path / "state"
+    tok = "T" * 43
+    assert main(["ui", "--port", "47665", "--state-dir", str(state)]) == 2  # no server yet
+    write_token_file(token_file(47665, state), tok)
+    assert main(["ui", "--port", "47665", "--state-dir", str(state)]) == 0
+    (uri,) = opened
+    assert tok not in uri and uri.startswith("file://")
+    page = state / "server" / "open-ui-47665.html"
+    assert launch_url(UI, tok) in page.read_text()
+    if POSIX:
+        assert page.stat().st_mode & 0o777 == 0o600
+    assert tok not in capsys.readouterr().err
+    remove_token_file(token_file(47665, state), tok)  # server shutdown removes both files
+    assert not page.exists() and not token_file(47665, state).exists()
+    monkeypatch.setenv("AEROFORGE_AGENT_CONTEXT", "1")
+    write_token_file(token_file(47665, state), tok)
+    assert main(["ui", "--port", "47665", "--state-dir", str(state)]) == 2
+    assert len(opened) == 1

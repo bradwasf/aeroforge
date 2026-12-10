@@ -37,7 +37,8 @@ SCRIPT = textwrap.dedent(
 
     def call(app, method, path, body=None):
         raw = b"" if body is None else json.dumps(body).encode()
-        hdrs = [(b"host", b"127.0.0.1:47610")]
+        hdrs = [(b"host", b"127.0.0.1:47610"),
+                (b"authorization", ("Bearer " + app.state.api_token).encode())]
         if body is not None:
             hdrs.append((b"content-type", b"application/json"))
         path, _, qs = path.partition("?")

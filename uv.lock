@@ -71,7 +71,7 @@ oracle = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.166" },
     { name = "httpx", marker = "extra == 'ai'", specifier = ">=0.28" },
     { name = "matplotlib", marker = "extra == 'report'", specifier = ">=3.9" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },

@@ -19,7 +19,7 @@ import graph_toy_nodes as T
 import httpx
 import pytest
 import service_toy_plugins as TP
-from fastapi.testclient import TestClient
+from api_client import api_client
 from mcp import Client
 
 from aeroforge.ai import AIConfig, Assistant
@@ -201,8 +201,6 @@ def test_project_allowlist_blocks_other_projects(svc):
     assert [p["id"] for p in mcp(svc, ls, projects=["demo"])["result"]] == ["demo"]
 
 
-@pytest.mark.xfail(strict=True, reason="defect D5: get_run takes no project, so it bypasses "
-                   "the agent's project allow-list")
 def test_get_run_respects_project_allowlist(svc):
     me = svc.local_session("alice")
     job = svc.run_analyses("other", by=me, wait=True, timeout=60)
@@ -320,7 +318,7 @@ def test_assistant_disabled_by_default_makes_no_network_call(svc, monkeypatch):
         raise AssertionError("network client constructed while disabled")
 
     monkeypatch.setattr(httpx, "Client", boom)
-    c = TestClient(create_app(svc, session=svc.local_session("alice")))
+    c = api_client(create_app(svc, session=svc.local_session("alice")))
     st = c.get("/api/assistant").json()
     assert st["enabled"] is False and st["base_url"] is None
     r = c.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "hi"}]})
@@ -360,7 +358,7 @@ def test_api_key_is_never_exposed(svc, monkeypatch, tmp_path):
     fake = Script([], status=500)
     a = Assistant(svc, load_ai_config(svc.home), transport=httpx.MockTransport(fake))
     app = create_app(svc, session=svc.local_session("alice"), assistant=a)
-    c = TestClient(app)
+    c = api_client(app)
     texts = [c.get("/api/assistant").text, c.get("/api/settings").text, c.get("/api/health").text]
     r = c.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "x"}]})
     assert r.status_code == 503
@@ -408,7 +406,7 @@ def test_full_flow_makes_no_outbound_connection(svc, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", guard)
     monkeypatch.setattr(socket, "create_connection", guard_cc)
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: attempts.append(a) or [])
-    c = TestClient(create_app(svc, session=svc.local_session("alice")))
+    c = api_client(create_app(svc, session=svc.local_session("alice")))
     me_run = c.post("/api/projects/demo/runs", json={}).json()
     assert svc.wait_run(me_run["id"], 60)["state"] == "completed"
     for path in ("/api/health", "/api/solvers", "/api/settings", "/api/projects/demo/results",

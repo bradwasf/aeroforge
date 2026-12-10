@@ -1,16 +1,19 @@
 """``aeroforge`` command line: project init, status, estimate, run, report, diff, export,
-approve, settings.
+approve, settings, ui.
 
-The CLI is a human-facing client: it acts as a verified session for the OS user running it.
+The CLI is a human-facing client: it acts in-process as a verified session for the OS user
+running it (no HTTP, so it needs no API token). ``aeroforge ui`` reads the running server's
+token file to open the web IDE.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 __all__ = ["main"]
 
@@ -36,14 +39,60 @@ _SUFFIX = {"": 1, "B": 1, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 10
 
 
 def _bytes(text: str) -> int | None:
+    """Parse ``8GiB``, ``512 MiB``, ``1024`` or ``none``; exit 2 with a message otherwise."""
     t = text.strip().upper().replace(" ", "")
     if t in ("NONE", "NULL", ""):
         return None
     num = t.rstrip("KMGTIB")
     unit = t[len(num):]
     if unit not in _SUFFIX:
-        raise SystemExit(f"aeroforge: unknown size unit {unit!r} (use B, KiB, MiB, GiB, TiB)")
-    return int(float(num) * _SUFFIX[unit])
+        _usage(f"unknown size unit {unit!r} in --memory-budget (use B, KiB, MiB, GiB, TiB)")
+    try:
+        value = float(num)
+    except ValueError:
+        _usage(f"invalid --memory-budget {text!r} (examples: 8GiB, 512MiB, none)")
+    if not math.isfinite(value) or value < 0:
+        _usage(f"invalid --memory-budget {text!r}: must be a finite, non-negative size")
+    return int(value * _SUFFIX[unit])
+
+
+def _usage(message: str) -> NoReturn:
+    print(f"aeroforge: error: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _open_ui(port: int, state_dir: Path | None) -> int:
+    """Open the web IDE with the running server's token, without exposing it on a command
+    line: the browser is pointed at an owner-only local redirect file (like Jupyter), not at
+    the launch URL itself (other users can read process arguments)."""
+    import os
+    import webbrowser
+
+    from aeroforge.server.app import ALLOWED_ORIGINS
+    from aeroforge.server.security import launch_url, read_token, token_file
+
+    try:
+        token = read_token(port, state_dir)
+    except FileNotFoundError:
+        print(f"aeroforge: no server token for port {port} ({token_file(port, state_dir)}); "
+              "is aeroforge-server running?", file=sys.stderr)
+        return 2
+    except PermissionError as e:
+        print(f"aeroforge: {e}", file=sys.stderr)
+        return 2
+    url = launch_url(ALLOWED_ORIGINS[0], token)
+    page = token_file(port, state_dir).with_name(f"open-ui-{port}.html")
+    page.unlink(missing_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(page, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>"
+                 f"<script>location.replace({json.dumps(url)})</script>")
+    if not webbrowser.open(page.as_uri()):
+        print(f"aeroforge: could not start a browser; open {page} yourself", file=sys.stderr)
+        return 1
+    print(f"opened the web IDE ({ALLOWED_ORIGINS[0]}) via {page}", file=sys.stderr)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,7 +157,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--note", default="")
     p.add_argument("--no-head", action="store_true", help="do not move the head to it")
 
+    p = sub.add_parser("ui", help="open the web IDE signed in to the running aeroforge-server")
+    p.add_argument("--port", type=int, default=47610, help="API port (default 47610)")
+    p.add_argument("--state-dir", type=Path, default=None,
+                   help="state directory of the server (default: $AEROFORGE_STATE_DIR or "
+                   "the per-user platform directory)")
+
     a = ap.parse_args(argv)
+    if a.cmd == "ui":
+        return _open_ui(a.port, a.state_dir)
     svc = AeroForgeService(a.home)
     me = svc.local_session()
     try:

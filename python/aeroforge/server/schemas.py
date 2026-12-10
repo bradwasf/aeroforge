@@ -327,11 +327,26 @@ class ResultsResponse(_M):
 
 
 class ConstraintValue(_M):
-    value: float
+    value: float = Field(description="Nominal value (inputs at their nominal values)")
     unit: str
-    uncertainty: float | None = Field(description="Propagated half-width; null = unquantified")
+    uncertainty: float | None = Field(
+        description="Half-width of the smallest interval centred on the nominal value that "
+        "contains the rigorous interval enclosure; null = unquantified or unbounded"
+    )
+    interval: list[float] | None = Field(
+        default=None, min_length=2, max_length=2,
+        description="[lo, hi]: outward-rounded interval-arithmetic enclosure over the input "
+        "uncertainty box (contains every possible value; may be wider than the true range); "
+        "null when an input is unquantified or no finite enclosure exists",
+    )
     provenance: list[str]
     validity: Literal["validated", "unvalidated"]
+
+
+class LinearisedEstimate(_M):
+    uncertainty: float = Field(description="First-order secant sum; NOT a bound")
+    unit: str
+    label: str
 
 
 class ConstraintInput(_M):
@@ -357,9 +372,16 @@ class ConstraintOut(_M):
     inputs: list[ConstraintInput]
     status: Literal["met", "violated", "indeterminate", "unknown", "error"]
     basis: Literal["within_uncertainty", "nominal_only"] | None = None
+    method: Literal["interval_arithmetic", "nominal"] | None = Field(
+        default=None, description="How the verdict was obtained (D-015)"
+    )
     validity: Literal["validated", "unvalidated"] | None = None
     value: ConstraintValue | None
     margin: ConstraintValue | None
+    linearised_estimate: LinearisedEstimate | None = Field(
+        default=None,
+        description="Displayed for information only; never the basis of met/violated",
+    )
     reason: str | None = None
 
 

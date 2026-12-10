@@ -21,6 +21,7 @@ import json
 
 import pytest
 import service_toy_plugins as TP
+from api_client import BASE_URL, api_client
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -37,8 +38,7 @@ def svc(tmp_path):
 
 @pytest.fixture
 def client(svc):
-    return TestClient(create_app(svc, session=svc.local_session("alice")),
-                      base_url="http://127.0.0.1:47610")
+    return api_client(create_app(svc, session=svc.local_session("alice")))
 
 
 @pytest.fixture
@@ -69,7 +69,9 @@ def raw_get(client, path: str) -> tuple[int, bytes]:
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET",
         "scheme": "http", "path": unquote(path), "raw_path": path.encode(), "query_string": b"",
-        "root_path": "", "headers": [(b"host", b"127.0.0.1:47610")],
+        "root_path": "", "headers": [(b"host", b"127.0.0.1:47610"),
+                                     # the token, so the request reaches routing (D3 fix)
+                                     (b"authorization", client.headers["authorization"].encode())],
         "client": ("127.0.0.1", 50000), "server": ("127.0.0.1", 47610),
     }
     out: dict = {"status": None, "body": b""}
@@ -120,13 +122,13 @@ def test_csrf_untyped_body_cannot_create_project(client):
 
 
 def test_csrf_untyped_body_cannot_chat_with_assistant(client):
+    # was 422 (FastAPI strict_content_type); since the D1 fix the Origin check refuses it
+    # first, independent of the FastAPI version
     r = client.post("/api/assistant/chat", content=b'{"messages": [{"role": "user", '
                     b'"content": "hi"}]}', headers={"Origin": EVIL})
-    assert r.status_code == 422
+    assert r.status_code == 403
 
 
-@pytest.mark.xfail(strict=True, reason="defect D1: no server-side Origin check on "
-                   "state-changing requests (CORS only hides responses)")
 def test_foreign_origin_state_change_is_refused_server_side(client, demo):
     """Defence in depth independent of the FastAPI version: a request carrying a foreign
     ``Origin`` must not change state, whatever its content type."""
@@ -137,12 +139,11 @@ def test_foreign_origin_state_change_is_refused_server_side(client, demo):
     assert _head(client, demo) == before
 
 
-@pytest.mark.xfail(strict=True, reason="defect D3: the API has no credential at all; any "
-                   "local process or OS user reaching 127.0.0.1:47610 acts as the human")
 def test_approval_needs_a_credential_not_just_loopback_access(client, demo):
     """A local client presenting no session secret (e.g. another OS user's process, which
     sends no Origin) must not be able to approve."""
-    r = client.post(f"/api/projects/{demo}/revisions/head/approve", json={"note": "x"})
+    other_user = TestClient(client.app, base_url=BASE_URL)  # loopback Host, no token
+    r = other_user.post(f"/api/projects/{demo}/revisions/head/approve", json={"note": "x"})
     assert r.status_code in (401, 403)
     assert _head(client, demo)["status"] == "draft"
 
@@ -151,7 +152,7 @@ def test_text_plain_body_is_not_parsed_as_json(client, demo):
     """``Content-Type: text/plain`` (the classic form-CSRF type) is not treated as JSON."""
     r = client.post(f"/api/projects/{demo}/revisions/head/approve", content=b'{"note": "x"}',
                     headers={"Origin": EVIL, "Content-Type": "text/plain"})
-    assert r.status_code == 422
+    assert r.status_code == 403  # was 422; the D1 Origin check now refuses it first
     assert _head(client, demo)["status"] == "draft"
 
 
@@ -159,7 +160,7 @@ def test_form_urlencoded_body_is_not_parsed(client, demo):
     r = client.post(f"/api/projects/{demo}/revisions/head/approve",
                     content=b"note=x", headers={"Origin": EVIL,
                                                 "Content-Type": "application/x-www-form-urlencoded"})
-    assert r.status_code == 422
+    assert r.status_code == 403  # was 422; the D1 Origin check now refuses it first
     assert _head(client, demo)["status"] == "draft"
 
 
@@ -173,21 +174,16 @@ def test_same_origin_ui_request_still_works(client, demo):
 # =========================================================================================
 # DNS rebinding: Host header
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason="defect D2: no Host-header allow-list (DNS rebinding "
-                   "gives a web page same-origin read/write access)")
 @pytest.mark.parametrize("host", ["attacker.example:47610", "attacker.example", "127.0.0.1.nip.io:47610"])
 def test_foreign_host_header_is_rejected(svc, host):
-    c = TestClient(create_app(svc, session=svc.local_session("alice")), base_url=f"http://{host}")
+    c = api_client(create_app(svc, session=svc.local_session("alice")), base_url=f"http://{host}")
     r = c.get("/api/projects")
     assert r.status_code in (400, 421), r.status_code
 
 
-@pytest.mark.xfail(strict=True, reason="defect D2: a DNS-rebound page (Host and Origin "
-                   "attacker.example:47610, same-origin so JSON needs no preflight) can read "
-                   "revision ids and approve")
 def test_dns_rebinding_cannot_read_and_approve(svc, demo):
     atk = "attacker.example:47610"
-    c = TestClient(create_app(svc, session=svc.local_session("alice")), base_url=f"http://{atk}")
+    c = api_client(create_app(svc, session=svc.local_session("alice")), base_url=f"http://{atk}")
     hdr = {"Origin": f"http://{atk}"}
     projects = c.get("/api/projects", headers=hdr)
     leaked = projects.status_code == 200 and projects.json()
@@ -199,7 +195,7 @@ def test_dns_rebinding_cannot_read_and_approve(svc, demo):
 
 @pytest.mark.parametrize("host", ["127.0.0.1:47610", "localhost:47610"])
 def test_loopback_host_header_is_accepted(svc, host):
-    c = TestClient(create_app(svc, session=svc.local_session("alice")), base_url=f"http://{host}")
+    c = api_client(create_app(svc, session=svc.local_session("alice")), base_url=f"http://{host}")
     assert c.get("/api/health").status_code == 200
 
 
@@ -259,7 +255,6 @@ def test_ws_allowed_origin_subscribes(client, origin):
 # =========================================================================================
 # Request size
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason="defect D4: no request body size limit")
 def test_oversized_body_is_refused_with_413(client, demo):
     big = {"edits": [{"op": "replace", "path": "/name", "value": "x" * (12 * 1024**2)}]}
     r = client.post(f"/api/projects/{demo}/impact", content=json.dumps(big).encode(),

@@ -19,7 +19,7 @@ import graph_toy_nodes as T
 import numpy as np
 import pytest
 import service_toy_plugins as TP
-from fastapi.testclient import TestClient
+from api_client import api_client
 
 from aeroforge.model.aircraft import Constraint
 from aeroforge.server.app import create_app
@@ -108,9 +108,6 @@ NONLINEAR_CASES = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="defect D6: first-order secant propagation is not a "
-                   "bound for non-monotonic / interacting expressions; reports 'met' "
-                   "within_uncertainty while the true range crosses the bound")
 @pytest.mark.parametrize("expr,comp,bound,boxes,fn", NONLINEAR_CASES)
 def test_nonlinear_constraints_are_not_reported_met_when_range_crosses_bound(
     expr, comp, bound, boxes, fn
@@ -133,8 +130,6 @@ def me(svc):
     return svc.local_session("alice")
 
 
-@pytest.mark.xfail(strict=True, reason="defect D8: compound constraint expressions are not "
-                   "dimension-checked (m^2 + kg/m^2 evaluates and is reported met)")
 def test_compound_expression_with_inconsistent_units_is_an_error(svc, me):
     m = TP.model_dict()
     m["constraints"] = {"C-MIX": {"expression": "planform.area + loading.wing_loading",
@@ -219,7 +214,7 @@ def xss_project(svc, me):
 
 
 def test_report_html_escapes_user_text(svc, me, xss_project):
-    c = TestClient(create_app(svc, session=me))
+    c = api_client(create_app(svc, session=me))
     job = c.post(f"/api/projects/{xss_project}/reports", json={}).json()
     done = svc.wait_run(job["id"], 120)
     assert done["state"] == "completed", done
@@ -236,10 +231,8 @@ def test_report_html_escapes_user_text(svc, me, xss_project):
             assert "<script" not in svg and "onerror" not in svg
 
 
-@pytest.mark.xfail(strict=True, reason="defect D10: report.html and SVGs are served from the "
-                   "API origin without CSP/sandbox or nosniff headers (defence in depth)")
 def test_report_responses_are_sandboxed(svc, me, xss_project):
-    c = TestClient(create_app(svc, session=me))
+    c = api_client(create_app(svc, session=me))
     job = c.post(f"/api/projects/{xss_project}/reports", json={}).json()
     rid = svc.wait_run(job["id"], 120)["result"]["id"]
     r = c.get(f"/api/projects/{xss_project}/reports/{rid}/report.html")
@@ -279,8 +272,6 @@ def test_validation_evidence_lists_only_existing_files_with_correct_hashes(svc, 
         assert f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == b["sha256"]
 
 
-@pytest.mark.xfail(strict=True, reason="defect D7: benchmarks are attributed to a solver by "
-                   "substring match on the path, so another solver's result is linked")
 def test_validation_evidence_does_not_attribute_other_solvers_results(svc, me, bench):
     ev = _solver_report(svc, me)["validation_evidence"]
     paths = [b["path"] for b in ev["solvers"][0]["benchmarks"]]
@@ -314,7 +305,7 @@ def test_plots_are_real_svgs_from_data(svc, me, xss_project):
 # =========================================================================================
 @pytest.fixture
 def client(svc, me):
-    return TestClient(create_app(svc, session=me))
+    return api_client(create_app(svc, session=me))
 
 
 @pytest.mark.parametrize("body", [
@@ -380,7 +371,7 @@ def test_over_budget_is_409_with_estimate_and_human_override_is_recorded(tmp_pat
     s.set_graph_definition(pid, {"nodes": [{"name": "big", "type": "verify.big",
                                             "settings": {"wing": "main_wing"}}]}, by=me)
     s.update_settings({"memory_budget_bytes": 256 * MiB, "max_workers": 1}, by=me)
-    c = TestClient(create_app(s, session=me))
+    c = api_client(create_app(s, session=me))
     r = c.post(f"/api/projects/{pid}/runs", json={})
     assert r.status_code == 409 and r.json()["error"]["code"] == "over_budget"
     est = r.json()["error"]["details"]["estimate"]
@@ -546,8 +537,6 @@ def test_cli_run_with_failing_node_exits_1(cli, capsys):
     capsys.readouterr()
 
 
-@pytest.mark.xfail(strict=True, reason="defect D9: a malformed --memory-budget raises an "
-                   "uncaught ValueError (traceback) instead of a clean usage error")
 @pytest.mark.parametrize("value", ["abc", "GiB", "1.2.3GiB"])
 def test_cli_malformed_memory_budget_is_a_clean_error(cli, value, capsys):
     run, _ = cli
@@ -561,21 +550,30 @@ def test_cli_malformed_memory_budget_is_a_clean_error(cli, value, capsys):
 # =========================================================================================
 # Malicious model content (adversary c / an agent draft)
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason="defect D11: a constraint expression that validates "
-                   "but nests deeply raises an uncaught RecursionError in compliance (HTTP 500, "
-                   "report generation fails) instead of status 'error'")
 def test_deeply_nested_constraint_from_agent_draft_is_contained(svc, me):
+    """D11. Adapted by the fix (the verifier's version stored the draft, then expected
+    compliance to report ``error``): the brief requires depth/size limits at *validation*
+    time, so the draft is now refused outright with ``invalid_request``, and no revision is
+    stored. Containment at evaluation time (for expressions that bypass validation) is checked
+    below with the verifier's 5000-level expression."""
+    from aeroforge.model.aircraft import Constraint as C
+    from aeroforge.service.errors import InvalidRequestError
     from aeroforge.service.tools import AgentGateway
 
     pid = svc.create_project("D", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
+    before = [r["id"] for r in svc.list_revisions(pid)]
     deep = {"expression": "-" * 5000 + "planform.area", "comparator": "<=", "bound": "1 m^2"}
-    out = AgentGateway(svc).call("propose_change", {
-        "project": pid, "message": "m",
-        "edits": [{"op": "add", "path": "/constraints/C-DEEP", "value": deep}]})
-    rev = out["revision"]["id"]
-    svc.run_analyses(pid, rev, by=me, wait=True, timeout=60)
-    c = TestClient(create_app(svc, session=me), raise_server_exceptions=False)
-    r = c.get(f"/api/projects/{pid}/compliance", params={"revision": rev})
-    assert r.status_code == 200, r.status_code
-    deep_c = next(x for x in r.json()["constraints"] if x["id"] == "C-DEEP")
-    assert deep_c["status"] == "error"
+    with pytest.raises(InvalidRequestError) as ei:
+        AgentGateway(svc).call("propose_change", {
+            "project": pid, "message": "m",
+            "edits": [{"op": "add", "path": "/constraints/C-DEEP", "value": deep}]})
+    assert "constraint expression" in ei.value.message
+    assert [r["id"] for r in svc.list_revisions(pid)] == before
+    c = api_client(create_app(svc, session=me), raise_server_exceptions=False)
+    assert c.get(f"/api/projects/{pid}/compliance").status_code == 200
+    # an expression that never went through validation is still contained
+    raw = C.model_construct(expression=deep["expression"], comparator="<=",
+                            bound=C.model_validate({"expression": "a.x", "comparator": "<=",
+                                                    "bound": 1.0}).bound)
+    r = evaluate_constraint(raw, [inp("planform.area", 1.0, 0.1)])
+    assert r["status"] == "error" and r["value"] is None
