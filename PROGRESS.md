@@ -6,6 +6,9 @@ Owned by the orchestrator. Last updated: 2026-12-10 (late).
 - Skeleton, conventions, revised architecture (D-009). Hosted CI removed (D-017); local gate `scripts/check.sh`.
 - Rust workspace: core, atmos, dynamics, sim, py (stubs). Python ext builds; 1 smoke test.
 
+## Merge order (dependencies carried by branches)
+#18 model-graph → #20 adapters-aero → (#32 benchmarks, #34 avl-xfoil, #29 analyses) ; #18 → #31 service → #28 web (back-to-back) ; #30 dynamics and #21 estimation and #22 control independent ; #27 geometry after #18. Every merge: branch merged with main + full `scripts/check.sh`.
+
 ## Ledger
 | ID | Task | Owner | Deps | Status | Branch | Acceptance |
 |---|---|---|---|---|---|---|
@@ -22,8 +25,8 @@ Owned by the orchestrator. Last updated: 2026-12-10 (late).
 | T11 | Independent verification of each module | verifiers | each | todo | verify/* | review report + added tests |
 | T12 | Control on python-control, PID, sysid, controller contract | worker | — | PR #22: re-check found R1 high (phase crossover dropped at Im L = 0), R2–R7, R8 medium (engage ignores A3), nits; fix round running | feat/control | ARE/margin cross-checks |
 | T15 | Estimation: KF/EKF/UKF, sensors, GNSS/INS | worker | — | PR #21: re-check of orchestrator fix b2b8e59 found T1 high regression (zero-variance column unchecked → indefinite R accepted), T2/T3 (unit-invariance vs round-off conflict: unresolvable from M alone), T4 overflow, T5 α=1 evidence design-dependent; fix round running: strict unit-invariant default + caller-declared round-off (Higham γ_k bound) + stable UT form + pre-registered α study | feat/estimation | NEES/NIS consistency |
-| T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | PR #34: verified — D1 high (twin-fin rudder parity vs D-020), D2–D8 (XFOIL normalisation, AVL lattice convergence, Ladson model-form uncertainty, overstated cross-validation, licence evidence); fix round running incl. AVL check of geometry RC1 | feat/avl-xfoil | D-015 cross-validation report |
-| T17 | Experimental benchmark database + solver scoring | worker | — | PR #32: re-check (29666cb): D1, D5–D8 fixed, results reproduce bit-identically; R-D1 medium (Report 586 α_L0/c_m,ac scored with unsourced estimates; NACA R-460 pp.45–46 limits verified by orchestrator → ±0.20°/±0.004 stated), R-D2–R-D5 small; fix running, then merge | feat/benchmarks | double transcription; per-solver error stats |
+| T13 | AVL/XFOIL project-local builds, adapters, cross-validation | worker | T05 | PR #34: D1–D8 fixed or reported (1b77c63: D-020 parity, XFOIL NORM/LEFIND normalisation, lattice Richardson + convergence flag, x_np gap shown to be vortex-core discretisation, Ladson-based XFOIL uncertainty bands, cross-validation 13 pass/10 inconclusive/3 fail reported honestly); AVL writer had the RC1 −y bug too — fixed (tip→root); round-2 re-check running; merges after #18, #20 | feat/avl-xfoil | D-015 cross-validation report |
+| T17 | Experimental benchmark database + solver scoring | worker | — | PR #32: R-D1–R-D5 fixed (995e730; Report 586 α_L0/c_m,ac now ±0.20°/±0.004 stated from NACA R-460 pp.45–46; within-u 15/16, 9/16); main merged + gate passed (404d5b7). Merge-ready but WAITS for #18 and #20: branch carries 17 older model/adapter commits | feat/benchmarks | double transcription; per-solver error stats |
 | T18 | JSBSim cross-validation of 6-DOF | — | T07 | todo | feat/jsbsim | trajectory agreement report |
 | T19 | Execution layer: resource estimation, budgets, portable limits, checkpointing, remote worker | — | T04,T05 | todo (after #18,#20) | feat/execution | D-018 rules; tests on 3 OS where possible |
 | T20 | Benchmark harness + measured system requirements (incl. Docker tier emulation) | worker | — | PR #33: harness + cost models done; all numbers host_loaded (load 10–32 from parallel agents) — quiet-host re-run pending before any requirement is published; workloads for unmerged modules stubbed | feat/benchmarks-perf | measured CPU/RAM/disk per workload; requirements doc generated from data |
