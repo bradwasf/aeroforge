@@ -27,6 +27,8 @@ from aeroforge.estimation import (
     UnscentedKalmanFilter,
     VelocityMeasurement,
     as_noise_covariance,
+    check_noise_covariance,
+    noise_cov_rtol,
     strapdown_step,
 )
 from aeroforge.estimation.gnss_ins import AidingEvent, run_gnss_ins
@@ -79,39 +81,130 @@ def _assert_unchanged(f, snap):
 # --- D2: noise covariance validation in the generic filters -------------------------------------
 
 
+UNITS = [
+    np.ones(3),
+    np.array([1e3, 1e-3, 1.0]),
+    np.array([1e-6, 1e6, 1.0]),
+    np.array([1e-30, 1e30, 1.0]),
+    np.array([1e30, 1.0, 1e-30]),
+]
+
+
+def _in_units(m, d):
+    return d[:, None] * m * d[None, :]
+
+
 def test_as_noise_covariance_tolerance_edges():
     """Asymmetry / negative eigenvalue at 0.1x the documented tolerance pass, at 10x fail.
 
-    The tolerance is scale-free (re-check defect R1): it applies to the correlation form, so
-    every case is also run in other units (``D M D``) and must give the same verdict. A negative
-    variance on a component with no other scale is always rejected.
+    The strict tolerance is scale-free (D-035): ``noise_cov_rtol(n)`` on the correlation form,
+    so every case is also run in other units (``D M D``, D up to 1e±30) and must give the same
+    verdict. A negative variance on a component with no other scale is always rejected.
     """
+    tol = noise_cov_rtol(3)
+    assert tol == 2 * 3 * 5 * NOISE_COV_RTOL
     base = np.diag([4.0, 1.0, 0.0])  # singular PSD is allowed
     assert np.array_equal(as_noise_covariance(base, 3, "Q"), base)
     assert np.array_equal(as_noise_covariance(np.zeros((3, 3)), 3, "Q"), np.zeros((3, 3)))
-    units = [np.ones(3), np.array([1e3, 1e-3, 1.0]), np.array([1e-6, 1e6, 1.0])]
     for factor, ok in ((0.1, True), (10.0, False)):
         a = base.copy()  # asymmetry, measured against d0*d1 = 2
-        a[0, 1] = factor * NOISE_COV_RTOL * 2.0
-        c = 1.0 + factor * NOISE_COV_RTOL  # correlation just above 1: lambda_min = -factor*rtol
+        a[0, 1] = factor * tol * 2.0
+        c = 1.0 + factor * tol  # correlation just above 1: lambda_min = -(c - 1)
         b = np.array([[1.0, c, 0.0], [c, 1.0, 0.0], [0.0, 0.0, 0.0]])
         for m, msg in ((a, "not symmetric"), (b, "not positive semi-definite")):
-            for d in units:
-                md = d[:, None] * m * d[None, :]
+            for d in UNITS:
+                md = _in_units(m, d)
                 if ok:
                     out = as_noise_covariance(md, 3, "Q")
                     assert np.array_equal(out, out.T)
+                    assert np.all(np.diag(out) >= 0.0)
                 else:
                     with pytest.raises(CovarianceError, match=msg):
                         as_noise_covariance(md, 3, "Q")
     neg = base.copy()
-    neg[2, 2] = -0.1 * NOISE_COV_RTOL * 4.0  # negative variance with no scale of its own
+    neg[2, 2] = -0.1 * tol * 4.0  # negative variance with no scale of its own
     with pytest.raises(CovarianceError, match="negative variance"):
         as_noise_covariance(neg, 3, "Q")
     with pytest.raises(ValueError, match="shape"):
         as_noise_covariance(np.eye(2), 3, "R")
     # scalars broadcast to a multiple of the identity, as before
     assert np.array_equal(as_noise_covariance(2.0, 2, "R"), 2.0 * np.eye(2))
+
+
+@pytest.mark.parametrize("where", ["row", "column", "both"])
+@pytest.mark.parametrize("size", [5.0, 1e-300])
+def test_zero_variance_component_needs_exactly_zero_row_and_column(where, size):
+    """F6 / T1: a zero-variance component's covariances are checked in its row AND column,
+    with no tolerance (even 1e-300 next to unit variances is rejected), in every unit system."""
+    m = np.diag([1.0, 2.0, 0.0])
+    if where in ("row", "both"):
+        m[2, 0] = size
+    if where in ("column", "both"):
+        m[0, 2] = size
+    for d in UNITS:
+        md = _in_units(m, d)
+        if not np.any(md[2, :2]) and not np.any(md[:2, 2]):
+            continue  # the covariance underflowed to an exact 0 in these units: nothing to test
+        with pytest.raises(CovarianceError, match="zero variance"):
+            as_noise_covariance(md, 3, "R")
+    # an asymmetric zero-variance input can never reach a filter (KF posterior check, T1)
+    kf = KalmanFilter(np.zeros(3), 10.0 * np.eye(3))
+    with pytest.raises(CovarianceError):
+        kf.update(np.zeros(3), np.eye(3), m)
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        np.array([[1e12, 1e3], [1e3, 0.0]]),  # T2: zero variance, covariance 1e-9·max|M|
+        np.array([[1e12, 1e3], [1e3, -1e-7]]),  # T2: negative variance within 1e-9 of its row
+        np.array([[1e12, 0.0], [0.0, -1e-300]]),  # tiny negative variance, no covariance
+    ],
+    ids=["zero-var", "neg-var-in-row", "tiny-neg-var"],
+)
+def test_zero_or_negative_variance_rejected_in_every_unit_system(m):
+    """F6 / T2: the verdict on zero and negative variances does not depend on units."""
+    n_tested = 0
+    for d in ([1.0, 1.0], [1.0, 1e7], [1e-30, 1e30], [1e30, 1e-30]):
+        md = _in_units(m, np.array(d))
+        if md[1, 1] == 0.0 and not md[0, 1]:
+            continue  # underflowed to an exactly valid matrix in these units
+        n_tested += 1
+        with pytest.raises(CovarianceError):
+            as_noise_covariance(md, 2, "R")
+    assert n_tested >= 3
+
+
+def test_declared_error_path_edges():
+    """F6: the declared-error (atol) path on the T1/T2 inputs.
+
+    ``[[1, 5], [0, 0]]``: its symmetric part ``[[1, 2.5], [2.5, 0]]`` is 2.5 (absolute) from the
+    nearest candidate that keeps the zero variance, so atol = 1 rejects; atol = 10 accepts a PSD
+    projection whose change is ≤ 10 in every entry and which passes the strict rule. The T2
+    matrix with atol = 1e3 (its covariance is then within the declared error of 0) is accepted.
+    """
+    bad = np.array([[1.0, 5.0], [0.0, 0.0]])
+    with pytest.raises(CovarianceError, match="declared error"):
+        as_noise_covariance(bad, 2, "R", atol=1.0)
+    out, info = check_noise_covariance(bad, 2, "R", atol=10.0)
+    assert info.projected and info.max_change <= 10.0 and info.max_change_ratio <= 1.0
+    assert np.array_equal(out, out.T) and np.all(np.diag(out) >= 0.0)
+    assert np.array_equal(info.change, out - bad)
+    np.testing.assert_array_equal(as_noise_covariance(out, 2, "R"), out)  # strict accepts it
+    t2 = np.array([[1e12, 1e3], [1e3, 0.0]])
+    out2 = as_noise_covariance(t2, 2, "R", atol=np.array([[1.0, 1e3], [1e3, 1e-3]]))
+    assert np.all(np.abs(out2 - t2) <= np.array([[1.0, 1e3], [1e3, 1e-3]]))
+    as_noise_covariance(out2, 2, "R")
+    with pytest.raises(ValueError, match="atol"):
+        as_noise_covariance(np.eye(2), 2, "R", atol=-1.0)
+    with pytest.raises(ValueError, match="atol"):
+        as_noise_covariance(np.eye(2), 2, "R", atol=np.nan)
+    # atol = 0 means "exact": a symmetric PSD matrix is returned unchanged, an asymmetric one not
+    np.testing.assert_array_equal(
+        as_noise_covariance(np.diag([4.0, 1.0]), 2, "R", atol=0.0), np.diag([4.0, 1.0])
+    )
+    with pytest.raises(CovarianceError):
+        as_noise_covariance(np.array([[4.0, 1e-12], [0.0, 1.0]]), 2, "R", atol=0.0)
 
 
 @pytest.mark.parametrize("ctor", [KalmanFilter, ExtendedKalmanFilter, UnscentedKalmanFilter])

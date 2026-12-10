@@ -102,6 +102,7 @@ def _cases(rng, n_cases):
 
 # --- A1-A3: invariance, rejection of indefinite matrices, acceptance of near-singular PSD -------
 
+# Fixed (validation/reports/estimation-verification.md §14); kept as the record.
 T2 = (
     "defect T2 (medium; residual R1): steps 2 and 4 of as_noise_covariance (_linalg.py:82-102) "
     "are not scale-free: a negative or zero variance is tolerated relative to its own row, and "
@@ -111,7 +112,6 @@ T2 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=T2)
 def test_a1_a2_verdict_invariant_under_mixed_diagonal_scaling_1e30():
     """A1/A2: verdict of D M D equals that of M for D log-uniform in [1e-30, 1e30] per component;
     every exactly-indefinite (beyond 1e-6 in correlation form) matrix rejected at every scale."""
@@ -193,6 +193,7 @@ def test_a4_extreme_but_valid_accepted_finite_and_idempotent(m):
     np.testing.assert_array_equal(as_noise_covariance(out, m.shape[0], "M"), out)
 
 
+# Fixed (validation/reports/estimation-verification.md §14); kept as the record.
 T4 = (
     "defect T4 (low): as_noise_covariance has no overflow guard (_linalg.py:110-120). For "
     "|entries| ≳ 9e307, symmetrize overflows and an accepted matrix is returned with inf "
@@ -202,7 +203,6 @@ T4 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=T4)
 def test_a4_overflowing_correlation_indefinite_rejected():
     m = np.array([[1e300, 1e300], [1e300, 5e-324]])
     assert not psd_exact(m)
@@ -211,7 +211,6 @@ def test_a4_overflowing_correlation_indefinite_rejected():
         assert not accepted(m)
 
 
-@pytest.mark.xfail(strict=True, reason=T4)
 def test_a4_huge_valid_matrix_returns_finite_or_is_rejected():
     m = np.full((2, 2), 1.7e308)  # rank-1 PSD, finite input
     with warnings.catch_warnings():
@@ -225,6 +224,7 @@ def test_a4_huge_valid_matrix_returns_finite_or_is_rejected():
 
 # --- A5: the rule cannot be fooled --------------------------------------------------------------
 
+# Fixed (validation/reports/estimation-verification.md §14); kept as the record.
 T1 = (
     "defect T1 (high; regression of b2b8e59): the zero-variance check of as_noise_covariance "
     "(_linalg.py:93-96) inspects only the ROW a[idx, :] of a zero-variance component, and the "
@@ -235,7 +235,6 @@ T1 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=T1)
 @pytest.mark.parametrize(
     "m",
     [
@@ -252,7 +251,6 @@ def test_a5b_zero_variance_column_only_covariance_rejected(m):
     pytest.fail(f"accepted; returned {out.tolist()} with λ_min {np.linalg.eigvalsh(out).min():.3g}")
 
 
-@pytest.mark.xfail(strict=True, reason=T1)
 def test_a5b_kf_never_receives_an_indefinite_r_from_an_asymmetric_input():
     # P0 = 10·I keeps S = P + R positive definite, so the late innovation check cannot catch it
     # (with P0 = I it does: S has λ_min = −1.05).
@@ -307,7 +305,6 @@ def test_a5a_postcondition_on_every_accepted_random_matrix():
 # --- A6: the tolerance band is harmless ---------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason=T2)
 @pytest.mark.parametrize(
     "r",
     [
@@ -327,9 +324,14 @@ def test_a6_accepted_r_never_gives_negative_posterior_variance(r):
 
 
 def test_a6_same_matrices_rejected_in_other_units():
-    """Documents T2's non-invariance: the A6 matrices are rejected after rescaling component 2."""
+    """Documented T2's non-invariance (accepted as given, rejected after rescaling component 2).
+
+    Implementer (§14): with T2 fixed the verdict is the same in both units, so the first
+    assertion, which encoded the defect (``assert accepted(r)``), is inverted. The second
+    assertion is unchanged.
+    """
     for r in (np.array([[1e12, 1e3], [1e3, 0.0]]), np.array([[1e12, 1e3], [1e3, -1e-7]])):
-        assert accepted(r)
+        assert not accepted(r)
         assert not accepted(_scaled(r, np.array([1.0, 1e7])))
 
 
@@ -358,8 +360,14 @@ T3 = (
     "rule rejected 0/1000"
 )
 
+# Implementer (§14): under decision D-035 an undeclared round-off on a cancellation-dominated
+# matrix is rejected on purpose; the T3 text above is kept as the record of the finding. The
+# same matrices are accepted through the declared-error path in
+# tests/test_estimation_noise_cov_declared.py::test_t3_cancelling_products_accepted_with_declared_atol.
+T3_BY_DESIGN = "by design: round-off must be declared via atol (DECISIONS D-035)"
 
-@pytest.mark.xfail(strict=True, reason=T3)
+
+@pytest.mark.xfail(strict=True, reason=T3_BY_DESIGN)
 @pytest.mark.parametrize("delta", [0.0, 1e-6])
 def test_a7_cancelling_product_with_small_variance_component_accepted(delta):
     rng = np.random.default_rng(SEED + 4)

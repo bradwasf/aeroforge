@@ -6,9 +6,15 @@ Pure NumPy/SciPy. Frames, units and quaternion convention follow ``docs/conventi
 
 from aeroforge.estimation._linalg import (
     NOISE_COV_RTOL,
+    UNIT_ROUNDOFF,
     CovarianceError,
+    NoiseCovarianceInfo,
     as_noise_covariance,
+    check_noise_covariance,
     checked_cholesky,
+    congruence,
+    congruence_bound,
+    noise_cov_rtol,
     symmetrize,
 )
 from aeroforge.estimation.consistency import (
@@ -24,7 +30,12 @@ from aeroforge.estimation.consistency import (
     run_rng,
     white_noise_density_from_allan,
 )
-from aeroforge.estimation.discretize import first_order, van_loan
+from aeroforge.estimation.discretize import (
+    first_order,
+    first_order_bounded,
+    van_loan,
+    van_loan_bounded,
+)
 from aeroforge.estimation.ekf import ExtendedKalmanFilter, numerical_jacobian
 from aeroforge.estimation.gnss_ins import (
     AidingEvent,
@@ -67,6 +78,7 @@ from aeroforge.estimation.ukf import MerweScaledSigmaPoints, UnscentedKalmanFilt
 
 __all__ = [
     "NOISE_COV_RTOL",
+    "UNIT_ROUNDOFF",
     "AidingEvent",
     "AirspeedMeasurement",
     "AltitudeMeasurement",
@@ -89,6 +101,7 @@ __all__ = [
     "MeasurementRejection",
     "MerweScaledSigmaPoints",
     "NavState",
+    "NoiseCovarianceInfo",
     "PitotAirspeed",
     "PositionMeasurement",
     "TruthSamples",
@@ -100,22 +113,28 @@ __all__ = [
     "as_noise_covariance",
     "average_consistency",
     "bonferroni_check",
+    "check_noise_covariance",
     "checked_cholesky",
     "chi2_interval",
+    "congruence",
+    "congruence_bound",
     "coordinated_turn",
     "covariance_scale_from_nis",
     "first_order",
+    "first_order_bounded",
     "gnss_events",
     "heading_events",
     "manoeuvring_turn",
     "monte_carlo",
     "nees",
     "nis",
+    "noise_cov_rtol",
     "numerical_jacobian",
     "run_gnss_ins",
     "run_rng",
     "strapdown_step",
     "symmetrize",
     "van_loan",
+    "van_loan_bounded",
     "white_noise_density_from_allan",
 ]

@@ -80,6 +80,9 @@ def test_ins_process_noise_g_qc_gt_is_accepted():
     as_noise_covariance(g @ qc @ g.T, 15, "G Qc Gᵀ")
 
 
+@pytest.mark.xfail(
+    strict=True, reason="by design: round-off must be declared via atol (DECISIONS D-035)"
+)
 def test_round_off_negative_eigenvalue_is_accepted():
     rng = np.random.default_rng(RNG_SEED + 1)
     as_noise_covariance(_with_eigs(np.array([1.0, 0.3, -1e-13]), rng), 3, "M")
