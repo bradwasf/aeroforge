@@ -11,7 +11,6 @@ use aeroforge_core::quadrature::*;
 use common::{EPS, nums, reference};
 
 #[test]
-#[ignore = "defect D7 (minor, accuracy): GL weights for n >= 500 exceed the a-priori 1e-14 relative bound by up to 3.5 % (max 3.2e-14 rel at n=500); no measurable effect on integrals (see validation/reports/core-verification.md)"]
 fn v_quad_gauss_legendre_vs_40_digit_reference() {
     // Tolerances (set before running):
     // * nodes: |Δx| ≤ 2e-15 (Newton stops at |dx| ≤ 1e-15; recurrence rounding moves the
