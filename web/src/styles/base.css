@@ -821,3 +821,18 @@ table.grid tbody tr:hover td {
   color: var(--fg-2);
   font-size: var(--fs-xs);
 }
+.cs-pass,
+.cs-verified {
+  color: var(--ok);
+}
+.cs-fail,
+.cs-violated,
+.cs-error {
+  color: var(--err);
+}
+.cs-unknown,
+.cs-unverified,
+.cs-no_constraint,
+.cs-none {
+  color: var(--fg-2);
+}

@@ -53,3 +53,21 @@ describe('conversions', () => {
     expect(displayUnitsFor('weird')).toEqual(['weird']);
   });
 });
+
+import { editValue, withDisplayUnit } from '../../src/lib/edits';
+import type { Leaf } from '../../src/lib/model';
+
+describe('staged edit values', () => {
+  const num: Leaf = { path: '/a', rel: 'a', value: 1, unit: 'm', kind: 'number' };
+  it('makes the display unit explicit for bare numbers', () => {
+    expect(withDisplayUnit('36', 'ft', 'm')).toBe('36 ft');
+    expect(withDisplayUnit(' 36 ', 'm', 'm')).toBe('36');
+    expect(withDisplayUnit('3 in', 'ft', 'm')).toBe('3 in');
+  });
+  it('sends numbers as numbers and unit text verbatim', () => {
+    expect(editValue(num, '2.5')).toBe(2.5);
+    expect(editValue(num, '36 ft')).toBe('36 ft');
+    expect(editValue({ ...num, kind: 'boolean' }, 'true')).toBe(true);
+    expect(editValue({ ...num, kind: 'string' }, 'naca2412')).toBe('naca2412');
+  });
+});

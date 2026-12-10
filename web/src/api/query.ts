@@ -77,14 +77,19 @@ export class QueryCache {
     return wrapped;
   }
 
-  /** Mark all keys with `prefix` stale and refetch those that have subscribers. */
-  invalidate(prefix: string): void {
+  /**
+   * Mark all keys with `prefix` stale and refetch those that have subscribers; the returned
+   * promise settles when those refetches have.
+   */
+  invalidate(prefix: string): Promise<void> {
+    const pending: Promise<void>[] = [];
     for (const [key, e] of this.entries) {
       if (key !== prefix && !key.startsWith(prefix + ':')) continue;
       e.stale = true;
       e.promise = undefined;
-      if ((this.subs.get(key)?.size ?? 0) > 0 && e.fetcher) void this.fetch(key, e.fetcher, true);
+      if ((this.subs.get(key)?.size ?? 0) > 0 && e.fetcher) pending.push(this.fetch(key, e.fetcher, true));
     }
+    return Promise.all(pending).then(() => undefined);
   }
 
   /** Write data directly (after a mutation returned the new value). */
