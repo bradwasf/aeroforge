@@ -136,8 +136,11 @@ read it.
    128-bit random nonce, authenticated with an HMAC under a key derived from the token
    ([api.md](../api.md#web-ui-token-bootstrap-launch-codes)), so `aeroforge ui` mints one offline,
    with no network client. Only a token holder can mint a code, and the code does not reveal the
-   token. The server accepts each nonce **once** and for at most **300 s**. The token never appears
-   in this URL. A copy of the code in a terminal, a log, the history or
+   token. The server accepts each nonce **once** (also across wall-clock steps: a used nonce is
+   forgotten only when it is dead on both the wall and the monotonic clock, and then stays refused
+   under a floor) and for at most **300 s**. The token never appears in this URL. The server
+   prints its start-up link only to a terminal; otherwise it writes it to the owner-only file
+   `<state dir>/server/launch-url-<port>` and prints that path. A copy of the code in a terminal, a log, the history or
    the `aeroforge ui` redirect page is worthless once used or expired. If someone else redeems the
    code first, the user sees "link expired or already used" instead of being silently signed out.
 2. `bootstrapAuth()` (`src/api/auth.ts`) runs before the first render and the first request. It
@@ -162,20 +165,40 @@ read it.
    apart from a network error. A launch link opened in an already loaded tab changes only the
    fragment, so `hashchange` re-runs the bootstrap.
 
-**Dev mode** (`npm run dev`, 127.0.0.1:47611): the launch URL points at 47611. Vite proxies
-`/api/auth/exchange` like every other `/api` call, with `Origin`/`Host` unchanged.
+**Built UI (the default when built)**: `aeroforge-server --ui-dir web/dist` serves it from the
+API's own origin, which becomes the launch origin. The server adds a CSP header (below) to every
+static response, error pages included. Without `--ui-dir` and without `--ui-origin`, the server
+does this by itself with the source checkout's `web/dist` once it is built (`cd web && npm run
+build`), so the launch link targets a port the server holds.
 
-**Built UI**: `aeroforge-server --ui-dir web/dist` serves it from the API's own origin, which becomes
-the launch origin. The server adds a CSP header (below). `vite preview` on 47611 also works, the same
-way as dev mode.
+**Dev mode** (`npm run dev`, 127.0.0.1:47611): start the server with `--no-serve-ui`, or with
+`--ui-origin` for the dev server's origin, or before `web/dist` exists. The launch URL then points
+at 47611. Vite proxies `/api/auth/exchange` like every other `/api` call, with `Origin`/`Host`
+unchanged. `vite preview` on 47611 works the same way.
 
 **Residual risks.** Each is a precondition outside this design:
 - Any process running as the same OS user can read the token file.
 - A browser extension with access to the UI origin can read the page.
 - An XSS in the UI could read `sessionStorage`. The build CSP allows no inline script, which
   mitigates this.
-- A same-user process that reads the server's terminal output within 5 minutes, before the user
-  clicks, could redeem the printed code first. The user would then see the link fail.
+- **The start-up link.** It is printed only when stdout is a terminal. A same-user process that
+  reads that terminal (or the owner-only `launch-url-<port>` file) within 5 minutes, before the
+  user clicks, could redeem the code first. The user would then see the link fail. A log file
+  or pipe never receives a live code: a log gets the launcher's umask (often 0644), so other OS
+  users could read it, and they find only the path of a 0600 file (RW2). A terminal session that
+  is itself recorded (`script`, tmux logging) does hold the code for 5 minutes; keep such
+  recordings owner-only.
+- **Dev mode: whoever holds the UI port receives the code (port squatting).** With a separate UI
+  server (dev mode above, the default `http://127.0.0.1:47611` when no built UI exists), the
+  launch link points at a port the API does not hold. Any process that listens on the UI port
+  when the user opens the link, including another OS user's process (any user can bind an
+  unprivileged loopback port), receives the fragment. Its `Origin` is a UI origin, so it can
+  redeem the code and get the token. The API cannot tell who holds another port, so this is not
+  mitigated in code. The served UI (the default once `web/dist` is built) has no such hop. In
+  dev mode, start Vite first and open the link only if it started: Vite runs with
+  `--strictPort`, so it exits with "Port 47611 is already in use" when another process holds
+  the port. Before this design, the same squatter received the token itself; now it receives a
+  5-minute single-use code (RW3).
 
 Covered by `tests/test_server_ui_auth.py`, the adapted live test in `tests/test_server_security.py`,
 `tests/unit/auth.test.ts` and `e2e/security.spec.ts`.
@@ -290,12 +313,13 @@ You need Node ≥ 22 and `uv`. Nothing is installed globally.
 
 ```sh
 uv sync --all-extras                         # repo root: service + websockets
-uv run aeroforge-server --port 47610 --home ~/.aeroforge-dev   # API (binds 127.0.0.1)
-cd web && npm ci && npm run dev              # UI on http://127.0.0.1:47611 (strictPort)
+# dev mode: Vite on 47611 (strictPort), API without a served UI
+uv run aeroforge-server --port 47610 --home ~/.aeroforge-dev --no-serve-ui   # API (127.0.0.1)
+cd web && npm ci && npm run dev              # UI on http://127.0.0.1:47611; start it first
 # open the link the server printed (single use, 5 min), or: uv run aeroforge ui
 
-# built UI, served same-origin by the API with a CSP header:
-(cd web && npm run build) && uv run aeroforge-server --ui-dir web/dist
+# built UI, served same-origin by the API with a CSP header (the default once web/dist exists):
+(cd web && npm run build) && uv run aeroforge-server        # or: --ui-dir web/dist
 # UI dev server on another port: allow its exact origin
 uv run aeroforge-server --ui-origin http://127.0.0.1:5173
 ```

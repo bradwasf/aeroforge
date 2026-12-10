@@ -17,11 +17,11 @@
  *  B7 `aeroforge ui` opens the IDE signed in; its redirect page holds a code, not the token.
  *  B8 Served UI: strict CSP header (no inline script). Report files are fetched with the token
  *     and downloaded; report.html carries its own CSP.
- *  B9 The server's log never contains the token.
+ *  B9 The server's log never contains the token, nor a live launch code (RW2: it is in an owner-only file).
  */
 import { expect, test as base, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -293,9 +293,14 @@ test('B8: CSP on the served UI; reports are downloaded with the token and carry 
   expect(html).not.toContain('<script');
 });
 
-test('B9: the server log never contains the token', async () => {
+test('B9: the server log never contains the token, nor a live launch code', async () => {
   const token = readToken();
   const log = readFileSync(API_LOG, 'utf8');
-  expect(log).toContain('#launch=');
   expect(log).not.toContain(token);
+  // stdout is a file, not a terminal: the launch link goes to an owner-only file (RW2)
+  expect(log).not.toContain('#launch=');
+  const linkFile = path.join(STATE_DIR, 'server', `launch-url-${API_PORT}`);
+  expect(log).toContain(linkFile);
+  if (process.platform !== 'win32') expect(statSync(linkFile).mode & 0o777).toBe(0o600);
+  expect(readFileSync(linkFile, 'utf8')).toMatch(new RegExp(`^${API_ORIGIN}/#launch=[A-Za-z0-9_-]{75}\n$`));
 });

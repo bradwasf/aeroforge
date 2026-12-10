@@ -163,10 +163,10 @@ def remove_token_file(path: Path, token: str) -> None:
             path.unlink()
     except OSError:
         pass
-    # The ``aeroforge ui`` redirect page of this port (it holds only a launch code, which dies
-    # with this server anyway) and the launch-origin note.
+    # The ``aeroforge ui`` redirect page of this port and the start-up launch-link file (each
+    # holds only a launch code, which dies with this server anyway) and the launch-origin note.
     page = path.with_name(path.name.replace("api-token-", "open-ui-") + ".html")
-    for extra in (page, _launch_origin_file(path)):
+    for extra in (page, _launch_origin_file(path), launch_link_file(path)):
         with contextlib.suppress(OSError):
             extra.unlink()
 
@@ -179,6 +179,24 @@ def write_launch_origin(token_path: Path, origin: str) -> None:
     """Record the running server's launch origin next to its token file (owner-only), so
     ``aeroforge ui`` opens the right UI (the served one with ``--ui-dir``)."""
     write_token_file(_launch_origin_file(token_path), validate_ui_origin(origin))
+
+
+def launch_link_file(token_path: Path) -> Path:
+    """``<state dir>/server/launch-url-<port>``: the start-up launch link when stdout is not
+    a terminal (see :func:`write_launch_link`)."""
+    return token_path.with_name(token_path.name.replace("api-token-", "launch-url-"))
+
+
+def write_launch_link(token_path: Path, url: str) -> Path:
+    """Store the start-up launch URL owner-only (0600, in the 0700 state directory, created
+    with ``O_EXCL | O_NOFOLLOW`` after removing whatever was there) and return its path.
+
+    Used instead of printing the URL when the server's stdout is not a terminal: a log file
+    gets the launcher's umask (often 0644), and a live launch code in it would let any local
+    user who can read the log sign in during the code's lifetime (RW2)."""
+    path = launch_link_file(token_path)
+    write_token_file(path, url)
+    return path
 
 
 def read_launch_origin(port: int, base: Path | None = None) -> str | None:
@@ -251,21 +269,46 @@ def mint_launch_code(token: str, ttl_s: float = LAUNCH_CODE_TTL_S,
 class LaunchCodes:
     """Verifies launch codes (:func:`mint_launch_code`) for one server and token.
 
-    A code is accepted at most once (its nonce is remembered until it expires) and only while
-    it is live: ``now < expiry <= now + ttl_s + 5`` on the wall clock, so a code minted for a
-    longer life is refused. A copy left in a terminal, a log, the browser history or the
-    ``aeroforge ui`` redirect page is worthless once used or expired.
+    A code is accepted only while it is live, ``now < expiry <= now + ttl_s + SKEW`` on the
+    wall clock (so a code minted for a longer life is refused), and at most once. A copy left
+    in a terminal, a log, the browser history or the ``aeroforge ui`` redirect page is
+    worthless once used or expired.
+
+    *At most once* must hold even when the wall clock is stepped (by hand or by NTP), since
+    liveness is judged on the wall clock (the code carries a wall-clock expiry, because
+    ``aeroforge ui`` mints it in another process). The replay state is therefore:
+
+    * ``_used``: nonce → (expiry, monotonic time of use) for every used code not yet retired;
+    * ``_floor``: a wall-clock expiry; every code with ``expiry <= _floor`` is refused.
+
+    Invariant: every used code is either in ``_used`` or has ``expiry <= _floor``, so a used
+    code is refused whatever the clocks do. A used code is retired (moved under the floor)
+    only once it is dead on **both** clocks: its expiry has passed on the wall clock and
+    ``ttl_s + SKEW`` seconds have passed on :func:`time.monotonic` since its use. A forward
+    jump of the wall clock alone therefore retires nothing, and a backward step after a
+    retirement cannot revive the code, because the floor stays. The cost: if the wall clock
+    is stepped back by ``D > ttl_s`` after a retirement, codes minted in the next
+    ``D - ttl_s`` seconds are refused (run ``aeroforge ui`` again later, or restart the
+    server). Only authentic codes (MAC checked first) are ever stored, and a
+    stored code is retired at the latest ``ttl_s + SKEW`` seconds after use, so the set
+    stays bounded by the rate at which the token holder mints codes.
     """
 
+    #: Allowed clock skew between the minting and the verifying process, in seconds.
+    SKEW_S = 5
+
     def __init__(self, token: str, ttl_s: float = LAUNCH_CODE_TTL_S,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 monotonic: Callable[[], float] = time.monotonic) -> None:
         if not token or ttl_s <= 0:
             raise ValueError("a token and ttl_s > 0 are required")
         self._token = token
         self._key = _launch_key(token)
         self.ttl_s = float(ttl_s)
         self._clock = clock
-        self._used: dict[bytes, int] = {}
+        self._monotonic = monotonic
+        self._used: dict[bytes, tuple[int, float]] = {}
+        self._floor = 0
         self._lock = threading.Lock()
 
     def mint(self) -> str:
@@ -287,15 +330,23 @@ class LaunchCodes:
             return False
         expiry = int.from_bytes(head[:8], "big")
         now = self._clock()
-        if not now < expiry <= now + self.ttl_s + 5:
+        if not now < expiry <= now + self.ttl_s + self.SKEW_S:
             return False
         nonce = head[8:]
         with self._lock:
-            self._used = {n: e for n, e in self._used.items() if e > now}
-            if nonce in self._used:
+            mono = self._monotonic()
+            self._retire(now, mono)
+            if expiry <= self._floor or nonce in self._used:
                 return False
-            self._used[nonce] = expiry
+            self._used[nonce] = (expiry, mono)
         return True
+
+    def _retire(self, now: float, mono: float) -> None:
+        """Move codes that are dead on both clocks under the floor (caller holds the lock)."""
+        life = self.ttl_s + self.SKEW_S
+        dead = [n for n, (e, used_at) in self._used.items() if e <= now and mono - used_at >= life]
+        for n in dead:
+            self._floor = max(self._floor, self._used.pop(n)[0])
 
 
 _LOOPBACK_NAMES = {"localhost", "127.0.0.1", "[::1]"}
@@ -305,8 +356,9 @@ def validate_ui_origin(origin: str) -> str:
     """Return ``origin`` if it is an exact loopback web origin, else raise ``ValueError``.
 
     Accepted: ``http://`` or ``https://``, host ``127.0.0.1`` (any ``127.0.0.0/8`` literal),
-    ``localhost`` or ``[::1]``, an explicit port, nothing else (no path, query, fragment,
-    userinfo, wildcard or trailing slash). UI origin hosts join the ``Host`` allow-list, so a
+    ``localhost`` or ``[::1]``, an explicit port written as browsers serialise it (decimal,
+    no leading zero), nothing else (no path, query, fragment, userinfo, wildcard or trailing
+    slash). UI origin hosts join the ``Host`` allow-list, so a
     non-loopback name would reopen DNS rebinding; wildcards would admit look-alikes.
     """
     if not isinstance(origin, str) or "*" in origin or origin != origin.strip():
@@ -330,6 +382,8 @@ def validate_ui_origin(origin: str) -> str:
     netloc_host = u.netloc.rsplit(":", 1)[0].lower()
     if not loopback or (netloc_host not in _LOOPBACK_NAMES and not netloc_host[:1].isdigit()):
         raise ValueError(f"UI origin must be on loopback (127.0.0.1, localhost, [::1]): {origin!r}")
+    if u.netloc.rsplit(":", 1)[1] != str(port):  # no leading zeros, signs or spaces
+        raise ValueError(f"UI origin port must be written plainly (e.g. :5173): {origin!r}")
     if origin != f"{u.scheme}://{u.netloc}" or u.netloc != u.netloc.lower():
         raise ValueError(f"UI origin must be written exactly (lower case): {origin!r}")
     return origin
@@ -388,7 +442,10 @@ class LocalApiGuard:
             return False
         if path in self.public:
             return True
-        return self.serve_ui and path != "/api" and not path.startswith("/api/")
+        # Only origin-form paths ("/…") are static files: an absolute-form request target
+        # ("GET http://host/api/x") reaches no route, but it needs the token like any API path.
+        return (self.serve_ui and path.startswith("/") and path != "/api"
+                and not path.startswith("/api/"))
 
     # --- checks --------------------------------------------------------------------------
     def _host_error(self, scope: Scope) -> tuple[int, str, str] | None:

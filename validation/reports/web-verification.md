@@ -198,3 +198,268 @@ UI port from `AEROFORGE_E2E_UI_PORT` (default 47611), so they can run on other p
     analyses plugin is merged yet. The D14 assertions come after that point and have not yet run
     against real results.
 - **Gate.** `scripts/check.sh` (full) and `scripts/check.sh --fast` both end "All checks passed."
+
+---
+
+## 6. Combined re-check (web + service)
+
+- Re-checked: `feat/web` at `7dedf16`, which includes `feat/service` (PR #31) and the service
+  re-check branch `verify/service-fixes`. Worktree `.worktrees/recheck-web`, branch
+  `verify/web-recheck`, 2026-12-10, macOS arm64 (Darwin 27.2), Python 3.13.18, FastAPI 0.166.0,
+  Starlette 1.10.0, uvicorn 0.56.0, Vite 8.3.8, Node 24.22.2. Fresh `uv sync --all-extras
+  --all-groups` and `npm ci` in this worktree (no copied `.venv`, `target/` or `node_modules`).
+- Verifier: an independent agent, not the implementer. I did not change the implementation.
+  New tests: `tests/verify_web_recheck_*.py` and `web/e2e/verify_recheck_*.spec.ts`. I also
+  changed two verifier-side tests in `tests/verify_service_recheck_http.py` (§6.4).
+- Threat model: the one in `SECURITY.md` and service-verification §9, so other OS users and other
+  local web origins are in scope. Code running as the same OS user is out of scope, except where
+  the design itself claims to protect against it, for example the "worthless once used" claim
+  about copies of the launch code.
+
+### 6.1 Expectations (written before running anything)
+
+I wrote these from reading `server/security.py`, `server/app.py`, `server/cli.py`,
+`aeroforge/cli.py`, `web/src/api/{auth,client,live}.ts`, `web/src/panels/Report.tsx`,
+`web/vite.config.ts`, `web/csp.ts`, `docs/api.md`, `docs/modules/web.md` and `SECURITY.md`.
+"Expected FAIL" marks a suspected defect. Outcomes are in §6.2.
+
+| # | Expectation | Pass rule |
+|---|---|---|
+| C1 | **Code format and KDF.** A code is 75 base64url characters and decodes to 56 bytes, laid out as `expiry(8) ‖ nonce(16) ‖ mac(32)`. An independent re-implementation of the documented formula reproduces the MAC bit for bit: `K = HMAC-SHA256(key=token, msg="aeroforge-launch-code-v1")` and `mac = HMAC-SHA256(K, context ‖ expiry ‖ nonce)`. That is a standard HMAC-as-PRF key derivation, not custom crypto. Expected PASS. | exact bytes |
+| C2 | **Minting does not leak the token.** No code, decoded code, `/api/auth/launch-code` response or redirect page contains the token or `K`. 1000 nonces are all distinct. Expected PASS. | exact |
+| C3 | **Replay.** A used code is refused, including every base64 variant that decodes to the same bytes: the other values of the 2 unused trailing bits, `+`/`/` in place of `-`/`_`, an `=` pad, whitespace. A variant used first burns the original. Refused exchanges (no Origin, foreign Origin) do not burn the code. Expected PASS, because the replay set is keyed on the decoded nonce. | exactly one success per nonce |
+| C4 | **Race.** 64 threads redeem one code at the same time: exactly one wins. Live: 24 concurrent HTTP exchanges of one code give exactly one 200, and the rest 401. Expected PASS (the check and the insert run under one lock). | exactly 1 |
+| C5 | **Expiry boundaries** (fake clock). Accepted at `expiry − 1 ms`; refused at `expiry` and later. A code with `expiry = now + 305` is accepted; one with `now + 305 + 1` is refused. Expected PASS. | exact |
+| C6 | **Clock changes.** The wall clock jumps forward past a used code's expiry, so the replay set is purged, then steps back. Replaying the used code must still fail. Expected **FAIL**: the replay set is purged by wall-clock expiry and nothing ties it to monotonic time. | used code refused |
+| C7 | **Forged or truncated codes.** Every refusal is a 401 or 422, never a 500: a flipped bit in each of the 56 bytes, codes of 74 and 76 characters, non-ASCII, a non-string `code` (number, list, null, object), `code` over 256 characters, a missing `code`, extra fields, and a code minted under another token. Expected PASS. | exact |
+| C8 | **Timing.** The MAC is compared with `hmac.compare_digest`, and only after public checks (length, base64). The expiry and nonce are checked after the MAC. A source check plus a spy on `compare_digest` confirm this. Expected PASS. No statistical timing measurement: loopback jitter far exceeds a 32-byte comparison. | static + spy |
+| C9 | **Origin-forging local process without a code.** It gets 401 for every junk code, and junk never grows the replay set (no memory DoS). Without `Origin` → 401; with a foreign `Origin` → 403. The token-free exchange still enforces the body limit (413 above `--max-body-bytes`) and JSON only (415). Expected PASS. | exact; `len(_used)` unchanged |
+| C10 | **Printed launch code.** stdout holds a code and never the token. A log redirected with the default umask is 0644. While the code is live, any process (another OS user included) that reads it can redeem it with a forged `Origin`. That is a 300 s window that exists even when the user signs in with `aeroforge ui` instead. Expected: works as designed, but **FAIL** against the RS2 concern (other users reading a redirected log): the documented residual names only "a same-user process". | code not live in a non-terminal log, or the risk documented |
+| C11 | **UI-port squatting.** Without `--ui-dir`, the launch origin is a port the server does not hold (47611 by default). A process that holds that port when the user opens the link gets the code from the fragment and can redeem it, because its `Origin` is a UI origin. This is inherent in a separate-port UI, and it was worse before (the token itself went to 47611). Expected: not mentioned in the residual risks → **FAIL** (doc, Low). | documented |
+| C12 | **sessionStorage and XSS.** `src/` has no raw-HTML sinks: no `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, string `setTimeout`, or `href`/`src` taken from API data. The only `href` assignment is the `blob:` URL. In the served UI (build CSP header plus meta), an injected inline `<script>`, an `onerror` attribute, `eval` and a `javascript:` URL do not run, and each raises a `securitypolicyviolation` event. Under the Vite dev CSP, inline script runs, as documented. Expected PASS. | 0 executions in `served`; violations reported |
+| C13 | **WebSocket token.** The handshake response selects only `aeroforge.v1` and never echoes `aeroforge.token.*`. The token is not in the uvicorn log, including WebSocket lines. A foreign origin is refused before any data is sent. Expected PASS. | exact |
+| C14 | **`aeroforge ui` and its files.** `ui-origin-<port>` and `open-ui-<port>.html` are 0600 in a 0700 directory. The first holds only the validated origin. A tampered origin file (non-loopback, a path, junk) makes `read_launch_origin` return `None`, and the CLI falls back to the default. A symlink planted at either path is replaced, not followed. Both files are removed at shutdown. Expected PASS. | exact |
+| C15 | **`--ui-origin` validation.** Refused: wildcards, a path or `/`, a query, a fragment, userinfo, no port, port 0 or 65536, a non-loopback host, `0.0.0.0`, `127.1`, `2130706433`, `[::ffff:127.0.0.1]`, `[0:0:0:0:0:0:0:1]`, `localhost.`, upper case, `ws://`, `file://`, `null`, surrounding whitespace, and a `%25` zone id. Accepted: `http(s)://127.0.0.1:P`, `127.0.0.2:P`, `localhost:P` and `[::1]:P`. Expected PASS; a leading-zero port (`:05173`) is a possible nit. | exact |
+| C16 | **One list.** With `ui_origins=[X]`, X is accepted, and the defaults refused, by the Host check (421), the HTTP Origin check (403), the CORS preflight grant, the guard's WebSocket check, the WebSocket handler's own check, and the exchange. Neither `PUT /api/settings` (extra fields → 422) nor any agent or MCP tool can change the list. Expected PASS. | exact |
+| C17 | **Static serving (`--ui-dir`).** None of these leaves the directory: encoded, double-encoded, backslash, NUL, absolute or `//` variants, or a symlink inside the directory pointing outside. `//api/…`, `/./api/…` and `/API/…` never reach an API route without the token. A foreign `Host` gets 421 on static files. Every static response, 404s included, has the CSP with `frame-ancestors 'none'`, `nosniff`, `no-referrer` and COOP. `.js` is served as `text/javascript`, `.css` as `text/css` and `.html` as `text/html`. A file in the directory named like an API route (`openapi.json`, `api/health`) never shadows that route. A non-GET method on a static path needs the token. Expected PASS. | exact |
+| C18 | **Vite dev server.** With `cors: false`, there is no `Access-Control-Allow-Origin` for a foreign origin. DNS rebinding against Vite: `Host: rebind.example:<ui>` gets 403 from Vite's default `allowedHosts`, both for `/` and for the `/api` proxy. The proxy forwards `Host`/`Origin` unchanged, so the API refuses a foreign `Origin` (403) and an unlisted `Host`. `/@fs/` with a foreign `Host` → 403. Expected PASS. | exact |
+| C19 | **RS1–RS5.** RS1: `/docs`, `/redoc` and `/docs/oauth2-redirect` → 404, and no served HTML references an external script. RS2: the token is not printed, and the printed launch link works exactly once. RS3: the outward-rounding test passes. RS4: premise gone (no Swagger page); retargeted. RS5: `SECURITY.md` lists every token-free path. Expected PASS. | exact |
+| C20 | **Earlier web items D1–D16.** The verifier unit tests `src/**/verify_*.test.ts` and e2e `verify_web.spec.ts` V1–V10 pass after the merges. Expected PASS (D13 was fixed on the service side). | all pass |
+| C21 | **Implementer test adaptations.** `test_launch_url_carries_only_a_launch_code_in_the_fragment`, `test_cli_ui_opens_an_owner_only_redirect_page`, `fixtures.ts`, and the import-only changes to `verify_web`/`workflow`/`shortcuts`: no assertion weaker than before. Expected PASS. | review + diff |
+| C22 | **`workflow.spec.ts`.** It fails at its first graph assertion only, because the service reports 0 node types and 0 templates. Expected as stated. | failure line + `/api/health` counts |
+| C23 | **Reports as `blob:` downloads.** Clicking a report file triggers a download from a `blob:` URL on the UI origin. It opens no new page and renders nothing in the UI. The blob is revoked. A project name with markup appears escaped in the downloaded `report.html`, and the file opened from disk runs no script (meta CSP plus escaping). Expected PASS. | 0 popups, 0 dialogs |
+
+### 6.2 Results against the expectations
+
+Tests:
+- `tests/verify_web_recheck_bootstrap.py`: in-process, crypto oracle, TestClient and raw ASGI;
+- `tests/verify_web_recheck_live.py`: real `aeroforge-server` subprocesses and a real Vite dev
+  server, on free ports in 47720–47739, 127.0.0.1 only, raw sockets;
+- `web/e2e/verify_recheck_browser.spec.ts`: Chromium against the live API and UI.
+
+Python result: **150 passed, 9 xfailed (strict)** in the two new files (110 in-process tests, 49 live). With the retargeted `verify_service_recheck_http.py`: 257 passed, 9 xfailed. I re-ran every strict xfail with `--runxfail`, and each fails for
+the reason in its marker (quoted in §6.3). e2e result: `npm run e2e` on 127.0.0.1:47740/47741 ran 28 tests: **26 passed, 1 failed, 1 skipped**. The failure is `workflow.spec.ts`, C22. The skip is B7 in `dev`, by design: it runs in `served` and passes there. Included: `verify_recheck_browser.spec.ts` RC1–RC5, 5/5 pass. Full gate: `bash scripts/check.sh` (full): **All checks passed**. That covers cargo fmt, clippy and tests; ruff; web typecheck, lint and 209 unit tests; pytest **1154 passed, 9 xfailed** (exactly the nine above); cargo-deny; licences; notices; pip-audit; API types; npm licences; build.
+
+| # | Outcome | Evidence |
+|---|---|---|
+| C1 | **PASS** | An independent re-implementation of the documented formula reproduces a minted code bit for bit. The code is 75 characters, decodes to 56 bytes, and `expiry = mint time + 300`. `K = HMAC-SHA256(key=token, msg=context)` is HMAC used as a PRF-based KDF, a single-block HKDF-Expand style derivation and a standard construction: no custom primitive, no bare hash of the key. The MAC is HMAC-SHA256 under `K` over `context ‖ expiry ‖ nonce`. |
+| C2 | **PASS** | 1000 codes: none contains the token or `K`, as text or as decoded bytes, and all 1000 nonces are distinct. The `/api/auth/launch-code` body holds no token and sends `Cache-Control: no-store`. Minting needs the token (401 without it). `aeroforge ui` mints offline, from the token file only. |
+| C3 | **PASS** | Each code has 4 other spellings of the same bytes, from the 2 unused trailing bits and the `+`/`/` alphabet that the lenient decoder accepts. After use, all of them are refused, and a variant used first burns the original: the replay set is keyed on the decoded nonce. `=` padding and whitespace are refused by the length check. Exchanges refused for a missing `Origin` (401) or a foreign or `null` `Origin` (403) do not burn the code. |
+| C4 | **PASS** | In-process: 20 rounds of 64 threads behind a barrier, exactly one winner each round. Live: 3 rounds of 24 concurrent HTTP exchanges, each `[200] + [401]×23`. |
+| C5 | **PASS** | With a fake clock: accepted at `expiry − 1 ms`, refused at `expiry` and at `expiry + 1 ms`. `ttl = 305` accepted, `306` and `10⁹` refused. A small backward step (−10 s) refuses a fresh code (expiry > now + 305) rather than extending its life; once the clock is back, the code works. |
+| C6 | **FAIL as expected** → **RW1** | Clock moved forward 400 s, then any redeem (which purges the replay set), then the clock moved back 400 s: the used code is accepted a second time. |
+| C7 | **PASS** | All 112 single-bit flips (bits 0 and 7 of each of the 56 bytes) are refused. Codes of 74 and 76 characters, empty, non-ASCII, non-string types and a code from another token are refused. Over HTTP, 13 malformed bodies (number, null, list, object, empty, 257 characters, missing field, extra field, non-ASCII, JSON array or scalar) all give 401 or 422, never 500, and never the token. |
+| C8 | **PASS** | `redeem` compares the MAC with `hmac.compare_digest(mac, want)` before it reads the expiry or touches the replay set. There is no `==` on MAC values. A spy shows exactly one 32-byte/32-byte `compare_digest` call for a forged code. The steps before it (type, length 75, base64, length 56) depend only on public input. The bearer check uses `compare_digest` too. |
+| C9 | **PASS** | 300 junk codes with a forged UI `Origin`: all 401, and the replay set did not grow (only authentic codes are stored, so there is no memory DoS). The token-free path still enforces 413 (body over `max_body_bytes`) and 415 (`text/plain`). GET/PUT/DELETE/PATCH on the exchange path → 401, so only a UI-Origin POST is token-free. Without a code, an Origin-forging local process gains nothing. |
+| C10 | **FAIL as expected** → **RW2** | stdout holds a code (75 characters) and never the token. The code works once (200, then 401). A stdout file created under umask 022 is 0644, and the server does not tighten it. A no-token process that reads it redeems the code with a forged `Origin: http://localhost:47611` and gets the token. The documented residual covers only "a same-user process that reads the server's terminal output". |
+| C11 | **FAIL as expected** → **RW3** | With `--ui-origin http://127.0.0.1:Q`, where Q was already bound by another socket, the server starts without a warning and prints `http://127.0.0.1:Q/#launch=…`. The holder of Q, with that `Origin`, redeems the code → 200 with the token. Not in the residual risks. |
+| C12 | **PASS** | `src/` audit: no `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `srcdoc`, iframe, markdown renderer, or `href`/`src` from data. The only `href` is the `blob:` URL in `downloadFile`. **Served UI** (RC1): an injected inline `<script>`, an `onerror` handler, `eval`, `new Function`, a string `setTimeout`, a `javascript:` URL, a `data:` script and an external script all fail to run. A `fetch` carrying `sessionStorage` to another origin is blocked, and the external script load fails with Chrome's `csp` block. `securitypolicyviolation` events report `script-src-elem`, `script-src-attr`, `script-src` and `connect-src`. **Dev UI** (RC2, fact): inline script, inline handlers and `javascript:` URLs run, as `SECURITY.md` says. `eval` and exfiltration stay blocked. Harness note: `eval` called synchronously inside `page.evaluate` *did* run in both modes. Chrome's `Runtime.evaluate` allows eval for that call (`allowUnsafeEvalBlockedByCSP`, default true). Moved to a later event-loop task, it is blocked, so it is not a page defect. |
+| C13 | **PASS** | The live handshake answers `101` with exactly one `Sec-WebSocket-Protocol: aeroforge.v1`, whatever the offer order. The token is not in the response head. A foreign `Origin` → 403 with nothing echoed. The uvicorn log (WebSocket lines included) never contains the token. A WebSocket is not subject to CORS, so other origins see only the handshake refusal. |
+| C14 | **PASS** | `ui-origin-<port>` and `open-ui-<port>.html` are 0600 in a 0700 directory. The origin file holds only the validated origin and a newline. A planted symlink at either path is removed and replaced; its target is untouched. 7 tampered origin files (foreign host, path, junk, empty, two lines, `0.0.0.0`, `javascript:`) give `read_launch_origin → None`, and `aeroforge ui` falls back to `http://127.0.0.1:47611`. The page holds the code, never the token. Both files are removed at shutdown (live, served case). The redirect page embeds the URL with `json.dumps` in a `<script>`. The URL is a validated origin plus base64url, so it cannot break out of the script. |
+| C15 | **PASS**, plus nit **RW5** | 7 loopback forms accepted. 50 bad forms refused, including `127.1`, `2130706433`, `0x7f000001`, `127.000.000.001`, `[::ffff:127.0.0.1]`, `[0:…:1]`, a `%25` zone, `[::]`, `localhost.`, mixed case, `+80`, `0x50`, embedded tab or newline, backslashes and scheme-relative forms. The CLI exits 2 with `--ui-origin: …` before binding, and writes no token file. A leading-zero port (`:05173`, `:0080`) is accepted verbatim (RW5). |
+| C16 | **PASS** | With `ui_origins=[X]`, the guard's `origins`, CORS `allow_origins`, the Host allow-list (+ `127.0.0.1:5173`), `ui_origins` and `launch_origin` all come from the same list. X works, and the defaults are refused: Origin 403, Host `127.0.0.1:47611` → 421, no CORS grant on the preflight, exchange 403. The WebSocket handler's own check, driven through `app.router` with the guard bypassed, closes for the old default and accepts X with `aeroforge.v1`. `PUT /api/settings` with `ui_origins` at either level → 422, and the list is unchanged. No agent tool schema mentions origin, host, token, launch or ui_dir. Outside `server/`, only `aeroforge/cli.py` (`aeroforge ui`, read-only) uses these names. |
+| C17 | **PASS**, plus nit **RW4** | `.js` → `text/javascript`, `.css` → `text/css`, `.html` → `text/html`. The CSP ends with `frame-ancestors 'none'`, plus nosniff, `no-referrer` and COOP on every served file. 22 traversal variants (encoded, double-encoded, overlong UTF-8, backslash, `;`, symlinked file and directory) and 7 absolute, NUL or `//` forms → 404, never the outside file, never a 500. `/openapi.json` and `/api/health` answer from the API even with same-named files in the directory. `/api/nothere`, `/api/projects/`, `/api` and `/api/` without the token → 401. 9 path variants (`//api/…`, `/./api/…`, `/API/…`, `%61pi`, `%2f`, …) never return project data. A foreign `Host`, `127.0.0.1.:P` or a junk port → 421. POST/PUT/DELETE/PATCH on `/` → 401. The served origin is a UI origin and the launch origin. **RW4:** a static 404 is FastAPI's JSON without the UI headers. **Observation:** *with* the token, an unknown `/api/<x>` falls through to the static mount, so a file `dist/api/<x>` would be served. A real build has no `api/` directory, and no API route is shadowed, so this is not a defect. |
+| C18 | **PASS** | Vite 8.3.8 on a free port, in front of a live API: `Host: rebind.example:<v>` → 403 for `/`, `/api/health`, `/api/projects`, `/@fs/etc/passwd` and `/src/main.tsx` (default `allowedHosts`), so the proxy is never reached. No `Access-Control-Allow-Origin` from Vite for a foreign `Origin`, on a GET or a preflight (`cors: false`). Through the proxy, the API decides: UI `Origin` → 200; foreign `Origin` and the API's own origin → 403. `Host: localhost:<v>` is accepted by Vite but → 421 from the API, which shows that `Host` is forwarded unchanged. The exchange through the proxy: foreign `Origin` → 403, UI `Origin` → token. `/@fs` outside the root, `..` forms and `.env` do not leak `/etc/passwd`, `pyproject.toml` or `pyvenv.cfg`. |
+| C19 | **PASS** | RS1: `/docs`, `/redoc` and `/docs/oauth2-redirect` → 404. The served HTML references no external script (RC1 saw no third-party request), and `/openapi.json` holds no CDN URL. RS2: the token is not printed, and the printed link works exactly once (retargeted test). RS3: `test_printed_enclosure_is_not_narrower_than_the_real_one` passes. RS4: retired and retargeted (§6.4). RS5: `SECURITY.md` names `/api/health`, `/openapi.json`, `/api/auth/exchange`, the `--ui-dir` static files and the disabled `/docs`. |
+| C20 | **PASS** | `npm test`: 22 files, 209 tests, all pass, including the 107 first-round verifier tests in `src/**/verify_*.test.ts` (D1–D10), with no `it.fails` left. e2e `verify_web.spec.ts`: V1–V7, V8b, V9, V10a and V10b pass (D10, D11, D12, D14 hold). D13 holds: immediate restarts on the same port in every live suite. D16: `check.sh --fast` runs `npm ci`, typecheck, lint and unit tests. D4 is superseded by the stronger served CSP (C12, C17). |
+| C21 | **PASS**, plus doc nit **RW6** | `test_launch_url_carries_only_a_launch_code_in_the_fragment` checks the new format exactly and adds `"token" not in u`. Single use and lifetime are covered in `test_server_ui_auth.py` and the new live test. `test_cli_ui_opens_an_owner_only_redirect_page` is **stronger** than before: it runs a live server and checks that the page holds no token, the code is 75 characters, the page mode is 0600, no `Origin` → 401, foreign → 403, UI → token, replay → 401, both files removed at shutdown, and the agent context is refused. Its docstring wrongly says the CLI "asks the running server" (RW6). `verify_web.spec.ts`, `workflow.spec.ts` and `shortcuts.spec.ts` differ only in the import (`./fixtures`) plus a one-line comment (`git diff 43aa9ff 7dedf16`). `fixtures.ts` signs in through the real bootstrap: it opens `#launch=<code>` with no injected storage, and its `request` carries the bearer header and no `Origin`. No assertion was removed or loosened. |
+| C22 | **as expected** | `workflow.spec.ts:57`: `[data-testid^="node-"]` not found after 30 s. The steps before it pass (sign-in, project creation, Graph tab). `/api/health` on this branch: `node_types 0, templates 0, solvers 0, plugin_problems []`. The missing analyses plugin is the only cause; every other spec in the same run passes against the same server. |
+| C23 | **PASS** | RC3: the project name `rc3 <img src=x onerror=alert(1)><script>alert(2)</script>`. Clicking `report.html` fires a download whose URL is `blob:http://127.0.0.1:<api>/…` (the UI origin). No new page, no iframe, no dialog. The file contains `&lt;script&gt;alert(2)&lt;/script&gt;` and no `<script` or `<img … onerror`. Its CSP meta comes before `<title>`. After 11 s the blob URL can no longer be fetched (revoked). Opened from disk (`file://`), no dialog. **Assessment:** dropping the in-UI rendering removes the risk that a report document inherits the UI's privileges. A `blob:` document would share the UI origin and its `sessionStorage`. The download attribute keeps it from being navigated to. Defence in depth: if a `blob:` document were ever rendered, it would inherit the UI's CSP (`script-src 'self'`) and its own meta CSP, and the report HTML is escaped (`html.escape`). The served report file keeps `sandbox` and `frame-ancestors 'none'`. Trade-off: the user can no longer preview the report inside the IDE. |
+
+### 6.3 Defects found in this round
+
+No Critical, High or Medium defect. Each test below is a strict xfail. Re-run with `--runxfail`,
+each fails with the message quoted.
+
+| ID | Sev. | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|
+| RW1 | Low | `python/aeroforge/server/security.py:294` (`LaunchCodes.redeem`) | The replay set is purged by **wall-clock** expiry. Suppose the clock jumps forward past a used code's expiry, any later redeem then purges the set, and the clock steps back. The used code is then accepted again ("a used launch code was accepted a second time"). An attacker needs a used code (from a log, the history, the redirect page) plus a forward-then-back clock step, which is rare but can happen with manual or NTP step corrections. **Fix:** drop an entry only when its wall-clock expiry has passed **and** it is older than `ttl_s + 5` s on `time.monotonic()`. | `verify_web_recheck_bootstrap.py::test_c6_used_code_stays_used_across_a_forward_then_backward_clock_jump` |
+| RW2 | Low | `python/aeroforge/server/cli.py:160-162`; `docs/modules/web.md:165-171`; `SECURITY.md` "Known limits" | The start-up link carries a **live** code for 300 s even when stdout is not a terminal. A redirected log (`> server.log`, a supervisor) gets the launcher's umask, 0644 under umask 022. Any process that reads the log in that window, **including another OS user**, redeems the code with a forged `Origin` and gets the token. This is the RS2 scenario narrowed from "server lifetime" to 300 s and single use, but not closed. The code is live even if the user signs in with `aeroforge ui` instead. The residual-risk list names only "a same-user process that reads the server's terminal output". **Fix (either):** print a live code only when `sys.stdout.isatty()` (otherwise print "run `aeroforge ui`"); or document the log-file case and advise an owner-only log. | `verify_web_recheck_live.py::test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential` |
+| RW3 | Low | `python/aeroforge/server/app.py:177` (launch origin = first UI origin, `:45` defaults to 47611); `docs/modules/web.md:165`; `SECURITY.md` | Without `--ui-dir`, the launch link points at a port the API does not hold (47611 by default). Whatever holds that port when the user opens the link (for example another OS user's process started before Vite, which then fails on `strictPort`) receives the fragment. Its `Origin` is a UI origin, so it can redeem the code and get the token. It is inherent in a separate-port UI and was worse before this change (the token itself went to 47611). The design is sound; the gap is that the residual risks do not say so. **Fix:** add it to the residual risks next to "prefer `--ui-dir`". Optionally make the served UI the default when `web/dist` exists. | `verify_web_recheck_live.py::test_c11_ui_port_squatting_is_a_documented_residual` |
+| RW4 | Nit | `python/aeroforge/server/app.py:76-110` (`_UiFiles`) | A 404 from the static mount (missing file, refused traversal) is rendered by FastAPI's exception handler outside the header wrapper. It is `application/json` `{"detail":"Not Found"}` with no CSP or `frame-ancestors`, no `nosniff`, no `Referrer-Policy` and no COOP. The body is inert JSON, so this is hardening and consistency only. **Fix:** catch the `HTTPException` in `_UiFiles` and send the 404 through `send_with_headers`, or add the headers in an exception handler for non-`/api` paths. | `verify_web_recheck_live.py::test_c17_static_404s_carry_the_ui_headers` (×3) |
+| RW5 | Nit | `python/aeroforge/server/security.py:304-335` (`validate_ui_origin`) | `http://127.0.0.1:05173` and `http://localhost:0080` are accepted verbatim. Browsers serialise the origin as `:5173`, so the entry never matches a real `Origin`. It adds `127.0.0.1:05173` to the `Host` list, which is still loopback, so this is harmless. It is not the "exact origin" the docs promise. **Fix:** require `u.netloc` to end in `f":{u.port}"` with no leading zero. | `verify_web_recheck_bootstrap.py::test_c15_leading_zero_port_is_refused` (×2) |
+| RW6 | Nit | `docs/api.md:199`; `tests/test_server_security.py:740` (docstring) | The CLI section says `aeroforge ui` "asks the server for a new launch code". It mints offline from the token file (`aeroforge/cli.py` `_open_ui`), as `docs/api.md`'s own auth section and `docs/modules/web.md` say. | `verify_web_recheck_bootstrap.py::test_rw6_docs_describe_how_aeroforge_ui_gets_its_code` |
+
+Observations (not defects, no test):
+- **Dev-mode CSP.** The default launch origin without `--ui-dir` is 47611, usually the Vite dev server. Its CSP allows inline script (RC2), so in dev mode an XSS could read `sessionStorage`. This is documented in `SECURITY.md`. C12 found no XSS sink, and the served UI blocks every vector tested.
+- **`/api/<unknown>` with the token falls through to the static mount** (C17). Harmless with a real build, which has no `api/` directory.
+- **Harness note:** a CSP test must not call `eval` synchronously inside Playwright's `page.evaluate`, because DevTools lifts the eval restriction for that call. RC1 and RC2 defer it to a page task.
+
+### 6.4 Verifier-side test changes (justification)
+
+- `verify_service_recheck_http.py::test_r3_swagger_try_it_out_post_from_docs_page_works` (strict
+  xfail RS4) is **retired**. Its premise was that docs/api.md recommends Swagger UI on `/docs`
+  with Authorize, and that a POST from there is refused. That premise no longer exists: RS1
+  removed `/docs` (`docs_url=None`) and the advice. Kept as a strict xfail, it would only be
+  testing the guard, and it would keep "passing" as an xfail for a reason unrelated to RS4.
+  Replaced by two passing tests that pin what still matters:
+  - `test_r3_rs4_swagger_page_and_its_advice_are_gone`: `/docs`, `/redoc` and
+    `/docs/oauth2-redirect` → 404; no "Authorize" advice in `docs/api.md`.
+  - `test_r3_rs4_api_origin_post_refused_unless_the_api_serves_the_ui`: the API's own origin is
+    still 403 without `--ui-dir`, and passes the guard with `--ui-dir`, where it is a UI origin.
+- `verify_service_recheck_http.py::test_live_r6_launch_url_token_is_one_time` (strict xfail RS2)
+  is **retargeted** as `test_live_r6_launch_link_is_one_time`. The old test searched the log for
+  `#token=`. With the launch-code URL there is no match, so it failed at `assert m`, not because
+  of RS2: a strict xfail satisfied vacuously. The new test checks the real printed link:
+  - no `#token=`;
+  - the code is not the token and is refused as a bearer;
+  - the UI-Origin exchange gives the token once, then 401.
+
+  It passes.
+- `verify_service_recheck_http.py::test_live_r5_token_absent_from_access_log_and_error_bodies` is
+  **tightened** from `log.count(token) <= 1` (which allowed the RS2 launch line) to `== 0`.
+- Test config: `/// <reference lib="dom" />` at the top of `verify_recheck_browser.spec.ts`, for
+  the in-page code. `npm run typecheck` checks `e2e/` with `lib: ES2023`. The implementation and
+  the implementer's tests are unchanged.
+
+### 6.5 Status of the earlier findings
+
+| ID | Status | Basis |
+|---|---|---|
+| D1–D12, D14–D16 (web) | **fixed, holding** after the merges | C20: 107 verifier unit tests and V1–V10b pass |
+| D13 (service port check) | **fixed** | live restarts on the same port in every suite |
+| RS1 | **fixed** | C19, RC1 |
+| RS2 | **fixed** (token never printed; link single use, 300 s), residual **RW2** | C10, retargeted test |
+| RS3 | **fixed** | the verifier test passes in the gate |
+| RS4 | **moot**, test retired and retargeted | §6.4 |
+| RS5 | **fixed** | C19 |
+| D-items of service-verification §8 | unchanged by this branch; the gate re-ran their tests | gate |
+
+### 6.6 Recommended status and merge recommendation
+
+- **Recommended status:**
+  - web IDE: **implemented**, with its security layer (token bootstrap, origin list, served UI,
+    CSP) independently verified at the depth above;
+  - service/HTTP layer: stays **numerically verified** (§9 of the service report).
+
+  The web UI's engineering numbers cannot go further while no analysis node types ship
+  (C22).
+- **Merge recommendation:** merge **#31**, then **#28** back to back, right after #18.
+  - **Blockers:** none. No Critical, High or Medium defect is open.
+  - **The bootstrap holds** against replay, races, forged or truncated codes, timing, a missing
+    or foreign `Origin`, rebinding (API and Vite) and cross-origin reads.
+  - **The served UI** blocks every injected-script vector tested.
+  - **Order:** #31 without #28 leaves the IDE with 401 on every call, because the bootstrap
+    lives on `feat/web`. Do not leave a gap between them.
+  - **Follow-ups, in priority order:**
+    1. **RW2**: print the live code only to a terminal (one `isatty()` check), or document it.
+    2. **RW3**: one residual-risk paragraph.
+    3. **RW1**: a monotonic guard on the replay-set purge.
+    4. The nits **RW4–RW6**.
+
+### 6.7 What I could not verify
+
+- Browsers other than Playwright's Chromium 159, including Firefox's and Safari's CSP and
+  `blob:` download handling, and Chrome's Private/Local Network Access prompts.
+- Windows: the ACL on the token, origin and redirect files, and `SO_EXCLUSIVEADDRUSE`.
+- A statistical timing measurement of the MAC check. C8 is a code and spy check: on loopback,
+  jitter is orders of magnitude above a 32-byte comparison.
+- Real multi-user exploitation. RW2 and RW3 were shown in one account by playing the other
+  process. Cross-user access relies on the measured 0644 log mode and on any user being able to
+  bind an unprivileged loopback port. I did not create a second OS account, because that needs
+  sudo.
+- Analyses, results and the D14 assertions in `workflow.spec.ts`: no analyses plugin (C22).
+- A real `vite preview` instance. Only its config (`cors: false`, `127.0.0.1`, `strictPort`) was
+  read.
+
+### 6.8 Process hygiene
+
+- Servers I started:
+  - `aeroforge-server` subprocesses on 47720–47739 and Vite on the same range, all on
+    127.0.0.1, each stopped in a `finally` (SIGTERM; Vite's process group);
+  - Playwright's API and UI on 47740/47741, started and stopped by Playwright.
+
+  47610 and 47611 were not used. `lsof -iTCP -sTCP:LISTEN` afterwards: none of mine left (`pgrep` empty). One listener on 47610 belongs to another session (`.worktrees/desktop`, started 13:23) and was left untouched.
+- Environment: a fresh `uv sync --all-extras --all-groups` and `npm ci` in this worktree
+  (`.venv/bin/pytest` shebang checked). Chromium went into the project-local
+  `web/.cache/ms-playwright`. Nothing was installed globally and no global config was changed.
+- No implementation file changed: `git diff 7dedf16 -- python web/src web/csp.ts
+  web/vite.config.ts web/index.html` is empty.
+
+## 7. Implementer resolution of the combined re-check (RW1–RW6)
+
+- Implementer, not the verifier. Branch `feat/web` (PR #28), worktree `.worktrees/fix-web`, after
+  merging `verify/web-recheck` at `5bf15f4`. 2026-12-10, macOS arm64, this worktree's own `.venv`
+  and `node_modules` (the `.venv/bin/pytest` shebang points into this worktree).
+- New regression tests: `tests/test_server_web_recheck_fixes.py` (43 tests).
+
+### 7.1 Per item
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW1 | `LaunchCodes` (`security.py`) keeps `nonce → (expiry, monotonic time of use)` and a floor. A used nonce is retired only when it is dead on **both** clocks: its wall-clock expiry has passed **and** `ttl_s + 5` s have passed on `time.monotonic()` since its use. A retired code's expiry raises the floor, and every code with `expiry ≤ floor` is refused. Invariant: a used code is in the set or under the floor, so it is refused whatever either clock does. The upper bound `expiry ≤ now + ttl + 5` is kept. Cost (documented in docs/api.md): after a wall-clock step back by `D > 300 s`, codes minted in the next `D − 300 s` are refused (fail closed). | `test_c6_used_code_stays_used_across_a_forward_then_backward_clock_jump`: strict xfail removed, **passes unchanged**. | `test_rw1_*` (9). These include the two cases a weaker fix gets wrong: a monotonic-only purge followed by a 200 s step back, and a both-clocks purge with no floor followed by a later step back. A 2000-step random walk of both clocks found no nonce accepted twice. Mutation check: with the floor check removed, `test_rw1_retired_code_stays_refused_after_any_later_backward_step` and `test_rw1_documented_cost_of_a_large_backward_step` fail. The random walk alone did not catch that mutation. |
+| RW2 | `aeroforge-server` prints the launch link only when `sys.stdout.isatty()`. Otherwise it writes the link to `<state dir>/server/launch-url-<port>` and prints only that path plus `aeroforge ui --port P`. The file is written by `write_launch_link`, i.e. `write_token_file`: 0600, `O_CREAT \| O_EXCL \| O_NOFOLLOW` after unlinking what was there, in the 0700 directory. It is removed at shutdown with the token file. Residual risks updated in docs/modules/web.md and SECURITY.md (other OS users and logs; a recorded terminal session). | `test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential`: strict xfail removed. It does **not** pass literally unchanged; see §7.2. | `test_rw2_launch_link_file_is_owner_only_and_replaces_a_planted_symlink`; live `test_rw2_live_log_holds_no_code_and_file_link_works_once` (stdout to a file: no `#launch=` in the log, the file is 0600, its code works once, and the file is gone after shutdown); live `test_rw2_live_terminal_gets_the_link_and_no_file_is_written` (stdout on a pty: the link is printed and no file is written). |
+| RW3 | Mitigated in code for the default path. Without `--ui-dir` **and** without `--ui-origin`, `aeroforge-server` serves the source checkout's built UI (`<repo>/web/dist`, `cli.default_ui_dir`) same-origin. On POSIX that UI is used only if the directory and `index.html` are owned by the user and not group- or world-writable. The launch link then targets the API's own port. The new `--no-serve-ui` (excludes `--ui-dir`), or `--ui-origin` without `--ui-dir`, selects dev mode. In dev mode the server prints that the link targets a separate UI server. The remaining dev-mode squatting risk is documented precisely: who can squat, the `--strictPort` sign, and why the API cannot detect it. An installed wheel has no `web/dist`, so it starts in dev mode. | `test_c11_ui_port_squatting_is_a_documented_residual`: strict xfail removed, **passes unchanged**. | `test_rw3_*` (10): `default_ui_dir` with built, unbuilt, non-checkout and group- or world-writable trees, `choose_ui_dir` precedence, `--no-serve-ui` with `--ui-dir` → exit 2 before any state is written, and a live served launch origin. |
+| RW4 | `_UiFiles` catches StaticFiles' `HTTPException` (404 and 405; StaticFiles raises them in `get_response`, before any response starts). It answers through the same header wrapper, so error responses carry the CSP with `frame-ancestors 'none'`, nosniff, `no-referrer`, COOP and CORP. Error responses are `Cache-Control: no-cache`, no longer `public, max-age=3600`. | `test_c17_static_404s_carry_the_ui_headers` (×3): strict xfail removed, **pass unchanged**. | `test_rw4_*` (6): 404s, a 405 with the token, and unchanged 200 caching. |
+| RW5 | `validate_ui_origin` requires the port text after the last `:` to equal `str(port)`, so there are no leading zeros and no signs. | `test_c15_leading_zero_port_is_refused` (×2): strict xfail removed, **pass unchanged**. | `test_rw5_*` (11), including `[::1]:05173`, `:00443`, `:+5173`, and the accepted `:1`/`:65535`. |
+| RW6 | docs/api.md's CLI section says `aeroforge ui` mints the code **offline** from the token file. The docstring of `test_cli_ui_opens_an_owner_only_redirect_page` is corrected. | `test_rw6_docs_describe_how_aeroforge_ui_gets_its_code`: strict xfail removed, **passes unchanged**. | none |
+| (found while fixing RW3) | With a served UI, `LocalApiGuard._is_public` treated an absolute-form request target (`GET http://host/api/projects`, which uvicorn passes as `scope["path"]`) as a public static path. It then hit no route (404, no data), but it skipped the token check. Only origin-form paths (`/…`) are public now. The verifier's `test_live_r1_host_forms_at_the_socket` caught this once the default server served the UI. | covered by `verify_service_recheck_http.py` R1 (pinned to dev mode, see §7.2) | `test_served_ui_absolute_form_targets_need_the_token` (×4) |
+
+### 7.2 Verifier tests I changed, and why
+
+The RW2 fix asked for (no live code in a non-terminal stdout) removes the premise of several
+verifier tests that read the code from the redirected log. RW3's default served UI removes the
+premise of tests that assume a no-argument server has a separate UI. Every change is marked
+`RW2 retarget` or `RW3 retarget (implementer, …§7)` in the source. No assertion was dropped or
+loosened. **The verifier should re-check these changes.**
+
+- `verify_web_recheck_live.py`:
+  - **`Server.printed_code`**: now reads the code from `launch_link()`. That is the link in
+    the log if one is printed there, otherwise the file whose path the log names; the helper
+    asserts the file is 0600. New `log_code()`: the code in the log itself, or None.
+  - **RW2 test**: computes `redeemable` from `log_code()`, not `printed_code()`. The original
+    asserted that the log holds a code, which after the fix it does not, so the unchanged
+    test would still have failed, now for the wrong reason (a vacuous strict xfail).
+  - **`test_c10_fact_…`**: all original assertions kept. Added `log_code() is None`, and the
+    docstring notes that the forged-Origin redemption now needs the 0600 file.
+  - **`test_c11_fact_…`, `test_c17_launch_origin_…`**: the `…/#launch=` prefix is checked on
+    `launch_link()` instead of the raw log text. The "no warning / in use" checks on the log
+    are unchanged.
+- `verify_service_recheck_http.py`:
+  - **`Live`**: adds `--no-serve-ui`. R1/R2 assert dev-mode facts (the API's own origin is
+    403, everything is token-gated), which stop holding once a built `web/dist` is served by
+    default. The pin also makes those tests independent of whether the gate's build step has
+    already produced `web/dist`.
+  - **`test_live_r6_launch_link_is_one_time`**: reads the code from the `launch-url-<port>`
+    file. It now also asserts that the log has no `#launch=` and names that file. The
+    one-time assertions are unchanged.
+- `verify_web_recheck_bootstrap.py`: only the RW1, RW5 and RW6 strict-xfail markers are
+  removed.
+- Implementer-owned tests: `test_server_security.py` (`_start_server` pins `--no-serve-ui`; the
+  start-up link test reads the file and checks that the log holds no code; the RW6
+  docstring) and `web/e2e/security.spec.ts` B9 (the log holds neither the token nor `#launch=`;
+  the link file is 0600 and holds a 75-character code).
+
+### 7.3 Results
+
+- **Full gate** `bash scripts/check.sh` (full): **All checks passed** (exit 0). That covers cargo fmt, clippy and test; ruff; web typecheck, lint and unit tests (**22 files, 209 passed**); pytest **1206 passed, 0 xfailed** (§6.2 had 1154 passed + 9 xfailed; the 9 now pass, plus 43 new); cargo-deny; licences; notices; pip-audit; API types; npm licences; build. `web/dist` was already built (by the e2e run) when pytest ran, so the default-served-UI path was live for the unpinned verifier servers in `verify_web_recheck_live.py`, and they passed in that mode.
+- **Server and verifier files on their own** (`tests/test_server_*.py tests/verify_web_recheck_*.py tests/verify_service_*.py` plus the new file): 717 passed, before the gate.
+- **e2e** `npm run e2e` on 127.0.0.1:47750/47751: 28 tests, **26 passed, 1 failed, 1 skipped**, the same as §6.2. The failure is `workflow.spec.ts:57` (`[data-testid^="node-"]` not found; C22, no analyses plugin). The skip is B7 in `dev`, by design (it passes in `served`). B9 passes in both projects with the new assertions, and `verify_recheck_browser.spec.ts` RC1–RC5 pass. Both the `dev` project (Vite + API with `--ui-dir` and `--ui-origin`) and the `served` project ran.
+
+### 7.4 Process hygiene
+
+- I started: the e2e run on 127.0.0.1:47750/47751 (ports checked free first; Playwright
+  started and stopped its API and Vite), the live tests' servers (47660–47699, 47720–47739,
+  each stopped in a `finally`), and one throwaway uvicorn probe on 47725 (stopped). 47610 and
+  47611 were not used. Afterwards no listener of mine was left on those ports.
+- Nothing installed globally, no global config changed, no sudo.

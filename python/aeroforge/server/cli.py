@@ -2,9 +2,19 @@
 
 Start-up order: bind the listening socket (a clean error if another listener holds the
 port), mint the per-start API token, write it owner-only to
-``<state dir>/server/api-token-<port>``, print a UI launch URL that carries a single-use,
+``<state dir>/server/api-token-<port>``, publish a UI launch URL that carries a single-use,
 short-lived launch code (never the token), serve. The token file is removed again at
 shutdown. The token itself is never printed or logged.
+
+The launch URL is printed only when stdout is a terminal. Otherwise (a log file, a pipe, a
+supervisor) it goes to the owner-only file ``<state dir>/server/launch-url-<port>`` and only
+that path is printed, because a log may be readable by other users (RW2).
+
+The web UI: with ``--ui-dir`` the server serves a built UI from its own origin, which then is
+the launch origin. Without ``--ui-dir`` and without ``--ui-origin``, a built UI in the source
+checkout (``<repo>/web/dist``, see :func:`default_ui_dir`) is served the same way, so the
+launch link targets a port this server holds (RW3). ``--ui-origin`` without ``--ui-dir`` (or
+``--no-serve-ui``) is the dev mode: the link targets a separate UI server (Vite).
 
 Binding: on POSIX the socket gets ``SO_REUSEADDR`` (as uvicorn's own binding does), so
 connections left in TIME_WAIT by a previous server do not block a restart, while a socket
@@ -28,7 +38,7 @@ from typing import Any
 
 from aeroforge.server import HOST, PORT
 
-__all__ = ["PortInUseError", "bind_listener", "main"]
+__all__ = ["PortInUseError", "bind_listener", "choose_ui_dir", "default_ui_dir", "main"]
 
 _ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
 
@@ -56,6 +66,45 @@ def bind_listener(port: int, host: str = HOST, backlog: int = 2048) -> socket.so
             raise PortInUseError(e.errno, f"{host}:{port} is already in use") from None
         raise
     return sock
+
+
+def default_ui_dir(root: Path | None = None) -> Path | None:
+    """The built web UI of a source checkout, ``<repo>/web/dist``, or None.
+
+    ``root`` defaults to the checkout that holds this module (``python/aeroforge/server``);
+    an installed wheel has no ``web/dist`` beside it, so it gets None. On POSIX the directory
+    and its ``index.html`` must belong to the user running the server and must not be group-
+    or world-writable, so another user cannot plant the UI that receives the launch code.
+    """
+    root = Path(__file__).resolve().parents[3] if root is None else root
+    dist = root / "web" / "dist"
+    index = dist / "index.html"
+    if not (root / "pyproject.toml").is_file() or not index.is_file():
+        return None
+    if os.name != "nt":
+        for p in (dist, index):
+            st = p.stat()
+            if st.st_uid != os.getuid() or st.st_mode & 0o022:
+                return None
+    return dist
+
+
+def choose_ui_dir(ui_dir: Path | None, ui_origins: list[str] | None, *, no_serve_ui: bool,
+                  default: Callable[[], Path | None] = default_ui_dir) -> Path | None:
+    """The UI directory to serve: ``--ui-dir`` if given; none in dev mode (``--no-serve-ui``,
+    or ``--ui-origin`` without ``--ui-dir``); else the checkout's built UI, if any."""
+    if ui_dir is not None:
+        return ui_dir
+    if no_serve_ui or ui_origins is not None:
+        return None
+    return default()
+
+
+def _is_terminal(stream: Any) -> bool:
+    try:
+        return bool(stream is not None and stream.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
 
 
 def _server_class() -> type:
@@ -107,8 +156,14 @@ def main(argv: list[str] | None = None) -> None:
                     "http://127.0.0.1:47611 and http://localhost:47611")
     ap.add_argument("--ui-dir", type=Path, default=None,
                     help="serve a built web UI (web/dist) from this server's own origin, "
-                    "with a strict Content-Security-Policy header")
+                    "with a strict Content-Security-Policy header. Default: <repo>/web/dist "
+                    "when it is built and no --ui-origin is given")
+    ap.add_argument("--no-serve-ui", action="store_true",
+                    help="do not serve a built web UI (dev mode: the launch link targets the "
+                    "first UI origin, e.g. the Vite dev server)")
     args = ap.parse_args(argv)
+    if args.no_serve_ui and args.ui_dir is not None:
+        ap.error("--no-serve-ui and --ui-dir exclude each other")
     if not 1 <= args.port <= 65535:
         ap.error("--port must be 1..65535")
     if args.max_body_bytes < 1024:
@@ -122,6 +177,7 @@ def main(argv: list[str] | None = None) -> None:
             ap.error(f"--ui-origin: {e}")
     if args.ui_dir is not None and not (args.ui_dir / "index.html").is_file():
         ap.error(f"--ui-dir: {args.ui_dir} has no index.html (cd web && npm run build)")
+    ui_dir = choose_ui_dir(args.ui_dir, args.ui_origin, no_serve_ui=args.no_serve_ui)
     from aeroforge.project.authority import in_agent_context
 
     if in_agent_context():
@@ -149,6 +205,7 @@ def main(argv: list[str] | None = None) -> None:
         new_token,
         remove_token_file,
         token_file,
+        write_launch_link,
         write_launch_origin,
         write_token_file,
     )
@@ -161,19 +218,30 @@ def main(argv: list[str] | None = None) -> None:
         app = create_app(
             AeroForgeService(args.home, max_workers=args.workers),
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
-            ui_origins=args.ui_origin, ui_dir=args.ui_dir, launch_codes=codes,
+            ui_origins=args.ui_origin, ui_dir=ui_dir, launch_codes=codes,
         )
         write_token_file(tfile, token)
-        write_launch_origin(tfile, app.state.launch_origin)
-        print(
-            f"AeroForge API on http://{HOST}:{args.port}\n"
-            f"Open the web IDE with this link (single use, valid {codes.ttl_s:.0f} s; it "
-            f"holds a launch code, not the token):\n"
-            f"  {launch_url(app.state.launch_origin, codes.mint())}\n"
-            f"Later or in another tab: run `aeroforge ui --port {args.port}`.\n"
-            f"Token file for scripts (owner-only): {tfile}",
-            flush=True,
-        )
+        origin = app.state.launch_origin
+        write_launch_origin(tfile, origin)
+        url = launch_url(origin, codes.mint())
+        own = origin in (f"http://{HOST}:{args.port}", f"http://localhost:{args.port}")
+        lines = [f"AeroForge API on http://{HOST}:{args.port}"]
+        if ui_dir is not None:
+            lines.append(f"Serving the built web UI from {ui_dir} on this origin")
+        life = f"single use, valid {codes.ttl_s:.0f} s; it holds a launch code, not the token"
+        if _is_terminal(sys.stdout):
+            lines += [f"Open the web IDE with this link ({life}):", f"  {url}"]
+        else:
+            # Never a live code in a log: it may be readable by other users (RW2).
+            lfile = write_launch_link(tfile, url)
+            lines += ["Output is not a terminal, so the launch link is not printed. It is in "
+                      f"this owner-only file ({life}):", f"  {lfile}"]
+        if not own:
+            lines.append(f"The link targets a separate UI server ({origin}): start it before "
+                         "opening the link (docs/modules/web.md, dev mode).")
+        lines += [f"Later or in another tab: run `aeroforge ui --port {args.port}`.",
+                  f"Token file for scripts (owner-only): {tfile}"]
+        print("\n".join(lines), flush=True)
         config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info")
         _Server(config, cleanup=lambda: remove_token_file(tfile, token)).run(sockets=[sock])
     finally:
