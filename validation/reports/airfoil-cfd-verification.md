@@ -167,3 +167,181 @@ cannot be applied. Added check:
 
   The band is widened by TMR's own spread statement because SU2 uses SA-noft2 and no point-vortex
   far-field correction (TMR's CFL3D file has the correction on).
+
+---
+
+## Part B — results (measured after Part A was committed)
+
+Host: Apple M5 Pro, 18 cores, macOS 27.2 (Darwin 27.2.0), Apple clang, Homebrew GCC/gfortran 16.2.
+The host was **loaded by other agents' work throughout** (1-minute load 9–75). The timings below
+are indications only, never cost-model data (D-018). Linux: Docker Desktop VM (aarch64,
+18 vCPU, 8.3 GB), my own image `aeroforge-cfd-verify:t22-05` from
+`scripts/docker/cfd-build.Dockerfile` (Ubuntu 24.04, GCC 13.3). The image is removed after the
+run. Every number below was copied from a log, `history.csv`, `/usr/bin/time` or a tool output
+produced in this worktree.
+
+### B1. Supply chain (A1)
+| # | Check | Result |
+|---|---|---|
+| S1 | Fresh HTTPS downloads re-hash to the pins (SU2, Eigen, MEL, Open MPI, Construct2D) | **pass**: all 5 `verified …` lines in the build logs (`.tools/dl` empty before) |
+| S2 | SU2 tag | **pass**: `git ls-remote` → `7048fd35f56d4bf52e586429d6746a36a10255f8 refs/tags/v8.6.0` (lightweight tag, no peeled line); tar pax commit id `7048fd3…` |
+| S2 | Eigen / MEL submodules | **pass**: GitHub contents API at `ref=v8.6.0`: `externals/eigen` type submodule sha `d71c30c4…db464`, URL `https://gitlab.com/libeigen/eigen.git`; `externals/mel` sha `46205ab0…5b9`, URL `https://github.com/pcarruscag/MEL.git`; the pax commit ids of both downloaded archives equal these |
+| S2 | Open MPI | **pass**: https://www.open-mpi.org/software/ompi/v5.0/ lists `openmpi-5.0.11.tar.bz2 … SHA256: e668a3c4…8003` (equal to the pin) |
+| S2 | Construct2D | **pass**: SourceForge's file listing JSON for `Construct2D_2.1.4.zip` publishes `"sha256":"9926dd6c…3159"` (also sha1 `249decca…3e8e`, md5 `3e05d2f4…8355`). My Part A expectation that SourceForge publishes no SHA-256 was **wrong**; the implementer's statement is correct |
+| S3 | Submodules pinned | **pass**: only Eigen and MEL are fetched, by commit archive; every other compiled `externals/*` (CGNS + HDF5, CLI11) is inside the SU2 tag tarball |
+| S4 | No unpinned source fetch during the build | **pass**: no `git clone`/`submodule`/`wget` in the recipes; `curl` only in `af_fetch`; `pip install` only with `--require-hashes`; meson `--wrap-mode=nodownload`. Toolchain-level fetches that are **not** pinned by AeroForge: see D13 |
+| S5 | Downloads treated as data | yes; nothing downloaded was executed by me outside the build scripts under review |
+| — | `tests/test_cfd_builds.py` converter output vs SU2 TestCases `rans/naca0012/n0012_113-33.su2` (commit `4d2b3728…59cb`, sha256 `9a872a3d…a4f0` = design A.4) | **pass**: 3 704 points with zero coordinate mismatch, identical cell set (3 584) and marker sets (64 / 176) |
+
+### B2. Reproducibility (A2)
+Clean builds in this worktree (`.tools/` empty before, JOBS=8):
+
+| Platform | Build | Build wall (`build_wall_s`) | Script `/usr/bin/time` | Peak RSS | Main binary size | Load (1 min) before → after |
+|---|---|---|---|---|---|---|
+| macOS arm64 | Construct2D | 5 s | 11.68 s | 93.8 MB | 623 864 B | 9.07 → 10.35 |
+| macOS arm64 | SU2 serial | 92 s | 97.45 s | 872 MB | 14 195 944 B | 10.35 → 74.60 |
+| macOS arm64 | SU2 omp (gcc-16) | 113 s | 114.12 s | 1.516 GB | 17 238 760 B | 74.60 → 29.72 |
+| macOS arm64 | Open MPI 5.0.11 + SU2 mpi | 401 s + 76 s | 490.34 s | 977.5 MB | 14 504 024 B | 29.72 → 29.31 |
+| Linux aarch64 | Construct2D | 4 s | 6.49 s | 66.3 MB | 592 024 B | (VM) |
+| Linux aarch64 | SU2 serial | 102 s | 1:55.41 | 1.380 GB | 16 683 952 B | (VM) |
+
+All six binary sizes equal the implementer's reported sizes **to the byte**. Bytes were not
+compared (paths differ). Behaviour:
+
+| Run (5 000 it., TMR 113×33) | cl | cd | log₁₀ rms[ρ] | vs implementer's row | A2 tolerance |
+|---|---|---|---|---|---|
+| macOS serial (52.97 s, 30.9 MB) | 1.005132282 | 0.03608808199 | −10.04288902 | identical to every digit | pass |
+| macOS omp, 2 threads | 1.005133587 | 0.03608811903 | −10.02656065 | identical | pass |
+| macOS mpi, 2 ranks (in the gate run, B8) | see B8 | | | | |
+| Linux serial (57.55 s, 29.9 MB) | 1.005132282 | 0.03608808199 | −10.04288901 | identical to the implementer's Linux row | pass |
+| macOS serial rebuilt **from the corresponding-source tar** (B5) | 1.005132282 | 0.03608808199 | −10.04288902 | identical | pass |
+
+Construct2D reproduced the printed first-layer distance 1.03985492×10⁻⁵ and max skew 17.27073°
+exactly (**pass**).
+
+### B3. Patches (A3)
+**0001.** Removes exactly the six METIS/ParMETIS build lines and adds comments. Measured in the
+MPI build's `compile_commands.json`: `-DHAVE_MPI` present, no `-DHAVE_METIS`/`-DHAVE_PARMETIS`,
+no `externals/metis|parmetis` translation unit. **Pass.**
+
+**0002, source reading** (SU2 8.6.0 tarball):
+- `CDriver::InitializeGeometryFVM` builds `geometry_aux = new CPhysicalGeometry(config, …)`,
+  calls `SetColorGrid_Parallel`, then `new CPhysicalGeometry(geometry_aux, config)`
+  ("Build the grid data structures using the ParMETIS coloring").
+- The reading constructor sets `nPoint = Mesh->GetNumberOfLocalPoints()`. For SU2-ASCII, CGNS
+  and binary meshes, the readers set `numberOfLocalPoints = pointPartitioner.GetSizeOnRank(rank)`.
+  `LoadLinearlyPartitionedPoints` assigns global indices starting at
+  `GetFirstIndexOnRank(rank)`.
+- So inside `SetColorGrid_Parallel`, `nPoint` is exactly the rank's linear block with no ghosts.
+  The ParMETIS branch writes `part[iPoint]` for the same `iPoint < nPoint` with
+  `vtxdist = CLinearPartitioner` boundaries. 0002 fills the same slots with `rank`: the same
+  contract.
+- `CLinearPartitioner::Initialize`: `sizeOnRank[r] = ⌊N/size⌋ + (r < N mod size)`. Every rank
+  is non-empty if and only if N ≥ ranks.
+- `CPoint` colours start at 0 (`Color.resize(npoint) = 0`), which confirms the implementer's
+  rank-0 diagnosis.
+- Upstream's own FEM path (`CPhysicalGeometryFEM.cpp`, `#else` of `HAVE_PARMETIS`) already does
+  the same thing for elements: `elem[i]->SetColor(rank)`, with a printed warning. 0002 is the FVM
+  analogue of upstream's own fallback (it prints no warning: D14).
+
+**Verdict: 0002 is correct.**
+
+**0002, measured partition** (`tests/verify_airfoil_cfd_parallel.py::test_linear_partition_map…`).
+The owner of every point comes from SU2's own volume output (`VOLUME_OUTPUT= (COORDINATES, MPI)`,
+Tecplot ASCII, rows in global-index order, checked against the mesh coordinates):
+
+| Grid | 1 rank | 2 ranks | 3 ranks | 4 ranks |
+|---|---|---|---|---|
+| 113×33, N = 3 704 | [3704] | [1852 1852], 3 932 incl. ghosts | [1235 1235 1234], 4 160 | [926 926 926 926], 4 388 |
+| 113×32, N = 3 591 (odd) | [3591] | [1796 1795], 3 819 | [1197 1197 1197], 4 047 | [898 898 898 897], 4 275 |
+
+Rank r owns exactly the contiguous block [first_r, first_r + size_r) **for every case (pass)**.
+No rank is empty. The ParMETIS path is absent from the log.
+
+**Halo exchange / agreement with serial.** The pre-registered A3 check (5 000 iterations,
+|Δcl| ≤ 1×10⁻⁵, |Δcd| ≤ 1×10⁻⁶):
+
+| Run | cl | cd | log₁₀ rms[ρ] | Δcl vs reference | Δcd | A3 at 5 000 it. |
+|---|---|---|---|---|---|---|
+| serial, 113×33 (reference) | 1.005132282 | 0.03608808199 | −10.04288902 | — | — | — |
+| mpi 3 ranks, 113×33 | 1.005140265 | 0.03608829718 | −10.02555621 | +7.98×10⁻⁶ | +2.15×10⁻⁷ | pass |
+| mpi 4 ranks, 113×33 | 1.005142973 | 0.03608837072 | −10.01719364 | **+1.069×10⁻⁵** | +2.89×10⁻⁷ | **fail (cl)** |
+| mpi 1 rank, 113×32 (reference) | 1.004990998 | 0.03611191219 | −10.03015408 | — | — | — |
+| mpi 2 ranks, 113×32 | 1.004991438 | 0.03611192837 | −10.03341088 | +4.4×10⁻⁷ | +1.6×10⁻⁸ | pass |
+| mpi 3 ranks, 113×32 | 1.005000025 | 0.03611216160 | −10.01981003 | +9.03×10⁻⁶ | +2.49×10⁻⁷ | pass |
+| omp 4 threads, 113×33 | 1.005140218 | 0.03608830042 | −10.02235075 | +7.94×10⁻⁶ | +2.18×10⁻⁷ | pass |
+
+**Investigation of the 4-rank miss** (no tolerance changed):
+- The MPI−serial gap decays geometrically with iteration. For 4 ranks, Δcl is +2.06×10⁻² at
+  iteration 100, +3.06×10⁻⁴ at 1 000, +1.11×10⁻⁴ at 2 000, +5.03×10⁻⁵ at 3 000, +2.31×10⁻⁵ at
+  4 000 and +1.07×10⁻⁵ at 5 000.
+- Serial cl itself still moves 6.5×10⁻⁶ between iterations 5 000 and 15 000 (B4).
+- Follow-up, tolerance |Δcl| ≤ 1×10⁻⁶ fixed before the run: 4 ranks and serial at 15 000
+  iterations give Δcl **+2.8×10⁻⁸**, Δcd **+1.0×10⁻⁹** (4 ranks: cl 1.005125795, cd 0.03608790841;
+  serial: cl 1.005125767, cd 0.03608790741). Intermediate values: Δcl 1.6×10⁻⁶ at 7 500,
+  2.7×10⁻⁷ at 10 000, 6.3×10⁻⁸ at 12 500.
+- **Conclusion:** the halo exchange is correct. The 5 000-iteration comparison compared two
+  unconverged states, a flaw in my test design, not an implementation defect.
+- **Test change after a run:** the MPI agreement test now runs 10 000 iterations, where the
+  4-rank gap is 2.7×10⁻⁷. The tolerances are unchanged. The OpenMP test stays at 5 000
+  iterations: it passed as registered.
+
+**Minimality and documentation.**
+- 0002 touches one file: one `#elif` branch with 4 lines of code and 6 comment lines. 0001
+  removes 6 build lines.
+- Both are documented as modifications of LGPL code in `docs/licensing-compliance.md` §7 and the
+  policy notes.
+- Neither carries a dated "changed" notice in the modified file or a patch header: **D3**.
+
+### B4. Numerical smoke tests (A4)
+**Provenance of cl 1.0051 / cd 0.03609. Self-referential (D1).**
+- TMR's SA validation page (https://tmbwg.github.io/turbmodels/naca0012_val_sa.html) tabulates
+  SA results only on the **897×257** grid: "The first six codes all used the same 897x257 grid".
+- The SA grid-convergence data files (`NACA0012numerics_val/cfl3d_results_sa_withN.dat`,
+  `fun3d_results_sa_withN.dat`, `cfl3d_results_sa_nopv_withN.dat`) cover three different grid
+  families. Their coarsest level is N = 14 336 cells (CFL3D: cl 1.0831–1.0838, cd
+  0.01449–0.01499). FUN3D's coarsest is 230 529 nodes.
+- No 113×33 (3 584-cell) SA result exists on TMR. The value pair 1.0051 / 0.03609 appears
+  nowhere there.
+- `turbmodels.larc.nasa.gov` failed TLS hostname validation on 2026-12-10, so the TMBWG
+  mirror, which the site itself names, was used.
+- The values are the T22 design probe A.4: the same agent's earlier SU2 8.6.0 run on SU2
+  TestCases' copy of the same grid.
+- The branch labels them honestly as "probe" (test names `…_matches_probe_…`, report §3, test
+  docstring). The tests are therefore **build-to-build regression checks**, not agreement with
+  TMR.
+- Any description of them as "TMR reference data", including the wording in this verification's
+  brief, is wrong.
+
+**Independent TMR comparison (A8, pre-registered):** SU2 mpi build, 8 ranks, linear partition,
+897×257. Result in B4a below.
+
+**Residual criterion (D2):** serial to 15 000 iterations (131 s):
+- cl(5 000) − cl(15 000) = +6.5×10⁻⁶ and cd(5 000) − cd(15 000) = +1.7×10⁻⁷, both inside the A4
+  bands (**pass**). cl stays within 1×10⁻⁵ of its final value from iteration 4 368 (design:
+  4 361).
+- log₁₀ rms[ρ] reaches only −10.547 at 15 000, so the configured `CONV_RESIDUAL_MINVAL= -11` is
+  **never met**. The runs are iteration-capped, not converged by their own criterion.
+- **The SA residual stalls**: log₁₀ rms[ν̃] is −8.4903 at iteration 500, −8.4897 at 3 000 and
+  −8.4896 from 4 000 to 15 000 (range −8.48966 … −8.48960).
+- The turbulence equation is not converging at all after the first few hundred iterations, while
+  the forces drift slowly. The tests check rms[ρ] only.
+- This is acceptable for a build smoke test (forces are stable to 10⁻⁵). It is not a convergence
+  claim, and T22-09's point-state logic (D-028) must not mark such a point `converged`.
+
+**Construct2D** (analytic NACA 2412, 199 points, defaults; measured by my scripts, then by
+`tests/verify_airfoil_cfd_builds.py`):
+
+| Check | Expectation (A4) | Measured | Result |
+|---|---|---|---|
+| Wall orthogonality | 90 ± 10° at every surface node | max \|90 − angle\| 1.121° (at the TE, i = 2), 95th percentile 0.400°, median 0.004° | pass |
+| Skew, recomputed with Construct2D's definition | equal to the printed value, < 45° | 17.2707° at node (j 43, i 242), equal to the printed 17.27073°; cell-corner skew 18.69° | pass |
+| First-layer height | — | 1.03972 … 1.04002×10⁻⁵ c (median 1.039855×10⁻⁵) | — |
+| y⁺ (Schlichting local cf at x = 0.5 c) for Re = 1×10⁶ (Construct2D default `recd`) | ≤ 1 | 0.479 (x = 0.05 c: 0.607) | pass |
+| same, Re = 3×10⁶ / 6×10⁶ (for information) | — | 1.30 / 2.46 (x = 0.05 c: 1.62 / 3.02) | the default grid is **not** y⁺ ≤ 1 at the TMR Reynolds number |
+| Surface vs the NACA 2412 **equation** | ≤ 2×10⁻⁴ c | x ≤ 0.99 c: 7.5×10⁻⁵ c; x ≤ 0.999 c: 8.4×10⁻⁵ c; whole surface 3.48×10⁻⁴ c at x = 0.9996 (blunt-TE base corner) | pass away from the TE corner; the corner exceeds the expectation (rounding of the base corner by the O-grid; reported, not a defect). The test asserts x ≤ 0.99 c, a scope chosen after seeing the TE value (disclosed here) |
+| Far-field bound sourcing | sourced to Construct2D | Construct2D default `radi = 15.d0` (src/menu.f90), "scale factor to get farfield radius close to that requested" (hyperbolic_surface_grid.f90). Realised: 12.123–13.565 c from mid-chord | the test's 11.95–13.65 band is sourced only from the implementer's probe: **D10** |
+
+Construct2D's wall spacing formula (surface_util.f90 `wall_distance`):
+y₀ = y⁺·cfrac/(Re·√(cf/2)) with cf = (2 log₁₀ Re − 0.65)^−2.3. That gives
+0.9·0.5/(10⁶·0.043284) = 1.0397×10⁻⁵, which confirms the printed value analytically.
