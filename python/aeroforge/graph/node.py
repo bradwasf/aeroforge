@@ -227,7 +227,9 @@ class AnalysisNode:
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
-        if getattr(cls, "__abstract__", False) or cls.__dict__.get("__abstract__", False):
+        # Abstractness is not inherited: only a class that itself sets ``__abstract__`` skips
+        # validation (a concrete subclass of an abstract base must still be checked).
+        if cls.__dict__.get("__abstract__", False):
             return
         for attr in ("type_id", "version", "produces"):
             if not hasattr(cls, attr):
