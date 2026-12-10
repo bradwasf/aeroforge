@@ -20,7 +20,6 @@ import json
 import typing
 from pathlib import Path
 
-import pytest
 from aeroforge import _core
 from aeroforge import dynamics as dyn
 
