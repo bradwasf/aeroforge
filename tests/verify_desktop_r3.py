@@ -734,10 +734,14 @@ DV23 = (
 #: round-3 helper below re-applied the OLD rule (so its DV-23 xfail could never pass). It now
 #: transliterates the NEW Rust rule, pinned to the Rust source text (re-check on any change).
 #: The real Rust test was also run on mutated sources (report §5.2, DV-23 mutation table).
+#: Fix round 5 (implementer, DV-32/DV-33): the Rust rule now masks comments and literal contents
+#: (`mask_rust`), cuts out test modules wherever they are (`strip_test_modules`) and walks
+#: sub-directories; transliterated below line for line, pins updated (test bodies unchanged).
 SPAWN_RULE_SHA256 = {
-    "spawn_offenders": "1bb1847b4d4bfa7b27f69a8b9fea91603a41b9c00cea684d73befc724790c0f9",
-    "every_child_process_starts_without_a_console_window":
-        "6ed25874e2dec69b5f9f7f445d8eae5ef5f4267cff68b53a3c94fb7f7e1ef9a2",
+    "mask_rust": "85cced2f7f8fdb6ce2981aec4fb1ff3d5df605d170da2f5e4a500f1e84e33153",
+    "strip_test_modules": "98c557f513059b3bddfacd5eb666c3756b5beb82372d784ca1c6171bccfc815c",
+    "spawn_offenders": "57279bf4926512e34a82e94cf8120f30c8545e6ca37068d7070ced94bd493f73",
+    "every_child_process_starts_without_a_console_window": "4aeba24bf3263aa557cc3d8660247689e59190f859e9577339e739ced04167d4",
 }
 _ALLOWED = (
     "use std::process::{Child, Command, Stdio};",
@@ -754,8 +758,176 @@ def _rust_fn(src: str, name: str) -> str:
     return src[i:src.index("\n    }\n", i) + len("\n    }\n")]
 
 
+def _ident(x: str) -> bool:
+    return x.isalnum() or x == "_"
+
+
+def mask_rust(src: str) -> str:
+    """Transliteration of `service::tests::mask_rust` (fix round 5)."""
+    c, n, out, i = src, len(src), [], 0
+
+    def blank(x: str) -> None:
+        out.append("\n" if x == "\n" else " ")
+
+    def get(j: int) -> str | None:
+        return c[j] if j < n else None
+
+    while i < n:
+        ch, nxt = c[i], get(i + 1)
+        if ch == "/" and nxt == "/":
+            while i < n and c[i] != "\n":
+                blank(c[i])
+                i += 1
+        elif ch == "/" and nxt == "*":
+            depth = 0
+            while i < n:
+                if c[i] == "/" and get(i + 1) == "*":
+                    depth += 1
+                    out.append("  ")
+                    i += 2
+                elif c[i] == "*" and get(i + 1) == "/":
+                    depth -= 1
+                    out.append("  ")
+                    i += 2
+                    if depth == 0:
+                        break
+                else:
+                    blank(c[i])
+                    i += 1
+        elif ch == '"':
+            out.append('"')
+            i += 1
+            while i < n:
+                if c[i] == "\\":
+                    blank(c[i])
+                    if i + 1 < n:
+                        blank(c[i + 1])
+                    i += 2
+                elif c[i] == '"':
+                    out.append('"')
+                    i += 1
+                    break
+                else:
+                    blank(c[i])
+                    i += 1
+        elif ch == "'":
+            out.append("'")
+            i += 1
+            if nxt == "\\":
+                while i < n and c[i] != "'":
+                    blank(c[i])
+                    if c[i] == "\\" and i + 1 < n:
+                        blank(c[i + 1])
+                        i += 2
+                    else:
+                        i += 1
+                if i < n:
+                    out.append("'")
+                    i += 1
+            elif nxt is not None and get(i + 1) == "'":
+                blank(c[i])
+                out.append("'")
+                i += 2
+            else:
+                if get(i) == "r" and get(i + 1) == "#":
+                    out.append("r#")
+                    i += 2
+                while i < n and _ident(c[i]):
+                    out.append(c[i])
+                    i += 1
+        elif _ident(ch):
+            start = i
+            while i < n and _ident(c[i]):
+                i += 1
+            word = c[start:i]
+            out.append(word)
+            raw = word in ("r", "br", "cr")
+            j = i
+            while raw and get(j) == "#":
+                j += 1
+            if raw and get(j) == '"':
+                hashes = j - i
+                for _ in range(hashes + 1):
+                    out.append(c[i])
+                    i += 1
+                while i < n:
+                    if c[i] == '"' and all(get(i + h) == "#" for h in range(1, hashes + 1)):
+                        out.append('"' + "#" * hashes)
+                        i += 1 + hashes
+                        break
+                    blank(c[i])
+                    i += 1
+            elif word == "r" and j == i + 1 and get(j) is not None and _ident(get(j)):
+                out.append("#")
+                i += 1
+                while i < n and _ident(c[i]):
+                    out.append(c[i])
+                    i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def strip_test_modules(masked: str) -> str:
+    """Transliteration of `service::tests::strip_test_modules` (fix round 5)."""
+    c, n = masked, len(masked)
+    out = list(c)
+
+    def at(j: int, w: str) -> bool:
+        return c.startswith(w, j)
+
+    def ws(j: int) -> int:
+        while j < n and c[j].isspace():
+            j += 1
+        return j
+
+    i = 0
+    while i < n:
+        if not at(i, "#[cfg(test)]"):
+            i += 1
+            continue
+        j = ws(i + len("#[cfg(test)]"))
+        if at(j, "pub") and not (j + 3 < n and _ident(c[j + 3])):
+            j += 3
+            if j < n and c[j] == "(":
+                while j < n and c[j] != ")":
+                    j += 1
+                j += 1
+            j = ws(j)
+        if not (at(j, "mod") and j + 3 < n and c[j + 3].isspace()):
+            i += 1
+            continue
+        j = ws(j + 3)
+        while j < n and _ident(c[j]):
+            j += 1
+        j = ws(j)
+        nxt = c[j] if j < n else None
+        if nxt == ";":
+            end = j + 1
+        elif nxt == "{":
+            depth, k = 0, j
+            while k < n:
+                if c[k] == "{":
+                    depth += 1
+                elif c[k] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k += 1
+            end = min(k + 1, n)
+        else:
+            i += 1
+            continue
+        for k in range(i, end):
+            if out[k] != "\n":
+                out[k] = " "
+        i = end
+    return "".join(out)
+
+
 def spawn_offenders(file: str, code: str) -> list[str]:
-    """Python transliteration of `service::tests::spawn_offenders` (round 4)."""
+    """Python transliteration of `service::tests::spawn_offenders` (fix round 5)."""
     import hashlib
 
     rs = (REPO / "desktop" / "src-tauri" / "src" / "service.rs").read_text()
@@ -763,14 +935,11 @@ def spawn_offenders(file: str, code: str) -> list[str]:
         got = hashlib.sha256(_rust_fn(rs, name).encode()).hexdigest()
         assert got == digest, f"the DV-18/DV-23 guard `{name}` changed: re-check the transliteration"
 
-    def ident(c: str) -> bool:
-        return c.isalnum() or c == "_"
-
     out = []
-    for i, raw in enumerate(code.splitlines()):
-        line = raw.split("//")[0].strip()
+    for i, raw in enumerate(strip_test_modules(mask_rust(code)).splitlines()):
+        line = raw.strip()
         names_command = any(
-            not (k > 0 and ident(line[k - 1])) and not (k + 7 < len(line) and ident(line[k + 7]))
+            not (k > 0 and _ident(line[k - 1])) and not (k + 7 < len(line) and _ident(line[k + 7]))
             for k in (m.start() for m in re.finditer("Command", line)))
         spawns = "Command::new(" in line or "process::Command::new" in line
         allowed = file == "service.rs" and line in _ALLOWED
@@ -780,13 +949,11 @@ def spawn_offenders(file: str, code: str) -> list[str]:
 
 
 def guard_offenders(files: dict[str, str]) -> list[str]:
-    """The Rust test's walk: every `src/*.rs` (not recursive), the text before the first
-    `#[cfg(test)]\nmod tests`."""
+    """The Rust test's walk (fix round 5): every `src/**/*.rs`, sub-directories included, the
+    whole text (test modules are cut out by `strip_test_modules`)."""
     out = []
     for file, text in files.items():
-        if "/" in file:
-            continue
-        out += spawn_offenders(file, text.split("#[cfg(test)]\nmod tests")[0])
+        out += spawn_offenders(file, text)
     return out
 
 

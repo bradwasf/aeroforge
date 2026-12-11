@@ -5,7 +5,8 @@ name = "aeroforge-desktop"
 version = "0.1.0"
 description = "AeroForge desktop application: IDE shell, local service sidecar and secure updater"
 edition = "2024"
-rust-version = "1.88"
+# 1.89: `std::fs::File::try_lock` (instance.rs); builds use rust-toolchain.toml
+rust-version = "1.89"
 license = "GPL-3.0-or-later"
 publish = false
 build = "build.rs"

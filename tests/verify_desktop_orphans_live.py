@@ -177,7 +177,7 @@ DV31 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV31)
+# DV-31 fixed in fix round 5; marker removed after the test passed on fresh builds (--runxfail)
 def test_o8a_second_instance_neither_adopts_nor_disturbs_the_first(L, prepared, tmp_path):
     env = L.Env(tmp_path, "two", prepared["n"], prepared["ca"])
     a = b = None
@@ -208,7 +208,7 @@ def test_o8a_second_instance_neither_adopts_nor_disturbs_the_first(L, prepared, 
         _end(L, env, [x for x in (a, b) if x is not None])
 
 
-@pytest.mark.xfail(strict=True, reason=DV31)
+# DV-31 fixed in fix round 5; marker removed after the test passed on fresh builds (--runxfail)
 def test_o8b_two_instances_started_together_leave_one_service_owned_by_a_ready_shell(L, prepared, tmp_path):
     env = L.Env(tmp_path, "race", prepared["n"], prepared["ca"])
     procs: list[subprocess.Popen] = []

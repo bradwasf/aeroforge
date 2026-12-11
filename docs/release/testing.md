@@ -47,6 +47,13 @@ left, and the restarted app must come up with exactly one new service, then stop
 (cancellation-ignoring) node, with exit bounded at 1 + 10 + 2 s after the parent is killed, a
 second service refused (exit 4) while the first runs, a restart that waits for the old service,
 the datastore migration waiting for the lock, and the lock released when its holder is killed.
+`tests/test_home_lock_robust.py` (fix round 5) covers a deleted lock file (DV-34), homes where
+one or neither lock can be taken (DV-26), the reaper ending a GIL-holding orphan within its
+bound and exiting with a healthy service (DV-28), and the ready line (DV-31). The live
+second-instance tests are `verify_desktop_orphans_live.py::test_o8a/o8b` (a second app on the
+same data folder, started later or at the same instant) and
+`verify_desktop_r4_live.py::test_dv31_*`; they run against a kept lifecycle work directory
+(`AEROFORGE_VERIFY_DESKTOP_WORK`).
 
 L14 (D-045) measures every file of the freshly built N and N+1 bundles with
 `desktop/scripts/os_floor.py` (Mach-O `minos`, ELF `GLIBC_*` needs, PE version fields, wheel tags)
@@ -92,6 +99,10 @@ on the first VM or workflow run.
 | L13a (SIGTERM to the app) repeated 20× on those builds (`--only l13a --repeat 20`) | **tested, 20/20 pass** | 17 runs: service gone in 0.23–0.39 s; 3 runs: 10.29–10.31 s, a connection still open right after start (the DV-15 race), ended at the bounded shutdown (`SHUTDOWN_GRACE_S` 10 s) with the cleanup done; every run exit 0, no file left, limit 20 s |
 | macOS arm64, fix round 4 (DV-19…DV-25, D-050): full lifecycle L0–L14 + L13d (29 checks) on fresh builds | **tested, 29/29 pass** | 2026-12-10, macOS 27.2 arm64; L13a/b/c: service gone in 0.25 / 0.34 / 0.36 s; L13d (SIGKILL during a running job): service gone in 0.22 s, restart with exactly one new service, exit 0; no file left; work directory with the throwaway keys deleted after the run |
 | L13d repeated 10× on those builds (`--only l13d --repeat 10`) | **tested, 10/10 pass** | service gone 0.22–0.34 s after the kill (limit 20 s); every restart ready with one new service and exit 0; no file left |
+| macOS arm64, fix round 5 (DV-26…DV-34): full lifecycle L0–L14 + L13d (29 checks) on fresh builds | **tested, 29/29 pass** | 2026-12-10, macOS 27.2 arm64; L1 (install and restart as N+1) passes with the instance lock; L13a/b/c: service gone in 0.23 / 0.22 / 0.37 s; L13d: 0.23 s, restart with exactly one new service, exit 0; no file left; work directory with the throwaway keys deleted after the run |
+| L13d repeated 5× on those builds (`--only l13d --repeat 5`) | **tested, 5/5 pass** | service gone 0.23–0.34 s after the kill (limit 20 s); every restart ready with one new service and exit 0; no file left |
+| Second app instance (DV-31 / O-8): `verify_desktop_orphans_live.py` (7) and `verify_desktop_r4_live.py` (2) on those builds | **tested, 9/9 pass** | a second app on the same data folder: "AeroForge is already running with this data folder (… already in use …)" after 1.4 s, no second service, the first's service, token and files unchanged; two apps started together: one service, owned by the one shell that reports ready, the other reports "already in use" |
+| Home lock, reaper, ready line (`tests/test_home_lock_robust.py`, 10 tests) | **tested, 10/10 pass** (in the gate) | deleted lock file, unwritable parent and lock-file symlink still exclude a second holder; no lock support → typed `HomeLockUnavailable`; a GIL-holding orphan killed by the reaper within its bound; the reaper ends with a healthy service |
 | Service alone, DV-20 (`tests/test_service_lifetime.py`, 6 tests) | **tested, 6/6 pass** (in the gate) | parent killed during a job: cooperative node gone in 0.24–0.3 s, a node that ignores cancellation gone at 10.07–10.1 s (bound 13 s); a second service on the same home refused (exit 4) in 1.2 s while the first runs; a restart waits for the old service (0.58 s / 10.35 s after the kill), never concurrent |
 | Windows: every child process started with `CREATE_NO_WINDOW` (DV-18) | **code + test written, not run** | `service::command()`; the `cfg(windows)` test `a_child_on_windows_has_no_console_window` needs a Windows host; the cross-platform test that every spawn goes through `command()` runs in the gate |
 | Verifier live tests (`verify_desktop_live.py`, 32) against that lifecycle's builds | **tested, 32/32 pass** | same run; E1-7b inverted with the precedence fix |

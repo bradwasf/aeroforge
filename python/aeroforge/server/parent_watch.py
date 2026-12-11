@@ -34,8 +34,8 @@ import sys
 import threading
 from collections.abc import Callable
 
-__all__ = ["PARENT_GONE_GRACE_S", "ParentWatch", "parent_alive_probe", "stop_server_with_parent",
-           "watch_parent"]
+__all__ = ["PARENT_GONE_GRACE_S", "ParentWatch", "parent_alive_probe", "start_reaper",
+           "stop_server_with_parent", "watch_parent"]
 
 _SYNCHRONIZE = 0x00100000
 _WAIT_OBJECT_0 = 0
@@ -178,6 +178,65 @@ class ParentWatch:
         force = threading.Timer(self._grace_s, setattr, (server, "force_exit", True))
         force.daemon = True
         force.start()
+
+
+#: The reaper (DV-28): a separate, minimal Python process with its own interpreter lock. It reads
+#: the same stdin pipe as the server (end-of-file: the parent is gone) and its own stdin, a pipe
+#: whose write end only the server holds (end-of-file: the server is gone, so it exits). Once
+#: the parent is gone it gives the server ``bound`` seconds and then kills it, if the server is
+#: still its parent. Kept free of imports beyond the standard library, and of this package's
+#: module names (process listings match the server by them).
+_REAPER = r"""
+import os, signal, sys, threading, time
+server, bound, parent_fd = int(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3])
+gone = threading.Event()
+def until_eof(fd, then):
+    try:
+        while os.read(fd, 4096):
+            pass
+    except OSError:
+        pass
+    then()
+threading.Thread(target=until_eof, args=(0, lambda: os._exit(0)), daemon=True).start()
+threading.Thread(target=until_eof, args=(parent_fd, gone.set), daemon=True).start()
+gone.wait()
+time.sleep(bound)
+if os.getppid() == server:
+    sys.stderr.write(f"aeroforge reaper: the service (PID {server}) is still running {bound:g} s "
+                     "after its parent ended (a node holding the interpreter lock?); killing it\n")
+    sys.stderr.flush()
+    os.kill(server, signal.SIGKILL)
+"""
+
+
+def start_reaper(bound_s: float, *, pipe_fd: int = 0) -> object | None:
+    """POSIX: start the reaper (:data:`_REAPER`, DV-28) for this process and return its
+    ``Popen``; None on Windows, where the bound holds only for nodes that release the GIL.
+
+    The server's own watch (:class:`ParentWatch`) runs on Python threads: a node stuck in a C
+    call that holds the GIL would keep them, and so the whole orphaned service, from running
+    until the call returns. The reaper does not share that lock. It ends the service only when
+    the parent is gone and the service is still alive ``bound_s`` later, which a service that
+    can run never is: its own shutdown ends within ``SHUTDOWN_GRACE_S``."""
+    if os.name == "nt":
+        return None
+    import subprocess
+
+    parent = os.dup(pipe_fd)  # inheritable only through pass_fds
+    r, w = os.pipe()  # the reaper's stdin; this process holds the write end until it exits
+    try:
+        return subprocess.Popen(
+            [sys.executable, "-I", "-S", "-c", _REAPER, str(os.getpid()), f"{bound_s:g}",
+             str(parent)],
+            stdin=r, stdout=subprocess.DEVNULL, pass_fds=(parent,), close_fds=True)
+    finally:
+        os.close(r)
+        os.close(parent)
+        os.set_inheritable(w, False)
+        _REAPER_PIPES.append(w)  # never closed: closing it would end the reaper
+
+
+_REAPER_PIPES: list[int] = []
 
 
 def stop_server_with_parent(server: object, *, grace_s: float = PARENT_GONE_GRACE_S,

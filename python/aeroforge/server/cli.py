@@ -60,6 +60,11 @@ HOME_LOCK_WAIT_S = SHUTDOWN_GRACE_S + 10
 #: Exit status when the home is in use by another service.
 EXIT_HOME_IN_USE = 4
 
+#: Supervised mode (POSIX): when the parent is gone and the service still runs this long after
+#: it, the reaper process kills it (DV-28: a node holding the GIL). Just above the service's own
+#: bound, so it acts only when the service cannot run at all.
+REAPER_BOUND_S = SHUTDOWN_GRACE_S + 1.5
+
 _ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
 
 
@@ -164,6 +169,15 @@ def _Server(config: Any, *, cleanup: Callable[[], None],
     return _server_class()(config, cleanup=cleanup, on_shutdown=on_shutdown)
 
 
+def ready_line(token: str) -> str:
+    """``aeroforge-server: ready pid=<pid> token-sha256=<first 16 hex digits>``: printed on
+    stdout in supervised mode once the token file is written (DV-31)."""
+    import hashlib
+
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()[:16]
+    return f"aeroforge-server: ready pid={os.getpid()} token-sha256={digest}"
+
+
 def _lingering_node_threads(deadline: float) -> list[str]:
     """Wait (until ``deadline``) for the graph engine's node threads (``ThreadPoolExecutor``
     workers): ``concurrent.futures`` joins every worker at interpreter exit, daemon or not,
@@ -224,9 +238,12 @@ def main(argv: list[str] | None = None) -> None:
         ap.error("--parent-pid needs --exit-with-parent-pipe")
     parent_watch = None
     if args.exit_with_parent_pipe:  # armed before anything slow (DV-13)
-        from aeroforge.server.parent_watch import ParentWatch
+        from aeroforge.server.parent_watch import ParentWatch, start_reaper
 
         parent_watch = ParentWatch(grace_s=SHUTDOWN_GRACE_S, parent_pid=args.parent_pid)
+        # a watcher outside this interpreter's lock: the bound holds even while a node blocks
+        # every Python thread in a C call (DV-28; POSIX)
+        start_reaper(REAPER_BOUND_S)
     if args.no_serve_ui and args.ui_dir is not None:
         ap.error("--no-serve-ui and --ui-dir exclude each other")
     if not 1 <= args.port <= 65535:
@@ -248,7 +265,7 @@ def main(argv: list[str] | None = None) -> None:
     if in_agent_context():
         sys.exit("aeroforge-server: refusing to start inside an AI-agent process")
     from aeroforge.project.datastore import DowngradeError, guard
-    from aeroforge.service.home_lock import HomeInUseError, HomeLock
+    from aeroforge.service.home_lock import HomeInUseError, HomeLock, HomeLockUnavailable
     from aeroforge.service.paths import default_home
 
     home = Path(args.home).expanduser() if args.home else default_home()
@@ -262,7 +279,15 @@ def main(argv: list[str] | None = None) -> None:
     except HomeInUseError as e:
         print(f"aeroforge-server: {e}", file=sys.stderr, flush=True)
         sys.exit(EXIT_HOME_IN_USE)
-    _ = home_lock  # held (by its open descriptor) until the process exits
+    except HomeLockUnavailable as e:  # DV-26: serve as before the lock existed, and say so
+        home_lock = None
+        print(f"aeroforge-server: warning: no lock can be taken on the AeroForge home "
+              f"({e.strerror}); serving without the one-service-per-home check",
+              file=sys.stderr, flush=True)
+    for problem in home_lock.problems if home_lock is not None else ():
+        print(f"aeroforge-server: note: {problem}; the other home lock is held",
+              file=sys.stderr, flush=True)
+    _ = home_lock  # held (by its open descriptors) until the process exits
     try:  # downgrade guard: never serve (and so never write) a home from a newer AeroForge
         guard(home)
     except DowngradeError as e:
@@ -359,6 +384,11 @@ def main(argv: list[str] | None = None) -> None:
         lines += [f"Later or in another tab: run `aeroforge ui --port {args.port}`.",
                   f"Token file for scripts (owner-only): {tfile}"]
         print("\n".join(lines), flush=True)
+        if args.exit_with_parent_pipe:
+            # The supervising parent's handshake (DV-31): this line reaches only the parent,
+            # through this process's own stdout pipe, so a token file another server wrote
+            # can never be taken for this server's. It names the token by a digest only.
+            print(ready_line(token), flush=True)
         config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info",
                                 timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
         server = _Server(config, cleanup=cleanup, on_shutdown=begin_shutdown)

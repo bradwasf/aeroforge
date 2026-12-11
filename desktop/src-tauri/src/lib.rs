@@ -5,6 +5,7 @@
 
 pub mod automation;
 pub mod endpoints;
+pub mod instance;
 pub mod pubkey;
 pub mod service;
 pub mod settings;
@@ -33,6 +34,9 @@ pub fn app_version() -> &'static str {
         .map(String::as_str)
         .unwrap_or(env!("CARGO_PKG_VERSION"))
 }
+/// The data folder's instance lock (instance.rs), held for the life of the process.
+static INSTANCE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+
 const AUTO_CHECK_INTERVAL_S: u64 = 24 * 3600;
 const AUTO_CHECK_DELAY: Duration = Duration::from_secs(30);
 
@@ -187,6 +191,34 @@ fn allowed_navigation(url: &tauri::Url) -> bool {
             && url.port() == Some(service::API_PORT))
 }
 
+/// Bring the main window to the front (a second instance asked: instance.rs).
+fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
+    automation::log("activated", json!({}));
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Show why this second instance cannot start (DV-31): the running instance did not answer.
+fn show_already_running<R: Runtime>(app: &tauri::App<R>, msg: &'static str) -> tauri::Result<()> {
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("starting.html".into()))
+        .title("AeroForge")
+        .inner_size(640.0, 360.0)
+        .on_navigation(|url| url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost"))
+        .on_page_load(move |w, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = w.eval(format!(
+                    "document.getElementById('msg').textContent = {};",
+                    serde_json::to_string(msg).unwrap_or_default()
+                ));
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
 /// Start (or, after a failed install, restart) the service. `first` runs the test-build
 /// automation scenario once it is up; a restart does not run it again.
 /// How long a termination signal waits for the drain answer before stopping anyway.
@@ -199,6 +231,7 @@ const SIGNAL_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 fn exit_on_termination_signal<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) {
     tauri::async_runtime::spawn(async move {
         let sig = service::termination_signal().await;
+        instance::stop_answering();
         automation::log("signal_shutdown", json!({ "signal": sig }));
         // the handlers replaced the default action: make sure the process ends regardless
         std::thread::spawn(|| {
@@ -246,6 +279,9 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
             serde_json::to_value(&home).unwrap_or_default(),
         );
         *shell.home_state.lock().unwrap() = Some(home.clone());
+        if let service::HomeState::InUse { message } = &home {
+            return fail(message.clone());
+        }
         if !matches!(home, service::HomeState::Ready { .. }) {
             return fail(
                 "Your AeroForge data needs attention before the service can start: see Data below."
@@ -253,11 +289,12 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
             );
         }
         seed_components(&app, &sidecar);
-        let mut child = match sidecar.spawn(&shell.data_dir.join("logs").join("service.log")) {
-            Ok(c) => c,
-            Err(e) => return fail(e.to_string()),
-        };
-        let token = match sidecar.wait_token(&mut child, Duration::from_secs(120)) {
+        let (mut child, ready) =
+            match sidecar.spawn(&shell.data_dir.join("logs").join("service.log")) {
+                Ok(c) => c,
+                Err(e) => return fail(e.to_string()),
+            };
+        let token = match sidecar.wait_token(&mut child, &ready, Duration::from_secs(120)) {
             Ok(t) => t,
             Err(e) => {
                 service::stop(&mut child, Duration::from_secs(2));
@@ -665,6 +702,40 @@ pub fn run() {
             let data = data_dir(&handle);
             std::fs::create_dir_all(&data)?;
             let _ = APP_VERSION.set(handle.package_info().version.to_string());
+            // DV-31: one instance per data folder, decided before anything in it is touched.
+            // A second instance starts no service and reads no token: it asks the running one
+            // to come to the front and exits; it takes over only from an instance that exits.
+            let mut claim = instance::claim_waiting(&data, instance::RACE_WAIT);
+            if matches!(claim, instance::Claim::Running) {
+                if instance::request_activation(&data, instance::HANDOFF_WAIT) {
+                    automation::log(
+                        "service_error",
+                        json!({"error": instance::ALREADY_RUNNING, "second_instance": true}),
+                    );
+                    std::process::exit(0);
+                }
+                claim = instance::claim_waiting(&data, instance::EXITING_WAIT);
+            }
+            match claim {
+                instance::Claim::First(lock) => {
+                    let _ = INSTANCE_LOCK.set(lock);
+                    let h = handle.clone();
+                    instance::serve_activation(data.clone(), move || bring_to_front(&h));
+                }
+                instance::Claim::Running => {
+                    let msg = instance::ALREADY_RUNNING_NO_ANSWER;
+                    automation::log(
+                        "service_error",
+                        json!({"error": msg, "second_instance": true}),
+                    );
+                    show_already_running(app, msg)?;
+                    return Ok(());
+                }
+                instance::Claim::Unavailable(e) => {
+                    // the service's own home lock still refuses a second service
+                    automation::log("instance_lock", json!({"available": false, "error": e}));
+                }
+            }
             let store = settings::Store::new(&data, app_version());
             let loaded = store.load();
             automation::log(
@@ -758,6 +829,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the AeroForge desktop app");
     app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
+            instance::stop_answering();
+        }
         if let tauri::RunEvent::Exit = event
             && let Some(shell) = app.try_state::<Arc<Shell>>()
         {

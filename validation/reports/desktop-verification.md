@@ -888,3 +888,17 @@ Round-3 defects **DV-19, DV-21, DV-22 (as specified in round 3), DV-23, DV-24, D
 - **Before merge: fix DV-31** (Medium, a regression of a property verified in rounds 2 and 3: a second instance adopts the first's service, or sends a user with healthy data to the recovery UI). DV-26 (Low regression) should be fixed with it: a clear message and a documented exit, or serving without the lock where it cannot be taken. DV-28, DV-29, DV-32, DV-34 before the first public release; DV-27, DV-30, DV-33 at leisure.
 - D-022 DV-20 amendment: accept, qualified: "even when a node ignores cancellation, provided it releases the GIL (DV-28)"; add that a second instance is refused as "already running" once DV-31 is fixed. D-050 and amendment 2: confirmed as implemented (Apple's documentation agrees with the macOS path).
 - Merge: **#36 merges after #18 → #31 → #28**, as stated, **once DV-31 (and DV-26) are fixed**, with the #28 port note as written (checked at feat/web `1d68808`: complete).
+
+### 5.3 Resolution (implementer, fix round 5; not a verification)
+
+Recorded by the implementer for the next re-check. Each round-4 marker was removed only after its test passed with `--runxfail`; the test bodies are unchanged. Details and the defect → fix → test table: PR #36, "Fix round 5".
+
+| ID | Resolution | Evidence |
+|---|---|---|
+| DV-31 | One app instance per data folder: an OS lock on `<app data>/instance.lock` (`instance.rs`). A second launch starts no service and reads no token. It asks the running instance to come to the front, logs "AeroForge is already running with this data folder (… already in use …)", and exits 0. If there is no answer within 5 s it shows the message instead. An exiting instance stops answering, and a successor retries the lock, which keeps the restart after an update working (L1 passes). The token handshake is bound to the shell's own child: `aeroforge-server: ready pid=<pid> token-sha256=<16 hex>` on the child's stdout, checked against `child.id()` and the token file. Exit 4 and `home_in_use` are reported as "already in use" (`HomeState::InUse`) | `test_o8a`, `test_o8b`, `test_dv31_*` ×2 pass on fresh builds (second instance answered in 1.4 s; race: one service, owned by the ready shell) |
+| DV-26 | Serve, as round 3 did. The home directory is locked as well as `<home>.lock`, so one lock is enough; a `note:` line names the one that could not be taken. With no lock support: typed `HomeLockUnavailable`, one `warning:` line, serve; migrate/restore warn and continue. No traceback, no new exit code | `test_dv26_*` ×4 pass |
+| DV-34 | The POSIX home-directory lock: a recreated lock file does not admit a second service | `test_dv34_*` passes |
+| DV-28 | POSIX reaper process with its own interpreter: SIGKILL if the service still runs 11.5 s after the shell is gone; it exits with the service. Windows: qualifier kept ("nodes that release the GIL") | `test_dv28_*` passes (bound 13 s) |
+| DV-32, DV-33 | `mask_rust` + `strip_test_modules`; recursive walk. Python transliteration and pins updated | `test_dv32_*`, `test_dv33_*` ×3 pass; 3,000-input Rust/Python differential: 0 differences |
+| DV-29, DV-30 | Sweep with any number of version components, more phrasings, macOS names, Ubuntu, README.md; runner labels from `os:`/`runs-on:`, quoted or not | `test_dv29_*` ×5, `test_dv30_*` ×12 pass |
+| DV-27 | `.gitignore`: `/.aeroforge.lock` | `test_dv27_*` passes |

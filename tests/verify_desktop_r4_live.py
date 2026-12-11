@@ -13,7 +13,6 @@ import signal
 import subprocess
 import time
 
-import pytest
 from verify_desktop_orphans_live import (  # noqa: F401  (fixtures)
     T_SIG,
     L,
@@ -45,7 +44,7 @@ def _listening(pid: int, port: int) -> bool:
     return str(port) in out
 
 
-@pytest.mark.xfail(strict=True, reason=DV31)
+# DV-31 fixed in fix round 5; marker removed after the test passed on fresh builds (--runxfail)
 def test_dv31_a_second_instance_is_refused_as_in_use_promptly(L, prepared, tmp_path):  # noqa: F811
     env = L.Env(tmp_path, "two4", prepared["n"], prepared["ca"])
     a = b = None
@@ -69,7 +68,7 @@ def test_dv31_a_second_instance_is_refused_as_in_use_promptly(L, prepared, tmp_p
         _end(L, env, [x for x in (a, b) if x is not None])
 
 
-@pytest.mark.xfail(strict=True, reason=DV31)
+# DV-31 fixed in fix round 5; marker removed after the test passed on fresh builds (--runxfail)
 def test_dv31_two_instances_started_together_never_adopt(L, prepared, tmp_path):  # noqa: F811
     env = L.Env(tmp_path, "race4", prepared["n"], prepared["ca"])
     procs: list[subprocess.Popen] = []

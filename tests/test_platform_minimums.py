@@ -185,14 +185,43 @@ STATEMENTS: list[tuple[str, str, int, tuple[str, ...]]] = [
      (M["macos"],)),
 ]
 #: documents swept for any statement of a minimum, so a new one cannot drift unparsed
-SWEPT = ["docs/release", "docs/install", "docs/modules/desktop.md", "docs/design/desktop-updater.md"]
-SWEEP = [  # (pattern, what its one group must equal)
-    (r"\bmacOS (\d+(?:\.\d+)?) or later", lambda v: v in (M["macos"], MAJOR)),
-    (r"\((\d+\.\d+) or later, D-045\)", lambda v: v == M["macos"]),
-    (r"\bglibc (\d+\.\d+) or later", lambda v: v == M["glibc"]),
-    (r"\bWindows (\d+)(?:/\d+)? or later", lambda v: v == WIN),
-    (r"\bmacos-(\d+)\b", lambda v: v == MAJOR),
-    (r"D-045 minimum \(macOS (\S+)\)", lambda v: v == M["macos"]),
+SWEPT = ["README.md", "docs/release", "docs/install", "docs/modules/desktop.md",
+         "docs/design/desktop-updater.md"]
+#: macOS marketing names (a minimum stated by name, DV-30)
+MACOS_NAMES = {"big sur": "11", "monterey": "12", "ventura": "13", "sonoma": "14",
+               "sequoia": "15", "tahoe": "26"}
+#: "this or a later version", after the version (DV-30): "+", "or/and later/newer/above/higher"
+_LATER = r"(?:\+|\s+(?:or|and)\s+(?:later|newer|above|higher|up))"
+#: ... or before the OS name: "at least", "requires", "minimum", ">=", "≥" (not "needs": the
+#: docs say what a measured binary needs, e.g. "the deb needs glibc 2.34")
+_ATLEAST = r"(?:at\s+least|requires?|required|minimum(?:\s+(?:is|of))?:?|>=|≥)\s+"
+_VER = r"\**(\d+(?:\.\d+)*)\**"  # any number of components (DV-29), bold allowed
+_OS = r"(macOS|glibc|Windows|Ubuntu)"
+
+
+def _minimum_ok(os_name: str, v: str) -> bool:
+    """Whether ``v``, stated as the minimum of ``os_name`` (any case), equals the minimums."""
+    o = os_name.lower()
+    if o == "macos":
+        return v in (M["macos"], MAJOR) or MACOS_NAMES.get(v.lower()) == MAJOR
+    if o == "glibc":
+        return v == M["glibc"]
+    if o == "windows":
+        return v == WIN
+    # Ubuntu: a stated Ubuntu minimum must have at least the glibc minimum
+    return v in UBUNTU_GLIBC and os_floor.vkey(UBUNTU_GLIBC[v]) >= os_floor.vkey(M["glibc"])
+
+
+#: (pattern, check): each match of a pattern (case-insensitive) is a stated minimum; ``check``
+#: gets the match and says whether it equals the minimums
+SWEEP = [
+    (_OS + r"\s+" + _VER + r"(?:/\d+)?" + _LATER, lambda m: _minimum_ok(m[1], m[2])),
+    (_ATLEAST + r"(?:the\s+)?" + _OS + r"\s*" + _VER, lambda m: _minimum_ok(m[1], m[2])),
+    (_OS + r"\s*(?:>=|≥)\s*" + _VER, lambda m: _minimum_ok(m[1], m[2])),
+    (r"(macOS)\s+(" + "|".join(MACOS_NAMES) + r")" + _LATER, lambda m: _minimum_ok(m[1], m[2])),
+    (r"\((\d+(?:\.\d+)*) or later, D-045\)", lambda m: m[1] == M["macos"]),
+    (r"\bmacos-(\d+)\b", lambda m: m[1] == MAJOR),
+    (r"D-045 minimum \(macOS (\S+)\)", lambda m: m[1] == M["macos"]),
 ]
 
 
@@ -204,7 +233,7 @@ def _docs(root: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for rel in SWEPT:
         p = root / rel
-        for f in sorted(p.rglob("*.md")) if p.is_dir() else [p]:
+        for f in sorted(p.rglob("*.md")) if p.is_dir() else [p] if p.is_file() else []:
             out[f.relative_to(root).as_posix()] = f.read_text()
     return out
 
@@ -219,7 +248,7 @@ def stated_minimum_errors(docs: dict[str, str]) -> list[str]:
     for rel, text in docs.items():
         for pat, ok in SWEEP:
             errors += [f"{rel}: {m.group(0)!r} differs from the minimums {M}"
-                       for m in re.finditer(pat, _flat(text)) if not ok(m.group(1))]
+                       for m in re.finditer(r"(?i)(?<![\w-])" + pat, _flat(text)) if not ok(m)]
     return errors
 
 
@@ -259,9 +288,11 @@ def test_any_single_drift_of_a_stated_minimum_is_caught():
 def test_release_runners_match_the_minimums():
     wf = (REPO / ".github" / "workflows" / "release.yml").read_text()
     major = M["macos"].split(".")[0]
-    mac = set(re.findall(r"\bos: (macos-[\w.-]+)", wf))
+    # every runner label in a matrix `os:` or a job's `runs-on:`, quoted or not (DV-29)
+    labels = re.findall(r"""\b(?:os|runs-on):\s*["']?([\w.-]+)""", wf)
+    mac = {x for x in labels if x.startswith("macos-")}
     assert mac == {f"macos-{major}", f"macos-{major}-intel"}, mac
-    linux = set(re.findall(r"\b(?:os|runs-on): (ubuntu-[\d.]+)(?:-arm)?\b", wf))
+    linux = {re.sub(r"-arm$", "", x) for x in labels if x.startswith("ubuntu-")}
     assert linux, wf
     floor = os_floor.vkey(M["glibc"])
     for r in linux:

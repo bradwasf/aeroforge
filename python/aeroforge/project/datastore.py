@@ -570,12 +570,16 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--backup", required=True, help="backup directory name (see `backups`)")
     args = ap.parse_args(argv)
     j = args.json
-    from aeroforge.service.home_lock import HomeInUseError, HomeLock
+    from aeroforge.service.home_lock import HomeInUseError, HomeLock, HomeLockUnavailable
 
     lock = None
     try:
         if args.cmd in ("migrate", "restore"):  # never under a live service (DV-20)
-            lock = HomeLock.acquire(args.home, wait_s=HOME_LOCK_WAIT_S)
+            try:
+                lock = HomeLock.acquire(args.home, wait_s=HOME_LOCK_WAIT_S)
+            except HomeLockUnavailable as e:  # DV-26: as the server does, go on and say so
+                print(f"aeroforge-datastore: warning: no lock can be taken on the home "
+                      f"({e.strerror}); not checking for a running service", file=sys.stderr)
         if args.cmd == "status":
             st = status(args.home)
             _emit(st.to_dict(), j, f"{st.home}: {st.state} (data version {st.data_version}, "

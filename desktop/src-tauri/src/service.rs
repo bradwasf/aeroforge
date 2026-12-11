@@ -14,6 +14,7 @@
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -25,6 +26,13 @@ pub const API_PORT: u16 = 47610;
 
 /// Exit code of `python -m aeroforge.project.datastore` for a home newer than supported.
 pub const EXIT_DOWNGRADE: i32 = 3;
+/// `datastore migrate` and `aeroforge-server`: another process holds the home's lock.
+pub const EXIT_HOME_IN_USE: i32 = 4;
+
+/// What the shell reports when the home is held by another process (O-8 wording kept).
+pub const HOME_IN_USE: &str = "AeroForge is already running with this data folder: its data is \
+     already in use by another AeroForge process. Switch to that window, or quit it and start \
+     AeroForge again.";
 
 #[derive(Debug, Clone)]
 pub struct Sidecar {
@@ -46,10 +54,23 @@ pub struct Sidecar {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum HomeState {
-    Ready { detail: String },
-    NewerThanSupported { message: String },
-    MigrationFailed { message: String, restored: bool },
-    Error { message: String },
+    Ready {
+        detail: String,
+    },
+    NewerThanSupported {
+        message: String,
+    },
+    MigrationFailed {
+        message: String,
+        restored: bool,
+    },
+    /// Another process (an AeroForge service, or a data tool) holds the home's lock.
+    InUse {
+        message: String,
+    },
+    Error {
+        message: String,
+    },
 }
 
 /// The bundled solver directory next to the interpreter, if it holds any binaries.
@@ -309,6 +330,9 @@ impl Sidecar {
                 ),
             },
             Some(EXIT_DOWNGRADE) => HomeState::NewerThanSupported { message: msg },
+            Some(EXIT_HOME_IN_USE) => HomeState::InUse {
+                message: HOME_IN_USE.into(),
+            },
             Some(1) if doc["error"] == "migration_failed" => HomeState::MigrationFailed {
                 message: msg,
                 restored: doc["restored"].as_bool().unwrap_or(false),
@@ -355,8 +379,9 @@ impl Sidecar {
             .join(format!("api-token-{}", self.port))
     }
 
-    /// Start `aeroforge-server` on 127.0.0.1:`port`.
-    pub fn spawn(&self, log: &Path) -> std::io::Result<Child> {
+    /// Start `aeroforge-server` on 127.0.0.1:`port`. The receiver gets the service's ready
+    /// lines, read from this child's own stdout pipe (`wait_token`).
+    pub fn spawn(&self, log: &Path) -> std::io::Result<(Child, Receiver<String>)> {
         if port_in_use(self.port) {
             return Err(std::io::Error::other(format!(
                 "127.0.0.1:{} is already in use (another AeroForge server or a development \
@@ -403,10 +428,11 @@ impl Sidecar {
         // its own code and hands it over in-page). stdout still carries uvicorn's access log;
         // it is copied to the log line by line, and any line that would carry a launch code is
         // dropped anyway (defence in depth for older services).
+        let (tx, rx) = channel();
         if let Some(out) = child.stdout.take() {
-            std::thread::spawn(move || copy_without_launch_codes(out, logf));
+            std::thread::spawn(move || copy_without_launch_codes(out, logf, Some(tx)));
         }
-        Ok(child)
+        Ok((child, rx))
     }
 
     /// The service's (and the IDE's) origin.
@@ -414,34 +440,93 @@ impl Sidecar {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Wait for the token file written by the freshly started server.
-    pub fn wait_token(&self, child: &mut Child, timeout: Duration) -> Result<String, String> {
+    /// Wait until the service this shell started (`child`, whose stdout feeds `ready`) says it
+    /// is ready, and return its token (DV-31). The ready line names the service's PID and the
+    /// SHA-256 of its token; the shell takes the token file only when the line came from its
+    /// own child and the file holds that token, so it never adopts another process's service
+    /// or token, even if one replaced the file in a race.
+    pub fn wait_token(
+        &self,
+        child: &mut Child,
+        ready: &Receiver<String>,
+        timeout: Duration,
+    ) -> Result<String, String> {
         let deadline = Instant::now() + timeout;
         loop {
-            if let Ok(t) = std::fs::read_to_string(self.token_file()) {
-                let t = t.trim().to_string();
-                if !t.is_empty() {
-                    return Ok(t);
+            let line = match ready.recv_timeout(Duration::from_millis(100)) {
+                Ok(line) => Some(line),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    std::thread::sleep(Duration::from_millis(100)); // stdout closed
+                    None
                 }
+            };
+            if let Some(line) = line {
+                return match parse_ready(&line) {
+                    Some((pid, digest)) if pid == child.id() => {
+                        let t = std::fs::read_to_string(self.token_file()).unwrap_or_default();
+                        let t = t.trim().to_string();
+                        if !t.is_empty() && token_digest(&t) == digest {
+                            Ok(t)
+                        } else {
+                            Err(format!(
+                                "the AeroForge service's token file does not hold its token \
+                                 (another process wrote it). {HOME_IN_USE}"
+                            ))
+                        }
+                    }
+                    _ => Err(format!(
+                        "unexpected start-up line from the AeroForge service: {line}"
+                    )),
+                };
             }
             if let Ok(Some(status)) = child.try_wait() {
-                return Err(format!(
-                    "the AeroForge service exited during start-up ({status})"
-                ));
+                return Err(if status.code() == Some(EXIT_HOME_IN_USE) {
+                    HOME_IN_USE.into()
+                } else {
+                    format!("the AeroForge service exited during start-up ({status})")
+                });
             }
             if Instant::now() > deadline {
                 return Err("the AeroForge service did not start in time".into());
             }
-            std::thread::sleep(Duration::from_millis(100));
         }
     }
 }
 
-/// Copy the service's stdout to `log`, dropping lines that carry a launch code.
-fn copy_without_launch_codes(out: impl std::io::Read, mut log: std::fs::File) {
+/// Prefix of the service's ready line (`ready_line` in `python/aeroforge/server/cli.py`).
+const READY_PREFIX: &str = "aeroforge-server: ready ";
+
+/// `aeroforge-server: ready pid=<pid> token-sha256=<16 hex>` -> (pid, digest).
+fn parse_ready(line: &str) -> Option<(u32, String)> {
+    let rest = line.trim_end().strip_prefix(READY_PREFIX)?;
+    let (pid, digest) = rest.split_once(' ')?;
+    let pid = pid.strip_prefix("pid=")?.parse().ok()?;
+    let digest = digest.strip_prefix("token-sha256=")?;
+    (digest.len() == 16 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| (pid, digest.to_ascii_lowercase()))
+}
+
+/// The first 16 hex digits of the token's SHA-256, as the ready line gives them.
+fn token_digest(token: &str) -> String {
+    crate::settings::sha256_hex(token.as_bytes())[..16].to_string()
+}
+
+/// Copy the service's stdout to `log`, dropping lines that carry a launch code; ready lines
+/// also go to `ready`.
+fn copy_without_launch_codes(
+    out: impl std::io::Read,
+    mut log: std::fs::File,
+    ready: Option<Sender<String>>,
+) {
     use std::io::{BufRead as _, Write as _};
     for line in std::io::BufReader::new(out).lines() {
         let Ok(line) = line else { break };
+        if line.starts_with(READY_PREFIX)
+            && let Some(tx) = &ready
+        {
+            let _ = tx.send(line.clone());
+        }
         let line = if line_has_launch_code(&line) {
             "[a line with a one-time launch code was removed]".to_string()
         } else {
@@ -758,11 +843,218 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 mod tests {
     use super::*;
 
-    /// DV-18/DV-23: the lines of non-test `code` that could start a process other than through
-    /// [`command`]. Not only `Command::new(` (DV-18's first rule, kept below): any mention of
-    /// the `Command` type outside the four allowed lines in `service.rs`, any alias (`Command as
-    /// X`, `process as p`), a glob import of `std::process`, and the other spawn APIs. `//`
-    /// comments are ignored.
+    /// DV-32/DV-33: `src` with every comment and the contents of every string and character
+    /// literal replaced by spaces (newlines kept, so line numbers hold): what remains is code.
+    /// Raw strings (`r#"…"#`, `br`, `cr`), byte and C strings, escapes, nested block comments,
+    /// lifetimes and labels (`'a`, `'r#a`) and raw identifiers (`r#x`) are told apart.
+    fn mask_rust(src: &str) -> String {
+        let c: Vec<char> = src.chars().collect();
+        let n = c.len();
+        let ident = |x: char| x.is_alphanumeric() || x == '_';
+        let blank = |out: &mut String, x: char| out.push(if x == '\n' { '\n' } else { ' ' });
+        let mut out = String::with_capacity(src.len());
+        let mut i = 0;
+        while i < n {
+            let ch = c[i];
+            let next = c.get(i + 1).copied();
+            if ch == '/' && next == Some('/') {
+                while i < n && c[i] != '\n' {
+                    blank(&mut out, c[i]);
+                    i += 1;
+                }
+            } else if ch == '/' && next == Some('*') {
+                let mut depth = 0usize;
+                while i < n {
+                    if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                        depth += 1;
+                        out.push_str("  ");
+                        i += 2;
+                    } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                        depth -= 1;
+                        out.push_str("  ");
+                        i += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        blank(&mut out, c[i]);
+                        i += 1;
+                    }
+                }
+            } else if ch == '"' {
+                out.push('"');
+                i += 1;
+                while i < n {
+                    if c[i] == '\\' {
+                        blank(&mut out, c[i]);
+                        if i + 1 < n {
+                            blank(&mut out, c[i + 1]);
+                        }
+                        i += 2;
+                    } else if c[i] == '"' {
+                        out.push('"');
+                        i += 1;
+                        break;
+                    } else {
+                        blank(&mut out, c[i]);
+                        i += 1;
+                    }
+                }
+            } else if ch == '\'' {
+                out.push('\'');
+                i += 1;
+                if next == Some('\\') {
+                    while i < n && c[i] != '\'' {
+                        blank(&mut out, c[i]);
+                        i += if c[i] == '\\' && i + 1 < n {
+                            blank(&mut out, c[i + 1]);
+                            2
+                        } else {
+                            1
+                        };
+                    }
+                    if i < n {
+                        out.push('\'');
+                        i += 1;
+                    }
+                } else if next.is_some() && c.get(i + 1) == Some(&'\'') {
+                    blank(&mut out, c[i]);
+                    out.push('\'');
+                    i += 2;
+                } else {
+                    if c.get(i) == Some(&'r') && c.get(i + 1) == Some(&'#') {
+                        out.push_str("r#");
+                        i += 2;
+                    }
+                    while i < n && ident(c[i]) {
+                        out.push(c[i]);
+                        i += 1;
+                    }
+                }
+            } else if ident(ch) {
+                let start = i;
+                while i < n && ident(c[i]) {
+                    i += 1;
+                }
+                let word: String = c[start..i].iter().collect();
+                out.push_str(&word);
+                let raw = matches!(word.as_str(), "r" | "br" | "cr");
+                let mut j = i;
+                while raw && c.get(j) == Some(&'#') {
+                    j += 1;
+                }
+                if raw && c.get(j) == Some(&'"') {
+                    let hashes = j - i;
+                    for _ in 0..=hashes {
+                        out.push(c[i]);
+                        i += 1;
+                    }
+                    while i < n {
+                        if c[i] == '"' && (1..=hashes).all(|h| c.get(i + h) == Some(&'#')) {
+                            out.push('"');
+                            out.push_str(&"#".repeat(hashes));
+                            i += 1 + hashes;
+                            break;
+                        }
+                        blank(&mut out, c[i]);
+                        i += 1;
+                    }
+                } else if word == "r" && j == i + 1 && c.get(j).is_some_and(|&x| ident(x)) {
+                    out.push('#');
+                    i += 1;
+                    while i < n && ident(c[i]) {
+                        out.push(c[i]);
+                        i += 1;
+                    }
+                }
+            } else {
+                out.push(ch);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// DV-33: masked code (`mask_rust`) without its `#[cfg(test)]` modules: each `#[cfg(test)]
+    /// [pub[(…)]] mod name { … }` (braces matched) or `… mod name;` is replaced by spaces, wherever
+    /// it is, so code after a test module is still checked.
+    fn strip_test_modules(masked: &str) -> String {
+        let c: Vec<char> = masked.chars().collect();
+        let n = c.len();
+        let at = |j: usize, w: &str| w.chars().enumerate().all(|(k, x)| c.get(j + k) == Some(&x));
+        let ident = |x: char| x.is_alphanumeric() || x == '_';
+        let ws = |mut j: usize| {
+            while j < n && c[j].is_whitespace() {
+                j += 1;
+            }
+            j
+        };
+        let mut out = c.clone();
+        let mut i = 0;
+        while i < n {
+            if !at(i, "#[cfg(test)]") {
+                i += 1;
+                continue;
+            }
+            let mut j = ws(i + "#[cfg(test)]".len());
+            if at(j, "pub") && !c.get(j + 3).is_some_and(|&x| ident(x)) {
+                j += 3;
+                if c.get(j) == Some(&'(') {
+                    while j < n && c[j] != ')' {
+                        j += 1;
+                    }
+                    j += 1;
+                }
+                j = ws(j);
+            }
+            if !(at(j, "mod") && c.get(j + 3).is_some_and(|x| x.is_whitespace())) {
+                i += 1;
+                continue;
+            }
+            j = ws(j + 3);
+            while j < n && ident(c[j]) {
+                j += 1;
+            }
+            j = ws(j);
+            let end = match c.get(j) {
+                Some(';') => j + 1,
+                Some('{') => {
+                    let mut depth = 0usize;
+                    let mut k = j;
+                    while k < n {
+                        if c[k] == '{' {
+                            depth += 1;
+                        } else if c[k] == '}' {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        k += 1;
+                    }
+                    (k + 1).min(n)
+                }
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            for x in &mut out[i..end] {
+                if *x != '\n' {
+                    *x = ' ';
+                }
+            }
+            i = end;
+        }
+        out.into_iter().collect()
+    }
+
+    /// DV-18/DV-23/DV-32/DV-33: the lines of `file`'s non-test code that could start a process
+    /// other than through [`command`]. Comments and literal contents are masked (`mask_rust`)
+    /// and test modules cut out (`strip_test_modules`) first. Then: DV-18's own rule
+    /// (`Command::new(`), any mention of the `Command` type outside the four allowed lines in
+    /// `service.rs`, any alias (`Command as X`, `process as p`), a glob or `self` import of
+    /// `std::process`, and the other spawn APIs.
     fn spawn_offenders(file: &str, code: &str) -> Vec<String> {
         const ALLOWED: [&str; 4] = [
             "use std::process::{Child, Command, Stdio};",
@@ -780,9 +1072,10 @@ mod tests {
             "duct::",
         ];
         let ident = |c: char| c.is_alphanumeric() || c == '_';
+        let text = strip_test_modules(&mask_rust(code));
         let mut out = Vec::new();
-        for (i, raw) in code.lines().enumerate() {
-            let line = raw.split("//").next().unwrap().trim();
+        for (i, raw) in text.lines().enumerate() {
+            let line = raw.trim();
             let names_command = line.match_indices("Command").any(|(k, w)| {
                 !line[..k].chars().next_back().is_some_and(ident)
                     && !line[k + w.len()..].chars().next().is_some_and(ident)
@@ -824,26 +1117,58 @@ mod tests {
     }
 
     /// DV-18: no child process of the shell is started other than through [`command`]
-    /// (non-test code of every source file).
+    /// (non-test code of every source file, sub-directories included: DV-33).
     #[test]
     fn every_child_process_starts_without_a_console_window() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![root.clone()];
         let mut offenders = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let rel = path.strip_prefix(&root).unwrap().to_string_lossy();
+                offenders.extend(spawn_offenders(&rel.replace('\\', "/"), &text));
             }
-            let text = std::fs::read_to_string(&path).unwrap();
-            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-            let file = path.file_name().unwrap().to_str().unwrap();
-            offenders.extend(spawn_offenders(file, code));
         }
         assert!(
             offenders.is_empty(),
             "use service::command(): {offenders:#?}"
         );
         assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+    }
+
+    /// DV-32/DV-33: `//` inside a string, a spawn after the test module, a test-module marker
+    /// inside a string, and a test module itself (not flagged) on the whole-file guard.
+    #[test]
+    fn the_guard_reads_code_not_text() {
+        let spawn = "pub fn f() {\n    let _ = std::process::Command::new(\"x\");\n}\n";
+        let tests = "#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::process::Command::new(\"t\"); }\n}\n";
+        for code in [
+            "pub fn f() {\n    let _ = (\"//\", std::process::Command::new(\"x\"));\n}\n"
+                .to_string(),
+            format!("{tests}{spawn}"),
+            format!("pub const S: &str = \"\n#[cfg(test)]\nmod tests\";\n{spawn}{tests}"),
+            format!("pub const S: &str = r#\"/* \"#;\n{spawn}"),
+            format!("fn g<'r>(x: &'r str) -> &'r str {{ x }}\n{spawn}"),
+        ] {
+            assert!(!spawn_offenders("x/mod.rs", &code).is_empty(), "{code}");
+        }
+        assert!(spawn_offenders("lib.rs", tests).is_empty());
+        let in_text =
+            "// std::process::Command::new(\"x\")\npub const D: &str = \"Command::new(\";\n";
+        assert!(spawn_offenders("lib.rs", in_text).is_empty());
+        assert_eq!(
+            mask_rust("a /* b /* c */ d */ \"e\\\"f\" 'g' '\\'' 'h br#\"i\"# r#j"),
+            "a                   \"    \" ' ' '  ' 'h br#\" \"# r#j"
+        );
     }
 
     /// DV-18 on Windows: a child started through [`command`] has no console window. Not run
@@ -1078,6 +1403,97 @@ mod tests {
     }
 
     #[test]
+    fn ready_lines_are_parsed_strictly_and_match_the_python_digest() {
+        // hashlib.sha256(b"tok-0123456789").hexdigest()[:16] (cli.py `ready_line`)
+        assert_eq!(token_digest("tok-0123456789"), "7812536a87364710");
+        let line = format!("{READY_PREFIX}pid=4242 token-sha256=7812536a87364710");
+        assert_eq!(parse_ready(&line), Some((4242, "7812536a87364710".into())));
+        for bad in [
+            "aeroforge-server: ready pid=x token-sha256=7812536a87364710",
+            "aeroforge-server: ready pid=1 token-sha256=abc",
+            "aeroforge-server: ready pid=1 token-sha256=7812536a8736471z",
+            "aeroforge-server: ready pid=1",
+            "INFO: aeroforge-server: ready pid=1 token-sha256=7812536a87364710",
+        ] {
+            assert_eq!(parse_ready(bad), None, "{bad}");
+        }
+    }
+
+    fn sidecar_in(dir: &Path) -> Sidecar {
+        Sidecar {
+            python: dir.join("python"),
+            home: dir.join("home"),
+            state_dir: dir.join("state"),
+            home_backups: dir.join("backups"),
+            port: 47999,
+            app_version: "0.0.0".into(),
+            web_root: dir.join("web"),
+            tools_dir: None,
+        }
+    }
+
+    fn exiting_child(code: i32) -> Child {
+        let mut c = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", &format!("exit {code}")]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", &format!("sleep 1; exit {code}")]);
+            c
+        };
+        c.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    /// DV-31: the token is taken only from the shell's own child, and only if the token file
+    /// holds the token that child announced; a held home is reported as "already in use".
+    #[test]
+    fn the_token_is_bound_to_the_shells_own_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let sc = sidecar_in(dir.path());
+        std::fs::create_dir_all(sc.token_file().parent().unwrap()).unwrap();
+        let wait = |child: &mut Child, line: Option<String>| {
+            let (tx, rx) = channel();
+            if let Some(l) = line {
+                tx.send(l).unwrap();
+            }
+            sc.wait_token(child, &rx, Duration::from_secs(20))
+        };
+        let mut child = exiting_child(0);
+        let pid = child.id();
+        let ready = |token: &str, pid: u32| {
+            Some(format!(
+                "{READY_PREFIX}pid={pid} token-sha256={}",
+                token_digest(token)
+            ))
+        };
+        std::fs::write(sc.token_file(), "tok-mine\n").unwrap();
+        assert_eq!(
+            wait(&mut child, ready("tok-mine", pid)).unwrap(),
+            "tok-mine"
+        );
+        // another process's token in the file: refused, never adopted
+        std::fs::write(sc.token_file(), "tok-other\n").unwrap();
+        let e = wait(&mut child, ready("tok-mine", pid)).unwrap_err();
+        assert!(e.contains("already in use") && !e.contains("tok-"), "{e}");
+        // a ready line naming another process: refused
+        assert!(wait(&mut child, ready("tok-other", pid + 1)).is_err());
+        let _ = child.wait();
+        // the service refused the held home (exit 4): reported as already in use
+        let mut held = exiting_child(EXIT_HOME_IN_USE);
+        assert_eq!(wait(&mut held, None).unwrap_err(), HOME_IN_USE);
+        let mut failed = exiting_child(1);
+        assert!(
+            !wait(&mut failed, None)
+                .unwrap_err()
+                .contains("already in use")
+        );
+    }
+
+    #[test]
     fn launch_codes_never_reach_the_log() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("service.log");
@@ -1085,7 +1501,11 @@ mod tests {
             Open the web IDE with this link (single use, valid 300 s; it holds a launch code, not the token):\n  \
             http://127.0.0.1:47610/#launch=AbC_dEf-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012\n\
             INFO:     127.0.0.1:50000 - \"POST /api/auth/exchange HTTP/1.1\" 200 OK\n";
-        copy_without_launch_codes(banner.as_bytes(), std::fs::File::create(&path).unwrap());
+        copy_without_launch_codes(
+            banner.as_bytes(),
+            std::fs::File::create(&path).unwrap(),
+            None,
+        );
         let log = std::fs::read_to_string(&path).unwrap();
         assert!(!log.contains("launch="), "{log}");
         assert!(!log.contains("AbC_dEf"));

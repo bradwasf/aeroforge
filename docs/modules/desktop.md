@@ -63,7 +63,16 @@ desktop/
    on its home (`<home>.lock`) until it exits, so an app restarted while the old service is
    still shutting down waits for it (up to 20 s) instead of running a second service on the
    same data. Lifecycle L13d: the app is killed during a running job; the service must be
-   gone within the bound and the restarted app must start exactly one new service.
+   gone within the bound and the restarted app must start exactly one new service. On macOS
+   and Linux a reaper process ends a service that a node holding the Python GIL would keep
+   alive (11.5 s after the shell is gone); on Windows the bound needs nodes that release the
+   GIL.
+10. One app per data folder. A second launch of AeroForge on the same data folder brings the
+   running window to the front and exits, logging "AeroForge is already running with this
+   data folder" (with "already in use"); it never starts a second service or uses the first
+   one's token. If the running app does not answer within 5 s, the second shows that message
+   instead. The shell takes the token only from the service it started itself (the service's
+   ready line names its PID and a digest of its token).
 
 ## Building locally
 

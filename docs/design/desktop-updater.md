@@ -263,8 +263,27 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   service exits with code 1 after its cleanup. One service per home: the service holds an OS
   lock on `<home>.lock` (beside the home) until it exits, released by the OS even on SIGKILL;
   a second service waits up to `SHUTDOWN_GRACE_S` + 10 s for it, then exits with code 4, and
-  `aeroforge-datastore migrate`/`restore` take the same lock. Lifecycle L13d;
-  `tests/test_service_lifetime.py`.
+  `aeroforge-datastore migrate`/`restore` take the same lock. On POSIX the service also locks
+  the home directory, so a deleted lock file never lets a second service in (DV-34); a home
+  where neither lock can be taken (no lock support) is served with a one-line warning
+  (DV-26). On POSIX a reaper process outside the service's interpreter kills a service still
+  running 11.5 s after the shell is gone (a node holding the GIL, DV-28); on Windows the 10 s
+  bound holds only for nodes that release the GIL. Lifecycle L13d;
+  `tests/test_service_lifetime.py`, `tests/test_home_lock_robust.py`.
+- One app instance per data folder (DV-31, the round-2 O-8 property): the shell holds an OS
+  lock on `<app data>/instance.lock` (`instance.rs`). A second launch on the same data folder
+  starts no service and reads no token: it asks the running instance to come to the front
+  (`instance.activate`, acknowledged by removal), logs that AeroForge is already running with
+  this data folder ("already in use"), and exits; without an answer within 5 s it shows that
+  message in its own window. An exiting instance stops answering (the restart after an update
+  starts the new process just before the old one exits), and a new instance retries the lock
+  for 1 s before and 20 s after asking, so it takes over instead of handing off to an instance
+  that is going away. The token handshake is bound to the shell's own child: the
+  service prints `aeroforge-server: ready pid=<pid> token-sha256=<16 hex>` on the shell's
+  pipe, and the shell takes the token file only if the PID is its child's and the digest
+  matches. A service that finds the home held (exit 4) and a migration that does (`home_in_use`)
+  are both reported as "already in use", never as data needing attention. Lifecycle
+  `verify_desktop_orphans_live.py::test_o8a/o8b`, `verify_desktop_r4_live.py::test_dv31_*`.
 
 ### 3.9 User control and offline operation (R4, R10)
 - `auto_check: "ask" | "on" | "off"`. The default `ask` makes **no network request**. On first run,

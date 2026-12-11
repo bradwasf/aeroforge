@@ -585,6 +585,7 @@ async fn install<R: Runtime, H: Host>(
     match res {
         Ok(()) => {
             crate::automation::log("installed", serde_json::json!({"version": version}));
+            crate::instance::stop_answering(); // the restarted app takes over (instance.rs)
             app.restart();
         }
         Err(e) => {

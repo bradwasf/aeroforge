@@ -821,7 +821,7 @@ def _clean_start_or_refusal(rc: int | None, text: str) -> bool:
 
 
 @posix
-@pytest.mark.xfail(strict=True, reason=DV26)
+# DV-26 fixed in fix round 5; marker removed after the test passed (--runxfail)
 def test_dv26_a_home_whose_parent_is_not_writable(tmp_path):
     parent = tmp_path / "vol"
     (parent / "home").mkdir(parents=True)
@@ -834,7 +834,7 @@ def test_dv26_a_home_whose_parent_is_not_writable(tmp_path):
 
 
 @posix
-@pytest.mark.xfail(strict=True, reason=DV26)
+# DV-26 fixed in fix round 5; marker removed after the test passed (--runxfail)
 def test_dv26_a_lock_file_that_is_a_symlink(tmp_path):
     (tmp_path / "home").mkdir()
     (tmp_path / "home.lock").symlink_to(tmp_path / "elsewhere")
@@ -844,7 +844,7 @@ def test_dv26_a_lock_file_that_is_a_symlink(tmp_path):
 
 
 @posix
-@pytest.mark.xfail(strict=True, reason=DV26)
+# DV-26 fixed in fix round 5; marker removed after the test passed (--runxfail)
 @pytest.mark.parametrize("err", ["ENOTSUP", "ENOLCK"])
 def test_dv26_flock_unsupported_simulated_network_filesystem(tmp_path, err):
     """SIMULATED: no NFS/SMB mount is possible here without sudo; `fcntl.flock` is replaced in
@@ -881,7 +881,7 @@ DV27 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV27)
+# DV-27 fixed in fix round 5; marker removed after the test passed (--runxfail)
 def test_dv27_the_default_home_lock_is_ignored_by_git():
     from aeroforge.service.home_lock import lock_path
     from aeroforge.service.paths import default_home
@@ -908,7 +908,7 @@ DV28 = (
 
 
 @posix
-@pytest.mark.xfail(strict=True, reason=DV28)
+# DV-28 fixed in fix round 5; marker removed after the test passed (--runxfail)
 def test_dv28_a_node_holding_the_gil_keeps_the_orphaned_service_alive(tmp_path):
     port, state, home = _port(), tmp_path / "state", tmp_path / "home"
     piddir = tmp_path / "pids"
@@ -993,7 +993,7 @@ DV32 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV32)
+# DV-32 fixed in fix round 5; marker removed after the test passed (--runxfail)
 def test_dv32_a_spawn_after_slashes_in_a_string_is_flagged():
     import verify_desktop_r3 as R3
 
@@ -1010,7 +1010,7 @@ DV33 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV33)
+# DV-33 fixed in fix round 5; marker removed after the test passed (--runxfail)
 @pytest.mark.parametrize("where", ["after-tests-module", "marker-in-string", "subdirectory"])
 def test_dv33_a_spawn_the_textual_guard_cannot_see_is_flagged(where):
     import verify_desktop_r3 as R3
@@ -1055,14 +1055,14 @@ DV29 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV29)
+# DV-29 fixed in fix round 5; marker removed after the test passed (--runxfail)
 @pytest.mark.parametrize("line", ["macOS 15.0.1 or later", "glibc 2.35.1 or later",
                                   "Windows 8.1 or later"])
 def test_dv29_a_swept_form_with_another_version_component_is_caught(line):
     assert _caught_in_doc(line)
 
 
-@pytest.mark.xfail(strict=True, reason=DV29)
+# DV-29 fixed in fix round 5; marker removed after the test passed (--runxfail)
 @pytest.mark.parametrize("drift", ["quoted-build-runner", "runs-on-job"])
 def test_dv29_a_workflow_runner_below_the_minimum_is_caught(tmp_path, monkeypatch, drift):
     import shutil
@@ -1093,7 +1093,7 @@ DV30 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV30)
+# DV-30 fixed in fix round 5; marker removed after the test passed (--runxfail)
 @pytest.mark.parametrize("line", [
     "Requires macOS 15+.", "Runs on macOS 15 and later.", "Runs on macOS 15 or newer.",
     "Needs at least macOS 15.", "macOS ≥ 15", "Requires macOS 15.", "macOS **15.0** or later",
@@ -1113,7 +1113,7 @@ DV34 = (
 
 
 @posix
-@pytest.mark.xfail(strict=True, reason=DV34)
+# DV-34 fixed in fix round 5; marker removed after the test passed (--runxfail)
 def test_dv34_a_deleted_lock_file_never_lets_a_second_service_in(tmp_path):
     from aeroforge.service.home_lock import lock_path
 
