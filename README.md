@@ -2,8 +2,129 @@
 
 Open aerospace engineering computational platform (Rust core + Python API + web workspace).
 
-Status: early development. Verification evidence for each module is in `validation/reports/`.
-Nothing in this README describes functionality that is not implemented.
+Status: early development (version 0.1.0; nothing has been released yet). Verification evidence
+for each module is in [`validation/reports/`](validation/reports/). Nothing in this README
+describes functionality that is not implemented.
+
+## Scope
+
+AeroForge is for engineering **analysis**, design, simulation and education of air vehicles:
+fixed-wing aircraft, gliders, rotorcraft, multirotor/eVTOL, UAVs and lighter-than-air vehicles.
+Military airframes may be analysed as aircraft. Excluded without exception: weapon guidance,
+targeting, interception, fire control, engagement and weapons-effects functionality. Only public,
+non-proprietary information is used. This is the project's scope and contribution policy; it is
+not a condition of the licence, which adds no field-of-use restrictions.
+
+## Module status
+
+Every module is classed in one of four status classes, defined in
+[CONTRIBUTING.md](CONTRIBUTING.md#status-claims): **experimental**, **implemented**,
+**numerically verified** and **benchmark validated**. The table gives the status recorded in each
+module's verification report. Where parts of a module differ, it gives the **lowest** part's
+status and names the exceptions. "Not classified" means no report has assigned a status class
+yet.
+
+| Module | Status | Notes | Evidence |
+|---|---|---|---|
+| Atmosphere (ISA, gravity, wind, turbulence, uncertainty) | numerically verified | `isa` alone is benchmark validated. Dryden turbulence is not benchmark validated. | [report](validation/reports/atmosphere-verification.md) |
+| Core numerics (rotations, frames, integration, quadrature, roots, interpolation, differentiation, units, constants) | implemented | Most parts are numerically verified. `constants` is implemented (primary-source check outstanding). `integrate` and `interp` were last classed as implemented overall pending edge-case fixes. | [report](validation/reports/core-verification.md) |
+| Flight dynamics (6-DOF, trim, linearisation, rotor elements) | implemented | The rotor element is implemented. Most other parts, trim and linearisation included, are numerically verified. Linearisation agrees with published model results (Navion). | [report](validation/reports/dynamics-verification.md) |
+| Control (python-control based design and margins) | numerically verified | | [report](validation/reports/control-verification.md) |
+| Estimation (filters, declared-error bounds) | implemented | The declared-error check is implemented. The filter components are numerically verified. | [report](validation/reports/estimation-verification.md) |
+| Geometry (wing lofting, bodies, meshes) | numerically verified | Within the validity domain in the report. Some open items for extreme inputs are listed there. | [report](validation/reports/geometry-verification.md) |
+| Geometry import (OpenVSP, AVL, XFLR5, CPACS; STEP/IGES/STL/OBJ/glTF as reference geometry) | implemented | | [report](validation/reports/geometry-import.md), [verification](validation/reports/geometry-import-verification.md) |
+| Airfoil families (NACA series) | not classified | Each family has been verified, but no status class has been assigned. | [report](validation/reports/airfoil-families-verification.md) |
+| Airfoil import (coordinate files with diagnostics) | implemented | | [report](validation/reports/airfoil-import-verification.md) |
+| Airfoil CFD builds (Construct2D, SU2) | experimental | The builds are numerically verified. SU2 RANS for airfoils as a user-facing capability is experimental. | [report](validation/reports/airfoil-cfd-verification.md) |
+| AeroSandbox adapters (VLM, AeroBuildup, lifting line) | implemented | The VLM adapter is numerically verified. AeroBuildup and lifting line are implemented, with open items. | [report](validation/reports/aero-adapters-verification.md) |
+| AVL and XFOIL adapters | numerically verified | XFOIL alone is benchmark validated, for the NACA 0012 at Re 2e6–1.9e7 and M 0.15 only, and results outside that regime are flagged. AVL is not benchmark validated. | [report](validation/reports/avl-xfoil-verification.md) |
+| Fixed-wing analyses | numerically verified | No analysis node is benchmark validated. | [report](validation/reports/analyses-verification.md) |
+| Benchmark dataset and scorer | implemented | | [report](validation/reports/benchmarks-verification.md) |
+| Canonical aircraft model | numerically verified | | [report](validation/reports/model-graph-verification.md) |
+| Analysis graph | implemented | | [report](validation/reports/model-graph-verification.md) |
+| Project store (revisions, event log) | numerically verified | The Windows lock path is untested. | [report](validation/reports/model-graph-verification.md) |
+| Service (HTTP API, MCP server) | numerically verified | | [report](validation/reports/service-verification.md) |
+| Web IDE | implemented | | [report](validation/reports/web-verification.md) |
+| Desktop app | implemented | | [report](validation/reports/desktop-verification.md) |
+| Component manager | implemented | | [report](validation/reports/components-verification.md) |
+| AI agent integration | experimental | | [report](validation/reports/ai-agents-verification.md) |
+
+## Supported platforms
+
+The desktop app's minimum operating systems are whatever its shipped components need, measured
+on the binaries ([docs/design/desktop-updater.md](docs/design/desktop-updater.md), §3.15):
+
+- **macOS 26.0 or later** (Apple silicon, or one of the Intel Macs that run macOS 26);
+- **Windows 10 or later** (x64; XFOIL and AVL are not bundled on Windows yet,
+  see [docs/install/solvers.md](docs/install/solvers.md));
+- **Linux with glibc 2.38 or later** (x64 and arm64).
+
+No desktop release has been published yet. From source, development and the local gate run on
+macOS on Apple silicon. Linux arm64 is exercised in containers for the solver and component
+builds. Linux x86_64 and Windows are not yet tested from source. Measured performance and hardware
+tiers are in [docs/system-requirements.md](docs/system-requirements.md) (preliminary).
+
+## Install from source
+
+Prerequisites:
+- git;
+- [rustup](https://rustup.rs) (it installs the toolchain pinned in `rust-toolchain.toml`);
+- [uv](https://docs.astral.sh/uv/) (Python 3.12 or newer; the repository pins 3.13);
+- Node.js 22 or newer with npm, for the web UI;
+- `cargo-deny`, for the full quality gate;
+- optionally gfortran and make, to build XFOIL and AVL.
+
+```sh
+git clone https://github.com/bradwasf/aeroforge.git
+cd aeroforge
+uv sync --all-extras --all-groups        # creates .venv and builds the Rust extension
+(cd web && npm ci && npm run build)      # optional: the web UI, served by aeroforge-server
+bash scripts/build_xfoil.sh              # optional: XFOIL and AVL from pinned, checksummed
+bash scripts/build_avl.sh                #   sources, into .tools/
+```
+
+The extras are optional. A plain `uv sync` installs the core. `--all-extras` adds the server,
+AI, MCP, report, I/O, CAD, aerodynamics and control extras (see `pyproject.toml`).
+
+## Quick start
+
+Run the full local quality gate. There is no hosted CI, by design, and the gate must pass
+before anything is merged:
+
+```sh
+scripts/check.sh          # full gate: Rust, Python, web, licences, advisories, notices
+scripts/check.sh --fast   # quicker subset while iterating
+```
+
+Use the CLI (`uv run aeroforge --help` lists every command). Projects live in `$AEROFORGE_HOME`,
+by default `<repo>/.aeroforge`.
+
+```sh
+uv run aeroforge airfoil import tests/data/geometry_import/avl/af4415.dat   # import with diagnostics
+uv run aeroforge import tests/data/geometry_import/avl/trainer.avl -o trainer.json
+uv run aeroforge init "Trainer" --model trainer.json                        # create a project
+uv run aeroforge list
+```
+
+Start the local service and open the web IDE:
+
+```sh
+uv run aeroforge-server     # API on 127.0.0.1 only; serves web/dist if built
+uv run aeroforge ui         # in a second terminal: opens the IDE, signed in
+```
+
+More documentation:
+- the HTTP API: [docs/api.md](docs/api.md);
+- the MCP server for AI agents: [docs/mcp.md](docs/mcp.md);
+- each module: [docs/modules/](docs/modules/);
+- architecture: [ARCHITECTURE.md](ARCHITECTURE.md);
+- conventions (units, frames, signs): [docs/conventions.md](docs/conventions.md).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) (GPL-3.0-or-later, DCO sign-off, local gate, cited sources,
+pre-registered tolerances) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities
+privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
 GPL-3.0-or-later — see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
