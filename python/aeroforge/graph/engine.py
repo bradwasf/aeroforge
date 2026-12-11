@@ -7,6 +7,7 @@ import functools
 import hashlib
 import logging
 import multiprocessing
+import os
 import secrets
 import shutil
 import sys
@@ -68,7 +69,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/11"
+KEY_SCHEMA = "aeroforge.graph.key/12"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -134,7 +135,13 @@ extension image whose module left ``sys.modules`` is keyed by its image id; ``Mo
 subclasses are listed; below a project extension's namespace a function inside a container
 carries the globals it reads; paths, compiled patterns and bare ``object()`` sentinels have
 canonical forms. ``/10`` keys could be shared by code that behaves differently (R10-3,
-R10-4), so no ``/10`` result may be reused.
+R10-4), so no ``/10`` result may be reused. ``/12`` (round-11 findings, issue #50):
+numpy's array-function dispatchers (``np.sum``, ``np.interp``, ...) have a canonical form
+(R11-5); every loaded project extension is keyed by binary and namespace, also when the walk
+did not reach it (R11-1); a bare ``object()`` sentinel is keyed by the order in which the
+walk met it (R11-3); a project extension image whose module left ``sys.modules`` makes the
+node uncacheable (R11-4). ``/11`` keys could be shared by code that behaves differently
+(R11-1, R11-3, R11-4), so no ``/11`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -466,6 +473,9 @@ class _Payload:
     extensions: list[tuple[str, str | None]] = field(default_factory=list)
     """Project extension modules loaded in the engine's process, ``(name, file)``: a spawned
     child loads them before checking the identity, which covers them (R10-1)."""
+    orphans: list[str] = field(default_factory=list)
+    """Project extension binaries loaded in the engine's process whose module left
+    ``sys.modules`` and that the node reaches: a child cannot load them (R11-2, R11-4)."""
 
 
 @dataclass
@@ -727,12 +737,12 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # prag
             # the key covers the project extensions loaded in the engine's process (R9-3):
             # load the same ones here, or fail (never run under a key for other code; R10-1)
             load_project_extensions(p.extensions)
-            now = implementation_identity(p.node).get("code")
-            if now != p.impl_code:
+            now = implementation_identity(p.node)
+            if now.get("code") != p.impl_code:
                 raise RuntimeError(
                     f"{p.node.__qualname__}: the implementation loaded in the node process "
-                    "differs from the one the cache key was computed for (was the source "
-                    "edited after the engine imported it?)"
+                    "differs from the one the cache key was computed for: "
+                    + _identity_mismatch_cause(p.extensions, now)
                 )
         conn.send(("ok", *_execute_payload(p, None, deadline)))
     except BaseException as e:
@@ -741,7 +751,44 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # prag
         conn.close()
 
 
+def _identity_mismatch_cause(
+    parent: list[tuple[str, str | None]], now: dict[str, Any]
+) -> str:  # pragma: no cover - runs in the node process
+    """Why a node process computed another identity than the engine's process (R11-2): the
+    project extensions loaded here that the engine's process did not have, or had from
+    another file; otherwise an uncacheable reason here, or an edit of the source."""
+    mine = dict(loaded_project_extension_files())
+    theirs = dict(parent)
+
+    def real(f: str | None) -> str | None:
+        return os.path.realpath(f) if f else None
+
+    extra = sorted(n for n in mine if n not in theirs)
+    moved = sorted(n for n in mine if n in theirs and real(mine[n]) != real(theirs[n]))
+    parts = [
+        f"project extension {n!r} is {mine[n]} here, {theirs[n]} in the engine's process"
+        for n in moved
+    ]
+    parts += [
+        f"project extension {n!r} ({mine[n]}) is loaded here but was not in the engine's process"
+        for n in extra
+    ]
+    if parts:
+        return "; ".join(parts)
+    if now.get("uncacheable"):
+        return f"here it is uncacheable: {now['uncacheable']}"
+    return "was the source edited after the engine imported it?"
+
+
 def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+    if r.payload.orphans:
+        raise RuntimeError(
+            f"{r.payload.node.__qualname__}: the engine's process holds the project extension "
+            f"binary {r.payload.orphans[0]}, whose module was removed from sys.modules, and "
+            "the node reaches compiled project code that may call it; a node process cannot "
+            "load that image, so it would run other code. Run the node with "
+            "executor = \"thread\", or restart the process (graph.md, 'Execution')"
+        )
     mp = multiprocessing.get_context("spawn")
     recv, send = mp.Pipe(duplex=False)
     proc = mp.Process(
@@ -1185,6 +1232,7 @@ class Engine:
             extensions=(
                 loaded_project_extension_files() if spec.node.executor == "process" else []
             ),
+            orphans=list(ni.doc["impl"].get("orphan_images") or []),
         )
         r = _Running(
             name=name,

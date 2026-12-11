@@ -41,7 +41,7 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/11", node_type, version,
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/12", node_type, version,
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
@@ -253,6 +253,18 @@ needs: {role: upstream key}, seed}))`.
       lives in a submodule its Rust extension creates. Its own functions (`ed25519` signing)
       are keyed by the `cryptography` distribution as usual. Any other masquerading object is
       canonicalised like any object (a plain instance has no canonical form).
+    * **numpy's array-function dispatchers** (R11-5): most public numpy functions (`np.sum`,
+      `np.mean`, `np.interp`, `np.linspace`, `np.dot`) are `numpy._ArrayFunctionDispatcher`
+      objects. Each wraps an implementation (a Python function or a C function, read-only)
+      and a function that picks the arguments to check for `__array_function__`, which it
+      does not expose. A dispatcher is keyed like other library functions: by the module
+      that exposes it under its name (checked by identity in that module's namespace), that
+      module's origin (numpy's name, version and `RECORD` hash), its qualified name, its
+      implementation (with its defaults; numpy's `_NoValue` default is a named singleton)
+      and its type (numpy's binary). A numpy upgrade re-runs the node. A dispatcher that no
+      installed module exposes under its name (made with `array_function_dispatch` in
+      project code) makes the node uncacheable: its argument-picking function cannot be
+      read. Before this, every node calling such a function was uncacheable;
     * **what compiled code of a project extension reads and calls** (R8-1, R9-1 to R9-3,
       R10-2 to R10-4). A Cython module that does `from helper import h` or `from consts
       import GAIN` keeps `h` and `GAIN` in its module namespace, where its compiled code
@@ -263,41 +275,31 @@ needs: {role: upstream key}, seed}))`.
       be read. So a node whose walk reaches compiled code of *any* project extension module
       carries, under `project_extensions`, the project extension modules loaded in the
       process (`ModuleType` subclasses included; a lazily loaded module is never forced),
-      sorted by name:
-      * **in full** — binary (with the libraries it links) and whole namespace **by
-        value** — every extension the walk reached (its compiled functions or types, or the
-        module object itself), and every extension that **exports capsules** (a capsule in
-        its namespace, in a dict there such as Cython's `__pyx_capi__`, or in a class there
-        such as Cython's `__pyx_vtable__`; or a module `__getattr__`), since compiled code
-        the node reaches may call it through one. What those namespaces reach is added in
-        turn, until nothing new is reached. A namespace is keyed except for dunders, the
-        module's own compiled functions (its binary covers them) and capsules: helpers
-        however wrapped (`lru_cache`, `partial` around a bound method or a class, callable
-        instances), data imported from Python, compiled functions of another project
-        extension. Everything reached from there is canonicalised as a member: functions
-        with the globals their code references, transitively, also when they sit inside a
-        container, an object's state, a `partial`'s arguments or an enum value (R10-3); a
-        bound method's `self` of a plain Python class by its class and instance state;
-      * **by binary only** — every other loaded project extension. Its namespace is not
-        read, so a value there without a canonical form (a logger, a `Path`) does not make
-        unrelated nodes uncacheable (R10-2). **This is not sound in every layout** (R11-1,
-        "Known limitations" below): reached compiled code can still run this extension's
-        code, or use a value it took from its namespace, through something the extension
-        stored in the *reached* extension at start-up (a callback in a C static,
-        `register(cb)`; a value copied into a C variable, `set_gain(X)`), and then an edit of
-        the helper that value came from is not seen. Plain module-attribute patching
-        (`reached.K = X`, `reached.fn = cb`) and Python registries are seen: they are in a
-        namespace that is keyed;
-      * **by image id** — a project extension binary that is still loaded but whose module
-        is no longer in `sys.modules` (removed after another extension took a capsule of
-        it; R10-4): the id of the image in memory (Mach-O `LC_UUID`, ELF build-id), which
-        the linker derives from the content. On macOS every loaded image has an `LC_UUID`
-        (the loader refuses one without); on Linux an image without a build-id is
-        identified by the digest of its mapped file segments (`.data` included); both are
-        sound (O-R11-h). Only images with an interpreter-tagged suffix
-        (`.cpython-313-darwin.so`, `.abi3.so`) are recognised as extension modules. The
-        orphan's *namespace* is not keyed, even if its module object is still alive
-        (R11-4, "Known limitations").
+      sorted by name, each **in full**: its binary (with the libraries it links) and its
+      whole namespace **by value**. A namespace is keyed except for dunders, the module's
+      own compiled functions (its binary covers them) and capsules: helpers however wrapped
+      (`lru_cache`, `partial` around a bound method or a class, callable instances), data
+      imported from Python, compiled functions of another project extension. Everything
+      reached from there is canonicalised as a member: functions with the globals their code
+      references, transitively, also when they sit inside a container, an object's state, a
+      `partial`'s arguments or an enum value (R10-3); a bound method's `self` of a plain
+      Python class by its class and instance state. Every loaded project extension is keyed
+      so, whether or not the walk reached it (R11-1): an extension the node does not reach
+      can still have stored something into a reached one at start-up (a callback in a C
+      static, `register(cb)`; a value copied into a C variable, `set_gain(X)`), which then
+      reads its namespace or came from it. Round 10 keyed unreached extensions by their
+      binary only, and an edit of the helper such a value came from was not seen. A value
+      without a canonical form in any loaded project extension's namespace therefore makes
+      every node that reaches compiled project code uncacheable, naming the extension and
+      the name (`runtime_state` restores caching); nodes that reach no compiled project code
+      are unaffected. Each namespace is canonicalised once per `compute_inputs` for all the
+      nodes that need it (it does not depend on the node, only on its `runtime_state`).
+      A project extension binary that is still loaded but whose module is no longer in
+      `sys.modules` (removed after another extension took a capsule of it; R10-4) makes the
+      node **uncacheable**, naming the binary (R11-4): its code stays callable and reads a
+      namespace that can no longer be found. Round 10 keyed such an image by its id in
+      memory, which left its namespace out. Only images with an interpreter-tagged suffix
+      (`.cpython-313-darwin.so`, `.abi3.so`) are recognised as extension modules.
 
       This is conservative: a node re-runs when any loaded project extension's binary
       changes, and the extensions loaded depend on what the process imported (a node keyed
@@ -309,9 +311,10 @@ needs: {role: upstream key}, seed}))`.
       code. An installed or AeroForge extension's Python code is covered by its
       distribution's `RECORD` or the package tree, as before. A path (the exact `pathlib`
       classes: class and text; a subclass has no canonical form and is uncacheable, O-R11-d), a compiled regular expression (pattern and flags) and a bare
-      `object()` sentinel (no state) have canonical forms (R10-2). Which globals share one
-      sentinel is **not** keyed (R11-3, "Known limitations"); nor, in general, whether two
-      names refer to one mutable value or to equal copies (O-R11-b). A value that cannot be
+      `object()` sentinel (no state) have canonical forms (R10-2). A sentinel is keyed by the
+      order in which the walk met it, so which globals share one sentinel is keyed (R11-3:
+      `_B = _A` versus `_B = object()`). Whether two names refer to one *mutable* value or
+      to equal copies is not keyed in general (O-R11-b). A value that cannot be
       canonicalised in a namespace keyed in full makes the node uncacheable, with a
       one-time `CacheWarning` naming the object, where it is held and the name to add to
       `runtime_state` (O-R9-a), for example: "cannot canonicalise a logging.Logger (held by
@@ -460,30 +463,34 @@ needs: {role: upstream key}, seed}))`.
     (4 rounds) and the control at 0.96–0.99× (2 rounds). Relative to round 7, a node
     reaching a project extension therefore costs about 1.27 × 1.12–1.21 ≈ 1.4–1.5× per
     call. That is the price of keying what compiled code can reach. The list of loaded
-    project extensions is computed once per `compute_inputs`, but each node's namespace
-    walk is not shared, because `runtime_state` differs per node.
+    project extensions is computed once per `compute_inputs`. Round 8 walked each
+    namespace once per node; since round 11 the walk is shared by the nodes of a pass that
+    declare the same `runtime_state` (below).
 
     That cost grew with nodes × loaded project extensions × namespace size: the verifier
-    measured round 9 at 7× round 8 with 10 small extensions loaded (O-R10-b). Since round
-    10 only the namespaces of reached and capsule-exporting extensions are walked; the others
-    cost one cached binary identity each. Measured the same way (interleaved fresh
-    processes, rotating order, min of 9; round 8 `34215de`, round 9 `fc24039`, round 10; same
-    `_core` binary; load average 8.3–8.9; 32 nodes):
+    measured round 9 at 7× round 8 with 10 small extensions loaded (O-R10-b), and round 10
+    walked reached and capsule-exporting namespaces once per node (about 50× round 8 with
+    10 large capsule-exporting namespaces, O-R11-g). Since round 11 every loaded project
+    extension's namespace is keyed (R11-1), but each is canonicalised **once per pass**
+    (`compute_inputs`) for all the nodes that need it (the form does not depend on the node,
+    only on its `runtime_state`), and a node's key hashes the SHA-256 of each namespace
+    form, computed once per pass, instead of the form itself. Measured the same way
+    (interleaved fresh processes, rotating order, min of 9; round 8 `34215de`, main
+    `0c6d828` (round 10 plus #52), round 11; same `_core` binary; load average 13–16; 32
+    nodes):
 
-    | graph | steady r8 | r9 | r10 | r10 / r8 | r10 / r9 | first key r8 / r9 / r10 |
+    | graph | steady r8 | main | r11 | r11 / r8 | r11 / main | first key r8 / main / r11 |
     |---|---|---|---|---|---|---|
-    | 2 project extensions + 10 more loaded (each namespace: a helper, a 20-float list) | 10.32–10.82 ms | 16.68–17.36 | 11.27–11.72 | 1.08–1.11 | 0.67–0.69 | 28–29 / 53–56 / 42–44 ms |
-    | 2 project extensions | 10.45–10.68 | 12.00–12.23 | 10.93–11.06 | 1.02–1.06 | 0.90–0.92 | 28–30 / 39 / 37–38 |
-    | compiled references, no project extension | 10.27–10.49 | 10.23–10.25 | 10.36–10.45 | 1.00–1.01 | 1.01–1.02 | 27–28 / 27–28 / 27–28 |
-    | control | 9.53–9.62 | 9.58–9.63 | 9.57–9.62 | 0.99–1.01 | 1.00 | 25 / 25 / 25 |
+    | 2 project extensions + 10 more loaded (each namespace: a helper, a 20-float list) | 9.90–10.67 ms | 11.54–11.76 | 11.01–11.68 | 1.10–1.11 | 0.95–0.99 | 31 / 46–49 / 54–60 ms |
+    | 2 project extensions | 10.74–12.13 | 11.48–12.56 | 9.95–11.96 | 0.87–0.99 | 0.87–0.95 | 31–36 / 43–46 / 43–51 |
+    | compiled references, no project extension | 9.36–10.49 | 10.06–10.12 | 9.83–10.56 | 1.01–1.05 | 0.97–1.05 | 25–30 / 29–30 / 28–29 |
+    | control | 8.91–8.95 | 8.67–8.82 | 8.61–8.92 | 0.96–1.00 | 0.98–1.03 | 24–25 / 25 / 25 |
 
-    The first key (class creation outside a pass) pays the loaded-image listing once per
-    change of the loaded images or `sys.modules` (the orphan check, R10-4, is cached under
-    that stamp). The table covers extensions keyed by binary only. Extensions keyed **in
-    full** (reached, or capsule exporters: every Cython module with a `cdef`-method class
-    has a `__pyx_vtable__`) still cost a namespace walk per node and per pass: the verifier
-    measured about **50×** round 8 with 10 large capsule-exporting namespaces loaded
-    (O-R11-g). Sharing that walk across the nodes of a pass is follow-up work.
+    The first key (class creation, outside a pass) canonicalises every loaded project
+    extension's namespace once per class, so with 10 extra extensions it is 6–11 ms above
+    main. (Main's first key is above round 8's mostly because main's package tree, hashed
+    once per process, is larger.) It also pays the loaded-image listing once per change of
+    the loaded images or `sys.modules`; the orphan check is cached under that stamp.
 
     **Memory of the identity caches (O-R8-d).** An entry is dropped when its object is
     collected (a weak-reference callback), and no entry refers to its own object: a
@@ -556,11 +563,15 @@ needs: {role: upstream key}, seed}))`.
   process had loaded (by name, or from its file), because the identity of a node reaching
   project compiled code covers them (R10-1). One the child cannot load makes the node fail
   with a message naming it ("the node process could not load the project extension module
-  …"). A parent whose identity includes an orphaned extension image (above), which a child
-  cannot reproduce, also makes the node fail, and so does a child that imports a
-  *different* module under the same name; in those two cases the message is currently the
-  generic "the implementation loaded in the node process differs …" (R11-2, "Known
-  limitations"). The node is never run under a key that describes other code. The child
+  …"). The child loads a module by name only if the name finds the parent's file;
+  otherwise (another module of that name earlier on the child's `sys.path`) it loads the
+  parent's file (R11-2). A node whose identity names an orphaned project extension image
+  (above), which a child cannot load, fails before a child is started, with a message naming
+  the binary; run it with `executor = "thread"` or restart the process. If the child still
+  computes another identity, the message names the cause where it can: a project
+  extension loaded in the child from another file or not loaded in the parent, or the
+  child's uncacheable reason; otherwise it asks whether the source was edited (R11-2). The
+  node is never run under a key that describes other code. The child
   loads the parent's extensions in name order, not the parent's import order; code whose
   behaviour depends on import order may therefore compute a different result in a process
   node than in a thread node, each under its own key (O-R11-a).
@@ -613,20 +624,17 @@ needs: {role: upstream key}, seed}))`.
   * **values a project extension copies into C statics at module start-up** (R9-2): in
     Cython, `from consts import GAIN as _G`, `cdef double G = _G`, `del _G`. The value then
     lives only in C memory, which cannot be observed from Python. Keeping such values as
-    module globals helps only when that extension's namespace is keyed in full (the node
-    reaches it, or it exports a capsule); a value one extension copies into *another*
-    extension's C static at start-up is not seen at all when the copying extension is
-    unreached (R11-1). Bump `version` when such values change;
+    module globals helps: every loaded project extension's namespace is keyed (R11-1),
+    including the namespace of an extension that copies a value into *another* extension's
+    C static at start-up. Bump `version` when such values change;
   * **C variables of a cffi `Lib` set at run time** (`lib.gain = 3`, in a helper module at
     import): the value lives in C memory, and only the binary is keyed. Bump `version` when
     such a value changes;
   * **process-global library state set at import** (O-R11-c): `np.seterr`, the `decimal`
     context, the locale, the floating-point rounding mode. None of it is keyed; bump
     `version` when it changes;
-  * a project extension that exports a capsule in a form not recognised above (nested
-    deeper than a dict or a class in its namespace, or made by a function on demand), or
-    whose binary has an untagged suffix (`.so`, `.pyd`) and left `sys.modules`: it is keyed
-    by its binary only (or not at all), so its namespace is not read;
+  * a project extension whose binary has an untagged suffix (`.so`, `.pyd`) and that left
+    `sys.modules`: it is not recognised as an orphan (above), so it is not keyed at all;
   * capsules of **installed** extensions (numpy's C API via `cimport numpy`) reached only
     from project compiled code: the installed module is keyed only when it is in a
     project extension's namespace or the node reaches it otherwise. Upgrading such a
@@ -740,64 +748,33 @@ needs: {role: upstream key}, seed}))`.
   by SHA-256 (u64), independent of scheduling and worker count.
 * The node *name* is not in the key: identical computations share one stored result.
 
-## Known limitations of the cache key (round 11)
+## Round-11 limitations of the cache key (resolved)
 
-Found by the round-11 re-check and accepted for the merge of #18; the code fixes are tracked
-in the round-11 follow-up issue (filed with the merge of #18; fixes on branch `feat/graph-keying-r11`). Each entry gives the layout that triggers it, whether the result is
-**stale** (a cached result computed by other code is served) or **fail-safe** (the node
-re-runs or fails), and what to do until it is fixed. None is reachable from AeroForge's own
-code: R11-1, R11-3 and R11-4 need a user project that builds its own extensions in the
-layout described.
+The round-11 re-check of #18 found five limitations, accepted for that merge and fixed in
+[issue #50](https://github.com/bradwasf/aeroforge/issues/50) (key schema `/12`). The
+reproducers are in `tests/verify_model_r11_keys.py`, and none of them is an expected failure
+any more.
 
-* **R11-1 — state of an unreached project extension used through a reached one (stale).**
-  Layout: two project extensions, A (which the node reaches) and B (which it does not, and
-  which exports no capsule). At start-up B stores into A something that reads B's own
-  namespace or was taken from it: a compiled callback held in a C static of A (Cython
-  `cdef object _cb` set by `A.register(B.cb)`), or a value copied into a C variable of A
-  (`A.set_gain(B.X)`), where B took `X` from a project helper (`from helper import X`).
-  Editing that helper serves the old result, because B is keyed by its binary only
-  (reproducers: `verify_model_r11_keys.py::test_a_…[callback_function, callback_float,
-  startup_copy]`). Plain attribute patching (`A.K = X`, `A.fn = B.cb`) and Python registries
-  are keyed and re-run. Workaround: have the node reach B (reference one of its functions or
-  the module in the node class, e.g. a class attribute `_plugins = (B,)`), so that B is keyed
-  in full; or bump `version` when B's helpers change.
-* **R11-3 — sentinel identity (stale).** Layout: a project extension's namespace (or a node's
-  globals) holding bare `object()` sentinels whose sharing matters, e.g. a helper with
-  `_A = object()` and `_B = _A` changed to `_B = object()` (code that compares `x is _B`).
-  Every bare `object()` has the same canonical form, so the edit is not seen (reproducers:
-  `::test_c3_sentinel_identity_edited_reruns[*]`). The same holds for aliasing of any mutable
-  value (`B = A` versus an equal copy; O-R11-b). Workaround: bump `version` when such
-  identities change, or use a class or enum member as the marker (keyed by content).
-* **R11-4 — namespace of an orphaned capsule exporter (stale).** Layout: a project extension
-  that exports a capsule whose function reads the extension's module namespace (taken from
-  a project helper), imported by another extension (Cython `cimport` shape), and then
-  removed from `sys.modules` (`del sys.modules[...]`, plugin unloading) while its image stays
-  loaded. The orphan is keyed by its image id only; editing the helper serves the old result
-  (reproducer: `::test_e3_capsule_exporter_namespace_edited_reruns[orphaned]`). Workaround:
-  do not remove project extension modules from `sys.modules` in a process that computes
-  keys; restart instead.
-* **R11-2 — misleading failure message of a process node (fail-safe).** Layout: a
-  process-executor node whose parent holds an orphaned project extension image (R11-4's
-  removal), or whose child imports a *different* module under the name of a parent's
-  project extension (e.g. another file earlier on the child's `sys.path`). The node fails,
-  never runs under a foreign key, but the message is the generic "the implementation loaded
-  in the node process differs from the one the cache key was computed for (was the source
-  edited …?)", naming neither the extension nor the orphan (reproducers: `::test_b2_…`,
-  `::test_b3_…`). Workaround: keep extension module names unique on `sys.path`, do not
-  remove extension modules from `sys.modules`, or run the node with `executor = "thread"`.
-* **R11-5 — numpy functions make a node uncacheable (fail-safe; since fix round 1).** Layout:
-  any node whose code calls a numpy function implemented as an array-function dispatcher
-  (`np.sum`, `np.mean`, `np.interp`, `np.linspace`, `np.dot` and most other public numpy
-  functions; ufuncs such as `np.add` are not affected). The dispatcher object has no
-  canonical form, so the node is **never cached**: it re-runs on every run, without a
-  `CacheWarning`; `impl.uncacheable` reads "cannot canonicalise a
-  numpy._ArrayFunctionDispatcher (held by a global of '…' read by … as 'np'; …)". Results
-  are always correct (reproducers: `::test_g_node_calling_a_numpy_dispatcher_is_cacheable[*]`).
-  **Do not follow that reason's `runtime_state` suggestion here**: declaring `np` as
-  run-time state removes numpy from the key, so a numpy upgrade would no longer re-run the
-  node. Workaround until fixed: call the method form on arrays (`a.sum()`, `a.mean()`,
-  `a.dot(b)`) or a ufunc method (`np.add.reduce(a)`), which are keyed (checked); for
-  `np.interp` and `np.linspace` there is no cacheable spelling, so such nodes re-run.
+* **R11-1 — state of an unreached project extension used through a reached one (was
+  stale).** Every loaded project extension is now keyed by binary and namespace, whether or
+  not the walk reached it ("Compiled code" above). A value without a canonical form there
+  makes nodes that reach compiled project code uncacheable, naming it; `runtime_state`
+  restores caching.
+* **R11-3 — sentinel identity (was stale).** A bare `object()` is keyed by the order in
+  which the walk met it, so `_B = _A` and `_B = object()` give different keys. Aliasing of
+  mutable values in general is still not keyed (O-R11-b).
+* **R11-4 — namespace of an orphaned capsule exporter (was stale).** A loaded project
+  extension image whose module left `sys.modules` makes the node uncacheable, naming the
+  binary.
+* **R11-2 — misleading failure message of a process node.** A process node whose identity
+  names an orphaned image fails before a child starts, with a message naming the binary. A
+  child loads a project extension from the parent's file when its name would find another
+  module, and an identity mismatch names the extension that differs.
+* **R11-5 — numpy functions made a node uncacheable.** numpy's dispatchers have a
+  canonical form ("Compiled code" above). Measured on a strip-theory span-load node
+  (`np.linspace`, `np.interp`, `np.trapezoid`, `np.mean`, `np.sum`, `np.dot`): the second
+  run is now a cache hit, about 10× faster than re-running it (1.2 ms instead of 12.2 ms;
+  minimum of 9 fresh processes). Class creation costs 2.6 ms more (38.5 → 41.1 ms).
 
 ## Staleness and explanations
 `status()` and the `stale` event explain *why* by comparing the current key document with the
