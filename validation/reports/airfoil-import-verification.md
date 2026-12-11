@@ -1055,3 +1055,88 @@ strict xfail (reason starts `VD-n`) with a minimal reproducer.
 | R4.5 | centred shoelace; exact contour distance | far-from-origin files orient correctly (no false `zero_area`); distance as R4.2d |
 | R4.6 | D-044 final text | every number reproduced or traced to a test |
 | R4.7 | regression | gate rc 0 with the PR's counts (2136 passed, 24 skipped, 14 xfailed, ± this round's tests); oracle run 22 passed, 5 xfailed; `test_r3_vc2_backward_readings_really_differ` re-pointing keeps its distance checks unchanged |
+
+## R4 Part 2 — Results
+
+Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`; every CPU-heavy
+run through `.local-tools/cpu-slot.sh`. Own code: `validation/scripts/airfoil_import_r4_study.py`
+(generators; `dup` and `back` sweeps), `tests/verify_airfoil_import_r4.py` (51 tests + 2 strict
+xfails). XFOIL 6.99 SHA-256 252d783a…32ae (scratch copy).
+
+**Deviations from Part 1 (disclosed).**
+- The rates script needs the families file (`families.npz`, 99 sections), which is not
+  committed. This verifier used a copy of the one the round-3 verifier rebuilt (its scratch
+  directory; 99 keys, n6 42 / mod 33 / cst 12 / parsec 12), not the implementer's. The families
+  rows therefore differ (below); every other row is compared exactly.
+- R4.1: a third near-repeat kind was added, a TE row repeated with a **real** difference
+  (1e-9 relative on `repr` rows, one printed unit by hand). It found VD-F1.
+- R4.2: a closed-base flatback and a closed-base wedge (cut TE sampled with points) were added
+  to the backward set. They found VD-F2 and the documented-limitation case below.
+
+### Summary table
+| ID | Check | Result |
+|---|---|---|
+| R4.1a | VC-1: exact and round-off repeats | **PASS.** 8 520 files (6 sections: NACA 0012 at 40/200 intervals, 2412 closed, 4415 with a 2e-5 c gap, 0006 at 400 intervals, 6412 with a 1 % gap; TE-start CCW/CW, LE-start CCW/CW, LE at both ends, closed TE listed once; LE, 2 interior, each TE row, TE ×3, both TE rows; 0°, 23.7°, 180°, far 1e-3 c at 1e4, chords 1e-4 and 1e-6; `repr`, `%.5f`, `%.6f`, `%.8f`, `%.6e`). **0 misreads for exact and 1e-15-relative repeats**: every accepted file is the canonical Selig row list by index identity to 64 ulp. Refusals (3 361) are 180° files (backward) and prints too coarse for the chord |
+| R4.1b | distinct printed rows never merged | **PASS.** Kept count = distinct consecutive printed rows, exactly, incl. a 2-unit TE gap at 5 decimals and NACA 0006 at 400 intervals (first spacing 1.5e-5 c, 5 decimals). By construction the per-coordinate ½-unit test cannot merge rows that differ in any printed digit; the two floors (1e-12·size, 64ε·max\|x\|) exceed ½ unit only on full-precision data, where 64ε·1e4 = 1.4e-10 is 1.4e-7 of a 1e-3 chord |
+| R4.1c | far from origin, tiny chords | **PASS.** far (1e-3 c at 1e4): 540/540 accepted files correct; 1e-4 and 1e-6 chords correct except the VD-F1 rows |
+| R4.1 | **VD-F1** (follow-up) | A TE row repeated with a *real* difference (1e-9 c, or one printed unit) in an **LE-start** open-TE file: 109 silent misreads (fabricated closed or near-closed TE; worst gap error 1.0e-2 c on the 1 % gap). The row is distinct, so not merging it is right; the LE-start split then takes the tiny segment as the gap. Also on the pre-fix code 31077f5 (not a regression). Strict xfail |
+| R4.1d | split guard | Effectively **unreachable**: it uses the same tolerance on rows `_dedupe` has already thinned, so a consecutive pair within tolerance can only reappear through a drifting chain of near-repeats. Harmless; follow-up |
+| R4.2a | own backward set | 19 sections (NACA 0012 at 12/40/160, 2412c, 4415, 0006, 0004, 6409c, reflexed, Joukowski, ellipse, biconvex symmetric and cambered, sharp wedge with a cut base open and closed, round nose with a cut base, flatbacks 25 %/5 % open and closed through the base, 30 %/10 %) × forward kinds × {as written, mirrored, 180°} × {0°, 31°, −64°}. **Backward files of every round-nosed section: 0 silent** (refused). Silent and different: (i) 26 backward files of the closed-base sharp wedge, whose **forward** file is refused (`backwards_section`): a TE blunter than the nose, the documented limitation; its backward file is read as the reversed section without a warning; (ii) **VD-F2** (follow-up): 6 *forward* LE-start files of the closed-base flatback (0.021 c; pre-existing, not a regression) |
+| R4.2a | why the silent set is safe | The clearly-forward rule is the exact mirror of rules A/B (A: 90°/60° thresholds swapped; B: ratio ≤ 1/1.6; the plate span 0.35–0.65 is symmetric), so a silent backward reading implies its forward reading is refused. Observed with no exception in this set |
+| R4.2b | rates | **Reproduced exactly** for every non-families group (NACA 484/0/2 and 972/0/0; KT 531/9/0 and 1 052/28/0; CST+egg 44/0/4 and 96/0/0; R2 set; flatbacks 18/0/3; plates 172/6/2 and 356/4/0; sharp plates 0/89/1 and 0/180/0; ellipses+diamond 10/0/5 and 18/8/4). Families with the round-3 verifier's file: forward 270/15/12 (doc 286/9/2), backward 0 silent. Totals here: forward 1 559 / 119 (7.0 %) / 29; backward 3 160 / 250 / 4 (the diamond) |
+| R4.2c | the new `ambiguous_order` refusals | **Acceptable.** All are LE-start single loops (closure row listed twice) with a round or cut far end. Selig, Lednicer with counts and Lednicer without counts (blank line) of an ellipse, a closed NACA 0012 and a closed-base flatback import without a refusal (test). UIUC/airfoiltools/XFOIL files are Selig or Lednicer, so no common database file is refused |
+| R4.2d | `_contour_distance` | **PASS.** Equals the own brute force (every sample against every segment) to 0 relative difference on 300 random polygons, incl. clustered ones |
+| R4.3 | VC-3 scan | **PASS.** 89 codes, all documented; mutation test and run-time cross-check pass. Codes passed as non-literals at 7 sites are forwarded codes scanned at their origin. Blind spot (nit): a literal passed **positionally** to a helper (`_finite(…, "invalid_constraint")`) is invisible, though that code is also raised literally. The D-044 sentence describes exactly what is scanned |
+| R4.4 | VC-4 sign of b | **PASS.** Own family y = ±(a\|u\| + b·u² − c·u⁴), x = u²: b/a = −0.4, −0.2 give −0.475 %, −0.239 %; +0.2, +0.4 give +0.241 %, +0.485 % (300 intervals, LE between nodes); LE on a node / between = 0.67 ≈ (6/5)/1.8048 |
+| R4.5 | centred area | **PASS.** 1e-3 chord at (1e4, 3e3), both directions: correct orientation, no `zero_area`, 1.2e-9 from the origin import (input resolution 1.8e-9) |
+| R4.6 | D-044 | **Acceptable** (below) |
+| R4.7 | regression | **PASS.** Gate on the PR tree c172c9a (+ this round's report only): rc 0, **2136 passed, 24 skipped, 14 xfailed** (393.8 s), = the PR. XFOIL oracle `-m oracle`: **22 passed, 5 xfailed** (9412 VB-5 + 4 RC1), = the PR. Re-pointed `test_r3_vc2_backward_readings_really_differ`: **legitimate**. Only the three outcome asserts changed (`accepted` → `warned`, i.e. the defect's evidence → the fix); the four distance asserts that make it evidence are unchanged |
+
+### Defects
+**Blocking: none.** No silent misread on a realistic file, no regression, the gate is green.
+
+Follow-ups (strict xfails in `tests/verify_airfoil_import_r4.py`, reasons start `VD-F`):
+
+| ID | Issue | Reproducer | Suggested fix |
+|---|---|---|---|
+| VD-F1 | LE-start, open TE, a TE row repeated with a real difference (≥ 1 printed unit): taken as the TE gap, silently | own NACA 0012/40, LE-start, lower TE row + (0, 1e-6), 6 decimals → gap 1e-6 c (true 2.52e-3 c) | In `_split_le_start_loop`, refuse when a segment at the far point is shorter than a fraction of the other (e.g. < 1e-3 c); this replaces the unreachable guard |
+| VD-F2 | LE-start flatback with a sampled base: split at a base panel next to the corner, silently, 0.021 c | own flatback t 25 %, base 0.05 c, 3 points per half + mid point, LE-start rows | the same short/across-chord rule applied to multi-segment runs at the far end, or refuse LE-start loops whose far end is a straight cut |
+
+Also follow-ups, not tests:
+- **Split guard** (R4.1d): unreachable; remove it or turn it into the VD-F1 rule.
+- **Documented limitation, sharper wording.** For a section whose TE is blunter than its nose,
+  the forward file is refused, and the backward file imports **silently as the reversed
+  section** (own closed-base wedge, 26/30 files). D-044 says only that the heuristic can be
+  turned off for such a section.
+- **Families file.** The 99-section families sample behind 113 / 6.6 % is still not
+  committed, so the families rows cannot be reproduced exactly (R3 noted the same).
+- **VC-3 nit.** Literals passed positionally to a helper are not scanned.
+
+### Verdict on the final D-044 text
+**Acceptable as written.** Every clause checked:
+- duplicates removed before the order rule (R4.1a);
+- clearly forward and invariant definitions match the code (R4.2a);
+- the backward rates and the "4 silent, all the diamond" claim (R4.2b, non-families rows exact);
+- the scan description (R4.3);
+- the sign of b (R4.4).
+
+Two optional precision edits for the merge commit or the follow-up PR:
+1. "so a repeated row is never taken for the TE gap" → "so an exact (or round-off) repeat is
+   never taken for the TE gap; a near-repeat in an LE-start file can still be (VD-F1)".
+2. After the `max_end_wedge_ratio=None` sentence: "the backward file of such a section is read
+   reversed without a warning".
+
+Families-dependent numbers (113, 6.6 %, 1 575) remain "measured on the implementer's sample";
+this verifier's sample gives 119 (7.0 %).
+
+## R4 Recommendation
+**Merge-ready: yes.** The round-3 blockers are fixed:
+- **VC-1**: 0 misreads from exact and round-off repeats in 8 520 own files.
+- **VC-2**: no backward file of a round-nosed section is silent, and the rule is provably
+  symmetric with A/B.
+- **VC-3, VC-4**: fixed.
+- **The two extra fixes**: correct.
+
+The remaining silent cases are LE-start-only file kinds (VD-F1, VD-F2), and both also occur on
+the pre-fix code. Status stays `implemented` until the follow-up PR fixes VD-F1 and VD-F2 in
+the LE-start split.
