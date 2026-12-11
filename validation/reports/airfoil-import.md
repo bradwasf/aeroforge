@@ -721,3 +721,12 @@ Follow-up gate: `bash scripts/check.sh` (full gate) on the follow-up tree, 2026-
 - The 13 oracle tests pass with `AEROFORGE_XFOIL` set (run separately; values above).
 - pip-audit: "No known vulnerabilities found".
 - The only file changed after the gate run is this paragraph.
+
+Fix-round-1 gate: `bash scripts/check.sh` (full gate) on aa739f1, run twice, each from a clean
+Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed** both times.
+- pytest: run 1 **1602 passed, 20 skipped, 12 xfailed** (260 s); run 2 identical counts (277 s).
+- The 12 xfails are the 7 pre-existing ones and the verifier's E-1, E-2, E-3, E-4 (×2).
+- The 20 skips are the opt-in XFOIL-oracle and network tests. The oracle tests (verifier's and
+  this branch's) pass with `AEROFORGE_XFOIL` set (run separately on the final code).
+- pip-audit: "No known vulnerabilities found" (both runs).
+- The only file changed after the gate runs is this paragraph.
