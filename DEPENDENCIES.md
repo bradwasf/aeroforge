@@ -31,7 +31,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | control (python-control) | `control` extra | LTI tooling (margins, LQR, discretisation, interconnection) for aeroforge.control (D-009) |
 | psutil (BSD-3-Clause) | dev | benchmark harness (`benchmarks/`): process-tree RSS/CPU sampling |
 | cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
-| jsonschema (MIT) | dev | validates the draft contract schemas in `docs/contracts/schemas/` (tests only) |
+| jsonschema (MIT) | dev | validates the draft contract schemas in `docs/contracts/schemas/`, the component-manager schemas and the benchmark case files against `validation/benchmarks/schema/` (tests only) |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |
 | aerosandbox 4.2.10, neuralfoil 0.3.3 | `aero` extra | solver adapters (`aeroforge.solvers.aero`) |
 | jupyterlab, matplotlib, nbconvert | notebooks | executable examples |

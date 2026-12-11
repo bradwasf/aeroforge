@@ -54,7 +54,7 @@ dev = [
   "cyclonedx-bom>=7",
   # Benchmark harness (benchmarks/): process-tree RSS/CPU sampling. BSD-3-Clause (allowed).
   "psutil>=7.2",
-  # component-manager schema tests (tests/test_components_schema.py)
+  # component-manager schema tests (tests/test_components_schema.py) and benchmark case files
   "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
