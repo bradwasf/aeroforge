@@ -1,0 +1,29 @@
+// Verifier's dump: reads verify.vsp3 and writes dump.json with, per Wing component, the
+// section rings (121 w samples at u = (k+1)/(n+1)) and 401 LE samples (w = 0.5) over u.
+string F( double v ) { return formatFloat( v, "", 0, 17 ); }
+string V( const vec3d &in p ) { return "[" + F( p.x() ) + "," + F( p.y() ) + "," + F( p.z() ) + "]"; }
+void main()
+{
+    ReadVSPFile( "verify.vsp3" );
+    Update();
+    array<string> @gs = FindGeoms();
+    string js = "{";
+    for ( uint i = 0; i < gs.size(); i++ )
+    {
+        string g = gs[i];
+        int n = GetNumXSec( GetXSecSurf( g, 0 ) );
+        array<double> us; array<double> ws;
+        for ( int k = 0; k < n; k++ ) {
+            for ( int j = 0; j <= 120; j++ ) { us.insertLast( ( k + 1.0 ) / ( n + 1.0 ) ); ws.insertLast( j / 120.0 ); }
+        }
+        for ( int j = 0; j <= 400; j++ ) { us.insertLast( j / 400.0 ); ws.insertLast( 0.5 ); }
+        array<vec3d> @p = CompVecPnt01( g, 0, us, ws );
+        if ( i > 0 ) js += ",\n";
+        js += "\"" + GetGeomName( g ) + "\": {\"n\": " + n + ", \"pts\": [";
+        for ( uint k = 0; k < p.size(); k++ ) { if ( k > 0 ) js += ","; js += V( p[k] ); }
+        js += "]}";
+    }
+    js += "}\n";
+    file fh; fh.open( "dump.json", "w" ); fh.writeString( js ); fh.close();
+    while ( GetNumTotalErrors() > 0 ) { ErrorObj err = PopLastError(); Print( err.GetErrorString() ); }
+}

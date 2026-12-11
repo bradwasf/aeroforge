@@ -13,7 +13,7 @@ step "cargo fmt";    cargo fmt --all --check
 step "cargo clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test";   cargo test --workspace --locked
 step "uv sync";      uv sync --locked --all-extras --all-groups
-step "ruff";         uv run ruff check python tests scripts
+step "ruff";         uv run ruff check python tests scripts benchmarks
 if (( web )); then
   # project-local install from the lock (also needed by the npm part of the notices check)
   step "web: npm ci";      (cd web && npm ci --no-audit --no-fund)

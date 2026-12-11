@@ -1,0 +1,49 @@
+R3-A1(e)/A4: YDUPLICATE at Ydupl = 0.8 (twin-boom tails: halves y 1.0-1.5 and 0.1-0.6 do not touch) and Ydupl = -0.3 on a surface defined toward -y with dihedral and twist; plus a wing YDUP 0
+0.0
+0 0 0.0
+5.0 0.7 7.0
+0.2 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 10 1.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 0.8 0.0
+NACA
+2412
+SECTION
+0.1 3.5 0.2 0.6 -1.0
+NACA
+2412
+SURFACE
+Boomtail
+6 1.0 6 1.0
+YDUPLICATE
+0.8
+SECTION
+2.8 1.0 0.25 0.45 1.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.65 0. 1. 0. 1.0
+SECTION
+2.9 1.5 0.3 0.35 -1.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.65 0. 1. 0. 1.0
+SURFACE
+Ventral
+6 1.0 6 1.0
+YDUPLICATE
+-0.3
+SECTION
+1.2 -0.5 -0.1 0.4 2.0
+NACA
+0012
+SECTION
+1.3 -1.1 -0.25 0.3 -1.0
+NACA
+0012

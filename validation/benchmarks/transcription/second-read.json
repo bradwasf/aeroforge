@@ -1,0 +1,2545 @@
+{
+ "schema": "aeroforge.benchmark-second-read/1",
+ "second_reader": "independent second-reader agent (Claude Opus 5.5 sub-agent, AI); had no access to the repository or first-read files",
+ "method": "Worksheet of locators only (seed 20261210, 30 % per source). Reader verified PDF sha256, rendered pages/crops with PyMuPDF at 250-600 dpi and read the images (no text layer/OCR).",
+ "date": "2026-12-10",
+ "seed": 20261210,
+ "fraction": 0.3,
+ "population_size": 1038,
+ "sample_size": 313,
+ "entries": [
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-0.449e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 0.449 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "0",
+   "second_read": "0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-0.449e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 0.449 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D].89",
+   "second_read": "[D].89",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-0.449e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 0.449 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": "0",
+   "second_read": "0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-0.871e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 0.871 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".094",
+   "second_read": ".094",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-1.740e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 1.740 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[A]1.18",
+   "second_read": "[A]1.18",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-1.740e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 1.740 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": "1.1",
+   "second_read": "1.1",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-1.740e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 1.740 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "3",
+   "second_read": "3",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-3.540e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 3.540 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".097",
+   "second_read": ".097",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-3.540e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 3.540 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": "0",
+   "second_read": "0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-3.540e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 3.540 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "0",
+   "second_read": "0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-6.280e6/cd0_min",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 6.280 millions'; column 'c_d0min' (include any printed superscript/annotation)",
+   "first_read": ".0073",
+   "second_read": ".0073",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-6.280e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 6.280 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[A]1.62",
+   "second_read": "[A]1.62",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-6.280e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 6.280 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "3",
+   "second_read": "3",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca0012.vdt:naca0012.re-8.450e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 0012, R_e = 8.450 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "0",
+   "second_read": "0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.112e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.112 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D]1.00",
+   "second_read": "[D]1.00",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.112e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.112 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".20",
+   "second_read": ".20",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.221e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.221 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-1.6",
+   "second_read": "-1.6",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.221e6/cd0_min",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.221 millions'; column 'c_d0min' (include any printed superscript/annotation)",
+   "first_read": ".0179",
+   "second_read": ".0179",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.884e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.884 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".096",
+   "second_read": ".096",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.884e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.884 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".28",
+   "second_read": ".28",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.884e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.884 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "-.010",
+   "second_read": "-.010",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-0.884e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 0.884 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": "2.0",
+   "second_read": "2.0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-1.760e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 1.760 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": "1.4",
+   "second_read": "1.4",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-1.760e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 1.760 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "5",
+   "second_read": "5",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-3.400e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 3.400 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-1.2",
+   "second_read": "-1.2",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-3.400e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 3.400 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[A]1.53",
+   "second_read": "[A]1.53",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-3.400e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 3.400 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".05",
+   "second_read": ".05",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-6.070e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 6.070 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".08",
+   "second_read": ".08",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-6.070e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 6.070 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "7",
+   "second_read": "7",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-8.160e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 8.160 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".100",
+   "second_read": ".100",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca23012.vdt:naca23012.re-8.160e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 23012, R_e = 8.160 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "7",
+   "second_read": "7",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.110e6/cd0_min",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.110 millions'; column 'c_d0min' (include any printed superscript/annotation)",
+   "first_read": ".0227",
+   "second_read": ".0227",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.218e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.218 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D]1.08",
+   "second_read": "[D]1.08",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.218e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.218 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".26",
+   "second_read": ".26",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.438e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.438 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".098",
+   "second_read": ".098",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.879e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.879 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".096",
+   "second_read": ".096",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.879e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.879 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-2.1",
+   "second_read": "-2.1",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.879e6/cd0_min",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.879 millions'; column 'c_d0min' (include any printed superscript/annotation)",
+   "first_read": ".0085",
+   "second_read": ".0085",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-0.879e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 0.879 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "-.054",
+   "second_read": "-.054",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-1.730e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 1.730 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "-2",
+   "second_read": "-2",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-3.420e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 3.420 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "-.045",
+   "second_read": "-.045",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-3.420e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 3.420 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": "1.1",
+   "second_read": "1.1",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-6.100e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 6.100 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "3",
+   "second_read": "3",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-8.240e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 8.240 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-2.0",
+   "second_read": "-2.0",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca2412.vdt:naca2412.re-8.240e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 2412, R_e = 8.240 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".14",
+   "second_read": ".14",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.111e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.111 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".113",
+   "second_read": ".113",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.219e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.219 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-4.3",
+   "second_read": "-4.3",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.874e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.874 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".096",
+   "second_read": ".096",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.874e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.874 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D]1.36",
+   "second_read": "[D]1.36",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.874e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.874 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".36",
+   "second_read": ".36",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.874e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.874 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": "1.1",
+   "second_read": "1.1",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-0.874e6/y_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 0.874 millions'; column 'a. c. y (percent c)' (include any printed superscript/annotation)",
+   "first_read": "-8",
+   "second_read": "-8",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-1.680e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 1.680 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D]1.46",
+   "second_read": "[D]1.46",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-1.680e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 1.680 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "-.095",
+   "second_read": "-.095",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-1.680e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 1.680 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": "1.2",
+   "second_read": "1.2",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-3.270e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 3.270 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-4.1",
+   "second_read": "-4.1",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-3.270e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 3.270 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D]1.61",
+   "second_read": "[D]1.61",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-3.270e6/cl_opt",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 3.270 millions'; column 'c_lopt' (include any printed superscript/annotation)",
+   "first_read": ".30",
+   "second_read": ".30",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-3.270e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 3.270 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "-.091",
+   "second_read": "-.091",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-6.100e6/a0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 6.100 millions'; column 'a_0' (include any printed superscript/annotation)",
+   "first_read": ".096",
+   "second_read": ".096",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-6.100e6/cl_max",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 6.100 millions'; column 'c_lmax' (include any printed superscript/annotation)",
+   "first_read": "[D]1.70",
+   "second_read": "[D]1.70",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-6.100e6/cm_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 6.100 millions'; column 'c_ma.c.' (include any printed superscript/annotation)",
+   "first_read": "-.088",
+   "second_read": "-.088",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-6.100e6/x_ac",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 6.100 millions'; column 'a. c. x (percent c)' (include any printed superscript/annotation)",
+   "first_read": ".9",
+   "second_read": ".9",
+   "agree": true
+  },
+  {
+   "entry": "jacobs1937.naca4412.vdt:naca4412.re-7.920e6/alpha_l0",
+   "source": "JACOBS-SHERMAN-R586",
+   "locator": "Table I, PDF page 44, printed page 39; row 'N.A.C.A. 4412, R_e = 7.920 millions'; column 'alpha_l0 (deg.)' (include any printed superscript/annotation)",
+   "first_read": "-4.0",
+   "second_read": "-4.0",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r1/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-4.20",
+   "second_read": "-4.20",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r1/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.4665",
+   "second_read": "-.4665",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r1/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0006",
+   "second_read": ".0006",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r10/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "116.28",
+   "second_read": "116.28",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r11/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "12.52",
+   "second_read": "12.52",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r11/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.3331",
+   "second_read": "1.3331",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r11/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0078",
+   "second_read": ".0078",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r12/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "13.25",
+   "second_read": "13.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r12/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01293",
+   "second_read": ".01293",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r12/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.3963",
+   "second_read": "1.3963",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r12/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0096",
+   "second_read": ".0096",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r13/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "74.25",
+   "second_read": "74.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r14/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "18.04",
+   "second_read": "18.04",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r14/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "29.79",
+   "second_read": "29.79",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r2/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0006",
+   "second_read": ".0006",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r2/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-37.45",
+   "second_read": "-37.45",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r3/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.0111",
+   "second_read": "-.0111",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r3/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-1.74",
+   "second_read": "-1.74",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r4/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.0090",
+   "second_read": "-.0090",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r5/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "2.00",
+   "second_read": "2.00",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r5/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00692",
+   "second_read": ".00692",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r5/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.0001",
+   "second_read": "-.0001",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r6/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "4.17",
+   "second_read": "4.17",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r7/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "93.84",
+   "second_read": "93.84",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r8/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "8.11",
+   "second_read": "8.11",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r8/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".8885",
+   "second_read": ".8885",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r9/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "10.40",
+   "second_read": "10.40",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-11.90e6/r9/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 11.90 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.1289",
+   "second_read": "1.1289",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r1/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00617",
+   "second_read": ".00617",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r1/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.2369",
+   "second_read": "-.2369",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r10/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "12.40",
+   "second_read": "12.40",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r10/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01292",
+   "second_read": ".01292",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r10/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.3339",
+   "second_read": "1.3339",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r10/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0079",
+   "second_read": ".0079",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r13/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01900",
+   "second_read": ".01900",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r14/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0215",
+   "second_read": ".0215",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r15/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0288",
+   "second_read": ".0288",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r15/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "44.51",
+   "second_read": "44.51",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r16/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "18.69",
+   "second_read": "18.69",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r17/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.1321",
+   "second_read": "1.1321",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r17/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.1148",
+   "second_read": "-.1148",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r2/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.0091",
+   "second_read": "-.0091",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r2/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0006",
+   "second_read": ".0006",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r2/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-1.39",
+   "second_read": "-1.39",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r3/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00664",
+   "second_read": ".00664",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r5/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00716",
+   "second_read": ".00716",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r6/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "90.82",
+   "second_read": "90.82",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r7/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "8.37",
+   "second_read": "8.37",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-18.90e6/r8/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 18.90 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01075",
+   "second_read": ".01075",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r1/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-4.25",
+   "second_read": "-4.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r1/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.4300",
+   "second_read": "-.4300",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r1/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-58.90",
+   "second_read": "-58.90",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r10/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "12.10",
+   "second_read": "12.10",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r10/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01640",
+   "second_read": ".01640",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r10/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0180",
+   "second_read": ".0180",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r11/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0190",
+   "second_read": ".0190",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r11/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "68.62",
+   "second_read": "68.62",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r12/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "14.25",
+   "second_read": "14.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r13/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "15.25",
+   "second_read": "15.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r13/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".02910",
+   "second_read": ".02910",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r13/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.4080",
+   "second_read": "1.4080",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r13/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0250",
+   "second_read": ".0250",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r13/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "48.38",
+   "second_read": "48.38",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r14/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.1060",
+   "second_read": "-.1060",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r2/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.2150",
+   "second_read": "-.2150",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r3/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": ".00",
+   "second_read": ".00",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r3/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": ".00",
+   "second_read": ".00",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r4/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00620",
+   "second_read": ".00620",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r4/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".1940",
+   "second_read": ".1940",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r5/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00670",
+   "second_read": ".00670",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r5/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0040",
+   "second_read": ".0040",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r6/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "6.05",
+   "second_read": "6.05",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r6/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".6250",
+   "second_read": ".6250",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r6/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0070",
+   "second_read": ".0070",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r7/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01270",
+   "second_read": ".01270",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-2.00e6/r8/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 2.00 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "10.15",
+   "second_read": "10.15",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r1/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-4.06",
+   "second_read": "-4.06",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r1/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00701",
+   "second_read": ".00701",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r10/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0145",
+   "second_read": ".0145",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r11/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "15.14",
+   "second_read": "15.14",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r11/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0196",
+   "second_read": ".0196",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r12/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "18.09",
+   "second_read": "18.09",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r12/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "4.81",
+   "second_read": "4.81",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r2/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.0033",
+   "second_read": "-.0033",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r3/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "3.96",
+   "second_read": "3.96",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r3/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0015",
+   "second_read": ".0015",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r4/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00712",
+   "second_read": ".00712",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r4/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0019",
+   "second_read": ".0019",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r5/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "87.89",
+   "second_read": "87.89",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r7/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01069",
+   "second_read": ".01069",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r8/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "12.08",
+   "second_read": "12.08",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r8/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.2489",
+   "second_read": "1.2489",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-3.94e6/r9/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 3.94 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "89.22",
+   "second_read": "89.22",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r1/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-4.05",
+   "second_read": "-4.05",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r10/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "12.25",
+   "second_read": "12.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r10/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.2920",
+   "second_read": "1.2920",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r10/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "103.36",
+   "second_read": "103.36",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r12/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "14.28",
+   "second_read": "14.28",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r12/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01620",
+   "second_read": ".01620",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r12/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.4580",
+   "second_read": "1.4580",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r14/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0210",
+   "second_read": ".0210",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r15/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.6180",
+   "second_read": "1.6180",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r15/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0230",
+   "second_read": ".0230",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r16/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".02750",
+   "second_read": ".02750",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r16/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "60.36",
+   "second_read": "60.36",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r17/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0270",
+   "second_read": ".0270",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r18/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 18 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "18.65",
+   "second_read": "18.65",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r2/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00650",
+   "second_read": ".00650",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r2/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.2150",
+   "second_read": "-.2150",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r2/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0000",
+   "second_read": ".0000",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r3/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".0040",
+   "second_read": ".0040",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r4/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "1.98",
+   "second_read": "1.98",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r4/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".2080",
+   "second_read": ".2080",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r4/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0020",
+   "second_read": ".0020",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r5/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".4520",
+   "second_read": ".4520",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r6/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0040",
+   "second_read": ".0040",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r7/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "8.22",
+   "second_read": "8.22",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r8/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "10.18",
+   "second_read": "10.18",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r8/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.0880",
+   "second_read": "1.0880",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-5.97e6/r9/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 8, printed page 6; block 'R = 5.97 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.1800",
+   "second_read": "1.1800",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r1/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00680",
+   "second_read": ".00680",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r11/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "110.31",
+   "second_read": "110.31",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r13/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "15.12",
+   "second_read": "15.12",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r13/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01680",
+   "second_read": ".01680",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r13/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0180",
+   "second_read": ".0180",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r14/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "16.48",
+   "second_read": "16.48",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r14/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "72.44",
+   "second_read": "72.44",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r15/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "17.38",
+   "second_read": "17.38",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r15/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".02470",
+   "second_read": ".02470",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r15/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "67.73",
+   "second_read": "67.73",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r16/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".02950",
+   "second_read": ".02950",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r2/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-1.98",
+   "second_read": "-1.98",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r2/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-34.13",
+   "second_read": "-34.13",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r4/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0020",
+   "second_read": ".0020",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r5/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".4500",
+   "second_read": ".4500",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r5/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "64.29",
+   "second_read": "64.29",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r6/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0050",
+   "second_read": ".0050",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r7/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "8.02",
+   "second_read": "8.02",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.free:table-I.re-8.86e6/r7/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table I, PDF page 9, printed page 7; block 'R = 8.86 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00850",
+   "second_read": ".00850",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r1/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.0018",
+   "second_read": "-.0018",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r10/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "11.15",
+   "second_read": "11.15",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r11/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "66.47",
+   "second_read": "66.47",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r14/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "15.16",
+   "second_read": "15.16",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r14/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0238",
+   "second_read": ".0238",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r15/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.0732",
+   "second_read": "1.0732",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r16/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".24907",
+   "second_read": ".24907",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r16/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.0919",
+   "second_read": "1.0919",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r2/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-2.03",
+   "second_read": "-2.03",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r2/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00973",
+   "second_read": ".00973",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r2/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "-.2159",
+   "second_read": "-.2159",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r2/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.0007",
+   "second_read": "-.0007",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r3/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00992",
+   "second_read": ".00992",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r3/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 3 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-.38",
+   "second_read": "-.38",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r4/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00995",
+   "second_read": ".00995",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r4/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0002",
+   "second_read": ".0002",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r5/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00979",
+   "second_read": ".00979",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r7/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "6.11",
+   "second_read": "6.11",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r7/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".6374",
+   "second_read": ".6374",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r8/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01286",
+   "second_read": ".01286",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r9/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "10.24",
+   "second_read": "10.24",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-2.00e6/r9/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 2.00 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "66.12",
+   "second_read": "66.12",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r10/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01372",
+   "second_read": ".01372",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r10/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "84.25",
+   "second_read": "84.25",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r11/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01401",
+   "second_read": ".01401",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r11/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.2413",
+   "second_read": "1.2413",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r12/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01597",
+   "second_read": ".01597",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r12/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "83.58",
+   "second_read": "83.58",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r13/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "14.20",
+   "second_read": "14.20",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r14/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "70.06",
+   "second_read": "70.06",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r15/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0229",
+   "second_read": ".0229",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r16/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0267",
+   "second_read": ".0267",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r16/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "51.64",
+   "second_read": "51.64",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r17/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".9899",
+   "second_read": ".9899",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r17/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.0868",
+   "second_read": "-.0868",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r18/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 18 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "19.08",
+   "second_read": "19.08",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r18/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 18 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "3.14",
+   "second_read": "3.14",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r2/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00852",
+   "second_read": ".00852",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r2/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-26.74",
+   "second_read": "-26.74",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r4/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00864",
+   "second_read": ".00864",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r4/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 4 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "-.43",
+   "second_read": "-.43",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r5/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "2.03",
+   "second_read": "2.03",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r6/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "4.06",
+   "second_read": "4.06",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r6/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": ".4300",
+   "second_read": ".4300",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r6/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0009",
+   "second_read": ".0009",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r8/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "8.17",
+   "second_read": "8.17",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r9/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01288",
+   "second_read": ".01288",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-3.99e6/r9/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 3.99 x 10^6'; data row 9 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.0643",
+   "second_read": "1.0643",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r1/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "-4.04",
+   "second_read": "-4.04",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r1/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 1 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00871",
+   "second_read": ".00871",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r10/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01332",
+   "second_read": ".01332",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r10/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.2605",
+   "second_read": "1.2605",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r10/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 10 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "94.64",
+   "second_read": "94.64",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r11/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 11 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "89.51",
+   "second_read": "89.51",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r12/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "14.22",
+   "second_read": "14.22",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r12/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".01625",
+   "second_read": ".01625",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r12/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.4365",
+   "second_read": "1.4365",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r12/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 12 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0145",
+   "second_read": ".0145",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r13/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 13 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "79.64",
+   "second_read": "79.64",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r14/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0216",
+   "second_read": ".0216",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r14/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 14 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "70.95",
+   "second_read": "70.95",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r15/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "17.13",
+   "second_read": "17.13",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r15/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 15 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.6116",
+   "second_read": "1.6116",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r16/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 16 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".18785",
+   "second_read": ".18785",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r17/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.1358",
+   "second_read": "1.1358",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r17/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 17 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": "-.0989",
+   "second_read": "-.0989",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r2/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00800",
+   "second_read": ".00800",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r2/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 2 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0001",
+   "second_read": ".0001",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r5/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 5 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00823",
+   "second_read": ".00823",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r6/cd",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_d'",
+   "first_read": ".00885",
+   "second_read": ".00885",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r6/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 6 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0012",
+   "second_read": ".0012",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r7/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "8.30",
+   "second_read": "8.30",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r7/cm_c4",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 7 of the block (1-based, header rows excluded); column 'c_m'",
+   "first_read": ".0031",
+   "second_read": ".0031",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r8/alpha",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'alpha, deg.'",
+   "first_read": "10.12",
+   "second_read": "10.12",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r8/cl",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'c_l'",
+   "first_read": "1.0707",
+   "second_read": "1.0707",
+   "agree": true
+  },
+  {
+   "entry": "ladson1988.naca0012.m015.grit80:table-IX.re-5.95e6/r8/l_over_d",
+   "source": "LADSON-TM4074",
+   "locator": "Table IX, PDF page 21, printed page 19; block 'R = 5.95 x 10^6'; data row 8 of the block (1-based, header rows excluded); column 'l/d'",
+   "first_read": "89.19",
+   "second_read": "89.19",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-10-44.20:w2.5-10-44.20.geometry/taper_ratio",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-10-44,20'; column 'Taper ratio (root chord / construction-tip chord)' (include any printed superscript/annotation)",
+   "first_read": "2.5",
+   "second_read": "2.5",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-10-44.20:w2.5-10-44.20.smooth/cl_alpha",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-10-44,20 (row of Table II, upper and lower halves)'; column 'dC_L/dalpha experimental' (include any printed superscript/annotation)",
+   "first_read": ".0860",
+   "second_read": ".0860",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-10-44.20:w2.5-10-44.20.smooth/cl_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-10-44,20 (row of Table II, upper and lower halves)'; column 'C_Lmax experimental' (include any printed superscript/annotation)",
+   "first_read": "1.43",
+   "second_read": "1.43",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-10-44.20:w2.5-10-44.20.smooth/dcm_dcl",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-10-44,20 (row of Table II, upper and lower halves)'; column '(dC_m/dC_L)_(L=0) experimental' (include any printed superscript/annotation)",
+   "first_read": "0",
+   "second_read": "0",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-12-44.24:w2.5-12-44.24.geometry/aspect_ratio",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-12-44,24'; column 'Aspect ratio' (include any printed superscript/annotation)",
+   "first_read": "12.06",
+   "second_read": "12.06",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-12-44.24:w2.5-12-44.24.geometry/span_ft",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-12-44,24'; column 'Span (ft)' (include any printed superscript/annotation)",
+   "first_read": "15",
+   "second_read": "15",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-12-44.24:w2.5-12-44.24.smooth/alpha_l0",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-12-44,24 (row of Table II, upper and lower halves)'; column 'alpha_(L=0) (deg) experimental' (include any printed superscript/annotation)",
+   "first_read": "-3.2",
+   "second_read": "-3.2",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-12-44.24:w2.5-12-44.24.smooth/cd_min",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-12-44,24 (row of Table II, upper and lower halves)'; column 'C_Dmin experimental' (include any printed superscript/annotation)",
+   "first_read": ".0091",
+   "second_read": ".0091",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-12-44.24:w2.5-12-44.24.smooth/cl_alpha",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-12-44,24 (row of Table II, upper and lower halves)'; column 'dC_L/dalpha experimental' (include any printed superscript/annotation)",
+   "first_read": ".0870",
+   "second_read": ".0870",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-12-44.24:w2.5-12-44.24.smooth/cl_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-12-44,24 (row of Table II, upper and lower halves)'; column 'C_Lmax experimental' (include any printed superscript/annotation)",
+   "first_read": "1.27",
+   "second_read": "1.27",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.16:w2.5-8-44.16.geometry/aspect_ratio",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-8-44,16'; column 'Aspect ratio' (include any printed superscript/annotation)",
+   "first_read": "8.04",
+   "second_read": "8.04",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.16:w2.5-8-44.16.geometry/tip_section",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-8-44,16'; column 'NACA airfoil, tip section' (include any printed superscript/annotation)",
+   "first_read": "4412",
+   "second_read": "4412",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.16:w2.5-8-44.16.geometry/washout_deg",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-8-44,16'; column 'Geometric washout (deg)' (include any printed superscript/annotation)",
+   "first_read": "4.5",
+   "second_read": "4.5",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.16:w2.5-8-44.16.smooth/ld_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-8-44,16 (row of Table II, upper and lower halves)'; column '(L/D)max experimental' (include any printed superscript/annotation)",
+   "first_read": "27.8",
+   "second_read": "27.8",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.24:w2.5-8-44.24.geometry/root_section",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-8-44,24'; column 'NACA airfoil, root section' (include any printed superscript/annotation)",
+   "first_read": "4424",
+   "second_read": "4424",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.24:w2.5-8-44.24.geometry/span_ft",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-8-44,24'; column 'Span (ft)' (include any printed superscript/annotation)",
+   "first_read": "15",
+   "second_read": "15",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.24:w2.5-8-44.24.geometry/washout_deg",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 2.5-8-44,24'; column 'Geometric washout (deg)' (include any printed superscript/annotation)",
+   "first_read": "2.4",
+   "second_read": "2.4",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.24:w2.5-8-44.24.smooth/cl_alpha",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-8-44,24 (row of Table II, upper and lower halves)'; column 'dC_L/dalpha experimental' (include any printed superscript/annotation)",
+   "first_read": ".0795",
+   "second_read": ".0795",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-2.5-8-44.24:w2.5-8-44.24.smooth/ld_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 2.5-8-44,24 (row of Table II, upper and lower halves)'; column '(L/D)max experimental' (include any printed superscript/annotation)",
+   "first_read": "26.1",
+   "second_read": "26.1",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-10-44.18.4:w3.5-10-44.18.4.geometry/mac_ft",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 3.5-10-44,18.4'; column 'M.A.C. (ft)' (include any printed superscript/annotation)",
+   "first_read": "1.656",
+   "second_read": "1.656",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-10-44.18.4:w3.5-10-44.18.4.geometry/washout_deg",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 3.5-10-44,18.4'; column 'Geometric washout (deg)' (include any printed superscript/annotation)",
+   "first_read": "3.0",
+   "second_read": "3.0",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-10-44.18.4:w3.5-10-44.18.4.smooth/cd_min",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-10-44,18.4 (row of Table II, upper and lower halves)'; column 'C_Dmin experimental' (include any printed superscript/annotation)",
+   "first_read": ".0082",
+   "second_read": ".0082",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-10-44.18.4:w3.5-10-44.18.4.smooth/cl_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-10-44,18.4 (row of Table II, upper and lower halves)'; column 'C_Lmax experimental' (include any printed superscript/annotation)",
+   "first_read": "1.45",
+   "second_read": "1.45",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-12-44.22.1:w3.5-12-44.22.1.geometry/tip_section",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 3.5-12-44,22.1'; column 'NACA airfoil, tip section' (include any printed superscript/annotation)",
+   "first_read": "4412",
+   "second_read": "4412",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-12-44.22.1:w3.5-12-44.22.1.smooth/dcm_dcl",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-12-44,22.1 (row of Table II, upper and lower halves)'; column '(dC_m/dC_L)_(L=0) experimental' (include any printed superscript/annotation)",
+   "first_read": ".015",
+   "second_read": ".015",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-12-44.22.1:w3.5-12-44.22.1.smooth/ld_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-12-44,22.1 (row of Table II, upper and lower halves)'; column '(L/D)max experimental' (include any printed superscript/annotation)",
+   "first_read": "33.0",
+   "second_read": "33.0",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-12-44.22.1:w3.5-12-44.22.1.smooth/reynolds_e6",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-12-44,22.1 (row of Table II, upper and lower halves)'; column 'R (x 10^6)' (include any printed superscript/annotation)",
+   "first_read": "4.00",
+   "second_read": "4.00",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.geometry/mac_ft",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 3.5-8-44,14.7'; column 'M.A.C. (ft)' (include any printed superscript/annotation)",
+   "first_read": "2.070",
+   "second_read": "2.070",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.geometry/span_ft",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 3.5-8-44,14.7'; column 'Span (ft)' (include any printed superscript/annotation)",
+   "first_read": "15",
+   "second_read": "15",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.geometry/taper_ratio",
+   "source": "NEELY-TN1270",
+   "locator": "Table I, PDF page 15, printed page 13; row 'Wing 3.5-8-44,14.7'; column 'Taper ratio (root chord / construction-tip chord)' (include any printed superscript/annotation)",
+   "first_read": "3.5",
+   "second_read": "3.5",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.smooth/cl_max",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-8-44,14.7 (row of Table II, upper and lower halves)'; column 'C_Lmax experimental' (include any printed superscript/annotation)",
+   "first_read": "1.54",
+   "second_read": "1.54",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.smooth/cm0",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-8-44,14.7 (row of Table II, upper and lower halves)'; column 'C_m(L=0) experimental' (include any printed superscript/annotation)",
+   "first_read": "-.097",
+   "second_read": "-.097",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.smooth/dcm_dcl",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-8-44,14.7 (row of Table II, upper and lower halves)'; column '(dC_m/dC_L)_(L=0) experimental' (include any printed superscript/annotation)",
+   "first_read": ".011",
+   "second_read": ".011",
+   "agree": true
+  },
+  {
+   "entry": "neely1947.wing-3.5-8-44.14.7:w3.5-8-44.14.7.smooth/reynolds_e6",
+   "source": "NEELY-TN1270",
+   "locator": "Table II, PDF page 16, printed page 14; row 'Wing 3.5-8-44,14.7 (row of Table II, upper and lower halves)'; column 'R (x 10^6)' (include any printed superscript/annotation)",
+   "first_read": "4.00",
+   "second_read": "4.00",
+   "agree": true
+  }
+ ],
+ "statistics": {
+  "overall": {
+   "sampled": 313,
+   "agree": 313,
+   "disagree": 0,
+   "unresolved": 0,
+   "agreement_rate": 1.0
+  },
+  "by_source": {
+   "JACOBS-SHERMAN-R586": {
+    "sampled": 64,
+    "agree": 64,
+    "disagree": 0,
+    "unresolved": 0
+   },
+   "LADSON-TM4074": {
+    "sampled": 215,
+    "agree": 215,
+    "disagree": 0,
+    "unresolved": 0
+   },
+   "NEELY-TN1270": {
+    "sampled": 34,
+    "agree": 34,
+    "disagree": 0,
+    "unresolved": 0
+   }
+  }
+ }
+}

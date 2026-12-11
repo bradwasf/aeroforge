@@ -361,6 +361,7 @@ and how it was verified. Format:
   attribution only. Estimators and covariances are checked by exact recovery and seeded
   confidence-interval coverage (tests/test_control_sysid.py).
 
+
 ## Software (consulted as source code / package data)
 - [ASB-4.2.10] P. D. Sharpe, *AeroSandbox* 4.2.10 (MIT), PyPI wheel as locked in uv.lock.
   — Used for: semantics of `VortexLatticeMethod`, `AeroBuildup`, `LiftingLine`, `OperatingPoint`,
@@ -389,6 +390,7 @@ to be attached to a verified reference by the research worker. Helmbold's formul
 as an approximate band (its accuracy is not verified). The US 1976 effective Earth radius
 r0 = 6 356 766 m (`R0_US1976`, geometric ↔ geopotential altitude) should be cross-checked
 against the atmosphere module/reference of T03.
+
 
 ## Papers
 - [SEILER2020] P. Seiler, A. Packard, P. Gahinet, "An Introduction to Disk Margins", *IEEE Control
@@ -627,6 +629,31 @@ against the atmosphere module/reference of T03.
   build system and X11 dependency analysis. — Verified: web page + unpacked source (not built).
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: as AVL. — Verified: web page + unpacked source.
+- [XFOIL-6.99-GEOM] Files of [XFOIL-6.99] read as a specification for the airfoil importer
+  (T22-06): `src/xgeom.f` (`LEFIND`, `NORM`, `LERSCL`), `src/xgdes.f` (`TGAP`, `DERO`, `ADEG`),
+  `src/xfoil.f` (`ROTATE`, `SAVE` format), `src/aread.f` (labelled,
+  plain, ISES and MSES file layouts), `xfoil_doc.txt` (GDES and `CANG`/`CADD`); follow-up:
+  `src/xgdes.f` (`FLAP`, `SCHECK`), `src/xgeom.f` (`SSS`), `src/xtcam.f` (`HIPNT`, `GETCAM`,
+  `GETMAX`), `src/spline.f` (`SPLINA`). — Used for: the
+  leading-edge definition, XFOIL NORM, TGAP/LERSCL blending functions, the rotation sign and the
+  file formats; the flap break-point definition (equal radii, included angle δ) and the
+  high-point map; all re-implemented in `aeroforge.airfoil` (GPL code not copied). — Verified: read
+  as text from the unpacked source in the local XFOIL build tree; behaviour cross-checked by
+  running the XFOIL 6.99 binary built from it (`tests/test_airfoil_import_xfoil.py`).
+- [NASA-NPARC-GCI] NPARC Alliance (NASA Glenn), *Examining Spatial (Grid) Convergence*,
+  https://www.grc.nasa.gov/WWW/wind/valid/tutorial/spatconv.html, accessed 2026-12-10;
+  summarises P. J. Roache, "Perspective: A Method for Uniform Reporting of Grid Refinement
+  Studies", J. Fluids Eng. 116(3):405–413, 1994, doi:10.1115/1.2910291. — Used for: the
+  grid-convergence index and its factor of safety (Fs = 3.0 for two-grid comparisons, 1.25 for
+  three or more) in `aeroforge.airfoil.section.property_estimates`. — Verified: page text read
+  (fetched with curl); the paper's bibliographic data checked via the Crossref API; the paper
+  itself was not read.
+- [UIUC-COORD-FILES] M. Selig, UIUC Airfoil Coordinates Database, individual files
+  https://m-selig.ae.illinois.edu/ads/coord_seligFmt/{naca2412,clarky,e387}.dat and
+  https://m-selig.ae.illinois.edu/ads/coord/{n0012,clarky}.dat, accessed 2026-12-10. — Used for:
+  the opt-in network import test only (fetched to a temp dir at test time; no file is committed,
+  design §3 / D-025). — Verified: downloaded and imported; Lednicer and Selig versions of
+  Clark Y give identical coordinates.
 - [GH-META] GitHub REST API (`gh api repos/<owner>/<repo>`, `/license`, `/releases/latest`,
   `/commits?per_page=1`) and PyPI JSON API (`https://pypi.org/pypi/<name>/json`) for licence,
   release and wheel data of every tool in docs/research/landscape.md. — Verified: raw API responses
@@ -664,6 +691,171 @@ against the atmosphere module/reference of T03.
   tornado.redhammer.se; openvsp.org/download.php; github.com/MIT-LAE/pyna; github.com/RCAIDE/RCAIDE;
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
+
+## Geometry import formats (T24, D-043; accessed 2026-12-10)
+No code from any of these sources is copied into AeroForge; they define file-format semantics.
+Downloaded files were treated as untrusted data.
+- [AVL-DOC] M. Drela, H. Youngren, *AVL 3.50 User Primer*, `avl_doc-AVL350-04242025.txt`, in the
+  AVL 3.52 release `AVL3.52rel09032025` ([AVL-3.52], GPL-2.0-or-later). — Used for: `.avl`
+  header, SURFACE/BODY/SECTION/CONTROL/AFILE/AIRFOIL/NACA/SCALE/TRANSLATE/ANGLE/YDUPLICATE
+  keywords, the coordinate system and the `.mass` file (Lunit/Munit/Tunit, column order,
+  multiplier/adder lines) in `aeroforge.io.avl`. — Verified: text read; behaviour cross-checked
+  by running AVL 3.52 on original vs exported files (tests/test_geometry_import_formats.py).
+- [AVL-SRC] M. Drela, H. Youngren, AVL 3.52 source files `src/ainput.f` (RDLINE comment and
+  keyword rules), `src/amake.f` (MAKESURF: ANGLE + Ainc, SCALE/TRANSLATE order) and
+  `src/amass.f` (mass-file parsing) of [AVL-3.52]. — Used for: points where [AVL-DOC] is
+  ambiguous. — Verified: read; no code transcribed.
+- [OPENVSP-3.51] NASA, *OpenVSP* 3.51.2 (macOS application, NOSA-1.3), https://openvsp.org —
+  Used for: parameter, group and API names (bundled `help/`, `scripts/` examples and the
+  `vspscript` API) and, executed as an oracle, the geometry of test models (wing panel chain,
+  sweep/twist locations, relative dihedral/twist, XForm rotation order and parent attachment,
+  sub-surface u parameter, FileAirfoil axes and point-list syntax, Fuselage/Stack stations) via
+  `CompVecPnt01` surface points. — Verified: tests/data/geometry_import/vsp3 (`oracle.json`,
+  `make_fixture.vspscript`); no OpenVSP source code was read.
+- [XFLR5] A. Deperrois, *XFLR5* v6.62 source (SVN trunk r1506,
+  https://svn.code.sf.net/p/xflr5/code/trunk/xflr5/xflr5v6/; GPL-3.0 `License.txt`, files
+  GPL-2.0-or-later): `xflobjects/xml/xmlplanewriter.cpp`, `xmlplanereader.cpp`,
+  `objects3d/wing.cpp`, `surface.cpp`, `plane.cpp`; and *XFLR5 v6.02 Guidelines* (PDF,
+  https://sourceforge.net/projects/xflr5/files/Guidelines.pdf/download). — Used for: `explane`
+  element names, units block, developed-span/dihedral/twist semantics, fin and
+  double/symmetric fin construction, point and volume masses. — Verified: read for semantics
+  only (element names, enum strings); no code copied.
+- [CPACS] DLR, *CPACS* 3.5.1 schema `schema/cpacs_schema.xsd` and example
+  `examples/simpleAircraft.xml` (Apache-2.0), https://github.com/DLR-SL/CPACS/tree/v3.5.1 —
+  Used for: document structure, units (SI, degrees), transformation order (scaling → rotation →
+  translation, intrinsic x-y'-z''), positionings and their chaining, parentUID/refType, profile
+  point lists and ordering, componentSegment/segment η, trailing-edge devices and control
+  parameters, header version fields. — Verified: schema documentation read (line references
+  kept with the importer research notes).
+- [TIGL] DLR, *TiGL* main branch at commit 48c9fa6167436ab272173533d3d894e439a3d64a (Apache-2.0),
+  https://github.com/DLR-SC/tigl; and B. Siggel et al., "TiGL: An Open Source Computational
+  Geometry Library for Parametric Aircraft Design", Math. Comput. Sci. 13 (2019) 367–389,
+  doi:10.1007/s11786-019-00401-y (arXiv:1810.10795). — Used for: confirming [CPACS] semantics
+  where the schema text is ambiguous: positioning vector Rx(ν)·Rz(−φ)·(0, L, 0), transformation
+  chain, profile LE = point farthest from the TE, absLocal parent translation only. — Verified:
+  read; no code copied.
+- [LOC-STL] Library of Congress, *Sustainability of Digital Formats*: STL family (fdd000504),
+  STL binary (fdd000505), STL ASCII (fdd000506),
+  https://www.loc.gov/preservation/digital/formats/fdd/fdd000504.shtml (and …505, …506). — Used
+  for: binary layout (80-byte header, 32-bit little-endian triangle count, 50 bytes per facet:
+  12 little-endian float32 + 2-byte attribute count), ASCII records (solid/facet normal/outer
+  loop/vertex/endloop/endfacet/endsolid), no length unit, counter-clockwise outward winding. The
+  pages state the original 3D Systems specification (1989) could not be located. — Verified:
+  pages read 2026-12-10.
+- [OBJ-SPEC] Wavefront Technologies, *Object Files (.obj)*, Appendix B1 of the Advanced
+  Visualizer manual (c. 1992), as reproduced by P. Bourke, https://paulbourke.net/dataformats/obj/
+  and described by the Library of Congress (fdd000507,
+  https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml). — Used for: `v x y z [w]`,
+  `f v/vt/vn` forms, 1-based indices, negative indices relative to the element's position in
+  the file, backslash line continuation, counter-clockwise front faces; no length unit. —
+  Verified: pages read 2026-12-10 (both partially: first ~40 000 characters).
+
+## Experimental benchmark sources (T17 benchmarks worker, accessed 2026-12-10)
+Licence evidence for every entry: NTRS API `copyright.determinationType = GOV_PUBLIC_USE_PERMITTED`,
+`distribution = PUBLIC` (US Government work). PDFs were retrieved from the NTRS API and are not
+committed; their SHA-256 is recorded in each case file under `validation/benchmarks/cases/`.
+- [LADSON-TM4074] C. L. Ladson, *Effects of Independent Variation of Mach and Reynolds Numbers on
+  the Low-Speed Aerodynamic Characteristics of the NACA 0012 Airfoil Section*, NASA TM-4074, 1988.
+  https://ntrs.nasa.gov/citations/19880019495 — Used for: tabulated c_d, c_l, c_m, l/d vs α,
+  Tables I (M 0.15, free transition, 6 Reynolds numbers) and IX (M 0.15, No. 80 grit at 0.05c).
+  — Verified: every cell read from page images, cross-checked against tesseract OCR and the printed
+  l/d column; 30 % blind second read (validation/reports/benchmarks.md).
+- [JACOBS-SHERMAN-R586] E. N. Jacobs, A. Sherman, *Airfoil Section Characteristics as Affected by
+  Variations of the Reynolds Number*, NACA Report 586, 1937. https://ntrs.nasa.gov/citations/19930091662
+  — Used for: Table I (printed p.39) section characteristics of NACA 0012, 2412, 23012, 4412 at
+  effective Reynolds numbers 0.11-8.45 million; method text pp.2, 4, 20. — Verified: page images,
+  30 % blind second read.
+- [JACOBS-WARD-PINKERTON-R460] E. N. Jacobs, K. E. Ward, R. M. Pinkerton, *The Characteristics of 78
+  Related Airfoil Sections from Tests in the Variable-Density Wind Tunnel*, NACA Report 460, 1933.
+  https://ntrs.nasa.gov/citations/19930091108 (NTRS 19930091108; PDF sha256 ed7f7a0c…7d41, 61 pages,
+  recorded in full as `related_sources` of the four `jacobs1937.*.vdt` cases). Licence: US Government
+  work; NTRS API copyright.determinationType GOV_PUBLIC_USE_PERMITTED, distribution PUBLIC,
+  containsThirdPartyMaterial false (checked 2026-12-10). It is the reference 2 to which Report 586
+  p.4 refers the accuracy of its highest-Reynolds-number data. — Used for: the PRECISION section
+  only: accidental-error limits α ±0.15°, C_m,c/4 ±0.003 (printed p.45, PDF p.47) and
+  support-interference limits α ±0.05°, C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly
+  into the `stated` uncertainties of the scored Report 586 α_L0 (±0.20°) and c_m,ac (±0.004).
+  — Verified: read from 200–250 dpi page renders and the text layer by the re-checker, the
+  orchestrator and the implementer (benchmarks-verification.md, re-check R4c and the implementer
+  resolution). No other values used.
+- [ABBOTT-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers, *Summary of Airfoil Data*, NACA
+  Report 824, 1945. https://ntrs.nasa.gov/citations/19930090976 — Consulted: its tables are Table I
+  (thickness forms/mean lines) and Table II (maximum lift of 3-D models, 19-ft pressure tunnel); the
+  section characteristics are presented only as plots, which were NOT digitised. No values used.
+- [LOFTIN-SMITH-TN1945] L. K. Loftin, H. A. Smith, *Aerodynamic Characteristics of 15 NACA Airfoil
+  Sections at Seven Reynolds Numbers from 0.7 x 10^6 to 9.0 x 10^6*, NACA TN 1945, 1949.
+  https://ntrs.nasa.gov/citations/19930082618 — Consulted: tables are ordinates only; aerodynamic
+  data are plots. No values used.
+- [NEELY-TN1270] R. H. Neely, T. V. Bollech, G. C. Westrick, R. R. Graham, *Experimental and Calculated
+  Characteristics of Several NACA 44-Series Wings with Aspect Ratios of 8, 10, and 12 and Taper Ratios
+  of 2.5 and 3.5*, NACA TN 1270, 1947. https://ntrs.nasa.gov/citations/19930081871 — Used for: Table I
+  (wing geometry) and the experimental columns of Table II (smooth leading edge) for 7 wings; Fig. 1
+  (planform, twist reference, tips); methods text pp.4-5. — Verified: page images; 30 % blind second
+  read. Twist distribution and spanwise thickness variation are not stated in the report.
+
+## Analyses sources (T08, accessed 2026-12-10)
+- [HEPPERLE-2012] M. Hepperle, *Electric Flight – Potential and Limitations*, NATO
+  STO-MP-AVT-209, paper 9, 2012. https://elib.dlr.de/78726/1/MP-AVT-209-09.pdf
+  — Used for: battery-electric range and endurance, eqs. (1)–(8), p. 9-14
+  (`analyses/propulsion/electric.py`). — Verified: equations read in the PDF; the implementation
+  matches eq. 8 against independent mission integration (validation/reports/analyses.md §1).
+- [SUAVE] SUAVE, `trunk/SUAVE/Components/Energy/Converters/Internal_Combustion_Engine.py`
+  (LGPL-2.1), https://github.com/suavecode/SUAVE (master branch).
+  — Used for: the Gagg–Ferrar lapse `P = P_SL(σ − 0.117)/0.883`, cited there as "S. Gudmundsson,
+  2014 - eq. 7-16". — Verified: read in source; it is identical to [RCAIDE].
+- [RCAIDE] RCAIDE (LEADS), `RCAIDE/Library/Methods/Powertrain/Converters/Engine/compute_power_from_throttle.py`
+  (AGPL-3.0), https://github.com/leadsgroup/RCAIDE_LEADS (master branch).
+  — Used for: the second independent transcription of the Gagg–Ferrar lapse. — Verified: read in
+  source. Only the published correlation is used; no code was copied.
+- [GUDMUNDSSON-2014] S. Gudmundsson, *General Aviation Aircraft Design: Applied Methods and
+  Procedures*, Butterworth-Heinemann, 2014, eq. 7-16. — Cited by [SUAVE]/[RCAIDE] as the origin of
+  the Gagg–Ferrar lapse. — Verified: **not read**. The correlation's data range is therefore
+  unverified.
+- [ASB-4.2.10] (see Software above) is also used by the analyses for:
+  `library/weights/raymer_general_aviation_weights.py` (Raymer GA component weights, transcribed);
+  `library/field_lengths.py` `field_length_analysis_torenbeek` (airborne segments and landing roll,
+  transcribed); `library/propulsion_propeller.py` `propeller_shaft_power_from_thrust` (oracle and
+  the default loss factor 0.8); `Atmosphere(method="isa")` (oracle for the ISA stand-in);
+  `Atmosphere.dynamic_viscosity` (Sutherland constants β = 1.458e-6 kg/(m·s·K^½), S = 110.4 K,
+  read in the source, used by `_atmosphere.dynamic_viscosity` for Reynolds-number domain checks,
+  and its oracle). — Verified: oracle tests against each function (validation/reports/analyses.md §4, §6, §7).
+  Note: AeroSandbox defines slug = 14.59390 kg, so its psf and psi are about 2e-7 low; the tests
+  account for this.
+- [RAYMER-2012] D. P. Raymer, *Aircraft Design: A Conceptual Approach*, 5th ed., AIAA, 2012,
+  §15.3.3. — Cited by [ASB-4.2.10] for the GA weights. — Verified: **not read**. The equations come
+  only from AeroSandbox, and their statistical scatter is not available (outputs are
+  "unquantified"). Exception: the vertical-tail exponent comes from [RAYMER-VT-PUBLIC].
+- [RAYMER-VT-PUBLIC] Public reproductions of Raymer eq. 15.48 (GA vertical-tail weight):
+  (a) CODE Lab, *Aircraft Design* online text, "Weights" page,
+  https://computationaldesignlab.github.io/aircraft-design/weight_and_balance/weight.html
+  (accessed 2026-12-10). Its Python code has `Svt**0.873` and the page attributes its tail
+  weights to "Raymer equation 15.47 and 15.48". — Verified: read by the implementer.
+  (b) A CEST-2018 conference paper hosted at books.aijr.org, found by the analyses verifier
+  (validation/reports/analyses-verification.md, D1), with S_vt^0.873. — Verified: the
+  implementer's fetch was refused (HTTP 403); only a search-result excerpt showing 0.873 was
+  seen. — Used for: `S_vt^0.873` in `mass_ga.vertical_tail` instead of AeroSandbox's 0.876.
+- [LEISHMAN-2006] J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed., Cambridge
+  University Press, 2006, ch. 2 (momentum theory, hover and axial flight) and ch. 3 (blade-element analysis).
+  — Cited for: the momentum-theory climb relations and the figure-of-merit definition behind
+  `rotorcraft.momentum.axial_climb_power`. — Verified: **not read** in these tasks. The function's
+  derivation is self-contained algebra from FM = P_ideal/P (hover) and the stated
+  constant-profile-power assumption.
+- [TORENBEEK-1976] E. Torenbeek, *Synthesis of Subsonic Airplane Design*, Delft University Press,
+  1976, §5.4.5–5.4.6. — Cited by [ASB-4.2.10] for field lengths. — Verified: **not read**.
+- [JSBSIM-AEROMATIC] JSBSim aeromatic++, `utils/aeromatic++/Aircraft.cpp` and the class files
+  (e.g. `AeroLightGA.cpp`) (LGPL-2.1-or-later), https://github.com/JSBSim-Team/jsbsim (master
+  branch). — Used for: radius-of-gyration inertia constants, "use Roskam's formulae"
+  (`analyses/mass_properties.py`). — Verified: read in source. The original Roskam tables were not
+  read. Against Navion flight data the method overpredicts Ixx by 44–66 %
+  (validation/reports/analyses.md §8).
+- [US1976] *U.S. Standard Atmosphere, 1976*, NOAA-S/T 76-1562. — Used for: the layer structure and
+  constants of the 0–32 km stand-in (`analyses/_atmosphere.py`). — Verified: the document was
+  **not opened in this task**. Values are checked against AeroSandbox's ISA to 1e-10 relative and
+  against the defining sea-level and tropopause values. To be cross-checked against the T03
+  atmosphere reference.
+- Navion values ([SUIT-TND6643], [TEPER-CR96008]) are used only through
+  data/reference/navion/source-data.json. The analyses do not use the aileron sign.
+
 
 ## Component manager sources (T23, accessed 2026-12-10)
 - [MINISIGN-FORMAT] F. Denis, *Minisign* (signature and public-key file formats), 2024.

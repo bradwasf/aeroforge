@@ -1,0 +1,10 @@
+Fuse body (x, radius-like thickness pairs, XFOIL-like)
+ 40.0  0.0
+ 30.0  2.0
+ 15.0  3.0
+  5.0  2.5
+  0.0  0.0
+  5.0 -2.5
+ 15.0 -3.0
+ 30.0 -2.0
+ 40.0  0.0

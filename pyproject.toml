@@ -19,6 +19,8 @@ dependencies = [
   "installer>=0.7",
 ]
 
+# Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
+# on merge it becomes `aeroforge.cli:main`, which registers aeroforge.airfoil.cli.register.
 [project.optional-dependencies]
 server = ["fastapi>=0.166", "uvicorn>=0.32", "websockets>=13", "pydantic>=2.9"]
 ai = ["httpx>=0.28"]
@@ -50,7 +52,9 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
-  # component-manager schema tests (tests/test_components_schema.py)
+  # Benchmark harness (benchmarks/): process-tree RSS/CPU sampling. BSD-3-Clause (allowed).
+  "psutil>=7.2",
+  # component-manager schema tests (tests/test_components_schema.py) and benchmark case files
   "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
@@ -73,12 +77,14 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 testpaths = ["tests"]
 # verifier tests are named verify_*.py; they must run in the gate (dynamics re-check R7)
 python_files = ["test_*.py", "verify_*.py"]
+# benchmarks/ holds the benchmark harness (aeroforge_bench), tested in tests/test_bench_*.py.
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "benchmarks"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
+  "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
 ]
 filterwarnings = [
   # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).
