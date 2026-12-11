@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Round-3 re-check of ba3866f: the ESKF's Q_d through the declared path (report §15, item 2).
 
 Expectations and tolerances were committed before these tests were run (report §15.1, 2c–2e).
@@ -10,6 +9,7 @@ import dataclasses
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     CovarianceError,
     GnssInsEskf,

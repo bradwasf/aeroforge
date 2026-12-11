@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """Re-check 2 of ``as_noise_covariance`` after the R1 fix in b2b8e59.
 
 Expectations and tolerances were written in validation/reports/estimation-verification.md §13.1
@@ -18,6 +17,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     NOISE_COV_RTOL,
     CovarianceError,

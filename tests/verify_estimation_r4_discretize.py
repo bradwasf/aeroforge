@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Round-4 re-check of 4087c60: the rigorous parts of ``van_loan_bounded`` and
 ``first_order_bounded`` (R3-D1, R3-D2; report §17, items 1–2).
 
@@ -16,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import scipy.linalg as sla
+
 from aeroforge.estimation import first_order_bounded, van_loan_bounded
 from aeroforge.estimation._linalg import congruence
 from aeroforge.estimation.ins import error_dynamics

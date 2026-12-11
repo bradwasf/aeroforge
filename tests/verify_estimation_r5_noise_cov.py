@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Round-5 re-check of 00c3f86: the power-of-two rescaling (R4-D1/D2), the new certificates
 and the exact 2×2 test (R4-D4), and the corrected round-3 example (report §19, items 1, 2, 5).
 
@@ -21,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import CovarianceError, check_noise_covariance
 from aeroforge.estimation import _linalg as la
 

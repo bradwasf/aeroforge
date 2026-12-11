@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002, RUF003  (mathematical notation in docstrings is intentional)
+
 """Flat-Earth strapdown mechanisation and a loosely-coupled GNSS/INS error-state EKF.
 
 Frames and conventions follow ``docs/conventions.md``: NED is treated as inertial (flat Earth,

@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+
 """Filter-consistency statistics, seeded Monte Carlo and tuning helpers.
 
 NEES / NIS

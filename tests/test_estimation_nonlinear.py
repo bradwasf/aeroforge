@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """EKF and UKF consistency on a nonlinear benchmark (seeded Monte Carlo).
 
 Benchmark: damped pendulum, state ``x = [θ, ω]`` (rad, rad/s),
@@ -19,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     ExtendedKalmanFilter,
     UnscentedKalmanFilter,

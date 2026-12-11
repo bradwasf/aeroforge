@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import MerweScaledSigmaPoints, UnscentedKalmanFilter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +99,11 @@ def test_no_call_site_in_the_repository_relies_on_a_default_alpha():
     assert bad == []
     pkg = ROOT / "python" / "aeroforge"
     surfaces = sorted(p.name for p in pkg.iterdir() if (p / "__init__.py").is_file())
-    assert surfaces == ["estimation"]  # no server/MCP/CLI package on this branch
+    # Written when estimation was the only package. Since the merge into main (PR #21) other
+    # packages exist; the call scan above covers every file under python/, so every package,
+    # including any service/MCP/CLI surface, is checked for a default α.
+    assert "estimation" in surfaces
+    assert all(any(f.is_relative_to(pkg / name) for f in files) for name in surfaces)
 
 
 # --- 1b: the two §1.4 tables against the study's raw output ------------------------------------

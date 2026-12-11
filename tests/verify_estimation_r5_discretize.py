@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Round-5 re-check of 00c3f86: Δt validation of the four discretisations (R4-D3), extreme
 but valid Δt, the ESKF at huge Δt, and the RuntimeWarning nit of the declared verdict
 (report §19, items 3 and 1e).
@@ -15,6 +14,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     GnssInsEskf,
     InsNoise,

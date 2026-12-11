@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Regression tests for the robustness defects D1–D9 of
 ``validation/reports/estimation-verification.md`` (fixed on ``feat/estimation``).
 
@@ -11,6 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     NOISE_COV_RTOL,
     AirspeedMeasurement,

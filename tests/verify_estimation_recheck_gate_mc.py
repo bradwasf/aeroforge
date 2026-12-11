@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Re-check of D5 (innovation gate) on the PR's GNSS/INS Monte Carlo scenario, new seed.
 
 Expectations (fixed before the first run)
@@ -27,6 +26,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pytest
+from scipy import stats
+
 from aeroforge.estimation import (
     GnssInsEskf,
     GnssModel,
@@ -39,7 +40,6 @@ from aeroforge.estimation import (
 )
 from aeroforge.estimation.gnss_ins import truth_state
 from aeroforge.estimation.sensors import ILLUSTRATIVE_ACCEL, ILLUSTRATIVE_GYRO
-from scipy import stats
 
 DT = 0.01
 GNSS = GnssModel(

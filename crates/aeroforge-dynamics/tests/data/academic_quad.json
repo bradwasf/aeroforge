@@ -1,0 +1,163 @@
+{
+  "schema": "aeroforge.dynamics_model/1",
+  "name": "AF-ACADEMIC-QUAD1",
+  "vehicle_class": "multirotor",
+  "description": "FICTIONAL academic plus-configuration quadrotor for AeroForge verification tests (values chosen by the dynamics worker; no source; not a real vehicle).",
+  "mass": {
+    "mass": 1.5,
+    "cg_struct": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "inertia": {
+      "ixx": 0.03,
+      "iyy": 0.03,
+      "izz": 0.05
+    }
+  },
+  "controls": [
+    {
+      "name": "omega_1",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": 1500.0,
+      "tau": 0.02,
+      "default": 600.0
+    },
+    {
+      "name": "omega_2",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": 1500.0,
+      "tau": 0.02,
+      "default": 600.0
+    },
+    {
+      "name": "omega_3",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": 1500.0,
+      "tau": 0.02,
+      "default": 600.0
+    },
+    {
+      "name": "omega_4",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": 1500.0,
+      "tau": 0.02,
+      "default": 600.0
+    }
+  ],
+  "elements": [
+    {
+      "type": "rotor",
+      "id": "rotor_1",
+      "hub_struct": [
+        -0.25,
+        0.0,
+        0.0
+      ],
+      "axis_struct": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rotation": "right_handed",
+      "radius": 0.12,
+      "blades": 2,
+      "chord": 0.02,
+      "lift_slope": 5.7,
+      "cd0": 0.01,
+      "kappa": 1.15,
+      "twist": 0.0,
+      "collective": 0.25,
+      "omega": {
+        "control": "omega_1"
+      },
+      "polar_inertia": 2e-05
+    },
+    {
+      "type": "rotor",
+      "id": "rotor_2",
+      "hub_struct": [
+        0.0,
+        0.25,
+        0.0
+      ],
+      "axis_struct": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rotation": "left_handed",
+      "radius": 0.12,
+      "blades": 2,
+      "chord": 0.02,
+      "lift_slope": 5.7,
+      "cd0": 0.01,
+      "kappa": 1.15,
+      "twist": 0.0,
+      "collective": 0.25,
+      "omega": {
+        "control": "omega_2"
+      },
+      "polar_inertia": 2e-05
+    },
+    {
+      "type": "rotor",
+      "id": "rotor_3",
+      "hub_struct": [
+        0.25,
+        0.0,
+        0.0
+      ],
+      "axis_struct": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rotation": "right_handed",
+      "radius": 0.12,
+      "blades": 2,
+      "chord": 0.02,
+      "lift_slope": 5.7,
+      "cd0": 0.01,
+      "kappa": 1.15,
+      "twist": 0.0,
+      "collective": 0.25,
+      "omega": {
+        "control": "omega_3"
+      },
+      "polar_inertia": 2e-05
+    },
+    {
+      "type": "rotor",
+      "id": "rotor_4",
+      "hub_struct": [
+        0.0,
+        -0.25,
+        0.0
+      ],
+      "axis_struct": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rotation": "left_handed",
+      "radius": 0.12,
+      "blades": 2,
+      "chord": 0.02,
+      "lift_slope": 5.7,
+      "cd0": 0.01,
+      "kappa": 1.15,
+      "twist": 0.0,
+      "collective": 0.25,
+      "omega": {
+        "control": "omega_4"
+      },
+      "polar_inertia": 2e-05
+    }
+  ]
+}

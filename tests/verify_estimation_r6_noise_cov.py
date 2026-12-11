@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Round-6 re-check of 253ea5a: the spectral certificate (R5-D1), report §21, item 1.
 
 Expectations were committed before these tests were run (report §21.1). Oracle: my own exact
@@ -16,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import CovarianceError, check_noise_covariance
 from aeroforge.estimation import _linalg as la
 

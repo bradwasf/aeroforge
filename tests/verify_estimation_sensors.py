@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """Independent verification of the stochastic sensor models (Allan deviation, units, GNSS
 semantics, determinism).
 
@@ -25,6 +24,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     GnssInsEskf,
     GnssModel,

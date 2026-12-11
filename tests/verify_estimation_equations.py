@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import scipy.integrate as si
 import scipy.linalg as sla
+
 from aeroforge.estimation import (
     ExtendedKalmanFilter,
     KalmanFilter,

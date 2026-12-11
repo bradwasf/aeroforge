@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+
 """Analytic truth trajectories and their exact IMU signals (flat-Earth NED).
 
 A trajectory is defined by closed-form NED position ``p(t)`` with its first two derivatives and

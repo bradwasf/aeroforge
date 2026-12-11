@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import MerweScaledSigmaPoints, chi2_interval
 
 _PATH = Path(__file__).resolve().parents[1] / "validation" / "scripts" / "ukf_alpha_study.py"

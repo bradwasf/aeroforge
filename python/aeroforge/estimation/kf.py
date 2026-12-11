@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+
 """Linear Kalman filter with Joseph-form covariance update.
 
 Model (discrete time):

@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """Independent re-check of the GNSS/INS fixes D1, D4, D5 (deterministic part) and D6–D9.
 
 All expectations and tolerances below were written before the first run.
@@ -47,6 +46,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import scipy.integrate as si
+from scipy import stats
+
 from aeroforge.estimation import (
     AirspeedMeasurement,
     AltitudeMeasurement,
@@ -76,7 +77,6 @@ from aeroforge.estimation.quaternion import (
     quat_to_dcm,
 )
 from aeroforge.estimation.sensors import STANDARD_GRAVITY
-from scipy import stats
 
 G_N = np.array([0.0, 0.0, STANDARD_GRAVITY])
 

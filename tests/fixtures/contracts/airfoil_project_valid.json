@@ -1,0 +1,428 @@
+{
+ "schema": "aeroforge.airfoil_project/1",
+ "meta": {
+  "name": "Contract fixture",
+  "description": "Every generator family once (T22-02 schema round-trip fixture).",
+  "sources": [
+   "NASA-TM4741",
+   "KULFAN-2008"
+  ]
+ },
+ "airfoils": {
+  "n2412": {
+   "generator": {
+    "family": "naca4",
+    "params": {
+     "m": 0.02,
+     "p": 0.4,
+     "t": 0.12
+    }
+   },
+   "edits": [
+    {
+     "op": "set_te_gap",
+     "gap": 0.002,
+     "blend": 0.8
+    }
+   ],
+   "constraints": [
+    {
+     "kind": "thickness_at",
+     "x": 0.3,
+     "min": 0.11,
+     "hard": true
+    },
+    {
+     "kind": "closure"
+    }
+   ],
+   "provenance": {
+    "kind": "generated",
+    "dataset": null,
+    "parents": [],
+    "notes": ""
+   }
+  },
+  "n0012_64": {
+   "generator": {
+    "family": "naca4_modified",
+    "params": {
+     "t": 0.12,
+     "le_index": 6,
+     "x_max": 0.4
+    }
+   },
+   "edits": [],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "n23012": {
+   "generator": {
+    "family": "naca5",
+    "params": {
+     "designation": "23012"
+    }
+   },
+   "edits": [],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "n23112": {
+   "generator": {
+    "family": "naca5_reflexed",
+    "params": {
+     "designation": "23112"
+    }
+   },
+   "edits": [],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "n64_212": {
+   "generator": {
+    "family": "naca6",
+    "params": {
+     "series": "64",
+     "t": 0.12,
+     "low_drag_subscript": 1,
+     "mean_lines": [
+      {
+       "a": 1.0,
+       "cl_i": 0.2
+      }
+     ]
+    }
+   },
+   "edits": [
+    {
+     "op": "scale_thickness",
+     "factor": 1.05
+    }
+   ],
+   "constraints": [
+    {
+     "kind": "le_radius",
+     "min": 0.008
+    }
+   ],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "n64a210": {
+   "generator": {
+    "family": "naca6a",
+    "params": {
+     "series": "64A",
+     "t": 0.1,
+     "cl_i": 0.2
+    }
+   },
+   "edits": [],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "n16_212": {
+   "generator": {
+    "family": "naca16",
+    "params": {
+     "t": 0.12,
+     "cl_i": 0.2
+    }
+   },
+   "edits": [
+    {
+     "op": "deflect_flap",
+     "x_hinge": 0.75,
+     "y_hinge": 0.0,
+     "delta": 0.08726646259971647
+    }
+   ],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "cst8": {
+   "generator": {
+    "family": "cst",
+    "params": {
+     "upper": [
+      0.17,
+      0.16,
+      0.18,
+      0.14,
+      0.16,
+      0.15,
+      0.17,
+      0.15,
+      0.16
+     ],
+     "lower": [
+      -0.14,
+      -0.12,
+      -0.1,
+      -0.12,
+      -0.08,
+      -0.06,
+      -0.06,
+      -0.05,
+      -0.04
+     ],
+     "te_upper": 0.0005,
+     "te_lower": -0.0005,
+     "n1": 0.5,
+     "n2": 1.0
+    }
+   },
+   "edits": [
+    {
+     "op": "move_control_point",
+     "surface": "upper",
+     "index": 3,
+     "delta": 0.01
+    }
+   ],
+   "constraints": [
+    {
+     "kind": "thickness_max",
+     "min": 0.1,
+     "max": 0.14
+    },
+    {
+     "kind": "te_angle",
+     "min": 0.1
+    }
+   ],
+   "provenance": {
+    "kind": "optimised",
+    "parents": [
+     {
+      "project": "demo",
+      "revision": "r12",
+      "airfoil": "cst8_seed"
+     }
+    ],
+    "notes": "study opt1"
+   }
+  },
+  "parsec1": {
+   "generator": {
+    "family": "parsec",
+    "params": {
+     "upper": {
+      "x_crest": 0.35,
+      "z_crest": 0.062,
+      "curvature_crest": -0.45,
+      "z_te": 0.0012,
+      "slope_te": -0.18,
+      "le_radius": 0.0145
+     },
+     "lower": {
+      "x_crest": 0.3,
+      "z_crest": -0.055,
+      "curvature_crest": 0.5,
+      "z_te": -0.0008,
+      "slope_te": -0.05,
+      "le_radius": 0.0145
+     }
+    }
+   },
+   "edits": [],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "bs1": {
+   "generator": {
+    "family": "bspline",
+    "params": {
+     "upper": {
+      "control": [
+       0,
+       0.035,
+       0.06,
+       0.07,
+       0.055,
+       0.03,
+       0.012,
+       0.001
+      ],
+      "degree": 3
+     },
+     "lower": {
+      "control": [
+       0,
+       -0.03,
+       -0.045,
+       -0.04,
+       -0.03,
+       -0.015,
+       -0.005,
+       -0.001
+      ],
+      "degree": 3
+     }
+    }
+   },
+   "edits": [],
+   "constraints": [],
+   "provenance": {
+    "kind": "generated"
+   }
+  },
+  "coords": {
+   "generator": {
+    "family": "coordinates",
+    "params": {
+     "data": [
+      [
+       1,
+       0.0013
+      ],
+      [
+       0.5,
+       0.05
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0.5,
+       -0.05
+      ],
+      [
+       1,
+       -0.0013
+      ]
+     ],
+     "normalisation": {
+      "scale": 1.0,
+      "rotation": 0.0,
+      "translation": [
+       0,
+       0
+      ]
+     }
+    }
+   },
+   "edits": [
+    {
+     "op": "normalise"
+    }
+   ],
+   "constraints": [],
+   "provenance": {
+    "kind": "database",
+    "dataset": {
+     "id": "example-db",
+     "url": "https://example.invalid/airfoil.dat",
+     "retrieved": "2026-12-10T12:00:00Z",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "licence_record": "licenses/data-and-models.md#example"
+    },
+    "notes": "illustrative record; the coordinates are a 5-point toy shape, not data from any database"
+   }
+  },
+  "derived1": {
+   "generator": {
+    "family": "derived",
+    "params": {
+     "parent": "n2412"
+    }
+   },
+   "edits": [
+    {
+     "op": "rotate",
+     "angle": 0.01
+    },
+    {
+     "op": "translate",
+     "dx": 0.0,
+     "dy": 0.001
+    }
+   ],
+   "constraints": [],
+   "provenance": {
+    "kind": "derived"
+   }
+  }
+ },
+ "conditions": {
+  "re3m": {
+   "reynolds": [
+    3000000.0
+   ],
+   "mach": [
+    0.0
+   ],
+   "alpha": {
+    "start": -0.06981317007977318,
+    "stop": 0.2792526803190927,
+    "step": 0.008726646259971648
+   },
+   "n_crit": 9.0,
+   "xtr_upper": 1.0,
+   "xtr_lower": 1.0
+  },
+  "sweep": {
+   "reynolds": [
+    1000000.0,
+    3000000.0,
+    6000000.0
+   ],
+   "mach": [
+    0.0,
+    0.2
+   ],
+   "alpha": [
+    0.0,
+    0.03490658503988659,
+    0.06981317007977318
+   ]
+  }
+ },
+ "studies": {
+  "polar1": {
+   "kind": "polar",
+   "airfoils": [
+    "n2412"
+   ],
+   "conditions": "re3m",
+   "solver": "xfoil",
+   "settings": {
+    "npan": 160
+   }
+  },
+  "cmp": {
+   "kind": "comparison",
+   "airfoils": [
+    "n2412",
+    "n64_212",
+    "cst8"
+   ],
+   "conditions": "sweep",
+   "solver": "neuralfoil",
+   "experiments": [
+    "ladson"
+   ]
+  }
+ },
+ "experiments": {
+  "ladson": {
+   "dataset": "LADSON-TM4074",
+   "case": "NACA 0012, Re 3e6, M 0.15",
+   "notes": "reference only"
+  }
+ }
+}

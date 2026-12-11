@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Round-4 re-check of 4087c60: the redesigned declared verdict (R3-D4), the R3-D5
 disposition, N1 and N3 (report §17, items 4–6).
 
@@ -20,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     CovarianceError,
     GnssModel,

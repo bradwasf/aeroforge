@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF003
+# ruff: noqa: RUF003
 """Statistical verification of the seeded sensor models.
 
 All parameter values below are illustrative test values (not from any datasheet). Every
@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy import stats
+
 from aeroforge.estimation import (
     BarometricAltimeter,
     GnssModel,
@@ -23,7 +25,6 @@ from aeroforge.estimation import (
 )
 from aeroforge.estimation.consistency import avar_white_relative_std, sample_variance_bounds
 from aeroforge.estimation.quaternion import euler_from_quat, wrap_angle
-from scipy import stats
 
 
 def test_imu_is_deterministic_for_a_seed():

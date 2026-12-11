@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Round-3 re-check of ba3866f: BoundedDiscretization and the cheap Fréchet bound (report §15,
 item 2a/2b). Expectations were committed before these tests were run (report §15.1).
 
@@ -14,6 +13,7 @@ from fractions import Fraction as Fr
 import numpy as np
 import pytest
 import scipy.linalg as sla
+
 from aeroforge.estimation import (
     InsNoise,
     NavState,

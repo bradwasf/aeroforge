@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Round-4 re-check of 4087c60: transactional ESKF steps (R3-D3) and InsNoise overflow (N2)
 (report §17, items 3 and 6).
 
@@ -14,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     CovarianceError,
     GnssInsEskf,

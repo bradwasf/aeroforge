@@ -11,6 +11,8 @@ import numpy as np
 import pytest
 import scipy.integrate as si
 import scipy.linalg as sla
+from scipy.spatial.transform import Rotation
+
 from aeroforge.estimation import (
     CovarianceError,
     ExtendedKalmanFilter,
@@ -29,7 +31,6 @@ from aeroforge.estimation.quaternion import (
     quat_to_dcm,
 )
 from aeroforge.estimation.ukf import unscented_transform
-from scipy.spatial.transform import Rotation
 
 EPS = np.finfo(float).eps
 

@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Independent verification of the flat-Earth strapdown mechanisation and the 15-state ESKF.
 
 Verifier's derivation (local / right attitude error, as declared in ``ins.py``)
@@ -24,6 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import scipy.integrate as si
+
 from aeroforge.estimation import (
     AltitudeMeasurement,
     GnssInsEskf,

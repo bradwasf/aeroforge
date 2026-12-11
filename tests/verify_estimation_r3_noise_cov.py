@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Round-3 re-check of ba3866f: lazy candidates, the slack factor, diagonal Qc/R (report §15,
 items 3, 4c, 5). Expectations were committed before these tests were run (report §15.1).
 """
@@ -10,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     CovarianceError,
     GnssModel,

@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Round-6 re-check of 253ea5a: ``_check_dt`` (R5-D2) and the overflow refusal of the four
 discretisations (R5-D3), report §21, items 2–4.
 
@@ -14,6 +13,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import first_order, first_order_bounded, van_loan, van_loan_bounded
 
 MAXF = float(np.finfo(float).max)

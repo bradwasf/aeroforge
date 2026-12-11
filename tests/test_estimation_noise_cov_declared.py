@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002, RUF003
+# ruff: noqa: RUF002
 """Declared-error path of the noise-covariance check (decision D-035) and its error bounds.
 
 * The congruence bound (:func:`congruence_bound`) is checked against the exact rational value of
@@ -18,6 +18,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import scipy.linalg as sla
+
 from aeroforge.estimation import (
     BoundedDiscretization,
     CovarianceError,

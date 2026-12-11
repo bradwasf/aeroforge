@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Re-check of D2/D3 (noise-covariance validation, ``as_noise_covariance``) and of the changed
 PR test ``test_non_positive_definite_covariance_is_reported``.
 
@@ -30,6 +29,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     CovarianceError,
     ExtendedKalmanFilter,

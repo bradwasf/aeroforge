@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002, RUF003
+# ruff: noqa: RUF001, RUF002
 """Strongly nonlinear range–bearing tracking benchmark where the EKF and UKF must differ.
 
 Scenario (fixed before the first run; illustrative numbers, not a real sensor)
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+
 from aeroforge.estimation import (
     ExtendedKalmanFilter,
     MerweScaledSigmaPoints,

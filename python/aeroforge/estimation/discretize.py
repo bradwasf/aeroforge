@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002, RUF003  (mathematical notation in docstrings and comments is intentional)
+# ruff: noqa: RUF002  (mathematical notation in docstrings and comments is intentional)
 """Continuous → discrete conversion of linear stochastic models.
 
 For ``ẋ = F x + G w`` with ``w`` zero-mean white noise of power spectral density ``Qc``

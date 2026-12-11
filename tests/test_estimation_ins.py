@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """Verification of the analytic trajectories, strapdown mechanisation and GNSS/INS ESKF.
 
 Sensor parameters are the ``ILLUSTRATIVE_*`` presets (round numbers, not from any datasheet).
@@ -9,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import scipy.integrate as si
+
 from aeroforge.estimation import (
     AirspeedMeasurement,
     GnssInsEskf,

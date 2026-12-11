@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+
 """Minimal quaternion utilities following ``docs/conventions.md``.
 
 Quaternions are Hamilton, scalar-first ``[q0, q1, q2, q3]``, and represent the rotation
