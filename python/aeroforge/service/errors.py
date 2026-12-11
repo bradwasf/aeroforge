@@ -10,6 +10,7 @@ __all__ = [
     "NotFoundError",
     "OverBudgetError",
     "PermissionDeniedError",
+    "ProjectUnreadableError",
     "ServiceError",
     "UnavailableError",
 ]
@@ -54,6 +55,14 @@ class OverBudgetError(ConflictError):
     """The pre-run resource estimate exceeds the configured budget (D-018)."""
 
     code = "over_budget"
+
+
+class ProjectUnreadableError(ServiceError):
+    """A project exists but its ``project.json`` does not load (unsupported format version,
+    invalid JSON or fields, unreadable file): reported, never a 500 (RW21)."""
+
+    code = "project_unreadable"
+    status = 422
 
 
 class UnavailableError(ServiceError):

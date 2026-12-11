@@ -112,7 +112,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 413 | `payload_too_large` |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
-  | 422 | `invalid_request`, or FastAPI validation |
+  | 422 | `invalid_request`, or FastAPI validation; `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields; the message has control characters escaped) |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.

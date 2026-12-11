@@ -125,3 +125,47 @@ def test_delete_created_needs_the_session_and_trashes(client, fakes, svc):
     assert r.status_code == 409 and svc.project_exists("demo")
     r = client.post(f"/api/assistant/sessions/{sid}/delete-created", json={"projects": ["newplane"]})
     assert r.status_code == 200 and not svc.project_exists("newplane")
+
+
+def test_unreadable_project_is_a_typed_422_on_assistant_routes(client, fakes, svc):
+    """Like every project route (RW21): a project whose project.json does not load is
+    ``422 project_unreadable`` with the problem escaped, never a 500; undo restores what it
+    can, stays retryable and works once the project is repaired."""
+    fakes.install("claude")
+    fakes.script({"steps": [
+        {"call": "apply_change", "args": {"project": "demo", "edits": EDIT, "message": "x"}},
+        {"call": "create_project", "args": {
+            "name": "New", "project_id": "newplane", "model": TP.model_dict()}}]})
+    head = svc.head_of("demo")
+    ev = ndjson(client.post("/api/assistant/chat", json={"message": "go", "project": "demo"}).text)
+    assert ev[-1]["ok"], ev
+    sid = ev[0]["session"]
+    pj = svc.projects_dir / "demo" / "project.json"
+    good = pj.read_text()
+    pj.write_text("{\x1b[2J\x9b31m")
+
+    r = client.post("/api/assistant/chat", json={"message": "x", "project": "demo"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "project_unreadable"
+    assert "\x1b" not in r.text and "\x9b" not in r.text
+
+    r = client.post(f"/api/assistant/sessions/{sid}/undo")
+    assert r.status_code == 422, r.text
+    err = r.json()["error"]
+    assert err["code"] == "project_unreadable" and "\x1b" not in r.text
+    assert err["details"]["restored"] == []
+    assert [e["project"] for e in err["details"]["errors"]] == ["demo"]
+
+    npj = svc.projects_dir / "newplane" / "project.json"
+    ngood = npj.read_text()
+    npj.write_text("[]")
+    r = client.post(f"/api/assistant/sessions/{sid}/delete-created",
+                    json={"projects": ["newplane"]})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "project_unreadable"
+    assert svc.project_exists("newplane")
+
+    pj.write_text(good)
+    npj.write_text(ngood)
+    u = client.post(f"/api/assistant/sessions/{sid}/undo")
+    assert u.status_code == 200, u.text
+    assert u.json()["restored"] == [{"project": "demo", "head": head}]
+    assert u.json()["created"] == ["newplane"] and svc.head_of("demo") == head

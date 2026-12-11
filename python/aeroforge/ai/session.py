@@ -30,7 +30,12 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from aeroforge.ai.config import Limits
-from aeroforge.service.errors import ConflictError, NotFoundError, ServiceError
+from aeroforge.service.errors import (
+    ConflictError,
+    NotFoundError,
+    ProjectUnreadableError,
+    ServiceError,
+)
 from aeroforge.service.tools import TIERS, AgentGateway, AgentPermissions, tool_catalog
 
 if TYPE_CHECKING:
@@ -326,12 +331,22 @@ class AgentSession:
                 restored.append({"project": pid, "head": before.get("head")})
             except ServiceError as e:
                 errors.append({"project": pid, **e.to_dict()})
-        with self._lock:
-            self.state = "undone"
         out = {"session": self.id, "restored": restored, "errors": errors,
                "created": [p for p in created if self.svc.project_exists(p)]}
         self._event({"type": "undo", "restored": [r["project"] for r in restored],
                      "errors": len(errors)})
+        if errors:
+            # Not marked undone: once the project is repaired, Undo can be run again (the
+            # projects already restored are left as they are).
+            bad = next((e for e in errors if e["code"] == ProjectUnreadableError.code), None)
+            if bad is not None:
+                raise ProjectUnreadableError(
+                    f"undo incomplete: project {bad['project']!r} cannot be loaded "
+                    f"({len(restored)} other project(s) restored); repair it and undo again",
+                    details=out)
+            return out
+        with self._lock:
+            self.state = "undone"
         return out
 
     def delete_created(self, projects: list[str], *, by: HumanSession) -> list[dict[str, Any]]:

@@ -166,6 +166,20 @@ def _Server(config: Any, *, cleanup: Callable[[], None]) -> Any:
     return _server_class()(config, cleanup=cleanup)
 
 
+def _escape_server_logs() -> None:
+    """Escape control characters in everything uvicorn's handlers write, tracebacks of
+    unhandled errors included (RW21; ``aeroforge.textsafe.PrintableLogFilter``)."""
+    import logging
+
+    from aeroforge.textsafe import PrintableLogFilter
+
+    flt = PrintableLogFilter()
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        for h in logging.getLogger(name).handlers:
+            if not any(isinstance(f, PrintableLogFilter) for f in h.filters):
+                h.addFilter(flt)
+
+
 def main(argv: list[str] | None = None) -> None:
     from aeroforge.server.security import DEFAULT_MAX_BODY_BYTES
 
@@ -300,6 +314,7 @@ def main(argv: list[str] | None = None) -> None:
         print("\n".join(lines), flush=True)
         config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info",
                                 timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
+        _escape_server_logs()  # after Config: it (re)configures uvicorn's logging
         _Server(config, cleanup=lambda: remove_token_file(tfile, token, written)) \
             .run(sockets=[sock])
     finally:

@@ -171,3 +171,31 @@ def test_bridge_guards_token_host_origin():
         assert json.dumps(b._tokens) == "{}"
     finally:
         b.close()
+
+
+def test_assistant_logs_are_escaped_at_the_logger():
+    """Agent output, shell errors and config text reach logs escaped, whichever handler the
+    host installs (RW21): the filter sits on the "aeroforge.ai" logger itself."""
+    import io
+    import logging
+
+    import aeroforge.ai  # noqa: F401  (installs the filter)
+
+    log = logging.getLogger("aeroforge.ai")
+    stream = io.StringIO()
+    h = logging.StreamHandler(stream)  # a plain handler with no filter of its own
+    log.addHandler(h)
+    old = log.level
+    log.setLevel(logging.DEBUG)
+    try:
+        log.info("detected: %s", "claude\n\x1b[2Jfake row")
+        try:
+            raise RuntimeError("agent said \x1b]0;title\x07\x9b31m")
+        except RuntimeError:
+            log.debug("turn failed", exc_info=True)
+    finally:
+        log.removeHandler(h)
+        log.setLevel(old)
+    out = stream.getvalue()
+    assert "\x1b" not in out and "\x9b" not in out and "\x07" not in out
+    assert "detected: claude\\x0a" in out and "RuntimeError: agent said" in out

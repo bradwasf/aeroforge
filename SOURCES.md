@@ -220,7 +220,10 @@ and how it was verified. Format:
 
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
-  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
+  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md); flat-Earth
+  6-DOF equations, stability→body force transform and inertia-tensor convention in
+  `aeroforge-dynamics` (docs/modules/dynamics.md §3–4). — Not re-opened during T07: the equations
+  are standard and are checked by the analytic tests in validation/reports/dynamics.md §1–2.
 - [MKC2009] R. E. Moore, R. B. Kearfott, M. J. Cloud, *Introduction to Interval Analysis*, SIAM,
   2009. DOI 10.1137/1.9780898717716. — Used for: the method of constraint verdicts
   (`aeroforge.service.constraint_math`): interval operations and the inclusion property (an
@@ -229,11 +232,6 @@ and how it was verified. Format:
   taken from it. — Verified (service fix, 2026-12-10): the implementation is checked against an
   independent exact oracle (rational evaluation at sample points of the box,
   `tests/test_constraint_math.py`), not against the book; the book was not re-opened in this task.
-
-  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md); flat-Earth
-  6-DOF equations, stability→body force transform and inertia-tensor convention in
-  `aeroforge-dynamics` (docs/modules/dynamics.md §3–4). — Not re-opened during T07: the equations
-  are standard and are checked by the analytic tests in validation/reports/dynamics.md §1–2.
 - [NELSON1998] R. C. Nelson, *Flight Stability and Automatic Control*, 2nd ed., McGraw-Hill, 1998,
   ch. 4. — Used for: short-period approximation and Lanchester phugoid formulas, used only for the
   approximation check (docs/modules/dynamics.md §8.4). — Not opened during T07: the formulas were

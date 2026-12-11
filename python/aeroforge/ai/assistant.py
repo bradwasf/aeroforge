@@ -309,6 +309,10 @@ class Assistant:
             raise InvalidRequestError("mode must be 'agent' or 'propose'")
         if provider is not None and provider not in PROVIDER_IDS:
             raise InvalidRequestError(f"unknown provider {provider!r}")
+        if project is not None:
+            # like every project route: 404 if missing, 422 project_unreadable if its
+            # project.json does not load, before anything is streamed
+            self.svc.head_of(project)
         statuses = self.statuses(rescan=True)
         if session_id:
             sess = self.sessions.get(session_id)

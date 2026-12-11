@@ -180,6 +180,14 @@ and the panel says why.
   `provider/model` (default: OpenCode's own).
 - **Gemini CLI** and the ACP path were tested only against the fake; Antigravity's real ACP
   tool titles were not observed live, so AeroForge identifies AeroForge tools by name.
+- **Unreadable projects** are `422 project_unreadable` on the assistant routes as on every
+  project route: a chat naming one is refused before anything streams; Undo restores the
+  other projects, answers 422 with what it restored in `details`, and can be run again once
+  the project is repaired; delete-created refuses it. Inside a turn the agent gets the same
+  typed error as a tool result.
+- **Logs are escaped.** Everything logged through `aeroforge.ai` (detection, bridge, turns,
+  with tracebacks) passes `textsafe.PrintableLogFilter` on the logger itself, so agent output
+  or shell text cannot drive the terminal. Agent stdout/stderr are piped, never inherited.
 - **No secret on any command line**: the bridge token is in a 0600 file, OpenCode's password in
   the environment, custom-endpoint keys in a header to the configured URL only.
 

@@ -9,7 +9,9 @@ executed. JSON output (``json.dumps`` with its default ``ensure_ascii``) is alre
 
 from __future__ import annotations
 
-__all__ = ["printable"]
+import logging
+
+__all__ = ["PrintableLogFilter", "printable"]
 
 # bidi embeddings/overrides/isolates and marks: can reorder what a terminal shows
 _BIDI = frozenset({0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
@@ -32,3 +34,30 @@ def printable(text: object, *, newlines: bool = False) -> str:
         else:
             out.append(ch)
     return "".join(out)
+
+
+class PrintableLogFilter(logging.Filter):
+    """A handler filter that escapes control characters in every log record (RW21).
+
+    Installed on the server's log handlers so that text from requests or projects that ends
+    up in a log message, its arguments or an exception (uvicorn logs the traceback of an
+    unhandled error) reaches the terminal escaped. String arguments are escaped with their
+    newlines (one argument cannot forge a line); the message template, which is code, and a
+    formatted traceback, which is multi-line by nature, keep theirs.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = printable(record.msg, newlines=True)
+        if isinstance(record.args, tuple):
+            record.args = tuple(printable(a) if isinstance(a, str) else a for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: printable(v) if isinstance(v, str) else v
+                           for k, v in record.args.items()}
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = printable(record.exc_text, newlines=True)
+        if record.stack_info:
+            record.stack_info = printable(record.stack_info, newlines=True)
+        return True

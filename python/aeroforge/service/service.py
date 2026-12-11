@@ -33,6 +33,7 @@ from aeroforge.service.errors import (
     NotFoundError,
     OverBudgetError,
     PermissionDeniedError,
+    ProjectUnreadableError,
     ServiceError,
     UnavailableError,
 )
@@ -55,6 +56,7 @@ from aeroforge.service.plugins import Plugins, discover, node_type_info
 from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
 from aeroforge.service.runs import Job, JobManager
 from aeroforge.service.settings import ExecutionSettings, SettingsStore, hardware
+from aeroforge.textsafe import printable
 
 __all__ = ["AeroForgeService", "evaluate_constraint"]
 
@@ -196,7 +198,18 @@ class AeroForgeService:
         if not (root / "project.json").is_file():
             raise NotFoundError(f"project {project_id!r} not found")
         kw = {"clock": self._clock} if self._clock else {}
-        return Project.open(root, **kw)
+        try:
+            p = Project.open(root, **kw)
+            doc = p._project_doc()
+            if not (isinstance(doc.get("name"), str) and isinstance(doc.get("created"), str)
+                    and (doc.get("head") is None or isinstance(doc.get("head"), str))):
+                raise ValueError("project.json lacks a valid name, created or head")
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError) as e:
+            # A typed 422 with the problem escaped, not a 500 whose traceback (with the
+            # crafted project text in it) goes to the server's terminal (RW21).
+            raise ProjectUnreadableError(
+                f"project {project_id!r} cannot be loaded: {printable(e)}") from None
+        return p
 
     def list_projects(self) -> list[dict[str, Any]]:
         out = []
@@ -230,11 +243,19 @@ class AeroForgeService:
         chain check runs once per change of ``log.jsonl``/``log.head`` (stamped with inode,
         size, mtime, ctime and the head), not on every request."""
         try:
+            head: Any = p._log_head()
+        except OSError:  # not a regular file: log_integrity reports it, never fatal (RW18)
+            try:
+                hst = os.lstat(p.root / "log.head")
+                head = ("not regular", hst.st_ino, hst.st_mode, hst.st_mtime_ns)
+            except OSError as e:
+                head = ("not readable", e.errno)
+        try:
             st = os.lstat(p.root / "log.jsonl")
             stamp: tuple[Any, ...] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
-                                      p._log_head())
+                                      head)
         except FileNotFoundError:
-            stamp = (None, p._log_head())
+            stamp = (None, head)
         with self._log_checks_lock:
             cached = self._log_checks.get(project_id)
         if cached is not None and cached[0] == stamp:
