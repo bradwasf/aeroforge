@@ -521,7 +521,11 @@ def f6_cases(rng: random.Random) -> list[Case]:
     ]:  # fmt: skip
         dd = copy.deepcopy(d)
         if dt in ("u1", "<u2", "<u4"):
-            vv = (OCT_V + 1.0) * (scale if norm else 2)  # non-negative: shifted octahedron
+            # non-negative: shifted octahedron. Normalized values must fit the type (round 3,
+            # GI-R2-B2 fixture fix): the shifted octahedron spans 0…2, so it is stored as
+            # (v + 1)·(scale // 2) ∈ {0, 127, 254} (UBYTE) / {0, 32767, 65534} (USHORT); the
+            # round-2 fixture stored (v + 1)·scale, which wraps (510 → 254, 131070 → 65534).
+            vv = (OCT_V + 1.0) * ((scale // 2) if norm else 2)
         else:
             vv = OCT_V * (scale if norm else 2)
         vb = np.round(vv).astype(dt)
@@ -545,9 +549,15 @@ def f6_cases(rng: random.Random) -> list[Case]:
             "type": "VEC3",
             "normalized": norm,
         }
-        # spec-correct volume: normalized → values/scale (octahedron, or shifted one; V = 4/3);
-        # raw ints → 2× octahedron, V = 8·4/3
-        ev = OCT_VOL if norm else 8 * OCT_VOL
+        # spec-correct volume [GLTF2 §3.11 / KHR_mesh_quantization]: normalized signed →
+        # values/scale (octahedron, V = 4/3); normalized unsigned → (v + 1)·(scale // 2)/scale,
+        # an octahedron of half-diagonal (scale // 2)/scale; raw ints → 2× octahedron, V = 8·4/3
+        if not norm:
+            ev = 8 * OCT_VOL
+        elif dt in ("u1", "<u2", "<u4"):
+            ev = OCT_VOL * ((scale // 2) / scale) ** 3
+        else:
+            ev = OCT_VOL
         out.append(_glb_case("F6", nm, dd, blob=blob, expect_vol=ev))
     dd = copy.deepcopy(d)
     dd["accessors"][0].update({"type": "MAT4", "count": 1})

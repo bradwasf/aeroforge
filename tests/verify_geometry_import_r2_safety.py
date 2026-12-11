@@ -134,7 +134,8 @@ def test_e3_f6_normalized_integer_position_not_silently_raw(tmp_path):
     except GeometryImportError:
         return
     (props,) = res.solver_hints["reference_properties"].values()
-    assert props.volume == pytest.approx(4 / 3, rel=1e-6), props.volume
+    # spec-correct normalized read of the (round-3 fixed) fixture: 4/3·(127/255)³
+    assert props.volume == pytest.approx(case.expect_vol, rel=1e-6), props.volume
 
 
 def test_e3_f7_instancing_bounded(tmp_path):
