@@ -929,3 +929,172 @@ differs from its fragment: no wrongly attributed release artifact. Then it is a 
 (`ac5bcd19…`, `8b60a41a…`, `ab131ca7…`, `2161af01…`); the macOS and linux/arm64 e2e give the §14
 values; the full gate passes with only the documented xfails (expect 0 strict xfails left from
 round 4 and any new ones only from defects found here).
+
+### Part B5: measurements
+
+**Verdict: no blocking defect.**
+- All seven A5 expectations held on realistic recipes.
+- One **Low** finding, R5-L1 (below), is outside the realistic-recipe bar. It is pinned as a
+  strict xfail and listed as follow-up F2.
+
+**B5.1 R4-L1 on realistic recipes (holds).**
+`validation/scripts/verify_components_r5_links.sh` runs 19 scenarios through `ccwrap`, and
+`components_r5_link_judge.py` judges them with `check_static_links(require_maps=True,
+delete_maps=True)`. The scenarios are: CMake C (compile with `-MD -MT -MF -o -c`, link with
+`-Wl,-rpath`), CMake with `@objects1.rsp`/`@linkLibs.rsp`, meson (`-MD -MQ -MF`,
+`--as-needed`/`--start-group` on GNU, `-dead_strip_dylibs` on ld64), autotools/libtool (DEFS with
+spaces, `.libs/` relink, `-L/-l` with `-lm`), one-call compile-and-link, `-x c … -x none`,
+solver-recipe Fortran (`-O -fdefault-real-8 -std=legacy -J`), `LIBRARY_PATH`, and an
+undeclared `-static-libgfortran`. Each runs once with an undeclared archive and once with only
+declared ones.
+
+| Linker | Scenarios | As expected | Refused (undeclared) | Shell/Python mismatches | Maps left |
+|---|---|---|---|---|---|
+| ld64 (host clang 21, Homebrew gfortran 16.2) | 19 | 19 | 10 | 0 | 0 |
+| GNU ld (`gcc:14`, `--network none`) | 19 | 19 | 10 | 0 | 0 |
+
+- Every refusal names the undeclared archive **twice**: once from the argument list and once
+  "loaded by the linker, per its map".
+- There are no false positives on the declared variants.
+- Results: `validation/reports/components-verification-r5-links.json`. The ld64 half runs in
+  every gate (`tests/verify_components_r5_links.py`).
+- The real solver builds were also checked: 40 calls each for XFOIL and 50 each for AVL, on both
+  platforms. `ccwrap` asked for a map exactly where `linkcheck.is_link` says "link" (0
+  mismatches), and no `arglog.txt.map.*` file was left.
+- 29 further driver forms all agree between the shell and Python rules, with the expected verdict:
+  `-flto=auto`, `-pie`, `-shared`, `-r`, `-nostdlib`, `-Wl,-z,…`, `-fsanitize`, `--param`,
+  `-MD`/`-MMD` at link, `-save-temps`, `-pipe`, `-target`, `-arch`, `-isysroot`,
+  `-iframework`, `-install_name`, and the queries and compile-only flags.
+
+**R5-L1 (Low; follow-up F2, strict xfail
+`verify_components_r5_links.py::test_mapped_link_with_a_quoted_stop_word_is_still_checked`).**
+`ccwrap` classifies the real argv, but it logs the arguments joined with spaces, and `linkcheck`
+re-splits them on whitespace.
+- **What fails.** A quoted argument that holds a standalone stop word is read as a compile by
+  `is_link`. Examples: `-DUSAGE="try --help for usage"`, `-DMSG="use -c here"`. A word next to the closing quote (`--help"`) is not affected.
+  - `ccwrap` asked for a map, but `_calls_to_check` skips the call.
+  - If the build has another link, nothing is refused. Reproduced on ld64: `libundecl.a` is linked
+    (`_und` is in the binary), and `check_static_links` with no declarations accepts the build.
+  - With only one link, the build is refused ("no link step was recorded").
+- **Why it is not blocking.** It needs a `-D` string value (or a path) with a space-separated `-c`,
+  `-E`, `-S`, `-M`, `-MM`, `--help`, `--version` or `-print-*` word on a **link** line. Defines
+  normally go only to compile lines. Neither solver recipe does this: the real builds show 0
+  shell/Python mismatches over 180 calls. No common build system's generated link line in B5.1
+  does it either.
+- **Fix.** A logged call with `map=` whose map the linker actually wrote is always checked. This
+  keeps the `@file`-holding-`-c` exception: such a map stays the empty `mktemp` file. Then log the
+  arguments unambiguously (F2).
+
+**B5.2 R4-L2/L3 maps (holds).**
+- `verify_components_r5_map_paths.sh` makes real links of archives in `build (1)/`, `a(b)c/`,
+  `sp ace/`, `x)(y/` and `deep/dir (copy)/lib/`, both as a path and as `-L… -l…`. On both linkers
+  there is **0 leaks in 20 links**. The balanced split gives the right archive in every case.
+- There are 3 fail-closed refusals per linker: a declared archive reached through `-L"dir with
+  space"`. The `ccwrap` log joins arguments with spaces, so the `-L` directory is cut at the space
+  and the `-l` is "not found". This is a follow-up, not a leak.
+- Real maps (ld64: 18 lines; GNU: 509 lines) were cut at every line, with and without the final
+  newline: 1 050 cuts and **0 leaks**. Every cut that hides the undeclared archive is "not
+  understood" or "incomplete".
+- Map names are `arglog.txt.map.` followed by 10 random characters. No map survived any build or
+  scenario.
+
+**B5.3 R4-L4 (holds).** On GNU ld, the `cclink_*` and `xlang_*` scenarios put a C source file on
+the link line. It is not read as a linker script. The undeclared archive in the same call is
+refused through both the argument list and the map. ld64 gives the same result.
+
+**B5.4 R4-L5 (holds).** I checked 16 forms with `binscan.check_notices`:
+- **Refused:** `A AND B` or `A OR B` given as `program_licence`; an OR expression; a nested
+  operand; a missing field; the third-party id named as the program's licence (GPL is then
+  uncovered); a lower-case id; a list; a `WITH` exception that is not in the expression; AVL's
+  shape without its LAPACK entry.
+- **Accepted:** the real XFOIL and AVL shapes, with their entries.
+
+**B5.5 Fragment-hash gate (holds).** I appended a comment or a space to each file and ran
+`test_fragments_match_the_sources_they_record`:
+
+| File | Failing / 7 |
+|---|---|
+| `scripts/components/ccwrap` | 4 |
+| `scripts/components/linkcheck.py` | 4 |
+| `scripts/components/binscan.py` | 4 |
+| `scripts/components/build_solver.py` | 4 |
+| `scripts/components/_common.py` | 7 |
+| `scripts/components/build_dataset.py` | 1 |
+| `scripts/components/build_wheelset.py` | 2 |
+| `licenses/policy.toml` | 6 |
+| `packaging/components/avl.json` | 2 |
+| `packaging/components/xfoil.json` | 2 |
+| `packaging/components/neuralfoil.json` | 2 |
+| `packaging/components/aeroforge-benchmarks.json` | 1 |
+
+The policy edit spares only the test-policy build, as designed. The files that are not recorded
+still pass: `python/aeroforge/components/publish.py` (the tar writer), `check_release.py` and
+`platform-policy.json`. This is a follow-up: `make_index` and `check_release` compare every
+artifact with its fragment's SHA-256, so a stale fragment cannot publish other bytes.
+
+**B5.6 Moving recipe ref: no wrongly attributed artifact (follow-up only).**
+- `build_solver.py` resolves the ref once (`git_commit`), archives that commit, and writes
+  `BUILD.txt` and the fragment from it. One build cannot mix commits.
+- Across platforms, `make_index` refuses three cases (`tests/verify_components_r5_release_ref.py`,
+  4 tests):
+  - fragments that name different recipe commits ("platform builds used different recipe
+    commits");
+  - fragments that disagree on the shared source artifact's SHA-256;
+  - a source artifact overwritten by a later build at another commit ("hash differs from its
+    fragment").
+- So a moving ref can only make a release fail until every platform is rebuilt at one commit.
+  Recommended follow-up: resolve `--recipe-ref` once per release and pass the commit to every
+  platform build, or write the source artifact under a commit-qualified work path.
+
+**B5.7 Regression (none).**
+- **Rebuild.** All four solver builds (XFOIL and AVL; macOS and `gcc:14` linux/arm64) at
+  `origin/feat/avl-xfoil` = `e649fd1` are **bit-identical** to the committed fragments. This
+  covers the binaries (`ac5bcd19…`, `8b60a41a…`, `ab131ca7…`, `2161af01…`) and every payload,
+  source and GCC artifact.
+  - The NeuralFoil wheel sets (both policies) and the benchmarks dataset are bit-identical too.
+  - Only `built_at` and ASLR addresses in `ldd` differ. I restored the committed fragments.
+- **`check_release.py --test`** on a fresh signed test index (throwaway key) with the committed
+  policy: every artifact ok.
+- **e2e, macOS.** XFOIL CL 0.7146 (6 iterations, rms 1.564e-06), AVL CLtot 0.33720, NeuralFoil
+  CL 0.8086. The offline import verified everything, and removal left nothing.
+- **e2e, Linux** (`python:3.13-slim`, `--network none`; the four wheels were downloaded on the
+  host and checked against `uv.lock`). XFOIL CL 0.7146, AVL CLtot 0.33720, offline import ok, no
+  residue. NeuralFoil takes the guided path, as before.
+
+**Follow-ups (none blocks the merge).**
+- F1 (moving ref, B5.6): resolve the recipe ref once per release and pass the commit to every
+  platform build. Today a moved ref makes `make_index` refuse until all platforms are rebuilt.
+- F2 (**R5-L1**, strict xfail; highest priority of these, about 5 lines): check every logged call
+  whose linker map was written, whatever `is_link` says of the re-split line. Also log the
+  arguments unambiguously (NUL-separated or shell-quoted), which also ends the fail-closed
+  `-L"dir with space"` refusals of B5.2.
+- F3 (Ninja response files): Ninja deletes a `rspfile` after the command succeeds. A link through
+  a deleted `@file` is then refused as "cannot be read" (fail closed). This does not apply to the
+  current Make-based recipes. Copy the response file in `ccwrap`, or record its contents.
+- F4 (archive patterns): `libPlt\w*\.a$` and `libeispack\.a$` are not anchored to a path
+  component, so `/x/foolibPltz.a` would match. Anchor them as `(^|/)libPlt…`, as the GCC entries
+  already are.
+- F5 (fragment gate scope, B5.5): also record `python/aeroforge/components/publish.py` and
+  `archive.py` (artifact bytes) and `platform-policy.json` (`release_eligible`) in each fragment.
+- Carried from §14: O2 (a 409 does not list the steps already done), O3 (index and `.minisig`
+  replacement is not atomic), O4 (pax CPU bound), O5 (`$ORIGIN` audit modules refused),
+  O6 (nothing ties the shipped binary to a recorded link; the recipes use `$FC`/`$CC`).
+
+**Gate** (`scripts/check.sh` under `cpu-slot.sh`, at `e4c8ef2`): **exit 0**.
+
+| Step | Result |
+|---|---|
+| cargo test | all ok |
+| ruff | ok |
+| pytest | **828 passed, 3 skipped, 1 xfailed**, 1 warning, 182 s |
+| cargo deny | advisories, bans, licenses, sources ok |
+| Python licences, notices | ok, up to date |
+| pip-audit | no known vulnerabilities |
+
+The only xfail is R5-L1 (strict). Every round-4 marker is gone, and its tests pass.
+
+**Status.**
+- Fix round 4 holds on realistic recipes, real ld64 and GNU ld links, rebuilds and both e2e runs.
+- There is no blocking defect under the round-5 bar (a–d). R5-L1 is a Low robustness gap behind
+  an unusual quoted link argument, and it is pinned.
+- **Merge-ready: yes.** F1–F5 and R5-L1's fix belong in a follow-up PR.
