@@ -1,0 +1,71 @@
+"""Where projects live, and path-safe project ids.
+
+``AEROFORGE_HOME`` (environment) replaces the default home ``<repo>/.aeroforge``; projects
+are directories under ``<home>/projects/<project id>``. Project ids are restricted to
+``[a-z0-9][a-z0-9_-]{0,63}`` and every resolved path is checked to lie inside the projects
+directory, so names and ids can never traverse out of it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import unicodedata
+from pathlib import Path
+
+from aeroforge.service.errors import InvalidRequestError
+
+__all__ = [
+    "PROJECT_ID",
+    "default_home",
+    "project_dir",
+    "repo_root",
+    "slugify",
+    "validate_id",
+]
+
+PROJECT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_GENERIC_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+def repo_root() -> Path | None:
+    """The source checkout containing this package (``.git`` + ``pyproject.toml``), if any."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "pyproject.toml").is_file() and (parent / ".git").exists():
+            return parent
+    return None
+
+
+def default_home() -> Path:
+    """``$AEROFORGE_HOME`` if set, else ``<repo>/.aeroforge``, else ``./.aeroforge``."""
+    env = os.environ.get("AEROFORGE_HOME")
+    if env:
+        return Path(env).expanduser()
+    root = repo_root()
+    return (root if root is not None else Path.cwd()) / ".aeroforge"
+
+
+def slugify(name: str) -> str:
+    """Project id derived from a display name (ASCII, lowercase, ``-`` separated)."""
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:64].strip("-")
+    if not s:
+        raise InvalidRequestError(f"cannot derive a project id from name {name!r}")
+    return s
+
+
+def validate_id(value: str, *, kind: str = "id", pattern: re.Pattern[str] = _GENERIC_ID) -> str:
+    """Return ``value`` if it is a safe identifier, else raise ``InvalidRequestError``."""
+    if not isinstance(value, str) or not pattern.match(value) or ".." in value:
+        raise InvalidRequestError(f"invalid {kind} {value!r}")
+    return value
+
+
+def project_dir(projects: Path, project_id: str) -> Path:
+    """``<projects>/<project_id>``, after validating the id and containment."""
+    validate_id(project_id, kind="project id", pattern=PROJECT_ID)
+    base = projects.resolve()
+    p = (base / project_id).resolve()
+    if p.parent != base:
+        raise InvalidRequestError(f"invalid project id {project_id!r}")
+    return p

@@ -31,12 +31,12 @@ NeuralFoil 0.3.3.
 
 | Asset | Where | Used by AeroForge | Licence | Evidence | Status |
 |---|---|---|---|---|---|
-| Airfoil coordinate database (~2 170 `*.dat` files) | `aerosandbox/geometry/airfoil/airfoil_database/` (AeroSandbox 4.2.10) | Possibly, via `asb.Airfoil(name)` | Unknown for the data | AeroSandbox is MIT (`aerosandbox-4.2.10.dist-info/licenses/LICENSE.txt`), but `aerosandbox/geometry/airfoil/airfoil.py` describes the files as the "UIUC airfoil database"; the directory has no licence or provenance file. The UIUC Applied Aerodynamics Group's terms for the coordinate data were not read. | **needs-review** — establish the UIUC database terms before shipping coordinates or relying on them for essential functionality; prefer analytically generated sections (NACA 4/5-digit, Kulfan/CST) meanwhile |
+| Airfoil coordinate database (~2 170 `*.dat` files) | `aerosandbox/geometry/airfoil/airfoil_database/` (AeroSandbox 4.2.10) | Possibly, via `asb.Airfoil(name)` | Unknown for the data | AeroSandbox is MIT (`aerosandbox-4.2.10.dist-info/licenses/LICENSE.txt`), but `aerosandbox/geometry/airfoil/airfoil.py` describes the files as the "UIUC airfoil database"; the directory has no licence or provenance file. UIUC terms read 2026-12-10 (T22 design §3.2): **no licence** is stated for the coordinates on `ads.html`, `ads_faq.html`, `coord_database.html` or in the database zip; only a site footer "© 1994 - 2026 UIUC Applied Aerodynamics Group" (the GPL text on `ads.html` concerns XFOIL; UIUC's GPL-2.0 terms cover the separate LSAT test data). | **needs-review / not-used** — AeroForge does not use or ship these files (proposed D-025: user-initiated fetch with provenance instead); analytically generated sections (NACA, CST) meanwhile |
 | ISA sample tables (`isa_data/`) | `aerosandbox/atmosphere/isa_data/` | No (AeroForge implements its own atmosphere) | Unknown | `isa_data/CITATION.md`: layer table "pulled from" Wikipedia, sample values from engineeringtoolbox.com, retrieved 2021-01-31. No licence file. | not-used — do not use as test references; cite the primary standard instead |
 | Turbine engine dataset (`data.xlsx`) | `aerosandbox/library/datasets/turbine_engines/` | No | Unknown | `README.md`: "All data compiled from Nathan Meier at jet-engine.net"; also contains military engines. No licence file. | not-used / **needs-review** if ever considered |
 | Wind / tropopause statistics (`*.npy`, `strat-height-monthly.csv`) | `aerosandbox/library/datasets/winds_*` | No | Unknown | `aerosandbox/library/winds.py` docstring: "aggregate of data from 1972 to 2019"; no source dataset or licence named. | not-used |
 | 3-D visualisation assets (`yf23`, `talon`) | `aerosandbox/dynamics/visualization/default_assets/` | No | Unknown | `README.md`: both models "from" thingiverse.com items 3322220 and 4726493, modified; Thingiverse licences vary per item (often CC-BY-NC) and were not read. | not-used — **must not** be shipped by AeroForge |
-| Matplotlib bundled fonts (DejaVu/STIX/Computer Modern/LastResort) | `matplotlib/mpl-data/fonts/` | Only via plotting in notebooks/oracle tests | OFL-1.1, BaKoMa Fonts Licence, Bitstream-Charter (test font) | `matplotlib-3.11.2.dist-info/LICENSE` sections (see the `matplotlib` override in `licenses/policy.toml`) | needs-review if matplotlib becomes a runtime dependency |
+| Matplotlib bundled fonts and AFM metrics (DejaVu/STIX/Computer Modern/LastResort; `fonts/afm`, `fonts/pdfcorefonts`) | `matplotlib/mpl-data/fonts/` | Not by AeroForge code; matplotlib is installed with the `control` extra (python-control requires it) and used in notebooks/oracle tests | OFL-1.1, BaKoMa Fonts Licence, Bitstream-Charter (test font) | `matplotlib-3.11.2.dist-info/LICENSE` sections (see the `matplotlib` override in `licenses/policy.toml`) | pip installation accepted (D-021); **needs-review for redistribution in a bundle** (DECISIONS D-042 amendment, item 2: the wheel's LICENSE does not cover DejaVu, and 41 Adobe AFM files say "All Rights Reserved"). `bundling = "needs-review"` in the policy makes `license_audit.py --strict` fail for a bundled matplotlib |
 
 ## Reference aircraft and validation data
 
@@ -45,6 +45,7 @@ NeuralFoil 0.3.3.
 | Vertical-slice reference aircraft (D-009) | Not yet selected | — | — | pending — when chosen, record each document/table used (publisher, report number, URL, licence or public-domain basis, e.g. U.S. Government work under 17 U.S.C. §105) here and in `SOURCES.md`; proprietary manufacturer data and data under NDA or non-commercial terms are excluded (D-011) |
 | WGS 84 constants (NIMA TR8350.2) | `SOURCES.md` [NIMA-TR8350.2] | Defining constants are facts; document is a U.S. DoD (NIMA) publication | `SOURCES.md` entry; the licence/public-domain status of the document itself was not checked | needs-review (document status only; constants are used as facts) |
 | SI conversion factors (NIST SP 811) | `SOURCES.md` [NIST-SP811] | NIST publications are U.S. Government works | `SOURCES.md` entry; NIST copyright statement not read in this review | needs-review (document status only; exact factors are definitions) |
+| NASA TMR NACA 0012 grid 113×33 (`validation/reference/tmr/n0012_113-33.p2dfmt.gz`) | TMBWG/turbmodels commit 20a39f5, `NACA0012_grids/` (`SOURCES.md` [TMR-GRID-113]) | CC0-1.0 | repository `LICENSE` (CC0 1.0 Universal), read 2026-12-10; hash and provenance in `validation/reference/tmr/PROVENANCE.json` | verified — committed (61 kB gzip) for the SU2 smoke test |
 
 ## AeroForge's own non-code material
 
@@ -53,6 +54,21 @@ NeuralFoil 0.3.3.
 | Documentation (`docs/`, `*.md`) | Not yet chosen. Options: same licence as code (GPL-3.0-or-later) or CC-BY-SA-4.0 (one-way compatible with GPLv3). | pending-owner (D-008/D-011) |
 | Example notebooks and example aircraft definitions | Not yet chosen; examples are usually best under a permissive licence (e.g. CC0-1.0 or MIT) so users can copy them into their own projects. | pending-owner |
 | Generated artefacts (tables, plots, validation reports) | Inherit the licences of their inputs (data above) and of AeroForge. | track per artefact |
+
+## Data in redistributed components (T23 component manager)
+
+What the signed components (`packaging/components/`, design `docs/design/component-manager.md` §7)
+carry or deliberately leave out. Component distribution is redistribution.
+
+| Asset | Component | Shipped | Licence | Evidence | Status |
+|---|---|---|---|---|---|
+| NeuralFoil weights (row above) | `neuralfoil` 0.3.3 wheel set | yes, unmodified inside the NeuralFoil wheel | MIT | as above; wheel SHA-256 equals the `uv.lock` hash | verified (weights) |
+| UIUC-derived airfoil coordinates (`airfoil_database/`, 2 170+ files) | `neuralfoil` (AeroSandbox wheel) | **no**: removed at build, RECORD rewritten; build fails if the path disappears upstream | none found | per-path counts and listing hash in `packaging/components/built/neuralfoil-*.json`; full list inside the signed `wheelset.json` | needs-review / never bundled (T22: user-initiated fetch only) |
+| ISA sample values (`isa_data/isa_sample_values.csv`) | `neuralfoil` (AeroSandbox wheel) | **no** (removed) | unknown (engineeringtoolbox.com copy) | `isa_data/CITATION.md` | not-used |
+| ISA layer table (`isa_data/isa_table.csv`, 8 rows) | `neuralfoil` (AeroSandbox wheel) | **yes** | facts: base altitudes, lapse rates and base temperatures that define the standard atmosphere (ISO 2533 / [US76] Table 4); CITATION.md says copied from Wikipedia | `import aerosandbox` reads it at import time (`atmosphere/_isa_atmo_functions.py`, measured: import fails without it); rows 1–7 equal [US76] Table 4 (Hb, LM,b, TM,b); the 84.852 km row gives −86.28 °C (186.87 K) where [US76] gives 186.946 K (checked 2026-12-10 against `crates/aeroforge-atmos/src/isa.rs`) | shipped as facts; **flagged for owner review** |
+| Turbine engine data, wind statistics, Thingiverse 3-D assets | `neuralfoil` (AeroSandbox wheel) | **no** (removed) | unknown / per-item | rows above | not-used / must not ship |
+| Benchmark case files (14 cases), schema, transcription records | `aeroforge-benchmarks` 0.1.0 | yes | compilation: GPL-3.0-or-later (repository licence candidate); data: U.S. Government works, NTRS `GOV_PUBLIC_USE_PERMITTED` / distribution PUBLIC per case | `LICENCE-EVIDENCE.json` in the artifact; build refuses a case without the NTRS determination | verified (sources); **pending-owner** (outbound data licence) |
+| GNU GPL v2 text, Xplot11 LGPL v2 text | `xfoil`, `avl` | yes (COPYING, COPYING.LIB) | licence texts | hashes pinned in the definitions | verified |
 
 ## Adding an entry
 

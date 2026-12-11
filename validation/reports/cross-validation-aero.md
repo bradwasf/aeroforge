@@ -10,6 +10,11 @@ validation/reports/avl-xfoil-verification.md):
   allowance (tolerance + both codes' discretisation uncertainty) chosen after a first look at
   the results. The allowance has been removed. The three failures are strict xfails in
   tests/test_cross_avl_asb.py, each with its analysis.
+- **Update at the merge of main (#20 final, AeroSandbox adapter v4):** wing + tail CL_α now
+  meets the rule. AeroSandbox's finest-level CL_α moved to 5.1897 (levels 5.324 / 5.237 /
+  5.190; AVL 5.111), so |E| = 0.0786 ≤ tol 0.102. The verdict is *inconclusive* (AeroSandbox
+  is still converging). Its strict xfail XPASSed and was removed, which leaves 2 failures.
+  The tables below are from the pre-merge run and were not regenerated.
 - **XFOIL ↔ NeuralFoil: all asserted comparisons pass** (tests/test_cross_xfoil_neuralfoil.py).
 
 Every number below was produced by `uv run python validation/scripts/cross_validation_aero.py`

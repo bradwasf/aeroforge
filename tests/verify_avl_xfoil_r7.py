@@ -276,10 +276,6 @@ _MAIN_JSON_WRITERS_53F0205 = {
 }
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="P34-M (merge-blocking, §24.4): solvers/aero/_asb.py, "
-                          "solvers/aero/database.py and solvers/registry.py (from #20) write "
-                          "JSON and are not in main's M5 JSON_WRITERS inventory")
 def test_p34m_json_writers_are_in_mains_m5_inventory():
     try:
         import verify_airfoil_families_r3_contracts as m5

@@ -208,6 +208,8 @@ def richardson(f1: float, f2: float, f4: float, r: float = 2.0) -> dict[str, flo
     if d1 == 0 or d2 == 0 or d1 * d2 < 0:
         return {"p": float("nan"), "err_fine": abs(d2), "extrapolated": float("nan")}
     p = math.log(d1 / d2) / math.log(r)
+    if r**p == 1.0:  # equal changes (p = 0, e.g. round-off halving to 0): no extrapolation
+        return {"p": p, "err_fine": abs(d2), "extrapolated": float("nan")}
     err = d2 / (r**p - 1)
     return {"p": p, "err_fine": abs(err), "extrapolated": f4 - err}
 

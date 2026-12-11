@@ -13,20 +13,92 @@ pub struct GaussLegendre {
 /// Largest supported number of Gauss–Legendre nodes.
 pub const GL_MAX_NODES: usize = 1000;
 
-/// Legendre polynomial `P_n(x)` and `P_{n−1}(x)` by Bonnet's recurrence
-/// `(k+1) P_{k+1} = (2k+1) x P_k − k P_{k−1}`.
-fn legendre_pair(n: usize, x: f64) -> (f64, f64) {
-    let (mut p_prev, mut p) = (1.0, x); // P_0, P_1
-    if n == 0 {
-        return (1.0, 0.0);
+/// Double-double number `hi + lo` (|lo| ≤ ulp(hi)/2), ≈ 106-bit significand. Used only to
+/// evaluate the Legendre recurrence and the weight formula without the O(n·ε) rounding growth
+/// of plain f64 (core.md §4.1). Built from the error-free transformations TwoSum and
+/// TwoProduct (the latter via fused multiply-add).
+#[derive(Debug, Clone, Copy)]
+struct Dd {
+    hi: f64,
+    lo: f64,
+}
+
+impl Dd {
+    const fn from(x: f64) -> Self {
+        Dd { hi: x, lo: 0.0 }
     }
+    /// TwoSum (Knuth): s + e = a + b exactly.
+    fn two_sum(a: f64, b: f64) -> Self {
+        let s = a + b;
+        let bb = s - a;
+        let e = (a - (s - bb)) + (b - bb);
+        Dd { hi: s, lo: e }
+    }
+    /// Renormalise assuming |a| ≥ |b|.
+    fn quick(a: f64, b: f64) -> Self {
+        let s = a + b;
+        Dd {
+            hi: s,
+            lo: b - (s - a),
+        }
+    }
+    /// TwoProduct via FMA: p + e = a·b exactly.
+    fn two_prod(a: f64, b: f64) -> Self {
+        let p = a * b;
+        Dd {
+            hi: p,
+            lo: a.mul_add(b, -p),
+        }
+    }
+    fn add(self, o: Dd) -> Dd {
+        let s = Dd::two_sum(self.hi, o.hi);
+        let t = Dd::two_sum(self.lo, o.lo);
+        let s = Dd::quick(s.hi, s.lo + t.hi);
+        Dd::quick(s.hi, s.lo + t.lo)
+    }
+    fn neg(self) -> Dd {
+        Dd {
+            hi: -self.hi,
+            lo: -self.lo,
+        }
+    }
+    fn mul_f(self, b: f64) -> Dd {
+        let p = Dd::two_prod(self.hi, b);
+        Dd::quick(p.hi, p.lo + self.lo * b)
+    }
+    fn mul(self, o: Dd) -> Dd {
+        let p = Dd::two_prod(self.hi, o.hi);
+        Dd::quick(p.hi, p.lo + (self.hi * o.lo + self.lo * o.hi))
+    }
+    fn div(self, o: Dd) -> Dd {
+        let q1 = self.hi / o.hi;
+        let r = self.add(o.mul_f(q1).neg());
+        let q2 = r.hi / o.hi;
+        let r = r.add(o.mul_f(q2).neg());
+        let q3 = r.hi / o.hi;
+        Dd::quick(q1, q2).add(Dd::from(q3))
+    }
+}
+
+/// Legendre polynomial `P_n(x)` and `P_{n−1}(x)` (n ≥ 1) by Bonnet's recurrence
+/// `(k+1) P_{k+1} = (2k+1) x P_k − k P_{k−1}`, evaluated in double-double arithmetic.
+fn legendre_pair(n: usize, x: f64) -> (Dd, Dd) {
+    let (mut p_prev, mut p) = (Dd::from(1.0), Dd::from(x)); // P_0, P_1
     for k in 1..n {
         let kf = k as f64;
-        let p_next = ((2.0 * kf + 1.0) * x * p - kf * p_prev) / (kf + 1.0);
+        let num = p.mul_f(x).mul_f(2.0 * kf + 1.0).add(p_prev.mul_f(kf).neg());
+        let p_next = num.div(Dd::from(kf + 1.0));
         p_prev = p;
         p = p_next;
     }
     (p, p_prev)
+}
+
+/// `P_n'(x) = n (x P_n − P_{n−1}) / (x² − 1)` and `1 − x²`, both in double-double.
+fn legendre_deriv(n: usize, x: f64, p: Dd, pm1: Dd) -> (Dd, Dd) {
+    let one_minus_x2 = Dd::from(1.0).add(Dd::two_prod(x, x).neg());
+    let num = p.mul_f(x).add(pm1.neg()).mul_f(n as f64);
+    (num.div(one_minus_x2.neg()), one_minus_x2)
 }
 
 impl GaussLegendre {
@@ -35,6 +107,13 @@ impl GaussLegendre {
     /// Nodes are the roots of `P_n`, found by Newton's method from the initial guess
     /// `x_i = cos(π(i − ¼)/(n + ½))`, using `P_n'(x) = n(x P_n − P_{n−1})/(x² − 1)`.
     /// Weights `w_i = 2 / ((1 − x_i²) P_n'(x_i)²)`. Nodes are returned in increasing order.
+    /// `P_n`, `P_{n−1}` and the weight expression are evaluated in double-double arithmetic
+    /// (plain f64 recurrence error grows ≈ n·ε: 3.2e-14 relative at n = 500), so the nodes are
+    /// correctly rounded. Evaluating the weight at the rounded node x would add a relative
+    /// error `2|x|δ/(1 − x²)` (δ = node rounding, up to 1.65e-11 at n = 1000 next to ±1), so the
+    /// weight is corrected to first order to the exact root (`w·(1 + 2xδ/(1 − x²))`,
+    /// δ = P_n/P_n′); weights are then correctly rounded relative to the exact weights
+    /// (tested against 40-digit references; defect D10, validation/reports/core-verification.md).
     ///
     /// Errors: `InvalidInput` if `n` is out of range; `NoConvergence` if Newton fails.
     pub fn new(n: usize) -> Result<Self> {
@@ -53,8 +132,8 @@ impl GaussLegendre {
             let mut dx = f64::INFINITY;
             for _ in 0..100 {
                 let (p, pm1) = legendre_pair(n, x);
-                let dp = nf * (x * p - pm1) / (x * x - 1.0);
-                dx = p / dp;
+                let (dp, _) = legendre_deriv(n, x, p, pm1);
+                dx = p.hi / dp.hi;
                 x -= dx;
                 if dx.abs() <= 1e-15 {
                     converged = true;
@@ -68,8 +147,14 @@ impl GaussLegendre {
                 });
             }
             let (p, pm1) = legendre_pair(n, x);
-            let dp = nf * (x * p - pm1) / (x * x - 1.0);
-            let w = 2.0 / ((1.0 - x * x) * dp * dp);
+            let (dp, one_minus_x2) = legendre_deriv(n, x, p, pm1);
+            let w0 = Dd::from(2.0).div(one_minus_x2.mul(dp).mul(dp));
+            // First-order correction from the rounded node x to the exact root x* = x − δ,
+            // δ = P_n(x)/P_n′(x). Using the Legendre ODE at a root, d ln w/dx = −2x/(1 − x²),
+            // so w(x*) = w(x)·(1 + 2xδ/(1 − x²)) + O(δ²); the O(δ²) term is ≈ 1e-22 relative.
+            let delta = p.div(dp).hi;
+            let corr = 2.0 * x * delta / one_minus_x2.hi;
+            let w = w0.add(w0.mul_f(corr)).hi;
             // i-th largest root x > 0 → positions n−1−i (positive) and i (negative).
             nodes[n - 1 - i] = x;
             nodes[i] = -x;

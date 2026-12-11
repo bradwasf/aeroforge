@@ -8,14 +8,55 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   ``asb.WingXSec(xyz_le=leading_edge, chord, twist=degrees(twist))``. Both define twist as a
   LE-up rotation about the local spanwise axis through the leading edge (AeroSandbox uses the
   y–z-projected direction to the next section, bisected at interior sections).
+* Kink sections (round-3 defect N5): at an interior section where the y–z direction turns by
+  κ, the geometry module joins the two panels in the mitre plane and keeps the twist θ in each
+  panel's own plane; AeroSandbox rotates the xsec about the bisector. The kink xsec is emitted
+  with ``tan θ' = tan θ / cos(κ/2)`` and ``c' = c √(cos²θ + sin²θ / cos²(κ/2))``
+  (:func:`~aeroforge.solvers.aero._asb.mitre_section`), so its LE and TE are the geometry's
+  mitre section. AeroBuildup uses the xsecs as given; VortexLatticeMethod and LiftingLine
+  interpolate twist into the panels, so their adapters re-mesh the panels from the panel-frame
+  values (``asb3d``, "solver input").
+* Section orientation (geometry-recheck defect RC1): "up" is the geometry module's
+  ``û₀ = σ (x̂ × ŝ)`` (docs/modules/geometry.md, "Lofting"), with σ = sign(ŝ_y) of the first
+  panel that is not vertical (|ŝ_y| > :data:`VERTICAL_TOL`), else sign(ŝ_z) (:func:`up_sign`).
+  AeroSandbox's section frame is ``zg = x̂ × ŝ_asb`` with ŝ_asb the direction of increasing
+  xsec index, i.e. it always has σ = +1. When σ = −1 (a single surface whose first
+  non-vertical panel runs toward −y, a ventral fin, a surface defined starboard tip → port tip)
+  AeroSandbox's normal is therefore −û₀, and the section is emitted **mirrored about its chord
+  line**: airfoil ``y → −y`` (``Airfoil.scale(1, −1)``, renamed ``<name>~flipped``) and
+  ``twist → −twist``. With ``xg = cos(−θ) x̂ − sin(−θ)(−û₀) = ĉ`` and ``zg = −û`` every
+  section point ``LE + c(X xg + (−Y) zg) = LE + c(X ĉ + Y û)`` is the geometry module's.
+  The xsec order (root first, as entered) is kept on purpose: AeroBuildup takes the taper
+  ratio and the mean sweep from ``xsecs[0]`` → ``xsecs[-1]``, so reversing the order instead
+  (the other exact fix of the section shape) would flip the sweep sign and invert the taper
+  (measured: ΔCm = −0.56 on a 31°-swept −y wing). Before the fix such a surface was analysed
+  with opposite camber and twist (TE off by 2c sin θ).
+* Mirroring (re-check defect R1): a surface marked ``symmetric`` whose leading-edge trace lies
+  in the plane of symmetry y = 0 (every section's |y_LE| ≤ :data:`IN_PLANE_TOL_REL` × its largest
+  chord; e.g. a centre-line fin with the schema default ``symmetric: true``) would be reflected
+  onto itself and analysed twice. It is translated **unmirrored**, with a warning and a
+  structured :class:`~aeroforge.solvers.base.ResultFlag` (:data:`FLAG_IN_PLANE_MIRROR`, status
+  ``"warning"``). A mirrored surface with some panels in the plane and others out of it, or
+  with a leading edge on the port side (y < 0), is ambiguous and raises ``SolverInputError``.
+  See :func:`mirroring`.
 * ``airfoils`` → ``asb.Airfoil('nacaXXXX[X]')`` or ``asb.Airfoil(coordinates=…)``.
 * ``ControlSurface`` (span range ``eta_start..eta_end`` in y–z arc length) → AeroSandbox
   surfaces live on whole panels (between consecutive cross-sections), so cross-sections are
   inserted at the η boundaries (linear loft: LE, chord and twist interpolated; airfoil blended
   by AeroSandbox's ``blend_with_another_airfoil`` when the neighbours differ). Every panel
-  inside the range gets ``asb.ControlSurface(name=<id>, symmetric=(mirror=='symmetric'),
-  hinge_point=1 − chord_fraction)``. The deflection sign is not assumed: it is inferred from
-  the section frame by :func:`~aeroforge.solvers.aero._asb.infer_binding` when bound.
+  inside the range gets one ``asb.ControlSurface(hinge_point=1 − chord_fraction)`` per control
+  channel of the surface's kind (:data:`~aeroforge.solvers.aero._asb.KIND_CHANNELS`): a single
+  surface named ``<id>`` for elevator/aileron/rudder/flap, two co-located surfaces named
+  ``<id>:elevator`` + ``<id>:rudder`` (ruddervator) or ``<id>:elevator`` + ``<id>:aileron``
+  (elevon). AeroSandbox's ``symmetric`` flag (port half = mirror image, or negated mirror
+  image) is the parity the **channel** needs (:data:`~aeroforge.solvers.aero._asb.
+  CHANNEL_SYMMETRIC`; docs/conventions.md "Mirrored control surfaces"), so a rudder on mirrored
+  twin fins or a V-tail moves both trailing edges left. The canonical ``mirror`` field is
+  checked against it: an explicit contradiction (elevator/flap ``antisymmetric``, aileron
+  ``symmetric``) is kept, so binding it raises a clear error; a rudder's ``symmetric`` is the
+  schema-v1 default fill and indistinguishable from an omission, so it is translated as
+  antisymmetric with a warning. The deflection sign is not assumed: it is inferred per panel
+  from the section frame by :func:`~aeroforge.solvers.aero._asb.infer_binding` when bound.
 * ``geometry.bodies`` → ``asb.Fuselage`` with ``FuselageXSec(xyz_c=center, width, height,
   shape)``; ellipse → shape 2, superellipse → its exponent (same |2y/w|^n + |2z/h|^n = 1
   definition); rectangle → shape 10 (AeroSandbox's docstring: "a high value of, say, 10, will
@@ -30,6 +71,7 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -37,19 +79,20 @@ from typing import Any
 
 import numpy as np
 
-from aeroforge.solvers.aero._asb import CONTROL_ROLES, Reference
+from aeroforge.solvers.aero._asb import (
+    CHANNEL_SYMMETRIC,
+    CONTROL_ROLES,
+    KIND_CHANNELS,
+    KINK_TOL,
+    Reference,
+    kink_stretch,
+    mitre_section,
+)
 from aeroforge.solvers.base import ResultFlag, SolverInputError
 
 #: AeroSandbox fuselage ``shape`` used for canonical rectangular stations (see module doc).
 RECTANGLE_SHAPE = 10.0
 
-# ---------------------------------------------------------------------------------------------
-# Mirroring rule shared by every adapter of the canonical model (AVL imports it: round-4 finding
-# Q9 of the aero verification). The constants and ``mirroring`` below are copied verbatim from
-# #20 (feat/adapters-aero 66e3572), which owns them: at the merge take #20's translate.py
-# unchanged (merge hazard M1) and both adapters share its rule, including any later criterion
-# (#20 finding Q4). Not yet used by this branch's AeroSandbox translation.
-# ---------------------------------------------------------------------------------------------
 #: Tolerance for "a leading-edge point lies in the plane of symmetry y = 0", relative to the
 #: surface's largest chord: 1e-6 (1 µm on a 1 m chord). Well above double-precision round-off of
 #: coordinates entered or interpolated in metres (~1e-16 relative), and far below any intended
@@ -63,6 +106,32 @@ IN_PLANE_TOL_REL = 1e-6
 NEAR_PLANE_REL = 0.05
 #: Structured warning code: a mirrored surface lying in y = 0 was translated unmirrored (R1).
 FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
+#: Version of the canonical model → AeroSandbox mapping. It is part of the aero-table inputs
+#: hash of canonical models (``database.build_aero_table``) and of the adapter result settings,
+#: so results of an older mapping are never mistaken for current ones.
+#: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1);
+#: 3: mitre sections at kinks (round-3 N5) and rejection of near-plane mirrored surfaces (N1).
+TRANSLATION_VERSION = 3
+#: A panel whose unit y–z direction has ``|ŝ_y|`` at or below this counts as vertical for
+#: :func:`up_sign`. Identical to the geometry module's threshold (``loft._VERTICAL_TOL``), so
+#: both modules put the inherent orientation jump at exactly the same place.
+VERTICAL_TOL = 1e-12
+
+
+@dataclass
+class Translated:
+    """Result of :func:`aircraft_to_asb`."""
+
+    airplane: Any  # aerosandbox.Airplane
+    reference: Reference
+    #: control key (role, canonical surface id, or ``<id>:<channel>`` for mixed surfaces) →
+    #: AeroSandbox surface names
+    control_surfaces: dict[str, list[str]]
+    warnings: list[str] = field(default_factory=list)
+    #: control key → channel role (elevator, aileron, rudder, flap)
+    control_roles: dict[str, str] = field(default_factory=dict)
+    #: structured caveats of the translation (status ``"warning"``), copied to the result flags
+    flags: list[ResultFlag] = field(default_factory=list)
 
 
 def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag]) -> bool:
@@ -130,15 +199,6 @@ def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag])
             "to its real lateral position")
     return True
 
-@dataclass
-class Translated:
-    """Result of :func:`aircraft_to_asb`."""
-
-    airplane: Any  # aerosandbox.Airplane
-    reference: Reference
-    control_surfaces: dict[str, list[str]]  # role or surface id → AeroSandbox surface names
-    warnings: list[str] = field(default_factory=list)
-
 
 def _asb_airfoil(aircraft: Any, key: str):
     import aerosandbox as asb
@@ -159,11 +219,50 @@ def _arc_eta(sections: Sequence[Any]) -> np.ndarray:
     return s / s[-1]
 
 
-def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str]):
+def up_sign(sections: Sequence[Any]) -> float:
+    """σ of the section up vector ``û₀ = σ (x̂ × ŝ)`` of a lifting surface (geometry rule).
+
+    ŝ is the unit y–z direction of each panel (consecutive leading edges, root → tip as
+    entered). σ = sign(ŝ_y) of the first panel with ``|ŝ_y| > VERTICAL_TOL``, so that û₀ has a
+    positive z component there for surfaces defined toward +y or −y alike; if every panel is
+    vertical, σ = sign(ŝ_z), giving û₀ = −ŷ (upper side to port) for fins pointing up or down.
+    This is the rule of the geometry module (``aeroforge.geometry.loft._up_sign``,
+    docs/modules/geometry.md "Lofting"), reimplemented here so that aero and geometry describe
+    the same section shape.
+
+    Parameters
+    ----------
+    sections
+        Canonical ``WingSection`` objects (``leading_edge`` in m, structural frame).
+
+    Returns
+    -------
+    float
+        +1.0 or −1.0.
+    """
+    dirs = []
+    for a, b in itertools.pairwise(sections):
+        d = np.array([0.0, float(b.leading_edge[1]) - float(a.leading_edge[1]),
+                      float(b.leading_edge[2]) - float(a.leading_edge[2])])
+        n = float(np.linalg.norm(d))
+        if n == 0.0:  # pragma: no cover - the model rejects zero y–z separation
+            raise SolverInputError("lifting surface has a panel with zero y–z extent")
+        dirs.append(d / n)
+    for d in dirs:
+        if abs(d[1]) > VERTICAL_TOL:
+            return 1.0 if d[1] > 0.0 else -1.0
+    return 1.0 if dirs[0][2] > 0.0 else -1.0
+
+
+def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
+                 flags: list[ResultFlag]):
     import aerosandbox as asb
 
+    mirrored = mirroring(wid, wing, warnings, flags)
     secs = list(wing.sections)
     eta = _arc_eta(secs)
+    # RC1: σ = −1 → AeroSandbox's normal is −û₀; mirror each section about its chord line
+    flip = up_sign(secs) < 0.0
     # breakpoints: existing sections plus control-surface η limits
     cuts = set(np.round(eta, 15).tolist())
     for cs in wing.control_surfaces.values():
@@ -186,22 +285,52 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str]):
         else:
             af = af_a.blend_with_another_airfoil(_asb_airfoil(aircraft, b.airfoil),
                                                  blend_fraction=t)
+        if flip:
+            af = af.scale(1.0, -1.0)
+            af.name = f"{af.name}~flipped"
+            twist = -twist
         xsecs.append(asb.WingXSec(xyz_le=le.tolist(), chord=float(chord),
                                   twist=math.degrees(twist), airfoil=af))
+    # N5: kink xsecs carry the geometry module's mitre section (LE and TE exact). Cuts inserted
+    # inside a panel are collinear (s = 1) and unchanged.
+    for x, s_k in zip(xsecs, kink_stretch([x.xyz_le for x in xsecs]), strict=True):
+        if s_k > 1.0 + KINK_TOL:
+            tw, ch = mitre_section(float(x.twist), float(x.chord), s_k)
+            x.twist, x.chord = tw, ch
+    # AeroSandbox surfaces per canonical surface: (name, symmetric flag) per channel
+    asb_surfs: dict[str, list[tuple[str, bool]]] = {}
+    for cid, cs in wing.control_surfaces.items():
+        channels = KIND_CHANNELS.get(cs.kind)
+        if channels is None:  # pragma: no cover - ControlKind is a closed Literal
+            continue
+        if len(channels) == 1:
+            ch = channels[0]
+            stated = cs.mirror == "symmetric"
+            sym = stated  # unmirrored surface: the flag has no effect; passed through
+            if mirrored:
+                sym = CHANNEL_SYMMETRIC[ch]
+                if ch == "rudder" and stated:
+                    warnings.append(
+                        f"{wid}.{cid}: rudder on a mirrored surface translated with "
+                        "antisymmetric parity (both trailing edges move left for +δr); "
+                        "mirror='symmetric' is the schema-v1 default for rudders and would "
+                        "cancel the yaw moment (docs/conventions.md, 'Mirrored control "
+                        "surfaces')")
+                elif stated != sym:
+                    sym = stated  # explicit contradiction: binding this channel will raise
+            asb_surfs[cid] = [(cid, sym)]
+        else:
+            asb_surfs[cid] = [(f"{cid}:{ch}", CHANNEL_SYMMETRIC[ch]) for ch in channels]
     # attach control surfaces to panels whose η-midpoint lies inside the surface range
     for i in range(len(xsecs) - 1):
         mid = 0.5 * (cuts_sorted[i] + cuts_sorted[i + 1])
         for cid, cs in wing.control_surfaces.items():
             if cs.eta_start <= mid <= cs.eta_end:
-                xsecs[i].control_surfaces.append(asb.ControlSurface(
-                    name=cid, symmetric=(cs.mirror == "symmetric"),
-                    hinge_point=1.0 - float(cs.chord_fraction), deflection=0.0))
-    if not wing.symmetric:
-        for cid, cs in wing.control_surfaces.items():
-            if cs.mirror == "antisymmetric":
-                warnings.append(f"{wid}.{cid}: antisymmetric mirror ignored on a non-mirrored "
-                                "surface")
-    return asb.Wing(name=wid, symmetric=bool(wing.symmetric), xsecs=xsecs)
+                for name, sym in asb_surfs.get(cid, []):
+                    xsecs[i].control_surfaces.append(asb.ControlSurface(
+                        name=name, symmetric=sym,
+                        hinge_point=1.0 - float(cs.chord_fraction), deflection=0.0))
+    return asb.Wing(name=wid, symmetric=mirrored, xsecs=xsecs)
 
 
 def _body_to_asb(bid: str, body: Any, warnings: list[str]):
@@ -230,8 +359,9 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     Raises
     ------
     SolverInputError
-        No lifting surfaces, no main wing and no declared reference values, or a control-surface
-        id that collides with a different control role name.
+        No lifting surfaces, no main wing and no declared reference values, a control-surface
+        id that collides with a different control role name, or a mirrored surface that is
+        partly in the plane of symmetry or crosses it (:func:`mirroring`).
     """
     import aerosandbox as asb
 
@@ -239,9 +369,10 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
 
     geo = aircraft.geometry
     warnings: list[str] = []
+    flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
-    wings = [_wing_to_asb(aircraft, wid, w, warnings) for wid, w in geo.wings.items()]
+    wings = [_wing_to_asb(aircraft, wid, w, warnings, flags) for wid, w in geo.wings.items()]
     bodies = [_body_to_asb(bid, b, warnings) for bid, b in geo.bodies.items()]
     if geo.rotors:
         warnings.append(f"rotors {sorted(geo.rotors)} ignored (no slipstream/rotor model)")
@@ -267,29 +398,29 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     airplane = asb.Airplane(name=aircraft.meta.name, xyz_ref=list(mref), wings=wings,
                             fuselages=bodies, s_ref=ref.S, b_ref=ref.b, c_ref=ref.cbar)
 
-    # control bindings: by role (all surfaces of that kind) and by surface id
+    # control bindings: by role (every surface channel of that role, mixed surfaces included)
+    # and by surface id (single-channel kinds) or "<id>:<channel>" (elevon, ruddervator)
     surfaces: dict[str, list[str]] = {}
-    for wid, w in geo.wings.items():
-        for cid, cs in w.control_surfaces.items():
-            if cs.kind in CONTROL_ROLES:
-                surfaces.setdefault(cs.kind, []).append(cid)
-            else:
-                warnings.append(f"{wid}.{cid}: control kind {cs.kind!r} has no aero-table role "
-                                "(contract roles: elevator, aileron, rudder, flap); not bound")
+    roles: dict[str, str] = {r: r for r in CONTROL_ROLES}
     for w in geo.wings.values():
         for cid, cs in w.control_surfaces.items():
-            if cs.kind not in CONTROL_ROLES:
-                continue
-            if cid in CONTROL_ROLES and cid != cs.kind:
+            channels = KIND_CHANNELS[cs.kind]
+            if len(channels) == 1 and cid in CONTROL_ROLES and channels != (cid,):
                 raise SolverInputError(f"control id {cid!r} collides with role {cid!r} but is "
                                        f"a {cs.kind}")
-            if cid not in CONTROL_ROLES:
-                surfaces[cid] = [cid]
+            for ch in channels:
+                name = cid if len(channels) == 1 else f"{cid}:{ch}"
+                surfaces.setdefault(ch, []).append(name)
+                if name not in CONTROL_ROLES:
+                    surfaces[name] = [name]
+                    roles[name] = ch
+    roles = {k: v for k, v in roles.items() if k in surfaces}
     return Translated(airplane=airplane, reference=ref, control_surfaces=surfaces,
-                      warnings=warnings)
+                      warnings=warnings, control_roles=roles, flags=flags)
 
 
 def surface_roles(aircraft: Any) -> dict[str, str]:
-    """Canonical control-surface id → kind."""
+    """Canonical control-surface id → kind (``elevon``/``ruddervator`` are two channels; see
+    :attr:`Translated.control_roles` for the binding keys)."""
     return {cid: cs.kind for w in aircraft.geometry.wings.values()
             for cid, cs in w.control_surfaces.items()}

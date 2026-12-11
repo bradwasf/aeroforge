@@ -104,10 +104,10 @@ KNOWN_FAILURES = {
     "converging at level 4 (p 0.85 / 0.85); the extrapolated values differ by 0.0049",
     ("tapered_swept", "CL_delta_flap"): "|E| 0.126 > tol 0.123 (10.3 % vs 10 %): first-order "
     "hinge-line convergence in both codes (p 1.2 / 1.7); extrapolated values differ by 0.098",
-    ("wing_tail", "CL_alpha"): "|E| 0.134 > tol 0.102 (2.6 % vs 2 %): AVL's inter-component "
-    "vortex core accounts for 0.4 pp at level 4; with the core-free AVL limit (5.131) and "
-    "AeroSandbox extrapolated (5.239) the gap is still 2.1 % — a method difference beyond the "
-    "pre-registered tolerance",
+    # ("wing_tail", "CL_alpha") was listed here (|E| 0.134 > tol 0.102) until main's final #20
+    # AeroSandbox VLM was merged (adapter v4, round-6 VLM core radius): its finest-level CL_alpha
+    # moved to 5.1897 (AVL 5.1111), |E| 0.0786 <= tol 0.102, verdict "inconclusive" (ASB still
+    # converging, 5.324 / 5.237 / 5.190). The strict xfail XPASSed, so the entry was removed.
 }
 
 

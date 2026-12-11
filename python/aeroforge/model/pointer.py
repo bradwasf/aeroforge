@@ -7,12 +7,14 @@ index). A pattern matches a *subtree*: ``/geometry/wings/*/sections`` matches ea
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
 __all__ = [
     "covers",
     "escape",
+    "is_index",
     "join",
     "match",
     "overlaps",
@@ -43,11 +45,19 @@ def join(segments: list[str] | tuple[str, ...]) -> str:
     return "".join("/" + escape(s) for s in segments)
 
 
+_INDEX = re.compile(r"0|[1-9][0-9]*")
+
+
+def is_index(seg: str) -> bool:
+    """RFC 6901 array index: ``0`` or ASCII digits without a leading zero."""
+    return _INDEX.fullmatch(seg) is not None
+
+
 def _child(node: Any, seg: str) -> Any:
     if isinstance(node, dict):
         return node[seg]
     if isinstance(node, list):
-        if not seg.isdigit() or (len(seg) > 1 and seg[0] == "0"):
+        if not is_index(seg):
             raise KeyError(seg)
         i = int(seg)
         if i >= len(node):

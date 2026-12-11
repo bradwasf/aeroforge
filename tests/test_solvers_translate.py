@@ -78,14 +78,36 @@ def test_dihedral_arc_split_matches_reference_geometry():
     assert [len(w.xsecs) for w in tr.airplane.wings] == [3, 2, 2]
 
 
+def _wing_tip_to_tip(ap):
+    """``ap`` with its mirrored main wing entered left tip → right tip (unmirrored), built by
+    hand: port xsecs are the x–z reflections (equal chord, twist, airfoil), the root xsec at
+    y = 0 becomes interior (AeroSandbox's bisector frame ŷ). The root is untwisted, so the
+    geometry module's mitre section there is the root section itself."""
+    import aerosandbox as asb
+
+    w = ap.wings[0]
+    left = [asb.WingXSec(xyz_le=[x.xyz_le[0], -x.xyz_le[1], x.xyz_le[2]], chord=x.chord,
+                         twist=x.twist, airfoil=x.airfoil) for x in reversed(w.xsecs[1:])]
+    left[0].control_surfaces = [asb.ControlSurface(name="aileron", symmetric=False,
+                                                   hinge_point=0.75)]
+    ap.wings[0] = asb.Wing(name=w.name, symmetric=False, xsecs=[*left, *w.xsecs])
+    return ap
+
+
 @pytest.mark.parametrize("aid", ("asb.vlm", "asb.aerobuildup"))
 def test_canonical_and_native_paths_identical(aid):
     # Same geometry through the canonical translator and through hand-built AeroSandbox objects
     # → identical coefficients (frames pass through; twist, airfoils, reference map 1:1).
+    # Round-3 fix (N3): VortexLatticeMethod solves a canonical mirrored wing rooted on y = 0
+    # with dihedral tip to tip (the geometry module's joint at y = 0), while native AeroSandbox
+    # input is solved as given (and flagged); the native counterpart of the canonical wing is
+    # therefore the tip-to-tip one. AeroBuildup re-mirrors either form and takes the native one.
     cond = [{"velocity": 40, "alpha": R(4), "beta": R(3), "p": 0.1, "q": 0.05, "r": -0.05}]
     opts = FAST_VLM if aid == "asb.vlm" else {}
     a = run(aid, conventional_canonical(), cond, options=opts)
     ap = conventional_airplane()
+    if aid == "asb.vlm":
+        ap = _wing_tip_to_tip(ap)
     b = run(aid, ap, cond, options=opts)
     for k in ("CL", "CD", "CY", "Cl", "Cm", "Cn"):
         assert a[k][0] == pytest.approx(b[k][0], rel=1e-12, abs=1e-15), k
@@ -177,12 +199,18 @@ def test_named_operating_conditions():
         run("asb.aerobuildup", ac, [{"operating_condition": "nope"}])
 
 
-def test_unsupported_control_kind_warns():
+def test_mixed_control_kinds_bind_both_channels():
+    # elevon = elevator (mirror-image halves) + aileron (antisymmetric halves) on one surface;
+    # translated as two co-located AeroSandbox surfaces with those parities.
     d = example_aircraft_dict()
     d["geometry"]["wings"]["htail"]["control_surfaces"]["elevator"]["kind"] = "elevon"
     tr = aircraft_to_asb(load_aircraft(d))
-    assert any("elevon" in m for m in tr.warnings)
-    assert "elevator" not in tr.control_surfaces
+    assert tr.control_surfaces["elevator"] == ["elevator:elevator"]
+    assert "elevator:aileron" in tr.control_surfaces["aileron"]
+    assert tr.control_roles["elevator:aileron"] == "aileron"
+    htail = next(w for w in tr.airplane.wings if w.name == "htail")
+    flags = {cs.name: cs.symmetric for xs in htail.xsecs for cs in xs.control_surfaces}
+    assert flags == {"elevator:elevator": True, "elevator:aileron": False}
 
 
 def test_aero_table_from_canonical_model():

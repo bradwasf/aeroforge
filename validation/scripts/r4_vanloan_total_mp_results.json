@@ -1,0 +1,7 @@
+{
+ "cases": 150,
+ "total_misses": 0,
+ "rigorous_only_misses": 36,
+ "max_err_over_total_atol": 0.39546710410107655,
+ "max_err_over_rigorous_atol": 280505074104009.06
+}

@@ -16,6 +16,8 @@ from aeroforge.model import (
     Aircraft,
     canonical_json,
     load_aircraft,
+    load_aircraft_file,
+    load_aircraft_json,
     migrate,
     sha256_hex,
     unit_at,
@@ -88,6 +90,7 @@ def test_canonical_json_deterministic(d):
         (("requirements", "REQ-RANGE", "target"), "3 kg", "length target"),
         (("operating_conditions", "cruise", "mach"), 0.2, "exactly one"),
         (("geometry", "rotors", "prop", "spin_axis"), [-1, 0.1, 0], "unit vector"),
+        (("geometry", "wings", "vtail", "symmetric"), True, "symmetry plane"),
         (("geometry", "rotors", "prop", "powertrain"), "nope", "unknown 'nope'"),
         (("geometry", "rotors", "prop", "pitch_min"), "10 deg", "variable-pitch"),
         (("meta", "vehicle_class"), "rotorcraft", "main_rotor"),
@@ -217,8 +220,12 @@ def test_migration_hook(monkeypatch):
 def test_load_from_file(tmp_path):
     p = tmp_path / "aircraft.json"
     p.write_text(canonical_json(example_aircraft()), encoding="utf-8")
-    assert load_aircraft(p) == example_aircraft()
-    assert load_aircraft(str(p)) == example_aircraft()
+    assert load_aircraft_file(p) == example_aircraft()
+    assert load_aircraft_json(p.read_text()) == example_aircraft()
+    with pytest.raises(TypeError):  # text is never interpreted as a path
+        load_aircraft(str(p))  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        load_aircraft_file(str(p))  # type: ignore[arg-type]
 
 
 def test_multirotor_fixture_and_class_rules():
