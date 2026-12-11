@@ -1923,3 +1923,27 @@ The order constraint from §6.6 stands.
 - **#36 trial:** run in a scratch export (`git archive` of the merge-tree result), not in a worktree.
 - **Implementation unchanged.** Mutations V1–V11 were applied one at a time and restored by the script; `git diff --quiet -- python` was clean afterwards.
 - **What changed:** this report, `tests/verify_web_r6_{store,reports,text,merge}.py` and the container probe `tests/verify_web_r6_linux.txt`. AGENTS.md and the other local-state files were read only.
+
+## 15. Implementer resolution of round 6 (RW17–RW21, M1)
+
+- Implementer, not the verifier. Branch `feat/web` at 66559df plus `verify/web-r6` (057da78,
+  fast-forward). Kept small: the changes touch only the listed functions, and add one error
+  class, one log filter and one test file.
+- Verifier tests: only the strict-xfail markers were removed (RW17, RW18 ×3, RW19, RW20, RW21,
+  M1). Each test passes with its body unchanged.
+- New tests: `tests/test_web_r7_fixes.py` (22, in-process).
+
+| ID | Fix | Verifier test (unchanged body) | Own tests |
+|---|---|---|---|
+| RW17 | `ProjectLock` opens `.lock` with `open_regular(…, O_RDWR \| O_CREAT)`: `O_NOFOLLOW`, `O_NONBLOCK`, regular files only. A symlinked, FIFO or directory `.lock` raises `OSError` and nothing is created or opened through it. `log_integrity` already keeps the lock-free answer on `OSError`, so listing only reports. A write to such a project fails. | `test_g3_rw17_…` passes | symlink to a missing or an existing target (not created, not truncated), FIFO, directory, re-entrant normal use, and a failing write with no side effect |
+| RW18 | `_log_state` catches `OSError` from `_log_head()`. Its cache stamp then holds `("not regular", inode, mode, mtime)` of `log.head`, and `log_integrity` reports "log.head is not a regular file". | `test_g3_rw18_…` [symlink, fifo, dir] pass | the verdict returns to `ok` when `log.head` is regular again (the stamp follows the file), and `log_problems` reports it |
+| RW19 (Info, fixed) | `list_reports` re-reads a row under the project lock when, without the lock, the report looks incomplete or its directory vanished. The swap holds that lock. If the lock cannot be taken, the lock-free answer stands. A report that is really damaged stays `complete: false`; one deleted meanwhile is left out. | `test_g7_rw19_…` passes | real damage stays reported; first look "gone" is re-read once; deleted → left out |
+| RW20 | `_say` escapes newlines by default. `multiline=True` is used only for `json.dumps` output (`--json`, `aeroforge settings`, error details), whose strings are already JSON-escaped. | `test_g6_rw20_…` passes | `aeroforge list` prints one line per project with `\x0a`/`\x0d`/ESC/C1/bidi escaped, and `--json` keeps its layout and round-trips the name exactly |
+| RW21 | `AeroForgeService._open` turns a `project.json` that does not load (format, format version, invalid JSON, non-object, missing or mistyped `name`/`created`/`head`, `OSError`) into `ProjectUnreadableError`: 422 `project_unreadable`, message passed through `printable`. It is no longer a 500 with a traceback. Safety net: `aeroforge.textsafe.PrintableLogFilter`, installed on uvicorn's handlers after `uvicorn.Config`, escapes control characters in every message, argument (with newlines) and traceback the server logs. | `test_g6_live_server_writes_no_raw_control_characters[rw21-…]` passes (and `[sweep]`) | 7 broken `project.json` forms → 422 on 3 routes and `error` in the listing; the filter on arguments, dict arguments and tracebacks; uvicorn access-log argument types kept; filter installed once per handler |
+| M1 | `SOURCES.md`: the one-line `[SLJ2016]` is replaced by main's full entry (dynamics use), and the orphaned continuation is removed. | `test_g12_m1_…` passes | (the verifier's test is the check) |
+
+Not changed (#36 port notes P1/P2 belong to the desktop PR; the §14.4 Info observations are
+unchanged).
+
+Docs: docs/api.md (422 `project_unreadable`), docs/modules/service.md (`.lock`, unreadable
+projects, escaped logs and CLI rows).
