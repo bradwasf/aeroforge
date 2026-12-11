@@ -113,8 +113,12 @@ slightly perturbed), mapped to the body as ω_b = R ω_p. 30 s, no forces, gravi
 - c3, real Earth (JSBSim defaults) against flat AeroForge: release at rest relative to the
   Earth at geodetic latitude 45°, h = 1000 m, 10 s. **Predictions** for the JSBSim − AeroForge
   difference, expressed in JSBSim's initial local NED frame:
-  - vertical: `½(g_eff − g0)t²`, where g_eff is JSBSim's own initial ẇ (gravitation plus
-    centrifugal). Pass if within 1 % of the prediction + 1 mm;
+  - vertical: `½(g_eff − g0)t² + g_eff²t⁴/(12 r0)`, where g_eff is JSBSim's own initial ẇ
+    (gravitation plus centrifugal) and r0 is the initial geocentric radius. The second term is the
+    free-air gradient 2g/r acting over the fall. Pass if within 1 % of the prediction + 1 mm.
+    *Amendment, made before any run:* the first version of this line omitted the gradient
+    term (about 13 mm over 10 s), which is larger than the 1 % band. It was found while writing
+    the harness;
   - east: `(1/3)Ω g_eff t³ cos φ` (first-order Coriolis). Pass if within 5 % of the prediction.
   The outcome is reported as AeroForge's flat-Earth model-form error. It is expected to be
   non-zero.
