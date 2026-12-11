@@ -1947,3 +1947,33 @@ unchanged).
 
 Docs: docs/api.md (422 `project_unreadable`), docs/modules/service.md (`.lock`, unreadable
 projects, escaped logs and CLI rows).
+
+## 16. Verifier re-check of round 7 (RW17–RW21, M1) at 3a35833
+
+- Independent verifier, not the implementer. Branch `verify/web-r7`, worktree
+  `.worktrees/recheck-web7`, at `feat/web` `3a35833`. Scope: `git diff 66559df 3a35833` only.
+  2026-12-10, macOS 27.2 arm64 (APFS). This worktree's own `.venv`
+  (`uv sync --all-extras --all-groups`; `.venv/bin/pytest` points into this worktree) and
+  `node_modules` (`npm ci`). Nothing copied.
+- New tests: `tests/verify_web_r7.py`. Open defects get strict xfails naming their ID. Live
+  servers and e2e use ports in 47870–47879, checked free first; 47610/47611 are never bound.
+  Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`.
+
+### 16.1 Expectations (written and committed before running anything)
+
+From reading the diff, `fsutil.py`, `store.py` (`_log_head`, `log_integrity`, `verify_log`),
+`service.py` (`_open`, `list_projects`, `_log_state`), `report.py` (the swap and
+`list_reports`), `textsafe.py`, both CLIs, `app.py`'s routes and error handler, §14 and §15
+and the "Round 7" section of the PR description.
+
+| # | Item | Expectation |
+|---|---|---|
+| H1 | RW17 | **PASS.** A `.lock` that is a symlink (to a missing path, an existing file, a directory), a directory or a FIFO: `ProjectLock` raises `OSError` at once (ELOOP/EISDIR/EINVAL), creates and truncates nothing, never blocks. A `.lock` swapped to a symlink after any check cannot be followed, because `O_NOFOLLOW` acts at the `open` itself (no check-then-open window). Listing every such project creates nothing anywhere outside it. Real processes still exclude each other. **Expected Info (pre-existing, not from this diff):** a `.lock` unlinked while held lets a second process lock a new inode at the same time (`flock` on a path that can be unlinked). **Expected (to check):** a write route on such a project answers 500 (an unhandled `OSError`), not a typed error; reads stay 200. |
+| H2 | RW18 | **PASS** for a symlink, FIFO and directory `log.head`: listed `broken`, the reason names `log.head`, no 500 on `GET /api/projects/{p}`, and a FIFO does not block (`O_NONBLOCK`). **Risk:** a regular but unreadable (`chmod 000`) `log.head` is stamped `"not regular"` and may be reported as "not a regular file", which is the wrong reason (cosmetic). |
+| H3 | RW19 | **PASS.** No deadlock: the listing takes only the project lock, and the swap holds only that lock, with no nesting either way. The lock is held only for one re-read of a small `evidence.json`. Concurrent regenerations and listings (threads and processes) finish, and no whole report is listed incomplete. **Info (expected):** a report that is really damaged makes every listing take the lock, so a listing waits behind any writer, and `flock` has no timeout. |
+| H4 | RW20 | **PASS** for every `_say` row. **Expected defect:** `printable` escapes DEL (0x7F), which `json.dumps` leaves raw, so `multiline=True` still sends JSON through `printable`. A DEL in project text then turns `--json` output into invalid JSON (`\x7f` is not a JSON escape). This is pre-existing (66559df also passed JSON through `printable`) but falls under "JSON output round-trips". **Expected Info:** `export` to stdout writes the payload raw (data, like `cat`). |
+| H5 | RW21 routes | **PASS** for every `/api/projects/{project}/…` route that goes through `AeroForgeService._open`: 422 `project_unreadable`, message escaped. I enumerate the routes from `/openapi.json` (GET, POST, PUT) rather than trusting a list. **Risk:** a `project.json` whose fields have the right types but a bad value (e.g. a `head` naming no revision, or a path) passes the new check and may still 500 on some routes. |
+| H6 | RW21 log filter | **PASS** for uvicorn's own handlers: messages, tuple and dict arguments and tracebacks are escaped; access-log argument types are kept (`%d` status). Installed once per handler, after `uvicorn.Config` (which is the only `dictConfig`). **Expected gaps:** (a) `aeroforge.*` loggers have no handler in the server, so their warnings and `log.exception` tracebacks go to `logging.lastResort`, which has no filter; (b) non-`str` arguments (exceptions, paths) and a non-`str` `msg` are not escaped; (c) a traceback keeps its newlines, so an exception message can still start a forged line. Whether any of these carries project text in practice decides the severity. |
+| H7 | M1 | **PASS**: SOURCES.md `[SLJ2016]` equals main's entry byte for byte; no orphaned continuation lines. |
+| H8 | feat/ai-agents | `origin/feat/ai-agents` is checked with `git merge-tree --write-tree`; if it is not on the remote, the local branch is used and that is said. Expected: no conflict (round 7 touches files ai-agents is unlikely to change), apart from possibly the report and SOURCES.md. |
+| H9 | Regression | Gate passes with my tests (strict xfails only for new defects). e2e: 30 passed, 1 failed (C22, `workflow.spec.ts:57`), 1 skipped. |
