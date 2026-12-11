@@ -2450,3 +2450,169 @@ pip-audit). pytest: **1,192 passed, 6 xfailed** (1,087 s).
 * The 6 xfails are the by-design strict xfails.
 
 After the gate, only this paragraph was added.
+
+## 21. Round-6 re-check (independent re-check 6 of `253ea5a`)
+
+Scope: the round-5 fixes in `253ea5a`. These are R5-D1 (the spectral certificate), R5-D2
+(`_check_dt`), R5-D3 (overflow refusal), R5-N1 (error state), the n > 8 restricted-support
+vectors, the D-035 addendum text of §20.4, and the cost claims. Worktree `.worktrees/recheck-est6`,
+branch `verify/estimation-r6`, from `feat/estimation` at `253ea5a`. Fresh `.venv` built in this
+worktree (`uv sync --all-extras --all-groups`). The implementation is not changed. New tests:
+`tests/verify_estimation_r6_*.py`; scripts `validation/scripts/r6_*.py`. Every defect gets a
+strict xfail naming its ID (`R6-Dk`).
+
+### 21.1 Expectations and pass/fail criteria (written and committed before any check was run)
+
+Before writing this I only **read** the diff of `253ea5a`, §19–§20, `r5_fix_measure.py`, the
+module doc, and D-035/D-041 in the local `DECISIONS.md`. Nothing was executed. Oracles:
+* exact rationals for every decision;
+* my own PSD oracle: fraction-free Bareiss elimination on integers (every double is an integer
+  multiple of η = 2⁻¹⁰⁷⁴) with symmetric pivoting on the largest remaining diagonal. This is a
+  different algorithm from the library's unpivoted rational `LDLᵀ`. I cross-check it against
+  all principal minors for n ≤ 5;
+* the round-5 verifier's classifier (`r5_exact.classify`) for slip rates. It is not the
+  implementer's code.
+
+**1. R5-D1, `_spectral_certificate`.**
+* 1a *Proof review.* Soundness: `‖sym(M) − P‖₂ ≤ ‖Â‖₂ ≤ ‖Â‖_∞ = r` for symmetric `P` with
+  `|M − P| ≤ atol`, then Weyl. Expected: correct. `_exact_psd`: a zero pivot with a non-zero
+  remaining row proves indefiniteness, and the Schur complement stays symmetric. Expected:
+  correct. *Monotone:* `λ̂` and `‖Ŝ‖_F` come from `M`; `r̂` is a rounded sum of non-negative
+  terms, so it is monotone in `atol`. Expected: correct.
+* 1b *Soundness, 0 false rejections.* Exactly feasible families built so that the gate opens:
+  `P` an integer Gram matrix of rank < n, `M = P + E` with `|E| ≤ atol` exactly, asymmetric
+  `M`, and non-scalar, asymmetric `atol`. Also `M` = singular PSD with `atol = 0`; n = 3–30;
+  normal and mixed-exponent ranges. Pass: **0** rejections in ≥ 5,000.
+* 1c *Exact decision near the threshold.* Matrices with `λ_min(S) = −r(1 + δ)`,
+  `|δ|` ∈ [1e-15, 1e-3] on both sides, and `a` on the last double of the threshold (exact
+  bisection). Scalar and matrix `atol`, n = 3–30. Pass, for `_spectral_certificate` called
+  with the gate open: fires **iff** my oracle says `S + rI` is not PSD (0 disagreements). For
+  the public verdict: every case with `λ_min(S) < −r` exactly is rejected (0 slips).
+* 1d *The gating assumption.* `err = λ̂ − λ_min(S)` measured exactly: `λ_min` is bracketed by
+  bisection on the shift with my exact oracle, to a relative width of 2⁻⁸⁰. Reported in units
+  of the gate width `64·n·u·‖Ŝ‖_F`. Adversarial families, n = 3–30:
+  - clustered eigenvalues (2–10 equal or within 1e-14), including a cluster at `λ_min`;
+  - graded, badly scaled `D C D` with `D` spanning 1e±150, and huge condition numbers;
+  - `S` formed from a highly non-normal `M`, `M = S + K` with a large skew part;
+  - `S` with entries of mixed sign spanning 2⁻⁵⁰⁰ … 2⁵⁰⁰ relative to `max|S|`;
+  - nearly rank-one `S` (`S = μvvᵀ + small`).
+  Prediction: `max err` ≤ 0.05 gate widths (LAPACK's backward error is of order `u‖S‖₂`, and
+  the gate is 64·n·`‖S‖_F`), so **0** slips are caused by eigensolver error.
+  *Predicted proof gap (§20.2 says "up to the rounding of `r̂` … all relatively `O(n·u)`").*
+  - `r̂` is formed in M's **unscaled** units as `0.5·atol + 0.5·atolᵀ`. For subnormal `atol`,
+    each half rounds with an **absolute** error of up to η/2. A tie such as `0.5·3η` rounds
+    to even, i.e. up to 2η, so `r̂` can exceed `2ʲr` by a large relative amount. Once
+    multiplied by `2ʲ`, that can be wider than the gate when `M` itself is tiny
+    (`‖S‖_F ≲ 2⁻¹⁰²⁷`).
+  - In the other direction, the row sum overflows to `inf` when `r > 2¹⁰²⁴`. This can happen
+    with `λ_min(S) < −r`, since `‖S‖₂` can reach `n·max|M|`.
+  - Expected: both close the gate while `S + rI` is exactly not PSD and `λ̂` is accurate
+    (direct reproducer on `_spectral_certificate`).
+  - Expected: no **public** slip, because there the min-eigenvector certificate has a wide
+    margin. A gate-level failure with no public slip is a **nit** (a wrong proof step). It is a
+    defect only if I can construct a public slip.
+* 1e *Monotone in M's `atol` (matrix, non-scalar, asymmetric).* For each threshold case: random
+  entrywise increases of `atol` (≥ 2,000), plus scalings `t·atol` across the threshold.
+  Pass: **0** accepted→rejected transitions.
+* 1f *Cost and worst case.* Two predictions.
+  - The gate also opens on **feasible** inputs: any exactly singular or nearly singular PSD
+    `M` with `atol` below `64u‖S‖_F/n` per row (`atol = 0` included) has `λ̂ ≈ 0 ≤` gate width.
+    So the exact `LDLᵀ` runs on ordinary rank-deficient covariances, for example the
+    piecewise-white-noise `Q = σ²ggᵀ`.
+  - Nothing bounds `n` or the time (no cap, no budget, unlike D-041's order ≤ 20). Fraction
+    sizes grow with the exponent spread.
+  I time `_spectral_certificate` and the public call for n = 15, 30, 60 and 100, normal range
+  and with mixed exponents (`D P D`, `D` from 2⁻⁵⁰⁰ to 2⁵⁰⁰). Predicted:
+  - n = 30, normal range: 0.05–1 s;
+  - n = 30, mixed exponents: 1–60 s;
+  - n = 100: tens of seconds or more.
+  *Pass/fail:* a defect (against D-041's principle that exact work has a stated bound) if
+  either holds:
+  - the exact path has no `n` cap or budget **and** one public call at n ≤ 30 takes > 1 s;
+  - growth makes n = 100 take > 10 s.
+  Separately I check the claim that the gate never opened on the ESKF's `Q_d`, including a
+  configuration with zero bias-noise densities and the `first_order` discretisation.
+
+**2. R5-D2, `_check_dt`.** Expected `ValueError` for:
+- huge `int` (`10**400`, `-10**400`, `2**1024`);
+- `True`/`False`, `np.True_`;
+- `str`, `np.str_`, `bytes`, `np.bytes_`;
+- NaN and ±inf (Python and NumPy, including `np.float32`);
+- `0.0`, `-0.0`, and negatives;
+- `Fraction(10**400)`; `Decimal("NaN")`, `Decimal("sNaN")`, `Decimal("Infinity")` and
+  `Decimal("1e400")`.
+
+Expected to be accepted: `np.float16`/`float32`/`float64`/`longdouble` and `np.int8`…`uint64`
+when > 0, `Fraction(1, 100)` and `Decimal("0.01")`.
+
+Predicted gaps, since only `str`, `bytes`, `bool` and `np.bool_` are refused by type:
+- `bytearray(b"0.01")` and `memoryview(b"0.01")` are accepted, because `float()` parses them;
+- a 0-d `np.array(True)` and `np.array("0.01")` are accepted;
+- a size-1 array `np.array([0.01])`: NumPy 2.5 makes `float()` of it either an error or a
+  `DeprecationWarning`. Under `-W error` the warning would escape as an exception other than
+  `ValueError`.
+
+Each accepted non-number is an **observation/nit** (the docstring says "strings and booleans
+are refused"). Any exception other than `ValueError` is a **defect**.
+
+**3. R5-D3, overflow refusal in all four discretisations.** A sweep of `Δt` from 1 to the
+largest double, plus bisection to the largest `Δt` that still returns, for random `F`, `G`,
+`Qc`. Covers `expm_conditioning` "bound" and "exact", with and without `G`. Pass: every call
+either returns finite `Φ`, `Q_d`, `atol`, `atol_rigorous` and `atol_estimated`, or raises
+`ValueError`. Never `is_rigorous=True` with a non-finite `atol`, and never a SciPy message or
+another exception type.
+* **Predicted defect.** `van_loan_bounded` checks `e_round` and `e_est` for finiteness, then
+  returns `atol = e_round + e_est` **after** the check. When `e_est` is within `e_round` of the
+  largest double, the sum is `inf`. I search for this at the boundary `Δt` with `‖E₁₂‖`
+  chosen so that `e_round` exceeds half an ulp of the largest double.
+* I also check `expm_conditioning="exact"` at the boundary: `expm_cond` runs before the
+  finiteness check of `Φ`, so a SciPy `ValueError`, its message, or NaN may leak.
+* Under `-W error`, no SciPy `LinAlgWarning` and no RuntimeWarning may escape.
+
+**4. R5-N1.** Every estimation test (the module's own and all `verify_estimation_*`) runs with
+`-W error`, and the declared rule runs under `np.errstate(all="raise")` on the round-5
+extreme-`atol` and mixed-range inputs. Expected: pass, apart from what item 2 predicts.
+
+**5. n > 8 restricted supports.**
+* My own generators (400 matrices each, seed `crc32` of the name, classified by
+  `r5_exact.classify`):
+  - G1, a hidden small infeasible block: an infeasible principal block of size 3, 5, 6 or 7,
+    embedded in a feasible n = 9–20 matrix. The sizes are deliberately not in {2, 4, 8, n−1};
+  - G2, Toeplitz/banded `S` with a slightly negative spectrum, n = 9–20;
+  - G3, mixed variances: a correlation pattern infeasible on 3–5 coordinates, with variances
+    spread over 1e±6, n = 9–20;
+  - G4, F2-like but n = 16–30.
+  Predicted slip rates of 5–40 %, highest on G1 with block sizes 5–7. Pass: 0 certified-feasible
+  matrices rejected, no slip labelled `within_atol`, and 0 monotonicity violations
+  (entrywise `atol` increases on every slip and on every rejected case).
+* F2: I re-run `r5_fix_measure.py slip`. Expected: 17/276 (6.2 %) and 17/122 exactly.
+* The "every k" alternative: patched in a scratch module (not committed). I measure its slip
+  rate on G1–G4 and its cost on the VRW-only `Q_d` with my harness. Expected: F2 11/276; on
+  my data 30–60 % fewer slips than the adopted set; cost 1.1–1.3× the adopted set on VRW-only.
+
+**6. D-035 addendum (§20.4).** Each claim is checked against my measurements. Predicted
+inaccuracies:
+- "The n ≤ 8 rates are unchanged (0.6–4.2 % on the verifier's F1/F3 …)". F1 and F3 span
+  n = 3–12, not n ≤ 8, and F3 changed (16 → 14), so the wording is not accurate;
+- "every M with `λ_min(S) < −r` is rejected, provided …" may need the item-1d proof gap;
+- "no result is inf/NaN" may be false if the predicted `van_loan_bounded` sum overflow is real.
+
+I also check that the false round-4 bullet is gone from the code, the module doc and §20.4, and
+whether it still stands in the local `DECISIONS.md` (to port, not to edit).
+
+**7. Cost.** My harness compares round 4 (`_linalg.py` at `00c3f86`) with round 5
+(`253ea5a`): interleaved, random order per round, min of 9, ≥ 8 rounds, ratios only.
+Expected ranges: tactical `Q_d` decision 1.00–1.15× (claimed 1.07×), VRW-only 1.05–1.20×
+(1.12×), ESKF step 1.00–1.10× (1.04×).
+
+**8. Regression and gate.** `bash scripts/check.sh` (full) must pass. pytest must report
+1,192 plus my new passing tests, and xfails must be the 6 by-design plus my new strict xfails.
+No existing test or tolerance may be modified. The R5 verifier's strict xfails, now passing,
+are checked to have lost only their markers.
+
+**9. Status rule.** Declared-error check → **numerically verified** if 1b, 1c, 1e and the
+public part of 1d pass, and 1f stays within budget. Otherwise it remains **numerically
+verified** for soundness, completeness and monotonicity, with the cost defect to fix.
+`first_order_bounded` → **numerically verified** if 2 and 3 pass for it.
+`van_loan_bounded` stays **numerically verified**, unless 3 finds a non-finite `atol`; then it
+gets a scoping fix.
