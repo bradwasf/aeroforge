@@ -65,7 +65,9 @@ def test_verify_still_reports_a_real_failure_when_the_record_keeps_changing(
         assert [r.status for r in out] == ["modified"] and calls == ["modified"] * 3
 
 
-def test_legacy_record_without_install_id_still_reports_failure(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_legacy_record_without_install_id_still_reports_failure(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     import json
 
     pub = _installed(tmp_path, ca)
@@ -118,7 +120,9 @@ def test_republish_between_update_check_and_install_is_refused(
         assert [r["version"] for r in m.installed("fakesolver")] == ["1.2.0"]
 
 
-def test_update_installed_meanwhile_by_another_process_is_a_conflict(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_update_installed_meanwhile_by_another_process_is_a_conflict(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = _installed(tmp_path, ca)
     with HttpsServer(pub.out, ca) as srv:
         m, digest = _two_versions(tmp_path, ca, srv, pub)
@@ -152,7 +156,9 @@ def test_multi_component_update_can_be_partly_applied_before_a_conflict(
         def change_second(cid, *a, **k):
             seen.append(cid)
             if len(seen) == 2:
-                pub.manifests[:] = [x for x in pub.manifests if not (x["id"] == cid and x["version"] != "1.0.0")]
+                pub.manifests[:] = [
+                    x for x in pub.manifests if not (x["id"] == cid and x["version"] != "1.0.0")
+                ]
                 pub.add_solver(cid, "1.1.0", banner="FAKESOLVER Version 1.1.0 rebuilt")
                 pub.publish(3)
                 m.refresh()
@@ -175,7 +181,9 @@ def _snapshot(pub: Publisher, d: Path) -> Path:
     return d
 
 
-def test_mirror_serving_an_old_signed_index_cannot_roll_back(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_mirror_serving_an_old_signed_index_cannot_roll_back(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     pub = _installed(tmp_path, ca)
     old = _snapshot(pub, tmp_path / "components-index-v1")  # what the immutable v1 release holds
     pub.add_solver("fakesolver", "1.3.0")
@@ -207,7 +215,9 @@ def test_fresh_store_accepts_an_unexpired_older_index(tmp_path: Path, ca: Throwa
         assert m.refresh()[0]["version"] == 1
 
 
-def test_release_asset_urls_install_with_signature_and_hash_checks(tmp_path: Path, ca: ThrowawayCA) -> None:
+def test_release_asset_urls_install_with_signature_and_hash_checks(
+    tmp_path: Path, ca: ThrowawayCA
+) -> None:
     """Artifacts addressed as <server>/releases/download/<tag>/<asset> (the D-050 form) with the
     signature resolved next to each artifact: installs; a substituted asset is refused."""
     pub = Publisher(tmp_path)
@@ -238,8 +248,13 @@ def test_release_asset_urls_install_with_signature_and_hash_checks(tmp_path: Pat
 def test_no_release_tag_or_workflow_exists_for_components() -> None:
     """D-050: nothing was published. Local tags and the repository's workflow files only (the
     GitHub release and run lists were checked with gh in the report)."""
-    tags = subprocess.run(["git", "tag", "--list", "components-*"], cwd=ROOT, capture_output=True,
-                          text=True, check=True).stdout.split()
+    tags = subprocess.run(
+        ["git", "tag", "--list", "components-*"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
     assert tags == []
     wf = ROOT / ".github" / "workflows"
     texts = [p.read_text() for p in wf.glob("*.y*ml")] if wf.is_dir() else []

@@ -44,8 +44,12 @@ def setup(d: Path, member: str = "foo.o", lto: bool = False) -> None:
     (d / "other.c").write_text("int main(void){return 0;}\n")
     fl = "-flto" if lto else ""
     ar = "gcc-ar" if lto else "ar"
-    for cmd in (f"gcc {fl} -c foo.c -o '{member}'", f"gcc {fl} -c main.c -o main.o",
-                "gcc -c other.c -o other.o", f"{ar} rcs libfoo.a '{member}'"):
+    for cmd in (
+        f"gcc {fl} -c foo.c -o '{member}'",
+        f"gcc {fl} -c main.c -o main.o",
+        "gcc -c other.c -o other.o",
+        f"{ar} rcs libfoo.a '{member}'",
+    ):
         rc, out = sh(cmd, d)
         assert rc == 0, (cmd, out)
     (d / "inner.rsp").write_text("libfoo.a\n")
@@ -88,12 +92,19 @@ def main(only: list[str]) -> None:
         app = d / "app"
         run = sh("./app", d)[0] if app.exists() else None
         has_foo = "foo" in sh("nm app", d)[1] if app.exists() else None
-        print(f"{name:28s} link_rc={rc} run={run} foo_in_binary={has_foo} {checked(log)}".replace(str(d), "T"))
+        print(
+            f"{name:28s} link_rc={rc} run={run} foo_in_binary={has_foo} {checked(log)}".replace(
+                str(d), "T"
+            )
+        )
         if name == "paren_member_specs":
             mp = Path(re.findall(r"map=(\S+)", log.read_text())[-1])
             txt = mp.read_text()
             i = txt.find("Archive member included")
-            print("    map archive section:", txt[i:i + 160].replace("\n", " | ").replace(str(d), "T"))
+            print(
+                "    map archive section:",
+                txt[i : i + 160].replace("\n", " | ").replace(str(d), "T"),
+            )
         shutil.rmtree(d)
     if only:
         return
@@ -101,12 +112,16 @@ def main(only: list[str]) -> None:
     d = Path(tempfile.mkdtemp(prefix="r4-trunc-"))
     setup(d)
     log = d / "arglog.txt"
-    sh(f"{CCWRAP} gcc -specs=evil.specs main.o -o app", d, dict(os.environ, AEROFORGE_ARGLOG=str(log)))
+    sh(
+        f"{CCWRAP} gcc -specs=evil.specs main.o -o app",
+        d,
+        dict(os.environ, AEROFORGE_ARGLOG=str(log)),
+    )
     mp = Path(re.findall(r"map=(\S+)", log.read_text())[-1])
     full = mp.read_text()
     print("gnu full map:", checked(log).replace(str(d), "T"))
     for cut in ("Discarded input sections", "Memory Configuration", "Linker script and memory map"):
-        mp.write_text(full[:full.find(cut)])
+        mp.write_text(full[: full.find(cut)])
         print(f"gnu map cut before {cut!r}:", checked(log).replace(str(d), "T"))
     mp.write_text("")
     print("gnu empty map:", checked(log).replace(str(d), "T"))

@@ -24,26 +24,33 @@ from linkcheck import check_static_links  # noqa: E402
 
 CCWRAP = str(ROOT / "scripts" / "components" / "ccwrap")
 DARWIN = sys.platform == "darwin"
-needs_ld64 = pytest.mark.skipif(not DARWIN or shutil.which("cc") is None, reason="ld64 (macOS) case")
+needs_ld64 = pytest.mark.skipif(
+    not DARWIN or shutil.which("cc") is None, reason="ld64 (macOS) case"
+)
 GCC = next((g for g in ("gcc-16", "gcc-15", "gcc-14") if shutil.which(g)), None)
-needs_gcc_ld64 = pytest.mark.skipif(not DARWIN or GCC is None, reason="Homebrew GCC driver on macOS")
+needs_gcc_ld64 = pytest.mark.skipif(
+    not DARWIN or GCC is None, reason="Homebrew GCC driver on macOS"
+)
 
 R4_L1 = (
     "R4-L1: link detection in ccwrap and linkcheck.is_link looks for -c/-E/-S/-M/-MM/-dump* "
     "anywhere in the argument list without parsing option values, so a real link carrying "
     "'-Xlinker -S' (strip debug info; ld64 and GNU ld), '-Xlinker -E' (GNU --export-dynamic) or "
     "'-dumpdir DIR' (GCC) is treated as a compile: no map is requested and the argument layer "
-    "skips it. With any other link in the build, an undeclared archive passes")
+    "skips it. With any other link in the build, an undeclared archive passes"
+)
 R4_L2 = (
     "R4-L2: the map parsers require the archive member name (ld64 and GNU) and the GNU archive "
     "path to contain no parenthesis, so an archive whose member is named 'x(1).o' disappears from "
     "the parsed map; brought in by a route the argument layer cannot see (clang --config, GCC "
-    "-specs=), undeclared code links while both layers pass")
+    "-specs=), undeclared code links while both layers pass"
+)
 R4_L3 = (
     "R4-L3: an ld64 map is accepted without checking that it is complete (the '# Object files:' "
     "header comes first, so a cut inside the list hides every archive after it), and two link "
     "records may name the same map file (ccwrap names it by PID, which the OS reuses), so one "
-    "link's map stands in for another's")
+    "link's map stands in for another's"
+)
 
 
 def sh(cmd: str, cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -56,8 +63,12 @@ def _prep(d: Path, cc: str = "cc", member: str = "foo.o", lto: bool = False) -> 
     (d / "foo.c").write_text("int foo(void){return 42;}\n")
     (d / "main.c").write_text("int foo(void);\nint main(void){return foo()==42?7:1;}\n")
     (d / "other.c").write_text("int main(void){return 0;}\n")
-    for cmd in (f"{cc} {fl} -c foo.c -o '{member}'", f"{cc} {fl} -c main.c -o main.o",
-                f"{cc} -c other.c -o other.o", f"ar rcs libfoo.a '{member}'"):
+    for cmd in (
+        f"{cc} {fl} -c foo.c -o '{member}'",
+        f"{cc} {fl} -c main.c -o main.o",
+        f"{cc} -c other.c -o other.o",
+        f"ar rcs libfoo.a '{member}'",
+    ):
         r = sh(cmd, d)
         assert r.returncode == 0, (cmd, r.stderr)
 
@@ -86,13 +97,16 @@ def _refused(log: Path) -> str:
 # Attacks the round-3 fix withstands (real ld64 links)
 # =============================================================================================
 @needs_ld64
-@pytest.mark.parametrize("variant,args", [
-    ("force_load", "main.o -Wl,-force_load,libfoo.a -o app"),
-    ("all_load", "main.o -Wl,-all_load libfoo.a -o app"),
-    ("nested_response_files", "@outer.rsp -o app"),
-    ("map_option_before_ccwraps", "main.o libfoo.a -Wl,-map,/dev/null -o app"),
-    ("archive_named_dot_o", "main.o vendor.o -o app"),
-])
+@pytest.mark.parametrize(
+    "variant,args",
+    [
+        ("force_load", "main.o -Wl,-force_load,libfoo.a -o app"),
+        ("all_load", "main.o -Wl,-all_load libfoo.a -o app"),
+        ("nested_response_files", "@outer.rsp -o app"),
+        ("map_option_before_ccwraps", "main.o libfoo.a -Wl,-map,/dev/null -o app"),
+        ("archive_named_dot_o", "main.o vendor.o -o app"),
+    ],
+)
 def test_ld64_variants_are_refused_through_the_map(tmp_path: Path, variant: str, args: str) -> None:
     _prep(tmp_path)
     (tmp_path / "inner.rsp").write_text("libfoo.a\n")
@@ -148,20 +162,32 @@ def test_unreadable_map_is_refused(tmp_path: Path) -> None:
 # R4-L1: links classified as compiles
 # =============================================================================================
 @pytest.mark.xfail(strict=True, reason=R4_L1)
-@pytest.mark.parametrize("args", [
-    "main.o libfoo.a -Xlinker -S -o app",
-    "main.o libfoo.a -Xlinker -E -o app",
-    "main.o libfoo.a -Xlinker -M -o app",
-    "main.o libfoo.a -dumpdir aux/ -o app",
-    "main.o libfoo.a -dumpbase app -o app",
-], ids=["Xlinker-S", "Xlinker-E", "Xlinker-M", "dumpdir", "dumpbase"])
+@pytest.mark.parametrize(
+    "args",
+    [
+        "main.o libfoo.a -Xlinker -S -o app",
+        "main.o libfoo.a -Xlinker -E -o app",
+        "main.o libfoo.a -Xlinker -M -o app",
+        "main.o libfoo.a -dumpdir aux/ -o app",
+        "main.o libfoo.a -dumpbase app -o app",
+    ],
+    ids=["Xlinker-S", "Xlinker-E", "Xlinker-M", "dumpdir", "dumpbase"],
+)
 def test_a_link_with_these_options_is_still_a_link(args: str) -> None:
     assert linkcheck.is_link(["gcc", *args.split()])
 
 
 def test_compiles_and_queries_are_still_not_links() -> None:  # control for R4-L1's fix
-    for args in ("-c a.c -o a.o", "-E a.c", "-S a.c", "-M a.c", "-print-file-name=libgcc.a",
-                 "-dumpversion", "-dumpmachine", "--version"):
+    for args in (
+        "-c a.c -o a.o",
+        "-E a.c",
+        "-S a.c",
+        "-M a.c",
+        "-print-file-name=libgcc.a",
+        "-dumpversion",
+        "-dumpmachine",
+        "--version",
+    ):
         assert not linkcheck.is_link(["gcc", *args.split()]), args
 
 
@@ -230,7 +256,9 @@ def test_ld64_real_link_member_with_parentheses_through_a_config_file(tmp_path: 
     (tmp_path / "x.cfg").write_text(f"{tmp_path}/libfoo.a\n")
     log = _wrapped_link(tmp_path, "cc", "--config=./x.cfg main.o -o app")
     mp = re.findall(r"map=(\S+)", log.read_text())[-1]
-    assert "libfoo.a[" in Path(mp).read_text() or "libfoo.a(" in Path(mp).read_text()  # ld64 lists it
+    assert (
+        "libfoo.a[" in Path(mp).read_text() or "libfoo.a(" in Path(mp).read_text()
+    )  # ld64 lists it
     _refused(log)  # today: accepted with foo() from the undeclared archive in the program
 
 
@@ -251,10 +279,14 @@ def test_truncated_ld64_map_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.xfail(strict=True, reason=R4_L3)
 def test_two_links_cannot_share_one_map(tmp_path: Path) -> None:
-    (tmp_path / "p.map").write_text("# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n")
+    (tmp_path / "p.map").write_text(
+        "# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n"
+    )
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc a.o -o a\tmap={tmp_path / 'p.map'}\n"
-                   f"{tmp_path}\tcc b.o -o b\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(
+        f"{tmp_path}\tcc a.o -o a\tmap={tmp_path / 'p.map'}\n"
+        f"{tmp_path}\tcc b.o -o b\tmap={tmp_path / 'p.map'}\n"
+    )
     with pytest.raises(SystemExit):
         check_static_links(log, [], linker="ld64", require_maps=True)
 
@@ -267,12 +299,16 @@ R4_L4 = (
     "any text file as an implicit linker script, so a C or Fortran source file on a link line "
     "(compile and link in one call, 'gcc other.c -o app') is refused as \"linker script text "
     "'int' outside INPUT/GROUP\" although no archive is involved (measured in gcc:14 with a real "
-    "link and map: verify_components_r4_gnu_links.py source_on_link_line)")
+    "link and map: verify_components_r4_gnu_links.py source_on_link_line)"
+)
 
 
 @pytest.mark.xfail(strict=True, reason=R4_L4)
-@pytest.mark.parametrize("src,text", [("other.c", "int main(void){return 0;}\n"),
-                                      ("prog.f90", "program p\nend program p\n")], ids=["c", "fortran"])
+@pytest.mark.parametrize(
+    "src,text",
+    [("other.c", "int main(void){return 0;}\n"), ("prog.f90", "program p\nend program p\n")],
+    ids=["c", "fortran"],
+)
 def test_gnu_link_line_with_a_source_file_is_accepted(tmp_path: Path, src: str, text: str) -> None:
     (tmp_path / src).write_text(text)
     (tmp_path / "p.map").write_text("Memory Configuration\n\nLinker script and memory map\n")
