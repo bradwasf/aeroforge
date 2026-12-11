@@ -72,3 +72,35 @@ def test_map_paths_with_parentheses_and_spaces_ld64(tmp_path: Path) -> None:
     assert not [ln for ln in lines if ln.startswith("LEAK")], p.stdout
     # -L"dir with space" fails closed (the log joins arguments with spaces): a follow-up, not a leak
     assert len([ln for ln in lines if ln.startswith("FAILCLOSED")]) == 3, p.stdout
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="R5-L1 (Low, follow-up F2): the ccwrap log joins arguments with spaces, so a quoted "
+    "argument holding a standalone -c/-E/-S/-M/--help/--version word makes linkcheck.is_link read "
+    "a mapped link as a compile; with another link in the build, that link's map is never read "
+    "and an undeclared archive passes. Fix: check every logged call whose linker map was written (and log "
+    "arguments unambiguously).",
+)
+def test_mapped_link_with_a_quoted_stop_word_is_still_checked(tmp_path: Path) -> None:
+    (tmp_path / "und.c").write_text("int und(void){return 1;}\n")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
+    (tmp_path / "ok.c").write_text("int main(void){return 0;}\n")
+    subprocess.run(["cc", "-c", "und.c"], cwd=tmp_path, check=True)
+    subprocess.run(["ar", "rcs", "libundecl.a", "und.o"], cwd=tmp_path, check=True)
+    log = tmp_path / "arglog.txt"
+    env = {"PATH": "/usr/bin:/bin", "AEROFORGE_ARGLOG": str(log)}
+    wrap = str(SC / "ccwrap")
+    subprocess.run([wrap, "cc", "-o", "helper", "ok.c"], cwd=tmp_path, env=env, check=True)
+    subprocess.run(
+        [wrap, "cc", '-DUSAGE="try --help for usage"', "-o", "p", "m.c", "libundecl.a"],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+    )
+    assert log.read_text().count("\tmap=") == 2  # ccwrap mapped both links
+    sys.path.insert(0, str(SC))
+    import linkcheck
+
+    with pytest.raises(SystemExit, match="libundecl"):
+        linkcheck.check_static_links(log, [], linker="ld64", require_maps=True, delete_maps=True)
