@@ -926,3 +926,32 @@ def test_E2_6_suite_never_runs_the_machines_agent_clis(tmp_path):
     assert r.returncode == 0, r.stdout[-2000:]
     hits = log.read_text() if log.exists() else ""
     assert hits == "", hits
+
+
+# AI-D13: the Claude driver reads stderr_tail right after wait(), but stderr is drained by an
+# un-joined daemon thread, so under load the "unknown option" line may not be read yet and
+# the < 2.0.63 retry does not happen. Seen once in the full gate as a failure of the PR's own
+# test_claude_retries_without_session_persistence_flag. The reproducer delays the drain thread
+# (as a busy scheduler does) and expects the retry to still happen.
+@pytest.mark.xfail(strict=True, reason=(
+    "AI-D13: AgentProcess.stderr_tail is read after wait() without joining the stderr drain "
+    "thread; a late drain loses Claude Code's 'unknown option' line, so the "
+    "--no-session-persistence retry is skipped and the turn fails (flaky under load)"))
+def test_E2_1_claude_old_flag_retry_does_not_race_the_stderr_drain(svc, tmp_path, monkeypatch):
+    from aeroforge.ai import procs
+
+    orig = procs.AgentProcess._drain_stderr
+
+    def late_drain(self):
+        time.sleep(1.0)
+        orig(self)
+
+    monkeypatch.setattr(procs.AgentProcess, "_drain_stderr", late_drain)
+    fakes = Fakes(tmp_path / "fakes")
+    fakes.install("claude")
+    fakes.script({"steps": [{"text": "old"}], "old_flags": True})
+    a = make_assistant(svc, fakes)
+    assert a.status()["provider"] == "claude"
+    ev = list(a.chat("hi"))
+    d = done(ev)
+    assert d["ok"] and d["text"] == "old", d

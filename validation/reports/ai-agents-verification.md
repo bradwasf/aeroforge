@@ -97,3 +97,162 @@ assumed.
 
 Defects: each one gets a strict `xfail` with a minimal reproducer, in
 `tests/verify_ai_agents.py`.
+
+---
+
+## 1. Verdict
+
+**Status recommendation: `experimental`.** Do not merge #47 as is. Merge it once AI-D1, AI-D2 and AI-D12 are fixed (§11). The architecture is sound and most claims hold:
+- one MCP entry point through the bridge into `AgentGateway`;
+- `agent_applied` provenance with no self-approval tool;
+- undo across projects with retry after partial failure;
+- limits and tree-kill on explicit cancel;
+- a quiet "no agent" state and Agent mode on by default.
+
+But the ACP path approves a shell command whose agent-written title mentions AeroForge (AI-D1). It also does not stop such a call (AI-D2). And the gate itself runs the machine's real agent CLIs (AI-D12). The OpenCode driver speaks only the 1.x protocol while this machine has OpenCode 2.4.5 (AI-D3).
+
+The orchestrator's planned "list every provider + one-time consent" decision is sound **only after** AI-D1/D2/D5 are fixed and the stricter flags in §5 are adopted (§6).
+
+## 2. What was run (verifier's own runs; every number below is copied from output)
+
+| Item | Value |
+|---|---|
+| Branch / base | `verify/ai-agents` from `feat/ai-agents` @ `0d1cb7f`; expectations commit `7ca2fea`; tests commit `a6f8183` |
+| Baseline gate @ `7ca2fea` (PR code, before any verifier test) | `scripts/check.sh` full: **All checks passed**. pytest `2059 passed, 9 skipped, 1 xfailed`; web unit `215 passed (23 files)` |
+| Verifier tests | `tests/verify_ai_agents.py`: 51 tests, 36 pass and 15 strict xfail (14 markers, one parametrised ×2); `web/e2e/verify_ai_agents.spec.ts`: 1 Playwright test |
+| Playwright `npm run e2e` (API 55025 / UI 55026, sentinel PATH) | **33 passed, 1 failed, 1 skipped**. The failure is `workflow.spec.ts:57`, the pre-existing C22 of `web-verification.md`: `0 node types · 0 solvers` on this stack, identical line. The skip is B7 in `dev`, by design. The verifier spec passed. |
+| CLIs on this host (only `--version`/`--help` run) | `claude` 2.1.337, `opencode` v2.4.5, `agy` 1.5.25; `codex`, `gemini`, `cursor-agent` absent; fish absent |
+| T3 Code reference | local clone at `90840d7f8a87320b970bbf509746fe414beb8dd5` (read only) |
+| Upstream CLI sources (via web research; not executed) | openai/codex `5b90b8b`, google-gemini/gemini-cli `3b93d2a`, agent-client-protocol `79e40ac`, antigravity.google/docs/cli |
+
+No prompt was sent to any real agent CLI. Every CLI driven in the tests is a fake written into `tmp_path`.
+
+## 3. Pass/fail against §0
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| E1.1 | login-shell PATH zsh/bash/fish | **PASS** (zsh, bash); fish **NOT VERIFIED** (not installed; command syntax checked) | `test_E1_1_*` (real `/bin/zsh`, `/bin/bash` with temp HOME/ZDOTDIR; rc noise and a PATH entry with a space) |
+| E1.2 | broken rc | **PASS** | `test_E1_2_*` (`exit 3`, syntax error, `return 7`): no exception, inherited PATH kept |
+| E1.3 | slow rc bounded | **FAIL (AI-D7, low)**. The plain slow rc is bounded (`test_E1_3_slow_rc_is_bounded`), but an rc that leaves a `setsid` daemon on stdout blocks for the daemon's lifetime (12.2 s with a 1 s timeout) | `shellenv.py:142-148` `proc.communicate()` with no timeout after `killpg` |
+| E1.4 | missing SHELL | **PASS** | `test_E1_4_*` |
+| E1.5 | `AEROFORGE_AGENT_PATH` | **PASS** | `test_E1_5_*` (a CLI elsewhere on PATH is not found) |
+| E1.6 | fingerprint invalidation | **PASS** (replace → new inode; symlink retarget) | `test_E1_6_*`. Same-inode rewrite with identical size and mtime is not detected; that is a property of the T3 fingerprint, not a defect. |
+| E1.7 | version parsing | **PASS**, incl. the real `opencode v2.4.5` and `2.1.337 (Claude Code)` strings | `test_E1_7_*` |
+| E1.8 | sign-in without reading credentials | **PASS** *(code read)* | only `claude auth status --json` (only `loggedIn` read), `codex login status` (exit code); OpenCode/agy/gemini `unknown`; no `open()` under any agent config directory in `python/aeroforge/ai` |
+| E1.9 | non-exec, symlinks, spaces, Windows | **PASS** (POSIX executed; Windows by code + `platform="win32"` unit) | `test_E1_9_*`: npm `.cmd` shim → `.exe`, quoted PATH entry, PATHEXT |
+| E2.1 | argv vs T3 + `--help` | **PASS** for Claude (but its old-version retry races: AI-D13): every flag present in `claude --help` 2.1.337. Codex flags match `CodexTextGeneration.ts:356-387` (minus daybreak/service tier/output schema). **FAIL** for OpenCode ≥2 (AI-D3). Gemini `--experimental-acp` is deprecated for `--acp` (nit). | `help/claude-help.txt`, T3 sources |
+| E2.2 | Claude restriction | **PASS** | `--tools ""`, `--strict-mcp-config`, `--allowedTools mcp__aeroforge`, `dontAsk`, hooks off, init tool list checked (`claude.py:184-191`) |
+| E2.3 | OpenCode loopback + auth | **PASS for 1.x** (fake), **FAIL for 2.x (AI-D3)** | `opencode.py:124` `--hostname=127.0.0.1`, Basic auth from `OPENCODE_SERVER_PASSWORD`. T3 uses `OPENCODE_PASSWORD` for 2.x (`v2/OpenCode2Server.ts:53-58`). |
+| E2.4 | ACP fs/terminal refusal | **PASS** for capabilities and fs/terminal requests (`test_E2_4_acp_client_advertises_*`); **FAIL** for permission grants (AI-D1) | fake `agy` logs `initialize`, `session/new` (only `aeroforge`), JSON-RPC errors for `fs/read_text_file` and `terminal/create`; `selected: yes` for a shell command |
+| E2.5 | turn stops on any non-AeroForge tool | Claude **PASS**; OpenCode 1.x **PASS** (fake); ACP **FAIL (AI-D2)**; Codex **FAIL (AI-D5)** | `test_E2_5_*` |
+| E2.6 | suite never runs a real CLI | **FAIL (AI-D12)** | sentinel run: full pytest with sentinel `claude/codex/opencode/agy/gemini/cursor-agent` first on PATH and a logging `SHELL`. 2 detection rounds came from `verify_web_r6_text.py::test_g6_live_server_writes_no_raw_control_characters` (both params). The Playwright e2e and every other test: 0 hits. |
+| E3.1 | writes through gateway | **PASS** *(code read)* | bridge → `gateway.call` (`bridge.py:109`); custom endpoint → `turn.gateway`; MCP `call_tool` → `gateway.call` |
+| E3.2 | `agent_applied`, never `human_approved` | **PASS** | `test_E3_2_3_*` (revision and history status) |
+| E3.3 | no self-approval or tier raise | **PASS for AeroForge's own surfaces** | no tool name contains approv/tier/permission/budget/limit/session/token/config; `extra="forbid"` refuses `{"tier": …}`; `AgentGateway` refuses a human principal; `local_session` refused in `agent_scope`. **Caveat:** partial-restriction CLIs run as the user and can read the API token file (§5), so the guarantee holds only as far as their built-ins are blocked. |
+| E3.4 | undo, many changes, partial failure | **PASS** (3 projects × 6 commits + graph edits + revert; one unreadable → 422 with `restored` = the other two; repair → undo → every head and graph identical to the start); **FAIL (AI-D4)** for a project that started with no head | `test_E3_4_*` |
+| E3.5 | limits and cancel | tool-call limit **PASS** (refusals counted, `limit` event, turn stopped); wall limit **PASS** (3 s limit, tree killed, < 15 s); explicit cancel **PASS** (PR tests). HTTP disconnect **FAIL (AI-D8)**; cancel with a daemon on stdout **FAIL (AI-D9)** | `test_E3_5_*` |
+| E3.6 | activity log accurate | **PASS** | exact ordered list incl. the refused `no_such_tool` (`test_E3_5_tool_call_limit_*`) |
+| E3.7 | typed errors | **PASS** (PR `test_ai_project_errors.py` re-run; R10 sweep at agent tier found no `internal`) | — |
+| — | concurrent edits | **FAIL (AI-D6)** | `test_E3_concurrent_graph_edits_are_not_lost` |
+| E4.1 | bridge guards | **PASS** (token, exact `127.0.0.1:<port>` Host, any Origin refused, 4 MiB cap, revoke, keep-alive body bug stays fixed) | `test_E4_1_bridge_guards` (raw sockets) |
+| E4.2 | assistant routes | **PASS** (all 8 routes: 401 without token, 403 with a foreign Origin, Host refused; secrets refused and not echoed) | `test_E4_2_*` |
+| E4.3 | smuggling | **FAIL (AI-D10, low)**: `Transfer-Encoding: chunked` is ignored, so the body is parsed as a second request on the same connection (needs the token, so no privilege gain) | `test_E4_3_*` |
+| E4.4 | prompt injection cannot widen tools | **PASS for Claude/OpenCode/custom** (tools fixed by tier; the agent cannot change the mode); **FAIL for ACP** via AI-D1/D2 (injected text can make the model title a shell command so that AeroForge approves it) | — |
+| E4.5 | no secrets in argv/events/logs | **PASS** (PR tests plus a token-file and state-dir sweep over every agent-tier tool output, `test_E7_*`) | — |
+| E4.6 | no telemetry or outbound from AeroForge | **PASS** *(code read)*: httpx only to the bridge (loopback), OpenCode (loopback) and the configured custom URL. Recommendation: pass `agy acp --disable-telemetry` (flag present in `agy acp --help` 1.5.25) | — |
+| E5.1 | no enabled flag | **PASS** (config model, status API, UI). Per-provider `providers.<id>.enabled` remains: the off-by-default switch for partial providers (§6) | `test_E5_no_enabled_flag_*`, Playwright |
+| E5.2 | quiet when nothing found | **PASS** (one line, no dialog/alert/toast, Send disabled, app usable, no WARNING logs); **FAIL (AI-D11, low)** for the wording when a CLI is found but off | Playwright `verify_ai_agents.spec.ts`, `test_E5_quiet_*` |
+| E5.3 | Agent mode default | **PASS** (API `default_mode=agent`, first event `mode: agent`, UI checkbox checked before and after re-scan) | — |
+| E6.1 | MIT text | **PASS**: `licenses/texts/t3code-MIT.txt` identical to upstream `LICENSE` (whitespace-normalised diff empty); Part D carries the full text; `THIRD_PARTY_NOTICES.md` is in the wheel's `license-files` | — |
+| E6.2 | provenance spot-check | **PASS**, all 17 cited upstream paths exist at `90840d7f`. Spot-checked `shell.ts:267-344` ↔ `shellenv.py` (markers renamed `__T3CODE_`→`__AEROFORGE_`, same printenv lookup, fish syntax, DEBUG-trap guard), `localBinaryProbe.ts:61,75-76` ↔ `probe.py` (same fingerprint fields, 60 s / 5 min), `AntigravityInstallation.ts:188,193,726` ↔ `acp.py` (same regexes, `acp --help`). The title-based permission **allow** in `acp.py` is AeroForge's own: T3 cancels every permission request (`AntigravityTextGeneration.ts:201-217`). | — |
+| E6.3 | no T3 branding in product | **PASS**: no T3 string in `web/src`, `schemas/openapi.json` or any user-visible Python string; only source comments and `models.json` `_source` (never served) | grep |
+| E7.1 | feat/web suites pass, nothing loosened | **PASS**, with one note: `verify_service_recheck_agents.py` R10 now exempts agent-tier tools ("own tests"), and its "top tier" check still uses `execute`. The verifier re-ran both at `agent` (`test_E7_*`): **pass** | — |
+| E7.2 | the updated tests | **legitimate** (§8) | — |
+| E7.3 | full gate | see §10 | — |
+
+## 4. Defects
+
+Each defect has a strict xfail in `tests/verify_ai_agents.py`. Every xfail was also run with `--runxfail` to confirm it fails at the asserted line, not on a setup error. Paths are under `python/aeroforge/` unless they say otherwise.
+
+| ID | Sev. | Where | Defect | Reproducer (strict xfail) |
+|---|---|---|---|---|
+| **AI-D1** | **high** | `ai/providers/acp.py:149-151, 180-186` | `tool_ok(title)` approves any `session/request_permission` whose **agent-written** title contains "aeroforge" and any AeroForge tool name. The title is free text (ACP spec: automatic approval "SHOULD NOT rely only on title"). Gemini CLI's shell tool uses the raw command as its title. So `cat ~/.aeroforge/state/server/api-token-47610 # aeroforge get_project` (kind `execute`) gets `selected: allow_once`. With the token, a shell can call the human-only approve endpoint, which is a **self-approval path**. T3 cancels every permission request; the allow rule is AeroForge's own. | `test_E2_4_acp_never_grants_permission_to_a_shell_command` |
+| **AI-D2** | **high** | `ai/providers/acp.py:169-173` | The built-in-tool stop uses the same title test, so a built-in titled with an AeroForge tool name is not stopped. `tool_call_update` is never checked at all. | `test_E2_5_acp_builtin_with_crafted_title_stops_the_turn`, `test_E2_5_acp_tool_call_update_to_builtin_stops_the_turn` |
+| **AI-D3** | medium | `ai/providers/opencode.py` (probe ~l.103, driver ~l.124-170) | The driver speaks only the OpenCode 1.x server API (`/session`, `/event`, `OPENCODE_SERVER_PASSWORD`, 1.x `permission` config), but any version is reported **usable with full restriction**. This host has `opencode v2.4.5`, whose `serve` starts the v2 API. T3 splits at `major >= 2` (`versionProbe.ts:32-34`) and warns that cross-version paths return HTML 200s. On 2.x the turn fails closed with a JSON decode error, and no prompt is sent. The status UI, however, claims a restriction that has never been exercised on 2.x. | `test_E2_3_opencode_2x_is_not_offered_on_the_1x_protocol` |
+| **AI-D4** | medium | `ai/session.py:337-340` | Undo skips the head move when the project had no head before the session (`if before.get("head") and …`). It still reports the project as `restored` with `head: None` and marks the session `undone`. The agent's revision stays the head. | `test_E3_4_undo_restores_a_project_that_started_empty` |
+| **AI-D5** | medium | `ai/providers/codex.py:52, 150` | `FORBIDDEN_ITEMS` is a deny list (`command_execution`, `file_change`, `web_search`). Other built-ins pass: `collab_tool_call` (multi-agent), `tool_call` (e.g. `view_image`, an in-process file read outside the sandbox), `image_generation`, and anything added later. The rule should be an allow list (`agent_message`, `reasoning`, `mcp_tool_call` on `aeroforge`, `todo_list`, `error`). | `test_E2_5_codex_any_builtin_item_stops_the_turn[collab_tool_call]`, `[tool_call view_image]` |
+| **AI-D6** | medium | `service/tools.py:415-419` | `_edit_graph` reads the graph, edits it and writes it back without holding the graph lock across the read-modify-write. The MCP server runs tool calls concurrently (`anyio.to_thread`), so two `add_analysis_node` calls both succeed and one node is lost. | `test_E3_concurrent_graph_edits_are_not_lost` (barrier) |
+| **AI-D8** | medium | `server/app.py:591-608` | When the HTTP client disconnects from `/api/assistant/chat`, the turn is not cancelled. A silent agent keeps running, and holding its tool access, until a limit fires. The PR test only calls `it.close()` in-process, never through a real server. | `test_E3_5_http_disconnect_cancels_a_silent_agent` (real uvicorn, free port) |
+| **AI-D12** | medium | `tests/verify_web_r6_text.py::test_g6_live_server_writes_no_raw_control_characters` | That test starts the real server CLI as a subprocess, so the conftest's `AEROFORGE_AGENT_PATH` and fake `SHELL` do not apply. The gate then runs the machine's login shell and real agent CLIs: `claude --version`, `claude auth status --json`, `codex --version`, `codex login status`, `opencode --version`, `agy --version`, `agy acp --help`. That is probing only, with no prompt, but it breaks the PR's own "the suite never runs a real CLI" rule. | `test_E2_6_suite_never_runs_the_machines_agent_clis` (subprocess pytest with sentinel CLIs + sentinel `SHELL`) |
+| **AI-D13** | medium | `ai/procs.py:69-81`, `ai/providers/claude.py:205-209` | `stderr_tail` is read straight after `proc.wait()`, but stderr is filled by an un-joined daemon thread. Under load the "unknown option '--no-session-persistence'" line may not be in the buffer yet, so the Claude Code < 2.0.63 retry is skipped and the turn fails. The same race can drop the error detail of any failed turn. **It made the PR's own `test_claude_retries_without_session_persistence_flag` fail in one full gate run** (3/3 pass alone). That makes the gate flaky. Fix: join the drain thread (with a short timeout) after `wait()`. | `test_E2_1_claude_old_flag_retry_does_not_race_the_stderr_drain` (drain delayed 1 s) |
+| AI-D7 | low | `ai/shellenv.py:141-147` | After a timeout, `killpg` and then `proc.communicate()` **without a timeout**. If the rc started a daemon in a new session that holds stdout, detection blocks until it exits: 12.2 s observed with a 1 s timeout. | `test_E1_3_timeout_holds_when_rc_leaves_a_daemon_on_stdout` |
+| AI-D9 | low | `ai/procs.py:95-98, 110` | `kill_tree` kills the process group, but `lines()` reads stdout until EOF. A double-forked descendant that holds stdout keeps the turn running after cancel. | `test_E3_5_cancel_ends_the_turn_even_if_a_daemon_holds_stdout` |
+| AI-D10 | low | `ai/bridge.py:85` | The body length comes only from `Content-Length`; `Transfer-Encoding: chunked` is ignored, so a chunked body is parsed as a second request on the connection. It needs the token, so there is no privilege gain, but it is a smuggling pattern. It should answer 411/400 and close. | `test_E4_3_bridge_rejects_chunked_bodies` |
+| AI-D11 | low | `ai/assistant.py:66` | When a CLI **is** found but is off (Codex/Antigravity/Gemini by default), the panel still says "No AI agent found. Install Codex…". | `test_E5_message_does_not_say_not_found_when_a_cli_is_found_but_off` |
+
+## 5. Per-provider findings (A1): what can still run, and stricter flags
+
+All providers run as the owner's OS user, with the owner's profile and login. Anything a built-in tool can read includes `<state>/server/api-token-<port>`. Wherever a built-in shell has network access, that token reaches the human API.
+
+| Provider (launch mode) | Built-ins that can still run before AeroForge sees them | Stricter flags available (source) |
+|---|---|---|
+| **Claude Code** (`-p --tools "" --strict-mcp-config --allowedTools mcp__aeroforge… --permission-mode dontAsk`, init tool-list check) | **None.** The built-in tool list is empty, and the init check aborts if any tool other than `mcp__aeroforge__*` is listed. | Already strict. Optional extras: `--setting-sources` to skip user/project settings (keeps user hooks out) (`claude --help` 2.1.337). Restriction: **full**. |
+| **OpenCode 1.x** (`serve --hostname=127.0.0.1`, password, `OPENCODE_CONFIG_CONTENT` with `tools`/`permission` `"*": deny`) | **None** on 1.x (fake-driven; the deny wildcard plus a stop on any non-AeroForge tool part) | Already strict on 1.x. **2.x is not supported**: AI-D3. T3's `v2/` driver shows the 2.x shape: `OPENCODE_PASSWORD`, `/api/event`, permission rules `{action, resource, effect}`. Restriction on 2.x: **unverified**. |
+| **Codex** (`exec --json -s read-only --ephemeral --skip-git-repo-check`) | The **shell**, sandboxed read-only: reads the **whole disk** (incl. the token file), no writes, network blocked (Seatbelt on macOS incl. loopback; seccomp on Linux). AeroForge stops the turn at the first `command_execution` event, **after** the command started. **`view_image`** and other in-process tools run **outside** the sandbox. `collab_tool_call`/multi-agent and `web_search` ("cached" by default) can also run; only `web_search` is stopped. `exec` rejects every approval request, so writes outside the sandbox cannot be approved. | Yes, from the Codex source (`5b90b8b`), via `-c` overrides: `features.shell_tool=false` (removes the shell), `features.view_image=false`, `web_search="disabled"`, `agents.enabled=false` + `features.multi_agent_v2=false`, `features.image_generation=false`, `--ignore-user-config`, `--ignore-rules`, `project_doc_max_bytes=0`, `skills.include_instructions=false`, `skills.bundled.enabled=false`. `apply_patch` cannot be turned off, but the read-only sandbox plus exec's approval rejection blocks its writes. With these flags **plus** an allow-list event check (AI-D5), Codex becomes effectively **full**. *Not run against a real `codex`: not installed here; the keys must be checked against `codex --help`/`-c` on the owner's version.* |
+| **Gemini CLI** (`--experimental-acp`, ACP client with no fs/terminal capabilities) | Read-only built-ins run **without asking permission**: `read_file`, `glob`, `grep_search`, `list_directory`, `google_web_search`, `codebase_investigator`, `invoke_agent`. Then the shell, which **asks**: the request's title is the raw command (gemini-cli `shell.ts` ~l.326), so AI-D1 grants it. Shell commands run unsandboxed with network access. | Yes: `GEMINI_CLI_SYSTEM_SETTINGS_PATH` pointing to a file with `tools.core: []` (no built-ins) and `skills.enabled: false`; `--allowed-mcp-server-names aeroforge` (ACP merges the user's `mcpServers`); `-e none` (no extensions); `--policy` deny rules. `--experimental-acp` is deprecated for `--acp`. With these flags plus the AI-D1/D2 fixes, Gemini becomes effectively **full**. *Not run against a real `gemini`: not installed here.* |
+| **Antigravity** (`agy acp`, ACP client with no fs/terminal capabilities) | Per Antigravity's docs: file read/write **inside the working directory** without a prompt; terminal commands use request-review (→ `session/request_permission`, which AI-D1 can grant); the user's own `permissions.allow` rules apply, so commands they allow run **without asking**. Built-in tool calls show as `tool_call`; AeroForge stops on the first one (unless AI-D2), but only after it started. | **Partial.** `agy acp --help` (1.5.25) lists `--sandbox`, `--disable-telemetry`, `--include-default-customizations`, `--app-data-dir`, `--agent`, `--dangerously-skip-permissions`. There is **no** public switch to turn built-ins off, and `acp` has no `--settings` flag. Recommended: `--sandbox`, `--disable-telemetry`, and a working directory that is an empty temp folder, not the user's home or project. It stays **partial** in any case. |
+| Cursor | Detection only; never driven | — |
+| Custom endpoint | **None**: AeroForge runs the tool loop itself through the gateway | Note: httpx `trust_env` honours proxy env vars (nit). |
+
+## 6. The planned decision: "list every detected provider + one-time in-panel consent"
+
+**Assessment: acceptable after preconditions, not before.**
+
+1. **Fix AI-D1 and AI-D2 first. This blocks the plan.** Today, enabling Antigravity or Gemini lets a prompt-injected model obtain AeroForge's approval for a shell command, read the API token and call the human approve endpoint. That breaks D-049's "no self-approval", and a consent screen cannot make that acceptable. The fix: never approve a permission request at all, as T3 does (AeroForge's own tools come through MCP and need no ACP permission). Stop on any `tool_call`/`tool_call_update` that is not an MCP call to `aeroforge`, judged by structure (`kind`, `rawInput`, MCP server), never by title.
+2. **Fix AI-D5 (allow list for Codex events) and adopt the stricter flags in §5** for Codex and Gemini. Both then become effectively "full", and need consent only for the residual "runs under your login" fact.
+3. **Antigravity stays partial.** The consent text must say plainly, without softening: *"Antigravity can read and search files in its working folder, and run commands your Antigravity settings already allow, as you, before AeroForge can stop it. That includes AeroForge's own access key."* Launching it with `--sandbox` in an empty temp working folder narrows that. Recommend keeping Antigravity opt-in even after consent until the owner accepts that residual risk.
+4. The consent must be per provider and per restriction level. It must be stored outside anything the agent can write (the agent-tier tools cannot write config today; keep it so), and shown again when the CLI's version changes the restriction level, e.g. OpenCode 1.x → 2.x.
+5. Fix AI-D11's message wording with this change (once providers are listed, "No AI agent found" is wrong).
+
+## 7. Licensing and branding (D-048)
+
+- `licenses/texts/t3code-MIT.txt` matches T3 Code's `LICENSE` at `90840d7f` (whitespace-normalised diff empty). `THIRD_PARTY_NOTICES.md` Part D credits the port factually ("ported from T3 Code, MIT, commit 90840d7f"), lists the 17 upstream paths (all exist at that commit), and carries the full licence text. `pyproject.toml` `license-files` includes the notices.
+- There is no T3 name, logo or wording in the product: none in `web/src`, `schemas/openapi.json` or any user-visible string. T3 is named only in source comments (attribution) and in `models.json` `_source`, which is never served.
+- Port fidelity: `shellenv.py`, `probe.py` and the Antigravity detection follow T3 closely (markers renamed). The ACP title-allow rule and the Codex deny list are AeroForge's own, and they are where AI-D1/D2/D5 come from.
+
+## 8. Regression and the updated tests
+
+- `tests/test_server_http.py`, `tests/test_service.py` and `tests/verify_service_runtime.py`: the changed assertions are the three that used the removed `assistant.enabled` API. Amendment 1 removed that flag, so the change is legitimate. Each test still checks what it was written for: the route's auth and Origin guards, and that the service starts with the assistant present. `verify_service_http_security.py` and `verify_static.py` got matching route-list updates only, with no guard loosened.
+- `verify_service_recheck_agents.py`: R10 now skips agent-tier tools ("covered by their own tests"), and the "top tier" check still means `execute`. That is a narrowing. The verifier's `test_E7_r10_sweep_at_agent_tier` re-runs the R10 sweep at the `agent` tier (no token, state dir or `api-token-` in any output; the MCP listing equals the catalogue; no human-only tools). It **passes**, so the narrowing hides no defect, but the original test should cover `agent`.
+- Playwright: only C22 fails (pre-existing on `feat/web`, see §2).
+
+## 9. Nits (no xfail)
+
+- `Driver.tool_matches` (`ai/providers/base.py`) is dead code.
+- Docstrings disagree on whether detection runs at startup (`assistant.py`, `server/app.py`, `cli.py`).
+- `custom.py`: httpx honours `HTTP(S)_PROXY` (`trust_env` default). Set `trust_env=False` for a loopback custom URL.
+- `agy acp` is launched without `--disable-telemetry`; Gemini still uses the deprecated `--experimental-acp`.
+- OpenCode's `_free_port` has a TOCTOU window. Tolerable, since the server is password-protected and on loopback.
+
+## 10. Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh`. Every step ran: cargo fmt/clippy/test, uv sync, ruff, web npm ci/typecheck/lint/unit, pytest, cargo deny, Python licences, notices, pip-audit, API types, npm licences, web build.
+
+| Run | Tree | Result |
+|---|---|---|
+| Baseline | `7ca2fea` (PR code + expectations) | **All checks passed.** pytest `2059 passed, 9 skipped, 1 xfailed`; web unit `215 passed` |
+| 2 | `a6f8183` | exit 1: pytest `2096 passed, 2 skipped, 15 xfailed, 6 errors`. The 6 errors are the `verify_web_recheck_live.py` fixture finding "127.0.0.1:47720 is already in use by another listener": another session took the port between its free check and its bind. Environmental, not this PR. Re-run alone: `49 passed`. |
+| 3 | `a6f8183` + report | exit 1: pytest `1 failed, 2101 passed, 2 skipped, 15 xfailed`. The failure is the PR's own `test_claude_retries_without_session_persistence_flag`, a race now recorded as **AI-D13** (3/3 pass alone). |
+| **Final** | this commit | **All checks passed. exit 0.** cargo: 55 test binaries ok, 0 failed; web unit `215 passed (23 files)`; pytest **`2102 passed, 2 skipped, 16 xfailed`** (1 pre-existing `verify_web_r7` I1 + 15 verifier strict xfails, none XPASS) |
+
+The pytest count changed from baseline (`9 skipped`) to `2 skipped`. The baseline ran without the browser/agent tooling the later runs had installed (`uv sync --all-extras --all-groups`, `npm ci`), so seven skips became runs; none is in this PR's tests.
+
+## 11. Recommendations
+
+- **Status:** `experimental`, i.e. implemented and largely verified, with open high-severity defects in the ACP path. Not "verified".
+- **Merge #47 into `feat/web` after:**
+  - **must:** AI-D1, AI-D2 (or ship with Antigravity/Gemini forced off and not selectable); AI-D12 (the gate must not run real CLIs);
+  - **should, before the consent change lands:** AI-D3 (mark OpenCode ≥2 unsupported, or port T3's v2 driver), AI-D4, AI-D5, AI-D6, AI-D8, AI-D13 (it makes the gate flaky);
+  - **may follow:** AI-D7, AI-D9, AI-D10, AI-D11, §9 nits.
+- Order: #47 → `feat/web`; `feat/web` merges only after #18 → #31, as planned. Nothing in this PR conflicts with that order. Run `scripts/check.sh` again on `feat/web` after each merge.
+- When fixing, turn each strict xfail into a plain test. Strict mode makes the fix visible as an XPASS failure.
