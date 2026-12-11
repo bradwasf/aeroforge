@@ -2435,3 +2435,331 @@ I ran `bash scripts/check.sh` (full, under `cpu-slot.sh`) at `af82f52`: 1d68808 
 Docs: docs/api.md (409 `project_unwritable`, 422 `project_unreadable`), docs/modules/service.md.
 
 Gate: `bash scripts/check.sh` (full, under `cpu-slot.sh`) passed on this tree. pytest: 2065 passed, 2 skipped (opt-in Docker and browser checks), 1 xfailed (I1). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. ruff, typecheck, lint, cargo-deny, licences, notices, pip-audit, API types and build all pass. e2e (`npm run e2e`, ports 47794/47795), two runs: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22: no analyses plugin), 1 skipped, each.
+
+## 20. Verifier re-check of round 9 (RW27–RW37) at a5f15e8
+
+- I am an independent verifier, not the implementer. Branch `verify/web-r9`, worktree
+  `.worktrees/recheck-web9`, at `feat/web` `a5f15e8`. Scope: `git diff cd76d18 a5f15e8`.
+  2026-12-10, macOS 27.2 arm64 (APFS).
+- Environment: this worktree's own `.venv` (`uv sync --all-extras --all-groups`) and
+  `node_modules` (`npm ci`). Nothing was copied.
+- New tests go in `tests/verify_web_r9.py`. Every open defect gets a strict xfail naming its ID.
+- In-process probes use `create_app(port=47890)` with a matching `base_url`. Live servers and
+  e2e use ports in 47890–47899, checked free first. 47610/47611 are never bound.
+- Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`.
+
+### 20.1 Expectations (written and committed before running anything)
+
+These come from reading the round-9 diff: `Project._log_ready`/`_log_change`/`_append`/`_cut_log`/
+`write_logged`/`log_change`, `_read_revision_doc`/`revision`/`revisions`/`set_head`,
+`ProjectLock`'s errno conversion, `as_write_error`, `from_store_error`, `report.generate`/
+`list_reports`, `experiments.define`/`run`, `service._open`/`_resolve`/`create_project`/
+`set_graph_definition`, MCP `call_tool`, `cli.main`, `NewProjectDialog.onFile`, §19 and the
+PR's "Round 9" section.
+
+| # | Item | Expectation |
+|---|---|---|
+| F1 | RW32, logged-or-undone | **PASS** when the log append, the `log.head` update or the pre-append recovery fails (injected `OSError`/ENOSPC) for `commit`, `set_head`, `approve`, `PUT …/graph`, experiment definition and results, and the report swap: every project file is byte-identical, or the change is logged, and the answer is 409 `project_unwritable` with no path. An unreadable `log.head` is refused before any change. When the undo fails too, `log_integrity` names the unlogged change and the next append records `unlogged_change_recorded` before its own event. **Risks (expected defects):** (a) **`create`** undoes only `project.json`. The project directory it made stays (`revisions/`, `approvals/`, `results/`, `reports/`, `.lock`, maybe an empty `log.jsonl`): it is not listed, yet `create_project` then answers "already exists" for that name for ever. (b) **experiment definition** leaves the `experiments/<id>/` directory it made outside the lock. (c) **the report swap**: if `os.replace(build, out)` fails after `os.replace(out, old)`, the previous report is left only as a hidden `.old-*` (deleted by the next generation), with nothing logged. (d) A non-`OSError` from `_log` would leave the change in place, unlogged (I expect none is reachable). (e) **On a real full disk** the undo of a head move needs a new temporary file (`atomic_write`), so it is likely to fail as well; the unlogged change is then known only to this process (lost on restart, invisible to the CLI). (f) A lock-free reader during the change-to-undo window can see the change (a dirty read), e.g. a head whose revision file the undo then removes. |
+| F2 | RW32, the kill window | A process killed after the change is durable and before its record is appended leaves an unlogged change, and nothing detects it later. The window is the log append (`write`+`fsync`) plus the `log.head` update (temporary file, `fsync`, rename, directory `fsync`): milliseconds, not microseconds. A write-ahead marker (an `fsync`ed intent record written before the change and removed after the append, checked by recovery under the lock) closes it for about one extra `fsync`. |
+| F3 | RW27/28/29, the checked reader | **PASS**: a symlink, FIFO, socket, directory, empty file, truncated file, wrong hash and well-formed JSON with bad metadata are all `RevisionUnreadableError` (422, or skipped and logged by `revisions()`); nothing blocks; a swap between the existence check and `open_regular` is caught by `O_NOFOLLOW` + `fstat`. `PUT …/head` reads its target under the lock and never writes an unreadable head. Devices cannot be made without root, so I test them through a symlink to `/dev/zero`. **Risks:** (a) a revision that hashes to its id and has valid metadata but an **invalid model** passes `_open` (which checks metadata only), so model routes may answer 500. (b) No size cap: `_open` now reads and hashes the whole head revision on every request, so a huge head file costs that on each call (Info). (c) `_summary`'s `revision_count` still counts unreadable files (Info). |
+| F4 | RW31 | **PASS**: ENOLCK from `flock` and a write refused inside the lock (EACCES/EROFS/ENOSPC) answer 409 `project_unwritable` with no path, on every project write route; a read-only `reports/` gives a typed job error with no path. **Risks:** writes that fail **outside** the project lock stay 500: `create_project` in a read-only projects directory, and `experiments.define`'s `mkdir` in a read-only project. A read refused with EACCES inside the lock (for example an unreadable approval file during `approve`) becomes "cannot be written" (Info). |
+| F5 | RW33 | `from_store_error` gives the same code and message on HTTP, MCP and the CLI for `LockFileError`, `ProjectWriteError`, `LogWriteError`, `RevisionUnreadableError` and `RevisionNotFoundError`. **Risk:** background jobs (report, run, experiment) carry `"<Type>: <message>"` in the job's `error` rather than the typed code, and the CLI's `run` prints its own format (Info). |
+| F6 | RW30, RW34, RW35, RW36 | **PASS.** RW36: the 600-report stress gives **0** misses. |
+| F7 | RW37 | **PASS**: e2e twice on ports I check myself gives 31 passed / 1 failed (`workflow.spec.ts:57`, C22) / 1 skipped. |
+| F8 | Changed implementer assertion | **Legitimate**: RW34 forbids the echo that the old assertion required, so both could not hold; the new assertion (exact fixed text) is stricter. |
+| F9 | Regression | The gate passes with nothing loosened. `verify_web_r7.py`, `verify_web_r8.py` and the round-8 and round-9 implementer files pass; the only strict xfails are I1 and my new ones. The verifier diff in `verify_web_r8.py` removes only xfail markers. |
+
+### 20.2 Results
+
+`tests/verify_web_r9.py`: **49 passed, 11 xfailed** (strict). The xfails are RW38 ×3, RW39 ×2, RW40, RW41, RW42, RW43, RW44 and RW45.
+- With `--runxfail`, each of the 11 fails with the defect its reason names.
+- **Mutation check.** I reverted four round-9 fixes in turn and ran the matching tests. Each reversion was caught:
+  - the undo call in `_log_change` (`test_f1_rw32_…[approve-append]` fails);
+  - the hash check in `_read_revision_doc` (`[wrong-hash]` fails);
+  - the `flock` → `LockFileError` mapping (`test_f4_rw31_enolck_…` fails);
+  - MCP's `from_store_error` (`test_f5_rw33_…[lock-directory]` fails).
+  - Each was restored with `git checkout`, and none was committed.
+- Implementer and earlier verifier files: see F9.
+
+**F1, RW32 (logged-or-undone), the main new logic.**
+- **The designed paths hold.** `test_f1_rw32_every_write_…` covers 9 writers × 3 faults, 27 cases, all passing:
+  - the writers: commit, change, head move, approve, graph, experiment definition, experiment results, report swap, and two-file `write_logged`;
+  - the faults: the append fails; `log.head` cannot be replaced before its rename; the pre-append recovery fails;
+  - in every case every project file is byte-identical, no event is added, the log verifies, the answer is `project_unwritable` with "nothing was changed", and `_UNLOGGED` is empty.
+- **A failed undo is reported, then recorded** (`test_f1_rw32_a_failed_undo_…`).
+  - `log_integrity` is `broken` and names the `head_moved` change, with no path.
+  - The next write appends `unlogged_change_recorded` and then its own event, and the log verifies again.
+- **Two writers** (2 threads × 25 rounds of commit, head move and approve, with a third of the appends failing at random). Every revision and approval file has its event, the head is the last logged head, and the log verifies.
+- **A reader during undone writes** (`/model`, `/revisions`, `/history`, while 300 writes are undone) never gets a 500.
+  - It does see undone changes: in a separate probe, **56 of 342** lock-free project reads returned a head that was then undone. That is a dirty read, inherent to lock-free readers (Info, no ID).
+- **Exhaustive fault injection (scratch harness, 1,222 cases).**
+  - Method: for each of 12 write paths, fail the *N*-th call of `os.open`/`write`/`fsync`/`replace`/`rename`/`unlink`/`ftruncate`/`mkdir`/`fdopen`, for every *N*. Each *N* is run twice: once failing only that call, and once failing every call from then on (a disk that stays full).
+  - Each outcome is classified as identical, logged, reported (`_UNLOGGED`) or a violation. The `results/` analysis cache is outside the logged scope and excluded.
+  - Outcomes: **521** identical, **500** logged, **103** reported, and **98 violations**. One violation is a harness artefact (a `results/` cache entry the filter missed). The other 97 have one of four causes:
+    - **RW38 (32 cases): `atomic_write` raises *after* its rename.** `_fsync_dir`'s `os.open(dir)` can fail (no read permission on the directory, EMFILE), and the exception propagates once the file is already in place.
+      - **On the change step** (project.json, a revision, an approval, graph.json, results.json): the change stands, `_log_change` is never reached, and nothing undoes or records it (20 cases).
+      - **On the `log.head` step**: `_append` believes the head was not updated and **cuts off the record that `log.head` now names**. The log is broken for good (12 cases) while the answer says "nothing was changed".
+      - **Deterministic without injection.** Make the project directory mode `0o300` (write and search, no read).
+        - `PUT …/head` answers 409 "cannot be written", but the head has moved, with no event, and the log still says `ok`.
+        - `approve` answers 409 "…nothing was changed", and the log is then permanently `broken` ("log.head does not match the last log line"). Later writes still succeed on top of the broken chain.
+        - A commit into a `0o300` `revisions/` leaves a revision file with no event.
+      - **At cd76d18** the same `approve` answered 500, with the approval kept, logged, and the log `ok`. **The broken log is new in a5f15e8** (from `_cut_log`); the unlogged change on the change step is older, but it is now hidden behind a typed refusal.
+    - **RW39 (57 cases): a refused create or experiment definition leaves what it made.**
+      - `Project.create` undoes only `project.json`. Its directory (`revisions/`, `approvals/`, `results/`, `reports/`, `.lock`) stays: it is not listed, and `create_project` answers "already exists" for that name for ever (32).
+      - `experiments.define` leaves an empty `experiments/<id>/` (25).
+      - Both were reproduced on a real full disk (below).
+    - **RW40 (2 cases): the report swap's second rename.** If `os.replace(build, out)` fails after `os.replace(out, old)`, the previous report survives only as a hidden `.old-*`. It is not listed, the next generation deletes it, and nothing is logged.
+    - **Info (6 cases): multi-file `write_logged`.** When a write fails part-way and its restore also fails, the result is only logged to stderr; it is not recorded in `_UNLOGGED`, so `log_integrity` says nothing. No product caller passes more than one file.
+- **A real full disk.** I attached an 8 MB HFS+ image with 512-byte blocks (`hdiutil`, no sudo) and filled it to leave *k* × 512 bytes free, for *k* = 0…63, before each of 7 writes.
+  - There was no silent unlogged change and no broken log.
+  - One head move had its **undo fail for lack of space** (risk (e)). It was "reported", so it is known only to that process.
+  - The create and experiment-definition leftovers (RW39) appeared, with the answer "nothing was changed".
+- **F2, the kill window (documented residual).**
+  - **Measured in process on APFS** (400 head moves):
+    - from the change being in place to its record being durable: **0.16 ms** p50 (0.38 ms max);
+    - to `log.head` being updated: 0.35 ms;
+    - a whole head move: 0.79 ms;
+    - so the window is about **20%** of a write's duration.
+  - **SIGKILL test.** A child process moved the head back and forth in a loop and was SIGKILLed at random **200** times. After recovery, **54** kills (27%) left a head that the log does not explain. Nothing detects these later.
+  - **A write-ahead marker costs:**
+    - **0.20 ms** p50 as a small `atomic_write` plus unlink, about +25% per write;
+    - **0.023 ms** as an fsynced in-place record in a pre-created file, about +3%.
+  - Recommendation: §20.6.
+
+**F3, RW27/RW28/RW29 (the checked reader).**
+- **PASS for 13 kinds** (`test_f3_rw27_the_checked_reader_…`): a socket, a symlink to `/dev/zero` (no device can be made without root), a symlink to a good revision, a directory, a FIFO, empty, whitespace only, truncated, the wrong hash, NaN, 100,000-deep nesting, a JSON list, and UTF-16.
+  - As the head, the project, `/model`, `/history`, `/results`, `/compliance` and `/graph/status` answer 422 `project_unreadable`, with no path and no hang.
+  - `GET …/revisions` answers 200, skips the file, and logs "skipped an unreadable revision".
+  - `PUT …/head` refuses it, by full id (404/422) and by prefix (422), and the head never moves.
+- **TOCTOU.** A thread renamed a FIFO, a symlink and a directory in and out of the head revision's name for 6 s while requests read it: no 500 and no hang.
+- **The check is under the lock.** Corrupting the target between `_resolve` and `set_head` gives 422, and the head is unchanged.
+- **A huge head** (a 50 MB revision): `_open` costs 0.12 s per request (Info, no ID).
+- **RW41 (Low):** a revision that **hashes to its own id with valid metadata but a model that does not validate** passes `_open` (which checks metadata only) and `PUT …/head` (200, head moved). `/model`, `/results`, `/compliance` and `/graph/status` then answer **500**. The same path would be hit by an old revision that a later model schema rejects without migration.
+
+**F4, RW31.**
+- **PASS for ENOLCK** on every synchronous write route: `POST /projects`, revisions, changes, `PUT …/head`, approve, `PUT …/graph`, the graph template and experiments. Each answers 409 `project_unwritable` with no path.
+- **PASS** in a read-only project whose `.lock` exists: revisions, changes, head, approve, graph and template answer 409 "Permission denied", and a report job's error names only `.build-…`.
+- **RW45 (Low, pre-existing):** writes that fail *outside* the project lock still answer **500**: `POST /projects` in a read-only projects directory, and `POST …/experiments` (its `mkdir`) in a read-only project.
+- **RW44 (Info):** job errors do not go through `from_store_error`.
+  - Report, run and experiment jobs carry `"LockFileError: [Errno 77] No locks available: '.lock'"` rather than the typed message.
+  - Analysis and experiment runs in a read-only project fail with `PermissionError: … '<absolute path>/results/07'`.
+- **RW42 (Info, pre-existing):** a `project.json` with mode 000 gives a 422 (and a listing `error`) that carries its **absolute path** (`str(PermissionError)` in `_open`).
+
+**F5, RW33.** **PASS.**
+- For a `.lock` that is a directory (a write), `log.head` with mode 000 (a write) and a truncated non-head revision (a compare/diff), HTTP, MCP and the CLI give **the same code and the same message**, and the CLI's single line is `aeroforge: <code>: <message>` with exit 2 (`test_f5_rw33_…` ×3).
+- The only difference is in jobs (RW44).
+
+**F6, RW30/RW34/RW35/RW36.**
+- RW30, RW34 and RW35: the round-8 reproducers pass.
+- **RW36:** see §20.5 for the 600-report stress.
+- **RW43 (Low, pre-existing), found while checking RW36:** the baseline run of `tests/verify_web_r8.py` failed `test_e8_rw25_…` once, missing the report in 1 of 4,419 listings.
+  - Instrumenting it shows a different cause from RW36. The lock-free listing sees the report directory, but `_report_row` finds no `evidence.json` and returns `None`. That happens when a swap and the old copy's `rmtree` fall between the two path lookups.
+  - `None` is not re-checked under the lock (only `_GONE` and `missing` are), so the report is dropped.
+  - Rates: **3 in 72,275** listings at a5f15e8, and **7 in 72,663** with cd76d18's `report.py`. So it is pre-existing, and round 8's threaded RW25 test is flaky.
+  - Deterministic reproducer: `test_f6_rw43_…`. Fix: treat `None` for a listed entry like `_GONE`.
+
+**F6, continued: RW36 (600 reports).**
+- I repeated round 8's stress: 600 other reports in `reports/`, and 2 threads regenerating one report for 150 s while the main thread listed.
+- **RW36 itself: 0 misses** in 1,508 listings, against round 8's 80 in 2,397. In every listing the report's entry was present.
+- There was **1 miss, and it is RW43:** both directory stamps were equal, and `_report_row` returned `None`.
+- So "0 misses" holds for the RW36 mechanism but not for the listing as a whole, until RW43 is fixed.
+
+**F7, RW37.** **PASS.**
+- `NewProjectDialog.onFile` now sets the name with `setName((cur) => cur || n)`, which is correct: a typed name is never replaced, and an empty one takes the model's name.
+- **e2e run 1** (47892/47893, checked free) and **e2e run 2** (47894/47895, checked free): each gave **31 passed, 1 failed, 1 skipped**.
+  - The one failure is `workflow.spec.ts:57`, the known C22 (no analyses plugin on this branch).
+  - The RW37 spec (`verify_web_r8.spec.ts:16`) passes in both runs. None of V9, L2 or `verify_web:75` failed.
+
+**F8, the changed implementer assertion.** **Legitimate.**
+- `test_rw26_revision_not_found_is_a_typed_404_with_escaped_text` used to require the escaped reference (`"\\x1b" in message`). RW34 requires that the reference is **not** echoed, so the two cannot both hold.
+- The new assertion (`message == "revision not found"`) is stricter: an exact fixed string.
+- The status and code checks are unchanged, and the verifier's RW34 test passes.
+- The test's name ("…with_escaped_text") is now stale (cosmetic).
+
+**F9, regression.**
+- The verifier diff in `tests/verify_web_r8.py` only removes the 16 xfail markers (23 parametrised cases). No assertion changed, and RW37's `test.fail` line is the only change in the spec file.
+- **Baseline run** of `test_web_r9_fixes.py`, `test_web_r8_fixes.py`, `verify_web_r8.py` and `verify_web_r7.py`: **153 passed, 1 xfailed (I1), 1 failed**.
+  - The failure is round 8's statistical `test_e8_rw25_listings_racing_regenerations_never_miss_the_report`: 1 miss in 4,743 listings. An earlier run with `-x` also failed it, at 1 in 4,419.
+  - Both misses are RW43 (pre-existing; see F6). Under this load, round 8's threaded RW25 test fails in most runs.
+  - I did not loosen it. The deterministic RW43 reproducer is my strict xfail.
+- The gate is in §20.5.
+
+### 20.3 Pass/fail against the expectations
+
+| # | Item | Result | Note |
+|---|---|---|---|
+| F1 | RW32, logged-or-undone | **PASS** for every designed path: 27 fault cases, a failed undo reported then recorded, two writers, readers with no 500. **RW38 (Medium)**, **RW39**, **RW40** (Low) | risks (a), (b), (c) and (e) confirmed; (d) none found; (f) dirty reads in 56/342 |
+| F2 | RW32 kill window | confirmed: 0.16 ms p50 to a durable record (about 20% of a write); 54/200 SIGKILLs left an unlogged head | marker cost measured; §20.6 |
+| F3 | RW27/28/29 | **PASS** for 13 kinds, TOCTOU and the under-lock target check; **RW41** (Low) | risk (a) confirmed; (b) 0.12 s for 50 MB (Info) |
+| F4 | RW31 | **PASS** for ENOLCK on every synchronous write route, and for a read-only project; **RW45** (Low), **RW44**, **RW42** (Info) | the outside-the-lock risks confirmed |
+| F5 | RW33 | **PASS**: same code and message on HTTP, MCP and the CLI in 3 states | jobs differ (RW44) |
+| F6 | RW30/34/35/36 | **PASS**; RW36: 0 misses from its own mechanism with 600 reports; **RW43** (Low) found | one listing miss, from RW43 |
+| F7 | RW37 | **PASS**: e2e 31/1/1 twice (C22 only) | |
+| F8 | changed assertion | **Legitimate**, and stricter | test name stale |
+| F9 | regression | gate **PASS** (§20.5); round 8's statistical RW25 test failed 2 of 3 runs (RW43) | nothing loosened |
+
+### 20.4 Defects (this round)
+
+**One Medium is open, RW38, and it is partly a regression in round 9's own logic.**
+- Every other finding is Low or Info. Most are pre-existing; round 9's new paths reach them, or they are gaps in what the round claimed to cover.
+- Round 9's own logic contributed: the broken-log half of RW38, RW39's create leftover (before round 9 a project was left in place, unlogged, rather than a hidden directory), and RW40's ordering.
+
+| ID | Severity | Origin | Where | What | Fix (suggested) | Test |
+|---|---|---|---|---|---|---|
+| RW38 | **Medium** | The broken log is **new in a5f15e8** (`_cut_log`); the unlogged change on the change step is pre-existing | `fsutil.atomic_write` → `_fsync_dir` (`os.open(dir)` raises after `os.replace`); `Project._append`/`_set_head`/`commit`/`approve`/`write_logged` | When the directory cannot be opened for its fsync (no read permission; EMFILE), `atomic_write` raises after the file is in place. **(a) The change step:** the head move, revision, approval, graph or results stays, with no event, no undo and no report; the API answers 409 "cannot be written". **(b) The `log.head` step:** `_append` cuts off the record that `log.head` already names, so the **log is broken for good** while the API says "nothing was changed". At cd76d18 the same request was a 500 with the change logged and the log `ok`. Deterministic: a project directory of mode `0o300` | Make `_fsync_dir` best-effort, as its `fsync` already is: catch the `open` error too. Or have `atomic_write` report "replaced" and let callers treat a post-rename error as done | `test_f1_rw38_…` ×3 |
+| RW39 | Low | Create: partly new (round 9 removes `project.json` but not the directory). Experiment directory: pre-existing | `Project.create`; `experiments.define` | A create whose event cannot be logged leaves its directory, which is unlisted, and the name answers "already exists" for ever (seen on a real full disk). A refused experiment definition leaves an empty `experiments/<id>/` (Info) | Undo the whole directory the create made (create it under a temporary name and rename it into place after the event); `mkdir` the experiment directory inside `write_logged`'s undo | `test_f1_rw39_…` ×2 |
+| RW40 | Low | Round 9's swap undo covers the log failure, not this step | `report.generate` | If `os.replace(build, out)` fails after `os.replace(out, old)`, the previous report survives only as a hidden `.old-*`, unlisted, deleted by the next generation, and not logged | In the `except` path, if `old` is set and `out` is missing, `os.replace(old, out)` | `test_f1_rw40_…` |
+| RW41 | Low | RW27's checked reader stops at the metadata | `_read_revision_doc`/`revision`; `service._open`; `set_head` | A revision that hashes to its own id with valid metadata but a model that does not validate passes `_open` and `PUT …/head` (200, head moved); `/model`, `/results`, `/compliance` and `/graph/status` answer 500 | Validate the model in the checked reader (or in `_open` and `set_head`) and map the `ValidationError` to `RevisionUnreadableError` | `test_f3_rw41_…` |
+| RW43 | Low | Pre-existing (RW19/RW25 listing) | `report.list_reports` lock-free path | `_report_row` returns `None` when the directory is seen but `evidence.json` is not (a swap and the old copy's `rmtree` between the lookups); only `_GONE`/`missing` are re-checked under the lock, so the report is dropped: 3/72,275 at a5f15e8, 7/72,663 at cd76d18, and 1 in 1,508 with 600 reports. **It makes round 8's `test_e8_rw25_…` flaky** (it failed 2 of 3 runs here) | Re-check a `None` row of a listed entry under the lock, like `_GONE` | `test_f6_rw43_…` |
+| RW45 | Low | Pre-existing; RW31 covers inside the lock only | `service.create_project` (`mkdir`), `experiments.define` (`mkdir`) | In a read-only tree, `POST /projects` and `POST …/experiments` answer 500, not 409 | Map write errnos from these `mkdir`s with `as_write_error` | `test_f4_rw45_…` |
+| RW44 | Info | Pre-existing | `runs.Job` error text | Job errors bypass `from_store_error`: `"LockFileError: [Errno 77] No locks available: '.lock'"` rather than the typed message; analysis and experiment runs in a read-only project carry `PermissionError: … <absolute path>` | Format job errors with `from_store_error` (and `as_write_error` for `OSError`) | `test_f4_rw44_…` |
+| RW42 | Info | Pre-existing (RW21) | `service._open` | An unreadable `project.json` gives a 422 (and a listing `error`) whose message holds its absolute path | Use `strerror` and the base name | `test_f4_rw42_…` |
+| — | Info | Round 9 | `write_logged` | A multi-file write whose restore fails is only logged, not put in `_UNLOGGED`; no product caller passes more than one file | Record it as `_log_change` does | (injector) |
+| — | Info | By design | `_UNLOGGED` | The record of an unlogged change after a failed undo is per process: lost on restart, and not seen by the CLI. It happened once on a real full disk (a head move's undo needs a new temporary file) | The §20.6 marker | (full-disk run) |
+| I1 | Info | Pre-existing | `fsutil.ProjectLock` | unchanged | unchanged | `test_h1_i1_…` (r7) |
+
+### 20.5 Gate
+
+I ran `bash scripts/check.sh` (full, under `cpu-slot.sh`) on this tree: a5f15e8 plus my expectations, `tests/verify_web_r9.py` and this report. I waited for it to finish.
+
+**Result: All checks passed, exit 0, on the first run.** It covered:
+- cargo fmt and clippy;
+- cargo test: **356 passed, 0 failed, 3 ignored**;
+- `uv sync` and ruff;
+- web `npm ci`, typecheck, lint and unit tests (**209 passed**);
+- pytest: **2114 passed, 2 skipped, 12 xfailed** in 224 s:
+  - 2114 is the implementer's 2065 plus my 49;
+  - the 12 xfails are I1 plus my 11;
+  - round 8's RW25 race test passed in this run;
+- cargo-deny, Python licences, notices up to date, and pip-audit ("No known vulnerabilities found");
+- API types, npm licences and the web build.
+
+No live test met a port collision. e2e is not part of the gate; it ran twice (F7), with 31/1/1 each time.
+
+### 20.6 The write-ahead marker (recommendation)
+
+**Recommended, as a follow-up after the RW38 fix. It does not block merging.**
+
+**Why:**
+- The kill window is real: 0.16 ms at p50 from a durable change to a durable record (0.35 ms to the `log.head` update), about 20% of a write's duration.
+- 54 of 200 random SIGKILLs during a write loop left a head the log does not explain, and nothing detects it afterwards.
+- A marker also makes RW32's "undo failed" state **durable**: today it lives only in this process's `_UNLOGGED`, which a restart or the CLI never sees. It happened once on a real full disk.
+
+**Design:**
+1. Keep a `log.intent` file in each project, created once.
+2. Under the lock, **before the change**, write into it (`pwrite` + `fsync`) one record: the event, its data, and what undo needs. For example, `project.json`'s previous sha, or "created `revisions/<id>.json`".
+3. After the append succeeds, clear the record. Clearing needs no `fsync`: a stale record is harmless, because recovery finds its event already in the log.
+4. Recovery under the lock (`_recover_log`) finds an armed record:
+   - if its event is the last record in the log, clear it;
+   - otherwise, if the change is visible, append the event with `"recovered": true`, or an `unlogged_change_recorded` naming it;
+   - otherwise, clear it.
+5. `log_integrity` reports an armed intent that the lock-free check cannot settle, as O10 does today.
+
+**Cost:**
+- **0.023 ms** p50 for one `pwrite`+`fsync` into the pre-created file, about **+3%** per write;
+- or 0.20 ms (+25%) if it is written with `atomic_write`.
+
+**Alternative:** make `log.jsonl` itself the write-ahead log (append first, then change, with recovery redoing or compensating). This also removes RW32's dirty reads of changes that are later undone, but it is a larger change to the log's meaning.
+
+### 20.7 Merge recommendation
+
+**Not merge-ready at a5f15e8. Merge after a small round 10 (RW38, then RW43) and a narrow re-check.**
+- **RW38 (Medium) is a regression in round 9's own transactional logic.**
+  - A deterministic, non-exotic trigger (a project directory without read permission; EMFILE under load) turns what was a 500 with a consistent log at cd76d18 into a **permanently broken provenance log**, together with an API answer that says "nothing was changed".
+  - The head-move half shows the API answering a typed refusal while the change stands.
+  - The fix is a few lines: make `_fsync_dir` best-effort.
+- **RW43 (Low, pre-existing) makes the gate unreliable.** Round 8's own RW25 race test failed 2 of my 3 runs under load (it passed in the gate run). The fix is one line, and the deterministic reproducer is in place.
+- **Everything else round 9 claims holds under adversarial testing:**
+  - RW32's designed undo paths: 27 fault cases plus 1,222 injected faults outside the four causes above;
+  - the checked reader: 13 kinds, TOCTOU, the target read under the lock;
+  - RW31 for ENOLCK on every route;
+  - RW33 parity;
+  - RW34, RW35 and RW30;
+  - RW36's own mechanism: 0 misses with 600 reports;
+  - RW37: e2e 31/1/1 twice.
+- **Suggested order:**
+  1. RW38 (Medium);
+  2. RW43 (the gate flake);
+  3. RW39 and RW40 (undo completeness);
+  4. RW41;
+  5. RW45, RW44 and RW42;
+  6. then the §20.6 marker.
+- After RW38 and RW43 are fixed (with their strict xfails passing), #28 can merge in its place in the chain, after #18 → #31. The other Lows can follow.
+
+### 20.8 Process hygiene
+
+- **Environment:**
+  - a fresh `uv sync --all-extras --all-groups` and `npm ci` in this worktree, with nothing copied;
+  - `.venv/bin/pytest` points into this worktree.
+- **Ports and processes:**
+  - in-process probes used `create_app(port=47890)` with a matching `base_url`, and no route sweep saw a 421;
+  - e2e used 47892/47893 and 47894/47895, each checked free first and free afterwards;
+  - 47610/47611 were never bound;
+  - the kill test's children were started and SIGKILLed by PID by my own script, and none is left.
+- **CPU:**
+  - every pytest, gate, e2e, injector, race and kill run went through `.local-tools/cpu-slot.sh`. All 6 slots were often held by other sessions, with waits of several minutes;
+  - short single-process probes ran directly.
+- **Disk image:** an 8 MB HFS+ image under the session scratchpad, attached with `hdiutil` (no sudo) for the real full-disk tests, and detached afterwards.
+- **Scratch:** ad-hoc probes, the injector and their projects lived in the session scratchpad, not in the worktree.
+- **Temporary code changes:**
+  - for the mutation checks (§20.2) I edited `store.py`, `fsutil.py` and `mcp/server.py`, one at a time, while no gate was running, and restored each with `git checkout`;
+  - for the cd76d18 comparison I checked out `python/` at cd76d18 for one probe and restored it at a5f15e8;
+  - none of this was committed.
+- **No side effects elsewhere:**
+  - no sudo, and nothing installed globally;
+  - no other worktree touched (`fix-web` included);
+  - AGENTS.md was read only;
+  - local-only state files were not committed.
+- **What changed:**
+  - this report (§20);
+  - `tests/verify_web_r9.py` (new).
+- The implementation is unchanged.
+
+## 21. Implementer resolution of round 9 (RW38–RW45)
+
+- Implementer, not the verifier. Branch `feat/web` at a5f15e8 plus `verify/web-r9` (048523d,
+  fast-forward). New tests: `tests/test_web_r10_fixes.py` (11, in-process).
+- Verifier tests: 10 of the 11 strict-xfail markers in `tests/verify_web_r9.py` were removed;
+  their bodies are unchanged and each passes. No verifier assertion was changed.
+- **One marker is kept**, on `test_f1_rw38_a_commit_into_a_write_only_revisions_dir_is_logged_or_not_made`.
+  - The fix that was specified (and that §20 suggests) makes the directory fsync best-effort.
+    With it, a commit into a `0o300` `revisions/` succeeds and logs `revision_created`. The
+    test's final assertion (`not new or "revision_created" in logged`) holds.
+  - However, its `with pytest.raises(ProjectWriteError):` requires the commit to be refused,
+    which contradicts the specified fix.
+  - The strict xfail therefore still fails, now on `DID NOT RAISE`.
+  - A comment above the marker points here, and its replacement is
+    `test_rw38_commit_into_a_write_only_revisions_dir_is_made_and_logged`.
+  - **The verifier should retarget the `pytest.raises`**, for example to accept either a typed
+    refusal or a logged success, as its sibling `test_f1_rw38_put_head_…` already does.
+- **One of my own assertions changed (RW40).** `test_o13_a_stop_between_the_two_renames_hides_the_report_until_regenerated`
+  (`tests/test_server_web_r6_fixes.py`, round 6) pinned the old behaviour: the previous report
+  hidden as `.old-*` until regenerated. That contradicts `test_f1_rw40_…`. It is renamed
+  `…_restores_the_previous_report` and now asserts that the previous, complete report is listed
+  and that no `.old-*` or `.build-*` is left.
+- **Found by this round's first gate run and fixed.** With `_write_landed`, moving the head to
+  itself in a read-only project rewrote identical bytes. The failed write looked landed, the
+  undo then failed, and an unlogged change that never happened was reported. Through the
+  module-level registry this also failed 27 `test_f1_rw32_…` cases later in the same run.
+  `_write_landed` now writes nothing when the file already holds the bytes, and the undo is
+  then a no-op. Regression test:
+  `test_rw38_a_no_op_head_move_in_a_read_only_project_is_never_an_unlogged_change`.
+- `test_e8_rw25_listings_racing_regenerations_never_miss_the_report` passed 5 of 5 runs in a
+  row after RW43 (each run is 8 s of listings racing two regenerators).
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW38 (Medium) | `fsutil._fsync_dir` is best-effort. If the directory cannot be opened (no read permission, `EMFILE`) it logs a warning and returns, so `atomic_write` never raises once the rename is done. Writes also decide on the state on disk: `store._write_landed` (used for `project.json`, approvals, `write_logged` files and `create`) and `commit`'s `write_once` treat an error raised while the new bytes are in place as a write that happened, so the change is logged rather than left unlogged. `_append` checks `log.head` after a failed head update; if it already names the new record, the record is committed and is never cut. The RW32 cut-back applies only when the head was not replaced. | `test_f1_rw38_put_head_…`, `test_f1_rw38_a_head_update_…` pass; `test_f1_rw38_a_commit_…` see above | commit into a `0o300` `revisions/` made and logged; an error after the rename of `project.json`/`log.head`, an approval and a revision; a head update that never landed is still cut |
+| RW43 (Low) | `list_reports` re-checks a `None` row (directory seen, `evidence.json` not) under the lock, as it does a vanished or incomplete one. | `test_f6_rw43_…` passes; `test_e8_rw25_…` 5/5 | a stray directory without evidence is re-checked and still not listed |
+| RW39 (Low/Info) | `create_project` removes the directory if `Project.create` fails. `define_experiment` removes the directory it created (`experiments/` itself for the first one) if the definition is refused. | `test_f1_rw39_…` ×2 pass | — |
+| RW40 (Low) | If the swap's second rename fails, the previous report is renamed back from `.old-*` before the error is raised. | `test_f1_rw40_…` passes | — |
+| RW41 (Low) | `Project.model` raises `RevisionUnreadableError` for a model that does not validate. The new `Project.check_revision` (read, verify, validate the model once per id, cached by content hash) is used by `_open`'s head check and by `set_head`. | `test_f3_rw41_…` passes | validated once per id; an explicit read of an invalid model is unreadable |
+| RW45 (Low) | `create_project` and `define_experiment` turn a write errno raised outside the lock into `ProjectWriteError` (409 `project_unwritable`). | `test_f4_rw45_…` passes | — |
+| RW44 (Info) | Job errors go through `from_store_error`, after a write errno is made a `ProjectWriteError`, so they name no path. | `test_f4_rw44_…` passes | the message for `PermissionError` with a path; other errors unchanged |
+| RW42 (Info) | `_open`'s 422 uses an `OSError`'s `strerror` only, so it names no path. | `test_f4_rw42_…` passes | — |
+
+Not in this round: the write-ahead intent marker for the kill window (§20 F2), which the orchestrator is filing as an issue.
+
+Docs: docs/modules/service.md.
+
+Gate: `bash scripts/check.sh` (full, under `cpu-slot.sh`) passed on the final tree. pytest: 2135 passed, 2 skipped (opt-in), 2 xfailed (I1 and the kept RW38 commit marker above). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. All other steps pass. e2e, two runs on the final tree: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22), 1 skipped, each. The first gate run on an earlier tree failed 28 tests; both causes are described above.

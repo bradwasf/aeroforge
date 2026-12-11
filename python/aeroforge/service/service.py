@@ -25,7 +25,7 @@ from aeroforge.graph import Engine, GraphEvent, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
     ConflictError,
@@ -225,7 +225,7 @@ class AeroForgeService:
                 if not _REV_FULL.match(head):
                     raise ValueError(f"project.json's head names no revision{_REPAIR}")
                 try:
-                    p.revision(head)  # the checked reader: exists, regular, intact (RW27)
+                    p.check_revision(head)  # exists, regular, intact, valid model (RW27, RW41)
                 except P.RevisionNotFoundError:
                     raise ValueError(f"project.json's head names no revision{_REPAIR}") from None
                 except P.RevisionUnreadableError as e:
@@ -233,8 +233,9 @@ class AeroForgeService:
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError) as e:
             # A typed 422 with the problem escaped, not a 500 whose traceback (with the
             # crafted project text in it) goes to the server's terminal (RW21).
+            why = e.strerror if isinstance(e, OSError) and e.strerror else e  # no path (RW42)
             raise ProjectUnreadableError(
-                f"project {project_id!r} cannot be loaded: {printable(e)}") from None
+                f"project {project_id!r} cannot be loaded: {printable(why)}") from None
         return p
 
     def list_projects(self) -> list[dict[str, Any]]:
@@ -329,7 +330,15 @@ class AeroForgeService:
             defn = self._template_definition(template, aircraft.to_canonical_dict())
         self.projects_dir.mkdir(parents=True, exist_ok=True)
         kw = {"clock": self._clock} if self._clock else {}
-        p = Project.create(root, name, **kw)
+        try:
+            p = Project.create(root, name, **kw)
+        except BaseException as e:
+            # a refused create leaves no directory, so the name stays free (RW39); a read-only
+            # projects directory is a typed refusal, not a 500 (RW45)
+            shutil.rmtree(root, ignore_errors=True)
+            if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
+                raise as_write_error(e) from None
+            raise
         try:
             if aircraft is not None:
                 p.commit(

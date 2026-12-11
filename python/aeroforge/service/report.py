@@ -15,6 +15,7 @@ yield an identical hash. Plots are rendered with a fixed SVG hash salt and no da
 
 from __future__ import annotations
 
+import contextlib
 import decimal
 import hashlib
 import html
@@ -935,6 +936,10 @@ def generate(
             p.log_change(undo, "report_generated", report=report_id, revision=rid,
                          actor=actor.name)
     except BaseException as e:
+        if old is not None and not os.path.lexists(out):
+            # the swap's second rename failed: put the previous report back (RW40)
+            with contextlib.suppress(OSError):
+                os.replace(old, out)
         shutil.rmtree(build, ignore_errors=True)
         if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
             # a read-only or full reports/: typed, and the job's error names no path (RW31)
@@ -988,7 +993,9 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
         if d.name.startswith("."):
             continue  # a report being built or swapped (O13)
         row = _report_row(d)
-        if row is _GONE or (isinstance(row, dict) and row["missing"]):
+        # gone, incomplete, or no evidence.json seen (a swap and the old copy's rmtree
+        # between the two lookups, RW43): check again under the lock the swap holds
+        if row is None or row is _GONE or (isinstance(row, dict) and row["missing"]):
             try:
                 with p._lock():
                     row = _report_row(d)

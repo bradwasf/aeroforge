@@ -146,6 +146,8 @@ class LogWriteError(ProjectWriteError):
 
 # root -> the unlogged change a failed undo left behind (in-process: see Project._log_change)
 _UNLOGGED: dict[str, str] = {}
+# ids of revisions whose model validated; ids are content hashes, so a verdict never goes stale
+_VALID_MODELS: set[str] = set()
 
 
 class Actor(BaseModel):
@@ -233,7 +235,7 @@ class Project:
                 "head": None,
             }
             p._log_ready()
-            atomic_write(root / "project.json", _pretty(doc))
+            _write_landed(root / "project.json", _pretty(doc))
             p._log_change(lambda: (root / "project.json").unlink(missing_ok=True),
                           "project_created", name=name)
         return p
@@ -312,7 +314,13 @@ class Project:
             rev_id = sha256_hex(doc)
             self._log_ready()
             rev_path = self.root / "revisions" / f"{rev_id}.json"
-            created = write_once(rev_path, canonical_json(doc).encode("utf-8"))
+            data = canonical_json(doc).encode("utf-8")
+            try:
+                created = write_once(rev_path, data)
+            except OSError:
+                if _bytes_or_none(rev_path) != data:
+                    raise
+                created = True  # it landed; the error came after (RW38)
 
             def undo() -> None:
                 if created:
@@ -386,7 +394,22 @@ class Project:
         rid = rev_id or self.head
         if rid is None:
             raise RevisionNotFoundError("project has no revisions")
-        return load_aircraft(self._read_revision_doc(rid)["model"])
+        doc = self._read_revision_doc(rid)
+        try:
+            aircraft = load_aircraft(doc["model"])
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            # it hashes to its id but its model does not validate (RW41)
+            raise RevisionUnreadableError(
+                f"revision {rid} holds a model that does not validate") from None
+        _VALID_MODELS.add(rid)
+        return aircraft
+
+    def check_revision(self, rev_id: str) -> None:
+        """Read and verify ``rev_id`` and validate its model (once per id): what a head must
+        pass (RW27, RW41). :class:`RevisionUnreadableError` or :class:`RevisionNotFoundError`."""
+        self.revision(rev_id)
+        if rev_id not in _VALID_MODELS:
+            self.model(rev_id)
 
     def model_dict(self, rev_id: str | None = None) -> dict[str, Any]:
         """Stored canonical model document of ``rev_id`` (default: head), not migrated."""
@@ -435,7 +458,7 @@ class Project:
         target is read and verified under the lock before the head is written, so the head
         never names an unreadable revision (RW29)."""
         with self._lock():
-            self.revision(rev_id)
+            self.check_revision(rev_id)
             self._set_head(rev_id, expected=self.head if expected == "any" else expected)
 
     def clear_head(self, *, expected: str | Literal["any"] | None = "any") -> None:
@@ -452,9 +475,9 @@ class Project:
             raise HeadConflictError(f"head is {doc['head']}, expected {expected}")
         doc["head"] = rev_id
         self._log_ready()
-        atomic_write(pj, _pretty(doc))
-        self._log_change(lambda: atomic_write(pj, old), "head_moved", revision=rev_id,
-                         previous=expected)
+        changed = _write_landed(pj, _pretty(doc))
+        self._log_change((lambda: atomic_write(pj, old)) if changed else (lambda: None),
+                         "head_moved", revision=rev_id, previous=expected)
 
     # --- approval ----------------------------------------------------------------
     def approve(self, rev_id: str, capability: HumanApprovalCapability, note: str = "") -> Approval:
@@ -484,7 +507,7 @@ class Project:
             )
             self._log_ready()
             ap_path = self.root / "approvals" / f"{rev_id}.json"
-            atomic_write(ap_path, canonical_json(ap.model_dump()).encode("utf-8"))
+            _write_landed(ap_path, canonical_json(ap.model_dump()).encode("utf-8"))
             self._log_change(
                 lambda: ap_path.unlink(missing_ok=True),
                 "revision_approved",
@@ -570,8 +593,8 @@ class Project:
                         old: bytes | None = path.read_bytes()
                     except FileNotFoundError:
                         old = None
-                    atomic_write(path, content)
-                    before[path] = old
+                    if _write_landed(path, content):
+                        before[path] = old
             except BaseException:
                 try:
                     self._restore(before)
@@ -657,9 +680,18 @@ class Project:
         except OSError:
             self._cut_log(size)  # a partial record from a failed write (else quarantined later)
             raise
+        new_head = _sha(line)
         try:
-            atomic_write(head_path, (_sha(line) + "\n").encode())
+            atomic_write(head_path, (new_head + "\n").encode())
         except OSError as e:
+            # Decide on the state on disk, not on the exception (RW38): if log.head already
+            # names the record, it is committed and must never be cut.
+            try:
+                committed = self._log_head() == new_head
+            except OSError:
+                committed = False
+            if committed:
+                return
             if self._cut_log(size):
                 raise
             _logger.warning("%s: log.head not updated (%s); the next recovery advances it",
@@ -849,6 +881,30 @@ class Project:
             for line in f:
                 if line.strip():
                     yield json.loads(line)
+
+
+def _bytes_or_none(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _write_landed(path: Path, data: bytes) -> bool:
+    """``atomic_write``, deciding on the state on disk rather than on the exception: an error
+    raised once ``data`` is in place (a step after the rename) is not a failed write, so the
+    caller logs the change rather than leaving it unlogged (RW38). Returns ``False``, writing
+    nothing, if the file already holds ``data``: there is then nothing to undo either."""
+    if _bytes_or_none(path) == data:
+        return False
+    try:
+        atomic_write(path, data)
+    except OSError:
+        if _bytes_or_none(path) != data:
+            raise
+        _logger.warning("%s: written, but the write reported an error afterwards",
+                        printable(path.name))
+    return True
 
 
 def _sha(line: str) -> str:
