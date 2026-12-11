@@ -1478,3 +1478,14 @@ V-tail at 200 strips is no longer near-singular (ratio ≥ 0.95, κ₁ 1.5e3 at 
 internals": aerosandbox and neuralfoil (content digest of the RECORD-listed files), casadi,
 numpy and scipy (RECORD digest), mirroring `_asb.SOLVER_DISTRIBUTIONS`. The aero
 `inputs_hash` stays a table field; the two keys still do not interact.
+
+### Regression runs (round 5)
+
+* Gate `bash scripts/check.sh` on febb8de: **All checks passed** (cargo fmt, clippy, test; uv sync;
+  ruff; pytest **729 passed, 37 skipped, 3 xfailed** in 305 s; cargo deny; licences; notices;
+  pip-audit). The 3 xfails are the translate xfails (upstream model); no XPASS. The first gate
+  run (bae2bc6) failed one test, `test_q1_q2_fingerprint_is_identical_across_processes`: the
+  in-process fingerprint changed once a VLM solve had filled the lean-VLM class cache. Fixed in
+  febb8de (process caches excluded, test fills them first).
+* Skips: the 36 `verify_aero_r3_orientation` cases and 1 cross-module check that need
+  `feat/geometry` (#27), as before.
