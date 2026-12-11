@@ -1,0 +1,84 @@
+R3-A1(a,b): mixed COMPONENT. Wing YDUP (default index 1, image 2), Htail COMPONENT 5 YDUP (ISURF 3, image 4), Fin no COMPONENT -> ISURF 5 = Htail's explicit 5 (AVL merges them by number), Canard no COMPONENT -> ISURF 6
+0.0
+0 0 0.0
+6.0 0.8 8.0
+0.2 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+YDUPLICATE
+0.0
+ANGLE
+1.5
+SECTION
+0.0 0.0 0.0 1.0 0.0
+NACA
+2412
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+SECTION
+0.15 2.0 0.15 0.7 -1.0
+NACA
+2412
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+SECTION
+0.35 4.0 0.35 0.45 -2.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SECTION
+0.45 5.0 0.45 0.3 -2.5
+NACA
+2412
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SURFACE
+Htail
+6 1.0 8 1.0
+COMPONENT
+5
+YDUPLICATE
+0.0
+SECTION
+3.4 0.0 0.3 0.6 0.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.6 0. 1. 0. 1.0
+SECTION
+3.6 1.4 0.3 0.4 0.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.6 0. 1. 0. 1.0
+SURFACE
+Fin
+6 1.0 8 1.0
+SECTION
+3.3 0.0 0.3 0.7 0.0
+NACA
+0010
+CONTROL
+rudder 1.0 0.65 0. 0. 1. 1.0
+SECTION
+3.7 0.0 1.4 0.4 0.0
+NACA
+0010
+CONTROL
+rudder 1.0 0.65 0. 0. 1. 1.0
+SURFACE
+Canard
+6 1.0 6 1.0
+YDUPLICATE
+0.0
+SECTION
+-1.2 0.0 -0.1 0.4 2.0
+NACA
+0012
+SECTION
+-1.1 0.9 -0.1 0.25 2.0
+NACA
+0012

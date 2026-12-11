@@ -1,0 +1,84 @@
+AeroForge test trainer (hand-authored fixture, see PROVENANCE.md)
+#Mach
+0.1
+#IYsym   IZsym   Zsym
+ 0       0       0.0
+#Sref    Cref    Bref
+ 1.75    0.35    5.0
+#Xref    Yref    Zref
+ 0.10    0.0     0.0
+#CDp
+ 0.015
+#====================================================================
+SURFACE
+Wing
+10  1.0  24  1.0
+COMPONENT
+1
+YDUPLICATE
+0.0
+ANGLE
+1.5
+#---- root
+SECTION
+0.0   0.0   0.0    0.40   2.0
+NACA
+2412
+CONTROL
+flap     1.0   0.75   0. 0. 0.   1.0
+#---- kink (dihedral break)
+SECTION
+0.02  1.0   0.035  0.36   1.0
+NACA
+2412
+CONTROL
+flap     1.0   0.75   0. 0. 0.   1.0
+CONTROL
+aileron  1.0   0.75   0. 0. 0.  -1.0
+#---- tip
+SECTION
+0.08  2.5   0.20   0.25  -1.0
+AFILE
+af4415.dat
+CONTROL
+aileron  1.0   0.75   0. 0. 0.  -1.0
+#====================================================================
+SURFACE
+Horizontal Stab
+6  1.0  10  1.0
+YDUPLICATE
+0.0
+SCALE
+1.0  1.0  1.0
+TRANSLATE
+1.50  0.0  0.05
+SECTION
+0.0   0.0   0.0    0.24  -1.0
+CONTROL
+elevator  1.0  0.70   0. 0. 0.   1.0
+SECTION
+0.04  0.75  0.0    0.16  -1.0
+CONTROL
+elevator  1.0  0.70   0. 0. 0.   1.0
+#====================================================================
+SURFACE
+Fin
+6  1.0  8  1.0
+TRANSLATE
+1.45  0.0  0.05
+SECTION
+0.10  0.0   0.55   0.16   0.0
+AIRFOIL
+1.0    0.0
+0.5    0.05
+0.0    0.0
+0.5   -0.03
+1.0    0.0
+CONTROL
+rudder  1.0  0.65   0. 0. 0.   1.0
+SECTION
+0.0   0.0   0.0    0.26   0.0
+NACA
+0010
+CONTROL
+rudder  1.0  0.65   0. 0. 0.   1.0

@@ -1,0 +1,282 @@
+// Generates trainer.vsp3 and oracle.json (OpenVSP surface points) for the AeroForge
+// OpenVSP importer tests. Run from this directory:
+//   /Applications/OpenVSP.app/Contents/Resources/vspscript -script make_fixture.vspscript
+// Hand-authored test geometry (not a real aircraft). OpenVSP 3.51.2.
+
+string F( double v ) { return formatFloat( v, "", 0, 17 ); }
+string V( const vec3d &in p ) { return "[" + F( p.x() ) + ", " + F( p.y() ) + ", " + F( p.z() ) + "]"; }
+
+void SetXS( const string &in gid, const string &in grp, const string &in name, double v )
+{
+    SetParmVal( gid, name, grp, v );
+}
+
+void SetCurve( const string &in xsec, const string &in name, double v )
+{
+    SetParmVal( GetXSecParm( xsec, name ), v );
+}
+
+void SetSS( const string &in ss, const string &in name, double v )
+{
+    array<string> @pids = GetSubSurfParmIDs( ss );
+    for ( uint i = 0; i < pids.size(); i++ )
+    {
+        if ( GetParmName( pids[i] ) == name ) { SetParmVal( pids[i], v ); return; }
+    }
+    Print( "missing subsurf parm " + name );
+}
+
+string WingOracle( const string &in gid, int nsec )
+{
+    string s = "";
+    int nsurf = GetParmVal( gid, "Sym_Planar_Flag", "Sym" ) != 0 ? 2 : 1;
+    for ( int surf = 0; surf < nsurf; surf++ )
+    {
+        array<double> us; array<double> ws;
+        for ( int k = 0; k < nsec; k++ )
+        {
+            double u = ( k + 1.0 ) / ( nsec + 1.0 );
+            us.insertLast( u ); ws.insertLast( 0.5 );
+            us.insertLast( u ); ws.insertLast( 0.0 );
+            us.insertLast( u ); ws.insertLast( 1.0 );
+        }
+        array<vec3d> @p = CompVecPnt01( gid, surf, us, ws );
+        if ( p.size() == 0 ) continue;
+        if ( surf > 0 ) s += ", ";
+        s += "{\"surf\": " + surf + ", \"le\": [";
+        for ( int k = 0; k < nsec; k++ ) { if ( k > 0 ) s += ", "; s += V( p[3*k] ); }
+        s += "], \"te\": [";
+        for ( int k = 0; k < nsec; k++ )
+        {
+            if ( k > 0 ) s += ", ";
+            vec3d a = p[3*k+1]; vec3d b = p[3*k+2];
+            s += "[" + F( 0.5*(a.x()+b.x()) ) + ", " + F( 0.5*(a.y()+b.y()) ) + ", " + F( 0.5*(a.z()+b.z()) ) + "]";
+        }
+        s += "]}";
+    }
+    return s;
+}
+
+string BodyOracle( const string &in gid, int nsec )
+{
+    string s = "";
+    int nsurf = GetParmVal( gid, "Sym_Planar_Flag", "Sym" ) != 0 ? 2 : 1;
+    for ( int surf = 0; surf < nsurf; surf++ )
+    {
+        array<double> us; array<double> ws;
+        for ( int k = 0; k < nsec; k++ )
+        {
+            double u = k / ( nsec - 1.0 );
+            for ( int j = 0; j < 4; j++ ) { us.insertLast( u ); ws.insertLast( j / 4.0 ); }
+        }
+        array<vec3d> @p = CompVecPnt01( gid, surf, us, ws );
+        if ( p.size() == 0 ) continue;
+        if ( surf > 0 ) s += ", ";
+        s += "{\"surf\": " + surf + ", \"ring\": [";
+        for ( int k = 0; k < nsec; k++ )
+        {
+            if ( k > 0 ) s += ", ";
+            s += "[" + V( p[4*k] ) + ", " + V( p[4*k+1] ) + ", " + V( p[4*k+2] ) + ", " + V( p[4*k+3] ) + "]";
+        }
+        s += "]}";
+    }
+    return s;
+}
+
+void main()
+{
+    // ---- main wing: 3 sections, sweep/twist locations, dihedral break, three airfoil types
+    string w = AddGeom( "WING", "" );
+    SetGeomName( w, "MainWing" );
+    InsertXSec( w, 1, XS_FOUR_SERIES );
+    Update();
+    SetXS( w, "XSec_1", "Span", 3.0 );
+    SetXS( w, "XSec_1", "Root_Chord", 2.0 );
+    SetXS( w, "XSec_1", "Tip_Chord", 1.5 );
+    SetXS( w, "XSec_1", "Sweep", 10.0 );
+    SetXS( w, "XSec_1", "Sweep_Location", 0.25 );
+    SetXS( w, "XSec_1", "Dihedral", 4.0 );
+    SetXS( w, "XSec_1", "Twist", -1.0 );
+    SetXS( w, "XSec_1", "Twist_Location", 0.25 );
+    SetXS( w, "XSec_2", "Span", 2.0 );
+    SetXS( w, "XSec_2", "Root_Chord", 1.5 );
+    SetXS( w, "XSec_2", "Tip_Chord", 0.8 );
+    SetXS( w, "XSec_2", "Sweep", 25.0 );
+    SetXS( w, "XSec_2", "Sweep_Location", 0.0 );
+    SetXS( w, "XSec_2", "Dihedral", 12.0 );
+    SetXS( w, "XSec_2", "Twist", -3.0 );
+    SetXS( w, "XSec_2", "Twist_Location", 0.3 );
+    SetParmVal( w, "X_Rel_Location", "XForm", 2.0 );
+    SetParmVal( w, "Z_Rel_Location", "XForm", 0.3 );
+    Update();
+    string ws = GetXSecSurf( w, 0 );
+    string x0 = GetXSec( ws, 0 );
+    SetCurve( x0, "Camber", 0.02 );
+    SetCurve( x0, "CamberLoc", 0.4 );
+    SetCurve( x0, "ThickChord", 0.12 );
+    ChangeXSecShape( ws, 1, XS_FILE_AIRFOIL );
+    string x1 = GetXSec( ws, 1 );
+    ReadFileAirfoil( x1, "af4415.dat" );
+    ChangeXSecShape( ws, 2, XS_CST_AIRFOIL );
+    Update();
+    string ail = AddSubSurf( w, SS_CONTROL, 0 );
+    SetSubSurfName( w, ail, "aileron" );
+    SetSS( ail, "UStart", 0.55 );
+    SetSS( ail, "UEnd", 0.7 );
+    SetSS( ail, "Length_C_Start", 0.25 );
+    SetSS( ail, "Length_C_End", 0.25 );
+    string flp = AddSubSurf( w, SS_CONTROL, 0 );
+    SetSubSurfName( w, flp, "flap" );
+    SetSS( flp, "UStart", 0.3 );
+    SetSS( flp, "UEnd", 0.45 );
+    SetSS( flp, "Length_C_Start", 0.3 );
+    SetSS( flp, "Length_C_End", 0.3 );
+
+    // ---- horizontal tail: incidence by XForm Y rotation, elevator
+    string h = AddGeom( "WING", "" );
+    SetGeomName( h, "HTail" );
+    SetXS( h, "XSec_1", "Span", 1.4 );
+    SetXS( h, "XSec_1", "Root_Chord", 0.9 );
+    SetXS( h, "XSec_1", "Tip_Chord", 0.6 );
+    SetXS( h, "XSec_1", "Sweep", 15.0 );
+    SetParmVal( h, "X_Rel_Location", "XForm", 7.0 );
+    SetParmVal( h, "Z_Rel_Location", "XForm", 0.4 );
+    SetParmVal( h, "Y_Rel_Rotation", "XForm", 2.0 );
+    Update();
+    string elv = AddSubSurf( h, SS_CONTROL, 0 );
+    SetSubSurfName( h, elv, "elevator" );
+    SetSS( elv, "UStart", 0.34 );
+    SetSS( elv, "UEnd", 0.66 );
+    SetSS( elv, "Length_C_Start", 0.35 );
+    SetSS( elv, "Length_C_End", 0.35 );
+
+    // ---- fin: X rotation 90, no symmetry, rudder
+    string f = AddGeom( "WING", "" );
+    SetGeomName( f, "Fin" );
+    SetParmVal( f, "Sym_Planar_Flag", "Sym", 0.0 );
+    SetXS( f, "XSec_1", "Span", 1.1 );
+    SetXS( f, "XSec_1", "Root_Chord", 1.0 );
+    SetXS( f, "XSec_1", "Tip_Chord", 0.5 );
+    SetXS( f, "XSec_1", "Sweep", 30.0 );
+    SetParmVal( f, "X_Rel_Location", "XForm", 6.8 );
+    SetParmVal( f, "Z_Rel_Location", "XForm", 0.5 );
+    SetParmVal( f, "X_Rel_Rotation", "XForm", 90.0 );
+    Update();
+    string rud = AddSubSurf( f, SS_CONTROL, 0 );
+    SetSubSurfName( f, rud, "rudder" );
+    SetSS( rud, "UStart", 0.34 );
+    SetSS( rud, "UEnd", 0.6 );
+    SetSS( rud, "Length_C_Start", 0.4 );
+    SetSS( rud, "Length_C_End", 0.4 );
+
+    // ---- fuselage: ellipse, superellipse, point ends
+    string fu = AddGeom( "FUSELAGE", "" );
+    SetGeomName( fu, "Fuselage" );
+    SetParmVal( fu, "Length", "Design", 8.0 );
+    Update();
+    string fs = GetXSecSurf( fu, 0 );
+    ChangeXSecShape( fs, 2, XS_SUPER_ELLIPSE );
+    Update();
+    string fx2 = GetXSec( fs, 2 );
+    SetCurve( fx2, "Super_Width", 1.1 );
+    SetCurve( fx2, "Super_Height", 1.3 );
+    SetCurve( fx2, "Super_M", 3.0 );
+    SetCurve( fx2, "Super_N", 3.0 );
+    SetParmVal( fu, "ZLocPercent", "XSec_1", 0.02 );
+    Update();
+
+    // ---- canard: child of the fuselage, attached by component origin
+    string c = AddGeom( "WING", fu );
+    SetGeomName( c, "Canard" );
+    SetXS( c, "XSec_1", "Span", 0.8 );
+    SetXS( c, "XSec_1", "Root_Chord", 0.5 );
+    SetXS( c, "XSec_1", "Tip_Chord", 0.3 );
+    SetParmVal( c, "Trans_Attach_Flag", "Attach", 1.0 );
+    SetParmVal( c, "Rots_Attach_Flag", "Attach", 1.0 );
+    SetParmVal( c, "X_Rel_Location", "XForm", 0.9 );
+    SetParmVal( c, "Z_Rel_Location", "XForm", 0.1 );
+    SetParmVal( fu, "X_Rel_Location", "XForm", -0.5 );
+    SetParmVal( fu, "Z_Rel_Rotation", "XForm", 0.0 );
+    Update();
+
+    // ---- vane: all three rotations (checks the rotation order), no symmetry
+    string v = AddGeom( "WING", "" );
+    SetGeomName( v, "Vane" );
+    SetParmVal( v, "Sym_Planar_Flag", "Sym", 0.0 );
+    SetXS( v, "XSec_1", "Span", 0.5 );
+    SetXS( v, "XSec_1", "Root_Chord", 0.3 );
+    SetXS( v, "XSec_1", "Tip_Chord", 0.2 );
+    SetParmVal( v, "X_Rel_Location", "XForm", 4.0 );
+    SetParmVal( v, "Y_Rel_Location", "XForm", 0.8 );
+    SetParmVal( v, "Z_Rel_Location", "XForm", -0.6 );
+    SetParmVal( v, "X_Rel_Rotation", "XForm", 10.0 );
+    SetParmVal( v, "Y_Rel_Rotation", "XForm", 20.0 );
+    SetParmVal( v, "Z_Rel_Rotation", "XForm", 30.0 );
+
+    // ---- wing 2: exact case (twist about the LE at root and tip only), relative dihedral,
+    //      sweep location 0.7, NACA 2412 open TE and NACA 23012 sections
+    string w2 = AddGeom( "WING", "" );
+    SetGeomName( w2, "Wing2" );
+    InsertXSec( w2, 1, XS_FOUR_SERIES );
+    SetParmVal( w2, "RelativeDihedralFlag", "WingGeom", 1.0 );
+    SetXS( w2, "XSec_0", "Twist", 2.0 );
+    SetXS( w2, "XSec_0", "Twist_Location", 0.0 );
+    SetXS( w2, "XSec_1", "Span", 1.2 );
+    SetXS( w2, "XSec_1", "Root_Chord", 0.7 );
+    SetXS( w2, "XSec_1", "Tip_Chord", 0.6 );
+    SetXS( w2, "XSec_1", "Sweep", 5.0 );
+    SetXS( w2, "XSec_1", "Dihedral", 3.0 );
+    SetXS( w2, "XSec_1", "Twist", 0.0 );
+    SetXS( w2, "XSec_2", "Span", 0.9 );
+    SetXS( w2, "XSec_2", "Root_Chord", 0.6 );
+    SetXS( w2, "XSec_2", "Tip_Chord", 0.35 );
+    SetXS( w2, "XSec_2", "Sweep", 12.0 );
+    SetXS( w2, "XSec_2", "Sweep_Location", 0.7 );
+    SetXS( w2, "XSec_2", "Dihedral", 5.0 );
+    SetXS( w2, "XSec_2", "Twist", -2.0 );
+    SetXS( w2, "XSec_2", "Twist_Location", 0.0 );
+    SetParmVal( w2, "X_Rel_Location", "XForm", 9.0 );
+    SetParmVal( w2, "Y_Rel_Location", "XForm", 0.2 );
+    SetParmVal( w2, "Z_Rel_Location", "XForm", 1.0 );
+    Update();
+    string w2s = GetXSecSurf( w2, 0 );
+    string w2x0 = GetXSec( w2s, 0 );
+    SetCurve( w2x0, "Camber", 0.02 );
+    SetCurve( w2x0, "CamberLoc", 0.4 );
+    SetCurve( w2x0, "ThickChord", 0.12 );
+    SetCurve( w2x0, "SharpTEFlag", 0.0 );
+    ChangeXSecShape( w2s, 2, XS_FIVE_DIGIT );
+    Update();
+    string w2x2 = GetXSec( w2s, 2 );
+    SetCurve( w2x2, "IdealCl", 0.3 );
+    SetCurve( w2x2, "CamberLoc", 0.15 );
+    SetCurve( w2x2, "ThickChord", 0.12 );
+    SetCurve( w2x2, "SharpTEFlag", 0.0 );
+    Update();
+
+    // ---- boom: stack with x–z symmetry
+    string b = AddGeom( "STACK", "" );
+    SetGeomName( b, "Boom" );
+    SetParmVal( b, "Y_Rel_Location", "XForm", 1.5 );
+    SetParmVal( b, "X_Rel_Location", "XForm", 3.0 );
+    SetParmVal( b, "Sym_Planar_Flag", "Sym", 2.0 );
+    Update();
+
+    WriteVSPFile( "trainer.vsp3", SET_ALL );
+
+    string js = "{\n";
+    js += "\"MainWing\": [" + WingOracle( w, 3 ) + "],\n";
+    js += "\"HTail\": [" + WingOracle( h, 2 ) + "],\n";
+    js += "\"Fin\": [" + WingOracle( f, 2 ) + "],\n";
+    js += "\"Canard\": [" + WingOracle( c, 2 ) + "],\n";
+    js += "\"Vane\": [" + WingOracle( v, 2 ) + "],\n";
+    js += "\"Wing2\": [" + WingOracle( w2, 3 ) + "],\n";
+    js += "\"Fuselage\": [" + BodyOracle( fu, 5 ) + "],\n";
+    js += "\"Boom\": [" + BodyOracle( b, 5 ) + "]\n";
+    js += "}\n";
+    file fh;
+    fh.open( "oracle.json", "w" );
+    fh.writeString( js );
+    fh.close();
+    while ( GetNumTotalErrors() > 0 ) { ErrorObj err = PopLastError(); Print( err.GetErrorString() ); }
+}

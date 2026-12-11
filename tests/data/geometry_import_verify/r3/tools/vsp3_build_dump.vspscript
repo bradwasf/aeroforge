@@ -1,0 +1,64 @@
+// Round-3 verifier (verify/geometry-import-r3), OpenVSP 3.51.2, R3-C2: wings with
+// RotateAirfoilMatchDideralFlag = 0 (airfoil plane kept vertical), NACA 2412-type four-series
+// sections (camber 0.02 at 0.4, t/c 0.12), several dihedral / twist / Twist_Location
+// combinations, multi-section, absolute and relative dihedral/twist. Run in ../vsp3:
+//   vspscript -script ../tools/vsp3_build_dump.vspscript
+// Writes c2_<name>.vsp3 and, read back from that file, OpenVSP's own surface points to
+// c2_<name>.json: 121-point section rings (w = j/120) at u = (k+1)/(n+1) for every XSec k.
+void S( string g, string p, string grp, double v ) { SetParmVal( g, p, grp, v ); }
+string F( double v ) { return formatFloat( v, "", 0, 17 ); }
+string V( const vec3d &in p ) { return "[" + F( p.x() ) + "," + F( p.y() ) + "," + F( p.z() ) + "]"; }
+// panels: span, root chord, tip chord, sweep, dihedral, twist, twist location
+void Build( string name, array<array<double>> &in pan, double relDih, double relTw, double yaw )
+{
+    ClearVSPModel();
+    string t = AddGeom( "WING", "" );
+    SetGeomName( t, "W" );
+    for ( uint i = 1; i < pan.size(); i++ ) { InsertXSec( t, i, XS_FOUR_SERIES ); }
+    Update();
+    S( t, "RotateAirfoilMatchDideralFlag", "WingGeom", 0.0 );
+    S( t, "RelativeDihedralFlag", "WingGeom", relDih );
+    S( t, "RelativeTwistFlag", "WingGeom", relTw );
+    S( t, "X_Rel_Location", "XForm", 2.0 ); S( t, "Z_Rel_Location", "XForm", 0.3 );
+    S( t, "Z_Rel_Rotation", "XForm", yaw );
+    for ( uint i = 0; i < pan.size(); i++ ) {
+        string grp = "XSec_" + formatInt( i + 1, "" );
+        SetDriverGroup( t, i + 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
+        Update();
+        S( t, "Span", grp, pan[i][0] ); S( t, "Root_Chord", grp, pan[i][1] ); S( t, "Tip_Chord", grp, pan[i][2] );
+        S( t, "Sweep", grp, pan[i][3] ); S( t, "Dihedral", grp, pan[i][4] ); S( t, "Twist", grp, pan[i][5] );
+        S( t, "Twist_Location", grp, pan[i][6] );
+        Update();
+    }
+    for ( uint i = 0; i <= pan.size(); i++ ) {
+        string c = "XSecCurve_" + formatInt( i, "" );
+        S( t, "ThickChord", c, 0.12 ); S( t, "Camber", c, 0.02 ); S( t, "CamberLoc", c, 0.4 );
+    }
+    Update();
+    WriteVSPFile( "c2_" + name + ".vsp3", SET_ALL );
+    ClearVSPModel();
+    ReadVSPFile( "c2_" + name + ".vsp3" );
+    Update();
+    array<string> @gs = FindGeoms();
+    string g = gs[0];
+    int n = GetNumXSec( GetXSecSurf( g, 0 ) );
+    array<double> us; array<double> ws;
+    for ( int k = 0; k < n; k++ ) {
+        for ( int j = 0; j <= 120; j++ ) { us.insertLast( ( k + 1.0 ) / ( n + 1.0 ) ); ws.insertLast( j / 120.0 ); }
+    }
+    array<vec3d> @p = CompVecPnt01( g, 0, us, ws );
+    string js = "{\"W\": {\"n\": " + n + ", \"pts\": [";
+    for ( uint k = 0; k < p.size(); k++ ) { if ( k > 0 ) js += ","; js += V( p[k] ); }
+    js += "]}}\n";
+    file fh; fh.open( "c2_" + name + ".json", "w" ); fh.writeString( js ); fh.close();
+}
+void main()
+{
+    Build( "d6_t3", { { 2.0, 1.2, 0.8, 10.0, 6.0, 3.0, 0.25 } }, 0.0, 0.0, 0.0 );
+    Build( "dm10_tm4", { { 2.0, 1.2, 0.8, 20.0, -10.0, -4.0, 0.0 } }, 0.0, 0.0, 0.0 );
+    Build( "d25_t8", { { 1.5, 1.0, 0.5, 5.0, 25.0, 8.0, 0.7 } }, 0.0, 0.0, 0.0 );
+    Build( "abs2", { { 2.0, 1.4, 1.0, 10.0, 6.0, 3.0, 0.25 }, { 1.5, 1.0, 0.6, 30.0, 25.0, 8.0, 0.7 } }, 0.0, 0.0, 0.0 );
+    Build( "rel2", { { 1.8, 1.3, 1.0, 15.0, 25.0, -4.0, 0.0 }, { 1.6, 1.0, 0.7, 25.0, -10.0, 3.0, 0.25 } }, 1.0, 1.0, 0.0 );
+    Build( "reltw3_yaw", { { 1.5, 1.5, 1.2, 5.0, -10.0, 3.0, 0.7 }, { 1.5, 1.2, 0.9, 20.0, 6.0, -4.0, 0.25 }, { 1.0, 0.9, 0.4, 35.0, 25.0, 8.0, 0.0 } }, 0.0, 1.0, 10.0 );
+    while ( GetNumTotalErrors() > 0 ) { ErrorObj err = PopLastError(); Print( err.GetErrorString() ); }
+}

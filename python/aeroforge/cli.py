@@ -164,12 +164,16 @@ def main(argv: list[str] | None = None) -> int:
                    "the per-user platform directory)")
 
     from aeroforge.airfoil import cli as airfoil_cli
+    from aeroforge.io.cli import add_import_parser
 
-    airfoil_cli.register(sub)
+    add_import_parser(sub)  # aeroforge import (geometry files)
+    airfoil_cli.register(sub)  # aeroforge airfoil import|formats
 
     a = ap.parse_args(argv)
     if a.cmd == "ui":
         return _open_ui(a.port, a.state_dir)
+    if a.cmd == "import":  # takes a project directory (--project), not a service project id
+        return int(a.func(a))
     if a.cmd == "airfoil":  # project-free: no service or home directory needed
         return airfoil_cli.dispatch(a)
     svc = AeroForgeService(a.home)

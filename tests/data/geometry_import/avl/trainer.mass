@@ -1,0 +1,14 @@
+# AeroForge test trainer mass file (hand-authored fixture)
+Lunit = 1.0 m
+Munit = 1.0 kg
+Tunit = 1.0 s
+g   = 9.81
+rho = 1.225
+#  mass   x     y     z    Ixx    Iyy    Izz   Ixy   Ixz   Iyz
+*   1.    1.    1.    1.     1.     1.     1.    1.    1.    1.
++   0.    0.    0.    0.     0.     0.     0.    0.    0.    0.
+   1.20  0.12  0.0   0.0   0.30   0.02   0.32   0.0   0.0   0.0   ! wing
+   0.60 -0.25  0.0  -0.02  0.001  0.02   0.02   0.0   0.001 0.0   ! fuselage pod
+*   2.    1.    1.    1.     1.     1.     1.    1.    1.    1.
++   0.    0.1   0.    0.     0.     0.     0.    0.    0.    0.
+   0.05  1.45  0.0   0.05  0.0    0.001  0.001                    ! tail (mass x2, x+0.1)

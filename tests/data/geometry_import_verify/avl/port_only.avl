@@ -1,0 +1,17 @@
+Single surface defined toward -y with a cambered NACA section
+0.0
+0 0 0.0
+5.0 1.0 5.0
+0.25 0.0 0.0
+0.0
+SURFACE
+PortWing
+8 1.0 10 1.0
+SECTION
+0.0 0.0 0.0 1.0 2.0
+NACA
+4412
+SECTION
+0.0 -5.0 0.0 1.0 2.0
+NACA
+4412
