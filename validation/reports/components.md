@@ -43,12 +43,12 @@ removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see 
 
 | Artifact | Bytes | Installed bytes | Facts |
 |---|---|---|---|
-| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 396 | 1 207 499 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc, libquadmath (link-line check); `NOTICES.json`, `licences/gcc/` |
-| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 380 | 1 403 868 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc |
-| `xfoil-6.99.0-r1-source.tar.xz` | 4 517 644 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`), BUILD.txt |
-| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 728 | 1 231 456 | as XFOIL; static also EISPACK (`libeispack.a`, AVL's licence per D-046); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
-| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 896 | 1 411 369 | as the macOS AVL payload |
-| `avl-3.52.0-r1-source.tar.xz` | 1 796 336 | — | as XFOIL |
+| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 536 | 1 207 571 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc (with `libemutls_w.a`), libquadmath (linker map, round 3); `NOTICES.json`, `licences/gcc/` |
+| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 368 | 1 403 940 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc (with `libgcc_eh.a`) |
+| `xfoil-6.99.0-r1-source.tar.xz` | 4 523 584 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`, `linkcheck.py`), BUILD.txt |
+| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 532 | 1 231 559 | as XFOIL; static also EISPACK (`libeispack.a`, AVL's licence per D-046); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
+| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 956 | 1 411 472 | as the macOS AVL payload |
+| `avl-3.52.0-r1-source.tar.xz` | 1 801 368 | — | as XFOIL |
 | `gcc-16.2.0.tar.xz` (toolchain source, macOS) | 107 200 820 | — | GNU signature good (VALIDSIG 7F74F97C…A641); equals Homebrew bottle SBOM hash |
 | `gcc-14.4.0.tar.xz` (toolchain source, Linux) | 91 586 872 | — | GNU signature good (VALIDSIG D3A93CAD…FA62) |
 | `neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar` | 97 771 520 | 286 988 650 (cap; tree 286 987 460) | 18 wheels, 96 935 850 B; AeroSandbox wheel: 2 189 files / 7 191 903 B removed; verdict **needs-review** (casadi, matplotlib) |
@@ -237,8 +237,9 @@ local e2e run).
 - **D-040 (interfaces)**, add: "Threat model: processes of the same OS user are inside the trust
   boundary. 'Human-only' service actions are enforced against the assistant and MCP tiers, and
   additionally require a one-time confirmation obtained on an interactive surface (desktop
-  dialog or terminal prompt), bound to the exact request and, for an install, to the plan it
-  displayed (versions, revisions, artifact hashes, terms hashes); a changed plan is refused.
+  dialog or terminal prompt), bound to the exact request and, for an install or an update, to
+  the plan it displayed (versions, revisions, artifact hashes, terms hashes); a changed plan is
+  refused.
   This raises the bar; it is not a boundary against same-user code." (round 2: plan binding,
   R2-F1.)
 - **D-042 item 6 (EISPACK), superseded by D-046**, replace with: "EISPACK routines inside AVL:
@@ -246,14 +247,16 @@ local e2e run).
   (GPL-2.0-or-later), per D-046 ('use the xfoil and avl licenses as your guide, not their source
   code'). Not a residual risk. The same applies to the routines whose comments cite Numerical
   Recipes (XFOIL `sort.f` HSORT; AVL `matrix.f` LUDCMP/BAKSUB, the latter not compiled into the
-  AVL binary). Third-party components that the upstream distribution names keep an accurate
-  extra notice (LAPACK 3.10 in AVL: BSD-3-Clause, `licences/lapack/LICENSE`); the toolchain
+  AVL binary). As applied in D-046: third-party components that the upstream distribution
+  names keep an accurate extra notice (LAPACK 3.10 in AVL: BSD-3-Clause, `licences/lapack/LICENSE`); the toolchain
   runtimes linked by AeroForge's builds keep their own notices."
 - **D-039 (licences)**, also add (round 2): "Third-party source compiled into a program is
   declared (`compiled_source`: pinned upstream member, SHA-256, symbols defined in the binary)
   and noticed; `NOTICES.json` must cover every licence of the component's expression. `-l`
   options are resolved as the linker resolves them, and an archive reached that way is a static
-  library."
+  library." Round 3 adds: "Every archive the linker's own map lists, and every input whose
+  content is an archive whatever its name, is a static library; coverage compares SPDX licence
+  ids exactly, and the program's own licence is named (`program_licence`)."
 
 ## 9. Platform floors (D-045)
 
@@ -279,12 +282,14 @@ executed) on the release artifacts; full output in
 carries the D-045 reference and this table.
 
 Not yet components, measured for reference (`--context`, excluded from the maximum): T22-05's
-builds on `feat/airfoil-cfd`. macOS: SU2 serial/MPI and Open MPI minos 27.2, SU2 OpenMP and
-Construct2D 27.0, because they were built **without a deployment target** (host default, as
-#37's report says). Their dependencies (macOS system libraries; Homebrew GCC 16.2.0
-`libgomp`/`libstdc++`, minos 26.0) allow 26.0, so the floor they *require* is 26.0. They must be
-rebuilt with `MACOSX_DEPLOYMENT_TARGET=26.0` before they become components; the equality guard
-would otherwise refuse them. Linux: all glibc 2.38; SU2 also needs `GLIBCXX_3.4.32` and
+builds on `feat/airfoil-cfd`. macOS: **minos 26.0** for SU2 (serial, MPI, OpenMP), Open MPI and
+Construct2D, re-measured in round 3 (`otool -l`, highest `LC_BUILD_VERSION` minos over every
+Mach-O file of each tree in `airfoil-cfd/.tools/opt`: 5, 5, 5, 39 and 1 files). *Correction:*
+this section said "SU2 serial/MPI and Open MPI minos 27.2, SU2 OpenMP and Construct2D 27.0";
+that described T22-05's earlier builds without a deployment target, and the trees have since
+been rebuilt (verifier round 3, B3.4). `components-platform-floors.json`'s `--context` entries
+still record the earlier trees. Their dependencies (macOS system libraries; Homebrew GCC 16.2.0
+`libgomp`/`libstdc++`, minos 26.0) allow 26.0, which is what they now have. Linux: all glibc 2.38; SU2 also needs `GLIBCXX_3.4.32` and
 `CXXABI_1.3.9` (OpenMP: `GOMP_4.5`), so its component must bundle `libstdc++`/`libgomp` (D7).
 
 Consequences, all measured on this branch:
@@ -394,7 +399,76 @@ Applied here:
   for third-party components the upstream distribution names) and the toolchain runtimes'
   own notices (libgfortran, libgcc, libquadmath, libstdc++).
 
-## 11. Gate
+## 11. Fix round 3 and D-050
+
+Verification: Part A3/B3 of `validation/reports/components-verification.md` and
+`tests/verify_components_r3_*.py`, merged from `origin/verify/components-r3` at 823eb19 (21
+strict xfails). **20 now pass and only their markers were removed.** One stays a strict xfail
+with its reason stated: the R3-L2 `order` case (`BSD-3-Clause AND GPL-2.0-or-later`, entry for
+GPL only, no `program_licence`). Its expected message cannot be produced together with the
+verifier's non-xfail case `GPL-2.0-or-later AND BSD-3-Clause` (same shape, opposite expectation)
+by any rule that does not know which licence is the program's own; the fix therefore names it
+(`program_licence`, written by every build), and a manifest without it, like that case, is
+refused with "program_licence … is not named". With `program_licence` named the same case is
+reported exactly (`test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids`).
+The observation pin `test_update_confirmation_displays_no_plan` asserted that update shows no
+plan; binding update to its plan (asked for this round) breaks it by design, so it is now a
+strict xfail with that reason, body unchanged. (Commit 921dd67's message says "19 fixed
+reproducers"; the count is 20 fixed and 1 kept.)
+
+| Defect | Fix | Tests (guards) |
+|---|---|---|
+| R3-L1 (Medium) static-link check misses 8 ld64 and 9 GNU ld spellings | Detection no longer depends on spelling. `ccwrap` adds a linker map to every link (`-Wl,-map,F` ld64, `-Wl,-Map=F` GNU) and logs it; `linkcheck.py` reads each map's loaded-archive list and requires every archive there to be declared; builds require a readable map for every link (`require_maps=True`). The argument-list layer is kept as a second, independent check and now covers every variant of `verify_components_r3_link_variants.sh`: driver and linker `@file`, `-filelist`, `LIBRARY_PATH` (logged by `ccwrap`), all `-L` before any `-l`, `--library`/`-Xlinker`, ld64 `-force_load`/`-*-l` forms, GNU linker scripts (`INPUT`/`GROUP`/`AS_NEEDED`; other commands refused), archives judged by content (`!<arch>`, `!<thin>`, universal slices). Unreadable inputs fail closed | verifier: `test_static_archive_variants_…` (5), `test_ld64_static_archive_variants_…` (3), `test_gnu_static_archive_variants_…` (4); own: `test_components_r3_fixes.py` map parsing (ld64 and GNU fixtures), a real gfortran link through `ccwrap` (macOS), `test_argument_forms_without_a_map` (12: every form, both linkers, no map), fail-closed and content tests |
+| R3-B1 (Medium) `DT_AUDIT`/`DT_DEPAUDIT` not read | Both tags are read like `DT_NEEDED`; each colon-separated module is checked on its own; docstring's "not detectable" list corrected | verifier `test_elf_audit_module_is_checked_like_a_needed_entry` (2); own `test_audit_lists_are_split_and_each_module_is_checked` |
+| R3-S1 (Low) global pax headers accumulate (105 KB xz → 701 MiB) | The extractor reads `g` headers itself: framing checked, member fields and `GNU.sparse.*` refused, content discarded; each member's `pax_headers` pruned to the fields `tarfile` applies, and the globals pruned before each header | verifier `test_global_pax_headers_do_not_accumulate`; own global-header tests (field refusal, framing, `git archive` comment accepted and kept nowhere) |
+| R3-S2 (Low) `verify` reports `failed` after a remove and reinstall within one second | Every install record carries `install_id` (128 random bits); the re-check compares it and verifies a reinstalled component again (at most 3 times) | verifier `test_verify_does_not_report_failed_after_a_concurrent_remove_and_reinstall`; own `test_every_install_has_its_own_identity` |
+| R3-L2 (Low) coverage by substring and by position | SPDX expressions parsed (`AND` over `OR`, `WITH` kept in the id); ids compared exactly; every `AND` operand needs an entry, one `OR` alternative is enough; entries carry ids in `spdx` when their text is prose; the program's licence is named (`build.program_licence` → `NOTICES.json` `program_licence`) and must be part of the expression | verifier `test_coverage_rule_matches_licence_ids_exactly` (2 of 3; `order` kept, above); own `test_coverage_compares_parsed_licence_ids`, `test_spdx_field_carries_the_ids_and_program_licence_is_required` |
+| R3-W1 (Low) CasADi plugin exception covers bundled IPOPT/OSQP | Exception 3 pairs each optional plugin with its one vendor library (mosek, xpress, ma27/HSL, ccopt/madnlp, conopt, knitro, snopt); the MATLAB bridge is exception 4; IPOPT/OSQP findings are no longer excepted. Reason corrected: dyld searches run paths along the load chain, so the reference *can* resolve to a library outside the payload (the host's run paths) | verifier `test_casadi_plugin_exception_does_not_cover_bundled_solvers` (2) and `test_reviewed_exceptions_cover_their_stated_cases` |
+| Obs.: stale `policy_sha256`/definition hashes | NeuralFoil (both) and benchmarks fragments regenerated; every fragment rebuilt (below) | `test_components_build.py` (fragment hashes) |
+| Obs.: update not plan-bound | `plan_update`; the update prompt shows the plan and its digest; `update(expect_plan=…)` does not refresh and refuses a different plan with 409 (as R2-F1) | own `test_update_is_bound_to_the_confirmed_plan` (service), `test_update_with_an_expected_plan` (manager) |
+| Obs.: D7 message not in `PLATFORM_PROBLEM` | Added (`: needs … from bundled …, which does not define it`) | verifier `test_platform_problems_are_never_excepted`; own `test_the_d7_abi_floor_message_is_never_excepted` |
+| Obs.: report §9 SU2 minos | Corrected to 26.0, re-measured (§9) | — |
+| D-046 wording | "As applied in D-046:" added (§8) | — |
+| D-050 GitHub Releases | `aeroforge.components.distribution` (repository, tags, release-asset URLs); `make_index.py` writes release-asset URLs and `release-plan.json`; `check_release.py` (non-test) requires the `aeroforge-official` source, the release-asset URL of each artifact and `<name>.minisig` beside it; `sources add-official`; release assembly in design §10.1. Signature and hash checks unchanged; the client reads only the public keyset from configuration. No release, tag or workflow run was created | own `test_release_asset_urls_and_tags`, `test_make_index_writes_release_asset_urls_and_a_release_plan`, `test_check_release_refuses_other_hosting`, `test_cli_adds_the_official_source` |
+
+**Finding from the linker maps.** The maps show archives the argument list never names: the
+GCC runtime's `libemutls_w.a` (macOS, Homebrew GCC 16.2.0) and `libgcc_eh.a` (Linux, gcc:14),
+both pulled in by `-static-libgcc`. Both are part of libgcc (GPL-3.0-or-later WITH
+GCC-exception-3.1, already noticed); the libgcc entries of `xfoil.json`/`avl.json` now declare
+them (`lib(gcc|gcc_eh|emutls_w)\.a`). Archives per map: macOS `libPlt_gDP.a`, (AVL
+`libeispack.a`), `libemutls_w.a`, `libgcc.a`, `libgfortran.a`, `libquadmath.a`; Linux
+`libPlt_gDP.a`, (AVL `libeispack.a`), `libgcc.a`, `libgcc_eh.a`, `libgfortran.a`.
+
+**Mutation check** (`validation/scripts/components_r3_fix_mutations.py` →
+`validation/reports/components-r3-fix-mutations.json`): 23 mutations, each reverting one fix
+(map layer, map requirement, content test, driver and linker `@file`, `-filelist`,
+`LIBRARY_PATH`, `--library`, GNU scripts, both audit tags, the audit split, pax pruning, `g`
+handling, `install_id`, exact ids, `program_licence` named, program-only skip, the W1 pattern,
+update binding in service and manager, the D7 message, release-asset URLs in `make_index` and
+`check_release`): **23 of 23 real guards**. The first run found two weak guards in my own
+tests (a driver response file that the linker-level expansion also read, and an audit test that
+the unsplit list also satisfied); both tests were tightened. The round-2 script was retargeted
+at the code round 3 moved (`linkcheck.py`, the SPDX coverage loop, the audit tags) and re-run:
+**21 of 21 real**; for `R2-L2 (-l:)` the verifier's colon test passes on its own `-L.` with no
+working directory (fails closed elsewhere), so `test_gnu_colon_form` was added as its guard.
+
+**Rebuild.** All four solver payloads (macOS host; Linux in `gcc:14`, `--network none`), the
+NeuralFoil wheel sets (needs-review and test-policy) and the benchmarks dataset were rebuilt
+with the round-3 scripts and `require_maps=True`. **The four solver binaries are bit-identical**
+to round 2 (`facts.binary_sha256` unchanged); payload and source sizes changed only through
+`NOTICES.json` (`program_licence`, `spdx`) and the added `linkcheck.py` (§2). The recipe ref
+moved (`origin/feat/avl-xfoil` 9029bcb → 2d09d08) without changes to the recipe files.
+NeuralFoil: wheel set 97 771 520 B, smoke CL 0.8086. `check_release.py --test` on a fresh
+release directory with the committed policy: every artifact ok (NeuralFoil test-policy set: 307
+native files, 45 upstream findings accepted by 4 declared exceptions).
+
+**End to end** (`components_e2e.py`): macOS ok (XFOIL CL 0.7146, 6 iterations, rms 1.564e-06;
+AVL CLtot 0.33720; NeuralFoil CL 0.8086); Linux ok in `python:3.13-slim` with `--network none`
+(XFOIL CL 0.7146, AVL CLtot 0.33720), its four wheels (cffi, cryptography, installer, pycparser)
+downloaded on the host beforehand and checked against `uv.lock`'s hashes. The e2e report now
+records the release directory relative to the repository (no host paths).
+
+## 12. Gate
 
 `bash scripts/check.sh` on the final commit: recorded in the final hand-off message (this report
 is committed before the gate run).
@@ -409,13 +483,18 @@ uv run python scripts/components/build_wheelset.py --component neuralfoil \
     --test-policy-ref origin/feat/service --test-accept casadi,matplotlib
 uv run python scripts/components/build_dataset.py
 R=.tools/components-build/rel-test
-uv run python scripts/components/make_index.py --out $R --version 1 --test --source aeroforge-local-test
+uv run python scripts/components/make_index.py --out $R --version 1 --test --source aeroforge-local-test   # relative URLs
+# official layout (D-050): release-asset URLs and release-plan.json; nothing is uploaded
+uv run python scripts/components/make_index.py --out .tools/components-build/rel --version 1
 uv run python scripts/components/sign_test.py $R
 uv run python scripts/components/check_release.py --test --keyset $R/test-trust-root.json $R   # committed policy
 uv run python validation/scripts/measure_platform_floors.py \
     --out validation/reports/components-platform-floors.json \
     xfoil-macos=.tools/components-build/release/xfoil-6.99.0-r1-macos-aarch64.tar.xz ...  # every release artifact; --context L=P for not-yet-component trees
 uv run python validation/scripts/components_e2e.py $R --out validation/reports/components-e2e.json
+# Linux e2e offline: download the four wheels the harness needs on the host (hashes from uv.lock),
+# then run python:3.13-slim with --network none, the repo and $R mounted read-only, pip --no-index
+uv run python validation/scripts/components_r3_fix_mutations.py --out validation/reports/components-r3-fix-mutations.json
 docker run --rm --network none --platform linux/arm64 -v "$PWD":/src:ro gcc:14 \
     python3 /src/validation/scripts/binscan_readelf_compare.py /usr/bin   # plus the libraries in §7
 ```

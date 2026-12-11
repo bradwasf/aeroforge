@@ -99,7 +99,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     rel: Path = args.release.resolve()
     trust = rel / "test-trust-root.json"
-    res: dict[str, Any] = {"release": str(rel), "steps": [], "ok": True}
+    # relative to the repository when inside it: reports carry no host paths
+    shown = rel.resolve().relative_to(ROOT).as_posix() if rel.resolve().is_relative_to(ROOT) else str(rel)
+    res: dict[str, Any] = {"release": shown, "steps": [], "ok": True}
 
     def step(name: str, **kw: Any) -> None:
         res["steps"].append({"step": name, **kw})

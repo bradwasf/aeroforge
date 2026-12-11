@@ -1,5 +1,5 @@
 {
- "release": "/Users/bwassef/Projects/AeroForge/.worktrees/components/.tools/components-build/rel-test",
+ "release": ".tools/components-build/rel-test",
  "steps": [
   {
    "step": "refresh",

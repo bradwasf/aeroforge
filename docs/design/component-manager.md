@@ -261,7 +261,12 @@ standard library. The OS releases the lock when a process dies.
   cannot leave a pin on a removed version (R2-S3). `verify` hashes trees and runs smoke tests
   without the lock (they can take minutes); a result other than `ok` is confirmed under the
   lock, and a component removed or replaced meanwhile is left out instead of being reported
-  `failed`. File-system errors become `failed` results, never raw exceptions (R2-S4).
+  `failed`. File-system errors become `failed` results, never raw exceptions (R2-S4). "Replaced"
+  is decided by the record's `install_id`, a random 128-bit value written by every install
+  (and by `register-external`): a remove and reinstall of the same version within one second
+  writes a record with the same version and the same mtime, but never the same `install_id`;
+  the reinstalled component is verified again (at most three times) instead of being reported
+  `failed` (R3-S2).
 - **Recovery** runs under the lock whenever the store is opened for writing:
   - a txn whose record exists is completed;
   - a txn whose record does not exist is rolled back (its staging is deleted);
@@ -290,6 +295,13 @@ Archives are untrusted until verified, and verified archives are still extracted
   `tarfile` reads it whole, so `tarfile` itself decides where each header lies. (A first
   version walked raw ustar sizes beforehand; a pax `size` record could desynchronise that walk
   from `tarfile`, R2-S1.)
+- pax *global* headers (`g`) are read by the extractor itself, not by `tarfile`: their record
+  framing is checked, a global header that sets a member field (`path`, `linkpath`, `size`,
+  `uid`, `gid`, `uname`, `gname`, `mtime`) or any `GNU.sparse.*` key is refused, and their
+  content (a `git archive` commit id, for example) is discarded. Each member's `pax_headers`
+  keeps only the fields `tarfile` applies, so metadata held in memory is bounded by the header
+  limits above, whatever the number of headers (`tarfile` would otherwise copy every global
+  header into every later member: 105 KB of xz reached 701 MiB, R3-S1);
 - path handling is tested with Windows-style inputs on every OS (`PureWindowsPath`).
 
 ### 5.5 Project locks, provenance and garbage collection
@@ -351,9 +363,11 @@ Archives are untrusted until verified, and verified archives are still extracted
     variables whose every entry stays inside the payload through `@loader_path` or
     `@executable_path`; any other variable or path is a problem (R2-B2). ELF
     `DT_AUXILIARY`/`DT_FILTER` filtees are loaded by ld.so like `DT_NEEDED` entries and follow
-    the same rules (R2-B3). `@executable_path` in a payload without an executable is a problem,
-    because dyld resolves it against the host program (R2-B4). The version-needs table is
-    bounded in total (65 536 entries), not only per loop (R2-B1); Anything not recognised as native is ignored; a file that looks native but
+    the same rules (R2-B3), and so are the modules of ELF `DT_AUDIT`/`DT_DEPAUDIT`, which ld.so
+    loads as auditors: each colon-separated entry is checked on its own (R3-B1).
+    `@executable_path` in a payload without an executable is a problem, because dyld resolves
+    it against the host program (R2-B4). The version-needs table is bounded in total (65 536
+    entries), not only per loop (R2-B1). Anything not recognised as native is ignored; a file that looks native but
     cannot be parsed is a problem ("unreadable native file"), never a pass;
   - **the parser is bounded**: every offset, count and loop is checked against the file size
     and a fixed limit, and the only exception it raises is `ValueError`. A seeded fuzz of 4 000
@@ -390,11 +404,10 @@ Archives are untrusted until verified, and verified archives are still extracted
   - The desktop app's `minimumSystemVersion`, `MIN_MACOS` and Linux baseline must equal the
     policy; the matching test lives on `feat/desktop` (#36) once both branches merge.
   - Not yet components, measured for reference: T22-05's SU2, Open MPI and Construct2D macOS
-    builds (on `feat/airfoil-cfd`) have minos 27.0–27.2 because they were built without a
-    deployment target (host default); their own dependencies (macOS system libraries; Homebrew
-    GCC 16.2.0 `libgomp`/`libstdc++`, minos 26.0) allow 26.0. They must be rebuilt with
-    `MACOSX_DEPLOYMENT_TARGET=26.0` before they can be components; the policy is not raised for
-    them. Their Linux builds need glibc 2.38 (within the policy) and `GLIBCXX_3.4.32`/
+    builds (on `feat/airfoil-cfd`) have minos 26.0 as rebuilt with a deployment target
+    (re-measured in round 3; the first builds, without one, had 27.0–27.2); their own
+    dependencies (macOS system libraries; Homebrew GCC 16.2.0 `libgomp`/`libstdc++`, minos
+    26.0) allow 26.0, and the policy is not raised for them. Their Linux builds need glibc 2.38 (within the policy) and `GLIBCXX_3.4.32`/
     `CXXABI_1.3.9`, so `libstdc++` must be bundled with them or the requirement stated (D7).
 - **C++ runtime versions are measured (D7).** Besides `GLIBC_*`, the scanner records every
   `GLIBCXX_*`, `CXXABI_*` and `GCC_*` version a binary needs (`version_needs` in provenance).
@@ -405,21 +418,46 @@ Archives are untrusted until verified, and verified archives are still extracted
   trace in a binary, so it is declared: the definition lists `build.static_libraries` (each with
   a link `flag` such as `-static-libgfortran` or an `archive` pattern such as
   `libPlt\w*\.a$`, its licence and the licence files shipped with it). Every compiler call
-  goes through `scripts/components/ccwrap`, which logs it with its working directory;
-  `build_solver.py` reads the link lines and **fails if any static flag (`-static*`,
-  `-Bstatic`), `.a` archive, GNU `-l:name.a`, or `-lfoo` that resolves to `libfoo.a` is
-  undeclared**. `-lfoo` is resolved as the linker does (R2-L2): the `-L` directories in order,
-  the first holding `libfoo` with one of the linker's suffixes wins, a shared library before the
-  archive in that directory (ld64: `.tbd`, `.dylib`, `.so`, `.a`; GNU ld: `.so`, `.a`;
-  `-Bstatic` forces the archive). A `-l` that no `-L` directory resolves is refused unless it
-  names a C-library/libSystem library (`m`, `pthread`, …), since the build cannot see what the
-  compiler driver's own directories hold. Third-party *source files* compiled into the program
+  goes through `scripts/components/ccwrap`, which logs it with its working directory and
+  `LIBRARY_PATH`; `scripts/components/linkcheck.py` (called by `build_solver.py`) **fails if
+  any static flag (`-static*`, `-Bstatic`) or any archive that reaches a link is undeclared**.
+  Two independent layers decide, since there are many ways to spell an archive into a link
+  (round 3 found 8 ld64 and 9 GNU ld spellings the first argument parser missed, R3-L1):
+  - **the linker's own record.** For every link call, `ccwrap` adds `-Wl,-map,FILE` (ld64) or
+    `-Wl,-Map=FILE` (GNU ld) and logs the map's path. The map lists every input the linker
+    actually loaded, after response files, `-filelist`, `LIBRARY_PATH`, linker scripts and
+    the driver's own directories have been applied; `linkcheck.map_archives` reads its object
+    list (ld64 `# Object files:`, `[ n] path(member)`; GNU ld "Archive member included to
+    satisfy reference"), and each archive named there must match a declared `archive`
+    pattern. Builds call it with `require_maps=True`: a link without a readable, understood
+    map fails. This is what found `libemutls_w.a` (macOS) and `libgcc_eh.a` (Linux), parts of
+    the GCC runtime that `-static-libgcc` pulls in and the argument list never names; the
+    libgcc entries now declare them;
+  - **the argument list, judged by content.** The driver level expands `@file` response files,
+    `-Wl,`, `-Xlinker` and `-B`/`LIBRARY_PATH` directories; the linker level expands linker
+    `@file`s, `-filelist`, `--library`/`-l`, `-l:name`, ld64's `-force_load`/`-load_hidden`/
+    `-needed-l`/`-reexport-l`/… forms, and GNU linker scripts (`INPUT`, `GROUP`, `AS_NEEDED`;
+    any other script command is refused). Every input file is judged by its bytes
+    (`!<arch>`, `!<thin>`, or a universal file with an archive slice), not its name: an
+    archive called `vendor.o` or `libfoo.dylib` is an archive. `-lfoo` is resolved as the
+    linker does (R2-L2) after all `-L` options are read: the `-L` directories in order, then
+    `LIBRARY_PATH`, the first holding `libfoo` with one of the linker's suffixes wins, a shared
+    library before the archive in that directory (ld64: `.tbd`, `.dylib`, `.so`, `.a`; GNU ld:
+    `.so`, `.a`; `-Bstatic` forces the archive). A `-l` that no directory resolves is refused
+    unless it names a C-library/libSystem library (`m`, `pthread`, …). An input that cannot be
+    read (a missing response file, file list or script) fails closed. Third-party *source files* compiled into the program
   (no library at all, so no link flag shows them) are declared with `compiled_source`: the
   pinned upstream member and SHA-256, and symbols that must be defined in the binary; the build
   checks all three (R2-L1: AVL's LAPACK 3.10 routines in `src/matrix-lapacksubs.f`,
   BSD-3-Clause, with the LAPACK `LICENSE` in `licences/lapack/`). `NOTICES.json` must cover
-  every licence of the component's expression after the program's own: the release check fails
-  when one has no entry with licence files. The payload carries `NOTICES.json` (`aeroforge-notices/1`): the component's
+  every licence of the component's expression except the program's own, which the definition
+  names in `build.program_licence` and the build writes as `program_licence`. Coverage compares
+  SPDX licence ids exactly, never text (R3-L2): the expression is parsed (`AND` binds tighter
+  than `OR`; `WITH` exceptions stay part of their id), each entry carries its ids in an `spdx`
+  field when its `licence` text is prose, every `AND` operand needs an entry and one `OR`
+  alternative is enough. `LGPL-3.0-or-later` does not cover `GPL-3.0-or-later`. A
+  `NOTICES.json` without `program_licence`, or one naming a licence outside the expression,
+  fails the release check. The payload carries `NOTICES.json` (`aeroforge-notices/1`): the component's
   licence and files, every statically linked library used with its licence and files, and every
   bundled shared library. The release check refuses a payload with native files and no
   `NOTICES.json`, a bundled library missing from it, or a listed licence file that is not in the
@@ -516,7 +554,8 @@ Archives are untrusted until verified, and verified archives are still extracted
 ### 8.1 Python API (`aeroforge.components`)
 `ComponentManager(root=None, trust_root=None, ssl_context=None)` provides:
 - `sources()`, `refresh(source=None)`, `available()`, `installed()`, `info(id)`;
-- `install(id, version=None, *, accept_licence=False, from_upstream=False)`, `update(id=None)`,
+- `install(id, version=None, *, accept_licence=False, from_upstream=False, expect_plan=None)`,
+  `plan_update(id=None)`, `update(id=None, *, expect_plan=None)`,
   `verify(id=None)`, `remove(id, version=None, force=False)`;
 - `export_bundle(path, ids)`, `import_bundle(path, install=True, allow_expired=False)`;
 - `register_external(id, path)`, `gc(forget_missing=False)`.
@@ -538,7 +577,7 @@ aeroforge components import-bundle BUNDLE.tar [--no-install] [--allow-expired]
 aeroforge components lock ID[@VERSION] --project DIR
 aeroforge components register-external ID PATH
 aeroforge components gc [--forget-missing] [--dry-run]
-aeroforge components sources [add URL | remove ID | updates on|off]
+aeroforge components sources [add ID URL | add-official | remove ID | updates on|off | refresh]
 aeroforge components source ID[@VERSION] [--out DIR]
 ```
 The `aeroforge` umbrella command is on `feat/service` (PR #31). This branch ships the same
@@ -572,13 +611,13 @@ detection and the expected version. `register-external ID PATH` then:
   routes use the service's normal authentication; the human routes require the `require_human`
   dependency, which PR #31's session model provides when wired, **and a one-time confirmation**:
   1. the client posts the action and its arguments to `POST /components/confirm`;
-  2. the service builds a summary (for `install`: the resolved plan and every licence text that
-     would be accepted) and asks the `ConfirmationBroker`'s prompt, which runs on an interactive
+  2. the service builds a summary (for `install` and `update`: the resolved plan and, for
+     `install`, every licence text that would be accepted) and asks the `ConfirmationBroker`'s prompt, which runs on an interactive
      surface the HTTP client does not control: the desktop UI's dialog, or `tty_prompt`, which
      reads the controlling terminal (`/dev/tty`, `CONIN$` on Windows) and requires the action
      word to be typed;
   3. if the human confirms, the broker returns a token bound to the SHA-256 of the exact request
-     (`request_digest(action, args)`) and, for `install`, to the digest of the plan displayed
+     (`request_digest(action, args)`) and, for `install` and `update`, to the digest of the plan displayed
      (`plan_digest`: each component's id, version, revision, artifact name and SHA-256, and
      terms SHA-256), valid once and for 300 s;
   4. the human route consumes the token against the digest of the request it receives. A
@@ -587,7 +626,10 @@ detection and the expected version. `register-external ID PATH` then:
      prompt displayed, so licence acceptance through the service is also display-bound. An
      install runs with the displayed plan's digest: it resolves the version once, and refuses
      with 409 (`ConflictError`, "confirm again") when the plan it would execute differs, e.g.
-     after a refresh between the prompt and the action (R2-F1).
+     after a refresh between the prompt and the action (R2-F1). An update is bound the same
+     way: the prompt shows `plan_update`'s steps, and `update(expect_plan=…)` does not refresh,
+     recomputes the plan from the same index and refuses with 409 when it differs (round-3
+     observation).
 - **Threat model (F-1), stated plainly.** Processes running as the same OS user are *inside*
   the trust boundary: they can read the session token, write the store, or drive the desktop UI.
   "Human-only" is enforced against the **assistant and MCP tiers** (agent tools never include
@@ -635,8 +677,10 @@ T21 needs:
 - `AEROFORGE_COMPONENTS_DIR` left unset, so the platform default applies.
 
 ### 9.3 Update checks, network and telemetry
-- `sources.json` lists HTTPS index URLs. No production URL is configured until hosting is
-  decided (open item §13). Until then `update` reports "no source configured" and exits 0.
+- `sources.json` lists HTTPS index URLs. The official index is a GitHub Releases asset
+  (D-050, §10.1); `sources add-official` adds it as `aeroforge-official`. It is not configured
+  by default while the repository is private and the production keyset is not committed;
+  without a source `update` reports "no source configured" and exits 0.
 - Update checks are **opt-out**: `updates: on` is the default and `sources updates off`
   disables them. A check fails silently when offline. A failure goes to `log.jsonl` and appears
   in `list --available` as "last check failed at …"; there is no error popup.
@@ -658,11 +702,12 @@ on users' machines.
 | `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE] [--macos-min V] [--allow-floor-above-policy]` (default `--macos-min`: the policy's macOS floor) | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt, `NOTICES.json`, `licences/gcc/`), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source). Fails on an undeclared static library or an OS floor above the platform policy; `--allow-floor-above-policy` keeps such a payload for local tests only (`release_eligible: false`) |
 | `build_wheelset.py --component neuralfoil [--allow-blocked] [--test-policy-ref REF --test-accept NAMES]` | `wheelset.tar` from `uv.lock`, licence verdict per wheel, excluded data removed |
 | `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
-| `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test]` | release directory: unsigned `index.json` plus the artifacts it names; fragments with `release_eligible: false` are left out unless `--test` |
+| `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test] [--urls github\|relative] [--keyset-version N]` | release directory: unsigned `index.json`, the artifacts it names and `release-plan.json` (§10.1); artifact URLs are GitHub release-asset URLs (default without `--test`) or names relative to the index (default with `--test`, for a local server); fragments with `release_eligible: false` are left out unless `--test` |
 | `sign_test.py DIR` | signs with a throwaway key held in memory, for local end-to-end tests only; refuses directories outside `.tools/` and the temp dir |
-| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check, and installs each wheel set with the client's wheel installer and scans it (CPU and floor problems always fail; relocation findings in the verbatim upstream wheels fail unless the definition declares them in `build.binscan_exceptions` with a reason); without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes) and only the committed policy file may be used |
+| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check, and installs each wheel set with the client's wheel installer and scans it (CPU and floor problems always fail; relocation findings in the verbatim upstream wheels fail unless the definition declares them in `build.binscan_exceptions` with a reason); without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes), only the committed policy file may be used, the index source must be `aeroforge-official`, and every artifact URL must be the release-asset URL of its component's release with its `.minisig` next to it (D-050) |
 | `binscan.py TREE [--platform JSON]` | relocation, CPU, interpreter, OS-floor, policy and notices check of a payload tree (§6); used by `build_solver.py` and `check_release.py` |
-| `ccwrap TOOL ARGS…` | compiler wrapper for every solver build: logs each call to `$AEROFORGE_ARGLOG` (one write per line) for the static-link check, and with `AEROFORGE_DROP_M64=1` (Docker builds) drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes |
+| `ccwrap TOOL ARGS…` | compiler wrapper for every solver build: logs each call to `$AEROFORGE_ARGLOG` (one write per line, with the working directory and `LIBRARY_PATH`) for the static-link check, adds a linker map to every link call and logs its path (§6, D8), and with `AEROFORGE_DROP_M64=1` (Docker builds) drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes |
+| `linkcheck.py` | the static-link check (§6, D8): reads the `ccwrap` log and each link's map, judges every input by content, and fails on an undeclared static flag or archive |
 
 How the builds work:
 - **Solvers**: the recipe is extracted with `git archive` into a fresh directory; the upstream
@@ -694,7 +739,50 @@ Catalogue definitions (static metadata, licence evidence, guidance) live in
 committed in `packaging/components/built/` so that the measurements are on record;
 `tests/test_components_build.py` checks that they still assemble into valid manifests and that
 the recorded licence verdicts still follow from `licenses/policy.toml`. The binaries themselves
-are not committed: hosting is an open item.
+are not committed; they are published as GitHub Releases assets (§10.1).
+
+### 10.1 Release assembly (D-050)
+The owner's decision D-050: official components are distributed through GitHub Releases on
+`bradwasf/aeroforge`. The repository becomes public later, by the owner's action; nothing here
+creates a release, a tag or a workflow run, and no agent publishes anything. Every asset is
+addressed in the release-asset URL form
+`https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`
+(`aeroforge.components.distribution`). Asset names are single path segments
+(`[A-Za-z0-9][A-Za-z0-9._-]*`), which is what GitHub keeps unchanged.
+
+| Release tag | Kind | Assets |
+|---|---|---|
+| `components-index` | rolling: its assets are replaced at each publication | `index.json`, `index.json.minisig`, every keyset transition record `keyset-<N>.json` with its `.minisig` |
+| `components-index-v<N>` | immutable copy of index version `N`, for audit | the same assets |
+| `components-<id>-<version>-r<revision>` | immutable, one per component revision | every artifact of the manifest (payloads for each platform, the source artifact, the toolchain source a GPL binary needs) and each artifact's `.minisig` |
+
+How a release is assembled (maintainer, on a build host; the production signing key is
+generated and held by the owner, offline, and never seen by agents):
+1. Build the fragments (§10 table) and commit them.
+2. `make_index.py --out DIR --version N --keyset-version K` writes `index.json` with
+   release-asset URLs, copies the artifacts it names into `DIR`, and writes
+   `release-plan.json` (`aeroforge-release-plan/1`): for each tag, the assets to upload and
+   whether the release's assets are replaced (`components-index` only). An artifact's
+   `signature` in the index is the name `<artifact>.minisig`, resolved relative to its URL, so
+   it lies in the same release.
+3. The owner signs `index.json` and every artifact with the components key
+   (`minisign -S -s components.key -m <file>`; §4.5), producing the `.minisig` files the plan lists.
+   A keyset transition adds `keyset-<N>.json` signed by the previous keyset's threshold.
+4. `check_release.py --keyset python/aeroforge/components/trust/keyset.json DIR` verifies the
+   directory exactly as a client does, refuses an index whose source is not
+   `aeroforge-official`, and refuses any artifact URL other than its release-asset URL or a
+   signature that is not `<name>.minisig`.
+5. The owner creates the releases and uploads the assets as `release-plan.json` lists them
+   (component releases first, then the `components-index-v<N>` copy, then the rolling
+   `components-index` assets).
+
+Hosting changes nothing about trust. The client reads only the public keyset from
+configuration (the packaged `trust/keyset.json`, or `--trust-root`) and verifies the index's
+threshold signature, the keyset chain and each artifact's size, SHA-256 and signature exactly
+as for any other source (§4). GitHub answers a release-asset URL with a redirect to its asset
+host; the fetcher follows only `https://` redirects (at most 5) and sends no credentials, so
+the official source works only once the repository is public. `make_index.py --test` (or
+`--urls relative`) keeps names relative to the index for local end-to-end tests.
 
 ## 11. Initial catalogue *(evidence)*
 
@@ -868,9 +956,11 @@ installation directory is relative to the configure prefix. The plan:
 ## 13. Open items
 - **Production keys**: the maintainer generates the components key offline and commits
   `python/aeroforge/components/trust/keyset.json`. A 2-of-n keyset is recommended (§4.3).
-- **Hosting**: index and artifact URLs. GitHub Releases assets work once the repository is
-  public. A private repository needs authentication, which the client must never carry (same as
-  T21 R14). Hosting must also serve the toolchain source tarballs (≈ 200 MB per release).
+- **Hosting (decided, D-050)**: GitHub Releases on `bradwasf/aeroforge` (§10.1). Open: the
+  owner makes the repository public and creates the first releases; until then the official
+  source cannot be reached (the client never carries credentials, same as T21 R14). GitHub's
+  per-asset limit (2 GiB) is above every artifact, including the toolchain source tarballs
+  (≈ 200 MB per release).
 - **T21 integration**: the pre-seed call (§9.2), CA trust in the bundled runtime, and the
   Components window in the desktop UI, which calls the service API.
 - **Release toolchains**: a macOS GCC built for an older deployment target (the Homebrew bottle

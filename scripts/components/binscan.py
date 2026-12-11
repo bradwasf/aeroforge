@@ -711,9 +711,9 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
     return rep
 
 
-# Problems about the platform (CPU, file format, OS floor, D7 ABI floor of a bundled library) as
-# opposed to relocation: release
-# checks never accept these through a component's declared exceptions (check_release.py).
+# Problems about the platform (CPU, file format, OS floor, D7 ABI floor of a bundled library),
+# as opposed to relocation: release checks never accept these through a component's declared
+# exceptions (check_release.py).
 PLATFORM_PROBLEM = re.compile(r": built for .*, the payload is for |^(Mach-O|ELF|PE) file in a \S+ payload$"
                               r"|^declared \S+( floor)? \S+ is below the measured |is above the policy maximum"
                               r"|^native files in a |: needs \S+ from bundled .*, which does not define it$")
