@@ -1,0 +1,437 @@
+"""Fake agent CLIs for the assistant tests: ``claude``, ``codex``, ``opencode`` and ``agy``.
+
+Each fake speaks its CLI's real wire protocol to AeroForge (stream-json, ``exec --json``
+JSONL, the ``serve`` HTTP/SSE API, ACP JSON-RPC) and runs a *script* of steps from the JSON
+file named by ``$FAKE_AGENT_SCRIPT``. Tool calls go through the MCP server AeroForge
+configured for it (``aeroforge-mcp --bridge FILE``, spoken over stdio here), so the real
+bridge, gateway, tiers and session limits are exercised. No network, no real model.
+
+Script::
+
+    {"version": "2.1.0", "auth": true, "user_servers": [], "old_flags": false,
+     "steps": [{"call": "create_project", "args": {...}, "save": "p"},
+               {"text": "done"}, {"text_from": "r", "path": ["result", "x"]},
+               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}]}
+
+Everything observable is appended to ``$FAKE_AGENT_LOG`` (JSON lines): argv, the names of
+environment variables, tool results, child pids.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+
+def log(**rec: Any) -> None:
+    path = os.environ.get("FAKE_AGENT_LOG")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"pid": os.getpid(), **rec}, default=str) + "\n")
+
+
+def script() -> dict[str, Any]:
+    path = os.environ.get("FAKE_AGENT_SCRIPT")
+    if not path or not os.path.exists(path):
+        return {"steps": [{"text": "hello"}]}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# --- a minimal MCP stdio client ------------------------------------------------------------
+class Mcp:
+    def __init__(self, command: str, args: list[str]) -> None:
+        self.p = subprocess.Popen([command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL)
+        self.n = 0
+        bridge = args[args.index("--bridge") + 1] if "--bridge" in args else None
+        if bridge:  # the fake peeks (same user) so tests can check the token never leaks
+            with open(bridge, encoding="utf-8") as f:
+                log(observed_bridge_token=json.load(f)["token"])
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                "clientInfo": {"name": "fake", "version": "0"}})
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.tools = [t["name"] for t in self.rpc("tools/list", {})["tools"]]
+
+    def _send(self, msg: dict[str, Any]) -> None:
+        assert self.p.stdin is not None
+        self.p.stdin.write((json.dumps(msg) + "\n").encode())
+        self.p.stdin.flush()
+
+    def rpc(self, method: str, params: dict[str, Any]) -> Any:
+        self.n += 1
+        self._send({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
+        assert self.p.stdout is not None
+        while True:
+            line = self.p.stdout.readline()
+            if not line:
+                raise SystemExit("mcp server closed")
+            msg = json.loads(line)
+            if msg.get("id") == self.n:
+                if "error" in msg:
+                    raise SystemExit(f"mcp error {msg['error']}")
+                return msg["result"]
+
+    def call(self, name: str, args: dict[str, Any]) -> tuple[bool, Any]:
+        res = self.rpc("tools/call", {"name": name, "arguments": args})
+        payload = res.get("structuredContent")
+        if payload is None:
+            payload = json.loads(res["content"][0]["text"])
+        ok = not res.get("isError")
+        log(tool=name, ok=ok, result=payload)
+        return ok, payload
+
+    def close(self) -> None:
+        self.p.kill()
+
+
+def dig(v: Any, path: list[Any]) -> Any:
+    for k in path:
+        v = v[k]
+    return v
+
+
+class Runner:
+    """Runs script steps, reporting through protocol-specific callbacks."""
+
+    def __init__(self, mcp: Mcp, on_text: Any, on_call: Any, on_foreign: Any) -> None:
+        self.mcp, self.on_text, self.on_call, self.on_foreign = mcp, on_text, on_call, on_foreign
+        self.vars: dict[str, Any] = {}
+        self.text: list[str] = []
+
+    def run(self, steps: list[dict[str, Any]]) -> str:
+        for st in steps:
+            if "call" in st:
+                _ok, res = self.on_call(st["call"], st.get("args") or {})
+                if st.get("save"):
+                    self.vars[st["save"]] = res
+            elif "text" in st:
+                self.text.append(st["text"])
+                self.on_text(st["text"])
+            elif "text_from" in st:
+                t = st.get("prefix", "") + json.dumps(dig(self.vars[st["text_from"]], st["path"]))
+                self.text.append(t)
+                self.on_text(t)
+            elif "sleep" in st:
+                time.sleep(float(st["sleep"]))
+            elif st.get("spawn_sleeper"):
+                c = subprocess.Popen(["sleep", "300"], start_new_session=True)
+                log(sleeper=c.pid)
+            elif st.get("foreign"):
+                self.on_foreign()
+                time.sleep(30)
+        return "\n".join(self.text)
+
+
+# --- claude ----------------------------------------------------------------------------------
+def claude(argv: list[str], sc: dict[str, Any]) -> int:
+    if argv[:1] == ["--version"]:
+        log(probe="version")
+        print(f"{sc.get('version', '2.1.0')} (Claude Code)")
+        return 0
+    if argv[:2] == ["auth", "status"]:
+        log(probe="auth")
+        print(json.dumps({"loggedIn": bool(sc.get("auth", True)), "email": "never-read"}))
+        return 0 if sc.get("auth", True) else 1
+    if sc.get("old_flags") and "--no-session-persistence" in argv:
+        print("error: unknown option '--no-session-persistence'", file=sys.stderr)
+        return 1
+    cfg = json.load(open(argv[argv.index("--mcp-config") + 1], encoding="utf-8"))
+    srv = cfg["mcpServers"]["aeroforge"]
+    line = sys.stdin.readline()
+    log(stdin=json.loads(line))
+    mcp = Mcp(srv["command"], srv["args"])
+    foreign = any(s.get("foreign") for s in sc["steps"])
+    out = sys.stdout
+
+    def emit(ev: dict[str, Any]) -> None:
+        out.write(json.dumps(ev) + "\n")
+        out.flush()
+
+    tools = [f"mcp__aeroforge__{t}" for t in mcp.tools] + (["Bash"] if foreign else [])
+    emit({"type": "system", "subtype": "init", "tools": tools, "model": "fake"})
+
+    def on_call(name: str, args: dict[str, Any]) -> tuple[bool, Any]:
+        emit({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t", "name": f"mcp__aeroforge__{name}", "input": args}]}})
+        return mcp.call(name, args)
+
+    r = Runner(mcp, lambda t: emit({"type": "assistant", "message": {"content": [
+        {"type": "text", "text": t}]}}), on_call, lambda: None)
+    final = r.run(sc["steps"])
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": final})
+    mcp.close()
+    return 0
+
+
+# --- codex -----------------------------------------------------------------------------------
+def codex(argv: list[str], sc: dict[str, Any]) -> int:
+    if argv[:1] == ["--version"]:
+        log(probe="version")
+        print(f"codex-cli {sc.get('version', '0.50.0')}")
+        return 0
+    if argv[:2] == ["login", "status"]:
+        log(probe="auth")
+        print("Logged in using ChatGPT" if sc.get("auth", True) else "Not logged in")
+        return 0 if sc.get("auth", True) else 1
+    if "mcp" in argv and "list" in argv:
+        print(json.dumps(sc.get("user_servers", [])))
+        return 0
+    conf: dict[str, str] = {}
+    for i, a in enumerate(argv):
+        if a == "--config":
+            k, _, v = argv[i + 1].partition("=")
+            conf[k] = v
+    log(config=conf)
+    prompt = sys.stdin.read()
+    log(stdin=prompt[:200])
+    mcp = Mcp(json.loads(conf["mcp_servers.aeroforge.command"]),
+              json.loads(conf["mcp_servers.aeroforge.args"]))
+
+    def emit(ev: dict[str, Any]) -> None:
+        sys.stdout.write(json.dumps(ev) + "\n")
+        sys.stdout.flush()
+
+    emit({"type": "thread.started", "thread_id": "th"})
+    emit({"type": "turn.started"})
+
+    def on_call(name: str, args: dict[str, Any]) -> tuple[bool, Any]:
+        item = {"id": "i", "type": "mcp_tool_call", "server": "aeroforge", "tool": name,
+                "arguments": args, "status": "in_progress"}
+        emit({"type": "item.started", "item": item})
+        ok, res = mcp.call(name, args)
+        emit({"type": "item.completed", "item": {**item, "status": "completed"}})
+        return ok, res
+
+    r = Runner(mcp, lambda t: emit({"type": "item.completed", "item": {
+        "id": "m", "type": "agent_message", "text": t}}), on_call,
+        lambda: emit({"type": "item.started", "item": {
+            "id": "c", "type": "command_execution", "command": "cat /etc/hosts"}}))
+    r.run(sc["steps"])
+    emit({"type": "turn.completed", "usage": {}})
+    mcp.close()
+    return 0
+
+
+# --- opencode --------------------------------------------------------------------------------
+def opencode(argv: list[str], sc: dict[str, Any]) -> int:
+    if argv[:1] == ["--version"]:
+        log(probe="version")
+        print(sc.get("version", "1.0.0"))
+        return 0
+    assert argv[0] == "serve"
+    port = int(next(a for a in argv if a.startswith("--port=")).split("=", 1)[1])
+    password = os.environ["OPENCODE_SERVER_PASSWORD"]
+    config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+    log(config=config)
+    cmd = config["mcp"]["aeroforge"]["command"]
+    want = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+    subscribers: list[queue.Queue[dict[str, Any] | None]] = []
+    state: dict[str, Any] = {}
+
+    def publish(ev: dict[str, Any]) -> None:
+        for q in list(subscribers):
+            q.put(ev)
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a: Any) -> None:
+            pass
+
+        def _auth(self) -> bool:
+            if self.headers.get("Authorization") != want:
+                self.send_response(401)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            return True
+
+        def _json(self, code: int, body: Any) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            if not self._auth():
+                return
+            if self.path == "/event":
+                q: queue.Queue[dict[str, Any] | None] = queue.Queue()
+                subscribers.append(q)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"type":"server.connected","properties":{}}\n\n')
+                self.wfile.flush()
+                state["sse"] = True
+                while True:
+                    ev = q.get()
+                    if ev is None:
+                        return
+                    self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
+                    self.wfile.flush()
+            self._json(404, {})
+
+        def do_DELETE(self) -> None:
+            if self._auth():
+                self._json(200, True)
+
+        def do_POST(self) -> None:
+            if not self._auth():
+                return
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if self.path == "/session":
+                log(session_create=body, directory=self.headers.get("x-opencode-directory"))
+                self._json(200, {"id": "ses_1"})
+                return
+            if self.path.endswith("/message"):
+                log(message=body.get("model"))
+                for _ in range(50):
+                    if state.get("sse"):
+                        break
+                    time.sleep(0.05)
+                mcp = Mcp(cmd[0], cmd[1:])
+                parts: list[dict[str, Any]] = []
+
+                def on_text(t: str) -> None:
+                    publish({"type": "message.part.delta", "properties": {
+                        "partID": f"p{len(parts)}", "field": "text", "delta": t}})
+                    parts.append({"type": "text", "text": t})
+
+                def on_call(name: str, args: dict[str, Any]) -> tuple[bool, Any]:
+                    part = {"type": "tool", "tool": f"aeroforge_{name}",
+                            "state": {"status": "running"}}
+                    publish({"type": "message.part.updated", "properties": {"part": part}})
+                    ok, res = mcp.call(name, args)
+                    parts.append({**part, "state": {"status": "completed"}})
+                    return ok, res
+
+                def on_foreign() -> None:
+                    publish({"type": "message.part.updated", "properties": {"part": {
+                        "type": "tool", "tool": "bash", "state": {"status": "running"}}}})
+
+                Runner(mcp, on_text, on_call, on_foreign).run(sc["steps"])
+                mcp.close()
+                self._json(200, {"info": {"id": "msg"}, "parts": parts})
+                return
+            self._json(404, {})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    srv.daemon_threads = True
+    print(f"opencode server listening on http://127.0.0.1:{port}", flush=True)
+    srv.serve_forever()
+    return 0
+
+
+# --- agy (ACP) -------------------------------------------------------------------------------
+def agy(argv: list[str], sc: dict[str, Any]) -> int:
+    if argv[:1] == ["--version"]:
+        log(probe="version")
+        print(sc.get("version", "1.2.3"))
+        return 0
+    if argv[:2] == ["acp", "--help"]:
+        log(probe="acp-help")
+        print("usage: agy acp")
+        return 0
+    assert argv[:1] == ["acp"]
+    out_lock = threading.Lock()
+    pending: dict[int, Any] = {}
+    incoming: queue.Queue[dict[str, Any]] = queue.Queue()
+    nid = [1000]
+
+    def send(msg: dict[str, Any]) -> None:
+        with out_lock:
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", **msg}) + "\n")
+            sys.stdout.flush()
+
+    def reader() -> None:
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "method" in msg:
+                incoming.put(msg)
+            else:
+                pending[int(msg["id"])] = msg
+
+    def request(method: str, params: dict[str, Any]) -> Any:
+        nid[0] += 1
+        i = nid[0]
+        send({"id": i, "method": method, "params": params})
+        while i not in pending:
+            time.sleep(0.01)
+        return pending.pop(i).get("result")
+
+    threading.Thread(target=reader, daemon=True).start()
+    mcp: Mcp | None = None
+    sid = "sess-1"
+    while True:
+        msg = incoming.get()
+        m, p, rid = msg["method"], msg.get("params") or {}, msg.get("id")
+        if m == "initialize":
+            log(client_capabilities=p.get("clientCapabilities"))
+            send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+        elif m == "session/new":
+            if not sc.get("auth", True):
+                send({"id": rid, "error": {"code": -32000, "message": "Authentication required"}})
+                continue
+            srv = p["mcpServers"][0]
+            log(mcp_servers=p["mcpServers"], cwd=p.get("cwd"))
+            mcp = Mcp(srv["command"], srv["args"])
+            send({"id": rid, "result": {"sessionId": sid}})
+        elif m == "session/set_model":
+            send({"id": rid, "result": {}})
+        elif m == "session/prompt":
+            assert mcp is not None
+            client = mcp
+
+            def update(u: dict[str, Any]) -> None:
+                send({"method": "session/update", "params": {"sessionId": sid, "update": u}})
+
+            def on_call(name: str, args: dict[str, Any], client: Mcp = client) -> tuple[bool, Any]:
+                title = f"{name} (aeroforge MCP server)"
+                update({"sessionUpdate": "tool_call", "toolCallId": name, "title": title,
+                        "kind": "other", "status": "pending", "rawInput": args})
+                perm = request("session/request_permission", {
+                    "sessionId": sid, "toolCall": {"toolCallId": name, "title": title},
+                    "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
+                log(permission=perm)
+                if (perm or {}).get("outcome", {}).get("optionId") != "allow":
+                    return False, {"error": "permission refused"}
+                ok, res = client.call(name, args)
+                update({"sessionUpdate": "tool_call_update", "toolCallId": name, "title": title,
+                        "status": "completed"})
+                return ok, res
+
+            def on_foreign() -> None:
+                update({"sessionUpdate": "tool_call", "toolCallId": "f", "title": "Read /etc/hosts",
+                        "kind": "read", "status": "pending"})
+
+            Runner(client, lambda t: update({"sessionUpdate": "agent_message_chunk",
+                                          "content": {"type": "text", "text": t}}),
+                   on_call, on_foreign).run(sc["steps"])
+            send({"id": rid, "result": {"stopReason": "end_turn"}})
+        elif rid is not None:
+            send({"id": rid, "error": {"code": -32601, "message": "unknown"}})
+
+
+def main(name: str) -> None:
+    sc = script()
+    argv = sys.argv[1:]
+    log(cli=name, argv=argv, env_keys=sorted(os.environ), cwd=os.getcwd(),
+        agent_context=os.environ.get("AEROFORGE_AGENT_CONTEXT"))
+    fn = {"claude": claude, "codex": codex, "opencode": opencode, "agy": agy}[
+        re.sub(r"\.(exe|cmd)$", "", name)]
+    sys.exit(fn(argv, sc))

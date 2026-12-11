@@ -21,7 +21,6 @@ from aeroforge.service import (
     InvalidRequestError,
     NotFoundError,
     PermissionDeniedError,
-    UnavailableError,
 )
 from aeroforge.service.plugins import AdapterRegistryCatalog
 
@@ -502,10 +501,14 @@ def test_discover_runs_in_this_build():
     assert p.problems == []
 
 
-def test_assistant_disabled_by_default(svc):
-    from aeroforge.ai import Assistant, load_ai_config
+def test_assistant_is_always_present_and_quiet_without_agents(svc, tmp_path):
+    from ai_fakes import Fakes
 
-    a = Assistant(svc, load_ai_config(svc.home))
-    assert a.status()["enabled"] is False and a.status()["base_url"] is None
-    with pytest.raises(UnavailableError):
-        a.chat([{"role": "user", "content": "hi"}])
+    from aeroforge.ai import NOT_CONNECTED, Assistant
+
+    a = Assistant(svc, env=Fakes(tmp_path / "fakes").env, detect_on_start=False)
+    st = a.status()
+    assert st["available"] is False and st["message"] == NOT_CONNECTED
+    assert st["default_mode"] == "agent"
+    ev = list(a.chat("hi"))
+    assert ev[0]["reason"] == "no_provider" and ev[-1]["type"] == "done"

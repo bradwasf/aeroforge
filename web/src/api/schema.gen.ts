@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Assistant Status */
+        /**
+         * Assistant Status
+         * @description Agent providers found on this machine and the one new chats use. Re-probes when the
+         *     last scan is older than a few seconds (cached ``--version``; local only).
+         */
         get: operations["assistant_status_api_assistant_get"];
         put?: never;
         post?: never;
@@ -32,10 +36,134 @@ export interface paths {
         put?: never;
         /**
          * Assistant Chat
-         * @description Chat with the configured model. It acts through the agent tool gateway (drafts
-         *     only, no approval); its text is labelled ``ai_hypothesis``.
+         * @description Run one agent turn and stream its events (NDJSON). The agent acts only through
+         *     AeroForge's tools at the chat's mode (agent: autonomous, revisions labelled
+         *     ``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.
          */
         post: operations["assistant_chat_api_assistant_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/providers/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Refresh
+         * @description Re-scan: re-read the login-shell PATH and re-run each CLI's sign-in check.
+         */
+        post: operations["assistant_refresh_api_assistant_providers_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/sessions/{session}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assistant Session
+         * @description A chat's activity, revisions, runs and limits (in memory until restart).
+         */
+        get: operations["assistant_session_api_assistant_sessions__session__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/sessions/{session}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Cancel
+         * @description Stop the agent (its process tree is killed) and the chat's running jobs.
+         */
+        post: operations["assistant_cancel_api_assistant_sessions__session__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/sessions/{session}/delete-created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Delete Created
+         * @description Move projects this chat created to the trash folder (confirmed by the UI).
+         */
+        post: operations["assistant_delete_created_api_assistant_sessions__session__delete_created_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/sessions/{session}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Undo
+         * @description Undo this agent session: every project it changed gets its head and analysis graph
+         *     from before the chat back (a human head move; history is kept). Projects it created
+         *     are listed in ``created`` for a separate, confirmed deletion.
+         */
+        post: operations["assistant_undo_api_assistant_sessions__session__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assistant Settings
+         * @description Save panel preferences (provider, default mode, model/effort, enable, binary path,
+         *     custom endpoint, limits). Secrets are refused.
+         */
+        put: operations["assistant_settings_api_assistant_settings_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -726,6 +854,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentAppliedInfo */
+        AgentAppliedInfo: {
+            /** Agent */
+            agent: string;
+            /** Revision */
+            revision: string;
+            /** Session */
+            session?: string | null;
+            /** Timestamp */
+            timestamp: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ApplyTemplate */
         ApplyTemplate: {
             /** Revision */
@@ -774,55 +915,98 @@ export interface components {
              */
             set_head: boolean;
         };
-        /** AssistantMessage */
-        AssistantMessage: {
-            /** Content */
-            content: string;
+        /** AssistantChat */
+        AssistantChat: {
+            /** Effort */
+            effort?: string | null;
+            /** Message */
+            message: string;
             /**
-             * Role
+             * Mode
+             * @description Agent mode (autonomous, default) or propose-only
+             */
+            mode?: ("agent" | "propose") | null;
+            /** Model */
+            model?: string | null;
+            /** Project */
+            project?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /**
+             * Session
+             * @description Continue this chat
+             */
+            session?: string | null;
+        };
+        /**
+         * AssistantSettings
+         * @description UI-written preferences (merged into config.json ``assistant``). No secrets.
+         */
+        AssistantSettings: {
+            /** Custom */
+            custom?: {
+                [key: string]: unknown;
+            } | null;
+            /** Limits */
+            limits?: {
+                [key: string]: unknown;
+            } | null;
+            /** Provider */
+            provider?: string | null;
+            /** Providers */
+            providers?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                } | null;
+            } | null;
+            /** Tier */
+            tier?: ("agent" | "propose") | null;
+        };
+        /**
+         * AssistantStatus
+         * @description Always present (no enable switch). ``available`` false → ``message`` says why, quietly.
+         */
+        AssistantStatus: {
+            /** Automatic */
+            automatic: boolean;
+            /** Available */
+            available: boolean;
+            /**
+             * Chosen
+             * @description The user's saved choice, if any
+             */
+            chosen: string | null;
+            /** Custom */
+            custom: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Default Mode
              * @enum {string}
              */
-            role: "user" | "assistant";
-        };
-        /** AssistantReply */
-        AssistantReply: {
-            /** Model */
-            model: string | null;
+            default_mode: "agent" | "propose";
+            /** Limits */
+            limits: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+            /** Preference Order */
+            preference_order: string[];
             /**
              * Provenance
              * @constant
              */
             provenance: "ai_hypothesis";
-            /** Text */
-            text: string;
-            /** Tool Calls */
-            tool_calls: {
-                [key: string]: unknown;
-            }[];
-        } & {
-            [key: string]: unknown;
-        };
-        /** AssistantRequest */
-        AssistantRequest: {
-            /** Messages */
-            messages: components["schemas"]["AssistantMessage"][];
-            /** Project */
-            project?: string | null;
-        };
-        /** AssistantStatus */
-        AssistantStatus: {
-            /** Api Key Env */
-            api_key_env: string | null;
-            /** Api Key Present */
-            api_key_present: boolean;
-            /** Base Url */
-            base_url: string | null;
-            /** Enabled */
-            enabled: boolean;
-            /** Model */
-            model: string | null;
-            /** Tier */
-            tier: string;
+            /**
+             * Provider
+             * @description Provider new chats use (chosen or automatic)
+             */
+            provider: string | null;
+            /** Providers */
+            providers: components["schemas"]["ProviderInfo"][];
+            /** Settings Error */
+            settings_error: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -1028,6 +1212,11 @@ export interface components {
              * @description Graph template name or 'auto'
              */
             template?: string | null;
+        };
+        /** DeleteCreated */
+        DeleteCreated: {
+            /** Projects */
+            projects: string[];
         };
         /** Edge */
         Edge: {
@@ -1339,6 +1528,24 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ModelChoice */
+        ModelChoice: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
+            /** Default Effort */
+            default_effort?: string | null;
+            /** Efforts */
+            efforts?: string[];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ModelResponse */
         ModelResponse: {
             /** Model */
@@ -1520,7 +1727,7 @@ export interface components {
             /** Head */
             head?: string | null;
             /** Head Status */
-            head_status?: ("draft" | "approved") | null;
+            head_status?: ("draft" | "agent_applied" | "approved") | null;
             /** Id */
             id: string;
             /** Log Integrity */
@@ -1543,7 +1750,7 @@ export interface components {
             /** Head */
             head?: string | null;
             /** Head Status */
-            head_status?: ("draft" | "approved") | null;
+            head_status?: ("draft" | "agent_applied" | "approved") | null;
             /** Id */
             id: string;
             /** Log Integrity */
@@ -1570,6 +1777,65 @@ export interface components {
             message: string;
             /** Move Head */
             move_head?: boolean | null;
+        };
+        /**
+         * ProviderInfo
+         * @description One agent provider as detected on this machine (local probes only).
+         */
+        ProviderInfo: {
+            /**
+             * Auth
+             * @enum {string}
+             */
+            auth: "signed_in" | "signed_out" | "unknown" | "not_required";
+            /** Checked At */
+            checked_at: number;
+            /** Effort */
+            effort: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Enabled By Default */
+            enabled_by_default: boolean;
+            /** Found */
+            found: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cli" | "endpoint";
+            /** Login Command */
+            login_command: string | null;
+            /** Message */
+            message: string;
+            /** Model */
+            model: string | null;
+            /** Models */
+            models: components["schemas"]["ModelChoice"][];
+            /** Name */
+            name: string;
+            /** Notes */
+            notes: string[];
+            /** Path */
+            path: string | null;
+            /** Restriction Note */
+            restriction_note: string;
+            /**
+             * Tools Restricted
+             * @enum {string}
+             */
+            tools_restricted: "full" | "partial" | "none";
+            /** Turns Supported */
+            turns_supported: boolean;
+            /** Unsupported Reason */
+            unsupported_reason: string | null;
+            /** Usable */
+            usable: boolean;
+            /** Version */
+            version: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** ReportRequest */
         ReportRequest: {
@@ -1774,6 +2040,7 @@ export interface components {
         };
         /** RevisionInfo */
         RevisionInfo: {
+            agent_applied?: components["schemas"]["AgentAppliedInfo"] | null;
             approval: components["schemas"]["Approval"] | null;
             /** Author */
             author: string;
@@ -1798,7 +2065,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "approved";
+            status: "draft" | "agent_applied" | "approved";
             /** Timestamp */
             timestamp: string;
         } & {
@@ -1862,6 +2129,53 @@ export interface components {
             unit: string;
             /** Value */
             value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SessionSummary */
+        SessionSummary: {
+            /** Active S */
+            active_s: number;
+            /** Activity */
+            activity: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at: number;
+            /** Created Projects */
+            created_projects: string[];
+            /** Id */
+            id: string;
+            /** Limit Hit */
+            limit_hit: string | null;
+            /** Limits */
+            limits: {
+                [key: string]: unknown;
+            };
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "agent" | "propose";
+            /** Provider */
+            provider: string;
+            /** Revisions */
+            revisions: {
+                [key: string]: unknown;
+            }[];
+            /** Runs */
+            runs: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "cancelled" | "undone";
+            /** Tool Calls */
+            tool_calls: number;
+            /** Touched Projects */
+            touched_projects: string[];
         } & {
             [key: string]: unknown;
         };
@@ -1949,6 +2263,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** UndoResult */
+        UndoResult: {
+            /** Created */
+            created: string[];
+            /** Errors */
+            errors: {
+                [key: string]: unknown;
+            }[];
+            /** Restored */
+            restored: {
+                [key: string]: unknown;
+            }[];
+            /** Session */
+            session: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ValidityFlag */
         ValidityFlag: {
             /** Domain Max */
@@ -2004,7 +2335,313 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AssistantRequest"];
+                "application/json": components["schemas"]["AssistantChat"];
+            };
+        };
+        responses: {
+            /** @description One JSON event per line: session, text, agent_tool, tool_call, revision, project, head, run, limit, status, error, done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_refresh_api_assistant_providers_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatus"];
+                };
+            };
+        };
+    };
+    assistant_session_api_assistant_sessions__session__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_cancel_api_assistant_sessions__session__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_delete_created_api_assistant_sessions__session__delete_created_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteCreated"];
             };
         };
         responses: {
@@ -2014,7 +2651,197 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssistantReply"];
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_undo_api_assistant_sessions__session__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_settings_api_assistant_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatus"];
                 };
             };
             /** @description Unauthorized */

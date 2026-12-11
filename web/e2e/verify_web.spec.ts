@@ -17,7 +17,8 @@
  *      the service's rejection is shown on commit; no revision is created.
  *  V5  Project names and commit messages containing markup are rendered as text (no script runs).
  *  V6  Approving a draft from the Explorer button makes it `approved` in the API, with an
- *      approval record; the Assistant panel shows "not configured" and contains no approve control.
+ *      approval record; the Assistant panel shows the agents found on this machine (here the
+ *      e2e fake CLI) and contains no approve control.
  *  V7  During the whole session the page makes no request to any origin other than the UI origin.
  *  V8  Layout: no horizontal page scroll at 390 px width; screenshots in light and dark.
  */
@@ -173,7 +174,7 @@ test('verify/web: units, rounding, errors, XSS, approval, network, layout', asyn
   await page.getByTestId('tab-graph').click(); // any center tab; right pane → assistant
   await page.getByTestId('tab-assistant').click();
   const assistant = page.getByTestId('assistant');
-  await expect(assistant).toContainText('Assistant not configured');
+  await expect(assistant.getByTestId('assistant-providers')).toBeAttached();
   await expect(assistant.getByRole('button', { name: /approve/i })).toHaveCount(0);
   await page.getByTestId('approve').click();
   await expect(page.getByTestId('approve')).toHaveCount(0);

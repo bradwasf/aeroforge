@@ -1,23 +1,30 @@
 """Agent tool catalog shared by the MCP server and the built-in AI assistant.
 
 Agents act through an :class:`AgentGateway`: it holds an :class:`AgentPrincipal` (every
-revision it creates is a draft authored by ``ai_agent``) and an :class:`AgentPermissions`
-policy. There is no approval tool, and the gateway never exposes session minting, so an agent
-cannot approve revisions, move the head or edit the analysis graph.
+revision it creates is authored by ``ai_agent``) and an :class:`AgentPermissions` policy.
+There is no approval tool, and the gateway never exposes session minting, so an agent can
+never approve a revision, change permission tiers, the memory budget or its own limits.
 
 Permission tiers (cumulative; default ``propose``)::
 
-    read     list_projects, get_project, get_model, get_requirements, get_history,
-             list_solvers, list_node_types, graph_status, get_results, compare_revisions,
-             check_constraints, impact_preview, estimate_run, get_run
-    propose  + propose_change
+    read     list_projects, get_project, get_model, get_model_schema, get_requirements,
+             get_history, list_solvers, list_node_types, list_templates, get_graph,
+             graph_status, get_results, compare_revisions, check_constraints,
+             impact_preview, estimate_run, get_run
+    propose  + propose_change (a DRAFT; the head does not move)
     report   + generate_report
     execute  + run_analyses, only for nodes matching ``run_allowlist`` (node name or type
              id, fnmatch patterns); the selected nodes *and their ancestors* must all match.
              An agent can never override the user's memory budget (runs over budget are
              refused with ``over_budget``).
+    agent    autonomous (D-049): + create_project, apply_change, set_model, set_graph,
+             add_analysis_node, remove_analysis_node, connect_nodes, set_node_parameters,
+             apply_graph_template, import_file, revert_to; run_analyses for any node (no
+             allow-list; budget still enforced). Revisions it commits move the head and are
+             labelled ``agent_applied`` — never ``human_approved``.
 
-Policy file: ``<AEROFORGE_HOME>/config.json`` section ``"agent"`` (see docs/mcp.md).
+Policy file: ``<AEROFORGE_HOME>/config.json`` section ``"agent"`` (see docs/mcp.md). That
+policy is for *external* MCP clients; the built-in assistant sets its tier per chat.
 """
 
 from __future__ import annotations
@@ -27,12 +34,18 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aeroforge.service.edits import Edit
-from aeroforge.service.errors import InvalidRequestError, NotFoundError, PermissionDeniedError
+from aeroforge.service.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceError,
+)
 from aeroforge.service.identity import AgentPrincipal, agent_scope
 
 if TYPE_CHECKING:
@@ -42,13 +55,14 @@ __all__ = [
     "TIERS",
     "AgentGateway",
     "AgentPermissions",
+    "GatewayObserver",
     "ToolSpec",
     "load_agent_permissions",
     "tool_catalog",
 ]
 
-Tier = Literal["read", "propose", "report", "execute"]
-TIERS: dict[str, int] = {"read": 0, "propose": 1, "report": 2, "execute": 3}
+Tier = Literal["read", "propose", "report", "execute", "agent"]
+TIERS: dict[str, int] = {"read": 0, "propose": 1, "report": 2, "execute": 3, "agent": 4}
 
 PREAMBLE = (
     "AeroForge engineering tool. Every number it returns carries a unit (SI) and a "
@@ -140,6 +154,72 @@ class ReportArgs(RevArg):
     compare_to: str | None = Field(default=None, description="Optional second revision")
 
 
+class CreateProjectArgs(_In):
+    name: str = Field(min_length=1, max_length=200, description="Display name")
+    project_id: str | None = Field(default=None, description="Id (default: derived from name)")
+    model: dict[str, Any] | None = Field(
+        default=None, description="Initial canonical aircraft model (see get_model_schema)")
+    template: str | None = Field(
+        default=None, description="Graph template name, or 'auto' (needs a model)")
+    message: str = Field(default="initial model", min_length=1)
+
+
+class ApplyArgs(EditArgs):
+    message: str = Field(min_length=1, description="What the change does and why")
+
+
+class SetModelArgs(ProjectArg):
+    model: dict[str, Any] = Field(description="Complete canonical aircraft model")
+    message: str = Field(min_length=1)
+
+
+class SetGraphArgs(ProjectArg):
+    definition: dict[str, Any] = Field(
+        description="Complete graph document {nodes: [{name, type, settings, inputs, solver, "
+        "timeout_s}], base_seed, template}")
+
+
+class AddNodeArgs(ProjectArg):
+    name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")
+    type: str = Field(description="Node type id (see list_node_types)")
+    settings: dict[str, Any] = Field(default_factory=dict)
+    inputs: dict[str, str] = Field(default_factory=dict,
+                                   description="Input role -> upstream node name")
+    solver: str | None = None
+    timeout_s: float | None = Field(default=None, gt=0)
+
+
+class NodeNameArg(ProjectArg):
+    name: str
+
+
+class ConnectArgs(ProjectArg):
+    node: str = Field(description="Downstream node")
+    role: str = Field(description="Input role of the downstream node")
+    source: str = Field(description="Upstream node name")
+
+
+class NodeParamsArgs(ProjectArg):
+    name: str
+    settings: dict[str, Any] = Field(
+        default_factory=dict, description="Settings to merge (null value removes a key)")
+    solver: str | None = Field(default=None, description="Preferred solver id ('' clears)")
+    timeout_s: float | None = Field(default=None, gt=0)
+
+
+class TemplateArgs(RevArg):
+    template: str = Field(description="Template name or 'auto'")
+
+
+class ImportArgs(ProjectArg):
+    path: str = Field(description="File inside the project folder (relative or absolute)")
+    kind: str | None = Field(default=None, description="'geometry' or 'airfoil' (optional)")
+
+
+class RevertArgs(ProjectArg):
+    revision: str = Field(description="Existing revision to make the head")
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -159,6 +239,21 @@ class ToolSpec:
 
 
 # --- the gateway ----------------------------------------------------------------------------
+class GatewayObserver(Protocol):
+    """Session accounting hooks (the assistant's agent sessions implement this).
+
+    ``before_call`` may raise a :class:`~aeroforge.service.errors.ServiceError` (e.g. a
+    session limit) to refuse the call; ``after_call`` sees every completed call."""
+
+    def before_call(self, gateway: AgentGateway, name: str, args: BaseModel) -> None: ...
+
+    def after_call(self, gateway: AgentGateway, name: str, args: BaseModel, ok: bool,
+                   result: Any) -> None: ...
+
+    # optional: ``refused(gateway, name, raw_arguments, error)`` sees calls refused before
+    # dispatch (unknown tool, tier, invalid arguments, project allow-list)
+
+
 class AgentGateway:
     """The only object agent-facing layers hold. Dispatches tool calls with policy checks."""
 
@@ -167,12 +262,19 @@ class AgentGateway:
         service: AeroForgeService,
         principal: AgentPrincipal | None = None,
         permissions: AgentPermissions | None = None,
+        *,
+        session: str | None = None,
+        observer: GatewayObserver | None = None,
     ) -> None:
         if not isinstance(principal or AgentPrincipal(), AgentPrincipal):
             raise TypeError("agent gateways act only as AgentPrincipal")
         self._svc = service
         self.principal = principal or AgentPrincipal()
         self.permissions = permissions or AgentPermissions()
+        self.session = session
+        self.observer = observer
+        self._created: set[str] = set()
+        """Projects this gateway created (always accessible to it, even with an allow-list)."""
 
     def tools(self) -> list[ToolSpec]:
         """Tools permitted at this gateway's tier."""
@@ -181,11 +283,22 @@ class AgentGateway:
 
     def _project(self, pid: str) -> str:
         allowed = self.permissions.projects
-        if allowed is not None and pid not in allowed:
+        if allowed is not None and pid not in allowed and pid not in self._created:
             raise PermissionDeniedError(f"agent policy does not allow project {pid!r}")
         return pid
 
     def call(self, name: str, arguments: dict[str, Any] | None) -> Any:
+        try:
+            spec, args = self._admit(name, arguments)
+        except ServiceError as e:
+            refused = getattr(self.observer, "refused", None)
+            if refused is not None:
+                refused(self, name, arguments, e)
+            raise
+        return self._dispatch(spec, name, args)
+
+    def _admit(self, name: str, arguments: dict[str, Any] | None) -> tuple[ToolSpec, BaseModel]:
+        """Tool lookup, tier check, argument validation and project allow-list."""
         spec = next((t for t in tool_catalog() if t.name == name), None)
         if spec is None:
             raise NotFoundError(f"unknown tool {name!r}")
@@ -205,8 +318,27 @@ class AgentGateway:
         # list_projects filters; list_solvers / list_node_types hold no project data.
         if hasattr(args, "project"):
             self._project(args.project)
-        with agent_scope():  # no session minting or approval inside an agent tool call
-            return spec.handler(self, args)
+        return spec, args
+
+    def _dispatch(self, spec: ToolSpec, name: str, args: BaseModel) -> Any:
+        if self.observer is not None:
+            self.observer.before_call(self, name, args)
+        ok, result = False, None
+        try:
+            with agent_scope():  # no session minting or approval inside an agent tool call
+                result = spec.handler(self, args)
+            ok = True
+            return result
+        except ServiceError as e:
+            result = {"error": e.to_dict()}
+            raise
+        finally:
+            if self.observer is not None:
+                self.observer.after_call(self, name, args, ok, result)
+
+    @property
+    def autonomous(self) -> bool:
+        return TIERS[self.permissions.tier] >= TIERS["agent"]
 
     # --- handlers needing policy -------------------------------------------------------------
     def _get_run(self, run_id: str) -> dict[str, Any]:
@@ -237,12 +369,12 @@ class AgentGateway:
             else set(a.targets) | built.graph.ancestors([t for t in a.targets if t in built.graph.specs])
         )
         allow = self.permissions.run_allowlist
-        denied = sorted(
+        denied = [] if self.autonomous else sorted(
             n
             for n in selected
             if not any(fnmatch.fnmatchcase(n, p) or fnmatch.fnmatchcase(types[n], p) for p in allow)
         )
-        if not allow or denied:
+        if not self.autonomous and (not allow or denied):
             raise PermissionDeniedError(
                 "run_analyses: node(s) not in the agent run allow-list: "
                 + (", ".join(denied) if denied else "(allow-list is empty)")
@@ -252,6 +384,65 @@ class AgentGateway:
             a.project, a.revision, targets=a.targets, by=self.principal, wait=wait > 0, timeout=wait
         )
         return job
+
+
+    # --- agent tier (D-049) ---------------------------------------------------------------
+    def _create_project(self, a: CreateProjectArgs) -> dict[str, Any]:
+        out = self._svc.agent_create_project(
+            a.name, by=self.principal, model=a.model, template=a.template,
+            project_id=a.project_id, message=a.message, session=self.session)
+        self._created.add(out["id"])
+        return out
+
+    def _edit_graph(self, project: str, edit: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        doc = self._svc.get_graph_definition(project)["definition"]
+        edit(doc)
+        return self._svc.agent_set_graph_definition(project, doc, by=self.principal,
+                                                    session=self.session)
+
+    def _add_node(self, a: AddNodeArgs) -> dict[str, Any]:
+        def edit(doc: dict[str, Any]) -> None:
+            if any(n["name"] == a.name for n in doc["nodes"]):
+                raise ConflictError(f"node {a.name!r} already exists")
+            doc["nodes"].append({"name": a.name, "type": a.type, "settings": a.settings,
+                                 "inputs": a.inputs, "solver": a.solver,
+                                 "timeout_s": a.timeout_s})
+        return self._edit_graph(a.project, edit)
+
+    def _node(self, doc: dict[str, Any], name: str) -> dict[str, Any]:
+        node = next((n for n in doc["nodes"] if n["name"] == name), None)
+        if node is None:
+            raise NotFoundError(f"no analysis node {name!r}")
+        return node
+
+    def _remove_node(self, a: NodeNameArg) -> dict[str, Any]:
+        def edit(doc: dict[str, Any]) -> None:
+            self._node(doc, a.name)
+            users = sorted(n["name"] for n in doc["nodes"] if a.name in n["inputs"].values())
+            if users:
+                raise ConflictError(f"node {a.name!r} feeds {users}; disconnect them first")
+            doc["nodes"] = [n for n in doc["nodes"] if n["name"] != a.name]
+        return self._edit_graph(a.project, edit)
+
+    def _connect(self, a: ConnectArgs) -> dict[str, Any]:
+        def edit(doc: dict[str, Any]) -> None:
+            self._node(doc, a.source)
+            self._node(doc, a.node)["inputs"][a.role] = a.source
+        return self._edit_graph(a.project, edit)
+
+    def _set_params(self, a: NodeParamsArgs) -> dict[str, Any]:
+        def edit(doc: dict[str, Any]) -> None:
+            node = self._node(doc, a.name)
+            for k, v in a.settings.items():
+                if v is None:
+                    node["settings"].pop(k, None)
+                else:
+                    node["settings"][k] = v
+            if a.solver is not None:
+                node["solver"] = a.solver or None
+            if a.timeout_s is not None:
+                node["timeout_s"] = a.timeout_s
+        return self._edit_graph(a.project, edit)
 
 
 def _h(fn: Callable[..., Any]) -> Callable[[AgentGateway, Any], Any]:
@@ -277,6 +468,13 @@ def tool_catalog() -> list[ToolSpec]:
                  "Canonical aircraft model of a revision (SI units; 'units' maps every numeric "
                  "JSON pointer to its unit; 'provenance' is the revision's review status).",
                  GetModelArgs, _h(lambda g, a: svc(g).get_model(a.project, a.revision, path=a.path))),
+        ToolSpec("get_model_schema", "read",
+                 "JSON Schema of the canonical aircraft model (what create_project/set_model "
+                 "accept).", NoArgs, _h(lambda g, a: svc(g).model_schema())),
+        ToolSpec("list_templates", "read", "Registered analysis-graph templates.",
+                 NoArgs, _h(lambda g, a: svc(g).list_templates())),
+        ToolSpec("get_graph", "read", "The project's analysis graph definition.",
+                 ProjectArg, _h(lambda g, a: svc(g).get_graph_definition(a.project))),
         ToolSpec("get_requirements", "read",
                  "Requirements of a revision with their traceability to constraints.",
                  RevArg, _h(lambda g, a: svc(g).get_requirements(a.project, a.revision))),
@@ -333,7 +531,65 @@ def tool_catalog() -> list[ToolSpec]:
                      a.project, a.revision, compare_to=a.compare_to, by=g.principal)),
                  read_only=False),
         ToolSpec("run_analyses", "execute",
-                 "Run analyses for a revision (stale ones execute; fresh ones are reused). Only "
-                 "nodes in the configured allow-list may run.",
+                 "Run analyses for a revision (stale ones execute; fresh ones are reused) "
+                 "through the service's run queue and memory budget. Below the 'agent' tier "
+                 "only nodes in the configured allow-list may run.",
                  RunArgs, _h(lambda g, a: g._run(a)), read_only=False),
+        # --- agent tier (autonomous, D-049) ---------------------------------------------
+        ToolSpec("create_project", "agent",
+                 "Create a project, optionally with an initial canonical model and a graph "
+                 "template. Its initial revision is labelled agent_applied (not reviewed).",
+                 CreateProjectArgs, _h(lambda g, a: g._create_project(a)), read_only=False),
+        ToolSpec("apply_change", "agent",
+                 "Apply model edits (same vocabulary as propose_change) and COMMIT them as a "
+                 "new head revision labelled agent_applied. A human can review and approve "
+                 "it later; it is never human_approved by this tool.",
+                 ApplyArgs,
+                 _h(lambda g, a: svc(g).agent_apply_change(
+                     a.project, a.edits, message=a.message, by=g.principal, base=a.base,
+                     session=g.session)),
+                 read_only=False),
+        ToolSpec("set_model", "agent",
+                 "Replace the whole model with a complete canonical document (new head "
+                 "revision, agent_applied).",
+                 SetModelArgs,
+                 _h(lambda g, a: svc(g).agent_commit_model(
+                     a.project, a.model, message=a.message, by=g.principal, session=g.session)),
+                 read_only=False),
+        ToolSpec("set_graph", "agent", "Replace the project's analysis graph definition.",
+                 SetGraphArgs,
+                 _h(lambda g, a: svc(g).agent_set_graph_definition(
+                     a.project, a.definition, by=g.principal, session=g.session)),
+                 read_only=False),
+        ToolSpec("add_analysis_node", "agent", "Add one analysis node to the graph.",
+                 AddNodeArgs, _h(lambda g, a: g._add_node(a)), read_only=False),
+        ToolSpec("remove_analysis_node", "agent",
+                 "Remove an analysis node (it must not feed other nodes).",
+                 NodeNameArg, _h(lambda g, a: g._remove_node(a)), read_only=False),
+        ToolSpec("connect_nodes", "agent",
+                 "Connect an upstream node to an input role of a downstream node.",
+                 ConnectArgs, _h(lambda g, a: g._connect(a)), read_only=False),
+        ToolSpec("set_node_parameters", "agent",
+                 "Merge settings into an analysis node; optionally set its solver/timeout.",
+                 NodeParamsArgs, _h(lambda g, a: g._set_params(a)), read_only=False),
+        ToolSpec("apply_graph_template", "agent",
+                 "Replace the graph with a registered template built for a revision's model.",
+                 TemplateArgs,
+                 _h(lambda g, a: svc(g).agent_apply_template(
+                     a.project, a.template, by=g.principal, revision=a.revision,
+                     session=g.session)),
+                 read_only=False),
+        ToolSpec("import_file", "agent",
+                 "Import a geometry or airfoil file that is inside the project folder with an "
+                 "installed importer.",
+                 ImportArgs,
+                 _h(lambda g, a: svc(g).import_file(
+                     a.project, a.path, by=g.principal, kind=a.kind, session=g.session)),
+                 read_only=False),
+        ToolSpec("revert_to", "agent",
+                 "Move the project head back to an existing revision (history is kept).",
+                 RevertArgs,
+                 _h(lambda g, a: svc(g).agent_set_head(
+                     a.project, a.revision, by=g.principal, session=g.session)),
+                 read_only=False),
     ]

@@ -91,6 +91,7 @@ from aeroforge.textsafe import printable
 
 __all__ = [
     "Actor",
+    "AgentApplied",
     "Approval",
     "HeadConflictError",
     "LogIntegrityError",
@@ -150,6 +151,17 @@ class Approval(BaseModel):
     """Session identifier of the human-facing layer that minted the capability."""
     timestamp: str
     note: str = ""
+
+
+class AgentApplied(BaseModel):
+    """Marker: an AI agent in the autonomous tier applied this revision (D-049)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    revision: str
+    agent: str
+    session: str | None = None
+    """The assistant session (chat) that applied it, for session undo."""
+    timestamp: str
 
 
 class LogIntegrityError(RuntimeError):
@@ -412,8 +424,46 @@ class Project:
             raise RuntimeError(f"approval for {rev_id} failed its integrity check")
         return ap
 
-    def status(self, rev_id: str) -> Literal["draft", "approved"]:
-        return "approved" if self.approval(rev_id) is not None else "draft"
+    def status(self, rev_id: str) -> Literal["draft", "agent_applied", "approved"]:
+        """``approved`` (a human approved it), ``agent_applied`` (an AI agent in the
+        autonomous ``agent`` tier committed it and moved the head; *not* reviewed) or
+        ``draft``. An agent-applied revision is never ``approved`` until a human approves
+        it through :meth:`approve`."""
+        if self.approval(rev_id) is not None:
+            return "approved"
+        return "agent_applied" if self.agent_applied(rev_id) is not None else "draft"
+
+    # --- agent-applied marker (D-049) -------------------------------------------------
+    def mark_agent_applied(self, rev_id: str, *, agent: str, session: str | None) -> AgentApplied:
+        """Record that an AI agent applied ``rev_id`` (committed it and moved the head).
+
+        Only revisions authored by an ``ai_agent`` can carry the marker. It is a label, not
+        a permission: approval still needs :meth:`approve` with a human capability.
+        """
+        rev = self.revision(rev_id)
+        if rev.author_kind != "ai_agent":
+            raise PermissionDeniedError("only AI-authored revisions are marked agent_applied")
+        with self._lock():
+            existing = self.agent_applied(rev_id)
+            if existing is not None:
+                return existing
+            rec = AgentApplied(revision=rev_id, agent=agent, session=session,
+                               timestamp=self._clock())
+            d = self.root / "agent_applied"
+            d.mkdir(exist_ok=True)
+            atomic_write(d / f"{rev_id}.json", canonical_json(rec.model_dump()).encode("utf-8"))
+            self._log("revision_agent_applied", revision=rev_id, agent=agent, session=session)
+        return rec
+
+    def agent_applied(self, rev_id: str) -> AgentApplied | None:
+        p = self.root / "agent_applied" / f"{self._revision_path(rev_id).stem}.json"
+        try:
+            rec = AgentApplied.model_validate_json(p.read_bytes())
+        except FileNotFoundError:
+            return None
+        if rec.revision != rev_id:
+            raise RuntimeError(f"agent_applied record for {rev_id} failed its integrity check")
+        return rec
 
     # --- diff and log ------------------------------------------------------------
     def diff(self, old: str, new: str) -> list[Change]:

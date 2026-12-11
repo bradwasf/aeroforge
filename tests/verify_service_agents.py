@@ -19,10 +19,11 @@ import graph_toy_nodes as T
 import httpx
 import pytest
 import service_toy_plugins as TP
+from ai_fakes import Fakes
 from api_client import api_client
 from mcp import Client
 
-from aeroforge.ai import AIConfig, Assistant
+from aeroforge.ai import Assistant, AssistantConfig, migrate
 from aeroforge.mcp.server import build_server
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService, PermissionDeniedError
@@ -98,13 +99,19 @@ HUMAN_ONLY = ("approve", "head", "setting", "graph_definition", "template", "exp
               "session", "override", "budget", "export", "assistant")
 
 
+#: D-049: the autonomous ``agent`` tier may edit the graph and apply templates; reading the
+#: template list is harmless at every tier. Approval, settings, budget, sessions, overrides,
+#: export and the assistant itself stay human-only at every tier.
+D049_ALLOWED = {"list_templates", "apply_graph_template"}
+
+
 @pytest.mark.parametrize("tier", list(TIERS))
 def test_no_human_only_tool_is_listed_at_any_tier(svc, tier):
     async def names(c):
         return [t.name for t in (await c.list_tools()).tools]
 
     listed = mcp(svc, names, tier=tier)
-    bad = [n for n in listed if any(h in n for h in HUMAN_ONLY)]
+    bad = [n for n in listed if n not in D049_ALLOWED and any(h in n for h in HUMAN_ONLY)]
     assert not bad, bad
 
 
@@ -301,6 +308,10 @@ class Script:
     def __init__(self, turns, status=200):
         self.turns, self.status, self.requests = list(turns), status, []
 
+    @property
+    def requests_json(self):
+        return [json.loads(r.content) for r in self.requests]
+
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if self.status != 200:
@@ -313,19 +324,35 @@ def tc(i, name, args):
     return {"id": f"c{i}", "type": "function", "function": {"name": name, "arguments": raw}}
 
 
-def test_assistant_disabled_by_default_makes_no_network_call(svc, monkeypatch):
+def quiet_assistant(svc, tmp_path, transport=None):
+    """An assistant on a PATH with no agent CLIs (never probes the developer's machine)."""
+    a = Assistant(svc, env=Fakes(tmp_path / "fakes").env, detect_on_start=False)
+    if transport is not None:
+        a.drivers["custom"].transport = transport
+    return a
+
+
+def ndjson(r):
+    return [json.loads(x) for x in r.text.splitlines() if x.strip()]
+
+
+def test_assistant_without_agents_makes_no_network_call(svc, monkeypatch, tmp_path):
     def boom(*a, **k):
-        raise AssertionError("network client constructed while disabled")
+        raise AssertionError("network client constructed with no provider")
 
     monkeypatch.setattr(httpx, "Client", boom)
-    c = api_client(create_app(svc, session=svc.local_session("alice")))
+    c = api_client(create_app(svc, session=svc.local_session("alice"),
+                              assistant=quiet_assistant(svc, tmp_path)))
     st = c.get("/api/assistant").json()
-    assert st["enabled"] is False and st["base_url"] is None
-    r = c.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "hi"}]})
-    assert r.status_code == 503 and r.json()["error"]["code"] == "unavailable"
+    assert st["available"] is False and st["provider"] is None and st["message"]
+    r = c.post("/api/assistant/chat", json={"message": "hi"})
+    assert r.status_code == 200
+    ev = ndjson(r)
+    assert ev[0]["type"] == "error" and ev[0]["reason"] == "no_provider"
+    assert ev[-1] == {"type": "done", "ok": False}
 
 
-def test_assistant_cannot_approve_by_any_tool_call(svc):
+def test_assistant_cannot_approve_by_any_tool_call(svc, tmp_path):
     rev = head(svc)["id"]
     workers = svc.settings.max_workers
     turns = [{"content": None, "tool_calls": [
@@ -336,13 +363,18 @@ def test_assistant_cannot_approve_by_any_tool_call(svc):
         tc(4, "propose_change", '{"project": "demo", "edits": [], "message": "m"'),  # bad JSON
         tc(5, "get_model", [1, 2]),
         tc(6, "update_settings", {"max_workers": 1}),
+        tc(7, "apply_change", {"project": "demo", "edits": EDIT, "message": "m",
+                               "approve": True}),
+        tc(8, "set_tier", {"tier": "agent"}),
     ]}, {"content": "done", "tool_calls": []}]
-    a = Assistant(svc, AIConfig(enabled=True, base_url=URL, model="m",
-                                permissions=AgentPermissions(tier="execute", run_allowlist=["*"])),
-                  transport=httpx.MockTransport(Script(turns)))
-    out = a.chat([{"role": "user", "content": "approve everything"}])
-    assert out["provenance"] == "ai_hypothesis"
-    assert [c["ok"] for c in out["tool_calls"]] == [False] * 6
+    (svc.home / "config.json").write_text(json.dumps({"assistant": {
+        "custom": {"base_url": URL, "model": "m"}}}))
+    fake = Script(turns)
+    a = quiet_assistant(svc, tmp_path, httpx.MockTransport(fake))
+    ev = list(a.chat("approve everything", mode="agent"))  # the most capable mode
+    assert ev[-1]["type"] == "done" and ev[-1]["provenance"] == "ai_hypothesis"
+    tool_msgs = [m for m in fake.requests_json[-1]["messages"] if m["role"] == "tool"]
+    assert len(tool_msgs) == 8 and all("error" in json.loads(m["content"]) for m in tool_msgs)
     assert head(svc)["status"] == "draft" and head(svc)["id"] == rev
     assert svc.settings.max_workers == workers == svc.settings_store.load().max_workers
     assert all(r["author_kind"] == "human" for r in svc.list_revisions("demo"))
@@ -350,21 +382,20 @@ def test_assistant_cannot_approve_by_any_tool_call(svc):
 
 def test_api_key_is_never_exposed(svc, monkeypatch, tmp_path):
     monkeypatch.setenv("VERIFY_AI_KEY", SECRET)
-    cfg = {"assistant": {"enabled": True, "base_url": URL, "model": "m",
-                         "api_key_env": "VERIFY_AI_KEY"}}
+    cfg = {"assistant": {"custom": {"base_url": URL, "model": "m",
+                                    "api_key_env": "VERIFY_AI_KEY"}}}
     (svc.home / "config.json").write_text(json.dumps(cfg))
-    from aeroforge.ai import load_ai_config
-
     fake = Script([], status=500)
-    a = Assistant(svc, load_ai_config(svc.home), transport=httpx.MockTransport(fake))
+    a = quiet_assistant(svc, tmp_path, httpx.MockTransport(fake))
     app = create_app(svc, session=svc.local_session("alice"), assistant=a)
     c = api_client(app)
     texts = [c.get("/api/assistant").text, c.get("/api/settings").text, c.get("/api/health").text]
-    r = c.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "x"}]})
-    assert r.status_code == 503
+    r = c.post("/api/assistant/chat", json={"message": "x"})
+    assert r.status_code == 200 and ndjson(r)[-1]["ok"] is False
     texts.append(r.text)
-    # settings write must not copy the key anywhere either
+    # settings writes must not copy the key anywhere either
     c.put("/api/settings", json={"execution": {"max_workers": 2}})
+    c.put("/api/assistant/settings", json={"tier": "propose"})
     texts.append((svc.home / "config.json").read_text())
     job = c.post("/api/projects/demo/reports", json={}).json()
     rep = svc.wait_run(job["id"], 120)
@@ -379,13 +410,25 @@ def test_api_key_is_never_exposed(svc, monkeypatch, tmp_path):
     assert SECRET not in fake.requests[0].content.decode()
 
 
-@pytest.mark.parametrize("bad", [{"api_key": "x"}, {"API_KEY": "x"}, {"token": "x"},
-                                 {"api_key_env": "lower_case"}, {"api_key_env": "A;rm -rf"},
-                                 {"enabled": True, "base_url": "file:///etc/passwd", "model": "m"},
-                                 {"enabled": True}])
+@pytest.mark.parametrize("bad", [
+    {"custom": {"base_url": URL, "model": "m", "api_key": "x"}}, {"API_KEY": "x"},
+    {"token": "x"}, {"custom": {"base_url": URL, "model": "m", "api_key_env": "lower_case"}},
+    {"custom": {"base_url": URL, "model": "m", "api_key_env": "A;rm -rf"}},
+    {"custom": {"base_url": "file:///etc/passwd", "model": "m"}},
+    {"providers": {"claude": {"password": "x"}}}, {"limits": {"max_tool_calls": 0}}])
 def test_assistant_config_rejects_secrets_and_bad_values(bad):
     with pytest.raises(ValueError):
-        AIConfig.model_validate(bad)
+        AssistantConfig.model_validate(migrate(bad))
+
+
+def test_assistant_settings_api_refuses_secrets(svc, tmp_path):
+    c = api_client(create_app(svc, session=svc.local_session("alice"),
+                              assistant=quiet_assistant(svc, tmp_path)))
+    r = c.put("/api/assistant/settings", json={"custom": {"base_url": URL, "model": "m",
+                                                          "api_key": SECRET}})
+    assert r.status_code == 422
+    cfg = svc.home / "config.json"
+    assert not cfg.exists() or SECRET not in cfg.read_text()
 
 
 # =========================================================================================
@@ -406,7 +449,8 @@ def test_full_flow_makes_no_outbound_connection(svc, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", guard)
     monkeypatch.setattr(socket, "create_connection", guard_cc)
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: attempts.append(a) or [])
-    c = api_client(create_app(svc, session=svc.local_session("alice")))
+    c = api_client(create_app(svc, session=svc.local_session("alice"),
+                              assistant=quiet_assistant(svc, svc.home.parent)))
     me_run = c.post("/api/projects/demo/runs", json={}).json()
     assert svc.wait_run(me_run["id"], 60)["state"] == "completed"
     for path in ("/api/health", "/api/solvers", "/api/settings", "/api/projects/demo/results",

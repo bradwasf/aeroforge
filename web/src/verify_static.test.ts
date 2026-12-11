@@ -54,7 +54,15 @@ describe('E-S2: approval is reachable only from the Explorer UI', () => {
     const a = read(path.join(srcDir, 'panels/Assistant.tsx'));
     expect(a).not.toMatch(/lib\/commands|runCommand|approve|setHead|proposeChange|setGraph/);
     // the only API calls it makes:
-    expect([...a.matchAll(/api\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(['assistantChat', 'assistantStatus']);
+    expect([...new Set([...a.matchAll(/api\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual([
+      'assistantCancel',
+      'assistantChat',
+      'assistantDeleteCreated',
+      'assistantRefresh',
+      'assistantSettings',
+      'assistantStatus',
+      'assistantUndo',
+    ]);
   });
 });
 

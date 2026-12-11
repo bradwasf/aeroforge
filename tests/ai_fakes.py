@@ -1,0 +1,109 @@
+"""Shared helpers for the assistant tests: fake agent CLIs on a private PATH, scripted turns.
+
+Nothing here looks at the real machine: every assistant gets ``env`` with a PATH holding only
+the fake CLIs (plus /usr/bin:/bin for ``sleep``/``ps``), so the developer's own Claude Code,
+Codex, OpenCode or Antigravity installs are never probed or run.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from aeroforge.ai import Assistant
+
+FAKE = Path(__file__).parent / "fake_agents"
+CLI_NAMES = {"claude": "claude", "codex": "codex", "opencode": "opencode",
+             "antigravity": "agy"}
+
+
+class Fakes:
+    """A bin folder of fake CLIs plus the script/log files they use."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.bin = root / "bin"
+        self.bin.mkdir(parents=True, exist_ok=True)
+        self.script_file = root / "script.json"
+        self.log_file = root / "agent-log.jsonl"
+        self.home = root / "userhome"
+        self.home.mkdir(exist_ok=True)
+        self.script({"steps": [{"text": "hello"}]})
+
+    def install(self, *names: str, where: Path | None = None) -> list[Path]:
+        out = []
+        d = where or self.bin
+        d.mkdir(parents=True, exist_ok=True)
+        for n in names:
+            f = d / n
+            f.write_text(
+                f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {str(FAKE)!r})\n"
+                f"import fake_agent\nfake_agent.main({n!r})\n", encoding="utf-8")
+            f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            out.append(f)
+        return out
+
+    def script(self, doc: dict[str, Any]) -> None:
+        self.script_file.write_text(json.dumps(doc), encoding="utf-8")
+
+    @property
+    def env(self) -> dict[str, str]:
+        return {"PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin",
+                "HOME": str(self.home), "FAKE_AGENT_SCRIPT": str(self.script_file),
+                "FAKE_AGENT_LOG": str(self.log_file), "AEROFORGE_HOME": "/must/not/leak",
+                "LANG": "C"}
+
+    def log(self) -> list[dict[str, Any]]:
+        if not self.log_file.exists():
+            return []
+        return [json.loads(x) for x in self.log_file.read_text(encoding="utf-8").splitlines()]
+
+    def probes(self, cli: str, kind: str) -> int:
+        recs = self.log()
+        pids = {r["pid"] for r in recs if r.get("cli") == cli}
+        return sum(1 for r in recs if r.get("probe") == kind and r["pid"] in pids)
+
+    def wait_log(self, key: str, timeout: float = 30) -> dict[str, Any]:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            for r in self.log():
+                if key in r:
+                    return r
+            time.sleep(0.05)
+        raise AssertionError(f"no {key!r} in the fake agent log")
+
+
+def make_assistant(svc: Any, fakes: Fakes, **kw: Any) -> Assistant:
+    return Assistant(svc, env=fakes.env, detect_on_start=False, **kw)
+
+
+def run_chat(a: Assistant, message: str = "hi", **kw: Any) -> list[dict[str, Any]]:
+    return list(a.chat(message, **kw))
+
+
+def done(events: list[dict[str, Any]]) -> dict[str, Any]:
+    assert events and events[-1]["type"] == "done", events
+    return events[-1]
+
+
+def errors(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [e for e in events if e["type"] == "error"]
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    # a zombie still answers kill(0); ask ps for its state
+    import subprocess
+
+    st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return bool(st.stdout.strip()) and not st.stdout.strip().startswith("Z")

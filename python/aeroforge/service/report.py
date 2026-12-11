@@ -438,6 +438,11 @@ def _markdown(ev: dict[str, Any]) -> str:
     if ev["compare_to"]:
         c = ev["compare_to"]
         L.append(f"- Compared with: `{c['id']}` ({c['status']}), {c['message']}")
+    unrev = ev.get("agent_applied_unreviewed") or []
+    if unrev:
+        L.append(f"- **Agent-applied, not reviewed by a human:** {len(unrev)} revision(s) in "
+                 "this history were applied by an AI agent and are unreviewed: "
+                 + ", ".join(f"`{r['id'][:12]}` ({r['message']})" for r in unrev))
     L.append(f"- Evidence content hash: `{ev['content_sha256']}`")
     gb = ev["volatile"]["generated_by"]
     L.append(f"- Generated: {ev['volatile']['generated_at']} by {gb['name']} ({gb['kind']})")
@@ -634,6 +639,13 @@ def _html(ev: dict[str, Any], svgs: dict[str, str]) -> str:
     if ev["compare_to"]:
         c = ev["compare_to"]
         o.append(f"Compared with <code>{e(c['id'])}</code> ({e(c['status'])}) — {e(c['message'])}<br>")
+    unrev = ev.get("agent_applied_unreviewed") or []
+    if unrev:
+        o.append("<strong>Agent-applied, not reviewed by a human:</strong> "
+                 f"{len(unrev)} revision(s) in this history were applied by an AI agent and "
+                 "are unreviewed: " + ", ".join(
+                     f"<code>{e(r['id'][:12])}</code> ({e(r['message'])})" for r in unrev)
+                 + "<br>")
     o.append(f"Evidence hash <code>{e(ev['content_sha256'])}</code>; generated "
              f"{e(ev['volatile']['generated_at'])} by {e(ev['volatile']['generated_by']['name'])} "
              f"({e(ev['volatile']['generated_by']['kind'])})</p>")
@@ -838,6 +850,12 @@ def generate(
         "project": {"id": project_id, "name": p.name},
         "revision": _rev(rev_info),
         "compare_to": _rev(svc.get_revision(project_id, cmp_id)) if cmp_id else None,
+        # D-049: revisions in this revision's history that an AI agent applied and no human
+        # has reviewed yet (the report must say so)
+        "agent_applied_unreviewed": [
+            {"id": r["id"], "author": r["author"], "message": r["message"],
+             "session": (r.get("agent_applied") or {}).get("session")}
+            for r in svc.history(project_id, rid) if r["status"] == "agent_applied"],
         "model_hash": sha256_hex(model),
         "graph": {
             "definition_sha256": sha256_hex(built.definition.model_dump(mode="json")),

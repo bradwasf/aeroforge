@@ -16,9 +16,9 @@ through registries (`plugins.discover()`), never hard-coded.
 | `agent(name)` → `AgentPrincipal` | identity for MCP / assistant |
 | `create_project`, `open_project`, `list_projects` | project lifecycle (`template="auto"` picks by vehicle class) |
 | `get_model(project, revision, path=)`, `get_requirements`, `history`, `list_revisions`, `get_revision` | read revisions (head, full id or unique prefix of 8 or more hex characters) |
-| `create_revision`, `propose_change(edits, message, by)` | new revisions; edits are validated through `load_aircraft`; an agent's revision is a draft and never moves the head |
+| `create_revision`, `propose_change(edits, message, by)` | new revisions; edits are validated through `load_aircraft`; an agent's proposal is a draft and never moves the head |
 | `approve_revision(project, rev, by=HumanSession)`, `set_head(by=HumanSession)` | human-only; mints a `HumanApprovalCapability` per approval |
-| `get/set_graph_definition`, `apply_template`, `list_node_types`, `list_templates`, `list_solvers` | analysis graph (`graph.json`); changing it is human-only |
+| `get/set_graph_definition`, `apply_template`, `list_node_types`, `list_templates`, `list_solvers` | analysis graph (`graph.json`); changing it is human-only except through the agent-tier methods |
 | `graph_status`, `impact_preview(edits)` | staleness with reasons; what an edit would invalidate (stores nothing) |
 | `estimate_run(project, revision, targets=)` | pre-run resource estimate and budget check (D-018) |
 | `run_analyses(..., by, wait, timeout, override_budget)` | background job; `graph.*` progress events; cancellable |
@@ -27,7 +27,10 @@ through registries (`plugins.discover()`), never hard-coded.
 | `generate_report(..., background=)`, `list_reports`, `report_file` | HTML, Markdown and JSON evidence, with optional SVG plots |
 | `get_settings`, `update_settings(changes, by=HumanSession)` | worker count, memory budget, and hardware facts |
 | `get_run`, `list_runs`, `cancel_run`, `wait_run` | jobs of every kind (`run`, `experiment`, `report`) |
-| `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant |
+| `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant; tiers `read` … `execute` and `agent` (D-049, [mcp.md](../mcp.md#permission-tiers)) |
+| `agent_apply_change`, `agent_commit_model`, `agent_create_project`, `agent_set_graph_definition`, `agent_apply_template`, `agent_set_head` | agent-tier operations (AI principals only): commits move the head and are marked `agent_applied` (`Project.mark_agent_applied`), never approved |
+| `import_file(project, path, by, kind=)` | import a geometry/airfoil file **inside the project folder** with a registered `Plugins.add_importer` importer |
+| `trash_project(project, by=HumanSession)`, `head_of`, `project_exists` | move a project to `<home>/trash/` (human-only; refuses while jobs run) |
 
 Errors are `ServiceError` subclasses carrying `code` and `status`:
 
@@ -70,7 +73,7 @@ Requirements aggregate the statuses of their constraints.
 - `AgentGateway.call` runs every tool inside `agent_scope()`.
 - `aeroforge-mcp` calls `enter_agent_context()` at start-up.
 
-Tests show that an MCP or assistant path cannot approve, cannot move the head, cannot change the graph or the settings, and cannot override a budget. This holds even with a malicious tool that tries to mint a session.
+Tests show that an MCP or assistant path cannot approve, change the settings or override a budget at any tier, and below the `agent` tier cannot move the head or change the graph. This holds even with a malicious tool that tries to mint a session. At the `agent` tier (D-049) the head moves only to `agent_applied` revisions (a separate marker file, so revision hashes are unchanged); `status` is `approved` > `agent_applied` > `draft`, and `model_provenance` maps `agent_applied` to `ai_hypothesis`. Reports list the agent-applied, unreviewed revisions in their history (`agent_applied_unreviewed` in the evidence).
 
 ## Execution, resources and budgets (D-018)
 - **Non-blocking:** analysis runs, experiments and (from HTTP) reports run as background jobs on their own threads. Progress goes to the event bus, which feeds `/api/events`. Every job can be cancelled with `cancel_run(id)`:

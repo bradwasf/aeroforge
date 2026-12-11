@@ -12,6 +12,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 - [Part A — Rust crates compiled into AeroForge](#part-a) (60 crates)
 - [Part B — Python runtime dependencies](#part-b) (47 packages)
 - [Part C — npm packages bundled into the web UI](#part-c) (7 packages)
+- [Part D — source code derived from other projects](#part-d) (1 project)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -682,6 +683,54 @@ Packages that contribute only types are listed too.
   - Copyright (c) 2022 Leon Sorokin
 - Licence texts: [LICENSE](#text-8dc6871c5f69)
 
+
+<a id="part-d"></a>
+
+## Part D — source code derived from other projects
+
+These AeroForge files contain code ported from the projects below (translated into
+AeroForge's own modules, not linked or bundled). Each file names its origin in its
+header; the licence text of each project follows.
+
+### T3 Code
+
+- Source: https://github.com/pingdotgg/t3code (commit `90840d7f8a87320b970bbf509746fe414beb8dd5`)
+- Licence: `MIT` — Copyright (c) 2026 T3 Tools Inc.
+- Unofficial; not affiliated with or endorsed by T3 Tools Inc. Plain-text attribution only: no T3 names, logos or branding are used in AeroForge.
+
+| AeroForge file | Derived from | What |
+|---|---|---|
+| `python/aeroforge/ai/shellenv.py` | `packages/shared/src/shell.ts`, `apps/server/src/os-jank.ts`, `packages/shared/src/vendorCliInstall.ts` | login-shell PATH capture and merging, launchctl fallback, Windows PATH scopes, vendor CLI folders |
+| `python/aeroforge/ai/probe.py` | `apps/server/src/provider/localBinaryProbe.ts`, `packages/shared/src/shell.ts` | fingerprint-keyed version-probe cache, launcher detection, PATH/PATHEXT search, npm shims |
+| `python/aeroforge/ai/providers/claude.py` | `apps/server/src/textGeneration/ClaudeTextGeneration.ts`, `apps/server/src/provider/Drivers/ClaudeHome.ts`, `apps/server/src/provider/ClaudeAuth.ts` | headless Claude Code invocation, managed-mcp.json check, host-session variables, sign-in status |
+| `python/aeroforge/ai/providers/codex.py` | `apps/server/src/textGeneration/CodexTextGeneration.ts`, `apps/server/src/provider/codexLaunchArgs.ts` | codex exec invocation, user MCP servers switched off, plugin/app/hook switches, sign-in status |
+| `python/aeroforge/ai/providers/opencode.py` | `packages/provider-opencode/src/server/OpenCodeRuntime.ts`, `packages/provider-opencode/src/server/textGeneration.ts`, `packages/provider-opencode/src/server/versionProbe.ts` | opencode serve per turn, in-memory password and config, session permissions, events |
+| `python/aeroforge/ai/providers/acp.py` | `apps/server/src/provider/AntigravityInstallation.ts`, `apps/server/src/provider/antigravityAuthSupport.ts`, `apps/server/src/textGeneration/AntigravityTextGeneration.ts`, `packages/shared/src/editor.ts` | Antigravity CLI detection and ACP launch, refusing tool/permission/fs/terminal requests |
+| `python/aeroforge/ai/models.json` | `apps/server/src/provider/model-manifest.json` | model ids, display names and effort options (current models only) |
+
+```text
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 <a id="appendix"></a>
 

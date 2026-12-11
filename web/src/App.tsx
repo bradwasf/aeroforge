@@ -3,7 +3,7 @@ import { authStore } from './api/auth';
 import { useHealth, useProjects, useRevisions } from './api/hooks';
 import { startLive } from './api/live';
 import { queryCache } from './api/query';
-import { Tabs } from './components/bits';
+import { RevisionStatus, Tabs } from './components/bits';
 import { CommandPalette } from './components/CommandPalette';
 import { Split } from './components/Split';
 import { installShortcutHandler, useCommands } from './lib/commands';
@@ -97,7 +97,7 @@ function TopBar() {
             {viewed && (
               <>
                 {viewed.is_head && <span className="tag solid" style={{ color: 'var(--accent)' }}>HEAD</span>}
-                <span className={`tag ${viewed.status === 'approved' ? 'pv-human_approved' : 'faint'}`}>{viewed.status}</span>
+                <RevisionStatus status={viewed.status} />
                 <span className="dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {viewed.message}
                 </span>

@@ -1,0 +1,48 @@
+# Source code AeroForge derives from other projects (ported, not linked or bundled).
+# scripts/generate_notices.py renders this as Part D of THIRD_PARTY_NOTICES.md with each
+# project's full licence text (`license_file`). Every listed AeroForge file carries the
+# attribution header in its docstring.
+
+[[project]]
+name = "T3 Code"
+url = "https://github.com/pingdotgg/t3code"
+commit = "90840d7f8a87320b970bbf509746fe414beb8dd5"
+license = "MIT"
+copyright = "Copyright (c) 2026 T3 Tools Inc."
+license_file = "licenses/texts/t3code-MIT.txt"
+statement = "Unofficial; not affiliated with or endorsed by T3 Tools Inc. Plain-text attribution only: no T3 names, logos or branding are used in AeroForge."
+
+[[project.port]]
+file = "python/aeroforge/ai/shellenv.py"
+from = ["packages/shared/src/shell.ts", "apps/server/src/os-jank.ts", "packages/shared/src/vendorCliInstall.ts"]
+what = "login-shell PATH capture and merging, launchctl fallback, Windows PATH scopes, vendor CLI folders"
+
+[[project.port]]
+file = "python/aeroforge/ai/probe.py"
+from = ["apps/server/src/provider/localBinaryProbe.ts", "packages/shared/src/shell.ts"]
+what = "fingerprint-keyed version-probe cache, launcher detection, PATH/PATHEXT search, npm shims"
+
+[[project.port]]
+file = "python/aeroforge/ai/providers/claude.py"
+from = ["apps/server/src/textGeneration/ClaudeTextGeneration.ts", "apps/server/src/provider/Drivers/ClaudeHome.ts", "apps/server/src/provider/ClaudeAuth.ts"]
+what = "headless Claude Code invocation, managed-mcp.json check, host-session variables, sign-in status"
+
+[[project.port]]
+file = "python/aeroforge/ai/providers/codex.py"
+from = ["apps/server/src/textGeneration/CodexTextGeneration.ts", "apps/server/src/provider/codexLaunchArgs.ts"]
+what = "codex exec invocation, user MCP servers switched off, plugin/app/hook switches, sign-in status"
+
+[[project.port]]
+file = "python/aeroforge/ai/providers/opencode.py"
+from = ["packages/provider-opencode/src/server/OpenCodeRuntime.ts", "packages/provider-opencode/src/server/textGeneration.ts", "packages/provider-opencode/src/server/versionProbe.ts"]
+what = "opencode serve per turn, in-memory password and config, session permissions, events"
+
+[[project.port]]
+file = "python/aeroforge/ai/providers/acp.py"
+from = ["apps/server/src/provider/AntigravityInstallation.ts", "apps/server/src/provider/antigravityAuthSupport.ts", "apps/server/src/textGeneration/AntigravityTextGeneration.ts", "packages/shared/src/editor.ts"]
+what = "Antigravity CLI detection and ACP launch, refusing tool/permission/fs/terminal requests"
+
+[[project.port]]
+file = "python/aeroforge/ai/models.json"
+from = ["apps/server/src/provider/model-manifest.json"]
+what = "model ids, display names and effort options (current models only)"

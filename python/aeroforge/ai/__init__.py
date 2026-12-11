@@ -1,13 +1,22 @@
-"""Model-agnostic AI assistant over any OpenAI-compatible chat-completions endpoint.
+"""The built-in AI assistant: locally installed agent CLIs driven over AeroForge's MCP tools.
 
-Disabled by default, no default endpoint, no keys in files: configuration lives in
-``<AEROFORGE_HOME>/config.json`` section ``"assistant"``; the API key is read from the
-environment variable *named* by ``api_key_env``. The model sees exactly the agent tools the
-MCP server exposes (same gateway, same permission tiers, no approval), and everything it
-writes is labelled ``ai_hypothesis``. Numbers come only from tool results.
+Detection, automatic provider choice and agent turns are in :mod:`aeroforge.ai.assistant`;
+per-provider drivers in :mod:`aeroforge.ai.providers`; settings in :mod:`aeroforge.ai.config`
+(no secrets, no enable switch: the assistant is always present); agent-session limits and
+undo in :mod:`aeroforge.ai.session`. See docs/design/ai-agents.md.
 """
 
-from aeroforge.ai.client import Assistant
-from aeroforge.ai.config import AIConfig, load_ai_config
+from aeroforge.ai.assistant import NOT_CONNECTED, Assistant
+from aeroforge.ai.config import AssistantConfig, load_config, migrate, save_config
+from aeroforge.ai.session import AgentSession, LimitReachedError
 
-__all__ = ["AIConfig", "Assistant", "load_ai_config"]
+__all__ = [
+    "NOT_CONNECTED",
+    "AgentSession",
+    "Assistant",
+    "AssistantConfig",
+    "LimitReachedError",
+    "load_config",
+    "migrate",
+    "save_config",
+]
