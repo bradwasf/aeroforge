@@ -1,0 +1,139 @@
+{
+ "_source": "Model ids, names and effort options derived from T3 Code apps/server/src/provider/model-manifest.json (commit 90840d7f, manifest updatedAt 2026-12-06T09:00:00Z), MIT License, Copyright (c) 2026 T3 Tools Inc. Unofficial; not affiliated with or endorsed by T3 Tools Inc.",
+ "claude": [
+  {
+   "id": "claude-opus-5-5",
+   "name": "Claude Opus 5.5",
+   "default": true,
+   "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "default_effort": "medium"
+  },
+  {
+   "id": "claude-sonnet-5-5",
+   "name": "Claude Sonnet 5.5",
+   "default": false,
+   "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "default_effort": "high"
+  },
+  {
+   "id": "claude-fable-5-2",
+   "name": "Claude Fable 5.2",
+   "default": false,
+   "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "default_effort": "medium"
+  },
+  {
+   "id": "claude-haiku-5-5",
+   "name": "Claude Haiku 5.5",
+   "default": false,
+   "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "default_effort": "medium"
+  }
+ ],
+ "codex": [
+  {
+   "id": "gpt-6.1-sol",
+   "name": "GPT-6.1 Sol",
+   "default": true,
+   "efforts": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "default_effort": "medium",
+   "min_version": "0.153.0"
+  },
+  {
+   "id": "gpt-6-astra",
+   "name": "GPT-6 Astra",
+   "default": false,
+   "efforts": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "default_effort": "medium",
+   "min_version": "0.153.0"
+  },
+  {
+   "id": "gpt-6-luna",
+   "name": "GPT-6 Luna",
+   "default": false,
+   "efforts": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "default_effort": "medium",
+   "min_version": "0.155.0"
+  }
+ ],
+ "antigravity": [
+  {
+   "id": "gemini-4-carbon",
+   "name": "Gemini 4 Carbon",
+   "default": false,
+   "efforts": [],
+   "default_effort": null
+  },
+  {
+   "id": "gemini-4-argon",
+   "name": "Gemini 4 Argon",
+   "default": false,
+   "efforts": [],
+   "default_effort": null
+  },
+  {
+   "id": "gemini-3.8-flash",
+   "name": "Gemini 3.8 Flash",
+   "default": false,
+   "efforts": [],
+   "default_effort": null
+  },
+  {
+   "id": "gemini-3.8-flash-high",
+   "name": "Gemini 3.8 Flash (High)",
+   "default": true,
+   "efforts": [],
+   "default_effort": null
+  },
+  {
+   "id": "gemini-3.8-flash-medium",
+   "name": "Gemini 3.8 Flash (Medium)",
+   "default": false,
+   "efforts": [],
+   "default_effort": null
+  },
+  {
+   "id": "gemini-3.8-flash-low",
+   "name": "Gemini 3.8 Flash (Low)",
+   "default": false,
+   "efforts": [],
+   "default_effort": null
+  }
+ ]
+}

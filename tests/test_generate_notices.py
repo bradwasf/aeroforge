@@ -48,3 +48,53 @@ def test_distributed_crates_exclude_dev_only_edges() -> None:
 def test_fence_survives_backticks_in_text() -> None:
     fenced = gn._fence("x\n```\ny")
     assert fenced.startswith("````text\n") and fenced.endswith("\n````")
+
+
+def _fake_web(tmp_path, installed_react: str = "19.0.0"):  # type: ignore[no-untyped-def]
+    import json
+
+    web = tmp_path / "web"
+    lock = {
+        "packages": {
+            "": {"name": "aeroforge-web", "license": "GPL-3.0-or-later"},
+            "node_modules/react": {"version": "19.0.0", "license": "MIT",
+                                   "resolved": "https://registry.npmjs.org/react/-/react-19.0.0.tgz"},
+            "node_modules/vite": {"version": "8.0.0", "license": "MIT", "dev": True},
+        }
+    }
+    (web / "node_modules" / "react").mkdir(parents=True)
+    (web / "package-lock.json").write_text(json.dumps(lock))
+    (web / "node_modules" / "react" / "package.json").write_text(
+        json.dumps({"name": "react", "version": installed_react})
+    )
+    (web / "node_modules" / "react" / "LICENSE").write_text(
+        "MIT License\n\nCopyright (c) Meta Platforms, Inc. and affiliates.\n\nPermission is hereby granted"
+    )
+    return web
+
+
+def test_npm_components_take_the_production_closure_with_texts(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import license_audit as la
+
+    comps = gn.npm_components(la.Policy.load(la.DEFAULT_POLICY), _fake_web(tmp_path))
+    assert comps is not None
+    assert [(c.name, c.version, c.declared, c.status) for c in comps] == [
+        ("react", "19.0.0", "MIT", "pass")
+    ]  # the dev-only package (vite) and the root entry are excluded
+    assert comps[0].copyright_lines == ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+    assert comps[0].source == "npm registry"
+    assert list(comps[0].licence_files) == ["LICENSE"]
+
+
+def test_npm_components_refuse_a_node_modules_out_of_sync_with_the_lock(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import license_audit as la
+    import pytest
+
+    with pytest.raises(gn.NpmInstallError, match="npm ci"):
+        gn.npm_components(la.Policy.load(la.DEFAULT_POLICY), _fake_web(tmp_path, "18.3.1"))
+
+
+def test_npm_components_absent_without_a_web_lock(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import license_audit as la
+
+    assert gn.npm_components(la.Policy.load(la.DEFAULT_POLICY), tmp_path / "web") is None

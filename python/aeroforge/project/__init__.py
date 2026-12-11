@@ -14,19 +14,23 @@ from aeroforge.project.diff import Change, diff_documents, diff_models
 from aeroforge.project.results import CorruptResultError, ResultStore
 from aeroforge.project.store import (
     Actor,
+    AgentApplied,
     Approval,
     ApprovalIntegrityError,
     HeadConflictError,
     LogIntegrityError,
+    LogWriteError,
     PermissionDeniedError,
     Project,
     Revision,
     RevisionNotFoundError,
+    RevisionUnreadableError,
 )
 
 __all__ = [
     "AGENT_CONTEXT_ENV",
     "Actor",
+    "AgentApplied",
     "Approval",
     "ApprovalIntegrityError",
     "Change",
@@ -34,11 +38,13 @@ __all__ = [
     "HeadConflictError",
     "HumanApprovalCapability",
     "LogIntegrityError",
+    "LogWriteError",
     "PermissionDeniedError",
     "Project",
     "ResultStore",
     "Revision",
     "RevisionNotFoundError",
+    "RevisionUnreadableError",
     "diff_documents",
     "diff_models",
     "enter_agent_context",

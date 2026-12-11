@@ -12,28 +12,46 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import threading
+from collections.abc import AsyncIterator, Iterable, Iterator
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from aeroforge.project.fsutil import ProjectWriteError
+from aeroforge.project.store import (
+    ApprovalIntegrityError,
+    LogIntegrityError,
+    RevisionNotFoundError,
+    RevisionUnreadableError,
+)
 from aeroforge.server import PORT
 from aeroforge.server import schemas as S
 from aeroforge.server.security import (
     DEFAULT_MAX_BODY_BYTES,
+    EXCHANGE_PATH,
     PUBLIC_PATHS,
     WS_SUBPROTOCOL,
+    LaunchCodes,
     LocalApiGuard,
     allowed_hosts,
+    launch_url,
     new_token,
+    validate_ui_origin,
 )
+from aeroforge.server.uitree import PinnedUiDir, UiDirReplacedError, UnsafeUiDirError, pin_ui_dir
 from aeroforge.service import AeroForgeService
-from aeroforge.service.errors import ServiceError
+from aeroforge.service.errors import ServiceError, from_store_error
 from aeroforge.service.identity import HumanSession
 
-__all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app"]
+__all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app", "ui_csp"]
 
+#: Default UI origins (the web IDE's dev/preview server). ``create_app(ui_origins=…)`` and
+#: ``aeroforge-server --ui-origin`` replace them with other exact loopback origins.
 ALLOWED_ORIGINS = ["http://127.0.0.1:47611", "http://localhost:47611"]
 ERR = {
     s: {"model": S.ErrorResponse}
@@ -43,14 +61,154 @@ ERR = {
 #: script, network or form capability, so a report can never act with API access.
 REPORT_HEADERS = {
     "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; "
-    "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 SECURITY_SCHEME = "apiToken"
+#: Never cache responses that carry a launch code or the token.
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+def ui_csp(host: str) -> str:
+    """``Content-Security-Policy`` header for the built web UI served by this app.
+
+    The build policy of ``web/csp.ts`` (no inline script or style, no eval, no external
+    origins) plus ``frame-ancestors 'none'``, which only a header can set. ``connect-src``
+    allows the page's own origin over http ('self') and its WebSocket origin (``host`` is the
+    request's ``Host``, already checked against the allow-list).
+    """
+    return ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            f"font-src 'self'; connect-src 'self' ws://{host}; manifest-src 'self'; "
+            "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+class _UiFiles:
+    """The built web UI (``web/dist``) as static files, with security headers.
+
+    Serves the pinned, resolved directory, and checks every file before serving it
+    (:meth:`~aeroforge.server.uitree.PinnedUiDir.check`, RW8): a replaced directory gets 503,
+    a file or directory another user could write gets 403, and a request path that passes
+    through a symlink inside the tree gets 404."""
+
+    def __init__(self, pinned: PinnedUiDir) -> None:
+        from starlette.exceptions import HTTPException
+        from starlette.staticfiles import StaticFiles
+
+        class _PinnedFiles(StaticFiles):
+            def lookup_path(self, path: str) -> tuple[str, Any]:
+                if pinned.passes_symlink(path):
+                    return "", None  # no symlinks inside the served tree: 404
+                try:
+                    full, st = super().lookup_path(path)
+                except PermissionError:  # e.g. an ACL denying readsecurity: not 401 (O17)
+                    raise HTTPException(503, "the web UI directory cannot be checked") \
+                        from None
+                if st is not None:
+                    try:
+                        pinned.check(full)
+                    except UiDirReplacedError:
+                        raise HTTPException(503, "the web UI directory was replaced; restart "
+                                            "aeroforge-server") from None
+                    except UnsafeUiDirError:
+                        raise HTTPException(403, "not served: this file or a directory "
+                                            "above it could be written by other users") \
+                            from None
+                    except OSError:
+                        raise HTTPException(503, "the web UI directory cannot be checked") \
+                            from None
+                return full, st
+
+        self.pinned = pinned
+        self.files = _PinnedFiles(directory=pinned.path, html=True)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "websocket":  # only /api/events is a WebSocket: refuse the rest
+            await receive()
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":
+            return
+        host = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"host"), "")
+
+        async def send_with_headers(msg: Any) -> None:
+            if msg["type"] == "http.response.start":
+                hdrs = [(k, v) for k, v in msg.get("headers", [])
+                        if k.lower() not in (b"content-security-policy", b"cache-control")]
+                ctype = next((v for k, v in hdrs if k.lower() == b"content-type"), b"")
+                cacheable = msg["status"] < 400 and not ctype.startswith(b"text/html")
+                hdrs += [
+                    (b"content-security-policy", ui_csp(host.lower()).encode("latin-1")),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"cross-origin-opener-policy", b"same-origin"),
+                    (b"cross-origin-resource-policy", b"same-origin"),
+                    (b"cache-control", b"public, max-age=3600" if cacheable else b"no-cache"),
+                ]
+                msg = {**msg, "headers": hdrs}
+            await send(msg)
+
+        from starlette.exceptions import HTTPException
+        from starlette.responses import PlainTextResponse
+
+        try:
+            await self.files(scope, receive, send_with_headers)
+        except HTTPException as e:
+            # StaticFiles raises for a missing file, a refused path (traversal, symlink out)
+            # and a wrong method. Answer here, through the same header wrapper, so an error
+            # page carries the UI's CSP, nosniff, Referrer-Policy and COOP like every other
+            # static response (RW4). StaticFiles raises before it starts a response.
+            await PlainTextResponse(str(e.detail), status_code=e.status_code,
+                                    headers=e.headers)(scope, receive, send_with_headers)
 
 Rev = Annotated[str | None, Query(description="Revision id or unique prefix (default: head)")]
 
+
+
+_END = object()
+#: While the agent is silent, a heartbeat line every this many seconds (AI-D8).
+CHAT_HEARTBEAT_S = 1.0
+
+
+async def _chat_lines(assistant: Any, first: dict[str, Any],
+                      events: Iterator[dict[str, Any]]) -> AsyncIterator[bytes]:
+    """Stream a chat turn's events. The sync event iterator is pumped by a thread, so this
+    never blocks the event loop and notices a closed connection while the agent is silent
+    (Starlette cancels it on disconnect, and a heartbeat write fails on a dead socket); the
+    turn is then cancelled (AI-D8)."""
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue[Any] = asyncio.Queue()
+    finished = False
+
+    def pump() -> None:
+        try:
+            for ev in events:
+                loop.call_soon_threadsafe(q.put_nowait, ev)
+        except Exception as e:  # never leave the stream hanging
+            loop.call_soon_threadsafe(q.put_nowait, {
+                "type": "error", "reason": "internal", "message": type(e).__name__})
+        finally:
+            with contextlib.suppress(RuntimeError):  # loop closed: nobody is listening
+                loop.call_soon_threadsafe(q.put_nowait, _END)
+
+    yield (json.dumps(first, default=str) + "\n").encode()
+    threading.Thread(target=pump, name="aeroforge-chat-stream", daemon=True).start()
+    try:
+        while True:
+            try:
+                ev = await asyncio.wait_for(q.get(), timeout=CHAT_HEARTBEAT_S)
+            except TimeoutError:
+                yield b'{"type":"heartbeat"}\n'
+                continue
+            if ev is _END:
+                finished = True
+                return
+            yield (json.dumps(ev, default=str) + "\n").encode()
+    finally:
+        sid = first.get("session") if isinstance(first, dict) else None
+        if not finished and sid:
+            with contextlib.suppress(Exception):
+                assistant.cancel(sid)
 
 def create_app(
     service: AeroForgeService | None = None,
@@ -60,41 +218,85 @@ def create_app(
     token: str | None = None,
     port: int = PORT,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+    ui_origins: Iterable[str] | None = None,
+    ui_dir: Path | str | PinnedUiDir | None = None,
+    launch_codes: LaunchCodes | None = None,
 ) -> FastAPI:
     """Build the app. ``session`` defaults to the OS user of this process;
-    ``assistant`` defaults to one configured from ``<home>/config.json`` (disabled unless
-    enabled there). ``token`` is the API token every non-public request must present
+    ``assistant`` defaults to an :class:`~aeroforge.ai.Assistant` that detects agent CLIs on
+    first use (the server CLI passes one that detects at start-up). ``token`` is the API token every non-public request must present
     (default: a fresh random one, kept in ``app.state.api_token`` for in-process callers);
-    ``port`` fixes the accepted ``Host`` headers; ``max_body_bytes`` caps request bodies."""
+    ``port`` fixes the accepted ``Host`` headers; ``max_body_bytes`` caps request bodies.
+
+    ``ui_origins`` replaces :data:`ALLOWED_ORIGINS` (exact loopback origins only, see
+    :func:`~aeroforge.server.security.validate_ui_origin`); it applies to CORS, the Origin
+    check of HTTP requests and of the WebSocket, and the ``Host`` allow-list. ``ui_dir``
+    serves a built web UI (``web/dist``) from this app's own origin
+    (``http://127.0.0.1:<port>``, ``http://localhost:<port>``), which then joins the UI
+    origins and becomes the launch origin. A path is checked and pinned with
+    :func:`~aeroforge.server.uitree.pin_ui_dir` (``ValueError`` if another user could write it
+    or an ancestor); a :class:`~aeroforge.server.uitree.PinnedUiDir` is used as pinned (the
+    server CLI pins the checkout's default ``web/dist`` with the stricter checkout rules). Pass
+    ``ui_origins=[]`` with ``ui_dir`` to accept only the app's own origin, as the server CLI
+    does when no ``--ui-origin`` is given (RW7). ``launch_codes`` issues the one-time codes that
+    the UI exchanges for the token (``POST /api/auth/exchange``)."""
     import aeroforge
+
+    origins = [validate_ui_origin(o) for o in (ALLOWED_ORIGINS if ui_origins is None
+                                               else list(ui_origins))]
+    if not origins and ui_dir is None:
+        raise ValueError("at least one UI origin is required")
+    ui_path: Path | None = None
+    pinned: PinnedUiDir | None = None
+    if ui_dir is not None:
+        pinned = ui_dir if isinstance(ui_dir, PinnedUiDir) else pin_ui_dir(ui_dir)
+        ui_path = pinned.path
+        if not (ui_path / "index.html").is_file():
+            raise ValueError(f"{ui_path} has no index.html (build the UI: cd web && npm run build)")
+        own = [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+        origins = own + [o for o in origins if o not in own]
 
     svc = service or AeroForgeService()
     me = session or svc.local_session()
     if assistant is None:
-        from aeroforge.ai import Assistant, load_ai_config
+        from aeroforge.ai import Assistant
 
-        assistant = Assistant(svc, load_ai_config(svc.home))
+        assistant = Assistant(svc, detect_on_start=False)
 
     app = FastAPI(
+        # No Swagger UI / ReDoc pages: FastAPI's defaults pull unpinned JavaScript from a CDN
+        # (no SRI) onto the API origin, where a user would paste the token (RS1). The
+        # machine-readable contract stays at /openapi.json and schemas/openapi.json.
+        docs_url=None,
+        redoc_url=None,
+        swagger_ui_oauth2_redirect_url=None,
         title="AeroForge API",
         version=getattr(aeroforge, "__version__", "0"),
         description="Local engineering API for the AeroForge IDE. Numbers carry SI units, "
         "a provenance class, error bars (null = unquantified) and a validity flag.",
     )
     app.state.service = svc
+    app.state.assistant = assistant
+    if hasattr(assistant, "close"):  # cancel running agent turns, stop the tool bridge
+        app.router.on_shutdown.append(assistant.close)
     app.state.api_token = token = token or new_token()
+    codes = launch_codes or LaunchCodes(token)
+    app.state.ui_origins = list(origins)
+    app.state.launch_origin = origins[0]
+    app.state.launch_codes = codes
     # Starlette: the last middleware added is the outermost. CORS wraps the guard so that the
     # UI can read the guard's 401/403/413/415 bodies.
     app.add_middleware(
         LocalApiGuard,
         token=token,
-        hosts=allowed_hosts(port, ALLOWED_ORIGINS),
-        origins=ALLOWED_ORIGINS,
+        hosts=allowed_hosts(port, origins),
+        origins=origins,
         max_body_bytes=max_body_bytes,
+        serve_ui=ui_path is not None,
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=ALLOWED_ORIGINS,
+        allow_origins=origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
@@ -104,6 +306,22 @@ def create_app(
     @app.exception_handler(ServiceError)
     async def _service_error(request: Request, exc: ServiceError) -> JSONResponse:
         return JSONResponse(status_code=exc.status, content={"error": exc.to_dict()})
+
+    # Typed answers for the project-store errors that project data can trigger, so none is a
+    # 500 with a traceback: a write the project refuses (a planted or unusable .lock, a
+    # read-only or full file system, an event log that cannot be written: RW22, RW31, RW32),
+    # an unreadable revision file (RW27-RW29), and a revision id that names no revision, as
+    # defence in depth behind _open's head check (RW26), answered without echoing it (RW34);
+    # and a damaged or unreadable event log, on which the store fails closed (#18).
+    @app.exception_handler(ProjectWriteError)
+    @app.exception_handler(RevisionUnreadableError)
+    @app.exception_handler(RevisionNotFoundError)
+    @app.exception_handler(LogIntegrityError)
+    @app.exception_handler(ApprovalIntegrityError)
+    async def _store_error(request: Request, exc: Exception) -> JSONResponse:
+        e = from_store_error(exc)
+        assert e is not None
+        return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
 
     def run(fn: Any, *a: Any, **kw: Any) -> Any:
         return fn(*a, **kw)
@@ -138,6 +356,32 @@ def create_app(
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:
         return {"user": me.user, "kind": "human"}
+
+    # --- web UI sign-in (launch codes) ----------------------------------------------------
+    @app.post("/api/auth/launch-code", response_model=S.LaunchCode, responses=ERR,
+              tags=["auth"])
+    def new_launch_code() -> Any:
+        """Mint a one-time launch code and its UI URL (``aeroforge ui`` uses this). Needs
+        the token. The code, not the token, is what travels in the URL fragment."""
+        code = codes.mint()
+        return JSONResponse(
+            {"code": code, "url": launch_url(app.state.launch_origin, code),
+             "expires_in_s": codes.ttl_s},
+            headers=NO_STORE,
+        )
+
+    @app.post(EXCHANGE_PATH, response_model=S.TokenGrant, responses=ERR, tags=["auth"])
+    def exchange_launch_code(body: S.LaunchExchange) -> Any:
+        """Swap a launch code for the API token. No token needed; the guard requires an
+        ``Origin`` that is one of the UI origins. Each code works once, within its lifetime."""
+        if not codes.redeem(body.code):
+            return JSONResponse(
+                status_code=401, headers={**NO_STORE, "WWW-Authenticate": 'Bearer realm="aeroforge"'},
+                content={"error": {"code": "invalid_launch_code",
+                                   "message": "launch code unknown, already used or expired; "
+                                   "run `aeroforge ui` for a new one", "details": None}},
+            )
+        return JSONResponse({"token": token}, headers=NO_STORE)
 
     # --- projects -------------------------------------------------------------------------
     @app.get("/api/projects", response_model=list[S.ProjectSummary], tags=["projects"])
@@ -374,14 +618,81 @@ def create_app(
     # --- assistant -----------------------------------------------------------------------------
     @app.get("/api/assistant", response_model=S.AssistantStatus, tags=["assistant"])
     def assistant_status() -> Any:
+        """Agent providers found on this machine and the one new chats use. Re-probes when the
+        last scan is older than a few seconds (cached ``--version``; local only)."""
         return assistant.status()
 
-    @app.post("/api/assistant/chat", response_model=S.AssistantReply, responses=ERR,
+    @app.post("/api/assistant/providers/refresh", response_model=S.AssistantStatus,
               tags=["assistant"])
-    def assistant_chat(body: S.AssistantRequest) -> Any:
-        """Chat with the configured model. It acts through the agent tool gateway (drafts
-        only, no approval); its text is labelled ``ai_hypothesis``."""
-        return assistant.chat([m.model_dump() for m in body.messages], project=body.project)
+    def assistant_refresh() -> Any:
+        """Re-scan: re-read the login-shell PATH and re-run each CLI's sign-in check."""
+        return assistant.refresh(force=True)
+
+    @app.put("/api/assistant/settings", response_model=S.AssistantStatus, responses=ERR,
+             tags=["assistant"])
+    def assistant_settings(body: S.AssistantSettings) -> Any:
+        """Save panel preferences (provider, default mode, model/effort, enable, binary path,
+        custom endpoint, limits). Secrets are refused."""
+        return assistant.update_settings(body.model_dump(exclude_unset=True))
+
+    @app.post("/api/assistant/providers/{provider}/consent", response_model=S.AssistantStatus,
+              responses=ERR, tags=["assistant"])
+    def assistant_consent(provider: str, body: S.ProviderConsent) -> Any:
+        """One-time consent to a partially restricted provider (Antigravity), for the
+        installed binary the panel showed (``install_id``); a changed binary asks again."""
+        return assistant.grant_consent(provider, body.install_id)
+
+    @app.delete("/api/assistant/providers/{provider}/consent", response_model=S.AssistantStatus,
+                responses=ERR, tags=["assistant"])
+    def assistant_consent_withdraw(provider: str) -> Any:
+        """Withdraw a provider consent."""
+        return assistant.withdraw_consent(provider)
+
+    @app.post("/api/assistant/chat", responses={**ERR, 200: {
+        "content": {"application/x-ndjson": {}},
+        "description": "One JSON event per line: session, text, agent_tool, tool_call, "
+        "revision, project, head, run, limit, status, error, done; heartbeat (ignore) every "
+        "second while the agent is silent"}}, tags=["assistant"],
+        response_class=StreamingResponse)
+    def assistant_chat(body: S.AssistantChat) -> StreamingResponse:
+        """Run one agent turn and stream its events (NDJSON). The agent acts only through
+        AeroForge's tools at the chat's mode (agent: autonomous, revisions labelled
+        ``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.
+        Closing the stream (tab closed, fetch aborted) cancels the turn, even while the agent
+        is silent: a ``heartbeat`` line is sent every second so a closed connection is seen."""
+        events = assistant.chat(body.message, session_id=body.session, project=body.project,
+                                mode=body.mode, provider=body.provider, model=body.model,
+                                effort=body.effort)
+        first = next(events)  # validation errors surface as normal HTTP errors
+        return StreamingResponse(_chat_lines(assistant, first, events),
+                                 media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store",
+                                          "X-Content-Type-Options": "nosniff"})
+
+    @app.get("/api/assistant/sessions/{session}", response_model=S.SessionSummary,
+             responses=ERR, tags=["assistant"])
+    def assistant_session(session: str) -> Any:
+        """A chat's activity, revisions, runs and limits (in memory until restart)."""
+        return assistant.session(session).summary()
+
+    @app.post("/api/assistant/sessions/{session}/cancel", responses=ERR, tags=["assistant"])
+    def assistant_cancel(session: str) -> Any:
+        """Stop the agent (its process tree is killed) and the chat's running jobs."""
+        return assistant.cancel(session)
+
+    @app.post("/api/assistant/sessions/{session}/undo", response_model=S.UndoResult,
+              responses=ERR, tags=["assistant"])
+    def assistant_undo(session: str) -> Any:
+        """Undo this agent session: every project it changed gets its head and analysis graph
+        from before the chat back (a human head move; history is kept). Projects it created
+        are listed in ``created`` for a separate, confirmed deletion."""
+        return assistant.undo(session, by=me)
+
+    @app.post("/api/assistant/sessions/{session}/delete-created", responses=ERR,
+              tags=["assistant"])
+    def assistant_delete_created(session: str, body: S.DeleteCreated) -> Any:
+        """Move projects this chat created to the trash folder (confirmed by the UI)."""
+        return assistant.delete_created(session, body.projects, by=me)
 
     # --- events -------------------------------------------------------------------------------
     @app.websocket("/api/events")
@@ -391,7 +702,7 @@ def create_app(
         checked by the guard; the token is offered as subprotocol
         ``aeroforge.token.<token>`` next to ``aeroforge.v1``, which the server selects."""
         origin = ws.headers.get("origin")
-        if origin is not None and origin not in ALLOWED_ORIGINS:  # defence in depth
+        if origin is not None and origin not in origins:  # defence in depth
             await ws.close(code=1008)
             return
         offered = ws.scope.get("subprotocols") or []
@@ -430,6 +741,10 @@ def create_app(
             unsubscribe()
             closed.cancel()
 
+    if pinned is not None:
+        # Last, so every API route (and /openapi.json, /docs) matches first.
+        app.mount("/", _UiFiles(pinned), name="ui")
+
     del run
     return app
 
@@ -446,12 +761,13 @@ def _add_security_scheme(app: FastAPI) -> None:
             "type": "http",
             "scheme": "bearer",
             "description": "Per-start API token (docs/api.md, 'Authentication'). Browsers get "
-            "it from the launch URL fragment; scripts read <state dir>/server/api-token-<port>. "
+            "it by exchanging the one-time launch code from the launch URL fragment at "
+            "POST /api/auth/exchange; scripts read <state dir>/server/api-token-<port>. "
             "The WebSocket takes it as subprotocol 'aeroforge.token.<token>'.",
         }
         doc["security"] = [{SECURITY_SCHEME: []}]
         for path, ops in doc.get("paths", {}).items():
-            if path in PUBLIC_PATHS:
+            if path in PUBLIC_PATHS or path == EXCHANGE_PATH:
                 for op in ops.values():
                     op["security"] = []
         app.openapi_schema = doc

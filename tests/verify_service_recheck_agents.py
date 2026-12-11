@@ -71,9 +71,12 @@ def test_r10_every_tool_output_is_free_of_the_token_and_state_dir(env):
         "impact_preview": {"project": a, "edits": [
             {"op": "replace", "path": "/mass/items/pilot/mass", "value": "91 kg"}]},
         "estimate_run": {"project": a}, "get_run": {"run_id": run["id"]},
-        "generate_report": {"project": a},
+        "generate_report": {"project": a}, "get_model_schema": {}, "list_templates": {},
+        "get_graph": {"project": a},
     }
-    assert set(calls) | {"propose_change", "run_analyses"} == {t.name for t in tool_catalog()}
+    agent_tier = {t.name for t in tool_catalog() if t.tier == "agent"}  # D-049, own tests
+    assert set(calls) | {"propose_change", "run_analyses"} | agent_tier == {
+        t.name for t in tool_catalog()}
     blob = json.dumps([run, draft], default=str)
     for name, args in calls.items():
         blob += json.dumps(g.call(name, args), default=str)

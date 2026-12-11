@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import shutil
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import numpy as np
@@ -42,7 +43,7 @@ from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.model.introspect import unit_at
 from aeroforge.model.quantity import Quantity
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.paths import validate_id
@@ -150,9 +151,20 @@ def define(
     doc = d.model_dump(mode="json")
     exp_id = "exp-" + sha256_hex(doc)[:16]
     path = _dir(svc, project_id) / exp_id
-    path.mkdir(parents=True, exist_ok=True)
-    atomic_write(path / "definition.json", (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode())
-    p.log_event("experiment_defined", experiment=exp_id, actor=actor.name)
+    # the outermost directory this call creates (experiments/ itself for the first one)
+    made = next((d for d in (path.parent, path) if not d.exists()), None)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        p.write_logged(  # the write and its event are one step (RW32)
+            {path / "definition.json":
+             (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
+            "experiment_defined", experiment=exp_id, actor=actor.name)
+    except OSError as e:
+        if made is not None:  # a refused definition leaves no directory (RW39)
+            shutil.rmtree(made, ignore_errors=True)
+        if e.errno in WRITE_ERRNOS:  # e.g. a read-only project: typed, not a 500 (RW45)
+            raise as_write_error(e) from None
+        raise
     return {"id": exp_id, "definition": doc, "results": None}
 
 
@@ -346,8 +358,8 @@ def run(
             + [{"name": o, "kind": "output"} for o in d.outputs],
             "rows": table,
         }
-        atomic_write(path / "results.json", (canonical_json(result) + "\n").encode())
-        p.log_event("experiment_run", experiment=exp_id, actor=actor.name, cases=len(table))
+        p.write_logged({path / "results.json": (canonical_json(result) + "\n").encode()},
+                       "experiment_run", experiment=exp_id, actor=actor.name, cases=len(table))
         return {"experiment": exp_id, "cases": len(table), "complete": result["complete"]}
 
     job = svc.jobs.start(
