@@ -4387,3 +4387,21 @@ Merge steps, in addition to §20.7:
    the shared constants into its tests, or expect a collection abort if #20 renames them.
 3. **Follow-ups (not blocking):** MSG-X, O4-w2; run `avl_lattice()` (or an nspan check) before
    the overlap check and AVL.
+
+### 22.8 Gate
+`bash scripts/check.sh` on this branch with all new tests (`a7f864c`), run under the shared CPU
+semaphore: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **1129 passed, 1 skipped, 27 xfailed** (§21.6: 1020 / 1 / 19).
+  - +109 passing: `verify_avl_xfoil_r6.py`.
+  - +8 strict xfails: N1h, FP-J ×2, L1, P18, MSG-X ×2, O4-w2. With `--runxfail` each fails on
+    its intended assertion.
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+The same gate in the throwaway #18 merge tree (`fc24039`, with this round's tests): **exit 1**.
+- Every step passes except pytest: **1 failed, 1982 passed, 1 skipped, 33 xfailed**.
+- The one failure is P18 (`test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored`,
+  `AssertionError`), as §22.2 R6-7 predicts.
+- The merge tree was removed afterwards and never pushed.
+
+Only this §22.8 was written after the gate.
