@@ -27,6 +27,7 @@ from pydantic_core import SchemaValidator, core_schema
 
 from aeroforge.graph.node import (
     _NAME,
+    Accuracy,
     AnalysisNode,
     ErrorInfo,
     NodeCancelledError,
@@ -698,9 +699,12 @@ def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
     return out
 
 
+_Outcome = tuple[dict[str, Any], list[str], list[dict[str, Any]], dict[str, dict[str, Any]]]
+
+
 def _execute_payload(
     p: _Payload, cancel: threading.Event | None, deadline: float | None
-) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+) -> _Outcome:
     ctx = NodeContext(
         name=p.name,
         settings=p.settings,
@@ -716,7 +720,15 @@ def _execute_payload(
     out = _validate_outputs(p.node, result)
     if ctx._workdir is not None:  # success: scratch space is no longer needed
         shutil.rmtree(ctx._workdir, ignore_errors=True)
-    return out, ctx.warnings, [v.model_dump(mode="json") for v in ctx.validity]
+    unknown = sorted(set(ctx.accuracy) - set(p.node._units))
+    if unknown:
+        raise ValueError(f"accuracy reported for unknown outputs {unknown}")
+    return (
+        out,
+        ctx.warnings,
+        [v.model_dump(mode="json") for v in ctx.validity],
+        {k: a.model_dump(mode="json") for k, a in ctx.accuracy.items()},
+    )
 
 
 def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # pragma: no cover
@@ -741,7 +753,7 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # prag
         conn.close()
 
 
-def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+def _run_in_process(r: _Running) -> _Outcome:
     mp = multiprocessing.get_context("spawn")
     recv, send = mp.Pipe(duplex=False)
     proc = mp.Process(
@@ -782,11 +794,11 @@ def _run_in_process(r: _Running) -> tuple[dict[str, Any], list[str], list[dict[s
     if msg is None:
         raise RuntimeError(f"node process exited with code {proc.exitcode}")
     if msg[0] == "ok":
-        return msg[1], msg[2], msg[3]
+        return msg[1], msg[2], msg[3], msg[4]
     raise NodeExecutionError(msg[1], msg[2], msg[3])
 
 
-def _worker(r: _Running, executor: str) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+def _worker(r: _Running, executor: str) -> _Outcome:
     r.started_at = datetime.now(UTC).isoformat(timespec="microseconds")
     r.started_mono = time.monotonic()
     if r.timeout is not None:
@@ -1232,13 +1244,14 @@ class Engine:
             )
             self._fail(name, r, ni, report, new_heads, now, exc, tb)
             return
-        out, warnings, validity = r.future.result()
+        out, warnings, validity, accuracy = r.future.result()
         record = ResultRecord(
             **self._base_record(name, r, ni, now),
             status="ok",
             outputs=out,
             warnings=warnings,
             validity=[ValidityFlag.model_validate(v) for v in validity],
+            accuracy={k: Accuracy.model_validate(a) for k, a in accuracy.items()},
         )
         self.store.put(ni.key, record.model_dump(mode="json"))
         report.records[name] = record

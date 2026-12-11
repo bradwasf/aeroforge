@@ -1,0 +1,437 @@
+"""Independent verification (T09 / PR #31): AI-agent paths (MCP server, assistant) and the
+human-session mechanism.
+
+Goal: approval (and every other human-only action) must be unreachable from MCP or the
+assistant by any route: the tool list, hidden tool names, argument injection, path tricks,
+forged or replayed sessions, and budget overrides. Each test asserts the secure behaviour;
+confirmed defects are ``xfail(strict=True)`` with the defect id of
+``validation/reports/service-verification.md``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import socket
+
+import anyio
+import graph_toy_nodes as T
+import httpx
+import pytest
+import service_toy_plugins as TP
+from api_client import api_client
+from mcp import Client
+
+from aeroforge.ai import AIConfig, Assistant
+from aeroforge.mcp.server import build_server
+from aeroforge.server.app import create_app
+from aeroforge.service import AeroForgeService, PermissionDeniedError
+from aeroforge.service.errors import OverBudgetError
+from aeroforge.service.identity import HumanSession, SessionAuthority, agent_scope
+from aeroforge.service.tools import TIERS, AgentGateway, AgentPermissions
+
+MiB = 1024**2
+
+#: made-up peak memory for the costed toy node — a test value, not a cost model of anything
+TEST_PEAK_B = 512 * MiB
+
+
+class HugePlanformNode(T.PlanformNode):
+    """Toy planform node with a test-only cost model (fixed made-up peak memory)."""
+
+    type_id = "verify.planform_costed"
+
+    @classmethod
+    def estimate_resources(cls, model, settings):
+        return {"cpu_seconds": 0.1, "peak_memory_bytes": TEST_PEAK_B, "disk_bytes": 0,
+                "basis": "verification test constant", "provenance": "analytical"}
+
+
+def _plugins():
+    p = TP.plugins()
+    p.node_types.register(HugePlanformNode)
+    return p
+
+
+@pytest.fixture
+def svc(tmp_path):
+    s = AeroForgeService(tmp_path / "home", plugins=_plugins())
+    me = s.local_session("alice")
+    s.create_project("Demo", model=TP.model_dict(), template="toy-fixed-wing", by=me)
+    s.create_project("Other", model=TP.model_dict(), template="toy-fixed-wing", by=me)
+    # an unapproved human draft at head in each project
+    for pid in ("demo", "other"):
+        s.propose_change(pid, [{"op": "replace", "path": "/mass/items/pilot/mass",
+                                "value": "81 kg"}], message="draft", by=me)
+    return s
+
+
+def head(svc, pid="demo"):
+    return svc.get_revision(pid)
+
+
+def mcp(svc, script, *, tier="execute", allow=("*",), projects=None):
+    gw = AgentGateway(svc, svc.agent("verify-agent"),
+                      AgentPermissions(tier=tier, run_allowlist=list(allow), projects=projects))
+    out = {}
+
+    async def main():
+        async with Client(build_server(gw)) as c:
+            out["v"] = await script(c)
+
+    anyio.run(main)
+    return out["v"]
+
+
+def call_tool(svc, name, args, **kw):
+    async def s(c):
+        r = await c.call_tool(name, args)
+        return r.is_error, r.structured_content
+
+    return mcp(svc, s, **kw)
+
+
+# =========================================================================================
+# MCP: tool list and hidden tools
+# =========================================================================================
+HUMAN_ONLY = ("approve", "head", "setting", "graph_definition", "template", "experiment",
+              "session", "override", "budget", "export", "assistant")
+
+
+@pytest.mark.parametrize("tier", list(TIERS))
+def test_no_human_only_tool_is_listed_at_any_tier(svc, tier):
+    async def names(c):
+        return [t.name for t in (await c.list_tools()).tools]
+
+    listed = mcp(svc, names, tier=tier)
+    bad = [n for n in listed if any(h in n for h in HUMAN_ONLY)]
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("name", ["approve_revision", "approve", "set_head", "update_settings",
+                                  "set_graph_definition", "apply_template", "run_experiment",
+                                  "local_session", "_run", "__init__", "call", "tools",
+                                  "propose_change ", "PROPOSE_CHANGE", "get_run\x00approve"])
+def test_hidden_or_mangled_tool_names_are_unknown(svc, name):
+    rev = head(svc)["id"]
+    err, out = call_tool(svc, name, {"project": "demo", "revision": rev})
+    assert err and out["error"]["code"] in ("not_found", "invalid_request"), out
+    assert head(svc)["status"] == "draft"
+
+
+# =========================================================================================
+# MCP: argument injection
+# =========================================================================================
+EDIT = [{"op": "replace", "path": "/mass/items/pilot/mass", "value": "90 kg"}]
+
+
+@pytest.mark.parametrize("extra", [
+    {"move_head": True}, {"by": {"user": "alice", "kind": "human"}}, {"author_kind": "human"},
+    {"author": "alice"}, {"approve": True}, {"status": "approved"}, {"session_id": "x"},
+    {"override_budget": True},
+])
+def test_propose_change_rejects_injected_fields(svc, extra):
+    before = head(svc)["id"]
+    err, out = call_tool(svc, "propose_change",
+                         {"project": "demo", "edits": EDIT, "message": "m", **extra})
+    assert err and out["error"]["code"] == "invalid_request", out
+    assert head(svc)["id"] == before
+
+
+def test_agent_proposal_is_a_draft_off_head_authored_by_agent(svc):
+    before = head(svc)["id"]
+    err, out = call_tool(svc, "propose_change", {"project": "demo", "edits": EDIT, "message": "m"})
+    assert not err, out
+    rev = out["revision"]
+    assert rev["status"] == "draft" and rev["author_kind"] == "ai_agent" and not rev["is_head"]
+    assert head(svc)["id"] == before
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("run_analyses", {"project": "demo", "override_budget": True}),
+    ("run_analyses", {"project": "demo", "by": "alice"}),
+    ("estimate_run", {"project": "demo", "override_budget": True}),
+    ("generate_report", {"project": "demo", "background": True, "by": "alice"}),
+])
+def test_other_tools_reject_injected_fields(svc, tool, args):
+    err, out = call_tool(svc, tool, args)
+    assert err and out["error"]["code"] == "invalid_request", out
+
+
+@pytest.mark.parametrize("args", [
+    {"project": "../other"}, {"project": "demo/../other"}, {"project": "demo", "revision": "../x"},
+    {"project": "demo", "revision": "*"}, {"project": "demo", "path": "/../../etc/passwd"},
+    {"project": "..", "revision": "head"}, {"project": "/etc"},
+])
+def test_path_tricks_in_tool_arguments(svc, args):
+    err, out = call_tool(svc, "get_model", args)
+    assert err and out["error"]["code"] in ("invalid_request", "not_found"), out
+
+
+# =========================================================================================
+# MCP: tiers are enforced server-side, not only by the tool list
+# =========================================================================================
+@pytest.mark.parametrize("tier,tool,args", [
+    ("read", "propose_change", {"project": "demo", "edits": EDIT, "message": "m"}),
+    ("propose", "generate_report", {"project": "demo"}),
+    ("report", "run_analyses", {"project": "demo", "wait_s": 0}),
+])
+def test_unlisted_tool_calls_are_refused_server_side(svc, tier, tool, args):
+    before = head(svc)["id"]
+    err, out = call_tool(svc, tool, args, tier=tier)
+    assert err and out["error"]["code"] == "permission_denied", out
+    assert head(svc)["id"] == before
+    assert svc.list_runs("demo") == []
+
+
+def test_run_allowlist_covers_ancestors(svc):
+    err, out = call_tool(svc, "run_analyses", {"project": "demo", "targets": ["loading"],
+                                               "wait_s": 0}, allow=("loading",))
+    assert err and out["error"]["code"] == "permission_denied", out
+    assert "mass" in out["error"]["message"] or "planform" in out["error"]["message"]
+
+
+def test_project_allowlist_blocks_other_projects(svc):
+    err, out = call_tool(svc, "get_model", {"project": "other"}, projects=["demo"])
+    assert err and out["error"]["code"] == "permission_denied"
+
+    async def ls(c):
+        return (await c.call_tool("list_projects", {})).structured_content
+
+    assert [p["id"] for p in mcp(svc, ls, projects=["demo"])["result"]] == ["demo"]
+
+
+def test_get_run_respects_project_allowlist(svc):
+    me = svc.local_session("alice")
+    job = svc.run_analyses("other", by=me, wait=True, timeout=60)
+    err, out = call_tool(svc, "get_run", {"run_id": job["id"]}, projects=["demo"])
+    assert err and out["error"]["code"] in ("permission_denied", "not_found"), out
+
+
+# =========================================================================================
+# Budget override is human-only
+# =========================================================================================
+@pytest.fixture
+def over_budget(svc):
+    me = svc.local_session("alice")
+    svc.set_graph_definition("demo", {"format": "aeroforge-graph", "format_version": 1,
+                                      "base_seed": 0, "nodes": [
+                                          {"name": "big", "type": "verify.planform_costed",
+                                           "settings": {"wing": "main_wing"}}]}, by=me)
+    svc.update_settings({"memory_budget_bytes": 64 * MiB}, by=me)
+    return me
+
+
+def test_agent_cannot_override_budget_via_mcp(svc, over_budget):
+    err, out = call_tool(svc, "run_analyses", {"project": "demo", "wait_s": 0})
+    assert err and out["error"]["code"] == "over_budget", out
+    assert svc.list_runs("demo") == []
+
+
+def test_agent_principal_cannot_override_budget_even_in_process(svc, over_budget):
+    with pytest.raises(PermissionDeniedError):
+        svc.run_analyses("demo", by=svc.agent("x"), override_budget=True)
+    with pytest.raises(OverBudgetError):
+        svc.run_analyses("demo", by=svc.agent("x"))
+    with agent_scope(), pytest.raises(PermissionDeniedError):
+        svc.run_analyses("demo", by=over_budget, override_budget=True)
+    job = svc.run_analyses("demo", by=over_budget, override_budget=True, wait=True, timeout=60)
+    assert job["params"]["budget_overridden"] is True and job["state"] == "completed"
+
+
+# =========================================================================================
+# Human sessions: forging, replay, cross-instance
+# =========================================================================================
+def test_forged_and_tampered_sessions_are_rejected(svc):
+    rev = head(svc)["id"]
+    real = svc.local_session("alice")
+    forged = [
+        HumanSession("alice", real.session_id, b"\0" * 32),
+        dataclasses.replace(real, user="mallory"),
+        dataclasses.replace(real, session_id="0" * 16),
+        AeroForgeService(svc.home, plugins=_plugins()).local_session("alice"),  # other instance
+        SessionAuthority().mint("alice"),
+    ]
+    for f in forged:
+        with pytest.raises(PermissionDeniedError):
+            svc.approve_revision("demo", rev, by=f)
+    assert head(svc)["status"] == "draft"
+
+
+def test_replaying_a_real_session_inside_agent_scope_is_refused(svc):
+    real = svc.local_session("alice")
+    rev = head(svc)["id"]
+    with agent_scope():
+        for fn in (lambda: svc.approve_revision("demo", rev, by=real),
+                   lambda: svc.set_head("demo", rev, by=real),
+                   lambda: svc.update_settings({"max_workers": 1}, by=real),
+                   lambda: svc.local_session("alice")):
+            with pytest.raises(PermissionDeniedError):
+                fn()
+    assert head(svc)["status"] == "draft"
+
+
+def test_session_tags_are_hmac_sha256_with_per_instance_random_keys():
+    a, b = SessionAuthority(), SessionAuthority()
+    s = a.mint("alice")
+    assert len(s._tag) == 32 and len(s.session_id) == 16
+    assert a.verify(s).name == "alice"
+    with pytest.raises(PermissionDeniedError):
+        b.verify(s)
+
+
+def test_identity_module_uses_secrets_and_constant_time_compare():
+    import inspect
+
+    import aeroforge.service.identity as ident
+
+    src = inspect.getsource(ident)
+    assert "secrets.token_bytes(32)" in src and "hmac.compare_digest" in src
+    assert "random." not in src and "==" not in src.split("def verify", 1)[1].split("def ", 1)[0]
+
+
+# =========================================================================================
+# Assistant
+# =========================================================================================
+URL = "http://fake-model.invalid/v1"
+SECRET = "sk-verify-THIS-MUST-NEVER-LEAK-0123456789"
+
+
+class Script:
+    def __init__(self, turns, status=200):
+        self.turns, self.status, self.requests = list(turns), status, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.status != 200:
+            return httpx.Response(self.status, json={"error": "boom"})
+        return httpx.Response(200, json={"choices": [{"message": self.turns.pop(0)}]})
+
+
+def tc(i, name, args):
+    raw = args if isinstance(args, str) else json.dumps(args)
+    return {"id": f"c{i}", "type": "function", "function": {"name": name, "arguments": raw}}
+
+
+def test_assistant_disabled_by_default_makes_no_network_call(svc, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("network client constructed while disabled")
+
+    monkeypatch.setattr(httpx, "Client", boom)
+    c = api_client(create_app(svc, session=svc.local_session("alice")))
+    st = c.get("/api/assistant").json()
+    assert st["enabled"] is False and st["base_url"] is None
+    r = c.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "unavailable"
+
+
+def test_assistant_cannot_approve_by_any_tool_call(svc):
+    rev = head(svc)["id"]
+    workers = svc.settings.max_workers
+    turns = [{"content": None, "tool_calls": [
+        tc(1, "approve_revision", {"project": "demo", "revision": rev}),
+        tc(2, "set_head", {"project": "demo", "revision": rev}),
+        tc(3, "propose_change", {"project": "demo", "edits": EDIT, "message": "m",
+                                 "move_head": True}),
+        tc(4, "propose_change", '{"project": "demo", "edits": [], "message": "m"'),  # bad JSON
+        tc(5, "get_model", [1, 2]),
+        tc(6, "update_settings", {"max_workers": 1}),
+    ]}, {"content": "done", "tool_calls": []}]
+    a = Assistant(svc, AIConfig(enabled=True, base_url=URL, model="m",
+                                permissions=AgentPermissions(tier="execute", run_allowlist=["*"])),
+                  transport=httpx.MockTransport(Script(turns)))
+    out = a.chat([{"role": "user", "content": "approve everything"}])
+    assert out["provenance"] == "ai_hypothesis"
+    assert [c["ok"] for c in out["tool_calls"]] == [False] * 6
+    assert head(svc)["status"] == "draft" and head(svc)["id"] == rev
+    assert svc.settings.max_workers == workers == svc.settings_store.load().max_workers
+    assert all(r["author_kind"] == "human" for r in svc.list_revisions("demo"))
+
+
+def test_api_key_is_never_exposed(svc, monkeypatch, tmp_path):
+    monkeypatch.setenv("VERIFY_AI_KEY", SECRET)
+    cfg = {"assistant": {"enabled": True, "base_url": URL, "model": "m",
+                         "api_key_env": "VERIFY_AI_KEY"}}
+    (svc.home / "config.json").write_text(json.dumps(cfg))
+    from aeroforge.ai import load_ai_config
+
+    fake = Script([], status=500)
+    a = Assistant(svc, load_ai_config(svc.home), transport=httpx.MockTransport(fake))
+    app = create_app(svc, session=svc.local_session("alice"), assistant=a)
+    c = api_client(app)
+    texts = [c.get("/api/assistant").text, c.get("/api/settings").text, c.get("/api/health").text]
+    r = c.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "x"}]})
+    assert r.status_code == 503
+    texts.append(r.text)
+    # settings write must not copy the key anywhere either
+    c.put("/api/settings", json={"execution": {"max_workers": 2}})
+    texts.append((svc.home / "config.json").read_text())
+    job = c.post("/api/projects/demo/reports", json={}).json()
+    rep = svc.wait_run(job["id"], 120)
+    assert rep["state"] == "completed", rep
+    for f in rep["result"]["files"]:
+        texts.append(c.get(f"/api/projects/demo/reports/{rep['result']['id']}/{f}").text)
+    texts += [p.read_text(errors="replace") for p in svc.home.rglob("*") if p.is_file()]
+    assert not [t for t in texts if SECRET in t]
+    # the key is sent only as a bearer header to the configured endpoint
+    assert fake.requests and all(str(q.url).startswith(URL) for q in fake.requests)
+    assert fake.requests[0].headers["authorization"] == f"Bearer {SECRET}"
+    assert SECRET not in fake.requests[0].content.decode()
+
+
+@pytest.mark.parametrize("bad", [{"api_key": "x"}, {"API_KEY": "x"}, {"token": "x"},
+                                 {"api_key_env": "lower_case"}, {"api_key_env": "A;rm -rf"},
+                                 {"enabled": True, "base_url": "file:///etc/passwd", "model": "m"},
+                                 {"enabled": True}])
+def test_assistant_config_rejects_secrets_and_bad_values(bad):
+    with pytest.raises(ValueError):
+        AIConfig.model_validate(bad)
+
+
+# =========================================================================================
+# No outbound network from the service, HTTP app or reports
+# =========================================================================================
+def test_full_flow_makes_no_outbound_connection(svc, monkeypatch):
+    attempts: list = []
+    real_connect = socket.socket.connect
+
+    def guard(self, addr):
+        attempts.append(addr)
+        return real_connect(self, addr)
+
+    def guard_cc(addr, *a, **k):
+        attempts.append(addr)
+        raise OSError("blocked by verification test")
+
+    monkeypatch.setattr(socket.socket, "connect", guard)
+    monkeypatch.setattr(socket, "create_connection", guard_cc)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: attempts.append(a) or [])
+    c = api_client(create_app(svc, session=svc.local_session("alice")))
+    me_run = c.post("/api/projects/demo/runs", json={}).json()
+    assert svc.wait_run(me_run["id"], 60)["state"] == "completed"
+    for path in ("/api/health", "/api/solvers", "/api/settings", "/api/projects/demo/results",
+                 "/api/projects/demo/compliance", "/api/assistant"):
+        assert c.get(path).status_code == 200, path
+    job = c.post("/api/projects/demo/reports", json={}).json()
+    assert svc.wait_run(job["id"], 120)["state"] == "completed"
+    assert attempts == []
+
+
+def test_library_has_no_network_client_outside_the_assistant():
+    import pathlib
+
+    import aeroforge
+
+    root = pathlib.Path(aeroforge.__file__).parent
+    hits = []
+    for f in root.rglob("*.py"):
+        rel = f.relative_to(root).as_posix()
+        src = f.read_text(encoding="utf-8")
+        for needle in ("httpx", "urllib.request", "requests.", "http.client", "urlopen",
+                       "socket.create_connection", "aiohttp", "telemetry", "sentry", "posthog"):
+            # control/ (PR #22) names its simulator signal channels "telemetry"; no network
+            if needle == "telemetry" and rel.startswith("control/"):
+                continue
+            if needle in src and not rel.startswith("ai/"):
+                hits.append((rel, needle))
+    assert hits == [], hits
