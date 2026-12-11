@@ -20,6 +20,7 @@ Shares no code with ``aeroforge.geometry.mesh`` / ``step_face`` or with the roun
 
 from __future__ import annotations
 
+import itertools
 import math
 import zlib
 from fractions import Fraction as Fr
@@ -253,7 +254,7 @@ def _inside_boundary_integral(P, Q, keep_same: bool) -> Fr:
         if a == b:
             continue
         ts = [Fr(0), *_split_params(a, b, Q), Fr(1)]
-        for t0, t1 in zip(ts[:-1], ts[1:], strict=True):
+        for t0, t1 in itertools.pairwise(ts):
             p0 = (a[0] + t0 * (b[0] - a[0]), a[1] + t0 * (b[1] - a[1]))
             p1 = (a[0] + t1 * (b[0] - a[0]), a[1] + t1 * (b[1] - a[1]))
             m = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)

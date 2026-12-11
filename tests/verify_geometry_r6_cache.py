@@ -130,7 +130,7 @@ def test_c4_threads_give_the_serial_verdicts():
                 got = checked_self_intersections(*meshes[int(i)])
                 if got != serial[int(i)]:
                     wrong.append((int(i), got, serial[int(i)]))
-        except BaseException as exc:  # noqa: BLE001 - reported below
+        except BaseException as exc:
             errors.append(exc)
 
     th = [threading.Thread(target=work, args=(o,)) for o in orders]

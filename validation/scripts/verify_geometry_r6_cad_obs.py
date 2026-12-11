@@ -3,7 +3,7 @@
 Prints one JSON object. Run in a fresh ``python -I`` process per case (OCP can SIGSEGV;
 a crash is the caller's exit code, never this script's problem):
 
-``python -I validation/scripts/verify_geometry_r6_cad.py CASE SCALE LEVEL [strip]``
+``python -I validation/scripts/verify_geometry_r6_cad_obs.py CASE SCALE LEVEL [strip]``
 
 CASE is a key of ``CASES`` below; SCALE multiplies every length; LEVEL 0 = 40/4, 1 = 80/8.
 Per wing solid: BRepCheck, shells, free edges (``ShapeAnalysis_FreeBounds``), volume

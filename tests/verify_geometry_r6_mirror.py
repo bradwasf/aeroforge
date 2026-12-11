@@ -91,7 +91,7 @@ def test_m2_reproducer_overlap_is_real():
     """§15's reproducer (root LE y = 0.02 m, dihedral 30°, 0012): V⁻ > 0 and V⁺ > 0."""
     secs = O.panels([0.0, 0.02, 0.0], [(30.0, 3.0)], foil="n0012")
     m, c = _verdict(secs)
-    vm, vp, ymin, ymax, eps = _oracle(m, secs)
+    vm, vp, ymin, _ymax, _eps = _oracle(m, secs)
     assert c.tags["mirror_plane_overlap"] == pytest.approx(-ymin, rel=1e-12)
     assert vm > 0 and vp > 0
 
@@ -174,7 +174,7 @@ def test_m4_root_just_off_the_plane_with_dihedral_is_a_real_overlap(y0):
     m, c = _verdict(secs)
     vm, vp, *_ = _oracle(m, secs)
     assert vm > 0 and vp > 0 and "mirror_plane_overlap" in c.tags
-    m2, c2 = _verdict(O.panels([0, 1e-9, 0], [(10.0, 3.0)], foil="n0012"))
+    _m2, c2 = _verdict(O.panels([0, 1e-9, 0], [(10.0, 3.0)], foil="n0012"))
     assert "mirror_plane_overlap" not in c2.tags and c2.closed
 
 
@@ -194,6 +194,6 @@ def test_m4_centre_section_gap_is_not_flagged(y0, dihedral):
     O.panels([0, 0.0, 0], [(-90.0, 0.8)], foil="n0012"),  # ventral fin
 ])  # fmt: skip
 def test_m4_non_symmetric_wings_never_get_the_mirror_tag(secs):
-    m, c = _verdict(secs, symmetric=False)
+    _m, c = _verdict(secs, symmetric=False)
     assert "mirror_plane_overlap" not in c.tags
     assert c.closed and not c.tags.get("self_intersecting")
