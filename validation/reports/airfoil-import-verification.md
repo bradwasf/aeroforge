@@ -430,3 +430,137 @@ inspected line by line); E-1…E-4 still strict xfails with unchanged assertions
 ### Gate
 `bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch with the round-2 tests
 (strict xfails for defects) must pass.
+
+## R2 Part 2 — Results
+
+Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Tests:
+`tests/verify_airfoil_import_r2.py` (48 tests); oracles `tests/_verify_r2_oracle.py`; generator
+`tests/_verify_r2_fuzzgen.py`. Larger sweeps were run once in scratch with the same oracles
+(numbers quoted below); the gate tests run representative subsets. Every CPU-heavy run used
+`.local-tools/cpu-slot.sh`. XFOIL: the same 6.99 binary as round 1 (md5
+72e0f3c7d91c6817831ec79cb7a7d614), scratch copy.
+
+**Oracle check.** The jet oracle's exact NACA LE radius agrees with a 40-digit mpmath run of
+the same construction to ≤ 6.5e-16 relative (0012, 2412, 4415, 6409, 9412, 23012, 23021,
+25012, 0024) and with the closed form (5t·0.2969)²/2 for 00xx to 1e-14.
+
+**Deviations from Part 1 (disclosed).**
+- Normalisation criterion R2.5c: a first scratch run used 32ε instead of the pre-registered
+  4ε by a typing slip. It was re-run with 4ε; the worst ratio is 0.71 of the bound, so the
+  verdict is unchanged.
+- R2.4 at 40/100/200 intervals scanned only m = 3–9, p = 1–2, t = 10–30 % (all refusals sit at
+  p = 1); 60 intervals was scanned in full as pre-registered.
+- 6-series shapes come from the families code's `thickness_form`. Its own curve has a
+  first-order nose term (a 7-node fit converges linearly to its stated radius:
+  −3.0e-2 → −8.3e-4 as h halves 5 times, 64-021), so it is not a "smooth nose". 6-series
+  results are informational (note N-R2-2), not used for a verdict.
+- R2.2c was checked on the verifier's own NACA probes only (ratios below), not on the
+  implementer's 146-section set.
+
+### Summary table
+| ID | Check | Result |
+|---|---|---|
+| R2.1 derivation 1–5 | reversion x(y) = y²/a² − (2b/a⁴)\|y\|³; G = 6/5 and the interpolant (3/5)y² + (5/12)y⁴ − (1/60)y⁶ (exact rationals); 0.509; circle E_s 1.406e-3 at h/r = 0.2 (σ = ½); 0.0338 | **PASS**: every step reproduced exactly |
+| R2.1 H-R1 | G for an LE off the centre node | **Confirmed**: G(σ) = 1.2, 1.365, 1.523, 1.805 at σ = 0, 0.2, 0.3, ½ (exact). The derivation's 6/5 is the *minimum* |
+| R2.1a | preservation ≤ 2 % where resolved | **PASS on NACA 4/5-digit** for every spacing: 6 660 resolved of 8 580 cases (cosine, offset, jitter, uniform arc), worst 0.92 %. **FAIL** with one extra near-LE point (VB-2: 44 of 618 resolved cases, worst 4.7 %) and for non-NACA-type noses (VB-3: modified 4-digit, worst 5.7 %) |
+| R2.1b | accuracy ≤ 1.86 % where resolved | **PASS** with a node at the LE (NACA, 1 194 resolved, worst 1.60 %) and for ellipses (worst 3e-7). **FAIL** with the LE between nodes (VB-1: 18 of 2 424, worst 2.57 %), with an extra near-LE point (75 cases, worst 3.0 %), and for modified noses (up to 14.8 %) |
+| R2.1c | resolved ⇒ poly6, no spline fallback | **PASS** (0 fallbacks among 12 763 resolved; H-R3 not realised) |
+| R2.1d | unresolved never ok | **PASS** (0) |
+| R2.1e | kink measured/predicted | **PASS** (implementer's gate test, re-run; scratch 0.97–1.00) |
+| R2.2a | no forward section refused as backwards | **FAIL** (VB-4a): every round-nosed plate (2–5 % thick, bevel 5–20 %, flat or 6 % cambered) is refused; ratios 2.4–∞ |
+| R2.2b | backwards files refused or correct | **PASS** for NACA 4/5-digit, 6-series, Joukowski, Kármán–Trefftz with TE angle ≤ 27°, CST supercritical, flatbacks to 0.24 c, reflexed. **FAIL**: plates (VB-4b) and thin Kármán–Trefftz sections with TE angle ≥ 29° (VB-4c) import ok=True backwards |
+| R2.2c | forward ≤ 0.42 | NACA 0004 (12 st.) to 0035 and 9409/9424: 0.29–0.414, consistent. Other forward families exceed it (CST thin 0.45, Kármán–Trefftz up to 0.76) |
+| R2.3 | TGAP miss = ½\|Δg\|[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] | **PASS**: derived from xgdes.f TGAP; matches `set_te_gap` to round-off (rel 1e-9) on 2412, 4415, 9412, open and closed, 5 blends, 3 targets; 9412: 4.689e-6 c, second application 4.654e-8 c (predicted 4.650e-8). Side finding VB-5 |
+| R2.4 | VA-15 refusal list | **PASS**: the 60-interval scan (5 400 imports) gives exactly the documented 81 refusals, all `non_monotonic_surface`, no crash. Informational N-R2-1: the boundary moves with sampling (at 200 intervals 9116, 8118, 7120, 6123, 5128 are refused too) |
+| R2.5a–d | normalisation (E-5 fix) | **PASS**: re-found LE ≤ 5.0e-15 c; re-normalisation ≤ 1.4e-15 c; vs own normalisation ≤ 0.71 of 4ε(1 + \|offset\|/scale) up to offset 1e9, scale 1e-6…1e6; rotations near k·90°: correct or refused; 0–359°: 0 misreads (0–82° and 290–359° imported, 83–109° and 263–289° `ambiguous_order`, 97–266° `backwards_section`) |
+| R2.6 | re-pointed tests | **PASS** (justified; see below) |
+| R2.7 fuzz | own generator, 600 valid files (all 7 formats, every table header, encodings, EOF/NUL, D exponents, orders) | 0 untyped, 0 false refusals; **FAIL**: 9 silent misreads, all VB-6 |
+| R2.7 fuzz | 1 500 mutated files | 0 untyped; **FAIL**: undocumented code `leading_edge_not_interior` (VB-7) |
+| R2.7 | VA-1…VA-18 reproducers (round-1 tests, unchanged) | **PASS** (all now normal passing tests) |
+| R2.7 | legacy `parse_dat` differential, 1 500 generated inputs | **PASS**: identical name, coordinate bytes and format wherever 666356c returns; refused wherever it raises; the copy equals round 1's independent extraction line for line |
+| R2.8 | no loosened tolerance e252c6e → 0af532b | **PASS**: the only removed assertions are the 13 strict-xfail markers of fixed defects, the E-5 marker, the three re-pointed bodies and the derived-domain branch of `test_repanel_preserves_quantities`; no numeric tolerance changed |
+
+### Defects found in round 2
+Each is a strict xfail in `tests/verify_airfoil_import_r2.py` (`test_vb<n>_…`).
+
+| ID | Severity | Defect | Minimal reproducer |
+|---|---|---|---|
+| VB-6 | **high** | Silent misread. An LE-start loop of a symmetric open-TE section rotated ≥ 12° imports ok=True with the lower TE point prepended: a fabricated closed TE (gap 0 instead of 0.0025 c) and an extra panel across the base, with only an `order_le_start_loop` warning. The LE-start split detects the gap by absolute steepness \|Δx\|/\|Δ\| < 0.2 (sin 12° = 0.208), the flaw fixed in `end_wedges` this round. Rotations ≤ ±20° are documented as covered; cambered sections are refused (`non_monotonic_surface`) instead | NACA 0012, 60 intervals, rotated 12°, rows `loop[60:] + loop[:60]` |
+| VB-4 | **medium** | `backwards_section` heuristic. (a) A round-nosed flat or cambered plate with a bevelled TE is refused as backwards (its LE-end surfaces are parallel over arc 0.03–0.06, so the LE wedge is ≈ 0°). (b) The same plate mirrored or rotated 180° imports ok=True backwards. (c) A thin Kármán–Trefftz section with TE angle ≳ 29° (forward ratio ≥ 0.63) imports ok=True when mirrored or rotated 180° (165° too for the thinnest case). The measured envelope (≤ 0.42 forward) holds for NACA-type sections only | `_plate(0.03, 0.10)` forward / mirrored; Kármán–Trefftz n = 1.82, centre (−0.05, 0.03), mirrored |
+| VB-1 | **medium** (claim) | The 1.86 % accuracy claim (D-044, doc) assumes the kink is on the centre node. With the LE between samples, G reaches 1.805, so resolved sets miss the exact radius by up to 2.6 % (measured 2.57 %). The 2 % *preservation* bound's derivation has the same gap (max E_k can be 2.59 %), but preservation was never observed above 0.92 % on NACA inputs | NACA 0024, β = (k + ¼)π/36 |
+| VB-2 | **medium** | The domain uses h = the mean of the two panels at the LE node, but the stencil spans ±3 nodes. One extra point near the LE halves h, so a set twice too coarse is "resolved". Preservation then fails (resolved, ok=False, Δ up to 4.7 %) and accuracy reaches 3.0 % | NACA 0012, 54 cosine intervals plus one upper point at 0.2 of the first parameter step → repanel 401: Δ = −2.33 % |
+| VB-3 | **medium** | The derivation covers \|b/a\| ≤ 0.4244 (module doc), but the runtime claims "resolved" for any nose, and the D-044 text omits the restriction. On NACA 4-digit-modified-type noses with \|b/a\| ≥ 1.0 (I = 2, 3, 4, 6, 8, 9 at m = 0.3–0.5; \|b/a\| up to 5.9) the resolved claim fails; \|b/a\| ≤ 0.56 passed: preservation up to 5.7 %, accuracy up to 14.8 % | I = 9, m = 0.3, t = 21 %, 60 cosine intervals → repanel 401: Δ = +5.7 % |
+| VB-5 | low (disclosure) | `set_te_gap(gap=0)` at small blend overshoots by the TGAP miss, so the TE points cross (9412, blend 0.01: 1.6e-6 c). The edit reports only `te_gap_changed`, and the importer's own checks refuse the result (`self_intersection`; 4415: `negative_thickness`). This matches XFOIL. The D-044 TGAP note should say so, and the edit should flag it | NACA 9412, `set_te_gap(0, 0.01)` → re-import |
+| VB-7 | low | Refusal codes `leading_edge_not_interior` (reachable: a Lednicer lower block written TE → LE) and `degenerate_points` are missing from the documented refusal list, which claims to be complete | Lednicer 2412 with the lower block reversed |
+
+Informational notes (not defects):
+- **N-R2-1.** The VA-15 list is exact for the documented 60-interval input. At finer input,
+  more extreme sections curl back past x = 0.05 and are refused. The doc could say "the
+  list grows with resolution".
+- **N-R2-2.** On the families-code 6-series curves, 64-021 and 65-021 also exceed 2 %
+  preservation (2.4 %, 2.8 %). That curve representation carries a first-order nose term, the
+  same mechanism as VB-3.
+- **N-R2-3.** The follow-up commit 753ff98 is outside both rounds' scope and has not been
+  independently verified: `deflect_flap`, `move_highpoints`, `smooth`, the §2.6 section
+  properties, the error estimates and the CFD hint. The re-pointed `test_v6_unimplemented_
+  edits_refused` only checks finite output and the op's diagnostic.
+
+### R2.6 re-pointed verifier tests
+- `test_v6_unimplemented_edits_refused`: **justified**. Its premise (the three ops refuse) was
+  true at 8e1d24a and false after 753ff98 implemented them. The new body is weak (finite
+  output plus a diagnostic), but it hides no VA defect. The test name is now misleading
+  (nit), and the ops themselves are unverified (N-R2-3).
+- `test_va14_tgap_stated_estimate`: **justified**. The old body encoded the wrong formula. The
+  new one checks the corrected formula in the doc and report, and bounds the miss. The
+  equality is in `test_v5_…`, and R2.3 confirms it from XFOIL's source to round-off.
+- `test_va15_extreme_rule_beyond_24`: **justified**. VA-15 was a documentation defect: the
+  refusals were correct. The old strict xfail would have stayed xfailed, misrepresenting a
+  fixed defect. R2.4 confirms the new list exactly.
+- E-5 marker removal: **justified**. R2.5b measures ≤ 1.4e-15 c at \|offset\|/scale up to 1e12.
+
+### Verdict on the proposed D-044 text (fix-round version)
+**Not acceptable as written.** Four clauses need changes; the rest is supported by measurement.
+- **Supported:**
+  - the refusal policy;
+  - the LEFIND leading edge;
+  - the `normalize_coordinates` default;
+  - the repaneling thickness, camber, area, position and TE-gap claims (round 1, unchanged);
+  - "every failure raises a typed error" (0 untyped errors in 2 100 fuzz cases).
+- **LE-radius clause.** Three corrections:
+  - "1.86 % (accuracy)" is false (VB-1). State the bound with the off-node constant
+    (E_k ≤ 0.766·h/√(2r), about 2.6 % at the domain edge), or claim accuracy only when a node
+    lies at the LE.
+  - "Elsewhere the radius is reported unresolved" is false for graded spacing (VB-2) and for
+    non-NACA-type noses (VB-3). Measure h over the whole 7-node stencil (for example its
+    largest panel), and state in D-044 itself that the domain covers NACA 4/5-digit-type noses
+    (\|b/a\| ≤ 0.4244), or detect the kink coefficient from the data.
+  - "Measured worst 1.19 % / 1.40 %" is true only for the implementer's sample. Round 2
+    measured 0.92 % preservation and 2.57 % accuracy on NACA inputs.
+- **Refusals added.** `backwards_section` is a heuristic. It refuses real forward plates and
+  accepts their mirror images, and it accepts thin, large-TE-angle sections backwards (VB-4).
+  D-044 should say so, and name `max_end_wedge_ratio=None` as the way to import plates.
+- **TGAP note.** The formula and the 4.7e-6 → 4.7e-8 c numbers are verified. Add that closing
+  to gap 0 at small blend overshoots and crosses the TE (VB-5).
+- **"Every failure … with a named code".** True in substance. The documented code list is
+  incomplete (VB-7).
+
+## R2 Recommendation
+**Status: keep `implemented`.** Do not promote to `numerically verified` yet.
+
+Fix round 1 is largely sound:
+- all 18 round-1 defects are fixed, and their reproducers pass;
+- the E-5 normalisation fix is excellent (≤ 5e-15 c);
+- TGAP is exact;
+- the VA-15 list is exact;
+- the legacy parser is restored byte for byte;
+- the untyped-error contract holds under a new, independent generator.
+
+What blocks promotion:
+- a new silent misread (VB-6, high);
+- the VA-3 heuristic both refuses and silently accepts real sections (VB-4);
+- the VA-11 claims are still false in parts of their stated domain (VB-1…VB-3).
+
+**Merge: not yet.** Fix VB-6, and either fix or narrow VB-1 to VB-4 in code, doc and D-044,
+then re-check. VB-5 and VB-7 are low and can go in the same pass. Separately, 753ff98 (flap,
+high points, smooth, §2.6 properties, estimates) needs its own independent verification
+before any status above `implemented` is claimed for it (N-R2-3).
