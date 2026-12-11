@@ -856,6 +856,71 @@ def _span_text(p: _Panel) -> str:
             f"({p.v[3][1]:.4g}, {p.v[3][2]:.4g}) m")
 
 
+#: Consequence stated in the N1g warning of the AVL path (verifier §20.2 N1g).
+FOLD_AVL_NOTE = ("Within one surface AVL applies no vortex "
+                 "core, so the result can be the single-sheet one, NaN or meaningless "
+                 "(verifier §20.2 N1g: CL 0.225, CD −0.0017 against 0.400, 0.0066 for the "
+                 "same planform in order)")
+
+
+def _section_quads(sections: Sequence[tuple[Sequence[float], float]]) -> np.ndarray:
+    """(n, 4, 3) panels LE_i, TE_i, TE_i+1, LE_i+1 of the written half of a surface given as
+    (leading edge [m], chord [m]) per section, chord along +x: the first half of
+    :func:`_lattice_quads`, to the bit."""
+    les = np.array([le for le, _ in sections], dtype=float).reshape(-1, 3)
+    tes = les + np.outer([float(c) for _, c in sections], [1.0, 0.0, 0.0])
+    m = np.array([1.0, 1.0, 1.0])
+    out = [np.array([les[i], tes[i], tes[i + 1], les[i + 1]]) * m for i in range(len(les) - 1)]
+    return np.asarray(out).reshape(-1, 4, 3)
+
+
+def surface_self_overlap(wid: str, sections: Sequence[tuple[Sequence[float], float]],
+                         warnings: list[str], flags: list[ResultFlag], *,
+                         code: str = FLAG_NEAR_COINCIDENT, consequence: str = FOLD_AVL_NOTE
+                         ) -> SurfaceOverlap | None:
+    """Round-5 defect N1g / round-6 N1h for one surface, solver-neutral (#46).
+
+    ``sections`` are (leading edge, chord) in the order entered, chords along +x (AVL's
+    layout; the check is on the chord-line sheet, untwisted). Every pair of the surface's
+    panels is tested exactly as in :func:`surface_overlaps` (consecutive panels share a section
+    and lie on opposite sides of it, so they never overlap):
+
+    * largest separation d ≤ :data:`COINCIDENT_TOL_REL` · c → ``SolverInputError``;
+    * d < :data:`NEAR_COINCIDENT_REL` · c, or near area ≥ :data:`FOLD_NEAR_AREA_REL` · c²
+      (:func:`_fold_near`) → warning, a :class:`ResultFlag` ``code`` (status ``warning``) and
+      the returned :class:`SurfaceOverlap` (``uncored``: one sheet, no core between its
+      parts); the caller decides on the opt-in (``allow_uncored_overlap``).
+
+    ``consequence`` is the solver-specific sentence ending the warning. Used by the AVL
+    translation and by :func:`aeroforge.solvers.aero.translate.aircraft_to_asb`, so that every
+    aero solver path applies the same thresholds."""
+    if len(sections) < 3:
+        return None
+    half = [_Panel(q) for q in _section_quads(sections)]
+    c = max(float(ch) for _, ch in sections)
+    sh = _sheet_distance(half, half, c, same=True)
+    if not math.isfinite(sh.d) or sh.at is None:
+        return None
+    d, area, at = sh.d, sh.area, sh.at
+    where = (f"its panels {_span_text(at[0])} and {_span_text(at[1])} lie over each other"
+             f" over {area:.3g} m²")
+    why = ("its leading-edge trace folds back over itself (sections entered out of "
+           "spanwise order, e.g. root, tip, mid?)")
+    if d <= COINCIDENT_TOL_REL * c:
+        raise SolverInputError(
+            f"surface {wid!r} lies on itself: {where} (largest separation {d:.3g} m ≤ "
+            f"{COINCIDENT_TOL_REL:g} × chord); {why}. Two vortex sheets in the same place "
+            "make the lattice system singular (AVL; AeroSandbox divides by zero). Enter the "
+            "sections in order along the span")
+    if not _fold_near(sh, c):
+        return None
+    msg = (f"{wid}: the surface lies over itself ({d:.3g} m apart, {d / c:.3g} of its "
+           f"largest chord{_near_area_text(sh, c)}): {where}; {why}. {consequence}")
+    warnings.append(msg)
+    flags.append(ResultFlag(code, msg, (), status="warning"))
+    return SurfaceOverlap(wid, wid, d, area, c, True)
+
+
 def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[str],
                      flags: list[ResultFlag],
                      components: Mapping[str, int] | None = None) -> list[SurfaceOverlap]:
@@ -901,31 +966,10 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
     cmax = {wid: max(sec.chord for sec in srf.sections) for wid, srf in surfaces}
     out: list[SurfaceOverlap] = []
     for wid, srf in surfaces:  # N1g: a surface over itself (written half; the image mirrors it)
-        half = panels[wid][: len(srf.sections) - 1]
-        c = cmax[wid]
-        sh = _sheet_distance(half, half, c, same=True)
-        if not math.isfinite(sh.d) or sh.at is None:
-            continue
-        d, area, at = sh.d, sh.area, sh.at
-        where = (f"its panels {_span_text(at[0])} and {_span_text(at[1])} lie over each other"
-                 f" over {area:.3g} m²")
-        why = ("its leading-edge trace folds back over itself (sections entered out of "
-               "spanwise order, e.g. root, tip, mid?)")
-        if d <= COINCIDENT_TOL_REL * c:
-            raise SolverInputError(
-                f"surface {wid!r} lies on itself: {where} (largest separation {d:.3g} m ≤ "
-                f"{COINCIDENT_TOL_REL:g} × chord); {why}. Two vortex sheets in the same place "
-                "make AVL's system singular. Enter the sections in order along the span")
-        if _fold_near(sh, c):
-            msg = (f"{wid}: the surface lies over itself ({d:.3g} m apart, {d / c:.3g} of its "
-                   f"largest chord{_near_area_text(sh, c)}): {where}; {why}. Within one surface AVL "
-                   "applies no vortex "
-                   "core, so the result can be the single-sheet one, NaN or meaningless "
-                   "(verifier §20.2 N1g: CL 0.225, CD −0.0017 against 0.400, 0.0066 for the "
-                   "same planform in order)")
-            warnings.append(msg)
-            flags.append(ResultFlag(FLAG_NEAR_COINCIDENT, msg, (), status="warning"))
-            out.append(SurfaceOverlap(wid, wid, d, area, c, True))
+        ov = surface_self_overlap(wid, [(sec.le, sec.chord) for sec in srf.sections],
+                                  warnings, flags)
+        if ov is not None:
+            out.append(ov)
     for (wa, _), (wb, _) in itertools.combinations(surfaces, 2):
         c = max(cmax[wa], cmax[wb])
         sh = _sheet_distance(panels[wa], panels[wb], c)

@@ -17,8 +17,12 @@ appended under gfortran ≥ 10). Behaviour described below was read from the 6.9
   adapter therefore treats a requested α that is absent from the polar file as **not
   converged** and reports NaN for it (with ``converged = False``); unconverged values are never
   reported. Robustness measures (not tuning): the sweep starts at the α closest to 0 and runs
-  outward in both directions with ``INIT`` between branches; each failed point is retried once
-  in a fresh process approached in 0.25° steps from the nearest converged α on its branch.
+  outward in both directions with ``INIT`` between branches; each failed point is retried in a
+  fresh process approached from the nearest converged α on its branch (between it and 0), first
+  in 0.25° steps and, if that fails, in 0.1° steps (sequential α continuation, never from the
+  far side, so a retry stays on the branch the sweep followed; #62). A point that still fails is
+  a **typed failure**: NaN values, ``converged = False``, a ``nonconvergence`` class
+  (:func:`classify_nonconvergence`) and the flag :data:`FLAG_NOT_CONVERGED`.
 * **Precision**: the polar file has fixed formats (α 3 decimals, CL/CM 4, CD 5); requested α
   are rounded to 0.001° and the rounded values are reported.
 * **Coordinates** are normalised before they are written (:func:`normalise_coordinates`):
@@ -89,7 +93,15 @@ DEFAULTS: dict[str, Any] = {
     "viscous": True,
     "retry": True,
     "retry_step_deg": 0.25,
+    "retry_fine_step_deg": 0.1,
 }
+
+#: Typed failure (#62 item 3): points XFOIL did not converge, with their class in
+#: ``nonconvergence``. Status ``unconverged``: the affected values are NaN, never numbers.
+FLAG_NOT_CONVERGED = "xfoil.not_converged"
+#: ``nonconvergence`` classes (from the converged points of the same run, see
+#: :func:`classify_nonconvergence`); ``""`` for a converged point.
+NONCONVERGENCE_CLASSES = ("post_cl_max", "isolated", "beyond_converged_range")
 
 POLAR_COLUMNS = ("alpha_deg", "cl", "cd", "cdp", "cm", "top_xtr", "bot_xtr")
 
@@ -115,6 +127,8 @@ class XfoilCase:
     retry_step_deg: float
     executable: Path
     version: str | None
+    #: second retry step [deg] (#62); 0 = no second retry
+    retry_fine_step_deg: float = 0.1
     warnings: list[str] = field(default_factory=list)
     #: what :func:`normalise_coordinates` did to coordinate input (None for NACA designations)
     normalisation: dict[str, Any] | None = None
@@ -474,6 +488,8 @@ class XfoilAdapter:
             Quantity("top_xtr, bot_xtr", "1", "transition x/c, upper and lower"),
             Quantity("converged", "-", "True where XFOIL converged; other points are NaN"),
             Quantity("retried", "-", "True where the point converged only in the retry pass"),
+            Quantity("nonconvergence", "-", "class of a point that did not converge "
+                     "('post_cl_max', 'isolated', 'beyond_converged_range'), '' if converged"),
         ),
         conventions="α positive nose-up; cm about c/4 nose-up positive; x/c chord-normalised",
         valid_domain=_DOMAIN,
@@ -506,7 +522,8 @@ class XfoilAdapter:
     def translate(self, model_view: Any, settings: Mapping[str, Any]) -> XfoilCase:
         """Settings: ``alpha`` [rad] (required), ``reynolds`` (required if viscous), ``mach``
         (default 0), ``n_crit``, ``xtr_upper``, ``xtr_lower``, ``viscous``, ``npan``,
-        ``bunching``, ``te_le_ratio``, ``iter``, ``retry``, ``retry_step_deg``."""
+        ``bunching``, ``te_le_ratio``, ``iter``, ``retry``, ``retry_step_deg``,
+        ``retry_fine_step_deg`` (second retry, 0 = none)."""
         av = self.detect()
         if not av.available or av.location is None:
             raise SolverInputError(f"XFOIL unavailable: {av.reason}")
@@ -549,13 +566,16 @@ class XfoilAdapter:
                 raise SolverInputError(f"{k} must be in [0, 1]")
         if float(s["n_crit"]) <= 0:
             raise SolverInputError("n_crit must be > 0")
+        if not float(s["retry_step_deg"]) > 0 or not float(s["retry_fine_step_deg"]) >= 0:
+            raise SolverInputError("retry_step_deg must be > 0 and retry_fine_step_deg >= 0")
         return XfoilCase(
             airfoil=spec, label=label, alpha_deg=a, reynolds=re_, mach=mach,
             n_crit=float(s["n_crit"]), xtr_upper=float(s["xtr_upper"]),
             xtr_lower=float(s["xtr_lower"]), viscous=viscous, npan=npan,
             bunching=float(s["bunching"]), te_le_ratio=float(s["te_le_ratio"]),
             iter=int(s["iter"]), retry=bool(s["retry"]),
-            retry_step_deg=float(s["retry_step_deg"]), executable=Path(av.location),
+            retry_step_deg=float(s["retry_step_deg"]),
+            retry_fine_step_deg=float(s["retry_fine_step_deg"]), executable=Path(av.location),
             version=av.version, warnings=warns, normalisation=norm,
             executable_sha256=av.executable_sha256)
 
@@ -594,12 +614,31 @@ class XfoilAdapter:
         found = {round(r[0], 3): r for r in pol}
         retried: set[float] = set()
         if case.retry and case.viscous:
-            for k, target in enumerate(v for v in case.alpha_deg if round(v, 3) not in found):
-                ctx.check_deadline()
-                row = self._retry(case, wd, target, found, k, ctx)
-                if row is not None:
-                    found[round(target, 3)] = row
-                    retried.add(round(target, 3))
+            steps = [case.retry_step_deg] + ([case.retry_fine_step_deg]
+                                             if case.retry_fine_step_deg > 0 else [])
+            a0 = float(case.alpha_deg[int(np.argmin(np.abs(case.alpha_deg)))])
+            k = 0
+            for j, step in enumerate(steps):
+                todo = [float(v) for v in case.alpha_deg if round(v, 3) not in found]
+                if j > 0:  # outward on each branch, so that a failed finer retry can end it
+                    todo.sort(key=lambda v: (v < a0, abs(v - a0)))  # (first pass: as before)
+                dead: set[bool] = set()  # branches (v >= a0) whose finer retries stopped
+                for target in todo:
+                    up = target >= a0
+                    if up in dead:
+                        continue
+                    ctx.check_deadline()
+                    row = self._retry(case, wd, target, found, k, ctx, step)
+                    k += 1
+                    if row is not None:
+                        found[round(target, 3)] = row
+                        retried.add(round(target, 3))
+                    elif j > 0 and not any((a > target) if up else (a < target) for a in found
+                                           if (a >= a0) == up):
+                        # the finer retry failed and nothing beyond it converged: continuation
+                        # to points further out must pass through it, so it stops here (cost
+                        # only; such points keep the coarse-retry outcome, NaN)
+                        dead.add(up)
         rows = np.full((case.alpha_deg.size, 7), np.nan)
         conv = np.zeros(case.alpha_deg.size, dtype=bool)
         for i, v in enumerate(case.alpha_deg):
@@ -621,12 +660,13 @@ class XfoilAdapter:
                          max_rss_bytes=lim.max_rss_bytes)
 
     def _retry(self, case: XfoilCase, wd: Path, target: float, found: Mapping[float, Any],
-               k: int, ctx: ExecutionContext):
-        """Approach ``target`` from the nearest converged α between it and 0 (same branch)."""
+               k: int, ctx: ExecutionContext, step_deg: float):
+        """Approach ``target`` in steps of at most ``step_deg`` from the nearest converged α
+        between it and 0 (same branch)."""
         cands = [a for a in found if (a <= target if target >= 0 else a >= target)
                  and abs(a) <= abs(target) + 1e-9]
         start = max(cands, key=lambda a: -abs(a - target)) if cands else 0.0
-        n = max(math.ceil(abs(target - start) / case.retry_step_deg), 1)
+        n = max(math.ceil(abs(target - start) / step_deg), 1)
         path = [round(start + (target - start) * j / n, 3) for j in range(0, n + 1)]
         name = f"retry{k:03d}.txt"
         cmd = [*self._preamble(case, wd), "pacc", name, ""]
@@ -650,23 +690,40 @@ class XfoilAdapter:
             "cl": rows[:, 1], "cd": rows[:, 2], "cdp": rows[:, 3], "cm": rows[:, 4],
             "top_xtr": rows[:, 5], "bot_xtr": rows[:, 6],
             "converged": conv, "retried": raw.payload["retried"],
+            "nonconvergence": classify_nonconvergence(case.alpha_deg, rows[:, 1], conv),
             "reynolds": np.full(conv.size, case.reynolds), "mach": np.full(conv.size, case.mach),
         }
         units = {k: "1" for k in vals}
-        units.update(alpha="rad", converged="-", retried="-")
+        units.update(alpha="rad", converged="-", retried="-", nonconvergence="-")
         warnings: list[str] = list(case.warnings)
         nf = int((~conv).sum())
+        flags, applicable = model_form_flags(case)
         if nf:
             bad = ", ".join(f"{v:g}" for v in case.alpha_deg[~conv])
             warnings.append(f"{nf} of {conv.size} points did not converge (alpha_deg: {bad}); "
                             "reported as NaN")
+            cls = vals["nonconvergence"]
+            by = {c: ", ".join(f"{v:g}" for v in case.alpha_deg[cls == c])
+                  for c in NONCONVERGENCE_CLASSES if np.any(cls == c)}
+            flags.append(ResultFlag(
+                code=FLAG_NOT_CONVERGED, quantities=("cl", "cd", "cdp", "cm", "top_xtr",
+                                                     "bot_xtr"), status="unconverged",
+                message=f"XFOIL did not converge at {nf} of {conv.size} angles; their values are "
+                        "NaN (not numbers): " + "; ".join(f"{c} at α = {a}°"
+                                                          for c, a in by.items())
+                        + ". post_cl_max: beyond the largest converged c_l of its branch, with "
+                        "no converged point further out (XFOIL's own stall; a legitimate "
+                        "failure of the viscous solution); isolated: converged neighbours on "
+                        "both sides (a convergence difficulty, typically a transition jump); "
+                        "beyond_converged_range: no converged point between it and the end of "
+                        "its branch and no c_l maximum before it"))
         nr = int(raw.payload["retried"].sum())
         if nr:
             warnings.append(f"{nr} points converged only in the retry pass (approached in "
-                            f"{case.retry_step_deg}° steps from a converged neighbour)")
+                            f"{case.retry_step_deg}° or {case.retry_fine_step_deg}° steps from a "
+                            "converged neighbour)")
         if not case.viscous:
             warnings.append("inviscid run: cd = 0")
-        flags, applicable = model_form_flags(case)
         return AnalysisOutput(
             adapter_id=self.manifest.id,
             solver_version=case.version,
@@ -686,10 +743,56 @@ class XfoilAdapter:
                       "te_le_ratio": case.te_le_ratio, "iter": case.iter,
                       "n_crit": case.n_crit, "xtr_upper": case.xtr_upper,
                       "xtr_lower": case.xtr_lower, "viscous": case.viscous,
-                      "retry": case.retry, "alpha_deg_rounded": case.alpha_deg.tolist(),
+                      "retry": case.retry, "retry_step_deg": case.retry_step_deg,
+                      "retry_fine_step_deg": case.retry_fine_step_deg,
+                      "alpha_deg_rounded": case.alpha_deg.tolist(),
                       "coordinate_normalisation": case.normalisation,
                       "model_form_uncertainty": [m.to_json_dict() for m in applicable]},
         )
+
+
+def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndarray
+                            ) -> np.ndarray:
+    """Class of each non-converged point from the converged points of the same run (#62).
+
+    Branches as the sweep runs them: α ≥ α₀ and α < α₀, α₀ the requested angle closest to 0.
+    For a failed point at α on a branch, with the converged points of that branch between α₀
+    and α ("inner") and beyond α ("outer"):
+
+    * ``isolated``: converged points on both sides (inner and outer non-empty);
+    * ``post_cl_max``: no outer converged point, and the inner converged c_l reached its
+      extreme (the maximum on the positive branch, the minimum on the negative one) before the
+      last inner point, or the failure lies beyond that extreme (|c_l| stopped growing);
+      XFOIL's own stall, a legitimate failure of its viscous solution;
+    * ``beyond_converged_range``: otherwise (no outer converged point and no extremum yet).
+
+    Returns a string array of classes, ``""`` where converged. Uses only the run's own
+    outputs: no threshold on α or Re.
+    """
+    a = np.asarray(alpha_deg, dtype=float)
+    cl = np.asarray(cl, dtype=float)
+    conv = np.asarray(conv, dtype=bool)
+    out = np.full(a.size, "", dtype="<U24")
+    if a.size == 0:
+        return out
+    a0 = a[int(np.argmin(np.abs(a)))]
+    for i in np.nonzero(~conv)[0]:
+        up = a[i] >= a0
+        same = (a >= a0) if up else (a < a0)
+        inner = same & conv & ((a < a[i]) if up else (a > a[i]))
+        outer = same & conv & ((a > a[i]) if up else (a < a[i]))
+        if inner.any() and outer.any():
+            out[i] = "isolated"
+            continue
+        if inner.sum() >= 2:
+            ai, ci = a[inner], cl[inner]
+            order = np.argsort(ai if up else -ai)  # from α₀ outwards
+            ci = ci[order] * (1.0 if up else -1.0)
+            if int(np.argmax(ci)) < ci.size - 1 or (ci.size >= 2 and ci[-1] <= ci[-2]):
+                out[i] = "post_cl_max"
+                continue
+        out[i] = "beyond_converged_range"
+    return out
 
 
 def polar(airfoil: Any, alpha: Sequence[float], **settings: Any) -> AnalysisOutput:
