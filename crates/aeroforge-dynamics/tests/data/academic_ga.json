@@ -1,0 +1,54 @@
+{
+  "schema": "aeroforge.dynamics_model/1",
+  "name": "AF-ACADEMIC-GA1",
+  "vehicle_class": "fixed_wing",
+  "description": "FICTIONAL academic test aircraft for AeroForge verification tests. The derivative values were chosen by the dynamics worker to lie in the general range of light single-engine aircraft examples in flight-mechanics textbooks; they do NOT represent any real aircraft and carry no source. Use only for numerical verification.",
+  "reference": { "S": 16.2, "b": 10.9, "cbar": 1.5, "moment_ref_struct": [2.4, 0.0, 0.0] },
+  "mass": {
+    "mass": 1100.0,
+    "cg_struct": [2.4, 0.0, 0.0],
+    "inertia": { "ixx": 1300.0, "iyy": 1800.0, "izz": 2700.0, "ixz": 50.0 }
+  },
+  "controls": [
+    { "name": "elevator", "unit": "rad", "min": -0.44, "max": 0.44, "tau": 0.05, "rate_max": 1.0 },
+    { "name": "aileron",  "unit": "rad", "min": -0.35, "max": 0.35, "tau": 0.05, "rate_max": 1.0 },
+    { "name": "rudder",   "unit": "rad", "min": -0.52, "max": 0.52, "tau": 0.05, "rate_max": 1.0 },
+    { "name": "throttle", "unit": "-",   "min": 0.0,   "max": 1.0,  "tau": 0.5, "default": 0.5 }
+  ],
+  "elements": [
+    {
+      "type": "derivatives",
+      "name": "aero",
+      "derivatives": {
+        "CL0": 0.25, "CL_alpha": 4.6, "CL_q": 3.9, "CL_alphadot": 1.7,
+        "CD0": 0.03, "CD_k": 0.055,
+        "CY_beta": -0.31, "CY_p": -0.04, "CY_r": 0.21,
+        "Cl_beta": -0.09, "Cl_p": -0.47, "Cl_r": 0.10,
+        "Cm0": 0.04, "Cm_alpha": -0.9, "Cm_q": -12.4, "Cm_alphadot": -5.2,
+        "Cn_beta": 0.065, "Cn_p": -0.03, "Cn_r": -0.099,
+        "controls": {
+          "elevator": { "CL": 0.43, "Cm": -1.28 },
+          "aileron":  { "Cl": -0.18, "Cn": 0.005 },
+          "rudder":   { "CY": 0.19, "Cl": 0.015, "Cn": -0.066 }
+        },
+        "validity": { "alpha": [-0.17, 0.30], "beta": [-0.35, 0.35], "mach": [0.0, 0.4] }
+      }
+    },
+    {
+      "type": "propulsion_table",
+      "table": {
+        "schema": "aeroforge.propulsion_table/1",
+        "engines": [{
+          "id": "engine-1",
+          "position_struct": [2.4, 0.0, 0.0],
+          "thrust_axis_struct": [-1.0, 0.0, 0.0],
+          "axes": { "throttle": [0.0, 1.0], "airspeed": [0.0], "altitude": [0.0] },
+          "thrust": [0.0, 2500.0],
+          "fuel_flow": [0.0, 0.012],
+          "power_draw": [0.0, 150000.0]
+        }],
+        "provenance": { "notes": "FICTIONAL: thrust linear in throttle, independent of airspeed and altitude (academic test)" }
+      }
+    }
+  ]
+}

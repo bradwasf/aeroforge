@@ -30,6 +30,7 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
+  "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
