@@ -344,4 +344,7 @@ def test_e14_node_versions_bumped():
     # bumped from "2" to "3" (graph/node.py: helper-module changes require a version bump).
     # Implementer, R3 fix (§12): station remap of trimmed panels, invalid joints left open,
     # and the asymptotic-range check changed the outputs again: both bumped from "3" to "4".
-    assert GeometryMeshNode.version == "4" and GeometryPropertiesNode.version == "4"
+    # Implementer, R4 fix (§14): exposed step faces (D₁ △ D₂ instead of the ruled strip), the
+    # whole-wing self-intersection check and the consistent invalid-shell reporting changed the
+    # outputs again: both bumped from "4" to "5".
+    assert GeometryMeshNode.version == "5" and GeometryPropertiesNode.version == "5"

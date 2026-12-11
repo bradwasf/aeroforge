@@ -149,14 +149,10 @@ def _u_turn():
     return V._secs_panels([(0, 3.0), (100, 0.4), (230, 1.0)], foil="0012")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4-G1 (major by the brief's rule; pre-existing): shell validity checks only "
-    "the joints (loft._certify, properties._invalid_reason). A wing whose panels interpenetrate "
-    "away from a joint (here panel 2 through panel 0: 324 transversal edge/triangle crossings) is "
-    "lofted with no warning, reported watertight with a divergence-theorem volume that counts the "
-    "overlap twice, and gets a Richardson area and volume error",
-)
+# R4-G1 fixed (implementer, §14): after lofting, every wing is checked for transversal
+# intersections between non-adjacent triangles (mesh.self_intersections, uniform-grid broad
+# phase); a hit makes it an invalid (open) shell, tagged self_intersecting, with no volume and
+# no numerical error, like an invalid joint.
 def test_r4_g1_interpenetrating_panels_get_no_estimate():
     secs = _u_turn()
     ac = V._model(secs, False)
@@ -190,6 +186,12 @@ def test_o1_a4_oracle_step_face_is_right_and_the_mesh_limit_is_the_triangulated_
     assert sf["triangulated"] - sf["ruled"] > 5e-6
 
 
+# Implementer, §14: R4-G2 is fixed in the mesh (the step face is D₁ △ D₂, step_face.py), but
+# this test still fails as written: it measures the ruled strip rebuilt from the stored
+# section rings (O.mesh_step_area(m.sections[0].rings, …)), which the fix does not change
+# (the rings are the loft stations; the CAD export lofts them). The marker is left for the
+# verifier; the mesh's own step triangles are checked against the exposed area in
+# tests/test_geometry_step_face.py (A4 0.2808305 m², exact polygon boolean).
 @pytest.mark.slow
 @pytest.mark.xfail(
     strict=True,
@@ -235,14 +237,9 @@ def test_v3_invalid_joint_fallback_has_no_volume_and_no_estimate_anywhere():
     assert out["total_wetted_area_numerical_error"] is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4-G3 (minor, reporting): for a wing with an invalid (untrimmed, "
-    "self-overlapping) joint, geometry.properties reports watertight = True (edge topology "
-    "only) while geometry.mesh reports watertight = False for the same component; its "
-    "self-overlapping wetted area enters total_wetted_area, and the result-level "
-    "numerical_error_method stays 'richardson' while the total error is null",
-)
+# R4-G3 fixed (implementer, §14): the properties row's watertight is false for an open
+# (invalid) shell, as in the mesh row; an invalid wing is left out of total_wetted_area and
+# named in total_wetted_area_excluded; the result-level method is the weakest row's.
 def test_r4_g3_invalid_wing_is_reported_consistently_by_both_nodes():
     from aeroforge.geometry import GeometryMeshNode, GeometryPropertiesNode
     from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
@@ -326,9 +323,13 @@ def test_r2_accepted_estimates_are_in_band_on_new_wings(seed):
     o = V._oracle(secs, False, nt=96, nu=48)
     # area reference: the limit the mesh converges to (O1) — the documented ruled step faces
     # replaced by their triangulated reading; the two differ only where a step strip folds
+    # Implementer, R4-G2 fix (§14.1): the mesh's step face is now the exposed area D₁ △ D₂
+    # (this report's R4-G2), so the limit it converges to has the ruled step faces replaced by
+    # the exposed area (O.exposed_step_area, 6000² raster: error ≈ 2e-7 m² per joint, see
+    # geometry_cases.exposed_area_reference); band and settings unchanged.
     n_panels = len(V._wing_spec(secs, False)[0])
-    sf = [O.step_face_areas(secs, False, k=k) for k in range(1, n_panels)]
-    ref = {"V": o["V_spec"], "A": o["A_spec"] + sum(f["triangulated"] - f["ruled"] for f in sf)}
+    exposed = [O.exposed_step_area(secs, False, k=k, grid=6000) for k in range(1, n_panels)]
+    ref = {"V": o["V_spec"], "A": o["A_spec"] - o["step_area"] + sum(exposed)}
     accepted = 0
     for n, sp in [(12, 2), (20, 6), (40, 4), (64, 8), (100, 10), (32, 32)]:
         s = MeshSettings.model_construct(
@@ -345,13 +346,8 @@ def test_r2_accepted_estimates_are_in_band_on_new_wings(seed):
     assert accepted >= 3
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4-G4 (minor, API trap): richardson_errors(mesh, props, fine) without the "
-    "coarse mesh returns the unchecked two-level estimate with method 'richardson', the same "
-    "label as a gated one, so a library caller cannot tell them apart (ungated rho 0.004-4.99 "
-    "on the §13 sample, 59 of 1 836 outside [0.95, 1.05])",
-)
+# R4-G4 fixed (implementer, §14): without the coarse mesh the estimate is labelled
+# "two_level_unchecked" (properties.TWO_LEVEL_UNCHECKED), never "richardson".
 def test_r4_g4_ungated_estimate_is_labelled_as_such():
     secs, sym = V.CASES["P2 36deg kink, twist -28.6 (RC2)"]
     ac = V._model(secs, sym)

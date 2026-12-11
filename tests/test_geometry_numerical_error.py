@@ -36,7 +36,11 @@ from aeroforge.geometry import (
     component_properties,
 )
 from aeroforge.geometry.export import glb_bytes
-from aeroforge.geometry.properties import refined_settings, richardson_errors
+from aeroforge.geometry.properties import (
+    TWO_LEVEL_UNCHECKED,
+    refined_settings,
+    richardson_errors,
+)
 from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
 from aeroforge.model import Aircraft, body_volume
 from aeroforge.testing import example_aircraft, example_aircraft_dict
@@ -70,7 +74,8 @@ def test_wing_wetted_area_error_estimate_matches_exact_error(n):
         rect_wing(b, c), MeshSettings(airfoil_intervals=n, spanwise_subdivisions=1)
     )
     true = abs(p.wetted_area - exact)
-    assert e.method == "richardson"
+    # three-argument (library) call: the two-level numbers, labelled as unchecked (R4-G4)
+    assert e.method == TWO_LEVEL_UNCHECKED
     assert abs(e.wetted_area / true - 1.0) <= TOL, (e.wetted_area, true)
     assert abs(e.wetted_area_richardson - exact) < 0.1 * true  # extrapolation improves
 

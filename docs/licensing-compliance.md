@@ -244,8 +244,15 @@ What the wheel pin checks (geometry-verification.md §11–§12, R3-L1 to R3-L3)
   `RECORD` rows, sorted, with installer-written entries removed; computed from the wheel by
   `license_audit.py --wheel-record WHEEL`), the installed `RECORD` must have the same digest,
   every file it lists must exist with the recorded size and sha256, and the package's own
-  top-level directories may hold no file that `RECORD` does not list. Any mismatch is a
-  needs-review that fails the audit. (An entry without `record` would be matched by tag only,
+  top-level directories may hold no file that `RECORD` does not list. The walk follows
+  symbolic links to directories (each real directory once, so a link cycle ends) and reports
+  every symlinked directory as well as the unlisted files behind it. Under `__pycache__` only
+  bytecode of a listed, verified source is accepted: a `<module>.<cache tag>[.opt-N].pyc`
+  whose source is listed in `RECORD` with matching content, with this interpreter's magic
+  number, and whose code object equals that source compiled now (file names are not
+  compared); any other file there, which CPython could load in place of the reviewed source,
+  is reported. A distribution installed more than once is a needs-review (only one copy is
+  imported, depending on `sys.path`). Any mismatch is a needs-review that fails the audit. (An entry without `record` would be matched by tag only,
   and the report says so; `tests/test_license_audit.py` requires a `record` on every wheel in
   the real policy.) Measured: cadquery-ocp 420 files in 0.22 s, vtk 583 files in 0.42 s.
 - *Not checked*: the sha256 of the wheel file itself, which an installed environment no

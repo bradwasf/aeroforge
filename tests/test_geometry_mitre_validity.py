@@ -24,7 +24,7 @@ import math
 import numpy as np
 import pytest
 import verify_geometry_r3_numerics as V
-from geometry_cases import doc, rect_wing, trapezoid
+from geometry_cases import doc, exposed_area_reference, rect_wing, trapezoid
 
 import aeroforge.geometry.loft as loft
 from aeroforge.geometry import MeshSettings, build_mesh, component_properties
@@ -289,6 +289,7 @@ def test_accepted_estimates_are_in_band_against_the_independent_oracle(name):
     secs, sym = V.CASES[name]
     ac = V._model(secs, sym)
     o = V._oracle(secs, sym)
+    o.update(exposed_area_reference(secs, sym, o))  # step face = exposed area (R4-G2, §14)
     accepted = []
     for n, sp in _GATE_SETTINGS:
         s = MeshSettings.model_construct(

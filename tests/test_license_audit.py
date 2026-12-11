@@ -757,3 +757,107 @@ def test_installed_files_are_compared_with_the_reviewed_wheel(
     v = la.judge("python", "some-pkg", "1.0", la.Detection("Apache-2.0", "metadata", []), p, True,
                  ["cp313-cp313-macosx_11_0_arm64"])  # fmt: skip
     assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+
+
+# ------------------------------------------- installed files: links and bytecode (R4-L1)
+_SRC = b"def f(x):\n    return 2 * x\n"
+
+
+def _site_with_module(tmp: Path) -> Path:
+    files = {
+        "some_pkg/__init__.py": b"",
+        "some_pkg/mod.py": _SRC,
+        "some_pkg-1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: Some_Pkg\nVersion: 1.0\n",
+    }
+    (tmp / "w").mkdir(parents=True)
+    return _install(_make_wheel(tmp / "w", files), tmp / "site")
+
+
+def _pyc(src: bytes, name: str = "mod.py", optimize: int = 0) -> bytes:
+    import importlib.util
+    import marshal
+
+    code = compile(src, name, "exec", dont_inherit=True, optimize=optimize)
+    return importlib.util.MAGIC_NUMBER + b"\x00" * 12 + marshal.dumps(code)
+
+
+def _cache_name(stem: str, opt: str = "") -> str:
+    import sys
+
+    return f"{stem}.{sys.implementation.cache_tag}{opt}.pyc"
+
+
+def test_bytecode_of_a_listed_source_is_accepted(tmp_path: Path) -> None:
+    di = _site_with_module(tmp_path)
+    cache = di.parent / "some_pkg/__pycache__"
+    cache.mkdir()
+    (cache / _cache_name("mod")).write_bytes(_pyc(_SRC, "/elsewhere/mod.py"))  # file name differs
+    (cache / _cache_name("mod", ".opt-2")).write_bytes(_pyc(_SRC, optimize=2))
+    (cache / _cache_name("__init__")).write_bytes(_pyc(b"", "__init__.py"))
+    rc = la.check_installed_record(di)
+    assert rc is not None and rc.problems == []
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "why"),
+    [
+        ("mod", _pyc(b"def f(x):\n    return 3 * x\n"), "does not match its listed source"),
+        ("evil", _pyc(b"import os\n"), "source that RECORD does not list"),
+        ("mod", b"\x00\x00\x00\x00" + b"\x00" * 12, "magic number"),
+        ("mod", None, "not bytecode of this interpreter"),  # a non-.pyc file
+    ],
+)
+def test_crafted_bytecode_is_reported(tmp_path: Path, name, content, why) -> None:
+    di = _site_with_module(tmp_path)
+    cache = di.parent / "some_pkg/__pycache__"
+    cache.mkdir()
+    if content is None:
+        (cache / "libevil.dylib").write_bytes(b"\x00native")
+    else:
+        (cache / _cache_name(name)).write_bytes(content)
+    rc = la.check_installed_record(di)
+    assert rc is not None and any(why in p for p in rc.problems), rc.problems
+
+
+def test_bytecode_of_a_modified_source_is_reported(tmp_path: Path) -> None:
+    di = _site_with_module(tmp_path)
+    changed = b"def f(x):\n    return 4 * x\n"
+    (di.parent / "some_pkg/mod.py").write_bytes(changed)
+    cache = di.parent / "some_pkg/__pycache__"
+    cache.mkdir()
+    (cache / _cache_name("mod")).write_bytes(_pyc(changed))
+    rc = la.check_installed_record(di)
+    assert rc is not None
+    assert any("source that differs from RECORD" in p for p in rc.problems), rc.problems
+
+
+def test_symlinked_directories_are_followed_once_and_reported(tmp_path: Path) -> None:
+    import os
+
+    di = _site_with_module(tmp_path)
+    pkg = di.parent / "some_pkg"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "libevil.dylib").write_bytes(b"x")
+    os.symlink(outside, pkg / "libs")
+    os.symlink(pkg, pkg / "loop")  # a cycle back to the package: the walk must end
+    rc = la.check_installed_record(di, max_problems=50)
+    assert rc is not None
+    assert any(p.startswith("some_pkg/libs: symlinked directory") for p in rc.problems)
+    assert any(p.startswith("some_pkg/loop: symlinked directory") for p in rc.problems)
+    assert any("libs/libevil.dylib: not in RECORD" in p for p in rc.problems), rc.problems
+
+
+def test_a_second_installed_copy_makes_the_package_need_review(
+    policy: la.Policy, tmp_path: Path
+) -> None:
+    import importlib.metadata as im
+
+    a = _site_with_module(tmp_path / "a")
+    b = _site_with_module(tmp_path / "b")
+    rep = la.audit_environment(
+        policy, ROOT, distributions=[im.PathDistribution(a), im.PathDistribution(b)]
+    )
+    got = next(x for x in rep["packages"] if x["name"] == "Some_Pkg")
+    assert got["status"] == la.NEEDS_REVIEW and not got["acknowledged"]
+    assert any("2 installed copies" in r for r in got["reasons"]), got

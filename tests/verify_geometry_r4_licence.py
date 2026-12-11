@@ -165,13 +165,9 @@ def test_l3_listed_file_replaced_by_symlink_to_modified_copy_is_reported(site):
     assert rc is not None and any("differs" in p for p in rc.problems)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4-L1 (minor): check_installed_record walks the package directories with "
-    "Path.rglob, which does not descend into a symlinked directory, so a directory of "
-    "unreviewed native libraries linked into the package is not reported; the docs promise "
-    "that a file the RECORD does not list is noticed",
-)
+# R4-L1 fixed (implementer, §14): the walk follows symlinked directories (os.walk with
+# followlinks, a real-path loop guard) and reports each one, and every file under it that
+# the RECORD does not list.
 def test_r4_l1_symlinked_directory_inside_the_package_is_reported(site):
     s, out = site
     os.symlink(out, s / "some_pkg/.dylibs/extra")
@@ -179,12 +175,9 @@ def test_r4_l1_symlinked_directory_inside_the_package_is_reported(site):
     assert rc is not None and rc.problems, "unlisted libevil.dylib behind a symlinked dir"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4-L1 (minor): every path under __pycache__ is skipped, so a file planted "
-    "there (a crafted .pyc that CPython loads in place of the reviewed source when its header "
-    "matches, or any other file) is never examined; installers only ever write *.pyc there",
-)
+# R4-L1 fixed (implementer, §14): a file under __pycache__ must be the bytecode of a
+# listed, verified source (name, magic number, and the code object compared with a fresh
+# compile of that source); anything else is reported.
 def test_r4_l1_non_bytecode_file_in_pycache_is_reported(site):
     s, _ = site
     (s / "some_pkg/__pycache__").mkdir()

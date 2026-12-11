@@ -41,7 +41,11 @@ from scipy.integrate import quad
 
 from aeroforge.geometry import MeshSettings, build_mesh, component_properties
 from aeroforge.geometry.airfoil import cosine_stations, naca
-from aeroforge.geometry.properties import refined_settings, richardson_errors
+from aeroforge.geometry.properties import (
+    coarsened_settings,
+    refined_settings,
+    richardson_errors,
+)
 
 FOILS = {"n0012": {"naca": "0012"}, "n2412": {"naca": "2412"}}
 
@@ -342,6 +346,37 @@ def test_tapered_twisted_kink_converges_and_richardson_is_valid(kink, twist):
     (err,) = richardson_errors(m, props, build_mesh(ac, refined_settings(s)))
     assert 0.8 <= err.wetted_area / abs(props[0].wetted_area - a_ref) <= 1.25
     assert 0.8 <= err.volume / abs(props[0].volume - v_ref) <= 1.25
+    # (the test above checks the order of convergence, not its limit; the trim-following
+    # stations are guarded by the next test, against the documented surface)
+
+
+@pytest.mark.slow
+def test_trimmed_extension_converges_to_the_documented_surface():
+    """Regression for R3-G2 (verification N3, round 4): the gated estimate at 160/16 brackets
+    the error against the **documented** surface (the verifier's r3 oracle, independent code)
+    on A12, a short twisted panel whose generators are extended past the joint.
+
+    Before the trim-following stations (91f0a4a's loft: the extension was one straight,
+    never-subdivided segment) the loft converged to another surface: rho_V = 0.855 and
+    rho_A = 1.38 at 160/16 (0.63 / 7.7 at 320/32), measured with 91f0a4a's ``loft.py`` swapped
+    into the current package. Now rho = 0.9998–1.0007 at 40/4 … 320/32. Band: the brief's
+    [0.95, 1.05] for accepted estimates, fixed before running.
+    """
+    import verify_geometry_r3_numerics as V
+
+    secs, sym = V.CASES["A12 short twisted 0024 panel after 90 kink"]
+    ref = V._oracle(secs, sym)
+    ac = V._model(secs, sym)
+    s = MeshSettings(airfoil_intervals=160, spanwise_subdivisions=16)
+    m = build_mesh(ac, s)
+    props = component_properties(m, ac)
+    cs, unhalved = coarsened_settings(s)
+    (e,) = richardson_errors(
+        m, props, build_mesh(ac, refined_settings(s)), build_mesh(ac, cs), unhalved
+    )
+    assert e.method == "richardson"
+    assert 0.95 <= e.volume / abs(props[0].volume - ref["V_spec"]) <= 1.05
+    assert 0.95 <= e.wetted_area / abs(props[0].wetted_area - ref["A_spec"]) <= 1.05
 
 
 # ------------------------------------------------------------------ lines and warnings

@@ -795,7 +795,8 @@ accepted ratios are 0.975–1.015.
   wings with mitre-trimmed joints (stations follow the trim; invalid joints are now open shells
   with no volume), and `geometry.properties` reports `unquantified` for wings and blades
   outside the asymptotic range or with counts that cannot be halved.
-- **Wings without trimmed joints are bit-identical** to the r3 code (91f0a4a): same
+- **Wings without trimmed joints are bit-identical** (read: whose joints need no trim beyond
+  round-off; wording corrected in §14 after the verifier's nit) to the r3 code (91f0a4a): same
   `Mesh.sha256`, rings and lines for a rectangular, a symmetric rectangular, a symmetric
   trapezoid and a tapered, twisted straight wing at 40/4 and 12/3. Example aircraft: vertices
   move by ≤ 4.4e-16 m (round-off of the crossing, now iterated to round-off, and of the
@@ -1058,3 +1059,201 @@ commit except for this subsection's text.
   sources ok), ruff, the licence audit (156 packages: 150 pass, 2 accepted-with-conditions
   with installed files verified against the reviewed wheels, 2 acknowledged needs-review,
   2 not installed), the notices check, and pip-audit (no known vulnerabilities).
+
+
+## 14. Implementer resolution of §13 (2026-12-10)
+
+Base: `f62389f` (the round-4 verifier's commit, merged into `feat/geometry`). Decision text
+for this round is here and in the PR #27 description (the local-only project files are not
+edited on the branch).
+
+### 14.1 Changes to tests (disclosed)
+
+- **Strict xfail markers removed, tests unchanged** (each now passes as written, replaced by a
+  `# R4-… fixed (implementer, §14)` comment): `test_r4_g1_interpenetrating_panels_get_no_estimate`,
+  `test_r4_g3_invalid_wing_is_reported_consistently_by_both_nodes`,
+  `test_r4_g4_ungated_estimate_is_labelled_as_such`,
+  `test_r4_l1_symlinked_directory_inside_the_package_is_reported`,
+  `test_r4_l1_non_bytecode_file_in_pycache_is_reported`.
+- **R4-G2 marker kept** (`test_r4_g2_step_face_area_is_the_exposed_area_within_the_reported_error`,
+  a comment added above it, the test untouched). The defect is fixed in the mesh, but the test
+  measures the ruled strip rebuilt from the stored section rings
+  (`O.mesh_step_area(m.sections[0].rings, …)`), and the rings are unchanged: they are the loft
+  stations, and the CAD export lofts them. So it still fails, on its own assertion
+  (strip − exposed = 0.0628 m² > 9.8e-5 m²). The same criterion on the mesh's own step
+  triangles is `tests/test_geometry_step_face.py::test_a4_step_face_is_the_exposed_area_within_the_reported_error`
+  (passes: |step − exposed| = 1.4e-5 m² ≤ 9.8e-5 m²). Suggested for the verifier: measure the
+  triangles in the joint plane instead of the rings, then drop the marker.
+- `tests/verify_geometry_r3_numerics.py::test_g7_unquantified_exactly_above_half_a_panel`:
+  for the case below half a panel, `e.method == "richardson"` → `e.method == "two_level_unchecked"`,
+  with a comment. The test's helper calls `richardson_errors` with three arguments (no coarse
+  mesh); R4-G4 asks for exactly that call not to be labelled `richardson`. The two verifier
+  tests contradict each other after any R4-G4 fix; the assertion stays exact.
+- `tests/verify_geometry_recheck_numerics.py::test_e14_node_versions_bumped`: "4" → "5", with
+  a comment (14.4).
+- **Area references re-pointed to the exposed step face** (consequence of the R4-G2 fix; band,
+  settings, cases and assertions unchanged). Three tests compared the mesh area with the r3
+  oracle, whose step face is the ruled strip (`A_spec`, `A_mesh`) or its triangulated reading
+  (R2). After the fix the loft converges to the surface with the exposed step face, the one
+  §13 names as the wetted area, so these references now have each joint's ruled step replaced
+  by the verifier's own `O.exposed_step_area` (raster, see below): the
+  verifier's `test_r2_accepted_estimates_are_in_band_on_new_wings` (its comment says the
+  reference is "the limit the mesh converges to"), the verifier's
+  `test_g5_g6_converges_to_independent_oracle_and_richardson_ratio`, and the implementer's
+  `test_accepted_estimates_are_in_band_against_the_independent_oracle`. The helper is
+  `geometry_cases.exposed_area_reference`. Before the change, exactly the cases with a
+  non-trivial step face failed (g5_g6: P2, A3, A4, A6, A6s, A9, A10; band: P2, A6; R2: seed
+  7001 at 100/10, ρ_A 0.92), every other slow test passed. Without the re-pointing these tests
+  would require the over-covering strip the verifier filed as R4-G2. Raster resolution: the helper
+  first used 3000², and g5_g6 then failed on A9 only (observed orders 2.048, **2.214** > 2.2).
+  Diagnosis, not tuning: the 3000² raster under-reads A9's exposed area by 4.8e-6 m² (exact
+  boolean 0.041737064 m²), 3 % of A9's error at the finest level (1.5e-4 m²); against the exact
+  value the orders are 2.041 and 2.177. The helper now uses 6000² (error 2.3e-7 m²; 6000² and
+  12000² agree to 2.2e-8 m²; orders 2.041, 2.179). The band 1.8–2.2 is unchanged. The R2 test
+  calls the raster directly; it was moved to 6000² as well (at 3000² it passed, but its finest
+  accepted levels have true errors of order 1e-4 m², where 5e-6 m² is not negligible).
+- Implementer tests: `tests/test_geometry_numerical_error.py` (the rectangular-wing test makes
+  the three-argument call: `"richardson"` → `TWO_LEVEL_UNCHECKED`); `tests/test_geometry_kinks.py`
+  (a comment, and the new N3 test).
+- New: `tests/test_geometry_self_intersection.py` (42 tests), `tests/test_geometry_step_face.py`
+  (90 tests, 7 slow), 8 tests in `tests/test_license_audit.py`.
+
+### 14.2 Resolution per finding
+
+| ID | Fix | Evidence | Test |
+|---|---|---|---|
+| R4-G1 (major) | `mesh.self_intersections`: transversal intersections between triangles sharing no vertex. Broad phase: a uniform grid (cells twice the median triangle extent per axis, each pair kept only in the first cell the two boxes share), then box overlap, rejection unless each triangle has vertices strictly on both sides of the other's plane, then the six edge–triangle tests (margin 1e-9 × max(size, 1 m); coplanar contact is not an intersection). Run on every wing after lofting (only when its joints are valid). On a hit: warning, tag `self_intersecting` (number of crossing pairs), `closed = false`, so no volume, no error, unquantified with the reason, out of the total | Reproducer `_u_turn`: 484 pairs (the verifier's oracle counts 324 edge crossings). The verifier's seeds 300133/300359 cannot be regenerated: the high-camber generator is not in the repository (`git show --stat f62389f b53e60e`: only the report and the three test files). Replacement: my own seeded high-camber family (NACA 6–9xx camber, 3–4 sections, kinks to ±170°, twist steps ±30°, taper 0.3–1.5, seeds 900000–901999): 1 402 wings with valid joints, judged by the verifier's brute-force oracle: **19 self-intersecting, 19 flagged, 0 false positives**. Also 0 flags on the verifier's 32 valid cases and on the example aircraft at 40/4 and 80/8. Broad phase checked against all-pairs on 400 random boxes (identical pair sets) | `test_interpenetrating_wing_is_an_invalid_shell_without_estimate` (u_turn; camber 900288: panel 3 through panel 1; camber 900997: symmetric, the outboard panel through the mirrored half), `test_valid_cases_are_not_flagged`, `test_example_aircraft_is_not_flagged`, unit tests of the check; the verifier's R4-G1 test |
+| R4-G2 (major) | New `step_face.py`: the step face is meshed as **D₁ △ D₂**, a polygon boolean of the two ring polygons in the joint plane (description in §14.3). The adjacent skin edges are split at the crossings (no T-junctions). The face is oriented as the strip it replaces (vector area S(C₁) − S(C₂)), so the volume is the same. Checks: faces inside each outline add up to its area, each face's triangles to the face, no two arrangement edges cross, the arrangement is connected. On failure: the strip is kept, warning, tag `mitre_step_fallback`, area unquantified | **A4: exposed area 0.2808305 m²** (exact boolean of the oracle curves, 14.3; the verifier's raster value 0.28083 is 5.5e-6 low); mesh step face 0.280609 / 0.280775 / 0.280817 / 0.280827 m² at 40/4 … 320/32 (error ratio 4.0 per halving). Wetted area and accepted-estimate band in 14.5. Volumes identical to the strip version (A4 0.581065537 m³ before and after; ≤ 4e-16 relative on all 33 cases). The boolean agrees with shapely on the same ring polygons to ≤ 6.3e-11 m² over 4 246 joints; it converges at second order to the exact exposed area on 127 joints of random wings (14.3) | `tests/test_geometry_step_face.py` (convex pairs vs Sutherland–Hodgman, nested, near-touching, refused cases; volume and watertightness on all 33 cases; mirror symmetry; fallback; control-surface labels; convergence; A4 within the reported error; band on A3/A4/A9) |
+| R4-G3 (minor) | `geometry.properties` row: `watertight = closed and edge-watertight` (the mesh row's definition). Invalid shells (`mitre_invalid` or `self_intersecting`) are left out of `total_wetted_area` and named in the new field `total_wetted_area_excluded`, with a node warning. The result-level `numerical_error_method` is the weakest lofted row's (`unquantified: <name>: <reason>`) | Two-wing model (u_turn + A3): rows `watertight` false/true in both nodes; total = A3's area exactly; excluded `["w"]` | `test_invalid_wing_is_reported_consistently_and_left_out_of_the_total`; the verifier's R4-G3 test |
+| R4-G4 (minor) | Without `coarse`, the estimate is labelled `two_level_unchecked` (`properties.TWO_LEVEL_UNCHECKED`); numbers unchanged | — | `test_estimate_without_coarse_level_is_labelled_unchecked`; the verifier's R4-G4 test |
+| R4-L1 (minor) | `check_installed_record` walks with `os.walk(followlinks=True)` and a real-path guard (each real directory once: a link cycle ends), reports every symlinked directory, and checks the files behind it. Under `__pycache__`, a file must be `<module>.<cache tag>[.opt-1/2].pyc` of a source listed in `RECORD` and verified, with this interpreter's magic number, and its code object must equal that source compiled now (code equality ignores `co_filename`); anything else is reported | Real environment: all 150 installed `.pyc` of the two pinned packages match; audit result unchanged (150 pass, 2 accepted with conditions, 2 acknowledged needs-review, 2 not installed) | 8 tests in `tests/test_license_audit.py` (listed and optimised bytecode accepted; changed, unlisted, wrong magic, non-bytecode, bytecode of a modified source reported; symlinked directory and a link cycle; duplicate install); the verifier's two R4-L1 tests |
+| N3 (nit) | New slow test: A12 (short twisted panel past a 90° kink) at 160/16, gated estimate vs the r3 oracle, band [0.95, 1.05] for area and volume | Passes now (ρ_V 1.0004, ρ_A 0.9998). **Fails on `91f0a4a`'s loft** (swapped into the current package): ρ_V = 0.855, ρ_A = 1.38 | `test_trimmed_extension_converges_to_the_documented_surface` |
+| nit §12.5 | Wording: "wings whose joints need no trim beyond round-off" (§12.5 annotated, `docs/modules/geometry.md` corrected, with the 2.2e-16 m collinear-dihedral case) | — | — |
+| nit (namespace) | Kept on the safe side: a file of another distribution in a shared namespace directory is still reported "not in RECORD". Accepting it would need the other distribution's RECORD to vouch for it; not done | — | — |
+| nit (duplicate copies) | `audit_environment`: a distribution installed more than once is an unacknowledged needs-review ("N installed copies … only the first found was audited") | — | `test_a_second_installed_copy_makes_the_package_need_review` |
+
+### 14.3 The step face: method and validation
+
+**Method.** C₁ (end ring of the inboard panel) and C₂ (start ring of the outboard panel) lie in
+the joint plane. In a 2-D basis of that plane (fixed by the outlines, so a mirrored wing gets
+the mirrored triangulation exactly): points within 4 nm (four times the weld tolerance) are
+merged; a point within 4 nm of another outline's edge is inserted into it; every proper
+crossing of an edge of C₁ with an edge of C₂ is inserted into both (and snapped to a point
+within 4 nm). Edges that both outlines share stay in the arrangement but never bound the face:
+the two skins meet there directly. Faces come from a half-edge walk (face on the left). Each
+face is inside or outside C₁ and C₂ by the direction of its own boundary edges relative to that
+outline's ring order; a point-in-polygon test is used only for a face with no edge of one
+outline. The faces in exactly one region are ear-clipped (weakly simple polygons, pinch points
+allowed). Orientation: the region in C₁ only along S(C₁), the region in C₂ only against
+S(C₂) (S: vector area in ring order), the same edge directions as the strip triangles, so the
+face joins the skin consistently and the volume is unchanged. Each skin triangle on a split
+ring edge becomes a fan from its opposite vertex.
+
+**Two bugs found and fixed during development** (both caught by the consistency checks, so
+they produced the fallback, never a wrong area). (1) Crossings were first accepted only when
+all four end points lay clearly off the other line; with a point of C₂ 6.5 nm from a point of
+C₁ (realistic random wing 800136) a real crossing was dropped. Now crossings use strict sign
+changes and are snapped. (2) Shared edges were first removed from the arrangement; one with
+D₁ ∩ D₂ on one side and the outside on the other is a real face boundary, and removing it
+merged the two faces. Both are regression tests (`test_nearly_touching_vertices_at_a_crossing`,
+and the 4 246-joint check below).
+
+**Validation**, independent of `step_face`:
+
+- **Same polygons, other implementation**: shapely's symmetric difference of the two ring
+  polygons (run in a throw-away environment, `uv run --with shapely`; shapely is not a project
+  dependency), every joint of 2 000 random wings (1 000 high-camber, 1 000 of the verifier's
+  realistic family) at 40/4 and 80/8: **4 246 joints, max |difference| 6.3e-11 m²** (snap
+  tolerance level), 0 fallbacks, 0 non-simple outlines. Re-run on the final code (after both
+  bugs below were fixed): **2 546 joints, max |difference| 2.6e-11 m²**, 0 fallbacks.
+- **Exact surface**: the exact exposed area of the verifier's oracle curves (shapely on 4 000–16 000
+  points per curve, converged to 1e-9 m²) against the mesh step face, 127 joints of 120 random
+  wings: max relative error 3.0e-3 / 9.9e-4 / 2.8e-4 at 40/4 / 80/8 / 160/16, error ratio per
+  halving median 4.02 (5–95 %: 2.9–4.5). Exact values: A4 0.280830549, A3 0.101101200,
+  A9 0.041737064 m² (the raster oracle gives 0.280825, 0.101099, 0.041732 at 3000²).
+- **Convex pairs** against Sutherland–Hodgman (40 random pairs, rotated into 3-D): to 1e-10.
+- **Robustness on wings** (each wing built with the step face and with the strip; wings
+  whose joints are `mitre_invalid` or whose model is rejected are left out):
+  - 40/4: 1 018 wings, 0 fallbacks, all watertight, relative volume change ≤ 8e-12;
+  - 80/8: 687 wings (397 realistic, 290 high-camber), 0 fallbacks, all watertight, relative
+    volume change ≤ 1.4e-11; the step-face area is never above the strip's by more than
+    7.7e-12 m²; 3 more wings are self-intersecting in both versions;
+  - 160/16: 174 wings, 0 fallbacks, all watertight, relative volume change ≤ 4.3e-12; 1 more
+    wing is self-intersecting in both versions.
+  No wing is self-intersecting with the strip but not with the step face, or the reverse.
+
+### 14.4 Effect on outputs and node versions
+
+Both node versions bumped from "4" to "5" (`graph/node.py` requires it when helper modules
+change outputs): every wing with a trimmed joint whose two cuts differ gets a different mesh
+and a smaller wetted area (the strip's over-cover removed); wings that intersect themselves
+become invalid shells; `geometry.properties` rows of invalid wings change `watertight`, the
+total changes and gains `total_wetted_area_excluded`; the three-argument `richardson_errors`
+label changes. Unchanged: volumes (to round-off), wings without trimmed joints, bodies, rotors.
+The example aircraft: same vertex and triangle counts, vertices within 4.4e-16 m (26
+coordinates differ by one ulp), wetted areas and volumes of all five components identical to
+the printed 17 digits (its joints need no trim).
+
+### 14.5 Wetted area before and after (A4, A3, A9)
+
+True area: the documented surface (the verifier's r3 oracle) with its ruled strip replaced by
+the exact exposed area. Before: `666356c`'s loft swapped into the current package; after: this
+commit. Gated estimates.
+
+| Case | Settings | Before: area (m²) | error / reported | ρ | After: area (m²) | error / reported | ρ |
+|---|---|---|---|---|---|---|---|
+| A4 (true 10.346373) | 40/4 | 10.407764 | +6.14e-2 / 1.49e-3 | 0.024 | 10.344800 | −1.573e-3 / 1.574e-3 | 1.000 |
+| | 80/8 | 10.408881 | +6.25e-2 / 3.91e-4 | 0.006 | 10.345980 | −3.929e-4 / 3.930e-4 | 1.000 |
+| | 160/16 | 10.409175 | +6.28e-2 / 9.44e-5 | 0.002 | 10.346275 | −9.815e-5 / 9.815e-5 | 1.000 |
+| A3 (true 10.629944) | 40/4 | 10.643459 | +1.35e-2 / 1.90e-3 | 0.141 | 10.628010 | −1.934e-3 / 1.934e-3 | 1.000 |
+| | 80/8 | 10.644885 | +1.49e-2 / 4.81e-4 | 0.032 | 10.629460 | −4.835e-4 / 4.835e-4 | 1.000 |
+| | 160/16 | 10.645246 | +1.53e-2 / 1.20e-4 | 0.008 | 10.629823 | −1.208e-4 / 1.208e-4 | 1.000 |
+| A9 (true 11.288483) | 40/4 | 11.290011 | +1.53e-3 / 2.84e-3 | 1.861 | 11.285629 | −2.854e-3 / 2.854e-3 | 1.000 |
+| | 80/8 | 11.292144 | +3.66e-3 / 7.12e-4 | 0.195 | 11.287769 | −7.137e-4 / 7.137e-4 | 1.000 |
+| | 160/16 | 11.292678 | +4.20e-3 / 1.78e-4 | 0.042 | 11.288304 | −1.784e-4 / 1.784e-4 | 1.000 |
+
+ρ after, to four digits: 0.9999–1.0004 at 40/4, 64/8, 80/8, 120/12 and 160/16 (all accepted,
+method `richardson`). Volumes before and after are identical to the printed nine digits.
+
+### 14.6 Cost
+
+Host: macOS arm64, 18 cores, load average 38–45 during the run (other agents), so absolute
+times are inflated. Each figure is the minimum of 9 interleaved runs, timed with
+`time.perf_counter`. "In-call" times are measured inside one `build_mesh` call; "without" builds
+switch the part off.
+
+| Case | Triangles | `build_mesh` | without the self-intersection check | check (in-call) | step face (in-call) | gated properties: base / extra |
+|---|---|---|---|---|---|---|
+| Example aircraft, 40/4, body 32/1 | 5 678 | 30.4 ms | 9.8 ms | 20.6 ms | 0 | 36.4 / 122.0 ms |
+| Example aircraft, 80/8, body 64/2 | 18 070 | 82.7 ms | 18.5 ms | 63.7 ms | 0 | 103.1 / 391.8 ms |
+| A4, 40/4 | 1 620 | 30.6 ms | 17.2 ms | 12.5 ms | 8.0 ms | 30.4 / 105.8 ms |
+| A4, 160/16 | 21 828 | 342.1 ms | 122.0 ms | 215.8 ms | 74.0 ms | 357.0 / 1 553.5 ms |
+
+The check grows roughly linearly (×3.1 for ×3.2 triangles on the example aircraft; the grid
+keeps the candidate pairs proportional to the triangles). Earlier in the round, on the example
+aircraft at 160/16 (about 60 000 triangles), the check took 292 ms. Before R4 (RC8, load 8–15,
+median of 15) the example aircraft cost base 11 / 28 ms and extra 32 / 92 ms; the check is
+most of the increase. Both cost paragraphs (`properties.py`, `docs/modules/geometry.md`) were
+updated.
+
+### 14.7 Remaining limitations
+
+- The CAD export lofts the section rings, so its step face is still the ruled strip (same
+  volume; the CAD area is not reported anywhere).
+- The self-intersection check costs more than the mesh build at fine settings (14.6). It is
+  not run on bodies or rotors (single smooth sections), nor between different components
+  (e.g. a wing through the fuselage is normal and not an error).
+- The verifier's high-camber seeds 300133/300359 were not reproduced (generator not in the
+  repository); my own family is described in 14.2.
+- A step face that fails its checks falls back to the strip with an unquantified area; never
+  observed (14.3).
+
+### 14.8 Gate
+
+`bash scripts/check.sh` (full gate, including slow tests) on this commit's tree: **exit 0,
+"All checks passed."** cargo fmt, clippy (-D warnings) and test ok; ruff clean; pytest **1165
+passed, 8 xfailed** in 39 min 55 s (xfails: the three airfoil reference findings R-1/R-2, the
+kept R4-G2 marker (14.1), the four RC1 E6 orientation tests, left as instructed); cargo deny
+(advisories, bans, licences, sources ok); licence audit (156 packages: 150 pass, 2
+accepted-with-conditions, 2 needs-review (acknowledged), 2 not installed); notices up to date;
+pip-audit: no known vulnerabilities. Host load average 38–45 during the run.

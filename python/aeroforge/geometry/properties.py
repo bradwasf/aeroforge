@@ -43,13 +43,18 @@
   Reported as ``unquantified`` (null, with the reason) instead of a number: components without
   triangles or missing from the refined or coarse mesh; a closed component that is not
   watertight; wings with an invalid mitre joint (``mitre_invalid``: no or non-converged
-  crossing, or a folded surface), a trim over half a panel (``mitre_fold_risk``) or a trim
-  through a control-surface limit (``mitre_cs_limit``) on any level; lifting surfaces and
+  crossing, or a folded surface), a surface that intersects itself (``self_intersecting``,
+  verification R4-G1), a trim over half a panel (``mitre_fold_risk``), a trim through a
+  control-surface limit (``mitre_cs_limit``) or a step face kept as the ruled strip
+  (``mitre_step_fallback``, R4-G2) on any level; lifting surfaces and
   blades outside the asymptotic range or whose counts cannot be halved; and everything when
   ``numerical_error = "off"``. Shell validity is a precondition of every estimate.
-  Cost (macOS arm64, 18 cores, load 8–15, median of 15, isolated): example aircraft at default
-  settings (5 678 triangles; refined 18 118, coarse 2 238) base 11 ms, extra 32 ms; at
-  80/8 and body 64/2 (18 070; 63 234, 6 254) base 28 ms, extra 92 ms.
+  Cost (round 4; macOS arm64, 18 cores, host load average 38–45, minimum of 9 interleaved
+  runs, so absolute times are inflated by the load): example aircraft at default settings
+  (5 678 triangles) base 36 ms, extra 122 ms; at 80/8 and body 64/2 (18 070) base 103 ms,
+  extra 392 ms. The whole-wing self-intersection check (R4-G1), run on every level, is most
+  of that: 20.6 ms of the 30.4 ms ``build_mesh`` at default settings, 63.7 of 82.7 ms at
+  18 070 triangles. Before R4 (load 8–15, median of 15): base 11 / 28 ms, extra 32 / 92 ms.
 """
 
 from __future__ import annotations
@@ -73,15 +78,18 @@ from aeroforge.model import (
 
 __all__ = [
     "COARSE_FIELDS",
+    "INVALID_SHELL_TAGS",
     "OBSERVED_RATIO_BAND",
     "RESOLUTION_FIELDS",
     "RICHARDSON_ORDER",
     "RICHARDSON_RATIO",
+    "TWO_LEVEL_UNCHECKED",
     "ComponentProperties",
     "NumericalError",
     "PlanformCheck",
     "coarsened_settings",
     "component_properties",
+    "invalid_shell_reason",
     "planform_checks",
     "refined_settings",
     "richardson_errors",
@@ -109,6 +117,8 @@ COARSE_FIELDS: dict[str, tuple[str, ...]] = {
     "rotor_blade": ("airfoil_intervals", "blade_subdivisions"),
 }
 _COARSE_MIN = {"airfoil_intervals": 4, "spanwise_subdivisions": 1, "blade_subdivisions": 1}
+TWO_LEVEL_UNCHECKED = "two_level_unchecked"
+"""Method label of a lifting-surface or blade estimate made without the coarse level."""
 OBSERVED_RATIO_BAND = (3.0, 5.0)
 """Accepted ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))``; ``r^p = 4`` in the asymptotic range."""
 
@@ -229,7 +239,9 @@ class NumericalError:
     volume_richardson: float | None
     """m³; Richardson-extrapolated volume."""
     method: str
-    """``"richardson"`` or ``"unquantified"`` (with the reason after a colon)."""
+    """``"richardson"``; :data:`TWO_LEVEL_UNCHECKED` (a lifting surface or blade estimated
+    without the coarse level, so its asymptotic range was not checked); or
+    ``"unquantified: <reason>"``."""
 
 
 def refined_settings(settings: MeshSettings) -> MeshSettings:
@@ -270,6 +282,27 @@ def _abs_volume_terms(mesh: Mesh, mask: np.ndarray) -> float:
     return float(np.sum(np.abs(np.einsum("ij,ij->i", v[:, 0], np.cross(v[:, 1], v[:, 2]))))) / 6
 
 
+#: Component tags that mark a shell as invalid: built open, no volume, no numerical error,
+#: excluded from the total wetted area.
+INVALID_SHELL_TAGS = ("mitre_invalid", "self_intersecting")
+
+
+def invalid_shell_reason(comp: Component) -> str | None:
+    """Why ``comp``'s shell is invalid (an untrimmed joint or a self-intersection), or None."""
+    tags = comp.tags
+    if tags.get("mitre_invalid"):
+        return (
+            f"invalid mitre at section(s) {list(tags['mitre_invalid'])} (no crossing within one "
+            "panel length, non-converged crossing or folded surface; see the mesh warnings)"
+        )
+    if tags.get("self_intersecting"):
+        return (
+            f"the surface intersects itself ({tags['self_intersecting']} crossing triangle "
+            "pairs between non-adjacent faces; see the mesh warnings)"
+        )
+    return None
+
+
 def _invalid_reason(comp: Component, topo: TopologyReport, n: int) -> str | None:
     """Why no numerical error may be reported for ``comp`` (None: the shell is valid).
 
@@ -282,11 +315,9 @@ def _invalid_reason(comp: Component, topo: TopologyReport, n: int) -> str | None
     tags = comp.tags
     if n == 0:
         return "no triangles"
-    if tags.get("mitre_invalid"):
-        return (
-            f"invalid mitre at section(s) {list(tags['mitre_invalid'])} (no crossing within one "
-            "panel length, non-converged crossing or folded surface; see the mesh warnings)"
-        )
+    shell = invalid_shell_reason(comp)
+    if shell is not None:
+        return shell
     if tags.get("mitre_fold_risk"):
         # a joint trims more than half of a panel: checked not to fold, but the asymptotic
         # O(h²) behaviour that the estimate relies on is not established for that case
@@ -297,6 +328,13 @@ def _invalid_reason(comp: Component, topo: TopologyReport, n: int) -> str | None
     if tags.get("mitre_cs_limit"):
         return (
             f"mitre trim reaches a control-surface limit on panel(s) {list(tags['mitre_cs_limit'])}"
+        )
+    if tags.get("mitre_step_fallback"):
+        # the exposed step face could not be computed; the ruled strip kept there counts part
+        # of the joint plane twice, an error the estimate cannot see (verification R4-G2)
+        return (
+            f"step face at section(s) {list(tags['mitre_step_fallback'])} meshed as the ruled "
+            "strip (wetted area overestimated; see the mesh warnings)"
         )
     if comp.closed and not topo.watertight:
         return "the shell is not watertight"
@@ -371,7 +409,8 @@ def richardson_errors(
     ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))`` of the wetted area and of the volume must lie in
     :data:`OBSERVED_RATIO_BAND` (4 in theory). Outside it, or when a count they depend on could
     not be halved, they are ``unquantified``. ``geometry.properties`` always passes
-    ``coarse``; without it the two-level estimate is unchecked (library use).
+    ``coarse``; without it, lifting surfaces and blades get the same two-level numbers labelled
+    :data:`TWO_LEVEL_UNCHECKED`, never ``"richardson"`` (verification R4-G4).
     """
     factor = RICHARDSON_RATIO**RICHARDSON_ORDER / (RICHARDSON_RATIO**RICHARDSON_ORDER - 1.0)
     fine_props = {p.name: p for p in component_properties(fine)}
@@ -405,9 +444,10 @@ def richardson_errors(
             d_vol = (p.volume - f.volume) * factor
             vol_err = abs(d_vol) + n * _EPS * _abs_volume_terms(mesh, mask)
             vol_rich = p.volume - d_vol
+        # without the coarse level the asymptotic range of a lifting surface or blade is not
+        # checked: same numbers, but labelled so a caller cannot mistake them (R4-G4)
+        label = TWO_LEVEL_UNCHECKED if (needs and coarse is None) else "richardson"
         out.append(
-            NumericalError(
-                p.name, area_err, vol_err, p.wetted_area - d_area, vol_rich, "richardson"
-            )
+            NumericalError(p.name, area_err, vol_err, p.wetted_area - d_area, vol_rich, label)
         )
     return out
