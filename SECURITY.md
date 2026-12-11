@@ -94,6 +94,6 @@ Known limits:
   can.
 
 Report vulnerabilities privately via GitHub Security Advisories on this repository rather than in
-public issues. Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny, pip-audit) and GitHub Dependabot alerts.
+public issues. Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny for both Cargo workspaces, pip-audit). All testing and dependency checking runs locally; the repository has no Dependabot configuration.
 
 Scope note: AeroForge is restricted to civilian and academic aerospace engineering.
