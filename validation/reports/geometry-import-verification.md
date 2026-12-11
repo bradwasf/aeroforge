@@ -202,3 +202,64 @@ Nits, not recorded as defects:
 | Safety (XML, references, worker) | verified, apart from GI-V17 (minor) |
 
 **Merge recommendation: changes requested.** Fix the four major defects (GI-V1, GI-V2, GI-V14, GI-V15) and the untyped-error defect GI-V16 before merging. GI-V3, GI-V4, GI-V8, GI-V10 and GI-V13 should be fixed, or at least reported with correct bounds, in the same round. The minor defects can follow. Each reproducer is a strict xfail, so a fix shows up as an XPASS in `scripts/check.sh`.
+
+---
+
+# Round 2: re-verification of fix round 1 (d207abe) and the exact CPACS η (489f898)
+
+Verifier's report, round 2. Subject: feat/geometry-import at 489f898. Branch:
+verify/geometry-import-r2. The round-2 tests are in `tests/verify_geometry_import_r2_*.py`,
+their fixtures in `tests/data/geometry_import_verify/r2/`, and the scratch campaign scripts
+(fuzzers, memory probes) in `tests/data/geometry_import_verify/r2/tools/`.
+
+## R2.1 Pre-registered expectations and pass/fail criteria (committed before running anything)
+
+This subsection is committed before any check of round 2 is run. Oracles are the same as in
+round 1: AVL 3.52 (built in this worktree with the project recipe, SHA-256-checked tarball),
+OpenVSP 3.51.2 `vspscript`, TiGL 3.5.0 (osx-64 micromamba environment in a scratch directory,
+run under Rosetta), the verifier's port of XFLR5's surface construction
+(`tests/verify_geometry_import_xflr5.py`), and exact B-rep values (OCP `GProp`, analytic where a
+closed form exists). Tolerances are never loosened after a run. Each failure is either a
+verifier error (cause stated) or a defect with a strict-xfail reproducer.
+
+### Majors
+
+| ID | Expectation | Pass/fail criterion |
+|---|---|---|
+| E1 (GI-V1) | Every file `export_avl` writes loads in AVL 3.52. Seeded campaign over canonical models built by the verifier (no hints) and over AVL files written by the verifier (export with and without hints): NACA 4-digit (00xx and cambered), NACA 5-digit, cambered sections on surfaces defined toward −y, coordinate airfoils with 20 to 100 000 points (including repeated consecutive points, closed and blunt TEs), 2–6 sections, twist, dihedral, YDUPLICATE at 0 and ≠ 0. | 100 % of ≥ 200 cases: the LOAD prints no `overflow`, `Error`, `STOP`, `SEGSPL`, `LEFIND` or `SINVRT`; `OPER`/`X` gives a finite CLtot within 60 s; every AIRFOIL block has ≤ 299 points and no repeated consecutive point; a section not written as AVL's own `NACA` keyword (or the identical imported coordinates) has a `losses` entry. |
+| E2 (GI-V2) | Configurations written by the verifier: (C1) YDUPLICATE 0.5 with dihedral and two controls (SgnDup −1 and +1); (C2) YDUPLICATE −0.4 on a surface defined toward −y; (C3) YDUPLICATE 1.0 on a panel spanning y 1.2–2.0, so the halves do not touch; (C4) explicit COMPONENT grouping: wing and an abutting winglet surface in component 1, tail in 2, fin in 3; (C5) two abutting SURFACEs with **no** COMPONENT keyword (AVL's default: separate components); (C6) two abutting SURFACEs with different explicit COMPONENT numbers; (C7) YDUPLICATE 0.5 with SCALE, TRANSLATE and ANGLE. | **With hints:** every printed ST value (α 3°, β 2°, each control deflected in turn, control derivatives matched by name) within 2 units of its last printed digit of AVL's output for the original file (the round-1 A4 rule). **Without hints:** the same rule for non-control values, or a `losses` entry that names the structural difference (component or YDUPLICATE). A difference beyond the rule with no loss entry is a defect (major if a total force or moment changes by > 1 %). |
+| E3 (GI-V14/V15/V16) | A new seeded glTF/GLB fuzzer written by the verifier, each case in its own subprocess with a 20 s wall limit and a 2 GB RSS watchdog. Families: (F1) node graphs: DAG, self-cycle, 2- and long cycles, a scene that lists a node twice, depths 63/64/65/5000, 100 000 and 100 001 nodes, non-integer and negative indices; (F2) declared counts against the bytes present: count larger than the view, count at the limit, offsets past the end, huge integers, stride smaller than the element, byteLength larger than the data, GLB chunk lengths; (F3) sparse accessors with and without bufferView and huge counts; (F4) data URIs: wrong MIME type, invalid or whitespace base64, missing comma, percent-encoding, oversize; (F5) wrong JSON types: each member replaced by null, bool, int, float, string, list, object, a huge int or a deep nest; (F6) numerics: transform overflow (nested scales 1e200), NaN/inf in float32 data, zero or non-finite matrices, float or signed index accessors, integer POSITION accessors with and without `normalized`, MAT4 POSITION; (F7) instancing: many nodes referencing one mesh, many primitives referencing one accessor; (F8) JSON size amplification (large arrays of empty containers in `extras`). | F1–F6: only success or a `GeometryImportError` subclass, each ≤ 5 s and ≤ 200 MB peak RSS growth; a successful import never holds a non-finite vertex or property; an integer POSITION is either refused or decoded per the spec (normalized → divided by the type maximum), never silently read as raw integers. F7: refused by a limit, or ≤ 30 s and ≤ 1 GB peak RSS for a file ≤ 2 MB. F8: peak RSS growth ≤ 10 × file size + 100 MB (the round-1 GI-V18 criterion, now pre-registered). |
+
+### Moderate and minor items
+
+| ID | Expectation | Pass/fail criterion |
+|---|---|---|
+| E4 (GI-V3) | `stress.avl` and C1: every control of a Ydupl ≠ 0 duplicate has an `approximated` entry naming the lost coupling; the two halves have the same role. | presence; roles equal |
+| E5 (GI-V4) | The OpenVSP symmetric-root TE bound holds for the round-1 tail and for ≥ 6 variants I build with `vspscript` (yaw ∈ {−8°, 4°, 12°}, pitch ∈ {−5°, 3°}, roll ∈ {−10°, 5°, 20°}). A bound that is 1.002× the measured value is honest only if it is computed, not tuned. | measured ≤ bound in every variant; bound ≤ 10 × measured + 1e-6 m |
+| E6 (GI-V5) | Surface-level CDCL has a report entry. | presence |
+| E7 (GI-V6) | Component-segment η is exact against TiGL on ≥ 3 new CPACS files: component segments over 3 segments with sweep, dihedral and taper changes, defined tip → root, starting at a middle element, segment-referenced etaLE, borders at η 0 and 1, inner and outer xsiLE that differ, rotated wing. TiGL's segment η is also sampled at xsi ∈ {0, 0.25, 0.5, 0.75, 1} at each border, to see whether an iso-CS-η line is an iso-segment-η line. | border LE spanwise position error ≤ 1e-9 m and segment η ≤ 1e-12 at the border's xsiLE; the entry is `mapped` only where that holds |
+| E8 (GI-V7) | The CPACS orientation bound covers the whole section (every TiGL profile point's out-of-plane distance) on the new files, with section rolls of 3°, 10° and −8°. | measured ≤ bound |
+| E9 (GI-V8) | XFLR5 zero-length panels with twist jumps of +3° and −5°, with and without a dihedral and chord change: LEs inboard and outboard of the junction exact; TEs within their bounds. | LE ≤ 1e-12 m; TE ≤ bound |
+| E10 (GI-V9) | Wing point masses use the full wing Position, including for fins and Position.y ≠ 0. | ≤ 1e-12 m |
+| E11 (GI-V10) | (a) The limitation is real: in the canonical loft (`geometry/loft.py::_section_frame`) the chord lies in span{x̂, x̂ × ŝ}, with ŝ in the y–z plane, so a chord with a component along ŝ cannot be represented. XFLR5's symmetric-fin Tilt gives the chord a component c·sin(Tilt) along ŝ. (b) The bound is valid for Tilt ∈ {−6°, 2°, 4°, 10°}, with and without section twist. | (a) XFLR5 chord component along ŝ = c·sin(Tilt) to 1e-12·c; (b) LE ≤ 1e-12 m, measured TE ≤ reported bound ≤ 10 × measured + 1e-6 m |
+| E12 (GI-V11) | Fin root LEs are exact for single and double fins, on the round-1 files and the new variants. | ≤ 1e-12 m |
+| E13 (GI-V12) | Bounds measured "on the loft, ≤ 1.01× measured" are true upper bounds against **my** XFLR5 port for every section of every wing in ≥ 6 new XFLR5 files (dihedral, twist, offsets, multi-panel, fins, double fins). | measured ≤ bound ≤ 10 × measured + 1e-6 m, every section |
+| E14 (GI-V13) | STEP and IGES, 12 shapes: box, cylinder, sphere, torus, cone, truncated cone, ellipsoid (non-uniform scale), wedge, box minus cylinder (cut), two fused cylinders (T), a revolved B-spline body, and a lofted NACA wing (ThruSections). | B-rep volume and area against analytic (STEP rel 1e-9, IGES 5e-9) or, without a closed form, against OCP `GProp` in my own process (same tolerances); tessellation watertight; \|V_tess − V_B-rep\| ≤ δ·A_B-rep; inertia present |
+| E15 (GI-V17) | XML encodings in all three XML formats: "UTF-1", "x-unknown", "", "cp500", a UTF-16 declaration in a UTF-8 file, "utf-32", latin-1 with high bytes, a BOM that contradicts the declaration. | success or typed error, ≤ 5 s |
+| E16 (GI-V18) | OBJ memory measured end to end, separating `read_obj` from the rest: vertex-heavy, face-heavy (long polygon lines with repeated indices) and mixed files of 4 and 16 MB. Attribution to #27's mesh code is confirmed if ≥ 80 % of the peak growth after parsing is allocated in `aeroforge.geometry` (tracemalloc by file). | parse peak RSS growth ≤ 10 × file size; attribution as stated |
+
+### The four tests pinned by the implementer
+
+| Test | Pre-fix value it pins | New expectation |
+|---|---|---|
+| `test_x1_double_fin_halves` | root LE error 2.3e-4 m (GI-V11) | every LE ≤ 1e-12 m; TE ≤ bound ≤ 10 × TE + 1e-6 m |
+| `test_c2_ted_eta_measured_against_tigl` | aileron border 0.012 m off | every border's spanwise error ≤ 1e-9 m |
+| `test_c2_ted_eta_approximation_is_bounded` | an `approximated` span entry with a bound | the span entry is `mapped`, no `approximated` span entry, and the error ≤ 1e-9 m |
+| `test_x1_symmetric_fin_tilt` (GI-V10) | TE ≤ 1e-7 m | stays a strict xfail if E11(a) holds, with its reason updated; a new passing test checks the LE and the bound |
+
+Each is first run unchanged, to confirm that it fails only on the pinned value.
+
+### H2 and regression
+
+- **H2.** "Lossless round trip" appears nowhere as a claim; every `approximated` entry that states a magnitude ("up to X m") has a test against an oracle; the error-handling claims match E3.
+- **Regression.** Every round-1 verifier test passes or is a strict xfail with a justified reason. The diff of `tests/verify_geometry_import_*.py` between bf307a3 and 489f898 removes markers only and changes no assertion or tolerance. `cpu-slot.sh bash scripts/check.sh` passes.
