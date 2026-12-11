@@ -127,6 +127,8 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from aeroforge.project.fsutil import LockFileError
+    from aeroforge.project.store import RevisionNotFoundError
     from aeroforge.service import AeroForgeService, ServiceError
 
     ap = argparse.ArgumentParser(prog="aeroforge", description="AeroForge engineering CLI")
@@ -312,6 +314,14 @@ def main(argv: list[str] | None = None) -> int:
         _say(f"aeroforge: {e.code}: {e.message}", file=sys.stderr)
         if e.details:
             _say(json.dumps(e.details, indent=2, default=str), file=sys.stderr, multiline=True)
+        return 2
+    except LockFileError as e:  # RW22: a planted or unusable .lock refuses writes
+        _say(f"aeroforge: project_unwritable: the project's lock file .lock is unusable "
+             f"({e.strerror})", file=sys.stderr)
+        return 2
+    except RevisionNotFoundError as e:  # RW26, defence in depth
+        _say(f"aeroforge: not_found: revision not found: {e.args[0] if e.args else ''}",
+             file=sys.stderr)
         return 2
     return 0
 

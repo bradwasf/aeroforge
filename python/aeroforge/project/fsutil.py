@@ -41,7 +41,8 @@ try:  # Windows
 except ImportError:  # POSIX
     msvcrt = None  # type: ignore[assignment]
 
-__all__ = ["ProjectLock", "append_line", "atomic_write", "open_regular", "write_once"]
+__all__ = ["LockFileError", "ProjectLock", "append_line", "atomic_write", "open_regular",
+           "write_once"]
 
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
@@ -122,6 +123,12 @@ def append_line(path: Path, line: str) -> None:
         os.close(fd)
 
 
+class LockFileError(OSError):
+    """``<project>/.lock`` cannot be opened as a regular file (a planted symlink, a FIFO or a
+    directory, or no permission): the project can be read but not written (RW17, RW22). An
+    ``OSError``, so callers that already treat a failed lock as "report only" keep doing so."""
+
+
 _registry_lock = threading.Lock()
 _thread_locks: dict[str, threading.RLock] = {}
 _depth = threading.local()  # per thread: {project key: nesting depth}
@@ -169,7 +176,10 @@ class ProjectLock:
                 # open_regular: a planted .lock symlink is never followed, so taking the
                 # lock cannot create a file outside the project (RW17); OSError if .lock
                 # is not a regular file (callers then report only, never repair).
-                fd = open_regular(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+                try:
+                    fd = open_regular(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+                except OSError as e:
+                    raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
                 try:
                     if flock is not None:
                         flock.flock(fd, flock.LOCK_EX)

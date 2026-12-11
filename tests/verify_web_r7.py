@@ -258,8 +258,6 @@ def test_h1_rw17_listing_a_planted_lock_creates_nothing_outside(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW22 (Info): a write to a project whose .lock is not "
-                   "a regular file answers 500 (unhandled OSError), not a typed error")
 def test_h1_rw22_write_routes_with_a_planted_lock_answer_a_typed_error(tmp_path):
     svc = _svc(tmp_path)
     root = svc.projects_dir / "demo"
@@ -340,8 +338,6 @@ def test_h2_rw18_log_head_kinds_are_broken_with_a_reason(tmp_path, kind):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW23 (Info): an unreadable regular log.head is "
-                   "reported as 'log.head is not a regular file' (the wrong reason)")
 def test_h2_rw23_unreadable_log_head_reason_is_accurate(tmp_path):
     svc = _svc(tmp_path)
     head = svc.projects_dir / "demo" / "log.head"
@@ -419,9 +415,6 @@ def test_h3_rw19_listings_race_regenerations_without_deadlock_or_false_incomplet
     assert time.monotonic() - t0 < 240
 
 
-@pytest.mark.xfail(strict=True, reason="RW25 (Info): a listing whose iterdir falls between the "
-                   "swap's two renames does not see the report at all, so it is left out "
-                   "(the RW19 re-read only covers names iterdir returned)")
 def test_h3_rw25_listing_between_the_swap_renames_still_lists_the_report(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     me = svc.local_session("alice")
@@ -631,9 +624,6 @@ def test_h5_rw21_every_project_route_answers_422_project_unreadable(tmp_path, ch
     assert seen["POST /api/projects/{project}/experiments"] == (422, "invalid_request")
 
 
-@pytest.mark.xfail(strict=True, reason="RW26 (Low, pre-existing): a project.json whose head is "
-                   "a string naming no revision passes _open's type check; RevisionNotFoundError "
-                   "(a KeyError) is unmapped, so most project routes answer 500")
 @pytest.mark.parametrize("head", ["0" * 64, "zz", "../../x", ""])
 def test_h5_rw26_dangling_head_is_never_a_500(tmp_path, head):
     svc = _svc(tmp_path)
@@ -691,8 +681,6 @@ def test_h6_filter_escapes_tracebacks_and_stack_info():
     assert "Traceback (most recent call last):" in s and "Stack (most recent" in s
 
 
-@pytest.mark.xfail(strict=True, reason="RW24 (Info): non-str log arguments and a non-str msg "
-                   "(an exception, a Path) are not escaped by PrintableLogFilter")
 def test_h6_rw24_filter_escapes_non_str_arguments():
     rec = logging.LogRecord("uvicorn.error", logging.WARNING, __file__, 1, "failed: %s",
                             (ValueError("x" + EVIL),), None)
@@ -846,7 +834,9 @@ def test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup(tmp_pat
         out_f.close()
         err_f.close()
     blob = (tmp_path / "stdout").read_bytes() + (tmp_path / "stderr").read_bytes()
-    assert codes == {"crafted": 422, "locked-write": 500}, codes
+    # RW22 retarget (implementer, web-verification.md §17): the planted-.lock write is now a
+    # typed 409 project_unwritable (it was 500); the traceback below comes from the probe
+    assert codes == {"crafted": 422, "locked-write": 409}, codes
     assert b"Traceback (most recent call last)" in blob  # the 500 was logged
     assert not (tmp_path / "victim").exists()
     hits = [blob[max(0, m.start() - 80):m.end() + 20] for m in _RAW.finditer(blob)]
