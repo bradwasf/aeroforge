@@ -1,6 +1,9 @@
 # Validation report: `aeroforge.io` — geometry import and export (T24, D-043)
 
-This is the implementer's report. Status: **implemented**; independent verification follows.
+This is the implementer's report. Status: **implemented**. The independent verification is
+`validation/reports/geometry-import-verification.md` (verify/geometry-import, changes requested);
+the section *Fix round 1* at the end lists each defect it found, the fix and the test that
+proves it. Claims in this report that the verification contradicted have been corrected.
 
 - **Tolerances** were fixed before each check was run and are justified in the test docstrings.
 - **Measured values** are copied from runs on 2026-12-10, on macOS arm64 with CPython 3.13, NumPy 2.x and cadquery-ocp 8.0.1.1. The runs were `uv run pytest tests/test_geometry_import_*.py` (86 tests, all passing) plus a measurement script that evaluates the same quantities and prints them.
@@ -13,9 +16,11 @@ This is the implementer's report. Status: **implemented**; independent verificat
 |---|---|---|---|
 | Section LEs, chords, twist = ANGLE + Ainc, TRANSLATE, η of controls, SgnDup → mirror, hinge → chord fraction | the fixture text, by hand | exact / 1e-12 deg / 1e-15 | pass |
 | Units from `.mass` Lunit; `units="in"` without a `.mass` scales every length by 0.0254 | [AVL-DOC] | rel 1e-15 | pass |
-| Import → `export_avl` (with hints) → import | identity | geometry and mass identical (airfoil ids compared by content) | pass, 0 losses |
+| Import → `export_avl` (with hints) → import | identity | geometry and mass identical (airfoil ids compared by content) | pass, 0 losses on this fixture. This is not a general lossless round trip: the export lists its losses (see *Fix round 1*, GI-V1/GI-V2) |
 | **Oracle:** AVL run on the original files vs AVL run on the files written from the canonical model (α = 3°, β = 2°, four controls deflected) | AVL 3.52 stability-derivative output | every printed value identical | **98 of 98 values identical** |
 | **Oracle:** control signs, canonical → AVL *without* import hints | AeroForge sign convention (docs/conventions.md) | sign | CL_δflap > 0, Cl_δail < 0, Cm_δelev < 0, Cn_δrud < 0: pass |
+| **Oracle (round 1):** the verifier's port-side cambered NACA 4412 surface and its YDUPLICATE 0.5 pair, exported without the hints that re-join pairs or restore the NACA keyword, same lattice | AVL 3.52 on the original files | every non-control value identical as printed | pass (NACA 4412 recognised from its coordinates; the split pair is written in one COMPONENT) |
+| **Oracle (round 1):** NACA 23012 and a 401-point airfoil exported without hints | AVL loads it with no warning; 201 vs 281 points | AIRFOIL blocks ≤ 299 points; CL, CDind, Cm, CLa, Cma rel 2e-4 | pass: blocks 201 points |
 
 ## OpenVSP (`tests/test_geometry_import_formats.py`)
 The OpenVSP 3.51.2 surface points in `oracle.json` are compared with the AeroForge lofted section rings (`build_mesh`):
@@ -28,7 +33,7 @@ The OpenVSP 3.51.2 surface points in `oracle.json` are compared with the AeroFor
 | The 7 of 14 sections the import reports as mapped exactly | 1e-8 m | max LE 1.1e-16 m, max TE 5.5e-09 m |
 | MainWing s1 (FileAirfoil at a twisted dihedral break) | ≤ reported bound 0.0017 m | LE 9.15e-04, TE 8.85e-04 |
 | MainWing s2 (twist at the tip of a 12° panel) | ≤ 0.0004 m | TE 3.99e-04 |
-| HTail s0, s1 (component pitched 2°) | ≤ 0.000294 / 0.000196 m | TE 1.60e-05 / 1.96e-04 |
+| HTail s0, s1 (component pitched 2°) | ≤ 1.6e-05 / 0.000196 m (s0 bound tightened in round 1 from 0.000294: exact root cut at y = 0) | TE 1.595e-05 / 1.96e-04 |
 | Vane s0, s1 (component rotated 10°/20°/30°) | ≤ 0.156 / 0.104 m | TE 1.553e-01 / 1.035e-01 |
 | Wing2 s0 (root of a 3° dihedral panel, twisted) | ≤ 0.00128 m | TE 1.279e-03 |
 | Bodies (Fuselage ellipse/superellipse/point, Boom with its x–z mirror copy): centre, width, height | 1e-12 m | max 4.4e-16 m |
@@ -44,11 +49,11 @@ The OpenVSP import report has 21 mapped, 30 approximated, 9 assumed, 9 dropped a
 | Check | Reference | Tolerance | Result |
 |---|---|---|---|
 | Tip LE: dihedral 10° on the outer panel, twist −2° about c/4, inches → m | by hand (formula in the test) | 1e-12 m | 0.0 |
-| Tip TE vs the hand-computed XFLR5 TE | the reported orientation bound (1.94e-05 m) | ≤ bound | 1.93e-05 m |
+| Tip TE vs the hand-computed XFLR5 TE | the reported bound, measured on the canonical loft since round 1 (4e-05 m) | ≤ bound | 1.93e-05 m |
 | Tip twist | −2° | 1e-4° (section-plane difference) | −1.999981° |
-| Zero-length panel merged (3 sections); "NACA 2412" foil name → NACA 2412; elevator tilt → twist −1.5° | fixture | exact / 1e-4° | pass |
+| Zero-length panel (foil switch): the canonical model keeps the outboard XFLR5 section, with one bound covering both; "NACA 2412" foil name → NACA 2412; elevator tilt → twist −1.5° | fixture | exact / 1e-4° | pass |
 | Fin foil inverted (XFLR5 fin upper side = +y) | [XFLR5] | — | pass |
-| Point masses in grams; plane origin and wing-relative positions | fixture | 1e-15 | pass |
+| Point masses in grams; plane origin and wing-relative positions (full wing Position since round 1, GI-V9) | fixture | 1e-15 | pass |
 | Missing foil file → clean error naming the foil | — | — | pass |
 
 ## CPACS (`tests/test_geometry_import_formats.py`)
@@ -61,7 +66,9 @@ The OpenVSP import report has 21 mapped, 30 approximated, 9 assumed, 9 dropped a
 | Fuselage stations (x, width, z) | by hand | 1e-12 m | pass |
 | `units="ft"` on a CPACS file | — | error | pass |
 
-The CPACS import report has 20 mapped, 9 approximated, 4 assumed, 0 dropped and 0 unsupported entries.
+The CPACS import report has 22 mapped, 7 approximated, 4 assumed, 0 dropped and 0 unsupported entries (round 1; before: 20/9/4/0/0). The flap, elevator and rudder spans are now mapped (component-segment η computed exactly); the aileron span is approximated "up to 0.0117 m"; the root element `w0_el` is approximated "up to 0.00893 m" (its Rx(4°) element plane against the y = 0 root cut, previously not reported).
+
+The XFLR5 glider report has 8 mapped, 12 approximated, 5 assumed, 3 dropped and 1 unsupported entries (round 1; before: 12/7/5/3/1): the section bounds are now one entry per station, measured on the loft.
 
 ## Reference geometry (`tests/test_geometry_import_reference.py`)
 The box is x ∈ [0, 2], y ∈ [−0.5, 0.5], z ∈ [0, 0.5] m with a mass of 10 kg. Its exact values are A = 7 m², V = 1 m³ and I = (1.041667, 3.541667, 4.166667) kg·m².
@@ -92,14 +99,46 @@ The box is x ∈ [0, 2], y ∈ [−0.5, 0.5], z ∈ [0, 0.5] m with a mass of 10
 | XML depth > 128, element count limit, file size limit | `LimitExceededError` |
 | References `../`, `sub/../../`, absolute, `http:`, `file:`, NUL; symlink escape; AVL AFILE `../`; glTF buffer URIs | `UnsafeInputError`; allowed only with `allow_outside_paths=True` |
 | STL triangle count 2³¹ in the header; triangle limit; OBJ index out of range; OBJ relative indices and line continuation; glTF accessor out of bounds, node cycle, required extension | clean errors / correct result |
-| Seeded fuzzing (truncation, byte corruption, chunk removal) of the 9 text/mesh/glTF fixtures | **531 mutants**: 62 imported, 469 clean `GeometryImportError`, 0 other exceptions; slowest 0.03 s |
+| Seeded fuzzing (truncation, byte corruption, chunk removal) of the 9 text/mesh/glTF fixtures | 531 mutants: 62 imported, 469 typed `GeometryImportError`, 0 other exceptions; slowest 0.01 s. This small campaign missed the untyped glTF and XML errors that the verifier's 3600-mutant campaign found (GI-V16, GI-V17); after round 1 the verifier's fuzzer gives only successes or typed errors (see below) |
 | Fuzzing of STEP and IGES (8 mutants each) | 3 imported, 13 clean errors. One IGES mutant killed the OCP reader with a signal; the isolated worker turned it into `GeometryImportError`. In-process reading crashed the interpreter (exit 139) on a STEP mutant during development, which is why the worker exists. |
 
 ## Full suite
 `uv run pytest -q`: 1075 passed, 7 xfailed (pre-existing reference findings R-1/R-2 and defect RC1 of other modules), in 160 s. `bash scripts/check.sh` (cargo fmt/clippy/test, ruff, pytest, cargo deny, licence audit, notices, pip-audit): all checks passed; its pytest step took 450 s at a load average of about 100.
 
 ## Not checked (limitations)
-- XFLR5 double, symmetric and tilted fins have no XFLR5-generated oracle.
-- CPACS has no TiGL-evaluated oracle; the values are derived by hand from the schema definitions.
+- This branch's own XFLR5 and CPACS tests use hand-derived values. The verifier's tests (merged into this branch) use a port of XFLR5's surface construction and TiGL 3.5.0; no XFLR5 binary output was used.
 - OpenVSP versions other than 3.51.2 were not tested.
 - No real third-party aircraft files were imported. All fixtures are self-authored (D-043: downloads are untrusted data, and there is no licence to redistribute them).
+
+## Fix round 1 (response to `geometry-import-verification.md`)
+
+Each defect has a strict-xfail reproducer in the verifier's tests (`tests/verify_geometry_import_*.py`, merged from verify/geometry-import bf307a3). A fix shows as XPASS; the marker was then removed, and test bodies were not changed. Runs: 2026-12-10, macOS arm64, cadquery-ocp 8.0.1.1, AVL 3.52, OpenVSP 3.51.2.
+
+| ID | Defect | Fix | Measured after the fix | Test that proves it |
+|---|---|---|---|---|
+| GI-V1 | `export_avl` wrote 321-point AIRFOIL blocks (5-digit NACA, cambered NACA on surfaces defined toward −y); AVL 3.52 aborted | Blocks ≤ 299 points (ainput.f IBX = 300): NACA → 201 coordinates; longer lists reduced to source points (no interpolation, which repeated the lower TE point and made AVL's SEGSPL stop); repeated points removed. The importer's "NACA xxxx inverted" airfoil is recognised (hint or exact coordinates) and written as AVL's NACA keyword again. The loss text states AVL's coordinate camber effect | Port-side case: identical AVL output. 23012 and a 401-point airfoil: 201-point blocks, no AVL warning, 201 vs 281 points within 2e-4. AVL's own coordinates-vs-NACA camber: ΔCL +0.005 for NACA 4412 (stated as a loss) | `verify_geometry_import_avl.py::test_a4_export_of_port_side_cambered_surface_loads_in_avl`; `test_geometry_import_formats.py::test_avl_export_coordinates_respect_avl_point_limit`, `::test_avl_export_port_side_cambered_and_split_pair_without_hints` |
+| GI-V2 | A YDUPLICATE (y ≠ 0) pair was exported as two surfaces in separate COMPONENTs: CL −16 %, no loss | Pair recorded in `solver_hints` and re-joined as one YDUPLICATE surface when the halves are still mirror images (else a loss). Without hints, wings that join edge to edge go in one COMPONENT; this was the cause of the CL change | With hints: CLtot 0.27395 = original. Without the pair hint: every non-control value identical as printed (two surfaces, COMPONENT 1) | `…avl.py::test_a4_export_of_ydupl_nonzero_preserves_avl_results`; `…formats.py::test_avl_export_port_side_cambered_and_split_pair_without_hints` |
+| GI-V3 | Ydupl ≠ 0: the control coupling was lost silently; the duplicate took the main-wing role | Every control of a pair is reported as approximated ("YDUPLICATE coupling"); the defined half carries the pair's role and the duplicate becomes "other" (reported) | — | `…avl.py::test_a3_ydupl_control_coupling_loss_is_reported` |
+| GI-V5 | Surface-level CDCL had no report entry | Reported as dropped (kept in hints) | — | `…avl.py::test_a6_surface_level_cdcl_is_reported` |
+| GI-V4 | OpenVSP yawed, pitched and rolled symmetric tail: root TE bound exceeded | Exact distance from the source TE to the canonical TE cut at y = 0 | Tail s0: 0.03214 m measured, bound 0.0322 m. Own trainer HTail s0 bound tightened from 2.94e-4 to 1.6e-5 m (measured 1.595e-5) | `verify_geometry_import_vsp3.py::test_v2_yawed_symmetric_root_within_bound` |
+| GI-V6 | CPACS component-segment η had no bound | Component-segment η computed by the CPACS definition (mid-chord-line arc length; TiGL to 1.5e-16 at 6 borders); the canonical LE-arc η is kept, and the spanwise offset is reported as a bound | Aileron 0.0119689 m vs bound 0.012; flap 0.0102196 vs 0.0103; rudder mapped (4e-16) | `verify_geometry_import_cpacs.py::test_c2_ted_eta_approximation_is_bounded` |
+| GI-V7 | CPACS orientation bound measured only at the TE (roll about the chord missed) | Bound = max(TE deviation, every profile point's distance from the canonical plane × 1.01) | W1S1/S2/S3: 2.47e-3 / 5.08e-3 / 1.63e-2 m vs 0.0025 / 0.00514 / 0.0165 m | `…cpacs.py::test_c2_orientation_bound_covers_whole_section` |
+| GI-V8 | XFLR5 twist jump at a zero-length panel merged silently | XFLR5's construction reproduced (panel ends twisted about c/4, chained by y–z translation); one bound covering both XFLR5 sections, plus the foil change | y = 20 TE 7.09e-3 m vs bound 0.0071; next section LE 1.1e-16 m (was 1.8e-3) | `verify_geometry_import_xflr5.py::test_x1_zero_length_panel_twist_jump_within_bound` |
+| GI-V9 | XFLR5 wing point masses ignored Position.y | Full Position used; false report text corrected | 5.6e-17 m (was 0.0381) | `…xflr5.py::test_x1_wing_point_mass_uses_full_position` |
+| GI-V10 | XFLR5 symmetric-fin Tilt dropped with no entry | Tilt applied about y after the −90° roll; reported. The in-plane chord rotation cannot be represented (canonical sections contain x̂): TE bound c·2·sin(Tilt/2) | LE ≤ 2.2e-16 m; TE 1.745e-2 / 1.047e-2 m vs bounds 0.0175 / 0.0105 | `…xflr5.py::test_x1_symmetric_fin_tilt` **stays strict xfail** (asserts TE ≤ 1e-7, not representable) |
+| GI-V11 | XFLR5 fin root twisted about the panel normal | Root twisted about (0, 0, 1) for all wings, as XFLR5 | 0.0 and 1.4e-17 m (was 9.1e-5 / 2.3e-4) | `…xflr5.py::test_x1_fin_root_le`. Note: the verifier's non-xfail `test_x1_double_fin_halves` asserts the old 2.3e-4 value; it now carries a strict xfail marker explaining this (body unchanged), for the verifier to update |
+| GI-V12 | XFLR5 root bound 27× the measured deviation | Bounds measured on the canonical loft (mitre plane at joints, y = 0 at a symmetric root), rounded up | Main wing 1.684e-5 vs 1.69e-5; elevator 4.620e-5 vs 4.62e-5 (all verifier sections ≤ 1.01×) | `…xflr5.py::test_x1_root_bounds_tight` |
+| GI-V13 | STEP sphere and IGES curved solids not watertight | Faces sewn before meshing (tolerance max(1e-6·diag, 2 × shape tolerance) ≤ deflection); zero-area pole triangles removed after welding; if still open, volume and inertia withheld with the reason | All 8 verifier shapes watertight. Volume error: STEP cylinder/sphere/torus −4.32e-3 / −5.06e-3 / −7.25e-3, IGES −4.34e-3 / −2.30e-3 / −1.28e-2, each within δ·A/V | `verify_geometry_import_reference.py::test_r3_cad_tessellation_watertight_and_bounded[step-sphere, iges-cylinder, iges-sphere, iges-torus]` |
+| GI-V14 | glTF node DAG: exponential traversal | Disjoint trees required (cycles, shared children, repeated scene nodes refused); each node visited once | 30-level DAG refused in 3 ms, +0.3 MB | `verify_geometry_import_safety.py::test_s3_gltf_node_dag_does_not_hang` |
+| GI-V15 | glTF allocation from declared counts (8.2 GB) | Byte ranges checked against the bytes present before allocating; no-bufferView and sparse accessors refused; strips and fans vectorised | Counts 1e6 and 2e7 refused in 2 ms, +0.3 MB (were 0.47 / 8.2 GB) | `…safety.py::test_s3_declared_count_does_not_allocate` |
+| GI-V16 | Wrong JSON types → `AttributeError` | Member-by-member type checks (JSON integers, indices, required members); last-resort typing | Verifier fuzzer, seeds 1 and 2 (1600 glTF/GLB mutants): 74 imported, 1526 typed errors, 0 other | `…safety.py::test_s3_wrong_json_types_are_typed` |
+| GI-V17 | Unknown XML encoding → `LookupError` | `LookupError`/`ValueError` from the parser → `GeometryImportError` | — | `…safety.py::test_s1_unknown_xml_encoding_is_typed[xflr5, cpacs, vsp3]` |
+| GI-V18 | OBJ peak RSS 34× the file size | Stream parse into flat arrays; unused vertices dropped (reported) | 4.3× (16 MB file: 65 MB, was 553 MB). Documented: end-to-end on a dense mesh about 20×, dominated by `aeroforge.geometry.mesh` topology/area/volume (about 430 B per triangle, #27's module) | `…safety.py::test_s3_obj_memory_proportional` |
+| O-1 | Cambered-NACA LE normalisation (geometry module) | Not in this PR (#27's fix round) | — | `…vsp3.py::test_v1_cambered_naca_root_te` stays xfail |
+
+**Gate (round 1).** `bash scripts/check.sh` (through the shared CPU slot): all checks passed; pytest 1256 passed, 1 skipped (TiGL re-run, needs `AEROFORGE_TIGL_PYTHON`), 10 xfailed (7 that were already xfail before this branch, in other modules, plus O-1, GI-V10 and `test_x1_double_fin_halves`), 0 XPASS.
+
+**Claims corrected (H2).**
+- "AVL: lossless round trip" is withdrawn. The AVL export reproduces AVL's results on the tested fixtures; in general it lists its losses.
+- "Approximated (with a bound)": an entry that states "differs by up to X m" or "up to X m" carries a bound that holds against an oracle (OpenVSP, TiGL, the verifier's XFLR5 port). Other approximations (roles, spline vs linear lofting, η parametrisation without a stated offset) are reported without a bound and are not claimed as bounded. A bound that could not be measured says "not quantified".
+- "Fuzzing: clean errors only" now refers to the round-1 runs above. The original 531-mutant campaign was too small to find GI-V16 and GI-V17.

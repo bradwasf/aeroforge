@@ -135,13 +135,6 @@ def test_c1_unapproximated_sections_lie_in_tigl_plane(imp):
         assert _profile_deviation(r, mesh, o, "V1", "Fin", k)[1] <= 1e-9
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V7: the CPACS orientation bound is measured at the trailing edge only. A section "
-    "roll about the chord line (section rotation x = 3°, element W1S2_E) leaves the TE in place, "
-    "so the reported 'up to 0.000731 m' misses the out-of-plane surface error, which TiGL puts "
-    "at 5.08e-3 m (upper surface, xsi 0.4).",
-)
 def test_c2_orientation_bound_covers_whole_section(imp):
     r, mesh, o = imp
     b = _bounds(r.report)
@@ -204,12 +197,6 @@ def test_c2_ted_eta_measured_against_tigl(imp):
     assert abs(errs[("rudder", "outerBorder")]) < 1e-9
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V6: CPACS component-segment η is passed through unchanged as the LE-arc η and "
-    "reported 'approximated' with no magnitude; TiGL puts the aileron's inner border 0.012 m "
-    "further outboard (0.18 % of the semi-span).",
-)
 def test_c2_ted_eta_approximation_is_bounded(imp):
     r, _, o = imp
     errs = _ted_span_errors(r, o)

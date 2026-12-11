@@ -152,11 +152,6 @@ def test_s1_depth_elements_and_size_limits(tmp_path, fmt):
         assert r["exc"] == "LimitExceededError", (lim, r)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V17: an unknown encoding in the XML declaration (fuzzer: 'UTF-1') raises an "
-    "untyped LookupError from the parser instead of a GeometryImportError (all XML formats).",
-)
 @pytest.mark.parametrize("fmt", list(XMLS))
 def test_s1_unknown_xml_encoding_is_typed(tmp_path, fmt):
     text = XMLS[fmt][0].read_text()
@@ -290,12 +285,6 @@ def test_s3_malformed_binary_clean(tmp_path, case):
     assert_clean(run_import(p, **({"units": "m"} if ext == "stl" else {})))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V14 (major): glTF nodes that reference the same child twice (a DAG, which the "
-    "spec forbids) are walked once per path; 30 such levels hang the importer (2^30 visits). "
-    "Only cycles are detected, not shared children.",
-)
 def test_s3_gltf_node_dag_does_not_hang(tmp_path):
     n = 30
     doc = _tri_doc(nodes=[{"mesh": 0}] + [{"children": [i + 2, i + 2]} for i in range(n)] + [{}])
@@ -304,12 +293,6 @@ def test_s3_gltf_node_dag_does_not_hang(tmp_path):
     assert r["outcome"] in ("ok", "typed") and r["s"] <= 5.0, r
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V15 (major): an accessor without a bufferView is materialised as zeros of its "
-    "declared count, and TRIANGLE_STRIP indices are expanded in a Python loop: a 700-byte GLB "
-    "with count 1e6 grows RSS by 0.47 GB (count 2e7: 8.2 GB, 17.7 s).",
-)
 def test_s3_declared_count_does_not_allocate(tmp_path):
     doc = _tri_doc()
     doc["accessors"].append({"componentType": 5125, "count": 1_000_000, "type": "SCALAR"})
@@ -318,12 +301,6 @@ def test_s3_declared_count_does_not_allocate(tmp_path):
     assert r["rss_mb"] <= 200.0, r
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V16: glTF JSON members of the wrong type (nodes as an object, attributes null, "
-    "a buffer uri that is a list, a scene that is a string…) raise untyped AttributeError; the "
-    "fuzzer found 95 of 800 glTF/GLB mutants.",
-)
 @pytest.mark.parametrize(
     "mut",
     [{"nodes": {"a": 1}}, {"meshes": [{"primitives": [{"attributes": None}]}]}, {"scenes": ["x"]}, {"buffers": [{"byteLength": 36, "uri": ["x"]}]}],
@@ -333,12 +310,6 @@ def test_s3_wrong_json_types_are_typed(tmp_path, mut):
     assert_clean(run_import(_glb(tmp_path / "t.glb", doc, _POS)))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V18 (minor): OBJ vertices are kept as Python tuples of floats in a list of "
-    "lines; peak RSS grows ~34× the file size (16 MB of 'v 0 0 0' → 553 MB; the 64 MB "
-    "max_file_bytes default allows ~2 GB). Post-hoc criterion: ≤ 10× the file size.",
-)
 def test_s3_obj_memory_proportional(tmp_path):
     p = tmp_path / "amp.obj"
     with p.open("w") as f:

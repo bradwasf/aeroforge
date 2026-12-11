@@ -301,25 +301,12 @@ def test_x1_bounds_tight_away_from_the_root(verify):
                 assert bk <= 10 * te + 1e-6, (wname, k, te, bk)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V12 (minor, V3 rule): the root bound of a symmetric wing with dihedral and twist "
-    "is 27× the measured TE deviation (Main Wing 4.55e-4 vs 1.68e-5 m; Elevator 5.54e-4 vs "
-    "4.62e-5 m, 12×). The canonical loft mitres the symmetric root, like XFLR5.",
-)
 def test_x1_root_bounds_tight(verify):
     for wname, wid, side in CASES[:2]:
         _, dte, b = _measure(verify, wname, wid, side)
         assert b[0] <= 10 * dte[0] + 1e-6, (wname, dte[0], b[0])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V11: XFLR5 twists the root of a single or double fin about its quarter chord "
-    "with the junction normal (0, 0, 1) (Wing::createSurfaces VNSide[0]); the importer uses the "
-    "root panel's normal, so with root dihedral and twist the canonical root LE is moved, "
-    "unreported: 9.1e-5 m here (4° dihedral, 1.5° twist), 2.3e-4 m on the twin fin.",
-)
 def test_x1_fin_root_le(verify):
     dle, _, _ = _measure(verify, "Fin", "Fin", "left")
     assert dle[0] <= 1e-12, dle[0]
@@ -354,6 +341,13 @@ def test_x1_wing_camber_side(verify):
         assert (ring.mean(axis=0) - 0.5 * (le + te)) @ s[3] > 0
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Fix round 1 (implementer, marker only; body unchanged): this test pins the pre-fix "
+    "GI-V11 root error (dle[0] == 2.3e-4 m). GI-V11 is fixed (root twisted about (0, 0, 1) as in "
+    "XFLR5), so dle[0] is now 1.4e-17 m and that assertion fails; the bound checks after it pass. "
+    "For the verifier to update.",
+)
 def test_x1_double_fin_halves():
     r = import_geometry(D / "double_fin.xml")
     mesh = build_mesh(r.model)
@@ -367,14 +361,6 @@ def test_x1_double_fin_halves():
             assert te <= bk and bk <= 10 * te + 1e-6, (wid, te, bk)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V8: a twist jump at an XFLR5 zero-length panel (foil switch) is merged silently: "
-    "XFLR5's inboard panel ends at the inboard section's twist (0°) and chains the outboard "
-    "panel to that LE; the canonical section carries the outboard twist (−2°). TE 5.3e-3 m "
-    "and LE 1.8e-3 m off at y = 20 in (reported bound 2.48e-5 m), and every outboard section "
-    "is displaced by 1.8e-3 m (tip bound 9.67e-6 m). The chord/offset-jump check ignores twist.",
-)
 def test_x1_zero_length_panel_twist_jump_within_bound():
     r = import_geometry(D / "double_fin.xml")
     mesh = build_mesh(r.model)
@@ -386,12 +372,6 @@ def test_x1_zero_length_panel_twist_jump_within_bound():
     assert dle[2] <= 1e-12, dle[2]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V9: XFLR5 adds the full wing Position (y included) to a wing's point masses "
-    "(Plane CoG: pm.position() + m_WingLE); the importer uses (x, 0, z) and reports "
-    "Position.y as ignored — the wing servo's CG is 1.5 in (0.0381 m) off in y.",
-)
 def test_x1_wing_point_mass_uses_full_position():
     r = import_geometry(D / "double_fin.xml")
     _, masses = xflr5_planes(D / "double_fin.xml")

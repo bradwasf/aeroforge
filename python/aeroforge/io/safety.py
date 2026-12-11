@@ -239,5 +239,11 @@ def parse_xml(data: bytes, source: str, limits: Limits = DEFAULT_LIMITS) -> XmlD
         ) from None
     except RecursionError:  # pragma: no cover - depth limit triggers first
         raise LimitExceededError(f"{source}: XML nesting too deep") from None
+    except GeometryImportError:
+        raise
+    except (LookupError, ValueError) as e:
+        # an unknown or unusable encoding in the XML declaration (LookupError from the codec
+        # registry) or undecodable bytes (UnicodeError, a ValueError)
+        raise GeometryImportError(f"{source}: unreadable XML: {e}") from None
     root = tb.close()
     return XmlDocument(root, lines, source)

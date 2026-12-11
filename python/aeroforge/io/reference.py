@@ -28,7 +28,9 @@ IGES through OCP/OpenCASCADE [OCCT-EXC] (SOURCES.md).
 
 from __future__ import annotations
 
+import array
 import base64
+import io
 import json
 import math
 import re
@@ -138,63 +140,78 @@ def read_stl(data: bytes, src: str, lim: Any) -> tuple[np.ndarray, np.ndarray, s
 def read_obj(
     data: bytes, src: str, lim: Any, rep: ImportReport
 ) -> tuple[np.ndarray, np.ndarray, str]:
-    text = data.decode("utf-8", errors="replace")
-    verts: list[tuple[float, float, float]] = []
-    tris: list[tuple[int, int, int]] = []
+    """OBJ ``v`` and ``f`` records [OBJ-SPEC]. The file is read line by line from the bytes
+    (no decoded copy, no list of lines) into flat ``array.array`` buffers of 8-byte numbers,
+    so peak memory is a small multiple of the file size (GI-V18). Vertices that no face
+    uses are dropped (reported)."""
+    verts = array.array("d")
+    tris = array.array("q")
     ignored: dict[str, int] = {}
-    lines = text.splitlines()
-    if len(lines) > lim.max_lines:
-        raise LimitExceededError(f"{src}: more than {lim.max_lines} lines")
-    pending, start = "", 0
-    for no, raw in enumerate(lines, 1):
+    nv = 0
+    pending, start, no = b"", 0, 0
+    for raw in io.BytesIO(data):
+        no += 1
+        if no > lim.max_lines:
+            raise LimitExceededError(f"{src}: more than {lim.max_lines} lines")
         # a backslash at the end of a line continues it on the next line [OBJ-SPEC]
         body = raw.rstrip()
-        if body.endswith("\\"):
-            pending, start = pending + body[:-1] + " ", start or no
+        if body.endswith(b"\\"):
+            pending, start = pending + body[:-1] + b" ", start or no
             if len(pending) > lim.max_line_length:
                 raise LimitExceededError(
                     f"{src}:{start}: continued line longer than {lim.max_line_length}"
                 )
             continue
+        line_no = no
         if pending:
-            raw, no, pending, start = pending + raw, start, "", 0
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
+            raw, line_no, pending, start = pending + raw, start, b"", 0
+        line = raw.split(b"#", 1)[0]
         parts = line.split()
+        if not parts:
+            continue
         key = parts[0]
-        if key == "v":
+        if key == b"v":
             if len(parts) < 4:
-                raise GeometryImportError(f"{src}:{no}: vertex needs x y z")
+                raise GeometryImportError(f"{src}:{line_no}: vertex needs x y z")
             try:
-                xyz = (float(parts[1]), float(parts[2]), float(parts[3]))
+                x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
             except ValueError:
-                raise GeometryImportError(f"{src}:{no}: non-numeric vertex") from None
-            if not all(math.isfinite(c) for c in xyz):
-                raise GeometryImportError(f"{src}:{no}: non-finite vertex")
-            verts.append(xyz)
-            if len(verts) > lim.max_vertices:
+                raise GeometryImportError(f"{src}:{line_no}: non-numeric vertex") from None
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                raise GeometryImportError(f"{src}:{line_no}: non-finite vertex")
+            verts.append(x)
+            verts.append(y)
+            verts.append(z)
+            nv += 1
+            if nv > lim.max_vertices:
                 raise LimitExceededError(f"{src}: more than {lim.max_vertices} vertices")
-        elif key == "f":
+        elif key == b"f":
             if len(parts) < 4:
-                raise GeometryImportError(f"{src}:{no}: face needs at least 3 vertices")
+                raise GeometryImportError(f"{src}:{line_no}: face needs at least 3 vertices")
             idx = []
             for p in parts[1:]:
                 try:
-                    i = int(p.split("/")[0])
+                    i = int(p.split(b"/", 1)[0])
                 except ValueError:
-                    raise GeometryImportError(f"{src}:{no}: bad face index {p!r}") from None
+                    raise GeometryImportError(
+                        f"{src}:{line_no}: bad face index {p.decode('ascii', 'replace')!r}"
+                    ) from None
                 # 1-based; negative = relative to the vertices read so far [OBJ-SPEC]
-                i = i - 1 if i > 0 else len(verts) + i
-                if not 0 <= i < len(verts):
-                    raise GeometryImportError(f"{src}:{no}: face index {p!r} out of range")
+                i = i - 1 if i > 0 else nv + i
+                if not 0 <= i < nv:
+                    raise GeometryImportError(
+                        f"{src}:{line_no}: face index {p.decode('ascii', 'replace')!r} out of range"
+                    )
                 idx.append(i)
             for k in range(1, len(idx) - 1):
-                tris.append((idx[0], idx[k], idx[k + 1]))
-            if len(tris) > lim.max_triangles:
+                tris.append(idx[0])
+                tris.append(idx[k])
+                tris.append(idx[k + 1])
+            if len(tris) > 3 * lim.max_triangles:
                 raise LimitExceededError(f"{src}: more than {lim.max_triangles} triangles")
         else:
-            ignored[key] = ignored.get(key, 0) + 1
+            k_ = key.decode("ascii", "replace")[:32]
+            ignored[k_] = ignored.get(k_, 0) + 1
     for key, n in sorted(ignored.items()):
         if key in ("vt", "vn", "s", "o", "g", "usemtl", "mtllib", "vp"):
             rep.dropped(
@@ -210,7 +227,17 @@ def read_obj(
             )
     if not tris:
         raise GeometryImportError(f"{src}: no faces")
-    return np.array(verts, dtype=float), np.array(tris, dtype=np.int64), "obj"
+    v = np.frombuffer(verts, dtype=np.float64).reshape(-1, 3)
+    t = np.frombuffer(tris, dtype=np.int64).reshape(-1, 3)
+    used = np.unique(t)
+    if len(used) < nv:
+        rep.dropped(
+            f"OBJ vertices not used by any face ({nv - len(used)})",
+            src,
+            "not part of a surface",
+        )
+        v, t = v[used], np.searchsorted(used, t)
+    return v, t, "obj"
 
 
 _GLTF_CT = {
@@ -224,25 +251,75 @@ _GLTF_CT = {
 _GLTF_NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
-def _node_matrix(node: dict[str, Any]) -> np.ndarray:
+class _GltfSchema:
+    """Type checks for glTF JSON members: every wrong type, missing required member or index
+    out of range raises a :class:`GeometryImportError` naming the member (GI-V16)."""
+
+    def __init__(self, src: str) -> None:
+        self.src = src
+
+    def fail(self, what: str, expected: str, got: Any) -> GeometryImportError:
+        return GeometryImportError(
+            f"{self.src}: glTF {what} must be {expected}, got {type(got).__name__}"
+        )
+
+    def obj(self, x: Any, what: str) -> dict[str, Any]:
+        if not isinstance(x, dict):
+            raise self.fail(what, "an object", x)
+        return x
+
+    def arr(self, x: Any, what: str, *, default_empty: bool = True) -> list[Any]:
+        if x is None and default_empty:
+            return []
+        if not isinstance(x, list):
+            raise self.fail(what, "an array", x)
+        return x
+
+    def int_(self, x: Any, what: str, lo: int = 0, hi: int | None = None) -> int:
+        # JSON integers only: bool, float and string are refused ("count": 3.5 or "3")
+        if isinstance(x, bool) or not isinstance(x, int):
+            raise self.fail(what, "an integer", x)
+        if x < lo or (hi is not None and x > hi):
+            raise GeometryImportError(
+                f"{self.src}: glTF {what} = {x} out of range [{lo}, {'∞' if hi is None else hi}]"
+            )
+        return x
+
+    def index(self, x: Any, n: int, what: str) -> int:
+        if isinstance(x, bool) or not isinstance(x, int):
+            raise self.fail(what, "an integer index", x)
+        if not 0 <= x < n:
+            raise GeometryImportError(f"{self.src}: glTF {what} {x} out of range (0..{n - 1})")
+        return x
+
+    def str_(self, x: Any, what: str) -> str:
+        if not isinstance(x, str):
+            raise self.fail(what, "a string", x)
+        return x
+
+    def nums(self, x: Any, n: int, what: str) -> np.ndarray:
+        if not (
+            isinstance(x, list)
+            and len(x) == n
+            and all(isinstance(c, int | float) and not isinstance(c, bool) for c in x)
+        ):
+            raise GeometryImportError(f"{self.src}: glTF {what} must be {n} numbers")
+        a = np.array(x, dtype=float)
+        if not np.all(np.isfinite(a)):
+            raise GeometryImportError(f"{self.src}: glTF {what} must be finite")
+        return a
+
+
+def _node_matrix(node: dict[str, Any], js: _GltfSchema, ni: int) -> np.ndarray:
     if "matrix" in node:
-        m = np.array(node["matrix"], dtype=float)
-        if m.shape != (16,) or not np.all(np.isfinite(m)):
-            raise GeometryImportError("glTF node matrix must be 16 finite numbers")
+        m = js.nums(node["matrix"], 16, f"nodes[{ni}].matrix")
         return m.reshape(4, 4).T  # column-major
-    t = np.array(node.get("translation", [0, 0, 0]), dtype=float)
-    q = np.array(node.get("rotation", [0, 0, 0, 1]), dtype=float)
-    s = np.array(node.get("scale", [1, 1, 1]), dtype=float)
-    if (
-        t.shape != (3,)
-        or q.shape != (4,)
-        or s.shape != (3,)
-        or not (np.all(np.isfinite(t)) and np.all(np.isfinite(q)) and np.all(np.isfinite(s)))
-    ):
-        raise GeometryImportError("glTF node TRS must be finite vec3/quat/vec3")
+    t = js.nums(node.get("translation", [0, 0, 0]), 3, f"nodes[{ni}].translation")
+    q = js.nums(node.get("rotation", [0, 0, 0, 1]), 4, f"nodes[{ni}].rotation")
+    s = js.nums(node.get("scale", [1, 1, 1]), 3, f"nodes[{ni}].scale")
     qn = float(np.linalg.norm(q))
     if qn == 0:
-        raise GeometryImportError("glTF node rotation quaternion is zero")
+        raise GeometryImportError(f"{js.src}: glTF nodes[{ni}].rotation quaternion is zero")
     x, y, z, w = q / qn
     R = np.array([
         [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
@@ -255,6 +332,23 @@ def _node_matrix(node: dict[str, Any]) -> np.ndarray:
     return M
 
 
+def _strip_fan_triangles(idx: np.ndarray, mode: int) -> np.ndarray:
+    """Triangles of a TRIANGLE_STRIP (5) or TRIANGLE_FAN (6) index list [GLTF2 §3.7.2.1],
+    vectorised: strip p_i = (v_i, v_{i+1+i%2}, v_{i+2−i%2}); fan p_i = (v_{i+1}, v_{i+2}, v_0).
+    Triangles with a repeated vertex (strip restarts by degenerate triangles) are dropped."""
+    n = len(idx) - 2
+    if n <= 0:
+        return np.zeros((0, 3), dtype=np.int64)
+    if mode == 5:
+        odd = (np.arange(n) % 2).astype(bool)
+        a, b, c = idx[:-2], idx[1:-1], idx[2:]
+        tri = np.stack([a, np.where(odd, c, b), np.where(odd, b, c)], axis=1)
+    else:
+        tri = np.stack([idx[1:-1], idx[2:], np.full(n, idx[0])], axis=1)
+    keep = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
+    return tri[keep]
+
+
 def read_gltf(
     path: Path,
     data: bytes,
@@ -263,7 +357,31 @@ def read_gltf(
     rep: ImportReport,
     refs: list[ReferencedFile],
 ) -> tuple[np.ndarray, np.ndarray, str]:
+    """glTF 2.0 / GLB reader. Every JSON member is type-checked (:class:`_GltfSchema`);
+    accessors are checked against the bytes actually present before anything is allocated;
+    the node hierarchy must be disjoint trees (no cycles, no shared children) and is walked
+    at most once per node. Any remaining Python error from malformed input is reported as a
+    :class:`GeometryImportError` (defence in depth)."""
+    try:
+        return _read_gltf(path, data, src, opts, rep, refs)
+    except GeometryImportError:
+        raise
+    except (AttributeError, TypeError, KeyError, IndexError, ValueError, OverflowError) as e:
+        raise GeometryImportError(f"{src}: malformed glTF ({type(e).__name__}: {e})") from None
+    except RecursionError:
+        raise GeometryImportError(f"{src}: malformed glTF (nesting too deep)") from None
+
+
+def _read_gltf(
+    path: Path,
+    data: bytes,
+    src: str,
+    opts: ImportOptions,
+    rep: ImportReport,
+    refs: list[ReferencedFile],
+) -> tuple[np.ndarray, np.ndarray, str]:
     lim = opts.limits
+    js = _GltfSchema(src)
     bin_chunk: bytes | None = None
     if data[:4] == b"glTF":
         if len(data) < 20:
@@ -293,145 +411,179 @@ def read_gltf(
         kind = "gltf"
     try:
         g = json.loads(json_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
+    except (UnicodeDecodeError, ValueError, RecursionError) as e:
+        # ValueError covers JSONDecodeError and integers longer than Python's digit limit
         raise GeometryImportError(f"{src}: invalid glTF JSON ({type(e).__name__})") from None
-    if not isinstance(g, dict):
-        raise GeometryImportError(f"{src}: glTF JSON is not an object")
-    ver = str((g.get("asset") or {}).get("version", ""))
-    if not ver.startswith("2."):
+    g = js.obj(g, "document")
+    asset = js.obj(g.get("asset"), "asset")
+    ver = asset.get("version")
+    if not (isinstance(ver, str) and ver.startswith("2.")):
         raise GeometryImportError(f"{src}: glTF asset version {ver!r} (only 2.x)")
-    req = g.get("extensionsRequired") or []
+    req = js.arr(g.get("extensionsRequired"), "extensionsRequired")
     if req:
         raise GeometryImportError(
-            f"{src}: glTF requires extensions {req} (compressed or non-core geometry is not supported)"
+            f"{src}: glTF requires extensions {req!r} (compressed or non-core geometry is not supported)"
         )
-    for ext in g.get("extensionsUsed") or []:
-        rep.dropped(f"glTF extension {ext}", src, "optional extension ignored")
+    for k, ext in enumerate(js.arr(g.get("extensionsUsed"), "extensionsUsed")):
+        rep.dropped(
+            f"glTF extension {js.str_(ext, f'extensionsUsed[{k}]')}",
+            src,
+            "optional extension ignored",
+        )
     buffers: list[bytes] = []
-    for i, b in enumerate(g.get("buffers") or []):
+    buffer_len: list[int] = []
+    for i, b in enumerate(js.arr(g.get("buffers"), "buffers")):
+        b = js.obj(b, f"buffers[{i}]")
+        blen = js.int_(b.get("byteLength"), f"buffers[{i}].byteLength", 1)
         uri = b.get("uri")
         if uri is None:
             if bin_chunk is None or i != 0:
                 raise GeometryImportError(
                     f"{src}: buffer {i} has no uri and there is no GLB binary chunk"
                 )
-            buffers.append(bin_chunk)
-            continue
-        if uri.startswith("data:"):
-            m = re.match(
-                r"data:(application/octet-stream|application/gltf-buffer);base64,(.*)$",
-                uri,
-                re.DOTALL,
-            )
-            if not m:
-                raise UnsafeInputError(
-                    f"{src}: buffer {i}: only base64 application/octet-stream data URIs are accepted"
+            bd = bin_chunk
+        else:
+            uri = js.str_(uri, f"buffers[{i}].uri")
+            if uri.startswith("data:"):
+                m = re.match(
+                    r"data:(application/octet-stream|application/gltf-buffer);base64,(.*)$",
+                    uri,
+                    re.DOTALL,
                 )
-            if len(m.group(2)) > 4 * lim.max_binary_bytes // 3 + 4:
-                raise LimitExceededError(f"{src}: buffer {i} data URI too large")
-            try:
-                buffers.append(base64.b64decode(m.group(2), validate=True))
-            except ValueError:
-                raise GeometryImportError(f"{src}: buffer {i}: invalid base64") from None
-            continue
-        from urllib.parse import unquote
+                if not m:
+                    raise UnsafeInputError(
+                        f"{src}: buffer {i}: only base64 application/octet-stream data URIs are accepted"
+                    )
+                if len(m.group(2)) > 4 * lim.max_binary_bytes // 3 + 4:
+                    raise LimitExceededError(f"{src}: buffer {i} data URI too large")
+                try:
+                    bd = base64.b64decode(m.group(2), validate=True)
+                except ValueError:
+                    raise GeometryImportError(f"{src}: buffer {i}: invalid base64") from None
+            else:
+                from urllib.parse import unquote
 
-        bp = resolve_reference(path.parent, unquote(uri), allow_outside=opts.allow_outside_paths)
-        if not bp.is_file():
-            raise GeometryImportError(f"{src}: buffer {i} file {uri!r} not found")
-        bd = read_limited(bp, lim.max_binary_bytes)
-        refs.append(ReferencedFile(uri, str(bp), file_sha256(bd), f"{src} buffers[{i}]"))
-        buffers.append(bd)
-    for i, b in enumerate(g.get("buffers") or []):
-        if len(buffers[i]) < int(b.get("byteLength", 0)):
+                bp = resolve_reference(
+                    path.parent, unquote(uri), allow_outside=opts.allow_outside_paths
+                )
+                if not bp.is_file():
+                    raise GeometryImportError(f"{src}: buffer {i} file {uri!r} not found")
+                bd = read_limited(bp, lim.max_binary_bytes)
+                refs.append(ReferencedFile(uri, str(bp), file_sha256(bd), f"{src} buffers[{i}]"))
+        if len(bd) < blen:
             raise GeometryImportError(f"{src}: buffer {i} shorter than its byteLength")
-    views = g.get("bufferViews") or []
-    accessors = g.get("accessors") or []
+        buffers.append(bd)
+        buffer_len.append(blen)
+    views = js.arr(g.get("bufferViews"), "bufferViews")
+    accessors = js.arr(g.get("accessors"), "accessors")
+    max_count = max(lim.max_vertices, 3 * lim.max_triangles)
+    cache: dict[int, np.ndarray] = {}
 
-    def accessor(ai: int, want: tuple[str, ...]) -> np.ndarray:
-        if not (isinstance(ai, int) and 0 <= ai < len(accessors)):
-            raise GeometryImportError(f"{src}: accessor index {ai!r} out of range")
-        a = accessors[ai]
+    def accessor(ai: Any, want: tuple[str, ...], what: str) -> np.ndarray:
+        """Read accessor ``ai`` (validated). The declared count is only trusted after the
+        byte range it implies has been checked against the bytes present (GI-V15)."""
+        ai = js.index(ai, len(accessors), what)
+        if ai in cache:
+            return cache[ai]
+        a = js.obj(accessors[ai], f"accessors[{ai}]")
         if "sparse" in a:
             raise GeometryImportError(f"{src}: sparse accessors are not supported")
-        if a.get("type") not in want:
-            raise GeometryImportError(
-                f"{src}: accessor {ai} type {a.get('type')!r}, expected {want}"
-            )
+        typ = a.get("type")
+        if not isinstance(typ, str) or typ not in want:
+            raise GeometryImportError(f"{src}: accessor {ai} type {typ!r}, expected {want}")
         ct = a.get("componentType")
-        if ct not in _GLTF_CT:
+        if isinstance(ct, bool) or not isinstance(ct, int) or ct not in _GLTF_CT:
             raise GeometryImportError(f"{src}: accessor {ai} componentType {ct!r}")
         dt, size = _GLTF_CT[ct]
-        nc = _GLTF_NC[a["type"]]
-        count = int(a.get("count", 0))
-        if count < 0 or count > max(lim.max_vertices, 3 * lim.max_triangles):
+        nc = _GLTF_NC[typ]
+        count = js.int_(a.get("count"), f"accessors[{ai}].count", 1)
+        if count > max_count:
             raise LimitExceededError(f"{src}: accessor {ai} count {count}")
-        vi = a.get("bufferView")
-        if vi is None:
-            return np.zeros((count, nc))
-        if not (isinstance(vi, int) and 0 <= vi < len(views)):
-            raise GeometryImportError(f"{src}: bufferView {vi!r} out of range")
-        v = views[vi]
-        bi = v.get("buffer")
-        if not (isinstance(bi, int) and 0 <= bi < len(buffers)):
-            raise GeometryImportError(f"{src}: buffer {bi!r} out of range")
+        if a.get("bufferView") is None:
+            # By the specification such an accessor is all zeros (only meaningful with
+            # sparse substitution, which is not supported): no geometry, and nothing is
+            # allocated from the declared count.
+            raise GeometryImportError(
+                f"{src}: accessor {ai} has no bufferView (all zeros; sparse accessors are not supported)"
+            )
+        vi = js.index(a["bufferView"], len(views), f"accessors[{ai}].bufferView")
+        v = js.obj(views[vi], f"bufferViews[{vi}]")
+        bi = js.index(v.get("buffer"), len(buffers), f"bufferViews[{vi}].buffer")
         buf = buffers[bi]
-        start = int(v.get("byteOffset", 0)) + int(a.get("byteOffset", 0))
-        stride = int(v.get("byteStride", 0)) or nc * size
-        vend = int(v.get("byteOffset", 0)) + int(v.get("byteLength", 0))
-        need = start + (count - 1) * stride + nc * size if count else start
-        if start < 0 or stride < nc * size or need > vend or vend > len(buf):
+        voff = js.int_(v.get("byteOffset", 0), f"bufferViews[{vi}].byteOffset")
+        vlen = js.int_(v.get("byteLength"), f"bufferViews[{vi}].byteLength", 1)
+        aoff = js.int_(a.get("byteOffset", 0), f"accessors[{ai}].byteOffset")
+        stride = v.get("byteStride")
+        stride = (
+            nc * size if stride is None else js.int_(stride, f"bufferViews[{vi}].byteStride", 1)
+        )
+        start, vend = voff + aoff, voff + vlen
+        need = start + (count - 1) * stride + nc * size
+        if stride < nc * size or need > vend or vend > buffer_len[bi]:
             raise GeometryImportError(f"{src}: accessor {ai} exceeds its buffer view")
-        if count == 0:
-            return np.zeros((0, nc))
         arr = np.ndarray(
             (count, nc), dtype=np.dtype(dt), buffer=buf, offset=start, strides=(stride, size)
         )
         out = np.array(arr, dtype=np.float64 if dt == "<f4" else np.int64)
         if dt == "<f4" and not np.all(np.isfinite(out)):
             raise GeometryImportError(f"{src}: non-finite vertex data")
+        cache[ai] = out
         return out
 
-    nodes = g.get("nodes") or []
+    nodes = js.arr(g.get("nodes"), "nodes")
     if len(nodes) > lim.max_gltf_nodes:
         raise LimitExceededError(f"{src}: more than {lim.max_gltf_nodes} nodes")
-    meshes = g.get("meshes") or []
-    scenes = g.get("scenes") or []
+    meshes = js.arr(g.get("meshes"), "meshes")
+    scenes = js.arr(g.get("scenes"), "scenes")
+    children_of: list[list[Any]] = []
+    for ni, n in enumerate(nodes):
+        n = js.obj(n, f"nodes[{ni}]")
+        children_of.append(js.arr(n.get("children"), f"nodes[{ni}].children"))
     if scenes:
-        si = g.get("scene", 0)
-        if not (isinstance(si, int) and 0 <= si < len(scenes)):
-            raise GeometryImportError(f"{src}: scene index {si!r} out of range")
-        roots = scenes[si].get("nodes") or []
+        si = js.index(g.get("scene", 0), len(scenes), "scene")
+        roots = js.arr(js.obj(scenes[si], f"scenes[{si}]").get("nodes"), f"scenes[{si}].nodes")
     else:
-        children = {c for n in nodes for c in (n.get("children") or [])}
+        children = {c for cs in children_of for c in cs if isinstance(c, int)}
         roots = [i for i in range(len(nodes)) if i not in children]
     allv: list[np.ndarray] = []
     allt: list[np.ndarray] = []
     nv = nt = 0
     skipped: dict[int, int] = {}
+    seen: set[int] = set()
 
-    def visit(ni: int, parent: np.ndarray, path_: tuple[int, ...]) -> None:
+    def visit(ni: Any, parent: np.ndarray, path_: tuple[int, ...]) -> None:
         nonlocal nv, nt
-        if not (isinstance(ni, int) and 0 <= ni < len(nodes)):
-            raise GeometryImportError(f"{src}: node index {ni!r} out of range")
+        ni = js.index(ni, len(nodes), "node index")
         if ni in path_:
             raise GeometryImportError(f"{src}: node cycle through node {ni}")
+        if ni in seen:
+            # glTF 2.0 §3.5.4: the node hierarchy is a set of disjoint strict trees. A shared
+            # child would be walked once per path (exponential in the depth, GI-V14).
+            raise GeometryImportError(
+                f"{src}: node {ni} has more than one parent or is listed twice (the glTF node hierarchy must be disjoint trees)"
+            )
+        seen.add(ni)  # each node is visited at most once: ≤ len(nodes) ≤ max_gltf_nodes visits
         if len(path_) >= lim.max_gltf_depth:
             raise LimitExceededError(f"{src}: node hierarchy deeper than {lim.max_gltf_depth}")
         node = nodes[ni]
-        M = parent @ _node_matrix(node)
+        M = parent @ _node_matrix(node, js, ni)
         mi = node.get("mesh")
         if mi is not None:
-            if not (isinstance(mi, int) and 0 <= mi < len(meshes)):
-                raise GeometryImportError(f"{src}: mesh index {mi!r} out of range")
-            for prim in meshes[mi].get("primitives") or []:
-                mode = prim.get("mode", 4)
+            mi = js.index(mi, len(meshes), f"nodes[{ni}].mesh")
+            mesh = js.obj(meshes[mi], f"meshes[{mi}]")
+            for k, prim in enumerate(js.arr(mesh.get("primitives"), f"meshes[{mi}].primitives")):
+                what = f"meshes[{mi}].primitives[{k}]"
+                prim = js.obj(prim, what)
+                mode = js.int_(prim.get("mode", 4), f"{what}.mode")
                 if mode not in (4, 5, 6):
                     skipped[mode] = skipped.get(mode, 0) + 1
                     continue
-                pos = accessor(prim.get("attributes", {}).get("POSITION", -1), ("VEC3",))
-                if "indices" in prim:
-                    idx = accessor(prim["indices"], ("SCALAR",)).reshape(-1).astype(np.int64)
+                attrs = js.obj(prim.get("attributes"), f"{what}.attributes")
+                if "POSITION" not in attrs:
+                    raise GeometryImportError(f"{src}: {what} has no POSITION attribute")
+                pos = accessor(attrs["POSITION"], ("VEC3",), f"{what}.attributes.POSITION")
+                if prim.get("indices") is not None:
+                    idx = accessor(prim["indices"], ("SCALAR",), f"{what}.indices").reshape(-1)
                 else:
                     idx = np.arange(len(pos), dtype=np.int64)
                 if len(idx) and (idx.min() < 0 or idx.max() >= len(pos)):
@@ -442,21 +594,9 @@ def read_gltf(
                             f"{src}: TRIANGLES index count {len(idx)} not a multiple of 3"
                         )
                     tri = idx.reshape(-1, 3)
-                elif mode == 5:
-                    tri = np.array(
-                        [
-                            (idx[i], idx[i + 1], idx[i + 2])
-                            if i % 2 == 0
-                            else (idx[i + 1], idx[i], idx[i + 2])
-                            for i in range(len(idx) - 2)
-                        ],
-                        dtype=np.int64,
-                    ).reshape(-1, 3)
                 else:
-                    tri = np.array(
-                        [(idx[0], idx[i], idx[i + 1]) for i in range(1, len(idx) - 1)],
-                        dtype=np.int64,
-                    ).reshape(-1, 3)
+                    tri = _strip_fan_triangles(idx, mode)
+                _check_counts(nv + len(pos), nt + len(tri), lim, src)
                 p = pos @ M[:3, :3].T + M[:3, 3]
                 if np.linalg.det(M[:3, :3]) < 0:
                     tri = tri[:, ::-1]
@@ -464,8 +604,7 @@ def read_gltf(
                 allt.append(tri + nv)
                 nv += len(p)
                 nt += len(tri)
-                _check_counts(nv, nt, lim, src)
-        for c in node.get("children") or []:
+        for c in children_of[ni]:
             visit(c, M, (*path_, ni))
 
     for r in roots:
@@ -474,7 +613,7 @@ def read_gltf(
         rep.unsupported(
             f"glTF primitives with mode {mode} ({n})", src, "points/lines are not surfaces; ignored"
         )
-    if not allt:
+    if not allt or nt == 0:
         raise GeometryImportError(f"{src}: no triangle geometry in the default scene")
     v = np.vstack(allv)
     t = np.vstack(allt)
@@ -549,7 +688,7 @@ def read_cad(
         raise GeometryImportError(f"{src}: tessellation returned invalid indices")
     rep.mapped(
         f"{fmt.upper()} tessellation", src,
-        msg=f"OCP BRepMesh in an isolated process, linear deflection {extra['tessellation_deflection']:.3g} m (1e-3 of the bounding-box diagonal), angular 0.35 rad",
+        msg=f"OCP BRepMesh in an isolated process, linear deflection {extra['tessellation_deflection']:.3g} m (1e-3 of the bounding-box diagonal), angular 0.35 rad; faces sewn first (tolerance {extra.get('sewing_tolerance', 0.0):.3g} m) so shared edges are meshed once; {extra.get('collapsed_triangles', 0)} zero-area triangles at degenerate edges (poles) removed after welding",
     )  # fmt: skip
     return v, t, fmt, extra
 
@@ -827,6 +966,12 @@ def import_reference(
         src,
         f"/geometry/reference_geometry/{rid}",
     )
+    if "brep_volume" in extra and props.volume is None:
+        rep.approximated(
+            "B-rep volume and area",
+            src,
+            f"the tessellation is not a closed solid, so volume and inertia are withheld; OCP's exact B-rep volume {extra['brep_volume']:.9g} m³ and area {extra['brep_area']:.9g} m² are in solver_hints['cad']",
+        )
     if "brep_volume" in extra and props.volume is not None:
         ev_ = abs(props.volume - extra["brep_volume"]) / max(abs(extra["brep_volume"]), 1e-300)
         rep.mapped(

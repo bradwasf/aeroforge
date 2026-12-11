@@ -53,7 +53,14 @@ from aeroforge.io.safety import (
     parse_xml,
     read_limited,
 )
-from aeroforge.io.vsp3 import _canonical_twist, _rx, _ry, _rz
+from aeroforge.io.vsp3 import (
+    _canonical_twist,
+    _root_on_plane,
+    _rx,
+    _ry,
+    _rz,
+    _symmetric_root_te_deviation,
+)
 from aeroforge.model import Aircraft
 
 __all__ = ["IMPORTER", "import_cpacs"]
@@ -275,6 +282,83 @@ def _profile_points(
     return np.column_stack([x, y, z])
 
 
+def _section_deviations(
+    les: list[np.ndarray],
+    cvs: list[np.ndarray],
+    chords: list[float],
+    twists: list[float],
+    te_devs: list[float],
+    pls: list[np.ndarray],
+    symmetric: bool,
+) -> tuple[list[float], list[float]]:
+    """Per section: (trailing-edge deviation, out-of-plane deviation) in metres between the
+    section as CPACS places it (element plane, [CPACS] wingElement) and the canonical loft's
+    section (verification GI-V4, GI-V7).
+
+    - Trailing edge: ``te_devs`` from :func:`_canonical_twist` (nominal section in the
+      adjacent panel planes); at the root of a symmetric wing that the loft cuts by y = 0,
+      the exact cut (:func:`aeroforge.io.vsp3._symmetric_root_te_deviation`).
+    - Out of plane: the largest distance of the source airfoil points from the plane the
+      canonical section lies in. That plane is the panel plane (normal ŝ, the panel's y–z
+      direction) at a free root or tip, the mitre plane (normal ∝ ŝ₁ + ŝ₂) at a kink, and
+      y = 0 at a cut symmetric root (``aeroforge.geometry.loft``, "Joints"). A section roll
+      about the chord leaves the TE in place but tilts the airfoil out of that plane, which
+      the TE alone misses (GI-V7). TiGL lofts a B-spline through the points; the 1 % margin
+      covers its overshoot between them.
+    """
+    te = list(te_devs)
+    cut = symmetric and _root_on_plane(les)
+    if cut:
+        d0 = _symmetric_root_te_deviation(les, cvs, chords, twists)
+        if d0 is None:
+            cut = False  # the loft cannot cut the root either; nominal section
+        else:
+            te[0] = d0 * (1.0 + 1e-6) + 1e-9 if d0 > 1e-9 * max(1.0, chords[0]) else d0
+    dirs = []
+    for a, b in itertools.pairwise(les):
+        dv = np.array([0.0, b[1] - a[1], b[2] - a[2]])
+        dirs.append(dv / np.linalg.norm(dv))
+    n = len(les)
+    out = []
+    for k in range(n):
+        if k == 0:
+            nrm = np.array([0.0, 1.0, 0.0]) if cut else dirs[0]
+        elif k == n - 1:
+            nrm = dirs[-1]
+        else:
+            nrm = dirs[k - 1] + dirs[k]
+            nrm = nrm / np.linalg.norm(nrm)
+        h = float(np.max(np.abs((pls[k] - les[k]) @ nrm)))
+        out.append(h * 1.01 if h > 1e-9 * max(1.0, chords[k]) else h)
+    return te, out
+
+
+def _cs_eta_exact(
+    mids: list[np.ndarray], eta_nodes: np.ndarray, i0: int, i1: int, v: float
+) -> float:
+    """Canonical (LE y–z arc) η of the point at component-segment η = ``v``.
+
+    [CPACS] componentSegment: η is the relative arc length along the mid-chord lines
+    (xsi = 0.5) of the segments from the from-element (η = 0) to the to-element (η = 1); the
+    point lies on the segment's iso-η line, and segment η is linear along the segment's
+    leading edge, as the canonical η is. Arc lengths are 3-D. Checked against TiGL 3.5.0
+    ``wingComponentSegmentPointGetSegmentEtaXsi`` on the verifier's fixture
+    (tests/data/geometry_import_verify/cpacs, 6 borders: segment η to 1.5e-16).
+    """
+    if i1 == i0:
+        return float(eta_nodes[i0])
+    if i1 < i0:  # component segment defined tip → root: η = 0 at the outer element
+        return _cs_eta_exact(mids, eta_nodes, i1, i0, 1.0 - v)
+    m = np.asarray(mids[i0 : i1 + 1], dtype=float)
+    seg = np.linalg.norm(np.diff(m, axis=0), axis=1)
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+    s = min(max(v, 0.0), 1.0) * cum[-1]
+    j = min(int(np.searchsorted(cum, s, side="right")) - 1, len(seg) - 1)
+    f = (s - cum[j]) / seg[j] if seg[j] > 0 else 0.0
+    k = i0 + j
+    return float(eta_nodes[k] + f * (eta_nodes[k + 1] - eta_nodes[k]))
+
+
 def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
     """Import the first aircraft model of a CPACS 3.x file."""
     lim = opts.limits
@@ -346,6 +430,7 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
         if len(order) > lim.max_sections:
             raise LimitExceededError(f"{wloc}: more than {lim.max_sections} elements")
         les, cvs, uvs, coords_list, eloc = [], [], [], [], []
+        pls: list[np.ndarray] = []  # source airfoil points, global (orientation bounds)
         for euid in order:
             if euid not in frames:
                 raise GeometryImportError(
@@ -393,6 +478,7 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
             xy[np.argmin(np.hypot(xy[:, 0], xy[:, 1]))] = (0.0, 0.0)
             les.append(le)
             cvs.append(cv)
+            pls.append(P)
             uvs.append(up * c)
             coords_list.append((afuid, xy))
             eloc.append((euid, doc.where(el)))
@@ -400,6 +486,7 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
             rep.unsupported(f"wing {wuid!r}", wloc, "fewer than 2 elements — not imported")
             continue
         halves: list[tuple[str, list[np.ndarray], list[np.ndarray], list[np.ndarray], bool]] = []
+        mpls = [P * np.array([1.0, -1.0, 1.0]) for P in pls]
         ys = [p[1] for p in les]
         tol = 1e-9 * max(1.0, max(abs(v) for p in les for v in p))
         if sym == "x-z-plane":
@@ -434,6 +521,10 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
                         f"{wloc}: wing {wuid!r}: consecutive elements at the same y–z position"
                     )
             chords, twists, devs, cups = _canonical_twist(hles, hcvs)
+            hpls = mpls if (hles[0] is not les[0]) else pls  # mirrored half → mirrored points
+            te_devs, plane_devs = _section_deviations(
+                hles, hcvs, chords, twists, devs, hpls, symmetric
+            )
             wid = ids.make(wname + suffix, "wings", "wing")
             secs = []
             for j, ((euid, loc), (afuid, xy)) in enumerate(zip(eloc, coords_list, strict=True)):
@@ -459,11 +550,12 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
                         "airfoil": aid,
                     }
                 )
-                if devs[j] > 1e-9 * max(1.0, chords[j]):
+                bound = max(te_devs[j], plane_devs[j])
+                if bound > 1e-9 * max(1.0, chords[j]):
                     rep.approximated(
                         f"wing {wname!r} element {euid!r} orientation",
                         loc,
-                        f"element plane is not the canonical panel plane: trailing edge differs by up to {upper_bound_str(devs[j])} m",
+                        f"element plane is not the canonical section plane (panel plane, mitre plane at a kink, y = 0 at a symmetric root): the section differs by up to {upper_bound_str(bound)} m (trailing edge {upper_bound_str(te_devs[j])} m; airfoil points out of the canonical plane {upper_bound_str(plane_devs[j])} m)",
                         f"/geometry/wings/{wid}/sections/{j}",
                     )
                 else:
@@ -479,6 +571,8 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
                 "_el": wel,
                 "_name": wname,
                 "_order": [e for e, _ in eloc],
+                # source mid-chord points (xsi = 0.5): component-segment η reference (GI-V6)
+                "_mid": [p + 0.5 * v for p, v in zip(hles, hcvs, strict=True)],
             }
         if wel.find("componentSegments/componentSegment/structure") is not None:
             rep.dropped(
@@ -503,7 +597,7 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
     for wid, w in wings.items():
         w["role"] = roles[wid]
         _map_teds(wid, w, opts, rep, doc, ids, sign_conv)
-        for k in ("_el", "_name", "_order"):
+        for k in ("_el", "_name", "_order", "_mid"):
             w.pop(k)
 
     # --- fuselages -------------------------------------------------------------------------
@@ -698,7 +792,9 @@ def _map_teds(
 
         def eta_of(
             border: ET.Element | None, key: str, cuid: str = cuid, i0: int = i0, i1: int = i1
-        ) -> float | None:
+        ) -> tuple[float, float] | None:
+            """(canonical η used, CPACS η) of a border; they differ only for a
+            component-segment reference spanning several segments."""
             if border is None:
                 return None
             e = border.find(f"{key}/eta")
@@ -707,10 +803,13 @@ def _map_teds(
             v = _f(border, f"{key}/eta", doc)
             refuid = (border.findtext(f"{key}/referenceUID") or cuid).strip()
             if refuid in seg_index:
+                # segment η: linear along the segment's LE, as the canonical η is
                 k = seg_index[refuid]
-                return float(eta_nodes[k] + v * (eta_nodes[k + 1] - eta_nodes[k]))
-            # component-segment η (mid-chord-line reference) taken along the LE y–z arc length
-            return float(eta_nodes[i0] + v * (eta_nodes[i1] - eta_nodes[i0]))
+                x = float(eta_nodes[k] + v * (eta_nodes[k + 1] - eta_nodes[k]))
+                return x, x
+            # component-segment η, taken along the LE y–z arc length of the component segment
+            approx = float(eta_nodes[i0] + v * (eta_nodes[i1] - eta_nodes[i0]))
+            return approx, _cs_eta_exact(w["_mid"], eta_nodes, i0, i1, v)
 
         for ted in cs_el.findall("controlSurfaces/trailingEdgeDevices/trailingEdgeDevice"):
             tuid = ted.get("uID") or "ted"
@@ -718,10 +817,11 @@ def _map_teds(
             loc = doc.where(ted)
             item = f"trailingEdgeDevice {tname!r}"
             ib, ob = ted.find("outerShape/innerBorder"), ted.find("outerShape/outerBorder")
-            e0, e1 = eta_of(ib, "etaLE"), eta_of(ob, "etaLE")
-            if e0 is None or e1 is None:
+            b0, b1 = eta_of(ib, "etaLE"), eta_of(ob, "etaLE")
+            if b0 is None or b1 is None:
                 rep.unsupported(item, loc, "inner/outer border etaLE missing")
                 continue
+            (e0, x0_eta), (e1, x1_eta) = b0, b1
             x0, x1 = _f(ib, "xsiLE/xsi", doc), _f(ob, "xsiLE/xsi", doc)
             c0, c1 = 1.0 - x0, 1.0 - x1
             cf = 0.5 * (c0 + c1)
@@ -731,11 +831,25 @@ def _map_teds(
                     loc,
                     f"tapered device ({c0:.6g} → {c1:.6g}) imported with the mean chord fraction {cf:.6g}",
                 )
-            rep.approximated(
-                f"{item} span",
-                loc,
-                "component-segment η (mid-chord-line reference) mapped along the leading-edge y–z arc length",
-            )
+            # spanwise error of the border positions along the canonical LE (y–z arc, m)
+            span_err = max(abs(e0 - x0_eta), abs(e1 - x1_eta)) * float(sum(d))
+            if span_err > 1e-9 * max(1.0, float(sum(d))):
+                rep.approximated(
+                    f"{item} span",
+                    loc,
+                    "component-segment η (CPACS: fraction of the arc length along the segments' "
+                    "mid-chord lines) taken as the fraction of the leading-edge y–z arc length "
+                    "of the component segment: the borders lie up to "
+                    f"{upper_bound_str(span_err * (1.0 + 1e-6) + 1e-9)} m spanwise from the "
+                    "CPACS position",
+                )
+            else:
+                rep.mapped(
+                    f"{item} span",
+                    loc,
+                    msg="component-segment η equals the leading-edge η (single segment, or "
+                    "borders where the two coincide)",
+                )
             kind = control_kind_from_name(tname, opts.control_kinds) or control_kind_from_name(
                 tuid, opts.control_kinds
             )

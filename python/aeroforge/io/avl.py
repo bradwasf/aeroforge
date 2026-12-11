@@ -609,6 +609,7 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
         "length_factor": k, "title": doc.title, "mach": doc.mach, "iysym": doc.iysym,
         "izsym": doc.izsym, "zsym": doc.zsym, "cdp": doc.cdp, "core": doc.core,
         "surfaces": {}, "sref": doc.sref, "cref": doc.cref, "bref": doc.bref,
+        "inverted_naca": {},
     }  # fmt: skip
     rep.dropped(
         "header Mach",
@@ -672,10 +673,7 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
                     f"NACA {code} has zero thickness: valid for AVL (camber only) but the geometry module cannot loft it",
                 )
             if invert and code[0] != "0":
-                sec = naca4(code if code[2:] != "00" else code[:2] + "01", 160)
-                c = sec.selig().copy()
-                c[:, 1] *= -1.0
-                c = c[::-1]
+                c = _inverted_naca_coordinates(code)
                 key = ("naca_inv", code)
                 if key not in af_keys:
                     aid = ids.make(f"naca{code}_inverted", "airfoils")
@@ -684,6 +682,7 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
                         "coordinates": [(float(x), float(y)) for x, y in c],
                         "source": f"NACA {code} inverted (AVL top side is the canonical lower side), 160 cosine intervals",
                     }
+                    hints["inverted_naca"][aid] = code
                 rep.approximated(
                     item,
                     loc,
@@ -745,6 +744,7 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
 
     wings: dict[str, dict[str, Any]] = {}
     names: dict[str, str] = {}
+    pairs: dict[str, str] = {}  # YDUPLICATE duplicate wing id → defined wing id
     for s in doc.surfaces:
         sloc = f"{src}:{s.line}"
         if len(s.sections) < 2:
@@ -820,9 +820,12 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
                 sloc,
                 msg="iYsym = ±1 image symmetry: stored as a symmetric wing (flag kept in hints)",
             )
+        pair_ydupl = s.ydup if len(halves) == 2 else None
+        half_ids: list[str] = []
         for suffix, hles, symmetric, h in halves:
             wid = ids.make(s.name + suffix, "wings", "surface")
             names[wid] = s.name
+            half_ids.append(wid)
             up, _sigma = up_vector(hles)
             s_hat = np.array([0.0, hles[1][1] - hles[0][1], hles[1][2] - hles[0][2]])
             s_hat /= np.linalg.norm(s_hat)
@@ -879,6 +882,17 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
                 "sections": [{"nspan": c.nspan, "sspace": c.sspace, "claf": c.claf, "cdcl": c.cdcl, "designs": list(c.designs)} for c in s.sections],
                 "suffix": suffix, "controls": {},
             }  # fmt: skip
+            if pair_ydupl is not None and suffix:
+                # the YDUPLICATE pair is two canonical wings; the exporter re-joins them
+                pairs[wid] = half_ids[0]
+                hints["surfaces"][half_ids[0]]["ydup_pair"] = {"dup": wid, "ydupl": pair_ydupl}
+                hints["surfaces"][wid]["ydup_of"] = half_ids[0]
+            if s.cdcl is not None and not suffix:
+                rep.dropped(
+                    f"SURFACE {s.name!r} CDCL",
+                    sloc,
+                    "surface CD(CL) polar is an AVL setting; kept in solver_hints['avl']",
+                )
             for f in s.flags:
                 rep.dropped(
                     f"SURFACE {s.name!r} {f}", sloc, "AVL solver flag kept in solver_hints['avl']"
@@ -907,10 +921,24 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
                 ids,
                 sign_conv,
                 hints["surfaces"][wid],
+                paired=pair_ydupl is not None,
             )
 
     # --- roles ----------------------------------------------------------------------
     roles = infer_wing_roles(wings, rep, names) if wings else {}
+    for dup, orig in pairs.items():
+        # both halves of a YDUPLICATE pair are one AVL surface: the defined half carries the
+        # pair's role; there is only one canonical main wing, so its duplicate is "other"
+        pr = roles[orig] if roles[orig] != "other" else roles[dup]
+        roles[orig] = pr
+        roles[dup] = "other" if pr == "main_wing" else pr
+        if pr == "main_wing":
+            rep.approximated(
+                f"SURFACE {names[dup]!r} duplicate role",
+                src,
+                f"the YDUPLICATE image of main wing {orig!r} is a second canonical wing; role 'other' (one main wing per model)",
+                f"/geometry/wings/{dup}/role",
+            )
     for wid, w in wings.items():
         w["role"] = roles[wid]
     # --- bodies -----------------------------------------------------------------------
@@ -1050,7 +1078,7 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
 def _map_controls(
     s: AvlSurface, wid: str, wing: dict[str, Any], les: list[tuple[float, float, float]],
     flip: bool, h: float, opts: ImportOptions, rep: ImportReport, src: str,
-    ids: IdAllocator, sign_conv: list[str], shint: dict[str, Any],
+    ids: IdAllocator, sign_conv: list[str], shint: dict[str, Any], *, paired: bool = False,
 ) -> None:  # fmt: skip
     """Runs of consecutive sections sharing a CONTROL name → canonical control surfaces."""
     n = len(s.sections)
@@ -1195,6 +1223,15 @@ def _map_controls(
                 tgt,
                 f"kind {kind!r} (from name), chord fraction {cf:.6g}, eta {etas[a]:.6g}..{etas[b]:.6g}",
             )
+            if paired:
+                rep.approximated(
+                    f"{item} YDUPLICATE coupling",
+                    loc,
+                    f"AVL deflects this control and its YDUPLICATE image with one variable {name!r} (SgnDup {sd!r}); "
+                    "the canonical model has no coupling between controls of different wings, so the two halves' controls are independent here "
+                    "(deflect both by the factors in sign_conversions to reproduce AVL; export_avl re-joins the pair from solver_hints)",
+                    tgt,
+                )
             rep.assumed(
                 f"{item} deflection limits",
                 loc,
@@ -1317,6 +1354,154 @@ def _f(v: float) -> str:
     return repr(float(v))
 
 
+AVL_MAX_AIRFOIL_POINTS = 299
+"""AVL 3.52 stores at most ``IBX - 1`` = 299 inline ``AIRFOIL``/``AFILE`` points (``ainput.f``,
+``IBX = 300``); a longer block aborts the LOAD ("Airfoil array overflow")."""
+
+_AVL_RESAMPLE_INTERVALS = 100  # 2·100 + 1 = 201 points per written section
+
+
+def _inverted_naca_coordinates(code: str) -> np.ndarray:
+    """The importer's stored form of AVL ``NACA code`` on a surface whose AVL top side is the
+    canonical lower side: NACA 4-digit, 160 cosine intervals, inverted (Selig order)."""
+    c = naca4(code if code[2:] != "00" else code[:2] + "01", 160).selig().copy()
+    c[:, 1] *= -1.0
+    return c[::-1]
+
+
+def _imported_inverted_naca(af: Any) -> str | None:
+    """The NACA code if ``af`` is exactly an airfoil this importer stored as "NACA xxxx
+    inverted", else ``None`` (checked against the regenerated coordinates, not the text)."""
+    m = re.match(r"NACA (\d{4}) inverted", af.source or "")
+    if m is None or af.coordinates is None:
+        return None
+    c = _inverted_naca_coordinates(m.group(1))
+    a = np.asarray(af.coordinates, dtype=float)
+    return m.group(1) if a.shape == c.shape and np.array_equal(a, c) else None
+
+
+_AVL_CAMBER_NOTE = (
+    "AVL derives the camber line of coordinates with GETCAM (50 points), which differs from its analytic "
+    "NACA camber line: measured with AVL 3.52 for NACA 4412 at alpha 3 deg, CL changes by +0.005 "
+    "(+0.8 %) and Cm by +0.0007"
+)
+
+
+def _avl_coordinates(af: Any, aid: str, flip: bool, losses: list[str]) -> np.ndarray:
+    """Selig coordinates for an inline AVL ``AIRFOIL`` block: at most
+    :data:`AVL_MAX_AIRFOIL_POINTS` points, no repeated consecutive point (AVL's SEGSPL stops
+    on one), inverted when AVL's top side is the canonical lower side (``flip``)."""
+    from aeroforge.geometry.airfoil import naca as naca_any
+
+    n = _AVL_RESAMPLE_INTERVALS
+    if af.naca is not None:
+        c = naca_any(af.naca, n).selig()
+        why = (
+            "AVL's NACA keyword reads 4-digit sections only"
+            if len(af.naca) == 5
+            else "AVL's NACA keyword cannot invert the camber line on a surface whose AVL top side is the canonical lower side"
+        )
+        losses.append(
+            f"airfoil {aid}: NACA {af.naca} written as {len(c)} coordinates ({n} cosine intervals per side): {why}. "
+            + _AVL_CAMBER_NOTE
+        )
+    else:
+        c = np.asarray(af.coordinates, dtype=float)
+        if len(c) > AVL_MAX_AIRFOIL_POINTS:
+            # keep original points, evenly by index on each side of the LE (keeps the source
+            # clustering; interpolating at x stations repeats the lower TE point when it lies
+            # at x < 1)
+            i = int(np.argmin(c[:, 0]))
+            up = c[: i + 1]
+            lo = c[i:]
+            iu = np.unique(np.round(np.linspace(0, len(up) - 1, n + 1)).astype(int))
+            il = np.unique(np.round(np.linspace(0, len(lo) - 1, n + 1)).astype(int))
+            c = np.vstack([up[iu], lo[il][1:]])
+            losses.append(
+                f"airfoil {aid}: {len(af.coordinates)} coordinates reduced to {len(c)} source points "
+                f"(every k-th point on each surface; AVL reads at most {AVL_MAX_AIRFOIL_POINTS})"
+            )
+    keep = np.concatenate([[True], np.any(np.diff(c, axis=0) != 0.0, axis=1)])
+    if not keep.all():
+        losses.append(f"airfoil {aid}: {int((~keep).sum())} repeated consecutive point(s) removed")
+        c = c[keep]
+    if flip:
+        c = c[::-1].copy()
+        c[:, 1] *= -1.0
+    return c
+
+
+def _abutting_components(wings: dict[str, Any], given: dict[str, Any]) -> dict[str, int]:
+    """AVL ``COMPONENT`` numbers for groups of wings that join edge to edge (an end section
+    of one at the same LE point, chord and twist as an end section of another), so that AVL
+    treats them as one composite surface [AVL-DOC COMPONENT]. AVL's default puts every
+    SURFACE in its own component, which changes the loads of joined surfaces (a split
+    YDUPLICATE pair loses 13–16 % of CL). Wings with a ``component`` hint keep it."""
+    ids = [w for w in wings if given.get(w) is None]
+    parent = {w: w for w in ids}
+
+    def find(a: str) -> str:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def ends(w: Any) -> list[Any]:
+        return [w.sections[0], w.sections[-1]]
+
+    for a, b in itertools.combinations(ids, 2):
+        for sa in ends(wings[a]):
+            for sb in ends(wings[b]):
+                tol = 1e-12 * max(1.0, *(abs(v) for v in sa.leading_edge))
+                if (
+                    max(abs(p - q) for p, q in zip(sa.leading_edge, sb.leading_edge, strict=True))
+                    <= tol
+                    and abs(sa.chord - sb.chord) <= tol
+                    and abs(sa.twist - sb.twist) <= 1e-12
+                ):
+                    parent[find(a)] = find(b)
+    groups: dict[str, list[str]] = {}
+    for w in ids:
+        groups.setdefault(find(w), []).append(w)
+    used = {int(v) for v in given.values() if v is not None}
+    out: dict[str, int] = {}
+    n = max(used, default=0)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        n += 1
+        while n in used:
+            n += 1
+        for m in members:
+            out[m] = n
+    return out
+
+
+def _ydup_mismatch(w: Any, d: Any, yd: float) -> str | None:
+    """``None`` if wing ``d`` is still the exact AVL ``YDUPLICATE`` image of ``w`` about the
+    plane y = ``yd`` (m), else the reason it is not."""
+    if d is None:
+        return "the duplicate wing is missing"
+    if len(d.sections) != len(w.sections) or w.symmetric or d.symmetric:
+        return "the two wings no longer have matching sections"
+    scale = max(1.0, *(abs(v) for s in w.sections for v in s.leading_edge))
+    for a, b in zip(w.sections, d.sections, strict=True):
+        img = (a.leading_edge[0], 2.0 * yd - a.leading_edge[1], a.leading_edge[2])
+        if max(abs(p - q) for p, q in zip(img, b.leading_edge, strict=True)) > 1e-12 * scale:
+            return "the duplicate is no longer the mirror image of the defined wing"
+        if abs(a.chord - b.chord) > 1e-12 * scale or abs(a.twist - b.twist) > 1e-12:
+            return "chord or twist differs between the halves"
+        if a.airfoil != b.airfoil:
+            return "the halves use different airfoils"
+    wc = {(c.kind, c.chord_fraction, c.eta_start, c.eta_end) for c in w.control_surfaces.values()}
+    dc = {(c.kind, c.chord_fraction, c.eta_start, c.eta_end) for c in d.control_surfaces.values()}
+    if {(k, round(f, 12), round(a, 12), round(b, 12)) for k, f, a, b in wc} != {
+        (k, round(f, 12), round(a, 12), round(b, 12)) for k, f, a, b in dc
+    }:
+        return "the halves' control surfaces differ"
+    return None
+
+
 def export_avl(
     model: Aircraft,
     *,
@@ -1370,7 +1555,31 @@ def export_avl(
     if h.get("core"):
         out += ["CORE", " ".join(_f(v) for v in h["core"])]
     shints = h.get("surfaces", {})
+    inv_naca: dict[str, str] = h.get("inverted_naca", {}) or {}
+    joined: dict[str, float] = {}  # defined wing id → Ydupl, for re-joined YDUPLICATE pairs
+    skip: set[str] = set()
     for wid in g.wings:
+        pair = shints.get(wid, {}).get("ydup_pair")
+        if not pair:
+            continue
+        dup = pair["dup"]
+        yd = float(pair["ydupl"]) * float(h.get("length_factor", 1.0))  # file units → m
+        why = _ydup_mismatch(g.wings[wid], g.wings.get(dup), yd)
+        if why is None:
+            joined[wid] = yd
+            skip.add(dup)
+        else:
+            losses.append(
+                f"wings {wid}/{dup}: imported as an AVL YDUPLICATE pair (y = {yd!r} m) but {why}; written as two "
+                "separate surfaces (separate AVL components and control variables: AVL's forces differ from the YDUPLICATE pair)"
+            )
+    comps = _abutting_components(
+        {wid: w for wid, w in g.wings.items() if wid not in skip},
+        {wid: shints.get(wid, {}).get("component") for wid in g.wings},
+    )
+    for wid in g.wings:
+        if wid in skip:
+            continue
         w = g.wings[wid]
         sh = shints.get(wid, {})
         out += ["#", "SURFACE", sh.get("name", wid)]
@@ -1384,7 +1593,11 @@ def export_avl(
             out.append(f"{nchord} {_f(cspace)} {nspan} {_f(sspace)}")
         if sh.get("component") is not None:
             out += ["COMPONENT", str(sh["component"])]
-        if w.symmetric and not sh.get("image_symmetry"):
+        elif wid in comps:
+            out += ["COMPONENT", str(comps[wid])]
+        if wid in joined:
+            out += ["YDUPLICATE", _f(joined[wid] * inv)]
+        elif w.symmetric and not sh.get("image_symmetry"):
             if iysym != 0:
                 losses.append(f"wing {wid}: symmetric with iYsym != 0; written as image symmetry")
             else:
@@ -1448,21 +1661,14 @@ def export_avl(
             af = model.airfoils[s.airfoil]
             if af.naca is not None and len(af.naca) == 4 and not (flip and af.naca[0] != "0"):
                 out += ["NACA", af.naca]
+            elif flip and (s.airfoil in inv_naca or _imported_inverted_naca(af)):
+                # imported "NACA xxxx inverted": AVL's own NACA camber line on this surface
+                out += ["NACA", inv_naca.get(s.airfoil) or _imported_inverted_naca(af)]
             else:
-                if af.naca is not None:
-                    from aeroforge.geometry.airfoil import naca as naca_any
-
-                    c = naca_any(af.naca, 160).selig()
-                    losses.append(
-                        f"airfoil {s.airfoil}: NACA {af.naca} written as coordinates (AVL NACA reads 4-digit only)"
-                    )
-                else:
-                    c = np.asarray(af.coordinates, dtype=float)
-                if flip:
-                    c = c[::-1].copy()
-                    c[:, 1] *= -1.0
                 out.append("AIRFOIL")
-                out += [f"{_f(x)} {_f(y)}" for x, y in c]
+                out += [
+                    f"{_f(x)} {_f(y)}" for x, y in _avl_coordinates(af, s.airfoil, flip, losses)
+                ]
             if sth.get("claf") is not None:
                 out += ["CLAF", _f(sth["claf"])]
             if sth.get("cdcl"):

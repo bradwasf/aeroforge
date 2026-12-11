@@ -782,6 +782,64 @@ def _canonical_twist(
     return chords, twists, devs, cups
 
 
+def _root_on_plane(les: list[np.ndarray], length_factor: float = 1.0) -> bool:
+    """True if a symmetric surface's root is cut by y = 0 in the canonical loft: root LE on
+    y = 0 (within the loft's 1e-9 m weld tolerance) and first panel toward +y
+    (``aeroforge.geometry.loft``, "Joints")."""
+    return abs(float(les[0][1])) * length_factor <= 1e-9 and float(les[1][1] - les[0][1]) > 0.0
+
+
+def _symmetric_root_te_deviation(
+    les: list[np.ndarray],
+    cvecs: list[np.ndarray],
+    chords: list[float],
+    twists: list[float],
+) -> float | None:
+    """|canonical TE − source TE| at the root of a symmetric surface whose root is cut by
+    y = 0 (:func:`_root_on_plane`), or ``None`` if the cut cannot be located.
+
+    The canonical loft trims every chordwise generator of the first panel at the plane y = 0
+    (mitre with the mirror image). Along the panel, LE, chord and twist are linear in the
+    panel parameter t and the section frame is the panel's (û₀ = σ x̂ × ŝ₀), so the TE
+    generator is TE(t) = LE(t) + c(t) (cos θ(t) x̂ − sin θ(t) û₀); its crossing with y = 0 is
+    found by Newton's method from t = 0 (the nominal root). The source TE is LE₀ + c⃗₀. The
+    airfoil interpolation is ignored: the TE mid-point lies on the chord line of both end
+    airfoils (ordinate 0 up to the loft's LE normalisation), so it does not move the cut;
+    verification GI-V4.
+    """
+    from aeroforge.geometry.loft import _up_sign
+
+    dirs = []
+    for a, b in itertools.pairwise(les):
+        dv = np.array([0.0, b[1] - a[1], b[2] - a[2]])
+        dirs.append(dv / np.linalg.norm(dv))
+    u0 = _up_sign(dirs) * np.cross([1.0, 0.0, 0.0], dirs[0])
+    x_hat = np.array([1.0, 0.0, 0.0])
+    dle = np.asarray(les[1], dtype=float) - np.asarray(les[0], dtype=float)
+
+    def te(t: float) -> np.ndarray:
+        c = chords[0] + t * (chords[1] - chords[0])
+        th = twists[0] + t * (twists[1] - twists[0])
+        return les[0] + t * dle + c * (math.cos(th) * x_hat - math.sin(th) * u0)
+
+    t = 0.0
+    for _ in range(60):
+        f = float(te(t)[1])
+        h = 1e-7
+        df = (float(te(t + h)[1]) - float(te(t - h)[1])) / (2 * h)
+        if df == 0.0:
+            return None
+        step = f / df
+        t -= step
+        if abs(t) > 1.0:
+            return None
+        if abs(step) <= 1e-15:
+            break
+    if abs(float(te(t)[1])) > 1e-12 * max(1.0, chords[0]):
+        return None
+    return float(np.linalg.norm(te(t) - (les[0] + cvecs[0])))
+
+
 def _eta(les: list[Any]) -> np.ndarray:
     """Section η: cumulative y–z arc length over the total (``aeroforge.model.section_eta``)."""
     d = [math.hypot(b[1] - a[1], b[2] - a[2]) for a, b in itertools.pairwise(les)]
@@ -1140,6 +1198,13 @@ def import_vsp3(path: Path, opts: ImportOptions) -> ImportResult:
                             f"{gloc}: wing {g.name!r}: consecutive sections at the same y–z position are not representable"
                         )
                 chords, twists, devs, cups = _canonical_twist(hles, hcvs)
+                if symmetric and _root_on_plane(hles, k):
+                    # the canonical root is cut by y = 0, not the nominal section (GI-V4)
+                    d0 = _symmetric_root_te_deviation(hles, hcvs, chords, twists)
+                    if d0 is not None:
+                        devs[0] = (
+                            d0 * (1.0 + 1e-6) + 1e-8 / k if d0 > 1e-9 * max(1.0, chords[0]) else d0
+                        )
                 wid = ids.make(g.name + suffix, "wings", "wing")
                 names[wid] = g.name
                 secs = []

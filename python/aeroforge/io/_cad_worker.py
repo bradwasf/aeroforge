@@ -63,6 +63,23 @@ def _cad_file_unit(reader: Any, fmt: str) -> str | None:
         return None
 
 
+def _sewn(shape: Any, tol: float) -> Any:
+    """Sew the faces of ``shape`` so that faces meeting along an edge share it. IGES stores
+    trimmed surfaces with their own boundary curves, and STEP files may hold unsewn faces;
+    BRepMesh only meshes a shared edge identically on both sides once it is a single edge,
+    which is what makes the tessellation watertight (GI-V13). Falls back to ``shape``."""
+    try:
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
+
+        sew = BRepBuilderAPI_Sewing(tol)
+        sew.Add(shape)
+        sew.Perform()
+        out = sew.SewedShape()
+        return shape if out is None or out.IsNull() else out
+    except Exception:
+        return shape
+
+
 def tessellate(
     path: Path, fmt: str, max_vertices: int, max_triangles: int
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
@@ -113,11 +130,26 @@ def tessellate(
     if not (diag > 0 and math.isfinite(diag)):
         raise CadReadError("empty or degenerate shape")
     lin = 1e-3 * diag
-    BRepMesh_IncrementalMesh(shape, lin, False, 0.35, True)
+    # B-rep properties come from the shape as read; the tessellation is made from a sewn copy.
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props)
+    sprops = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(shape, sprops)
+    # Edges within the shape's own tolerance are coincident by definition (IGES readers
+    # give 1e-5 m edge tolerances); the sewing tolerance never exceeds the mesh deflection.
+    try:
+        from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
+
+        shape_tol = float(ShapeAnalysis_ShapeTolerance().Tolerance(shape, 1))
+    except Exception:
+        shape_tol = 0.0
+    sew_tol = min(max(1e-6 * diag, 2.0 * shape_tol), lin)
+    mshape = _sewn(shape, sew_tol)
+    BRepMesh_IncrementalMesh(mshape, lin, False, 0.35, True)
     vs: list[np.ndarray] = []
     ts: list[np.ndarray] = []
     nv = 0
-    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    exp = TopExp_Explorer(mshape, TopAbs_FACE)
     while exp.More():
         face = TopoDS.Face(exp.Current())
         loc = TopLoc_Location()
@@ -155,14 +187,18 @@ def tessellate(
     q = np.round(v / (1e-9 * diag)).astype(np.int64)
     _u, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
     v, t = v[first], inv.reshape(-1)[t]
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props)
-    sprops = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, sprops)
+    # A degenerate edge (a sphere or cone pole) carries several mesh nodes at one point; after
+    # welding, the triangles between them have a repeated vertex. They have zero area and
+    # their two remaining edges cancel, so dropping them keeps the surface closed.
+    keep = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])
+    n_collapsed = int((~keep).sum())
+    t = t[keep]
     extra = {
         "brep_volume": float(props.Mass()),
         "brep_area": float(sprops.Mass()),
         "tessellation_deflection": lin,
+        "collapsed_triangles": n_collapsed,
+        "sewing_tolerance": sew_tol,
         "file_unit": unit,
     }
     return v, t, extra

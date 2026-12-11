@@ -211,6 +211,115 @@ def test_avl_control_signs_follow_the_canonical_convention(tmp_path):
     assert v["Cn" + idx["rudder"]] < 0
 
 
+DV = Path(__file__).parent / "data" / "geometry_import_verify" / "avl"
+
+
+def _strip_hints(h: dict, *keys: str) -> dict:
+    """Import hints without the entries that let export_avl re-join YDUPLICATE pairs or
+    re-use AVL's NACA keyword, so the hint-free code paths run on the same vortex lattice."""
+    h = json.loads(json.dumps(h))
+    h.pop("inverted_naca", None)
+    for sh in h["surfaces"].values():
+        for k in keys:
+            sh.pop(k, None)
+    return h
+
+
+def _avl_load_messages(o, workdir: Path, avl_file: str) -> str:
+    r = subprocess.run(
+        [str(o.avl_binary())], input=f"LOAD {avl_file}\n\nQUIT\n", cwd=workdir,
+        capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    return r.stdout
+
+
+def _airfoil_blocks(text: str) -> list[int]:
+    lines, n = text.splitlines(), []
+    for i, ln in enumerate(lines):
+        if ln == "AIRFOIL":
+            j = i + 1
+            while j < len(lines) and len(lines[j].split()) == 2:
+                j += 1
+            n.append(j - i - 1)
+    return n
+
+
+def _same_printed(a: dict, b: dict) -> list[str]:
+    """Non-control ST values that differ as printed (control columns are named d01, d02 …)."""
+    keys = [k for k in a if "#" not in k and not re.search(r"d\d\d$", k)]
+    assert len(keys) > 30
+    return [k for k in keys if not (a[k] == b[k] or (math.isnan(a[k]) and math.isnan(b[k])))]
+
+
+@pytest.mark.oracle
+def test_avl_export_port_side_cambered_and_split_pair_without_hints(tmp_path):
+    """GI-V1/GI-V2 without hints. (a) A cambered NACA section on a surface defined toward −y
+    (the importer stores "NACA 4412 inverted") is recognised from its coordinates and written
+    as AVL's own NACA 4412 again. (b) A YDUPLICATE pair about y ≠ 0, written as two
+    surfaces, is put into one AVL COMPONENT because the halves join edge to edge. With the
+    same vortex lattice, AVL 3.52 prints the same non-control values as for the original file
+    (exact to the printed digits). Before the fix, (b) changed CLtot by −13 % to −16 %."""
+    o = _avl()
+    for f in ("port_only.avl", "ydup_sym.avl"):
+        shutil.copy(DV / f, tmp_path / f)
+    r = import_geometry(tmp_path / "port_only.avl", units="m")
+    e = export_avl(r.model, hints=_strip_hints(r.solver_hints["avl"]))
+    assert e.avl_text.count("NACA\n4412") == 2 and "AIRFOIL" not in e.avl_text
+    (tmp_path / "p.avl").write_text(e.avl_text)
+    assert not _same_printed(o.run_st(tmp_path, "port_only.avl"), o.run_st(tmp_path, "p.avl"))
+
+    r = import_geometry(tmp_path / "ydup_sym.avl", units="m")
+    e = export_avl(r.model, hints=_strip_hints(r.solver_hints["avl"], "ydup_pair", "ydup_of"))
+    assert e.avl_text.count("SURFACE") == 2 and e.avl_text.count("COMPONENT\n1") == 2
+    (tmp_path / "y.avl").write_text(e.avl_text)
+    assert not _same_printed(o.run_st(tmp_path, "ydup_sym.avl"), o.run_st(tmp_path, "y.avl"))
+    # with the hints the pair is written back as one YDUPLICATE surface
+    e = export_avl(r.model, hints=r.solver_hints["avl"])
+    assert e.avl_text.count("SURFACE") == 1 and "YDUPLICATE\n0.5" in e.avl_text
+
+
+@pytest.mark.oracle
+def test_avl_export_coordinates_respect_avl_point_limit(tmp_path, monkeypatch):
+    """GI-V1: 5-digit NACA sections and long coordinate lists are written as AIRFOIL blocks
+    of at most 299 points (AVL 3.52 ainput.f: IBX = 300) with no repeated point, which AVL
+    loads without warnings. 201 points (100 intervals per side) are converged for AVL: the
+    same sections written with 281 points give CL, CDind and Cm within 2e-4 relative."""
+    from aeroforge.geometry.airfoil import naca
+    from aeroforge.io import avl as avl_mod
+    from aeroforge.io.avl import AVL_MAX_AIRFOIL_POINTS
+    from aeroforge.model import Airfoil
+
+    o = _avl()
+    r = import_geometry(D / "avl" / "trainer.avl")
+    m = r.model.model_copy(deep=True)
+    m.airfoils["f23012"] = Airfoil(naca="23012")
+    dense = naca("4415", 200).selig()  # 401 points
+    m.airfoils["dense"] = Airfoil(coordinates=[(float(x), float(y)) for x, y in dense])
+    wings = list(m.geometry.wings.values())
+    for s in wings[0].sections:
+        s.airfoil = "f23012"
+    for s in wings[1].sections:
+        s.airfoil = "dense"
+    e = export_avl(m)
+    blocks = _airfoil_blocks(e.avl_text)
+    assert blocks and max(blocks) <= AVL_MAX_AIRFOIL_POINTS == 299
+    assert any("NACA 23012 written as 201 coordinates" in x for x in e.losses)
+    assert any("401 coordinates reduced to 201 source points" in x for x in e.losses)
+    (tmp_path / "t.avl").write_text(e.avl_text)
+    msg = _avl_load_messages(o, tmp_path, "t.avl")
+    assert "Building surface" in msg
+    assert not re.search(r"overflow|LEFIND|SINVRT|Error", msg, re.I), msg
+    v201 = o.run_st(tmp_path, "t.avl")
+    # the same model exported at 140 cosine intervals per side (281 points)
+    monkeypatch.setattr(avl_mod, "_AVL_RESAMPLE_INTERVALS", 140)
+    e281 = export_avl(m)
+    assert max(_airfoil_blocks(e281.avl_text)) == 281
+    (tmp_path / "t281.avl").write_text(e281.avl_text)
+    v281 = o.run_st(tmp_path, "t281.avl")
+    for k in ("CLtot", "CDind", "Cmtot", "CLa", "Cma"):
+        assert abs(v201[k] - v281[k]) <= 2e-4 * max(abs(v281[k]), 1e-3), (k, v201[k], v281[k])
+
+
 # ----------------------------------------------------------------------------------------
 # OpenVSP
 # ----------------------------------------------------------------------------------------
@@ -465,7 +574,7 @@ def test_xflr5_glider_values():
         for e in r.report.by_status("approximated")
         if e.item == "wing 'Main Wing' section y=30 orientation"
     ]
-    bound = float(re.search(r"differs by up to ([0-9.eE+-]+) m", msgs[0]).group(1))
+    bound = float(re.search(r"differ by up to ([0-9.eE+-]+) m", msgs[0]).group(1))
     tip_te = (c4 + 0.75 * c * chat) * IN
     ring = _section_ring(_wing_rings(build_mesh(m), "Main_Wing"), w.sections[2].leading_edge)
     d_te = float(np.linalg.norm((ring[0] + ring[-1]) / 2 - tip_te))

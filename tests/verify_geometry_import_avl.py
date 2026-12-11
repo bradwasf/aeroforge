@@ -141,22 +141,11 @@ def test_a3_a6_unrepresentable_items_are_reported():
     assert any("flap" in c and "0.5" in c for c in conv)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V5: surface-level CDCL (before the first SECTION) gets no report entry; only "
-    "section-level CDCL is reported (avl.py ~l.863). Kept in solver_hints only.",
-)
 def test_a6_surface_level_cdcl_is_reported():
     r = import_geometry(D / "features.avl")
     assert any("CDCL" in e.item for e in r.report.entries)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V3: YDUPLICATE with Ydupl != 0: the duplicate's controls become independent "
-    "canonical controls (aileron_2, flap_2); the AVL coupling (one control variable, "
-    "SgnDup) is lost, yet every entry for them is 'mapped'.",
-)
 def test_a3_ydupl_control_coupling_loss_is_reported():
     r = import_geometry(D / "stress.avl")
     dup_ctl = [e for e in r.report.entries if "Wing_dup/control_surfaces" in (e.target or "")]
@@ -279,12 +268,6 @@ def test_a4_export_with_hints_round_trip_identical(tmp_path):
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V1: export_avl writes NACA sections on a surface defined toward -y (and any "
-    "5-digit NACA) as 321-point inline AIRFOIL blocks; AVL 3.52 aborts the LOAD "
-    "('Airfoil array overflow. Increase IBX to 322', ainput.f IBX=300).",
-)
 def test_a4_export_of_port_side_cambered_surface_loads_in_avl(tmp_path):
     w = _copy(tmp_path)
     r = import_geometry(w / "port_only.avl", units="m")
@@ -296,12 +279,6 @@ def test_a4_export_of_port_side_cambered_surface_loads_in_avl(tmp_path):
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-V2: export_avl writes a YDUPLICATE (Ydupl != 0) pair as two surfaces in "
-    "different AVL components and two control variables; AVL CLtot changes 0.274 -> 0.231 "
-    "(-16 %) while the export reports no loss.",
-)
 def test_a4_export_of_ydupl_nonzero_preserves_avl_results(tmp_path):
     w = _copy(tmp_path)
     r = import_geometry(w / "ydup_sym.avl", units="m")

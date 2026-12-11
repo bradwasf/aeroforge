@@ -469,12 +469,7 @@ def test_r3_cad_brep_exact(tmp_path, shape, fmt):
     assert cad["brep_area"] == pytest.approx(Ax, rel=rel)
 
 
-_NOT_WATERTIGHT = {
-    ("step", "sphere"): "pole triangles collapse after welding (2 degenerate triangles)",
-    ("iges", "cylinder"): "faces not sewn: 150 boundary edges on the seams",
-    ("iges", "sphere"): "pole triangles collapse (2 degenerate) after welding",
-    ("iges", "torus"): "faces not sewn: 192 boundary edges on the seams",
-}
+_NOT_WATERTIGHT: dict[tuple[str, str], str] = {}
 
 
 @pytest.mark.parametrize(

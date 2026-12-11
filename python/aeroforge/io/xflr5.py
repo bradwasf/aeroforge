@@ -9,23 +9,38 @@ Semantics used (wing-local axes; X aft, Y right, Z up, as AeroForge's structural
 * ``Units``: ``length_unit_to_meter`` and ``mass_unit_to_kg`` multiply the stored values;
   ``Volume_Mass`` is always kg. Angles are degrees.
 * ``y_position`` is the developed span; section ``i``'s ``Dihedral`` applies to the panel
-  ``i → i+1``; ``LE_{i+1} = (xOffset_{i+1}, Y_i + Δy cos δ_i, Z_i + Δy sin δ_i)``.
-  Panels shorter than 0.1 mm are skipped (XFLR5 uses them to switch foils).
-* ``Twist`` (absolute per section, positive LE up) rotates the section about its quarter
-  chord in the plane of the section normal — the bisector of the adjacent panels' normals
-  (at a symmetric root: the bisector of the two halves' first panels).
-* ``Tilt_angle`` rotates the wing about y through ``Position`` (positive LE up); then the
-  wing is translated by ``(Position.x, 0, Position.z)`` (``Position.y`` is used only for double fins).
+  ``i → i+1``, which is rotated about its inboard LE by it.
+* ``Twist`` (absolute per section, positive LE up) rotates each panel end about its quarter
+  chord in the plane of x and the junction normal: ``(0, 0, 1)`` at the root of every wing
+  and fin, the bisector of the adjacent panels' normals at a junction, the panel normal at
+  the tip. The panels are then chained by a y–z translation that puts each panel's twisted
+  inboard LE on the previous panel's twisted outboard LE.
+* Panels shorter than 0.1 mm are skipped (XFLR5 uses them to switch foils). At such a
+  station the inboard panel ends with one section and the outboard panel starts with
+  another (twist, chord, offset and foil may all differ, joined at the same LE y–z); the
+  canonical model keeps the outboard one and reports the deviation from both.
+* ``Tilt_angle`` rotates the wing about y (positive LE up); then the wing is translated by
+  ``(Position.x, 0, Position.z)`` (``Position.y`` moves only double fins). A wing's point
+  masses are placed at their coordinates plus the full ``Position``, y included.
 * Fins: the left half, rotated −90° about x (span along +z), left-side foils; the tilt is a
-  rotation about z.
+  rotation about z (single and double fins) or about y (fins symmetric about the x axis,
+  imported as an upper and a lower surface).
+* Every section whose canonical loft differs from XFLR5's section (twist in the junction
+  plane, yawed or tilted fins, zero-length panels) is reported with the largest LE/TE
+  distance, measured on the canonical loft itself (:func:`_loft_deviations`).
 * Foils are referenced by name: ``<name>.dat`` is looked up in ``airfoil_files`` (default:
   the plane file's directory). Flaps are foil properties and are not in the plane file.
+
+These semantics were checked against the independent verifier's port of XFLR5 v6's surface
+construction (``tests/verify_geometry_import_xflr5.py``).
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -134,6 +149,183 @@ class _Sec:
     foil_left: str
     foil_right: str
     el: ET.Element
+
+
+@dataclass
+class _Station:
+    """One span station of an XFLR5 wing half (wing-local, right half, file units)."""
+
+    kind: str  # "root", "junction" or "tip"
+    secs: list[_Sec]  # the XFLR5 sections at this station (several: zero-length panels)
+    ends: list[tuple[np.ndarray, np.ndarray]]  # XFLR5 section (LE, chord vector) per panel end
+    outboard: bool  # the canonical section is the outboard panel's first section
+
+
+def _xflr5_chain(
+    secs: list[_Sec], k: float, doc_where: Any
+) -> tuple[list[_Sec], list[np.ndarray], list[np.ndarray], list[np.ndarray], list[_Station]] | None:
+    """XFLR5's construction of the right half of a wing, before placement [XFLR5].
+
+    Panels shorter than 0.1 mm are skipped. Panel ``i → i+1`` (developed length Δy) is
+    rotated about its inboard LE by section ``i``'s dihedral. Each panel end is twisted about
+    its quarter chord by its section's twist, in the plane of x and the junction normal: (0, 0, 1)
+    at the root (every wing and fin), the bisector of the adjacent panels' normals at a
+    junction, the panel normal at the tip. Panels are then chained by a y–z translation that
+    puts each panel's (twisted) inboard LE on the previous panel's (twisted) outboard LE.
+
+    Returns the canonical sections (one per station: at a zero-length run the outboard
+    panel's first section, at the tip the last panel's), their LEs and chord vectors, the
+    untwisted junction normals, and every station's XFLR5 panel ends. ``None`` if fewer than
+    two stations remain.
+    """
+    keep = [i for i in range(len(secs) - 1) if abs(secs[i + 1].y - secs[i].y) * k >= _MIN_PANEL]
+    if not keep:
+        return None
+    q_n = len(keep)
+    vn = [
+        np.array([0.0, -math.sin(math.radians(secs[i].dihedral)), math.cos(math.radians(secs[i].dihedral))])
+        for i in keep
+    ]  # fmt: skip
+    vns = [np.array([0.0, 0.0, 1.0])]
+    for q in range(q_n - 1):
+        v = vn[q] + vn[q + 1]
+        nv = float(np.linalg.norm(v))
+        if nv < 1e-9:
+            raise GeometryImportError(
+                f"{doc_where(secs[keep[q + 1]])}: the panels on either side fold back onto each other (dihedrals differ by 180°)"
+            )
+        vns.append(v / nv)
+    vns.append(vn[-1])
+
+    def twisted(le: np.ndarray, s: _Sec, nrm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        th = math.radians(s.twist)
+        ch = math.cos(th) * _X - math.sin(th) * nrm
+        return le + 0.25 * s.chord * _X - 0.25 * s.chord * ch, s.chord * ch
+
+    ends_a: list[tuple[np.ndarray, np.ndarray]] = []
+    ends_b: list[tuple[np.ndarray, np.ndarray]] = []
+    prev_lb: np.ndarray | None = None
+    for q, i in enumerate(keep):
+        a, b = secs[i], secs[i + 1]
+        d = math.radians(a.dihedral)
+        dy = b.y - a.y
+        la, ca = twisted(np.array([a.xoff, a.y, 0.0]), a, vns[q])
+        lb, cb = twisted(
+            np.array([b.xoff, a.y + dy * math.cos(d), dy * math.sin(d)]), b, vns[q + 1]
+        )
+        if prev_lb is not None:
+            sh = prev_lb - la
+            sh[0] = 0.0
+            la, lb = la + sh, lb + sh
+        prev_lb = lb
+        ends_a.append((la, ca))
+        ends_b.append((lb, cb))
+
+    stations = [_Station("root", secs[: keep[0] + 1], [ends_a[0]], True)]
+    canon = [(secs[keep[0]], ends_a[0], vns[0])]
+    for q in range(1, q_n):
+        run = secs[keep[q - 1] + 1 : keep[q] + 1]
+        stations.append(_Station("junction", run, [ends_b[q - 1], ends_a[q]], True))
+        canon.append((secs[keep[q]], ends_a[q], vns[q]))
+    stations.append(_Station("tip", secs[keep[-1] + 1 :], [ends_b[-1]], False))
+    canon.append((secs[keep[-1] + 1], ends_b[-1], vns[-1]))
+    return (
+        [c[0] for c in canon],
+        [c[1][0] for c in canon],
+        [c[1][1] for c in canon],
+        [c[2] for c in canon],
+        stations,
+    )
+
+
+@dataclass
+class _Pending:
+    """A canonical section whose deviation from XFLR5's geometry is measured after import."""
+
+    wname: str
+    suffix: str
+    wid: str
+    j: int
+    sec: _Sec
+    loc: str
+    chord: float  # m
+    ends: list[tuple[np.ndarray, np.ndarray]]  # XFLR5 (LE, TE) at this station, m, placed
+    merged: bool  # two different XFLR5 sections at this station (zero-length panel)
+    foil_switch: (
+        tuple[str, str, float, _Sec] | None
+    )  # inboard foil id, canonical foil id, chord, section
+
+
+def _loft_deviations(
+    model: Aircraft, pending: list[_Pending]
+) -> dict[tuple[str, int], float | str]:
+    """Largest distance between the canonical loft's section line points (LE, TE midpoint) and
+    XFLR5's section points at the same station, per (wing id, section index).
+
+    The canonical side is measured on the loft itself (``aeroforge.geometry.loft``): at a joint
+    the skin rings in the mitre plane (both panels' ends), at a symmetric root the ring in
+    y = 0, elsewhere the panel section. Every skin ring whose closest point lies on the section
+    LE counts, as do both XFLR5 sections where a zero-length panel separates two. A string
+    value is the reason the loft could not be measured.
+    """
+    from aeroforge.geometry.loft import MeshSettings, loft_wing, make_airfoil_resolver
+    from aeroforge.geometry.mesh import MeshBuilder
+
+    settings = MeshSettings(airfoil_intervals=8, spanwise_subdivisions=1)
+    resolve = make_airfoil_resolver(model.airfoils)
+    out: dict[tuple[str, int], float | str] = {}
+    by_wing: dict[str, list[_Pending]] = {}
+    for p in pending:
+        by_wing.setdefault(p.wid, []).append(p)
+    for wid, items in by_wing.items():
+        wing = model.geometry.wings[wid]
+        mb = MeshBuilder()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                loft_wing(wid, wing, resolve, settings, mb)
+        except Exception as e:  # any loft failure leaves the bound unquantified
+            for p in items:
+                out[(wid, p.j)] = f"the canonical loft could not be built ({type(e).__name__}: {e})"
+            continue
+        rings = np.concatenate([ss.rings for ss in mb.sections if ss.component == wid])
+        for p in items:
+            le = np.array(wing.sections[p.j].leading_edge)
+            d = np.linalg.norm(rings - le, axis=2)
+            dmin = d.min(axis=1)
+            tol = 1e-9 * max(1.0, float(np.abs(le).max()))
+            sel = np.flatnonzero(dmin <= tol)
+            if sel.size == 0:
+                out[(wid, p.j)] = "no loft ring passes through the section leading edge"
+                continue
+            dev = 0.0
+            for ri in sel:
+                ring = rings[ri]
+                te_c = 0.5 * (ring[0] + ring[-1])
+                le_c = ring[int(np.argmin(d[ri]))]
+                for le_x, te_x in p.ends:
+                    dev = max(
+                        dev, float(np.linalg.norm(te_c - te_x)), float(np.linalg.norm(le_c - le_x))
+                    )
+            out[(wid, p.j)] = dev
+    return out
+
+
+def _foil_switch_deviation(model: Aircraft, inb: str, canon: str) -> float:
+    """Largest distance (chord units) between corresponding points of two airfoils, the
+    points the canonical loft connects (400 cosine-spaced chordwise stations)."""
+    from aeroforge.geometry.airfoil import cosine_stations
+    from aeroforge.geometry.loft import make_airfoil_resolver
+
+    resolve = make_airfoil_resolver(model.airfoils)
+    st = cosine_stations(400, [])
+    a, b = resolve(inb, st), resolve(canon, st)
+    return float(
+        max(
+            np.linalg.norm(a.upper - b.upper, axis=1).max(),
+            np.linalg.norm(a.lower - b.lower, axis=1).max(),
+        )
+    )
 
 
 def _naca_from_name(name: str) -> str | None:
@@ -298,6 +490,7 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
 
     point_masses(_kid(plane, "Inertia") if plane is not None else None, np.zeros(3), "plane")
     roles: dict[str, str] = {}
+    pending: list[_Pending] = []
     for we in wing_els:
         wloc = doc.where(we)
         wname = _text(we, "Name", "wing") or "wing"
@@ -334,71 +527,38 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
             wloc,
             "VLM/panel discretisation settings are solver settings",
         )
-        # zero-length panels (foil switches): merge, keep the outboard foil
-        kept: list[_Sec] = [secs[0]]
-        for s in secs[1:]:
-            dy = (s.y - kept[-1].y) * k
-            if dy < -_MIN_PANEL:
+        for a, b in itertools.pairwise(secs):
+            if (b.y - a.y) * k < -_MIN_PANEL:
                 raise GeometryImportError(
-                    f"{doc.where(s.el)}: y_position decreases ({s.y!r} after {kept[-1].y!r})"
+                    f"{doc.where(b.el)}: y_position decreases ({b.y!r} after {a.y!r})"
                 )
-            if dy < _MIN_PANEL:
-                rep.approximated(
-                    f"wing {wname!r} zero-length panel at y = {s.y:g}",
-                    doc.where(s.el),
-                    f"XFLR5 foil switch (sections at the same span): merged into one section with the outboard foils {s.foil_right!r}/{s.foil_left!r}; inboard foils {kept[-1].foil_right!r}/{kept[-1].foil_left!r} dropped at this station",
-                )
-                s = _Sec(s.y, s.chord, s.xoff, s.dihedral, s.twist, s.foil_left, s.foil_right, s.el)
-                if not (
-                    math.isclose(s.chord, kept[-1].chord) and math.isclose(s.xoff, kept[-1].xoff)
-                ):
-                    rep.approximated(
-                        f"wing {wname!r} section at y = {s.y:g}",
-                        doc.where(s.el),
-                        "chord or offset jumps at a zero-length panel: the outboard values are used",
-                    )
-                kept[-1] = s
-                continue
-            kept.append(s)
-        if len(kept) < 2:
+        built = _xflr5_chain(secs, k, lambda s: doc.where(s.el))
+        if built is None:
             rep.unsupported(
                 f"wing {wname!r}",
                 wloc,
                 "fewer than 2 sections after skipping zero-length panels — not imported",
             )
             continue
+        kept, les_tw, cvs, sec_normals, src_pts = built
         n = len(kept)
-        # developed chain, right half, wing-local
-        les = [np.array([kept[0].xoff, kept[0].y, 0.0])]
-        normals = []
-        for i in range(n - 1):
-            d = math.radians(kept[i].dihedral)
-            dy = kept[i + 1].y - kept[i].y
-            p = les[-1]
-            les.append(
-                np.array([kept[i + 1].xoff, p[1] + dy * math.cos(d), p[2] + dy * math.sin(d)])
-            )
-            normals.append(np.array([0.0, -math.sin(d), math.cos(d)]))
-        sec_normals = []
-        for i in range(n):
-            if i == 0:
-                nv = (
-                    normals[0] + np.array([0.0, -normals[0][1], normals[0][2]])
-                    if not is_fin or symfin
-                    else normals[0]
+        for st, s in zip(src_pts, kept, strict=True):
+            if len(st.secs) < 2:
+                continue
+            others = ", ".join(doc.where(o.el) for o in st.secs if o is not s)
+            if st.kind == "junction":
+                a = st.secs[0]
+                rep.approximated(
+                    f"wing {wname!r} zero-length panel at y = {s.y:g}",
+                    doc.where(s.el),
+                    f"XFLR5 foil switch (sections at the same span): XFLR5 ends the inboard panel with the section at {doc.where(a.el)} (twist {a.twist:g}°, chord {a.chord:g}, offset {a.xoff:g}) and starts the outboard panel with the section at {doc.where(s.el)} (twist {s.twist:g}°, chord {s.chord:g}, offset {s.xoff:g}), chained at the same leading-edge y–z; the canonical model has one section here, the outboard one. The deviation from both XFLR5 sections is bounded in the 'section y={s.y:g} orientation' entry, the airfoil change in the 'foil switch' entry",
                 )
-            elif i == n - 1:
-                nv = normals[-1]
             else:
-                nv = normals[i - 1] + normals[i]
-            sec_normals.append(nv / np.linalg.norm(nv))
-        les_tw, cvs = [], []
-        for s, le, nv in zip(kept, les, sec_normals, strict=True):
-            th = math.radians(s.twist)
-            ch = math.cos(th) * _X - math.sin(th) * nv
-            a4 = le + 0.25 * s.chord * _X
-            les_tw.append(a4 - 0.25 * s.chord * ch)
-            cvs.append(s.chord * ch)
+                rep.dropped(
+                    f"wing {wname!r} zero-length panel at y = {s.y:g}",
+                    doc.where(s.el),
+                    f"XFLR5 skips panels of zero length at the wing {st.kind}: only the section at {doc.where(s.el)} is part of its geometry; ignored: {others}",
+                )
         if n > 2 and any(
             abs(kept[i].dihedral - kept[i - 1].dihedral) > 1e-12 and abs(kept[i].twist) > 0
             for i in range(1, n - 1)
@@ -406,10 +566,12 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
             rep.approximated(
                 f"wing {wname!r} twist at dihedral breaks",
                 wloc,
-                "XFLR5 twists kink sections in the bisector plane; the canonical section is twisted in each panel's plane (TE deviation reported per section)",
+                "XFLR5 twists kink sections in the bisector plane; the canonical loft joins the panels in the mitre plane with the section twisted in the panel plane (deviation bounded per section: 'orientation' entries)",
             )
         M = np.diag([1.0, -1.0, 1.0])
-        # placements: list of (suffix, points-transform, symmetric, foils side)
+        # placements: list of (suffix, points-transform, symmetric, foils side) [XFLR5 Wing
+        # placement: rotate about x by −90° for fins, then by Tilt_angle about y (wings and
+        # symmetric fins) or about z (single and double fins), then translate]
         copies: list[tuple[str, Any, bool, str]] = []
         if is_fin and not symfin:
             # left half rotated −90° about x: span along +z; tilt about z
@@ -420,29 +582,29 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
                 copies.append(
                     ("_right", (Rr, np.eye(3), np.array([pos[0], pos[1], pos[2]])), False, "right")
                 )
-                rep.approximated(
+                rep.mapped(
                     f"fin {wname!r} double fin",
                     wloc,
-                    "double fins: placement at ±Position.y and the tilt/dihedral sense are derived from the format description, not verified against XFLR5",
+                    msg="two surfaces at y = ∓Position.y: the left half rotated −90° about x and Tilt_angle about z, the right half +90° and −Tilt_angle",
                 )
             else:
                 copies.append(("", (R, M, np.array([pos[0], 0.0, pos[2]])), False, "left"))
             if tilt:
-                rep.approximated(
+                rep.mapped(
                     f"fin {wname!r} Tilt_angle",
                     wloc,
-                    "fin tilt applied about z (sense derived from the format description)",
+                    msg="rotation about z after the −90° roll; canonical sections cannot yaw, so the remaining deviation is bounded per section ('orientation' entries)",
                 )
         elif is_fin and symfin:
-            R = _rx(math.radians(-90.0))
+            R = _ry(math.radians(tilt)) @ _rx(math.radians(-90.0))
             copies.append(("_upper", (R, M, np.array([pos[0], 0.0, pos[2]])), False, "left"))
             copies.append(
                 ("_lower", (R, np.eye(3), np.array([pos[0], 0.0, pos[2]])), False, "right")
             )
-            rep.approximated(
+            rep.mapped(
                 f"fin {wname!r} symmetric fin",
                 wloc,
-                "a fin symmetric about the x axis is imported as two surfaces (above and below)",
+                msg="a fin symmetric about the x axis: two surfaces, the left half above and the right half below, rotated −90° about x and then Tilt_angle about y",
             )
         else:
             R = _ry(math.radians(tilt))
@@ -461,13 +623,13 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
                 rep.dropped(
                     f"wing {wname!r} Position.y",
                     wloc,
-                    "XFLR5 ignores Position.y except for double fins",
+                    "XFLR5 places the wing geometry at y = 0 (Position.y moves only double fins); the wing's point masses do include Position.y",
                 )
         for suffix, (R, Mi, t), symmetric, side in copies:
             pts = [(R @ (Mi @ p)) + t for p in les_tw]
             vs = [R @ (Mi @ v) for v in cvs]
             ups_src = [R @ (Mi @ nv) for nv in sec_normals]
-            chords, twists, devs, cups = _canonical_twist(pts, vs)
+            chords, twists, _devs, cups = _canonical_twist(pts, vs)
             wid = ids.make(wname + suffix, "wings", "wing")
             out = []
             for j, (s, p) in enumerate(zip(kept, pts, strict=True)):
@@ -493,19 +655,36 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
                         "airfoil": aid or "missing",
                     }
                 )
-                if devs[j] > 1e-9 * max(1.0, chords[j]):
-                    rep.approximated(
-                        f"wing {wname!r} section y={s.y:g} orientation",
+                st = src_pts[j]
+                ends = [
+                    (((R @ (Mi @ le)) + t) * k, ((R @ (Mi @ (le + cv))) + t) * k)
+                    for le, cv in st.ends
+                ]
+                inb_foil = None
+                if st.kind == "junction" and len(st.secs) > 1:
+                    a0 = st.secs[0]
+                    inb_name = a0.foil_right if side == "right" else a0.foil_left
+                    if inb_name and inb_name != fname:
+                        inb_foil = (
+                            foil(inb_name, doc.where(a0.el)),
+                            foil(fname, sloc),
+                            a0.chord * k,
+                            a0,
+                        )
+                pending.append(
+                    _Pending(
+                        wname,
+                        suffix,
+                        wid,
+                        j,
+                        s,
                         sloc,
-                        f"XFLR5 section plane (bisector normal) differs from the canonical panel plane: trailing edge differs by up to {upper_bound_str(devs[j] * k)} m",
-                        f"/geometry/wings/{wid}/sections/{j}",
+                        chords[j] * k,
+                        ends,
+                        len(st.ends) > 1 and len(st.secs) > 1,
+                        inb_foil,
                     )
-                else:
-                    rep.mapped(
-                        f"wing {wname!r}{suffix} section y={s.y:g}",
-                        sloc,
-                        f"/geometry/wings/{wid}/sections/{j}",
-                    )
+                )
             wings[wid] = {"symmetric": symmetric, "sections": out, "control_surfaces": {}}
             role = {
                 "MAINWING": "main_wing",
@@ -536,7 +715,7 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
                     f"/geometry/wings/{wid}/role",
                 )
         winert = _kid(we, "Inertia")
-        point_masses(winert, np.array([pos[0], 0.0, pos[2]]), f"wing {wname!r}")
+        point_masses(winert, pos, f"wing {wname!r}")
         if winert is not None and _kid(winert, "Volume_Mass") is not None:
             vm = _float(winert, "Volume_Mass", doc)
             if vm > 0:
@@ -648,7 +827,7 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
             f"body {bname!r} role", bloc, "role 'fuselage' assumed", f"/geometry/bodies/{bid}/role"
         )
         binert = _kid(be, "Inertia")
-        point_masses(binert, np.array([bpos[0], 0.0, bpos[2]]), f"body {bname!r}")
+        point_masses(binert, bpos, f"body {bname!r}")
         if (
             binert is not None
             and _kid(binert, "Volume_Mass") is not None
@@ -702,6 +881,53 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
         raise GeometryImportError(
             f"{src}: imported data does not form a valid canonical model: {e}"
         ) from None
+    # --- section bounds, measured on the canonical loft ---------------------------------
+    devs = _loft_deviations(model, pending)
+    for p in pending:
+        dev = devs[(p.wid, p.j)]
+        target = f"/geometry/wings/{p.wid}/sections/{p.j}"
+        what = (
+            "XFLR5 has two sections here (zero-length panel: the inboard panel ends with one, the outboard panel starts with the other); "
+            if p.merged
+            else ""
+        )
+        if isinstance(dev, str):
+            rep.approximated(
+                f"wing {p.wname!r} section y={p.sec.y:g} orientation",
+                p.loc,
+                f"{what}deviation from XFLR5's section not quantified: {dev}",
+                target,
+            )
+        elif dev > 1e-9 * max(1.0, p.chord):
+            rep.approximated(
+                f"wing {p.wname!r} section y={p.sec.y:g} orientation",
+                p.loc,
+                f"{what}XFLR5 twists the section in the plane of x and the junction normal (and places it with the wing's tilt); the canonical section lies in the plane of x and the loft's up vector (mitre plane at joints): leading and trailing edges differ by up to {upper_bound_str(dev * (1.0 + 1e-6) + 1e-15)} m (measured on the canonical loft)",
+                target,
+            )
+        else:
+            rep.mapped(f"wing {p.wname!r}{p.suffix} section y={p.sec.y:g}", p.loc, target)
+        if p.foil_switch is not None:
+            inb, canon, chord, a0 = p.foil_switch
+            if inb and canon:
+                try:
+                    fdev: float | None = _foil_switch_deviation(model, inb, canon) * chord
+                except Exception:  # an unsampleable foil leaves the shape change unquantified
+                    fdev = None
+            if inb and canon and fdev is None:
+                rep.approximated(
+                    f"wing {p.wname!r}{p.suffix} foil switch at y={p.sec.y:g}",
+                    doc.where(a0.el),
+                    f"XFLR5's inboard panel ends with foil {inb!r}, the canonical section uses {canon!r}: the shape change could not be quantified (the foils could not be sampled)",
+                    target,
+                )
+            elif inb and canon and fdev is not None:
+                rep.approximated(
+                    f"wing {p.wname!r}{p.suffix} foil switch at y={p.sec.y:g}",
+                    doc.where(a0.el),
+                    f"XFLR5's inboard panel ends with foil {inb!r}, the canonical section uses {canon!r} (linear blend over the inboard panel instead of a switch at its end): at this station the airfoil ordinates differ by up to {upper_bound_str(fdev * (1.0 + 1e-6) + 1e-15)} m (chord × largest distance between corresponding airfoil points)",
+                    target,
+                )
     seen: set[str] = set()
     refs = [r for r in refs if not (r.path in seen or seen.add(r.path))]  # type: ignore[func-returns-value]
     rep.provenance = Provenance(
