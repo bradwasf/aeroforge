@@ -14,6 +14,7 @@ __all__ = [
     "ProjectUnwritableError",
     "ServiceError",
     "UnavailableError",
+    "from_store_error",
 ]
 
 
@@ -60,15 +61,18 @@ class OverBudgetError(ConflictError):
 
 class ProjectUnreadableError(ServiceError):
     """A project exists but its ``project.json`` does not load (unsupported format version,
-    invalid JSON or fields, unreadable file): reported, never a 500 (RW21)."""
+    invalid JSON or fields, unreadable file), or a revision it needs is unreadable (corrupt,
+    empty, not its hash, a FIFO or a directory): reported, never a 500 (RW21, RW27)."""
 
     code = "project_unreadable"
     status = 422
 
 
 class ProjectUnwritableError(ConflictError):
-    """The project can be read but not written: its lock file ``.lock`` is not a regular file
-    or cannot be opened (RW22). Fix or remove ``.lock`` by hand."""
+    """The project can be read but not written: its lock file ``.lock`` is not a regular file,
+    cannot be opened or cannot be locked (RW22, RW31); the file system refuses the write (no
+    permission, read-only, full) (RW31); or the event log cannot be appended to, in which case
+    the change was undone (RW32)."""
 
     code = "project_unwritable"
 
@@ -78,3 +82,24 @@ class UnavailableError(ServiceError):
 
     code = "unavailable"
     status = 503
+
+
+def from_store_error(exc: BaseException) -> ServiceError | None:
+    """The typed service error for a project-store error, or ``None``. Used by the HTTP API,
+    the MCP server and the CLI alike, so each answers the same code (RW22, RW27, RW31-RW34).
+    Messages are escaped and never contain a path or a caller-supplied revision text."""
+    from aeroforge.project.fsutil import LockFileError, ProjectWriteError
+    from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
+    from aeroforge.textsafe import printable
+
+    if isinstance(exc, LockFileError):
+        return ProjectUnwritableError("the project cannot be written: its lock file .lock is "
+                                      f"unusable ({printable(exc.strerror or 'error')})")
+    if isinstance(exc, ProjectWriteError):
+        return ProjectUnwritableError(
+            f"the project cannot be written: {printable(exc.strerror or 'error')}")
+    if isinstance(exc, RevisionUnreadableError):
+        return ProjectUnreadableError(f"a revision cannot be read: {printable(str(exc))}")
+    if isinstance(exc, RevisionNotFoundError):
+        return NotFoundError("revision not found")  # never echoes the reference (RW34)
+    return None

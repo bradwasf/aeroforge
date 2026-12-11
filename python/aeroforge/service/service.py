@@ -60,6 +60,11 @@ __all__ = ["AeroForgeService", "evaluate_constraint"]
 
 _REV_PREFIX = re.compile(r"^[0-9a-f]{8,64}$")
 _REV_FULL = re.compile(r"\A[0-9a-f]{64}\Z")
+_REPAIR = " (move the head with PUT /api/projects/{project}/head)"
+
+
+def _graph_bytes(defn: GraphDefinition) -> bytes:
+    return (json.dumps(defn.model_dump(mode="json"), indent=2, sort_keys=True) + "\n").encode()
 
 
 def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, Any]:
@@ -188,8 +193,10 @@ class AeroForgeService:
     # =====================================================================================
     def _open(self, project_id: str, *, need_head: bool = True) -> Project:
         """Open a project; ``ProjectUnreadableError`` (422) if its ``project.json`` does not
-        load (RW21) or, when ``need_head``, its ``head`` names no revision (RW26). Listing
-        revisions and reports and moving the head (the repair) pass ``need_head=False``."""
+        load (RW21) or, when ``need_head``, its ``head`` names no revision (RW26) or one the
+        checked reader refuses: corrupt, empty, not its hash, a FIFO or a directory (RW27).
+        Listing revisions and reports and moving the head (the repair) pass
+        ``need_head=False``."""
         root = project_dir(self.projects_dir, project_id)
         if not (root / "project.json").is_file():
             raise NotFoundError(f"project {project_id!r} not found")
@@ -201,10 +208,15 @@ class AeroForgeService:
                     and (doc.get("head") is None or isinstance(doc.get("head"), str))):
                 raise ValueError("project.json lacks a valid name, created or head")
             head = doc.get("head")
-            if need_head and head is not None and not (
-                    _REV_FULL.match(head) and (root / "revisions" / f"{head}.json").is_file()):
-                raise ValueError("project.json's head names no revision (move the head with "
-                                 "PUT /api/projects/{project}/head)")
+            if need_head and head is not None:
+                if not _REV_FULL.match(head):
+                    raise ValueError(f"project.json's head names no revision{_REPAIR}")
+                try:
+                    p.revision(head)  # the checked reader: exists, regular, intact (RW27)
+                except P.RevisionNotFoundError:
+                    raise ValueError(f"project.json's head names no revision{_REPAIR}") from None
+                except P.RevisionUnreadableError as e:
+                    raise ValueError(f"the head {e}{_REPAIR}") from None
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError) as e:
             # A typed 422 with the problem escaped, not a 500 whose traceback (with the
             # crafted project text in it) goes to the server's terminal (RW21).
@@ -251,12 +263,13 @@ class AeroForgeService:
                 head = ("not regular", hst.st_ino, hst.st_mode, hst.st_mtime_ns)
             except OSError as e:
                 head = ("not readable", e.errno)
+        unlogged = p.unlogged_change()  # RW32: a change a failed undo left unlogged
         try:
             st = os.lstat(p.root / "log.jsonl")
             stamp: tuple[Any, ...] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
-                                      head)
+                                      head, unlogged)
         except FileNotFoundError:
-            stamp = (None, head)
+            stamp = (None, head, unlogged)
         with self._log_checks_lock:
             cached = self._log_checks.get(project_id)
         if cached is not None and cached[0] == stamp:
@@ -338,16 +351,21 @@ class AeroForgeService:
     # =====================================================================================
     def _resolve(self, p: Project, ref: str | None) -> str:
         if ref is None or ref == "head":
-            if p.head is None:
+            head = p.head
+            if head is None:
                 raise NotFoundError("project has no revisions")
-            return p.head
+            if not (isinstance(head, str) and _REV_FULL.match(head)):
+                # a dangling head (only reachable with need_head=False): never echoed (RW34)
+                raise NotFoundError("the project's head names no revision; give a revision id")
+            return head
         if not isinstance(ref, str) or not _REV_PREFIX.match(ref):
             raise InvalidRequestError(f"invalid revision reference {ref!r}")
         if len(ref) == 64:
             if not (p.root / "revisions" / f"{ref}.json").is_file():
                 raise NotFoundError(f"revision {ref} not found")
             return ref
-        hits = [f.stem for f in (p.root / "revisions").glob(f"{ref}*.json")]
+        hits = [f.stem for f in (p.root / "revisions").glob(f"{ref}*.json")
+                if _REV_FULL.match(f.stem)]  # set_head then reads it through the checked reader
         if len(hits) != 1:
             raise NotFoundError(
                 f"revision prefix {ref!r} matches {len(hits)} revisions (need exactly one)"
@@ -608,8 +626,7 @@ class AeroForgeService:
         return build_graph(self._graph_doc(p), self.plugins.node_types)
 
     def _write_graph(self, p: Project, defn: GraphDefinition) -> None:
-        data = json.dumps(defn.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
-        atomic_write(p.root / "graph.json", data.encode("utf-8"))
+        atomic_write(p.root / "graph.json", _graph_bytes(defn))
 
     def get_graph_definition(self, project_id: str) -> dict[str, Any]:
         p = self._open(project_id)
@@ -627,9 +644,9 @@ class AeroForgeService:
         p = self._open(project_id)
         defn = parse_definition(definition)
         build_graph(defn, self.plugins.node_types)
-        with self._graph_lock:
-            self._write_graph(p, defn)
-        p.log_event("graph_changed", actor=actor.name, nodes=len(defn.nodes))
+        with self._graph_lock:  # the write and its event are one step (RW32)
+            p.write_logged({p.root / "graph.json": _graph_bytes(defn)}, "graph_changed",
+                           actor=actor.name, nodes=len(defn.nodes))
         self.bus.publish("graph.changed", project=project_id, data={"nodes": len(defn.nodes)})
         return self.get_graph_definition(project_id)
 

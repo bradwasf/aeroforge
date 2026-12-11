@@ -20,8 +20,8 @@ from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from aeroforge.project.fsutil import LockFileError
-from aeroforge.project.store import RevisionNotFoundError
+from aeroforge.project.fsutil import ProjectWriteError
+from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
 from aeroforge.server import PORT
 from aeroforge.server import schemas as S
 from aeroforge.server.security import (
@@ -38,9 +38,8 @@ from aeroforge.server.security import (
 )
 from aeroforge.server.uitree import PinnedUiDir, UiDirReplacedError, UnsafeUiDirError, pin_ui_dir
 from aeroforge.service import AeroForgeService
-from aeroforge.service.errors import NotFoundError, ProjectUnwritableError, ServiceError
+from aeroforge.service.errors import ServiceError, from_store_error
 from aeroforge.service.identity import HumanSession
-from aeroforge.textsafe import printable
 
 __all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app", "ui_csp"]
 
@@ -252,19 +251,17 @@ def create_app(
     async def _service_error(request: Request, exc: ServiceError) -> JSONResponse:
         return JSONResponse(status_code=exc.status, content={"error": exc.to_dict()})
 
-    # Typed answers for two non-service errors that project data can trigger, so neither is
-    # a 500 with a traceback: a planted or unusable .lock on a write (RW22), and a revision
-    # id that names no revision, as defence in depth behind _open's head check (RW26).
-    @app.exception_handler(LockFileError)
-    async def _lock_error(request: Request, exc: LockFileError) -> JSONResponse:
-        e = ProjectUnwritableError("the project cannot be written: its lock file .lock is "
-                                   f"unusable ({printable(exc.strerror or 'error')})")
-        return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
-
+    # Typed answers for the project-store errors that project data can trigger, so none is a
+    # 500 with a traceback: a write the project refuses (a planted or unusable .lock, a
+    # read-only or full file system, an event log that cannot be written: RW22, RW31, RW32),
+    # an unreadable revision file (RW27-RW29), and a revision id that names no revision, as
+    # defence in depth behind _open's head check (RW26), answered without echoing it (RW34).
+    @app.exception_handler(ProjectWriteError)
+    @app.exception_handler(RevisionUnreadableError)
     @app.exception_handler(RevisionNotFoundError)
-    async def _revision_error(request: Request, exc: RevisionNotFoundError) -> JSONResponse:
-        what = printable(exc.args[0] if exc.args else "")[:200]
-        e = NotFoundError(f"revision not found: {what}")
+    async def _store_error(request: Request, exc: Exception) -> JSONResponse:
+        e = from_store_error(exc)
+        assert e is not None
         return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
 
     def run(fn: Any, *a: Any, **kw: Any) -> Any:

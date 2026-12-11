@@ -325,9 +325,6 @@ def test_e2_rw26_put_head_refuses_bad_references_and_never_moves_the_head(tmp_pa
         assert _head(svc) == "0" * 64, repr(ref)[:30]
 
 
-@pytest.mark.xfail(strict=True, reason="RW34 (Info): PUT .../head {'revision': 'head'} on a "
-                   "dangling head resolves to it, and the 404 handler echoes it (escaped, "
-                   "200 characters)")
 def test_e2_rw34_put_head_to_head_does_not_echo_the_dangling_head(tmp_path):
     svc, *_ = _svc(tmp_path)
     _head(svc, MARK + "\n\x1b[2J")
@@ -350,9 +347,6 @@ def _corrupt(f: Path, how: str) -> None:
         f.mkdir()
 
 
-@pytest.mark.xfail(strict=True, reason="RW27 (Low, pre-existing): a head whose revision file "
-                   "exists but is truncated, empty or not its hash passes _open (is_file only); "
-                   "18 routes answer 500, GET .../revisions and PUT .../head among them")
 @pytest.mark.parametrize("how", ["truncated", "empty", "not-its-hash"])
 def test_e2_rw27_a_corrupt_head_revision_is_never_a_500(tmp_path, how):
     svc, _me, rid, rep = _svc(tmp_path, report=True)
@@ -363,9 +357,6 @@ def test_e2_rw27_a_corrupt_head_revision_is_never_a_500(tmp_path, how):
     assert not bad, bad
 
 
-@pytest.mark.xfail(strict=True, reason="RW27 (Low, pre-existing): one corrupt revision file "
-                   "(or a directory named like one) makes GET .../revisions, the list a "
-                   "repair needs, answer 500")
 @pytest.mark.parametrize("how", ["truncated", "directory"])
 def test_e2_rw27_revision_list_survives_one_corrupt_revision(tmp_path, how):
     svc, _me, first, _ = _svc(tmp_path, second=True)
@@ -398,9 +389,6 @@ def _bounded(home: Path, method: str, sub: str, ref: str = "-") -> str:
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW28 (Low, pre-existing): a FIFO in revisions/ named "
-                   "like a revision blocks GET .../revisions for ever (read_bytes on a FIFO; "
-                   "no open_regular), holding a worker thread per request")
 def test_e2_rw28_a_fifo_revision_never_blocks_the_revision_list(tmp_path):
     svc, *_ = _svc(tmp_path)
     os.mkfifo(_root(svc) / "revisions" / f"{'c' * 64}.json")
@@ -410,10 +398,6 @@ def test_e2_rw28_a_fifo_revision_never_blocks_the_revision_list(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW29 (Low): PUT .../head can write a head that is not "
-                   "a readable revision: _resolve's prefix glob and set_head's exists() accept a "
-                   "directory, a FIFO or a corrupt file; the head is written, then the answer is "
-                   "500 (or hangs) and the project is unreadable")
 @pytest.mark.parametrize("kind", ["directory", "fifo", "truncated"])
 def test_e2_rw29_put_head_never_writes_an_unreadable_head(tmp_path, kind):
     svc, _me, first, _ = _svc(tmp_path, second=True)
@@ -482,8 +466,6 @@ def test_e3_rw26_every_mcp_project_tool_refuses_a_dangling_head(tmp_path, kind):
     assert res["list_projects"][0] is False and MARK not in res["list_projects"][2]
 
 
-@pytest.mark.xfail(strict=True, reason="RW27 (Low, pre-existing): on MCP a corrupt head "
-                   "revision gives 13 'internal' JSONDecodeError results and logged tracebacks")
 def test_e3_rw27_mcp_tools_refuse_a_corrupt_head_typed(tmp_path):
     svc, _me, rid, _ = _svc(tmp_path)
     _corrupt(_root(svc) / "revisions" / f"{rid}.json", "truncated")
@@ -493,9 +475,6 @@ def test_e3_rw27_mcp_tools_refuse_a_corrupt_head_typed(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW33 (Info): RW22's 409 is not on MCP: with a planted "
-                   ".lock, propose_change and generate_report answer 'internal' LockFileError "
-                   "(and log a traceback) instead of a typed project_unwritable")
 def test_e3_rw33_mcp_write_tools_refuse_a_planted_lock_typed(tmp_path):
     svc, _me, rid, _ = _svc(tmp_path)
     lock = _root(svc) / ".lock"
@@ -532,8 +511,6 @@ def test_e4_rw26_cli_commands_refuse_a_dangling_head_in_one_line(tmp_path, kind)
         assert MARK not in blob and _RAW_S.search(blob) is None, argv
 
 
-@pytest.mark.xfail(strict=True, reason="RW27 (Low, pre-existing): with a corrupt head revision "
-                   "every CLI command exits 1 with a ~25-line JSONDecodeError traceback")
 def test_e4_rw27_cli_reports_a_corrupt_head_in_one_line(tmp_path):
     svc, _me, rid, _ = _svc(tmp_path)
     _corrupt(_root(svc) / "revisions" / f"{rid}.json", "truncated")
@@ -541,8 +518,6 @@ def test_e4_rw27_cli_reports_a_corrupt_head_in_one_line(tmp_path):
     assert "Traceback" not in r.stderr and r.stderr.count("\n") == 1, r.stderr[-400:]
 
 
-@pytest.mark.xfail(strict=True, reason="RW35 (Info, pre-existing): 'aeroforge list' prints an "
-                   "unreadable project as 'head=None (None)' and drops its error")
 def test_e4_rw35_cli_list_shows_an_unreadable_project_as_such(tmp_path):
     svc, _me, _rid, _ = _svc(tmp_path)
     _head(svc, "0" * 64)
@@ -678,9 +653,6 @@ def test_e5_rw22_lock_file_error_keeps_errno_and_stays_an_oserror(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW31 (Low, pre-existing): in a read-only project "
-                   "directory whose .lock exists the lock succeeds and every write then fails "
-                   "in atomic_write with PermissionError: 500, not 409 project_unwritable")
 def test_e5_rw31_read_only_project_with_a_lock_refuses_writes_typed(tmp_path):
     svc, _me, rid, _ = _svc(tmp_path)
     c = _client(svc)
@@ -696,8 +668,6 @@ def test_e5_rw31_read_only_project_with_a_lock_refuses_writes_typed(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW31 (Low): an flock failure (e.g. ENOLCK on a network "
-                   "file system) is a plain OSError, not LockFileError: writes answer 500")
 def test_e5_rw31_flock_failure_refuses_writes_typed(tmp_path, monkeypatch):
     import fcntl
 
@@ -747,9 +717,6 @@ def test_e6_rw23_permission_denied_is_reported_and_recovers_in_the_same_service(
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW32 (Low, pre-existing): when the log append fails "
-                   "(log.head/log.jsonl unreadable, or ENOSPC) a head move answers 500 but has "
-                   "already rewritten project.json: the head moved and no event was logged")
 @pytest.mark.parametrize("how", ["log.head-mode-000", "enospc"])
 def test_e6_rw32_a_failed_write_leaves_no_unlogged_change(tmp_path, how, monkeypatch):
     svc, _me, first, _ = _svc(tmp_path, second=True)
@@ -828,16 +795,10 @@ class _IntWithStr(int):
         return "int\n" + EVIL
 
 
-@pytest.mark.xfail(strict=True, reason="RW30 (Info, new in round 8): the filter calls str() "
-                   "itself, so an argument whose __str__ raises makes the logging call raise "
-                   "into the caller (logging's handleError never sees it)")
 def test_e7_rw30_a_raising_str_never_escapes_the_logging_call():
     _emit("x %s", _StrRaises())  # without the filter logging prints "--- Logging error ---"
 
 
-@pytest.mark.xfail(strict=True, reason="RW30 (Info, new in round 8): numbers that are not "
-                   "int/float subclasses (numpy.int64, Decimal) become strings, so %d loses the "
-                   "whole message")
 @pytest.mark.parametrize("num", ["numpy", "decimal"])
 def test_e7_rw30_numeric_types_keep_percent_d(num):
     import numpy as np
@@ -846,8 +807,6 @@ def test_e7_rw30_numeric_types_keep_percent_d(num):
     assert out == "n=5\n" and "Logging error" not in err, (out, err[-200:])
 
 
-@pytest.mark.xfail(strict=True, reason="RW30 (Info): an int (or float) subclass with its own "
-                   "__str__ is passed through unescaped")
 def test_e7_rw30_an_int_subclass_str_is_escaped():
     out, _ = _emit("x %s", _IntWithStr(3))
     assert _RAW_S.search(out) is None and out.count("\n") == 1, out
@@ -901,10 +860,6 @@ def test_e8_rw25_lock_unavailable_with_an_old_dir_falls_back_without_raising(tmp
     assert r.status_code == 200 and [x["id"] for x in r.json()] == [rep]
 
 
-@pytest.mark.xfail(strict=True, reason="RW36 (Info): RW25's .old-* trigger relies on readdir "
-                   "seeing the swap; in a large reports/ directory APFS readdir can miss a "
-                   "renamed entry under both names, so the report is left out (80 of 2397 "
-                   "listings with 600 reports, §18.2)")
 def test_e8_rw36_a_torn_readdir_during_the_swap_still_lists_the_report(tmp_path, monkeypatch):
     svc, _me, _rid, rep = _svc(tmp_path, report=True)
     reports = _root(svc) / "reports"

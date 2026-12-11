@@ -21,7 +21,7 @@ from mcp.server.lowlevel import Server
 
 from aeroforge.project import enter_agent_context
 from aeroforge.service import AeroForgeService
-from aeroforge.service.errors import ServiceError
+from aeroforge.service.errors import ServiceError, from_store_error
 from aeroforge.service.tools import (
     PREAMBLE,
     TIERS,
@@ -80,6 +80,9 @@ def build_server(gateway: AgentGateway) -> Server[Any]:
         except ServiceError as e:
             return _result({"error": e.to_dict()}, error=True)
         except Exception as e:  # a tool bug must not end the session
+            typed = from_store_error(e)  # the same codes as over HTTP (RW27, RW33)
+            if typed is not None:
+                return _result({"error": typed.to_dict()}, error=True)
             log.exception("tool %s failed", params.name)
             msg = f"{type(e).__name__}: {e}"
             return _result({"error": {"code": "internal", "message": msg}}, error=True)

@@ -127,9 +127,10 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from aeroforge.project.fsutil import LockFileError
-    from aeroforge.project.store import RevisionNotFoundError
+    from aeroforge.project.fsutil import ProjectWriteError
+    from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
     from aeroforge.service import AeroForgeService, ServiceError
+    from aeroforge.service.errors import from_store_error
 
     ap = argparse.ArgumentParser(prog="aeroforge", description="AeroForge engineering CLI")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
@@ -211,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
             if a.json:
                 _print(out, True)
             for pr in [] if a.json else out:
+                if "error" in pr:  # RW35: an unreadable project says so, with its reason
+                    _say(f"{pr['id']:24} unreadable: {pr['error']}")
+                    continue
                 _say(f"{pr['id']:24} {pr.get('name', '')!s:30} head={str(pr.get('head'))[:12]} ({pr.get('head_status')})")
         elif a.cmd == "status":
             out = svc.graph_status(a.project, a.revision)
@@ -315,13 +319,11 @@ def main(argv: list[str] | None = None) -> int:
         if e.details:
             _say(json.dumps(e.details, indent=2, default=str), file=sys.stderr, multiline=True)
         return 2
-    except LockFileError as e:  # RW22: a planted or unusable .lock refuses writes
-        _say(f"aeroforge: project_unwritable: the project's lock file .lock is unusable "
-             f"({e.strerror})", file=sys.stderr)
-        return 2
-    except RevisionNotFoundError as e:  # RW26, defence in depth
-        _say(f"aeroforge: not_found: revision not found: {e.args[0] if e.args else ''}",
-             file=sys.stderr)
+    except (ProjectWriteError, RevisionUnreadableError, RevisionNotFoundError) as e:
+        # the same codes and messages as the HTTP API and MCP (RW22, RW27, RW31-RW34)
+        typed = from_store_error(e)
+        assert typed is not None
+        _say(f"aeroforge: {typed.code}: {typed.message}", file=sys.stderr)
         return 2
     return 0
 

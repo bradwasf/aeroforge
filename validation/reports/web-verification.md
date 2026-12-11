@@ -2404,3 +2404,34 @@ I ran `bash scripts/check.sh` (full, under `cpu-slot.sh`) at `af82f52`: 1d68808 
   - `web/e2e/verify_web_r8.spec.ts` (new);
   - two comments in `tests/verify_web_r7.py`.
 - The implementation is unchanged.
+
+## 19. Implementer resolution of round 8 (RW27–RW37)
+
+- Implementer, not the verifier. Branch `feat/web` at 1d68808 plus `verify/web-r8` (cd76d18,
+  merged). New tests: `tests/test_web_r9_fixes.py` (24, in-process).
+- Verifier tests:
+  - the 16 strict-xfail markers in `tests/verify_web_r8.py` (RW27 ×4, RW28, RW29, RW30 ×3,
+    RW31 ×2, RW32, RW33, RW34, RW35, RW36) and the `test.fail` of RW37 in
+    `web/e2e/verify_web_r8.spec.ts` were removed. Their bodies are unchanged, and each test
+    passes.
+  - **I1 is not fixed** (not in this round's list) and keeps its strict xfail.
+  - No verifier assertion was changed.
+- One of my own assertions changed: `test_rw26_revision_not_found_is_a_typed_404_with_escaped_text`
+  (`tests/test_web_r8_fixes.py`) asserted the escaped echo that RW34 removes. It now asserts the
+  fixed text `revision not found`.
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW37 (Low) | `NewProjectDialog.onFile`: `if (n) setName((cur) => cur \|\| n)`, so a name typed while the file is read is kept. | `verify_web_r8.spec.ts` RW37 spec passes (e2e: two runs, 31 passed / 1 failed / 1 skipped each, against the 30/1/1 baseline; the failure is the known `workflow.spec.ts:57` C22, no analyses plugin) | (the e2e spec) |
+| RW32 (Low) | A change and its log event are one step, under the project lock. Before the change, `_log_ready` reads `log.head`, and an unreadable head refuses with nothing written. After the change, `_log_change` appends the event; if that fails, it undoes the change (restores `project.json`, removes the new revision or approval, restores `graph.json`/experiment files, reverses a report swap) and raises `LogWriteError`, which is 409 `project_unwritable` ("…; nothing was changed"). `_append` cuts `log.jsonl` back to its length before the append if the `log.head` update fails, so no later recovery advances over the event of an undone change. If the undo fails too, `log_integrity` (and so `log_problem`/`log_integrity: broken`) reports the unlogged change in this process, and the next successful append records it as `unlogged_change_recorded`. Writers covered: `create`, `commit`, `set_head`, `approve`, `PUT …/graph` and templates, experiment definition and results, report generation. Residual (pre-existing): a process killed between a change and its append still leaves the change unlogged. | `test_e6_rw32_…` ×2 pass | all five API writes leave every project file byte-identical under ENOSPC; report swap undone; cut-back of a record whose head update failed; failed undo reported, then recorded; unreadable `log.head` refused before any change |
+| RW27/RW28/RW29 (Low) | One checked reader, `Project._read_revision_doc`: `open_regular` (`O_NOFOLLOW`/`O_NONBLOCK`, regular files only, so a FIFO or directory is refused without blocking), non-empty, JSON object with `revision` and `model` objects, hash equal to the id, valid `Revision` metadata. Anything else is `RevisionUnreadableError`. `_open` reads the head through it, so a corrupt head is 422 `project_unreadable` with RW26's repair paths. `revisions()` skips unreadable files and logs a warning, and a broken symlink keeps RW26's 404. `set_head` reads and verifies its target under the lock before it writes, and `_resolve`'s prefix match takes only 64-hex names. `app.py`, MCP `call_tool` and the CLI map the error to `project_unreadable` through one function (`service.errors.from_store_error`). | `test_e2_rw27_…` ×5, `test_e3_rw27_…`, `test_e4_rw27_…`, `test_e2_rw28_…`, `test_e2_rw29_…` ×3 pass | crafted files that hash to their own name but are no revision (422, `PUT …/head` refused, listing skips them); four corrupt contents; skip-and-log; the CLI's one line |
+| RW31 (Low) | `ProjectWriteError(OSError)` is the base of `LockFileError` and `LogWriteError`. An `flock` failure (for example `ENOLCK`) is a `LockFileError`. Inside the project lock, an `OSError` whose errno means "cannot write here" (`EACCES`, `EPERM`, `EROFS`, `ENOSPC`, `EDQUOT`, `ENOLCK`, `EFBIG`) becomes a `ProjectWriteError` with the errno kept and the base name only. `PUT …/graph` now writes under the lock (`write_logged`). A report build that fails on a read-only or full `reports/` raises the same typed error, so the job's `error` names no path. All of these are 409 `project_unwritable`. | `test_e5_rw31_…` ×2 pass | `ENOLCK` errno; the conversion with no path and `ENOENT` unchanged; read-only `reports/` |
+| RW33 (Info) | MCP `call_tool` maps store errors through `from_store_error`, so the code is `project_unwritable` (the same as HTTP) or `project_unreadable`, never `internal`. | `test_e3_rw33_…` passes | `propose_change` with a failing log → `project_unwritable` |
+| RW34 (Info) | The `RevisionNotFoundError` answer is the fixed text `revision not found`. `_resolve("head")` on a dangling head answers 404 "the project's head names no revision; give a revision id". | `test_e2_rw34_…` passes | `from_store_error` codes and messages |
+| RW35 (Info) | `aeroforge list` prints an error row as `<id> unreadable: <reason>` (escaped). | `test_e4_rw35_…` passes | — |
+| RW30 (Info) | `PrintableLogFilter`: `str()` is wrapped, so one that raises becomes `<unprintable T>` and never raises out of the logging call. Any `numbers.Number` whose `str()` needs no escaping stays a number (`numpy.int64`, `Decimal` keep `%d`/`%f`). Otherwise, including an `int` subclass with its own `__str__`, the argument becomes its escaped text. | `test_e7_rw30_…` ×4 pass | `Decimal` with `%.1f`, `bool` with `%s`/`%d`, a raising message object, dict arguments |
+| RW36 (Info) | `list_reports` stamps `reports/` (inode, mtime, ctime) before and after `iterdir`; if it changed, the listing is taken under the lock, as for a `.old-*` name. | `test_e8_rw36_…` passes | (the verifier's) |
+
+Docs: docs/api.md (409 `project_unwritable`, 422 `project_unreadable`), docs/modules/service.md.
+
+Gate: `bash scripts/check.sh` (full, under `cpu-slot.sh`) passed on this tree. pytest: 2065 passed, 2 skipped (opt-in Docker and browser checks), 1 xfailed (I1). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. ruff, typecheck, lint, cargo-deny, licences, notices, pip-audit, API types and build all pass. e2e (`npm run e2e`, ports 47794/47795), two runs: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22: no analyses plugin), 1 skipped, each.

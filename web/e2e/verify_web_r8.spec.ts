@@ -14,7 +14,6 @@ import { expect, test } from './fixtures';
 const MODEL = process.env.AEROFORGE_E2E_MODEL;
 
 test('RW37: a name typed while the model file is read is kept', async ({ page }) => {
-  test.fail(true, 'RW37 (Info, pre-existing): onFile overwrites a typed project name with meta.name');
   if (!MODEL) throw new Error('AEROFORGE_E2E_MODEL not set — run through `npm run e2e`');
   await page.addInitScript(() => {
     const text = File.prototype.text;
