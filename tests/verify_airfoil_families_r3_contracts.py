@@ -282,6 +282,21 @@ JSON_WRITERS = {
     "python/aeroforge/project/store.py",  # project files, revisions, log
     # Added when PR #27 (geometry) merged.
     "python/aeroforge/geometry/export.py",  # glTF JSON chunk / mesh metadata
+    # Added when PR #31 merged; none names an airfoil contract id (second assertion).
+    "python/aeroforge/ai/client.py",
+    "python/aeroforge/cli.py",
+    "python/aeroforge/mcp/server.py",
+    "python/aeroforge/server/openapi.py",
+    "python/aeroforge/server/security.py",
+    "python/aeroforge/service/experiments.py",
+    "python/aeroforge/service/export.py",
+    "python/aeroforge/service/report.py",
+    "python/aeroforge/service/service.py",
+    "python/aeroforge/service/settings.py",
+    # Added when PR #20 (aero adapters) merged (found ahead by V-AVL r7, P34-M).
+    "python/aeroforge/solvers/aero/_asb.py",  # AeroSandbox adapter result tables
+    "python/aeroforge/solvers/aero/database.py",  # aero database files
+    "python/aeroforge/solvers/registry.py",  # solver registry listing
 }
 
 

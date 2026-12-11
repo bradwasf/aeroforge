@@ -469,7 +469,8 @@ public domain (LicenseRef-Public-Domain).
 """
 notes = """
 Accepted 2026-12-10 (DECISIONS D-021) as a dependency of the optional `control` extra
-(python-control hard-requires it). Evidence, all on this branch: licenses/evidence/matplotlib-3.11.2.md
+(python-control hard-requires it) and of the optional `report` extra (PR #31; report-path
+native libraries per service verification §5). Evidence, all on this branch: licenses/evidence/matplotlib-3.11.2.md
 (verbatim copies, with commit provenance, of the independent licence reviews in the service
 verification §5 and the geometry verification §4, which live on unmerged branches; the
 control-path native-library measurement of validation/reports/control-verification.md §12.3; and

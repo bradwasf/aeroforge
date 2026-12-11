@@ -6,7 +6,7 @@ before any check was run (rows V1–V3, R1–R4, O1). Independent oracle and ste
 Strict xfails name round-4 defect IDs (§13.4).
 """
 
-# ruff: noqa: RUF002, RUF003  (mathematical notation: α, β, ρ, ∪ as in the report)
+
 
 from __future__ import annotations
 

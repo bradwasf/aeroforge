@@ -44,6 +44,7 @@ from . import _native
 
 __all__ = [
     "RUN_PROVENANCE",
+    "Accuracy",
     "AnalysisNode",
     "CacheWarning",
     "ErrorInfo",
@@ -135,6 +136,28 @@ class ValidityFlag(BaseModel):
     message: str
 
 
+class Accuracy(BaseModel):
+    """Error bars of one output (DECISIONS D-015), reported by the node via
+    :meth:`NodeContext.report_accuracy`.
+
+    Both magnitudes are **absolute half-widths in the output's SI unit** (for array outputs
+    they bound every element). ``None`` means *unquantified* — never zero by default.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    numerical_error: float | None = None
+    """Estimated bound on discretisation/iteration/truncation error; ``None``: unquantified."""
+    numerical_error_method: str = ""
+    """How it was estimated, e.g. ``"Richardson extrapolation, 3 panel densities"``."""
+    model_uncertainty: float | None = None
+    """Model-form uncertainty from benchmark statistics for this solver and regime."""
+    model_uncertainty_source: str = ""
+    """Benchmark set and statistic, e.g. ``"validation/benchmarks/… CL, 95th pct |error|"``."""
+    validity: Literal["validated", "unvalidated"] = "unvalidated"
+    """``validated`` only if the inputs lie inside a benchmark-validated domain."""
+    validity_basis: str = ""
+
+
 class ErrorInfo(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     type: str
@@ -169,6 +192,9 @@ class ResultRecord(BaseModel):
     wall_time_s: float
     warnings: list[str] = []
     validity: list[ValidityFlag] = []
+    accuracy: dict[str, Accuracy] = {}
+    """Error bars per output pointer (``/field`` or ``/list/*/field`` patterns of ``units``).
+    Outputs without an entry have unquantified error and are unvalidated (D-015)."""
     error: ErrorInfo | None = None
     uncacheable: str | None = None
     """Why the node is uncacheable (it always runs and its result is never reused), or None
@@ -433,7 +459,7 @@ def _is_c_type(t: type) -> bool:
     if flags & _IMMUTABLETYPE or not flags & _HEAPTYPE:
         return True
     modname = _modname(t)
-    mod = sys.modules.get(modname) if modname is not None else None
+    mod = _registered_module(modname) if modname is not None else None
     with _c_type_lock:
         hit = _c_type_cache.get(t)
     if hit is not None and hit[0] == modname and hit[1] is mod:
@@ -784,12 +810,49 @@ def _same_file(a: str, b: str) -> bool:
         return False
 
 
+#: ``image name as the loader reports it -> its real path`` (:func:`_module_image`).
+_image_realpaths: dict[str, str] = {}
+
+
+def _image_realpath(name: str) -> str:
+    real = _image_realpaths.get(name)
+    if real is None:
+        real = _image_realpaths[name] = os.path.realpath(name)
+    return real
+
+
+def _module_image(mod: types.ModuleType, path: str, what: str) -> tuple[str, int] | None:
+    """``(real path, image base)`` of the loaded image extension module ``mod`` was created
+    from: the image holding its ``PyModuleDef``. cffi allocates the ``PyModuleDef`` of its
+    modules on the heap, in no image; then the one loaded image whose real path is that of
+    ``path`` (its ``__file__``). None only where images cannot be read at all (not CPython,
+    no loader interface); if they can but none or several match, the image that runs is not
+    known and :class:`UnattributableCodeError` is raised: its loaded-image check (R6-5) and
+    the libraries it links (R7-4) would otherwise be skipped silently."""
+    md = _native.module_def_address(mod)
+    info = _native.address_info(md) if md else None
+    if info is not None:
+        return info
+    images = _native.loaded_images()
+    if images is None:
+        return None
+    real = os.path.realpath(path)
+    bases = sorted({b for n, b in images if n and _image_realpath(n) == real})
+    if len(bases) != 1:
+        raise UnattributableCodeError(
+            f"{what}: extension module {getattr(mod, '__name__', '?')!r} has no module "
+            f"definition in a loaded image (cffi), and {len(bases)} loaded images are its "
+            f"file {path}, so the binary that runs cannot be checked against the file that "
+            "is keyed; the node is uncacheable (graph.md, 'Compiled code')"
+        )
+    return real, bases[0]
+
+
 def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> int | None:
     """Check that extension module ``mod`` was loaded from ``path`` and that the loaded image
     is the version of ``path`` that was hashed last (:func:`_check_image`); returns the
     image base (None if it cannot be told)."""
-    md = _native.module_def_address(mod)
-    info = _native.address_info(md) if md else None
+    info = _module_image(mod, path, what)
     if info is None:
         return None  # cannot tell (not CPython, no dladdr): graph.md, 'Still not covered'
     loaded, base = info
@@ -895,7 +958,7 @@ def _module_origin(modname: str) -> dict[str, Any] | None:
 
     Cached per module object and spec, like :func:`_module_source_digest`.
     """
-    mod = sys.modules.get(modname)
+    mod = _registered_module(modname)
     if mod is None:
         return None
     spec = getattr(mod, "__spec__", None)
@@ -948,7 +1011,7 @@ def _defined_at(v: type) -> bool:
     origin describes it). Local classes, notebook redefinitions and classes made in ``exec``
     namespaces (whose ``__module__`` may even read ``builtins``) are not."""
     name = _modname(v)
-    mod = sys.modules.get(name) if name is not None else None
+    mod = _registered_module(name) if name is not None else None
     if mod is None or "<locals>" in v.__qualname__:
         return False
     obj: Any = mod
@@ -975,7 +1038,7 @@ def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
     """Origin of the module whose namespace is ``g`` (None for project code and for
     namespaces that are not a registered module's, e.g. ``exec`` dictionaries)."""
     name = g.get("__name__")
-    mod = sys.modules.get(name) if isinstance(name, str) else None
+    mod = _registered_module(name) if isinstance(name, str) else None
     if mod is None or mod.__dict__ is not g:
         return None
     return _module_origin(name)
@@ -987,8 +1050,25 @@ def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
 _definer_cache: dict[int, tuple[tuple[str, str], ...]] = {}
 
 
+def _is_module(x: Any) -> bool:
+    """True if ``x`` really is a module: an instance of ``ModuleType`` or of a subclass of it.
+    ``isinstance`` is not used: it believes ``__class__``, which an object may override to
+    pass for a module (cffi's ``Lib``, registered in ``sys.modules`` as ``<package>.lib`` by
+    every out-of-line cffi module; a Python class with a ``__class__`` property). Such an
+    object has no module namespace or ``PyModuleDef``; it is keyed as the object it is
+    (:func:`_canon_cffi_lib` for a cffi ``Lib``)."""
+    return issubclass(type(x), types.ModuleType)
+
+
+def _registered_module(name: str) -> types.ModuleType | None:
+    """``sys.modules[name]`` if that is a module (:func:`_is_module`), else None."""
+    m = sys.modules.get(name)
+    return m if _is_module(m) else None
+
+
 def _module_dict(m: types.ModuleType) -> dict[str, Any]:
-    """The namespace of module ``m``, read without attribute hooks of a module subclass."""
+    """The namespace of module ``m`` (:func:`_is_module`), read without attribute hooks of a
+    module subclass."""
     return _MODULE_DICT.__get__(m)  # type: ignore[no-any-return]
 
 
@@ -1003,7 +1083,7 @@ def _loaded_extension_modules() -> list[tuple[str, types.ModuleType]]:
     return [
         (n, m)
         for n, m in list(sys.modules.items())
-        if isinstance(m, types.ModuleType)
+        if _is_module(m)
         and type(m).__name__ != "_LazyModule"
         and _is_extension_file(_module_dict(m).get("__file__"))
     ]
@@ -1016,7 +1096,7 @@ def _exposing_modules(obj: Any, name: str, top: str | None) -> list[types.Module
     with _origin_lock:
         cached = _definer_cache.get(id(obj))
     if cached:
-        mods = [sys.modules.get(n) for n, _ in cached]
+        mods = [_registered_module(n) for n, _ in cached]
         if all(
             m is not None and m.__dict__.get(a) is obj
             for m, (_, a) in zip(mods, cached, strict=True)
@@ -1054,10 +1134,10 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
     (:func:`_linked_identities`, R7-4). Raises :class:`UnattributableCodeError` if none
     applies."""
     name = getattr(mod, "__name__", None)
-    if not isinstance(name, str) or sys.modules.get(name) is not mod:
+    if not isinstance(name, str) or _registered_module(name) is not mod:
         # registered under another name (scipy's ``_uarray`` calls itself ``uarray._uarray``)
         name = next((n for n, m in list(sys.modules.items()) if m is mod), name)
-    if isinstance(name, str) and sys.modules.get(name) is mod:
+    if isinstance(name, str) and _registered_module(name) is mod:
         _note_dependency(name, mod)
         origin = _module_origin(name)
         if origin is not None:
@@ -1110,7 +1190,7 @@ def _extension_module_at(path: str) -> types.ModuleType | None:
     own ``__name__``)."""
 
     def valid(hit: tuple[str, types.ModuleType] | None) -> bool:
-        return hit is not None and sys.modules.get(hit[0]) is hit[1]
+        return hit is not None and _registered_module(hit[0]) is hit[1]
 
     with _origin_lock:
         hit = _ext_by_file.get(path)
@@ -1141,8 +1221,7 @@ def _check_module_image(mod: types.ModuleType, path: str, base: int, what: str) 
     loaded as a second image of the same path, while functions of the first image are still
     referenced: they must not be keyed by the module now registered for that path, whose
     file is the rebuilt one."""
-    md = _native.module_def_address(mod)
-    info = _native.address_info(md) if md else None
+    info = _module_image(mod, path, what)
     if info is not None and info[1] != base:
         raise UnattributableCodeError(
             f"{what}: its code lies in an image of {path} loaded at {base:#x}, but the module "
@@ -1414,7 +1493,7 @@ def _compute_c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> An
         if interp:
             ids.append({"python": _python_identity()})
         return _one(ids)
-    mod = sys.modules.get(claimed) if isinstance(claimed, str) and claimed else None
+    mod = _registered_module(claimed) if isinstance(claimed, str) and claimed else None
     honest = mod is not None and getattr(mod, "__dict__", {}).get(name) is obj
     if honest:
         _note_dependency(claimed, mod)
@@ -1454,9 +1533,13 @@ def _cython_identity(f: Any, what: str) -> Any:
         raise UnattributableCodeError(f"{what}: a Cython function without __globals__")
     with _origin_lock:
         hit = _globals_owner.get(id(g))
-    if hit is None or sys.modules.get(hit[0]) is not hit[1] or hit[1].__dict__ is not g:
+    if hit is None or _registered_module(hit[0]) is not hit[1] or hit[1].__dict__ is not g:
         hit = next(
-            ((n, m) for n, m in list(sys.modules.items()) if getattr(m, "__dict__", None) is g),
+            (
+                (n, m)
+                for n, m in list(sys.modules.items())
+                if _is_module(m) and _module_dict(m) is g
+            ),
             None,
         )
         if hit is None:
@@ -1523,7 +1606,7 @@ def _identity_and_projects(
         and hit[0]() is obj
         and (not mutable or _same_snapshot(hit[3], obj))
         and all(
-            sys.modules.get(n) is m and getattr(m, "__spec__", None) is spec
+            _registered_module(n) is m and getattr(m, "__spec__", None) is spec
             for n, m, spec in hit[2]
         )
     ):
@@ -1824,8 +1907,7 @@ def _listed_in(path: str, records: frozenset[str]) -> bool:
 
 def _module_links(mod: types.ModuleType, path: str, what: str, covered: frozenset[str]) -> Any:
     """:func:`_linked_identities` of the loaded image of extension module ``mod``."""
-    md = _native.module_def_address(mod)
-    info = _native.address_info(md) if md else None
+    info = _module_image(mod, path, what)
     if info is None:
         return []
     return _linked_identities(path, info[1], _hashed_signature(path), what, covered)
@@ -2007,7 +2089,7 @@ def _canon(
         out: dict[str, Any] = {"builtin": qn}
         if isinstance(owner, type):  # a class method of a C type: the type's identity
             out["self"] = _canon_class(owner, stack, w, ns)
-        elif owner is None or isinstance(owner, types.ModuleType) or _is_pybind11_record(owner):
+        elif owner is None or _is_module(owner) or _is_pybind11_record(owner):
             # a module-level function (or a pybind11 function, bound to its own C record):
             # the binary its PyMethodDef points into; the module it is bound to only if that
             # cannot be read (not CPython); cached per function object
@@ -2027,8 +2109,10 @@ def _canon(
     if t in (operator.itemgetter, operator.attrgetter, operator.methodcaller):
         # e.g. the getter in a frozen pydantic model's generated ``__hash__`` (R5-6)
         return {"operator": t.__name__, "reduce": _canon(v.__reduce__(), stack, w, ns)}
-    if isinstance(v, types.ModuleType):
+    if _is_module(v):
         return _canon_module(v, stack, w)
+    if _is_cffi_lib(v):
+        return _canon_cffi_lib(v, stack, w)
     if v is dataclasses.MISSING:
         return {"dataclass": "MISSING"}
     if isinstance(v, dataclasses.Field):  # the annotation (``type``) is not behaviour
@@ -2053,7 +2137,7 @@ def _canon(
         return {"path": t.__name__, "value": str(v)}
     if t is re.Pattern:  # a compiled regular expression: its source and flags (R10-2)
         return {"re": _canon(v.pattern, stack, w, ns), "flags": v.flags}
-    np = sys.modules.get("numpy")
+    np = _registered_module("numpy")
     if np is not None:
         if isinstance(v, np.ufunc):
             # keyed by the extension binary that defines it (R5-2); a ufunc made at run time
@@ -2117,7 +2201,7 @@ def _c_function_identity(v: Any, owner: Any, qn: str) -> Any:
     files = _code_files(v, qn)
     if files:
         return _one([_binary_identity(p, b, qn) for p, b in sorted(files.items())])
-    if isinstance(owner, types.ModuleType):
+    if _is_module(owner):
         return _module_code_identity(owner, qn)
     return _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
 
@@ -2145,7 +2229,7 @@ def _is_project_extension(name: str, mod: Any) -> bool:
     """True if ``mod``, registered as ``name``, is an extension module of project code (no
     origin: not the stdlib, the platform or an installed distribution). Cached per module
     object and spec, as :func:`_module_origin` is."""
-    if not isinstance(mod, types.ModuleType) or sys.modules.get(name) is not mod:
+    if not _is_module(mod) or _registered_module(name) is not mod:
         return False
     spec = getattr(mod, "__spec__", None)
     hit = _project_ext_cache.get((name, id(mod)))
@@ -2166,6 +2250,42 @@ def _is_python_code(x: Any) -> bool:
     elif isinstance(x, property):
         return any(isinstance(f, types.FunctionType) for f in (x.fget, x.fset, x.fdel))
     return isinstance(x, types.FunctionType)
+
+
+def _is_cffi_lib(x: Any) -> bool:
+    """True for a cffi ``Lib``: the C functions, constants and variables of a cffi module."""
+    t = type(x)
+    return t.__name__ == "Lib" and _modname(t) == "_cffi_backend"
+
+
+def _canon_cffi_lib(v: Any, stack: tuple[int, ...], w: _Walk) -> dict[str, Any]:
+    """A cffi ``Lib`` (``from pkg._ffi import lib``). It passes for a module (``isinstance``
+    says so and it is registered in ``sys.modules``) but is not one (:func:`_is_module`). An
+    out-of-line API-mode cffi module compiles every C function, constant and variable its
+    ``lib`` exposes into its extension module ``pkg._ffi``, which holds the ``Lib`` as
+    ``lib``: keyed by that module's binary (:func:`_module_code_identity`: its installed
+    distribution, or for project code the digest of the binary and the libraries it links,
+    marked reached, R9-3), so a rebuild changes the key. A ``Lib`` no registered extension
+    module holds (``ffi.dlopen()`` of a shared library) calls code that is not keyed: the node
+    is uncacheable."""
+    name = getattr(v, "__name__", None)
+    name = name if isinstance(name, str) else "?"
+    mod = _registered_module(name.rpartition(".")[0])
+    g = _module_dict(mod) if mod is not None else {}
+    if g.get("lib") is not v:
+        raise UnattributableCodeError(
+            f"the cffi library {name!r} is not the ``lib`` of a loaded extension module (an "
+            "``ffi.dlopen()`` library?): the compiled code it calls cannot be attributed to a "
+            "binary, so the node is uncacheable (graph.md, 'Compiled code')"
+        )
+    if not _is_extension_file(g.get("__file__")):
+        raise UnattributableCodeError(
+            f"the cffi library {name!r} is held by the module {g.get('__name__')!r}, which "
+            "has no extension binary of its own (a submodule another extension creates): "
+            "the compiled code it calls cannot be attributed to a binary, so the node is "
+            "uncacheable (graph.md, 'Compiled code')"
+        )
+    return {"cffi_lib": name, **_compiled(v, lambda: _module_code_identity(mod, name), stack, w)}
 
 
 def _is_capsule(x: Any) -> bool:
@@ -2225,7 +2345,7 @@ def _extension_namespace(
         if k in w.runtime:
             out.append([k, {"runtime_state": True}])
             continue
-        if isinstance(x, types.ModuleType):
+        if _is_module(x):
             xn = getattr(x, "__name__", None)
             if isinstance(xn, str) and _is_project_extension(xn, x):
                 w.reached.add(id(x))  # its compiled code is reachable from here
@@ -2323,7 +2443,7 @@ def _orphan_project_images() -> list[str]:
     if images:
         files = set()
         for m in mods:
-            if isinstance(m, types.ModuleType) and type(m).__name__ != "_LazyModule":
+            if _is_module(m) and type(m).__name__ != "_LazyModule":
                 f = _module_dict(m).get("__file__")
                 if _is_extension_file(f):
                     files.add(os.path.realpath(f))
@@ -2492,7 +2612,7 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
         path = [head]
         missing = False
         for attr in chain[1:]:
-            if not isinstance(val, types.ModuleType):
+            if not _is_module(val):
                 break
             path.append(attr)
             if attr not in val.__dict__:  # plain dict lookup: no module __getattr__ effects
@@ -2514,7 +2634,7 @@ def _canon_module(m: types.ModuleType, stack: tuple[int, ...], w: _Walk) -> dict
     chain): its origin, or for project code its source digest and every public global by
     current value (functions and classes defined in it followed recursively)."""
     name = getattr(m, "__name__", "?")
-    registered = sys.modules.get(name) is m
+    registered = _registered_module(name) is m
     origin = _module_origin(name) if registered else None
     if origin is not None:
         return {"module": name, "origin": origin}
@@ -2614,7 +2734,7 @@ def _compiled_class_members(
     code) the Python functions only. Left out: bookkeeping entries, descriptors bound to the
     type, capsules (Cython's ``__pyx_vtable__``) and the compiled functions
     :func:`_type_code` already keys."""
-    mod = sys.modules.get(_modname(t) or "")
+    mod = _registered_module(_modname(t) or "")
     own = mod.__dict__ if mod is not None else None
     out: list[list[Any]] = []
     for k, x in sorted(t.__dict__.items()):
@@ -2735,7 +2855,7 @@ def _canon_self(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | N
     t = type(v)
     if (
         isinstance(v, type)
-        or isinstance(v, types.ModuleType)
+        or _is_module(v)
         or any(c is not object and _is_c_type(c) for c in t.__mro__)
         or id(v) in stack
     ):
@@ -2819,7 +2939,7 @@ def _class_attrs(
     for k in sorted(resolved):
         v, owner = resolved[k]
         owner_mod = _modname(owner)
-        mod = sys.modules.get(owner_mod) if owner_mod is not None else None
+        mod = _registered_module(owner_mod) if owner_mod is not None else None
         ns = mod.__dict__ if mod is not None else None
         if k in w.runtime and k not in _DECLARED:
             out[k] = {"runtime_state": True}
@@ -2851,7 +2971,7 @@ def _module_source_digest(modname: str) -> str | None:
     see ``docs/modules/graph.md`` for what that leaves uncovered. ``\r\n`` is normalised to
     ``\n`` in ``.py`` files so checkouts on different platforms agree.
     """
-    mod = sys.modules.get(modname)
+    mod = _registered_module(modname)
     if mod is None:
         return None
     spec = getattr(mod, "__spec__", None)
@@ -3125,6 +3245,7 @@ class NodeContext:
         self._workdir: Path | None = None
         self.warnings: list[str] = []
         self.validity: list[ValidityFlag] = []
+        self.accuracy: dict[str, Accuracy] = {}
 
     # --- model access ---
     def read(self, pointer: str) -> Any:
@@ -3213,6 +3334,38 @@ class NodeContext:
                 )
             )
         return inside
+
+    def report_accuracy(
+        self,
+        output: str,
+        *,
+        numerical_error: float | None = None,
+        numerical_error_method: str = "",
+        model_uncertainty: float | None = None,
+        model_uncertainty_source: str = "",
+        validity: Literal["validated", "unvalidated"] = "unvalidated",
+        validity_basis: str = "",
+    ) -> None:
+        """Attach error bars to output ``output`` (a pointer such as ``"/cl"``; it must be a
+        key of the node's output units map). Magnitudes are absolute, in the output's SI
+        unit, finite and ≥ 0; ``None`` means unquantified (D-015)."""
+        for name, v in (("numerical_error", numerical_error), ("model_uncertainty", model_uncertainty)):
+            if v is not None and not (isinstance(v, int | float) and math.isfinite(v) and v >= 0):
+                raise ValueError(f"{self.name}: {name} for {output!r} must be finite and >= 0")
+        if numerical_error is not None and not numerical_error_method:
+            raise ValueError(f"{self.name}: numerical_error for {output!r} needs a method")
+        if model_uncertainty is not None and not model_uncertainty_source:
+            raise ValueError(f"{self.name}: model_uncertainty for {output!r} needs a source")
+        if validity == "validated" and not validity_basis:
+            raise ValueError(f"{self.name}: a validated output needs a validity_basis")
+        self.accuracy[output] = Accuracy(
+            numerical_error=numerical_error,
+            numerical_error_method=numerical_error_method,
+            model_uncertainty=model_uncertainty,
+            model_uncertainty_source=model_uncertainty_source,
+            validity=validity,
+            validity_basis=validity_basis,
+        )
 
     # --- workspace ---
     @property

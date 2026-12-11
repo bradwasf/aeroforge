@@ -186,5 +186,6 @@ experiment/optimisation workspaces, console, assistant panel. Every panel is bac
 
 ## Ports and storage
 API `127.0.0.1:47610`; UI dev `127.0.0.1:47611`. Projects default to `<repo>/.aeroforge/projects`
-(override `AEROFORGE_HOME`). External solver binaries are built or installed into `<repo>/.tools/`
+(override `AEROFORGE_HOME`). The API's per-start token file lives in the per-user state directory
+(`AEROFORGE_STATE_DIR`, default per platform; docs/api.md "Authentication"), never in the project home. External solver binaries are built or installed into `<repo>/.tools/`
 (git-ignored), never globally.

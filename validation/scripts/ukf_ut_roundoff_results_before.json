@@ -1,0 +1,86 @@
+[
+ {
+  "alpha": 0.001,
+  "case": "range-bearing sigma=10",
+  "legacy_rel_err": 2.3986361472003812e-14,
+  "package_rel_err": 2.3986361472003812e-14,
+  "legacy_vs_JPJt": 0.0012500018697352289,
+  "package_vs_JPJt": 0.0012500018697352289
+ },
+ {
+  "alpha": 0.001,
+  "case": "range-bearing sigma=0.01",
+  "legacy_rel_err": 4.061071442230989e-21,
+  "package_rel_err": 4.061071442230989e-21,
+  "legacy_vs_JPJt": 1.8717629713966427e-09,
+  "package_vs_JPJt": 1.8717629713966427e-09
+ },
+ {
+  "alpha": 0.001,
+  "case": "range-bearing sigma=1e-06",
+  "legacy_rel_err": 3.0814655059263455e-21,
+  "package_rel_err": 3.0814655059263455e-21,
+  "legacy_vs_JPJt": 7.270921316145444e-06,
+  "package_vs_JPJt": 7.270921316145444e-06
+ },
+ {
+  "alpha": 0.001,
+  "case": "x^2 at mean 0 (n=4)",
+  "legacy_rel_err": 1.1421957344407597e-11,
+  "package_rel_err": 1.1421957344407597e-11
+ },
+ {
+  "alpha": 0.001,
+  "case": "x^2 at mean 1e3 (n=4)",
+  "legacy_rel_err": 1.164152636251055e-16,
+  "package_rel_err": 1.164152636251055e-16
+ },
+ {
+  "alpha": 0.001,
+  "case": "linear + offset 1e6 (n=4)",
+  "legacy_rel_err": 0.0,
+  "package_rel_err": 0.0
+ },
+ {
+  "alpha": 1.0,
+  "case": "range-bearing sigma=10",
+  "legacy_rel_err": 4.705085435062254e-21,
+  "package_rel_err": 4.705085435062254e-21,
+  "legacy_vs_JPJt": 0.0031094719777432544,
+  "package_vs_JPJt": 0.0031094719777432544
+ },
+ {
+  "alpha": 1.0,
+  "case": "range-bearing sigma=0.01",
+  "legacy_rel_err": 7.608926444865496e-24,
+  "package_rel_err": 7.608926444865496e-24,
+  "legacy_vs_JPJt": 3.126023067788128e-09,
+  "package_vs_JPJt": 3.126023067788128e-09
+ },
+ {
+  "alpha": 1.0,
+  "case": "range-bearing sigma=1e-06",
+  "legacy_rel_err": 2.0194839275632034e-16,
+  "package_rel_err": 2.0194839275632034e-16,
+  "legacy_vs_JPJt": 5.049514557755546e-09,
+  "package_vs_JPJt": 5.049514557755546e-09
+ },
+ {
+  "alpha": 1.0,
+  "case": "x^2 at mean 0 (n=4)",
+  "legacy_rel_err": 0.0,
+  "package_rel_err": 0.0
+ },
+ {
+  "alpha": 1.0,
+  "case": "x^2 at mean 1e3 (n=4)",
+  "legacy_rel_err": 0.0,
+  "package_rel_err": 0.0
+ },
+ {
+  "alpha": 1.0,
+  "case": "linear + offset 1e6 (n=4)",
+  "legacy_rel_err": 0.0,
+  "package_rel_err": 0.0
+ }
+]

@@ -32,7 +32,7 @@ there the rulings cross inside the strip and the strip folds over itself.
 
 # ruff: noqa: B023
 
-# ruff: noqa: RUF002, RUF003  (mathematical notation: α, β, ρ, ∪ as in the report)
+
 
 from __future__ import annotations
 
