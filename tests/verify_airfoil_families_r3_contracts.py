@@ -310,6 +310,11 @@ JSON_WRITERS = {
     "python/aeroforge/io/cli.py",  # `aeroforge import --json` and -o model output
     "python/aeroforge/io/project_import.py",  # import report stored with the revision
     "python/aeroforge/io/report.py",  # ImportReport.to_json
+    # Added when PR #41 (airfoil import) merged. Inside the airfoil package, so the second
+    # assertion does not apply; NaN handling is pinned by verify_airfoil_families_r2_contracts
+    # (test_R3_6_*).
+    "python/aeroforge/airfoil/cli.py",  # `aeroforge airfoil import --json/--definition-out`
+    "python/aeroforge/airfoil/definition.py",  # in-memory round trip into the importer
 }
 
 

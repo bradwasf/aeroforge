@@ -613,6 +613,31 @@ against the atmosphere module/reference of T03.
   build system and X11 dependency analysis. — Verified: web page + unpacked source (not built).
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: as AVL. — Verified: web page + unpacked source.
+- [XFOIL-6.99-GEOM] Files of [XFOIL-6.99] read as a specification for the airfoil importer
+  (T22-06): `src/xgeom.f` (`LEFIND`, `NORM`, `LERSCL`), `src/xgdes.f` (`TGAP`, `DERO`, `ADEG`),
+  `src/xfoil.f` (`ROTATE`, `SAVE` format), `src/aread.f` (labelled,
+  plain, ISES and MSES file layouts), `xfoil_doc.txt` (GDES and `CANG`/`CADD`); follow-up:
+  `src/xgdes.f` (`FLAP`, `SCHECK`), `src/xgeom.f` (`SSS`), `src/xtcam.f` (`HIPNT`, `GETCAM`,
+  `GETMAX`), `src/spline.f` (`SPLINA`). — Used for: the
+  leading-edge definition, XFOIL NORM, TGAP/LERSCL blending functions, the rotation sign and the
+  file formats; the flap break-point definition (equal radii, included angle δ) and the
+  high-point map; all re-implemented in `aeroforge.airfoil` (GPL code not copied). — Verified: read
+  as text from the unpacked source in the local XFOIL build tree; behaviour cross-checked by
+  running the XFOIL 6.99 binary built from it (`tests/test_airfoil_import_xfoil.py`).
+- [NASA-NPARC-GCI] NPARC Alliance (NASA Glenn), *Examining Spatial (Grid) Convergence*,
+  https://www.grc.nasa.gov/WWW/wind/valid/tutorial/spatconv.html, accessed 2026-12-10;
+  summarises P. J. Roache, "Perspective: A Method for Uniform Reporting of Grid Refinement
+  Studies", J. Fluids Eng. 116(3):405–413, 1994, doi:10.1115/1.2910291. — Used for: the
+  grid-convergence index and its factor of safety (Fs = 3.0 for two-grid comparisons, 1.25 for
+  three or more) in `aeroforge.airfoil.section.property_estimates`. — Verified: page text read
+  (fetched with curl); the paper's bibliographic data checked via the Crossref API; the paper
+  itself was not read.
+- [UIUC-COORD-FILES] M. Selig, UIUC Airfoil Coordinates Database, individual files
+  https://m-selig.ae.illinois.edu/ads/coord_seligFmt/{naca2412,clarky,e387}.dat and
+  https://m-selig.ae.illinois.edu/ads/coord/{n0012,clarky}.dat, accessed 2026-12-10. — Used for:
+  the opt-in network import test only (fetched to a temp dir at test time; no file is committed,
+  design §3 / D-025). — Verified: downloaded and imported; Lednicer and Selig versions of
+  Clark Y give identical coordinates.
 - [GH-META] GitHub REST API (`gh api repos/<owner>/<repo>`, `/license`, `/releases/latest`,
   `/commits?per_page=1`) and PyPI JSON API (`https://pypi.org/pypi/<name>/json`) for licence,
   release and wheel data of every tool in docs/research/landscape.md. — Verified: raw API responses
