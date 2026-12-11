@@ -564,3 +564,16 @@ What blocks promotion:
 then re-check. VB-5 and VB-7 are low and can go in the same pass. Separately, 753ff98 (flap,
 high points, smooth, §2.6 properties, estimates) needs its own independent verification
 before any status above `implemented` is claimed for it (N-R2-3).
+
+### R2 Gate
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on ed9bfc5 (the round-2 tests; the later
+commits change only this report), run from a clean Hypothesis database with `AEROFORGE_XFOIL`
+set to the scratch XFOIL 6.99 copy. Result: **All checks passed**. The steps were cargo fmt,
+clippy, cargo test, uv sync, ruff, pytest, cargo deny, the licence audit, the notices check
+and pip-audit ("No known vulnerabilities found").
+
+pytest gave **1652 passed, 5 skipped, 25 xfailed** in 375 s:
+- the 25 xfails are the 12 earlier ones (7 pre-existing, plus E-1, E-2, E-3 and E-4 ×2) and
+  the 13 round-2 strict xfails, VB-1 to VB-7;
+- the skips are opt-in network tests;
+- the XFOIL-oracle tests ran.
