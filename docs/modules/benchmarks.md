@@ -266,6 +266,47 @@ reason:
 6. If the category is new, teach `score.py` how to run it. Run the scorer and update
    `validation/reports/benchmarks.md`.
 
+## AVL scoring and pre-registered acceptance tolerances (#62)
+
+Written and committed on 2026-12-11 **before the first AVL wing score was computed**. AVL is
+scored on the same public-reference cases as `asb.vlm`: the seven TN 1270 wings (`wing_3d`).
+The 2-D cases do not apply (AVL is a 3-D lattice method), and neither does the Navion
+(`reference_only`, no geometry).
+
+**Geometry.** `score.py` `wing_aircraft` builds the canonical `aeroforge.model.Aircraft` from the
+case: two sections (root and construction tip) with the case's leading edges, chords and twist
+(section incidence about the leading edge, as AVL's `Ainc` and AeroSandbox's `WingXSec.twist`
+take it), and the case's reference area, span, M.A.C. and moment reference. AVL interpolates
+chord, twist and camber linearly between sections, so two sections reproduce the cases' linear
+interpolation exactly. Each section's airfoil is the NACA 4-digit ordinate set from
+AeroSandbox's analytic generator at the printed thickness (also fractional, e.g. 4414.7; 199
+points, below AVL's 299-point limit), the same generator `wing_airplane` uses; AVL reduces it to
+its mean line. Thickness does not enter AVL.
+
+**Conditions.** As for the other wing adapters: test Reynolds number (irrelevant to AVL, which is
+inviscid, but the same scaled geometry), nominal M = 0.15 (AVL applies Prandtl–Glauert), the
+Mach bounds for the sensitivity, the same α sweep and fits. AVL runs at its default lattice (12 ×
+24, cosine both ways) with its lattice study; its error indicator for every derived quantity is
+written to the diagnostics (`avl_lattice_indicator`, issue #39). AVL gives no profile drag or
+stall, so C_Dmin, (L/D)max and C_Lmax are not compared (as for `asb.vlm`).
+
+**Acceptance tolerances (AVL against TN 1270, scored values only).** A quantity is *within
+tolerance* on a wing when |predicted − measured| ≤ tol. They are fixed here, from 2-D evidence
+already in this database, not from any AVL result:
+
+| Quantity | tol | Basis |
+|---|---|---|
+| C_Lα [1/deg] | 10 % of the measured value | An inviscid method omits the viscous lift-slope loss. Ladson's NACA 0012 polars (TM-4074, scored cases here) at Re 2.0–6.0 M give a section slope 2.6–7.1 % below thin-airfoil theory with the Prandtl–Glauert factor at M 0.15 (least squares over \|α\| ≤ 6°). The 3-D slope reduces that loss further; the tolerance is about twice the largest 2-D loss, because the TN 1270 sections are thicker (12–24 %). |
+| α_L0 [deg] | 0.5° | Thin-airfoil theory gives −4.15° for the NACA 44-series mean line; Report 586 measured −4.0 to −4.1° for NACA 4412 at the scored R_e (3.3–7.9 M): a gap ≤ 0.15°. Report 460's VDT error limit on α is ±0.2°. Their sum is 0.35°; the twist distribution is not stated by TN 1270 (linear assumed), hence 0.5°. |
+| C_m(L=0) | 0.025 | Thin-airfoil c_m,ac of the 44-series mean line is −0.106; Report 586 measured −0.088 to −0.091 for 4412 at the scored R_e, so an inviscid method over-predicts \|c_m,ac\| by 0.015–0.018. Plus Report 460's C_m limit ±0.004: 0.022, rounded up. |
+| dC_m/dC_L | 0.03 (3 % of the M.A.C. in a.c. position) | Report 586 places the section a.c. 0.5–1.3 % c ahead of c/4 at R_e > 3 M (reference-only values) where thin-airfoil theory puts it at c/4; the tolerance is twice the largest offset plus 0.4 % for the unstated 3-D geometry. |
+
+The fraction of wings within tolerance is reported per quantity (`acceptance` in
+`results/avl.json`, and in `summary.md`). AVL's validated domain may include a quantity only if
+all seven wings are within tolerance at the nominal Mach. The same tolerances are evaluated for
+`asb.vlm` for comparison; for it they are **not** pre-registered (its scores were published in
+#32 before these tolerances were written).
+
 ## Limitations
 
 - Scores come from the first transcription and scoring pass. A human should review them before
