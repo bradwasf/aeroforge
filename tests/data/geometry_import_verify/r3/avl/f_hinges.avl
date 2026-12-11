@@ -1,0 +1,73 @@
+R3-A3: SCALE Xscale 1.6 with default hinge vectors on a 3-section control run with different Xhinge; explicit hinge vector with SCALE on a YDUPLICATE surface (Ydupl 0); a second surface with Xscale 0.7 and default hinge
+0.0
+0 0 0.0
+6.0 0.8 8.0
+0.2 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+YDUPLICATE
+0.0
+SCALE
+1.6 1.0 1.0
+TRANSLATE
+0.1 0.0 0.05
+SECTION
+0.0 0.0 0.0 0.6 0.0
+NACA
+2412
+SECTION
+0.1 1.5 0.1 0.5 0.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.70 0. 0. 0. -1.0
+SECTION
+0.2 2.8 0.2 0.4 -1.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.75 0. 0. 0. -1.0
+SECTION
+0.3 4.0 0.3 0.3 -2.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.80 0. 0. 0. -1.0
+SURFACE
+Htail
+6 1.0 8 1.0
+YDUPLICATE
+0.0
+SCALE
+0.7 1.0 1.0
+SECTION
+4.0 0.0 0.3 0.8 0.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.6 0. 0. 0. 1.0
+SECTION
+4.2 1.4 0.3 0.6 0.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.6 0. 0. 0. 1.0
+SURFACE
+Fin
+6 1.0 8 1.0
+SCALE
+1.3 1.0 1.2
+SECTION
+3.3 0.0 0.3 0.6 0.0
+NACA
+0010
+CONTROL
+rudder 1.0 0.65 0.1 0. 1. 1.0
+SECTION
+3.6 0.0 1.2 0.4 0.0
+NACA
+0010
+CONTROL
+rudder 1.0 0.65 0.1 0. 1. 1.0

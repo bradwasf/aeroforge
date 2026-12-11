@@ -1,0 +1,52 @@
+// Round-2 verifier (verify/geometry-import-r2), OpenVSP 3.51.2: builds the round-1 symmetric
+// tail (span 2.5, chords 1.4/0.9, sweep 15, twist -2 at 0.25 chord, dihedral 6,
+// RotateAirfoilMatchDideralFlag 0, NACA 0010) at every combination of yaw (Z_Rel_Rotation)
+// in {-8, 4, 12}, pitch (Y_Rel_Rotation) in {-5, 3} and roll (X_Rel_Rotation) in {-10, 5, 20}
+// degrees. Writes tail_<yaw>_<pitch>_<roll>.vsp3 and, read back from that file, OpenVSP's own
+// surface points to tail_<yaw>_<pitch>_<roll>.json: 121-point section rings
+// (w = j/120) at u = (k+1)/(n+1), as in round 1's dump.vspscript.
+void S( string g, string p, string grp, double v ) { SetParmVal( g, p, grp, v ); }
+string F( double v ) { return formatFloat( v, "", 0, 17 ); }
+string V( const vec3d &in p ) { return "[" + F( p.x() ) + "," + F( p.y() ) + "," + F( p.z() ) + "]"; }
+string I( double v ) { return formatInt( int( v ), "" ); }
+void main()
+{
+    array<double> yaws = { -8.0, 4.0, 12.0 };
+    array<double> pitches = { -5.0, 3.0 };
+    array<double> rolls = { -10.0, 5.0, 20.0 };
+    for ( uint a = 0; a < yaws.size(); a++ )
+    for ( uint b = 0; b < pitches.size(); b++ )
+    for ( uint c = 0; c < rolls.size(); c++ )
+    {
+        ClearVSPModel();
+        string t = AddGeom( "WING", "" );
+        SetGeomName( t, "Tail" );
+        SetDriverGroup( t, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
+        Update();
+        S( t, "X_Rel_Location", "XForm", 12.0 ); S( t, "Z_Rel_Location", "XForm", 1.0 );
+        S( t, "X_Rel_Rotation", "XForm", rolls[c] ); S( t, "Y_Rel_Rotation", "XForm", pitches[b] ); S( t, "Z_Rel_Rotation", "XForm", yaws[a] );
+        S( t, "Span", "XSec_1", 2.5 ); S( t, "Root_Chord", "XSec_1", 1.4 ); S( t, "Tip_Chord", "XSec_1", 0.9 );
+        S( t, "Sweep", "XSec_1", 15.0 ); S( t, "Twist", "XSec_1", -2.0 ); S( t, "Twist_Location", "XSec_1", 0.25 );
+        S( t, "Dihedral", "XSec_1", 6.0 ); S( t, "RotateAirfoilMatchDideralFlag", "WingGeom", 0.0 );
+        S( t, "ThickChord", "XSecCurve_0", 0.10 ); S( t, "ThickChord", "XSecCurve_1", 0.10 );
+        Update();
+        string name = "tail_" + I( yaws[a] ) + "_" + I( pitches[b] ) + "_" + I( rolls[c] );
+        WriteVSPFile( name + ".vsp3", SET_ALL );
+        ClearVSPModel();
+        ReadVSPFile( name + ".vsp3" );
+        Update();
+        array<string> @gs = FindGeoms();
+        string g = gs[0];
+        int n = GetNumXSec( GetXSecSurf( g, 0 ) );
+        array<double> us; array<double> ws;
+        for ( int k = 0; k < n; k++ ) {
+            for ( int j = 0; j <= 120; j++ ) { us.insertLast( ( k + 1.0 ) / ( n + 1.0 ) ); ws.insertLast( j / 120.0 ); }
+        }
+        array<vec3d> @p = CompVecPnt01( g, 0, us, ws );
+        string js = "{\"Tail\": {\"n\": " + n + ", \"pts\": [";
+        for ( uint k = 0; k < p.size(); k++ ) { if ( k > 0 ) js += ","; js += V( p[k] ); }
+        js += "]}}\n";
+        file fh; fh.open( name + ".json", "w" ); fh.writeString( js ); fh.close();
+    }
+    while ( GetNumTotalErrors() > 0 ) { ErrorObj err = PopLastError(); Print( err.GetErrorString() ); }
+}

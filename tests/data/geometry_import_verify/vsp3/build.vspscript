@@ -1,0 +1,74 @@
+// Verifier's OpenVSP 3.51.2 fixture builder (verify/geometry-import). Writes verify.vsp3 in
+// the current directory. Stresses: three panels with absolute and relative dihedral/twist,
+// different Twist_Location and Sweep_Location per panel, FourSeries / FileAirfoil / CST /
+// FiveDigit sections (wing-level relative dihedral/twist), an SS_Control sub-surface, a rolled+pitched+yawed symmetric tail and
+// a vertical fin.
+void S( string g, string p, string grp, double v ) { SetParmVal( g, p, grp, v ); }
+void main()
+{
+    string w = AddGeom( "WING", "" );
+    SetGeomName( w, "MainWing" );
+    InsertXSec( w, 1, XS_FOUR_SERIES );
+    InsertXSec( w, 2, XS_FOUR_SERIES );
+    Update();
+    for ( int k = 1; k <= 3; k++ ) { SetDriverGroup( w, k, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER ); }
+    Update();
+    S( w, "X_Rel_Location", "XForm", 1.0 ); S( w, "Z_Rel_Location", "XForm", -0.5 );
+    S( w, "Span", "XSec_1", 4.0 ); S( w, "Root_Chord", "XSec_1", 3.0 ); S( w, "Tip_Chord", "XSec_1", 2.4 );
+    S( w, "Sweep", "XSec_1", 25.0 ); S( w, "Sweep_Location", "XSec_1", 0.0 );
+    S( w, "Dihedral", "XSec_1", 4.0 ); S( w, "Twist", "XSec_1", -1.5 ); S( w, "Twist_Location", "XSec_1", 0.25 );
+    S( w, "Span", "XSec_2", 3.0 ); S( w, "Root_Chord", "XSec_2", 2.4 ); S( w, "Tip_Chord", "XSec_2", 1.8 );
+    S( w, "Sweep", "XSec_2", 30.0 ); S( w, "Sweep_Location", "XSec_2", 0.25 );
+    S( w, "Dihedral", "XSec_2", 12.0 ); S( w, "Twist", "XSec_2", -3.0 ); S( w, "Twist_Location", "XSec_2", 0.0 );
+    S( w, "Span", "XSec_3", 2.0 ); S( w, "Root_Chord", "XSec_3", 1.8 ); S( w, "Tip_Chord", "XSec_3", 1.0 );
+    S( w, "Sweep", "XSec_3", 35.0 ); S( w, "Sweep_Location", "XSec_3", 0.5 );
+    S( w, "Dihedral", "XSec_3", 8.0 ); S( w, "Twist", "XSec_3", -1.0 ); S( w, "Twist_Location", "XSec_3", 0.5 );
+    // relative flags are wing-level (WingGeom): absolute dihedral 4, 12, 20 deg; twist -1.5, -3, -4 deg
+    S( w, "RelativeDihedralFlag", "WingGeom", 1.0 ); S( w, "RelativeTwistFlag", "WingGeom", 1.0 );
+    S( w, "Dihedral", "XSec_2", 8.0 ); S( w, "Twist", "XSec_2", -1.5 );
+    Update();
+    string xs = GetXSecSurf( w, 0 );
+    S( w, "Camber", "XSecCurve_0", 0.02 ); S( w, "CamberLoc", "XSecCurve_0", 0.4 ); S( w, "ThickChord", "XSecCurve_0", 0.13 );
+    ChangeXSecShape( xs, 1, XS_FILE_AIRFOIL );
+    Update();
+    ReadFileAirfoil( GetXSec( xs, 1 ), "vfoil.dat" );
+    ChangeXSecShape( xs, 2, XS_CST_AIRFOIL );
+    Update();
+    array<double> up = { 0.17, 0.16, 0.19, 0.13 };
+    array<double> lo = { -0.15, -0.06, -0.08, 0.02 };
+    SetUpperCST( GetXSec( xs, 2 ), 3, up );
+    SetLowerCST( GetXSec( xs, 2 ), 3, lo );
+    ChangeXSecShape( xs, 3, XS_FIVE_DIGIT );
+    Update();
+    S( w, "IdealCl", "XSecCurve_3", 0.3 ); S( w, "CamberLoc", "XSecCurve_3", 0.15 ); S( w, "ThickChord", "XSecCurve_3", 0.10 );
+    Update();
+    string ss = AddSubSurf( w, SS_CONTROL, 0 );
+    SetSubSurfName( w, ss, "aileron" );
+    S( w, "UStart", "SS_Control_1", 0.55 ); S( w, "UEnd", "SS_Control_1", 0.78 );
+    S( w, "Length_C_Start", "SS_Control_1", 0.27 ); S( w, "Length_C_End", "SS_Control_1", 0.27 );
+    Update();
+
+    string t = AddGeom( "WING", "" );
+    SetGeomName( t, "Tail" );
+    SetDriverGroup( t, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
+    Update();
+    S( t, "X_Rel_Location", "XForm", 12.0 ); S( t, "Z_Rel_Location", "XForm", 1.0 );
+    S( t, "X_Rel_Rotation", "XForm", 5.0 ); S( t, "Y_Rel_Rotation", "XForm", 3.0 ); S( t, "Z_Rel_Rotation", "XForm", 4.0 );
+    S( t, "Span", "XSec_1", 2.5 ); S( t, "Root_Chord", "XSec_1", 1.4 ); S( t, "Tip_Chord", "XSec_1", 0.9 );
+    S( t, "Sweep", "XSec_1", 15.0 ); S( t, "Twist", "XSec_1", -2.0 ); S( t, "Twist_Location", "XSec_1", 0.25 );
+    S( t, "Dihedral", "XSec_1", 6.0 ); S( t, "RotateAirfoilMatchDideralFlag", "WingGeom", 0.0 );
+    S( t, "ThickChord", "XSecCurve_0", 0.10 ); S( t, "ThickChord", "XSecCurve_1", 0.10 );
+    Update();
+
+    string f = AddGeom( "WING", "" );
+    SetGeomName( f, "Fin" );
+    SetDriverGroup( f, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
+    Update();
+    SetParmVal( FindParm( f, "Sym_Planar_Flag", "Sym" ), 0.0 );
+    S( f, "X_Rel_Location", "XForm", 11.5 ); S( f, "Z_Rel_Location", "XForm", 0.5 ); S( f, "X_Rel_Rotation", "XForm", 90.0 );
+    S( f, "Span", "XSec_1", 2.0 ); S( f, "Root_Chord", "XSec_1", 1.8 ); S( f, "Tip_Chord", "XSec_1", 1.0 );
+    S( f, "Sweep", "XSec_1", 35.0 ); S( f, "ThickChord", "XSecCurve_0", 0.09 ); S( f, "ThickChord", "XSecCurve_1", 0.09 );
+    Update();
+    WriteVSPFile( "verify.vsp3", SET_ALL );
+    while ( GetNumTotalErrors() > 0 ) { ErrorObj err = PopLastError(); Print( err.GetErrorString() ); }
+}

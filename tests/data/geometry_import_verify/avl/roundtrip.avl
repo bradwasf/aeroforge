@@ -1,0 +1,83 @@
+Verifier round-trip fixture (supported features only)
+0.2
+0  0  0.0
+900.0  10.0  92.0
+4.0  0.0  0.0
+0.010
+#==========================================================
+SURFACE
+Wing
+12  1.0
+COMPONENT
+1
+YDUPLICATE
+0.0
+SCALE
+1.0  1.0  1.0
+TRANSLATE
+1.0  0.0  0.5
+ANGLE
+1.5
+CDCL
+-0.5 0.012  0.4 0.008  1.2 0.015
+SECTION
+0.0  0.0  0.0  11.0  2.0   10  1.0
+NACA  0.0  1.0
+2412
+CLAF
+1.08
+DESIGN
+twist1  1.0
+CONTROL
+flap     0.5  0.72   0. 0. 0.   1.0
+SECTION
+1.5  22.0  1.2  9.0   1.0   12  1.0
+NACA
+2412
+CONTROL
+flap     0.5  0.72   0. 0. 0.   1.0
+CONTROL
+aileron  1.0  0.75   0. 1. 0.  -2.0
+SECTION
+3.5  46.0  3.0  6.0  -1.0
+NACA
+2412
+CONTROL
+aileron  1.0  0.75   0. 1. 0.  -2.0
+#==========================================================
+SURFACE
+Stab
+8  1.0  10  1.0
+COMPONENT
+2
+YDUPLICATE
+0.0
+TRANSLATE
+33.0  0.0  1.0
+NOWAKE
+NOALBE
+NOLOAD
+SECTION
+0.0  0.0  0.0  6.0  0.0
+NACA
+0010
+CONTROL
+elevator 1.0  0.7  0. 0. 0.  1.0
+SECTION
+1.0  12.0  0.0  4.5  0.0
+NACA
+0010
+CONTROL
+elevator 1.0  0.7  0. 0. 0.  1.0
+#==========================================================
+BODY
+Fuse
+12  1.0
+TRANSLATE
+-6.0  0.0  0.0
+BFILE
+fuse.dat
+#==========================================================
+BODY
+Pod
+8  1.0
