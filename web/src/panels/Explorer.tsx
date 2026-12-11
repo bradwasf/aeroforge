@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { useModel, useProjects, useRevisions } from '../api/hooks';
 import { queryCache } from '../api/query';
 import type { RevisionInfo } from '../api/types';
-import { ErrorBanner, Loading } from '../components/bits';
+import { ErrorBanner, Loading, RevisionStatus } from '../components/bits';
 import { NewProjectDialog } from '../components/NewProjectDialog';
 import { useCommands } from '../lib/commands';
 import { revisionCountLabel, shortHash } from '../lib/format';
@@ -66,6 +66,11 @@ function Projects() {
             title={p.error ?? p.id}
           >
             <span className="grow">{p.name ?? p.id}</span>
+            {p.log_integrity === 'broken' && (
+              <span className="tag st-failed" data-testid={`log-broken-${p.id}`} title={`Event log integrity check failed: ${p.log_problem ?? ''}`}>
+                log
+              </span>
+            )}
             {p.error ? <span className="tag st-failed">error</span> : <span className="faint num" title={p.revision_count == null ? 'revision count unknown' : undefined}>{revisionCountLabel(p.revision_count)}</span>}
           </li>
         ))}
@@ -92,7 +97,7 @@ function RevisionRow({ r, viewing, project }: { r: RevisionInfo; viewing: boolea
       <span className="mono faint">{shortHash(r.id, 7)}</span>
       <span className="grow">{r.message}</span>
       {r.author_kind === 'ai_agent' && <span className="tag pv-ai_hypothesis">AI</span>}
-      <span className={`tag ${r.status === 'approved' ? 'pv-human_approved' : 'faint'}`}>{r.status}</span>
+      <RevisionStatus status={r.status} />
       {r.is_head && <span className="tag solid" style={{ color: 'var(--accent)' }}>HEAD</span>}
       <span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>
         {relTime(r.timestamp)}
@@ -113,7 +118,7 @@ function Revisions({ project }: { project: string }) {
         id: 'revision.approve',
         title: 'Approve viewed revision',
         group: 'Revision',
-        enabled: () => (current && current.status === 'draft' ? true : 'viewed revision is not a draft'),
+        enabled: () => (current && current.status !== 'approved' ? true : 'viewed revision is already approved'),
         run: async () => {
           if (!current) return;
           try {
@@ -150,9 +155,9 @@ function Revisions({ project }: { project: string }) {
     <section aria-label="Revisions">
       <div className="section-head">
         Revisions
-        {current && current.status === 'draft' && (
+        {current && current.status !== 'approved' && (
           <span className="tools">
-            <button className="btn" onClick={() => void runApprove(project, current.id)} title="Approve this draft (human action)" data-testid="approve">
+            <button className="btn" onClick={() => void runApprove(project, current.id)} title="Approve this revision (human review)" data-testid="approve">
               Approve
             </button>
           </span>

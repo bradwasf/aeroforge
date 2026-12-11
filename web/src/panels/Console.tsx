@@ -44,8 +44,8 @@ export function Console() {
         {shown.map((l) => (
           <div key={l.seq} className={`line ${l.level === 'error' ? 'err-text' : l.level === 'warn' ? 'warn-text' : ''}`}>
             <span className="t">{l.ts.slice(11, 23)}</span>
-            <span className="k dim">{l.source}</span>
-            <span>{l.text}</span>
+            <span className="k dim" title={l.source}>{l.source}</span>
+            <span className="m">{l.text}</span>
           </div>
         ))}
       </div>

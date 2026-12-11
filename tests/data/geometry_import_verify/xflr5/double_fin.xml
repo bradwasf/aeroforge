@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE explane>
+<explane version="1.0">
+    <Units>
+        <length_unit_to_meter>0.0254</length_unit_to_meter>
+        <mass_unit_to_kg>0.028349523125</mass_unit_to_kg>
+    </Units>
+    <Plane>
+        <Name>Twin</Name>
+        <has_body>false</has_body>
+        <wing>
+            <Name>Main Wing</Name>
+            <Type>MAINWING</Type>
+            <Position>1, 1.5, 0.5</Position>
+            <Tilt_angle>0.000</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>false</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Inertia>
+                <Point_Mass>
+                    <Tag>wingservo</Tag>
+                    <Mass>2.000</Mass>
+                    <coordinates>3, 10, 0.2</coordinates>
+                </Point_Mass>
+            </Inertia>
+            <Sections>
+                <Section><y_position>0</y_position><Chord>10</Chord><xOffset>0</xOffset><Dihedral>3</Dihedral><Twist>0</Twist><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+                <Section><y_position>20</y_position><Chord>8</Chord><xOffset>1</xOffset><Dihedral>3</Dihedral><Twist>0</Twist><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+                <Section><y_position>20</y_position><Chord>8</Chord><xOffset>1</xOffset><Dihedral>3</Dihedral><Twist>-2</Twist><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+                <Section><y_position>32</y_position><Chord>5</Chord><xOffset>3</xOffset><Dihedral>0</Dihedral><Twist>-2</Twist><Left_Side_FoilName>NACA 2412</Left_Side_FoilName><Right_Side_FoilName>NACA 2412</Right_Side_FoilName></Section>
+            </Sections>
+        </wing>
+        <wing>
+            <Name>Twin Fin</Name>
+            <Type>FIN</Type>
+            <Position>30, 4, 0.8</Position>
+            <Tilt_angle>5.000</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>true</isFin>
+            <isDoubleFin>true</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Sections>
+                <Section><y_position>0</y_position><Chord>6</Chord><xOffset>0</xOffset><Dihedral>10</Dihedral><Twist>2</Twist><Left_Side_FoilName>NACA 2410</Left_Side_FoilName><Right_Side_FoilName>NACA 2410</Right_Side_FoilName></Section>
+                <Section><y_position>7</y_position><Chord>4</Chord><xOffset>2</xOffset><Dihedral>0</Dihedral><Twist>0</Twist><Left_Side_FoilName>NACA 2410</Left_Side_FoilName><Right_Side_FoilName>NACA 2410</Right_Side_FoilName></Section>
+            </Sections>
+        </wing>
+    </Plane>
+</explane>

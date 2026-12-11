@@ -9,17 +9,19 @@
  * All calls go to same-origin `/api/...`; in development Vite proxies `/api` (HTTP and
  * WebSocket) to the service on 127.0.0.1:47610.
  *
- * Transport seams. Every HTTP request leaves through `http` (typed) or `rawFetch` (discovered
- * routes, OpenAPI document, file downloads), and the event socket URL comes from `eventsUrl`.
- * Both HTTP seams add `Authorization: Bearer <token>` (auth.ts) and report a 401 to the auth
+ * Transport seams. Every HTTP request leaves through `http` (typed), `rawFetch` (discovered
+ * routes, OpenAPI document, file downloads) or `streamNdjson` (the assistant chat stream), and
+ * the event socket URL comes from `eventsUrl`. All HTTP seams add `Authorization: Bearer <token>` (auth.ts) and report a 401 to the auth
  * store, which shows the sign-in screen; the socket offers the token as a subprotocol
  * (live.ts). The token is never put in a URL, so files are fetched with the header and saved
  * from a `blob:` URL instead of being linked.
  */
 import createClient from 'openapi-fetch';
 import { authHeaders, markUnauthorized } from './auth';
+import { ndjsonParser } from '../lib/ndjson';
+import type { ChatEvent } from '../lib/assistant';
 import type { paths } from './schema.gen';
-import type { Edit, ErrorBody } from './types';
+import type { AssistantChatRequest, AssistantSettings, Edit, ErrorBody } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
 http.use({
@@ -236,10 +238,57 @@ export const api = {
     return body;
   },
 
+  /** Providers found on this machine (the service re-probes with cached results). */
   assistantStatus: () => call(http.GET('/api/assistant')),
-  assistantChat: (body: { messages: { role: 'user' | 'assistant'; content: string }[]; project: string | null }) =>
-    call(http.POST('/api/assistant/chat', { body })),
+  /** Re-scan: login-shell PATH and each CLI's sign-in check (local only). */
+  assistantRefresh: () => call(http.POST('/api/assistant/providers/refresh')),
+  assistantSettings: (body: AssistantSettings) => call(http.PUT('/api/assistant/settings', { body })),
+  /** One-time consent to a partially restricted provider, for the binary the panel showed. */
+  assistantConsent: (provider: string, installId: string) =>
+    call(http.POST('/api/assistant/providers/{provider}/consent', { params: { path: { provider } }, body: { install_id: installId } })),
+  assistantWithdrawConsent: (provider: string) =>
+    call(http.DELETE('/api/assistant/providers/{provider}/consent', { params: { path: { provider } } })),
+  /** One agent turn; events stream to `onEvent` until `done`. */
+  assistantChat: (body: AssistantChatRequest, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
+    streamNdjson('/api/assistant/chat', body, onEvent, signal),
+  assistantSession: (id: string) => call(http.GET('/api/assistant/sessions/{session}', { params: { path: { session: id } } })),
+  assistantCancel: (id: string) => call(http.POST('/api/assistant/sessions/{session}/cancel', { params: { path: { session: id } } })),
+  assistantUndo: (id: string) => call(http.POST('/api/assistant/sessions/{session}/undo', { params: { path: { session: id } } })),
+  assistantDeleteCreated: (id: string, projects: string[]) =>
+    call(http.POST('/api/assistant/sessions/{session}/delete-created', { params: { path: { session: id } }, body: { projects } })),
 };
+
+/** Same-origin JSON POST whose response is NDJSON, read as it arrives (see "Transport seams"). */
+async function streamNdjson(url: string, body: unknown, onEvent: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
+  let r: Response;
+  try {
+    r = await fetch(url, { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw new ApiError(0, `API unreachable (${e instanceof Error ? e.message : String(e)})`, null);
+  }
+  if (r.status === 401) markUnauthorized();
+  if (!r.ok || !r.body) {
+    const text = await r.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      /* keep text */
+    }
+    throw new ApiError(r.status, messageOf(r.status, parsed), parsed);
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  const parser = ndjsonParser((v) => onEvent(v as ChatEvent));
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parser.push(dec.decode(value, { stream: true }));
+  }
+  parser.push(dec.decode());
+  parser.end();
+}
 
 /**
  * Poll a background job (`GET /api/runs/{id}`) until it leaves `running`. The interval starts

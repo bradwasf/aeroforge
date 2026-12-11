@@ -118,7 +118,7 @@ class JobManager:
                 job.state = "cancelled"
             except Exception as e:
                 job.state = "failed"
-                job.error = f"{type(e).__name__}: {e}"
+                job.error = _job_error(e)
                 emit(f"{kind}.error", {"error": job.error, "traceback": traceback.format_exc()})
             finally:
                 job.finished = _now()
@@ -170,3 +170,15 @@ class JobManager:
         for job in jobs:
             job.done.wait(max(0.0, deadline - time.monotonic()))
         return [j for j in jobs if not j.done.is_set()]
+
+
+def _job_error(e: Exception) -> str:
+    """``"<type>: <message>"``. A store error or a refused write carries the same message as
+    the API's typed answer, which names no path (RW44)."""
+    from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
+    from aeroforge.service.errors import from_store_error
+
+    if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
+        e = as_write_error(e)
+    typed = from_store_error(e)
+    return f"{type(e).__name__}: {typed.message if typed is not None else e}"

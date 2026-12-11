@@ -13,8 +13,11 @@ header and field). This check fails if
    ``build.rs``, its ``tauri.conf.json`` or its splash UI contains a URL whose host is not
    loopback, a Tauri-internal origin, or the project's own GitHub Releases;
 2b. the Python service (``python/aeroforge``, the sidecar every desktop user runs) contains a
-   string literal, other than a docstring, with a URL to any host but loopback; the two
-   JSON Schema identifiers (``$id``/``$schema``, never fetched) are the only exceptions;
+   string literal, other than a docstring or a ``homepage=`` argument (provenance metadata),
+   with a URL to any host but loopback; the two JSON Schema identifiers (``$id``/``$schema``,
+   never fetched) and the project's own GitHub Releases (component downloads the user asks
+   for, D-050; an f-string of module-level string names is checked as the URL it builds) are
+   the only exceptions;
 3. web UI source uses a beacon/analytics API (``navigator.sendBeacon``, a ``gtag``/``analytics``
    global) or a hard-coded absolute http(s) URL to a non-loopback host in a network call;
 4. an update endpoint carries a template variable (``{{target}}``, ``{{current_version}}``,
@@ -206,16 +209,59 @@ def non_test_rust(text: str) -> str:
     return "".join(out)
 
 
+def _module_strings(tree: ast.Module) -> dict[str, str]:
+    """Module-level ``NAME = "text"`` (or an f-string of such names) assignments."""
+    names: dict[str, str] = {}
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)):
+            value = _resolve(node.value, names)
+            if value is not None:
+                names[node.targets[0].id] = value
+    return names
+
+
+def _resolve(node: ast.AST, names: dict[str, str]) -> str | None:
+    """The text of a string constant, or of an f-string whose every placeholder is a plain
+    name bound to a module-level string; else None."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        parts = []
+        for v in node.values:
+            if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                parts.append(v.value)
+            elif (isinstance(v, ast.FormattedValue) and v.conversion == -1 and v.format_spec is None
+                  and isinstance(v.value, ast.Name) and v.value.id in names):
+                parts.append(names[v.value.id])
+            else:
+                return None
+        return "".join(parts)
+    return None
+
+
 def python_strings(source: str) -> list[tuple[int, str]]:
     """(line, value) of every string literal in ``source`` except docstrings and bare string
-    statements (which are comments in effect)."""
+    statements (which are comments in effect) and ``homepage=`` arguments (provenance metadata
+    shown to the user, never requested by AeroForge). An f-string whose placeholders are all
+    module-level string names is checked whole, as the URL it builds; any other f-string is
+    checked piece by piece."""
     tree = ast.parse(source)
+    names = _module_strings(tree)
     skip: set[int] = set()
+    out: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             skip.add(id(node.value))
-    return [(n.lineno, n.value) for n in ast.walk(tree)
+        elif (isinstance(node, ast.keyword) and node.arg == "homepage"
+              and isinstance(node.value, ast.Constant)):
+            skip.add(id(node.value))
+        elif isinstance(node, ast.JoinedStr) and (whole := _resolve(node, names)) is not None:
+            out.append((node.lineno, whole))
+            skip.update(id(v) for v in node.values)
+    out += [(n.lineno, n.value) for n in ast.walk(tree)
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
+    return sorted(out)
 
 
 def _url_problems(where: str, text: str) -> list[str]:
@@ -232,7 +278,9 @@ def _url_problems(where: str, text: str) -> list[str]:
 
 
 def check_python(root: Path) -> list[str]:
-    """DV-7c: the sidecar may only name loopback URLs (plus the schema identifiers)."""
+    """DV-7c: the sidecar may only name loopback URLs, the schema identifiers, and the
+    project's own GitHub Releases (the component manager's downloads, D-050; run only when the
+    user asks for a component)."""
     problems = []
     pkg = root / "python" / "aeroforge"
     for f in sorted(pkg.rglob("*.py")):
@@ -248,6 +296,8 @@ def check_python(root: Path) -> list[str]:
                 if host in {"127.0.0.1", "localhost"}:
                     continue
                 if any((host + path).startswith(p) for p in PY_ALLOWED_PREFIXES):
+                    continue
+                if host == "github.com" and (host + path).startswith(ALLOWED_GITHUB_PREFIX + "/"):
                     continue
                 problems.append(f"{rel}:{line}: URL to non-loopback host {m.group(0)!r}")
     return problems

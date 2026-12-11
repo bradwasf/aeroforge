@@ -1,0 +1,53 @@
+{
+ "source": {
+  "key": "NACA-R537",
+  "title": "Jacobs, Pinkerton, Tests in the Variable-Density Wind Tunnel of Related Airfoils Having the Maximum Camber Unusually Far Forward, NACA Report 537, 1935",
+  "ntrs": "19930091610",
+  "pdf_sha256": "7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df"
+ },
+ "printed_page": 522,
+ "pdf_page": 2,
+ "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10, T22-01 implementer; one transcription (D-015 double transcription is for the verifier)",
+ "note": "Table I reflexed rows. Column k2/k1 is printed without a scale label; the formula gives values 1e-4 times the printed numbers.",
+ "notation": "R537: p = position of maximum camber, m = junction point; TM-4741 uses m for the position and r for the junction.",
+ "rows": [
+  {
+   "line": "221",
+   "p": 0.1,
+   "m": 0.13,
+   "k1": 51.99,
+   "k2_over_k1_printed": 7.64
+  },
+  {
+   "line": "231",
+   "p": 0.15,
+   "m": 0.217,
+   "k1": 15.793,
+   "k2_over_k1_printed": 67.7
+  },
+  {
+   "line": "241",
+   "p": 0.2,
+   "m": 0.318,
+   "k1": 6.52,
+   "k2_over_k1_printed": 303.0
+  },
+  {
+   "line": "251",
+   "p": 0.25,
+   "m": 0.441,
+   "k1": 3.191,
+   "k2_over_k1_printed": 1355
+  }
+ ],
+ "tm4741_table_p8": {
+  "pdf_sha256": "e54cefc611505a3821898b49e941b3631f24f605f5b0359e08b972599d8e585a",
+  "ntrs": "19970008124",
+  "k2_over_k1": [
+   0.000764,
+   0.00677,
+   0.0303,
+   0.1355
+  ]
+ }
+}

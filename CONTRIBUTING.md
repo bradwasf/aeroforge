@@ -1,6 +1,6 @@
 # Contributing
 
-1. Read `AGENTS.md` (engineering rules) and `docs/conventions.md` (units, frames, signs).
+1. Read `docs/conventions.md` (units, frames, signs).
 2. Branch from `main`; keep commits atomic with imperative subjects (`atmos: …`).
 3. Every numerical change needs tests whose reference values come from an analytic result,
    a cited primary source, or an independent implementation — with the tolerance justified.

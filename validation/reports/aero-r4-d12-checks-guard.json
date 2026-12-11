@@ -1,0 +1,96 @@
+{
+ "AR10 NACA 6412 \u03b110": {
+  "CL": 1.3537307144009187,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 50.5446307628329,
+  "n_panels": 200.0,
+  "lifting_area": 10.088146874531827,
+  "bound": 12.677139243745607,
+  "CL_over_bound": 0.10678518933747574
+ },
+ "AR10 NACA 9412 \u03b110": {
+  "CL": 1.5981767997026384,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 43.93650035206251,
+  "n_panels": 200.0,
+  "lifting_area": 10.196620899314972,
+  "bound": 12.813451723491227,
+  "CL_over_bound": 0.12472648543035912
+ },
+ "AR10 NACA 9412 \u03b110 32x32": {
+  "CL": 1.630582302003673,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 135.31179733840912,
+  "n_panels": 2048.0,
+  "lifting_area": 10.19962521210038,
+  "bound": 12.817227054281513,
+  "CL_over_bound": 0.12721802423395373
+ },
+ "AR1 NACA 0012 \u03b110": {
+  "CL": 0.2639717761359363,
+  "flags": [],
+  "error": null,
+  "cond": 290.41039818533847,
+  "n_panels": 200.0,
+  "lifting_area": 1.0,
+  "bound": 12.566370614359172,
+  "CL_over_bound": 0.02100620650439074
+ },
+ "biplane gap 0.3c 2412 \u03b110": {
+  "CL": 1.320498543605541,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 153.60687328183064,
+  "n_panels": 400.0,
+  "lifting_area": 20.01972704187498,
+  "bound": 25.15753096065094,
+  "CL_over_bound": 0.052489194812914725
+ },
+ "S_ref = 0.1 \u00d7 area, 9412 \u03b110": {
+  "CL": 15.981767997026383,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 43.93650035206251,
+  "n_panels": 200.0,
+  "lifting_area": 10.196620899314972,
+  "bound": 128.13451723491227,
+  "CL_over_bound": 0.12472648543035911
+ },
+ "wing+tail q\u0302 rate (q 2 rad/s, V 40)": {
+  "CL": 1.403403811907946,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 567.4389284403308,
+  "n_panels": 400.0,
+  "lifting_area": 11.809863520937489,
+  "bound": 14.840712190910121,
+  "CL_over_bound": 0.09456445174966234
+ },
+ "wing p\u0302 (p 2 rad/s)": {
+  "CL": 1.0334437374749006,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "error": null,
+  "cond": 59.295429743958096,
+  "n_panels": 200.0,
+  "lifting_area": 10.00986352093749,
+  "bound": 12.57876548032547,
+  "CL_over_bound": 0.08215780309214896
+ }
+}

@@ -13,7 +13,7 @@ step "cargo fmt";    cargo fmt --all --check
 step "cargo clippy"; cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test";   cargo test --workspace --locked
 step "uv sync";      uv sync --locked --all-extras --all-groups
-step "ruff";         uv run ruff check python tests scripts desktop/scripts desktop/tests
+step "ruff";         uv run ruff check python tests scripts benchmarks desktop/scripts desktop/tests
 step "version consistency"; uv run python scripts/version.py check
 step "no telemetry";        uv run python scripts/check_no_telemetry.py
 # Desktop shell: its own Cargo workspace and target directory (D-022)

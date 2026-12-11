@@ -43,6 +43,7 @@ from aeroforge.graph import (
 __all__ = [
     "AdapterRegistryCatalog",
     "EmptySolverCatalog",
+    "FileImporter",
     "GraphTemplate",
     "NodeTypeRegistry",
     "Plugins",
@@ -277,6 +278,25 @@ class StaticSolverCatalog:
         return self  # type: ignore[return-value]
 
 
+# --- file importers (generic hook; geometry/airfoil importers register here) ---------------
+@dataclass(frozen=True)
+class FileImporter:
+    """A plug-in importer for files inside a project folder.
+
+    ``run(service, project_id, path, by=principal, session=...)`` performs the import through
+    the service (e.g. a new revision or an airfoil record) and returns a JSON-able summary.
+    Importers that create revisions must use the principal they are given, so an agent's
+    import is labelled like any other agent action.
+    """
+
+    name: str
+    kind: str
+    """``geometry`` or ``airfoil`` (free text for future kinds)."""
+    suffixes: tuple[str, ...]
+    run: Callable[..., Any]
+    description: str = ""
+
+
 # --- the bundle ----------------------------------------------------------------------------
 @dataclass
 class Plugins:
@@ -285,6 +305,22 @@ class Plugins:
     solvers: SolverCatalog = field(default_factory=EmptySolverCatalog)
     problems: list[str] = field(default_factory=list)
     """Discovery errors (plugin import failures), reported by health checks."""
+    importers: list[FileImporter] = field(default_factory=list)
+    """Geometry / airfoil file importers (``add_importer``); used by
+    :meth:`AeroForgeService.import_file` and the agent tool ``import_file``."""
+
+    def add_importer(self, importer: FileImporter) -> None:
+        if any(i.name == importer.name for i in self.importers):
+            raise ValueError(f"importer {importer.name!r} registered twice")
+        self.importers.append(importer)
+
+    def find_importer(self, filename: str, kind: str | None = None) -> FileImporter | None:
+        """First importer whose suffix matches ``filename`` (case-insensitive)."""
+        low = filename.lower()
+        for imp in self.importers:
+            if (kind is None or imp.kind == kind) and any(low.endswith(s.lower()) for s in imp.suffixes):
+                return imp
+        return None
 
     def add_template(self, template: GraphTemplate) -> None:
         if template.name in self.templates:

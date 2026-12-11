@@ -21,6 +21,10 @@ also emits the texts next to the bundle (``dist/THIRD_PARTY_LICENSES.md``, Vite
 ``build.license``) and keeps the packages' ``@license`` comments. Part C is omitted when the
 repository has no ``web/package-lock.json``.
 
+Part D — source code derived from other projects (ported into AeroForge's own files, not
+linked or bundled): ``licenses/ported-sources.toml`` lists each project, its commit and the
+AeroForge files derived from it; the project's full licence text is included.
+
 ``--check`` regenerates in memory and fails if the committed file is stale.
 """
 
@@ -227,6 +231,14 @@ def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str
         notice = {k: v for k, v in info.license_files.items() if _NOTICE_NAME.match(Path(k).name)}
         if not lic and info.license_field and ("\n" in info.license_field):
             lic["METADATA License field"] = info.license_field
+        note = ""
+        if p.get("conditions"):
+            note = (
+                f"The wheel also bundles third-party code under `{p.get('bundled')}` "
+                "(licenses/policy.toml `bundled`; its licence texts are not in the wheel). "
+                "Accepted with conditions that bind when AeroForge itself distributes this "
+                "package: " + " ".join(f"({i}) {c}" for i, c in enumerate(p["conditions"], 1))
+            )
         comps.append(
             Component(
                 ecosystem="python",
@@ -234,11 +246,14 @@ def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str
                 version=p["version"],
                 declared=p.get("expression"),
                 elected=p.get("elected"),
-                status=p["status"],
+                status=p["status"]
+                + (" (pip install only; bundling needs-review, D-042)"
+                   if p.get("bundle_review") else ""),
                 source="PyPI (" + ", ".join(p["scopes"]) + ")",
                 licence_files=lic,
                 notice_files=notice,
                 copyright_lines=copyright_lines([*lic.values(), *notice.values()]),
+                note=note,
             )
         )
     not_installed = [
@@ -408,7 +423,9 @@ def render_main(
     python: list[Component],
     python_missing: list[dict[str, Any]],
     npm: list[Component] | None = None,
+    ported: list[dict[str, Any]] | None = None,
 ) -> str:
+    ported = ported or []
     out = [
         "# Third-party notices",
         "",
@@ -427,6 +444,12 @@ def render_main(
         *(
             [f"- [Part C — npm packages bundled into the web UI](#part-c) ({len(npm)} packages)"]
             if npm is not None
+            else []
+        ),
+        *(
+            [f"- [Part D — source code derived from other projects](#part-d) ({len(ported)} "
+             f"project{'s' if len(ported) != 1 else ''})"]
+            if ported
             else []
         ),
         "- [Appendix — licence texts](#appendix)",
@@ -469,6 +492,18 @@ def render_main(
             f"| {p['name']} | (lock) | {', '.join(p['scopes'])} | not installed on the "
             "generating platform | | not audited here |"
         )
+    conditional = [c for c in python if c.status == la.ACCEPTED_WITH_CONDITIONS]
+    if conditional:
+        out += [
+            "",
+            "Status `accepted-with-conditions`: the wheel bundles third-party libraries whose",
+            "licences its metadata does not declare (Elected column: declared AND bundled",
+            "licences after elections). Reviewed for the pinned versions only. Before an",
+            "AeroForge bundle contains "
+            + ", ".join(f"{c.name} {c.version}" for c in conditional)
+            + ", meet the conditions in licenses/policy.toml (docs/licensing-compliance.md §9);",
+            "the `--python-full-texts` output lists them per package.",
+        ]
     title = "## Appendix — licence texts (Part A)"
     if npm is not None:
         out += ["", '<a id="part-c"></a>', ""]
@@ -488,9 +523,55 @@ def render_main(
             users.setdefault(k, [])
             users[k] = [*users[k], *npm_users[k]]
         title = "## Appendix — licence texts (Parts A and C)"
+    if ported:
+        out += ["", '<a id="part-d"></a>', ""]
+        out += render_ported(ported)
     out += ["", '<a id="appendix"></a>', ""]
     out += render_texts(texts, users, title)
     return "\n".join(out).rstrip() + "\n"
+
+
+PORTED = ROOT / "licenses" / "ported-sources.toml"
+
+
+def ported_sources(path: Path = PORTED) -> list[dict[str, Any]]:
+    """Projects AeroForge source files are derived from (``licenses/ported-sources.toml``)."""
+    import tomllib
+
+    if not path.exists():
+        return []
+    doc = tomllib.loads(path.read_text(encoding="utf-8"))
+    projects = doc.get("project", [])
+    for p in projects:
+        for k in ("name", "url", "commit", "license", "copyright", "license_file"):
+            if not p.get(k):
+                raise ValueError(f"{path.name}: project {p.get('name')!r} lacks {k!r}")
+        for port in p.get("port", []):
+            if not (ROOT / port["file"]).exists():
+                raise ValueError(f"{path.name}: {port['file']} does not exist")
+    return projects
+
+
+def render_ported(projects: list[dict[str, Any]]) -> list[str]:
+    out = [
+        "## Part D — source code derived from other projects",
+        "",
+        "These AeroForge files contain code ported from the projects below (translated into",
+        "AeroForge's own modules, not linked or bundled). Each file names its origin in its",
+        "header; the licence text of each project follows.",
+    ]
+    for p in projects:
+        out += ["", f"### {p['name']}", "", f"- Source: {p['url']} (commit `{p['commit']}`)",
+                f"- Licence: `{p['license']}` — {p['copyright']}"]
+        if p.get("statement"):
+            out.append(f"- {p['statement']}")
+        out += ["", "| AeroForge file | Derived from | What |", "|---|---|---|"]
+        for port in p.get("port", []):
+            src = ", ".join(f"`{x}`" for x in port["from"])
+            out.append(f"| `{port['file']}` | {src} | {port['what']} |")
+        text = (ROOT / p["license_file"]).read_text(encoding="utf-8")
+        out += ["", _fence(text.rstrip("\n"))]
+    return out
 
 
 def render_python_full(python: list[Component]) -> str:
@@ -532,6 +613,7 @@ def main(argv: list[str] | None = None) -> int:
         rust = rust_components(policy)
         python, missing = python_components(policy)
         npm = npm_components(policy)
+        ported = ported_sources()
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"generate_notices: error: {exc}", file=sys.stderr)
         return 2
@@ -544,7 +626,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    content = render_main(rust, python, missing, npm)
+    content = render_main(rust, python, missing, npm, ported)
     npm_note = "" if npm is None else f", {len(npm)} npm packages"
     if args.check:
         current = args.output.read_text() if args.output.exists() else ""

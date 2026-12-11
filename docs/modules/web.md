@@ -89,7 +89,10 @@ web/src
   `human_approved`, and model-level `unreviewed`. The UI never infers or upgrades a class.
 - **Approval is human-only.** Revision approval goes from the Explorer to
   `POST …/revisions/{r}/approve`. The HTTP layer mints the human capability from the local session.
-  The Assistant panel cannot call approve, change graphs or commit edits.
+  The Assistant panel cannot call approve, change graphs or commit edits itself; in Agent mode
+  the *agent* changes projects through the service's agent tools, and those revisions are
+  labelled `agent_applied` (shown as "agent-applied · unreviewed" in the Explorer and the
+  location bar) until a human approves them there.
 
 ### Frame mapping (one place: `src/lib/frames.ts`)
 
@@ -169,7 +172,48 @@ read it.
 API's own origin, which becomes the launch origin. The server adds a CSP header (below) to every
 static response, error pages included. Without `--ui-dir` and without `--ui-origin`, the server
 does this by itself with the source checkout's `web/dist` once it is built (`cd web && npm run
-build`), so the launch link targets a port the server holds.
+build`), so the launch link targets a port the server holds. A server that serves its own UI
+accepts only its own origin as a UI origin (not the dev defaults on 47611) unless `--ui-origin`
+adds others (RW7).
+
+The served tree is checked on POSIX (`aeroforge.server.uitree`, RW8). For the default
+`web/dist`, every directory and file under it (no symlinks inside), `web/` and the checkout root
+must belong to the user and must not be group- or world-writable, and every ancestor above the
+root must belong to the user or root and must not be writable by others unless it is sticky. An
+explicit `--ui-dir` (an installed bundle, for example) must be no more writable than the
+server's own code (MH-1, MH-2). `uitree.code_writers` collects who can modify the code: the owner,
+the group if group-writable, and everyone if world-writable (an ancestor's sticky bit protects
+against the group and everyone), of the `aeroforge` package directory, its containing directory
+and every ancestor. The UI tree and all its ancestors may be writable only by those principals,
+the user or root. So `/Applications` (`root:admin` 0775) passes when the code is installed there
+too, a bundle installed by another user passes when that user owns the code as well, and a root-owned
+Linux package passes. A UI that someone outside that set could write is refused. Access control
+lists count as writers too (RW9): macOS extended ACL entries that allow any modifying right
+(write, append, delete, add_file, add_subdirectory, delete_child, writeattr, writeextattr,
+writesecurity, chown), read with `acl_get_link_np`/`acl_get_file`, and Linux named-user and
+named-group entries of `system.posix_acl_access` that allow write after the mask. On Linux the
+mode's group bits show the mask, so *some* ACL write grant is visible in the mode alone, but not
+*whose*: a named user would hide behind a trusted group. ACL writers get no sticky exemption, and
+an ACL that cannot be read refuses the entry (on Linux any `getxattr` error other than "no ACL"
+or "not supported"). On Linux a directory of the served tree (and the checkout's `web/` and root)
+is also judged by its default ACL (`system.posix_acl_default`), which sets the permissions of
+files created in it later: the new file's group if the mask (or, without one, the owning-group
+entry) allows write, everyone if "other" does, and named users and groups with write after the
+mask. A default ACL replaces the umask, so these entries alone decide, and the start-up check
+then agrees with the per-request check of rebuilt files (O9). If the stat of a file fails with a
+permission error (for example a macOS `deny readsecurity` entry), the answer is 503, not
+Starlette's 401. Check an install location read-only with
+`aeroforge.server.uitree.dry_run_ui_dir(path, code_dir=…)`: for an existing directory it lists
+every problem in the tree (symlinks and special files included, which the server would not
+serve), and for a path not yet installed it judges the resolved existing prefix and its
+ancestors, following a dangling symlink to where installing through it would write.
+The default `web/dist` must be the user's. No served tree may contain symlinks: a request whose path passes through one gets 404. A
+refused default falls back to dev mode and prints why (fix with `chmod go-w`); a refused
+`--ui-dir` exits 2. The server serves the resolved directory it checked and pins its inode:
+before each file is served, the directory must still be that inode, and the ancestors and every
+path component down to the file must still pass. A replaced `dist` gets 503 (restart the server
+after replacing it); a rebuild in place (`npm run build` empties `dist` and writes into it) is
+served; a file another user could write gets 403.
 
 **Dev mode** (`npm run dev`, 127.0.0.1:47611): start the server with `--no-serve-ui`, or with
 `--ui-origin` for the dev server's origin, or before `web/dist` exists. The launch URL then points
@@ -199,6 +243,16 @@ unchanged. `vite preview` on 47611 works the same way.
   `--strictPort`, so it exits with "Port 47611 is already in use" when another process holds
   the port. Before this design, the same squatter received the token itself; now it receives a
   5-minute single-use code (RW3).
+- **`aeroforge ui` and a second server on the same port.** uvicorn closes the listener at the
+  start of shutdown and then waits for open requests, so a newer server can start on the port
+  while the old one drains. The old server's cleanup removes a state file only while it is still
+  the file it wrote (same inode, mtime and content), so the newer server keeps its origin and
+  launch-link files. The drain is bounded (10 s), and `aeroforge ui` refuses when the origin file
+  is missing instead of falling back to 47611 (RW7).
+- **The served tree.** The per-request check and the file's `open` are separate calls; between
+  them only a directory in the checked chain could change, which other users cannot write. So
+  only the user's own processes and root could swap a file (outside the threat model). On
+  Windows only the inode pin applies (RW8).
 
 Covered by `tests/test_server_ui_auth.py`, the adapted live test in `tests/test_server_security.py`,
 `tests/unit/auth.test.ts` and `e2e/security.spec.ts`.
@@ -302,8 +356,15 @@ missing capability instead of showing an empty or fake widget. Current cases:
   without a UI change once the service adds the route.
 - **Analysis graph.** The graph is empty when the project has no graph definition. The graph editor
   states when the service has **no analysis node types installed**.
-- **Assistant.** It shows "not configured" with the service's configuration hints unless
-  `GET /api/assistant` reports `enabled`.
+- **Assistant.** Always present. With no agent CLI found it shows one calm line ("No AI agent
+  found. Install Codex, Claude Code, Antigravity or OpenCode, or set a custom endpoint.") and a
+  Re-scan button — no modal, toast, banner or badge. Opening the panel re-scans (cached
+  probes); a provider that is not signed in shows its own login command for the user to run.
+  Provider, model and effort pickers save a preference; the **Agent mode** toggle (on by
+  default) is per chat. The chat streams live activity (tool calls, revisions with the
+  `agent-applied · unreviewed` label, runs, failures) with links, a Stop button, "Undo this
+  agent session" and, after undo, a confirmed deletion of projects the agent created
+  ([design/ai-agents.md](../design/ai-agents.md)).
 - **Results, plots and requirements.** These show "no results for this revision" until a run
   completes.
 

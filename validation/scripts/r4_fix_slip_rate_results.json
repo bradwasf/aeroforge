@@ -1,0 +1,223 @@
+{
+ "round3_commit": "4087c60",
+ "verifier": {
+  "by_class": {
+   "round3/scalar/feasible": {
+    "rejected": 0,
+    "within_atol": 62,
+    "not_excluded": 5
+   },
+   "round4/scalar/feasible": {
+    "rejected": 0,
+    "within_atol": 64,
+    "not_excluded": 3
+   },
+   "round3/scalar/infeasible": {
+    "rejected": 250,
+    "within_atol": 0,
+    "not_excluded": 24
+   },
+   "round4/scalar/infeasible": {
+    "rejected": 273,
+    "within_atol": 0,
+    "not_excluded": 1
+   },
+   "round3/scalar/undecided": {
+    "rejected": 14,
+    "within_atol": 31,
+    "not_excluded": 14
+   },
+   "round4/scalar/undecided": {
+    "rejected": 18,
+    "within_atol": 32,
+    "not_excluded": 9
+   },
+   "round3/entrywise/undecided": {
+    "rejected": 8,
+    "within_atol": 10,
+    "not_excluded": 38
+   },
+   "round4/entrywise/undecided": {
+    "rejected": 15,
+    "within_atol": 10,
+    "not_excluded": 31
+   },
+   "round3/entrywise/infeasible": {
+    "rejected": 278,
+    "within_atol": 0,
+    "not_excluded": 35
+   },
+   "round4/entrywise/infeasible": {
+    "rejected": 310,
+    "within_atol": 0,
+    "not_excluded": 3
+   },
+   "round3/entrywise/feasible": {
+    "rejected": 0,
+    "within_atol": 24,
+    "not_excluded": 7
+   },
+   "round4/entrywise/feasible": {
+    "rejected": 0,
+    "within_atol": 24,
+    "not_excluded": 7
+   }
+  },
+  "summary": {
+   "round3": {
+    "certified_infeasible": 587,
+    "slips": 59,
+    "slip_rate": 0.10051107325383304,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 98,
+    "feasible_rejected": 0
+   },
+   "round4": {
+    "certified_infeasible": 587,
+    "slips": 4,
+    "slip_rate": 0.0068143100511073255,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 98,
+    "feasible_rejected": 0
+   },
+   "infeasible_with_a_negative_variance": 563
+  }
+ },
+ "positive_diagonal": {
+  "by_class": {
+   "round3/scalar/feasible": {
+    "rejected": 0,
+    "within_atol": 70,
+    "not_excluded": 11
+   },
+   "round4/scalar/feasible": {
+    "rejected": 0,
+    "within_atol": 70,
+    "not_excluded": 11
+   },
+   "round3/scalar/undecided": {
+    "rejected": 0,
+    "within_atol": 111,
+    "not_excluded": 27
+   },
+   "round4/scalar/undecided": {
+    "rejected": 2,
+    "within_atol": 111,
+    "not_excluded": 25
+   },
+   "round3/scalar/infeasible": {
+    "rejected": 69,
+    "within_atol": 0,
+    "not_excluded": 12
+   },
+   "round4/scalar/infeasible": {
+    "rejected": 79,
+    "within_atol": 0,
+    "not_excluded": 2
+   },
+   "round3/entrywise/infeasible": {
+    "rejected": 109,
+    "within_atol": 0,
+    "not_excluded": 27
+   },
+   "round4/entrywise/infeasible": {
+    "rejected": 132,
+    "within_atol": 0,
+    "not_excluded": 4
+   },
+   "round3/entrywise/undecided": {
+    "rejected": 0,
+    "within_atol": 27,
+    "not_excluded": 77
+   },
+   "round4/entrywise/undecided": {
+    "rejected": 0,
+    "within_atol": 27,
+    "not_excluded": 77
+   },
+   "round3/entrywise/feasible": {
+    "rejected": 0,
+    "within_atol": 30,
+    "not_excluded": 30
+   },
+   "round4/entrywise/feasible": {
+    "rejected": 0,
+    "within_atol": 30,
+    "not_excluded": 30
+   }
+  },
+  "summary": {
+   "round3": {
+    "certified_infeasible": 217,
+    "slips": 39,
+    "slip_rate": 0.17972350230414746,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 141,
+    "feasible_rejected": 0
+   },
+   "round4": {
+    "certified_infeasible": 217,
+    "slips": 6,
+    "slip_rate": 0.027649769585253458,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 141,
+    "feasible_rejected": 0
+   },
+   "infeasible_with_a_negative_variance": 0
+  }
+ },
+ "spectral_gray": {
+  "by_class": {
+   "round3/scalar/undecided": {
+    "rejected": 0,
+    "within_atol": 0,
+    "not_excluded": 23
+   },
+   "round4/scalar/undecided": {
+    "rejected": 0,
+    "within_atol": 0,
+    "not_excluded": 23
+   },
+   "round3/scalar/feasible": {
+    "rejected": 0,
+    "within_atol": 67,
+    "not_excluded": 72
+   },
+   "round4/scalar/feasible": {
+    "rejected": 0,
+    "within_atol": 67,
+    "not_excluded": 72
+   },
+   "round3/scalar/infeasible": {
+    "rejected": 109,
+    "within_atol": 0,
+    "not_excluded": 30
+   },
+   "round4/scalar/infeasible": {
+    "rejected": 134,
+    "within_atol": 0,
+    "not_excluded": 5
+   }
+  },
+  "summary": {
+   "round3": {
+    "certified_infeasible": 139,
+    "slips": 30,
+    "slip_rate": 0.2158273381294964,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 139,
+    "feasible_rejected": 0
+   },
+   "round4": {
+    "certified_infeasible": 139,
+    "slips": 5,
+    "slip_rate": 0.03597122302158273,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 139,
+    "feasible_rejected": 0
+   },
+   "infeasible_with_a_negative_variance": 36
+  }
+ },
+ "runtime_s": 261.1260969999712
+}

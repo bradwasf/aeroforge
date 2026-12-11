@@ -124,8 +124,8 @@ def test_csrf_untyped_body_cannot_create_project(client):
 def test_csrf_untyped_body_cannot_chat_with_assistant(client):
     # was 422 (FastAPI strict_content_type); since the D1 fix the Origin check refuses it
     # first, independent of the FastAPI version
-    r = client.post("/api/assistant/chat", content=b'{"messages": [{"role": "user", '
-                    b'"content": "hi"}]}', headers={"Origin": EVIL})
+    r = client.post("/api/assistant/chat", content=b'{"message": "hi"}',
+                    headers={"Origin": EVIL})
     assert r.status_code == 403
 
 

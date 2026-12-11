@@ -193,8 +193,13 @@ def test_reports_experiments_exports(client, demo):
     assert "attachment" in model.headers["content-disposition"]
 
 
-def test_assistant_endpoints_disabled_by_default(client):
+def test_assistant_is_always_present_and_quiet_without_agents(client):
+    """D-049 amendment 1: no enable switch; with no agent CLI found the status says so in one
+    line and a chat ends with ``no_provider`` (no 503, nothing else breaks)."""
     st = client.get("/api/assistant").json()
-    assert st["enabled"] is False and st["base_url"] is None
-    r = client.post("/api/assistant/chat", json={"messages": [{"role": "user", "content": "hi"}]})
-    assert r.status_code == 503 and r.json()["error"]["code"] == "unavailable"
+    assert "enabled" not in st and st["available"] is False and st["provider"] is None
+    assert st["message"].startswith("No AI agent found")
+    r = client.post("/api/assistant/chat", json={"message": "hi"})
+    assert r.status_code == 200
+    ev = [json.loads(x) for x in r.text.splitlines() if x.strip()]
+    assert [e["type"] for e in ev] == ["error", "done"] and ev[0]["reason"] == "no_provider"

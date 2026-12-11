@@ -82,6 +82,41 @@
         "title": "ActivityOut",
         "type": "object"
       },
+      "AgentAppliedInfo": {
+        "additionalProperties": true,
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "agent",
+          "timestamp"
+        ],
+        "title": "AgentAppliedInfo",
+        "type": "object"
+      },
       "ApplyTemplate": {
         "additionalProperties": false,
         "properties": {
@@ -169,35 +204,47 @@
         "title": "ApproveRequest",
         "type": "object"
       },
-      "AssistantMessage": {
+      "AssistantChat": {
         "additionalProperties": false,
         "properties": {
-          "content": {
-            "title": "Content",
+          "effort": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "message": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Message",
             "type": "string"
           },
-          "role": {
-            "enum": [
-              "user",
-              "assistant"
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "propose"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Role",
-            "type": "string"
-          }
-        },
-        "required": [
-          "role",
-          "content"
-        ],
-        "title": "AssistantMessage",
-        "type": "object"
-      },
-      "AssistantReply": {
-        "additionalProperties": true,
-        "properties": {
+            "description": "Agent mode (autonomous, default) or propose-only",
+            "title": "Mode"
+          },
           "model": {
             "anyOf": [
               {
+                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -205,44 +252,6 @@
               }
             ],
             "title": "Model"
-          },
-          "provenance": {
-            "const": "ai_hypothesis",
-            "title": "Provenance",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          },
-          "tool_calls": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Tool Calls",
-            "type": "array"
-          }
-        },
-        "required": [
-          "text",
-          "provenance",
-          "tool_calls",
-          "model"
-        ],
-        "title": "AssistantReply",
-        "type": "object"
-      },
-      "AssistantRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/AssistantMessage"
-            },
-            "minItems": 1,
-            "title": "Messages",
-            "type": "array"
           },
           "project": {
             "anyOf": [
@@ -254,48 +263,130 @@
               }
             ],
             "title": "Project"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Continue this chat",
+            "title": "Session"
           }
         },
         "required": [
-          "messages"
+          "message"
         ],
-        "title": "AssistantRequest",
+        "title": "AssistantChat",
+        "type": "object"
+      },
+      "AssistantSettings": {
+        "additionalProperties": false,
+        "description": "UI-written preferences (merged into config.json ``assistant``). No secrets.",
+        "properties": {
+          "custom": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "providers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providers"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "propose"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "title": "AssistantSettings",
         "type": "object"
       },
       "AssistantStatus": {
         "additionalProperties": true,
+        "description": "Always present (no enable switch). ``available`` false → ``message`` says why, quietly.",
         "properties": {
-          "api_key_env": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key Env"
-          },
-          "api_key_present": {
-            "title": "Api Key Present",
+          "automatic": {
+            "title": "Automatic",
             "type": "boolean"
           },
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
-          },
-          "enabled": {
-            "title": "Enabled",
+          "available": {
+            "title": "Available",
             "type": "boolean"
           },
-          "model": {
+          "chosen": {
             "anyOf": [
               {
                 "type": "string"
@@ -304,20 +395,94 @@
                 "type": "null"
               }
             ],
-            "title": "Model"
+            "description": "The user's saved choice, if any",
+            "title": "Chosen"
           },
-          "tier": {
-            "title": "Tier",
+          "custom": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom"
+          },
+          "default_mode": {
+            "enum": [
+              "agent",
+              "propose"
+            ],
+            "title": "Default Mode",
             "type": "string"
+          },
+          "limits": {
+            "additionalProperties": true,
+            "title": "Limits",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "preference_order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Preference Order",
+            "type": "array"
+          },
+          "provenance": {
+            "const": "ai_hypothesis",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Provider new chats use (chosen or automatic)",
+            "title": "Provider"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderInfo"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "settings_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings Error"
           }
         },
         "required": [
-          "enabled",
-          "base_url",
-          "model",
-          "api_key_env",
-          "api_key_present",
-          "tier"
+          "available",
+          "provider",
+          "chosen",
+          "automatic",
+          "preference_order",
+          "default_mode",
+          "message",
+          "providers",
+          "custom",
+          "limits",
+          "settings_error",
+          "provenance"
         ],
         "title": "AssistantStatus",
         "type": "object"
@@ -1002,6 +1167,24 @@
           "name"
         ],
         "title": "CreateProject",
+        "type": "object"
+      },
+      "DeleteCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "title": "DeleteCreated",
         "type": "object"
       },
       "DirtyClient": {
@@ -1853,6 +2036,48 @@
         "title": "LinearisedEstimate",
         "type": "object"
       },
+      "ModelChoice": {
+        "additionalProperties": true,
+        "properties": {
+          "default": {
+            "default": false,
+            "title": "Default",
+            "type": "boolean"
+          },
+          "default_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Effort"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ModelChoice",
+        "type": "object"
+      },
       "ModelResponse": {
         "additionalProperties": true,
         "properties": {
@@ -2461,6 +2686,7 @@
               {
                 "enum": [
                   "draft",
+                  "agent_applied",
                   "approved"
                 ],
                 "type": "string"
@@ -2474,6 +2700,32 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "log_integrity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "broken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Integrity"
+          },
+          "log_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Problem"
           },
           "name": {
             "anyOf": [
@@ -2546,6 +2798,7 @@
               {
                 "enum": [
                   "draft",
+                  "agent_applied",
                   "approved"
                 ],
                 "type": "string"
@@ -2559,6 +2812,32 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "log_integrity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "broken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Integrity"
+          },
+          "log_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Problem"
           },
           "name": {
             "anyOf": [
@@ -2636,6 +2915,243 @@
         "title": "ProposeChange",
         "type": "object"
       },
+      "ProviderConsent": {
+        "additionalProperties": false,
+        "properties": {
+          "install_id": {
+            "description": "The install_id shown with the consent text",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Install Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "install_id"
+        ],
+        "title": "ProviderConsent",
+        "type": "object"
+      },
+      "ProviderInfo": {
+        "additionalProperties": true,
+        "description": "One agent provider as detected on this machine (local probes only).",
+        "properties": {
+          "api": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api"
+          },
+          "auth": {
+            "enum": [
+              "signed_in",
+              "signed_out",
+              "unknown",
+              "not_required"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "checked_at": {
+            "title": "Checked At",
+            "type": "number"
+          },
+          "consent_required": {
+            "default": false,
+            "title": "Consent Required",
+            "type": "boolean"
+          },
+          "consent_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Text"
+          },
+          "consented": {
+            "default": false,
+            "title": "Consented",
+            "type": "boolean"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "enabled_by_default": {
+            "title": "Enabled By Default",
+            "type": "boolean"
+          },
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "install_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Id"
+          },
+          "kind": {
+            "enum": [
+              "cli",
+              "endpoint"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "login_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Command"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelChoice"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "restriction_note": {
+            "title": "Restriction Note",
+            "type": "string"
+          },
+          "tools_restricted": {
+            "enum": [
+              "full",
+              "partial",
+              "none"
+            ],
+            "title": "Tools Restricted",
+            "type": "string"
+          },
+          "turns_supported": {
+            "title": "Turns Supported",
+            "type": "boolean"
+          },
+          "unsupported_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unsupported Reason"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "found",
+          "path",
+          "version",
+          "auth",
+          "login_command",
+          "enabled",
+          "enabled_by_default",
+          "tools_restricted",
+          "restriction_note",
+          "turns_supported",
+          "unsupported_reason",
+          "usable",
+          "models",
+          "model",
+          "effort",
+          "message",
+          "notes",
+          "checked_at"
+        ],
+        "title": "ProviderInfo",
+        "type": "object"
+      },
       "ReportRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2679,6 +3195,11 @@
             ],
             "title": "Compare To"
           },
+          "complete": {
+            "default": true,
+            "title": "Complete",
+            "type": "boolean"
+          },
           "content_sha256": {
             "title": "Content Sha256",
             "type": "string"
@@ -2690,6 +3211,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
           },
           "revision": {
             "title": "Revision",
@@ -3228,6 +3756,16 @@
       "RevisionInfo": {
         "additionalProperties": true,
         "properties": {
+          "agent_applied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentAppliedInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "approval": {
             "anyOf": [
               {
@@ -3284,6 +3822,7 @@
           "status": {
             "enum": [
               "draft",
+              "agent_applied",
               "approved"
             ],
             "title": "Status",
@@ -3460,6 +3999,121 @@
           "unit"
         ],
         "title": "ScalarQuantity",
+        "type": "object"
+      },
+      "SessionSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "active_s": {
+            "title": "Active S",
+            "type": "number"
+          },
+          "activity": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Activity",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "created_projects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Created Projects",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_hit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Hit"
+          },
+          "limits": {
+            "additionalProperties": true,
+            "title": "Limits",
+            "type": "object"
+          },
+          "mode": {
+            "enum": [
+              "agent",
+              "propose"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "revisions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running",
+              "cancelled",
+              "undone"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tool_calls": {
+            "title": "Tool Calls",
+            "type": "integer"
+          },
+          "touched_projects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Touched Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "mode",
+          "state",
+          "created_at",
+          "tool_calls",
+          "active_s",
+          "runs",
+          "revisions",
+          "created_projects",
+          "touched_projects",
+          "limit_hit",
+          "limits",
+          "activity"
+        ],
+        "title": "SessionSummary",
         "type": "object"
       },
       "SetHead": {
@@ -3647,6 +4301,46 @@
           "token"
         ],
         "title": "TokenGrant",
+        "type": "object"
+      },
+      "UndoResult": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "restored": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Restored",
+            "type": "array"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "restored",
+          "errors",
+          "created"
+        ],
+        "title": "UndoResult",
         "type": "object"
       },
       "ValidityFlag": {
@@ -3981,6 +4675,7 @@
     },
     "/api/assistant": {
       "get": {
+        "description": "Agent providers found on this machine and the one new chats use. Re-probes when the\nlast scan is older than a few seconds (cached ``--version``; local only).",
         "operationId": "assistant_status_api_assistant_get",
         "responses": {
           "200": {
@@ -4002,13 +4697,13 @@
     },
     "/api/assistant/chat": {
       "post": {
-        "description": "Chat with the configured model. It acts through the agent tool gateway (drafts\nonly, no approval); its text is labelled ``ai_hypothesis``.",
+        "description": "Run one agent turn and stream its events (NDJSON). The agent acts only through\nAeroForge's tools at the chat's mode (agent: autonomous, revisions labelled\n``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.\nClosing the stream (tab closed, fetch aborted) cancels the turn, even while the agent\nis silent: a ``heartbeat`` line is sent every second so a closed connection is seen.",
         "operationId": "assistant_chat_api_assistant_chat_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AssistantRequest"
+                "$ref": "#/components/schemas/AssistantChat"
               }
             }
           },
@@ -4017,9 +4712,140 @@
         "responses": {
           "200": {
             "content": {
+              "application/x-ndjson": {}
+            },
+            "description": "One JSON event per line: session, text, agent_tool, tool_call, revision, project, head, run, limit, status, error, done; heartbeat (ignore) every second while the agent is silent"
+          },
+          "401": {
+            "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssistantReply"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Chat",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/providers/refresh": {
+      "post": {
+        "description": "Re-scan: re-read the login-shell PATH and re-run each CLI's sign-in check.",
+        "operationId": "assistant_refresh_api_assistant_providers_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Assistant Refresh",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/providers/{provider}/consent": {
+      "delete": {
+        "description": "Withdraw a provider consent.",
+        "operationId": "assistant_consent_withdraw_api_assistant_providers__provider__consent_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
                 }
               }
             },
@@ -4106,7 +4932,702 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Assistant Chat",
+        "summary": "Assistant Consent Withdraw",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "description": "One-time consent to a partially restricted provider (Antigravity), for the\ninstalled binary the panel showed (``install_id``); a changed binary asks again.",
+        "operationId": "assistant_consent_api_assistant_providers__provider__consent_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConsent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Consent",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/sessions/{session}": {
+      "get": {
+        "description": "A chat's activity, revisions, runs and limits (in memory until restart).",
+        "operationId": "assistant_session_api_assistant_sessions__session__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "title": "Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Session",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/sessions/{session}/cancel": {
+      "post": {
+        "description": "Stop the agent (its process tree is killed) and the chat's running jobs.",
+        "operationId": "assistant_cancel_api_assistant_sessions__session__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "title": "Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Assistant Cancel Api Assistant Sessions  Session  Cancel Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Cancel",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/sessions/{session}/delete-created": {
+      "post": {
+        "description": "Move projects this chat created to the trash folder (confirmed by the UI).",
+        "operationId": "assistant_delete_created_api_assistant_sessions__session__delete_created_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "title": "Session",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCreated"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Assistant Delete Created Api Assistant Sessions  Session  Delete Created Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Delete Created",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/sessions/{session}/undo": {
+      "post": {
+        "description": "Undo this agent session: every project it changed gets its head and analysis graph\nfrom before the chat back (a human head move; history is kept). Projects it created\nare listed in ``created`` for a separate, confirmed deletion.",
+        "operationId": "assistant_undo_api_assistant_sessions__session__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "title": "Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Undo",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/settings": {
+      "put": {
+        "description": "Save panel preferences (provider, default mode, model/effort, enable, binary path,\ncustom endpoint, limits). Secrets are refused.",
+        "operationId": "assistant_settings_api_assistant_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Settings",
         "tags": [
           "assistant"
         ]

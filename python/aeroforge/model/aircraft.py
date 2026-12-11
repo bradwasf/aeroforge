@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import itertools
 import math
+import warnings
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -57,6 +58,16 @@ Id = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")
 """Identifier usable as a JSON-pointer segment without escaping."""
 
 UnitVec3 = tuple[Annotated[float, Q("1")], Annotated[float, Q("1")], Annotated[float, Q("1")]]
+
+
+class ModelWarning(UserWarning):
+    """A model that validates but is probably not what the author meant (emitted with
+    :func:`warnings.warn` during validation)."""
+
+
+#: Leading edges within this fraction of the largest chord of the plane y = 0 count as lying
+#: in it for the symmetric-surface checks (the same tolerance the aero adapters use).
+IN_PLANE_REL_TOL = 1e-6
 
 
 class AFModel(BaseModel):
@@ -196,6 +207,17 @@ class ControlSurface(AFModel):
     negative moment about the corresponding body axis — elevator TE down, right aileron TE down
     (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
     a symmetric surface moves for a positive command.
+
+    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the
+    port half is the x–z reflection of the defined half; ``"symmetric"`` means its deflected
+    shape is the mirror image, ``"antisymmetric"`` the negated mirror image. By reflection a
+    symmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the
+    surface's orientation, so the channel fixes the parity: elevator and flap symmetric, aileron
+    and rudder antisymmetric (both rudders of twin or canted fins move TE left for +δr).
+    ``elevon`` (elevator + aileron) and ``ruddervator`` (elevator + rudder) are two channels,
+    each with its own parity; ``mirror`` is not used for them. Solver translations treat
+    ``mirror="symmetric"`` on a mirrored rudder — the value this schema fills when it is omitted
+    — as antisymmetric and warn; other contradictions are rejected when the control is used.
     """
 
     kind: ControlKind
@@ -212,7 +234,9 @@ class ControlSurface(AFModel):
     """Most positive allowed deflection, rad."""
     mirror: Literal["symmetric", "antisymmetric"] | None = None
     """Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and
-    symmetric otherwise (filled at validation)."""
+    symmetric otherwise (filled at validation). The channel determines the physically required
+    parity (see the class docstring); for rudders the filled default ``"symmetric"`` is
+    overridden by solver translation with a warning."""
     sign_convention: Literal["aeroforge-1"] = "aeroforge-1"
     """docs/conventions.md control sign convention, version 1."""
 
@@ -237,13 +261,25 @@ class Wing(AFModel):
     role: Literal["main_wing", "horizontal_tail", "vertical_tail", "canard", "v_tail", "other"]
     symmetric: bool = True
     """If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored
-    about the structural x–z plane."""
+    about the structural x–z plane. When omitted for a ``vertical_tail`` whose sections all
+    lie in the plane y = 0 (a centre-line fin), it is set to false: mirroring such a surface
+    onto itself is never meant. Given explicitly as true for a surface lying in y = 0, it is
+    rejected."""
     sections: list[WingSection] = Field(min_length=2)
     """Root to tip."""
     control_surfaces: dict[Id, ControlSurface] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        tol = IN_PLANE_REL_TOL * max(s.chord for s in self.sections)
+        in_plane = all(abs(s.leading_edge[1]) <= tol for s in self.sections)
+        if (
+            in_plane
+            and self.role == "vertical_tail"
+            and "symmetric" not in self.model_fields_set
+            and self.symmetric
+        ):
+            object.__setattr__(self, "symmetric", False)  # a centre-line fin
         if self.symmetric and any(s.leading_edge[1] < 0.0 for s in self.sections):
             raise ValueError("symmetric surface: section leading edges must have y >= 0")
         if self.symmetric and all(s.leading_edge[1] == 0.0 for s in self.sections):
@@ -252,6 +288,26 @@ class Wing(AFModel):
             raise ValueError(
                 "symmetric surface lies entirely in the symmetry plane (all y = 0); "
                 "set symmetric=false for a single fin"
+            )
+        if self.symmetric and any(
+            a.leading_edge[1] == 0.0 and b.leading_edge[1] == 0.0
+            for a, b in zip(self.sections, self.sections[1:], strict=False)
+        ):
+            # a panel between two sections at y = 0 would also be mirrored onto itself
+            raise ValueError(
+                "symmetric surface has a panel in the symmetry plane (two consecutive "
+                "sections at y = 0); it would be counted twice"
+            )
+        if self.symmetric and in_plane:
+            # not exactly in the plane (rejected above) but within the tolerance: two copies
+            # a few micrometres apart, almost certainly a centre-line surface entered as
+            # symmetric; the schema cannot tell, so this is a warning
+            warnings.warn(
+                f"symmetric {self.role} lies within {IN_PLANE_REL_TOL:g} chord of the symmetry "
+                "plane: it is mirrored into two nearly coincident copies (about twice the "
+                "span and area); set symmetric=false for a single centre-line surface",
+                ModelWarning,
+                stacklevel=2,
             )
         for i in range(len(self.sections) - 1):
             a, b = self.sections[i].leading_edge, self.sections[i + 1].leading_edge
@@ -405,6 +461,83 @@ class GearContact(AFModel):
     steerable: bool = False
 
 
+ReferenceFormat = Literal["stl", "obj", "gltf", "glb", "step", "iges"]
+
+
+class ReferenceTransform(AFModel):
+    """Placement of imported reference geometry: ``r_struct = R · r_src + t``.
+
+    ``r_src`` is a source point already converted to metres (``ReferenceGeometry.length_unit``);
+    ``R`` (rows given here) is a proper rotation (orthonormal, det = +1) from the source axes
+    to the structural frame (x aft, y right, z up); ``t`` is in metres.
+    """
+
+    rotation: tuple[UnitVec3, UnitVec3, UnitVec3] = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    )
+    """Rows of R (source axes → structural frame)."""
+    translation: Vec3 = (0.0, 0.0, 0.0)
+    """Translation t, structural frame, m."""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        r = self.rotation
+        for i in range(3):
+            for j in range(3):
+                dot = sum(r[i][k] * r[j][k] for k in range(3))
+                if abs(dot - (1.0 if i == j else 0.0)) > 1e-9:
+                    raise ValueError("rotation must be orthonormal (to 1e-9)")
+        det = (
+            r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+            - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+            + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0])
+        )
+        if det < 0.0:
+            raise ValueError(
+                "rotation has det = -1 (a reflection); mirrored geometry would turn inside out"
+            )
+        return self
+
+
+class ReferenceGeometry(AFModel):
+    """Imported CAD or mesh geometry attached as a **reference component** (D-043, Tier 2).
+
+    It is shown in the 3-D view, gives wetted area, volume and (closed solids, uniform density)
+    inertia, and can be compared with the parametric model. It is never converted into
+    aerodynamic surfaces and no aerodynamic analysis reads it.
+    """
+
+    file: str = Field(min_length=1)
+    """Stored copy of the source file: a project-relative POSIX path
+    (``imports/<sha256>/<file name>``, next to the files it references) inside a project,
+    otherwise the path the file was imported from."""
+    format: ReferenceFormat
+    sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    """SHA-256 of the file's bytes; a stored copy that does not match is rejected."""
+    length_unit: str
+    """Length unit of the source coordinates (a length unit of ``aeroforge.model.units``)."""
+    units_basis: Literal["declared", "user"]
+    """``declared``: the file states its unit (STEP, glTF); ``user``: given explicitly at import."""
+    transform: ReferenceTransform = Field(default_factory=ReferenceTransform)
+    mass: PosMass | None = None
+    """Total mass for inertia of a closed solid under the uniform-density assumption, kg."""
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        from aeroforge.model.units import UnitError, unit_def
+
+        try:
+            dim = unit_def(self.length_unit).dim
+        except UnitError as e:
+            raise ValueError(str(e)) from None
+        if dim != LENGTH:
+            raise ValueError(f"length_unit {self.length_unit!r} is not a length unit")
+        return self
+
+
 class ReferenceValues(AFModel):
     """Declared aerodynamic reference quantities (when not derived from the main wing)."""
 
@@ -427,6 +560,8 @@ class Geometry(AFModel):
     bodies: dict[Id, Body] = Field(default_factory=dict)
     rotors: dict[Id, Rotor] = Field(default_factory=dict)
     landing_gear: dict[Id, GearContact] = Field(default_factory=dict)
+    reference_geometry: dict[Id, ReferenceGeometry] = Field(default_factory=dict)
+    """Imported CAD/mesh reference components (display, properties, comparison only)."""
 
 
 # =========================================================================================
@@ -844,7 +979,10 @@ def evaluate_expression(expression: str, outputs: dict[str, float]) -> float:
                 case ast.Div():
                     return a / b
                 case ast.Pow():
-                    return a**b
+                    r = a**b
+                    if isinstance(r, complex):  # e.g. (-1) ** 0.5: outside the real domain
+                        raise ValueError(f"{a!r} ** {b!r} is not a real number")
+                    return r
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
             return float(_ALLOWED_FUNCS[n.func.id](*(ev(a) for a in n.args)))
         raise ValueError(f"cannot evaluate {type(n).__name__}")
@@ -1067,6 +1205,7 @@ class Aircraft(AFModel):
 
 
 __all__ = [
+    "IN_PLANE_REL_TOL",
     "SCHEMA_VERSION",
     "Actuator",
     "Aircraft",
@@ -1092,10 +1231,14 @@ __all__ = [
     "MassProperties",
     "Material",
     "Meta",
+    "ModelWarning",
     "NormalDist",
     "OperatingCondition",
     "PistonEngine",
     "Propulsion",
+    "ReferenceFormat",
+    "ReferenceGeometry",
+    "ReferenceTransform",
     "ReferenceValues",
     "Requirement",
     "Rotor",

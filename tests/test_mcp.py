@@ -15,6 +15,12 @@ READ = {
     "list_projects", "get_project", "get_model", "get_requirements", "get_history",
     "list_solvers", "list_node_types", "graph_status", "get_results", "compare_revisions",
     "check_constraints", "impact_preview", "estimate_run", "get_run",
+    "get_model_schema", "list_templates", "get_graph",
+}
+AGENT = {
+    "create_project", "apply_change", "set_model", "set_graph", "add_analysis_node",
+    "remove_analysis_node", "connect_nodes", "set_node_parameters", "apply_graph_template",
+    "import_file", "revert_to",
 }
 
 
@@ -49,8 +55,12 @@ def test_tools_per_tier_and_no_approval_tool(svc):
     assert got["propose"] == READ | {"propose_change"}
     assert got["report"] == got["propose"] | {"generate_report"}
     assert got["execute"] == got["report"] | {"run_analyses"}
+    assert got["agent"] == got["execute"] | AGENT
     every = {t.name for t in tool_catalog()}
-    assert not any("approve" in n or "head" in n or "graph_definition" in n for n in every)
+    # no approval, tier, budget or limit tool exists at any tier (D-049)
+    assert not any(w in n for n in every
+                   for w in ("approve", "head", "graph_definition", "tier", "budget", "limit",
+                             "permission", "settings"))
 
 
 def test_tool_schemas_and_descriptions(svc):

@@ -33,6 +33,24 @@ export function Provenance({ value, long = false }: { value: string | null | und
   );
 }
 
+/**
+ * Review status of a revision: `approved` (by a human), `agent_applied` (committed by an AI
+ * agent in agent mode, not reviewed: never shown as approved, D-049) or `draft`.
+ */
+export function RevisionStatus({ status }: { status: string }) {
+  if (status === 'agent_applied')
+    return (
+      <span className="tag pv-ai_hypothesis" data-revision-status={status} title="Applied by an AI agent; not reviewed by a human">
+        agent-applied · unreviewed
+      </span>
+    );
+  return (
+    <span className={`tag ${status === 'approved' ? 'pv-human_approved' : 'faint'}`} data-revision-status={status}>
+      {status}
+    </span>
+  );
+}
+
 export function StateTag({ state }: { state: string }) {
   return (
     <span className={`tag st-${state}`} data-state={state}>

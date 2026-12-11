@@ -55,6 +55,10 @@ sys.addaudithook(hook)
 import aeroforge
 skipped = []
 for m in pkgutil.walk_packages(aeroforge.__path__, "aeroforge."):
+    # ``python -m`` entry points (from main, #38/#41/#42) run their CLI when imported; the
+    # ``cli`` modules they wrap are imported by this walk like every other module
+    if m.name.endswith(".__main__"):
+        continue
     try:
         importlib.import_module(m.name)
     except Exception as e:  # optional extras not installed here

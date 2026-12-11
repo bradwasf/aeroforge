@@ -15,6 +15,7 @@ yield an identical hash. Plots are rendered with a fixed SVG hash salt and no da
 
 from __future__ import annotations
 
+import contextlib
 import decimal
 import hashlib
 import html
@@ -25,6 +26,8 @@ import math
 import os
 import platform
 import re
+import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -42,7 +45,7 @@ from aeroforge.model.derived import (
     span,
 )
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.errors import NotFoundError
 from aeroforge.service.paths import repo_root, validate_id
 from aeroforge.service.runs import JobCancelled
@@ -436,6 +439,11 @@ def _markdown(ev: dict[str, Any]) -> str:
     if ev["compare_to"]:
         c = ev["compare_to"]
         L.append(f"- Compared with: `{c['id']}` ({c['status']}), {c['message']}")
+    unrev = ev.get("agent_applied_unreviewed") or []
+    if unrev:
+        L.append(f"- **Agent-applied, not reviewed by a human:** {len(unrev)} revision(s) in "
+                 "this history were applied by an AI agent and are unreviewed: "
+                 + ", ".join(f"`{r['id'][:12]}` ({r['message']})" for r in unrev))
     L.append(f"- Evidence content hash: `{ev['content_sha256']}`")
     gb = ev["volatile"]["generated_by"]
     L.append(f"- Generated: {ev['volatile']['generated_at']} by {gb['name']} ({gb['kind']})")
@@ -632,6 +640,13 @@ def _html(ev: dict[str, Any], svgs: dict[str, str]) -> str:
     if ev["compare_to"]:
         c = ev["compare_to"]
         o.append(f"Compared with <code>{e(c['id'])}</code> ({e(c['status'])}) — {e(c['message'])}<br>")
+    unrev = ev.get("agent_applied_unreviewed") or []
+    if unrev:
+        o.append("<strong>Agent-applied, not reviewed by a human:</strong> "
+                 f"{len(unrev)} revision(s) in this history were applied by an AI agent and "
+                 "are unreviewed: " + ", ".join(
+                     f"<code>{e(r['id'][:12])}</code> ({e(r['message'])})" for r in unrev)
+                 + "<br>")
     o.append(f"Evidence hash <code>{e(ev['content_sha256'])}</code>; generated "
              f"{e(ev['volatile']['generated_at'])} by {e(ev['volatile']['generated_by']['name'])} "
              f"({e(ev['volatile']['generated_by']['kind'])})</p>")
@@ -836,6 +851,12 @@ def generate(
         "project": {"id": project_id, "name": p.name},
         "revision": _rev(rev_info),
         "compare_to": _rev(svc.get_revision(project_id, cmp_id)) if cmp_id else None,
+        # D-049: revisions in this revision's history that an AI agent applied and no human
+        # has reviewed yet (the report must say so)
+        "agent_applied_unreviewed": [
+            {"id": r["id"], "author": r["author"], "message": r["message"],
+             "session": (r.get("agent_applied") or {}).get("session")}
+            for r in svc.history(project_id, rid) if r["status"] == "agent_applied"],
         "model_hash": sha256_hex(model),
         "graph": {
             "definition_sha256": sha256_hex(built.definition.model_dump(mode="json")),
@@ -876,17 +897,53 @@ def generate(
 
     stage("write")
     report_id = short if cmp_id is None else f"{short}-vs-{cmp_id[:12]}"
-    out = p.root / "reports" / report_id
-    (out / "plots").mkdir(parents=True, exist_ok=True)
-    for f, svg in svgs.items():
-        atomic_write(out / f, svg.encode("utf-8"))
-    atomic_write(
-        out / "evidence.json",
-        (json.dumps(evidence, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"),
-    )
-    atomic_write(out / "report.md", _markdown(evidence).encode("utf-8"))
-    atomic_write(out / "report.html", _html(evidence, svgs).encode("utf-8"))
-    p.log_event("report_generated", report=report_id, revision=rid, actor=actor.name)
+    reports = p.root / "reports"
+    reports.mkdir(exist_ok=True)
+    out = reports / report_id
+    # O4/O13: the whole report is built in a hidden directory and swapped in under the project
+    # lock, so a reader sees the old complete set or the new one, never a mix, and two
+    # regenerations of one report cannot interleave their files. A crash while building leaves
+    # only the hidden directory (never listed).
+    build = reports / f".build-{report_id}-{secrets.token_hex(8)}"
+    old: Path | None = None
+    try:
+        (build / "plots").mkdir(parents=True)
+        for f, svg in svgs.items():
+            atomic_write(build / f, svg.encode("utf-8"))
+        atomic_write(
+            build / "evidence.json",
+            (json.dumps(evidence, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+            .encode("utf-8"),
+        )
+        atomic_write(build / "report.md", _markdown(evidence).encode("utf-8"))
+        atomic_write(build / "report.html", _html(evidence, svgs).encode("utf-8"))
+        with p._lock():
+            for stale in reports.glob(f".old-{report_id}-*"):  # left by a crash mid-swap
+                shutil.rmtree(stale, ignore_errors=True)
+
+            def swap() -> None:
+                nonlocal old
+                if os.path.lexists(out):
+                    old = reports / f".old-{report_id}-{secrets.token_hex(8)}"
+                    os.replace(out, old)
+                os.replace(build, out)
+
+            # write-ahead (the store's protocol): the event is appended first and the swap
+            # runs inside its announcement window, so a failed append means no swap (RW32)
+            p.log_effect("report_generated", swap, report=report_id, revision=rid,
+                         actor=actor.name)
+    except BaseException as e:
+        if old is not None and not os.path.lexists(out):
+            # the swap's second rename failed: put the previous report back (RW40)
+            with contextlib.suppress(OSError):
+                os.replace(old, out)
+        shutil.rmtree(build, ignore_errors=True)
+        if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
+            # a read-only or full reports/: typed, and the job's error names no path (RW31)
+            raise as_write_error(e) from None
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)
     svc.bus.publish("report.generated", project=project_id, data={"report": report_id})
     return {
         "id": report_id,
@@ -901,29 +958,96 @@ def generate(
 
 def _report_dir(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
     validate_id(report_id, kind="report id")
-    d = svc._open(project_id).root / "reports" / report_id
+    d = svc._open(project_id, need_head=False).root / "reports" / report_id
     if not (d / "evidence.json").is_file():
         raise NotFoundError(f"report {report_id!r} not found")
     return d
 
 
 def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
-    root = svc._open(project_id).root / "reports"
+    """One row per report. Runs without the project lock; a report that looks incomplete or
+    vanished is checked again under it, because a regeneration's swap (O13, which holds the
+    lock) may have moved the directory aside between the reads (RW19, as O10 does for the
+    log). If the directory shows a swap's ``.old-*`` name, the whole listing is taken under
+    the lock, because a report whose new version is not yet in place is not listed at all
+    (RW25). So is a listing during which the directory changed (its mtime or ctime moved):
+    in a large directory APFS ``readdir`` can miss an entry renamed while it runs under both
+    of its names, so the ``.old-*`` name is no reliable sign of a swap (RW36). Without the lock
+    (e.g. a read-only project) the lock-free answer stands."""
+    p = svc._open(project_id, need_head=False)
+    root = p.root / "reports"
+    before = _dir_stamp(root)
+    entries = sorted(root.iterdir()) if root.is_dir() else []
+    if before != _dir_stamp(root) or any(d.name.startswith(".old-") for d in entries):
+        try:
+            with p._lock():
+                return [r for d in sorted(root.iterdir()) if not d.name.startswith(".")
+                        and isinstance(r := _report_row(d), dict)]
+        except OSError:
+            pass
     out = []
-    for d in sorted(root.iterdir()) if root.is_dir() else []:
-        f = d / "evidence.json"
-        if f.is_file():
-            ev = json.loads(f.read_bytes())
-            out.append(
-                {
-                    "id": d.name,
-                    "revision": ev["revision"]["id"],
-                    "compare_to": (ev.get("compare_to") or {}).get("id"),
-                    "content_sha256": ev["content_sha256"],
-                    "generated_at": ev["volatile"]["generated_at"],
-                }
-            )
+    for d in entries:
+        if d.name.startswith("."):
+            continue  # a report being built or swapped (O13)
+        row = _report_row(d)
+        # gone, incomplete, or no evidence.json seen (a swap and the old copy's rmtree
+        # between the two lookups, RW43): check again under the lock the swap holds
+        if row is None or row is _GONE or (isinstance(row, dict) and row["missing"]):
+            try:
+                with p._lock():
+                    row = _report_row(d)
+            except OSError:
+                pass
+        if isinstance(row, dict):
+            out.append(row)
     return out
+
+
+_GONE = object()  # the directory or its evidence.json disappeared while it was being read
+
+
+def _dir_stamp(d: Path) -> tuple[int, int, int] | None:
+    try:
+        st = os.stat(d)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _report_row(d: Path) -> dict[str, Any] | object | None:
+    """The listing row of report directory ``d``; None if it holds no ``evidence.json``."""
+    f = d / "evidence.json"
+    if not f.is_file():
+        return None if os.path.lexists(d) else _GONE  # moved aside by a swap, or deleted
+    try:
+        raw = f.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        return _GONE
+    ev = json.loads(raw)
+    missing = _missing_files(d, ev)
+    return {
+        "id": d.name,
+        "revision": ev["revision"]["id"],
+        "compare_to": (ev.get("compare_to") or {}).get("id"),
+        "content_sha256": ev["content_sha256"],
+        "generated_at": ev["volatile"]["generated_at"],
+        "complete": not missing,
+        "missing": missing,
+    }
+
+
+def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:
+    """The files of a report that are not there (O4). Reports are swapped in whole (O13), so
+    this flags damage after the fact. Only plot names the read path would serve
+    (``plots/<name>.svg``) are probed; anything else in ``evidence.json`` is ignored, so a
+    crafted entry can neither probe paths outside the report nor break the listing (O14)."""
+    plots = evidence.get("plots")
+    names = ["report.md", "report.html"]
+    for m in plots if isinstance(plots, list) else []:
+        f = m.get("file") if isinstance(m, dict) else None
+        if isinstance(f, str) and _PLOT.match(f):
+            names.append(f)
+    return [n for n in names if not (d / n).is_file()]
 
 
 def read_file(
@@ -938,5 +1062,8 @@ def read_file(
         raise NotFoundError(f"no report file {name!r}")
     f = (d / name).resolve()
     if d.resolve() not in f.parents or not f.is_file():
+        if name in _FILES or _PLOT.match(name):
+            raise NotFoundError(f"report {report_id!r} has no file {name!r}: it is incomplete "
+                                "(the job writing it stopped); generate the report again")
         raise NotFoundError(f"no report file {name!r}")
     return f.read_bytes(), media

@@ -60,8 +60,16 @@ const py = execFileSync(
 );
 writeFileSync(fixture, py);
 
+// A fake agent CLI (tests/fake_agents) for the assistant spec: the API searches only this
+// folder for agent CLIs (AEROFORGE_AGENT_PATH), so the machine's real Claude Code, Codex, …
+// are never probed or run. The spec writes the fake's script before each chat.
+const agents = path.join(cache, 'e2e-agents');
+rmSync(agents, { recursive: true, force: true });
+execFileSync('uv', ['run', '--no-sync', 'python', 'tests/fake_agents/make_bin.py', path.join(agents, 'bin'), 'claude'], { cwd: repoRoot });
+
 const env = {
   ...process.env,
+  AEROFORGE_E2E_AGENTS: agents,
   PLAYWRIGHT_BROWSERS_PATH: browsers,
   AEROFORGE_E2E_HOME: home,
   AEROFORGE_E2E_STATE: state,

@@ -1,0 +1,12 @@
+# verifier mass file: inches and grams, with multiplier and adder lines
+Lunit = 0.0254 m
+Munit = 0.001  kg
+Tunit = 1.0    s
+g   = 9.81
+rho = 1.225
+#  mass   x     y     z    Ixx   Iyy   Izz   Ixy  Ixz  Iyz
+*   2.    1.    1.    1.    1.    1.    1.    1.   1.   1.
++   0.    0.5   0.    0.    0.    0.    0.    0.   0.   0.
+  500.0   4.0   0.0   0.5   9000  800  9700   10   -20   5   ! wing
+  300.0  -6.0   0.0   0.0    100  900   900    0     0   0   ! fuselage
+  150.0  -9.0   1.0  -0.5     0     0     0               ! battery

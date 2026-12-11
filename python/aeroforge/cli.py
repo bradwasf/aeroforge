@@ -15,12 +15,23 @@ import sys
 from pathlib import Path
 from typing import Any, NoReturn
 
+from aeroforge.textsafe import printable
+
 __all__ = ["main"]
+
+
+def _say(*args: Any, file: Any = None, sep: str = " ", flush: bool = False,
+         multiline: bool = False) -> None:
+    """``print`` for terminal output that may carry project text (names, paths, values,
+    error messages): control characters are escaped (O15, ``aeroforge.textsafe``), newlines
+    too, so a field cannot forge a second row (RW20). ``multiline`` keeps newlines, only for
+    ``json.dumps`` output, whose strings already escape theirs."""
+    print(printable(sep.join(str(a) for a in args), newlines=multiline), file=file, flush=flush)
 
 
 def _print(obj: Any, as_json: bool) -> None:
     if as_json:
-        print(json.dumps(obj, indent=2, sort_keys=True, default=str))
+        _say(json.dumps(obj, indent=2, sort_keys=True, default=str), multiline=True)
 
 
 def _fmt_q(q: dict[str, Any]) -> str:
@@ -57,7 +68,7 @@ def _bytes(text: str) -> int | None:
 
 
 def _usage(message: str) -> NoReturn:
-    print(f"aeroforge: error: {message}", file=sys.stderr)
+    _say(f"aeroforge: error: {message}", file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -67,12 +78,16 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
     offline (``mint_launch_code``: an HMAC under a key derived from the token, so no network
     client is needed and the code does not reveal the token), and points the browser at an
     owner-only local redirect page holding the launch URL (other users can read process
-    arguments). The UI exchanges the code for the token once; a copy is then worthless."""
+    arguments). The UI exchanges the code for the token once; a copy is then worthless.
+
+    The page targets the origin the server recorded (``ui-origin-<port>``). Without that file
+    it refuses (exit 2) instead of guessing a default origin: a guess could hand the code to
+    whatever process holds that port (RW7)."""
     import os
     import webbrowser
 
-    from aeroforge.server.app import ALLOWED_ORIGINS
     from aeroforge.server.security import (
+        launch_origin_file,
         launch_url,
         mint_launch_code,
         read_launch_origin,
@@ -83,13 +98,19 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
     try:
         token = read_token(port, state_dir)
     except FileNotFoundError:
-        print(f"aeroforge: no server token for port {port} ({token_file(port, state_dir)}); "
+        _say(f"aeroforge: no server token for port {port} ({token_file(port, state_dir)}); "
               "is aeroforge-server running?", file=sys.stderr)
         return 2
     except PermissionError as e:
-        print(f"aeroforge: {e}", file=sys.stderr)
+        _say(f"aeroforge: {e}", file=sys.stderr)
         return 2
-    origin = read_launch_origin(port, state_dir) or ALLOWED_ORIGINS[0]
+    origin = read_launch_origin(port, state_dir)
+    if origin is None:
+        _say(f"aeroforge: the server on port {port} has not recorded its web UI origin "
+              f"({launch_origin_file(token_file(port, state_dir))} is missing or invalid), so "
+              "no launch link was made. Restart aeroforge-server and run `aeroforge ui` again.",
+              file=sys.stderr)
+        return 2
     url = launch_url(origin, mint_launch_code(token))
     page = token_file(port, state_dir).with_name(f"open-ui-{port}.html")
     page.unlink(missing_ok=True)
@@ -99,14 +120,22 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
         fh.write("<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>"
                  f"<script>location.replace({json.dumps(url)})</script>")
     if not webbrowser.open(page.as_uri()):
-        print(f"aeroforge: could not start a browser; open {page} yourself", file=sys.stderr)
+        _say(f"aeroforge: could not start a browser; open {page} yourself", file=sys.stderr)
         return 1
-    print(f"opened the web IDE ({origin}) via {page}", file=sys.stderr)
+    _say(f"opened the web IDE ({origin}) via {page}", file=sys.stderr)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    from aeroforge.project.fsutil import ProjectWriteError
+    from aeroforge.project.store import (
+        ApprovalIntegrityError,
+        LogIntegrityError,
+        RevisionNotFoundError,
+        RevisionUnreadableError,
+    )
     from aeroforge.service import AeroForgeService, ServiceError
+    from aeroforge.service.errors import from_store_error
 
     ap = argparse.ArgumentParser(prog="aeroforge", description="AeroForge engineering CLI")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
@@ -173,22 +202,35 @@ def main(argv: list[str] | None = None) -> int:
                    help="state directory of the server (default: $AEROFORGE_STATE_DIR or "
                    "the per-user platform directory)")
 
+    from aeroforge.airfoil import cli as airfoil_cli
+    from aeroforge.io.cli import add_import_parser
+
+    add_import_parser(sub)  # aeroforge import (geometry files)
+    airfoil_cli.register(sub)  # aeroforge airfoil import|formats
+
     a = ap.parse_args(argv)
     if a.cmd == "ui":
         return _open_ui(a.port, a.state_dir)
+    if a.cmd == "import":  # takes a project directory (--project), not a service project id
+        return int(a.func(a))
+    if a.cmd == "airfoil":  # project-free: no service or home directory needed
+        return airfoil_cli.dispatch(a)
     svc = AeroForgeService(a.home)
     me = svc.local_session()
     try:
         if a.cmd == "init":
             model = json.loads(a.model.read_text(encoding="utf-8")) if a.model else None
             out = svc.create_project(a.name, project_id=a.id, model=model, template=a.template, by=me)
-            _print(out, a.json) if a.json else print(f"created {out['id']} at {svc.projects_dir / out['id']}")
+            _print(out, a.json) if a.json else _say(f"created {out['id']} at {svc.projects_dir / out['id']}")
         elif a.cmd == "list":
             out = svc.list_projects()
             if a.json:
                 _print(out, True)
             for pr in [] if a.json else out:
-                print(f"{pr['id']:24} {pr.get('name', '')!s:30} head={str(pr.get('head'))[:12]} ({pr.get('head_status')})")
+                if "error" in pr:  # RW35: an unreadable project says so, with its reason
+                    _say(f"{pr['id']:24} unreadable: {pr['error']}")
+                    continue
+                _say(f"{pr['id']:24} {pr.get('name', '')!s:30} head={str(pr.get('head'))[:12]} ({pr.get('head_status')})")
         elif a.cmd == "status":
             out = svc.graph_status(a.project, a.revision)
             if a.json:
@@ -196,25 +238,25 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 for n in out["nodes"]:
                     why = "; ".join(r["kind"] + (":" + ",".join(r["paths"]) if r["paths"] else "") for r in n["reasons"])
-                    print(f"{n['node']:24} {n['state']:12} {n['detail'] or why}")
+                    _say(f"{n['node']:24} {n['state']:12} {n['detail'] or why}")
         elif a.cmd == "results":
             out = svc.get_results(a.project, a.revision)
             if a.json:
                 _print(out, True)
             else:
                 for r in out["results"]:
-                    print(f"{r['node']} ({r['node_type']}): {r['state']}")
+                    _say(f"{r['node']} ({r['node_type']}): {r['state']}")
                     for q in r["quantities"]:
-                        print(f"    {q['path']:30} {_fmt_q(q)}")
+                        _say(f"    {q['path']:30} {_fmt_q(q)}")
         elif a.cmd == "check":
             out = svc.check_constraints(a.project, a.revision)
             if a.json:
                 _print(out, True)
             else:
                 for r in out["requirements"]:
-                    print(f"{r['id']:16} {r['status']:14} {r.get('basis') or ''} {r['validity']}")
+                    _say(f"{r['id']:16} {r['status']:14} {r.get('basis') or ''} {r['validity']}")
                 for c in out["constraints"]:
-                    print(f"  {c['id']:14} {c['status']:14} {c.get('reason', '')}")
+                    _say(f"  {c['id']:14} {c['status']:14} {c.get('reason', '')}")
         elif a.cmd == "estimate":
             out = svc.estimate_run(a.project, a.revision, targets=a.targets)
             if a.json:
@@ -223,13 +265,13 @@ def main(argv: list[str] | None = None) -> int:
                 for n in out["nodes"]:
                     e = n["estimate"]
                     if not n["will_run"] or e is None:
-                        print(f"{n['node']:24} {n['reason']}")
+                        _say(f"{n['node']:24} {n['reason']}")
                     else:
                         parts = [f"{k}={_fmt_e(e[k])}" for k in
                                  ("cpu_seconds", "peak_memory_bytes", "disk_bytes") if e[k]]
-                        print(f"{n['node']:24} {' '.join(parts)}  ({e['source']})")
+                        _say(f"{n['node']:24} {' '.join(parts)}  ({e['source']})")
                 t = out["totals"]
-                print(f"budget: {t['budget_status']}; without estimate: "
+                _say(f"budget: {t['budget_status']}; without estimate: "
                       f"{', '.join(t['nodes_without_estimate']) or 'none'}")
         elif a.cmd == "settings":
             changes: dict[str, Any] = {}
@@ -238,12 +280,12 @@ def main(argv: list[str] | None = None) -> int:
             if a.memory_budget is not None:
                 changes["memory_budget_bytes"] = _bytes(a.memory_budget)
             out = svc.update_settings(changes, by=me) if changes else svc.get_settings()
-            _print(out, a.json) if a.json else print(json.dumps(out, indent=2))
+            _print(out, a.json) if a.json else _say(json.dumps(out, indent=2), multiline=True)
         elif a.cmd == "run":
             job = svc.run_analyses(
                 a.project, a.revision, targets=a.targets, by=me, override_budget=a.override_budget
             )
-            print(f"run {job['id']} started (Ctrl-C cancels)", file=sys.stderr)
+            _say(f"run {job['id']} started (Ctrl-C cancels)", file=sys.stderr)
             try:
                 job = svc.wait_run(job["id"], a.timeout)
             except KeyboardInterrupt:
@@ -256,21 +298,21 @@ def main(argv: list[str] | None = None) -> int:
                 _print(job, True)
             else:
                 for n, o in (job.get("result") or {}).get("outcomes", {}).items():
-                    print(f"{n:24} {o}")
-                print(f"run {job['state']}" + (f": {job['error']}" if job["error"] else ""))
+                    _say(f"{n:24} {o}")
+                _say(f"run {job['state']}" + (f": {job['error']}" if job["error"] else ""))
             return 0 if job["state"] == "completed" and (job["result"] or {}).get("ok") else 1
         elif a.cmd == "report":
             out = svc.generate_report(a.project, a.revision, compare_to=a.compare_to, by=me)
-            _print(out, a.json) if a.json else print(f"report {out['id']}: {out['path']}/report.html")
+            _print(out, a.json) if a.json else _say(f"report {out['id']}: {out['path']}/report.html")
         elif a.cmd == "diff":
             out = svc.compare_revisions(a.project, a.a, a.b)
             if a.json:
                 _print(out, True)
             else:
                 for c in out["changes"]:
-                    print(f"{c['kind']:8} {c['path']}: {c['old']} -> {c['new']} {c['unit'] or ''}")
+                    _say(f"{c['kind']:8} {c['path']}: {c['old']} -> {c['new']} {c['unit'] or ''}")
                 for n, rs in out["invalidated"].items():
-                    print(f"invalidates {n}: {', '.join(r['kind'] for r in rs)}")
+                    _say(f"invalidates {n}: {', '.join(r['kind'] for r in rs)}")
         elif a.cmd == "export":
             if a.what == "model":
                 data, _, name = svc.export_model(a.project, a.revision)
@@ -278,19 +320,26 @@ def main(argv: list[str] | None = None) -> int:
                 data, _, name = svc.export_results(a.project, a.revision, a.format)
             if a.output:
                 a.output.write_bytes(data)
-                print(f"wrote {a.output}", file=sys.stderr)
+                _say(f"wrote {a.output}", file=sys.stderr)
             elif a.format == "parquet":
                 Path(name).write_bytes(data)
-                print(f"wrote {name}", file=sys.stderr)
+                _say(f"wrote {name}", file=sys.stderr)
             else:
                 sys.stdout.write(data.decode("utf-8"))
         elif a.cmd == "approve":
             out = svc.approve_revision(a.project, a.revision, by=me, note=a.note, set_head=not a.no_head)
-            _print(out, a.json) if a.json else print(f"approved {out['id']} (head: {out['is_head']})")
+            _print(out, a.json) if a.json else _say(f"approved {out['id']} (head: {out['is_head']})")
     except ServiceError as e:
-        print(f"aeroforge: {e.code}: {e.message}", file=sys.stderr)
+        _say(f"aeroforge: {e.code}: {e.message}", file=sys.stderr)
         if e.details:
-            print(json.dumps(e.details, indent=2, default=str), file=sys.stderr)
+            _say(json.dumps(e.details, indent=2, default=str), file=sys.stderr, multiline=True)
+        return 2
+    except (ProjectWriteError, RevisionUnreadableError, RevisionNotFoundError,
+            LogIntegrityError, ApprovalIntegrityError) as e:
+        # the same codes and messages as the HTTP API and MCP (RW22, RW27, RW31-RW34)
+        typed = from_store_error(e)
+        assert typed is not None
+        _say(f"aeroforge: {typed.code}: {typed.message}", file=sys.stderr)
         return 2
     return 0
 

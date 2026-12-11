@@ -2,8 +2,9 @@
 
 AeroForge collects nothing. The desktop app has no analytics, crash reporting, usage statistics,
 identifiers or "phone home" of any kind. The only network traffic the app itself creates is the
-update check, and only when the user allows it. The one other feature that can use the network
-is the optional AI assistant, which is off until the user configures it (below).
+update check, and only when the user allows it. Two other features can use the network, each only
+when the user acts: the AI assistant, when the user sends a chat message, and the component
+manager, when the user asks it for a component (below).
 
 ## What the update check sends (measured)
 
@@ -36,17 +37,27 @@ The manifest is read by the shell itself (not by the updater plugin) so that its
 capped at 1 MiB; the request is the same, User-Agent included (a unit test keeps that string equal
 to the locked plugin version). Update downloads larger than 1 GiB are abandoned.
 
-## The optional AI assistant (off by default)
+## The AI assistant (only when the user sends a message)
 
-The assistant panel stays disabled until the user adds an `"assistant"` section with `enabled`,
-`base_url` and `model` to `<home>/config.json` (`python/aeroforge/ai/config.py`). Then, and only
-when the user sends a message, the Python service sends that message, the conversation so far
-and the results of the tools the model asks for (project data the user can already read) to
-**the endpoint the user configured**: a local model server or a cloud provider of their choice,
-with the API key read from the environment variable the user names in `api_key_env` (never
-stored in the config). AeroForge ships no default endpoint, no key and no provider; nothing is
-sent anywhere else, and nothing is sent while the panel is unused. What that provider does with
-the data is governed by the user's agreement with it.
+The assistant panel (D-049, `docs/design/ai-agents.md`) drives an agent CLI the user installed
+and signed into themselves (Claude Code, Codex, OpenCode, Antigravity, …) or a custom
+OpenAI-compatible endpoint the user configured. Nothing is probed when the service starts.
+Opening the panel runs, locally, each CLI's `--version` and its own sign-in status command;
+nothing reaches the network until the user sends a chat message. Then the chosen agent (with
+its own credentials) or the custom endpoint (with the API key read from the environment
+variable the user names in `api_key_env`, never stored in the config) receives that message,
+the conversation so far and the results of the AeroForge tools the agent calls (project data
+the user can already read). AeroForge ships no endpoint, key or account; what the provider does
+with the data is governed by the user's agreement with it.
+
+## Component downloads (only when the user asks)
+
+`aeroforge-components` (T23, `docs/modules/components.md`) downloads the component index and
+the components the user installs or updates from the project's own GitHub Releases
+(`https://github.com/bradwasf/aeroforge/releases/download/…`, D-050), over HTTPS with a size
+cap, and checks each signature and SHA-256. It runs only when the user runs it: the service
+does not expose it over its API and nothing starts it on its own. Air-gapped machines use
+offline bundles.
 
 ## The Python service
 
@@ -71,8 +82,10 @@ service starts inherit exactly this environment.
   `{{arch}}`, …);
 - allows outbound URLs in the desktop Rust code (all of it outside `#[cfg(test)]` modules,
   `build.rs` included) only under `https://github.com/bradwasf/aeroforge/releases`;
-- allows URLs in the Python service's string literals (docstrings excepted) only for loopback
-  and the two JSON Schema identifiers, which are never fetched;
+- allows URLs in the Python service's string literals (docstrings and `homepage=` provenance
+  metadata excepted) only for loopback, the two JSON Schema identifiers, which are never fetched,
+  and the project's own GitHub Releases (component downloads; an f-string built from
+  module-level string names is checked as the URL it builds);
 - fails on beacons or external fetches in the web IDE sources.
 
 A text scan cannot see a URL assembled at run time; the measured request capture (lifecycle

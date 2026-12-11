@@ -40,13 +40,14 @@ enforced; the file relies on the per-user profile ACL of ``%LOCALAPPDATA%``.
 from __future__ import annotations
 
 import base64
-import contextlib
 import hashlib
 import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
+import stat
 import sys
 import threading
 import time
@@ -62,10 +63,10 @@ __all__ = [
     "PUBLIC_PATHS",
     "TOKEN_SUBPROTOCOL_PREFIX",
     "WS_SUBPROTOCOL",
+    "FileStamp",
     "LaunchCodes",
     "LocalApiGuard",
     "allowed_hosts",
-    "file_stamp",
     "launch_link_file",
     "launch_origin_file",
     "launch_url",
@@ -77,6 +78,7 @@ __all__ = [
     "state_dir",
     "token_file",
     "validate_ui_origin",
+    "write_launch_link",
     "write_launch_origin",
     "write_token_file",
 ]
@@ -136,8 +138,17 @@ def token_file(port: int, base: Path | None = None) -> Path:
     return (base if base is not None else state_dir()) / "server" / f"api-token-{int(port)}"
 
 
-def write_token_file(path: Path, token: str) -> None:
-    """Create ``path`` holding ``token``, owner-only (0600) from the moment it exists.
+#: Identity of a file this server wrote: ``(st_dev, st_ino, st_mtime_ns)`` after the write.
+FileStamp = tuple[int, int, int]
+
+
+def _stamp(st: os.stat_result) -> FileStamp:
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
+
+
+def write_token_file(path: Path, token: str) -> FileStamp:
+    """Create ``path`` holding ``token``, owner-only (0600) from the moment it exists, and
+    return its :data:`FileStamp` (for :func:`remove_token_file`).
 
     Any previous file is removed first; the new one is created with ``O_EXCL`` (and
     ``O_NOFOLLOW`` where available), so a planted file or symlink is never written through.
@@ -153,69 +164,116 @@ def write_token_file(path: Path, token: str) -> None:
     try:
         if os.name != "nt" and os.fstat(fd).st_mode & 0o077:
             raise PermissionError(f"{path} was created group/world-accessible")
-        os.write(fd, (token + "\n").encode("ascii"))
+        data = (token + "\n").encode("ascii")
+        if os.write(fd, data) != len(data):
+            raise OSError(f"short write to {path}")
+        return _stamp(os.fstat(fd))
     finally:
         os.close(fd)
 
 
-#: (st_dev, st_ino, st_mtime_ns) of a file this server wrote; see :func:`file_stamp`.
-FileStamp = tuple[int, int, int]
-
-
-def file_stamp(path: Path) -> FileStamp | None:
-    """Identity of the file at ``path`` (not following a symlink), or None if there is none."""
+def _snapshot(path: Path, stamp: FileStamp | None) -> tuple[os.stat_result, bytes] | None:
+    """``(stat, content)`` of the regular file at ``path`` (never through a symlink), or None
+    if it is missing, not a regular file, or not the file ``stamp`` identifies."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        st = path.lstat()
+        fd = os.open(path, flags | getattr(os, "O_BINARY", 0))
     except OSError:
         return None
-    return (st.st_dev, st.st_ino, st.st_mtime_ns)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (stamp is not None and _stamp(st) != stamp):
+            return None
+        return st, os.read(fd, 1 << 16)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
-def _unlink_if(path: Path, keep: Callable[[], bool]) -> None:
-    with contextlib.suppress(OSError):
-        if not keep():
-            path.unlink()
+def _unlink_if(path: Path, ours: Callable[[bytes], bool], stamp: FileStamp | None = None) -> bool:
+    """Compare-then-unlink: remove ``path`` only if it is the file ``stamp`` identifies (when
+    given) and its content passes ``ours``, and the directory entry still names that same
+    inode just before the unlink. Returns True if removed.
+
+    Residual race: between the final ``lstat`` and ``unlink`` another process could replace
+    the entry. The state directory is 0700, so only the user's own processes can, and a
+    server writes these files only during its start-up (microseconds), so the window is
+    shared only with a same-user server starting on the same port at that instant."""
+    snap = _snapshot(path, stamp)
+    if snap is None or not ours(snap[1]):
+        return False
+    st = snap[0]
+    try:
+        now = os.lstat(path)
+        if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+            return False
+        os.unlink(path)
+    except OSError:
+        return False
+    return True
+
+
+_PAGE_CODE = re.compile(rb"#launch=([A-Za-z0-9_-]{75})")
+
+
+def _code_is_for(code: bytes, token: str) -> bool:
+    """True if ``code`` is a launch code MAC'd under ``token`` (expiry not checked)."""
+    try:
+        raw = base64.urlsafe_b64decode(code + b"=")
+    except (ValueError, TypeError):
+        return False
+    if len(raw) != _LAUNCH_LEN:
+        return False
+    want = hmac.new(_launch_key(token), _LAUNCH_CONTEXT + raw[:24], hashlib.sha256).digest()
+    return hmac.compare_digest(raw[24:], want)
 
 
 def remove_token_file(path: Path, token: str,
-                      written: Mapping[Path, tuple[FileStamp | None, str]] | None = None) -> None:
-    """At shutdown, remove the files this server wrote for its port, and only those (DV-14).
+                      written: Mapping[Path, tuple[FileStamp, str]] | None = None) -> None:
+    """At shutdown, remove the files this server wrote for its port, and only those (RW7).
 
     A newer server can bind the same port while this one is still shutting down (uvicorn
-    closes the listener first) and replaces these files with its own; they must survive this
-    server's cleanup. Each removal is a compare-then-unlink:
+    closes the listener first) and then replaces these files with its own; they must
+    survive this server's cleanup. Each file is removed with a compare-then-unlink
+    (:func:`_unlink_if`):
 
-    * a file in ``written`` (path → the stamp and text this server wrote) only while it is
-      still that file (same device, inode and modification time) with that text;
-    * the launch-origin and launch-link files without a ``written`` entry, and the
-      ``aeroforge ui`` redirect page, only while the token file holds ``token`` (a newer
-      server replaces the token file before writing the others);
-    * the token file last, if it still holds ``token``.
+    * the token file (``path``) if it still holds ``token``;
+    * each file in ``written`` (path → the stamp and the text this server wrote) if it is
+      still that file (same device, inode and mtime) with that content;
+    * without a ``written`` entry, the launch-origin and launch-link files only if the token
+      file still holds ``token`` (the port is still this server's; a newer server replaces
+      the token file before writing the others);
+    * the ``aeroforge ui`` redirect page of this port only if the launch code in it is
+      MAC'd under ``token`` (a page for a newer server holds a code under its token).
 
     Best effort: errors are ignored. ``aeroforge-server`` passes ``written``.
     """
     written = dict(written or {})
 
-    def holds(p: Path, text: str) -> bool:
-        try:
-            return p.read_text(encoding="ascii").strip() == text
-        except (OSError, UnicodeDecodeError):
-            return False
+    def is_token(data: bytes) -> bool:
+        return data.strip() == token.encode("ascii")
 
-    def still_ours(p: Path) -> bool:
-        stamp, text = written[p]
-        return stamp is not None and file_stamp(p) == stamp and holds(p, text)
+    def matches(text: str) -> Callable[[bytes], bool]:
+        return lambda data: data == (text + "\n").encode("ascii")
 
-    port_is_ours = holds(path, token)
-    # The ``aeroforge ui`` redirect page of this port and the start-up launch-link file (each
-    # holds only a launch code, which dies with this server anyway) and the launch-origin note.
+    tstamp = written[path][0] if path in written else None
+    tsnap = _snapshot(path, tstamp)
+    port_is_ours = tsnap is not None and is_token(tsnap[1])
     page = path.with_name(path.name.replace("api-token-", "open-ui-") + ".html")
-    for extra in (page, launch_origin_file(path), launch_link_file(path)):
+
+    def page_is_ours(data: bytes) -> bool:
+        m = _PAGE_CODE.search(data)
+        return m is not None and _code_is_for(m.group(1), token)
+
+    _unlink_if(page, page_is_ours)
+    for extra in (launch_origin_file(path), launch_link_file(path)):
         if extra in written:
-            _unlink_if(extra, lambda e=extra: not still_ours(e))
+            stamp, text = written[extra]
+            _unlink_if(extra, matches(text), stamp)
         elif port_is_ours:
-            _unlink_if(extra, lambda: False)
-    _unlink_if(path, lambda: not holds(path, token))
+            _unlink_if(extra, lambda _data: True)
+    _unlink_if(path, is_token, tstamp)
 
 
 def launch_origin_file(token_path: Path) -> Path:
@@ -223,10 +281,14 @@ def launch_origin_file(token_path: Path) -> Path:
     return token_path.with_name(token_path.name.replace("api-token-", "ui-origin-"))
 
 
-def write_launch_origin(token_path: Path, origin: str) -> None:
+_launch_origin_file = launch_origin_file  # previous private name
+
+
+def write_launch_origin(token_path: Path, origin: str) -> FileStamp:
     """Record the running server's launch origin next to its token file (owner-only), so
-    ``aeroforge ui`` opens the right UI (the served one with ``--ui-dir``)."""
-    write_token_file(launch_origin_file(token_path), validate_ui_origin(origin))
+    ``aeroforge ui`` opens the right UI (the served one with ``--ui-dir``). Returns the
+    file's :data:`FileStamp`."""
+    return write_token_file(launch_origin_file(token_path), validate_ui_origin(origin))
 
 
 def launch_link_file(token_path: Path) -> Path:

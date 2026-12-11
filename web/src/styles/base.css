@@ -707,6 +707,39 @@ table.grid tbody tr:hover td {
   overflow-wrap: anywhere;
 }
 
+/* Parameters: label and field share one grid row, aligned to its top line. A long label is
+   cut with an ellipsis (full path in its title) rather than squeezing the field, and the value
+   input and its unit select never wrap apart; a preview or error may wrap below them. */
+.props.params {
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  align-items: start;
+}
+.props.params > dt {
+  min-width: 0;
+}
+.props.params > dt > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.props.params .field-row {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.props.params .field-row > input {
+  flex: 0 1 130px;
+  min-width: 56px;
+  width: auto;
+}
+.props.params .field-row > select {
+  flex: none; /* the input gives way; a squeezed unit select clips its text */
+  min-width: 56px;
+}
+
 /* ---------- console ---------- */
 .console {
   font-family: var(--font-mono);
@@ -725,8 +758,16 @@ table.grid tbody tr:hover td {
   flex: none;
 }
 .console .line .k {
+  /* fixed column: a long source (a project id) is cut with an ellipsis, full text in title */
   flex: none;
-  width: 80px;
+  width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.console .line .m {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* ---------- viewport ---------- */

@@ -52,29 +52,31 @@ function NumberField({ leaf, project, base, pending }: { leaf: Leaf; project: st
   };
   return (
     <>
-      <dt title={leaf.path}>{leafLabel(leaf.rel)}</dt>
+      <dt title={leaf.path}><span>{leafLabel(leaf.rel)}</span></dt>
       <dd>
-        <input
-          className={`input mono${!parsed.ok ? ' invalid' : ''}`}
-          style={{ width: 130, flex: 'none', textAlign: 'right', fontWeight: pending !== undefined ? 600 : undefined }}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              commit();
-              (e.target as HTMLInputElement).blur();
-            } else if (e.key === 'Escape') {
-              setText(shown);
-              unstage(leaf.path);
-            }
-          }}
-          aria-label={`${leafLabel(leaf.rel)} (${si})`}
-          aria-invalid={!parsed.ok}
-          data-testid={`param-${leaf.path}`}
-          title={!parsed.ok ? parsed.error : `SI: ${parsed.valueSi} ${si}`}
-        />
-        <UnitPicker si={si} />
+        <span className="field-row">
+          <input
+            className={`input mono${!parsed.ok ? ' invalid' : ''}`}
+            style={{ textAlign: 'right', fontWeight: pending !== undefined ? 600 : undefined }}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commit();
+                (e.target as HTMLInputElement).blur();
+              } else if (e.key === 'Escape') {
+                setText(shown);
+                unstage(leaf.path);
+              }
+            }}
+            aria-label={`${leafLabel(leaf.rel)} (${si})`}
+            aria-invalid={!parsed.ok}
+            data-testid={`param-${leaf.path}`}
+            title={!parsed.ok ? parsed.error : `SI: ${parsed.valueSi} ${si}`}
+          />
+          <UnitPicker si={si} />
+        </span>
         {pending !== undefined && parsed.ok && (
           <span className="faint num" title="local preview; the service converts authoritatively">
             → {formatNumber(parsed.valueSi)} {si}
@@ -100,7 +102,7 @@ function OtherField({ leaf, project, base, pending }: { leaf: Leaf; project: str
   if (leaf.kind === 'boolean') {
     return (
       <>
-        <dt title={leaf.path}>{leafLabel(leaf.rel)}</dt>
+        <dt title={leaf.path}><span>{leafLabel(leaf.rel)}</span></dt>
         <dd>
           <input
             type="checkbox"
@@ -114,7 +116,7 @@ function OtherField({ leaf, project, base, pending }: { leaf: Leaf; project: str
   }
   return (
     <>
-      <dt title={leaf.path}>{leafLabel(leaf.rel)}</dt>
+      <dt title={leaf.path}><span>{leafLabel(leaf.rel)}</span></dt>
       <dd>
         <input
           className="input"
@@ -190,7 +192,7 @@ export function Parameters() {
               {path}
             </div>
             {fields.length === 0 && <div className="empty">No editable fields at this path.</div>}
-            <dl className="props" style={{ gridTemplateColumns: 'minmax(120px, max-content) 1fr' }}>
+            <dl className="props params">
               {fields.map((l) =>
                 l.kind === 'number' ? (
                   <NumberField key={l.path} leaf={l} project={project} base={q.data!.revision.id} pending={pendingHere[l.path]?.text} />

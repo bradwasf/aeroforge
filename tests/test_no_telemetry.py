@@ -115,6 +115,32 @@ def test_python_docstrings_and_schema_ids_are_not_endpoints(tmp_path):
     assert any("api.example" in p for p in T.check(root))
 
 
+# Merge of main (after #28): #38's component manager names the project's own GitHub Releases
+# through an f-string, and the aero adapters carry upstream ``homepage=`` metadata.
+def test_python_project_releases_and_homepage_metadata(tmp_path):
+    root = tree(tmp_path)
+    pkg = root / "python" / "aeroforge"
+    pkg.mkdir(parents=True)
+    (pkg / "dist.py").write_text(
+        'REPO = "bradwasf/aeroforge"\n'
+        'DL = f"https://github.com/{REPO}/releases/download"\n'
+        'INDEX = f"{DL}/components-index/index.json"\n'
+        'info = Info(homepage="https://github.com/peterdsharpe/NeuralFoil")\n')
+    assert T.check(root) == []
+    bad = {
+        "other-repo.py": 'REPO = "someone/else"\nDL = f"https://github.com/{REPO}/releases/download"\n',
+        "prefix-only.py": 'REPO = "bradwasf/aeroforge-x"\nDL = f"https://github.com/{REPO}/releases/x"\n',
+        "unresolved.py": 'def f(r):\n    return f"https://github.com/{r}/releases/download"\n',
+        "not-homepage.py": 'info = Info(url="https://github.com/peterdsharpe/NeuralFoil")\n',
+        "homepage-dict.py": 'D = {"homepage": "https://collector.example/x"}\n',
+        "github-plain.py": 'U = "https://github.com/bradwasf/aeroforge/issues"\n',
+    }
+    for name, src in bad.items():
+        (pkg / name).write_text(src)
+        assert any(name in p for p in T.check(root)), name
+        (pkg / name).unlink()
+
+
 
 # DV-19: the test-module marker inside a comment or a string is text, not a module: the code
 # after it stays checked. Found by fuzzing against rustc (PR #36 fix round 4: 10,300 generated

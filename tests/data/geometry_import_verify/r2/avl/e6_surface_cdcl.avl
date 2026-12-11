@@ -1,0 +1,21 @@
+E6: surface-level CDCL only (no section-level CDCL)
+0.0
+0 0 0.0
+8.0 1.0 9.0
+0.25 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 10 1.0
+YDUPLICATE
+0.0
+CDCL
+-0.5 0.012 0.4 0.008 1.2 0.015
+SECTION
+0.0 0.0 0.0 1.0 2.0
+NACA
+2412
+SECTION
+0.2 4.0 0.2 0.6 0.0
+NACA
+2412

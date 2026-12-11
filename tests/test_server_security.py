@@ -46,6 +46,17 @@ EVIL = "http://evil.example"
 POSIX = os.name != "nt"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_agent_context(monkeypatch):
+    """Tests here set AEROFORGE_AGENT_CONTEXT in-process; since PR #18 the first check latches
+    the whole process into agent context, which would make every later test in the pytest run
+    fail to mint human sessions. Give each test a fresh latch, restored afterwards."""
+    from aeroforge.project import authority
+
+    monkeypatch.setattr(authority, "_STATE", authority._new_state())
+
+
+
 @pytest.fixture
 def svc(tmp_path):
     return AeroForgeService(tmp_path / "home", plugins=TP.plugins())
@@ -491,6 +502,7 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         "propose_change": {"project": pid, "message": "m", "edits": [
             {"op": "replace", "path": "/mass/items/pilot/mass", "value": "83 kg"}]},
         "generate_report": {"project": pid},
+        "get_model_schema": {}, "list_templates": {}, "get_graph": {"project": pid},
         "run_analyses": {"project": pid, "wait_s": 60},
     }
     assert set(calls) | {"get_run"} == {t.name for t in g.tools()}
