@@ -1977,3 +1977,139 @@ and the "Round 7" section of the PR description.
 | H7 | M1 | **PASS**: SOURCES.md `[SLJ2016]` equals main's entry byte for byte; no orphaned continuation lines. |
 | H8 | feat/ai-agents | `origin/feat/ai-agents` is checked with `git merge-tree --write-tree`; if it is not on the remote, the local branch is used and that is said. Expected: no conflict (round 7 touches files ai-agents is unlikely to change), apart from possibly the report and SOURCES.md. |
 | H9 | Regression | Gate passes with my tests (strict xfails only for new defects). e2e: 30 passed, 1 failed (C22, `workflow.spec.ts:57`), 1 skipped. |
+
+### 16.2 Results
+
+`tests/verify_web_r7.py`: **27 passed, 9 xfailed** (strict: RW22, RW23, RW24, RW25, RW26 ×4, I1).
+
+- **RW17 (H1).**
+  - Every `.lock` kind was tried in a subprocess: a symlink to a missing path, an existing file, a directory, and a path in a missing directory; a directory; a FIFO. Each raises `OSError` in under 2 s, with no hang on the FIFO.
+  - Nothing is created anywhere: the whole `tmp_path` tree is compared before and after. An existing target keeps its bytes.
+  - **Swap race:** one thread swaps `.lock` between a regular file and a symlink to an outside path, about 3 s of continuous swaps. Both outcomes were hit (> 50 each). The outside path never appeared, because `O_NOFOLLOW` acts at the `open` itself, so there is no check-then-open window.
+  - **Exclusivity:** 8 processes × 25 read-sleep-write increments under the lock end at exactly 200.
+  - **Listing:** a fresh service lists a project with a broken log (so listing re-checks under the lock) and a `.lock` symlink. It is reported `broken`, not `error`. `log_problems` and `list_reports` work, and nothing changes in the project or outside it.
+  - **Writes:** every write route answers **500** (unhandled `OSError`, RW22), while all reads answer 200. Enumerated from OpenAPI: `POST …/revisions`, `…/approve`, `PUT …/head` and `PUT …/graph`. The traceback reaches uvicorn's log escaped, and the `OSError` text shows the path as a `repr`.
+  - **Deleted while held:** a second process locks a new `.lock` inode while the first still holds the unlinked one (I1). This is pre-existing (`flock` on a path), and no AeroForge code deletes `.lock`.
+- **RW18 (H2).** For a symlink to a copy of the real head, a symlink to a missing path, a FIFO, a directory, and a regular file with mode 000:
+  - `list_projects` reports `broken` with a reason naming `log.head`, with no `error`, in well under 5 s (FIFO included).
+  - `/api/projects`, `/api/projects/demo` and `…/revisions` answer 200.
+  - `log_problems` matches the summary.
+  - The mode-000 file is reported as "log.head is not a regular file", which is the wrong reason (RW23, cosmetic). It comes from `verify_log`'s catch-all for `OSError`, which is round-6 code that this round now reaches.
+- **RW19 (H3).**
+  - **No deadlock.** Three processes and two threads each regenerated one report 4 times while three threads listed it continuously. Everything finished, and no listing raised. Same-thread re-entry works. A listing that meets a lock held by another thread waits for it and then answers.
+  - **The lock is held for one re-read only.** A healthy listing never takes it: under 1 s while another process holds the lock. A listing with a really damaged report waits behind the holder, and `flock` has no timeout (Info, as expected). Writers hold the lock only for short metadata writes and the swap, so the wait is short in practice.
+  - **RW19 itself is fixed:** 0 incomplete rows in 618 and 614 listings over two stress runs, and the round-6 deterministic reproducer passes.
+  - **New, RW25 (Info).** In those runs 3 and 6 listings returned **no report at all**. The cause, reproduced deterministically: if `iterdir()` runs between the swap's `out → .old-*` and `.build-* → out`, the report's name is not in the directory, and only hidden names are. The RW19 re-read only covers names that `iterdir` returned. It has existed since the swap (741ed2a). Round 7's text ("vanished … is checked again") claims more than the fix covers. By reading `_report_dir`, a file fetch in the same window answers 404.
+- **RW20 (H4).**
+  - **Text commands.** The project name was `a\nb\rc\x7f`, then ESC/BEL/C1/RLO, then `\nFAKE  approved`. `list`, `status`, `results`, `check`, `estimate` and `settings` print no raw control byte, `\r` or DEL, and `list` prints exactly one row.
+  - **Error path.** A `format_version` holding `\n` and the same control sequences gives one escaped line from `status` (the `project_unreadable` error) and one from `list` (the `error` row).
+  - **Bypasses.** Every other print in `cli.py` goes through `_say`. The only exception is `export` to stdout, which writes the payload raw (data, like `cat`).
+  - **JSON.** `--json` for `list`/`status`/`results`/`check`/`settings`, and plain `settings`, all parse, and the name round-trips exactly. My expected DEL defect is **wrong**: `json.dumps` escapes DEL as `\u007f` (its ASCII-only set is space to `~`), so `printable` finds nothing to escape in JSON.
+- **RW21 routes (H5).** I enumerated every `{project}` route from `/openapi.json` (31 method+path pairs), with valid bodies so that FastAPI validation does not answer first. Three variants: `format_version` = ESC…, `head` = 5, and invalid JSON.
+  - All 30 answer **422 `project_unreadable`**, and no response body holds a raw control character.
+  - `POST …/experiments` answers 422 `invalid_request`, because it validates its body before `_open`; with a valid body it reaches `_open` (by reading).
+  - **New, RW26 (Low, pre-existing).** A `head` that is a string naming no revision passes `_open`'s new type check. Tried: `"zz"`, `"../../x"`, `""`, 64 zeros, and `"a\nb\x1b[2J"`.
+    - The listing shows `error: RevisionNotFoundError …`.
+    - 9 (64-zero head) to 11 (non-hex head) of 15 GET routes answer **500**: `/model`, `/requirements`, `/history`, `/compare`, `/graph/status`, `/results`, `/compliance`, `/export/model` and `/export/results`, plus `/` and `/runs` for a non-hex head.
+    - `RevisionNotFoundError` subclasses `KeyError` and no handler maps it.
+    - There is no path traversal (`_REV_ID` guards `_revision_path`), and the exception text is a `repr`, which the log filter also escapes.
+    - 66559df behaves the same. A user deleting a revision file reaches this without any crafting.
+    - A first draft of this section said "typed errors". My first probe had answered 421 (wrong Host port), so I re-probed before writing it.
+- **RW21 log filter (H6).**
+  - **Formatting.** Escaping keeps the layout:
+    - with uvicorn's `AccessFormatter` (status `int` kept, "404 Not Found" appended);
+    - with `%d`, `%.1f` and `None` arguments;
+    - with dict arguments;
+    - with the colour formatter (uvicorn's `color_message` template, arguments escaped).
+  - **Idempotence and tracebacks.** A second filter pass changes nothing. Tracebacks and `stack_info` are escaped.
+  - **Live server, with a positive control.** A thread inside a real `aeroforge-server` logs a probe on `uvicorn.error` (an argument, an exception) and on `uvicorn.access` after the server is up. With the filter, nothing raw reaches stdout or stderr. With `_escape_server_logs` disabled, the same run shows raw bytes and a forged line, so the check is sensitive and the filter survives uvicorn's start-up. `Config` is the only `dictConfig`, and the filter is installed once per handler.
+  - **Request targets.** The same run sends raw ESC, BEL and C1 bytes in request targets. h11 rejects them ("Invalid HTTP request received."), and a percent-encoded target is logged as sent. With h11, the only HTTP implementation installed (no httptools or zttp), request text reaches the logs only as `str` arguments.
+  - **Gaps (Info):**
+    - non-`str` arguments and a non-`str` `msg` are not escaped (RW24). No uvicorn call on the h11 path passes request text that way.
+    - a traceback keeps its newlines, so an exception message can still start a line of its own, with its controls escaped. This is shown live and documented in the filter's docstring.
+    - `aeroforge.*` loggers have no handler in the server and reach `logging.lastResort` without the filter. Their call sites pass project text through `printable` themselves.
+- **M1 (H7).** The `[SLJ2016]` entry is byte-identical to `origin/main` (93f4696). `git diff origin/main 3a35833 -- SOURCES.md` is only feat/web's added `[MKC2009]` entry, and no orphaned lines remain.
+- **feat/ai-agents (H8).** `feat/ai-agents` is **not on the remote**, so `git ls-remote` has no such head. The local branch is exactly `66559df`. `git merge-tree --write-tree feat/ai-agents 3a35833` exits 0 with no conflicts. Its tree (`18b90f9`) is 3a35833's own tree, because the branch is an ancestor. I did not open the ai-agents worktree, so any uncommitted work there was not checked.
+- **Regression (H9).**
+  - **e2e** on 47876/47877 (checked free first), with `web/dist` built first: **30 passed, 1 failed** (`workflow.spec.ts:57`, C22, pre-existing), **1 skipped**. This is the same as rounds 6 and 7.
+  - **Gate:** see §16.5.
+- **Seen in passing (Info, cosmetic).** At start-up the server prints an unloadable `project.json` as "event log integrity check failed: ProjectUnreadableError …" (escaped). The text is right, but the label is wrong.
+
+### 16.3 Pass/fail against the expectations
+
+| # | Item | Result | Note |
+|---|---|---|---|
+| H1 | RW17 | **PASS**; RW22 (Info) and I1 (Info, pre-existing) as expected | the write 500 is on every write route |
+| H2 | RW18 | **PASS**; RW23 (Info) as expected | FIFO never blocks |
+| H3 | RW19 | **PASS** (no deadlock; 0 incomplete); **RW25** new (Info) | the lock-wait Info as expected |
+| H4 | RW20 | **PASS** | my DEL expectation was wrong: `json.dumps` escapes DEL |
+| H5 | RW21 routes | **PASS** (30/30 + experiments by reading); **RW26** (Low) as risked | a well-typed, dangling `head` still gives 500 on 9–11 GET routes |
+| H6 | RW21 filter | **PASS**; RW24 and two other gaps (Info) as expected | live positive control proves it is active |
+| H7 | M1 | **PASS** | byte-identical to main |
+| H8 | ai-agents | **PASS** (no conflicts) | branch is local-only, at 66559df |
+| H9 | regression | **PASS** | e2e 30/1 (C22)/1; gate below |
+
+### 16.4 Defects (this round)
+
+No Critical, High or Medium defect is open in #28 at 3a35833. RW17, RW18, RW20, RW21 (for a `project.json` that does not load) and M1 are fixed, and RW19's "incomplete" is fixed. One Low, RW26, is pre-existing and in RW21's class; the rest are Info.
+
+| ID | Severity | Origin | Where | What | Fix (suggested) |
+|---|---|---|---|---|---|
+| RW26 | **Low** | Pre-existing; RW21's type check does not cover it | `service._open`; `store.RevisionNotFoundError` (a `KeyError`) unmapped in `app.py` | A `project.json` whose `head` is a string naming no revision (crafted, or a deleted revision file): 9–11 GET routes answer 500. No traversal, and the logged text is a `repr` and filtered. `test_h5_rw26_…` | In `_open`, require `head` to be `None` or an existing revision id (`_REV_ID` plus file), else `ProjectUnreadableError`; or map `RevisionNotFoundError` to 404/422 |
+| RW25 | Info | Pre-existing since 741ed2a's swap; the RW19 fix does not cover it | `report.list_reports` | A listing whose `iterdir()` falls between `out → .old-*` and `.build-* → out` leaves the report out (3/618 and 6/614 listings under stress), and a file fetch in that window answers 404. Deterministic reproducer: `test_h3_rw25_…` | If `iterdir` shows `.old-<id>-*` without `<id>`, re-list under the lock (or list under the lock whenever a `.old-*` exists) |
+| RW22 | Info | Exposed by RW17 (intended refusal) | write routes; `fsutil.ProjectLock` | A write to a project whose `.lock` is not a regular file answers 500 (unhandled `OSError`); its traceback is logged escaped | Map `OSError` from the lock to a typed error, e.g. 409/422 `project_locked` or `project_unwritable` |
+| RW23 | Info | Round-6 `verify_log` text, now reached | `store.verify_log` | A regular `log.head` with mode 000 is reported "not a regular file" | Distinguish `PermissionError` ("log.head is not readable") |
+| RW24 | Info | New in 3a35833 (`PrintableLogFilter`) | `textsafe.PrintableLogFilter` | Non-`str` arguments and a non-`str` `msg` are passed raw. No uvicorn/h11 call uses them with request text today | Escape `str(a)` for arguments that are not `int`/`float`/`bool`/`None`; escape `str(msg)` when `msg` is not a `str` |
+| I1 | Info | Pre-existing (`flock` on a path) | `fsutil.ProjectLock` | A `.lock` unlinked while held lets another process lock a new inode at the same time; nothing in AeroForge unlinks it | Optional: after `flock`, check that `fstat(fd)` and `lstat(.lock)` name the same inode, retry if not |
+
+Also Info, without tests: a traceback keeps its newlines; `aeroforge.*` loggers bypass the filter (their call sites escape); the start-up label "event log integrity check failed" is used for an unloadable `project.json`.
+
+### 16.5 Gate
+
+I ran `bash scripts/check.sh` (full, under `cpu-slot.sh`) with `web/dist` built, at `e87c375`: 3a35833 plus my expectations and tests, before RW26 was found. I waited for it to finish: **All checks passed, exit 0.**
+
+It covered:
+- cargo fmt and clippy;
+- cargo test: **356 passed, 0 failed, 3 ignored**;
+- `uv sync` and ruff;
+- web `npm ci`, typecheck, lint and unit tests (**209 passed**);
+- pytest: **1938 passed, 2 skipped, 5 xfailed** in 196 s:
+  - 1938 is the implementer's 1911 plus my 27 passing tests;
+  - the 5 xfails are my strict xfails RW22, RW23, RW24, RW25 and I1;
+- cargo-deny, Python licences, **notices up to date**, and pip-audit ("No known vulnerabilities found");
+- API types, npm licences and the web build.
+
+**After the gate**, only one test changed: the RW26 strict xfail (`test_h5_rw26_…`, 4 cases) was added to `tests/verify_web_r7.py`. I did not re-run the full gate for it. Instead:
+- the file was re-run: 27 passed, 9 xfailed;
+- with `--runxfail` the 4 RW26 cases fail, with 500s in the assertion;
+- `ruff check` passes.
+
+### 16.6 Merge recommendation
+
+**Merge #28 at 3a35833.** Nothing above Low is open, and the one Low (RW26) is pre-existing:
+- **Fixed and verified adversarially:**
+  - RW17: every `.lock` kind, a swap race, real processes;
+  - RW18: every `log.head` kind, FIFO included, no 500;
+  - RW19: no deadlock, no false "incomplete";
+  - RW20: every CLI text path, JSON round-trips;
+  - RW21: all 31 project routes, and the filter live with a positive control;
+  - M1.
+- **e2e matches the baseline**, and the feat/ai-agents merge is clean.
+
+**RW26 (Low)** is pre-existing (66559df behaves the same) and needs a damaged project folder. Its traceback text is a `repr` and is filtered, so no log injection. It should be fixed right after the merge (a few lines in `_open`), as RW21 was. RW22 to RW25 and I1 are Info: each needs a crafted or same-user project folder, or is cosmetic and transient, so they can be follow-ups. Of those, RW25 is the only one with user-visible effect: a report missing from one listing while it is being regenerated.
+
+### 16.7 Process hygiene
+
+- **Environment:**
+  - a fresh `uv sync --all-extras --all-groups`, `npm ci` and `npm run build` in this worktree, with nothing copied;
+  - `.venv/bin/pytest` points into this worktree.
+- **Ports and processes:**
+  - the live tests used the first free port in 47870–47879, and e2e used 47876/47877, all checked free first;
+  - 47610/47611 were never bound;
+  - every server I started was stopped in `finally` or by Playwright;
+  - afterwards `lsof -iTCP:47870-47879 -sTCP:LISTEN` is empty.
+- **CPU:** every pytest, build, e2e and gate run went through `.local-tools/cpu-slot.sh`.
+- **Probe scratch files:** my ad-hoc probes left five `tmp*` directories at the worktree root (`mkdtemp(dir=".")`). They were mine; I removed them before the gate, and none was committed.
+- **No side effects elsewhere:** no sudo, nothing installed globally, no other worktree or container touched, and the ai-agents worktree was not opened. AGENTS.md and the other local-state files were read only.
+- **Probe slip:** one later probe (RW26) again used `mkdtemp(dir=".")` while the gate ran, putting a `tmp*` directory at the worktree root for a few seconds. That root is outside `ruff`'s and pytest's paths. I removed it, and `git status` was clean.
+- **What changed:** this report (§16) and `tests/verify_web_r7.py`. The implementation is unchanged.

@@ -631,6 +631,21 @@ def test_h5_rw21_every_project_route_answers_422_project_unreadable(tmp_path, ch
     assert seen["POST /api/projects/{project}/experiments"] == (422, "invalid_request")
 
 
+@pytest.mark.xfail(strict=True, reason="RW26 (Low, pre-existing): a project.json whose head is "
+                   "a string naming no revision passes _open's type check; RevisionNotFoundError "
+                   "(a KeyError) is unmapped, so most project routes answer 500")
+@pytest.mark.parametrize("head", ["0" * 64, "zz", "../../x", ""])
+def test_h5_rw26_dangling_head_is_never_a_500(tmp_path, head):
+    svc = _svc(tmp_path)
+    _crafted(svc, head=head)
+    c = _client(svc)
+    codes = {}
+    for sub in ("", "/model", "/requirements", "/history", "/graph/status", "/results",
+                "/compliance", "/export/model", "/export/results", "/revisions", "/reports"):
+        codes[sub or "/"] = c.get("/api/projects/demo" + sub, headers=AUTH).status_code
+    assert codes["/revisions"] == 200 and codes["/reports"] == 200  # head not needed
+    assert 500 not in codes.values(), codes
+
 # =========================================================================================
 # H6 / RW21: the uvicorn log filter
 # =========================================================================================
