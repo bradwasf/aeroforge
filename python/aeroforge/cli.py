@@ -163,9 +163,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="state directory of the server (default: $AEROFORGE_STATE_DIR or "
                    "the per-user platform directory)")
 
+    from aeroforge.io.cli import add_import_parser
+
+    add_import_parser(sub)
+
     a = ap.parse_args(argv)
     if a.cmd == "ui":
         return _open_ui(a.port, a.state_dir)
+    if a.cmd == "import":  # takes a project directory (--project), not a service project id
+        return int(a.func(a))
     svc = AeroForgeService(a.home)
     me = svc.local_session()
     try:

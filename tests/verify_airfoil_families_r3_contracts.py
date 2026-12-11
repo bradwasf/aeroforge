@@ -305,6 +305,11 @@ JSON_WRITERS = {
     "python/aeroforge/solvers/aero/_asb.py",  # AeroSandbox adapter result tables
     "python/aeroforge/solvers/aero/database.py",  # aero database files
     "python/aeroforge/solvers/registry.py",  # solver registry listing
+    # Added when PR #42 (geometry import) merged; none names an airfoil contract id.
+    "python/aeroforge/io/_cad_worker.py",  # CAD worker result metadata file
+    "python/aeroforge/io/cli.py",  # `aeroforge import --json` and -o model output
+    "python/aeroforge/io/project_import.py",  # import report stored with the revision
+    "python/aeroforge/io/report.py",  # ImportReport.to_json
 }
 
 

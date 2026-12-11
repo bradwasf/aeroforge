@@ -1,0 +1,23 @@
+C3: YDUPLICATE 1.0, panel spanning y 1.2-2.0 (halves do not touch: image y 0.0-0.8) (symmetric NACA 0012 variant: isolates structure from the coordinate-camber loss)
+0.0
+0 0 0.0
+8.0 1.0 9.0
+0.25 0.0 0.0
+0.0
+SURFACE
+BoomPanel
+8 1.0 10 1.0
+YDUPLICATE
+1.0
+SECTION
+0.0 1.2 0.0 0.8 1.0
+NACA
+0012
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+SECTION
+0.05 2.0 0.0 0.7 0.0
+NACA
+0012
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
