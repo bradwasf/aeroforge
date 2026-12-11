@@ -27,12 +27,16 @@ import os
 import re
 import shutil
 import subprocess
+import sys as _sys
 import tarfile
 import tomllib
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+_sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts" / "lib"))
+import build_info as _bi
 from cfd_support import (
     CONSTRUCT2D,
     MPIRUN,
@@ -90,6 +94,7 @@ PINS = {
     "openmpi": ("su2", "OMPI_URL", "OMPI_SHA256"),
     "hdf5-lbnl-licence": ("su2", "HDF5_LBNL_URL", "HDF5_LBNL_SHA256"),
     "libquadmath-licence": ("construct2d", "QUADMATH_LIC_URL", "QUADMATH_LIC_SHA256"),
+    "gcc-runtime-exception": ("su2", "GCC_RTEXC_URL", "GCC_RTEXC_SHA256"),
     "construct2d": ("construct2d", "URL", "SHA256"),
 }
 
@@ -279,6 +284,131 @@ def test_source_tar_is_bit_reproducible(tmp_path):
 
 # ----------------------------------------------------------------------------- build records
 
+# ----------------------------------------------------------------------------- platform floors
+# D-045 (owner): the supported OS minimums are the highest floor any shipped dependency needs;
+# packaging/components/platform-policy.json (T23, PR #38) is the single source of truth.
+
+def _floors_of(frag: dict) -> dict[str, list[str]]:
+    """Verbatim copy of feat/component-manager tests/test_components_build.py::_floors_of (the
+    D-045 equality guard's reader), so the build records here stay readable by it."""
+    out: dict[str, list[str]] = {"macos": [], "glibc": [], "windows": []}
+    for a in frag["artifacts"]:
+        if a["role"] == "payload" and isinstance(a["platform"], dict):
+            out["macos"] += [a["platform"]["macos_min"]] if a["platform"].get("macos_min") else []
+            out["glibc"] += [a["platform"]["libc_min"]] if a["platform"].get("libc_min") else []
+    facts = frag["provenance"]["facts"]
+    out["macos"] += [v for v in (facts.get("macos_min"), facts.get("binary_minos")) if v]
+    out["macos"] += list((facts.get("runtime_minos") or {}).values())
+    out["glibc"] += [facts["glibc_min"]] if facts.get("glibc_min") else []
+    scan = facts.get("relocation_scan") or {}
+    for key, fact in (("macos", "measured_macos_min"), ("glibc", "measured_glibc_min"),
+                      ("windows", "measured_windows_min")):
+        out[key] += [scan[fact]] if scan.get(fact) else []
+    return out
+
+
+def _policy_floor() -> dict[str, str]:
+    d = dict(re.findall(r'^(AF_DEFAULT_[A-Z_]+)="([^"]*)"', COMMON.read_text(), re.M))
+    floor = {"macos": d["AF_DEFAULT_MACOS_MIN"], "glibc": d["AF_DEFAULT_GLIBC_MAX"]}
+    pol = ROOT / "packaging/components/platform-policy.json"
+    if pol.is_file():
+        floor = {k: v for k, v in json.loads(pol.read_text())["max_floor"].items()
+                 if k in ("macos", "glibc")}
+    return floor
+
+
+def test_platform_floor_defaults_equal_the_policy():
+    """The scripts' fallback floors are D-045's measured maxima, and equal the policy file
+    whenever it is on the branch (it arrives with PR #38)."""
+    d = dict(re.findall(r'^(AF_DEFAULT_[A-Z_]+)="([^"]*)"', COMMON.read_text(), re.M))
+    assert (d["AF_DEFAULT_MACOS_MIN"], d["AF_DEFAULT_GLIBC_MAX"]) == ("26.0", "2.38")
+    pol = ROOT / "packaging/components/platform-policy.json"
+    if pol.is_file():
+        mf = json.loads(pol.read_text())["max_floor"]
+        assert (mf["macos"], mf["glibc"]) == ("26.0", "2.38"), \
+            "policy moved: update AF_DEFAULT_* in scripts/lib/build_common.sh and rebuild"
+    for script in SCRIPTS.values():
+        txt = script.read_text()
+        assert 'MACOS_MIN="$(af_policy_floor "$ROOT" macos "$AF_DEFAULT_MACOS_MIN")"' in txt
+        assert 'export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"' in txt
+        assert "floor_macos" in txt and "floor_glibc" in txt
+
+
+# Real tool output (otool 1030 on Homebrew GCC 16.2's libgomp; binutils 2.42 readelf on
+# Ubuntu 24.04's libgcc_s.so.1 and libgomp.so.1), trimmed.
+_OTOOL_L = """Load command 9
+      cmd LC_UUID
+  cmdsize 24
+    uuid 4125B413-AD14-3A10-B200-2F3A2A7C7540
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 26.0
+      sdk 26.0
+   ntools 1
+     tool 3
+Load command 11
+      cmd LC_VERSION_MIN_MACOSX
+  cmdsize 16
+  version 10.13
+      sdk 10.13
+"""
+_READELF_V = """Version definition section '.gnu.version_d' contains 18 entries:
+ Addr: 0x0000000000002818  Offset: 0x00002818  Link: 5 (.dynstr)
+  000000: Rev: 1  Flags: BASE  Index: 1  Cnt: 1  Name: libgcc_s.so.1
+  0x001c: Rev: 1  Flags: none  Index: 2  Cnt: 1  Name: GCC_13.0.0
+  0x0054: Rev: 1  Flags: none  Index: 4  Cnt: 2  Name: GCC_3.0
+  0x0070: Parent 1: GLIBC_2.0
+
+Version needs section '.gnu.version_r' contains 2 entries:
+ Addr: 0x0000000000008dd0  Offset: 0x00008dd0  Link: 5 (.dynstr)
+  000000: Version: 1  File: ld-linux-aarch64.so.1  Cnt: 1
+  0x0010:   Name: GLIBC_2.17  Flags: none  Version: 42
+  0x0020: Version: 1  File: libc.so.6  Cnt: 4
+  0x0030:   Name: GLIBC_2.32  Flags: none  Version: 41
+  0x0050:   Name: GLIBC_2.38  Flags: none  Version: 39
+  0x0060:   Name: GLIBC_PRIVATE  Flags: none  Version: 38
+"""
+
+
+def test_floor_parsers_read_real_tool_output():
+    assert _bi.macho_minos(_OTOOL_L) == ["26.0", "10.13"]
+    assert _bi.vmax(_bi.macho_minos(_OTOOL_L)) == "26.0"   # numeric, not string, order
+    needs, defined = _bi.elf_versions(_READELF_V)
+    assert needs == {"ld-linux-aarch64.so.1": {"GLIBC_2.17"},
+                     "libc.so.6": {"GLIBC_2.32", "GLIBC_2.38", "GLIBC_PRIVATE"}}
+    assert defined == {"GCC_13.0.0", "GCC_3.0"}
+    assert _bi.version_family_max(set().union(*needs.values())) == {"GLIBC": "2.38"}
+    assert _bi.version_family_max({"GLIBCXX_3.4.9", "GLIBCXX_3.4.32", "CXXABI_1.3.9"}) == \
+        {"CXXABI": "1.3.9", "GLIBCXX": "3.4.32"}
+
+
+def _assert_floor_record(info: dict) -> None:
+    """The build record carries measured floors in the component manager's layout, none above
+    the policy, and (Linux) a GCC runtime that resolves inside the payload."""
+    pol = _policy_floor()
+    facts = info["provenance"]["facts"]
+    floors = _floors_of(info)
+    scan = facts["relocation_scan"]
+    if info["platform"].startswith("macos"):
+        assert floors["macos"], "no macOS floor recorded"
+        over = [v for v in floors["macos"] if _bi.vkey(v) > _bi.vkey(pol["macos"])]
+        assert not over, (over, scan.get("files"))
+        assert all(v and _bi.vkey(v) <= _bi.vkey(pol["macos"]) for v in scan["files"].values())
+        assert facts["deployment_target"] == pol["macos"]
+        assert facts["binary_minos"] == pol["macos"]
+        assert scan["unresolved"] == []
+        assert f"MACOSX_DEPLOYMENT_TARGET={pol['macos']}" in info["provenance"]["build_flags"]
+    elif info["platform"].startswith("linux"):
+        assert floors["glibc"], "no glibc floor recorded"
+        assert all(_bi.vkey(v) <= _bi.vkey(pol["glibc"]) for v in floors["glibc"])
+        assert scan["unresolved"] == [] and scan["gcc_runtime_not_bundled"] == []
+        assert scan["gcc_versions_not_defined_by_bundle"] == []
+    assert facts["floor_policy"]["macos"] == pol["macos"]
+    assert facts["floor_policy"]["glibc"] == pol["glibc"]
+
+
 @needs_su2
 def test_su2_build_record_is_self_describing():
     info = build_info(SU2_SERIAL)
@@ -313,6 +443,18 @@ def test_su2_build_record_is_self_describing():
         readme = t.extractfile(f"{srcart.name[:-4]}/README").read().decode()
     assert "How to rebuild from this archive" in readme
     assert f"bash recipe/scripts/build_su2.sh --variant {info['variant']}" in readme
+    # D-045: measured floors (whole load closure) in the component-manager layout.
+    for b in (SU2_SERIAL, SU2_OMP, SU2_MPI):
+        if b.is_file():
+            rec = build_info(b)
+            _assert_floor_record(rec)
+            if rec["platform"].startswith("linux"):
+                libdir = b.parent.parent / "lib"
+                assert (libdir / "libstdc++.so.6").is_file()
+                assert (b.parent.parent / "share/licenses/su2/"
+                        "GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt").is_file()
+                assert all("$ORIGIN/../lib" in (r or "")
+                           for r in rec["provenance"]["facts"]["relocation_scan"]["runpath"].values())
     if SU2_MPI.is_file():  # D3: the patched build lists AeroForge's dated modifications
         mods = (SU2_MPI.parent.parent / "share/licenses/su2/AeroForge-MODIFICATIONS.txt")
         assert re.search(r"0002-linear-partition-without-parmetis.patch\s+\(modified 20\d\d-",
@@ -347,6 +489,11 @@ def test_construct2d_build_record_is_self_describing():
         assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl and "Version 2.1" in lgpl
         assert "source release" in (lic / "libquadmath-SOURCE.txt").read_text()
         assert "share/licenses/construct2d/libquadmath-LGPL-2.1.txt" in info["licence_files"]
+    _assert_floor_record(info)  # D-045
+    if info["platform"].startswith("macos") and "static" in " ".join(
+            info["provenance"]["build_flags"]):
+        # The static GCC runtime archives were measured member by member.
+        assert {"libgfortran.a", "libquadmath.a"} <= set(info["provenance"]["facts"]["runtime_minos"])
 
 
 # ----------------------------------------------------------------------------- Construct2D smoke

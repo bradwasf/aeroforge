@@ -4,6 +4,8 @@ Module doc: [docs/modules/airfoil-cfd-builds.md](../../docs/modules/airfoil-cfd-
 Tests: `tests/test_cfd_builds.py` (helpers in `tests/cfd_support.py`).
 Independent verification: [airfoil-cfd-verification.md](airfoil-cfd-verification.md) (PR #37).
 Its defects D1–D14 are answered in §8; §3.4, §3.5 and §6 items 4–7 were added in that fix round.
+§9 implements the owner's platform-floor decision D-045: macOS 26.0 and glibc 2.38, measured over
+every linked object, with the GCC runtime bundled on Linux. Results are unchanged.
 
 Every value below was copied from:
 - a build log or `build-info.json` under `.tools/` (git-ignored);
@@ -443,6 +445,183 @@ Linux mpi re-run (2 ranks, new binary, MINVAL −14):
 - every cargo step passed;
 - pytest: **108 passed, 4 xfailed, 0 failed, 0 skipped**, 398.41 s. The xfails are the strict
   D5/D6 markers;
+- ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
+
+This commit changes only this report.
+
+## 9. Platform floors per D-045 (owner decision, 2026-12-10)
+The owner's instruction was "update the minimum os to whatever the dependencies require" (D-045).
+PR #38 measured the highest floor any shipped dependency needs: **macOS 26.0** (Homebrew GCC
+16.2's runtime objects) and **glibc 2.38** (the GCC-14-era static libgfortran in its container).
+It records them in `packaging/components/platform-policy.json`. Until that file is on this
+branch, the scripts use the same values (`AF_DEFAULT_*` in `scripts/lib/build_common.sh`), and
+`test_platform_floor_defaults_equal_the_policy` keeps the two equal.
+
+### 9.1 What changed
+- **macOS:** both scripts export `MACOSX_DEPLOYMENT_TARGET=26.0` for every compile and link.
+  Open MPI is rebuilt when its recorded target differs (stamp field 3).
+- **Measured, not assumed:** `scripts/lib/build_info.py` measures the floor of the whole load
+  closure and fails the build (exit 3) if anything exceeds the policy:
+  - macOS: `LC_BUILD_VERSION` minos of every payload binary and every non-system dylib, with
+    `@rpath`/`@loader_path` resolved recursively;
+  - every member of each static runtime archive linked in (Construct2D: `libgfortran.a`,
+    `libquadmath.a`, `libgcc.a`);
+  - for mpi, every native file in the Open MPI prefix, including modules loaded at run time;
+  - Linux: `readelf -V` version needs of the same closure.
+- **Linker check:** an ld warning "built for newer macOS version" also fails the build.
+- **Build records:** the result goes into `build-info.json`, in `provenance.facts` and
+  `artifacts`, in the layout read by #38's D-045 equality guard. The test suite carries a
+  verbatim copy of that reader (`_floors_of`) and checks every record with it.
+- **Linux:** `SU2_CFD` needs `GLIBCXX_3.4.32` (and, for omp, `GOMP_4.5`). `build_su2.sh` now
+  copies the GCC runtime that `SU2_CFD` resolves into `<prefix>/lib` (`libstdc++.so.6`,
+  `libgcc_s.so.1`, and `libgomp.so.1` for omp). All five SU2 executables get RUNPATH
+  `$ORIGIN/../lib`. The record checks three things:
+  - every GCC runtime library resolves inside the payload;
+  - the bundled copies define every GLIBCXX/CXXABI/GCC/GOMP version the closure needs;
+  - no file needs more than GLIBC_2.38.
+- **Linux licences:**
+  - `GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt` (pinned `COPYING.RUNTIME`, sha256 `9d6b43ce…0f74`)
+    and `GCC-RUNTIME-SOURCE.txt` are installed.
+  - The source note names the packages: `libstdc++6`/`libgcc-s1` 14.2.0-4ubuntu2~24.04.1, from
+    source package **gcc-14**. Ubuntu 24.04 ships GCC 14.2's runtime, while its compiler is GCC
+    13.3; the first draft of the note wrongly said 13.3 and was corrected before any build was
+    kept.
+  - T23 ships that source, or an offer (GPL-3.0 §6).
+
+### 9.2 Defects found while doing it (all fixed; each is its own commit)
+1. **Host cairo in Open MPI (a08f292).** The new linker check failed the Open MPI build: "ld:
+   warning: building for macOS-26.0, but linking with dylib
+   '/opt/homebrew/opt/cairo/lib/libcairo.2.dylib' which was built for newer version 27.0".
+   - Open MPI's bundled hwloc had found Homebrew's cairo, and `bin/lstopo` linked it.
+   - This was not a real dependency (MPI does not need lstopo's graphics). It was a
+     host-dependent one that also raised the floor. So `--disable-cairo` was added rather than
+     raising the floor.
+   - It was present in all earlier macOS Open MPI builds (they were 27.2 anyway, and no check
+     looked at `lstopo`). After the fix, no file in the Open MPI prefix references
+     `/opt/homebrew`.
+2. **Stale prefix (f14e199).** `build_su2.sh` never emptied its prefix. On a rebuild, RUNPATH
+   made `ldd` find the previous build's bundled `libstdc++.so.6`, and `install` refused to copy
+   it onto itself. Stale files would also have entered the record's file list. The script now
+   starts from an empty prefix, as `build_construct2d.sh` already did.
+3. **libquadmath detection race (92205fa; from the D8 fix round).** With `pipefail`,
+   `nm | grep -q quadmath` failed whenever grep exited at the first match before nm finished
+   (nm then dies of SIGPIPE). One macOS build recorded "libquadmath statically linked: no" and
+   skipped the LGPL texts. `test_construct2d_build_record_is_self_describing` caught it by
+   checking the claim against `nm`. The script now captures nm's output first.
+
+### 9.3 Floors per binary, before and after
+"Before" means the builds of §8.1 (macOS and Linux serial/mpi from d9297a2; Linux omp from
+0acaf30). They were re-measured with the new scanner before being replaced. "After" means the
+records at f14e199 (SU2) and 92205fa (Construct2D); their `recipe_files_modified_since_commit`
+is false, or null in the container. Per-file values are in each record's
+`provenance.facts.relocation_scan.files`.
+
+| Platform | Binary | Before | After |
+|---|---|---|---|
+| macOS arm64 | `construct2d` | binary minos **27.0**; static runtime: `libgfortran.a` 26.0, `libquadmath.a` 26.0, `libgcc.a` 11.0 | binary **26.0**; runtime unchanged (26.0 / 26.0 / 11.0) → floor **26.0** |
+| macOS arm64 | SU2 serial (`SU2_CFD` + 4 tools) | **27.2** | **26.0** (all 5) |
+| macOS arm64 | SU2 omp | binary **27.0**; Homebrew `libstdc++.6` 26.0, `libgomp.1` 26.0, `libgcc_s.1.1` 11.0 | binary **26.0**; dylibs unchanged → floor **26.0** |
+| macOS arm64 | SU2 mpi + Open MPI | `SU2_CFD` **27.2**; every Open MPI file **27.2** (45 measured); `lstopo` linked Homebrew `libcairo` (27.0) | **26.0** for all 48 native files (5 SU2 executables, Open MPI executables, dylibs, modules, archives); no Homebrew reference |
+| Linux aarch64 | `construct2d` | GLIBC 2.38 | GLIBC **2.38** (static GCC runtime; no libquadmath on aarch64) |
+| Linux aarch64 | SU2 serial | GLIBC 2.38; GLIBCXX 3.4.32, CXXABI 1.3.9, GCC 4.2.0 **from the system** libstdc++/libgcc_s | GLIBC **2.38**; same needs, met by the **bundled** `libstdc++.so.6` (needs GLIBC 2.38, GCC 4.5.0) and `libgcc_s.so.1` (GLIBC 2.35) |
+| Linux aarch64 | SU2 omp | as serial, plus GOMP 4.5 / OMP 3.0 from the system libgomp | GLIBC **2.38**; libgomp **bundled** too |
+| Linux aarch64 | SU2 mpi + Open MPI | GLIBC 2.38 (SU2 and all Open MPI files); C++ runtime from the system | GLIBC **2.38** for all 44 measured files; C++ runtime bundled |
+
+Highest floor across everything built here: **macOS 26.0** (set by the static Fortran runtime,
+the Homebrew libstdc++/libgomp, and now every binary's own target) and **glibc 2.38**. Neither
+exceeds the policy, and nothing needed more: no dependency had to be reported as requiring a
+higher floor. On macOS, `libgcc.a` and `libgcc_s.1.1.dylib` sit lower (11.0) and do not set the
+floor.
+
+**Run on a real glibc 2.38 system.** The Linux builds were run in an Ubuntu 23.10 container
+(`ubuntu:23.10`, digest `fd7fe639db24…`): glibc 2.38-1ubuntu6.3, libstdc++6 13.2.0, and no
+libgomp at all.
+- `ldd` resolves `libstdc++`, `libgcc_s` and `libgomp` to the payload's `lib/`.
+- `libmpi` resolves to the project-local Open MPI. Its RUNPATH entry for that is absolute: D6,
+  still open.
+- Construct2D, SU2 serial, omp (2 threads) and mpi (2 ranks, with `mpirun`/`prted` from the
+  rebuilt Open MPI) all ran to completion.
+- The omp run is the one that proves the bundling: that system has no libgomp.
+
+### 9.4 Results unchanged: 113×33 self-consistency reference, before and after
+Same case as the tests (grid sha256 `8ba80088…`, identical to the earlier runs; `SU2_CFG` from
+`tests/test_cfd_builds.py`; 5 000 iterations).
+- "Before": the §3.2 values (macOS) and the Linux re-run of §8.2.
+- "After": the rebuilt binaries. macOS ran on the build host. Linux ran on the glibc-2.38
+  Ubuntu 23.10 system, not in the build container.
+
+| Run | cl before → after | cd before → after | log₁₀ rms[ρ] before → after | log₁₀ rms[ν̃] after | Window (max−min)/value cl, cd after | Δ |
+|---|---|---|---|---|---|---|
+| macOS serial | 1.005132282 → 1.005132282 | 0.03608808199 → 0.03608808199 | −10.04288902 → −10.04288902 | −8.489626 | 2.60×10⁻⁶, 1.73×10⁻⁶ | 0 (every printed digit) |
+| macOS omp, 2 threads | 1.005133587 → 1.005133587 | 0.03608811903 → 0.03608811903 | −10.02656065 → −10.02656065 | −8.489629 | 3.18×10⁻⁶, 2.18×10⁻⁶ | 0 |
+| macOS mpi, 2 ranks | 1.00513286 → 1.00513286 | 0.03608809937 → 0.03608809937 | −10.04249785 → −10.04249785 | −8.489627 | 2.88×10⁻⁶, 1.97×10⁻⁶ | 0 |
+| Linux serial | 1.005132282 → 1.005132282 | 0.03608808199 → 0.03608808199 | −10.04288901 → −10.04288901 | −8.489626 | 2.60×10⁻⁶, 1.73×10⁻⁶ | 0 |
+| Linux omp, 2 threads | 1.005133587 → 1.005133587 | 0.03608811903 → 0.03608811903 | −10.02656066 → −10.02656066 | −8.489629 | 3.18×10⁻⁶, 2.18×10⁻⁶ | 0 |
+| Linux mpi, 2 ranks | 1.00513286 → 1.00513286 | 0.03608809937 → 0.03608809937 | −10.04249785 → −10.04249785 | −8.489627 | 2.88×10⁻⁶, 1.97×10⁻⁶ | 0 |
+
+Every coefficient and residual is unchanged to every printed digit, so they are inside the
+documented tolerances (|Δcl| ≤ 1×10⁻⁴, |Δcd| ≤ 1×10⁻⁵) with nothing to explain:
+- On macOS, the deployment target changes the minimum-OS field and availability checks, not
+  the generated arithmetic.
+- On Linux, the bundled runtime libraries are the same files the earlier builds already ran
+  against in the container, now loaded from the payload.
+
+The Construct2D grid generated on the glibc-2.38 system matches the macOS grid to 1×10⁻¹¹, as
+in §4. Its first layer is 1.03985492×10⁻⁵ on both. Run times (loaded hosts; indications only):
+
+| Run | macOS (load start → end) | Linux, Ubuntu 23.10 container (VM load at start) |
+|---|---|---|
+| serial | 58.34 s, 30.5 MB | 74.41 s (VM 4.86) |
+| omp, 2 threads | 157.40 s, 34.2 MB | 94.11 s (VM 2.57) |
+| mpi, 2 ranks | 54.41 s, 31.3 MB | 47.79 s |
+
+(Peak RSS on Linux is not available: the 23.10 image has no `/usr/bin/time`, and nothing was
+installed into it.)
+
+### 9.5 Rebuild figures (final recipe)
+JOBS=8 on macOS. On Linux, the first attempt at JOBS=8 had `cc1plus` killed by the Docker VM's
+memory limit (8.3 GB, shared, at host load ≈ 140), so the Linux rebuilds used JOBS=4. Host load
+was 37–145 throughout (other agents).
+
+| Platform | Build | Script wall | Peak RSS | Main binary | Installed | Source tar sha256 |
+|---|---|---|---|---|---|---|
+| macOS arm64 | Open MPI 5.0.11 (target 26.0, `--disable-cairo`; built at a08f292, recipe unchanged since) | 1 112 s build (inside a 1 285.33 s script, load ≈ 144) | 962 MB (whole script) | — | — | — |
+| macOS arm64 | SU2 mpi | 127.46 s (Open MPI reused) | 968 MB | 14 504 056 B | 49 083 540 B | `e65c8d9c…` |
+| macOS arm64 | Construct2D | 7.71 s | 90.3 MB | 623 864 B | 688 317 B | `961b1f70…1eb5` |
+| macOS arm64 | SU2 serial | 128.51 s | 905 MB | 14 195 944 B | 47 799 119 B | `62b5f178…` |
+| macOS arm64 | SU2 omp | 192.55 s | 1.514 GB | 17 238 760 B | 56 932 367 B | `ded08a67…` |
+| Linux aarch64 | Construct2D | 4.95 s | 66.3 MB | 592 024 B | 629 255 B | `961b1f70…1eb5` |
+| Linux aarch64 | SU2 serial | 6:02.87 | 1.380 GB | 16 683 952 B | 57 938 779 B (incl. bundled runtime) | `62b5f178…` |
+| Linux aarch64 | SU2 omp | 4:54.07 | 1.384 GB | 16 962 360 B | 58 708 483 B | `ded08a67…` |
+| Linux aarch64 | SU2 mpi (Open MPI rebuilt: 702 s) | 17:50.63 | 1.386 GB | 17 097 824 B | 59 407 744 B | `e65c8d9c…` |
+
+All four corresponding-source tars are again bit-identical between macOS and Linux.
+
+### 9.6 Tests
+- New, fast (no skips, so the verifier's skip count is unchanged):
+  - `test_platform_floor_defaults_equal_the_policy`;
+  - `test_floor_parsers_read_real_tool_output` (fixtures are trimmed real `otool -l` and
+    `readelf -V` output);
+  - the pin test for `COPYING.RUNTIME`.
+- Added inside the existing build-record tests: `_assert_floor_record` for every built variant.
+  It checks:
+  - #38's reader finds floors ≤ the policy;
+  - every scanned file is ≤ the policy;
+  - on macOS, deployment target = binary minos = 26.0, with nothing unresolved;
+  - on Linux, the GCC runtime is bundled with no missing version, RUNPATH `$ORIGIN/../lib` is
+    set, and the exception text is installed;
+  - for Construct2D on macOS, the static runtime archives were measured.
+- The verifier's D5 test (`test_macos_binaries_target_a_supported_older_macos`) still xfails,
+  strictly and as intended. It asks for minos ≤ 14.0, the pre-D-045 target. D-045 sets 26.0,
+  so the test's premise is superseded. Its marker and code are untouched, and the round-2
+  verifier owns any change to it. D6 (absolute load paths) is unchanged and still xfails.
+
+### 9.7 Gate
+`bash scripts/check.sh` at commit 06f844e on macOS arm64, with all macOS builds present:
+- **"All checks passed."**, 622.45 s wall (1 143.86 s user), load 27.15 → 29.00;
+- every cargo step passed;
+- pytest: **111 passed, 4 xfailed, 0 failed, 0 skipped**, 530.53 s. The xfails are the strict
+  D5 (pre-D-045 ≤ 14 target) and D6 markers;
 - ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
 
 This commit changes only this report.

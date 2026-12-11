@@ -329,6 +329,14 @@ other licence-clean parallel route. Licence texts installed with every SU2 build
   copy lacks it;
 * for the mpi variant, AeroForge-MODIFICATIONS.txt (LGPL-2.1 §2(b): the patches are dated and
   the patched files carry a dated notice).
+* Linux builds also ship the GCC runtime they load (libstdc++.so.6, libgcc_s.so.1, and
+  libgomp.so.1 for omp; GPL-3.0-or-later WITH GCC-exception-3.1) in lib/, found via RUNPATH
+  $ORIGIN/../lib, because SU2 needs GLIBCXX_3.4.32 (D-045). Shipping the libraries themselves
+  brings GPL-3.0's terms: GPL-3.0.txt and GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt (COPYING.RUNTIME,
+  pinned) are installed. GCC-RUNTIME-SOURCE.txt names the Ubuntu packages and their source
+  package. That is gcc-14 14.2.0-4ubuntu2~24.04.1: Ubuntu 24.04's runtime is GCC 14.2, while
+  its compiler is 13.3. T23 ships that source (or a written offer) with any distributed Linux
+  binary (GPL-3.0 §6).
 The OpenMP variant links the compiler's OpenMP and C++ runtimes dynamically (GCC
 libgomp/libstdc++: GPL-3.0-or-later WITH GCC-exception-3.1, a system-library/runtime exception
 that adds permissions), so the expression above is unchanged; the libraries are recorded per

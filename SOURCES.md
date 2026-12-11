@@ -387,6 +387,11 @@ because the OCR text is poor.
   sha256 32434afc…2f2b. — Used for: the LGPL-2.1 text shipped with Construct2D binaries that
   statically link libquadmath (verification D8). — Verified: `git ls-remote` for both tags; both
   files hashed.
+- [GCC-RUNTIME-EXCEPTION] gcc-mirror/gcc `COPYING.RUNTIME` (GCC Runtime Library Exception 3.1)
+  at the releases/gcc-16.2.0 commit 78d4ac73dd391005b895a6148cd9831e28e1208b, sha256
+  9d6b43ce…0f74. The file at releases/gcc-13.3.0 has the same hash. — Used for: the exception
+  text installed with the Linux SU2 builds that bundle libstdc++/libgcc_s/libgomp (D-045). —
+  Verified: both files downloaded and hashed (2026-12-10).
 - [CONSTRUCT2D-SRC-DEFAULTS] Construct2D 2.1.4 sources in the pinned zip: `src/menu.f90`
   defaults (radi 15, ypls 0.9, recd 1e6, cfrc 0.5, nsrf 250, jmax 100); `src/surface_util.f90`
   `wall_distance`; `src/hyperbolic_surface_grid.f90` (`lenscale = 1.2`); `doc/user_manual.pdf`

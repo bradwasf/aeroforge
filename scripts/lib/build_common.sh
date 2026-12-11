@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Shared helpers for the project-local solver builds (scripts/build_su2.sh,
-# scripts/build_construct2d.sh). Source this file; it defines functions only and changes no state.
+# scripts/build_construct2d.sh). Source this file; it defines functions and two floor constants and
+# changes no other state.
 #
 # Conventions (same as scripts/build_xfoil.sh / build_avl.sh on feat/avl-xfoil):
 #   * every upstream input is pinned by URL + SHA-256 and downloaded over HTTPS only;
@@ -92,7 +93,7 @@ af_platform() {
   echo "$os-$arch"
 }
 
-# af_python : a Python >= 3.8 for the stdlib-only helper scripts (always run with -I).
+# af_python : a Python >= 3.11 for the stdlib-only helper scripts (always run with -I).
 af_python() {
   if command -v uv >/dev/null 2>&1; then echo "uv run --no-project --quiet python"
   elif command -v python3 >/dev/null 2>&1; then echo python3
@@ -108,3 +109,33 @@ af_load() {
 
 # af_ncpu : logical CPU count.
 af_ncpu() { getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1; }
+
+# ---------------------------------------------------------------- platform floors (D-045)
+# The supported OS minimums are the highest floor any shipped dependency needs (owner decision
+# D-045). The single source of truth is packaging/components/platform-policy.json (T23, PR #38),
+# `max_floor`. Until that file is on this branch, the values measured there are used:
+# macOS 26.0 (Homebrew GCC 16.2's libgfortran/libquadmath/libstdc++/libgomp objects are all
+# minos 26.0) and glibc 2.38. tests/test_cfd_builds.py checks that these defaults equal the
+# policy file whenever it is present.
+# shellcheck disable=SC2034  # used by the build scripts that source this file
+AF_DEFAULT_MACOS_MIN="26.0"
+# shellcheck disable=SC2034
+AF_DEFAULT_GLIBC_MAX="2.38"
+
+# af_policy_floor ROOT KEY DEFAULT : max_floor[KEY] from the platform policy, else DEFAULT.
+af_policy_floor() {
+  local pol="$1/packaging/components/platform-policy.json"
+  if [[ -f "$pol" ]]; then
+    # shellcheck disable=SC2046
+    $(af_python) -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["max_floor"][sys.argv[2]])' \
+      "$pol" "$2" || af_die "cannot read max_floor.$2 from $pol"
+  else
+    echo "$3"
+  fi
+}
+
+# af_newer_object_warnings LOG... : print ld's "built for newer macOS version" warnings, which
+# mean a linked object needs a later macOS than the deployment target (the floor would be wrong).
+af_newer_object_warnings() {
+  grep -h -i -E "built for newer .*version|was built for newer" "$@" 2>/dev/null || true
+}

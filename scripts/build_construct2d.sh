@@ -71,6 +71,15 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS
 STATIC_RT="-static-libgfortran -static-libgcc -static-libquadmath"
 C2D_FCFLAGS="${C2D_FCFLAGS:--O3 -Wall}"
 PLATFORM="$(af_platform)"
+# Platform floors (D-045; scripts/lib/build_common.sh): macOS compiles and links target the
+# policy's max_floor.macos (26.0; the static Homebrew GCC 16.2 runtime objects are minos 26.0).
+# build_info.py measures the binary and every member of the static runtime archives and fails
+# the build if any needs more than the policy.
+MACOS_MIN="$(af_policy_floor "$ROOT" macos "$AF_DEFAULT_MACOS_MIN")"
+GLIBC_MAX="$(af_policy_floor "$ROOT" glibc "$AF_DEFAULT_GLIBC_MAX")"
+FLOOR_SOURCE="packaging/components/platform-policy.json"
+[[ -f "$ROOT/$FLOOR_SOURCE" ]] || FLOOR_SOURCE="scripts/lib/build_common.sh defaults (D-045)"
+if [[ "$(uname -s)" == Darwin ]]; then export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"; fi
 PREFIX="$TOOLS/opt/$NAME-$VERSION"
 command -v "$FC" >/dev/null 2>&1 || af_die "Fortran compiler '$FC' not found (set FC)"
 
@@ -99,12 +108,16 @@ mkdir -p "$obj"
     "$FC" -c $C2D_FCFLAGS $extra "$src/src/$f"
   done
   # shellcheck disable=SC2086
-  if [[ -z "${LDFLAGS_EXTRA+x}" ]] && "$FC" -o "$NAME$EXE" ./*.o $STATIC_RT 2>/dev/null; then
+  if [[ -z "${LDFLAGS_EXTRA+x}" ]] && "$FC" -o "$NAME$EXE" ./*.o $STATIC_RT > link.log 2>&1; then
     echo "$STATIC_RT" > link-flags
   else
-    "$FC" -o "$NAME$EXE" ./*.o ${LDFLAGS_EXTRA:-}
+    # shellcheck disable=SC2086
+    "$FC" -o "$NAME$EXE" ./*.o ${LDFLAGS_EXTRA:-} > link.log 2>&1 || { cat link.log >&2; exit 1; }
     echo "${LDFLAGS_EXTRA:-}" > link-flags
   fi )
+newer="$(af_newer_object_warnings "$obj/link.log")"
+[[ -z "$newer" ]] || af_die "construct2d links objects built for a newer macOS than $MACOS_MIN:
+$newer"
 LINK_FLAGS="$(cat "$obj/link-flags")"
 t1=$(date +%s)
 load_after="$(af_load)"
@@ -121,7 +134,10 @@ licfiles=("share/licenses/$NAME/gpl.txt" "share/licenses/$NAME/README")
 fcver_short="$("$FC" -dumpfullversion 2>/dev/null || "$FC" -dumpversion)"
 quadmath="no"
 if command -v nm >/dev/null 2>&1; then
-  if nm "$PREFIX/bin/$NAME$EXE" 2>/dev/null | grep -qi quadmath; then quadmath="yes"; fi
+  # Capture first: with pipefail, `nm | grep -q` fails when grep exits at the first match and
+  # nm then dies of SIGPIPE, which made the answer depend on timing.
+  nm_out="$(nm "$PREFIX/bin/$NAME$EXE" 2>/dev/null || true)"
+  if grep -qi quadmath <<<"$nm_out"; then quadmath="yes"; fi
 elif [[ "$LINK_FLAGS" == *static* ]]; then
   quadmath="yes (assumed: nm unavailable)"
 fi
@@ -191,6 +207,17 @@ spec="$build/build-info.spec"
   printf 'recipe\tscripts/build_construct2d.sh\nrecipe\tscripts/lib/build_common.sh\nrecipe\tscripts/lib/build_info.py\n'
   printf 'recipe\tscripts/lib/repro_tar.py\n'
   printf 'payload\tbin/%s%s\n' "$NAME" "$EXE"
+  printf 'floor_macos\t%s\nfloor_glibc\t%s\nfloor_source\t%s\n' "$MACOS_MIN" "$GLIBC_MAX" "$FLOOR_SOURCE"
+  if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
+    printf 'flag\tMACOSX_DEPLOYMENT_TARGET=%s\n' "$MACOSX_DEPLOYMENT_TARGET"
+  fi
+  if [[ "$(uname -s)" == Darwin && "$LINK_FLAGS" == *static* ]]; then
+    # Static runtime archives linked into the binary; build_info.py measures every member.
+    for a in libgfortran.a libquadmath.a libgcc.a; do
+      ap="$("$FC" -print-file-name="$a")"
+      if [[ -f "$ap" ]]; then printf 'static_runtime\t%s\n' "$(cd "$(dirname "$ap")" && pwd -P)/$a"; fi
+    done
+  fi
   for f in "${licfiles[@]}"; do printf 'licence_file\t%s\n' "$f"; done
   printf 'build_wall_s\t%s\nload_before\t%s\nload_after\t%s\n' "$((t1 - t0))" "$load_before" "$load_after"
   printf 'source_artifact\tdist/%s (sha256 %s)\n' "$(basename "$srcart")" "$(af_sha256 "$srcart")"
