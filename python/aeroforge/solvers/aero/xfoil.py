@@ -80,6 +80,10 @@ from aeroforge.solvers.execution import (
 
 DEG = math.pi / 180.0
 EXECUTABLE = "xfoil"
+#: XFOIL versions this adapter was written against and verified with (6.99 sources; menu
+#: commands, the polar and boundary-layer dump formats). Any other banner is reported
+#: unavailable with its version named.
+SUPPORTED_VERSIONS: tuple[str, ...] = ("6.99",)
 #: XFOIL 6.99 array limit for panel nodes (XFOIL.INC: IQX=370).
 MAX_PANEL_NODES = 360
 DEFAULTS: dict[str, Any] = {
@@ -511,7 +515,8 @@ class XfoilAdapter:
 
     def detect(self) -> Availability:
         try:
-            return _detect_exe(EXECUTABLE, r"XFOIL\s+Version\s+(\S+)")
+            return _detect_exe(EXECUTABLE, r"XFOIL\s+Version\s+(\S+)",
+                               supported=SUPPORTED_VERSIONS)
         except Exception as e:  # never raise from detect
             return Availability(False, reason=f"detect failed: {e}")
 
