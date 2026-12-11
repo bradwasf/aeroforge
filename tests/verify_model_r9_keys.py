@@ -122,9 +122,6 @@ def _missed_params(prefix: str):
     return [
         pytest.param(
             k,
-            marks=pytest.mark.xfail(
-                strict=True, raises=AssertionError, reason=_R9_1.format(what=what)
-            ),
             id=f"{prefix}-{k}",
         )
         for k, what in MISSED.items()
@@ -213,14 +210,6 @@ def _data(v: float):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R9-2: data globals of a project extension are left out of `calls` because 'the "
-    "binary computes them'; a global imported from a project Python module (Cython's "
-    "`from r9consts import GAIN`) is computed by that module, so editing it serves the old "
-    "result",
-)
 def test_a3_data_global_imported_from_project_module_edited_reruns(tmp_path):
     got = _seq(tmp_path, [_data(1.0), _data(2.0)], "from r9data import f", "f()")
     assert _ok(got), got
@@ -239,13 +228,6 @@ def _other_ext(v: float):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R9-2: compiled objects of *another* project extension held in an extension's "
-    "namespace (Cython `from amod import f`) are left out of `calls` ('the binary computes "
-    "them' is false for them); rebuilding that extension serves the old result",
-)
 def test_a3_compiled_function_of_another_project_extension_rebuilt_reruns(tmp_path):
     got = _seq(tmp_path, [_other_ext(1.0), _other_ext(2.0)], "from r8cb import f", "f()")
     assert _ok(got), got
@@ -269,13 +251,6 @@ def _cap(v: float):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R9-3: compiled code that calls another project extension's compiled code "
-    "through a capsule (Cython `cimport` of a cdef function) is keyed by its own binary "
-    "only; rebuilding the callee serves the old result; not listed in graph.md",
-)
 def test_a4_capsule_callee_extension_rebuilt_reruns(tmp_path):
     got = _seq(tmp_path, [_cap(1.0), _cap(2.0)], "from r9capa import f", "f()")
     assert _ok(got), got
@@ -384,13 +359,6 @@ class N(AnalysisNode, metaclass=PM):
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R9-4: the node class's own metaclass is keyed by its attributes only "
-    "(_identity_doc), not with its own metaclass as _canon_class now does for reached "
-    "classes; a method of the meta-metaclass reached through type(type(self)) is not keyed",
-)
 def test_b3_meta_metaclass_of_the_node_class_itself(tmp_path):
     ext, nodes = tmp_path / "ext", tmp_path / "nodes"
     ext.mkdir()

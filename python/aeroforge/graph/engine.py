@@ -37,6 +37,7 @@ from aeroforge.graph.node import (
     SolverResolver,
     SolverUnavailableError,
     ValidityFlag,
+    _identity_pass,
     implementation_identity,
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
@@ -65,7 +66,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/9"
+KEY_SCHEMA = "aeroforge.graph.key/10"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -115,7 +116,15 @@ namespace holds (functions, classes, modules: Cython's ``from helper import h``)
 compiled class the Python functions in its own namespace; every class reached carries its
 metaclass (``/8`` keyed only the node class's own); a linked library matched both by file
 name and by ``DT_SONAME`` to two files is ambiguous. ``/8`` keys could be shared by code that
-behaves differently, so no ``/8`` result may be reused.
+behaves differently, so no ``/8`` result may be reused. ``/10`` (2026-12-10, round-9
+findings R9-1 to R9-4) changes what ``impl.code`` hashes: a project extension's namespace and
+a project compiled class's namespace are keyed by value (``/9`` kept only plain functions,
+classes and modules, so an ``lru_cache`` helper, a ``partial``, imported data or another
+extension's compiled function was left out); a node reaching compiled code of any project
+extension carries every loaded project extension (binary and namespace), because a Cython
+``cimport`` calls another module's code through a capsule that no namespace shows; the node
+class's metaclass carries its own metaclass. ``/9`` keys could be shared by code that behaves
+differently, so no ``/9`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -871,6 +880,12 @@ class Engine:
         self, model: BaseModel | Mapping[str, Any]
     ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
         """Cache keys for every node, and ``{name: reason}`` for unavailable/blocked nodes."""
+        with _identity_pass():  # loaded project extensions listed once per pass (R9-3)
+            return self._compute_inputs(model)
+
+    def _compute_inputs(
+        self, model: BaseModel | Mapping[str, Any]
+    ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
         data = self._model_dict(model)
         g = self.graph
         out: dict[str, NodeInputs] = {}

@@ -60,7 +60,12 @@ def test_runtime_state_names_are_recorded_by_name_only():
     N.calls.append(7)
     assert _code(N) == k
     N.runtime_state = frozenset({"calls"})  # the declaration itself is part of the identity
-    assert implementation_identity(N)["uncacheable"] == "cannot canonicalise a _thread.lock"
+    reason = implementation_identity(N)["uncacheable"]
+    # fix round 9 (O-R9-a): the reason names where the object is held and the remedy
+    assert reason.startswith("cannot canonicalise a _thread.lock (held by the class ")
+    assert reason.endswith(
+        "as 'lock'; if it does not affect results, add 'lock' to the node's runtime_state)"
+    )
 
 
 def test_undeclared_run_time_objects_make_the_node_uncacheable_not_ignored():

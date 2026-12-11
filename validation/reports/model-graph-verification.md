@@ -3282,3 +3282,148 @@ tree: cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audi
 date (69 crates, 17 Python packages)."; pip-audit "No known vulnerabilities found". With R9-5
 fixed (or on an interpreter where `math` is an extension file, as the implementer's pyenv
 3.13.7) the gate is expected to pass.
+
+## Implementer resolution of round 9 (fix round 9)
+
+Implementer: fix agent. Base: `verify/model-r9` at `587729b` merged into `feat/model-graph`.
+Orchestrator decision: fix in code, not by documenting. R9-1 to R9-5 are fixed, and none
+was moved to "Still not covered". The key schema is now `aeroforge.graph.key/10`, because
+keys change. The 12 strict xfails of `verify_model_r9_keys.py` that now pass (R9-1 ×8,
+R9-2 ×2, R9-3, R9-4) had only their markers removed; their bodies are unchanged. R9-5's
+conditional xfail is unchanged: it pins a fact about the interpreter (on uv's CPython
+3.13.18, `math` is built in), so it still xfails there and passes where `math` is an
+extension file. The test that R9-5 broke was rewritten instead. New tests:
+`tests/test_graph_fix9.py` (5).
+
+| Defect | Fix | Tests |
+|---|---|---|
+| R9-1 wrapped Python code in a namespace | `_extension_namespace` keys **every** non-dunder global by value with `_canon(member=True)`. It skips only the extension's own compiled functions (a builtin whose `__self__` is the module, a Cython function whose `__globals__` is its dict; the binary covers them) and capsules (the exporting module is keyed itself, R9-3). A global holding a project extension module is named (`{"project_extension": n}`); that module is keyed in its own right. A project compiled class (identity depends on a project extension) keys every value in its own namespace except bookkeeping entries, descriptors bound to the type, capsules, and compiled functions (the type's code identity keys these by their binaries). Any other compiled class keeps only its Python code, as before. `_canon_self`: a bound method's `self` of a plain Python class is keyed by its class and instance state, so `partial(S().run)` is cacheable (before, "cannot canonicalise a S"). | `verify_model_r9_keys.py::test_a1_*[ns-*]` (4), `::test_a2_*[class-*]` (4); `test_graph_fix9.py::test_r9_real_cython_shapes_rerun` (real Cython `lru_cache`), `::test_r9_1_bound_method_of_a_plain_instance_is_keyed_by_class_and_state` |
+| R9-2 imported data, other extensions' compiled code | Same change: data imported from a project module is keyed by value, and a compiled function or type of another project extension is keyed by its binary. The false sentence "the binary computes them" is deleted from graph.md. Values copied into C statics at start-up (`from consts import GAIN as _G; cdef double G = _G; del _G`) are listed under "Still not covered", because they cannot be observed from Python. | `::test_a3_data_global_imported_from_project_module_edited_reruns`, `::test_a3_compiled_function_of_another_project_extension_rebuilt_reruns`; real Cython data global and C static from a Python module (`test_r9_real_cython_shapes_rerun`) |
+| R9-3 `cimport` capsule calls | Which extension a compiled function calls cannot be read soundly: capsule pointers sit in C statics, and the callee is not linked. So when a node's walk reaches compiled code of any project extension, `_compiled`/the C-type branch marks the walk, and `_identity_doc` adds `project_extensions`: **every** project extension module loaded in the process, sorted by name, each with its binary identity (and linked libraries) and its namespace by value. The list of loaded project extensions is computed once per `Engine.compute_inputs` (`_identity_pass`). This is conservative: a node re-runs when any loaded project extension changes. | `::test_a4_capsule_callee_extension_rebuilt_reruns`; `test_graph_fix9.py::test_r9_3_every_loaded_project_extension_is_keyed` (an unreferenced loaded extension is keyed; the extension's own C function is not in its namespace entry; a node reaching no project compiled code has no entry; pass cache); real Cython `cimport` of a `cdef` function (`test_r9_real_cython_shapes_rerun`) |
+| R9-4 node's meta-metaclass | `_identity_doc` keys `type(meta)` with `_canon_class` under `metaclass.metaclass` when it is not `type`. | `::test_b3_meta_metaclass_of_the_node_class_itself`; `test_graph_fix9.py::test_r9_4_node_metaclass_carries_its_own_metaclass` |
+| R9-5 test portability | `test_graph_fix8.py::test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped` now compiles a real extension (`amod`, as the verifier's D1 does) and claims it in a fresh subprocess, instead of claiming `math`. It passes on uv's CPython 3.13.18 (where `math` is built in). | that test |
+
+**Real Cython.** The verifier's `tests/_verify_model_r9_cython.py` was run through a
+throw-away uv overlay of the project interpreter. Nothing was installed in the project venv:
+`uv run --offline --no-project --python .venv/bin/python --with cython --with setuptools`.
+With Cython 3.3.2, every case re-ran after the edit or rebuild
+(`["executed 1.0", "executed 2.0"]`):
+* the control;
+* an `lru_cache` helper;
+* an imported data global;
+* a `cdef` static computed from a Python module that stays in the namespace;
+* a `cimport` of another module's `cdef` function.
+
+`test_graph_fix9.py::test_r9_real_cython_shapes_rerun` runs the same overlay in the suite. It
+skips when `uv` is missing or the overlay cannot be resolved offline.
+
+**Both interpreters.**
+* The gate's `.venv` in this worktree is pyenv CPython 3.13.7, where `math` is an extension file.
+* The R9-5 path was also run on uv's CPython 3.13.18, where `math` is built in. Command:
+  `PYTHONPATH=python:.venv/lib/python3.13/site-packages ~/.local/bin/python3.13 -m pytest
+  tests/test_graph_fix8.py tests/test_graph_fix9.py tests/verify_model_r9_keys.py
+  tests/test_graph_fix3.py`.
+* Result on 3.13.18: **67 passed, 1 xfailed**, including the rewritten O-R8-d test and the
+  real-Cython test. The xfail is the verifier's R9-5 marker, which only records that `math`
+  is built in there.
+
+**Observations.**
+* **O-R9-a** (silent loss of caching): fixed. An `UncacheableNodeError` is annotated, at the
+  innermost place it arose, with the module or class holding the value, the name, and the
+  advice. The places are:
+  * a global read by a function;
+  * a module's global;
+  * a class attribute;
+  * an extension's namespace;
+  * a compiled class's namespace.
+
+  Example: "cannot canonicalise a logging.Logger (held by a global of 'r8helper' read by h
+  as 'log'; if it does not affect results, add 'log' to the node's runtime_state)". When the
+  value is reached through a project extension's or a compiled class's namespace, the node
+  also gets a one-time `CacheWarning` with that reason (`_ReachedThroughCompiledCode`).
+  Tested: `test_graph_fix9.py::test_o_r9_a_uncacheable_helper_global_is_named_and_warned`
+  checks the reason, exactly one warning, and that `runtime_state = {"log"}` restores
+  caching.
+* **O-R9-b** (cost): graph.md now states the verifier's +27 % (round 8 against round 7, nodes
+  reaching a project extension) and the round-9 measurement below.
+* **O-R9-c** (Linux hard link without `DT_SONAME`, false alarm): not changed. It is still
+  uncacheable, never stale. The orchestrator did not request this change.
+
+**Cost.** Method: interleaved fresh processes, with the order alternated per sample; min of 9
+`compute_inputs` per process and min of 9 processes per variant per round. Variants: round 8
+(`git archive 34215de`) and round 9 (this tree), with the same `_core` binary. Graph: 32
+nodes. Load average 13.7–14.9. Three graphs:
+* **project**: each node holds `r8cb.f`, a C project extension whose namespace holds a
+  project helper and a class; a second project extension (`amod`) is loaded.
+* **compiled**: each node holds `np.add`, `np.multiply`, `math.sin` and `len`.
+* **control**: plain data.
+
+| graph / round | steady r8 | steady r9 | r9/r8 | first key r8 → r9 |
+|---|---|---|---|---|
+| project 1 | 11.15 ms | 12.53 ms | 1.124 | 30.9 → 44.7 ms |
+| project 2 | 11.21 | 12.54 | 1.119 | 34.0 → 45.2 |
+| project 3 | 11.34 | 12.98 | 1.144 | 32.1 → 44.7 |
+| project 4 | 10.90 | 13.15 | 1.206 | 32.8 → 44.3 |
+| compiled 1 | 11.26 | 11.02 | 0.978 | 30.9 → 31.0 |
+| compiled 2 | 11.30 | 11.20 | 0.991 | 30.3 → 31.6 |
+| compiled 3 | 11.25 | 11.07 | 0.984 | 30.7 → 32.5 |
+| compiled 4 | 11.39 | 11.44 | 1.004 | 33.0 → 33.0 |
+| control 1 | 10.75 | 10.28 | 0.956 | 32.5 → 30.1 |
+| control 2 | 10.24 | 10.13 | 0.989 | 27.7 → 31.5 |
+
+Nodes that reach a project extension cost **1.12–1.21×** round 8 per call, and +11 to +14 ms
+on the first key, because the loaded extensions are listed for each class created.
+Combined with the verifier's +27 % for round 8 over round 7, that is about 1.4–1.5× round 7.
+Graphs that reach no project extension are unchanged (0.96–1.00). The list of loaded project
+extensions is computed once per `compute_inputs`. The namespace walk is not shared between
+nodes, because it depends on each node's `runtime_state`. graph.md states all of this
+(O-R9-b).
+
+**Test edits.**
+* Markers removed: the 12 strict xfails of `verify_model_r9_keys.py` that now pass. Their
+  bodies are unchanged, and the R9-5 conditional xfail is kept.
+* Schema literal `/9` → `/10`, following the precedent of rounds 4–8:
+  * `verify_model_r8_keys.py::test_f2_…`;
+  * `test_graph_key3.py`;
+  * `verify_model_r5_outputs.py:659`;
+  * `test_graph_fix4.py:478`;
+  * `verify_model_r6_keys.py:605`;
+  * `verify_recheck2_keys.py:690`.
+* `test_graph_fix4d.py`: the schema test is renamed `…_is_v10_…` and parametrised over `/5`
+  to `/9`.
+* `test_graph_fix3.py::test_runtime_state_names_are_recorded_by_name_only` compared the reason with "cannot canonicalise a _thread.lock" exactly. It now checks the annotated reason: where the lock is held, its name, and the `runtime_state` remedy (O-R9-a).
+* `test_graph_fix8.py`:
+  * the R8-1 tests read `project_extensions` instead of the removed `calls`;
+  * "installed and interpreter code reach no project extension" replaces "carry no `calls`";
+  * the O-R8-d test claims a compiled `amod` (R9-5).
+
+**Still not covered (added).**
+* Values a project extension copies into C statics at module start-up.
+* Capsules of *installed* extensions (`cimport numpy`) reached only from project compiled
+  code. Upgrading such a distribution without rebuilding the project extension breaks the
+  ABI anyway.
+
+**Decision notes (for the orchestrator; local-only files not edited).**
+* Key schema `/10`: every `/9` record re-runs once.
+* R9-3 is keyed conservatively: all loaded project extensions, not only those a node calls.
+  A node's key therefore also depends on which project extensions the process has imported,
+  so a node keyed in a process that imported fewer of them gets a different key. It then
+  re-runs; a stale result is never served.
+* O-R9-c is left as is: a false alarm, never stale.
+
+**Gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh` on the committed tree (this
+report section was added afterwards), macOS arm64, worktree `.venv` (pyenv CPython 3.13.7):
+**exit code 0**, "All checks passed."
+* cargo fmt and clippy: clean.
+* cargo test: 92 passed, 0 failed, 8 ignored.
+* ruff: "All checks passed!".
+* pytest: "993 passed, 3 xfailed". The 3 xfails are the ones kept before. The R9-5 marker's
+  condition is false on 3.13.7, so that test runs and passes; on 3.13.18 it xfails (above).
+* cargo deny: "advisories ok, bans ok, licenses ok, sources ok".
+* Licence audit: 153 packages (149 pass, 2 needs-review, 2 not-installed).
+* Notices: up to date.
+* pip-audit: "No known vulnerabilities found".
+
+A first gate run failed one test: `test_graph_fix3.py`'s exact-reason assertion, which O-R9-a
+made out of date. It is updated as listed under test edits, and the second run is the one
+quoted.

@@ -14,13 +14,11 @@
 from __future__ import annotations
 
 import abc
-import gc
 import json
 import math
 import os
 import subprocess
 import sys
-import weakref
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -57,10 +55,22 @@ def _canon(v: Any) -> Any:
 # =========================================================================================
 CB_DOCS = r"""
 import json
-import r8cb
+import _verify_graph_nodes as V
+from aeroforge.graph import AnalysisNode
 from aeroforge.graph import node as N
-w = N._Walk()
-print(json.dumps({"f": N._canon(r8cb.f, (), w, None), "K": N._canon(r8cb.K, (), w, None)}))
+from r8cb import K, f
+
+class NF(AnalysisNode):
+    type_id, version, produces = "r8.f", "1", V.Val
+    def run(self, ctx):
+        return V.Val(value=f())
+
+class NK(AnalysisNode):
+    type_id, version, produces = "r8.k", "1", V.Val
+    def run(self, ctx):
+        return V.Val(value=K.h())
+
+print(json.dumps({"f": N._identity_doc(NF), "K": N._identity_doc(NK)}))
 """
 
 
@@ -76,21 +86,23 @@ def test_r8_1_namespace_python_code_is_followed_transitively(tmp_path):
     H8.build_cb(tmp_path)
     a = _py(CB_DOCS, [tmp_path])
     assert _py(CB_DOCS, [tmp_path]) == a  # stable across processes
-    calls = a["f"]["calls"]
-    assert [c["module"] for c in calls] == ["r8cb"]
-    assert [k for k, _ in calls[0]["python"]] == ["K", "h"]  # f (C) is not Python code
-    assert "python" in a["K"] and [k for k, _ in a["K"]["python"]] == ["h"]
+    for doc in (a["f"], a["K"]):
+        (ext,) = doc["project_extensions"]  # every loaded project extension: here r8cb
+        assert ext["module"] == "r8cb" and "binary" in ext["code"]
+        assert [k for k, _ in ext["globals"]] == ["K", "h"]  # f is its own C function
     _helpers(tmp_path, 2.0)  # only the second helper module changes
     b = _py(CB_DOCS, [tmp_path])
-    assert b["f"]["code"] == a["f"]["code"]  # the binary is the same ...
-    assert b["f"]["calls"] != a["f"]["calls"]  # ... the Python code it calls is not
-    assert b["K"]["python"] != a["K"]["python"]
+    for n in ("f", "K"):
+        old, new = a[n]["project_extensions"][0], b[n]["project_extensions"][0]
+        assert old["code"] == new["code"]  # the binary is the same ...
+        assert old["globals"] != new["globals"]  # ... the Python code it calls is not
 
 
-def test_r8_1_installed_and_interpreter_code_carry_no_namespace():
+def test_r8_1_installed_and_interpreter_code_reach_no_project_extension():
     for obj in (np.add, np.ndarray, math.sin, len, np.float64):
-        doc = json.dumps(_canon(obj))
-        assert '"calls"' not in doc, obj
+        w = node_mod._Walk()
+        node_mod._canon(obj, (), w, None)
+        assert not w.reached, obj
 
 
 def test_r8_1_python_code_predicate():
@@ -218,24 +230,31 @@ def test_r8_3_soname_reads_the_dynamic_section_once_per_file_version(tmp_path, m
 # =========================================================================================
 # O-R8-d: the identity caches do not keep types alive
 # =========================================================================================
-def _claimed_types(n: int) -> list[weakref.ref[type]]:
-    refs = []
-    for i in range(n):
-        t = type(f"T{i}", (), {"__module__": "math", "g": staticmethod(math.sin)})
-        assert node_mod._is_c_type(t)
-        _canon(t)
-        refs.append(weakref.ref(t))
-        del t
-    return refs
+CLAIMED = r"""
+import gc, json, weakref
+import amod
+from aeroforge.graph import node as N
+gc.collect()
+before = len(N._identity_cache), len(N._type_code_cache)
+refs = []
+for i in range(300):
+    t = type(f"T{i}", (), {"__module__": "amod", "g": staticmethod(amod.f)})
+    assert N._is_c_type(t)  # it claims an extension file: a compiled heap type
+    N._canon(t, (), N._Walk(), None)
+    refs.append(weakref.ref(t))
+    del t
+gc.collect()
+after = len(N._identity_cache), len(N._type_code_cache)
+print(json.dumps([sum(r() is not None for r in refs), before == after]))
+"""
 
 
-def test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped():
-    gc.collect()
-    before = len(node_mod._identity_cache), len(node_mod._type_code_cache)
-    refs = _claimed_types(300)
-    gc.collect()
-    assert sum(r() is not None for r in refs) == 0
-    assert (len(node_mod._identity_cache), len(node_mod._type_code_cache)) == before
+@needs_cc
+def test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped(tmp_path):
+    """Classes claiming a real extension file (compiled here, so the test holds on every
+    interpreter: ``math`` is built into some, R9-5)."""
+    H6.build_c(tmp_path, 1.0)
+    assert _py(CLAIMED, [tmp_path]) == [0, True]
 
 
 def test_o_r8_d_snapshot_without_strong_descriptors_still_sees_changes():

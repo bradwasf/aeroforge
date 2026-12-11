@@ -1825,6 +1825,9 @@ class _Walk:
 
     runtime: frozenset[str] = frozenset()
     """Names declared in the node's ``runtime_state``: recorded by name only."""
+    reached: set[str] = field(default_factory=set)
+    """``"project"`` once the walk reaches compiled code of a project extension module
+    (R9-3: then every loaded project extension enters the key, :func:`_project_extensions`)."""
 
 
 #: Builtin value types whose *subclasses* are hashed by their exact class, their base value
@@ -1964,7 +1967,7 @@ def _canon(
     if isinstance(v, types.MethodType):
         return {
             "method": _canon(v.__func__, stack, w, ns, member=member),
-            "self": _canon(v.__self__, stack, w, ns),
+            "self": _canon_self(v.__self__, stack, w, ns),
         }
     if isinstance(v, types.BuiltinFunctionType | types.BuiltinMethodType):
         # a C function: keyed by the binary that holds its code (R5-2, R6-1), not by its name
@@ -2084,18 +2087,17 @@ def _c_function_identity(v: Any, owner: Any, qn: str) -> Any:
 def _compiled(
     obj: Any, compute: Callable[[], Any], stack: tuple[int, ...], w: _Walk
 ) -> dict[str, Any]:
-    """``{"code": identity}`` of the compiled object ``obj`` (``compute()``, cached per object),
-    plus, under ``"calls"``, the Python code that the *project* extension modules it is keyed
-    by can call through their namespaces (R8-1, :func:`_extension_namespace`): Cython's
-    ``from helper import h`` keeps ``h`` in the extension's module dict, where its compiled
-    code looks it up. An installed or platform extension's Python code is covered by its
-    distribution's ``RECORD`` or the package tree. The namespace is read on every call (it
-    can change); which modules to read is cached with the identity."""
+    """``{"code": identity}`` of the compiled object ``obj`` (``compute()``, cached per object).
+    If that identity depends on a *project* extension module, the walk is marked: compiled
+    project code can call Python code through its module namespace (Cython's ``from helper
+    import h``, R8-1, R9-1, R9-2) and other project extensions' compiled code through
+    capsules (Cython ``cimport``, R9-3), so the node's key then holds every loaded project
+    extension, binary and namespace (:func:`_project_extensions`). Installed and platform
+    extensions are covered by their distribution's ``RECORD`` or the package tree."""
     ident, projects = _identity_and_projects(obj, compute)
-    out: dict[str, Any] = {"code": ident}
     if projects:
-        out["calls"] = [_extension_namespace(n, m, stack, w) for n, m in projects]
-    return out
+        w.reached.add("project")
+    return {"code": ident}
 
 
 #: ``(name, id(module)) -> (module, spec, is a project extension)``.
@@ -2129,27 +2131,49 @@ def _is_python_code(x: Any) -> bool:
     return isinstance(x, types.FunctionType)
 
 
-def _holds_python_code(t: type) -> bool:
-    """True if the heap type ``t``'s own namespace holds Python code (:func:`_is_python_code`):
-    a compiled class (a Cython-compiled Python class, a ``type()``-made class claiming an
-    extension) holding a Python function, whose code its compiled code may call (R8-1)."""
-    return bool(t.__flags__ & _HEAPTYPE) and any(
-        _is_python_code(x) for x in list(t.__dict__.values())
+def _is_capsule(x: Any) -> bool:
+    return type(x).__name__ == "PyCapsule" and type(x).__module__ == "builtins"
+
+
+def _own_compiled(x: Any, mod: types.ModuleType) -> bool:
+    """True for a compiled function defined by the extension module ``mod`` itself (bound to
+    it, or a Cython function whose ``__globals__`` is its namespace): its binary is keyed."""
+    if type(x) is types.BuiltinFunctionType:
+        return getattr(x, "__self__", None) is mod
+    return _is_cython_function(x) and getattr(x, "__globals__", None) is mod.__dict__
+
+
+def _annotated(e: UncacheableNodeError, where: str, name: str) -> UncacheableNodeError:
+    """``e`` with the place it arose and how to keep caching (O-R9-a): a global or attribute
+    holding a logger, a lock or a cache makes a node uncacheable, and the reason says which
+    and suggests ``runtime_state``. Only the innermost place is added."""
+    if type(e) is not UncacheableNodeError or getattr(e, "_placed", False):
+        return e
+    out = UncacheableNodeError(
+        f"{e} (held by {where} as {name!r}; if it does not affect results, add {name!r} to "
+        "the node's runtime_state)"
     )
+    out._placed = True  # type: ignore[attr-defined]
+    return out
+
+
+class _ReachedThroughCompiledCode(UncacheableNodeError):
+    """A value reached through a project extension's namespace cannot be canonicalised: the
+    node is uncacheable, with a one-time :class:`CacheWarning` (O-R9-a)."""
 
 
 def _extension_namespace(
     name: str, mod: types.ModuleType, stack: tuple[int, ...], w: _Walk
 ) -> dict[str, Any]:
-    """The Python code a project extension module's compiled code can reach through its
-    namespace (R8-1): every global that is Python code (:func:`_is_python_code`), a module,
-    a Python class, or a compiled class holding Python code, canonicalised as the globals of
-    a module held as a value are (:func:`_canon_module`; functions by their code, defaults,
-    closures and, as members, the globals their code references; classes and modules by
-    origin or content). A project extension module held
-    there is followed the same way, with its binary. Data and other compiled objects are
-    left out: the binary computes them (its code is keyed), and changing them at run time is
-    run-time patching (graph.md, "Still not covered"). Cycles end at the module."""
+    """Every global of the project extension module ``mod`` by value (R8-1, R9-1, R9-2), as
+    the globals of a module held as a value are, functions as members (code, defaults,
+    closures and the globals their code references, transitively): helpers it imported
+    (plain, ``lru_cache``-wrapped, ``partial``, callable objects, classes), data it imported
+    (``from consts import GAIN``), modules, and compiled code of other extensions. Left out:
+    dunder bookkeeping, capsules (C pointers; the binaries they point into are keyed:
+    :func:`_project_extensions`), and the module's own compiled functions, which its binary
+    covers. Another project extension module held there is named only; it is keyed by
+    :func:`_project_extensions` itself. Cycles end at the module."""
     if id(mod) in stack:
         return {"recursive": name}
     stack = (*stack, id(mod))
@@ -2159,22 +2183,69 @@ def _extension_namespace(
         if k.startswith("__") and k.endswith("__"):
             continue
         x = g[k]
+        if _own_compiled(x, mod) or _is_capsule(x):
+            continue
+        if k in w.runtime:
+            out.append([k, {"runtime_state": True}])
+            continue
         if isinstance(x, types.ModuleType):
             xn = getattr(x, "__name__", None)
             if isinstance(xn, str) and _is_project_extension(xn, x):
-                out.append(
-                    [k, _compiled(x, lambda x=x, xn=xn: _module_code_identity(x, xn), stack, w)]
-                )
+                out.append([k, {"project_extension": xn}])
                 continue
-        elif isinstance(x, type):
-            if _is_c_type(x) and not _holds_python_code(x):
-                continue
-        elif not _is_python_code(x):
+        try:
+            out.append([k, _canon(x, stack, w, g, member=True)])
+        except UnattributableCodeError:
+            raise
+        except UncacheableNodeError as e:
+            a = _annotated(e, f"the project extension module {name!r}", k)
+            raise _ReachedThroughCompiledCode(str(a)) from e
+    return {"module": name, "globals": out}
+
+
+def _loaded_project_extensions() -> list[tuple[str, types.ModuleType]]:
+    """``(name, module)`` of every loaded project extension module, sorted by name, each
+    module once (under its own ``__name__`` if registered so). Computed once per
+    :func:`_identity_pass` (one ``compute_inputs``), otherwise on each call."""
+    cache = getattr(_identity_local, "pass_cache", None)
+    if cache is not None and "project_extensions" in cache:
+        return cache["project_extensions"]
+    seen: dict[int, tuple[str, types.ModuleType]] = {}
+    for n, m in sorted(_loaded_extension_modules(), key=lambda nm: nm[0]):
+        if not _is_project_extension(n, m):
             continue
-        out.append(
-            [k, {"runtime_state": True} if k in w.runtime else _canon(x, stack, w, g, member=True)]
-        )
-    return {"module": name, "python": out}
+        if id(m) not in seen or getattr(m, "__name__", None) == n:
+            seen[id(m)] = (n, m)
+    got = sorted(seen.values(), key=lambda nm: nm[0])
+    if cache is not None:
+        cache["project_extensions"] = got
+    return got
+
+
+def _project_extensions(stack: tuple[int, ...], w: _Walk) -> list[dict[str, Any]]:
+    """Every loaded project extension module, by its binary (with the libraries it links)
+    and its namespace (:func:`_extension_namespace`), for a node that reaches compiled code
+    of any of them (R9-3). Which other extension a compiled function calls cannot be read
+    soundly: Cython ``cimport`` and other capsules (``PyCapsule_Import``) keep the callee's
+    function pointers in C statics, outside every namespace, and the callee is not linked.
+    So all of them are keyed: conservative, and limited to project code."""
+    out = []
+    for n, m in _loaded_project_extensions():
+        ident, _ = _identity_and_projects(m, lambda m=m, n=n: _module_code_identity(m, n))
+        out.append({"code": ident, **_extension_namespace(n, m, stack, w)})
+    return out
+
+
+class _identity_pass:
+    """Within this context (one ``Engine.compute_inputs``) the list of loaded project
+    extension modules is computed once on this thread."""
+
+    def __enter__(self) -> None:
+        self._prev = getattr(_identity_local, "pass_cache", None)
+        _identity_local.pass_cache = {}
+
+    def __exit__(self, *exc: object) -> None:
+        _identity_local.pass_cache = self._prev
 
 
 def _canon_function(
@@ -2236,7 +2307,11 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
             val = val.__dict__[attr]
         key = ".".join(path)
         if key not in out:
-            out[key] = {"unresolved": True} if missing else _canon(val, stack, w, g)
+            try:
+                out[key] = {"unresolved": True} if missing else _canon(val, stack, w, g)
+            except UncacheableNodeError as e:
+                where = f"a global of {g.get('__name__', '?')!r} read by {f.__qualname__}"
+                raise _annotated(e, where, head) from e
     return [[k, out[k]] for k in sorted(out)]
 
 
@@ -2253,11 +2328,14 @@ def _canon_module(m: types.ModuleType, stack: tuple[int, ...], w: _Walk) -> dict
     for k in sorted(m.__dict__):
         if k.startswith("__") and k.endswith("__"):
             continue  # interpreter bookkeeping (__name__, __loader__, __builtins__, ...)
-        out[k] = (
-            {"runtime_state": True}
-            if k in w.runtime
-            else _canon(m.__dict__[k], stack, w, m.__dict__)
-        )
+        try:
+            out[k] = (
+                {"runtime_state": True}
+                if k in w.runtime
+                else _canon(m.__dict__[k], stack, w, m.__dict__)
+            )
+        except UncacheableNodeError as e:
+            raise _annotated(e, f"the module {name!r}", k) from e
     return {
         "module": name,
         "file": _module_source_digest(name) if registered else None,
@@ -2330,6 +2408,42 @@ def _origin_source(origin: Any) -> Any:
     return {k: x for k, x in origin.items() if k != "file"} if isinstance(origin, dict) else origin
 
 
+def _compiled_class_members(
+    t: type, project: bool, stack: tuple[int, ...], w: _Walk
+) -> list[list[Any]]:
+    """What a compiled heap type's own namespace holds besides its compiled code (R8-1,
+    R9-1, R9-2): for a class of a project extension (``project``) every value by value
+    (Python functions however wrapped, callable objects, data, other extensions' functions),
+    as members; for another compiled class (installed: its ``RECORD`` covers its Python
+    code) the Python functions only. Left out: bookkeeping entries, descriptors bound to the
+    type, capsules (Cython's ``__pyx_vtable__``) and the compiled functions
+    :func:`_type_code` already keys."""
+    mod = sys.modules.get(_modname(t) or "")
+    own = mod.__dict__ if mod is not None else None
+    out: list[list[Any]] = []
+    for k, x in sorted(t.__dict__.items()):
+        if k in _IDENTITY_SKIP or _is_capsule(x):
+            continue
+        if type(x) in _BOUND_DESCRIPTORS and getattr(x, "__objclass__", None) is t:
+            continue
+        f = x.__func__ if isinstance(x, staticmethod | classmethod) else x
+        if type(f) is types.BuiltinFunctionType or _is_cython_function(f):
+            continue  # keyed by _type_code
+        if not (project or _is_python_code(x)):
+            continue
+        if k in w.runtime:
+            out.append([k, {"runtime_state": True}])
+            continue
+        try:
+            out.append([k, _canon(x, stack, w, own, member=True)])
+        except UnattributableCodeError:
+            raise
+        except UncacheableNodeError as e:
+            a = _annotated(e, f"the compiled class {_qualname(t)}", k)
+            raise (_ReachedThroughCompiledCode(str(a)) if project else a) from e
+    return out
+
+
 def _metaclass_keyed(v: type, meta: type, out: dict[str, Any]) -> bool:
     """True if ``v``'s canonical form ``out`` already keys its metaclass ``meta``: ``v`` is
     keyed by an origin whose source is also ``meta``'s (the same distribution: pydantic's
@@ -2359,24 +2473,19 @@ def _canon_class_body(
         if id(v) in stack:
             return {"recursive": qn}
         stack = (*stack, id(v))
-        out: dict[str, Any] = {
-            "class": qn,
-            **_compiled(
-                v, lambda: _compute_c_code_identity(v, v.__name__, _modname(v), qn), stack, w
-            ),
-        }
-        out["c"] = out.pop("code")
+        ident, projects = _identity_and_projects(
+            v, lambda: _compute_c_code_identity(v, v.__name__, _modname(v), qn)
+        )
+        if projects:
+            w.reached.add("project")
+        out: dict[str, Any] = {"class": qn, "c": ident}
         bases = [b for b in v.__bases__ if b is not object]
         if bases:
             out["bases"] = [_canon_class(b, stack, w, ns) for b in bases]
-        if _holds_python_code(v):
-            mod = sys.modules.get(_modname(v) or "")
-            own = mod.__dict__ if mod is not None else None
-            out["python"] = [
-                [k, _canon(x, stack, w, own, member=True)]
-                for k, x in sorted(v.__dict__.items())
-                if _is_python_code(x)
-            ]
+        if v.__flags__ & _HEAPTYPE:
+            members = _compiled_class_members(v, bool(projects), stack, w)
+            if members:
+                out["python"] = members
         return out
     origin = _class_origin(v)
     if origin is not None:
@@ -2419,6 +2528,30 @@ def _canon_class_body(
             ),
         }
     return {"class": qn, "attrs": _class_attrs(v, stack, w, base={object})}
+
+
+def _canon_self(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None) -> Any:
+    """The object a method is bound to. An instance of a Python class (no compiled class in
+    its MRO but ``object``) is keyed by its class and instance state even without a call or
+    descriptor hook: the method runs on it (``partial(S().run)``, R9-1)."""
+    t = type(v)
+    if (
+        isinstance(v, type)
+        or isinstance(v, types.ModuleType)
+        or any(c is not object and _is_c_type(c) for c in t.__mro__)
+        or id(v) in stack
+    ):
+        return _canon(v, stack, w, ns)
+    try:
+        return _canon(v, stack, w, ns)
+    except UnattributableCodeError:
+        raise
+    except UncacheableNodeError:
+        stack = (*stack, id(v))
+        return {
+            "object": _canon_class(t, stack, w, ns),
+            "state": _canon(_instance_state(v), stack, w, ns),
+        }
 
 
 def _canon_object(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None) -> Any:
@@ -2495,7 +2628,10 @@ def _class_attrs(
         elif k in ("produces", "settings_model"):
             out[k] = None if v is None else _canon(v, stack, w, ns)
         else:
-            out[k] = _canon(v, stack, w, ns, member=True)
+            try:
+                out[k] = _canon(v, stack, w, ns, member=True)
+            except UncacheableNodeError as e:
+                raise _annotated(e, f"the class {_qualname(owner)}", k) from e
     if by_origin:
         out["__bases_by_origin__"] = by_origin
     return out
@@ -2551,14 +2687,18 @@ def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
     }
     meta = type(cls)
     if meta is not type:
-        doc["metaclass"] = (
-            _canon_class(meta, stack, w, None)
-            if _is_c_type(meta) or _class_origin(meta) is not None
-            else {
+        if _is_c_type(meta) or _class_origin(meta) is not None:
+            doc["metaclass"] = _canon_class(meta, stack, w, None)
+        else:
+            doc["metaclass"] = {
                 "class": _qualname(meta),
                 "attrs": _class_attrs(meta, stack, w, base={type, object}),
             }
-        )
+            mm = type(meta)  # the metaclass's own metaclass, as for reached classes (R9-4)
+            if mm is not type:
+                doc["metaclass"]["metaclass"] = _canon_class(mm, (*stack, id(meta)), w, None)
+    if w.reached:  # compiled code of a project extension was reached (R9-3)
+        doc["project_extensions"] = _project_extensions(stack, w)
     return doc
 
 
@@ -2612,7 +2752,7 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
     ident = _qualname(cls)
     try:
         doc = _identity_doc(cls)
-    except UnattributableCodeError as e:
+    except (UnattributableCodeError, _ReachedThroughCompiledCode) as e:
         _warn_once(f"node {ident} is uncacheable: {e}")
         return {"class": ident, "code": None, "uncacheable": str(e)}
     except UncacheableNodeError as e:
