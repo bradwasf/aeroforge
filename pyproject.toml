@@ -43,6 +43,7 @@ aeroforge = "aeroforge.cli:main"
 aeroforge-server = "aeroforge.server.cli:main"
 aeroforge-mcp = "aeroforge.mcp.server:main"
 aeroforge-components = "aeroforge.components.cli:main"
+aeroforge-worker = "aeroforge.worker.cli:main"
 
 [dependency-groups]
 dev = [
