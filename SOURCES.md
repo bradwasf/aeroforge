@@ -220,6 +220,140 @@ and how it was verified. Format:
 
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
+  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
+- [ASTROM-MURRAY2021] K. J. Åström, R. M. Murray, *Feedback Systems: An Introduction for Scientists
+  and Engineers*, 2nd ed., Princeton University Press, 2021. — Used for: attribution of the PID
+  anti-windup structures (back-calculation, conditional integration) in `aeroforge.control.pid`.
+  — Verified: not re-read during this work; no numerical values are taken from it. The PID
+  recursion is derived in docs/modules/control.md and checked by hand-computed steps and its
+  closed-form transfer function in tests/test_control_pid.py.
+- [LJUNG1999] L. Ljung, *System Identification: Theory for the User*, 2nd ed., Prentice Hall, 1999.
+  — Used for: ARX/output-error prediction-error formulation, asymptotic covariance and residual
+  analysis in `aeroforge.control.sysid`. — Verified: not re-read during this work; method
+  attribution only. Estimators and covariances are checked by exact recovery and seeded
+  confidence-interval coverage (tests/test_control_sysid.py).
+
+## Papers
+- [SEILER2020] P. Seiler, A. Packard, P. Gahinet, "An Introduction to Disk Margins", *IEEE Control
+  Systems Magazine* 40(5), 78–95, 2020. — Used for: disk-margin definition (skew σ,
+  α = 1/‖S + (σ−1)/2‖∞, balanced-disk gain/phase ranges). — Verified: definition and conversion
+  as implemented in python-control 0.10.2 `disk_margins` (source read); the k/s case (α = 2,
+  ±90°) and an independent grid evaluation are checked in tests/test_control_lti.py. The
+  gain/phase conversion is now AeroForge's own `lti.disk_gain_phase`, checked against the
+  closed form for σ = 0 and against a brute-force sampled disk for σ ≠ 0
+  (tests/test_control_margins_robust.py).
+- [BBK1989] S. Boyd, V. Balakrishnan, P. Kabamba, "A bisection method for computing the H∞ norm
+  of a transfer matrix and related problems", *Mathematics of Control, Signals, and Systems*
+  2(3), 207–219, 1989, doi:10.1007/BF02551385. — Used for: the connection between the singular
+  values of a transfer matrix on the imaginary axis and the imaginary eigenvalues of a related
+  Hamiltonian matrix, i.e. `|G(jw)| = γ` as imaginary-axis eigenvalues. In
+  `aeroforge.control.frequency` this is the SISO pencil of `1 − G(−s)G(s)/γ²` behind the
+  gain-crossover seeds and the level-set test of `hinf_norm`. **Not** used for the phase-crossing
+  pencil `G(s) − G(−s)`, which is a direct construction derived in the module docstring.
+  — Verified: title, authors, journal, volume, issue, pages, year and DOI against the Crossref
+  record and the author's publication page (stanford.edu/~boyd/papers/bisection_hinfty.html,
+  whose abstract states that connection) on 2026-12-10; paper body not re-read. The SISO pencil
+  form is derived in the module docstring, and its use is checked against the exact rational
+  oracle (tests/control_recheck_oracle.py) and analytic loops.
+- [BRUINSMA-STEINBUCH1990] N. A. Bruinsma, M. Steinbuch, "A fast algorithm to compute the
+  H∞-norm of a transfer function matrix", *Systems & Control Letters* 14(4), 287–293, 1990,
+  doi:10.1016/0167-6911(90)90049-Z. — Used for: the idea of the level-set (midpoint) iteration
+  in `frequency.hinf_norm` (Ms, Mt, disk margin). The implemented variant differs (it also
+  evaluates the level-set frequencies themselves and the interval `[0, ν₁]`, and maps discrete
+  systems by the Cayley transform), and **no convergence-rate property of the paper is claimed
+  for it**. — Verified: authors, journal, volume, issue, pages, year and DOI against the Crossref
+  record on 2026-12-10 (the record has no abstract, so the paper's convergence claims were not
+  checked); paper not re-read. The results do not rest on the paper's analysis. For loops of at
+  most 20 states (D-041) the iteration is carried out in exact arithmetic (`exact.exact_peak`),
+  and `value <= peak <= upper` is proven by that computation itself, not by the paper. Above 20
+  states it runs in floating point, and neither bound is proven (results flagged `unverified`).
+  Both paths are checked against the exact peaks of the round-3 rational oracle.
+- [KLEINMAN1968] D. L. Kleinman, "On an iterative technique for Riccati equation computations",
+  *IEEE Trans. Automatic Control* 13(1), 114–115, 1968, doi:10.1109/TAC.1968.1098829. — Used
+  for: Newton iteration on the CARE (refinement in `lti.lqr`). — Verified: title, author,
+  journal, volume, issue, pages, year and DOI against the Crossref record on 2026-12-10; paper
+  not re-read. The Newton step is derived in docs/modules/control.md (Fréchet derivative of the
+  Riccati map), and its effect is measured against an exact Newton reference in
+  tests/verify_control_recheck_riccati.py.
+- [HEWER1971] G. A. Hewer, "An iterative technique for the computation of the steady state gains
+  for the discrete optimal regulator", *IEEE Trans. Automatic Control* 16(4), 382–384, 1971,
+  doi:10.1109/TAC.1971.1099755. — Used for: Newton iteration on the DARE. — Verified:
+  bibliographic data against the Crossref record on 2026-12-10; paper not re-read. Effect
+  measured against an exact Newton reference in tests/verify_control_recheck_riccati.py.
+- [HIGHAM2002] N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., SIAM,
+  2002, doi:10.1137/1.9780898718027. — Used for: the rounding-error model behind
+  `frequency.evaluate_with_error`: backward stability of LU with partial pivoting
+  (`(A + ΔA) x̂ = b`, `|ΔA| ≤ γ₃ₙ |L̂||Û|`, Thm 9.4) and first-order componentwise perturbation
+  of a linear system (ch. 7), applied to `C (pI − A)⁻¹ B` through an adjoint solve. These are
+  standard textbook results. — Verified: bibliographic data against the Crossref record on
+  2026-12-10; the theorem number is cited from the implementer's knowledge of the book and was
+  not re-read. The model is a first-order estimate, not a bound: the round-3 re-check measured
+  actual/estimate ratios up to 26.7 (companion form) and 1.1e14 (all-pass) (R3-D4). Since D-041
+  it is used only for loops of more than 20 states, whose results are flagged `unverified`.
+  Below that, `evaluate_with_error` returns the actual error against an exact evaluation.
+- [BERKOWITZ1984] S. J. Berkowitz, "On computing the determinant in small parallel time using a
+  small number of processors", *Information Processing Letters* 18(3), 147–150, 1984,
+  doi:10.1016/0020-0190(84)90018-8. — Used for: the division-free characteristic-polynomial
+  algorithm in `exact.charpoly` (integer arithmetic). — Verified: title, author, journal, volume,
+  issue, pages, year and DOI against the Crossref record on 2026-12-10; paper not re-read (the
+  algorithm was implemented from its standard textbook form). Its output is checked against
+  NumPy on small integer matrices, where NumPy is exact after rounding
+  (tests/test_control_exact_margins.py), and end to end against two independent exact oracles.
+- [COLLINS-AKRITAS1976] G. E. Collins, A. G. Akritas, "Polynomial real root isolation using
+  Descarte's rule of signs", *Proc. 3rd ACM Symposium on Symbolic and Algebraic Computation
+  (SYMSAC '76)*, 272–275, 1976, doi:10.1145/800205.806346. — Used for: real-root isolation by
+  Descartes' rule of signs with interval bisection in `exact.isolate_positive`. — Verified:
+  title, authors, proceedings, pages, year and DOI against the Crossref record on 2026-12-10;
+  paper not re-read. Completeness does not rest on the paper: each interval with one sign
+  variation holds exactly one root by Descartes' rule, an interval with none holds no root, and
+  the bisection covers `(0, B)` with `B` a Cauchy root bound.
+- [YUN1976] D. Y. Y. Yun, "On square-free decomposition algorithms", *Proc. 3rd ACM Symposium
+  on Symbolic and Algebraic Computation (SYMSAC '76)*, 26–35, 1976, doi:10.1145/800205.806320.
+  — Used for: square-free decomposition (multiplicity parity of crossing roots) in `exact._sqf`.
+  — Verified: title, author, proceedings, pages, year and DOI against the Crossref record on
+  2026-12-10; paper not re-read; checked on a constructed polynomial with known multiplicities.
+- [MAHLER1964] K. Mahler, "An inequality for the discriminant of a polynomial", *Michigan
+  Mathematical Journal* 11(3), 257–262, 1964, doi:10.1307/mmj/1028999140. — Used for: the
+  root-separation bound that caps bisection loops in `exact._sep_bits` (R4-D3). It is a stopping
+  rule only: exhausting the cap triggers the flagged floating-point fallback, never a result.
+  — Verified: title, author, journal, volume, issue, pages, year and DOI against the Crossref
+  record on 2026-12-10. Theorem 2 was read in the paper by the round-5 verifier
+  (validation/reports/control-verification.md §18.3, F3c):
+  `Δ(f) > sqrt(3) m^-(m+2)/2 |D|^(1/2) M(f)^-(m-1)` (`m >= 2`). For a square-free integer `f`,
+  `|D| >= 1` and `M(f) <= ||f||_2`, which gives the bound used here
+  (`sep > sqrt(3) d^-(d+2)/2 ||f||_2^-(d-1)`); the verifier found `_sep_bits` conservative
+  against it.
+- [HURWITZ1895] A. Hurwitz, "Ueber die Bedingungen, unter welchen eine Gleichung nur Wurzeln mit
+  negativen reellen Theilen besitzt", *Mathematische Annalen* 46(2), 273–284, 1895,
+  doi:10.1007/BF01446812. — Used for: the stability criterion behind the exact Routh-array test
+  `exact._hurwitz` (closed-loop stability; discrete loops after the bilinear map). The Routh
+  array is the standard equivalent form of Hurwitz's determinant conditions. — Verified: title,
+  author, journal, volume, issue, pages, year and DOI against the Crossref record on 2026-12-10;
+  paper not re-read. The implementation is checked against NumPy roots on 300 random integer
+  polynomials whose roots are far from the boundary (tests/test_control_exact_margins.py).
+- [BOX-PIERCE1970] G. E. P. Box, D. A. Pierce, "Distribution of Residual Autocorrelations in
+  Autoregressive-Integrated Moving Average Time Series Models", *J. American Statistical
+  Association* 65(332), 1509–1526, 1970. — Used for: portmanteau whiteness statistic.
+  — Verified: not re-read; attribution only. Test size/power measured over seeded trials.
+- [WELCH1967] P. D. Welch, "The use of fast Fourier transform for the estimation of power spectra:
+  A method based on time averaging over short, modified periodograms", *IEEE Trans. Audio and
+  Electroacoustics* 15(2), 70–73, 1967. — Used for: averaged-periodogram spectra behind the H1
+  FRF estimate (implemented by SciPy `welch`/`csd`). — Verified: attribution only; exactness for
+  periodic excitation checked in tests/test_control_sysid.py.
+- [VANLOAN1978] C. F. Van Loan, "Computing integrals involving the matrix exponential", *IEEE
+  Trans. Automatic Control* 23(3), 395–404, 1978. — Used for: block-exponential ZOH reference in
+  tests. — Verified: the identity expm([[A,B],[0,0]]t) = [[e^{At}, ∫e^{Aτ}dτ B],[0,I]] is derived
+  from the block-triangular ODE; cross-checked against quadrature in tests/test_control_lti.py.
+
+## Software
+- [PYCONTROL] python-control 0.10.2 (BSD-3-Clause), https://python-control.org; S. Fuller et al.,
+  "The Python Control Systems Library (python-control)", IEEE CDC 2021. — Used for: LTI
+  tooling in `aeroforge.control` (D-009). — Verified: functions used and their conventions
+  checked by the tests listed in validation/reports/control.md; `stability_margins`
+  (method 'best') found to return spurious crossovers on one discrete loop. This is
+  KNOWN-FAULTY: the reproducer is in docs/modules/control.md, and AeroForge never uses the
+  function for a reported margin.
+
   Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md); flat-Earth
   6-DOF equations, stability→body force transform and inertia-tensor convention in
   `aeroforge-dynamics` (docs/modules/dynamics.md §3–4). — Not re-opened during T07: the equations

@@ -325,6 +325,24 @@ def test_override_acknowledged_needs_review_and_strict(policy: la.Policy) -> Non
     assert len(la.failures(report, strict=True)) == 1
 
 
+def test_bundling_needs_review_blocks_only_strict_release_audits(policy: la.Policy) -> None:
+    # D-042 amendment, item 2: matplotlib is accepted for pip installation, but its
+    # redistribution inside a desktop/installer bundle is needs-review.
+    report = {
+        "packages": [
+            {"name": "some-pkg", "status": la.ACCEPTED, "distributed": True,
+             "bundle_review": True},
+            {"name": "tool-pkg", "status": la.PASS, "distributed": False,
+             "bundle_review": True},
+        ]
+    }
+    assert la.failures(report, strict=False) == []
+    assert [p["name"] for p in la.failures(report, strict=True)] == ["some-pkg"]
+    real = la.Policy.load(la.DEFAULT_POLICY)
+    (ov,) = [o for o in real.overrides if o.name == "matplotlib"]
+    assert ov.accepted and ov.bundling == "needs-review"
+
+
 def test_override_requires_evidence(policy: la.Policy) -> None:
     with pytest.raises(ValueError, match="evidence"):
         _policy_with(policy, expression="MIT", evidence="  ")

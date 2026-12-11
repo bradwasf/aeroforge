@@ -79,6 +79,15 @@ ids = [
   "LicenseRef-Public-Domain",
   "OFL-1.1",              # fonts; fine as separate files, check bundling
   "Python-2.0",           # PSF stack incl. CNRI/BeOpen terms; GPL-compatible per FSF, review wording
+  # Component licences bundled in matplotlib (D-021); each needs a per-package acceptance.
+  "LicenseRef-Matplotlib",   # PSF-style matplotlib licence (no SPDX id)
+  "LicenseRef-BaKoMa-Fonts", # Computer Modern Type 1 fonts; permits redistribution/embedding
+  "LicenseRef-Gist-Yorick",  # LLNL BSD-style notice on gist/yorick colormaps
+  "Bitstream-Charter",       # test font, permissive
+  "MIT-Modern-Variant",      # HarfBuzz
+  "Qhull",                   # notice-only conditions
+  "Bitstream-Vera",          # DejaVu fonts (Bitstream Vera Font License); data files
+  "LicenseRef-Arev-Fonts",   # Arev glyphs in DejaVu (Tavmjong Bah, Vera-style); data files
 ]
 
 # --------------------------------------------------------------------------------------------
@@ -234,6 +243,9 @@ release_targets = [
 #   status      "resolved" (default) | "needs-review"
 #   accepted    true to accept a licence on the review list after review
 #   aggregate   true when a linking_only-denied component is used only as a separate program
+#   bundling    "needs-review" when the package is accepted for pip installation but its
+#               redistribution inside a desktop/installer bundle is not cleared
+#               (`license_audit.py --strict`, used for release builds, then fails)
 # If automated detection yields a definite expression that differs from the override, the
 # package is reported as needs-review (metadata changed — re-verify).
 # --------------------------------------------------------------------------------------------
@@ -418,8 +430,10 @@ also contains project prose, so the automatic fingerprint length limit rejects i
 ecosystem = "python"
 name = "matplotlib"
 versions = ["3.11.2"]
-status = "needs-review"
-expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick"
+status = "resolved"
+accepted = true
+bundling = "needs-review"
+expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain"
 evidence = """
 matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for
 matplotlib versions 1.3.0 and later' (PSF-style, no SPDX id exists for it) plus bundled
@@ -427,13 +441,31 @@ components with their own 'License:' lines: AMS/STIX/LastResort fonts OFL-1.1, C
 fonts 'BaKoMa Fonts Licence', ColorBrewer Apache-2.0, Courier 10 test font Bitstream-Charter,
 FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver polyfill
 CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice.
+matplotlib/mpl-data/fonts/ttf/LICENSE_DEJAVU (99 lines, read 2026-12-10; not in the dist-info
+LICENSE): the 14 DejaVu fonts are Bitstream Vera fonts (Bitstream-Vera), with glyphs from the
+Arev fonts (Tavmjong Bah licence, no SPDX id: LicenseRef-Arev-Fonts) and DejaVu changes in the
+public domain (LicenseRef-Public-Domain).
 """
 notes = """
-Not distributed today (oracle/notebooks groups). Before matplotlib becomes a runtime or extra
-dependency, review: matplotlib licence is PSF-derived and permissive (GPL-compatible per the
-FSF's treatment of the PSF licence) — confirm; FreeType is elected under GPL-2.0-or-later
-(compatible) instead of FTL (whose advertising clause is GPL-incompatible); OFL-1.1 fonts are
-separate files (aggregation).
+Accepted 2026-12-10 (DECISIONS D-021) as a dependency of the optional `control` extra
+(python-control hard-requires it). Evidence, all on this branch: licenses/evidence/matplotlib-3.11.2.md
+(verbatim copies, with commit provenance, of the independent licence reviews in the service
+verification §5 and the geometry verification §4, which live on unmerged branches; the
+control-path native-library measurement of validation/reports/control-verification.md §12.3; and
+the DejaVu font licence). Findings: matplotlib PSF-style licence; dependency closure
+BSD/MIT/MIT-CMU/Apache; native libraries mapped on the control and report paths measured with
+lsof, all permissive or FreeType FTL-or-GPL-2.0+; Qhull notice-only and not loaded on either
+path; FTL is incompatible only with GPLv2, not GPLv3. Elections: FreeType under
+GPL-2.0-or-later; fonts (OFL-1.1, BaKoMa, Bitstream-Charter, Bitstream-Vera, Arev, public-domain
+DejaVu changes) are separate data files shipped by matplotlib's own wheel (aggregation).
+Re-review on any version change.
+Scope of this acceptance: installation of the upstream wheel as a pip dependency (D-021) only.
+Redistribution of matplotlib inside a desktop or installer bundle (D-022) is NEEDS-REVIEW, per
+the DECISIONS D-042 amendment of 2026-12-10 (item 2): the wheel's single LICENSE does not cover
+the DejaVu fonts, and 41 Adobe AFM files in mpl-data say "All Rights Reserved" with no
+permission text in the wheel. Before bundling: locate the upstream licence texts for the bundled
+fonts and AFM metrics, or strip those files with evidence that the shipped code paths do not use
+them.
 """
 
 [[override]]
