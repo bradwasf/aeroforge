@@ -274,3 +274,159 @@ uv sync --all-extras --all-groups
 AEROFORGE_XFOIL=<XFOIL 6.99 binary> uv run pytest tests/verify_airfoil_import.py
 AEROFORGE_NETWORK_TESTS=1 uv run pytest tests/verify_airfoil_import.py -k uiuc
 ```
+
+---
+
+# Round 2: re-verification of fix round 1 (0af532b)
+
+Verifier: a second independent review sub-agent (not the round-1 verifier). Branch
+`verify/airfoil-import-r2`, created at feat/airfoil-import 0af532b (fix round 1, VA-1…VA-18,
+on top of the round-1 merge e252c6e). Read: round 1 above, the implementer's "Fix round 1"
+section of `validation/reports/airfoil-import.md`, the PR #41 fix-round description and the
+proposed D-044 text, `AGENTS.md` (main checkout, read only).
+
+## R2 Part 1 — Expectations and pass/fail criteria (pre-registered)
+
+Committed **before** any PR code was run by this verifier. Done before this commit: reading
+code, docs and reports; building this worktree's own `.venv` (`uv sync --all-extras
+--all-groups`); extracting the NACA 6-series and modified-4-digit generators of
+`origin/feat/airfoil-families` 6300372 into a scratch package (read only, used as a shape
+oracle, never committed); and one exact-rational derivation in scratch (below, H-R1), which
+runs no PR code.
+
+Oracles are the verifier's own: exact rationals (`fractions.Fraction`) for closed-form radii
+and interpolation constants; closed-form derivatives of the NACA curves (no finite
+differences) with Newton's method for the exact LEFIND point; `uv run --with mpmath` (40
+digits) for observation scripts only, cross-checking the float64 oracle. A new test file
+`tests/verify_airfoil_import_r2.py` holds every check; each defect is a strict xfail with a
+minimal reproducer (reason starts `VB-n`).
+
+### R2.1 VA-11: LE-radius estimator and its domain
+Re-derivations (exact or symbolic, independent of the implementer's numbers):
+1. Series reversion of y = a√x + b·x + c·x^{3/2} + …: x(y) = y²/a² − (2b/a⁴)|y|³ + O(y⁴).
+   **Pass:** the coefficient is reproduced exactly in rationals (a, b symbolic via two
+   rational test pairs).
+2. Degree-6 interpolant of |y|³ on nodes −3…3: p''(0) = 6/5. **Pass:** exact rational.
+3. E_k = G·|b/a|·h/a with a = √(2r), b/a = −0.1260/0.2969: 0.509·h/√(2r). **Pass:** to 3
+   digits.
+4. Smooth-nose (circle) error, 7 nodes, worst node offset, at h/r = 0.2: claimed 1.4e-3.
+   **Pass:** own computation within ±10 % of 1.4e-3.
+5. Domain: 0.509·h/√(2r) ≤ 0.02 − 2·0.0014 ⇔ h ≤ 0.0338·√(2r). **Pass:** arithmetic holds.
+
+Pre-registered hypotheses (from the verifier's own reading of the derivation):
+* **H-R1 (kink off a node).** The derivation puts the kink exactly on the centre node. The
+  verifier's exact-rational solve (scratch, before this commit) gives, for the 7-node
+  stencil j−3…j+3 with the kink a fraction σ of a spacing from node j, G(σ) = 1.2 (σ = 0),
+  1.364 (0.2), 1.523 (0.3), 1.805 (σ = ½). If the LE falls midway between two samples
+  (a symmetric file with no LE point, e.g. offset-cosine stations), E_k reaches
+  0.766·h/√(2r), i.e. up to 2.59 % at the domain edge, above both the 1.86 % accuracy and
+  the 2 % preservation claims. **Prediction:** a counterexample exists inside the domain.
+* **H-R2 (stencil wider than h).** `h` is the mean of the two panels at node j, but the
+  stencil spans three nodes each side. Strongly graded input (small LE panels, coarse beyond)
+  may be "resolved" while the stencil is not.
+* **H-R3 (fallback).** When `le_radius_fit` returns None the spline curvature is used
+  (`le_radius_method="spline"`, the estimator VA-11 condemned), but `_le_resolved` does not
+  look at the method. A resolved claim on the spline fallback is a defect if it misses 2 %.
+* **H-R4 (nose family).** The derivation covers |b/a| ≤ 0.4244; the runtime cannot detect
+  the nose family. NACA modified 4-digit noses (LE index I ≠ 6) have other b/a.
+
+Measurements. Families: NACA 4-digit (0004–0030, cambered up to 9412), 5-digit (23012,
+23015, 23021, 44012-type 43012), modified 4-digit (I = 3, 9; families code), 6-series
+(63-012, 64-212, 65-410, 66-015; families code), ellipses (t = 6–30 %), and a circle-nosed
+section. Spacings: cosine with an LE node, offset cosine (no LE node), uniform arc length,
+random parameter jitter (±20 %), geometric growth from the LE. Input 40–600 intervals per
+surface; repanel to 61–401 nodes, both spacings. Exact radius: closed form where it exists
+(NACA 00xx: r = (5t·0.2969)²/2; ellipse b²/a), else the curvature of the exact curve at its
+exact LEFIND point (own closed-form derivatives, mpmath cross-check ≤ 1e-12 relative); for
+the families-code shapes, the generator curve's radius by Richardson extrapolation of dense
+samplings (uncertainty measured and stated).
+
+| ID | Check | Pass criterion |
+|---|---|---|
+| R2.1a | preservation: every `resolved` case | \|Δr/r\| ≤ 2 % |
+| R2.1b | accuracy: every point set inside the domain | \|r/r_exact − 1\| ≤ 1.86 % (claim) |
+| R2.1c | `resolved` implies `le_radius_method == "poly6"` for both sets | 0 violations, or every fallback case still within R2.1a/b |
+| R2.1d | unresolved never `ok` | 0 violations |
+| R2.1e | kink term vs prediction on symmetric NACA with an LE node | measured/predicted 0.95–1.05 (doc says 0.973–0.999) |
+
+### R2.2 VA-3: backwards-section heuristic
+Claim: TE/far-end wedge ratio ≤ 0.42 forward, ≥ 2.43 backwards, threshold 1.6.
+Probe set, all built by the verifier: NACA 0004–0035; 4-digit high camber (9409, 9424);
+reflexed (5-digit reflexed 23112 and 4-digit modified via the families code, plus an own
+cubic reflexed mean line); blunt-TE flatbacks (own: added linear thickness to TE gap
+0.01–0.24 c); Joukowski (cusped TE) and Kármán–Trefftz (TE angle 10–40°), both from their
+published conformal maps; a CST (Kulfan) supercritical-style section (N1 = 0.5, N2 = 1;
+flat top, aft-loaded lower surface); NACA 6-series (families code); a constant-thickness
+cambered plate and a flat plate with a round nose and a bevelled TE (common low-Re/test
+shapes); ellipses. Each forward, mirrored in x, and rotated 150°–210°; 12–200 stations.
+* **H-W1 (prediction).** A round-nosed plate of constant thickness with a bevelled TE has an
+  LE wedge of ≈ 0° over arc 0.03–0.06 (parallel surfaces) and a TE wedge equal to the bevel,
+  so the forward plate is refused and its mirror image is accepted silently backwards.
+
+| ID | Pass criterion |
+|---|---|
+| R2.2a | no real forward section is refused as `backwards_section` |
+| R2.2b | every mirrored / 165–195° file is refused (any code) or imported correctly; zero silent misreads |
+| R2.2c | measured ratios on the implementer's family reproduce ≤ 0.42 / ≥ 2.43 |
+
+### R2.3 VA-14: TGAP error formula
+Derive the miss from XFOIL 6.99 `TGAP` (xgdes.f, read as a specification): each point moves
+by ½·Δg·x̄·e^{−(1−x̄)k} along the gap direction (upper +, lower −), x̄ = chord-based x/c,
+k = 1/blend − 1. **Pass:** the derivation gives ½|Δg|[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2]
+exactly (no expansion) with δ = ½g·sin φ / c; `set_te_gap` agrees with it to ≤ 1e-12 c
+(round-off) over blend ∈ {1, 0.5, 0.1, 0.05, 0.01} on NACA 2412, 4415, 9412, open and
+closed TE. Second application: predicted miss m₂ = ½|m₁|·F(δ₂, k) with F the bracket;
+**pass** if the stated 4.7e-6 → 4.7e-8 c reduction on NACA 9412 is reproduced within 10 %
+and agrees with the prediction within 10 %.
+
+### R2.4 VA-15: refusal boundary
+**Pass:** exhaustive scan m 0–9, p 1–9, t 1–30 % (open and closed TE, 60-interval cosine,
+the documented conditions) gives exactly the documented set (9118–9130, 8119–8130 with 8119
+open only, 7122–7130, 6125–6130, 5130), every one `non_monotonic_surface`, no other code, no
+crash. Also scanned at 40, 100 and 200 intervals to see whether the list depends on the
+sampling (informational; a dependence is a disclosure item only, the doc states 60).
+
+### R2.5 Normalisation (E-5 fix: frame centred on the first point, elementwise map)
+NACA 2412/0012/9412 analytic points under scale 1e-6…1e6, offsets up to 1e9 (≤ 1e12
+limit), rotations k·90° ± {0, 1e-12, 1e-9, 1e-6, 1e-3}° and every 1° from 0° to 359°.
+| ID | Pass criterion |
+|---|---|
+| R2.5a | re-found LE of the normalised result (own spline LE) within 1e-13 c of the origin, for \|offset\|/scale ≤ 1e5 |
+| R2.5b | re-normalising a normalised import moves points ≤ 1e-12 c (E-5's bound) |
+| R2.5c | normalised result vs the verifier's normalisation of the untransformed points ≤ 4·ε·(1 + \|offset\|/scale) + 1e-13 c (input rounding is the floor) |
+| R2.5d | every angle 0–359°: correct (R2.5c) or refused with a code; zero silent misreads |
+
+### R2.6 Re-pointed verifier tests
+`test_v6_unimplemented_edits_refused`, `test_va14_tgap_stated_estimate`,
+`test_va15_extreme_rule_beyond_24`. **Pass:** each new premise is true (the ops really are
+implemented and verified elsewhere; the new TGAP formula is right per R2.3; the refusals are
+correct per R2.4 and the doc now states them), and no assertion that guarded a still-present
+defect was dropped.
+
+### R2.7 Other fixes and the untrusted-input contract
+* Own grammar-aware generator (Hypothesis, derandomised, fixed example counts): Selig,
+  Lednicer, XFOIL plain, ISES/MSES, headed tables (every documented header), JSON, with
+  quirks (BOM, UTF-16, CRLF/CR, tabs, D exponents, percent, comments, junk after EOF, NUL
+  padding, decimal commas with/without flag, extra columns, numeric name lines, swapped
+  blocks) and mutations. Contract: `ImportResult` or `AirfoilImportError` whose code is in
+  the documented refusal list (doc "Diagnostics" + check errors). For generated files whose
+  intended geometry is known, an `ok` result must reproduce it (no silent misread).
+  **Pass:** 0 untyped exceptions, 0 undocumented codes, 0 silent misreads.
+* Each VA-1, VA-2, VA-4…VA-10, VA-12, VA-13, VA-16, VA-17, VA-18 reproducer from round 1
+  plus one new variant per defect written by this verifier. **Pass:** correct or typed refusal.
+* Legacy `parse_dat`: byte-for-byte differential against the pre-PR function (feat/geometry
+  666356c, extracted verbatim by `git show` at test time is not possible in the gate, so the
+  function is copied verbatim into the test with its SHA) on generated inputs.
+  **Pass:** where the old code returns, `(name, coords bits, fmt)` identical; where it
+  raises, the new code raises `AirfoilError`; the only allowed difference is the documented
+  non-finite count line.
+
+### R2.8 Regression
+All round-1 suites (`tests/verify_airfoil_import.py`, the PR's import, fuzz, properties,
+XFOIL-oracle and fix-round suites) pass or are justified strict xfails. **Pass:** no
+tolerance in any round-1 or PR test was loosened between f1a151b and 0af532b (diff
+inspected line by line); E-1…E-4 still strict xfails with unchanged assertions.
+
+### Gate
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch with the round-2 tests
+(strict xfails for defects) must pass.
