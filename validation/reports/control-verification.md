@@ -1542,3 +1542,146 @@ library only, does not import `aeroforge.control.exact`), which I extend where n
 Not in scope: LQR/LQI, system identification and the executor (`git diff 90908db bf7a8ad`
 touches only `exact.py`, `frequency.py` and `lti.py` margins, peaks and budgets); their status
 carries over unless the diff shows otherwise.
+
+### 20.2 Method and files
+- `tests/verify_control_r6_margins.py` (gate, 33 tests plus 3 strict xfails). It covers:
+  - `_bisect_bits` properties: 2000 brackets, plus the out-of-domain inputs;
+  - forced stops on all 12 families: budget 0 s, size guard 8 bits, and a stop injected at the
+    k-th budget check, for k ∈ {0, 1, T/3, 2T/3, T−1}, where T is the number of checks of the
+    unforced call;
+  - a deadline in the middle of the exact work;
+  - the near-boundary disk margin, overflowing realisations, wide level sets, the `DBL_MAX`
+    convention, and a 24-loop subset of the fuzz.
+
+  It reuses `tests/control_r5_oracle.py` and `tests/control_r5_families.py` unchanged.
+- **Tick injection.** A stop at the k-th call of `_tick()` and at every later one, as a real
+  deadline does. This exercises every budget check on the path, not only the first. T is up to
+  1773 checks per call.
+- **Tick-gap timing.** The CPU time between consecutive budget checks bounds the overshoot past
+  a deadline. I recorded it for every construction, with the budget set to 1e9 s so that no check
+  stops the work.
+- **New construction `true_hidden(seed, k)`.**
+  - Setup: n = 20, entries N(0,1)·2^U[−1074, 1023], with `A[n−k:, :n−k] = 0` and `B[n−k:] = 0`.
+    The last k states are then truly uncontrollable, so N and D share a degree-k factor that
+    `_gcd` must find.
+  - Correction to round 5: the round-5 "hidden block" (`A[:10, 10:] = 0`, `B[10:] = 0`) is not
+    uncontrollable, because A21 ≠ 0. It never exercised a non-trivial gcd.
+- Scratch drivers (not committed): the 455-loop fuzz, the leak sweep, the `_bisect_bits` sweep,
+  the G3 drivers, the tick-gap and real-budget timing, the mutant script and the interleaved
+  benchmark. They are in the session scratchpad.
+- **Resources.** Every CPU-heavy job ran through `.local-tools/cpu-slot.sh`, with at most 6 at
+  once. Host load was 6.5–13 during the timing runs, against 60–110 in round 5. Wall time ≈ CPU
+  time in every timing below.
+
+### 20.3 Results against the expectations
+| # | Result | Evidence |
+|---|---|---|
+| G1 | **Fail (R6-D3).** R5-D5 is fixed for every round-5 construction; the overshoot rule fails on a new construction. | **Real 20 s budget and forced 1/2/5 s budgets, 91 runs** on the round-5 constructions, `routh_big`/`routh_mid` and `hidden500`. The worst overshoot is 0.19 s, every fallback is flagged, and RSS ≤ 160 MB. The round-5 R5-D5 reproducer (hidden block ±300) is now exact in 3.8 s, against 811 s in round 5. `subnormal1000` falls back through the size guard in 2.7 s, against being killed at 400 s. **Tick gaps are ≤ 0.52 s everywhere except the gcd:** charpoly ≤ 0.39 s, a Routh row ≤ 0.15 s, `_pm_enclosure` 0.46 s. On `true_hidden` (k = 1–7) a single `_gcd` → `_prim` step runs 1.6–2.7 s CPU with no check: `_prim` takes 2.1 s on coefficients of 1.16 M bits. **The real 20 s budget on `th:1023:−1074:{1…6}:{1,2,3}` (18 runs, load 7.5–12.6):** 9 runs end above 21 s, the worst at 22.66 s wall and 22.61 s CPU (seed 5, k = 1). All 18 are flagged `exact_budget`. |
+| G2 | **Pass.** | 5997 random brackets (0, subnormals, `DBL_MAX`, many binades): 0 violations, adjacent floats every time, ≤ 64 evaluations. Out of domain: `a > b`, `b = inf` and negative `a` stay in the bracket and never raise. Two nits (N8), unreachable from the callers because grid points are finite and > 0: `a = −0.0` makes it evaluate `f` at negative or NaN points, though the result is right, and `a = NaN` returns NaN. An exception raised by `f` itself propagates, and the callers catch it. |
+| G3 | **Pass on (a)–(c); (d) fails on two findings (R6-D1, R6-D2).** | **(a)** 30 near-boundary `disk_margin` runs: z = ±1, \|z\| = 1, s = 0 / ±j, δ from 1e-6 to 1e-14, budget 20 s and 0 s. 0 raises; `peak_failed` in 6 of the 15 forced runs, exactly those where the float search fails; every exact α is enclosed by the oracle. Under forced stops (G5) it never raises either. **(b)** 147 `peak_gain` loops (12 families × 12 seeds 7 200 000+, plus n = 21/22/24). Unforced: 119 exact with no warning; 3 warned and not exact (n > 20); 25 raise the documented boundary-pole `ValueError`. Forced: 111 warned, 36 `ValueError`. Warning ⇔ not exact in every case; exact values are lower bounds enclosed by the oracle. **(c)** 300 wide-level-set loops (`balance_edge` 6 110 000–6 110 199, plus 100 two-state loops with entries up to 2^±1000), 72 closed-loop stable: all exact, enclosed by the oracle at 3e-10. **(d)** 10 overflowing realisations (continuous and discrete, orders 1–4): exact, matching the oracle. Under a forced budget `loop_margins`/`crossovers`/`disk_margin` do not raise and carry `float_failed` flags. **But:** the subnormal-leading variants `1e300/(5e-324 s² + 1e300 s + 1)` (and its s³ form) stay on the exact path and report a wrong ω_gc, unflagged: **R6-D1**. A forced `peak_gain` on `2/(1e-300 s + 1)` raises `ZeroDivisionError`: **R6-D2**. |
+| G4 | **Pass, with nits N7 and N11.** | (a) GM 8e310 → `DBL_MAX`, bounds `(DBL_MAX, inf)`. ω_gc ~1e600 and ω_pc ~4.5e311 → `DBL_MAX`, `(DBL_MAX, inf)`. Ms = Mt = `DBL_MAX` with upper `inf`. `peak_gain` of 2^1060 → `DBL_MAX`. Nit N7: docs/modules/control.md:136 and §19.2 give `gain_margin_db` = 6165.5; the value is 20·log10(`DBL_MAX`) = 6165.09. Nit N11: Ms = `inf` for an unstable closed loop, while the convention text reserves `inf` for "does not exist". (b) `license_audit.py --strict` exits 1 naming matplotlib ("bundling = needs-review"); the non-strict audit exits 0. THIRD_PARTY_NOTICES.md and licenses/data-and-models.md:39 agree. (c) M2, M3 and M7 are each killed by `tests/test_control_exact_r5.py` alone: M2 by 2 tests, M3 by 3, M7 by 1. They ran in isolated `git archive` copies; the unmutated base passed (13 tests). |
+| G5 | **Pass.** | 120 loops (10 per family, seeds 7 100 000 + 1000·f + k) × 8 functions: **9683 forced calls** (960 at budget 0, 960 at size guard 8 bits, 7763 tick-injected). `loop_margins`, `crossovers`, `disk_margin`, `crossings`, `closed_loop_stability` and `realisation` raised 0 exceptions. 0 unflagged fallbacks. 0 results marked exact that differ from the unforced result. `peak_gain` and `hinf_norm` raised in 283 forced calls each, all `ValueError`/`LinAlgError`, the documented types. 91 of those carry the misleading message "pole on the stability boundary" (N9). |
+| G6 | **Pass.** | (a) 455 loops (209 continuous, 246 discrete, seeds 7 000 000 + 10 000·f + k): **0 issues**. 513 gain and 765 phase crossings; 227 stable loops with peaks checked; the slowest loop took 1.51 s. (b) Ratio of the minima `bf7a8ad`/`159ee4c` = **1.016** (rule ≤ 1.05); `bf7a8ad`/`5583c1c` = **0.639** (round 5: 0.66). (c) `verify_control_r5_margins.py` is AST-identical apart from the 6 removed decorators; no other verifier or oracle file changed; every earlier suite passes in the gate. |
+| G7 | **Pass.** | `check.sh` exit 0 (§20.8). |
+
+### 20.4 Defects
+| ID | Severity | New or pre-existing | Location | Defect | Reproducer (strict xfail) |
+|---|---|---|---|---|---|
+| R6-D1 | **medium** | pre-existing since `33bdead` (round 4) | `exact.Root.refine` | Refinement stops silently after 4000 bisections. A root bracket from the Cauchy bound can span ~4140 binades when the coefficient spread reaches ~1e1200 in \|L\|², so the cap leaves the bracket loose. Example: `L = 1e300/(5e-324 s² + 1e300 s + 1)` reports ω_gc = 2.36e21 with bracket [0.5, 3.34e21] and delay margin 6.65e-22 s. The oracle gives ω_gc = 1 and delay margin π/2. The result is `method = "exact"`, unflagged, `status = ok`. The 1e-310 variant gives 1.34e8. Earlier rounds checked that the bracket contains the root, not its width. Only extreme coefficient spreads are affected; 0 of 455 + 1340 fuzz loops. | `test_r6_d1_exact_crossing_bracket_is_refined_or_flagged` |
+| R6-D2 | low | reachable through the budget fallback | `frequency._float_hinf_norm` (through `lti.peak_gain`, `hinf_norm`) | `peak_gain(2/(1e-300 s + 1))` raises `ZeroDivisionError` after a budget fallback: it divides by √lev with lev = 0. The exact peak is 2. That exception type is undocumented and is not in `FLOAT_FAILURES`. | `test_r6_d2_peak_gain_fallback_raises_only_documented_errors` (`raises=ZeroDivisionError`) |
+| R6-D3 | low | the gap predates round 6; the documented bound is new | `exact._gcd` → `_prim` (and `_prem`) | No budget check inside one pseudo-remainder or content step. With a truly hidden degree-k factor and entries 2^−1074…2^1023, one step runs up to 2.7 s CPU. Overshoot under the real 20 s budget: up to 2.66 s (22.66 s wall, 22.61 s CPU, load 7.5), against the "budget + 1 s for n ≤ 20" bound of §19.3 and D-041. The results stay correct and flagged. | `test_r6_d3_no_single_exact_step_exceeds_one_second` (CPU between two checks ≤ 1 s while `from_ss` forms the TF of `true_hidden(2, 4)`; it stops at the first gap above 1 s, 1.04 s here) |
+
+Nits (no test):
+- N7. docs/modules/control.md:136 and §19.2 give `gain_margin_db` = 6165.5 dB for a GM at `DBL_MAX`; it is 6165.09.
+- N8. `_bisect_bits(−0.0, b)` evaluates `f` at negative or NaN points, and `_bisect_bits(NaN, b)` returns NaN. Neither input can reach it from the callers.
+- N9. In 91 forced calls, `peak_gain`/`hinf_norm` raise `ValueError("pole on the stability boundary: peak gain is infinite")` for loops whose exact peak is finite. Example: tustin_pid 7 100 006, a pole 2.9e-8 from the boundary, exact peak 1.57e18. The docstring says the threshold is 1e-10. The exception type is documented; the message is wrong.
+- N10. `analyse` and `monte_carlo` give every `loop_margins` call its own budget, so their bound is (number of calls) × (20 s + δ). §19.3 says "per public call". That is accurate but easily misread for these two.
+- N11. Ms = `inf` for an unstable closed loop, while the convention text reserves `inf` for "does not exist". This is defensible (the peak is unbounded), but it should be stated.
+
+### 20.5 Performance and worst-case timings
+12-loop cost set, interleaved. Each process takes the min of 9 per loop, caches are cleared
+before every call, 4 rounds alternate the order, and the trees are verified `git archive`
+copies. Host load was 8.8–11.4.
+
+| Version | Totals (4 rounds) | Ratio of minima |
+|---|---|---|
+| `bf7a8ad` (this round) | 0.0835, 0.0792, 0.0830, 0.0798 s | — |
+| `159ee4c` (round 5) | 0.0819, 0.0779, 0.0834, 0.0842 s | `bf7a8ad`/`159ee4c` = 1.016 |
+| `5583c1c` | 0.1258, 0.1269, 0.1249, 0.1239 s | `bf7a8ad`/`5583c1c` = **0.639** |
+
+The largest per-loop ratio against `159ee4c` is 1.14 (yaw_damper). The slowest loop took 12.3 ms.
+
+Worst cases (real 20 s budget unless stated; wall ≈ CPU):
+
+| Construction | Result | Wall / CPU / RSS |
+|---|---|---|
+| dense ±600 / ±700 / ±740 (round 5) | exact | 8.7 / 12.3 / 13.3 s; ≤ 158 MB |
+| hidden block ±300 (round-5 R5-D5 reproducer) | exact | 3.8 s (round 5: 811 s) |
+| hidden block ±700 | flagged fallback | 20.03 s |
+| subnormal-to-2^1000 | size guard → flagged fallback | 2.7 s (round 5: killed at 400 s) |
+| Routh, big entries (seed 2) | flagged fallback | 20.19 s |
+| forced budgets 1/2/5 s (7 constructions, 21 runs) | flagged fallback | overshoot ≤ 0.19 s |
+| `true_hidden` 2^1023…2^−1074, k = 1–3, seeds 1–6 (18 runs) | flagged fallback | **9/18 > 21 s; worst 22.66 / 22.61 s**, 160 MB |
+| forced fallback alone (33 constructions, 66 runs) | flagged | ≤ 0.33 s |
+| forced fallback alone (G5, 120 loops) | flagged | `loop_margins` ≤ 0.21 s, `crossovers` ≤ 0.18 s, `disk_margin`/`peak_gain` ≤ 0.03 s |
+
+### 20.6 Test integrity
+- **AST.** Between `90908db` and `bf7a8ad`, `tests/verify_control_r5_margins.py` differs only by
+  the six removed strict-xfail decorators: the module AST with decorators stripped is
+  identical. No other `verify_control_*`, oracle or families file changed.
+- **Mutants M2, M3, M7** (§18.6): each is killed by `tests/test_control_exact_r5.py` alone (N5
+  and N6 resolved).
+- **My strict xfails** fail for their stated reasons under `--runxfail`:
+  - R6-D1: ω_gc = 2.36e21, not 1;
+  - R6-D2: `ZeroDivisionError`;
+  - R6-D3: 1.04 s of CPU between two budget checks.
+
+### 20.7 Status and merge recommendation
+Round-5 defects and nits:
+
+| ID | Verdict |
+|---|---|
+| R5-D5 | **fixed for every round-5 construction**: one shared budget, overshoot ≤ 0.19 s, the round-5 reproducer is exact in 3.8 s. A residual overshoot of up to 2.66 s remains on a new construction (R6-D3, low) |
+| R5-D6 | **fixed**: `_bisect_bits` gives adjacent floats on 5997 brackets; 0 raises from `crossovers`/`loop_margins` in 9683 forced calls |
+| R5-D4 | **fixed**: `disk_margin` never raises (30 near-boundary runs plus G5); `peak_failed` when the search fails |
+| R5-D2 | **fixed**: `peak_gain` warns if and only if the value is not exact (147 loops, 0 mismatches) |
+| R5-D3 | **fixed**: 300 wide-level-set loops converge exactly (geometric midpoint) |
+| R5-D1 | **fixed**: 10 overflowing realisations keep the exact path. Adjacent finding: R6-D1, on the subnormal-leading variant |
+| N1–N6 | **resolved**. N2/N3 by the `DBL_MAX` convention (new nits N7, N11), N4 by the licence wording and `--strict`, N5/N6 by the new tests |
+
+Per component:
+- **Crossovers, GM, PM** (`crossovers`, `loop_margins`, n ≤ 20): **numerically verified** on
+  455 + 24 new independent loops (1278 crossings), 0 errors.
+  - Open: R6-D1 (medium). A silently wrong ω_gc and delay margin, but only when the coefficient
+    spread exceeds about 1e600. No realistic loop and no fuzz loop reached it.
+- **Ms, Mt, disk margin**: **numerically verified**, tight to 3e-10 and enclosed on every
+  stable loop. No open defect.
+- **`peak_gain` / `hinf_norm`**: **numerically verified on the exact path**; the warning
+  contract holds. Open: R6-D2 (low; an undocumented exception after a fallback) and N9.
+- **Budget (D-041 amendment)**: the shared per-call budget works; every fallback is flagged
+  and fast (≤ 0.33 s). The stated "budget + 1 s" bound is exceeded by up to 1.66 s on
+  truly hidden factors with extreme entries (R6-D3).
+- **LQR/LQI, system identification**: not touched by `90908db..bf7a8ad`; they remain numerically verified.
+
+**Merge recommendation: #22 can merge now, with R6-D1, R6-D2 and R6-D3 tracked as strict xfails.**
+- No defect gives a silently wrong value on realistic data.
+- R6-D1 is silent, but needs a coefficient spread beyond any physical loop.
+- R6-D2 raises; it does not mislead.
+- R6-D3 costs at most 2.7 s more than documented, and the result stays correct and flagged.
+
+If the owner prefers zero known silent errors before merge, one short fix round is enough:
+- R6-D1: refine geometrically while the bracket spans more than a binade, or set a flag when
+  the 4000-step cap is hit;
+- R6-D2: add `ZeroDivisionError` to the guarded path, or guard lev = 0;
+- R6-D3: add a `_tick()` inside `_prem`/`_prim`, or a size guard on the gcd, or amend the
+  documented bound to "budget + 3 s".
+
+### 20.8 Gate
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on `f7ff218` (the test tree of this
+branch; the commit that adds §20.2–§20.8 changes only report text): **exit 0**. Every stage
+passed: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; Python licences;
+notices; pip-audit.
+- pytest: **637 passed, 3 xfailed** (R6-D1…D3, all strict), 0 failed, 138 s.
+- Python licence audit: `{accepted: 1, needs-review: 1, not-installed: 2, pass: 149}`.
+- Notices are up to date (60 crates, 28 Python packages). The regenerated licence JSON has no diff.
+- pip-audit: no known vulnerabilities.
