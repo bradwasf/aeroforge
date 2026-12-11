@@ -223,8 +223,10 @@ and the panel says why.
 - **Gemini CLI, Codex and OpenCode 2.x** were tested only against fakes that follow the
   upstream sources cited above (no prompt was sent to a real agent CLI in fix round 1).
 - **Graph edits are serialised.** Agent graph tools read, edit and write the graph under the
-  project lock and the graph lock; a human graph write takes the same locks, so parallel MCP
-  calls or an agent and a human never lose an edit (AI-D6).
+  project lock and the graph lock (in that order); a human graph write (`PUT …/graph`) takes
+  the same locks, so parallel MCP calls or an agent and a human never lose an edit (AI-D6).
+  Both write through the project's logged-or-undone write (`write_logged`, RW32): if the
+  `graph_changed` event cannot be logged, `graph.json` is restored.
 - **Undo of a project that had no model** returns it to no head (`clear_head`, a human-only
   service call; revisions are kept) (AI-D4).
 - **The bridge** accepts `Content-Length` bodies only; any `Transfer-Encoding` is refused
@@ -234,11 +236,14 @@ and the panel says why.
   other projects, answers 422 with what it restored in `details`, and can be run again once
   the project is repaired; delete-created refuses it. Inside a turn the agent gets the same
   typed error as a tool result.
-- **Unwritable projects and dangling heads.** `AgentGateway` turns a planted or unusable
-  `.lock` (`LockFileError`) into `project_unwritable` (409) and a store-level
-  `RevisionNotFoundError` into `not_found`, worded as the HTTP API words them, so every write
-  tool answers with a typed error on every route (bridge, MCP stdio, custom endpoint), never
-  `internal`. A head that names no revision is `project_unreadable` for every agent tool,
+- **Unwritable projects and dangling heads.** `AgentGateway` maps any store error raised
+  below the service with the shared `from_store_error` that the HTTP API, the MCP server and
+  the CLI use: a planted or unusable `.lock` or a log that cannot be written
+  (`ProjectWriteError`) is `project_unwritable` (409), an unreadable revision
+  (`RevisionUnreadableError`, e.g. a corrupt head) is `project_unreadable` (422) and a
+  store-level `RevisionNotFoundError` is `not_found`, so every write tool answers with a
+  typed error on every route (bridge, MCP stdio, custom endpoint), never `internal`. A write
+  whose event cannot be logged is undone (RW32). A head that names no revision is `project_unreadable` for every agent tool,
   `revert_to` included: only a human moves the head to repair it. A run started on a project
   whose lock is unusable is accepted and fails in its worker (state `failed`, error names the
   lock), like a human's run. Undo answers 409/422 the same way and stays retryable.

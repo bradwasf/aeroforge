@@ -1,7 +1,9 @@
-"""Agent write tools on a project that cannot be written or whose head is dangling (RW22, RW26).
+"""Agent write tools on a project that cannot be written or whose head is dangling or corrupt
+(RW22, RW26, RW27, RW32, RW33).
 
 Every write tool answers with a typed tool error — ``project_unwritable`` for a planted or
-unusable ``.lock``, ``project_unreadable`` for a ``head`` that names no revision — on every
+unusable ``.lock`` or a log that cannot be written (the write undone),
+``project_unreadable`` for a ``head`` that names no revision or a corrupt one — on every
 route an agent uses (gateway, MCP stdio, the assistant's bridge and chat stream), never an
 ``internal`` error, a traceback or an HTTP 500.
 """
@@ -91,6 +93,10 @@ def dangle_head(svc, project="demo"):
     pj.write_text(json.dumps(doc))
 
 
+BREAK = {"lock": plant_lock, "dangling": dangle_head,
+         "corrupt": lambda svc: corrupt_head(svc)}  # corrupt_head: round 9, below
+
+
 def _setup(svc):
     """A second revision (so revert_to has somewhere to go); returns the first."""
     first = svc.head_of("demo")
@@ -162,10 +168,11 @@ def test_revision_not_found_from_the_store_is_a_typed_tool_error(svc, monkeypatc
 
 
 @pytest.mark.parametrize("scenario,code", [("lock", "project_unwritable"),
-                                           ("dangling", "project_unreadable")])
+                                           ("dangling", "project_unreadable"),
+                                           ("corrupt", "project_unreadable")])
 def test_mcp_and_bridge_routes_answer_typed_errors(svc, scenario, code):
     _setup(svc)
-    plant_lock(svc) if scenario == "lock" else dangle_head(svc)
+    BREAK[scenario](svc)
     args = {"project": "demo", "message": "m", "edits": EDIT}
 
     out = {}
@@ -195,7 +202,8 @@ def test_mcp_and_bridge_routes_answer_typed_errors(svc, scenario, code):
 
 
 @pytest.mark.parametrize("scenario,code,status", [("lock", "project_unwritable", 409),
-                                                  ("dangling", "project_unreadable", 422)])
+                                                  ("dangling", "project_unreadable", 422),
+                                                  ("corrupt", "project_unreadable", 422)])
 def test_chat_shows_typed_errors_and_undo_answers_them(svc, tmp_path, scenario, code, status):
     fakes = Fakes(tmp_path / "fakes")
     fakes.install("claude")
@@ -208,7 +216,7 @@ def test_chat_shows_typed_errors_and_undo_answers_them(svc, tmp_path, scenario, 
     assert done(ev)["ok"] and svc.head_of("demo") != head
     sid = ev[0]["session"]
 
-    plant_lock(svc) if scenario == "lock" else dangle_head(svc)
+    BREAK[scenario](svc)
     fakes.script({"steps": [
         {"call": "set_model", "args": {"project": "demo", "model": TP.model_dict(),
                                        "message": "y"}},
@@ -227,3 +235,56 @@ def test_chat_shows_typed_errors_and_undo_answers_them(svc, tmp_path, scenario, 
     assert r.status_code == status, r.text
     assert r.json()["error"]["code"] == code
     assert [e["project"] for e in r.json()["error"]["details"]["errors"]] == ["demo"]
+
+
+# --- feat/web round 9: the shared store-error mapping (RW27, RW32, RW33) -----------------
+def corrupt_head(svc, project="demo"):
+    """The head names a revision file that is no longer a revision document (RW27)."""
+    root = svc.projects_dir / project
+    head = json.loads((root / "project.json").read_text())["head"]
+    (root / "revisions" / f"{head}.json").write_bytes(b"{")
+
+
+def _snapshot(root) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and p.name != ".lock"}
+
+
+@pytest.mark.parametrize("tool", [t for t in WRITE_TOOLS if t != "create_project"])
+def test_write_tool_on_corrupt_head_revision_is_project_unreadable(svc, tool):
+    first = _setup(svc)
+    corrupt_head(svc)
+    with pytest.raises(ProjectUnreadableError) as ei:
+        gateway(svc).call(tool, write_calls(first)[tool])
+    assert ei.value.code == "project_unreadable" and ei.value.status == 422
+    assert "Traceback" not in ei.value.message and str(svc.projects_dir) not in ei.value.message
+
+
+@pytest.mark.parametrize("tool", [t for t in WRITE_TOOLS if t != "create_project"])
+def test_write_tool_whose_event_cannot_be_logged_is_project_unwritable_and_undone(
+        svc, monkeypatch, tool):
+    """The agent's write is logged or undone (RW32), and the gateway answers the shared
+    ``project_unwritable`` code, never ``internal``."""
+    from aeroforge.project import store
+
+    first = _setup(svc)
+    root = svc.projects_dir / "demo"
+    before = _snapshot(root)
+    call = write_calls(first)[tool]
+
+    def full(*a, **k):
+        raise OSError(28, os.strerror(28))
+
+    monkeypatch.setattr(store, "append_line", full)
+    g = gateway(svc)
+    if tool == "run_analyses":
+        job = g.call(tool, call)  # queued; the worker fails under the full log
+        monkeypatch.undo()
+        assert job["state"] == "failed" and "Traceback" not in job["error"]
+        return
+    with pytest.raises(ServiceError) as ei:
+        g.call(tool, call)
+    monkeypatch.undo()
+    assert ei.value.code == "project_unwritable" and ei.value.status == 409, ei.value.message
+    assert str(root) not in ei.value.message
+    assert _snapshot(root) == before  # no revision, head, graph, report or log line

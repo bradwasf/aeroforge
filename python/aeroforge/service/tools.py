@@ -38,19 +38,16 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from aeroforge.project.fsutil import LockFileError
-from aeroforge.project.store import RevisionNotFoundError
 from aeroforge.service.edits import Edit
 from aeroforge.service.errors import (
     ConflictError,
     InvalidRequestError,
     NotFoundError,
     PermissionDeniedError,
-    ProjectUnwritableError,
     ServiceError,
+    from_store_error,
 )
 from aeroforge.service.identity import AgentPrincipal, agent_scope
-from aeroforge.textsafe import printable
 
 if TYPE_CHECKING:
     from aeroforge.service.service import AeroForgeService
@@ -224,17 +221,6 @@ class RevertArgs(ProjectArg):
     revision: str = Field(description="Existing revision to make the head")
 
 
-
-def typed_tool_error(e: LockFileError | RevisionNotFoundError) -> ServiceError:
-    """The tool error for the two non-service errors project data can trigger, worded as the
-    HTTP API words them (RW22, RW26), so an agent gets a typed answer on every route (bridge,
-    MCP stdio, custom endpoint), never ``internal`` with a traceback."""
-    if isinstance(e, LockFileError):
-        return ProjectUnwritableError("the project cannot be written: its lock file .lock is "
-                                      f"unusable ({printable(e.strerror or 'error')})")
-    what = printable(e.args[0] if e.args else "")[:200]
-    return NotFoundError(f"revision not found: {what}")
-
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -343,8 +329,16 @@ class AgentGateway:
             with agent_scope():  # no session minting or approval inside an agent tool call
                 try:
                     result = spec.handler(self, args)
-                except (LockFileError, RevisionNotFoundError) as e:
-                    raise typed_tool_error(e) from None
+                except ServiceError:
+                    raise
+                except Exception as e:
+                    # A store error below the service gets the code HTTP, MCP and the CLI give
+                    # it (shared mapping; RW22, RW27, RW33), so an agent gets a typed answer on
+                    # every route (bridge, MCP stdio, custom endpoint), never ``internal``.
+                    typed = from_store_error(e)
+                    if typed is None:
+                        raise
+                    raise typed from None
             ok = True
             return result
         except ServiceError as e:

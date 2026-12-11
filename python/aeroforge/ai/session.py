@@ -30,21 +30,20 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from aeroforge.ai.config import Limits
-from aeroforge.project.fsutil import LockFileError
-from aeroforge.project.store import RevisionNotFoundError
+from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
 from aeroforge.service.errors import (
     ConflictError,
     NotFoundError,
     ProjectUnreadableError,
     ProjectUnwritableError,
     ServiceError,
+    from_store_error,
 )
 from aeroforge.service.tools import (
     TIERS,
     AgentGateway,
     AgentPermissions,
     tool_catalog,
-    typed_tool_error,
 )
 
 if TYPE_CHECKING:
@@ -238,7 +237,7 @@ class AgentSession:
         try:
             head = self.svc.head_of(project)
             graph = self.svc.get_graph_definition(project)["definition"]
-        except (ServiceError, OSError, RevisionNotFoundError):
+        except (ServiceError, OSError, RevisionNotFoundError, RevisionUnreadableError):
             return  # the tool call itself will report the problem (as a typed error)
         with self._lock:
             self.start.setdefault(project, {"head": head, "graph": graph, "created": False})
@@ -342,8 +341,10 @@ class AgentSession:
                     # the project had no model before the chat (AI-D4)
                     self.svc.clear_head(pid, by=by)
                 restored.append({"project": pid, "head": before.get("head")})
-            except (ServiceError, LockFileError, RevisionNotFoundError) as e:
-                err = e if isinstance(e, ServiceError) else typed_tool_error(e)
+            except Exception as e:  # typed by the shared store-error mapping, as over HTTP
+                err = e if isinstance(e, ServiceError) else from_store_error(e)
+                if err is None:
+                    raise
                 errors.append({"project": pid, **err.to_dict()})
         out = {"session": self.id, "restored": restored, "errors": errors,
                "created": [p for p in created if self.svc.project_exists(p)]}
