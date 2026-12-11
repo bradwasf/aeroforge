@@ -4639,3 +4639,93 @@ conflicted: both decision logs were kept, and this branch's side was taken for t
 - The merge was never pushed, and its worktree was removed afterwards.
 
 Only this §23.6 was written after the gates.
+
+## 24. Round-7 re-check (independent verifier, fix round 6 `66ace77` + `e649fd1`)
+
+- Verifier: an independent review agent, neither the implementer nor an earlier verifier
+  session. Branch `verify/avl-r7`, created from `origin/feat/avl-xfoil` at `e649fd1`.
+  **No implementation code is changed.** (The brief said "§23"; §23 is the implementer's fix
+  round 6, so this round is §24.)
+- Focused, final-style round (owner instruction): the merge is blocked only by (a) a silent
+  wrong result on a realistic configuration, (b) a regression, or (c) a broken gate. Everything
+  else is a follow-up.
+- Environment: worktree `.worktrees/recheck-avl7`, its own `.venv` (`uv sync --all-extras
+  --all-groups`) and its own `.tools` (AVL 3.52, XFOIL 6.99 built here). Every CPU-heavy
+  command runs under `cpu-slot.sh`.
+- Refs at the start: #34 `origin/feat/avl-xfoil` = `e649fd1`; #18 `origin/feat/model-graph` =
+  `ebd61b2` (open, not in `origin/main` = `b170543`; §23.6 used `c08352d`).
+
+### 24.1 Expectations and tolerances (written before any measurement)
+Read before writing: §22 and §23 in full, the PR #34 "Fix round 6" description, AGENTS.md, the
+diff `2d09d08..66ace77` of `avl.py`, and `tests/r6_harness.py`. Nothing had been run apart
+from the environment set-up.
+
+**Ground truth.** §22.1's rule unchanged: B1–B5 at 6 × 12, 12 × 24, 24 × 48 (study off,
+`allow_uncored_overlap`), α 5°, V 30 m/s. Mirrored cases run as half models (`iYsym = 1`; equal
+to YDUPLICATE, §22.2 R6-1 c) so that 24 × 48 fits NVMAX for two surfaces. A case whose 6 × 12
+lattice cannot place its sections (`avl_lattice()`) uses 6 × 24, 12 × 48, 24 × 96 instead
+(§22.3), decided per case before AVL runs.
+
+**Flag** = translation `SolverInputError`, `avl.near_coincident_surfaces`, or a `SolverError`
+from a default-settings run. **Miss** = AVL-broken, no flag, and the case has at least one
+strictly overlapping near-parallel panel pair (r5 oracle; otherwise outside overlap detection,
+reported only). **Silent miss** = a miss whose default-settings run (study on) returns a result
+with no `avl.lattice_unconverged`, `avl.lattice_not_assessed` or other warning-or-worse
+numerical flag. **False positive** = AVL-converged and flagged.
+
+**R7-1 — N1h on fresh cases** (my own generator, `numpy.random.default_rng(20261213)`; no case
+family or parameter taken from §22 or §23):
+- Base wings: 3–6 sections, half-span 2–6 m, root chord 0.4–2.5 m, taper 0.25–1, LE sweep
+  −5°…35°, dihedral −3°…10°, mirrored. A fold is attached at a random section that is **not
+  always the tip** (the remaining outboard sections are dropped).
+- F1 hairpin: back inboard by e = 0.3–1.5 × local chord … 0.9 × the remaining span, at height
+  h = f · c_local, f log-uniform in [0.03, 1.0], optional chordwise stagger ±0.3 c_local and
+  taper of the folded part 0.5–1.
+- F2 C-fold: a vertical connector of height h, then the extension inboard (same ranges).
+- F3 Z-fold: hairpin, then forward outboard again (three layers), heights h and 2h.
+- F4 tilted hairpin: the folded panel climbs at 3°–25° from the fold line (an open wedge).
+- Count per family: ≥ 40 assessable cases (F1, F2, F4), ≥ 20 (F3).
+- **Blocking** iff some fold is a **silent miss** (the N1h class reopened: AVL gives a wrong
+  answer and the user gets no warning). A non-silent miss (the study warns) and every false
+  positive are follow-ups. Prediction: no silent miss; non-silent misses possible in F4 at
+  large angles (the d rule does not apply, W small); false positives common (the rule is
+  conservative by design, §23.3).
+- **Legitimate shapes, fresh**: one-surface and two-surface joined wings (new stagger/height
+  grid), box wings (one surface), winglets up/down 45°–90° with toe-out, C-wings, gull and
+  cranked 5–9-section wings, tandem and canard layouts. Pass for blocking: no silent miss on
+  them. A flag on a converged one is a false positive (follow-up); for joined wings it is
+  expected (FP-J kept).
+
+**R7-2 — FP-J.** A flagged joined wing (one surface and two surfaces): (a) a default run raises
+`SolverInputError` whose text names `allow_uncored_overlap`; (b) with that option set the run
+returns a result; (c) `docs/modules/avl-xfoil.md` documents joined wings as flagged. Pass: all
+three.
+
+**R7-3 — L1.** (a) Default settings on my own 6-section wing, a C-wing, a box wing and a
+plain 2-section wing with a flap and an aileron (control cuts add sections): a result, and
+`avl.lattice_adjusted` exactly when the default nspan's quarter level cannot place the
+sections; the raised nspan is the smallest multiple of 4 that works, checked by brute force
+with `avl_lattice()` and, for the chosen value and the next lower multiple of 4, by AVL itself.
+(b) `convergence = False` with an unplaceable nspan: a `SolverInputError` before AVL runs that
+names the surface and `nspan_by_surface`; the suggested n runs in AVL and n − 1 does not.
+(c) A raised lattice that exceeds NVMAX gives the array-limit `SolverInputError`, not an AVL
+crash. (d) Multi-wing models (wing + tail + fin, with controls) take the same path without an
+exception from the `zip(..., strict=True)` pairing of wing ids and AVL surfaces.
+Pass: all. A failure of (a), (b) or (d) on a realistic model is blocking (a regression or a
+wrong lattice); (c) is a follow-up.
+
+**R7-4 — P18.** Throwaway merge of `origin/main` + `origin/feat/model-graph` at its current
+head into this branch (scratch worktree, own `.venv` and `.tools`, never pushed). Pass: the
+full gate exits 0.
+
+**R7-5 — Vectorised prefilter.** The pre-round-6 `_sheet_distance` (loaded from `2d09d08`'s
+`avl.py`) and the round-6 `_candidate_pairs` + `_sheet_distance` on random panel sets
+(degenerate panels, near-threshold gaps, normals at 30° ± 1e-9, sizes across the 256-row
+block, `same` on and off): identical candidate pair lists (same order), identical d, area and
+attaining pair. Pass: 0 differences (exact, no tolerance: the same float operations decide).
+
+**R7-6 — Nits.** MSG-X: an X planform within 1e-3 c names separate COMPONENTs and the core;
+O4-w2: §19.4 reads ≈ 2e13; Q9-c2: deleting `avl.IN_PLANE_TOL_REL` makes only the tests that use
+it fail, not collection. Pass: all.
+
+**R7-7 — Regression.** `scripts/check.sh` on this branch with my tests: exit 0.
