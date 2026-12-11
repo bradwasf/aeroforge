@@ -143,7 +143,8 @@ test that needs it is skipped with that reason.
   the terms. Where κ > 2, the flag `avl.neutral_point_ill_conditioned` (`warning`) names κ,
   x_np_struct and AVL's Xnp.
   - Why 2 (`NP_COND_MAX`): the threshold comes from tolerances fixed in round 1. The lattice
-    study certifies every term to 1 % (`rel_tol`), half of the 2 % AVL ↔ AeroSandbox
+    study estimates every term's error below 1 % (`rel_tol`; an indicator with a 1e-4
+    absolute floor for small quantities, not a bound), half of the 2 % AVL ↔ AeroSandbox
     model-form budget on CL_α (`MODEL_FORM_TOL_CLA`, `STAB_TOL` in tests/cross_aero.py). A
     converged CN_α stays within that budget only while κ · 1 % ≤ 2 %.
   - Measured (report §19):
@@ -251,7 +252,9 @@ mirroring rule, `translate.mirroring`. The AVL adapter imports it; it has no cop
 On this branch `translate.py` holds a verbatim copy of #20's function (feat/adapters-aero
 `66e3572`), which #20 owns. At the merge, #20's `translate.py` replaces it, and any later #20
 criterion (aero finding Q4 replaces the 5 % c edge with an error-based one) applies to both
-adapters at once. The rule runs in the translation, so it does not depend on the lattice
+adapters at once. `avl` re-exports the rule's constants from `translate` only on access, so
+a rename by #20 cannot break `avl`'s import; the overlap inset `EDGE_TOL_REL` is a literal of
+its own (fix round 5, nit Q9-c). The rule runs in the translation, so it does not depend on the lattice
 study.
 - A leading edge is *in the plane* when |y_LE| ≤ 1e-6 × the largest chord.
 - Every panel in the plane (a centre-line fin entered as `symmetric: true`):
@@ -293,8 +296,37 @@ sign). Two checks catch it.
     - Panels that only share an edge do not overlap: a cranked wing entered as two surfaces, a
       winglet on a tip, a strake ahead of a wing. Neither does a crossing at more than 30° (a
       fin through a wing).
-    - Cost, measured: ≤ 0.6 ms on the test models (4–8 panels); 169 ms on a 420-panel stress
-      model (biplane + tail, 60 sections each). The sampled test took 1.3 s on that model.
+    - Cost, measured: ≤ 0.7 ms on the test models (4–8 panels); 144 ms on a 420-panel stress
+      model (biplane + tail, 60 sections each; fix round 5, with the within-surface pairs;
+      102 ms without them under the same load). The sampled test took 1.3 s on that model.
+  - *Within one surface* (fix round 5, defect N1g). The same exact test runs on every pair of
+    panels of each surface's written half, adjacent panels included.
+    - Consecutive panels share a section and lie on opposite sides of it, so they do not
+      overlap. A surface whose leading-edge trace folds back has two panels on the same side,
+      and those overlap. The typical cause is sections entered out of order (root, tip, mid).
+      AVL then returns a silently wrong result: CL 0.225 and CD −0.0017 against 0.400 and
+      0.0066 for the same planform in order (verifier §20.2). The canonical model accepts such
+      a surface, on this branch and after #18.
+    - A fold lying on the panel below it (d ≤ 1e-13 c) raises `SolverInputError` naming the
+      surface and both panels' leading-edge ends. A fold within 0.1 c gets the warning and
+      `avl.near_coincident_surfaces`. It is always in the un-cored band: a surface and its
+      YDUPLICATE image are one AVL COMPONENT (amake.f SDUPL), and AVL applies no vortex core
+      inside a component (aic.f VVOR). `lattices_coincide` has no meaning for a surface
+      against itself, so the run raises `SolverInputError` unless
+      `options["allow_uncored_overlap"]` is set. Measured (report §21): a chord-1 wing folded
+      back 0.01–0.05 c above itself gives CL from −1.03 to 0.83 across three lattices,
+      against 0.315 for the same wing in order.
+    - Pairs between a mirrored surface and its YDUPLICATE image are not compared here. The
+      shared mirroring rule (above, owned by #20) decides that band for every adapter.
+    - False-positive check (report §21): single-surface box wings (gap 0.1–3 c, stagger 0
+      and 0.5 c), C-wings (extension 0.1–1 c above the wing, 0.5 and 1.5 m long), gull wings,
+      winglets at 60° and 90°, and a 61-section kinked wing are not flagged. As for separate
+      surfaces, the scale is the surface's largest chord. A tapered C-wing (root chord 2 m)
+      whose extension runs 0.15 m above the wing is therefore flagged and rejected at run
+      time. AVL's result there converges smoothly (CL 0.4018 / 0.4000 / 0.3980 over three
+      lattices), so the rejection is conservative. The same C-wing entered as two surfaces is
+      rejected the same way under the round-4 rule. Accept it with
+      `options["allow_uncored_overlap"]`.
   - *Classification*, exact and independent of where the samples fall: the two panels are
     projected on a common plane and clipped against each other (Sutherland–Hodgman); the
     largest separation of the sheets over the common polygon (at its vertices: the separation
@@ -306,6 +338,21 @@ sign). Two checks catch it.
   - d < 0.1 c (`NEAR_COINCIDENT_REL`, the sheet separation of a mirrored surface at the
     0.05 c near-plane edge above):
     warning and flag `avl.near_coincident_surfaces` (`warning`) naming both surfaces and d.
+    The message depends on the distance (fix round 5, nit MSG):
+    - In the un-cored band (one AVL COMPONENT, no vortex core between the sheets) it warns
+      that the result can be the single-sheet one, NaN or meaningless.
+    - For separate COMPONENTs (a slotted flap, a biplane at < 0.1 c) AVL applies its core,
+      and the result is regular but can converge slowly. The message says so and points at
+      `nspan` and the lattice study. Measured by the verifier (§20.2 R5-4) on a flap 0.02 c
+      below a chord-1 wing: the drift is **spanwise**, not chordwise. Cm changes by 16.8 /
+      6.9 / 2.4 % per doubling of strips from 24 to 192, but by < 0.01 % per chordwise
+      doubling. It comes from AVL's vortex core between the two surfaces, whose radius scales
+      with the strip width: with the core off (`options["vortex_core"] = (0, 0)`) Cm
+      converges at once (−0.03341 / −0.03370 / −0.03384). With the core factors at (1, 1) Cm
+      stops changing with nspan, but at −0.0656, so the converged answer depends on the core
+      model. The same flap without the lap (0.03 c behind the main trailing edge, not an
+      overlap) converges the same way. `avl.lattice_unconverged` flags it with default
+      settings.
   - d ≤ 1e-3 c (`UNCORED_REL`), or near-coincident inside one AVL COMPONENT: the *un-cored
     band*, checked below.
   Two parallel fins 1e-12 m apart (d = 1e-12 c, chord 1 m) are therefore not rejected here;
@@ -548,6 +595,12 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   −1e30 Xnp raising, malformed strip files, the XFOIL identity of NACA 5-digit AVL results and
   the wrapper-script target digests; exact detection of a narrow overlap (coplanar,
   un-cored, warning band, at 15 positions), and NP_COND_MAX as the tolerance ratio.
+- `tests/test_solvers_avl_round5.py` (round-5 defect N1g; nits MSG, Q9-c): coplanar folds
+  rejected naming the surface (mirrored or not), folds within 0.1 c flagged and un-cored,
+  rejected at run time unless accepted; no flag on single-surface box wings, C-wings, gull
+  wings, winglets or a 61-section kinked wing; mirror-image pairs left to the shared rule; the
+  distance-dependent message; `EDGE_TOL_REL` a literal; `avl` importing when #20 renames
+  `NEAR_PLANE_REL`.
 - `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
   reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
   the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the

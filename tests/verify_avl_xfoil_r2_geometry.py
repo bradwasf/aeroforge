@@ -22,6 +22,7 @@ import itertools
 import math
 
 import pytest
+from _post18_markers import REJECTED_BY_18
 
 from aeroforge.model import load_aircraft
 from aeroforge.solvers import execute
@@ -236,6 +237,7 @@ def _regular_or_named(y_tip):
 # Only the generic lattice_unconverged flag is raised, and only when the lattice study runs.
 # The AeroSandbox adapter unmirrors such surfaces with a flag (round-3 R1); the AVL writer has
 # no equivalent.
+@REJECTED_BY_18
 def test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored():
     _regular_or_named(0.0)
 

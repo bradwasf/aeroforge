@@ -186,7 +186,8 @@ _LEGIT_FLAGGED = {
 }
 
 
-_EXACT = pytest.mark.xfail(strict=True, reason="superseded: exact detection warns on a 0.05 c "
+_EXACT = pytest.mark.xfail(strict=True, raises=AssertionError,
+                           reason="superseded: exact detection warns on a 0.05 c "
                            "lap at 0.02 c gap; verifier to re-pin")
 
 

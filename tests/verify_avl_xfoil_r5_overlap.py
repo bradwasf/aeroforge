@@ -341,7 +341,6 @@ def _folded(ys):
     return r4._ac({"a": r4._wing([r4._sec((0, y, 0), 1.0) for y in ys])})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1G)
 @pytest.mark.parametrize("ys", [(0.0, 4.0, 2.0), (0.0, 2.0, 1.0)])
 def test_n1g_folded_surface_is_detected_in_the_translation(ys):
     # (0, 4, 2): root, tip, mid entered out of order; (0, 2, 1): folds back onto the outer half
@@ -354,7 +353,6 @@ def test_n1g_folded_surface_is_detected_in_the_translation(ys):
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_N1G)
 @pytest.mark.parametrize("convergence", [True, False])
 def test_n1g_out_of_order_sections_raise_or_are_regular(convergence):
     r4 = _r4()

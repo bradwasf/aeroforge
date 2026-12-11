@@ -16,6 +16,7 @@ import math
 from types import SimpleNamespace
 
 import pytest
+from _post18_markers import REJECTED_BY_18
 
 from aeroforge.solvers import execute
 from aeroforge.solvers.aero import avl
@@ -86,8 +87,11 @@ def _decide(fn, secs):
     return (bool(r), any(x.code == avl.FLAG_IN_PLANE_MIRROR for x in f)), w, f
 
 
-_Q9 = pytest.mark.xfail(strict=True, reason="superseded by Q9 alignment with #20 66e3572; "
-                        "verifier to re-pin to the current #20 rule")
+_Q9_WHY = "superseded by Q9 alignment with #20 66e3572; verifier to re-pin to the current #20 rule"
+# the rule cases compare the old pin with the decision → AssertionError
+_Q9 = pytest.mark.xfail(strict=True, raises=AssertionError, reason=_Q9_WHY)
+# the shared rule rejects the fixture in the translation → SolverInputError
+_Q9_REJ = pytest.mark.xfail(strict=True, raises=SolverInputError, reason=_Q9_WHY)
 _Q9_RULE = {"just_above_1e-6_c", "dihedral_89.9", "near_0.0499_c"}
 
 
@@ -149,7 +153,7 @@ KEYS = ("CL", "CD", "CY", "Cl", "Cm", "Cn", "CY_beta", "Cn_beta", "Cl_beta")
 
 @needs_avl
 @pytest.mark.parametrize("convergence", [False, True])
-@pytest.mark.parametrize("y_tip", [0.0, 1e-9, 1e-6])
+@pytest.mark.parametrize("y_tip", [pytest.param(0.0, marks=REJECTED_BY_18), 1e-9, 1e-6])
 def test_in_plane_fin_equals_the_unmirrored_fin(y_tip, convergence):
     # R3-1 (and the 1e-9 c trigger of round-2 D8b, now inside N1a's band): same result as the
     # fin entered symmetric: false, to 1e-12 relative, plus the in-plane flag.
@@ -162,7 +166,7 @@ def test_in_plane_fin_equals_the_unmirrored_fin(y_tip, convergence):
 
 # ------------------------------------------------------------------ N1b near-plane band
 @pytest.mark.parametrize("convergence", [False, True])
-@pytest.mark.parametrize("frac,flagged", [pytest.param(0.0499, True, marks=_Q9), (0.05, False),
+@pytest.mark.parametrize("frac,flagged", [pytest.param(0.0499, True, marks=_Q9_REJ), (0.05, False),
                                           (0.0501, False)])
 def test_near_plane_flag_threshold(frac, flagged, convergence):
     # R3-4: strict < 0.05 × largest chord (1.0 here); the section y is written as entered.
@@ -178,7 +182,7 @@ def test_near_plane_flag_threshold(frac, flagged, convergence):
         assert all(f.status == "warning" and "fin" in f.message for f in near)
 
 
-@_Q9
+@_Q9_REJ
 def test_nearly_vertical_mirrored_fin_pair_is_in_the_band():
     # R3-4 as pre-registered: a mirrored fin pair canted 2° from vertical with span = chord
     # (tip y = sin 2° = 0.035 c) is in the band and flagged. Control: span 1.5 c puts the tip at
