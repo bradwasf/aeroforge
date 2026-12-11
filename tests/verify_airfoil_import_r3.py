@@ -191,8 +191,8 @@ def test_r3_rotation_correct_or_refused(name):
     """Own unambiguous sections, all five file kinds (TE-start CCW/CW, LE-start CCW/CW, LE at
     both ends) at 24 seeded non-integer angles plus scale/offset: every file is refused or
     imports with the true TE → upper → LE → lower → TE order and the unrotated geometry
-    (1e-9 c). (Scratch sweep: 26 unambiguous sections, 0 misreads on clean data in 93 600
-    files.)"""
+    (1e-9 c). (Scratch sweep: 26 unambiguous sections, 0 misreads in 49 488 clean files,
+    including the boundary-refined ones.)"""
     sec = next(s for s in S.sections() if s.name == name)
     ref = S.reference(sec, "clean")
     g = np.random.default_rng(zlib.crc32(name.encode()))
