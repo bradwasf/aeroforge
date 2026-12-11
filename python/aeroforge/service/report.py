@@ -44,7 +44,7 @@ from aeroforge.model.derived import (
     span,
 )
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.errors import NotFoundError
 from aeroforge.service.paths import repo_root, validate_id
 from aeroforge.service.runs import JobCancelled
@@ -919,13 +919,26 @@ def generate(
         with p._lock():
             for stale in reports.glob(f".old-{report_id}-*"):  # left by a crash mid-swap
                 shutil.rmtree(stale, ignore_errors=True)
+            p._log_ready()
             if os.path.lexists(out):
                 old = reports / f".old-{report_id}-{secrets.token_hex(8)}"
                 os.replace(out, old)
             os.replace(build, out)
-            p.log_event("report_generated", report=report_id, revision=rid, actor=actor.name)
-    except BaseException:
+
+            def undo() -> None:  # the swap and its event are one step (RW32)
+                nonlocal old
+                os.replace(out, build)
+                if old is not None:
+                    os.replace(old, out)
+                    old = None
+
+            p.log_change(undo, "report_generated", report=report_id, revision=rid,
+                         actor=actor.name)
+    except BaseException as e:
         shutil.rmtree(build, ignore_errors=True)
+        if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
+            # a read-only or full reports/: typed, and the job's error names no path (RW31)
+            raise as_write_error(e) from None
         raise
     if old is not None:
         shutil.rmtree(old, ignore_errors=True)
@@ -955,11 +968,15 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
     lock) may have moved the directory aside between the reads (RW19, as O10 does for the
     log). If the directory shows a swap's ``.old-*`` name, the whole listing is taken under
     the lock, because a report whose new version is not yet in place is not listed at all
-    (RW25). Without the lock (e.g. a read-only project) the lock-free answer stands."""
+    (RW25). So is a listing during which the directory changed (its mtime or ctime moved):
+    in a large directory APFS ``readdir`` can miss an entry renamed while it runs under both
+    of its names, so the ``.old-*`` name is no reliable sign of a swap (RW36). Without the lock
+    (e.g. a read-only project) the lock-free answer stands."""
     p = svc._open(project_id, need_head=False)
     root = p.root / "reports"
+    before = _dir_stamp(root)
     entries = sorted(root.iterdir()) if root.is_dir() else []
-    if any(d.name.startswith(".old-") for d in entries):  # a swap in progress, or a crash's
+    if before != _dir_stamp(root) or any(d.name.startswith(".old-") for d in entries):
         try:
             with p._lock():
                 return [r for d in sorted(root.iterdir()) if not d.name.startswith(".")
@@ -983,6 +1000,14 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
 
 
 _GONE = object()  # the directory or its evidence.json disappeared while it was being read
+
+
+def _dir_stamp(d: Path) -> tuple[int, int, int] | None:
+    try:
+        st = os.stat(d)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
 
 
 def _report_row(d: Path) -> dict[str, Any] | object | None:

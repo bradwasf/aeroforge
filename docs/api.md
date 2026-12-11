@@ -108,11 +108,11 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 401 | `unauthorized` (missing or wrong token) |
   | 403 | `forbidden_origin`, `permission_denied` |
   | 404 | `not_found` |
-  | 409 | `conflict` / `over_budget`; `project_unwritable` (the project's lock file `.lock` is a symlink, FIFO or directory, or cannot be opened: reads work, writes are refused) |
+  | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); or the event log cannot be written, in which case the change was undone. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
-  | 422 | `invalid_request`, or FastAPI validation; `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision; the message has control characters escaped). With a dangling `head`, listing revisions and reports and `PUT …/head` (the repair) still work |
+  | 422 | `invalid_request`, or FastAPI validation; `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision or an unreadable one; or a revision the request needs is unreadable: empty, truncated, not JSON, not its hash, a FIFO or a directory; the message has control characters escaped and never echoes a revision reference). With a dangling or corrupt `head`, listing revisions (unreadable files are skipped) and reports and `PUT …/head` (the repair) still work; `PUT …/head` reads and verifies its target before it writes the head |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.

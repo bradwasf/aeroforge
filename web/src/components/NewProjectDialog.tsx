@@ -29,7 +29,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('top level must be a JSON object');
       setModel({ file: f.name, doc });
       const n = (doc as { meta?: { name?: string } }).meta?.name;
-      if (!name && n) setName(n);
+      if (n) setName((cur) => cur || n); // RW37: never replace a name typed while the file was read
     } catch (e) {
       setModel(null);
       setError({ msg: `${f.name} is not valid JSON: ${e instanceof Error ? e.message : String(e)}`, details: [] });

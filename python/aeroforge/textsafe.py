@@ -10,6 +10,7 @@ executed. JSON output (``json.dumps`` with its default ``ensure_ascii``) is alre
 from __future__ import annotations
 
 import logging
+import numbers
 
 __all__ = ["PrintableLogFilter", "printable"]
 
@@ -45,18 +46,35 @@ class PrintableLogFilter(logging.Filter):
     newlines (one argument cannot forge a line); the message template, which is code, and a
     formatted traceback, which is multi-line by nature, keep theirs. Arguments other than
     numbers, booleans and None (an exception, a path, any object) are replaced by their
-    escaped ``str()`` (RW24), so ``%s`` shows the same text, escaped; numbers stay numbers
-    for ``%d``/``%f``. A message that is not a string is replaced by its escaped ``str()``.
+    escaped ``str()`` (RW24), so ``%s`` shows the same text, escaped; numbers (any
+    ``numbers.Number`` whose ``str()`` needs no escaping) stay numbers for ``%d``/``%f``. A
+    message that is not a string is replaced by its escaped ``str()``; a ``str()`` that
+    raises becomes a placeholder, never an error in the logging call (RW30).
     """
 
     @staticmethod
-    def _arg(a: object) -> object:
-        if a is None or isinstance(a, (bool, int, float)):
+    def _text(a: object) -> str:
+        """``str(a)``, or a placeholder if it raises: the filter never makes the logging
+        call raise into its caller (RW30)."""
+        try:
+            return str(a)
+        except Exception:
+            return f"<unprintable {printable(type(a).__name__)}>"
+
+    @classmethod
+    def _arg(cls, a: object) -> object:
+        if a is None:
             return a
-        return printable(a)  # printable() applies str() first
+        text = cls._text(a)
+        # A number (int, float, bool, numpy.int64, Decimal...) stays a number, so %d and %f
+        # keep working, unless its str() has something to escape (e.g. an int subclass with
+        # its own __str__): then it becomes that text, escaped (RW30).
+        if isinstance(a, numbers.Number) and printable(text) == text:
+            return a
+        return printable(text)
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = printable(record.msg, newlines=True)
+        record.msg = printable(self._text(record.msg), newlines=True)
         if isinstance(record.args, tuple):
             record.args = tuple(self._arg(a) for a in record.args)
         elif isinstance(record.args, dict):

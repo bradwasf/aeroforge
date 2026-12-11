@@ -18,10 +18,12 @@ from aeroforge.project.store import (
     Approval,
     HeadConflictError,
     LogIntegrityError,
+    LogWriteError,
     PermissionDeniedError,
     Project,
     Revision,
     RevisionNotFoundError,
+    RevisionUnreadableError,
 )
 
 __all__ = [
@@ -34,11 +36,13 @@ __all__ = [
     "HeadConflictError",
     "HumanApprovalCapability",
     "LogIntegrityError",
+    "LogWriteError",
     "PermissionDeniedError",
     "Project",
     "ResultStore",
     "Revision",
     "RevisionNotFoundError",
+    "RevisionUnreadableError",
     "diff_documents",
     "diff_models",
     "enter_agent_context",

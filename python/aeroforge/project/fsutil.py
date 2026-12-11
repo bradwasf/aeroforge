@@ -41,8 +41,8 @@ try:  # Windows
 except ImportError:  # POSIX
     msvcrt = None  # type: ignore[assignment]
 
-__all__ = ["LockFileError", "ProjectLock", "append_line", "atomic_write", "open_regular",
-           "write_once"]
+__all__ = ["WRITE_ERRNOS", "LockFileError", "ProjectLock", "ProjectWriteError", "append_line",
+           "as_write_error", "atomic_write", "open_regular", "write_once"]
 
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
@@ -123,10 +123,35 @@ def append_line(path: Path, line: str) -> None:
         os.close(fd)
 
 
-class LockFileError(OSError):
+class ProjectWriteError(OSError):
+    """A project could not be written: no permission, a read-only file system, a full disk,
+    no locks (``ENOLCK``), an unusable lock file, or an event log that cannot be appended to
+    (RW22, RW31, RW32). The API answers 409 ``project_unwritable``. An ``OSError`` (with the
+    original ``errno``), so callers that treat a failed write as "report only" keep doing so;
+    ``filename`` is the base name only, never a path under the user's home."""
+
+
+# errno values that mean "this project cannot be written here", not a bug: inside the project
+# lock they become ProjectWriteError (RW31).
+WRITE_ERRNOS = frozenset(
+    e for e in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.ENOLCK,
+                errno.EFBIG, getattr(errno, "EDQUOT", None))
+    if e is not None
+)
+
+
+def as_write_error(e: OSError) -> ProjectWriteError:
+    """``e`` as a :class:`ProjectWriteError` (same errno, base name only)."""
+    if isinstance(e, ProjectWriteError):
+        return e
+    name = os.path.basename(os.fsdecode(e.filename)) if e.filename else None
+    return ProjectWriteError(e.errno, e.strerror or str(e), name)
+
+
+class LockFileError(ProjectWriteError):
     """``<project>/.lock`` cannot be opened as a regular file (a planted symlink, a FIFO or a
-    directory, or no permission): the project can be read but not written (RW17, RW22). An
-    ``OSError``, so callers that already treat a failed lock as "report only" keep doing so."""
+    directory, or no permission), or cannot be locked (``ENOLCK`` on some network file
+    systems): the project can be read but not written (RW17, RW22, RW31)."""
 
 
 _registry_lock = threading.Lock()
@@ -165,6 +190,11 @@ class ProjectLock:
         with _registry_lock:
             self._rlock = _thread_locks.setdefault(self._key, threading.RLock())
 
+    @property
+    def key(self) -> str:
+        """The resolved project directory: one lock (and one registry entry) per project."""
+        return self._key
+
     @contextlib.contextmanager
     def __call__(self) -> Iterator[None]:
         with self._rlock:
@@ -185,12 +215,21 @@ class ProjectLock:
                         flock.flock(fd, flock.LOCK_EX)
                     else:  # pragma: no cover - Windows
                         _win_lock(fd)
+                except OSError as e:  # e.g. ENOLCK: typed, never a 500 (RW31)
+                    os.close(fd)
+                    raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
                 except BaseException:
                     os.close(fd)
                     raise
             depths[self._key] = depth + 1
             try:
                 yield
+            except OSError as e:
+                # A write refused by the file system (a read-only project whose .lock already
+                # exists, a full disk) is a typed ProjectWriteError, never a 500 (RW31).
+                if isinstance(e, ProjectWriteError) or e.errno not in WRITE_ERRNOS:
+                    raise
+                raise as_write_error(e) from e
             finally:
                 depths[self._key] = depth
                 if fd is not None:

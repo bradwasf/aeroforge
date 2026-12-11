@@ -42,7 +42,6 @@ from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.model.introspect import unit_at
 from aeroforge.model.quantity import Quantity
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import atomic_write
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.paths import validate_id
@@ -151,8 +150,9 @@ def define(
     exp_id = "exp-" + sha256_hex(doc)[:16]
     path = _dir(svc, project_id) / exp_id
     path.mkdir(parents=True, exist_ok=True)
-    atomic_write(path / "definition.json", (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode())
-    p.log_event("experiment_defined", experiment=exp_id, actor=actor.name)
+    p.write_logged(  # the write and its event are one step (RW32)
+        {path / "definition.json": (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
+        "experiment_defined", experiment=exp_id, actor=actor.name)
     return {"id": exp_id, "definition": doc, "results": None}
 
 
@@ -346,8 +346,8 @@ def run(
             + [{"name": o, "kind": "output"} for o in d.outputs],
             "rows": table,
         }
-        atomic_write(path / "results.json", (canonical_json(result) + "\n").encode())
-        p.log_event("experiment_run", experiment=exp_id, actor=actor.name, cases=len(table))
+        p.write_logged({path / "results.json": (canonical_json(result) + "\n").encode()},
+                       "experiment_run", experiment=exp_id, actor=actor.name, cases=len(table))
         return {"experiment": exp_id, "cases": len(table), "complete": result["complete"]}
 
     job = svc.jobs.start(

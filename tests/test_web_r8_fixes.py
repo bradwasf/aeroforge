@@ -85,7 +85,8 @@ def test_rw26_revision_not_found_is_a_typed_404_with_escaped_text(tmp_path, monk
     monkeypatch.setattr(svc, "list_revisions", boom)
     r = _client(svc).get("/api/projects/demo/revisions", headers=AUTH)
     assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
-    assert _no_raw(r.json()["error"]["message"]) and "\\x1b" in r.json()["error"]["message"]
+    # round 9 (RW34): the reference is no longer echoed, escaped or not
+    assert r.json()["error"]["message"] == "revision not found"
 
 
 # =========================================================================================

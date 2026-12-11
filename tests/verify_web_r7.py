@@ -766,8 +766,10 @@ c.main(sys.argv[1:])
 @pytest.mark.parametrize("filtered", [True, False], ids=["filter", "control-no-filter"])
 def test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup(tmp_path, filtered):
     """A live ``aeroforge-server`` whose home path holds ESC/BEL/C1/RLO: a crafted
-    ``project.json`` (422), a planted ``.lock`` (a write answers 500, so uvicorn logs a
-    traceback that carries the home path), raw control bytes in request targets. With the
+    ``project.json`` (422), a planted ``.lock`` (a write answers 409 since round 8; until
+    then a 500), the in-server probe's traceback, raw control bytes in request targets. A real
+    request-triggered 500 logged by uvicorn is covered by ``verify_web_r8.py``
+    ``test_e1_live_request_500_traceback_is_escaped`` (§18). With the
     filter nothing raw reaches stdout or stderr, and access log lines keep their layout and
     status codes. ``control-no-filter`` runs the same server with the filter disabled and must
     see raw bytes (so the check is sensitive)."""
@@ -837,7 +839,7 @@ def test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup(tmp_pat
     # RW22 retarget (implementer, web-verification.md §17): the planted-.lock write is now a
     # typed 409 project_unwritable (it was 500); the traceback below comes from the probe
     assert codes == {"crafted": 422, "locked-write": 409}, codes
-    assert b"Traceback (most recent call last)" in blob  # the 500 was logged
+    assert b"Traceback (most recent call last)" in blob  # the probe's err.exception (§18)
     assert not (tmp_path / "victim").exists()
     hits = [blob[max(0, m.start() - 80):m.end() + 20] for m in _RAW.finditer(blob)]
     assert blob.count(b"PROBE") >= 4, blob[-3000:]  # arg, traceback message + text, access

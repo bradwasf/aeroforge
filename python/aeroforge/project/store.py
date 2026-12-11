@@ -54,6 +54,17 @@ Anything else is left untouched and :meth:`Project.verify_log` reports it; it is
 
 Repairs are logged as warnings on ``aeroforge.project`` (control characters escaped).
 
+A change and its event are one step (RW32): the change is made under the project lock, its
+event is appended, and if the append fails (an unreadable ``log.head``, a full disk) the
+change is undone and :class:`LogWriteError` raised, so a failed log write leaves no unlogged
+change. If the undo fails as well, the project reports the unlogged change in
+:meth:`Project.log_integrity` until the next successful append records it in the log.
+
+Revision files are read through one checked reader (RW27-RW29): opened with ``O_NOFOLLOW``/
+``O_NONBLOCK`` and required to be regular files (a FIFO or directory is refused, never waited
+on), non-empty, JSON, and to hash to their id. Anything else is
+:class:`RevisionUnreadableError`; :meth:`Project.revisions` skips such files (and logs them).
+
 Head updates are compare-and-swap: committing with ``update_head=True`` requires the parent
 to equal the current head, so two writers starting from the same head cannot silently
 overwrite each other (the second gets :class:`HeadConflictError`).
@@ -72,7 +83,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aeroforge.model.aircraft import Aircraft
 from aeroforge.model.canonical import canonical_json, sha256_hex
@@ -81,6 +92,7 @@ from aeroforge.project.authority import HumanApprovalCapability, in_agent_contex
 from aeroforge.project.diff import Change, diff_models
 from aeroforge.project.fsutil import (
     ProjectLock,
+    ProjectWriteError,
     append_line,
     atomic_write,
     open_regular,
@@ -95,10 +107,12 @@ __all__ = [
     "Approval",
     "HeadConflictError",
     "LogIntegrityError",
+    "LogWriteError",
     "PermissionDeniedError",
     "Project",
     "Revision",
     "RevisionNotFoundError",
+    "RevisionUnreadableError",
 ]
 
 FORMAT = "aeroforge-project"
@@ -118,6 +132,20 @@ class PermissionDeniedError(PermissionError):
 
 class RevisionNotFoundError(KeyError):
     pass
+
+
+class RevisionUnreadableError(RuntimeError):
+    """A revision file exists but is not a readable revision document: not a regular file
+    (a directory, FIFO or symlink), empty, truncated or not JSON, not shaped like a revision,
+    or not its hash (RW27-RW29). The message names the revision id only, never a path."""
+
+
+class LogWriteError(ProjectWriteError):
+    """The event of a change could not be appended to the log; the change was undone (RW32)."""
+
+
+# root -> the unlogged change a failed undo left behind (in-process: see Project._log_change)
+_UNLOGGED: dict[str, str] = {}
 
 
 class Actor(BaseModel):
@@ -204,8 +232,10 @@ class Project:
                 "created": p._clock(),
                 "head": None,
             }
+            p._log_ready()
             atomic_write(root / "project.json", _pretty(doc))
-            p._log("project_created", name=name)
+            p._log_change(lambda: (root / "project.json").unlink(missing_ok=True),
+                          "project_created", name=name)
         return p
 
     @classmethod
@@ -280,10 +310,16 @@ class Project:
             }
             doc = {"revision": meta, "model": model_dict}
             rev_id = sha256_hex(doc)
-            write_once(
-                self.root / "revisions" / f"{rev_id}.json", canonical_json(doc).encode("utf-8")
-            )
-            self._log(
+            self._log_ready()
+            rev_path = self.root / "revisions" / f"{rev_id}.json"
+            created = write_once(rev_path, canonical_json(doc).encode("utf-8"))
+
+            def undo() -> None:
+                if created:
+                    rev_path.unlink(missing_ok=True)
+
+            self._log_change(
+                undo,
                 "revision_created",
                 revision=rev_id,
                 parent=par,
@@ -307,14 +343,42 @@ class Project:
         return p
 
     def _read_revision_doc(self, rev_id: str) -> dict[str, Any]:
+        """The one checked reader of revision files (RW27-RW29): a regular file (never
+        followed if a symlink, never waited on if a FIFO), non-empty, a JSON object with
+        ``revision`` and ``model`` objects, hashing to ``rev_id``. Else
+        :class:`RevisionUnreadableError`; :class:`RevisionNotFoundError` if there is no file."""
         p = self._revision_path(rev_id, must_exist=True)
-        doc = json.loads(p.read_bytes())
+        try:
+            fd = open_regular(p, os.O_RDONLY)
+        except FileNotFoundError:
+            raise RevisionNotFoundError(rev_id) from None
+        except OSError as e:
+            raise RevisionUnreadableError(
+                f"revision {rev_id} is not a readable regular file "
+                f"({printable(e.strerror or type(e).__name__)})") from None
+        with os.fdopen(fd, "rb") as f:
+            data = f.read()
+        if not data.strip():
+            raise RevisionUnreadableError(f"revision {rev_id} is empty")
+        try:
+            doc = json.loads(data, parse_constant=_no_constant)
+        except (ValueError, RecursionError):
+            raise RevisionUnreadableError(
+                f"revision {rev_id} is truncated or not JSON") from None
+        if not (isinstance(doc, dict) and isinstance(doc.get("revision"), dict)
+                and isinstance(doc.get("model"), dict)):
+            raise RevisionUnreadableError(f"revision {rev_id} is not a revision document")
         if sha256_hex(doc) != rev_id:
-            raise RuntimeError(f"revision {rev_id} failed its integrity check")
+            raise RevisionUnreadableError(f"revision {rev_id} failed its integrity check")
         return doc
 
     def revision(self, rev_id: str) -> Revision:
-        return Revision(id=rev_id, **self._read_revision_doc(rev_id)["revision"])
+        meta = self._read_revision_doc(rev_id)["revision"]
+        try:
+            return Revision(id=rev_id, **meta)
+        except (ValidationError, TypeError):  # hashes to its id but is not one of ours
+            raise RevisionUnreadableError(
+                f"revision {rev_id} has invalid revision metadata") from None
 
     def model(self, rev_id: str | None = None) -> Aircraft:
         """Validated model of ``rev_id`` (default: head), migrated if stored at an older
@@ -341,13 +405,19 @@ class Project:
         )
 
     def revisions(self) -> list[Revision]:
-        """All revisions, ordered by timestamp then id (stray files are skipped; see
-        :meth:`stray_revision_files`)."""
-        out = [
-            self.revision(p.stem)
-            for p in (self.root / "revisions").glob("*.json")
-            if _REV_ID.match(p.stem)
-        ]
+        """All readable revisions, ordered by timestamp then id. Stray files are skipped (see
+        :meth:`stray_revision_files`), and so are revision files the checked reader refuses
+        (corrupt, empty, a FIFO or a directory: logged as warnings), so the list a head
+        repair needs is always available (RW27, RW28)."""
+        out = []
+        for p in (self.root / "revisions").glob("*.json"):
+            if not _REV_ID.match(p.stem):
+                continue
+            try:
+                out.append(self.revision(p.stem))
+            except RevisionUnreadableError as e:
+                _logger.warning("%s: skipped an unreadable revision: %s",
+                                printable(self.root.name), printable(str(e)))
         return sorted(out, key=lambda r: (r.timestamp, r.id))
 
     def history(self, rev_id: str | None = None) -> list[Revision]:
@@ -361,9 +431,11 @@ class Project:
         return out
 
     def set_head(self, rev_id: str, *, expected: str | Literal["any"] | None = "any") -> None:
-        """Move the head (e.g. check out an older revision). ``expected`` enables CAS."""
+        """Move the head (e.g. check out an older revision). ``expected`` enables CAS. The
+        target is read and verified under the lock before the head is written, so the head
+        never names an unreadable revision (RW29)."""
         with self._lock():
-            self._revision_path(rev_id, must_exist=True)
+            self.revision(rev_id)
             self._set_head(rev_id, expected=self.head if expected == "any" else expected)
 
     def clear_head(self, *, expected: str | Literal["any"] | None = "any") -> None:
@@ -373,12 +445,16 @@ class Project:
             self._set_head(None, expected=self.head if expected == "any" else expected)
 
     def _set_head(self, rev_id: str | None, *, expected: str | None) -> None:
-        doc = self._project_doc()
+        pj = self.root / "project.json"
+        old = pj.read_bytes()
+        doc = json.loads(old)
         if doc["head"] != expected:
             raise HeadConflictError(f"head is {doc['head']}, expected {expected}")
         doc["head"] = rev_id
-        atomic_write(self.root / "project.json", _pretty(doc))
-        self._log("head_moved", revision=rev_id, previous=expected)
+        self._log_ready()
+        atomic_write(pj, _pretty(doc))
+        self._log_change(lambda: atomic_write(pj, old), "head_moved", revision=rev_id,
+                         previous=expected)
 
     # --- approval ----------------------------------------------------------------
     def approve(self, rev_id: str, capability: HumanApprovalCapability, note: str = "") -> Approval:
@@ -406,11 +482,11 @@ class Project:
                 timestamp=self._clock(),
                 note=note,
             )
-            atomic_write(
-                self.root / "approvals" / f"{rev_id}.json",
-                canonical_json(ap.model_dump()).encode("utf-8"),
-            )
-            self._log(
+            self._log_ready()
+            ap_path = self.root / "approvals" / f"{rev_id}.json"
+            atomic_write(ap_path, canonical_json(ap.model_dump()).encode("utf-8"))
+            self._log_change(
+                lambda: ap_path.unlink(missing_ok=True),
                 "revision_approved",
                 revision=rev_id,
                 approved_by=capability.name,
@@ -477,21 +553,134 @@ class Project:
         return diff_models(self.model_dict(old), self.model_dict(new))
 
     def log_event(self, event: str, **data: Any) -> None:
-        """Append an event to ``log.jsonl`` (for service-layer use)."""
+        """Append an event to ``log.jsonl`` (for service-layer use). For an event that
+        records a change, use :meth:`write_logged` or :meth:`log_change` instead."""
         with self._lock():
             self._log(event, **data)
+
+    def write_logged(self, files: dict[Path, bytes], event: str, **data: Any) -> None:
+        """Write ``files`` (atomically, each) and log ``event`` as one step under the project
+        lock: if the event cannot be logged, every file is restored (RW32)."""
+        with self._lock():
+            self._log_ready()
+            before: dict[Path, bytes | None] = {}  # the files written so far
+            try:
+                for path, content in files.items():
+                    try:
+                        old: bytes | None = path.read_bytes()
+                    except FileNotFoundError:
+                        old = None
+                    atomic_write(path, content)
+                    before[path] = old
+            except BaseException:
+                try:
+                    self._restore(before)
+                except OSError as u:  # keep the original error; say what is left
+                    _logger.error("%s: could not restore after a failed write: %s",
+                                  printable(self.root.name), printable(u.strerror or str(u)))
+                raise
+            self.log_change(lambda: self._restore(before), event, **data)
+
+    @staticmethod
+    def _restore(before: dict[Path, bytes | None]) -> None:
+        for path, content in before.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write(path, content)
+
+    def log_change(self, undo: Callable[[], None], event: str, **data: Any) -> None:
+        """Log ``event`` for a change the caller made under the project lock; if it cannot be
+        logged, ``undo()`` and raise :class:`LogWriteError` (RW32)."""
+        with self._lock():
+            self._log_change(undo, event, **data)
+
+    def _log_ready(self) -> None:
+        """Before a change: ``LogWriteError`` if the log head cannot even be read (no
+        permission, not a regular file), so such a change is never started (RW32)."""
+        try:
+            self._log_head()
+        except OSError as e:
+            raise LogWriteError(
+                e.errno, "the event log cannot be written (log.head: "
+                f"{printable(e.strerror or type(e).__name__)}); nothing was changed") from None
+
+    def _log_change(self, undo: Callable[[], None], event: str, **data: Any) -> None:
+        try:
+            self._log(event, **data)
+        except OSError as e:
+            why = printable(e.strerror or type(e).__name__)
+            try:
+                undo()
+            except OSError as u:
+                msg = (f"a {event} change was made but could not be logged ({why}) or undone "
+                       f"({printable(u.strerror or type(u).__name__)})")
+                _UNLOGGED[self._lock_key] = msg
+                _logger.error("%s: %s", printable(self.root.name), msg)
+                raise LogWriteError(e.errno, msg) from None
+            raise LogWriteError(
+                e.errno, f"the event log cannot be written ({why}); nothing was changed"
+            ) from None
+
+    @property
+    def _lock_key(self) -> str:
+        return self._lock.key
+
+    def unlogged_change(self) -> str | None:
+        """The change a failed log write and a failed undo left unlogged in this process,
+        if any (cleared once the next event records it in the log)."""
+        return _UNLOGGED.get(self._lock_key)
 
     def _log(self, event: str, **data: Any) -> None:
         if self._lock.cross_process:  # RW15: never repair without the cross-process lock
             self._recover_log()  # callers hold the lock
+        pending = _UNLOGGED.get(self._lock_key)
+        if pending is not None:  # RW32: the log records what a failed undo left behind
+            self._append("unlogged_change_recorded", problem=pending)
+            _UNLOGGED.pop(self._lock_key, None)
         self._append(event, **data)
 
     def _append(self, event: str, **data: Any) -> None:
-        head_path = self.root / "log.head"
+        """Append one record and advance ``log.head``. If either write fails the log is cut
+        back to its previous length and the error raised, so the caller can undo its change
+        (RW32). If the cut fails too, the record stands and the error is not raised: the
+        record is complete and the next recovery advances the head over it."""
+        head_path, log = self.root / "log.head", self.root / "log.jsonl"
         prev = self._log_head()
         line = canonical_json({"ts": self._clock(), "event": event, **data, "prev": prev})
-        append_line(self.root / "log.jsonl", line)
-        atomic_write(head_path, (_sha(line) + "\n").encode())
+        try:
+            size: int | None = os.lstat(log).st_size
+        except FileNotFoundError:
+            size = None
+        try:
+            append_line(log, line)
+        except OSError:
+            self._cut_log(size)  # a partial record from a failed write (else quarantined later)
+            raise
+        try:
+            atomic_write(head_path, (_sha(line) + "\n").encode())
+        except OSError as e:
+            if self._cut_log(size):
+                raise
+            _logger.warning("%s: log.head not updated (%s); the next recovery advances it",
+                            printable(self.root.name), printable(e.strerror or str(e)))
+
+    def _cut_log(self, size: int | None) -> bool:
+        """Truncate ``log.jsonl`` back to ``size`` bytes (0 if it did not exist)."""
+        try:
+            fd = open_regular(self.root / "log.jsonl", os.O_WRONLY)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        try:
+            os.ftruncate(fd, size or 0)
+            os.fsync(fd)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
 
     def _log_head(self) -> str:
         """The head hash (zeros if there is no ``log.head``). ``OSError`` if it is not a
@@ -589,7 +778,11 @@ class Project:
     def log_integrity(self) -> str | None:
         """``None`` if the log verifies, else the :class:`LogIntegrityError` message. A
         failure seen without the lock is checked again under it, so a writer between its
-        append and its head update is not reported (O10)."""
+        append and its head update is not reported (O10). An unlogged change (RW32) is
+        reported first."""
+        unlogged = self.unlogged_change()
+        if unlogged is not None:
+            return unlogged
         try:
             self.verify_log()
         except LogIntegrityError as first:
