@@ -1,0 +1,29 @@
+C7: YDUPLICATE 0.5 with SCALE, TRANSLATE and ANGLE (symmetric NACA 0012 variant: isolates structure from the coordinate-camber loss)
+0.0
+0 0 0.0
+8.0 1.0 9.0
+0.25 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+YDUPLICATE
+0.5
+SCALE
+1.1 1.2 0.9
+TRANSLATE
+0.3 0.2 0.1
+ANGLE
+1.5
+SECTION
+0.0 0.25 0.0 1.0 2.0
+NACA
+0012
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SECTION
+0.2 3.5 0.3 0.6 0.0
+NACA
+0012
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0

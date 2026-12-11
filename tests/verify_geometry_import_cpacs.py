@@ -186,34 +186,30 @@ def _ted_span_errors(r, o):
     return errs
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Fix round 1 (implementer, marker only; body unchanged; orchestrator decision): pins the pre-fix approximation (aileron border 0.012 m off). Component-segment η is now converted exactly (agrees with TiGL to 1.5e-16; measured border error 0.0 m), so the 0.012 m assertion fails. For the round-2 verifier to update.",
-)
 def test_c2_ted_eta_measured_against_tigl(imp):
-    """Measured spanwise position error of the CS-η approximation (the values in §2)."""
+    """Spanwise position error of each TED border against TiGL (round 2). Round 1 pinned the
+    pre-fix approximation here (aileron inner border 0.0120 m off). Since 489f898 the
+    component-segment η is converted exactly, so every border, including the rudder's
+    single-segment ones, must lie at TiGL's border LE: ≤ 1e-9 m (TiGL's chord points are exact
+    on the ruled segment; the 1e-9 m allowance is for the arc-length arithmetic)."""
     r, _, o = imp
     errs = _ted_span_errors(r, o)
-    assert abs(errs[("aileron", "innerBorder")]) == pytest.approx(0.0120, abs=5e-4)
-    assert max(abs(v) for v in errs.values()) < 0.013
-    # The rudder's component segment spans one planar segment: exact.
-    assert abs(errs[("rudder", "innerBorder")]) < 1e-9
-    assert abs(errs[("rudder", "outerBorder")]) < 1e-9
+    assert len(errs) == 6
+    assert max(abs(v) for v in errs.values()) <= 1e-9, errs
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Fix round 1 (implementer, marker only; body unchanged; orchestrator decision): looks up the 'span' approximated entry with its bound. Component-segment η is now exact (border error 0.0 m against TiGL), so the entry is 'mapped' and has no bound to parse. For the round-2 verifier to update.",
-)
 def test_c2_ted_eta_approximation_is_bounded(imp):
+    """Round 2: the TED span is now reported 'mapped' (exact conversion, 489f898). Round 1
+    required an 'approximated' entry with a bound; the new expectation is that no span entry
+    is 'approximated', every span entry is 'mapped', and the mapping is in fact exact against
+    TiGL (≤ 1e-9 m), so the 'mapped' status is honest."""
     r, _, o = imp
     errs = _ted_span_errors(r, o)
-    for tid in ("aileron", "flap"):
-        e = next(x for x in r.report.entries if x.item == f"trailingEdgeDevice '{tid}' span")
-        m = re.search(r"up to ([0-9.eE+-]+) m", e.message)
-        assert m, e.message
+    for tid in ("aileron", "flap", "rudder"):
+        es = [x for x in r.report.entries if x.item == f"trailingEdgeDevice '{tid}' span"]
+        assert [e.status for e in es] == ["mapped"], (tid, [(e.status, e.message) for e in es])
         worst = max(abs(errs[(tid, b)]) for b in ("innerBorder", "outerBorder"))
-        assert worst <= float(m.group(1))
+        assert worst <= 1e-9, (tid, worst)
 
 
 def test_c1_fuselage_stations_match_tigl_rings(imp):

@@ -341,22 +341,19 @@ def test_x1_wing_camber_side(verify):
         assert (ring.mean(axis=0) - 0.5 * (le + te)) @ s[3] > 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Fix round 1 (implementer, marker only; body unchanged): this test pins the pre-fix "
-    "GI-V11 root error (dle[0] == 2.3e-4 m). GI-V11 is fixed (root twisted about (0, 0, 1) as in "
-    "XFLR5), so dle[0] is now 1.4e-17 m and that assertion fails; the bound checks after it pass. "
-    "For the verifier to update.",
-)
 def test_x1_double_fin_halves():
+    """Both halves of a double fin against the XFLR5 port. Round 1 pinned the GI-V11 root LE
+    error (2.3e-4 m) here; with GI-V11 fixed (root twisted about (0, 0, 1), as XFLR5 does) every
+    LE must be exact (1e-12 m, pre-registered X1) and every TE within its bound, with the bound
+    no looser than 10 × measured + 1e-6 m (V3 rule)."""
     r = import_geometry(D / "double_fin.xml")
     mesh = build_mesh(r.model)
     wings, _ = xflr5_planes(D / "double_fin.xml")
     b = _bound_list(r.report, "Twin Fin")
+    assert len(b) == 4
     for wid, side, bb in (("Twin_Fin_left", "left", b[:2]), ("Twin_Fin_right", "right", b[2:])):
         dle, dte = _compare(r, mesh, wid, _stations(wings["Twin Fin"][side], side), None)
-        assert dle[1] <= 1e-12, (wid, dle)  # root LE: GI-V11 (2.3e-4 m)
-        assert dle[0] == pytest.approx(2.3e-4, abs=1e-5)
+        assert max(dle) <= 1e-12, (wid, dle)
         for te, bk in zip(dte, bb, strict=True):
             assert te <= bk and bk <= 10 * te + 1e-6, (wid, te, bk)
 
@@ -382,9 +379,13 @@ def test_x1_wing_point_mass_uses_full_position():
 
 @pytest.mark.xfail(
     strict=True,
-    reason="GI-V10: a fin symmetric about the x axis (isSymFin) loses its Tilt_angle: XFLR5 "
-    "rotates it about y after the −90° x rotation; the importer applies no tilt and writes no "
-    "report entry (4° here: tip LE 0.022 m and TE 0.026 m off).",
+    reason="GI-V10 (limitation, verified round 2): the symmetric-fin Tilt is applied and the LE is "
+    "exact (<= 2.2e-16 m), but XFLR5 rotates the chord within the fin plane (about y after the "
+    "-90 deg roll), giving it a component c*|sin Tilt| along the span direction s (untwisted fin). "
+    "The canonical section frame (loft._section_frame: chord in span{x, x cross s}) cannot hold "
+    "that, so the TE <= 1e-7 m asserted here is unreachable. Measured TE error 2c*sin(Tilt/2) "
+    "(0.01745 m root, 0.01047 m tip for 4 deg), within the reported per-section bound; checked in "
+    "verify_geometry_import_r2_xflr5.py::test_e11_*.",
 )
 def test_x1_symmetric_fin_tilt():
     r = import_geometry(D / "sym_fin.xml")

@@ -1,0 +1,40 @@
+C5: two abutting SURFACEs, no COMPONENT keyword (AVL default: one component per surface)
+0.0
+0 0 0.0
+8.0 1.0 9.0
+0.25 0.0 0.0
+0.0
+SURFACE
+Inner
+8 1.0 10 1.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 1.2 2.0
+NACA
+2412
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+SECTION
+0.2 2.0 0.1 0.9 1.0
+NACA
+2412
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+SURFACE
+Outer
+8 1.0 10 1.0
+YDUPLICATE
+0.0
+SECTION
+0.2 2.0 0.1 0.9 1.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SECTION
+0.5 4.5 0.3 0.5 -1.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
