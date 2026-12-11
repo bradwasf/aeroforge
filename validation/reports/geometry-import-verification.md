@@ -263,3 +263,140 @@ Each is first run unchanged, to confirm that it fails only on the pinned value.
 
 - **H2.** "Lossless round trip" appears nowhere as a claim; every `approximated` entry that states a magnitude ("up to X m") has a test against an oracle; the error-handling claims match E3.
 - **Regression.** Every round-1 verifier test passes or is a strict xfail with a justified reason. The diff of `tests/verify_geometry_import_*.py` between bf307a3 and 489f898 removes markers only and changes no assertion or tolerance. `cpu-slot.sh bash scripts/check.sh` passes.
+
+## R2.2 Results
+
+Run on 489f898 plus the verifier's test commits. All round-2 suites (`tests/verify_geometry_import_r2_*.py` together with the updated round-1 CPACS and XFLR5 files, `AEROFORGE_TIGL_PYTHON` set, so the TiGL and OpenVSP regeneration tests ran too): **239 passed, 30 strict xfails, 0 XPASS, 82 s**. Every xfail is a reproducer of a defect listed in R2.3, except GI-V10, a confirmed limitation.
+
+Oracles:
+- **AVL 3.52.** Rebuilt in this worktree with the project recipe; the SHA-256 is identical to round 1's binary.
+- **OpenVSP 3.51.2** `vspscript`.
+- **TiGL.** The round-1 scratch micromamba environment, reused read-only; it reports "3.5.0-rc1".
+- **The round-1 XFLR5 port.** It needed no new code paths.
+- **OCP.** Adaptive `BRepGProp` integration (ε = 1e-12) in a fresh process.
+
+### R2.2.1 Regression (round-1 suites, unchanged)
+
+- **Result.** Round-1 verifier and implementer suites on 489f898, unchanged: **266 passed, 5 xfailed**. The 5 are O-1, GI-V10, and the three pinned tests below.
+- **Test edits in the fix round.** Between bf307a3 and 489f898 the verifier's files changed only by:
+  - removing strict-xfail markers;
+  - emptying the GI-V13 `_NOT_WATERTIGHT` table;
+  - adding the three implementer markers on the pinned tests.
+
+  No assertion, tolerance or helper changed. `tests/_verify_gi_*.py` is untouched. The implementer's own `test_geometry_import_formats.py` regex changed from "differs by up to" to "differ by up to", following the new wording.
+
+### R2.2.2 The four pinned tests
+
+Each was first run unchanged with `--runxfail`, and each failed only on its pinned pre-fix value:
+
+| Test | Failure on 489f898 (unchanged) | Updated expectation, now passing |
+|---|---|---|
+| `test_x1_double_fin_halves` | `dle[0]` = 1.39e-17 m, but the test pinned 2.3e-4 m (GI-V11) | every LE ≤ 1e-12 m; TE ≤ bound ≤ 10 × TE + 1e-6 m |
+| `test_c2_ted_eta_measured_against_tigl` | aileron border error 0.0 m, but the test pinned 0.0120 m | all 6 borders ≤ 1e-9 m against TiGL |
+| `test_c2_ted_eta_approximation_is_bounded` | the span entry is `mapped`, so there is no "up to" to parse | span entries for aileron, flap and rudder are all `mapped` and exact (≤ 1e-9 m) |
+| `test_x1_symmetric_fin_tilt` (GI-V10) | TE 0.01745 m (root) and 0.01047 m (tip); LE 2.2e-16 m | **Stays a strict xfail.** The limitation is real (E11). The reason was rewritten; `test_e11_*` checks the LE and the bound. |
+
+### R2.2.3 Pass/fail per expectation
+
+| ID | Result | Evidence (measured) |
+|---|---|---|
+| E1 (GI-V1) | **pass** | Seeds 1000–1259 (260 cases), giving 210 imported files and 630 exports (with hints, structural hints stripped, no hints). **0 failures:** every AIRFOIL block ≤ 299 points with no repeated point; no overflow, SEGSPL, LEFIND or SINVRT; finite CLtot; a loss entry for every section not written as `NACA`. Coverage: 5-digit NACA (70 cases); cambered 4-digit toward −y (59); dense foils of 300–60 001 points (50). 50 source files with a repeated point were refused with a typed error, as AVL itself STOPs on them. Slowest case 2.7 s. GI-V1 is fixed. |
+| E2 (GI-V2) | **fail** | With hints: C1, C2, C3, C4 and C6 give 0 mismatches (every printed ST value, every control). Three failures: **C5 gives 178 mismatches** (GI-R2-A1); C7 gives 38, all aileron-related (GI-R2-A3); C7 with Xscale = 1 gives 0. Without structural hints: C1, C2 and C7 differ only through the listed camber loss (0 mismatches with NACA 0012); C4 gives 0; **C6 changes CLtot by +26.7 %** (GI-R2-A2); C3 changes Cma by 0.15 % (GI-R2-A4). The YDUPLICATE pair itself (GI-V2) is fixed. |
+| E3 (GI-V14/15/16) | **fail** | Seed 20261210, 1018 cases. F1–F5 (967 cases): only ok or typed, ≤ 1.4 s, ≤ 28 MB. DAGs, cycles, depth and node limits, counts to 2^64, sparse accessors, data URIs and 839 wrong-type cases are all clean, so GI-V14, V15 and V16 are fixed. F6: 8 of 34 fail (GI-R2-B1, B2). F7: 6 of 9 exceed 2 GB (GI-R2-B3). F8: 5 of 8 exceed 10× (GI-R2-B4). |
+| E4 (GI-V3) | pass, with GI-R2-A5 | Every control of a Ydupl ≠ 0 duplicate has an `approximated` "YDUPLICATE coupling" entry (stress.avl, C1, C7). The halves' roles differ (`main_wing` / `other`). |
+| E5 (GI-V4) | **pass** (root); GI-R2-C2 at the tip | 18 tail variants (yaw ∈ {−8, 4, 12}°, pitch ∈ {−5, 3}°, roll ∈ {−10, 5, 20}°): root LE exact, root TE ≤ bound in all 18, bound/measured 1.0001–1.0052. The bound is **computed**: `vsp3._symmetric_root_te_deviation` cuts the TE generator at y = 0 by Newton's method, then `upper_bound_str` rounds up to 3 significant figures. The round-1 margin (0.03214 vs 0.0322 m) is therefore honest. |
+| E6 (GI-V5) | **pass** | One `dropped` entry "SURFACE 'Wing' CDCL" at the SURFACE line. |
+| E7 (GI-V6) | **pass** except GI-R2-C3 | 3 new CPACS files, 8 devices, 16 borders. TiGL's segment η does **not** depend on xsi (identical ≤ 1e-12 at xsi 0, 0.25, 0.5, 0.75 and 1), so an xsi-independent conversion is correct. Root → tip component segments, segment-referenced borders, a rotated wing and a component segment starting mid-wing: segment η ≤ 1e-12, spanwise error ≤ 1.4e-15 m. The tip → root component segment fails (≈ 0.5 m). |
+| E8 (GI-V7) | **pass** except GI-R2-C1 | Measured on every loft ring at a section (two at a kink; round 1 took the first only). Rolls of 3°, 10° and −8° and a yawed wing: bound/measured 1.0005–1.19. One kink (r2_c WCS2_E): 8.41e-3 m against 0.00793 m. |
+| E9 (GI-V8) | **pass** (deviation V-R2-2) | +3° jump; −5° with dihedral, chord, offset and foil changes; anhedral with a foil switch. Every junction is within its bound (worst 0.02052 vs 0.0206 m). Every other LE ≤ 1.2e-16 m, so the round-1 outboard 1.8e-3 m shift is gone. |
+| E10 (GI-V9) | **pass** | Wing, single-fin and double-fin point masses with Position.y ≠ 0: < 1e-12 m. |
+| E11 (GI-V10) | **pass**: the limitation is real and the bound is valid (deviation V-R2-3) | (a) `loft._section_frame`: on 200 random frames the chord's component along ŝ is < 1e-15. An untwisted XFLR5 tilted fin has exactly c·\|sin Tilt\| along ŝ (Tilt 4°, c 0.25: 1.743912e-2 both ways). The measured TE error is 2c·sin(\|T\|/2), within 1/cos(T/2) of the irreducible minimum (0.38 % at 10°). (b) Tilt −6°, 2°, 4° and 10°, with and without twist, 32 sections: LE ≤ 2.2e-16 m; TE ≤ bound (max ratio 0.9999); bound ≤ 10 × measured. |
+| E12 (GI-V11) | **pass** | Fin root LE ≤ 1.1e-16 m on 5 files: round-1 verify and double_fin; new multi, double_fin3 and fin_rootdih (15° root dihedral, 4° twist). |
+| E13 (GI-V12) | **pass** | 40 sections in 6 new files, plus the 3 round-1 files: every TE ≤ its bound against **my** port. Max measured/bound 0.99996 (verify Elevator root); loosest bound 1.20× measured. The bounds are the importer's own loft measurement × (1 + 1e-6), rounded up to 3 significant figures. They are valid because its reconstruction of XFLR5 agrees with my port: LEs ≤ 2.2e-16 m on all 14 files. |
+| E14 (GI-V13) | **watertightness: pass; B-rep values: fail** | 12 shapes × STEP/IGES. All 24 closed cases are watertight (0 boundary, 0 non-manifold edges), including round 1's 4 failures. Tessellated volume is within δ·A/V everywhere (worst: IGES torus at 0.40 of the bound). Inertia is present for all. An open capless tube (78 boundary edges) withholds volume and inertia and gives the reason. B-rep values: analytic shapes ≤ 1e-12 (STEP) and ≤ 1.8e-9 (IGES). **Ellipsoid, fused T and lofted wing fail** (GI-R2-E1): wing −22.1 % (STEP) and −23.1 % (IGES). |
+| E15 (GI-V17) | **pass** | 117 cases (39 per XML format: UTF-1, cp500/EBCDIC, utf-32, utf-7, non-text codecs, contradicting BOMs, invalid UTF-8, a NUL…): only ok or typed, max 0.017 s. |
+| E16 (GI-V18) | parse: **pass** for realistic files, **fail** for face-heavy files (GI-R2-B5); attribution **confirmed** | Parse: 2.2–3.2× for vertex-heavy, triangle-soup and sphere files (the implementer's "4.3×" is the same order). End to end on realistic meshes: 16.5× (18.6 MB sphere) to 18.9× (4.4 MB sphere). 87–97 % of the growth after parsing is allocated in `aeroforge/geometry/mesh.py`, with the peak in `Mesh.topology` (236 MB of 306 MB traced at 18.6 MB). So "~20× from #27" holds. Face-heavy files parse at 24× (GI-R2-B5). |
+| H2 | **partly fail** | "Lossless round trip" is withdrawn everywhere (docs, implementer report, PR body; the only remaining uses say "not a general lossless round trip"). The round-1 fuzzer (1600 glTF/GLB and 800 XFLR5 mutants) gives 0 untyped errors and 0 non-finite values, so the claim "1600 mutants: 0 untyped" holds. Every "up to X m" entry type was enumerated over every fixture: AVL has none; OpenVSP, CPACS and XFLR5 section orientation and the XFLR5 foil switch have them, and each now has an oracle test. Three claims fail: the foil-switch bound (GI-R2-D1), `_AVL_CAMBER_NOTE` (GI-R2-A6) and "Exact B-rep volume and area" (docs l.95 and l.266; GI-R2-E1). |
+
+### R2.2.4 Verifier notes and deviations (round 2)
+
+- **V-R2-1, E2 "without hints".** `hints=None` changes the vortex lattice (12 × 20 defaults), so "without hints" was run with the structural hints stripped (YDUPLICATE pairing, COMPONENT, inverted-NACA bookkeeping) and the lattice hints kept. Any difference can then only be structural. `hints=None` was exercised for loading in E1 (all 210 files load).
+- **V-R2-2, E9.** "LE exact inboard and outboard of the junction" was mis-derived. XFLR5 itself has two different LEs at a zero-length panel: the c/4 twist pivot and the offset jump, e.g. 10 mm in zlp_minus5_dih. There, the reported bound (which covers both) is the criterion, and every other LE is held to 1e-12 m.
+- **V-R2-3, E11(a).** "Component = c·sin(Tilt) to 1e-12·c" holds only for untwisted fins. With twist the c/4 pivot tilts ŝ, giving 0.99–1.01 × c\|sin T\|. The equality is asserted untwisted; with twist the irreducible-error inequality is asserted. This is a verifier derivation error, not a looser tolerance on the importer.
+- **V-R2-4, E14.**
+  - The ellipsoid's GTransform B-spline is 2.1e-8 below 4πabc/3, so it is checked against adaptive GProp.
+  - A first E14 run used *default* GProp as its reference: the same inaccurate integrator as the importer, which hid GI-R2-E1. All GProp references are now adaptive (ε 1e-12), and the closed forms are cross-checked against them at 1e-9.
+  - The IGES writer changes the revolved body's volume by −1.6e-6. For that case the reference is the file's own adaptive B-rep.
+- **V-R2-5, E1.** First run, verifier errors fixed with the criteria unchanged:
+  - my generator's spanwise vortex count was too low for AVL (8 refusals that the export reproduced faithfully);
+  - my loss rule wrongly required a loss for imported inverted NACA, which the exporter correctly writes back as `NACA`.
+- **V-R2-6, E3/E16 extrapolations.** "~13 GB" (GI-R2-B3) and "~9 GB" (GI-R2-B5) are linear extrapolations of measured points; every larger run was stopped by the 2–2.5 GB watchdog.
+- **V-R2-7, round-1 misses.**
+  - GI-R2-C2 was present on round 1's OpenVSP fixture (tip LE 2.5e-4 m) but went unmeasured; round 1 never checked Tail LEs.
+  - Round 1 also took only the first loft ring at a kink, which hid GI-R2-C1.
+- **Scope.** All 18 OpenVSP tail variants are committed (1.8 MB; OpenVSP writes random IDs, so the files cannot be generated from one template).
+
+## R2.3 Defects found in round 2
+
+Severity as in round 1. Every defect has a strict-xfail reproducer.
+
+| ID | Severity | Component | Defect | Reproducer |
+|---|---|---|---|---|
+| GI-R2-A1 | **major** (introduced by the GI-V2 fix) | `export_avl` | `_abutting_components` gives a COMPONENT to every abutting wing whose hint is `None`. A source with two abutting SURFACEs and **no** COMPONENT keyword (AVL default: separate components) is therefore merged **even with hints**. CLtot 0.41103 → 0.52066 (+26.7 %), Cmtot −0.10926 → −0.13514, CDind 0.0111362 → 0.0088991; no loss entry. Fix: record "no COMPONENT" as a hint distinct from "unknown"; infer only without hints. | `verify_geometry_import_r2_avl.py::test_e2_c5_abutting_surfaces_without_component_keyword_with_hints` |
+| GI-R2-A2 | **major** (by the pre-registered E2 rule) | `export_avl` | Without hints, the inferred COMPONENT grouping is never listed in `losses`. C6 (explicit components 1 and 2): CLtot +26.7 % silently. The grouping follows the AVL doc's advice; what is missing is the loss line. | `…r2_avl.py::test_e2_inferred_component_grouping_is_listed` |
+| GI-R2-B3 | **major** | glTF | Instancing is bounded only by `max_triangles` (20 M), not by the bytes present. A 0.69 MB GLB with one 40 000-triangle mesh costs 266, 650 and 1175 MB with 10, 25 and 50 instancing nodes; 100 nodes exceeded the 2 GB watchdog in 1.8 s. ~590–650 B per instanced triangle end to end (≈ 116 B in the reader, the rest in `Mesh.topology`). | `verify_geometry_import_r2_safety.py::test_e3_f7_instancing_bounded` |
+| GI-R2-E1 | **major** (a wrong value labelled exact) | `_cad_worker` | `brep_volume` and `brep_area` use `BRepGProp.VolumeProperties_s` / `SurfaceProperties_s` with the default fixed-order integration. On B-spline and boolean faces the result is wrong, yet it is reported as "OCP exact B-rep" (`mapped`). Lofted NACA 0012 wing: V −22.1 % (STEP) and −23.1 % (IGES). The report then blames the correct tessellation (−1.25 %) as "differs by 2.7e-1". Ellipsoid: V −4.4e-4 / −2.6e-3, A +3.5e-3. Fused T: +3.9e-6. With an open mesh it is the only volume offered. Fix: pass an ε (adaptive). The files themselves read back exactly. | `verify_geometry_import_r2_cad.py::test_e14_wing_brep_volume_reported_exact`, `::test_e14_brep_exact[*-{ellipsoid,tee,wing}]` |
+| GI-R2-B1 | moderate | glTF | Each TRS/matrix member is checked for finiteness, but their product is not. Two nested nodes with scale 1e200 import successfully with `area = inf`; also one scale of 1e120, nested 1e308 translations and nested matrices. This breaks the round-1 rule "no successful import holds a NaN/inf". | `…r2_safety.py::test_e3_f6_transform_overflow_is_refused` |
+| GI-R2-B5 | moderate | OBJ (+ #27 mesh) | Face records are not bounded by file size: `f 1 2 3 2 3 …` gives one triangle per 2 bytes. Parse is 24× the file size (4 MB → 97.7 MB, 16 MB → 386 MB). End to end, 4 MB → 932 MB (233×, 100 % in `Mesh.topology`); 16 MB exceeded 2.5 GB in 1.8 s. GI-V18 is fixed only for vertex-heavy and realistic files. Shares its cause with GI-R2-B3. | `…r2_safety.py::test_e16_obj_face_heavy_parse_within_10x` |
+| GI-R2-C1 | moderate | CPACS import | At a kink the TE bound uses the nominal untrimmed sections; the loft's mitre trim slides the TE further. r2_c WCS2_E: 8.41e-3 m against "up to 0.00793 m" (6 % over). This is the GI-V4 mechanism, which was fixed only at a symmetric root. | `verify_geometry_import_r2_cpacs.py::test_e8_orientation_bound_covers_whole_section[r2_c-1]` |
+| GI-R2-C2 | moderate (pre-existing, missed in round 1) | OpenVSP import | With `RotateAirfoilMatchDideralFlag = 0`, twist and dihedral, the importer twists sections in the x–z plane, but OpenVSP twists about the dihedral-rotated normal. Tip LE 8.22e-4 m off (= 0.25·c·sin 2°·sin 6°), not reported; the tip TE bound is exceeded in the 6 yaw −8° variants (0.1111 vs 0.109 m; 0.1288 vs 0.127 m). | `verify_geometry_import_r2_vsp3.py::test_e5_twisted_tip_le_exact_or_bounded`, `::test_e5_tip_te_within_bound[tail_-8_*]` |
+| GI-R2-C3 | moderate (major by the letter, but the input does not conform: CPACS's fromElement is the inner border) | CPACS import | A component segment defined tip → root: the importer measures η from the tip, TiGL from the root-most element. aileronB lands at 0.630–0.921 instead of 0.551–0.843 (≈ 0.50 m at each end), reported `mapped`. The importer's formula taken root-first reproduces TiGL exactly. | `…r2_cpacs.py::test_e7_border_eta_exact_against_tigl[r2_b-aileronB-*]` |
+| GI-R2-A3 | minor | AVL import/export | With SCALE Xscale ≠ 1 and a default hinge vector, AVL 3.52 scales the chord·Xhinge term twice (`amake.f`), so AVL's hinge axis is not the geometric hinge line. The import calls it `mapped`, and the export with hints moves it. C7: CLd[aileron] −5.9e-5 → −4.6e-5; CLb at 3° aileron −2.4 %. Undeflected values are identical. | `…r2_avl.py::test_e2_c7_scale_x_default_hinge_with_hints` |
+| GI-R2-A4 | minor | `export_avl` | Without hints, a YDUPLICATE pair whose halves do not touch is written as two components; AVL's image shares its parent's (`LNCOMP(NNI) = LNCOMP(NN)`). C3: Cma 0.022428 → 0.022461; CDind 3 in the last printed digit; CLtot identical. No loss entry. | `…r2_avl.py::test_e2_without_hints_gap_pair` |
+| GI-R2-A5 | minor | AVL import | The halves of a Ydupl ≠ 0 pair get different roles (`main_wing` / `other`), justified by an undocumented "one main wing per model" rule; the model accepts two main wings. | `…r2_avl.py::test_e4_ydupl_pair_roles_equal` |
+| GI-R2-A6 | minor (H2) | `export_avl` loss text | `_AVL_CAMBER_NOTE` claims ΔCL +0.005 (+0.8 %), ΔCm +0.0007, with no geometry given. Three wings measure ΔCL +0.0053 to +0.0064 (+0.98 to +1.09 %), and ΔCm +0.0007, +0.0007 and −0.0002, so its sign depends on the wing. | `…r2_avl.py::test_h2_camber_note_claim_holds` |
+| GI-R2-B2 | minor | glTF | An integer POSITION with `normalized: true` is read as raw integers (UBYTE: 255× too large; V = 2.73e6 instead of 4/3 m³), reported as mapped. Only spec-invalid files reach this path. | `…r2_safety.py::test_e3_f6_normalized_integer_position_not_silently_raw` |
+| GI-R2-B4 | minor | glTF | glTF JSON has no element limit (XML does). An `extras` array of empty arrays costs 418 MB for a 16 MB file (25×) and 1569 MB for 60 MB, before any geometry is read. | `…r2_safety.py::test_e3_f8_json_amplification` |
+| GI-R2-D1 | minor (H2) | XFLR5 import | The foil-switch bound is computed between the loft-normalised foils, but XFLR5 ends the inboard panel with the .dat foil as given. The normalisation rotates af4415.dat by 0.50°. glider.xml, y = 20: 0.006986 m measured against "up to 0.00594 m" (+18 %). The same rotation affects every section that uses such a foil, which the LE/TE orientation bounds cannot see (the O-1 mechanism, #27). | `verify_geometry_import_r2_xflr5.py::test_h2_foil_switch_bound_holds[glider.xml]` |
+
+Round-1 defects: GI-V1 to GI-V9 and GI-V11 to GI-V18 are fixed on the round-1 reproducers and on the new configurations, with the exceptions above:
+- the GI-V2 fix introduced GI-R2-A1;
+- GI-V18 is fixed only for non-degenerate files (GI-R2-B5).
+
+GI-V10 is a real representational limitation with a valid, nearly optimal bound. O-1 remains (#27).
+
+Nits:
+- Messages for non-text XML codecs leak Python text ("use codecs.decode()").
+- glTF files with a perspective bottom row, both matrix and TRS on one node, or a misaligned bufferView offset are accepted (all spec-invalid).
+- The XFLR5 fuzz prints NumPy RuntimeWarnings (xflr5.py:728, vsp3.py:768), although no import returned a non-finite value.
+
+## R2.4 Status recommendation (round 2)
+
+| Tier / format | Recommended status |
+|---|---|
+| Tier 1: AVL import | **verified**. GI-V3 and GI-V5 are fixed; GI-R2-A3 and A5 are minor. |
+| Tier 1: AVL export | **not verified**. Every export loads (GI-V1 fixed), and YDUPLICATE pairs reproduce AVL exactly with hints (GI-V2 fixed). But the GI-V2 fix merges abutting surfaces that the source left in separate components (GI-R2-A1, +26.7 % CL with hints), and an inferred grouping is not listed as a loss (GI-R2-A2). |
+| Tier 1: OpenVSP import/export | **verified** for GI-V4 (computed, honest bound, 18 variants). GI-R2-C2 (moderate, pre-existing) must be fixed or reported. O-1 remains (#27). |
+| Tier 1: XFLR5 import | **verified**. GI-V8, V9, V11 and V12 are fixed. GI-V10 is a documented limitation with a valid bound. GI-R2-D1 is minor. |
+| Tier 1: CPACS import | **verified against TiGL** for geometry and for exact η on root → tip component segments. GI-R2-C1 and C3 (moderate) are to fix or report. |
+| Tier 2: STL | verified |
+| Tier 2: OBJ | verified for geometry and for realistic memory (GI-V18 fixed there). GI-R2-B5 (moderate) for face-heavy files. |
+| Tier 2: STEP, IGES | **tessellation verified** (GI-V13 fixed: 24/24 watertight, volume within bound, inertia present). The "exact B-rep" values are **not verified** (GI-R2-E1, major). |
+| Tier 2: glTF/GLB | geometry verified. GI-V14, V15 and V16 are fixed (1018 + 1600 cases clean). **Not safe for untrusted input** until GI-R2-B3 (major) and GI-R2-B1 (moderate) are fixed. |
+| Safety (XML, references, worker) | **verified**. GI-V17 is fixed (117 encodings). |
+
+**Merge recommendation: changes requested (fix round 2).** All four round-1 majors are fixed on their reproducers and on new configurations. Four new majors block the merge:
+- **GI-R2-A1:** a regression introduced by the GI-V2 fix;
+- **GI-R2-A2:** a one-line loss entry would fix it;
+- **GI-R2-B3:** a triangle budget tied to the bytes present, or a lower default;
+- **GI-R2-E1:** adaptive GProp, or stop calling the values exact.
+
+The moderates (B1, B5, C1, C2, C3) should be fixed or reported with correct bounds in the same round; the minors can follow. Every reproducer is a strict xfail, so each fix shows up as an XPASS in `scripts/check.sh`.
+
+### R2.5 Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on 69ee752 (the round-2 tests; this report is the only change after it) passed. It ran cargo fmt, clippy and test, uv sync, ruff, pytest, cargo deny, the licence audit, notices and pip-audit, and ended "All checks passed."
+
+pytest: **1467 passed, 4 skipped, 38 xfailed, 0 XPASS, 240 s**.
+- The 4 skips are the TiGL regeneration tests (round 1: 1; round 2: 3), which need `AEROFORGE_TIGL_PYTHON`. They ran and passed in R2.2 with TiGL set.
+- The 38 xfails are 7 from other modules, O-1, GI-V10 and the 29 round-2 reproducers.
