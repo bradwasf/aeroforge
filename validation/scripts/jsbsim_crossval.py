@@ -16,6 +16,7 @@ units. Every conversion below uses exact factors.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import math
 import os
@@ -341,7 +342,8 @@ def jsb_external_xml(body: Body, extra: str = "") -> str:
     return f"<external_reactions>{body_xml}</external_reactions>" if body_xml else ""
 
 
-NO_AERO_XML = '<aerodynamics><axis name="X"/><axis name="Y"/><axis name="Z"/></aerodynamics>'
+NO_AERO_XML = ('<aerodynamics><axis name="X"/><axis name="Y"/><axis name="Z"/>'
+               '<axis name="ROLL"/><axis name="PITCH"/><axis name="YAW"/></aerodynamics>')
 
 
 def jsb_aircraft_xml(name: str, body: Body, planet: Planet, *, metrics: dict | None = None,
@@ -406,6 +408,7 @@ def _quiet_fds():
         os.dup2(null, 2)
         yield
     finally:
+        ctypes.CDLL(None).fflush(None)  # flush C stdio buffers while still redirected
         os.dup2(saved[0], 1)
         os.dup2(saved[1], 2)
         for fd in (*saved, null):
@@ -1332,11 +1335,51 @@ def ga_cases() -> list[GaCase]:
 
 
 # --------------------------------------------------------------------------------------------
+# Information only: US76 density of both tools (A.1 item 7, A.3 d)
+# --------------------------------------------------------------------------------------------
+ATM_ALTITUDES = (0.0, 1000.0, 5000.0, 11000.0, 20000.0)
+
+
+def case_atm() -> dict[str, Any]:
+    """Density of AeroForge US76 (``us1976``) and JSBSim's standard atmosphere (defaults).
+
+    Not a 6-DOF check: case (d) uses a matched constant density instead (A.3 d). Reported so
+    that the atmosphere-constant difference of A.1 item 7 is measured, not assumed.
+    """
+    import jsbsim  # oracle: imported only when used
+
+    body = Body(mass=1.0, j_body=np.eye(3))
+    model = af_body_model(body)
+    rows = []
+    for h in ATM_ALTITUDES:
+        ini = Initial(h0=h)
+        tel = af.simulate(model, {"initial": {"type": "state", "state": af_state(ini)},
+                                  "dt": 0.01, "duration": 0.01,
+                                  "environment": {"gravity": {"type": "constant", "g": 0.0}}})
+        rho_af = float(tel["density"][0])
+        with tempfile.TemporaryDirectory(prefix="af-jsbsim-") as tmp:
+            root = Path(tmp)
+            (root / "aircraft" / "afbody").mkdir(parents=True)
+            (root / "aircraft" / "afbody" / "afbody.xml").write_text(
+                jsb_aircraft_xml("afbody", body, REAL_EARTH))
+            jsbsim.FGJSBBase().debug_lvl = 0
+            fdm = jsbsim.FGFDMExec(str(root), None)
+            fdm.set_debug_level(0)
+            fdm.load_model("afbody")
+            fdm["ic/h-sl-ft"] = h / FT
+            fdm.run_ic()
+            rho_j = float(fdm["atmosphere/rho-slugs_ft3"]) * SLUG_FT3
+        rows.append({"h": h, "rho_af": rho_af, "rho_jsb": rho_j,
+                     "rel_diff": (rho_j - rho_af) / rho_af})
+    return {"case": "atm", "rows": rows}
+
+
+# --------------------------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------------------------
 CASES: dict[str, Callable[[], dict[str, Any]]] = {
     "a1": case_a1, "a2": case_a2, "b": case_b, "b-0g": lambda: case_b(zero_g=True),
-    "c1": case_c1, "c2": case_c2, "c3": case_c3,
+    "c1": case_c1, "atm": case_atm, "c2": case_c2, "c3": case_c3,
     **{gc.name: (lambda gc=gc: run_ga_case(gc)) for gc in ga_cases()},
 }
 
@@ -1375,12 +1418,12 @@ def main(argv: list[str]) -> int:
     for n in names:
         t0 = time.perf_counter()
         out[n] = CASES[n]()
-        out[n]["wall_s"] = time.perf_counter() - t0
+        wall = time.perf_counter() - t0  # printed only: the JSON stays reproducible
         if "cmp" in out[n]:
             print(table(out[n]))
         else:
             print(json.dumps(out[n], indent=1))
-        print(f"({n}: {out[n]['wall_s']:.1f} s)\n", flush=True)
+        print(f"({n}: {wall:.1f} s)\n", flush=True)
     RESULTS_PATH.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
     print(f"wrote {RESULTS_PATH}")
     return 0

@@ -302,3 +302,16 @@ def test_flat_planet_residual_scales_as_one_over_r():
     res = result("c2")
     assert res["e_planet"]["pos"] < 0.5 * X.CAPS_TIGHT["pos"]
     assert math.isfinite(res["e_planet"]["vel"])
+
+
+@needs_jsbsim
+def test_atmosphere_constant_difference_as_predicted():
+    """A.1 item 7 (information only): JSBSim's P_sl = 2116.228 psf and M = 28.9645 against
+    US76 101 325 Pa and M0 = 28.9644. At sea level the density ratio is exactly
+    (2116.228 psf / 101 325 Pa)·(28.9645/28.9644): no exponent enters at h = 0."""
+    res = result("atm")
+    row0 = next(r for r in res["rows"] if r["h"] == 0.0)
+    pred = (2116.228 * X.LBF / X.FT**2 / 101325.0) * (28.9645 / 28.9644) - 1.0
+    assert row0["rel_diff"] == pytest.approx(pred, rel=1e-3)
+    assert all(abs(r["rel_diff"]) < 1e-5 for r in res["rows"])
+
