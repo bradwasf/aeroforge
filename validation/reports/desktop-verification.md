@@ -902,3 +902,79 @@ Recorded by the implementer for the next re-check. Each round-4 marker was remov
 | DV-32, DV-33 | `mask_rust` + `strip_test_modules`; recursive walk. Python transliteration and pins updated | `test_dv32_*`, `test_dv33_*` ×3 pass; 3,000-input Rust/Python differential: 0 differences |
 | DV-29, DV-30 | Sweep with any number of version components, more phrasings, macOS names, Ubuntu, README.md; runner labels from `os:`/`runs-on:`, quoted or not | `test_dv29_*` ×5, `test_dv30_*` ×12 pass |
 | DV-27 | `.gitignore`: `/.aeroforge.lock` | `test_dv27_*` passes |
+
+## 6. Round 5 re-check (verify/desktop-r5; feat/desktop `b7a6bd6`: fix round 5)
+
+Independent verifier, fresh worktree (`.worktrees/recheck-desktop5`), own `.venv` (base: pyenv
+3.13.7, not another worktree's interpreter), `target/`, `node_modules` and app builds. Throwaway
+keys only, in a temporary directory, deleted afterwards. No workflow run, tag, release or sudo;
+nothing installed globally; only my own processes are signalled, by PID; every CPU-heavy command
+runs under `cpu-slot.sh`; ports 47610/47611 are used only by the lifecycle and the live app tests,
+and only while free. **Focused round** (owner): block only for a realistic user-facing failure
+(data loss, wrong instance or service adoption, updater/signature weakness, hang or crash in a
+normal flow), a regression, or a broken gate/lifecycle; everything else is a follow-up.
+
+### 6.1 Expectations and tolerances (committed BEFORE any test was run)
+
+Written after reading `git diff 1056fc5..b7a6bd6`, the PR #36 "Fix round 5" section, §5 and
+§5.3, D-022/D-023/D-045/D-050, and Tauri 2.13.0's `restart` (`app.rs`, `process.rs`: the
+`ExitRequested`/`Exit` events run first, the `Exit` handler stops the service, then the new
+process is started with `open -n -g` and the old one calls `exit(0)`). Only `uv sync`, `npm ci`
+and the lifecycle build had been started. Tolerances from the code: `RACE_WAIT` 1 s,
+`HANDOFF_WAIT` 5 s, `EXITING_WAIT` 20 s, poll 250 ms; `REAPER_BOUND_S` 11.5 s; DV-20 `BOUND` 13 s.
+
+**A. DV-31, the real app on my builds** (lifecycle work directory, `-ApplePersistenceIgnoreState YES`)
+
+| ID | Expectation (pass criterion) |
+|---|---|
+| R5-31a | Second launch while the first runs: it exits 0 within `RACE_WAIT` + 1 s + start-up (≤ 10 s at this load), logs "already running … already in use", starts no service (no second `aeroforge.server.cli` process at any 100 ms sample), never runs `datastore migrate`; the first logs `activated`, its service PID, token and files are unchanged and its API answers |
+| R5-31b | Simultaneous launches, 2 and 3 at once, ≥ 5 rounds each: in every round exactly one service; its parent PID is the one shell that logged `service_ready`; every other shell reports "already running" and starts no service; no shell reports ready without owning the service |
+| R5-31c | Launch during shutdown: the first gets SIGTERM; a second is launched 0 / 0.5 / 2 s later. Pass: the second ends as the only instance with exactly one service (its own child) within 1 + 5 + 20 s + start-up; never a hand-off to the dying instance that leaves no app running, never "needs attention", never two services |
+| R5-31d | Post-update restart: lifecycle L1 passes (restart as N+1, one service owned by the new shell); plus a launch by me during the restart window (just after `installed`) never leaves two services or zero running apps |
+| R5-31e | Unanswered request: with the first shell stopped (SIGSTOP; resumed afterwards), a second shows the "did not respond" message in its own window after ≈ 1 + 5 + 20 s, starts no service, leaves no `instance.activate` |
+| R5-31f | Token binding (by reading + mutation): `wait_token` accepts a token only from a ready line naming `child.id()` and a file whose digest matches; removing the PID check or the digest check makes `the_token_is_bound_to_the_shells_own_service` fail |
+
+**B. DV-26 "serve"** (service level, my ports 47950–47989): not-writable parent (home at a
+"volume root"), read-only APFS image (`hdiutil`, no sudo), lock-file symlink, FAT32/exFAT images,
+simulated `ENOTSUP`/`ENOLCK` on both locks (monkeypatched, labelled). Pass: the server serves,
+with exactly one `note:` line (one lock missing) or one `warning:` line (`HomeLockUnavailable`,
+neither lock), no traceback, no new exit code; where one lock is still held, a second service is
+refused (exit 4). Where neither lock can be taken, two services on one home **are** possible by
+design; pass if that is stated in D-022's amendment text and the user docs (`docs/api.md` or
+desktop docs), otherwise a docs follow-up. `datastore migrate`/`restore` warn and continue.
+Regression check: `HomeLock.acquire` now creates the home directory; `migrate`/`restore`/`status`
+on a missing home behave as at `1056fc5` (a difference = regression).
+
+**C. DV-34**: `<home>.lock` deleted (and recreated) while held → a second service waits and exits
+4, never serves; the directory lock is held by the server only (`lsof`), not by its children or
+the reaper.
+
+**D. DV-28 reaper** (service level, shell = a "middle" process, as round 4): (1) GIL-holding node,
+middle SIGKILLed → service gone ≤ 13 s, reaper gone right after; (2) normal shutdowns (pipe EOF,
+SIGTERM, server SIGKILLed directly): reaper gone ≤ 1 s after the server, nobody killed; (3) PID
+safety: the reaper kills only while `getppid()` is the server (server dead → reparented → no
+kill); (4) no orphan after 20 cycles (process table); (5) the reaper's command line never matches
+the lifecycle's service filter and it holds no lock descriptor or socket; (6) Windows qualifier
+stated in D-022 text, `docs/api.md`, the design doc and `docs/modules/desktop.md`.
+
+**E. DV-29/30/32/33**: the round-4 tests pass; my own Rust-vs-Python differential, **3,000 inputs,
+seed 5501**, a different generator from the implementer's (random byte-level mixes of code,
+comments, nested block comments, strings, raw strings with 0–3 `#`, byte/C strings, char
+literals, lifetimes, raw identifiers, test-module shapes and spawn forms, plus `\r`, form feed and
+non-ASCII letters), the four Rust functions extracted verbatim from `service.rs` and compiled
+standalone. Pass: 0 differences on ASCII-only inputs; differences only from Unicode/line-break
+definitions = Nit (the Python copy is a test aid). Guard mutations: a spawn after a test module and
+in `src/x/mod.rs` make the real Rust test fail.
+
+**F. MSRV 1.89**: `File::try_lock` is stable since 1.89; the declared `rust-version` must be ≥ the
+highest `rust-version` of the desktop's resolved dependencies (`cargo metadata`). A dependency
+needing more = understated minimum (Low, follow-up: D-045 covers OS minimums; no test checks the
+toolchain minimum).
+
+**G. #28 port note**: throwaway merge with origin/feat/web `a5f15e8` in a scratch tree (never
+committed or pushed): the four expected conflicts; the note applied by me; native extension built
+from the merged tree, `npm ci` + build in `web/`; the 6 dynamics modules and the 2 `test_c18…`
+tests run; whole suite 0 failed.
+
+**H. Lifecycle L0–L14 + L13d** on my fresh builds: 29/29 PASS, plus L13d ×10. **I. Gate**:
+`scripts/check.sh` exit 0; every defect I find is a strict xfail.
