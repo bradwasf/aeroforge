@@ -2113,3 +2113,33 @@ It covered:
 - **No side effects elsewhere:** no sudo, nothing installed globally, no other worktree or container touched, and the ai-agents worktree was not opened. AGENTS.md and the other local-state files were read only.
 - **Probe slip:** one later probe (RW26) again used `mkdtemp(dir=".")` while the gate ran, putting a `tmp*` directory at the worktree root for a few seconds. That root is outside `ruff`'s and pytest's paths. I removed it, and `git status` was clean.
 - **What changed:** this report (§16) and `tests/verify_web_r7.py`. The implementation is unchanged.
+
+## 17. Implementer resolution of round 7 (RW22–RW26)
+
+- Implementer, not the verifier. Branch `feat/web` at 3a35833 plus `verify/web-r7` (25a7586,
+  merged). New tests: `tests/test_web_r8_fixes.py` (15, in-process).
+- Verifier tests:
+  - the strict-xfail markers of RW22, RW23, RW24, RW25 and RW26 (×4) were removed, and their
+    bodies are unchanged;
+  - **I1 is not fixed** (not in this round's list) and keeps its strict xfail;
+  - **one assertion changed** (below).
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW26 (Low) | `_open` gains `need_head` (default True). With it, a `head` that is not a 64-hex id with a revision file gives `ProjectUnreadableError` (422 `project_unreadable`). The message is fixed text and never echoes the head. The four uses that do not need the head pass `need_head=False`: list revisions, list reports, read a report file, and `PUT …/head`. The last of these is the repair, since `set_head` already accepts a dangling head as the expected value. Defence in depth: `app.py` maps any `RevisionNotFoundError` to 404 `not_found` with the escaped text, and the CLI prints one line. | `test_h5_rw26_dangling_head_is_never_a_500` ×4 passes | 5 heads (including control characters) → 422, revisions and reports 200, the listing shows `error`, `PUT …/head` repairs it; the global 404 handler with escaped text |
+| RW22 | `ProjectLock` raises `LockFileError` (an `OSError` subclass, so "report only" callers are unchanged) when `.lock` cannot be opened as a regular file. `app.py` maps it to 409 `project_unwritable`, with no path in the message, and the CLI prints one line and exits 2. | `test_h1_rw22_…` passes | the error type, the API 409 with reads still 200, the CLI's one line |
+| RW23 | `verify_log` reports a `PermissionError` as "log.jsonl/log.head is not readable (permission denied)". | `test_h2_rw23_…` passes | both files, and the verdict returns to `ok` once readable |
+| RW24 | `PrintableLogFilter` replaces every argument that is not `None`/`bool`/`int`/`float` with its escaped `str()`, and escapes a non-`str` message. Numbers keep `%d`/`%f`. | `test_h6_rw24_…` passes | an exception, a `Path`, an object, `bytes` with `%r`; numbers; a non-`str` message; dict arguments |
+| RW25 (Info, fixed) | If `iterdir()` shows a `.old-*` name, `list_reports` lists the whole directory under the project lock, which the swap holds. Without the lock (for example a planted `.lock`) the lock-free answer stands. A `.old-*` left by a crash only makes listings take the lock until the next regeneration cleans it. | `test_h3_rw25_…` passes | a crash-left `.old-*` with and without a usable lock |
+
+**Verifier test changed (RW22 retarget).** `test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup`
+asserted `codes == {"crafted": 422, "locked-write": 500}`. It used RW22's 500 to make uvicorn
+log a traceback. Fixing RW22 as `test_h1_rw22_…` requires (no 500 for the same request)
+contradicts that assertion, so no implementation can satisfy both.
+- **Changed:** `500` → `409` in that one assertion, marked `RW22 retarget (implementer, §17)`.
+- **Unchanged:** every other assertion. The test still asserts
+  `b"Traceback (most recent call last)" in blob`, which now holds through the in-server probe's
+  `err.exception("PROBE traceback")`, and that check also runs in the control case.
+- **The verifier should confirm this retarget.**
+
+Docs: docs/api.md (409 `project_unwritable`; dangling `head` under 422), docs/modules/service.md.
