@@ -1110,3 +1110,101 @@ passed** (exit 0).
   pip-audit step, check.sh l. 23–24) and `licenses/python-licenses.json` (the licence
   step). Nothing else was written into the worktree.
 * XFOIL ran only in a scratch directory outside the repository.
+
+# Round-4 re-check (fix round 3, 0a201d4: D-047 option B, VD-16, VD-17)
+
+Verifier branch `verify/airfoil-families-r4`, created from `origin/feat/airfoil-families` at
+`0a201d4`. Scope:
+* D-047 (orchestrator decision from the round-3 evidence): the 16-series TE blend uses option B,
+  L = max(L_min, y_t(1)), with the TE points kept at x = 1 (closes VD-18);
+* the re-pinned values listed in the PR #35 "Fix round 3" section;
+* the VD-16 fix (one shared check, `types.finite_array`) and the new `MAX_COUNT` = 10⁴ cap;
+* the VD-17 correction (PARSEC sensitivity 4.895×10⁵ c at x_crest 0.01);
+* the R1.8 residual as a documented limitation;
+* D-031 amendment 3 (NACA TN 1546 Table II) and its SOURCES entry;
+* the regression of every earlier suite.
+
+The implementation is not changed. New tests are in `tests/verify_airfoil_families_r4_*.py`, and
+defects are strict xfails that name the defect ID. The severity scale is A.9, unchanged, and the
+merge rule is C.A.8, unchanged.
+
+Part E.A was written and committed **before** any round-4 check was run. Before that commit, only
+the diff 42eef32..0a201d4, the docs, the PR description, the test sources and the round-3 scripts
+had been read, and the environment had been created (`uv sync --all-extras --all-groups`, fresh
+`.venv`). Nothing in `aeroforge` had been executed except a signature listing (introspection of
+the public names, no numeric call).
+
+## E.A Expectations and tolerances (pre-registered)
+
+### E.A.1 D-047 / option B (VD-18)
+
+| ID | Check | Pass if / severity on failure |
+|---|---|---|
+| B1 | `sixteen_te_blend_length(t, c)` against `max(sixteen_te_min_monotone_length(t, c), y_t(1))` on 180 sections: t ∈ {0.001, 0.005, 0.02, 0.06, 0.12, 0.2, 0.3, 0.39, 0.3999} × c_li ∈ ±{0.01, 0.1, 0.2, 0.5, 0.66, 0.7, 0.88, 0.9, 1.0, 1.5}. y_t(1) from the verifier's own 4-digit-modified solve (round-3 `own_yt`), compared with the code's to 1×10⁻¹⁵ relative | `==` (bit-exact) for the max with the code's y_t(1); fail → Minor (the documented definition is not what the code returns) |
+| B2 | L_min unchanged: `sixteen_te_min_monotone_length` against the round-2 `sixteen_te_blend_length` of 42eef32 (that file loaded from git into a scratch module, run in-process), on the B1 grid | bit-exact; fail → Minor (re-pinned "unchanged values" would be wrong) |
+| B3 | L_min still minimal against the verifier's own criterion (round-3 R11.3 method, own derivatives, denser grid) on 5 sections, and every longer length passes (R11.4) | 0.999·L* ≤ L_min ≤ L*·(1 + 10⁻³), as round 3 |
+| B4 | C2 at x₀ = 1 − L for the code's L: one-sided three-point first and second differences of the **code's coordinates** at h = L·10⁻², L·10⁻³, L·10⁻⁴ on 16-212, 16-512, t 0.02 c_li 0.2 (floor binds), t 0.39 c_li ±1.5 (floor does not bind), t 0.12 c_li −0.5 | the tangent jump falls ≥ 5× per decade (or is < 10⁻⁶°); the curvature jump falls by a factor in [5, 20] per decade (first-order difference residual, expected ≈ 10×) or is < 10⁻³ of the local curvature. A curvature jump that does not fall → Minor (C2 lost) |
+| B5 | Monotonicity of the code's output on 1000 cosine intervals plus 10⁵ log-spaced stations to 1 − x = 10⁻¹⁵, B1 grid; and the own analytic min x′ at the code's L | x non-decreasing beyond x = 0.05, strictly increasing where the gap is ≥ 10⁻¹²; own min x′ ≥ 10⁻³·(1 − 10⁻⁶). Fail → **Major** |
+| B6 | Bit-identity ahead of 1 − L with `combine_normal`, 200 random (t, c_li, n) plus explicit station arrays | `array_equal`; fail → **Major** |
+| B7 | Displacement from the exact normal combination: maximum at x = 1 equal to √2·y_t(1) (to 1×10⁻¹² relative); the representable-x < 1 maxima unchanged by the floor (6.275×10⁻⁴, 1.120×10⁻³, 4.86×10⁻³ c to 1 %); no x < 1 reaches √2·y_t(1) | as stated; fail → Minor (doc) |
+| B8 | The code's output equals the round-3 verifier's construction of B (old 42eef32 `naca16_section` with the blend length monkeypatched to max(L_min, y_t(1))), Selig coordinates, 16-212 and 16-512 at 60–299 intervals | `array_equal`. Then the round-3 XFOIL numbers for B apply to the code unchanged; a difference → investigate, Minor if the study no longer applies |
+| B9 | TE-angle claim: last-panel included angle of the code's 16-212 against 16-012 at the 8 XFOIL counts (60, 80, 100, 130, 160, 200, 250, 299), and at every integer count 60–299 | on the 8 counts: max +4.2 % and min −2.8 % (±0.1 pp); on all integer counts: reported, and every value within ±10 %. Claim range exceeded by > 0.5 pp on any integer count → Note (claim is stated for the 8 counts); outside ±10 % → Minor |
+| B10 | XFOIL 6.99 re-run on the **code's own output**: 16-212 and 16-512, `PANE` at 60/80/100/130/160/200/250/299 intervals and raw (no `PANE`) at 60/80/100/130/160, viscous Re 3×10⁶ and inviscid, M 0, α 0/2/4°, Ncrit 9, `ITER 300`; the round-3 script's driver and floors (cl, cm 2×10⁻⁴; cd 2×10⁻⁵). Controls: 16-012, and option A (the code with the blend length replaced by L_min in the script) | XFOIL is deterministic, and B8 makes the geometry identical, so the worst spreads per floor equal round 3's B column (16-212: 4.5 / 3.0 / 28.0 / 11.5; 16-512: 11.0 / 7.0 / 85.0 / 35.0, for inviscid PANE / viscous PANE / inviscid raw / viscous raw) within ±0.5 floor, and 0 `VISCAL` failures. The A control reproduces round 3's A column within ±0.5 floor. Any difference is investigated; a B spread worse than A beyond the floor → Minor (D-047 evidence not reproduced) |
+
+### E.A.2 Re-pinned values
+
+Each new value is computed by the verifier's own implementation (round-3 `own_section`, `own_yt`,
+own bisection), not read from the code, and every test tolerance is compared with 42eef32.
+
+| ID | Re-pin | Pass if |
+|---|---|---|
+| P1 | TE-angle tables (`TE_ANGLE`, `TE_ANGLE_R3`, `TE_B`): 16-212 at 100 / 200 / 1000 intervals 31.162 / 30.455 / 29.880°, 16-512 31.038 / 27.150 / 24.427°; 20 intervals 30.866 / 30.634° | own implementation at L = max(own L*, y_t(1)) reproduces each to 1×10⁻³° (the tests' abs 10⁻³); tolerance unchanged |
+| P2 | `test_A5_1`: L = 0.0012 (rel 10⁻¹⁵), L_min = 3.100008×10⁻⁴ (rel 10⁻⁶) | own y_t(1) = 0.0012 to 10⁻¹⁵ and own L* = 3.100008×10⁻⁴ to 10⁻⁶; the round-2 tolerance (rel 10⁻⁶ on L) not loosened |
+| P3 | `SHIFT_COSINE` 16-212 at 200 intervals: 1.8590×10⁻⁴; the 1000-interval and t 0.39 values "unchanged" (2.4294×10⁻⁴, 3.4996×10⁻³, 3.7254×10⁻³) | own maximum displacement against the own exact normal combination reproduces each to rel 10⁻⁴ (the test's tolerance), including the claim that the 16-212 1000-interval value is unchanged although its L changed |
+| P4 | `test_vd01`: L == max(L_min, y_t(1)) exactly, plus the bisection property on L_min | the assertion is exact equality, and B1–B2 hold |
+| P5 | R1.5, R11.3, R11.4 retargeted to `sixteen_te_min_monotone_length`; R11.7 to `TE_B` | legitimate iff B2 holds (the retarget measures the same number as round 2), the assertions and tolerances are otherwise unchanged, and R11.7 still checks the code (now against B) and the own implementation against both A and B |
+| P6 | Tolerance audit of `git diff 42eef32 0a201d4 -- tests/` | no `abs`, `rel`, bound, sample count or grid is loosened; every removed assertion is an xfail marker or a re-pin with the old value kept in a comment |
+
+### E.A.3 VD-16: only `ValueError`, naming the parameter
+
+| ID | Check | Pass if / severity |
+|---|---|---|
+| V1 | The round-3 242-probe matrix and the 13 VD-16 cases | 0 leaks |
+| V2 | Extended matrix: **every** public function and dataclass with a numeric parameter in `aeroforge.airfoil`, `.types`, `.naca6` and `.families.*` (listed by introspection, not by hand), each numeric slot (array or scalar or count), each of: `None`, `[0.1]` (in scalar slots), a 2-D array, `"0.12"`, `"nan"`, `b"1"`, `True`, `np.bool_(True)`, `np.float64("nan")`, `10**400`, `float("nan")`, `±inf`, `Decimal("sNaN")`, `1j`, `object()`, and in count slots `-5`, `2.5`, `np.int64(-1)`, `2**63` | each raises `ValueError` (or a subclass) whose message names the parameter. A different exception type, a hang (> 10 s), or a silent non-finite result → **Minor (VD-19)** if it is in a public function, since the PR states "every public numeric function in `aeroforge.airfoil` validates through it". A `ValueError` that does not name the parameter → Note |
+| V3 | Valid non-float types still accepted: `np.float64`, `np.int64`, `Decimal("0.12")`, `Fraction(3, 25)`, 0-d arrays, in every scalar slot of the generators | accepted, output equal to the float call; a rejection → Minor (regression) |
+| V4 | `MAX_COUNT` = 10⁴: documented (module doc §1, `types.MAX_COUNT` docstring); it applies only to `require_int` slots (orders, degrees, control counts, derivative orders, `max_iter`); station counts still go through `MAX_STATIONS` = 10⁷. Legitimate use: XFOIL needs ≤ 299 intervals, the CFD/grid path (Construct2D, D-026) a few hundred to a few thousand stations; every in-repo caller of a `require_int` slot | `naca16_section`, `naca6_section`, `naca4_modified_section` and the CST/B-spline/PARSEC section methods accept 2×10⁴ and 10⁶ intervals; no in-repo caller passes > 10⁴ to a capped slot. Within the cap, every count is either accepted or rejected with `ValueError`. **Predicted from reading the code**: `cst.bernstein`/`cst_basis` call `float(math.comb(order, j))`, which overflows for order ≳ 1030, i.e. inside the cap → `OverflowError` (VD-19 candidate) |
+
+### E.A.4 VD-17
+
+| ID | Check | Pass if |
+|---|---|---|
+| S1 | Own assembly of M (round-3 `_unit_sensitivity`, independent of `parsec.py`), max over x ∈ [0, 1] (dense grid plus bounded refinement) and over the six parameters of \|∂s/∂p_i\| at x_crest 0.004 / 0.01 / 0.05 / 0.3 / 0.95 | 1.239×10⁷ / 4.895×10⁵ / 1.481×10³ / 1.44 / 1.621×10⁴ reproduced to 1×10⁻³ relative (4 printed figures; 1.44 to 1 %); the maximising parameter is z_crest; for small x_crest the argmax x ≈ 0.64 (±0.02) |
+| S2 | Growth claims: ×25.3 (0.01 → 0.004), ×331 (0.05 → 0.01), "about x_crest^−3.5" | ratios to 1 %; the local log-log slope between 0.004 and 0.05 within [−4, −3] |
+| S3 | Schema text and module doc agree with S1 (1.5e3 at 0.05, 1.6e4 at 0.95, 4.895e5 at 0.01) and no stale 1.2×10⁷ remains | exact text; stale figure → Minor (doc) |
+
+### E.A.5 R1.8 residual
+
+| ID | Check | Pass if |
+|---|---|---|
+| R1 | `test_R1_8_te_angle_within_ten_percent_of_uncambered` is still `xfail(strict=True)` and still fails (16-512 at 1000) | xfailed, strict |
+| R2 | Documented figures: 16-512 −12.9 % (200), −15.6 % (299), −21.7 % (1000); 16-212 within −4.2 % at 100–1000; ceiling 27.44° for any constant direction over the last panel | own implementation reproduces each to 0.1 pp (27.44° to 0.01°) |
+| R3 | Honesty: module doc §3.1 and limitation 6, report §14 and the xfail reason state it as a known limitation, with no claim that option B fixes R1.8 | text says so; an overstatement → Minor (doc) |
+
+### E.A.6 D-031 amendment 3 (NACA TN 1546 Table II)
+
+| ID | Check | Pass if |
+|---|---|---|
+| T1 | The PDF (NTRS 19930082349), SHA-256 equal to round 3's `7c8439ab…f5ee55`, page 18 rendered with pypdfium2 and read by eye; title page for the SOURCES entry (title, authors, year, TN number) | SHA equal; SOURCES entry fields match the title page |
+| T2 | Transcription: every Table II entry in `tests/verify_airfoil_families_r3_contracts.py` (16-009 ordinates; a = 1 ordinates and slopes; the end slope 0.62234) re-read from the image | each entry equal to the printed value; a mis-transcription → Minor |
+| T3 | The 11 discrepancies, recomputed by the verifier: own 4-digit-modified 16-009 thickness and the own a = 1 line (closed form), in printed units of the last printed decimal | exactly 11 entries > ½ printed unit, magnitudes 0.5–3.1 units as stated (thickness ≈ 1.0 and 1.5, a = 1 ordinate ≈ 3.1, 8 slopes 0.5–1.3); the slope x₀ = 4.0124×10⁻⁴ for 0.62234 reproduced to 10⁻⁴ relative. A different count or range → Minor (doc) |
+| T4 | Amendment wording vs SOURCES vs the test constants (`TN1546_*_EXCEEDANCE`) | consistent |
+
+### E.A.7 Regression and gate
+
+| ID | Check | Pass if |
+|---|---|---|
+| G1 | All airfoil suites (implementer, round-1, -2, -3 verifier, round 4) at 0a201d4 | all pass; the only xfails are R1.8 and any new round-4 strict xfail |
+| G2 | P6 (no tolerance loosened) | as P6 |
+| G3 | `bash .local-tools/cpu-slot.sh bash scripts/check.sh` (full gate) | exit 0 |
+
+Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
