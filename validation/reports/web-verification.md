@@ -2435,3 +2435,36 @@ I ran `bash scripts/check.sh` (full, under `cpu-slot.sh`) at `af82f52`: 1d68808 
 Docs: docs/api.md (409 `project_unwritable`, 422 `project_unreadable`), docs/modules/service.md.
 
 Gate: `bash scripts/check.sh` (full, under `cpu-slot.sh`) passed on this tree. pytest: 2065 passed, 2 skipped (opt-in Docker and browser checks), 1 xfailed (I1). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. ruff, typecheck, lint, cargo-deny, licences, notices, pip-audit, API types and build all pass. e2e (`npm run e2e`, ports 47794/47795), two runs: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22: no analyses plugin), 1 skipped, each.
+
+## 20. Verifier re-check of round 9 (RW27–RW37) at a5f15e8
+
+- I am an independent verifier, not the implementer. Branch `verify/web-r9`, worktree
+  `.worktrees/recheck-web9`, at `feat/web` `a5f15e8`. Scope: `git diff cd76d18 a5f15e8`.
+  2026-12-10, macOS 27.2 arm64 (APFS).
+- Environment: this worktree's own `.venv` (`uv sync --all-extras --all-groups`) and
+  `node_modules` (`npm ci`). Nothing was copied.
+- New tests go in `tests/verify_web_r9.py`. Every open defect gets a strict xfail naming its ID.
+- In-process probes use `create_app(port=47890)` with a matching `base_url`. Live servers and
+  e2e use ports in 47890–47899, checked free first. 47610/47611 are never bound.
+- Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`.
+
+### 20.1 Expectations (written and committed before running anything)
+
+These come from reading the round-9 diff: `Project._log_ready`/`_log_change`/`_append`/`_cut_log`/
+`write_logged`/`log_change`, `_read_revision_doc`/`revision`/`revisions`/`set_head`,
+`ProjectLock`'s errno conversion, `as_write_error`, `from_store_error`, `report.generate`/
+`list_reports`, `experiments.define`/`run`, `service._open`/`_resolve`/`create_project`/
+`set_graph_definition`, MCP `call_tool`, `cli.main`, `NewProjectDialog.onFile`, §19 and the
+PR's "Round 9" section.
+
+| # | Item | Expectation |
+|---|---|---|
+| F1 | RW32, logged-or-undone | **PASS** when the log append, the `log.head` update or the pre-append recovery fails (injected `OSError`/ENOSPC) for `commit`, `set_head`, `approve`, `PUT …/graph`, experiment definition and results, and the report swap: every project file is byte-identical, or the change is logged, and the answer is 409 `project_unwritable` with no path. An unreadable `log.head` is refused before any change. When the undo fails too, `log_integrity` names the unlogged change and the next append records `unlogged_change_recorded` before its own event. **Risks (expected defects):** (a) **`create`** undoes only `project.json`. The project directory it made stays (`revisions/`, `approvals/`, `results/`, `reports/`, `.lock`, maybe an empty `log.jsonl`): it is not listed, yet `create_project` then answers "already exists" for that name for ever. (b) **experiment definition** leaves the `experiments/<id>/` directory it made outside the lock. (c) **the report swap**: if `os.replace(build, out)` fails after `os.replace(out, old)`, the previous report is left only as a hidden `.old-*` (deleted by the next generation), with nothing logged. (d) A non-`OSError` from `_log` would leave the change in place, unlogged (I expect none is reachable). (e) **On a real full disk** the undo of a head move needs a new temporary file (`atomic_write`), so it is likely to fail as well; the unlogged change is then known only to this process (lost on restart, invisible to the CLI). (f) A lock-free reader during the change-to-undo window can see the change (a dirty read), e.g. a head whose revision file the undo then removes. |
+| F2 | RW32, the kill window | A process killed after the change is durable and before its record is appended leaves an unlogged change, and nothing detects it later. The window is the log append (`write`+`fsync`) plus the `log.head` update (temporary file, `fsync`, rename, directory `fsync`): milliseconds, not microseconds. A write-ahead marker (an `fsync`ed intent record written before the change and removed after the append, checked by recovery under the lock) closes it for about one extra `fsync`. |
+| F3 | RW27/28/29, the checked reader | **PASS**: a symlink, FIFO, socket, directory, empty file, truncated file, wrong hash and well-formed JSON with bad metadata are all `RevisionUnreadableError` (422, or skipped and logged by `revisions()`); nothing blocks; a swap between the existence check and `open_regular` is caught by `O_NOFOLLOW` + `fstat`. `PUT …/head` reads its target under the lock and never writes an unreadable head. Devices cannot be made without root, so I test them through a symlink to `/dev/zero`. **Risks:** (a) a revision that hashes to its id and has valid metadata but an **invalid model** passes `_open` (which checks metadata only), so model routes may answer 500. (b) No size cap: `_open` now reads and hashes the whole head revision on every request, so a huge head file costs that on each call (Info). (c) `_summary`'s `revision_count` still counts unreadable files (Info). |
+| F4 | RW31 | **PASS**: ENOLCK from `flock` and a write refused inside the lock (EACCES/EROFS/ENOSPC) answer 409 `project_unwritable` with no path, on every project write route; a read-only `reports/` gives a typed job error with no path. **Risks:** writes that fail **outside** the project lock stay 500: `create_project` in a read-only projects directory, and `experiments.define`'s `mkdir` in a read-only project. A read refused with EACCES inside the lock (for example an unreadable approval file during `approve`) becomes "cannot be written" (Info). |
+| F5 | RW33 | `from_store_error` gives the same code and message on HTTP, MCP and the CLI for `LockFileError`, `ProjectWriteError`, `LogWriteError`, `RevisionUnreadableError` and `RevisionNotFoundError`. **Risk:** background jobs (report, run, experiment) carry `"<Type>: <message>"` in the job's `error` rather than the typed code, and the CLI's `run` prints its own format (Info). |
+| F6 | RW30, RW34, RW35, RW36 | **PASS.** RW36: the 600-report stress gives **0** misses. |
+| F7 | RW37 | **PASS**: e2e twice on ports I check myself gives 31 passed / 1 failed (`workflow.spec.ts:57`, C22) / 1 skipped. |
+| F8 | Changed implementer assertion | **Legitimate**: RW34 forbids the echo that the old assertion required, so both could not hold; the new assertion (exact fixed text) is stricter. |
+| F9 | Regression | The gate passes with nothing loosened. `verify_web_r7.py`, `verify_web_r8.py` and the round-8 and round-9 implementer files pass; the only strict xfails are I1 and my new ones. The verifier diff in `verify_web_r8.py` removes only xfail markers. |
