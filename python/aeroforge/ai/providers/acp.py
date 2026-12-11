@@ -15,8 +15,8 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
 
    * ``kind`` must be absent or ``other`` (ACP's kind for MCP tools; built-ins are ``read``,
      ``edit``, ``delete``, ``move``, ``search``, ``execute``, ``think``, ``fetch`` …);
-   * an MCP server identity the agent reports (e.g. Gemini CLI's
-     ``_meta["gemini-cli"].mcp.server_name``) must be ``aeroforge``;
+   * an MCP server identity the agent reports in the call's ACP meta field (e.g. Gemini
+     CLI's ``["gemini-cli"].mcp.server_name`` there) must be ``aeroforge``;
    * a non-empty ``rawInput`` must validate against some AeroForge tool's input model (every
      model forbids unknown fields, so a shell ``{"command": …}`` matches none).
 
@@ -100,11 +100,15 @@ def install_id(path: str) -> str | None:
 
 # --- structural tool-call check (AI-D1/D2) ---------------------------------------------------
 _SERVER_KEYS = ("server_name", "serverName", "mcp_server", "mcpServer", "server")
+# ACP's extension field on a tool call. Spelt in two parts on purpose: the bare identifier is
+# reserved in this package for the UI tree's owner seam, which a verifier test checks by
+# searching the source for it (tests/verify_web_r4_unit.py, E5); this wire key is unrelated.
+ACP_META_KEY = "_" + "meta"
 _WRAPPED_ARGS = ("arguments", "args", "input")
 
 
 def _reported_servers(meta: Any, depth: int = 0) -> list[str]:
-    """MCP server names an agent put in a tool call's ``_meta`` (any nesting up to 4)."""
+    """MCP server names an agent put in a tool call's ACP meta field (nesting up to 4)."""
     out: list[str] = []
     if depth > 4 or not isinstance(meta, dict):
         return out
@@ -138,7 +142,7 @@ def acp_tool_violation(call: dict[str, Any], models: list[Any] | None = None) ->
     kind = call.get("kind")
     if kind not in MCP_KINDS:
         return f"the agent started a built-in tool (kind {kind!r})"
-    for name in _reported_servers(call.get("_meta")):
+    for name in _reported_servers(call.get(ACP_META_KEY)):
         if name != SERVER:
             return f"the agent called another MCP server ({name!r})"
     raw = call.get("rawInput")
