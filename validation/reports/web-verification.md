@@ -2143,3 +2143,34 @@ contradicts that assertion, so no implementation can satisfy both.
 - **The verifier should confirm this retarget.**
 
 Docs: docs/api.md (409 `project_unwritable`; dangling `head` under 422), docs/modules/service.md.
+
+## 18. Verifier re-check of round 8 (RW22–RW26, the RW22 retarget) at 1d68808
+
+- I am an independent verifier, not the implementer. Branch `verify/web-r8`, worktree
+  `.worktrees/recheck-web8`, at `feat/web` `1d68808`. Scope: `git diff 25a7586 1d68808`.
+  2026-12-10, macOS 27.2 arm64 (APFS).
+- Environment: this worktree's own `.venv` (`uv sync --locked --all-extras --all-groups`;
+  `.venv/bin/pytest` points into this worktree) and `node_modules` (`npm ci`). Nothing was copied.
+- New tests go in `tests/verify_web_r8.py`. Every open defect gets a strict xfail naming its ID.
+- Live servers and e2e use ports in 47880–47889, checked free first; 47610/47611 are never bound.
+- Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`.
+
+### 18.1 Expectations (written and committed before running anything)
+
+These come from reading the diff, `ProjectLock`, `Project.set_head`/`_revision_path`/`_read_revision_doc`,
+`service._open`/`_resolve`/`list_projects`, `report.list_reports`, `textsafe.PrintableLogFilter`,
+`mcp/server.py` and `service/tools.py`, `cli.main`'s handlers, §16 and §17, and the PR's "Round 8"
+section.
+
+| # | Item | Expectation |
+|---|---|---|
+| E1 | RW22 retarget | **Legitimate.** RW22's own test forbids a 500 for the same request, so the old `== 500` could not hold together with that test. The retargeted test still proves its title: the probe's `err.exception` runs after start-up and carries ESC/BEL/C1/RLO, and the control case shows raw bytes. **What it lost:** it no longer drives a real request-triggered unhandled exception through uvicorn's own "Exception in ASGI application" logging, which is the path by which project text actually reaches a traceback. Its docstring and the `# the 500 was logged` comment are now stale. **Plan:** add a live replacement in which the server process makes one route raise an exception carrying controls, so that a real request is a real 500. The filtered case must be escaped and the control case must be raw. |
+| E2 | RW26 `_open` | **PASS** for the heads `_open` checks: empty, control characters, a 63/65-char or uppercase hex string, `../` traversal, 10 kB, unicode (Arabic-Indic digits and fullwidth hex do not match `[0-9a-f]`), a 64-hex id with a trailing `\n` (`\Z`, not `$`), a valid-looking 64-hex id with no file, a deleted revision file, and a `revisions/<head>.json` that is a directory. Every non-allowed `{project}` route answers 422 `project_unreadable` with no head echo, and the four allowed endpoints answer 200. **Risks (expected defects):** (a) a head naming a revision file that exists but is **truncated, corrupt or not its hash** passes `_open` (`is_file` only), so `/model`, `/history` and similar routes answer **500** (`JSONDecodeError` or `RuntimeError` "failed its integrity check"), and `list_revisions` (an allowed endpoint) answers 500 for **any** corrupt revision file; (b) `PUT …/head {"revision": "head"}` on a dangling head resolves to the dangling head and answers the new 404 handler, which **echoes the head** (escaped, at most 200 characters); (c) **`PUT …/head` can write a dangling head:** `_resolve`'s prefix glob and `set_head`'s `must_exist` (`exists()`) accept a `revisions/<id>.json` that is a directory, so a prefix makes the project unreadable again. |
+| E3 | RW26 MCP | Every project tool answers a typed `project_unreadable` error with no head in the text, because `gateway.call` → service → `_open`. No tool uses `need_head=False`. |
+| E4 | RW26 CLI | Every project command prints one escaped line and exits 2. |
+| E5 | RW22 | **PASS** for API writes with a `.lock` that is a symlink, a FIFO or a directory, or that has mode 000, or for a write in a read-only project directory with no `.lock`: 409 `project_unwritable` with no path, and reads 200. The CLI exits 2 with one line. **Risks:** (a) `LockFileError(errno, …)` is a plain `OSError` subclass and not `PermissionError`/`FileNotFoundError`, so any `except PermissionError`/`FileNotFoundError` around a lock changes meaning; grep shows none around `ProjectLock`, so I expect no change. (b) **MCP** write tools (`propose_change`, `generate_report`, `run_analyses`) catch only `ServiceError`, so a planted `.lock` gives `{"code": "internal", "message": "LockFileError: …"}`, which is not a typed refusal, and logs a traceback on stderr with no filter. (c) A `flock` failure (e.g. ENOLCK) or an ENOSPC when creating `.lock` is or is not a `LockFileError` depending on where it is raised: `open` errors are, `flock` errors are not (→ 500). (d) A read-only project directory whose `.lock` already exists locks fine, and the write itself then fails with `PermissionError` → **500**. |
+| E6 | RW23 | **PASS**: mode 000 on `log.jsonl` or `log.head` reports "not readable (permission denied)", and restoring the mode gives `ok` in a fresh listing and in the same service, because the stamp cache keys on mode via `("not regular", …, st_mode, …)` for the head. **Risk:** for `log.jsonl`, the stamp has no `st_mode`, so a `chmod` that changes nothing else might keep a stale `broken` verdict in a long-lived service until another change (ctime changes on chmod, so I expect no staleness). |
+| E7 | RW24 | Strings, exceptions, paths, objects and bytes are escaped. **Expected defects:** (a) an argument whose `__str__` raises, or returns a non-`str`, now raises **out of the `logger.*()` call** into the caller, because `Handler.filter` is not wrapped by `handleError`. Before round 8 the same record failed inside `emit`, which logging contains. (b) A numeric type that is not a Python `int`/`float` subclass (`numpy.int64`, `Decimal`, `Fraction`) is turned into `str`, so `%d` fails ("--- Logging error ---") and the message is lost. Mismatched `%` arguments are contained by `handleError` as before. Applying the filter twice should change nothing. |
+| E8 | RW25 | **PASS**: no listing during concurrent regenerations misses or tears a report (0 in N). The `.old-*` path runs under the lock, and an unusable lock (planted `.lock`) falls back to the lock-free answer without raising. **Risk:** a crash-left `.old-*` makes every listing take the lock, so a listing waits behind any writer (no timeout). |
+| E9 | I1 | Still a strict xfail; it passes as xfailed, and `--runxfail` fails it. |
+| E10 | Regression | The gate passes with nothing loosened. The round-7 file passes with only the 500→409 change, and the strict xfails are I1 plus my new ones. e2e: 30 passed, 1 failed (`workflow.spec.ts:57`, C22: no analyses plugin in the e2e fixture), 1 skipped. |
