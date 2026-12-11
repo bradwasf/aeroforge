@@ -7,8 +7,9 @@ Criterion (fixed before the run, the same as the Q4 study): a solver at its defa
 produces (CY of fins and V-surfaces at α 4°, β 4°; CL of flat wings at the same point).
 C_ref = asb.vlm at spanwise 80 × chordwise 20, accepted if within 1 % of 40 × 20 ("ref_ok"
 records the rule). The low-aspect-ratio fins miss it by ≤ 0.46 pp (40 → 80 ≤ +1.46 %); 160 × 20
-was run on five rows including the largest miss ("ref160_rel": 80 × 20 within 0.7 % of it), so
-the reference error does not move a 25 % boundary. A CY that vanishes by symmetry (Γ = 0) has no
+was run on five rows including the largest miss ("ref160_rel": 80 × 20 within 0.7 % of
+160 × 20; against the value extrapolated from 40 / 80 / 160 the verifier finds 1.0 … 1.4 %,
+round-5 re-check), so the reference error does not move a 25 % boundary. A CY that vanishes by symmetry (Γ = 0) has no
 relative error and is reported only in absolute terms ("err_abs").
 
 Families (NACA 0012, root chord 1 m, tip chord λ m, quarter-chord line unswept so LiftingLine's
@@ -26,8 +27,10 @@ sweep flag N4 does not apply; aspect ratio AR as the adapters' flags define it
 * C: the verifier's conventional() aircraft (AR-10 wing, tail, AR-1.5 fin on the tail plane) at
   dihedral 0, 3, 6°: whole-aircraft CY, CL, Cn, to check the flags on a real layout;
 * JL / JT: rectangular fin (chord 1, AR 1 … 3) with its root (JL) or tip (JT, a T-tail) on a
-  flat mirrored tailplane (chord 1, semispan 1.5); JLS / JTS: the same with semispan 0.75, 3, 6
-  (fin CY; Cn about x = 0.25 m is ill-conditioned there and not used).
+  flat mirrored tailplane (chord 1, semispan 1.5); JLS / JTS: the same with semispan 0.75, 3, 6,
+  and (fix round 6, computed by validation/scripts/aero_r6_study.py with the same model and
+  evaluation) fin AR 4 and 6 at semispan 0.75 … 6 and AR 0.5 at 0.75 and 1.5 (fin CY; Cn about
+  x = 0.25 m is ill-conditioned there and not used).
 
 "flags" are the unvalidated flags each run carried when the study ran (before the round-5
 F-R5 flags existed); tests/test_solvers_r5_fixes.py recomputes the geometry flags.
@@ -59,6 +62,7 @@ AR_V = [2.0, 4.0, 8.0, 16.0, 32.0, 64.0]
 GAM_V = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 14.0, 20.0, 30.0, 45.0, 60.0,
          75.0]
 AR_J = [1.0, 1.5, 2.0, 3.0]
+AR_J6 = (0.5, 4.0, 6.0)
 
 
 def cases() -> list[dict]:
@@ -74,6 +78,11 @@ def cases() -> list[dict]:
     out += [{"fam": f, "ar": a, "gam": 90.0, "lam": 1.0} for f in ("JL", "JT") for a in AR_J]
     out += [{"fam": f, "ar": a, "gam": 90.0, "lam": 1.0, "ts": ts} for f in ("JLS", "JTS")
             for a in AR_J for ts in (0.75, 3.0, 6.0)]
+    # fix round 6 (R5-4: the junction table's aspect-ratio domain), run by aero_r6_study.py
+    # (AR 0.5 on semispan 3 and 6: 80 × 20 misses both the 40 × 20 and the 160 × 20 rule, 1.9 % /
+    # 1.4 %; not accepted as references, recorded in validation/reports/aero-r6-study.json)
+    out += [{"fam": f, "ar": a, "gam": 90.0, "lam": 1.0, "ts": ts} for f in ("JLS", "JTS")
+            for a in AR_J6 for ts in ((0.75, 1.5) if a < 1 else (0.75, 1.5, 3.0, 6.0))]
     return out
 
 
@@ -151,7 +160,12 @@ def evaluate(job) -> dict:
 
 
 def keys(c: dict) -> list[str]:
-    return {"F": ["CY"], "T": ["CY"], "W": ["CL"], "F45": ["CY", "CL"], "V": ["CY", "CL"],
+    """Judged coefficients. V rows (fix round 6, R5-2): also the rolling and yawing moments,
+    except on the flat surface (Γ = 0), whose reference Cl (≈ −2e-4) is < 1 % of its value at
+    Γ 1° and not converged (40 → 80 × 20: 2 … 8 %); it is recorded, not judged, as CY there."""
+    if c["fam"] == "V":
+        return ["CY", "CL"] + (["Cl", "Cn"] if c["gam"] > 0 else [])
+    return {"F": ["CY"], "T": ["CY"], "W": ["CL"], "F45": ["CY", "CL"],
             "C": ["CY", "CL", "Cn"], "JL": ["CY"], "JT": ["CY"], "JLS": ["CY"], "JTS": ["CY"]}[c["fam"]]
 
 

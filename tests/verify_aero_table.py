@@ -305,8 +305,20 @@ def test_frames_from_geometry_axis_forces(which, ab_table, vlm_table):
     a, be = ALPHA[i], BETA[j]
     opp = op_point(FlightCondition.from_mach(MACH[k], 0.0, alpha=a, beta=be))
     if which == "vlm":
-        res = asb.VortexLatticeMethod(airplane=tr.airplane, op_point=opp, xyz_ref=mref,
-                                      spanwise_resolution=10, chordwise_resolution=10).run()
+        kw = dict(airplane=tr.airplane, op_point=opp, xyz_ref=mref, spanwise_resolution=10,
+                  chordwise_resolution=10)
+        # Fix round 6 (R5-1, intended change): the adapter's VLM sets the Kaufmann core radius
+        # per lattice to min(1e-8, 0.01 (w_min/2)² / 2L) (docs/modules/aero-adapters.md, "Fix
+        # round 6"); it binds here (w_min 6.1 mm, r_c 4.2e-9 m). The reference gets the same
+        # radius, computed here from AeroSandbox's own lattice; the tolerance is unchanged.
+        pre = asb.VortexLatticeMethod(**kw)
+        pre.run()
+        w_min = float(np.min(np.linalg.norm(pre.vortex_bound_leg, axis=1)))
+        allv = np.concatenate([pre.front_left_vertices, pre.back_left_vertices,
+                               pre.back_right_vertices, pre.front_right_vertices])
+        extent = float(np.linalg.norm(np.ptp(allv, axis=0)))
+        r_c = min(1e-8, 0.01 * (0.5 * w_min) ** 2 / (2.0 * extent))
+        res = asb.VortexLatticeMethod(**kw, vortex_core_radius=r_c).run()
     else:
         res = asb.AeroBuildup(airplane=tr.airplane, op_point=opp, xyz_ref=mref,
                               model_size="large").run()

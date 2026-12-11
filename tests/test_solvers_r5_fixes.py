@@ -74,10 +74,11 @@ def test_q1_q2_fingerprint_is_identical_across_processes():
     assert outs == {implementation_fingerprint(AsbVlmAdapter())}
 
 
-def test_adapter_version_is_3():
+def test_adapter_version_is_4():
+    """Round 5: v3 (Q1–Q7); fix round 6: v4 (R5-6 stations, R5-1 core radius change outputs)."""
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
 
-    assert ADAPTER_VERSION == 3
+    assert ADAPTER_VERSION == 4
 
 
 # ============================================================================ lean VLM

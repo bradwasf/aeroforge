@@ -7,6 +7,7 @@ in ``docs/modules/aero-adapters.md``.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 import time
@@ -1021,7 +1022,8 @@ def _wedge_fraction(kink_wing: Any, k: int, toward: int, x_a: Any, x_b: Any, len
 
 
 def presubdivided_wing(w: Any, ratio: int, panel_values: list[tuple[float, float]],
-                       camber: bool, chordwise: int | None = None) -> Any:
+                       camber: bool, chordwise: int | None = None,
+                       ratios: list[int] | None = None) -> Any:
     """N5/Q6: the spanwise stations of VortexLatticeMethod and LiftingLine for a canonical wing.
 
     * Count and spacing are AeroSandbox's own (``ratio`` strips per panel, cosine spacing,
@@ -1040,11 +1042,14 @@ def presubdivided_wing(w: Any, ratio: int, panel_values: list[tuple[float, float
       the count saturates (:func:`_panel_fractions`; round-4 Q6). At default resolutions the
       spacing is AeroSandbox's cosine spacing, unchanged.
 
+    ``ratios`` (R5-6) gives the strips of each panel instead of ``ratio`` for all.
+
     Solve the result with spanwise resolution 1.
     """
     import aerosandbox as asb
 
     xs = list(w.xsecs)
+    ratios = list(ratios) if ratios is not None else [ratio] * (len(xs) - 1)
     base = [asb.WingXSec(xyz_le=x.xyz_le, chord=pv[1], twist=pv[0], airfoil=x.airfoil,
                          control_surfaces=x.control_surfaces)
             for x, pv in zip(xs, panel_values, strict=True)]
@@ -1055,6 +1060,7 @@ def presubdivided_wing(w: Any, ratio: int, panel_values: list[tuple[float, float
                      airfoil=x.airfoil) for x in xs])  # kink sections as the solver frames them
     stations: list[Any] = []
     for k in range(len(xs) - 1):
+        ratio = ratios[k]
         xa, xb = base[k], base[k + 1]
         d = np.asarray(xb.xyz_le, dtype=float) - np.asarray(xa.xyz_le, dtype=float)
         length = float(math.hypot(float(d[1]), float(d[2])))
@@ -1133,14 +1139,17 @@ class _VortexSolverInput:
         if case.translation_version is None:
             return ap, opts
         ratio = max(int(opts["spanwise_resolution"]), 1)
+        hosts = junction_points(ap)  # R5-6: stations where other surfaces rest
         wings = []
         for w in ap.wings:
             vals = canonical_panel_values(w)
+            w, vals, ratios = split_at_junctions(w, vals, hosts.get(id(w), []), ratio)
             if root_on_plane(w) and _root_tan_dihedral(w) > 1e-12:
                 w, vals = unfold_mirrored_root(w, vals)
+                ratios = [*ratios[::-1], *ratios]
             wings.append(presubdivided_wing(
                 w, ratio, vals, self.meshes_camber,
-                int(opts["chordwise_resolution"]) if self.meshes_camber else None))
+                int(opts["chordwise_resolution"]) if self.meshes_camber else None, ratios))
         opts["spanwise_resolution"] = 1
         return asb.Airplane(name=ap.name, xyz_ref=ap.xyz_ref, wings=wings,
                             fuselages=ap.fuselages, s_ref=ap.s_ref, c_ref=ap.c_ref,
@@ -1247,6 +1256,31 @@ def _camber_bc_angles(vlm: Any) -> np.ndarray:
 #: kernel temporaries are a few × rows × N floats).
 _KERNEL_BLOCK_ELEMENTS = 2_000_000
 
+#: R5-1 (round-5 re-check). AeroSandbox's horseshoe kernel regularises every reciprocal with
+#: ``x / (x² + r_c²)`` (Kaufmann core, ``vortex_core_radius`` r_c = 1e-8 m). For the trailing
+#: legs it applies this to ``|a| − a·u``, which is ≈ d² / 2L for a point a distance d beside the
+#: leg and L downstream of its start, so the leg's induction is cut off within d ≈ √(2 L r_c) of
+#: it (1.4e-4 m at L = 1 m), not within r_c. A strip narrower than a few times that loses its
+#: own legs' induction at its downstream collocation points: an untwisted AR-0.3 fin (chord 1 m)
+#: gives CL 1.119 instead of 1e-4 at 160 × 20 and raises at 144 × 10; scaled ×10 it is regular
+#: to 200 strips, ×0.1 erratic from 120 (absolute-size dependence). The lean solve therefore
+#: lowers r_c, per lattice, to :data:`CORE_RADIUS_FRACTION` × (w_min/2)² / (2 L), w_min the
+#: narrowest bound leg and L the lattice extent, so the cut-off stays below 1 % of the
+#: narrowest half-strip's d²/2L. A lattice with w_min ≥ 2.8e-3 √(L / 1 m) m keeps 1e-8 m (at the
+#: default 10 cosine strips per panel: every panel longer than 0.12 √(L / 1 m) m). Where it
+#: binds, the 80 × 20 references of the low-aspect-ratio study move by ≤ 0.08 % (10 rows
+#: recomputed), and ``conventional()`` at 10 × 10 (w_min 6.1 mm) by 4e-9 relative. After: the AR-0.3 fin is monotone in CY to 320 strips with CL ≤ 1.4e-4, at
+#: 1 × and 0.1 × scale alike (validation/reports/aero-r6-study.json "conv").
+CORE_RADIUS_FRACTION = 1e-2
+
+
+def core_radius_for(w_min: float, extent: float, default: float = 1e-8) -> float:
+    """R5-1: the Kaufmann core radius the lean VLM uses (see :data:`CORE_RADIUS_FRACTION`)."""
+    if not (w_min > 0.0 and extent > 0.0):
+        return default
+    return min(default, CORE_RADIUS_FRACTION * (0.5 * w_min) ** 2 / (2.0 * extent))
+
+
 _LEAN_VLM_CLASS: Any = None
 
 
@@ -1343,6 +1377,10 @@ def lean_vortex_lattice_class() -> Any:
             self.left_vortex_vertices, self.right_vortex_vertices = lv, rv
             self.vortex_centers, self.vortex_bound_leg = centers, legs
             self.collocation_points = colloc
+            allv = np.concatenate([fl, bl, br, fr])
+            self.vortex_core_radius = core_radius_for(  # R5-1
+                float(np.min(np.linalg.norm(legs, axis=1))),
+                float(np.linalg.norm(np.ptp(allv, axis=0))), float(self.vortex_core_radius))
 
             vfs = self.op_point.compute_freestream_velocity_geometry_axes()
             self.steady_freestream_velocity = vfs
@@ -1595,10 +1633,11 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
         if case.translation_version is not None:  # unfolded tip to tip (N3, Q5)
-            f = root_moved_flag(deflected, self.manifest.id)
-        else:
+            f, j = root_moved_flag(deflected, self.manifest.id), None
+        else:  # native input: solved as given (R5-6 stations not added)
             f = mirrored_root_flag(deflected, self.manifest.id)
-        return [g for g in (f, mirrored_pair_flag(deflected, self.manifest.id),
+            j = junction_station_flag(deflected, self.manifest.id)
+        return [g for g in (f, j, mirrored_pair_flag(deflected, self.manifest.id),
                             vtail_cy_flag(deflected, self.manifest.id)) if g is not None]
 
     def _static_warnings(self, case: AsbCase) -> list[str]:
@@ -1944,10 +1983,11 @@ def mirrored_pair_metrics(w: Any) -> tuple[float, float]:
     seg = np.diff(p[:, 1:], axis=0)
     ell = np.linalg.norm(seg, axis=1)
     h = float(np.sum(ell))
-    if not w.symmetric or h <= 0.0:
+    crossing = _crosses_plane(w)  # R5-3: entered tip to tip, the halves joined at y = 0
+    if not (w.symmetric or crossing) or h <= 0.0:
         return 0.0, math.inf
     gamma = math.degrees(math.asin(min(1.0, float(np.sum(np.abs(seg[:, 1]))) / h)))
-    return gamma, max(0.0, 2.0 * float(np.min(p[:, 1]))) / h
+    return gamma, 0.0 if crossing else max(0.0, 2.0 * float(np.min(p[:, 1]))) / h
 
 
 def _pair_error_estimate(solver: str, gamma: float, gap_rel: float) -> tuple[float, float, str]:
@@ -1976,7 +2016,7 @@ def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
     """Q4 flag :data:`FLAG_MIRROR_PAIR` of ``solver``: some mirrored wing has gap / height below
     the solver's :data:`MIRROR_PAIR_GAP_REL` and |Γ| ≥ its :data:`MIRROR_PAIR_DIHEDRAL_MIN`."""
     hits = []
-    for w in ap.wings:
+    for w in lifting_surfaces(ap):  # R5-3: however the surface is entered
         gamma, gap = mirrored_pair_metrics(w)
         if gap < MIRROR_PAIR_GAP_REL[solver] and gamma >= MIRROR_PAIR_DIHEDRAL_MIN[solver]:
             cy, cl, fam = _pair_error_estimate(solver, gamma, gap)
@@ -2018,10 +2058,13 @@ def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
 #: Parameters: :func:`surface_metrics` (aspect ratio of the lifting surface, dihedral) and
 #: :func:`surface_junctions` (a free end of one surface lying on another surface).
 #:
-#: F-R5-1. LiftingLine over-predicts the normal force of a low-aspect-ratio surface, by the
-#: same amount for a vertical fin (CY), a flat mirrored wing (CL), a 45° surface and twin fins
-#: (all within 2 pp, both tapers): one bound vortex per strip on the quarter-chord line has no
-#: low-aspect-ratio correction. Largest measured error per aspect ratio:
+#: F-R5-1. LiftingLine over-predicts the normal force of a low-aspect-ratio surface, by about the
+#: same amount for a vertical fin (CY), a flat mirrored wing (CL), a 45° surface and twin fins:
+#: one bound vortex per strip on the quarter-chord line has no low-aspect-ratio correction. The
+#: families differ by 3.2 … 6.0 pp at each aspect ratio 1 … 12 (flat wings lowest; the
+#: round-5 re-check's families up to 16 pp at AR ≤ 0.6, R5-5); the table takes the largest
+#: (fins), so flat wings, whose own error crosses 25 % at AR ≈ 2.3, are flagged up to 2.77.
+#: Largest measured error per aspect ratio:
 FLAG_LL_LOW_AR = "asb.liftingline_low_aspect_ratio"
 LL_LOW_AR_ERRORS: tuple[tuple[float, float], ...] = (
     (0.5, 0.793), (0.75, 0.646), (1.0, 0.544), (1.5, 0.408), (2.0, 0.326), (2.5, 0.271),
@@ -2036,27 +2079,109 @@ SURFACE_JOINED_GAP_REL = 0.6
 #: end-plated by it. AeroBuildup analyses every wing alone and misses the end plate (CY too
 #: small); LiftingLine's low-aspect-ratio excess shrinks. CY errors by fin aspect ratio (chord
 #: 1, rectangular) and plate size q = plate semispan / fin height; rows: (AR, ((q, error), …)).
+#: Fix round 6 (R5-4): rows AR 0.5, 4 and 6 added (AR 0.5 only at q 1.5 and 3: on larger
+#: plates the 80 × 20 reference misses the reference rule, validation/reports/aero-r6-study.json
+#: "unaccepted").
 FLAG_AB_JUNCTION = "asb.aerobuildup_surface_junction"
 JUNCTION_ERRORS: dict[str, dict[str, tuple[tuple[float, tuple[tuple[float, float], ...]], ...]]] = {
     "asb.aerobuildup": {
-        "root": ((1.0, ((0.75, -0.357), (1.5, -0.397), (3.0, -0.428), (6.0, -0.481))),
-                 (1.5, ((0.5, -0.26), (1.0, -0.306), (2.0, -0.332), (4.0, -0.363))),
-                 (2.0, ((0.375, -0.188), (0.75, -0.234), (1.5, -0.259), (3.0, -0.281))),
-                 (3.0, ((0.25, -0.095), (0.5, -0.136), (1.0, -0.16), (2.0, -0.177)))),
-        "tip": ((1.0, ((0.75, -0.312), (1.5, -0.328), (3.0, -0.34), (6.0, -0.389))),
-                (1.5, ((0.5, -0.225), (1.0, -0.25), (2.0, -0.257), (4.0, -0.28))),
-                (2.0, ((0.375, -0.159), (0.75, -0.186), (1.5, -0.193), (3.0, -0.207))),
-                (3.0, ((0.25, -0.073), (0.5, -0.099), (1.0, -0.108), (2.0, -0.115))))},
+        "root": ((0.5, ((1.5, -0.466), (3, -0.504))),
+                  (1.0, ((0.75, -0.357), (1.5, -0.397), (3, -0.428), (6, -0.481))),
+                  (1.5, ((0.5, -0.26), (1, -0.306), (2, -0.332), (4, -0.363))),
+                  (2.0, ((0.375, -0.188), (0.75, -0.234), (1.5, -0.259), (3, -0.281))),
+                  (3.0, ((0.25, -0.095), (0.5, -0.136), (1, -0.16), (2, -0.177))),
+                  (4.0, ((0.1875, -0.043), (0.375, -0.079), (0.75, -0.101), (1.5, -0.115))),
+                  (6.0, ((0.125, 0.005), (0.25, -0.022), (0.5, -0.038), (1, -0.05)))),
+        "tip": ((0.5, ((1.5, -0.396), (3, -0.404))),
+                  (1.0, ((0.75, -0.312), (1.5, -0.328), (3, -0.34), (6, -0.389))),
+                  (1.5, ((0.5, -0.225), (1, -0.25), (2, -0.257), (4, -0.28))),
+                  (2.0, ((0.375, -0.159), (0.75, -0.186), (1.5, -0.193), (3, -0.207))),
+                  (3.0, ((0.25, -0.073), (0.5, -0.099), (1, -0.108), (2, -0.115))),
+                  (4.0, ((0.1875, -0.027), (0.375, -0.049), (0.75, -0.058), (1.5, -0.063))),
+                  (6.0, ((0.125, 0.016), (0.25, -0.001), (0.5, -0.007), (1, -0.011))))},
     "asb.liftingline": {
-        "root": ((1.0, ((0.75, 0.298), (1.5, 0.279), (3.0, 0.275), (6.0, 0.274))),
-                 (1.5, ((0.5, 0.215), (1.0, 0.19), (2.0, 0.181), (4.0, 0.18))),
-                 (2.0, ((0.375, 0.172), (0.75, 0.147), (1.5, 0.138), (3.0, 0.136))),
-                 (3.0, ((0.25, 0.128), (0.5, 0.107), (1.0, 0.098), (2.0, 0.095)))),
-        "tip": ((1.0, ((0.75, 0.16), (1.5, 0.108), (3.0, 0.089), (6.0, 0.088))),
-                (1.5, ((0.5, 0.138), (1.0, 0.095), (2.0, 0.079), (4.0, 0.077))),
-                (2.0, ((0.375, 0.123), (0.75, 0.086), (1.5, 0.072), (3.0, 0.07))),
-                (3.0, ((0.25, 0.102), (0.5, 0.074), (1.0, 0.063), (2.0, 0.061))))},
+        "root": ((0.5, ((1.5, 0.545), (3, 0.556))),
+                  (1.0, ((0.75, 0.298), (1.5, 0.279), (3, 0.275), (6, 0.274))),
+                  (1.5, ((0.5, 0.215), (1, 0.19), (2, 0.181), (4, 0.18))),
+                  (2.0, ((0.375, 0.172), (0.75, 0.147), (1.5, 0.138), (3, 0.136))),
+                  (3.0, ((0.25, 0.128), (0.5, 0.107), (1, 0.098), (2, 0.095))),
+                  (4.0, ((0.1875, 0.104), (0.375, 0.086), (0.75, 0.078), (1.5, 0.076))),
+                  (6.0, ((0.125, 0.078), (0.25, 0.065), (0.5, 0.059), (1, 0.057)))),
+        "tip": ((0.5, ((1.5, 0.183), (3, 0.106))),
+                  (1.0, ((0.75, 0.16), (1.5, 0.108), (3, 0.089), (6, 0.088))),
+                  (1.5, ((0.5, 0.138), (1, 0.095), (2, 0.079), (4, 0.077))),
+                  (2.0, ((0.375, 0.123), (0.75, 0.086), (1.5, 0.072), (3, 0.07))),
+                  (3.0, ((0.25, 0.102), (0.5, 0.074), (1, 0.063), (2, 0.061))),
+                  (4.0, ((0.1875, 0.088), (0.375, 0.066), (0.75, 0.057), (1.5, 0.055))),
+                  (6.0, ((0.125, 0.069), (0.25, 0.055), (0.5, 0.049), (1, 0.047))))},
 }
+#: R5-4: the measured domain of :data:`JUNCTION_ERRORS`. Fins rooted on (or, T-tail, tipped by)
+#: a flat mirrored plate at its plane of symmetry; rectangular in the table, and in
+#: validation/reports/aero-r6-study.json (families JS / JC, rule fixed before the run: the
+#: table's estimate within 5 pp of the measured error) also tapered λ 0.5 with quarter-chord
+#: sweep — AeroBuildup root 10°, 20°, 40°: within 3.0 pp; AeroBuildup tip 10°: ≤ 4.7 pp, 20°:
+#: up to 6.4 pp; LiftingLine 10°: up to 6.5 pp — and canted to Γ 80° and 85° (≤ 3.3 pp). Outside it the
+#: flag says "error unquantified (outside measured domain: …)".
+JUNCTION_DOMAIN_SWEEP_DEG = {("asb.aerobuildup", "root"): 40.0, ("asb.aerobuildup", "tip"): 10.0,
+                             ("asb.liftingline", "root"): 1.5, ("asb.liftingline", "tip"): 1.5}
+#: Smallest taper (min / max chord) inside the junction domain: 0.5 where sweep was measured
+#: (AeroBuildup), 1 (rectangular) for LiftingLine.
+JUNCTION_DOMAIN_TAPER_MIN = {"asb.aerobuildup": 0.5, "asb.liftingline": 1.0}
+#: Smallest fin dihedral [deg] inside the junction domain (JC: 80° and 85° measured).
+JUNCTION_DOMAIN_FIN_GAMMA_MIN = 80.0
+#: Largest host (plate) dihedral [deg] inside the junction and tip-plate domains: the measured
+#: plates are flat; 1° moves a flat surface's own CL by < 0.03 % (F-R5-2 V rows, AR 2 … 64).
+DOMAIN_HOST_GAMMA_MAX = 1.0
+#: Largest quarter-chord sweep [deg] inside the free-surface and V-surface domains: every F-R5
+#: family is unswept; 1.5° is LiftingLine's own sweep bound (N4), the flag above it.
+DOMAIN_SWEEP_MAX_DEG = 1.5
+#: Smallest taper inside the free-surface and V-surface domains (measured: λ 0.5 and 1).
+DOMAIN_TAPER_MIN = 0.5
+
+#: R5-7 (fix round 6). A flat surface whose *tip* rests on a vertical plate — an H-tail (plate
+#: through the tip, z −h/2 … h/2), a U-tail or 90° winglet (plate above it, z 0 … h) — is
+#: end-plated at its tip; AeroBuildup misses the plate as for a fin (round 5 used the T-tail fin
+#: table here: the re-check's H-tail tailplane, CL −28 %, was unflagged). CL error of the
+#: surface (flat mirrored tailplane, chord 1, AR 2 … 8, NACA 0012; plates chord 1) by aspect
+#: ratio and q = plate height / surface semispan; rows (AR, ((q, error), …)), keyed "H" / "U";
+#: validation/scripts/aero_r6_study.py (validation/reports/aero-r6-study.json), VLM 80 × 20
+#: reference (all rows within 1 % of 40 × 20), α 4°, β 4°.
+TIP_PLATE_ERRORS: dict[str, dict[str, tuple[tuple[float, tuple[tuple[float, float], ...]], ...]]] = {
+    "asb.aerobuildup": {
+        "H": ((2.0, ((0.25, -0.092), (0.5, -0.189), (1, -0.293), (2, -0.375), (3, -0.405))),
+               (3.0, ((0.25, -0.056), (0.5, -0.137), (1, -0.216), (2, -0.272), (3, -0.29))),
+               (4.0, ((0.25, -0.036), (0.5, -0.103), (1, -0.164), (2, -0.202), (3, -0.215))),
+               (6.0, ((0.25, -0.016), (0.5, -0.063), (1, -0.1), (2, -0.121), (3, -0.129))),
+               (8.0, ((0.25, -0.005), (0.5, -0.04), (1, -0.065), (2, -0.078), (3, -0.084)))),
+        "U": ((2.0, ((0.25, -0.108), (0.5, -0.194), (1, -0.269), (2, -0.311), (3, -0.321))),
+               (3.0, ((0.25, -0.067), (0.5, -0.131), (1, -0.18), (2, -0.203), (3, -0.209))),
+               (4.0, ((0.25, -0.042), (0.5, -0.091), (1, -0.124), (2, -0.138), (3, -0.142))),
+               (6.0, ((0.25, -0.014), (0.5, -0.044), (1, -0.061), (2, -0.069), (3, -0.073))),
+               (8.0, ((0.25, 0), (0.5, -0.019), (1, -0.029), (2, -0.035), (3, -0.039))))},
+    "asb.liftingline": {
+        "H": ((2.0, ((0.25, 0.197), (0.5, 0.131), (1, 0.045), (2, -0.036), (3, -0.071))),
+               (3.0, ((0.25, 0.124), (0.5, 0.071), (1, 0.009), (2, -0.038), (3, -0.057))),
+               (4.0, ((0.25, 0.086), (0.5, 0.042), (1, -0.002), (2, -0.033), (3, -0.045))),
+               (6.0, ((0.25, 0.049), (0.5, 0.019), (1, -0.007), (2, -0.022), (3, -0.029))),
+               (8.0, ((0.25, 0.032), (0.5, 0.01), (1, -0.006), (2, -0.015), (3, -0.019)))),
+        "U": ((2.0, ((0.25, 0.205), (0.5, 0.145), (1, 0.081), (2, 0.037), (3, 0.024))),
+               (3.0, ((0.25, 0.13), (0.5, 0.086), (1, 0.049), (2, 0.027), (3, 0.021))),
+               (4.0, ((0.25, 0.092), (0.5, 0.06), (1, 0.036), (2, 0.024), (3, 0.02))),
+               (6.0, ((0.25, 0.056), (0.5, 0.037), (1, 0.026), (2, 0.02), (3, 0.018))),
+               (8.0, ((0.25, 0.04), (0.5, 0.029), (1, 0.022), (2, 0.019), (3, 0.017))))},
+}
+#: Measured domain of :data:`TIP_PLATE_ERRORS` besides AR and q: the surface rectangular,
+#: unswept and flat (:data:`DOMAIN_HOST_GAMMA_MAX`), the plate vertical (Γ 90°, measured only
+#: there) and of the surface's tip chord, the surface's tip quarter-chord at the plate's middle
+#: (H) or root (U), within this fraction of the plate's length.
+TIP_PLATE_POSITION_TOL = 0.01
+TIP_PLATE_CHORD_TOL_REL = 1e-6
+#: The domain rule's tolerance (5 pp, above). A surface whose shape is not the table's own
+#: measured family (rectangular, unswept, vertical fin or flat surface, centred, inside the
+#: rows) is flagged from an estimate of 25 % − this margin: the tapered swept fins JS at fin
+#: AR 2 are −27 % / −27 % with an estimate of −24 %.
+JUNCTION_SHAPE_MARGIN = 0.05
+
 #: A section point is on another surface when within this fraction of its chord of it.
 JUNCTION_TOL_CHORD = 0.05
 
@@ -2114,6 +2239,97 @@ VTAIL_CY_ERRORS: dict[str, tuple[tuple[float, ...], ...]] = {
         (0.018, 0.016, 0.016, 0.016, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015,
          0.015, 0.015, 0.016, 0.017)),
 }
+#: R5-2 (fix round 6). The same surfaces' rolling (Cl) and yawing (Cn) moment errors, about the
+#: study's moment reference (x = 0.25 m on the root chord, i.e. the surface's own moments; on an
+#: aircraft the side-force error adds CY × arm to Cn, which the CY table covers), same grid and
+#: rule (re-merged validation/reports/aero-r5-low-ar-study.json; Γ = 0 not judged: its reference
+#: Cl ≈ −2e-4 is < 1 % of Cl at Γ 1° and not converged, 40 → 80 × 20 2 … 8 %). AeroBuildup's Cl
+#: is +4 … +79 % and Cn −5 … +117 % (AR 64 … 2), LiftingLine's Cl +21 … +66 % at AR 2 and its
+#: Cn down to −94 % at Γ 75° (AR 2); VLM ≤ 7.8 %.
+VTAIL_ROLL_ERRORS: dict[str, tuple[tuple[float, ...], ...]] = {
+    "asb.aerobuildup": (
+        (0.544, 0.677, 0.726, 0.752, 0.767, 0.776, 0.782, 0.786, 0.789, 0.788, 0.784, 0.76,
+         0.694, 0.555, 0.42, 0.388),
+        (0.529, 0.546, 0.551, 0.554, 0.555, 0.556, 0.556, 0.555, 0.554, 0.552, 0.549, 0.535,
+         0.499, 0.42, 0.342, 0.353),
+        (0.449, 0.447, 0.446, 0.445, 0.444, 0.444, 0.443, 0.442, 0.44, 0.438, 0.436, 0.429,
+         0.411, 0.371, 0.334, 0.371),
+        (0.179, 0.177, 0.176, 0.175, 0.175, 0.174, 0.174, 0.174, 0.174, 0.173, 0.173, 0.172,
+         0.169, 0.157, 0.142, 0.162),
+        (0.091, 0.09, 0.089, 0.089, 0.089, 0.089, 0.089, 0.089, 0.089, 0.089, 0.089, 0.09,
+         0.092, 0.089, 0.083, 0.092),
+        (0.044, 0.044, 0.043, 0.043, 0.043, 0.043, 0.043, 0.044, 0.044, 0.044, 0.045, 0.047,
+         0.051, 0.052, 0.05, 0.053)),
+    "asb.liftingline": (
+        (0.211, 0.326, 0.369, 0.393, 0.407, 0.418, 0.426, 0.433, 0.443, 0.452, 0.46, 0.481,
+         0.509, 0.544, 0.586, 0.658),
+        (0.204, 0.228, 0.237, 0.242, 0.245, 0.247, 0.249, 0.251, 0.255, 0.258, 0.262, 0.275,
+         0.293, 0.318, 0.352, 0.433),
+        (0.138, 0.138, 0.139, 0.139, 0.14, 0.141, 0.142, 0.143, 0.145, 0.148, 0.15, 0.158,
+         0.17, 0.184, 0.207, 0.278),
+        (0.037, 0.038, 0.039, 0.039, 0.04, 0.04, 0.041, 0.042, 0.043, 0.045, 0.048, 0.056,
+         0.067, 0.079, 0.09, 0.122),
+        (0.002, 0.003, 0.003, 0.003, 0.004, 0.004, 0.005, 0.006, 0.007, 0.009, 0.011, 0.018,
+         0.029, 0.038, 0.044, 0.058),
+        (-0.014, -0.014, -0.014, -0.013, -0.013, -0.012, -0.012, -0.011, -0.01, -0.008, -0.006,
+         0.001, 0.011, 0.019, 0.023, 0.027)),
+    "asb.vlm": (
+        (0.063, 0.07, 0.073, 0.075, 0.075, 0.076, 0.077, 0.077, 0.077, 0.078, 0.078, 0.078,
+         0.078, 0.078, 0.077, 0.074),
+        (0.061, 0.064, 0.065, 0.065, 0.066, 0.066, 0.066, 0.066, 0.066, 0.066, 0.066, 0.067,
+         0.067, 0.066, 0.066, 0.064),
+        (0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054, 0.054,
+         0.054, 0.054, 0.054, 0.053),
+        (0.033, 0.033, 0.033, 0.033, 0.033, 0.033, 0.033, 0.033, 0.033, 0.033, 0.033, 0.033,
+         0.033, 0.033, 0.034, 0.034),
+        (0.021, 0.021, 0.021, 0.021, 0.021, 0.021, 0.021, 0.021, 0.021, 0.021, 0.021, 0.021,
+         0.021, 0.021, 0.021, 0.022),
+        (0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013,
+         0.013, 0.013, 0.014, 0.014)),
+}
+VTAIL_YAW_ERRORS: dict[str, tuple[tuple[float, ...], ...]] = {
+    "asb.aerobuildup": (
+        (0.926, 1.108, 1.155, 1.169, 1.17, 1.165, 1.156, 1.145, 1.118, 1.089, 1.058, 0.961,
+         0.799, 0.576, 0.415, 0.413),
+        (0.83, 0.888, 0.906, 0.914, 0.918, 0.919, 0.919, 0.918, 0.914, 0.908, 0.9, 0.868,
+         0.793, 0.661, 0.549, 0.533),
+        (0.744, 0.753, 0.756, 0.756, 0.756, 0.755, 0.754, 0.752, 0.749, 0.745, 0.74, 0.725,
+         0.689, 0.612, 0.515, 0.424),
+        (0.269, 0.269, 0.269, 0.269, 0.269, 0.269, 0.268, 0.268, 0.267, 0.266, 0.265, 0.261,
+         0.25, 0.222, 0.187, 0.156),
+        (0.123, 0.122, 0.121, 0.121, 0.121, 0.121, 0.12, 0.12, 0.12, 0.12, 0.119, 0.118, 0.113,
+         0.098, 0.067, -0.006),
+        (0.044, 0.043, 0.043, 0.043, 0.043, 0.043, 0.043, 0.043, 0.043, 0.043, 0.043, 0.043,
+         0.043, 0.036, 0.015, -0.046)),
+    "asb.liftingline": (
+        (-0.052, -0.076, -0.099, -0.121, -0.142, -0.162, -0.182, -0.2, -0.235, -0.268, -0.3,
+         -0.386, -0.513, -0.682, -0.828, -0.937),
+        (0.059, 0.053, 0.047, 0.041, 0.036, 0.03, 0.024, 0.019, 0.007, -0.005, -0.017, -0.056,
+         -0.135, -0.301, -0.54, -0.82),
+        (0.062, 0.061, 0.06, 0.059, 0.058, 0.056, 0.055, 0.054, 0.052, 0.049, 0.047, 0.038,
+         0.017, -0.051, -0.218, -0.632),
+        (0.002, 0.002, 0.003, 0.003, 0.003, 0.003, 0.004, 0.004, 0.004, 0.005, 0.006, 0.007,
+         0.007, -0.003, -0.049, -0.268),
+        (-0.027, -0.027, -0.027, -0.027, -0.026, -0.026, -0.026, -0.025, -0.024, -0.023,
+         -0.022, -0.019, -0.015, -0.013, -0.023, -0.086),
+        (-0.044, -0.043, -0.043, -0.043, -0.043, -0.042, -0.042, -0.042, -0.041, -0.04, -0.039,
+         -0.035, -0.03, -0.026, -0.029, -0.037)),
+    "asb.vlm": (
+        (0.069, 0.067, 0.066, 0.064, 0.063, 0.061, 0.06, 0.059, 0.056, 0.054, 0.052, 0.045,
+         0.037, 0.026, 0.018, 0.013),
+        (0.066, 0.065, 0.065, 0.064, 0.063, 0.062, 0.062, 0.061, 0.06, 0.058, 0.057, 0.053,
+         0.044, 0.03, 0.012, -0.002),
+        (0.058, 0.058, 0.058, 0.058, 0.057, 0.057, 0.057, 0.057, 0.056, 0.056, 0.055, 0.053,
+         0.05, 0.041, 0.024, -0.005),
+        (0.038, 0.038, 0.038, 0.038, 0.038, 0.038, 0.037, 0.037, 0.037, 0.037, 0.037, 0.036,
+         0.035, 0.032, 0.025, 0.005),
+        (0.025, 0.025, 0.025, 0.025, 0.025, 0.025, 0.025, 0.025, 0.025, 0.025, 0.025, 0.024,
+         0.024, 0.023, 0.021, 0.012),
+        (0.016, 0.016, 0.016, 0.016, 0.016, 0.016, 0.016, 0.016, 0.016, 0.016, 0.016, 0.016,
+         0.016, 0.016, 0.015, 0.012)),
+}
+#: Channel tables of the V-surface flag (:func:`vtail_cy_flag`).
+VTAIL_ERRORS = {"CY": VTAIL_CY_ERRORS, "Cl": VTAIL_ROLL_ERRORS, "Cn": VTAIL_YAW_ERRORS}
 #: Dihedral [deg] at or below which a surface counts as flat (no V).
 VTAIL_FLAT_DEG = 1e-6
 
@@ -2123,7 +2339,8 @@ def surface_metrics(w: Any) -> tuple[float, float, bool]:
     length of the leading-edge trace, S = Σ ℓᵢ (cᵢ + cᵢ₊₁)/2; a mirrored wing with gap / height
     < :data:`SURFACE_JOINED_GAP_REL` is one surface (span 2ℓ, area 2S: AR = 2ℓ²/S), any other
     wing or half is AR = ℓ²/S. Γ as in :func:`mirrored_pair_metrics` (also for unmirrored
-    wings)."""
+    wings). R5-3 (fix round 6): an unmirrored wing whose trace crosses y = 0 (a surface entered
+    tip to tip) is joined as well; its trace is already the whole span."""
     p = np.array([np.asarray(x.xyz_le, dtype=float) for x in w.xsecs])
     c = np.array([float(x.chord) for x in w.xsecs])
     seg = np.diff(p[:, 1:], axis=0)
@@ -2133,8 +2350,55 @@ def surface_metrics(w: Any) -> tuple[float, float, bool]:
     if h <= 0.0 or area <= 0.0:
         return math.inf, 0.0, False
     gamma = math.degrees(math.asin(min(1.0, float(np.sum(np.abs(seg[:, 1]))) / h)))
-    joined = bool(w.symmetric) and mirrored_pair_metrics(w)[1] < SURFACE_JOINED_GAP_REL
-    return (2.0 if joined else 1.0) * h * h / area, gamma, joined
+    mirrored = bool(w.symmetric) and mirrored_pair_metrics(w)[1] < SURFACE_JOINED_GAP_REL
+    return (2.0 if mirrored else 1.0) * h * h / area, gamma, mirrored or _crosses_plane(w)
+
+
+def _ordered_from_root(w: Any) -> list[Any]:
+    """Sections of ``w`` from the end nearer y = 0."""
+    xs = list(w.xsecs)
+    y = [abs(float(np.asarray(x.xyz_le, dtype=float)[1])) for x in xs]
+    return xs if y[0] <= y[-1] else xs[::-1]
+
+
+def _mirror_halves(a: Any, b: Any) -> bool:
+    """R5-3: unmirrored ``a`` and ``b`` are each other's mirror image (sections pairwise, to
+    :data:`MIRROR_IMAGE_TOL_REL`) and meet at y = 0 (a surface entered as two halves)."""
+    if a.symmetric or b.symmetric or len(a.xsecs) != len(b.xsecs):
+        return False
+    sa, sb = _ordered_from_root(a), _ordered_from_root(b)
+    la = np.array([np.asarray(x.xyz_le, dtype=float) for x in sa])
+    lb = np.array([np.asarray(x.xyz_le, dtype=float) for x in sb])
+    size = max(float(np.ptp(la[:, 1:], axis=0).max()), max(float(x.chord) for x in sa))
+    tol = MIRROR_IMAGE_TOL_REL * max(size, 1e-12)
+    return (abs(float(la[0, 1])) <= tol and float(np.ptp(la[:, 1])) > tol
+            and float(np.max(np.abs(la - lb * np.array([1.0, -1.0, 1.0])))) <= tol
+            and all(abs(float(x.chord) - float(z.chord)) <= tol for x, z in zip(sa, sb, strict=True)))
+
+
+def lifting_surfaces(ap: Any) -> list[Any]:
+    """R5-3: the wings of ``ap`` as the flags see them. Two unmirrored wings that are each
+    other's mirror image and meet at y = 0 (:func:`_mirror_halves`) are one surface, entered
+    tip to tip (an ``asb.Wing`` from the port tip to the starboard tip), so a V-surface is
+    measured the same however it is entered: mirrored, tip to tip, or as two halves."""
+    import aerosandbox as asb
+
+    ws, out, used = list(ap.wings), [], set()
+    for i, a in enumerate(ws):
+        if i in used:
+            continue
+        j = next((j for j in range(i + 1, len(ws)) if j not in used and _mirror_halves(a, ws[j])),
+                 None)
+        if j is None:
+            out.append(a)
+            continue
+        used.add(j)
+        sa, sb = _ordered_from_root(a), _ordered_from_root(ws[j])
+        port, star = (sa, sb) if float(np.asarray(sa[-1].xyz_le)[1]) < 0.0 else (sb, sa)
+        out.append(asb.Wing(name=f"{a.name}+{ws[j].name}", symmetric=False, xsecs=[
+            asb.WingXSec(xyz_le=x.xyz_le, chord=float(x.chord), twist=float(x.twist),
+                         airfoil=x.airfoil) for x in [*port[::-1], *star[1:]]]))
+    return out
 
 
 def _yz_length(w: Any) -> float:
@@ -2192,19 +2456,30 @@ def _surface_distance(p: np.ndarray, w: Any) -> float:
     return best
 
 
-def surface_junctions(ap: Any, w: Any) -> list[tuple[str, Any]]:
-    """Free ends of ``w`` lying on another wing of ``ap``: [("root" | "tip", other wing)]. An end
-    is free unless it is the root of a joined mirrored surface; it lies on the other wing when
-    its quarter- and half-chord points are within :data:`JUNCTION_TOL_CHORD` × its chord of that
-    wing's chord surface."""
-    joined = surface_metrics(w)[2]
+def root_meets_mirror(w: Any) -> bool:
+    """The root of mirrored ``w`` touches its own mirror image: its quarter-chord point is within
+    :data:`JUNCTION_TOL_CHORD` × its chord of y = 0 (a V-tail, a wing). Fix round 6: the
+    *joined* test of :func:`surface_metrics` (gap / height < 0.6, the aspect-ratio rule) is
+    not this: twin fins 1.2 apart, 2.5 high, are one surface for their aspect ratio, but each
+    fin's root is a free end, here on a tailplane (R5-6 stations were missed: VLM CL 0.99 …
+    1.22 at spanwise 20 … 160)."""
+    p = _chord_points(w, 0)[1]
+    return bool(w.symmetric) and abs(float(p[1])) <= JUNCTION_TOL_CHORD * float(w.xsecs[0].chord)
+
+
+def surface_junctions(ap: Any, w: Any, others: list[Any] | None = None) -> list[tuple[str, Any]]:
+    """Free ends of ``w`` lying on another surface (``others``, default ``ap.wings``):
+    [("root" | "tip", other)]. An end is free unless it is the root of a mirrored wing that
+    meets its mirror image (:func:`root_meets_mirror`); it lies on the other surface when its
+    quarter- and half-chord points are within :data:`JUNCTION_TOL_CHORD` × its chord of that
+    surface's chord surface."""
     out = []
     for end, i in (("root", 0), ("tip", len(w.xsecs) - 1)):
-        if end == "root" and joined:
+        if end == "root" and root_meets_mirror(w):
             continue
         pts = _chord_points(w, i)[1:3]
         tol = JUNCTION_TOL_CHORD * float(w.xsecs[i].chord)
-        for o in ap.wings:
+        for o in (ap.wings if others is None else others):
             if o is w:
                 continue
             if all(_surface_distance(q, o) <= tol for q in pts):
@@ -2214,23 +2489,126 @@ def surface_junctions(ap: Any, w: Any) -> list[tuple[str, Any]]:
 
 
 def _interp_rows(rows, ar: float, q: float) -> float:
-    """Junction error: per aspect-ratio row linear in q (clamped), then linear in AR (clamped)."""
+    """Table error: per aspect-ratio row linear in q (clamped), then linear in AR (clamped)."""
     ars = [r[0] for r in rows]
     vals = [float(np.interp(q, [x[0] for x in r[1]], [x[1] for x in r[1]])) for r in rows]
     return float(np.interp(ar, ars, vals))
 
 
-def _junction_estimate(solver: str, ap: Any, w: Any) -> tuple[float, str] | None:
-    """Largest-magnitude CY error of ``w``'s junctions for ``solver``, with a description."""
-    best = None
-    ar = surface_metrics(w)[0]
+def _rows_domain(rows, ar: float, q: float, what: str) -> list[str]:
+    """R5-4: where (``ar``, ``q``) leaves the measured rows of a junction table (q range
+    interpolated between the aspect-ratio rows)."""
+    ars = [r[0] for r in rows]
+    if not ars[0] <= ar <= ars[-1]:
+        return [f"aspect ratio {ar:.2f} outside {ars[0]:g} … {ars[-1]:g}"]
+    lo = float(np.interp(ar, ars, [r[1][0][0] for r in rows]))
+    hi = float(np.interp(ar, ars, [r[1][-1][0] for r in rows]))
+    if not lo * (1 - 1e-9) <= q <= hi * (1 + 1e-9):
+        return [f"{what} {q:.2f} outside {lo:.2f} … {hi:.2f} at this aspect ratio"]
+    return []
+
+
+def _taper(w: Any) -> float:
+    c = [float(x.chord) for x in w.xsecs]
+    return min(c) / max(c)
+
+
+def _trace_fraction(o: Any, p: np.ndarray) -> float:
+    """Fraction (0 at the root … 1 at the tip) of the y–z length of ``o``'s leading-edge trace
+    at the point nearest ``p``."""
+    k, t, _ = _station_of(o, p)
+    le = np.array([np.asarray(x.xyz_le, dtype=float)[1:] for x in o.xsecs])
+    ell = np.linalg.norm(np.diff(le, axis=0), axis=1)
+    total = float(np.sum(ell))
+    return (float(np.sum(ell[:k])) + t * float(ell[k])) / total if total > 0 else 0.0
+
+
+def _unquantified(issues: list[str]) -> str:
+    return "error unquantified (outside measured domain: " + "; ".join(dict.fromkeys(issues)) + ")"
+
+
+@dataclasses.dataclass
+class _JunctionEstimate:
+    value: float  # decision value: the table, interpolated and clamped
+    how: str
+    issues: list[str]  # R5-4: empty inside the measured domain (only then is ``value`` printed)
+    channel: str  # "CY" (fin) or "CL" (surface end-plated at its tip)
+    exact: bool  # the table's own family: the flag threshold is 25 %, else 25 % − margin
+
+    @property
+    def threshold(self) -> float:
+        return 0.25 if self.exact else 0.25 - JUNCTION_SHAPE_MARGIN
+
+
+def _fin_junction(solver: str, w: Any, end: str, o: Any, ar: float, gamma: float
+                  ) -> _JunctionEstimate:
+    i = 0 if end == "root" else len(w.xsecs) - 1
     h = _yz_length(w)
-    for end, o in surface_junctions(ap, w):
-        semispan = _yz_length(o) * (1.0 if o.symmetric else 0.5)
-        q = semispan / h if h > 0 else math.inf
-        e = _interp_rows(JUNCTION_ERRORS[solver][end], ar, q)
-        if best is None or abs(e) > abs(best[0]):
-            best = (e, f"{end} on {o.name} (plate semispan / height {q:.2f})")
+    semispan = _yz_length(o) * (1.0 if o.symmetric else 0.5)
+    q = semispan / h if h > 0 else math.inf
+    rows = JUNCTION_ERRORS[solver][end]
+    issues = _rows_domain(rows, ar, q, "plate semispan / height")
+    p = _chord_points(w, i)[1]
+    if abs(float(p[1])) > JUNCTION_TOL_CHORD * float(w.xsecs[i].chord):
+        issues.append(f"not on the plate's plane of symmetry (y = {float(p[1]):.2f})")
+    if gamma < JUNCTION_DOMAIN_FIN_GAMMA_MIN:
+        issues.append(f"fin dihedral {gamma:.0f}° < {JUNCTION_DOMAIN_FIN_GAMMA_MIN:g}°")
+    hg = surface_metrics(o)[1]
+    if hg > DOMAIN_HOST_GAMMA_MAX:
+        issues.append(f"plate dihedral {hg:.1f}° > {DOMAIN_HOST_GAMMA_MAX:g}°")
+    if (lam := _taper(w)) < JUNCTION_DOMAIN_TAPER_MIN[solver] - 1e-9:
+        issues.append(f"taper {lam:.2f} < {JUNCTION_DOMAIN_TAPER_MIN[solver]:g}")
+    if (sw := max_quarter_chord_sweep_deg(w)) > JUNCTION_DOMAIN_SWEEP_DEG[(solver, end)]:
+        issues.append(f"quarter-chord sweep {sw:.1f}° > {JUNCTION_DOMAIN_SWEEP_DEG[(solver, end)]:g}°")
+    exact = not issues and lam >= 1.0 - 1e-9 and sw <= DOMAIN_SWEEP_MAX_DEG and gamma >= 90.0 - 1e-6
+    return _JunctionEstimate(_interp_rows(rows, ar, q),
+                             f"{end} on {o.name} (plate semispan / height {q:.2f})", issues, "CY",
+                             exact)
+
+
+def _tip_plate_junction(solver: str, w: Any, o: Any, ar: float, gamma: float
+                        ) -> _JunctionEstimate:
+    i = len(w.xsecs) - 1
+    s = _yz_length(w) * (1.0 if w.symmetric else 0.5)
+    q = _yz_length(o) / s if s > 0 else math.inf
+    f = _trace_fraction(o, _chord_points(w, i)[1])
+    kinds = [k for k, at in (("H", 0.5), ("U", 0.0)) if abs(f - at) <= TIP_PLATE_POSITION_TOL]
+    issues = [] if kinds else [f"tip at {f:.2f} of the plate's height (measured: the middle, H, "
+                               "or the root, U)"]
+    tabs = TIP_PLATE_ERRORS[solver]
+    vals = {k: _interp_rows(tabs[k], ar, q) for k in (kinds or ("H", "U"))}
+    kind = max(vals, key=lambda k: abs(vals[k]))
+    issues += _rows_domain(tabs[kind], ar, q, "plate height / surface semispan")
+    if gamma > DOMAIN_HOST_GAMMA_MAX:
+        issues.append(f"surface dihedral {gamma:.1f}° > {DOMAIN_HOST_GAMMA_MAX:g}°")
+    if (lam := _taper(w)) < 1.0 - 1e-9:
+        issues.append(f"taper {lam:.2f} (measured: 1)")
+    if (sw := max_quarter_chord_sweep_deg(w)) > DOMAIN_SWEEP_MAX_DEG:
+        issues.append(f"quarter-chord sweep {sw:.1f}° > {DOMAIN_SWEEP_MAX_DEG:g}°")
+    if (pg := surface_metrics(o)[1]) < 90.0 - 1e-6:
+        issues.append(f"plate dihedral {pg:.1f}° (measured: 90°)")
+    tip = float(w.xsecs[i].chord)
+    if any(abs(float(x.chord) / tip - 1.0) > TIP_PLATE_CHORD_TOL_REL for x in o.xsecs):
+        issues.append("plate chord ≠ the surface's tip chord (measured: equal)")
+    return _JunctionEstimate(vals[kind], f"tip end-plated by {o.name} ({kind}, plate height / "
+                             f"semispan {q:.2f})", issues, "CL", not issues)
+
+
+def _junction_estimate(solver: str, ap: Any, w: Any, surfs: list[Any] | None = None
+                       ) -> _JunctionEstimate | None:
+    """Largest-magnitude error estimate of ``w``'s junctions for ``solver``: a fin-like end on
+    another surface (:data:`JUNCTION_ERRORS`, CY), or a flat surface's tip on a fin-like plate
+    (:data:`TIP_PLATE_ERRORS`, CL)."""
+    surfs = lifting_surfaces(ap) if surfs is None else surfs
+    best = None
+    ar, gamma, _ = surface_metrics(w)
+    for end, o in surface_junctions(ap, w, surfs):
+        if end == "tip" and gamma < 45.0 <= surface_metrics(o)[1]:
+            e = _tip_plate_junction(solver, w, o, ar, gamma)
+        else:
+            e = _fin_junction(solver, w, end, o, ar, gamma)
+        if best is None or abs(e.value) > abs(best.value):
+            best = e
     return best
 
 
@@ -2244,25 +2622,46 @@ def _quantities(gammas: list[float]) -> tuple[str, ...]:
     return _LATERAL if all(g >= 60.0 for g in gammas) else _ALL6
 
 
+def _table_range(rows, ar_lo: float, ar_hi: float) -> str:
+    v = [e for a, pts in rows if ar_lo <= a <= ar_hi for _, e in pts]
+    return f"{min(v) * 100:+.0f} … {max(v) * 100:+.0f} %"
+
+
 def low_aspect_ratio_flag(ap: Any) -> ResultFlag | None:
     """F-R5-1 flag :data:`FLAG_LL_LOW_AR`: a lifting surface whose estimated LiftingLine error
-    exceeds 25 %. Free surfaces: :data:`LL_LOW_AR_ERRORS` (AR < :data:`LL_LOW_AR_MAX`). A fin
-    end-plated by another surface: :data:`JUNCTION_ERRORS` (below the smallest measured
-    junction aspect ratio, 1.0, the free-surface value, which is larger)."""
+    exceeds 25 %. Free surfaces: :data:`LL_LOW_AR_ERRORS` (AR < :data:`LL_LOW_AR_MAX`). An
+    end-plated surface: :data:`JUNCTION_ERRORS` / :data:`TIP_PLATE_ERRORS`; outside their
+    measured domain (R5-4) the free-surface value, which bounds every measured end-plated
+    error, decides — unless the surface is swept beyond :data:`LL_SWEEP_LIMIT_DEG`, where
+    :data:`FLAG_LL_SWEPT` already marks every coefficient unvalidated. Outside a measured domain
+    the message gives no number."""
     hits, gammas = [], []
-    for w in ap.wings:
+    surfs = lifting_surfaces(ap)
+    xs, ys = zip(*LL_LOW_AR_ERRORS, strict=True)
+    for w in surfs:
         ar, gamma, _ = surface_metrics(w)
-        free = float(np.interp(ar, *zip(*LL_LOW_AR_ERRORS, strict=True)))
-        j = _junction_estimate("asb.liftingline", ap, w)
-        if j is not None and ar >= JUNCTION_ERRORS["asb.liftingline"]["root"][0][0]:
-            e, how = j[0], f"end-plated: {j[1]}"
+        free = float(np.interp(ar, xs, ys))
+        sweep = max_quarter_chord_sweep_deg(w)
+        issues = [] if xs[0] <= ar <= xs[-1] else [
+            f"aspect ratio {ar:.2f} outside {xs[0]:g} … {xs[-1]:g}"]
+        if (lam := _taper(w)) < DOMAIN_TAPER_MIN - 1e-9:
+            issues.append(f"taper {lam:.2f} < {DOMAIN_TAPER_MIN:g}")
+        if sweep > DOMAIN_SWEEP_MAX_DEG:
+            issues.append(f"quarter-chord sweep {sweep:.1f}° > {DOMAIN_SWEEP_MAX_DEG:g}°")
+        j = _junction_estimate("asb.liftingline", ap, w, surfs)
+        if j is None:
+            e, how, threshold = free, "free surface", 0.25
         else:
-            e, how = free, "free surface" if j is None else f"end-plated: {j[1]}, below the " \
-                "measured junction aspect ratios: free-surface value"
-        if e > 0.25:
+            e, how, issues, threshold = j.value, f"end-plated: {j.how}", j.issues + issues, \
+                j.threshold
+            if j.issues and sweep <= LL_SWEEP_LIMIT_DEG:
+                e = max(e, free)
+                how += " (decided on the free-surface value, which bounds it)"
+        if e > threshold:
             gammas.append(gamma)
-            hits.append(f"{w.name} (aspect ratio {ar:.2f}, {how}: estimated error {e * 100:+.0f} % "
-                        "of the surface's own force)")
+            est = (f"estimated error {e * 100:+.0f} % of the surface's own force" if not issues
+                   else _unquantified(issues))
+            hits.append(f"{w.name} (aspect ratio {ar:.2f}, {how}: {est})")
     if not hits:
         return None
     return ResultFlag(
@@ -2270,47 +2669,58 @@ def low_aspect_ratio_flag(ap: Any) -> ResultFlag | None:
         "asb.liftingline: surface(s) " + "; ".join(hits) + ". LiftingLine places one bound "
         "vortex per strip on the quarter-chord line, with no low-aspect-ratio correction, and "
         "over-predicts the normal force of low-aspect-ratio surfaces: against converged VLM the "
-        f"error exceeds 25 % below aspect ratio {LL_LOW_AR_MAX:g} for a free surface (+79 % at "
-        "0.5, +54 % at 1, +33 % at 2, +23 % at 3; fins, flat wings, 45° surfaces and twin fins "
-        "alike) and below about 1.3 for a fin end-plated at its root (verification round 5, "
-        "F-R5-1; validation/reports/aero-r5-low-ar-study.json; estimates interpolated from "
-        "it). Use asb.vlm for such surfaces.",
+        f"error exceeds 25 % below aspect ratio {LL_LOW_AR_MAX:g} for a free surface (largest "
+        "measured: +79 % at 0.5, +54 % at 1, +33 % at 2, +23 % at 3; fins, flat wings, 45° "
+        "surfaces and twin fins differ by 3.2 … 6.0 pp at each aspect ratio 1 … 12, flat wings "
+        "lowest; the verifier's families 3.4 … 16 pp) and below 1.1 … 1.3 for a fin end-plated at its "
+        "root (verification round 5, F-R5-1, and fix round 6; validation/reports/"
+        "aero-r5-low-ar-study.json, aero-r6-study.json; estimates interpolated from them, none "
+        "outside the measured shapes). Use asb.vlm for such surfaces.",
         _quantities(gammas),
     )
 
 
 def junction_flag(ap: Any) -> ResultFlag | None:
-    """F-R5-3 flag :data:`FLAG_AB_JUNCTION`: a surface end-plated by another surface with an
-    estimated AeroBuildup error beyond 25 % (:data:`JUNCTION_ERRORS`; aspect ratio and plate size
-    clamped to the measured range, which under-states the error below aspect ratio 1)."""
+    """F-R5-3 / R5-7 flag :data:`FLAG_AB_JUNCTION`: a surface end-plated by another surface
+    with an estimated AeroBuildup error beyond 25 % (:data:`JUNCTION_ERRORS` for a fin-like end,
+    :data:`TIP_PLATE_ERRORS` for a flat surface's tip on a plate; the decision interpolates
+    the table, clamped; outside its measured domain the message gives no number, R5-4)."""
     hits, gammas = [], []
-    for w in ap.wings:
-        j = _junction_estimate("asb.aerobuildup", ap, w)
-        if j is not None and abs(j[0]) > 0.25:
+    surfs = lifting_surfaces(ap)
+    for w in surfs:
+        j = _junction_estimate("asb.aerobuildup", ap, w, surfs)
+        if j is not None and abs(j.value) > j.threshold:
             ar, gamma, _ = surface_metrics(w)
             gammas.append(gamma)
-            hits.append(f"{w.name} (aspect ratio {ar:.2f}, {j[1]}: estimated error "
-                        f"{'≤ ' if ar < 1.0 else ''}{j[0] * 100:+.0f} % of its CY)")
+            est = (f"estimated error {j.value * 100:+.0f} % of its {j.channel}" if not j.issues
+                   else _unquantified(j.issues))
+            hits.append(f"{w.name} (aspect ratio {ar:.2f}, {j.how}: {est})")
     if not hits:
         return None
+    ab, tp = JUNCTION_ERRORS["asb.aerobuildup"], TIP_PLATE_ERRORS["asb.aerobuildup"]
     return ResultFlag(
         FLAG_AB_JUNCTION,
         "asb.aerobuildup: surface(s) " + "; ".join(hits) + " end on another surface, which "
         "acts as an end plate. AeroBuildup analyses every wing alone and misses it: against "
-        "converged VLM the fin's side force is −40 … −14 % (root on a tailplane, fin aspect "
-        "ratio 1 … 3) and −33 … −10 % (T-tail), more with a larger plate (verification round 5, "
-        "F-R5-3; the verifier's conventional() aircraft: CY −35 %, Cn −32 %; validation/reports/"
-        "aero-r5-low-ar-study.json; estimates interpolated from it). Use asb.vlm.",
+        f"converged VLM a fin's side force is {_table_range(ab['root'], 0.5, 3.0)} (root on a "
+        f"tailplane, fin aspect ratio 0.5 … 3) and {_table_range(ab['tip'], 0.5, 3.0)} (T-tail), "
+        f"more with a larger plate; a flat surface end-plated at its tips loses "
+        f"{_table_range(tp['H'], 2.0, 8.0)} of its CL (H-tail, aspect ratio 2 … 8) and "
+        f"{_table_range(tp['U'], 2.0, 8.0)} (U-tail) (verification round 5, F-R5-3; fix round 6, "
+        "R5-7; the verifier's conventional() aircraft: Γ 3° CY −31 %, Cn −35 %; "
+        "validation/reports/aero-r5-low-ar-study.json, aero-r6-study.json; estimates "
+        "interpolated from them, none outside the measured shapes). Use asb.vlm.",
         _quantities(gammas),
     )
 
 
-def vtail_cy_cell(solver: str, ar: float, gamma: float) -> tuple[float, float, float]:
-    """(interpolated, min, max) CY error of :data:`VTAIL_CY_ERRORS` at (``ar``, ``gamma``):
-    bilinear in (log₂ AR, Γ), both clamped to the table; min / max over the cell's corners
-    (the error changes sign and grows without bound towards Γ = 0, so the region test uses
-    the corners, not the interpolated value)."""
-    tab = np.asarray(VTAIL_CY_ERRORS[solver], dtype=float)
+def vtail_cy_cell(solver: str, ar: float, gamma: float, channel: str = "CY"
+                  ) -> tuple[float, float, float]:
+    """(interpolated, min, max) ``channel`` error (:data:`VTAIL_ERRORS`) at (``ar``,
+    ``gamma``): bilinear in (log₂ AR, Γ), both clamped to the table; min / max over the cell's
+    corners (the error changes sign and grows without bound towards Γ = 0, so the region test
+    uses the corners, not the interpolated value)."""
+    tab = np.asarray(VTAIL_ERRORS[channel][solver], dtype=float)
     xa = np.log2(np.asarray(VTAIL_AR))
     xg = np.asarray(VTAIL_GAMMA)
     a = float(np.clip(math.log2(max(ar, 1e-12)), xa[0], xa[-1]))
@@ -2330,41 +2740,185 @@ def vtail_cy_cell(solver: str, ar: float, gamma: float) -> tuple[float, float, f
 
 
 def vtail_cy_flag(ap: Any, solver: str) -> ResultFlag | None:
-    """F-R5-2 flag :data:`FLAG_VTAIL_CY` of ``solver``: a joined mirrored surface with
-    0 < Γ < :data:`MIRROR_PAIR_DIHEDRAL_MIN` (above it the Q4 flag applies) whose CY error at
-    some corner of its :data:`VTAIL_CY_ERRORS` cell exceeds 25 %, or Γ < 1° (below the table,
-    where the error of AeroBuildup and LiftingLine grows without bound)."""
-    hits = []
-    for w in ap.wings:
+    """F-R5-2 / R5-2 flag :data:`FLAG_VTAIL_CY` of ``solver``: a joined V-surface (mirrored,
+    entered tip to tip, or as two mirror-image halves: :func:`lifting_surfaces`, R5-3) with
+    0 < Γ < :data:`MIRROR_PAIR_DIHEDRAL_MIN` (above it the Q4 flag applies) whose CY, Cl or Cn
+    error at some corner of its :data:`VTAIL_ERRORS` cell exceeds 25 %. The flag names the
+    channels beyond 25 %; a CY error carries Cl and Cn with it (the side force acts at the
+    surface's arm). Outside the measured domain (AR 2 … 64, Γ 1 … 75°, taper ≥ 0.5, unswept)
+    the decision uses the clamped cell and the message gives no number (R5-4)."""
+    hits, chans = [], set()
+    for w in lifting_surfaces(ap):
         ar, gamma, joined = surface_metrics(w)
-        if not (w.symmetric and joined and VTAIL_FLAT_DEG < gamma
-                < MIRROR_PAIR_DIHEDRAL_MIN[solver]):
+        if not (joined and VTAIL_FLAT_DEG < gamma < MIRROR_PAIR_DIHEDRAL_MIN[solver]):
             continue
-        v, lo, hi = vtail_cy_cell(solver, ar, gamma)
-        if max(abs(lo), abs(hi)) <= 0.25:
+        cells = {ch: vtail_cy_cell(solver, ar, gamma, ch) for ch in VTAIL_ERRORS}
+        over = [ch for ch, (_, lo, hi) in cells.items() if max(abs(lo), abs(hi)) > 0.25]
+        if not over:
             continue
-        below = gamma < VTAIL_GAMMA[0]
-        hits.append(f"{w.name} (aspect ratio {ar:.1f}, Γ {gamma:.2g}°: estimated CY error "
-                    f"{v * 100:+.0f} % of the surface's own CY, measured {lo * 100:+.0f} … "
-                    f"{hi * 100:+.0f} % around it"
-                    + (", and growing as Γ → 0" if below and solver != "asb.vlm" else "")
-                    + ")")
+        chans.update(over)
+        issues = [] if VTAIL_AR[0] <= ar <= VTAIL_AR[-1] else [
+            f"aspect ratio {ar:.1f} outside {VTAIL_AR[0]:g} … {VTAIL_AR[-1]:g}"]
+        if not VTAIL_GAMMA[0] <= gamma <= VTAIL_GAMMA[-1]:
+            issues.append(f"Γ {gamma:.2g}° outside {VTAIL_GAMMA[0]:g} … {VTAIL_GAMMA[-1]:g}°"
+                          + (", where the error grows without bound as Γ → 0"
+                             if gamma < VTAIL_GAMMA[0] and solver != "asb.vlm" else ""))
+        if (lam := _taper(w)) < DOMAIN_TAPER_MIN - 1e-9:
+            issues.append(f"taper {lam:.2f} < {DOMAIN_TAPER_MIN:g}")
+        if (sw := max_quarter_chord_sweep_deg(w)) > DOMAIN_SWEEP_MAX_DEG:
+            issues.append(f"quarter-chord sweep {sw:.1f}° > {DOMAIN_SWEEP_MAX_DEG:g}°")
+        est = _unquantified(issues) if issues else "; ".join(
+            f"estimated {ch} error {cells[ch][0] * 100:+.0f} % of the surface's own {ch}, "
+            f"measured {cells[ch][1] * 100:+.0f} … {cells[ch][2] * 100:+.0f} % around it"
+            for ch in over)
+        hits.append(f"{w.name} (aspect ratio {ar:.1f}, Γ {gamma:.2g}°, {'/'.join(over)} beyond "
+                    f"25 %: {est})")
     if not hits:
         return None
     why = {"asb.aerobuildup": "keeps a side force on a flat wing (VLM: none) and analyses each "
                               "half without its mirror image",
-           "asb.liftingline": "keeps a side force on a flat wing (VLM: none)",
+           "asb.liftingline": "keeps a side force on a flat wing (VLM: none) and over-predicts "
+                              "the roll of a low-aspect-ratio surface",
            "asb.vlm": "under-resolves the small side force of a nearly flat V at the default "
                       "resolution"}[solver]
+    affected = ("CY", "Cl", "Cn") if "CY" in chans else tuple(c for c in ("Cl", "Cn")
+                                                                if c in chans)
     return ResultFlag(
         FLAG_VTAIL_CY[solver],
-        f"{solver}: V-shaped mirrored surface(s) " + "; ".join(hits) + f". The surface's CY "
-        f"vanishes as Γ → 0 and {solver} {why}: against converged VLM its CY error exceeds 25 % "
-        "in this (aspect ratio, Γ) region (verification round 5, F-R5-2; validation/reports/"
-        "aero-r5-low-ar-study.json; estimates interpolated from it). "
-        + ("Use asb.vlm for the side force of such surfaces." if solver != "asb.vlm" else
-           "Refine the spanwise resolution and check convergence."),
-        ("CY", "Cl", "Cn"),
+        f"{solver}: V-shaped surface(s) " + "; ".join(hits) + f". Affected: {', '.join(affected)}. "
+        f"The surface's CY vanishes as Γ → 0 and {solver} {why}: against converged VLM its "
+        "error in these channels exceeds 25 % in this (aspect ratio, Γ) region (verification "
+        "round 5, F-R5-2; fix round 6, R5-2: Cl and Cn; validation/reports/"
+        "aero-r5-low-ar-study.json; estimates interpolated from it, none outside the measured "
+        "shapes). " + ("Use asb.vlm for such surfaces." if solver != "asb.vlm" else
+                       "Refine the spanwise resolution and check convergence."),
+        affected,
+    )
+
+
+# --------------------------------------------------------------------------------------------
+# Round-5 re-check R5-6: stations at junctions (VortexLatticeMethod, LiftingLine)
+# --------------------------------------------------------------------------------------------
+
+#: R5-6. A surface whose free end rests on another surface between that surface's stations (twin
+#: fins rooted inboard on a tailplane, a pylon or fin on a wing) leaves its root trailing legs
+#: running along +x *inside* the host's lattice plane, between two of the host's legs. Every
+#: host collocation point of that chordwise row then sits at a spanwise distance |y_c − y_end|
+#: from those legs, which changes erratically with the host's station spacing. The result
+#: depends on the resolution with no trend: twin fins at y ±1.2 on a 2-semispan tailplane, VLM CL
+#: 1.160 / 0.989 / 1.150 / 1.011 at spanwise 10 / 20 / 40 / 80, unflagged. A host station at
+#: the end makes the end's legs coincide with the host's own edge legs, and no collocation point
+#: lies near them: CL 1.0722 / 1.0549 / 1.0457 / 1.0414 / 1.0397 at 10 … 160 (chordwise 10,
+#: validation/reports/aero-r6-study.json "conv"; fixed). For canonical models the adapter
+#: inserts such a station (:func:`split_at_junctions`) for every free end resting on another
+#: surface (fins, pylons, winglets mounted inboard: :func:`surface_junctions`); native
+#: AeroSandbox input is solved as given and flagged :data:`FLAG_JUNCTION_OFF_STATION` when a
+#: host lacks one.
+FLAG_JUNCTION_OFF_STATION = {"asb.vlm": "asb.vlm_junction_off_station",
+                             "asb.liftingline": "asb.liftingline_junction_off_station"}
+#: An end within this fraction of the host's local chord of a host station counts as on it
+#: (spanwise, in the host's y–z trace).
+JUNCTION_STATION_TOL_CHORD = 1e-6
+
+
+def junction_points(ap: Any) -> dict[int, list[np.ndarray]]:
+    """``id(host wing)`` → quarter-chord points of the other surfaces' free ends that rest on it
+    (:func:`surface_junctions`)."""
+    out: dict[int, list[np.ndarray]] = {}
+    for w in ap.wings:
+        for end, host in surface_junctions(ap, w):
+            i = 0 if end == "root" else len(w.xsecs) - 1
+            out.setdefault(id(host), []).append(_chord_points(w, i)[1])
+    return out
+
+
+def _station_of(host: Any, p: np.ndarray) -> tuple[int, float, float]:
+    """(segment k, fraction t along it, distance in chords to the nearest existing station) of
+    the host LE-trace point (y–z, folded onto the starboard half if the host is mirrored)
+    nearest ``p``."""
+    q = np.array([abs(float(p[1])) if host.symmetric else float(p[1]), float(p[2])])
+    le = np.array([np.asarray(x.xyz_le, dtype=float)[1:] for x in host.xsecs])
+    best = (math.inf, 0, 0.0)
+    for k in range(len(le) - 1):
+        d = le[k + 1] - le[k]
+        n2 = float(d @ d)
+        t = 0.0 if n2 == 0.0 else float(np.clip((q - le[k]) @ d / n2, 0.0, 1.0))
+        dist = float(np.linalg.norm(le[k] + t * d - q))
+        if dist < best[0]:
+            best = (dist, k, t)
+    _, k, t = best
+    length = float(np.linalg.norm(le[k + 1] - le[k]))
+    chord = (1 - t) * float(host.xsecs[k].chord) + t * float(host.xsecs[k + 1].chord)
+    gap = min(t, 1 - t) * length / max(chord, 1e-12)
+    return k, t, gap
+
+
+def stations_missing(ap: Any) -> list[str]:
+    """Hosts (with the resting surfaces) lacking a station at a junction: '<host> (<end of>)'."""
+    out = []
+    for w in ap.wings:
+        for end, host in surface_junctions(ap, w):
+            i = 0 if end == "root" else len(w.xsecs) - 1
+            if _station_of(host, _chord_points(w, i)[1])[2] > JUNCTION_STATION_TOL_CHORD:
+                out.append(f"{host.name} ({end} of {w.name})")
+    return out
+
+
+def split_at_junctions(w: Any, panel_values: list[tuple[float, float]], points: list[np.ndarray],
+                       ratio: int) -> tuple[Any, list[tuple[float, float]], list[int]]:
+    """R5-6: ``w`` with a station at every junction point not already on a station, interpolated
+    from the panel-frame sections as AeroSandbox's ``subdivide_sections`` does (LE, chord,
+    twist linear; airfoils blended; the panel's control surfaces kept). Returns the wing, its
+    panel values and the strips per panel: ``ratio`` split between the two parts in proportion
+    to their lengths (at least 1 each), so the strip count stays AeroSandbox's."""
+    import aerosandbox as asb
+
+    xs, vals = list(w.xsecs), list(panel_values)
+    ratios = [ratio] * (len(xs) - 1)
+    cuts: dict[int, list[float]] = {}
+    for p in points:
+        k, t, gap = _station_of(w, p)
+        if gap > JUNCTION_STATION_TOL_CHORD:
+            cuts.setdefault(k, []).append(t)
+    if not cuts:
+        return w, vals, ratios
+    nx, nv, nr = [], [], []
+    for k in range(len(xs) - 1):
+        ts = sorted(set(cuts.get(k, [])))
+        a = asb.WingXSec(xyz_le=xs[k].xyz_le, chord=vals[k][1], twist=vals[k][0],
+                         airfoil=xs[k].airfoil, control_surfaces=xs[k].control_surfaces)
+        b = asb.WingXSec(xyz_le=xs[k + 1].xyz_le, chord=vals[k + 1][1], twist=vals[k + 1][0],
+                         airfoil=xs[k + 1].airfoil)
+        nx.append(xs[k])
+        nv.append(vals[k])
+        edges = [0.0, *ts, 1.0]
+        for t in ts:
+            sub = asb.Wing(xsecs=[a, b]).subdivide_sections(
+                ratio=2, spacing_function=lambda *_, t=t: np.array([0.0, t, 1.0]))
+            m = sub.xsecs[1]
+            nx.append(asb.WingXSec(xyz_le=m.xyz_le, chord=float(m.chord), twist=float(m.twist),
+                                   airfoil=m.airfoil, control_surfaces=xs[k].control_surfaces))
+            nv.append((float(m.twist), float(m.chord)))
+        nr.extend(max(1, round(ratios[k] * (e1 - e0))) for e0, e1 in itertools.pairwise(edges))
+    nx.append(xs[-1])
+    nv.append(vals[-1])
+    return asb.Wing(name=w.name, symmetric=w.symmetric, xsecs=nx), nv, nr
+
+
+def junction_station_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
+    """R5-6 flag for native AeroSandbox input: a host without a station at a junction."""
+    bad = stations_missing(ap)
+    if not bad:
+        return None
+    return ResultFlag(
+        FLAG_JUNCTION_OFF_STATION[adapter_id],
+        f"{adapter_id}: surface(s) rest on {bad} between that surface's stations. Their end "
+        "trailing legs run inside the host's lattice between its own legs, next to its "
+        "collocation points, and the result changes erratically with the resolution (round-5 "
+        "re-check R5-6: twin fins on a tailplane, VLM CL 1.160 / 0.989 / 1.150 / 1.011 at "
+        "spanwise 10 / 20 / 40 / 80). Canonical AeroForge models get a host station there; for "
+        "AeroSandbox input, add a cross-section to the host at the junction.",
+        ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
     )
 
 
@@ -2617,6 +3171,7 @@ class AsbLiftingLineAdapter(_VortexSolverInput, _AsbAdapterBase):
                vtail_cy_flag(deflected, self.manifest.id), low_aspect_ratio_flag(deflected)]
         if case.translation_version is None:
             out.append(mirrored_root_flag(deflected, self.manifest.id))
+            out.append(junction_station_flag(deflected, self.manifest.id))  # R5-6
         else:  # unfolded tip to tip (N3, Q5)
             out.append(root_moved_flag(deflected, self.manifest.id))
         return [f for f in out if f is not None]

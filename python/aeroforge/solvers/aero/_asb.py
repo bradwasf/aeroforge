@@ -519,8 +519,9 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: unfolded tip to tip, mitre kink sections, near-plane rejection, LiftingLine sweep flag,
 #: wider coplanar-wake band); 3: round-5 fixes Q1–Q7 (fingerprint scope, error-based
 #: near-plane criterion, sliver-free kink stations, scale-aware root weld, coplanar band on
-#: the reference chord).
-ADAPTER_VERSION = 3
+#: the reference chord); 4: fix round 6 (R5-6 host stations at junctions, R5-1 lattice-scaled
+#: vortex core; flags R5-2 … R5-7).
+ADAPTER_VERSION = 4
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
 #: an imported module, function or class) is added transitively (round-4 Q2: e.g.

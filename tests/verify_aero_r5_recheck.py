@@ -194,9 +194,6 @@ def _ref(model, k):
                       options=REF80).values, k)
 
 
-@pytest.mark.xfail(strict=True, reason="R5-1: VLM on an untwisted, uncambered low-aspect-ratio "
-                   "fin turns erratic under spanwise refinement (CL 1.12 for a vertical fin at "
-                   "160 × 20, CY +26 %), unflagged and not caught by the non-physical guard")
 def test_r5_1_vlm_fine_spanwise_low_ar_fin_is_regular_or_flagged():
     """Requirement (D-015, as for Q6): a refined VLM result is within 2 % of 80 × 20 (CY) with
     |CL| ≤ 0.01 (a vertical fin), or it is flagged unvalidated. Fin AR 0.3, λ 0.3, NACA 0012,
@@ -210,9 +207,6 @@ def test_r5_1_vlm_fine_spanwise_low_ar_fin_is_regular_or_flagged():
     assert ok or any(f.status == "unvalidated" for f in o.flags)
 
 
-@pytest.mark.xfail(strict=True, reason="R5-2: AeroBuildup's rolling moment of a dihedral wing "
-                   "is +37 % (Cn +62 %) at AR 10 for every Γ; the F-R5-2 region follows the CY "
-                   "table only, so Γ 5° is unflagged")
 def test_r5_2_aerobuildup_dihedral_wing_roll_is_accurate_or_flagged():
     """Requirement (criterion fixed before the study): Cl within 25 % of VLM 80 × 20, or a flag
     naming Cl. Rectangular AR-10 wing, Γ 5°, α 4°, β 4°."""
@@ -233,8 +227,6 @@ def test_r5_3_precondition_tip_to_tip_v_is_the_same_liftingline_result():
     assert "asb.liftingline_vtail_cy" in {f.code for f in b.flags}
 
 
-@pytest.mark.xfail(strict=True, reason="R5-3: the shallow-V flag requires symmetric=true; the "
-                   "same V entered tip to tip is unflagged in LiftingLine (CY +67 %)")
 def test_r5_3_tip_to_tip_v_is_flagged_like_the_mirrored_one():
     m = _m()
     o = run("asb.liftingline", m.model({"fam": "VU", "ar": 5.7, "gam": 4.5}),
@@ -249,9 +241,6 @@ def _estimates(flags, code):
     return [float(x) for x in re.findall(r"estimated error (?:≤ )?([+\-]\d+) %", msg)]
 
 
-@pytest.mark.xfail(strict=True, reason="R5-4: the low-AR estimate is applied outside its "
-                   "measured (unswept) domain: delta wing AR 1, LiftingLine CL −57 %, the flag "
-                   "says +54 %")
 def test_r5_4_low_ar_estimate_has_the_measured_sign_on_a_delta():
     """Requirement (E1(d)/message accuracy): the flag's estimate within 10 pp of the measured
     error. Delta (straight TE, λ 0.1), AR 1."""
@@ -262,9 +251,6 @@ def test_r5_4_low_ar_estimate_has_the_measured_sign_on_a_delta():
     assert all(abs(x - e) <= 10 for x in _estimates(o.flags, "asb.liftingline_low_aspect_ratio"))
 
 
-@pytest.mark.xfail(strict=True, reason="R5-4: the junction estimate is applied outside its "
-                   "measured domain: a 60°-canted winglet, AeroBuildup aircraft CY +65 %, the "
-                   "flag says ≤ −48 %")
 def test_r5_4_junction_estimate_has_the_measured_sign_on_a_canted_winglet():
     m = _m()
     model = m.model({"fam": "WL", "h": 0.5, "cant": 60.0})
@@ -284,9 +270,6 @@ def test_r5_5_low_ar_driver_spread_is_within_the_claimed_2_pp():
     assert all(max(v) - min(v) <= 0.04 for v in spread.values() if len(v) > 1)
 
 
-@pytest.mark.xfail(strict=True, reason="R5-6: VLM on twin fins rooted on a tailplane away from "
-                   "its stations is erratic at every resolution (spanwise 10 … 120: CL 0.76 … "
-                   "1.21, Cl −0.53 … +0.70), including the default, and unflagged")
 def test_r5_6_vlm_fin_rooted_inboard_on_a_tailplane_converges_or_is_flagged():
     """Requirement (D-015): spanwise 20 and 40 (chordwise default) agree within 5 % in CL, or
     the results are flagged unvalidated. Tailplane chord 1, semispan 2; rectangular fins (chord
@@ -300,9 +283,6 @@ def test_r5_6_vlm_fin_rooted_inboard_on_a_tailplane_converges_or_is_flagged():
     assert ok or all(any(f.status == "unvalidated" for f in o.flags) for o in (a, b))
 
 
-@pytest.mark.xfail(strict=True, reason="R5-7: H-tail (fins through the tailplane tips): "
-                   "AeroBuildup tailplane CL −28 % against VLM 80 × 20, unflagged; the junction "
-                   "estimate borrows the T-tail fin table (≈ −11 %)")
 def test_r5_7_aerobuildup_h_tail_tailplane_is_accurate_or_flagged():
     """Requirement (criterion fixed before the study): CL within 25 % of VLM 80 × 20 or a flag
     naming CL. Tailplane chord 1, semispan 1.5; fins chord 1, z −2 … +2 at y ±1.5."""

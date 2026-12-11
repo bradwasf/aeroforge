@@ -1789,3 +1789,77 @@ Miss and over-flag counts per flag on my data (over-flag: every error < 23 %; JT
     36 `verify_aero_r3_orientation` cases and 1 cross-module check, which need #27.
 * Nothing loosened. The only test edits are the new file `tests/verify_aero_r5_recheck.py`; no
   existing test was touched.
+
+## Implementer resolution of the round-5 re-check (fix round 6)
+
+Implementer, 2026-12-10, on `feat/adapters-aero` after merging `verify/aero-r5` (7f26484).
+`ADAPTER_VERSION` 4. Full method and data: docs/modules/aero-adapters.md, "Fix round 6";
+study `validation/scripts/aero_r6_study.py` → `validation/reports/aero-r6-study.json`, and the
+re-merged `validation/reports/aero-r5-low-ar-study.json` (Cl / Cn on the V rows; junction rows at
+fin AR 0.5, 4, 6). Criterion and reference rule were fixed before the runs: error at default
+settings ≤ 25 % against VLM 80 × 20, the reference accepted within 1 % of 40 × 20, otherwise
+160 × 20 within 1 % of 80 × 20.
+
+### Summary
+
+| Defect | Fix | Test (now passing) |
+|---|---|---|
+| R5-6 (VLM / LiftingLine, fin rooted between host stations) | Mechanism: the fin's root trailing legs lie in the host's lattice plane between two host legs. Canonical input: a host station inserted at every free end resting on another surface (`split_at_junctions`; fins, pylons, winglets inboard), strip count unchanged. Native input: flag `asb.{vlm,liftingline}_junction_off_station` | `verify_aero_r5_recheck.py::test_r5_6_*` (marker removed); `test_solvers_r6_fixes.py::test_r5_6_*` (stations, convergence 1.0722 → 1.0397 monotone, native flag) |
+| Joined-root (found in the round-6 study) | A twin-fin pair with gap / height < 0.6 also marked each fin root as not free; now only `root_meets_mirror` (root ¼-chord within 0.05 c of y = 0) does. The AR-2.5 fins at y ±0.6 went 1.116 / 0.990 / 1.055 / 1.217 / 1.016 → 1.0595 … 1.0266, monotone | `test_solvers_r6_fixes.py::test_r5_6_*` |
+| R5-1 (VLM, narrow strips) | AeroSandbox's kernel regularises \|a\| − a·u ≈ d²/2L with r_c 1e-8 m, a cut-off at √(2 L r_c), not r_c. `core_radius_for`: r_c = min(1e-8, 0.01 · (w_min/2)² / 2L). The AR-0.3 fin: CY −0.004069 → −0.003962 for 40 … 320 strips, monotone; same at 0.1 × scale; no SolverError. Low-AR references move ≤ 0.08 % | `::test_r5_1_*` (marker removed); `test_solvers_r6_fixes.py::test_r5_1_*` |
+| R5-2 (AeroBuildup Cl / Cn on dihedral wings) | Measured tables `VTAIL_ROLL_ERRORS`, `VTAIL_YAW_ERRORS` (AR 2 … 64 × Γ 1 … 75°, three solvers); the `*_vtail_cy` flag fires per channel and its message and quantities name the channels ("CY/Cl/Cn beyond 25 %", "Affected: …"). The AR-10 wing at Γ 5°: Cl +36 %, Cn +60 % estimated (measured +37 %, +62 %) | `::test_r5_2_*` (marker removed); `test_solvers_r6_fixes.py::test_r5_2_*` |
+| R5-3 (V entered tip-to-tip or as two halves) | A wing whose trace crosses y = 0 counts as joined; two unmirrored mirror-image halves meeting at y = 0 are merged (`lifting_surfaces`). The tip-to-tip V (AR 5.7, Γ 4.5°): LiftingLine flagged at +72 % (measured +67 %) | `::test_r5_3_*` (marker removed); `test_solvers_r6_fixes.py::test_r5_3_*` (all three entries) |
+| R5-4 (extrapolated numbers) | The decision still uses the clamped table; outside the measured shapes the message says "error unquantified (outside measured domain: …)" with no number. Domains from measured rows (JS sweep/taper, JC cant; rule: within 5 pp, fixed before the run). A fin outside the table's exact family flags from 20 % (`JUNCTION_SHAPE_MARGIN`) | `::test_r5_4_*` (both markers removed); `test_solvers_r6_fixes.py::test_r5_4_*` |
+| R5-7 (H-tail tailplane) | Own table `TIP_PLATE_ERRORS` (tailplane CL, H and U, AR 2 … 8 × q 0.25 … 3). The re-check's H-tail: −28 % estimated (verifier −28 %) | `::test_r5_7_*` (marker removed); `test_solvers_r6_fixes.py::test_r5_7_*` (estimates and live run) |
+| R5-5 (spread claim) | Text corrected: LiftingLine's spread across families at one AR is 3.2 … 6.0 pp in the implementer's data (3.4 … 16 pp in the verifier's), not "within 2 pp" | `::test_r5_5_*` **kept as strict xfail**: it asserts a ≤ 4 pp spread, which the data do not meet; this is a documentation item, not a code defect |
+| R5-8 (Q6 text) | Reworded | — |
+| Nit (`conventional()` Γ) | Each number now gives its Γ: Γ 3° (default) CY −31.0 %, Cn −35.3 %; Γ 0° CY −35.3 %, Cn −32.1 %; fin alone −31.1 % | — |
+| Reference accuracy | 80 × 20 is 1.0 … 1.4 % from the extrapolated converged value (not 0.7 %) | — |
+
+### Flagged rather than fixed, with evidence
+
+* **R5-4** is message-only by design: a number outside the measured shapes would be an
+  extrapolation, so none is given. Measured evidence of the domain edges: AeroBuildup T-tail
+  fins swept 10° deviate 4.4 / 4.7 pp from the table, at 20° 5.8 / 6.4 pp; LiftingLine 4.9 …
+  6.5 pp already at 10°.
+* **JLS AR 0.5 on plates of semispan 3 and 6** miss the reference rule twice (40 → 80 −1.2 /
+  −1.9 %, 80 → 160 +1.0005 / +1.39 %). They are stored as "unaccepted" and kept out of the
+  tables. Their AeroBuildup / LiftingLine errors (−58 … −74 %, +55 … +57 %) are far from 25 %
+  against either reference, and both are flagged (re-run on the final code:
+  `asb.aerobuildup_surface_junction`, `asb.liftingline_low_aspect_ratio` at semispan 3 and 6).
+* **R5-3, two halves**: detected only when the halves are exact mirror images (to round-off)
+  meeting at y = 0. Halves that differ are treated as two separate surfaces and are not
+  checked as one V.
+* **R5-5** stays a strict xfail (see above).
+
+### Verifier tests touched (none weakened)
+
+* `tests/verify_aero_r5_recheck.py`: the seven strict-xfail markers for R5-1, R5-2, R5-3,
+  R5-4 (both), R5-6 and R5-7 removed, each test passing unchanged. R5-5 kept.
+* Intended changes: `test_solvers_r5_fixes.py::test_adapter_version_is_3` →
+  `test_adapter_version_is_4` and `test_solvers_r3_fixes.py::test_n2_versions_are_reported_in_run_settings`
+  (`ADAPTER_VERSION == 4`). The version must change because R5-6 and R5-1 change outputs for an
+  unchanged input.
+* Intended change: `verify_aero_table.py::test_frames_from_geometry_axis_forces[vlm]`. Its
+  AeroSandbox reference ran at r_c 1e-8 m, but the adapter's core radius binds on
+  `conventional()` (narrowest strip 6.1 mm → r_c 4.2e-9 m; CD 0.0197433325285 →
+  0.0197433324478, 4e-9 relative, against the test's 1e-9). The reference now uses the same
+  radius, computed in the test from AeroSandbox's own lattice by the documented rule. The
+  tolerance (1e-9 rel, 1e-12 abs) is unchanged, and the test passes, so the core radius was the
+  only difference.
+
+### Regression runs (fix round 6)
+
+* Gate `bash scripts/check.sh` on the fix-round-6 tree, run through the CPU-slot wrapper:
+  **All checks passed**.
+  * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; licences; notices;
+    pip-audit (no known vulnerabilities).
+  * pytest: **770 passed, 37 skipped, 4 xfailed** in 245 s. The 4 xfails are the 3 earlier
+    translate xfails (upstream model) and R5-5. No XPASS. Skips as before: 36
+    `verify_aero_r3_orientation` cases and 1 cross-module check, which need #27.
+  * The first gate run failed one test, `verify_aero_table.py::test_frames_from_geometry_axis_forces[vlm]`
+    (CD off by 4e-9 relative, against 1e-9). The cause is the core radius above; the fix is
+    the intended change listed above, not a looser tolerance.
+* New: `tests/test_solvers_r6_fixes.py` (19 tests). Coverage is checked over the round-6
+  study: every result beyond 25 % is flagged (19 of 19), and the reference rule is checked on
+  every accepted row.
