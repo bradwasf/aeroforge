@@ -2,9 +2,9 @@
  "solver": "asb.liftingline",
  "solver_version": "4.2.10",
  "run": {
-  "date_utc": "2026-12-10T18:57:15Z",
-  "git_sha": "f785d052a58ee889bffe8b43c5442e4f2d3e0551",
-  "python": "3.13.7",
+  "date_utc": "2026-12-11T07:53:40Z",
+  "git_sha": "c4f16151f8f4bd53760840180480c3627f0c92e3",
+  "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
    "asb.aerobuildup": "4.2.10",
