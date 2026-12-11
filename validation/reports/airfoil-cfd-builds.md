@@ -615,3 +615,13 @@ All four corresponding-source tars are again bit-identical between macOS and Lin
   strictly and as intended. It asks for minos ≤ 14.0, the pre-D-045 target. D-045 sets 26.0,
   so the test's premise is superseded. Its marker and code are untouched, and the round-2
   verifier owns any change to it. D6 (absolute load paths) is unchanged and still xfails.
+
+### 9.7 Gate
+`bash scripts/check.sh` at commit 06f844e on macOS arm64, with all macOS builds present:
+- **"All checks passed."**, 622.45 s wall (1 143.86 s user), load 27.15 → 29.00;
+- every cargo step passed;
+- pytest: **111 passed, 4 xfailed, 0 failed, 0 skipped**, 530.53 s. The xfails are the strict
+  D5 (pre-D-045 ≤ 14 target) and D6 markers;
+- ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
+
+This commit changes only this report.
