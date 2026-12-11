@@ -1345,7 +1345,7 @@ printed digit" for MPI holds only for the same grid file and rank count.
   D5 test now checks the D-045 floor and passes. Nit O12, for the implementer.
 
 ### E8. Gate at 75257ba
- at **75257ba**, run under , macOS arm64, all new builds
+`bash scripts/check.sh` at **75257ba**, run under `cpu-slot.sh`, macOS arm64, all new builds
 present. The later commit adds this report text only.
 - **"All checks passed."**, rc 0, 437.85 s real, load 7.2 → 11.3;
 - pytest: **121 passed, 4 xfailed, 0 failed, 0 skipped**, 356.34 s;
