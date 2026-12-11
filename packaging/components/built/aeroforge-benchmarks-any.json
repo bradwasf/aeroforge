@@ -12,11 +12,11 @@
    "tree_sha256": "b9c5707313dc8df18d9766402108fb937f709c96d66f0bb82c40886161726cfa"
   }
  ],
- "built_at": "2026-12-10T20:05:04Z",
+ "built_at": "2026-12-11T01:48:55Z",
  "component": "aeroforge-benchmarks",
  "licence": {
   "expression": "GPL-3.0-or-later",
-  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
+  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
   "reasons": [
    "override: AeroForge's own transcription of public primary sources (validation/benchmarks on feat/benchmarks, D-015): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED / distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The measured values are facts from U.S. Government works; the arrangement, notes and transcription records are AeroForge's and ship under the repository licence (pyproject license = GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.",
    "GPL-3.0-or-later: allowed (strong-copyleft)"

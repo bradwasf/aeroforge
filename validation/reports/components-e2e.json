@@ -24,7 +24,7 @@
   },
   {
    "step": "install aeroforge-benchmarks",
-   "seconds": 0.04,
+   "seconds": 0.02,
    "ref": "0.1.0+1",
    "artifact": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
    "download_bytes": 33316,
@@ -33,16 +33,16 @@
   },
   {
    "step": "install avl",
-   "seconds": 0.07,
+   "seconds": 0.04,
    "ref": "3.52.0+1",
    "artifact": "avl-3.52.0-r1-macos-aarch64.tar.xz",
-   "download_bytes": 408728,
-   "installed_bytes": 1231456,
+   "download_bytes": 408532,
+   "installed_bytes": 1231559,
    "installed_files": 9
   },
   {
    "step": "install neuralfoil",
-   "seconds": 3.95,
+   "seconds": 2.71,
    "ref": "0.3.3+1",
    "artifact": "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
    "download_bytes": 97771520,
@@ -51,11 +51,11 @@
   },
   {
    "step": "install xfoil",
-   "seconds": 0.06,
+   "seconds": 0.04,
    "ref": "6.99.0+1",
    "artifact": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
-   "download_bytes": 403396,
-   "installed_bytes": 1207499,
+   "download_bytes": 403536,
+   "installed_bytes": 1207571,
    "installed_files": 8
   },
   {
@@ -85,7 +85,7 @@
   {
    "step": "run xfoil",
    "ok": true,
-   "exe": "objects/sha256/07fe5a2d48ffc5727326cfd92abb05c20fae2f674a1e03e06091883a994f463e/bin/xfoil",
+   "exe": "objects/sha256/d319f5549b1761ef957940c62c1311401fa3df353275da5a9847312548b52b86/bin/xfoil",
    "seconds": 0.02,
    "result": "a =  4.000      CL =  0.7146",
    "iterations": 6,
@@ -96,8 +96,8 @@
   {
    "step": "run avl",
    "ok": true,
-   "exe": "objects/sha256/cb3916d1366c215b6e41368659aa42a4bf288786c8d7975b08402f8f8e29fced/bin/avl",
-   "seconds": 0.02,
+   "exe": "objects/sha256/1fb8d8de8a7f8a4200c321c40895a3e5fa36dce931161b3648a2138c3a99b4f6/bin/avl",
+   "seconds": 0.01,
    "result": "CLtot =   0.33720",
    "cltot_lines": 1,
    "converged": true
@@ -110,8 +110,8 @@
   },
   {
    "step": "export-bundle",
-   "seconds": 1.16,
-   "bytes": 212203520,
+   "seconds": 0.62,
+   "bytes": 212224000,
    "contents": [
     "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
     "gcc-16.2.0.tar.xz",
@@ -125,7 +125,7 @@
   },
   {
    "step": "import-bundle offline",
-   "seconds": 4.8,
+   "seconds": 3.04,
    "installed": [
     "aeroforge-benchmarks",
     "avl",
@@ -171,12 +171,12 @@
  ],
  "ok": true,
  "downloaded_requests": 14,
- "store_bytes_after_install": 395054573,
+ "store_bytes_after_install": 395069264,
  "objects": {
   "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222,
-  "07fe5a2d48ffc5727326cfd92abb05c20fae2f674a1e03e06091883a994f463e": 1207499,
-  "cb3916d1366c215b6e41368659aa42a4bf288786c8d7975b08402f8f8e29fced": 1231456,
+  "1fb8d8de8a7f8a4200c321c40895a3e5fa36dce931161b3648a2138c3a99b4f6": 1231559,
+  "d319f5549b1761ef957940c62c1311401fa3df353275da5a9847312548b52b86": 1207571,
   "580c173bbc78d2bcf6597de7265311fe74f1c6dfbc53e8f0fbc383399cf14858": 286988502
  },
- "artifact_cache_bytes": 104933130
+ "artifact_cache_bytes": 104944046
 }

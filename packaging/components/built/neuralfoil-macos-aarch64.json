@@ -15,11 +15,11 @@
    "size": 97771520
   }
  ],
- "built_at": "2026-12-10T20:04:09Z",
+ "built_at": "2026-12-11T01:48:41Z",
  "component": "neuralfoil",
  "licence": {
   "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
-  "policy_sha256": "1840bfdf1bc2918ef7a7cb423dba2eb908826e4c7127deb7188f4f0e73337073",
+  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
   "reasons": [
    "AeroSandbox 4.2.10: pass (MIT)",
    "casadi 3.8.2: needs-review (LGPL-3.0-or-later)",
@@ -263,7 +263,7 @@
    }
   },
   "facts": {
-   "install_seconds": 1.9,
+   "install_seconds": 2.2,
    "modified_wheels": [
     "aerosandbox-4.2.10-py3-none-any.whl"
    ],
@@ -546,7 +546,7 @@
     },
     {
      "path": "packaging/components/neuralfoil.json",
-     "sha256": "86ce66994bef99b4102c17944a07467bd6325e30a4ea5220b50a9ee809314be7"
+     "sha256": "9d865ba3736ba158df01a3ba1b53fac4db91e80533e37d40fd93a28637e9104f"
     }
    ],
    "source_ref": "uv.lock"

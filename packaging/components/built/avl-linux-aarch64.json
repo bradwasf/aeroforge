@@ -3,7 +3,7 @@
   {
    "files": 9,
    "format": "tar.xz",
-   "installed_size": 1411369,
+   "installed_size": 1411472,
    "name": "avl-3.52.0-r1-linux-aarch64.tar.xz",
    "platform": {
     "arch": "aarch64",
@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "834d05dafbd28626940caab3aaab9f64ce11fbcf515ad0d3aac13d6c2d194061",
-   "size": 482896,
-   "tree_sha256": "d6dce007d0622e8c30a37a385c25b4f366bdd63e6de4a0bdb4dd3adc241c46f2"
+   "sha256": "5072d3799c55fa705c616cd816fd545087767b20c16da9293a03d6e1f02a2c65",
+   "size": 482956,
+   "tree_sha256": "71dcaad04821b3015b0d54d29e30dca6fc6f55a6998225b8b246c544ebb0cb94"
   },
   {
-   "files": 9,
+   "files": 10,
    "format": "tar.xz",
-   "installed_size": 1880976,
+   "installed_size": 1904109,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "344154d3202701fbfe23a50ef3e9464cc3c1d1c5def04bd79c7012b771a2308b",
-   "size": 1796336,
-   "tree_sha256": "40c77e4af81e90058fe08dc8b1591e6ea5d86a5f76d736f8344abfefc3a2e3b2"
+   "sha256": "f05086df6e231ae9ed14f1c6c924ad16bfaff837d2af35de1fa8150009702565",
+   "size": 1801368,
+   "tree_sha256": "eb43098812be8e7220ba6fa9e55b0822938b063c55ef83384d88c8a98c00cde5"
   },
   {
    "format": "file",
@@ -41,7 +41,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-10T23:53:49Z",
+ "built_at": "2026-12-11T01:48:32Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -70,13 +70,13 @@
   "facts": {
    "binary_sha256": "2161af01420be8216af629a4a46f25f48b71bb80c9774d0f0940485cb3f9e867",
    "binary_size": 1296080,
-   "build_seconds": 14.2,
+   "build_seconds": 7.5,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffae60a000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffae510000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffae350000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffae5c0000)"
+    "linux-vdso.so.1 (0x0000ffffb41da000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffb40e0000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffb3f20000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffb4190000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -105,6 +105,13 @@
    "smoke_test": "Athena Vortex Lattice  Program      Version  3.52",
    "static_link_check": {
     "link_lines": 1,
+    "linker_map_archives": [
+     "../eispack/libeispack.a",
+     "../plotlib/libPlt_gDP.a",
+     "/usr/local/lib/gcc/aarch64-linux-gnu/14.4.0/libgcc.a",
+     "/usr/local/lib/gcc/aarch64-linux-gnu/14.4.0/libgcc_eh.a",
+     "/usr/local/lib64/libgfortran.a"
+    ],
     "used": [
      "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
      "LAPACK 3.10 and reference BLAS routines (upstream src/matrix-lapacksubs.f, compiled into the program)",
@@ -119,7 +126,7 @@
    }
   },
   "recipe": {
-   "description": "git archive 9029bcb571f38280c872fd76f36606a236fc1e0b scripts/build_avl.sh patches/plotlib; bash scripts/build_avl.sh",
+   "description": "git archive 2d09d083ead3049d859d3d668d520cb151721419 scripts/build_avl.sh patches/plotlib; bash scripts/build_avl.sh",
    "files": [
     {
      "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
@@ -133,7 +140,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "554bb8296de09b2d43925bf17c431b232420cb190947aaed955dfa33e570bf5e"
+     "sha256": "0a6c455c0965b35ef694cf87c3d73199659bf5ede70bdf8739bd990e68ef4516"
     },
     {
      "path": "scripts/components/_common.py",
@@ -141,14 +148,18 @@
     },
     {
      "path": "scripts/components/ccwrap",
-     "sha256": "dce40f9ec1a6bc367a959d56c7c28306d6f2c146d8d0ea07748facc35bad3197"
+     "sha256": "960b96ec69dc14d7c2b04649d1cfed63fac1b9cb6892884fd04dfffc1b3bb609"
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "ccdbb680f2096d339033af3504292f9f3d171fe00c83ceb429e2a74e577ec9e0"
+     "sha256": "3cc37e4d7eb1a49125ab4a96f3d6243d163590a784e2087d3d20e99547b00f72"
+    },
+    {
+     "path": "scripts/components/linkcheck.py",
+     "sha256": "9d421ed60733b8a6d2e28519457b47c021e0914f8e2fe54d1a83276008b2f8fd"
     }
    ],
-   "git_commit": "9029bcb571f38280c872fd76f36606a236fc1e0b",
+   "git_commit": "2d09d083ead3049d859d3d668d520cb151721419",
    "source_ref": "origin/feat/avl-xfoil"
   }
  },

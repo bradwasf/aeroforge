@@ -162,6 +162,39 @@ def test_more_ld64_spellings_are_judged_by_content(tmp_path: Path, args: str, fi
         check_static_links(log, [], linker="ld64")
 
 
+@pytest.mark.parametrize("linker", ["ld64", "gnu"])
+@pytest.mark.parametrize("variant", ["filelist", "library_path", "os_named_after_L", "named_dot_o", "driver_rsp",
+                                     "linker_rsp"])
+def test_argument_forms_without_a_map(tmp_path: Path, linker: str, variant: str) -> None:
+    """The argument-list layer alone (logs without a map) sees every R3-L1 form."""
+    extra = ""
+    if variant == "filelist":
+        _arch(tmp_path / "libfoo.a")
+        (tmp_path / "list.txt").write_text(f"{tmp_path}/libfoo.a\n")
+        args = "-Wl,-filelist,list.txt"
+    elif variant == "library_path":
+        _arch(tmp_path / "d" / "libm.a")
+        args, extra = "-lm", f"\tLIBRARY_PATH={tmp_path / 'd'}"
+    elif variant == "os_named_after_L":
+        _arch(tmp_path / "libm.a")
+        args = "-lm -L."
+    elif variant == "named_dot_o":
+        _arch(tmp_path / "vendor.o")
+        args = "vendor.o"
+    elif variant == "driver_rsp":
+        _arch(tmp_path / "libfoo.a")
+        (tmp_path / "args.rsp").write_text("-L.\n-lfoo\n")
+        args = "@args.rsp"
+    else:
+        _arch(tmp_path / "libfoo.a")
+        (tmp_path / "ld.rsp").write_text("-L. -lfoo\n")
+        args = "-Wl,@ld.rsp"
+    log = tmp_path / "arglog.txt"
+    log.write_text(f"{tmp_path}\tcc -o p a.o {args}{extra}\n")
+    with pytest.raises(SystemExit, match="not declared"):
+        check_static_links(log, [], linker=linker)
+
+
 def test_unreadable_inputs_and_scripts_fail_closed(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
     for args, why in (("@missing.rsp", "response file missing.rsp cannot be read"),

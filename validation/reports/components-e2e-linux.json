@@ -24,7 +24,7 @@
   },
   {
    "step": "install aeroforge-benchmarks",
-   "seconds": 0.06,
+   "seconds": 0.03,
    "ref": "0.1.0+1",
    "artifact": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
    "download_bytes": 33316,
@@ -33,11 +33,11 @@
   },
   {
    "step": "install avl",
-   "seconds": 0.08,
+   "seconds": 0.07,
    "ref": "3.52.0+1",
    "artifact": "avl-3.52.0-r1-linux-aarch64.tar.xz",
-   "download_bytes": 482896,
-   "installed_bytes": 1411369,
+   "download_bytes": 482956,
+   "installed_bytes": 1411472,
    "installed_files": 9
   },
   {
@@ -46,11 +46,11 @@
   },
   {
    "step": "install xfoil",
-   "seconds": 0.11,
+   "seconds": 0.12,
    "ref": "6.99.0+1",
    "artifact": "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
-   "download_bytes": 478380,
-   "installed_bytes": 1403868,
+   "download_bytes": 478368,
+   "installed_bytes": 1403940,
    "installed_files": 8
   },
   {
@@ -75,8 +75,8 @@
   {
    "step": "run xfoil",
    "ok": true,
-   "exe": "objects/sha256/b9b20e58de0a75b12715865735a44449766ebbce1336e426bc9229f05d2a22c7/bin/xfoil",
-   "seconds": 0.02,
+   "exe": "objects/sha256/e14365fe5ed03068ea207702395dbb9832dee14e95b01fae4f17b8bc4ddc8eda/bin/xfoil",
+   "seconds": 0.01,
    "result": "a =  4.000      CL =  0.7146",
    "iterations": 6,
    "final_rms": 1.564e-06,
@@ -86,7 +86,7 @@
   {
    "step": "run avl",
    "ok": true,
-   "exe": "objects/sha256/834d05dafbd28626940caab3aaab9f64ce11fbcf515ad0d3aac13d6c2d194061/bin/avl",
+   "exe": "objects/sha256/5072d3799c55fa705c616cd816fd545087767b20c16da9293a03d6e1f02a2c65/bin/avl",
    "seconds": 0.01,
    "result": "CLtot =   0.33720",
    "cltot_lines": 1,
@@ -94,8 +94,8 @@
   },
   {
    "step": "export-bundle",
-   "seconds": 0.77,
-   "bytes": 98969600,
+   "seconds": 1.6,
+   "bytes": 98979840,
    "contents": [
     "xfoil-6.99.0-r1-linux-aarch64.tar.xz",
     "gcc-14.4.0.tar.xz",
@@ -108,7 +108,7 @@
   },
   {
    "step": "import-bundle offline",
-   "seconds": 0.67,
+   "seconds": 1.45,
    "installed": [
     "aeroforge-benchmarks",
     "avl",
@@ -148,11 +148,11 @@
  ],
  "ok": true,
  "downloaded_requests": 12,
- "store_bytes_after_install": 10801382,
+ "store_bytes_after_install": 10816126,
  "objects": {
-  "834d05dafbd28626940caab3aaab9f64ce11fbcf515ad0d3aac13d6c2d194061": 1411369,
-  "b9b20e58de0a75b12715865735a44449766ebbce1336e426bc9229f05d2a22c7": 1403868,
+  "5072d3799c55fa705c616cd816fd545087767b20c16da9293a03d6e1f02a2c65": 1411472,
+  "e14365fe5ed03068ea207702395dbb9832dee14e95b01fae4f17b8bc4ddc8eda": 1403940,
   "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222
  },
- "artifact_cache_bytes": 7310397
+ "artifact_cache_bytes": 7321417
 }

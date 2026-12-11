@@ -20,7 +20,7 @@ import verify_components_r2_mutations as base
 BS, AR, MGR, KS = base.BS, base.AR, base.MGR, base.KS
 LF = "python/aeroforge/components/lockfile.py"
 SV = "python/aeroforge/components/service_api.py"
-BLD = "scripts/components/build_solver.py"
+LC = "scripts/components/linkcheck.py"
 T = "tests/"
 RB, RL, RS, RT, RV = (f"{T}verify_components_r2_{x}.py" for x in ("binscan", "licence", "store", "trust", "service"))
 OWN_B, OWN_L, OWN_F = (f"{T}test_components_{x}.py" for x in ("binscan_r2", "licence_r2", "r2_fixes"))
@@ -31,7 +31,8 @@ base.MUTATIONS[:] = [
      [f"{RB}::test_verneed_product_is_bounded", f"{OWN_B}::test_verneed_total_entry_cap_is_exact"]),
     ("R2-B2", BS, [("            for env in b.dyld_env:", "            for env in []:")],
      [f"{RB}::test_dyld_environment_command_is_reported", f"{OWN_B}::test_dyld_environment_rules"]),
-    ("R2-B3", BS, [("        if tag in (1, 14, 15, 29, DT_AUXILIARY, DT_FILTER):", "        if tag in (1, 14, 15, 29):"),
+    ("R2-B3", BS, [("        if tag in (1, 14, 15, 29, DT_AUXILIARY, DT_FILTER, DT_AUDIT, DT_DEPAUDIT):",
+                    "        if tag in (1, 14, 15, 29, DT_AUDIT, DT_DEPAUDIT):"),
                    ("            if tag in (1, DT_AUXILIARY, DT_FILTER):", "            if tag == 1:")],
      [f"{RB}::test_elf_filtee_is_checked_like_a_needed_entry"]),
     ("R2-B4", BS, [('''exe_dirs = sorted({posixpath.dirname(b.path) or "." for b in bins if b.executable})''',
@@ -40,12 +41,16 @@ base.MUTATIONS[:] = [
     ("R2-P1", BS, [('''                    if "/" in n or any(x in ("", ".", "..") for x in parts[1:]) or \\''',
                     '''                    if False and \\''')],
      [f"{RB}::test_pe_system32_path_with_dotdot_is_reported", f"{OWN_B}::test_pe_path_imports_are_canonical_system32_only"]),
-    ("R2-L1 (notices)", BS, [("        if not any(lic in s[\"licence\"] for s in entries):", "        if False:")],
+    # round 3 replaced the text match by parsed SPDX ids (R3-L2); the coverage loop is the target
+    ("R2-L1 (notices)", BS, [("        for miss in _uncovered(tree_, carried | prog_leaves):", "        for miss in []:")],
      [f"{OWN_L}::test_every_licence_in_the_expression_needs_a_notice_entry"]),
-    ("R2-L2 (-l)", BLD, [("                    archive, resolved = found.suffix == \".a\", str(found)",
-                          "                    archive, resolved = False, str(found)")],
+    # round 3 moved the link check to linkcheck.py and judges inputs by content (R3-L1)
+    ("R2-L2 (-l)", LC, [("        if found is not None:\n            self.judge(written, found, depth)\n",
+                         "        if found is not None:\n            pass\n")],
      [f"{RL}::test_static_archive_found_through_dash_l_is_refused_unless_declared", f"{OWN_L}::test_dash_l_resolves_like_the_linker"]),
-    ("R2-L2 (-l:)", BLD, [("                archive = x.endswith(\".a\") or static_mode", "                archive = False")],
+    ("R2-L2 (-l:)", LC, [("        if found is not None:\n            self.judge(written, found, depth)\n",
+                          "        if name.startswith(\":\"):\n            pass\n        elif found is not None:\n"
+                          "            self.judge(written, found, depth)\n")],
      [f"{RL}::test_gnu_colon_archive_form_is_refused_unless_declared"]),
     ("R2-S1", AR, [("        if self.size > MAX_META_BYTES:\n", "        if False:\n")],
      [f"{RS}::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck"]),
