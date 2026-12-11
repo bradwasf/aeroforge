@@ -145,6 +145,8 @@ def test_lattice_reproduces_avl_strips_and_elements(options):
 # ---------------------------------------------------------------------------------------------
 # N1d: un-cored overlap with misaligned lattices rejected; coinciding lattices accepted
 # ---------------------------------------------------------------------------------------------
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 def test_identical_surfaces_have_coinciding_lattices():
     g = _geometry(_fins(1e-6))
     ok, worst, tol = lattices_coincide(g.surfaces[0], g.surfaces[1])
@@ -156,6 +158,8 @@ def test_identical_surfaces_have_coinciding_lattices():
     assert (u["a"], u["b"], u["coincide"]) == ("fin", "fin2", True)
 
 
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 def test_misaligned_lattices_are_detected_at_translation():
     # same planform, one more section at z 0.6: AVL snaps the spanwise nodes of fin2 to it
     g = _geometry(_fins(5e-4, (0.0, 0.6, 1.5)))
@@ -164,6 +168,8 @@ def test_misaligned_lattices_are_detected_at_translation():
     assert u["mismatch"] > 1e3 * u["tol"]
 
 
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 def test_aligned_sub_lattice_is_accepted():
     # lower half of the fin with a uniform lattice of half the strips: the nodes coincide
     g = _geometry(_fins(1e-4, (0.0, 0.75)), {"sspace": 0.0, "nspan_by_surface": {"fin2": 12}})
@@ -186,6 +192,8 @@ def test_opt_in_returns_a_result_flagged_unverified():
     assert fl.status == "unverified" and "'fin' and 'fin2'" in fl.message
 
 
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 def test_separated_surfaces_have_no_uncored_overlap():
     assert _geometry(_fins(0.0015, (0.0, 0.6, 1.5))).uncored_overlaps == []
 
@@ -239,6 +247,8 @@ def test_crossing_surfaces_are_not_overlaps_wherever_they_cross(frac):
     assert g.flags == [] and g.uncored_overlaps == []
 
 
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 def test_overlap_distance_is_the_largest_separation_over_the_common_area():
     # parallel plates 0.03 c apart, overlapping by half the span: d = 0.03 exactly
     g = _geometry(_aircraft({"a": _rect(0, 2), "b": _rect(1, 3, z=0.03)}, S=4, b=4))
