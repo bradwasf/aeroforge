@@ -51,7 +51,8 @@ base.MUTATIONS[:] = [
     ("R2-L2 (-l:)", LC, [("        if found is not None:\n            self.judge(written, found, depth)\n",
                           "        if name.startswith(\":\"):\n            pass\n        elif found is not None:\n"
                           "            self.judge(written, found, depth)\n")],
-     [f"{RL}::test_gnu_colon_archive_form_is_refused_unless_declared"]),
+     # the verifier's log has "-L." and no working directory, which fails closed on its own
+     [f"{RL}::test_gnu_colon_archive_form_is_refused_unless_declared", f"{OWN_L}::test_gnu_colon_form"]),
     ("R2-S1", AR, [("        if self.size > MAX_META_BYTES:\n", "        if False:\n")],
      [f"{RS}::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck"]),
     ("R2-S1 chain", AR, [("        if depth >= _MAX_META_CHAIN:", "        if False:")],
