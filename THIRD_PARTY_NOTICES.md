@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (60 crates)
-- [Part B — Python runtime dependencies](#part-b) (59 packages)
+- [Part B — Python runtime dependencies](#part-b) (60 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -575,11 +575,11 @@ must include the full-text bundle produced by
 | cadquery-ocp-proxy | 8.0.1.1.0 | extra:cad | `Apache-2.0` |  | pass |
 | casadi | 3.8.2 | extra:aero, group:oracle | `LGPL-3.0-or-later` |  | needs-review |
 | certifi | 2026.11.20 | extra:ai, group:dev, group:notebooks | `MPL-2.0` |  | pass |
-| cffi | 2.1.1 | extra:mcp, group:notebooks | `MIT-0` |  | pass |
+| cffi | 2.1.1 | group:notebooks, runtime | `MIT-0` |  | pass |
 | click | 8.5.1 | extra:mcp, extra:server | `BSD-3-Clause` |  | pass |
 | contourpy | 1.4.0 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | control | 0.10.2 | extra:control | `BSD-3-Clause` |  | pass |
-| cryptography | 51.0.1 | extra:mcp | `Apache-2.0 OR BSD-3-Clause` | `BSD-3-Clause` | pass |
+| cryptography | 51.0.1 | runtime | `Apache-2.0 OR BSD-3-Clause` | `BSD-3-Clause` | pass |
 | cycler | 0.12.1 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | dill | 0.4.1 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
 | fastapi | 0.166.0 | extra:server | `MIT` |  | pass |
@@ -590,6 +590,7 @@ must include the full-text bundle produced by
 | httpx | 0.29.0 | extra:ai, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
 | httpx2 | 2.18.1 | extra:mcp | `BSD-3-Clause` |  | pass |
 | idna | 3.21 | extra:ai, extra:mcp, extra:server, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
+| installer | 1.1.0 | runtime | `MIT` |  | pass |
 | jsonschema | 4.26.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | jsonschema-specifications | 2025.9.1 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | kiwisolver | 1.5.1 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
@@ -603,7 +604,7 @@ must include the full-text bundle produced by
 | pandas | 3.1.2 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
 | pillow | 13.0.0 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `MIT-CMU` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
-| pycparser | 3.12 | extra:mcp, group:notebooks | `BSD-3-Clause` |  | pass |
+| pycparser | 3.12 | group:notebooks, runtime | `BSD-3-Clause` |  | pass |
 | pydantic | 2.14.4 | runtime | `MIT` |  | pass |
 | pydantic_core | 2.50.5 | runtime | `MIT` |  | pass |
 | PyJWT | 2.15.1 | extra:mcp | `MIT` |  | pass |

@@ -1,0 +1,17 @@
+{
+ "format": "aeroforge-platform-policy/1",
+ "decision": "D-045 (owner, 2026-12-10): the supported OS minimums are the maximum of the floors measured on everything shipped; this file is the single source of truth. Supersedes the macOS 15.0 / glibc 2.35 baseline (D-022, D-038 amendment).",
+ "comment": "max_floor is the highest floor measured on the component catalogue (validation/scripts/measure_platform_floors.py; validation/reports/components-platform-floors.json). Enforced by build_solver.py (which also uses max_floor.macos as the deployment target), make_index.py and check_release.py; tests/test_components_build.py::test_policy_equals_the_measured_catalogue_floor fails if a shipped binary needs more, or if the policy is higher than anything shipped needs. No Windows artifact is built, so no Windows floor is set.",
+ "max_floor": {
+  "macos": "26.0",
+  "glibc": "2.38"
+ },
+ "measurements": [
+  {"component": "xfoil 6.99.0 r1 macos-aarch64", "floor": "macOS 26.0", "how": "Mach-O LC_BUILD_VERSION minos of the statically linked Homebrew GCC 16.2.0 runtime objects (libgfortran.a: 903 objects, libquadmath.a: 114, all minos 26.0); recorded as provenance facts.runtime_minos"},
+  {"component": "avl 3.52.0 r1 macos-aarch64", "floor": "macOS 26.0", "how": "as xfoil (same static runtime)"},
+  {"component": "xfoil 6.99.0 r1 linux-aarch64", "floor": "glibc 2.38", "how": "ELF version needs (binscan): GLIBC_2.38 for __isoc23_strtol, referenced by the gcc:14 image's static libgfortran.a (built against Debian glibc 2.41)"},
+  {"component": "avl 3.52.0 r1 linux-aarch64", "floor": "glibc 2.38", "how": "ELF version needs: GLIBC_2.38 for __isoc23_strtol (libgfortran.a) and fmod"},
+  {"component": "neuralfoil 0.3.3 r1 macos-aarch64 (18 wheels; blocked by its licence verdict, measured anyway)", "floor": "macOS 11.0", "how": "wheel platform tags (highest macosx_11_0) and Mach-O minos of the native files inside the wheels"},
+  {"component": "aeroforge-benchmarks 0.1.0 r1", "floor": "none", "how": "no native files"}
+ ]
+}

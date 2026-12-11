@@ -282,6 +282,14 @@ JSON_WRITERS = {
     "python/aeroforge/project/store.py",  # project files, revisions, log
     # Added when PR #27 (geometry) merged.
     "python/aeroforge/geometry/export.py",  # glTF JSON chunk / mesh metadata
+    # Added when PR #38 merged; none names an airfoil contract id (second assertion).
+    "python/aeroforge/components/bundle.py",
+    "python/aeroforge/components/cli.py",
+    "python/aeroforge/components/keysets.py",
+    "python/aeroforge/components/manager.py",
+    "python/aeroforge/components/publish.py",
+    "python/aeroforge/components/service_api.py",
+    "python/aeroforge/components/store.py",
     # Added when PR #31 merged; none names an airfoil contract id (second assertion).
     "python/aeroforge/ai/client.py",
     "python/aeroforge/cli.py",

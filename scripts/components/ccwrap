@@ -1,0 +1,62 @@
+#!/bin/sh
+# Compiler wrapper for AeroForge component builds (scripts/components/build_solver.py).
+#   ccwrap TOOL ARGS...
+# Records every argument list (and its working directory) in $AEROFORGE_ARGLOG, so the build can check that each static
+# library on a link line is declared by the component definition (design §7, D8). With
+# AEROFORGE_DROP_M64=1 it also drops -m64, which Xplot11's config.make.gfortranDP passes and
+# aarch64 gcc/gfortran reject (x86 only). It then runs TOOL with the remaining arguments.
+#
+# Log line: CWD<TAB>TOOL ARGS[<TAB>KEY=VALUE]... The working directory comes first: relative -L
+# directories and response files resolve against it (R2-L2). LIBRARY_PATH is recorded when set
+# (the driver searches it invisibly, R3-L1). A link call also asks the linker for its map (ld64
+# -map, GNU ld -Map) and records its path as map=PATH: the map lists every archive member the
+# linker actually loaded, however the archive reached it (R3-L1). The map's name carries a
+# random token (mktemp), never the PID, so one link's map cannot stand in for another's (R4-L3).
+#
+# Link classification (R4-L1; linkcheck.is_link is the same rule): option values are skipped
+# (-o, -MF, -dumpdir, -dumpbase, -Xlinker, -Xassembler, any -X* option, ...), so "-Xlinker -S"
+# is not -S; only -c/-E/-S/-M/-MM/-fsyntax-only and the queries (-dumpversion, -dumpmachine,
+# -dumpspecs, -dumpfullversion, -print-*, --version, --help, -###) stop a call before the link;
+# any argument that names or may add an input (a non-option, -l, -Wl,, an -X* value, @file,
+# --config, -specs) makes it a link, so a call that cannot be classified is checked as one.
+tool=$1; shift
+for a do
+  shift
+  if [ "$a" = -m64 ] && [ "${AEROFORGE_DROP_M64:-0}" = 1 ]; then continue; fi
+  set -- "$@" "$a"
+done
+if [ -n "${AEROFORGE_ARGLOG:-}" ]; then
+  link=0; stop=0; skip=0; valin=0
+  for a do
+    if [ "$skip" = 1 ]; then
+      skip=0
+      if [ "$valin" = 1 ]; then case $a in -*) ;; *) link=1 ;; esac; fi
+      continue
+    fi
+    case $a in
+      -c|-E|-S|-M|-MM|-fsyntax-only) stop=1; break ;;
+      -dumpversion|-dumpmachine|-dumpspecs|-dumpfullversion|--version|--help|--target-help|-###) stop=1; break ;;
+      -print-*|--print-*|--help=*) stop=1; break ;;
+      -o|-MF|-MT|-MQ|-dumpdir|-dumpbase|-dumpbase-ext|-x|-arch|-isysroot|--sysroot|-include|-imacros|-I|-isystem|-iquote|-idirafter|-iprefix|-iwithprefix|-iwithprefixbefore|-imultilib|-u|-target|--target|-mllvm|-aux-info|-J|-L|-B|-F|-e|-z|-D|-U|-A|-Xassembler|-Xpreprocessor|-Xclang)
+        skip=1; valin=0 ;;
+      -l|-T|-Xlinker|-specs|--specs|--config|-framework) skip=1; valin=1 ;;
+      -X*=*) ;;
+      -X*) skip=1; valin=1 ;;
+      -l*|-Wl,*|@*|-specs=*|--specs=*|--config=*|-) link=1 ;;
+      -*) ;;
+      *) link=1 ;;
+    esac
+  done
+  if [ "$stop" = 1 ]; then link=0; fi
+  line="$(pwd -P)	$tool"
+  for a do line="$line $a"; done
+  if [ -n "${LIBRARY_PATH:-}" ]; then line="$line	LIBRARY_PATH=$LIBRARY_PATH"; fi
+  if [ "$link" = 1 ]; then
+    map=$(mktemp "$AEROFORGE_ARGLOG.map.XXXXXXXXXX") || { echo "ccwrap: cannot create a map file" >&2; exit 1; }
+    line="$line	map=$map"
+    if [ "$(uname -s)" = Darwin ]; then set -- "$@" "-Wl,-map,$map"; else set -- "$@" "-Wl,-Map=$map"; fi
+  fi
+  # One write per call (O_APPEND), so lines from a parallel make do not interleave.
+  printf '%s\n' "$line" >> "$AEROFORGE_ARGLOG"
+fi
+exec "$tool" "$@"
