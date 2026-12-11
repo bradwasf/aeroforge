@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import socket
 
 import anyio
@@ -428,10 +429,11 @@ def test_library_has_no_network_client_outside_the_assistant():
         rel = f.relative_to(root).as_posix()
         src = f.read_text(encoding="utf-8")
         for needle in ("httpx", "urllib.request", "requests.", "http.client", "urlopen",
-                       "socket.create_connection", "aiohttp", "telemetry", "sentry", "posthog"):
-            # control/ (PR #22) names its simulator signal channels "telemetry"; no network
-            if needle == "telemetry" and rel.startswith("control/"):
-                continue
+                       "socket.create_connection", "aiohttp", "sentry", "posthog"):
             if needle in src and not rel.startswith("ai/"):
                 hits.append((rel, needle))
+        # "telemetry" is also the engineering word for flight/simulator signal data (control/,
+        # estimation/), so only an import of a telemetry module counts (opentelemetry, …).
+        if re.search(r"^\s*(?:import|from)\s+\S*telemetry", src, re.M) and not rel.startswith("ai/"):
+            hits.append((rel, "telemetry import"))
     assert hits == [], hits

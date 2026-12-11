@@ -1,0 +1,288 @@
+{
+ "rounds": [
+  {
+   "round": 0,
+   "load": 10.58642578125,
+   "eskf_step_vanloan/r4": 0.29314333107322454,
+   "firstorder_tactical/r5": 1.3511408295016736,
+   "vanloan_vrw/r6": 0.19649666966870427,
+   "vanloan_tactical/r4": 0.13906000065617263,
+   "vanloan_tactical/r6": 0.15072082984261215,
+   "vanloan_tactical/r5": 0.15005666995421052,
+   "firstorder_vrw/r6": 0.15319749945774674,
+   "firstorder_vrw/r5": 1.3485937507357448,
+   "vanloan_vrw/r4": 0.1640387496445328,
+   "firstorder_tactical/r4": 0.1377075002528727,
+   "firstorder_tactical/r6": 0.19718582974746823,
+   "eskf_step_vanloan/r6": 0.39878000039607286,
+   "eskf_step_vanloan/r5": 0.4027962498366833,
+   "vanloan_vrw/r5": 0.20849124994128942,
+   "eskf_step_firstorder/r6": 0.352380839176476,
+   "eskf_step_firstorder/r4": 0.3137983300257474,
+   "firstorder_vrw/r4": 0.14629249926656485,
+   "eskf_step_firstorder/r5": 1.5779316693078727
+  },
+  {
+   "round": 1,
+   "load": 10.298828125,
+   "eskf_step_firstorder/r4": 0.24820833932608366,
+   "firstorder_tactical/r5": 1.4267787500284612,
+   "eskf_step_vanloan/r4": 0.2988370892126113,
+   "eskf_step_vanloan/r6": 0.3127787495031953,
+   "vanloan_tactical/r5": 0.15443417010828853,
+   "vanloan_vrw/r6": 0.19655207986943424,
+   "vanloan_vrw/r5": 0.1755637489259243,
+   "eskf_step_firstorder/r5": 1.4900645799934864,
+   "firstorder_tactical/r6": 0.15831958036869764,
+   "vanloan_tactical/r6": 0.15383166959509254,
+   "firstorder_vrw/r5": 1.3830016599968076,
+   "eskf_step_vanloan/r5": 0.31052042031660676,
+   "firstorder_tactical/r4": 0.13565832981839776,
+   "vanloan_tactical/r4": 0.1405466697178781,
+   "eskf_step_firstorder/r6": 0.2716854203026742,
+   "vanloan_vrw/r4": 0.15537415980361402,
+   "firstorder_vrw/r6": 0.149788330309093,
+   "firstorder_vrw/r4": 0.13301832950673997
+  },
+  {
+   "round": 2,
+   "load": 9.86474609375,
+   "firstorder_vrw/r4": 0.13188208104111254,
+   "eskf_step_vanloan/r4": 0.2974620892200619,
+   "vanloan_tactical/r5": 0.1532654103357345,
+   "eskf_step_firstorder/r4": 0.25365208042785525,
+   "eskf_step_firstorder/r6": 0.2778854197822511,
+   "firstorder_tactical/r4": 0.15691917040385306,
+   "eskf_step_vanloan/r6": 0.38488958962261677,
+   "vanloan_vrw/r5": 0.19605666981078684,
+   "firstorder_tactical/r5": 1.38962582917884,
+   "eskf_step_vanloan/r5": 0.32191958045586944,
+   "firstorder_vrw/r6": 0.15277041937224567,
+   "vanloan_vrw/r6": 0.19778290996327996,
+   "firstorder_vrw/r5": 1.3219020806718618,
+   "vanloan_vrw/r4": 0.15672540990635753,
+   "vanloan_tactical/r6": 0.1516691700089723,
+   "firstorder_tactical/r6": 0.15718166017904878,
+   "vanloan_tactical/r4": 0.139013750012964,
+   "eskf_step_firstorder/r5": 1.4647749997675419
+  },
+  {
+   "round": 3,
+   "load": 9.55517578125,
+   "vanloan_tactical/r4": 0.1402350002899766,
+   "firstorder_tactical/r6": 0.156958750449121,
+   "vanloan_tactical/r5": 0.1510204200167209,
+   "vanloan_tactical/r6": 0.15254792058840394,
+   "firstorder_vrw/r5": 1.3264270802028477,
+   "firstorder_vrw/r6": 0.15419999952428043,
+   "eskf_step_firstorder/r6": 0.2671200002077967,
+   "vanloan_vrw/r6": 0.19207540899515152,
+   "firstorder_tactical/r4": 0.13452499988488853,
+   "vanloan_vrw/r5": 0.17837417079135776,
+   "vanloan_vrw/r4": 0.1575862499885261,
+   "firstorder_tactical/r5": 1.3434350001625717,
+   "eskf_step_firstorder/r5": 1.4669983298517764,
+   "eskf_step_vanloan/r4": 0.2939654199872166,
+   "eskf_step_vanloan/r6": 0.3144787496421486,
+   "firstorder_vrw/r4": 0.13759292080067098,
+   "eskf_step_vanloan/r5": 0.3142016695346683,
+   "eskf_step_firstorder/r4": 0.24051291984505951
+  },
+  {
+   "round": 4,
+   "load": 9.43017578125,
+   "vanloan_tactical/r6": 0.1555054192431271,
+   "vanloan_vrw/r6": 0.19559792010113597,
+   "eskf_step_firstorder/r6": 0.2662233298178762,
+   "eskf_step_vanloan/r6": 0.31290958053432405,
+   "firstorder_tactical/r5": 1.3755637500435114,
+   "firstorder_vrw/r4": 0.13371416018344462,
+   "firstorder_tactical/r6": 0.15801290981471539,
+   "vanloan_tactical/r4": 0.1369687495753169,
+   "vanloan_vrw/r4": 0.15331082977354527,
+   "eskf_step_firstorder/r4": 0.24128249962814152,
+   "firstorder_vrw/r6": 0.1499095803592354,
+   "eskf_step_firstorder/r5": 1.4576316601596773,
+   "eskf_step_vanloan/r4": 0.2954779099673033,
+   "vanloan_tactical/r5": 0.1521900005172938,
+   "vanloan_vrw/r5": 0.18259709002450109,
+   "firstorder_vrw/r5": 1.3083733397070318,
+   "firstorder_tactical/r4": 0.13583083054982126,
+   "eskf_step_vanloan/r5": 0.3075366700068116
+  },
+  {
+   "round": 5,
+   "load": 9.42431640625,
+   "eskf_step_firstorder/r4": 0.24371374980546534,
+   "firstorder_vrw/r6": 0.15207290998660028,
+   "vanloan_vrw/r4": 0.15589041053317487,
+   "firstorder_tactical/r6": 0.15369542059488595,
+   "eskf_step_vanloan/r6": 0.3121366596315056,
+   "vanloan_vrw/r5": 0.17076042015105486,
+   "firstorder_tactical/r5": 1.334884170209989,
+   "vanloan_tactical/r4": 0.1380658394191414,
+   "eskf_step_firstorder/r5": 1.4675191708374768,
+   "firstorder_vrw/r4": 0.13343791011720896,
+   "eskf_step_vanloan/r4": 0.2943695895373821,
+   "eskf_step_vanloan/r5": 0.31133375014178455,
+   "vanloan_vrw/r6": 0.19662416074424982,
+   "eskf_step_firstorder/r6": 0.26856916956603527,
+   "firstorder_vrw/r5": 1.3259275001473725,
+   "firstorder_tactical/r4": 0.1354645797982812,
+   "vanloan_tactical/r5": 0.15206333016976714,
+   "vanloan_tactical/r6": 0.15167250065132976
+  },
+  {
+   "round": 6,
+   "load": 9.14990234375,
+   "eskf_step_vanloan/r5": 0.3100391698535532,
+   "vanloan_vrw/r6": 0.19324959022924304,
+   "eskf_step_firstorder/r4": 0.24056750000454485,
+   "vanloan_tactical/r5": 0.15030540991574526,
+   "eskf_step_vanloan/r6": 0.31466250075027347,
+   "firstorder_vrw/r4": 0.13565291068516672,
+   "firstorder_tactical/r5": 1.4038983301725239,
+   "firstorder_tactical/r6": 0.15577167039737105,
+   "eskf_step_firstorder/r5": 1.538349170004949,
+   "firstorder_vrw/r5": 1.3380129099823534,
+   "vanloan_vrw/r4": 0.1545225002337247,
+   "eskf_step_vanloan/r4": 0.30118915950879455,
+   "vanloan_tactical/r6": 0.1584012492094189,
+   "firstorder_vrw/r6": 0.1565304200630635,
+   "firstorder_tactical/r4": 0.13523624977096915,
+   "vanloan_vrw/r5": 0.17966832965612411,
+   "eskf_step_firstorder/r6": 0.2658075001090765,
+   "vanloan_tactical/r4": 0.14089042088016868
+  },
+  {
+   "round": 7,
+   "load": 8.8974609375,
+   "vanloan_vrw/r6": 0.19514375017024577,
+   "vanloan_vrw/r4": 0.15607583918608725,
+   "vanloan_tactical/r5": 0.15180040965788066,
+   "firstorder_vrw/r5": 1.3342387496959418,
+   "eskf_step_vanloan/r6": 0.31795249902643263,
+   "firstorder_tactical/r5": 1.3863087503705174,
+   "vanloan_tactical/r6": 0.15872541000135243,
+   "eskf_step_vanloan/r4": 0.3080562490504235,
+   "firstorder_tactical/r6": 0.16093999962322414,
+   "eskf_step_vanloan/r5": 0.3171175008174032,
+   "firstorder_tactical/r4": 0.13634208007715642,
+   "firstorder_vrw/r4": 0.13544040964916348,
+   "vanloan_tactical/r4": 0.1406141696497798,
+   "eskf_step_firstorder/r5": 1.4694650005549192,
+   "vanloan_vrw/r5": 0.17770250095054507,
+   "eskf_step_firstorder/r4": 0.2505154104437679,
+   "eskf_step_firstorder/r6": 0.2724583400413394,
+   "firstorder_vrw/r6": 0.15519000007770956
+  }
+ ],
+ "summary": {
+  "vanloan_tactical": {
+   "ms_min": {
+    "r4": 0.1369687495753169,
+    "r5": 0.15005666995421052,
+    "r6": 0.15072082984261215
+   },
+   "r6_over_r4": {
+    "median": 1.0965378684918141,
+    "min": 1.0838546608040873,
+    "max": 1.1353350287951427
+   },
+   "r6_over_r5": {
+    "median": 1.0072702952218413,
+    "min": 0.9895851234582834,
+    "max": 1.0538625941555384
+   }
+  },
+  "vanloan_vrw": {
+   "ms_min": {
+    "r4": 0.15331082977354527,
+    "r5": 0.17076042015105486,
+    "r6": 0.19207540899515152
+   },
+   "r6_over_r4": {
+    "median": 1.2559608107525153,
+    "min": 1.197867394713181,
+    "max": 1.2758258525510089
+   },
+   "r6_over_r5": {
+    "median": 1.0762012578398317,
+    "min": 0.9424696227013709,
+    "max": 1.1514621513013137
+   }
+  },
+  "firstorder_tactical": {
+   "ms_min": {
+    "r4": 0.13452499988488853,
+    "r5": 1.334884170209989,
+    "r6": 0.15369542059488595
+   },
+   "r6_over_r4": {
+    "median": 1.1650346739367365,
+    "min": 1.0016727706023436,
+    "max": 1.4319178649338293
+   },
+   "r6_over_r5": {
+    "median": 0.11500451413041021,
+    "min": 0.11095651803947114,
+    "max": 0.14594024948546194
+   }
+  },
+  "firstorder_vrw": {
+   "ms_min": {
+    "r4": 0.13188208104111254,
+    "r5": 1.3083733397070318,
+    "r6": 0.149788330309093
+   },
+   "r6_over_r4": {
+    "median": 1.132862911172701,
+    "min": 1.0471999605297606,
+    "max": 1.1583864780282127
+   },
+   "r6_over_r5": {
+    "median": 0.11513017927448103,
+    "min": 0.10830668873487741,
+    "max": 0.11698722702543125
+   }
+  },
+  "eskf_step_vanloan": {
+   "ms_min": {
+    "r4": 0.29314333107322454,
+    "r5": 0.3075366700068116,
+    "r6": 0.3121366596315056
+   },
+   "r6_over_r4": {
+    "median": 1.0596755859451787,
+    "min": 1.0321248148885604,
+    "max": 1.3603584258120518
+   },
+   "r6_over_r5": {
+    "median": 1.0049529056745787,
+    "min": 0.9900290793614915,
+    "max": 1.19560788777612
+   }
+  },
+  "eskf_step_firstorder": {
+   "ms_min": {
+    "r4": 0.24051291984505951,
+    "r5": 1.4576316601596773,
+    "r6": 0.2658075001090765
+   },
+   "r6_over_r4": {
+    "median": 1.1026769373121978,
+    "min": 1.0875911368434434,
+    "max": 1.122953201017873
+   },
+   "r6_over_r5": {
+    "median": 0.18282499304258784,
+    "min": 0.1727874953826129,
+    "max": 0.2233181867317744
+   }
+  }
+ },
+ "load_range": [
+  8.8974609375,
+  10.58642578125
+ ]
+}
