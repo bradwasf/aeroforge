@@ -1951,3 +1951,110 @@ database builder report it too) are noted, not blocking.
 
 R6-E6. **Regression.** `bash scripts/check.sh` passes. Verifier tests changed since 7f26484 are
 exactly the documented ones (seven marker removals; R5-5 kept); no assertion loosened.
+
+### Results (round-6 re-check)
+
+Data: validation/reports/aero-r6-recheck.json. It holds 120 convergence runs (15 R5-6 layouts ×
+VLM / LiftingLine × spanwise 10, 20, 40, 80), 32 core-radius runs and 125 realistic cases × 5
+runs (VLM 80 × 20, 40 × 20, and the three solvers at default settings). It was produced by
+`validation/scripts/verify_aero_r6_recheck_study.py` and analysed by
+`…_analyse.py`. Tests: `tests/verify_aero_r6_recheck.py` (22 passing, 1 strict xfail). Two
+things were added after the expectations were committed, both before any solver result was
+read:
+* the `extra` set (T-tail and conventional fins at AR 2 and 2.5, Λ¼ 0 / 30 / 40°, q 1 / 1.5),
+  because a geometry-only look at the flag decisions showed the junction flag silent there;
+* Cl / Cn judged on V-tails as well as CY, since the R5-2 flag claims to cover them.
+
+| # | Check | Result |
+|---|---|---|
+| E1(a) | VLM convergence on my R5-6 layouts | **pass in substance**. CL is monotone with shrinking steps on all 15 layouts (inboard twin fins at y ±0.5 / 0.9 / 1.3 with AR 1.5 / 2.5, tapered swept twin fins, close twin fins, H, U, pylon root / tip, inboard fence, tip winglet, twin-fin aircraft). Default within 0.2 … 3.4 % of 80 in CL and ≤ 7.9 % in CY. Round 5 had CL 0.76 … 1.21 here. My strict "shrinking steps" rule fails on CY of two layouts (TWI y 0.5 AR 1.5: steps +0.0037 / −0.00002 / −0.0013; TWC) and on Cn of TWC, all inside 0.3 % of the value. That is noise, not erratic behaviour |
+| E1(b) | LiftingLine stability | **pass for CL** (all within 2 % of 80, default within 3.5 %). **CY drifts** by 4 … 5 % from 10 to 80 on twin fins, with growing steps, and Cn of small values (≤ 0.01) changes by 20 … 120 %. Isolated: without the R5-6 stations, LiftingLine on twin fins is erratic (Cn −0.012 / +0.014 / +0.010 / −0.098 at 10 … 80, CL 1.208 / 1.144 / 1.167 / 1.130), so round 6 improves it. The CY drift is LiftingLine's own low-AR resolution dependence: a free AR-1.5 fin drifts by 6 % with or without a plate, and the HT drift is identical with and without the station. Every drifting case carries the low-AR, sweep or mirrored-pair flag naming CY and Cn. Follow-up, not a block |
+| E1(c) | Native input | **pass**. All 13 of my layouts whose junction lies between host stations carry both `*_junction_off_station` flags (status unvalidated). Neither fires once `split_at_junctions` adds the station. The U-tail and the tip winglet (junction already on a station) are never flagged, and neither is `conventional()` (single or twin fins) |
+| E1(d) | `root_meets_mirror` | **pass**. V-tail and dihedral-wing roots on y = 0 are not free ends; close twin fins (gap / height 0.4) are, and get their station |
+| E2(a) | Kernel cut-off | **confirmed**. `smoothed_inv(x) = x / (x² + r_c²)` is applied to \|a\| − a·u. The induced velocity halves at d = √(2 L r_c) to within 1 % (r_c 1e-8 and 1e-10; L 0.1 / 1 / 5 m), not at r_c. The implementer's mechanism is right |
+| E2(b) | Effect on ordinary models (shipped radius against 1e-8) | **default resolution: negligible**. `conventional()` Γ 3°: ≤ 4e-8 at 10 × 10 (CD 1.7e-8); my transport (ACV) and canard: 0 at 10 × 10 and 20 × 10. With the tailplane coplanar with the wing (`conventional()` Γ 0°): CL 2.2e-4, Cm 1.8e-3. **Reference resolutions: not negligible, and worse**. `conventional()` Γ 0° at 40 × 20: Cm −0.16174 against −0.16572 (2.4 %), CL 2.8e-3; at 80 × 20, Cm 0.7 %. On ACV at 80 × 20, CY 0.93 % and Cn 1.0 %. In both cases the smaller radius **increases** the 40 → 80 scatter: ACV CY −1.57 % against −0.65 % at 1e-8, Cn −1.74 % against −0.70 %; Γ 0° Cm +4.0 % against +0.8 %. Mechanism: the radius is set from the narrowest strip anywhere (cosine-clustered at tips), so every downstream surface's collocation points near upstream trailing legs (tailplane in the wing's wake plane, fin) lose regularisation. Both sequences are non-monotone, with or without the change, and no flag decision changes. The fix-round-6 claim "references move ≤ 0.08 %" holds only for isolated low-AR surfaces. **Follow-up** (regression of reference scatter at fine resolution only; default results unaffected) |
+| E2(c) | `test_frames_from_geometry_axis_forces[vlm]` edit | **legitimate**. The test checks axis frames, not the core. The adapter and AeroSandbox at 1e-8 differ by 1.7e-8 relative in CD on `conventional()` at 10 × 10, the same order as the stated 4e-9 at the test's α 8°. The test derives r_c independently from AeroSandbox's own lattice (it does not call `core_radius_for`), and the 1e-9 / 1e-12 tolerance is unchanged |
+| E3 | Fresh realistic cases | **4 unflagged misses, 2 of them blocking (R6-1)**. Canard aircraft (canard AR 5 and 7, swept cambered AR-8 wing) under AeroBuildup: Cl −114 % / −115 % (R6-1, below) and Cm +29 % / +171 % (the AR-7 case is near trim: Cm_ref −0.041). The Cm misses come from AeroBuildup's missing canard → wing downwash, which the manifest's `known_limitations` documents ("no wing→tail downwash or interference"); every earlier round judged aircraft Cm on canards only, so they are follow-ups. Elsewhere: no misses on dihedral wings (32), polyhedral wings, V-tails (mirrored, tip to tip, two halves, on an aircraft), H- / U-tails (18 + tapered + twin-boom), winglets, T-tails and conventional fins with Λ¼ 30 / 40° (incl. AR 2 / 2.5), or my conventional / T-tail / twin-fin / V-tail aircraft. Band (23 … 27 %, unflagged): AB Cl on AR-16 rectangular wings at Γ 6 / 8° (+23.9 / +23.8 %), and AB CL on an H-tail at AR 3, q 1.5 (−25.3 %) |
+| E3 | Unaccepted references | 15 quantities miss the 1 % rule (80 against 40 × 20: pylons CY 1.4 %, winglets Cl 1.8 … 4.3 %, AR-3 V-tails Cl / Cn 1.0 … 1.8 %, ACV CY / Cn 1.6 / 1.7 %, twin boom 1.2 %). Every one of them with an error above 23 % is flagged, so no miss hides there. ACV's miss is caused by the R5-1 radius (E2(b)) |
+| E4 | R5-4 messages and domain edges | **pass**. Inside the domain the message gives a number; just outside it says "error unquantified (outside measured domain: …)" with the reason. Checked: free fin sweep 1.4° → 2.0°; taper 0.5 → 0.45; V AR 64.2 / 70.3; V Γ 0.9°; AB root sweep 39° → 41°; AB tip sweep 9° → 11°. The flag never switches off at an edge where the measured error exceeds 27 %. LiftingLine's low-AR flag stops at sweep > 1.5°, where the sweep flag names every coefficient. The AB junction flag is silent on T-tail fins at AR ≥ 2 in and outside the domain, and the measured errors there are −1 … −16 % (`extra`), so that is correct |
+| E5 | ADAPTER_VERSION 3 → 4 | **legitimate**. Outputs change for unchanged input (R5-1: `conventional()` Γ 0° at 10 × 10, CL 2.2e-4; R5-6: every inboard-fin layout), and the edits change only the pinned number. Side effect: `neuralfoil.py` and `database.py` report the same constant, so unchanged NeuralFoil results are re-keyed too (follow-up, cost only) |
+| E6 | Regression | Gate below. Verifier tests changed since 7f26484: the seven marker removals listed in the resolution, with bodies unchanged, and the `verify_aero_table` reference radius (E2(c)). Nothing loosened |
+
+#### Defects (round-6 re-check)
+
+| # | Severity | Location | Defect | Test |
+|---|---|---|---|---|
+| R6-1 | **blocking (rule a), pre-existing** | `vtail_cy_flag` region / AeroBuildup | AeroBuildup has no sweep contribution to the rolling moment. On a wing with Γ exactly 0 (≤ `VTAIL_FLAT_DEG`) and any sweep, Cl at β 4° is ≈ 0 (+0.00035 for NACA 2412) against VLM −0.0014 … −0.0054 (Λ¼ 15 … 30°): −99 … −114 %. No flag names Cl. It is covered only when some other flag happens to name Cl (a junction on a tailplane-mounted fin). Silent on my canard aircraft (−114 %), on the wing alone, and on any tailless or fuselage-fin layout. At Γ > 0 and on anhedral the R5-2 flag fires ("unquantified", sweep outside domain). Fail-safe fix: extend the flag (or add one) to swept surfaces at Γ ≈ 0, naming Cl, with the "unquantified" message | `test_r6_1_*` (strict xfail) |
+
+#### Miss and over-flag counts per flag (my 125 cases, judged quantities, accepted references)
+
+| Flag | Needed and carried | Unflagged misses in its region | Over-flags |
+|---|---|---|---|
+| `asb.aerobuildup_surface_junction` | 8 | 0 | 15 (T-tail / conventional fins flagged at −12 … −23 %; conservative shape margin) |
+| `asb.aerobuildup_vtail_cy` (CY / Cl / Cn) | 19 | 2 (R6-1, Γ = 0 swept wing: outside its Γ > 0 region) | 7 (AR 12 / 16 tapered wings; ACV / ACT) |
+| `asb.aerobuildup_mirrored_pair_interference` | 19 | 0 | 2 |
+| `asb.liftingline_low_aspect_ratio` | 2 | 0 | 16 |
+| `asb.liftingline_vtail_cy` | 17 | 0 | 18 (dihedral wings: cell corners) |
+| `asb.liftingline_mirrored_pair_interference` | 10 | 0 | 1 |
+| `asb.liftingline_swept_unconverged` | 9 | 0 | 32 |
+| `asb.vlm_*_junction_off_station` | — (canonical input gets stations) | 0 | 0 (13 / 13 native layouts flagged, 0 false positives) |
+| `asb.vlm_vtail_cy` | 0 | 0 | 0 |
+| `asb.vlm_camber_discretisation` | 0 | 0 | 7 |
+| (no flag: AeroBuildup canard Cm, documented no-downwash limitation) | — | 2 | — |
+
+#### Follow-ups (non-blocking)
+
+1. **R5-1 radius at reference resolutions** (E2(b)). Set r_c per leg or per surface, not from the
+   globally narrowest strip, or keep 1e-8 where the lattice is not narrow. The ACV reference
+   misses the 1 % rule because of it, and the docs' "≤ 0.08 %" needs an aircraft caveat.
+2. **AeroBuildup aircraft Cm** (no downwash). Documented in `known_limitations` but carried by no
+   per-result flag: canard aircraft +29 % / +171 %; my conventional aircraft +39 … +55 %
+   (not judged by the committed rules, recorded in the data). A per-result flag on any layout
+   with a surface downstream of another would make it visible.
+3. **LiftingLine CY drift** with spanwise resolution on low-AR and junction surfaces (4 … 6 %
+   from 10 to 80, steps growing). It is flagged, and present on free fins.
+4. **Over-flagging**: the junction flag on swept T-tail fins (−12 … −23 %), and the LiftingLine
+   V-flag on dihedral wings (18 cases).
+5. `ADAPTER_VERSION` is shared with NeuralFoil and the database builder, so their caches are
+   invalidated with no output change.
+6. VLM CY on twin fins: tiny non-monotone steps (≤ 0.3 %). Not a defect, but it means a strict
+   monotone-convergence test on CY would be fragile.
+
+#### Recommended status (after the round-6 re-check)
+
+| Component | Recommendation |
+|---|---|
+| `asb.vlm` | **numerically verified** for canonical models at default resolution, now including surfaces rooted inboard on another surface (R5-6 fixed: monotone CL on 15 layouts) and narrow strips (R5-1 fixed). Reference runs on aircraft with a tail in or near the wing's wake plane scatter 1 … 4 % between 40 and 80 × 20 (follow-up 1) |
+| `asb.aerobuildup` | **implemented**. R5-2, R5-3, R5-4 and R5-7 verified on fresh cases. Open: R6-1 (blocking: Cl of swept flat wings), Cm without downwash (documented) |
+| `asb.liftingline` | **implemented**. R5-6 stations remove the erratic results. Low-AR / sweep flags cover every miss. CY drifts slowly with resolution (flagged) |
+| Translation, table builder | unchanged |
+
+#### Merge recommendation for PR #20 (merges after #18)
+
+* **Fix round 6 itself is sound.**
+  * R5-6 is fixed for VLM and LiftingLine on every layout I built, and the native flag is exact.
+  * The R5-1 mechanism is confirmed in AeroSandbox's kernel.
+  * The R5-2, R5-3, R5-4 and R5-7 regions hold on 125 fresh cases.
+  * The changed tests are legitimate.
+  * There is no blocking regression. The R5-1 radius adds 1 … 4 % scatter at reference
+    resolutions only (follow-up 1).
+* **Blocking under rule (a): R6-1.** It is a silent sign error in AeroBuildup's Cl on a swept
+  wing with zero dihedral. It is pre-existing (AeroBuildup's lateral model, not round-6 code),
+  and it is the same gap as R5-2, at Γ = 0.
+  * The fail-safe fix is a flag only: about 10 lines and one table-free condition ("swept
+    surface, Γ ≤ `VTAIL_FLAT_DEG`: Cl unquantified").
+  * After that fix, the re-check needs only `test_r6_1_*` turning green and the gate.
+* **Merge-ready: no — yes once R6-1 is flagged.** If the orchestrator prefers to merge now under
+  the merge-stall policy, R6-1 is pinned as a strict xfail with a minimal reproducer and can go
+  to a follow-up issue together with follow-ups 1 … 6.
+
+#### Regression runs (round-6 re-check)
+
+* Gate `bash scripts/check.sh` on a8e1e94 (2f33507 + this re-check's study and tests), run
+  through the CPU-slot wrapper: **All checks passed**.
+  * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; licences; notices;
+    pip-audit (no known vulnerabilities).
+  * pytest: **792 passed, 37 skipped, 5 xfailed** in 252 s. The xfails are the 3 earlier
+    translate xfails, R5-5 and R6-1. No XPASS. 792 = 770 + 22 new passing checks in
+    `tests/verify_aero_r6_recheck.py`.
+* No existing test was touched.
