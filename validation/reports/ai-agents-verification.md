@@ -256,3 +256,48 @@ The pytest count changed from baseline (`9 skipped`) to `2 skipped`. The 7 extra
   - **may follow:** AI-D7, AI-D9, AI-D10, AI-D11, §9 nits.
 - Order: #47 → `feat/web`; `feat/web` merges only after #18 → #31, as planned. Nothing in this PR conflicts with that order. Run `scripts/check.sh` again on `feat/web` after each merge.
 - When fixing, turn each strict xfail into a plain test. Strict mode makes the fix visible as an XPASS failure.
+
+---
+
+# Round 2 re-check (PR #47 head `f55cfab`, after fix round 1, D-055)
+
+Verifier: independent review sub-agent. Branch `verify/ai-agents-r2`. Focused re-check under the
+merge-stall policy (round 2).
+
+## R2.0 Round 2 expectations (committed before any round-2 test was run)
+
+Each criterion is PASS only if an executed check (test, probe or grep) or a cited line shows it.
+
+- **R2-1 Defect fixes.** Every round-1 test in `tests/verify_ai_agents.py` passes (strict xfail
+  markers removed, no assertion loosened: checked by diffing against `0abb67a`). AI-D1..AI-D13 each
+  count as held only if their round-1 test passes in this tree.
+- **R2-2 Adversarial ACP (AI-D1/D2).** New tests in `tests/verify_ai_agents_r2.py`, driven
+  through the real `acp.py` driver with a fake ACP CLI:
+  - (a) an accepted AeroForge `tool_call` followed by a `tool_call_update` for the same id that
+    changes `kind` to `execute`/`edit`/`read`/`fetch` → turn stopped;
+  - (b) the same update changing the `_meta` MCP server to something other than `aeroforge` → stopped;
+  - (c) `session/request_permission` with an unusual option set (only `allow_always`; options
+    with unknown kinds; an empty list; an option whose id reads "cancelled") → never answered with
+    `selected`; the outcome is `cancelled`.
+  FAIL if any of these lets the call proceed or answers `selected`.
+- **R2-3 Adversarial Codex (AI-D5).** An item type not on the allow-list (an invented type, and
+  `mcp_tool_call` with `server != "aeroforge"`) → turn stopped. A version string with a suffix
+  (`codex-cli 0.177.0-alpha.3`, `0.147.0+build`, `0.146.9-beta`) is parsed numerically, so
+  `< 0.147.0` is refused and `≥` accepted; an unparsable version is refused (fail closed).
+- **R2-4 D-055 conformance.**
+  - Gemini CLI and OpenCode 2.x are refused (unsupported or not usable) when any required
+    flag/feature is missing from `--help` or the version is too old.
+  - Antigravity consent cannot be written through the settings route or any route other than
+    `POST/DELETE /api/assistant/providers/{id}/consent`, and is asked again after a fingerprint change.
+  - 3–5 cited upstream source lines from the PR body match the pinned tags (public repos, fetched,
+    read only).
+- **R2-5 Lock order (AI-D6).** Every acquisition site of the project lock and the graph lock
+  (grep) takes project → graph; no path takes graph then project. FAIL on any reverse-order path.
+- **R2-6 Regressions.** Full `scripts/check.sh` via `cpu-slot.sh`: the EXIT/summary line in the
+  log says all checks passed (environmental port races are re-run alone, then the gate, per
+  the round-1 practice). Playwright `assistant`, `verify_ai_agents`, `verify_web` specs pass (the
+  pre-existing RW37/S2 order-dependent flake is noted, not counted against the PR).
+
+**Blocking rule (round 2):** BLOCKED only for (a) a way for an agent to act outside AeroForge
+tools or get a permission granted, (b) silent wrong results or data loss on realistic inputs,
+(c) a regression, (d) a broken gate. Everything else → "Follow-ups (non-blocking)".
