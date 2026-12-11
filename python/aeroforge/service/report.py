@@ -943,7 +943,7 @@ def generate(
 
 def _report_dir(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
     validate_id(report_id, kind="report id")
-    d = svc._open(project_id).root / "reports" / report_id
+    d = svc._open(project_id, need_head=False).root / "reports" / report_id
     if not (d / "evidence.json").is_file():
         raise NotFoundError(f"report {report_id!r} not found")
     return d
@@ -953,11 +953,21 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
     """One row per report. Runs without the project lock; a report that looks incomplete or
     vanished is checked again under it, because a regeneration's swap (O13, which holds the
     lock) may have moved the directory aside between the reads (RW19, as O10 does for the
-    log). Without the lock (e.g. a read-only project) the lock-free answer stands."""
-    p = svc._open(project_id)
+    log). If the directory shows a swap's ``.old-*`` name, the whole listing is taken under
+    the lock, because a report whose new version is not yet in place is not listed at all
+    (RW25). Without the lock (e.g. a read-only project) the lock-free answer stands."""
+    p = svc._open(project_id, need_head=False)
     root = p.root / "reports"
+    entries = sorted(root.iterdir()) if root.is_dir() else []
+    if any(d.name.startswith(".old-") for d in entries):  # a swap in progress, or a crash's
+        try:
+            with p._lock():
+                return [r for d in sorted(root.iterdir()) if not d.name.startswith(".")
+                        and isinstance(r := _report_row(d), dict)]
+        except OSError:
+            pass
     out = []
-    for d in sorted(root.iterdir()) if root.is_dir() else []:
+    for d in entries:
         if d.name.startswith("."):
             continue  # a report being built or swapped (O13)
         row = _report_row(d)

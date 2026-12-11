@@ -11,6 +11,7 @@ __all__ = [
     "OverBudgetError",
     "PermissionDeniedError",
     "ProjectUnreadableError",
+    "ProjectUnwritableError",
     "ServiceError",
     "UnavailableError",
 ]
@@ -63,6 +64,13 @@ class ProjectUnreadableError(ServiceError):
 
     code = "project_unreadable"
     status = 422
+
+
+class ProjectUnwritableError(ConflictError):
+    """The project can be read but not written: its lock file ``.lock`` is not a regular file
+    or cannot be opened (RW22). Fix or remove ``.lock`` by hand."""
+
+    code = "project_unwritable"
 
 
 class UnavailableError(ServiceError):

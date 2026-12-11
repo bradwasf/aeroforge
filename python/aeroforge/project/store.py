@@ -610,6 +610,8 @@ class Project:
             fd = open_regular(self.root / "log.jsonl", os.O_RDONLY)
         except FileNotFoundError:
             fd = None
+        except PermissionError:  # RW23: say why
+            raise LogIntegrityError("log.jsonl is not readable (permission denied)") from None
         except OSError:
             raise LogIntegrityError("log.jsonl is not a regular file") from None
         if fd is not None:
@@ -629,6 +631,8 @@ class Project:
                     prev, n = _sha_b(line), n + 1
         try:
             head = self._log_head()
+        except PermissionError:  # RW23: say why
+            raise LogIntegrityError("log.head is not readable (permission denied)") from None
         except OSError:
             raise LogIntegrityError("log.head is not a regular file") from None
         if head != prev:

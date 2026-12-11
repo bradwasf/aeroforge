@@ -43,17 +43,24 @@ class PrintableLogFilter(logging.Filter):
     up in a log message, its arguments or an exception (uvicorn logs the traceback of an
     unhandled error) reaches the terminal escaped. String arguments are escaped with their
     newlines (one argument cannot forge a line); the message template, which is code, and a
-    formatted traceback, which is multi-line by nature, keep theirs.
+    formatted traceback, which is multi-line by nature, keep theirs. Arguments other than
+    numbers, booleans and None (an exception, a path, any object) are replaced by their
+    escaped ``str()`` (RW24), so ``%s`` shows the same text, escaped; numbers stay numbers
+    for ``%d``/``%f``. A message that is not a string is replaced by its escaped ``str()``.
     """
 
+    @staticmethod
+    def _arg(a: object) -> object:
+        if a is None or isinstance(a, (bool, int, float)):
+            return a
+        return printable(a)  # printable() applies str() first
+
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            record.msg = printable(record.msg, newlines=True)
+        record.msg = printable(record.msg, newlines=True)
         if isinstance(record.args, tuple):
-            record.args = tuple(printable(a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(self._arg(a) for a in record.args)
         elif isinstance(record.args, dict):
-            record.args = {k: printable(v) if isinstance(v, str) else v
-                           for k, v in record.args.items()}
+            record.args = {k: self._arg(v) for k, v in record.args.items()}
         if record.exc_info and not record.exc_text:
             record.exc_text = logging.Formatter().formatException(record.exc_info)
         if record.exc_text:

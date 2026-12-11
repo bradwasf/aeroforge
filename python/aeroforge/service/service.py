@@ -62,6 +62,7 @@ __all__ = ["AeroForgeService", "evaluate_constraint"]
 
 
 _REV_PREFIX = re.compile(r"^[0-9a-f]{8,64}$")
+_REV_FULL = re.compile(r"\A[0-9a-f]{64}\Z")
 
 
 def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, Any]:
@@ -193,7 +194,10 @@ class AeroForgeService:
     # =====================================================================================
     # projects
     # =====================================================================================
-    def _open(self, project_id: str) -> Project:
+    def _open(self, project_id: str, *, need_head: bool = True) -> Project:
+        """Open a project; ``ProjectUnreadableError`` (422) if its ``project.json`` does not
+        load (RW21) or, when ``need_head``, its ``head`` names no revision (RW26). Listing
+        revisions and reports and moving the head (the repair) pass ``need_head=False``."""
         root = project_dir(self.projects_dir, project_id)
         if not (root / "project.json").is_file():
             raise NotFoundError(f"project {project_id!r} not found")
@@ -204,6 +208,11 @@ class AeroForgeService:
             if not (isinstance(doc.get("name"), str) and isinstance(doc.get("created"), str)
                     and (doc.get("head") is None or isinstance(doc.get("head"), str))):
                 raise ValueError("project.json lacks a valid name, created or head")
+            head = doc.get("head")
+            if need_head and head is not None and not (
+                    _REV_FULL.match(head) and (root / "revisions" / f"{head}.json").is_file()):
+                raise ValueError("project.json's head names no revision (move the head with "
+                                 "PUT /api/projects/{project}/head)")
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError) as e:
             # A typed 422 with the problem escaped, not a 500 whose traceback (with the
             # crafted project text in it) goes to the server's terminal (RW21).
@@ -359,7 +368,7 @@ class AeroForgeService:
         return _rev_info(p, p.revision(rid), p.head)
 
     def list_revisions(self, project_id: str) -> list[dict[str, Any]]:
-        p = self._open(project_id)
+        p = self._open(project_id, need_head=False)
         head = p.head
         return [_rev_info(p, r, head) for r in p.revisions()]
 
@@ -546,7 +555,7 @@ class AeroForgeService:
     def set_head(self, project_id: str, revision: str, *, by: HumanSession) -> dict[str, Any]:
         """Check out ``revision`` as the head (verified human sessions only)."""
         self._authority.require_human(by, "move the project head")
-        p = self._open(project_id)
+        p = self._open(project_id, need_head=False)
         rid = self._resolve(p, revision)
         p.set_head(rid)
         self.bus.publish("head.moved", project=project_id, data={"revision": rid})
