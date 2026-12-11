@@ -14,6 +14,9 @@ dependencies = [
   "numpy>=2.1",
   "scipy>=1.14",
   "pydantic>=2.9",
+  # component manager (DECISIONS D-037, D-038): Ed25519 for minisign signatures; wheel installer
+  "cryptography>=44",
+  "installer>=0.7",
 ]
 
 [project.optional-dependencies]
@@ -22,6 +25,8 @@ ai = ["httpx>=0.28"]
 mcp = ["mcp>=2.3"]
 report = ["matplotlib>=3.9"]
 io = ["pyarrow>=18"]
+# Optional B-rep/STEP export (aeroforge.geometry.cad). Heavy: ~0.9 GB installed (OCP + vtk).
+cad = ["cadquery-ocp>=7.9.3.1,<9"]
 # Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
 aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
 # python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;
@@ -32,6 +37,7 @@ control = ["control>=0.10.1"]
 aeroforge = "aeroforge.cli:main"
 aeroforge-server = "aeroforge.server.cli:main"
 aeroforge-mcp = "aeroforge.mcp.server:main"
+aeroforge-components = "aeroforge.components.cli:main"
 
 [dependency-groups]
 dev = [
@@ -44,6 +50,7 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
+  # component-manager schema tests (tests/test_components_schema.py)
   "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
@@ -87,6 +94,14 @@ select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
 # RUF001-003: Greek letters and math symbols (α, β, σ, ², ×, −) are intentional in scientific
 # docstrings and messages (supersedes the narrower allowed-confusables list).
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Recorded by hash in the solver and dataset component fragments: re-sorting their imports
+# (known-first-party, added on main by PR #18) would invalidate those fragments without
+# changing any behaviour. Sort them when those fragments are next rebuilt.
+"scripts/components/_common.py" = ["I001"]
+"scripts/components/build_dataset.py" = ["I001"]
+"scripts/components/build_solver.py" = ["I001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["aeroforge"]

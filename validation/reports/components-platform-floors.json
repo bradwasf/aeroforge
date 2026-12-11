@@ -1,0 +1,385 @@
+{
+ "format": "aeroforge-platform-floors/1",
+ "summary": {
+  "macos": {
+   "max": "26.0",
+   "set_by": [
+    "avl-macos",
+    "xfoil-macos"
+   ]
+  },
+  "glibc": {
+   "max": "2.38",
+   "set_by": [
+    "avl-linux",
+    "xfoil-linux"
+   ]
+  }
+ },
+ "inputs": {
+  "xfoil-macos": {
+   "path": ".tools/components-build/release/xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "shipped": true,
+   "kind": "payload",
+   "native_files": 1,
+   "macos": "26.0",
+   "macos_set_by": [
+    "bin/xfoil"
+   ]
+  },
+  "xfoil-linux": {
+   "path": ".tools/components-build/release/xfoil-6.99.0-r1-linux-aarch64.tar.xz",
+   "shipped": true,
+   "kind": "payload",
+   "native_files": 1,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/xfoil"
+   ]
+  },
+  "avl-macos": {
+   "path": ".tools/components-build/release/avl-3.52.0-r1-macos-aarch64.tar.xz",
+   "shipped": true,
+   "kind": "payload",
+   "native_files": 1,
+   "macos": "26.0",
+   "macos_set_by": [
+    "bin/avl"
+   ]
+  },
+  "avl-linux": {
+   "path": ".tools/components-build/release/avl-3.52.0-r1-linux-aarch64.tar.xz",
+   "shipped": true,
+   "kind": "payload",
+   "native_files": 1,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/avl"
+   ]
+  },
+  "neuralfoil-macos": {
+   "path": ".tools/components-build/release/neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar",
+   "shipped": true,
+   "kind": "wheels",
+   "wheels": [
+    {
+     "wheel": "aerosandbox-4.2.10-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl",
+     "tag": {
+      "macos": "11.0"
+     },
+     "native_files": 218,
+     "macos": "11.0",
+     "macos_set_by": [
+      "casadi/_casadi.so",
+      "casadi/casadi-cli",
+      "casadi/cbc",
+      "casadi/clp",
+      "casadi/highs"
+     ]
+    },
+    {
+     "wheel": "contourpy-1.4.0-cp313-cp313-macosx_11_0_arm64.whl",
+     "tag": {
+      "macos": "11.0"
+     },
+     "native_files": 1,
+     "macos": "11.0",
+     "macos_set_by": [
+      "contourpy/_contourpy.cpython-313-darwin.so"
+     ]
+    },
+    {
+     "wheel": "cycler-0.12.1-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "dill-0.4.1-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "fonttools-4.69.1-cp313-cp313-macosx_10_13_universal2.whl",
+     "tag": {
+      "macos": "10.13"
+     },
+     "native_files": 7,
+     "macos": "11.0",
+     "macos_set_by": [
+      "fontTools/cu2qu/cu2qu.cpython-313-darwin.so",
+      "fontTools/feaLib/lexer.cpython-313-darwin.so",
+      "fontTools/misc/bezierTools.cpython-313-darwin.so",
+      "fontTools/pens/momentsPen.cpython-313-darwin.so",
+      "fontTools/qu2cu/qu2cu.cpython-313-darwin.so"
+     ]
+    },
+    {
+     "wheel": "kiwisolver-1.5.1-cp313-cp313-macosx_11_0_arm64.whl",
+     "tag": {
+      "macos": "11.0"
+     },
+     "native_files": 1,
+     "macos": "11.0",
+     "macos_set_by": [
+      "kiwisolver/_cext.cpython-313-darwin.so"
+     ]
+    },
+    {
+     "wheel": "matplotlib-3.11.2-cp313-cp313-macosx_11_0_arm64.whl",
+     "tag": {
+      "macos": "11.0"
+     },
+     "native_files": 9,
+     "macos": "11.0",
+     "macos_set_by": [
+      "matplotlib/_c_internal_utils.cpython-313-darwin.so",
+      "matplotlib/_image.cpython-313-darwin.so",
+      "matplotlib/_path.cpython-313-darwin.so",
+      "matplotlib/_qhull.cpython-313-darwin.so",
+      "matplotlib/_tri.cpython-313-darwin.so"
+     ]
+    },
+    {
+     "wheel": "neuralfoil-0.3.3-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "packaging-26.4-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "pandas-3.1.2-cp313-cp313-macosx_11_0_arm64.whl",
+     "tag": {
+      "macos": "11.0"
+     },
+     "native_files": 45,
+     "macos": "11.0",
+     "macos_set_by": [
+      "pandas/_libs/_cyutility.cpython-313-darwin.so",
+      "pandas/_libs/_ujson.cpython-313-darwin.so",
+      "pandas/_libs/algos.cpython-313-darwin.so",
+      "pandas/_libs/arrays.cpython-313-darwin.so",
+      "pandas/_libs/byteswap.cpython-313-darwin.so"
+     ]
+    },
+    {
+     "wheel": "pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+     "tag": {
+      "macos": "11.0"
+     },
+     "native_files": 26,
+     "macos": "11.0",
+     "macos_set_by": [
+      "PIL/.dylibs/libXau.6.dylib",
+      "PIL/.dylibs/libavif.16.4.2.dylib",
+      "PIL/.dylibs/libbrotlicommon.1.2.0.dylib",
+      "PIL/.dylibs/libbrotlidec.1.2.0.dylib",
+      "PIL/.dylibs/libfreetype.6.dylib"
+     ]
+    },
+    {
+     "wheel": "pyparsing-3.3.3-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "python_dateutil-4.0.0-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "seaborn-0.13.2-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "sortedcontainers-2.4.0-py2.py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "tqdm-4.70.1-py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    },
+    {
+     "wheel": "tzdata-2026.6-py2.py3-none-any.whl",
+     "tag": {},
+     "native_files": 0
+    }
+   ],
+   "macos": "11.0",
+   "macos_set_by": [
+    "casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl",
+    "contourpy-1.4.0-cp313-cp313-macosx_11_0_arm64.whl",
+    "fonttools-4.69.1-cp313-cp313-macosx_10_13_universal2.whl",
+    "kiwisolver-1.5.1-cp313-cp313-macosx_11_0_arm64.whl",
+    "matplotlib-3.11.2-cp313-cp313-macosx_11_0_arm64.whl",
+    "pandas-3.1.2-cp313-cp313-macosx_11_0_arm64.whl",
+    "pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl"
+   ]
+  },
+  "benchmarks": {
+   "path": ".tools/components-build/release/aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "shipped": true,
+   "kind": "payload",
+   "native_files": 0
+  },
+  "t22-su2-serial-macos": {
+   "path": "\u2026/.tools/opt/su2-8.6.0-serial",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 5,
+   "macos": "27.2",
+   "macos_set_by": [
+    "bin/SU2_CFD",
+    "bin/SU2_DEF",
+    "bin/SU2_DOT",
+    "bin/SU2_GEO",
+    "bin/SU2_SOL"
+   ]
+  },
+  "t22-su2-omp-macos": {
+   "path": "\u2026/.tools/opt/su2-8.6.0-omp",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 5,
+   "macos": "27.0",
+   "macos_set_by": [
+    "bin/SU2_CFD",
+    "bin/SU2_DEF",
+    "bin/SU2_DOT",
+    "bin/SU2_GEO",
+    "bin/SU2_SOL"
+   ]
+  },
+  "t22-su2-mpi-macos": {
+   "path": "\u2026/.tools/opt/su2-8.6.0-mpi",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 5,
+   "macos": "27.2",
+   "macos_set_by": [
+    "bin/SU2_CFD",
+    "bin/SU2_DEF",
+    "bin/SU2_DOT",
+    "bin/SU2_GEO",
+    "bin/SU2_SOL"
+   ]
+  },
+  "t22-openmpi-macos": {
+   "path": "\u2026/.tools/opt/openmpi-5.0.11",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 40,
+   "macos": "27.2",
+   "macos_set_by": [
+    "bin/hwloc-annotate",
+    "bin/hwloc-bind",
+    "bin/hwloc-calc",
+    "bin/hwloc-diff",
+    "bin/hwloc-distrib"
+   ]
+  },
+  "t22-construct2d-macos": {
+   "path": "\u2026/.tools/opt/construct2d-2.1.4",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 1,
+   "macos": "27.0",
+   "macos_set_by": [
+    "bin/construct2d"
+   ]
+  },
+  "t22-su2-serial-linux": {
+   "path": "\u2026/linux/opt/su2-8.6.0-serial",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 5,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/SU2_CFD",
+    "bin/SU2_DEF",
+    "bin/SU2_DOT",
+    "bin/SU2_GEO",
+    "bin/SU2_SOL"
+   ],
+   "other_version_needs": {
+    "GCC": "4.2.0",
+    "GLIBCXX": "3.4.32",
+    "CXXABI": "1.3.9"
+   }
+  },
+  "t22-su2-omp-linux": {
+   "path": "\u2026/linux/opt/su2-8.6.0-omp",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 5,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/SU2_CFD",
+    "bin/SU2_DEF",
+    "bin/SU2_DOT",
+    "bin/SU2_GEO",
+    "bin/SU2_SOL"
+   ],
+   "other_version_needs": {
+    "OMP": "3.0",
+    "GOMP": "4.5",
+    "GCC": "4.2.0",
+    "GLIBCXX": "3.4.32",
+    "CXXABI": "1.3.9"
+   }
+  },
+  "t22-su2-mpi-linux": {
+   "path": "\u2026/linux/opt/su2-8.6.0-mpi",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 5,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/SU2_CFD",
+    "bin/SU2_DEF",
+    "bin/SU2_DOT",
+    "bin/SU2_GEO",
+    "bin/SU2_SOL"
+   ],
+   "other_version_needs": {
+    "GCC": "4.2.0",
+    "GLIBCXX": "3.4.32",
+    "CXXABI": "1.3.9"
+   }
+  },
+  "t22-openmpi-linux": {
+   "path": "\u2026/linux/opt/openmpi-5.0.11",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 37,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/hwloc-annotate",
+    "bin/hwloc-bind",
+    "bin/hwloc-calc",
+    "bin/hwloc-distrib",
+    "bin/hwloc-info"
+   ]
+  },
+  "t22-construct2d-linux": {
+   "path": "\u2026/linux/opt/construct2d-2.1.4",
+   "shipped": false,
+   "kind": "tree",
+   "native_files": 1,
+   "glibc": "2.38",
+   "glibc_set_by": [
+    "bin/construct2d"
+   ]
+  }
+ }
+}

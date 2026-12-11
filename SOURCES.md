@@ -55,6 +55,63 @@ and how it was verified. Format:
   1997 (3rd ed.) + 2000 amendment, not "3rd ed., 2000".
 - [NIST-SP811] A. Thompson, B. N. Taylor, *Guide for the Use of the International System of Units*,
   NIST SP 811, 2008. — Used for: exact conversion factors in `aeroforge_core::units`.
+- [NACA-R460] E. N. Jacobs, K. E. Ward, R. M. Pinkerton, *The Characteristics of 78 Related
+  Airfoil Sections from Tests in the Variable-Density Wind Tunnel*, NACA Report 460, 1933
+  (reprint). NTRS 19930091108. — Used for: NACA thickness polynomial and its defining
+  conditions (report p. 4), four-digit mean line, LE radius 1.10 t² and the
+  perpendicular-to-mean-line combination (p. 5) in `aeroforge.geometry.airfoil`.
+  — Verified: equations transcribed from the scanned pages (rendered and read 2026-12-10);
+  tests evaluate an independent transcription. — Erratum R-1 (Fig. 1, x = 0.05: table
+  5.925 %, equation 5.92447 %): see the [NACA-R824] entry.
+- [NACA-R537] E. N. Jacobs, R. M. Pinkerton, *Tests in the Variable-Density Wind Tunnel of
+  Related Airfoils Having the Maximum Camber Unusually Far Forward*, NACA Report 537, 1935.
+  NTRS 19930091610. — Used for: five-digit simple mean-line equations (p. 521) and Table I
+  values of m and k₁ for the 210–250 lines (p. 522). — Verified: transcribed from the scan;
+  the reflexed-line constants (Table I, 221–251) were read but are not used.
+- [NACA-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers Jr., *Summary of Airfoil Data*,
+  NACA Report 824, 1945. NTRS 19930090976. — Used for: five-digit numbering (design lift
+  coefficient = 3/2 × first digit, in tenths) and linear scaling of mean lines ("NACA 430 …
+  multiplying the data for the NACA 230 mean line by the ratio 4:2", p. 5); combination
+  equations (1)–(4), p. 4. — Verified: read from the scanned pages 2026-12-10.
+  — Independently re-verified (geometry verifier, 2026-12-10): R460 p. 4 coefficients,
+  conditions and Fig. 1 table (20 % basic ordinates), p. 5 mean line, LE radius and Fig. 2
+  NACA 6321 worked example; R537 p. 521 equations and Table I (all ten rows); R824 p. 4
+  eqs. (1)–(4), p. 5 numbering and the 4:2 / 6:2 scaling sentence, and Supplementary data III
+  (report pp. 98–99 = PDF pp. 103–104) NACA 2412 and NACA 23012 ordinates. Reference
+  findings (source errata, not code defects; the defining equations are the reference):
+  **R-1** — R460 Fig. 1 prints 5.925 % at x = 0.05 where its own equation gives 5.92447 %
+  (a last-digit error in the 1933 table); **R-2** — the R824 supplementary ordinate tables
+  deviate from the defining equations by up to 1.84e-4 c (2412, lower surface, x = 0.60) and
+  2.99e-4 c (23012, lower surface, x = 0.0125). Use the equations, not the tables, as
+  reference (validation/reports/geometry-verification.md; docs/modules/geometry.md).
+- [GLTF2] Khronos Group, *glTF 2.0 Specification*, version 2.0.1, 2021.
+  https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html — Used for: coordinate system and
+  units (§3.4: right-handed, +Y up, +Z forward, −X right, metres), GLB container (§4.4: magic
+  0x46546C67, version 2, JSON chunk 0x4E4F534A padded with spaces, BIN chunk 0x004E4942 padded
+  with zeros, 4-byte alignment), accessor alignment and POSITION min/max requirements (§3.6,
+  §3.7.2.1), node matrix column-major, primitive modes 3 = LINE_STRIP, 4 = TRIANGLES, target
+  codes 34962/34963. — Verified: text of the published HTML read 2026-12-10.
+- [GLTF-VALIDATOR] Khronos Group, *glTF-Validator* 2.0.0-dev.3.10 (npm package
+  `gltf-validator`, Apache-2.0). — Used for: independent validation of the `.glb` writer (run
+  outside the repository, 2026-12-10). — Verified: 0 errors, 0 warnings, 0 infos, 0 hints on
+  the fixture-aircraft export.
+- [FSF-LICENSES] Free Software Foundation, *Various Licenses and Comments about Them*,
+  https://www.gnu.org/licenses/license-list.html (read 2026-12-10). — Used for: GPL-3.0
+  compatibility of FTL ("compatible with GPLv3 … incompatible with GPLv2"), IJG, LGPL-2.1,
+  Apache-2.0, Expat, Modified BSD, Python licence, OFL-1.1 in the `cad` extra licence review.
+- [FT-LICENSE] The FreeType Project, `LICENSE.TXT` as vendored in VTK v9.6.2
+  (ThirdParty/freetype/vtkfreetype/LICENSE.TXT, read 2026-12-10). — Used for: dual licence FTL
+  or GPLv2 "(any later version can be used also)".
+- [OCCT-EXC] Open CASCADE SAS, `OCCT_LGPL_EXCEPTION.txt` (Open CASCADE exception v1.0 to
+  LGPL-2.1), github.com/Open-Cascade-SAS/OCCT (read 2026-12-10). — Used for: notice condition
+  of the exception ("prominent notice … that it makes use of … Open CASCADE Technology").
+- [CF-RECIPES] conda-forge feedstock recipes (`recipe/meta.yaml` / `recipe.yaml`, `license:`
+  field) for occt, freeimage, libraw, freetype, libjpeg-turbo, libtiff, libpng, zlib, xz, zstd,
+  openjpeg, openjph, libwebp, lerc, openexr, imath, libdeflate, fmt, lcms2, jxrlib, libcxx
+  (read 2026-12-10). — Used for: licences of the libraries bundled in the cadquery-ocp wheel
+  (which carries no notices for them; the wheel's dylibs were built by conda-forge
+  rattler-build per embedded build paths).
+
 - [NBS-C564] J. Hilsenrath et al., *Tables of Thermal Properties of Gases*, NBS Circular 564, 1955.
   https://nvlpubs.nist.gov/nistpubs/Legacy/circ/nbscircular564.pdf
   — Used for: the sourced lower temperature bound recommended for ISA+ΔT (re-check of atmos fixes,
@@ -593,6 +650,47 @@ against the atmosphere module/reference of T03.
   tornado.redhammer.se; openvsp.org/download.php; github.com/MIT-LAE/pyna; github.com/RCAIDE/RCAIDE;
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
+
+## Component manager sources (T23, accessed 2026-12-10)
+- [MINISIGN-FORMAT] F. Denis, *Minisign* (signature and public-key file formats), 2024.
+  https://jedisct1.github.io/minisign/ — Used for: `aeroforge.components.signing` (Ed25519 over
+  BLAKE2b-512 "ED" signatures, key id, trusted comment and global signature). — Verified:
+  interoperability tests in both directions against rsign2 0.7 (`cargo install rsign2 --locked
+  --root .tools/oracles`), `tests/test_components_signing.py`.
+- [RSIGN2] F. Denis, *rsign2* 0.7 (Rust implementation of minisign), crates.io. — Used for: an
+  independent oracle for signatures and keys only (never shipped). — Verified: as above.
+- [PYTHON-TUF] The Update Framework, *python-tuf* 7.0.1, PyPI. https://theupdateframework.io/ —
+  Used for: the evaluation in design §4.6 (not adopted). — Verified: experiment E1 (expired
+  timestamp refused with no override; installed sizes measured).
+- [PYPA-INSTALLER] PyPA, *installer* 1.1.0 (MIT), PyPI. https://installer.pypa.io/ — Used for:
+  installing wheel sets with RECORD validation and no bytecode (`aeroforge.components.wheels`).
+  — Verified: `tests/test_components_python.py` (RECORD tamper refused), the NeuralFoil set.
+- [PYCA-CRYPTOGRAPHY] PyCA, *cryptography* 51.0.1 (Apache-2.0 OR BSD-3-Clause), PyPI. — Used for:
+  Ed25519 and the test CA. — Verified: licence audit passes; signing tests.
+- [TAURI-PATHS] Tauri 2, `PathResolver::app_local_data_dir`, as used by T21's design
+  (`docs/design/desktop-updater.md` on `feat/desktop`, app identifier `org.aeroforge.desktop`). —
+  Used for: the default store location (design §5.1). — Verified: per-OS paths implemented in
+  `store.default_root` and tested with simulated platforms; to be confirmed against the desktop
+  app when T21 integrates (§13).
+- [SEMVER] T. Preston-Werner, *Semantic Versioning 2.0.0*. https://semver.org/ — Used for:
+  version parsing and precedence (`aeroforge.components.semver`). — Verified: precedence tests
+  from the specification's examples.
+- [GPL-2.0-TEXT] Free Software Foundation, *GNU General Public License, version 2*.
+  https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt (SHA-256 edaef632…33f6) — Used for: the
+  COPYING file shipped with the XFOIL and AVL binaries (upstream tarballs carry no GPL text). —
+  Verified: hash pinned in `packaging/components/{xfoil,avl}.json`.
+- [GCC-RELEASES] GNU Project, GCC 16.2.0 and 14.4.0 release tarballs and detached signatures,
+  https://ftp.gnu.org/gnu/gcc/, with https://ftp.gnu.org/gnu/gnu-keyring.gpg. — Used for: the
+  toolchain source artifacts of the statically linked GCC runtime. — Verified: gpg VALIDSIG
+  (design §12 E3); the 16.2.0 hash also equals the Homebrew bottle's `sbom.spdx.json`.
+- [GCC-RLE] Free Software Foundation, *GCC Runtime Library Exception*, version 3.1, 31 March
+  2009, as `COPYING.RUNTIME` in gcc-16.2.0.tar.xz (SHA-256 9d6b43ce…0f74, identical in the
+  Homebrew GCC 16.2.0 prefix). — Used for: the licence of the statically linked libgfortran/libgcc
+  in the solver binaries (`GPL-3.0-or-later WITH GCC-exception-3.1`). — Verified: the definitions
+  of Target Code and Eligible Compilation Process and the §1 grant read in that file.
+- [DOCKER-GCC] Docker Official Image `gcc:14` (GCC 14.4.0 built from the GNU release on Debian),
+  image id sha256:ae5dd864…9779. — Used for: the linux-aarch64 solver builds. — Verified: id and
+  compiler version recorded in the build fragments.
 
 ## Airfoil workspace design (T22, accessed 2026-12-10)
 Sources consulted for `docs/design/airfoil-workspace.md`. NACA-R460, NACA-R537 and NACA-R824 are

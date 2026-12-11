@@ -55,6 +55,21 @@ NeuralFoil 0.3.3.
 | Example notebooks and example aircraft definitions | Not yet chosen; examples are usually best under a permissive licence (e.g. CC0-1.0 or MIT) so users can copy them into their own projects. | pending-owner |
 | Generated artefacts (tables, plots, validation reports) | Inherit the licences of their inputs (data above) and of AeroForge. | track per artefact |
 
+## Data in redistributed components (T23 component manager)
+
+What the signed components (`packaging/components/`, design `docs/design/component-manager.md` §7)
+carry or deliberately leave out. Component distribution is redistribution.
+
+| Asset | Component | Shipped | Licence | Evidence | Status |
+|---|---|---|---|---|---|
+| NeuralFoil weights (row above) | `neuralfoil` 0.3.3 wheel set | yes, unmodified inside the NeuralFoil wheel | MIT | as above; wheel SHA-256 equals the `uv.lock` hash | verified (weights) |
+| UIUC-derived airfoil coordinates (`airfoil_database/`, 2 170+ files) | `neuralfoil` (AeroSandbox wheel) | **no**: removed at build, RECORD rewritten; build fails if the path disappears upstream | none found | per-path counts and listing hash in `packaging/components/built/neuralfoil-*.json`; full list inside the signed `wheelset.json` | needs-review / never bundled (T22: user-initiated fetch only) |
+| ISA sample values (`isa_data/isa_sample_values.csv`) | `neuralfoil` (AeroSandbox wheel) | **no** (removed) | unknown (engineeringtoolbox.com copy) | `isa_data/CITATION.md` | not-used |
+| ISA layer table (`isa_data/isa_table.csv`, 8 rows) | `neuralfoil` (AeroSandbox wheel) | **yes** | facts: base altitudes, lapse rates and base temperatures that define the standard atmosphere (ISO 2533 / [US76] Table 4); CITATION.md says copied from Wikipedia | `import aerosandbox` reads it at import time (`atmosphere/_isa_atmo_functions.py`, measured: import fails without it); rows 1–7 equal [US76] Table 4 (Hb, LM,b, TM,b); the 84.852 km row gives −86.28 °C (186.87 K) where [US76] gives 186.946 K (checked 2026-12-10 against `crates/aeroforge-atmos/src/isa.rs`) | shipped as facts; **flagged for owner review** |
+| Turbine engine data, wind statistics, Thingiverse 3-D assets | `neuralfoil` (AeroSandbox wheel) | **no** (removed) | unknown / per-item | rows above | not-used / must not ship |
+| Benchmark case files (14 cases), schema, transcription records | `aeroforge-benchmarks` 0.1.0 | yes | compilation: GPL-3.0-or-later (repository licence candidate); data: U.S. Government works, NTRS `GOV_PUBLIC_USE_PERMITTED` / distribution PUBLIC per case | `LICENCE-EVIDENCE.json` in the artifact; build refuses a case without the NTRS determination | verified (sources); **pending-owner** (outbound data licence) |
+| GNU GPL v2 text, Xplot11 LGPL v2 text | `xfoil`, `avl` | yes (COPYING, COPYING.LIB) | licence texts | hashes pinned in the definitions | verified |
+
 ## Adding an entry
 
 1. Locate the asset's licence text or statement (inside the package, the upstream repository,

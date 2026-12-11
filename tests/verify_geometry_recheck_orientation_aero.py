@@ -137,7 +137,10 @@ def _vortex_stations(ac, method="asb.vlm", res=8):
     tr = aircraft_to_asb(ac)
     ad = asb3d.AsbVlmAdapter() if method == "asb.vlm" else asb3d.AsbLiftingLineAdapter()
     case = AsbCase(airplane=tr.airplane, reference=tr.reference, conditions=[],
-                   options={"spanwise_resolution": res}, translation_version=TRANSLATION_VERSION)
+                   # the adapter's defaults plus the resolution under test (since PR #20's
+                   # final rounds the VLM also reads chordwise_resolution here)
+                   options={**ad.default_options(), "spanwise_resolution": res},
+                   translation_version=TRANSLATION_VERSION)
     w = ad._solver_input(tr.airplane, case)[0].wings[0]
     out = []
     for j, xs in enumerate(w.xsecs):
