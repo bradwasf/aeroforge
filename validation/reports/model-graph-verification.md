@@ -3889,3 +3889,145 @@ CPython 3.13.7). Result: **exit code 0**, "All checks passed."
 
 A first gate run failed exactly the two `object()` stand-in tests listed under test edits.
 The run quoted above is the second one.
+
+## Round-11 re-check (fix round 10)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-r11`,
+based on `feat/model-graph` at `c08352d` (fix round 10, key schema `/11`), compared against
+`fc24039` (round 9) and `34215de` (round 8). Date 2026-12-10. No implementation file is
+changed in this round. New suite: `tests/verify_model_r11_keys.py` (helpers
+`tests/_verify_model_r11_helpers.py`).
+
+### Expectations (written and committed before any check was run)
+
+The rule is the same as in rounds 5 to 10.
+* A route that serves, without an error, a result that the code now loaded would not produce
+  is a **defect** (a *stale result*), unless graph.md lists the route under "Still not
+  covered".
+* A route that makes a node uncacheable or re-run is **safe**. It is still *over-keying*
+  when it plausibly makes caching useless for ordinary code.
+* A route that makes a node **fail** is a defect of its own kind (*failure*). A failure whose
+  message names the wrong cause is a minor *failure* defect.
+* "Edited" means a project `.py` file rewritten with value 1.0, then 2.0. "Rebuilt" means a
+  binary at a new inode. Two fresh processes share a `ResultStore`. A check passes on
+  `executed 2.0` or uncacheable, and fails on `cached 1.0`.
+* Every defect gets a strict xfail (`strict=True, raises=AssertionError`) with a minimal
+  reproducer. Whether it is new is decided by running the reproducer against `git archive`
+  copies of `fc24039` and `34215de` (same `_core`).
+
+**A: soundness of "by binary only" (unreached, non-exporting project extensions).**
+The fix-round-10 note says this is sound because "nothing the node reaches can call them
+except through a call-time import". By reading, that is false whenever a reached extension
+holds a reference to an unreached one's code outside every namespace.
+* **A1, hypothesis (stale).** A reached extension `R` keeps a callback in a C static
+  (`register(f)`, Cython `cdef object _cb`). An unreached extension `U` registers its own
+  compiled function `U.cb` at import. `U.cb` reads `U`'s namespace global: (i) `h`, a function
+  of a project helper (`from helper import h`), or (ii) `GAIN`, a float of a project helper.
+  The helper is then edited. `U`'s binary is keyed; its namespace is not. Expected **cached
+  1.0 (stale)** at `c08352d`, and **re-run** at `fc24039`, which read every loaded namespace.
+  If confirmed, this is a defect, not a documented route. graph.md says that data reached
+  "through the namespace of a loaded project extension module" is covered. Only a *Python*
+  callable handed over at run time is listed as not covered.
+* **A2, hypothesis (stale).** `U`'s initialisation copies its global `GAIN` into `R`'s C
+  static (`R.set_gain(GAIN)`). graph.md's remedy for start-up copies is "keep such values as
+  module globals (they are keyed by value)". `U` does keep `GAIN`, but `U` is not read.
+  Expected stale; it is judged together with A1.
+* **A3, controls (expected pass).** `U` monkeypatches a reached `R`'s attribute (`R.K =
+  helper.GAIN`; `R.fn = U.cb`). `U` appends `U.cb` to a list in a project Python module that
+  the node's code reads. Each must re-run, because `R`'s namespace or the node's globals key
+  the value.
+* **A4, by reading and probe.** Capsule exports in unrecognised forms (a list of capsules, a
+  capsule placed in another module's namespace). graph.md lists "a form not recognised
+  above", so these are **documented**. The probe only confirms that the exporter is keyed by
+  binary. `ctypes` pointers into an unreached extension held by the node or by `R`: expected
+  **uncacheable** (C types have no canonical form). `atexit`, import hooks, audit hooks and
+  process-global library state (`np.seterr`, the `decimal` context, the FP rounding mode):
+  judged by reading.
+
+**B: R10-1 (the process child loads the parent's extensions).**
+* **B1.** An extension loaded in the parent from a file path that is not on `sys.path`.
+  Expected: the child loads it from the file, and the node runs.
+* **B2, hypothesis.** Name collision. The parent loaded `e` from directory 1 by file. A
+  *different* `e` is importable by name from `sys.path` in the child. The child imports the
+  wrong one by name. Its identity differs, and the node fails with "was the source edited
+  after the engine imported it?", which names the wrong cause. Expected **minor failure
+  defect** (fail-safe, misleading). Pass if the message names the extension.
+* **B3, hypothesis.** An orphaned extension image in the parent (R10-4 layout) and a process
+  node reaching project code. graph.md says the node fails. Expected: it fails with the same
+  "source edited" message, which does not say "orphaned image". **Minor failure defect.**
+* **B4, observation probe.** The child loads extensions in name order, not in the parent's
+  import order. With two unreached extensions that register into `R` (last wins), a thread
+  run and a process run under one key may differ.
+
+**C: R10-2 canonical forms.**
+* **C1.** A `pathlib.Path` subclass: expected uncacheable (exact types only). That is
+  over-keying, as an observation. For `PureWindowsPath` on POSIX: canonical, and two equal
+  paths give one key. `WindowsPath` cannot be instantiated on POSIX.
+* **C2.** For `re.Pattern`, a `str` pattern and a `bytes` pattern with the same text give
+  different keys, and so do different flags. Equal patterns give one key.
+* **C3, hypothesis (stale).** Sentinel identity. Every bare `object()` has the same
+  canonical form, so *aliasing* is lost. For `_A = object(); _B = object()` edited to `_B =
+  _A`, with `run` returning `1.0 if _B is _A else 2.0`, the key is equal and the result is
+  expected **stale**. At `fc24039` a sentinel was uncacheable (safe), so this would be new
+  in fix round 10. Aliasing of mutable values (lists) is the pre-existing general form, and
+  is checked as an observation. Cross-process stability of one sentinel: expected cached
+  (no miss).
+
+**D: R10-3, functions through containers below a reached namespace.** `r10x.X = {"a":
+Run(t)}`, a callable instance whose state `t` holds `h` (`h` calls `g`, and `g` is edited).
+Shapes: a nested list/tuple; a self-referencing list (a cycle); a `frozenset`; a
+`MappingProxyType`; a project class whose class attribute is a dict holding `h`; a closure
+over `h` inside a list; a `deque`. Expected: **re-run** in every shape. A deep-reached `h` of
+an *installed* package keeps its origin key (no over-keying): expected cached on a second
+run.
+
+**E: R10-4 image id and the orphan list.**
+* **E1 (macOS).** The same source linked twice (new inode) gives an equal `LC_UUID`. A
+  changed source gives a different one. `-Wl,-no_uuid` gives no id, so an orphaned image makes
+  the node uncacheable (named reason).
+* **E2 (Linux, offline `gcc:14` image).** `gcc:14` links without a GNU build-id by default
+  (memory note). Without one, the id cannot be read (uncacheable, fail-safe). With
+  `-Wl,--build-id` the id is content-derived: equal for equal input, different for changed
+  input. So "the linker derives it from the content" holds only for default-on distributions,
+  and the fall-back is fail-safe.
+* **E3, hypothesis (stale).** An orphaned capsule exporter is keyed by image id only, while
+  the same exporter still in `sys.modules` is keyed in full. Its namespace global (a helper
+  value its capsule function reads) is then not keyed. Expected **stale**, minor (rare
+  layout). The control (not orphaned) is expected to re-run.
+* **E4, hypothesis.** The orphan cache stamp `(image count, len(sys.modules), sum of module
+  ids)` can collide when a removed module object is freed and another module takes its
+  address. That is a stale orphan list in process. If it reproduces deterministically across
+  fresh processes, it is a **stale** defect (minor). Otherwise it is an observation.
+
+**F: the `runtime_state` rule.** For a logger, a `threading.Lock`, `random.Random`, numpy
+`default_rng()`, `os.environ` and a `singledispatch` function, (i) in a reached extension's
+namespace and (ii) as a global read by `run`:
+* the reason names the type and a name;
+* adding exactly that name to `runtime_state` makes the node cacheable (`executed`, then
+  `cached`).
+
+Pass if each suggested name is the one that works.
+
+**G: the two edited tests.** Legitimate if:
+* each test's intent (an uncanonicalisable default or value makes the node uncacheable, and
+  uncacheable results accumulate) still holds with `threading.Lock()`;
+* the assertion is unchanged;
+* a mutant in which the lock *were* canonical would fail the test.
+
+**H: cost.** Interleaved fresh processes, the variant order rotated, min of 9 calls per
+process and min of 9 processes per variant per round. Variants `34215de`, `fc24039` and
+`c08352d`, all with the same `_core`. Graphs:
+* control;
+* project (2 extensions);
+* **my +10 large-namespace case**: 10 extra unrelated extensions, each with 200 globals (100
+  functions, 100 data values).
+
+Claim: r10/r8 is 1.02–1.11×, and r10 is far below r9 with many extensions. Pass if r10/r8 ≤
+1.25 on the +10 case and the control is 0.95–1.05. The first-key overhead is reported.
+
+**I: regression.**
+* Every earlier verifier suite passes.
+* The 3 old xfail marker blocks are byte-identical to `587729b`.
+* `KEY_SCHEMA == …/11`, and `/5`–`/10` records are never served.
+* The full gate runs on both interpreters: uv 3.13.18 (`.venv`) and pyenv 3.13.7 (a second
+  environment outside the tree, through `UV_PROJECT_ENVIRONMENT`).
