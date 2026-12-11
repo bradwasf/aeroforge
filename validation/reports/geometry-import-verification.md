@@ -657,6 +657,6 @@ pytest: **1690 passed, 8 skipped, 51 xfailed, 0 XPASS, 442 s**.
     test.
 - The round-3 files alone:
   - AVL: 12 passed, 7 xfailed;
-  - safety: 31 passed, 6 xfailed;
+  - safety: 29 passed, 6 xfailed;
   - CAD: 49 passed, 28 xfailed;
   - CPACS/OpenVSP/XFLR5: 84 passed (with TiGL).
