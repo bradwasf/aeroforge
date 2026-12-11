@@ -286,9 +286,36 @@ def test_no_benchmarks_dir_is_reported_honestly(svc, me, tmp_path, monkeypatch):
     assert "no benchmark results" in ev["solvers"][0]["note"]
 
 
+@pytest.mark.xfail(strict=True, reason="premise superseded: PR #32 (benchmarks) adds "
+                   "validation/benchmarks/results; replaced by "
+                   "test_reports_link_each_scored_solver_to_exactly_its_benchmark_file")
 def test_repo_has_no_benchmark_results_yet_so_reports_link_none():
     """Fact check for the report: the evidence section can only be empty on this branch."""
     assert not (ROOT / "validation" / "benchmarks" / "results").exists()
+
+
+def test_reports_link_each_scored_solver_to_exactly_its_benchmark_file(monkeypatch):
+    """Replacement added at the #32 merge (orchestrator): with the committed benchmark results,
+    the evidence section links every scored solver to exactly its own result file (attribution
+    by the documents' structured solver field, never by file name), and the run record
+    (run.json, which names no single solver) is linked to none."""
+    from aeroforge.service import report
+
+    monkeypatch.delenv("AEROFORGE_BENCHMARKS", raising=False)
+    results = ROOT / "validation" / "benchmarks" / "results"
+    run = json.loads((results / "run.json").read_text(encoding="utf-8"))
+    scored = sorted(run["solver_versions"])
+    assert scored, "run.json must list the scored solvers"
+    linked_any = set()
+    for sid in scored:
+        links = report._benchmarks_for(sid)
+        assert [b["path"] for b in links] == [f"{sid}.json"], (sid, links)
+        doc = json.loads((results / links[0]["path"]).read_text(encoding="utf-8"))
+        assert sid in {doc.get(k) if not isinstance(doc.get(k), dict) else doc[k].get("id")
+                       for k in report._SOLVER_KEYS}  # fmt: skip
+        linked_any.update(b["path"] for b in links)
+    assert "run.json" not in linked_any
+    assert report._benchmarks_for("no-such-solver") == []
 
 
 def test_plots_are_real_svgs_from_data(svc, me, xss_project):
