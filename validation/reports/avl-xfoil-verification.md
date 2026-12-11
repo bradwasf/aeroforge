@@ -4067,3 +4067,323 @@ is a justified strict xfail; the expected xfail set is §21.6's 19. `git diff 22
 test is loosened.
 
 **Gate:** `bash scripts/check.sh` exits 0 with the new tests included.
+
+### 22.2 Results
+
+Measured on macOS arm64 with this worktree's AVL 3.52 and XFOIL 6.99 builds. Scratch scripts
+are not committed. Every number below was read from a command's output or is pinned by
+`tests/verify_avl_xfoil_r6.py` (helpers: `tests/r6_harness.py`). Timing is from a loaded
+host (load average ≈ 10; the 6-slot semaphore was full throughout).
+
+**R6-1 — N1g fuzz: the translation equals the exact oracle everywhere. A new miss: hairpin folds
+just beyond 0.1 C (N1h). A new false positive: joined wings (FP-J).**
+- (a) **Orderings:** 300 random permutations, each mirrored and not (600 translations). 276
+  are non-monotone: every one raises "lies on itself … out of spanwise order". The 24 monotone
+  ones (in order or reversed) have no flag. **0 exceptions.**
+- (b) **Folds, translation:** 400 folds (hairpin 177, C-fold 223; h/c 0.005–0.5, above and
+  below), each mirrored and not. Oracle: 343 near, 57 not flagged, 0 coplanar. **0 mismatches**
+  in raise / flag / `uncored`, and d equal to 1e-9 C. **0** crashes.
+- (b) **Folds, AVL** (random subset of 200):
+  - **Not assessable** at the pre-registered lattices: 150. AVL refuses 6 × 12 ("Insufficient
+    number of spanwise vortices") when 12 strips cannot be placed across the sections. That is
+    independent of the overlap (§22.3). These 150 were re-assessed at 6 × 24 / 12 × 48 / 24 × 96
+    (added after the result). 39 more became assessable; 111 still could not be.
+  - Assessable: 89.
+
+    | shape, adapter decision | AVL-broken | AVL-converged |
+    |---|---|---|
+    | hairpin, flagged | 62 | 3 |
+    | hairpin, **not flagged** | **6** | 3 |
+    | C-fold, flagged | 0 | 6 |
+    | C-fold, not flagged | 0 | 9 |
+
+  - **Misses: 6 hairpins, d/C = 0.101–0.170, all just above the rule.** One is caught at run
+    time by the coefficient bound. The other **5 are silent**. 4 of them have CD ≤ 0 at some
+    lattice: e.g. fuzz case 20 (d/C 0.1012) gives CD −0.036 / **−0.279** / +0.004 and CL 0.149
+    / 0.326 / 0.305. The −0.279 is at 12 × 24, the default lattice. Only the generic lattice
+    flag is raised.
+  - The mechanism: a hairpin (two adjacent panels on the same side of their shared section) is
+    a wedge. The sheets meet at the shared section whatever d is, because d is the *largest*
+    separation over the common area. A C-fold has a connector, so its gap is uniform. All 9
+    unflagged C-folds (d/C 0.12–0.33) converged.
+  - Plausibility check (added after the result): polyhedral and gull wings, sections entered
+    root, tip, break. Flagged at d/C 0.0998 and 0.0745, where AVL is broken. Unflagged at d/C
+    0.19–0.47, where it is only mildly off: first CL step 6–10 %, last ≤ 3 %, converging to
+    the in-order wing within 0.4 %. The severe misses need the fold to reach back past earlier
+    sections.
+  - **N1h, medium**: the N1g family and the N1g rule (§18.1: a silent wrong result from a
+    sections-out-of-order error), at reduced frequency.
+- (c) Mirrored and unmirrored give the same decision on all 700 fuzz geometries. The half
+  model (`iYsym = 1`) equals YDUPLICATE to ≤ 1e-12 relative in CL, CD and Cm on two folds
+  (`test_half_model_equals_yduplicate_on_a_fold`).
+- (d) Degenerate cases: one section, two sections at the same (y, z), a chord step at the same
+  (y, z), zero chord (root or tip): `ValidationError` from the model in every case. The 1e-9 m
+  sliver at a chord step: no flag. A fold 1e-6 m wide on 2 m panels is inside the insets and
+  not seen; 1e-4 m raises. That is the stated resolution (observation, as O5).
+- **False positives, 76 legitimate shapes.** Not flagged:
+  - box wings (16 one-surface with taper and stagger, 3 three-surface);
+  - C-wings (6), gull and inverted gull, 9 winglets (up and down, 60° and 90°, toe-out, a
+    5-section blended one);
+  - kinked wings with 30, 60 and 120 sections;
+  - canard + wing + fin, T-tail, twin fins, 6 biplanes, tandem;
+  - the chord-step sliver, 2 tip loops;
+  - joined wings with H = 1 c, and H = 0.6 c with stagger 1 c.
+
+  **Flagged: 16 joined wings** (rear wing swept forward to the front tip; H = 0.1–0.6 c at the
+  rear root):
+
+  | joined wing | flagged | AVL-broken | AVL-converged (false positive) |
+  |---|---|---|---|
+  | one surface (the new N1g rule) | 8 | 2 | **6** |
+  | two surfaces (round-4 rule, pre-existing) | 8 | 5 | **3** |
+
+  - Every flag is un-cored, so the case is rejected at run time unless
+    `allow_uncored_overlap` is set. Example: one surface, H 0.3 c, stagger 2 c, d 0.043 m on
+    chord 1: CL 0.517 / 0.500 / 0.494, regular.
+  - **FP-J, medium** under §22.1's pre-registered rule (a run-time rejection of a plausible,
+    AVL-converged configuration). It is the wedge again, from the other side: near the joint
+    the sheets meet, and at the same d some cases converge and others break (H 0.1: 2 of 3 one-
+    surface cases broken). No threshold on d separates them (R6-2). The opt-in is the
+    mitigation available today.
+- Prediction check: the joined-wing false positive was predicted. The hairpin miss was not.
+
+**R6-2 — Scale of the rule: keep the largest chord, for both rules.**
+- The grid's 140 cases: 38 were not assessable at either lattice sequence (36 of them S1 C-wings
+  with low tip fins: AVL cannot place the fin section with 12–24 cosine strips), and 102 were
+  assessable. The implementation equals the oracle's largest-chord decision on all 140.
+
+  | scale | misses (of them B1–B3) | false positives |
+  |---|---|---|
+  | **largest** (implemented) | 8 (0) | 25 |
+  | **local** (pre-registered: largest of the 4 bounding chords) | 8 (0) | 25 |
+  | local-min (sensitivity: smaller of the two panels' largest chords) | 16 (3) | 9 |
+
+  Per family (largest = local): S1 22 assessable, 5 FP; S2 30, 16 FP; S3 40, 8 misses (all
+  B4 only: a first CL step of 3.5–34 %, last step ≤ 3.1 %) and 1 FP; S4 10, 3 FP (cored, warning
+  only). local-min removes 16 FP but adds 8 misses (S3 ×5, S4 ×3), 3 of them with CD ≤ 0.
+- **Why local = largest on this grid.** Every case has a two-section wing. Its single panel
+  runs from the root, so "the chords of the two panels involved" always includes the root
+  chord. That holds for §21.2's tapered C-wing too (wing panel 2.0 → 0.5 m): the brief's local
+  scale does not remove that false positive.
+- In the fuzz (multi-section wings, where the two scales differ), local removes 2 flags from
+  AVL-**broken** hairpins (d/C 0.089 and 0.091, CD ≤ 0) and removes no false positive.
+- **Decision (rule of §22.1): keep the largest chord**, for the within-surface and the
+  between-surface rule. local adds misses and removes nothing. local-min trades 16 false
+  positives for 8 new misses, 3 of them severe.
+- The §21.2 tapered C-wing false positive is therefore a documented limitation (observation),
+  not a defect. Note also that with default settings that model does not run at all (L1 below).
+- The data point at the actual problem. Folds misbehave by *shape* (wedge or uniform gap), not
+  by chord scale: hairpins are broken at d/C up to 0.17 (6 misses) and, mildly, up to 0.74
+  (S3), while C-folds converge from 0.1 C on. A wedge-aware measure is the likely fix for N1h
+  and FP-J together; the scale is not.
+
+**R6-3 — Q9-m: pass.**
+- The seven markers are `strict=True` with the `raises=` of §21.3.
+- With `--runxfail` each fails with exactly that type:
+  - `AssertionError` ×3 (`('…', ('SolverInputError', False))`) and ×1 (`['avl.near_co…'] ==
+    []`);
+  - `SolverInputError` ×3 ("…within 0.0499 m / 0.0349 m…").
+- Probe: a strict xfail with `raises=AssertionError` whose test raises `TypeError` is
+  reported **FAILED**. A wrong exception type now fails the gate.
+
+**R6-4 — Q9-c: pass. One coupling nit (Q9-c2).**
+- (a) `EDGE_TOL_REL` is `ast.Constant(1e-06)`, and `avl` binds none of the three names.
+- (b) The AST scan finds no bare-name use of the three names in `avl.py`.
+- (c) `from aeroforge.solvers.aero.avl import NEAR_PLANE_REL` works and gives the same object.
+- (d) The deletion subprocess test passes (regression run).
+- (e) #20's `translate.py` cannot be dropped into this branch: it imports `KINK_TOL`,
+  `kink_stretch` and `mitre_section` from #20's `_asb`. So the rename was simulated on this
+  branch's `translate.py` (scratch export, this worktree's `_core`, every AVL/XFOIL file, not
+  slow):
+  - **`NEAR_PLANE_REL` → `NEAR_PLANE_FRAC`:** `avl` imports; 710 passed, 7 failed.
+    - 5 failures ask for the old name (`AttributeError … has no attribute 'NEAR_PLANE_REL'`)
+      or pin #20's byte identity.
+    - 1 is the implementer's deletion test, which cannot delete a name that no longer exists.
+    - 1 is an environment artifact: an autocrlf clone of the non-git scratch export.
+
+    As intended.
+  - **`IN_PLANE_TOL_REL` → `IN_PLANE_TOL`:** `avl` imports, but
+    `tests/test_solvers_avl_round2.py` does `from …avl import (FLAG_IN_PLANE_MIRROR,
+    IN_PLANE_TOL_REL, …)` at module level. Collection fails, and pytest aborts the **whole
+    session** ("Interrupted: 1 error during collection").
+  - **Nit Q9-c2:** loud, not silent. The "only a lookup of the old name fails" claim holds for
+    `avl`, not for the test suite. Move that import into the tests that use it, or expect the
+    abort at the #20 merge.
+
+**R6-5 — MSG: the self and cored texts are accurate; the un-cored text is wrong in one case.**
+- Self text: only for a == b. Cored text: only for different written COMPONENT indices with
+  d > 1e-3 C. The numbers cited (17 % → §20's 16.8 %; CL 0.225 / CD −0.0017 / 0.400 / 0.0066)
+  equal §20's.
+- **MSG-X (nit, contrived; predicted).** Two surfaces crossing in planform (one swept back 45°,
+  one forward), 1e-4 c or 5e-4 c apart: `junction_components` writes COMPONENT 1 and 2, but the
+  message says "They are one AVL COMPONENT, so AVL applies no vortex core". aic.f:101–104 then
+  applies RCORE = max(VRCOREC·c, VRCOREW·strip width). The `UNCORED_REL` comment ("closer than
+  this × chord is one AVL COMPONENT") is wrong in the same case.
+- Observation: within a component aic.f uses RCORE = 1e-4 × strip width, not 0. "No vortex
+  core" is a fair shorthand.
+
+**R6-6 — O4-w and W: numbers correct; one stale sentence.**
+- ES23.15 → 16 significant digits → ≤ 5e-16. (1 + 2) × 5e-16 = 1.5e-15 and (1 + 2557) × 5e-16
+  = 1.279e-12 → 1.3e-12. Both are stated in §19.4, and `rel_tol` 0.01 / `abs_floor` 1e-4 equal
+  `CONVERGENCE_DEFAULTS`.
+- **O4-w2 (nit, predicted):** §19.4 still says output precision "would reach 1 % only at
+  κ ≈ 1e14". That is the 1e-16 value; with 5e-16 it is κ ≈ 2e13. No conclusion changes.
+- W: the lattices double both counts, the default `cspace = sspace = 1.0` is cosine, and
+  `test_slotted_flap_table_reproduces` (slow) passes.
+
+**R6-7 — #18 merge prep: the condition flips, but one of the three originals fails after the
+merge (P18).**
+- (a) Here `MODEL_REJECTS_EXACT_Y0` is False and the three originals pass.
+- (b) Throwaway merge of `origin/feat/model-graph` **`fc24039`** (§21.4 used `34215de`), in a
+  nested worktree (`.scratch/merge18`, detached commit `018c894`, never pushed). It had its own
+  `.venv`, its own AVL/XFOIL builds and regenerated notices. Conflicts: `DECISIONS.md` and
+  `THIRD_PARTY_NOTICES.md` taken from this side (the notices regenerate identically), and one
+  comment line in `pyproject.toml`.
+- (c) The condition is **True** there. The two r3 originals are **XFAIL** with the marker's
+  reason. The `_post18` forms and `test_exact_y0_…` pass.
+- (d) Full pytest in the merge tree: **1 failed, 1873 passed, 1 skipped, 25 xfailed**. The 6
+  extra xfails are #18's own and the two r3 originals.
+  - **The failure is P18 (low, merge-blocking).**
+    `verify_avl_xfoil_r2_geometry.py::test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored`
+    fails with `AssertionError`, not `ValidationError`.
+  - Its helper `_regular_or_named` catches the model's error through `_attempt` and then
+    asserts `not isinstance(r, Exception)`. So `raises=pydantic.ValidationError` does not
+    match, and the strict xfail does not absorb it.
+  - §21.4 checked the condition against #18, not the marked tests.
+  - Fix: `raises=(pydantic.ValidationError, AssertionError)` on that one test, or delete it
+    in favour of `test_n1a_in_plane_mirrored_surface_post18`.
+- `test_post18_condition_equals_the_model_decision` passes on both sides of the merge.
+
+**R6-8 — Cost: quadratic, within the limits; pass (observation).**
+- Stress layout (biplane, tail, twin fin, all mirrored) with N sections each. `surface_overlaps`
+  min of 3 / `aircraft_to_avl`:
+
+  | panels | gap 0.5 c | gap 0.08 c (all neighbours clipped) |
+  |---|---|---|
+  | 480 | 0.143 / 0.175 s | 0.213 / 0.253 s |
+  | 1 200 | 0.836 / 0.925 s | 1.049 / 1.139 s |
+  | 2 400 | 3.19 / 3.36 s | 3.84 / 4.02 s |
+  | 4 800 | 12.7 / 13.1 s | 13.2 / 13.6 s |
+
+- Growth exponent per doubling: 1.93, 1.93, 2.00 (O(n²), no blow-up beyond it). At 2 400
+  panels: 3.2 s (≤ 10 s); worst case 3.8 s (≤ 30 s).
+- **Observation:** AVL cannot run such models. Each section interval needs a strip, and NSMAX
+  is 500 strips over all surfaces and images, so a runnable model has at most ~500 panels
+  (≤ 0.2 s). But `surface_overlaps` runs in the translation, before `_check_array_limits` and
+  before AVL refuses the spacing. A 4 800-panel model therefore spends 13 s before failing.
+
+**R6-9 — Regression: pass.**
+- All 28 AVL/XFOIL test files, slow included: **796 passed, 1 skipped, 19 xfailed** (before
+  my r6 file).
+- The xfail set is exactly §21.6's 19: D4 ×3, D5 ×6, D12, M1, D9, Q9 ×6, the flap. The skip is
+  the XFOIL table case.
+- `git diff 223ed27 2d09d08 -- 'tests/verify_*'`: marker, import and reason lines only
+  (`REJECTED_BY_18` ×2, `raises=` on the 7, the 4 N1g markers removed). No assertion, input or
+  tolerance changed.
+
+**Found outside the plan — L1 (medium, pre-existing).** With default settings (lattice study
+on), the study's coarsest lattice (nchord/4 × nspan/4 = 3 × 6) cannot place the sections of
+ordinary models:
+- a 6-section cranked wing;
+- §21.2's tapered C-wing;
+- a C-wing with a 0.5 m tip fin;
+- a box wing, which fails even at 12 × 24.
+
+AVL stops ("Cannot adjust spanwise spacing … Insufficient number of spanwise vortices"), and the
+adapter raises `SolverError` "AVL produced no total-force file". The actionable line is only
+in the log tail. 3-, 4- and 5-section wings and winglets run.
+
+The adapter's own `avl_lattice()` predicts every one of these refusals ("stuck" exactly where
+AVL stops), but it is only called by `lattices_coincide`. With the study off, the 6-section
+wing runs (CL 0.319).
+
+Consequences:
+- §21.2's false-positive table (box wings, C-wings, 61-section wing) holds for the translation
+  only. Most of those models do not run with default settings.
+- This round's ground truth could not assess 150 of 200 folds and 38 of 140 scale cases.
+
+Severity by §18.1: a false rejection of plausible configurations, loud, so **medium**.
+
+### 22.3 Expectations that were wrong or incomplete (tolerances not changed)
+- **Not assessable.** §22.1 did not foresee that AVL refuses the 6 × 12 lattice for many
+  sections. Such cases were classed "not assessable" (neither miss nor false positive), not
+  B1. They were re-assessed at 6 × 24 / 12 × 48 / 24 × 96 (two-surface cases as half models).
+  The B1–B5 thresholds were unchanged. This was decided after seeing the first refusal.
+- **Harness bug.** My first harness version stored the ground truth with shuffled fields (a
+  dataclass field inserted before `cl`/`cd`). `broken` and `why` were right, so no decision
+  changed. The analysis remapped the stored fields, and the committed harness is fixed.
+- **Predictions.** R6-2 predicted that local would remove the C-wing false positive. It cannot,
+  because local equals largest for any two-section wing. The hairpin miss (N1h) was not
+  predicted. The joined-wing false positive and MSG-X were predicted.
+- **Added after results:** the polyhedral/gull plausibility check, the default-settings probe
+  (L1), the C-fold control in `test_n1h_reproducer_…`, and the merge-tree full pytest before
+  the merge-tree gate.
+
+### 22.4 Defects (round 6)
+
+| ID | severity | where | summary | reproducer (strict xfail) |
+|---|---|---|---|---|
+| N1h | **medium** (new; N1g family) | `surface_overlaps`, within a surface | A hairpin fold 0.10–0.17 × the largest chord apart is not flagged, but its sheets meet at the shared section. 5 silent misses in the fuzz, 4 with CD ≤ 0 (case 20: CD −0.279 at the default 12 × 24). | `test_n1h_hairpin_fold_beyond_0p1_c_is_flagged_or_regular` |
+| FP-J | **medium** by §22.1's rule (one surface: new; two surfaces: pre-existing) | `surface_overlaps` | Joined wings with H 0.1–0.6 c are flagged un-cored and rejected at run time. 9 of 16 converge in AVL (one surface 6/8, two surfaces 3/8); no threshold on d separates them. | `test_fp_j_converging_joined_wing_is_not_rejected[one_surface/two_surfaces]` |
+| L1 | **medium** (pre-existing) | lattice study / spacing | Default settings fail for 6-section wings, C-wings and box wings (3 × 6 cannot place the sections), with a log-tail error. `avl_lattice()` predicts it and is not used. | `test_l1_six_section_wing_runs_with_default_settings` |
+| P18 | low, **merge-blocking** | `REJECTED_BY_18` on the r2 N1a test | After #18 the test fails with `AssertionError` (its helper wraps the error), not `ValidationError`, so the merged gate fails. | `test_p18_marker_type_matches_the_r2_failure_under_18s_rejection`; merge tree: 1 failed |
+| MSG-X | nit (contrived) | un-cored message, `UNCORED_REL` comment | "They are one AVL COMPONENT" for surfaces written as COMPONENT 1 and 2 (X planform, d ≤ 1e-3 c) | `test_uncored_text_claims_one_component_only_when_it_is_one` |
+| O4-w2 | nit | §19.4 | "would reach 1 % only at κ ≈ 1e14" should be ≈ 2e13 with 5e-16 | `test_o4_one_percent_kappa_is_consistent_with_5e_16` |
+| Q9-c2 | nit | `test_solvers_avl_round2.py` module import | A rename of `IN_PLANE_TOL_REL` by #20 aborts the whole pytest session at collection | by simulation (§22.2 R6-4 e) |
+| — | observation | overlap cost | O(n²), within the limits. It runs before the array-limit check, so a model AVL cannot run (> ~500 panels) still costs up to 13 s. | §22.2 R6-8 |
+| — | observation | tapered C-wing (§21.2) | Conservative flag kept: no local scale does better (R6-2) | `test_tapered_c_wing_…` (implementer's) |
+
+**Closed in this round:**
+- N1g as specified: orderings, folds, degenerate cases, mirrored and unmirrored, all equal to
+  the exact oracle;
+- no false positive on 60 of the 76 legitimate shapes;
+- Q9-m, Q9-c (`avl` side), the MSG self and cored texts;
+- O4-w numbers, W;
+- the #18 condition flip;
+- regression.
+
+### 22.5 Pass/fail summary (round 6)
+
+| item | result |
+|---|---|
+| R6-1 (a) 300 orderings × 2: out of order raises, monotone does not | **pass** (0 exceptions) |
+| R6-1 (b) 400 folds × 2 against the exact oracle | **pass** (0 mismatches) |
+| R6-1 (b) no misses on AVL-broken folds | **fail: N1h** (5 silent hairpin misses, d/C 0.10–0.17) |
+| R6-1 (c) mirrored = unmirrored decision; iYsym = YDUPLICATE ≤ 1e-12 | **pass** |
+| R6-1 (d) degenerate cases | **pass** (observation: < inset width unseen) |
+| R6-1 legitimate shapes: no false positive | **fail: FP-J** (joined wings; 60/76 pass) |
+| R6-2 scale: local vs largest | **largest kept** (local = largest; local-min adds 8 misses) |
+| R6-3 Q9-m | **pass** |
+| R6-4 Q9-c (a)–(d); (e) rename | **pass**; nit Q9-c2 |
+| R6-5 MSG | **pass** except MSG-X (nit) |
+| R6-6 O4-w, W | **pass**; nit O4-w2 |
+| R6-7 #18: condition flips; originals xfail; merged suite passes | **fail: P18** (1 of 3 originals fails after the merge) |
+| R6-8 cost (exponent ≤ 2.3; ≤ 10 s at ~2 000 panels) | **pass** (2.0; 3.2 s at 2 400) |
+| R6-9 regression | **pass** (796 / 1 / 19) |
+| found: default settings on ordinary models | **fail: L1** (pre-existing) |
+
+### 22.6 Recommended status (AGENTS.md vocabulary)
+- **AVL adapter:** *numerically verified*, as in §20.6, now including self-overlap detection
+  for coplanar and near folds (exact, oracle-checked). Exceptions until fixed or accepted as
+  documented limitations:
+  - N1h (hairpin folds just beyond 0.1 C);
+  - FP-J (joined wings rejected; opt-in available);
+  - L1 (default settings fail for models with many or short section intervals).
+
+  Not *benchmark validated*; D9 stands.
+- **XFOIL adapter:** unchanged from §14.6.
+
+### 22.7 Merge recommendation for PR #34
+**Merge after #18 → #20, once P18 is fixed.** P18 is a one-line marker change, and without it
+the merged gate fails. N1h, FP-J and L1 should be fixed in this PR or tracked as release
+blockers. All three are medium:
+- N1h and FP-J share one cause (wedge-shaped overlaps judged by the largest separation);
+- L1 has a ready detector in `avl_lattice()`.
+
+Merge steps, in addition to §20.7:
+1. **#18:** fix P18 (or delete the r2 original). Re-run the merged gate. Expected here: 0
+   failed (merge tree: 1873 passed apart from P18).
+2. **#20:** as §20.7, plus Q9-c2: move `test_solvers_avl_round2.py`'s module-level import of
+   the shared constants into its tests, or expect a collection abort if #20 renames them.
+3. **Follow-ups (not blocking):** MSG-X, O4-w2; run `avl_lattice()` (or an nspan check) before
+   the overlap check and AVL.
