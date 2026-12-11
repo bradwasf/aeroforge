@@ -1518,3 +1518,9 @@ numpy and scipy (RECORD digest), mirroring `_asb.SOLVER_DISTRIBUTIONS`. The aero
   febb8de (process caches excluded, test fills them first).
 * Skips: the 36 `verify_aero_r3_orientation` cases and 1 cross-module check that need
   `feat/geometry` (#27), as before.
+* Round-5 follow-up (F-R5-1 … F-R5-3), gate `bash scripts/check.sh` on 7c57970, run through the
+  machine's CPU-slot wrapper: **All checks passed** (cargo fmt, clippy, test; uv sync; ruff;
+  pytest **736 passed, 37 skipped, 3 xfailed** in 224 s; cargo deny; licences; notices;
+  pip-audit). Same skips and xfails as above; no XPASS. A full pytest run before the test
+  updates had 5 failures, all of them the intended new flags (listed under "Verifier tests
+  touched").
