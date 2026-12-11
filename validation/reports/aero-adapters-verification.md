@@ -1524,3 +1524,147 @@ numpy and scipy (RECORD digest), mirroring `_asb.SOLVER_DISTRIBUTIONS`. The aero
   pip-audit). Same skips and xfails as above; no XPASS. A full pytest run before the test
   updates had 5 failures, all of them the intended new flags (listed under "Verifier tests
   touched").
+
+## Round-5 re-check (follow-up 7c57970 / 7902aa1: F-R5-1 … F-R5-3, Q6 text, changed tests)
+
+Verifier, 2026-12-10, branch `verify/aero-r5` from `feat/adapters-aero` 7902aa1. All geometries
+below are mine, generated independently of the implementer's 200 study rows (different aspect
+ratios, tapers, sweeps and layouts), by `validation/scripts/verify_aero_r5_recheck.py`.
+Every CPU-heavy run goes through the machine's CPU-slot wrapper.
+
+### Expectations and tolerances (written and committed before any check was run)
+
+Common definitions:
+* **Reference**: `asb.vlm` 80 × 20 (spanwise × chordwise), accepted when within 1 % of 40 × 20.
+  E7 below decides whether it is converged enough. Where it is not, the affected comparisons are
+  redone against the converged estimate E7 produces.
+* **Error** = C / C_ref − 1 at α 4°, β 4°, default solver settings. C is the coefficient the
+  surface produces: CY for fins and V-surfaces; CL for flat wings, canards and tailplanes; for
+  whole aircraft, CY, CL, Cn and, for a canard, Cm.
+* **Boundary band**: results with 23 % ≤ |error| ≤ 27 % are listed but are counted neither as
+  misses nor as over-flags. 2 pp is the reference uncertainty that the implementer claims.
+* **Miss** of flag X: |error| > 27 % in a quantity X is meant to cover, and the result does not
+  carry X.
+  * *Uncovered miss*: no other unvalidated flag on the result names that quantity either. This
+    is a **defect**.
+  * *Covered miss*: another flag names the quantity. This is a note.
+* **Over-flag**: the result carries X but every error is below 23 %. Counted and reported. It is
+  not a defect unless the flag's own message claims an error that the measurement contradicts
+  by more than 10 pp.
+
+E1. **F-R5-1, `asb.liftingline_low_aspect_ratio`.** My families:
+* isolated unmirrored fins at AR 0.3 … 20, λ 0.3 and 0.7, with ¼-chord unswept, and also at
+  Λ¼ 20° and 40°;
+* flat mirrored wings at AR 0.3 … 20, and low-AR deltas;
+* a fin on a fuselage with no tailplane;
+* canard aircraft with canard AR 1.5, 2.5 and 4;
+* twin booms (twin fins on a tailplane's tips);
+* fins rooted on tailplanes and T-tails at q = 0.4, 1, 2.5 (plate semispan / fin height).
+
+Pass criteria:
+* (a) **Coverage**: zero uncovered misses, and zero misses of the specific flag on free,
+  ¼-chord-unswept surfaces (where low aspect ratio is the only candidate cause).
+* (b) **Driver**: at equal AR, the LiftingLine error of ¼-chord-unswept free surfaces spans
+  ≤ 4 pp (the claimed ±2 pp) across λ 0.3 … 1 and orientation (fin, flat wing). Every value is
+  ≤ the code's table + 2 pp. Swept surfaces are reported only, since they are outside the
+  claim.
+* (c) **Boundaries**:
+  * free-surface 25 % crossing (my data, linear interpolation) in [2.60, 2.95], claimed 2.77;
+  * root-on-tailplane crossing at each q in [0.98, 1.44], the claimed 1.13 … 1.29 ± 0.15;
+  * T-tail: LiftingLine ≤ 25 % for every T-tail fin at AR ≥ 1. If it is not, the claim "no
+    region at AR ≥ 1" is refuted.
+* (d) **Estimate**: on free unswept surfaces the flag's estimate is within 5 pp of the
+  measurement.
+
+E2. **F-R5-2, `asb.{aerobuildup,liftingline,vlm}_vtail_cy`.** Off-grid V-surfaces:
+* Γ 0.5, 1.5, 2.5, 4.5, 6.5, 9, 11, 13, 17, 25 and 35°, at AR 3, 5.7, 11, 23 and 45, with
+  λ 0.5 and ¼-chord unswept;
+* the same at Λ¼ 25°, λ 0.25 and λ 1, on a subset;
+* asymmetric or other representations: the same V entered tip to tip unmirrored; a V with
+  unequal half dihedrals (3° / 7°) entered tip to tip; a gull (inner 8°, outer 2°);
+* the finding's V (near-plane study, V d = 15: AR 35.5, Γ 5.7°).
+
+Pass criteria:
+* (a) **Coverage** for each of the three solvers: zero uncovered misses. A specific-flag miss
+  on a mirrored, joined, unswept λ 0.5 V is also a defect, because that is the claimed region.
+* (b) **Table check** on unswept λ 0.5 points: the measured error lies within the min … max of
+  the cell's corners, widened by max(5 pp, 10 % of the largest |corner|).
+* (c) The finding's V is flagged for AeroBuildup and not for LiftingLine or VLM. The
+  AeroBuildup estimate is within 5 pp of the measured −25.3 %, which I reproduce to 0.5 pp.
+* (d) **Mildly dihedral main wing**: a mirrored rectangular AR-10 wing alone at Γ 1, 3 and 5°,
+  and `conventional()` at 3°.
+  * The AeroBuildup flag fires and its quantity list contains every quantity with error
+    > 25 %.
+  * CL, CD and Cm are within 25 %, so the claim "lateral only" holds.
+  * The message's estimate is within the cell range of the measurement.
+  * The message's statement that the error is of "the surface's own CY" matches what is
+    measured.
+
+E3. **F-R5-3, `asb.aerobuildup_surface_junction`.** Layouts:
+* a fin rooted on tailplanes (fin AR 0.8, 1.2, 1.7 and 2.5 × q 0.4, 1, 2.5);
+* plate chord 0.6 and 1.5 × the fin chord;
+* a tapered, swept fin;
+* T-tails (same grid);
+* a cruciform tail (tailplane at half fin height);
+* an H-tail (fins through the tailplane tips);
+* twin fins on a tailplane (inboard of its tips);
+* a fin on a fuselage only;
+* a wing with winglets (vertical and 60° cant);
+* a canard–wing aircraft.
+
+Pass criteria:
+* (a) **Coverage**: zero uncovered misses in fin CY, tailplane or wing CL, and aircraft CY and
+  Cn. Layouts the detector cannot see, and whose error is > 27 %, are "region incomplete"
+  defects.
+* (b) **Mechanism**: on the root and T-tail grid, the AeroBuildup fin-CY error is negative and
+  grows with q at fixed AR, as claimed.
+* (c) **`conventional()`**: I reproduce the measured aircraft CY −35 % and Cn −32 % to 1 pp. The
+  flag's estimate −31 % is within 5 pp of the fin's own measured CY error, which I measure
+  separately as fin + tailplane without the wing.
+
+E4. **Reference.**
+* Reproduce the implementer's 40 → 80 (+1.46 %) and 80 → 160 (−0.70 %) on the AR-0.5 fin to
+  0.05 pp.
+* Run VLM at spanwise 40, 80, 160 and 320 × chordwise 20, and 80 × 40, on 8 cases (low-AR fins,
+  a wing, a V, a junction, `conventional()`).
+* Richardson-extrapolate the spanwise sequence. Passes if:
+  * 80 × 20 is within 2 % of the extrapolated value;
+  * chordwise 20 → 40 changes it by ≤ 1 %;
+  * no flag decision of E1–E3 changes when the converged value replaces 80 × 20.
+* Otherwise, the affected comparisons are redone against the converged value.
+
+E5. **The three changed tests.** Each change is legitimate if:
+* the newly accepted flag is correct for that geometry, which I check by measurement: the fin
+  is low-AR, and LiftingLine's error on it is > 25 %, or the flag is a documented conservative
+  over-flag;
+* the test still asserts its original intent:
+  * R1: no unvalidated mirroring flag, and equality of symmetric=True and symmetric=False;
+  * the centre-line fin: symmetric=True and symmetric=False agree to round-off;
+  * control channels: no control-channel flag without a deflection;
+* the new assertion is exact (set equality), not a loosening to "any".
+
+E6. **Tables vs JSON.**
+* `LL_LOW_AR_ERRORS`, `LL_LOW_AR_MAX`, `JUNCTION_ERRORS` and `VTAIL_CY_ERRORS` equal the
+  values that my own code derives from the JSON, value by value: exactly, after the documented
+  rounding to 3 decimals.
+* 12 JSON rows that I rerun (all three solvers and both references) reproduce to 1e-6
+  relative, since the code is deterministic.
+
+E7. **Q6.**
+* The cosine sequence (64, 128, 160, 200, 256 strips; chordwise 10; α 4°) reproduces the
+  table to 1e-6 relative.
+* Uniform spanwise spacing, substituted for the cosine spacing in the adapter's subdivision,
+  converges monotonically over 32 … 320 strips to 0.461072 ± 2e-6.
+* The cosine values from 128 to 256 strips lie below the uniform limit, approaching it from
+  below.
+* A twisted rectangle with no kink shows the same non-monotone cosine behaviour.
+* The docs and the report state this as a documented undershoot, not a claim of strict
+  monotonicity.
+
+E8. **Regression.**
+* `bash scripts/check.sh` passes.
+* No earlier verifier test is loosened: I diff `tests/verify_*` from the round-4 verifier
+  commit to 7902aa1, and every change must be one of those reviewed in E5 or in the round-5
+  resolution's list.
+* Every defect found here becomes a strict xfail with a minimal reproducer in
+  `tests/verify_aero_r5_recheck.py`.
