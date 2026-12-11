@@ -12,10 +12,13 @@ copied from `validation/benchmarks/results/summary.md` and the per-solver JSON f
 measurement uncertainties changed. Tests: `tests/test_benchmarks_validator.py`,
 `tests/test_benchmarks_score.py` and the verifier's `tests/test_verify_benchmarks_*.py`.
 
-**Re-scored at `3005ccf` (2026-12-11, merge of #34).** #34 adds AVL and XFOIL to the registry,
+**Re-scored at `3005ccf`, then at `7fce2c5` (2026-12-11, merge of #34).** #34 adds AVL and XFOIL to the registry,
 so the scorer runs them for the first time. The AeroSandbox and NeuralFoil predictions are
 bit-identical to the previous committed run (maximum relative change 0), so §4.1–§4.3 are
-unchanged. XFOIL scores are new (§4.4). AVL is recorded as a skip on the wing cases (below).
+unchanged. XFOIL scores are new (§4.4). AVL is recorded as a skip on the wing cases (below). The
+`7fce2c5` run only changes the run record. `run.json` `solver_versions` now lists the solvers that
+were scored, each with one result file, so AVL is no longer listed. Every score is identical to the
+`3005ccf` run.
 
 **Revision (after independent verification).** `validation/reports/benchmarks-verification.md`
 found eight defects (D1–D8). All are addressed in this revision (§6). The scores below replace the
