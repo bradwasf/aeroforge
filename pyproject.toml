@@ -21,6 +21,9 @@ server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
 io = ["pyarrow>=18"]
 # Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
 aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
+# python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;
+# optional so the base install stays lean (DECISIONS D-021).
+control = ["control>=0.10.1"]
 
 [dependency-groups]
 dev = [
@@ -33,10 +36,10 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
+  "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
-  "control>=0.10",
   "aerosandbox>=4.2",
 ]
 notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
@@ -53,7 +56,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# tests/verify_*.py: independent verification suites written by reviewers (VALIDATION.md)
+# verifier tests are named verify_*.py; they must run in the gate (dynamics re-check R7)
 python_files = ["test_*.py", "verify_*.py"]
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
 pythonpath = ["scripts"]
@@ -61,6 +64,10 @@ addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
+]
+filterwarnings = [
+  # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).
+  "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:control",
 ]
 
 [tool.ruff]

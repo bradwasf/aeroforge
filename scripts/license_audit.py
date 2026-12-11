@@ -11,7 +11,9 @@ Group membership (runtime / extras / dependency groups) comes from ``uv export``
 
 Exit status: 0 when clean; 1 on policy violations or unreviewed unknowns; 2 on usage
 or environment errors. ``--strict`` additionally fails on acknowledged
-``needs-review`` items in distributed scopes (use for release builds).
+``needs-review`` items in distributed scopes, and on distributed packages whose override has
+``bundling = "needs-review"`` (accepted for pip installation, but not yet cleared for
+redistribution inside a desktop or installer bundle); use it for release builds.
 
 This module is also imported by ``scripts/generate_notices.py``; keep it standard
 library only (Python >= 3.11 for :mod:`tomllib`).
@@ -221,6 +223,9 @@ class Override:
     accepted: bool = False
     aggregate: bool = False
     notes: str = ""
+    #: "" or "needs-review": redistribution inside a desktop/installer bundle is not cleared
+    #: (``--strict`` fails); installation as a pip dependency is unaffected
+    bundling: str = ""
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         return (
@@ -1075,6 +1080,13 @@ def audit_environment(
             pkg_scopes = ["environment-only"]
         det = detect(info, policy)
         v = judge("python", info.name, info.version, det, policy, distributed)
+        ov = policy.find_override("python", info.name, info.version)
+        bundle_review = ov is not None and ov.bundling == NEEDS_REVIEW
+        if bundle_review:
+            v.reasons.append(
+                "bundling = needs-review: accepted for pip installation only; redistribution "
+                "inside a desktop/installer bundle is not cleared (--strict fails)"
+            )
         packages.append(
             {
                 "name": info.name,
@@ -1088,6 +1100,7 @@ def audit_environment(
                 "detection_source": det.source,
                 "acknowledged": v.acknowledged,
                 "aggregate": v.aggregate,
+                "bundle_review": bundle_review,
                 "license_files": sorted(info.license_files),
                 "reasons": v.reasons,
             }
@@ -1128,6 +1141,8 @@ def failures(report: dict[str, Any], strict: bool) -> list[dict[str, Any]]:
             not p.get("acknowledged") or (strict and p["distributed"])
         ):
             out.append(p)
+        elif strict and p["distributed"] and p.get("bundle_review"):
+            out.append(p)  # release build: a bundle may not carry it (D-042 amendment)
     return out
 
 
@@ -1139,7 +1154,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument(
         "--strict",
         action="store_true",
-        help="fail on acknowledged needs-review items in distributed scopes",
+        help="fail on acknowledged needs-review items in distributed scopes and on "
+        "distributed packages with bundling = needs-review (release builds)",
     )
     ap.add_argument("-q", "--quiet", action="store_true")
     args = ap.parse_args(argv)
@@ -1159,7 +1175,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"python licence audit: {s['packages']} packages; status {s['by_status']}")
         print(f"elected licences (distributed): {s['by_elected_licence_distributed']}")
         for p in report["packages"]:
-            if p["status"] in (NEEDS_REVIEW, VIOLATION) or p.get("aggregate"):
+            if p["status"] in (NEEDS_REVIEW, VIOLATION) or p.get("aggregate") or p.get(
+                "bundle_review"
+            ):
                 tag = "ack" if p.get("acknowledged") else "NEW"
                 print(
                     f"  [{p['status']}/{tag}] {p['name']} {p['version']} "

@@ -11,7 +11,6 @@ use aeroforge_core::quadrature::*;
 use common::{EPS, nums, reference};
 
 #[test]
-#[ignore = "defect D7 (minor, accuracy): GL weights for n >= 500 exceed the a-priori 1e-14 relative bound by up to 3.5 % (max 3.2e-14 rel at n=500); no measurable effect on integrals (see validation/reports/core-verification.md)"]
 fn v_quad_gauss_legendre_vs_40_digit_reference() {
     // Tolerances (set before running):
     // * nodes: |Δx| ≤ 2e-15 (Newton stops at |dx| ≤ 1e-15; recurrence rounding moves the
@@ -61,6 +60,38 @@ fn v_quad_gauss_legendre_vs_40_digit_reference() {
         assert!(dw_ratio <= 1.0, "n={n}: weight error ratio {dw_ratio}");
         assert!(sum_err <= n as f64 * 4.0 * EPS, "n={n}: Σw−2 = {sum_err:e}");
     }
+}
+
+#[test]
+fn v_quad_gauss_legendre_weights_correctly_rounded() {
+    // Re-check of #24. The D7 fix documents weights "correctly rounded to within a few ulp".
+    // Reference: the same 40-digit weights as above (tests/data). Tolerance (set before
+    // running): relative ≤ 2ε, i.e. ½ ulp for a correctly rounded result plus ½ ulp for parsing
+    // the 40-digit reference to f64, doubled (ulp(w)/w ≤ ε). No node-conditioning allowance:
+    // the target is the exact weight w* at the exact root, not w at the rounded node. Achievable:
+    // the first-order correction w* ≈ w(x)·(1 + 2x·δ/(1−x²)), δ = P_n(x)/P_n′(x), measured
+    // ≤ 0.50 ulp for n ∈ {2, 5, 20, 100, 500, 1000} against a 50-digit mpmath oracle.
+    let gl = reference()["gauss_legendre"].as_object().unwrap();
+    let mut worst = (0usize, 0.0_f64);
+    for (n_str, v) in gl {
+        let n: usize = n_str.parse().unwrap();
+        let rw = nums(&v["w"]); // positive half descending (+0 if odd)
+        let rule = GaussLegendre::new(n).unwrap();
+        let w = rule.weights();
+        for (k, &wr) in rw.iter().enumerate() {
+            for wi in [w[n - 1 - k], w[k]] {
+                let rel = (wi - wr).abs() / wr;
+                if rel > worst.1 {
+                    worst = (n, rel);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "[verify] quadrature GL max rel weight error vs exact = {:e} (n = {})",
+        worst.1, worst.0
+    );
+    assert!(worst.1 <= 2.0 * EPS, "n={}: rel {:e}", worst.0, worst.1);
 }
 
 #[test]

@@ -28,6 +28,9 @@ aero = [
     { name = "aerosandbox" },
     { name = "neuralfoil" },
 ]
+control = [
+    { name = "control" },
+]
 io = [
     { name = "pyarrow" },
 ]
@@ -42,6 +45,7 @@ dev = [
     { name = "cyclonedx-bom" },
     { name = "httpx" },
     { name = "hypothesis" },
+    { name = "jsonschema" },
     { name = "maturin" },
     { name = "mypy" },
     { name = "pip-audit" },
@@ -57,12 +61,12 @@ notebooks = [
 ]
 oracle = [
     { name = "aerosandbox" },
-    { name = "control" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "aerosandbox", marker = "extra == 'aero'", specifier = ">=4.2" },
+    { name = "control", marker = "extra == 'control'", specifier = ">=0.10.1" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
     { name = "neuralfoil", marker = "extra == 'aero'", specifier = ">=0.3" },
     { name = "numpy", specifier = ">=2.1" },
@@ -72,13 +76,14 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.14" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
 ]
-provides-extras = ["server", "io", "aero"]
+provides-extras = ["server", "io", "aero", "control"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "cyclonedx-bom", specifier = ">=7" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "hypothesis", specifier = ">=6.120" },
+    { name = "jsonschema", specifier = ">=4.23" },
     { name = "maturin", specifier = ">=1.9,<2" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pip-audit", specifier = ">=2.7" },
@@ -92,10 +97,7 @@ notebooks = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "nbconvert", specifier = ">=7.16" },
 ]
-oracle = [
-    { name = "aerosandbox", specifier = ">=4.2" },
-    { name = "control", specifier = ">=0.10" },
-]
+oracle = [{ name = "aerosandbox", specifier = ">=4.2" }]
 
 [[package]]
 name = "aerosandbox"

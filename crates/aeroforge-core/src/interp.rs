@@ -45,6 +45,14 @@ fn validate_axis(x: &[f64], name: &str) -> Result<()> {
             i + 1
         )));
     }
+    // Strictly increasing finite values can still have a span (and spacings) that overflow,
+    // e.g. [−1e308, 1e308]; local coordinates would then be 0 or NaN.
+    let span = x[x.len() - 1] - x[0];
+    if !span.is_finite() {
+        return Err(CoreError::InvalidInput(format!(
+            "{name}: axis span {span} overflows f64"
+        )));
+    }
     Ok(())
 }
 
@@ -184,7 +192,7 @@ fn pchip_slopes(x: &[f64], y: &[f64]) -> Vec<f64> {
 
 impl Interp1 {
     /// Build an interpolant. Errors: `InvalidInput` if `x` has < 2 points, is not strictly
-    /// increasing, lengths differ, or any value is non-finite.
+    /// increasing, has a span that overflows f64, lengths differ, or any value is non-finite.
     pub fn new(
         x: Vec<f64>,
         y: Vec<f64>,
@@ -249,7 +257,8 @@ impl Interp1 {
     /// Evaluate `(value, derivative)` at `xq`. No allocation.
     ///
     /// Errors: `InvalidInput` for NaN; `OutOfDomain` outside `[x_0, x_{n−1}]` with
-    /// `Extrapolation::Error`.
+    /// `Extrapolation::Error`, and for an infinite query (or a non-finite result) with
+    /// `Extrapolation::Linear`.
     pub fn eval_with_deriv(&self, xq: f64) -> Result<(f64, f64)> {
         if xq.is_nan() {
             return Err(CoreError::InvalidInput("Interp1: NaN query".into()));
@@ -270,7 +279,15 @@ impl Interp1 {
                 Extrapolation::Clamp => Ok((ye, 0.0)),
                 Extrapolation::Linear => {
                     let s = self.end_slope(right);
-                    Ok((ye + s * (xq - xe), s))
+                    let v = ye + s * (xq - xe);
+                    // An infinite query (or overflow) has no meaningful linear extension
+                    // (inf·0 = NaN for a zero end slope).
+                    if !v.is_finite() || xq.is_infinite() {
+                        return Err(CoreError::OutOfDomain(format!(
+                            "Interp1: linear extrapolation to x = {xq} is not finite"
+                        )));
+                    }
+                    Ok((v, s))
                 }
             };
         }
@@ -353,7 +370,8 @@ impl GridInterp {
     /// Build a grid interpolant.
     ///
     /// Errors: `InvalidInput` if there are 0 or more than `GRID_MAX_DIMS` axes, any axis has
-    /// < 2 points / is not strictly increasing / is non-finite, `values.len()` differs from the
+    /// < 2 points / is not strictly increasing / is non-finite / has a span that overflows f64,
+    /// `values.len()` differs from the
     /// product of axis lengths, or any value is non-finite.
     pub fn new(
         axes: Vec<Vec<f64>>,
@@ -416,7 +434,8 @@ impl GridInterp {
     /// Evaluate at point `q` (length `ndim()`). No heap allocation on the success path.
     ///
     /// Errors: `InvalidInput` on wrong length or NaN; `OutOfDomain` if a coordinate is outside
-    /// its axis with `Extrapolation::Error`.
+    /// its axis with `Extrapolation::Error`, is infinite with `Extrapolation::Linear`, or the
+    /// result is not finite (overflow).
     pub fn eval(&self, q: &[f64]) -> Result<f64> {
         let nd = self.axes.len();
         if q.len() != nd {
@@ -442,7 +461,13 @@ impl GridInterp {
                         )));
                     }
                     Extrapolation::Clamp => x = x.clamp(lo, hi),
-                    Extrapolation::Linear => {}
+                    Extrapolation::Linear => {
+                        if x.is_infinite() {
+                            return Err(CoreError::OutOfDomain(format!(
+                                "GridInterp: linear extrapolation to coordinate {k} = {x}"
+                            )));
+                        }
+                    }
                 }
             }
             let (i, tt) = locate(a, x);
@@ -463,6 +488,13 @@ impl GridInterp {
                 }
             }
             acc += w * self.values[off];
+        }
+        if !acc.is_finite() {
+            // Only reachable through overflow in far linear extrapolation or values near
+            // f64::MAX; report it instead of returning inf/NaN.
+            return Err(CoreError::OutOfDomain(format!(
+                "GridInterp: result at {q:?} is not finite"
+            )));
         }
         Ok(acc)
     }

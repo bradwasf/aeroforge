@@ -104,8 +104,12 @@ def test_partly_in_plane_mirrored_surface_raises():
     the in-plane panel and keep the outboard one — ambiguous, so it is rejected."""
     s = {"role": "other", "symmetric": True,
          "sections": [sec((4, 0, 0), 0.8), sec((4.1, 0, 1.0), 0.8), sec((4.2, 1.5, 1.0), 0.6)]}
-    with pytest.raises(SolverInputError, match="lie in the plane of symmetry"):
-        run("asb.liftingline", aircraft({"wing": WING, "s": s}, REF), [fc()])
+    # Since PR #18 (canonical model) the model itself refuses this surface, before any adapter
+    # runs; the adapter's own check ("lie in the plane of symmetry") stays as a second guard.
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="panel in the symmetry plane"):
+        aircraft({"wing": WING, "s": s}, REF)
 
 
 def test_mirroring_rejects_a_half_crossing_the_plane():
