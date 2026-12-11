@@ -1663,3 +1663,240 @@ Unchanged outputs, cost, regression:
 | K2 | Compiled port estimate | Measured from the time split of the check (P2b) and a throw-away compiled prototype of the same algorithm (not committed) if its counts equal the Python check's on every test mesh |
 | T1 | Implementer's test changes in `6f9054c` | Only the five markers, the inverted assertion and E14 "5" → "6"; any other loosening = defect |
 | G | Gate: `bash scripts/check.sh` (full, slow tests) under `cpu-slot.sh` | Exit 0; the xfails are the 3 airfoil findings, the 4 RC1 E6 and this round's strict xfails only |
+
+### 17.2 Method
+
+- **Environment.** Fresh `uv sync --all-extras --all-groups` in this worktree (no copied
+  `.venv` or `target/`). `git diff 6f9054c -- python scripts licenses` is empty: the
+  implementation is unchanged. Every CPU-heavy run went through `cpu-slot.sh`.
+- **Exact oracles** (`tests/verify_geometry_r6_oracle.py`, written for this round, no code
+  shared with `mesh.py`, `step_face.py` or the §15 oracle):
+  - `halfspace_volumes`: V⁻ and V⁺ of the starboard half from its outward triangles alone.
+    With F = (0, y, 0), div F = 1 and F = 0 on y = 0, so V⁻ = Σ ∫ y n_y dA over the parts of
+    the triangles with y < 0, and a root face lying in y = 0 (a merged root, or a cap there)
+    contributes nothing. Triangles are clipped at y = 0 in `Fraction`. Checked on a unit cube
+    straddling the plane (0.3 / 0.7 exactly).
+  - **Overlap criterion (proof).** Let H be the starboard solid and M the mirror map. If
+    int H is connected and holds points with y < 0 and points with y > 0, a path in int H
+    between them meets y = 0 at a point q of int H; a ball around q lies in int H and, being
+    symmetric about the plane, in int M(H): the halves overlap with positive volume.
+    Conversely, if V⁻ = 0, H ∩ M(H) ∩ {y < 0} ⊂ H ∩ {y < 0} has measure zero and so has its
+    mirror; if V⁺ = 0, H ∩ M(H) ∩ {y < 0} ⊂ M(H ∩ {y > 0}) has measure zero. Hence, for a
+    half whose interior is connected (checked: the half has no exact self-crossing),
+    **overlap ⇔ V⁻ > 0 ∧ V⁺ > 0**.
+  - `starboard_triangles`: the starboard half of the mesh by flood fill over shared edges
+    from the starboard tip, not crossing the root ring of a merged root; it must contain
+    exactly half the wing's triangles.
+  - `crossing_pairs`: exact triangle-pair crossings (non-coplanar, both straddle, the two
+    open cuts on the common line overlap), sweep-and-box broad phase.
+  - `sym_diff_area`: |D₁ △ D₂| by Green's theorem on the boundary of D₁ ∩ D₂, edges split
+    exactly at every crossing, each piece classified by its midpoint (shared collinear
+    pieces counted once if equally directed). Projection to the coordinate plane with the
+    largest normal component (exact), area factor |n| / |n_k|.
+- **Seeded family** `mirror_family(seed)`, seeds 720000–720599 (`numpy.random.default_rng`):
+  symmetric, 1–3 panels, root on y = 0 (40 %) or at y ∈ [1e-3, 0.4] m, first leg 0–80°,
+  later legs turned by 60–200° (70 % one way), chord 0.3–1.5 m, sweep, twist ±25°, seven NACA
+  sections and a plano-convex coordinate section. 157 seeds are rejected by model
+  validation (a section LE below y = 0).
+- **Old outputs** (U1): a scratch copy of the installed package with `1d19e5a`'s five
+  geometry modules swapped in (the only files of `python/` that differ), imported first on
+  `sys.path` by `validation/scripts/verify_geometry_r6_hashes.py`.
+- **CAD**: `validation/scripts/verify_geometry_r6_cad_obs.py`, one fresh `python -I`
+  process per case; adaptive `BRepGProp` (eps 1e-12, compared with 1e-13); step faces =
+  planar faces lying in a joint plane (normal within 1e-9, offset within 1e-7 × scale).
+- **Compiled prototype** (K2, not committed): a ~150-line single-threaded Rust program in the
+  session scratchpad implementing the same algorithm (uniform grid with the same cell size,
+  shared-vertex exclusion, two-way plane-side rejection, six edge tests, ε = 1e-9 ×
+  max(size, 1)), reading triangle soups dumped by `verify_geometry_r6_prefilter.py dump`.
+- **Runner scripts** (observation, not tests): `validation/scripts/verify_geometry_r6_*.py`
+  (`eps`, `mirror_obs`, `prefilter`, `cad_obs`, `hashes`, `timing`). Script basenames differ
+  from the test files' (a same-named test module would shadow them on `sys.path`).
+- **Changes to my method after the first run (disclosed):**
+  - B2: "CAD volume within the mesh's reported volume error of the mesh volume" failed on
+    5 cases by 1.0–1.4×. Investigated (§17.3 B2): the CAD and the mesh are two
+    approximations of one surface and differ by about the mesh's own error, so that rule
+    compares the wrong pair. Added: CAD vs the documented surface's volume (r3 oracle
+    `V_spec`); the pre-registered result is still reported.
+  - M2's expected false flag (a half entirely in y ≤ 0) cannot be built exactly: model
+    validation rejects a symmetric surface whose LEs all lie on y = 0. It is reached with a
+    tip LE at y = cos(π/2) = 6.1e-17 m, i.e. within ε (R6-G1).
+- **Host:** macOS arm64, 18 cores, load average 6–12 during the runs (other agents' jobs).
+
+### 17.3 Results against §17.1
+
+| ID | Result | Verdict |
+|---|---|---|
+| M1 | (a) y is affine on a triangle, so its minimum is at a vertex: holds. (b) On every judged family wing (542 wing-levels) and in the gate tests, the flag equals "lowest vertex of the starboard half's **mesh** triangles below −ε" exactly, so the tested set (rings ∪ step-face points) contains the minimising vertex. The weld keeps the first coordinate of each merged group (no rounding), so mesh vertices are a subset of the computed points | **pass** |
+| M2 | Family: flag ⇔ (V⁻ > 0 ∧ V⁺ > 0 ∧ min y < −ε ∧ max y > ε) on all 542 judged wing-levels. Reproducer of §15 (root LE y = 0.02 m, 30°, 0012): V⁻, V⁺ > 0, depth = −min y exactly. **Counterexample to necessity:** a symmetric fin (first panel vertical from y = 0, then a near-vertical panel to a tip LE at y = cos(π/2) = 6.1e-17 m, which validation accepts) with a plano-convex section (lower surface y/c = 0 exactly): the starboard half lies in y ≤ 6.1e-17 m < ε = 1.1e-14 m, so the halves meet face to face; exact V⁺ = 1.0e-17 m³ (a sliver at most 6.1e-17 m thick), V⁻ = 0.0706 m³; each half is an embedded closed shell (exact: 0 crossings). The loft flags it ("the two halves overlap … by up to 0.1 m", 390 vertices), drops the volume and the estimate. Same with tip LE y = 1e-300. With tip LE y = 1e-12 m (> ε) the halves do overlap, 1e-12 m thick (V⁺ = 1.7e-13 m³): a correct flag, but the reported depth 0.1 m is the dip of the half, not the overlap (whose thickness is at most min(max y, −min y)). With NACA 0012 instead (same layout) V⁻ = V⁺ = 0.0435 m³: a real overlap, flagged (a fin given with `symmetric: true` by mistake, which validation misses when an LE has y = 6e-17) | sufficiency **pass**; necessity **fail → R6-G1 (minor**, by the §17.1 rule: a valid pair of shells refused; the warning's claim is false) |
+| M3 | 54 random wings, spans 1e-3 / 1 / 1e3 m, LE offsets 0 / 1e3 / 1e5 m, twist ±π, dihedral −80…90°, 405–118 179 vertex evaluations each (every `ring`/`points`/`grid` call, plain and trimmed stations, extensions included), against 60-digit `mpmath` from the same binary64 inputs: **max \|ŷ − y\| = 3.57 u · scale** (bound claimed 32, ε = 64). Step-face points never lie below the lower of their two rings (0 u · scale). Lowest vertex placed at −2ε, −ε/2, +ε/2, +2ε on wings with spans 3e-3 m and 3e3 m: flagged only at −2ε | **pass** (ε is conservative by ≈ 18×) |
+| M4 | Merged roots (root LE on y = 0), NACA 0018, chord 0.8 m on a 0.6 m panel, dihedral 0/15/45/75°, 20/2 … 160/16: exact V⁻ = 0, min y ≥ 0, never flagged (16 cases). Root LE at y = 2e-9 / 1e-6 / 1e-3 m with 10° dihedral: the root cap (in the panel frame) reaches y < 0; V⁻, V⁺ > 0; flagged. At y = 1e-9 m the root is mitred in y = 0 instead: not flagged, closed. Centre-section gap (root y 0.3 / 1.0 m, dihedral 0/30°): V⁻ = 0, not flagged. Non-symmetric wings through y = 0 (straight, oblique kinked, fin, ventral fin): never tagged | **pass**; design note: the change of root treatment at \|y\| = 1e-9 m turns a root LE at 2e-9 m (with dihedral) into an invalid shell; correct (the tilted root caps do overlap) but abrupt |
+| M5 | 600 seeds, 443 valid models, 271 seeds judged at 40/4 and 80/8 (338 wing-levels skipped as `mitre_invalid`, 6 whose half crosses itself): **60 true flags** (2 of them merged roots, i.e. outboard panels crossing the plane), **482 true clears, 0 misses, 0 false flags**. Slow gate test: 150 more seeds at 80/8, same rule | **pass** |
+| P1 | 9405 → 6440, −137.5° over one slab, 40/1 (320 triangles): the check's 545 = my oracle's 545 crossing pairs, all deeper than 1e-7 m (min 4.6e-4 m), all within one panel | **pass**: the refusal of a whole-wing skip is justified |
+| P2 | §17.4 | recommendation |
+| C1 | `self_intersections` reads only `vertices[tri]` and the ids: moving every unreferenced vertex by 123 m gives a cache hit with the same verdict; a 1-ulp change of one referenced coordinate and a renumbering of the ids are misses. Two triangles that pierce each other and share a corner **position**: with one shared id the verdict is 0 (adjacent), with two ids 1; the cache keeps both apart (the exact oracle agrees) | **pass** |
+| C2 | SHA-256 over a version tag, `len(tri)`, the int64 ids and the float64 coordinates of `vertices[tri]`: the length fixes both byte runs, so the framing is unambiguous; collisions are not a practical concern. `-0.0` and `0.0` give different keys (a miss, never a wrong hit) | **pass** |
+| C3 | 150 distinct wings in a row: the cache never exceeds 64 entries (LRU); an entry is a 32-byte digest and a Python int. Transient cost: one copy of `vertices[tri]` for hashing | **pass** (bounded) |
+| C4 | 16 threads × 200 calls on 20 meshes (both verdicts present), started on a barrier: every verdict equals the serial one, no exception, ≤ 64 entries. The lock guards every dict operation; two threads may compute the same key concurrently (harmless, same int) | **pass** |
+| C5 | Example aircraft through `Engine` (`geometry.mesh` + `geometry.properties`): 9 checks with `richardson` (3 wings × base once, refined, coarse), 3 with `numerical_error = "off"` | **pass** |
+| B1 | 14 cases × scales 1 / 1e-3 / 1e3 × 40/4 and 80/8 (98 runs, every one exit 0): wherever the step face is built and the error is quantified, \|CAD step − exact \|D₁ △ D₂\|\| ≤ the reported area error. E.g. A4 40/4: CAD 0.280831, exact of the mesh rings 0.280609 (+2.2e-4, error 1.6e-3); X1 (kink 160°) +4.4e-4 vs 1.4e-3; A3 80/8 +1.5e-5 vs 4.8e-4; X3 (chord jump 2 → 0.3) +1.5e-4 vs 4.6e-3. The CAD face is bounded by the B-spline sections, so it is closer to the exact exposed area of the oracle curves (A4: 0.2808305) than the polygon value | **pass** |
+| B2 | All 77 exported solids (21 runs of the three `mitre_invalid` cases were refused): `BRepCheck_Analyzer` valid, one shell, 0 free edges (`ShapeAnalysis_FreeBounds`); adaptive volume equal at eps 1e-12 and 1e-13. Stepped = strip volume to ≤ 9.1e-12 relative. **Pre-registered rule \|V_CAD − V_mesh\| ≤ volume error: fails** on A3, A4, X1, X5, A7 at 40/4 and 80/8 (1.00–1.39×; A4 40/4: 2.02e-3 vs 1.71e-3). Cause: the CAD sections are B-splines through the ring points, the mesh's are the inscribed polygons, so the two differ by about the mesh's chordwise error, which the (accurate) estimate bounds only together with the spanwise error. Against the documented surface (r3 oracle `V_spec`): \|V_CAD − V_spec\| = 8.8e-5 / 3.1e-4 / 4.6e-4 / 5.6e-7 m³ (A3, A4, X1, A7 at 40/4), always within the reported error and 4–600× closer than the mesh. Unchanged by R5-G3 (the strip solid has the same volume) | validity **pass**; volume rule **fail, judged not a defect** (criterion compared two approximations; CAD is the better one) |
+| B3 | Forced failure (stepped builder disabled), every case: `CadStepFaceWarning`, the strip solid (no planar face in the joint plane: the strip is ruled), valid, same volume. Natural fallbacks: none at scale 1 or 1e3; at scale 1e-3, 40/4: A9, A6, A6s, X5 ("sewing gave 1 shells and 2 free edges"), each warned, each a valid strip solid | **pass** |
+| B4 | Interleaved min of 9 (`cad._solid`, stepped vs strip, same rings), 4 rounds, load 8–9: A4 40/4 **25–27 ms** (strip 4.4 ms, 5.9–6.2×); A4 160/16 73–75 ms (2.4–2.6×); A6s (symmetric, two joints) 40/4 83–87 ms (9.4–10×), 160/16 211–213 ms (4.0×) | claim (30–40 ms per wing) holds for one joint at default settings; two joints and fine meshes cost up to 0.2 s. Acceptable for an export |
+| B5 | 1e3 scale: all stepped and valid, B1 holds. 1e-3 scale: the four warned fallbacks of B3 at 40/4 (stepped at 80/8). Threshold between 0.01 and 0.03 of the A-cases' size (spans ≈ 4–12 cm); a sewing tolerance scaled with the model (1e-6 × k) does not cure it. No crash | **pass** by the §17.1 rule (warned fallback); limitation (nit) |
+| W1 | R5-G2 warning (the wing's check forced on one level): refined only → one warning naming "the refined mesh", coarse only → "the coarse mesh"; base row keeps `watertight`, volume and the total, errors None. All levels invalid → the invalid-shell warning, no level warning, wing excluded. `numerical_error = "off"` → no level warning | **pass** |
+| W2 | U-turn (crossing), §15 reproducer (mirror overlap; message says "mirror plane"), X2 (`mitre_invalid`): `write_step`, `export_geometry(fmt="step")` and `fmt="stp"` raise `InvalidShellError` naming `w`, and **no file** exists afterwards; `allow_invalid=True` writes the file with `InvalidShellExportWarning`; the example aircraft exports without a warning. `export_geometry` is the only caller | **pass** |
+| L1 | Mode 0300 two levels down, mode 0000, and the top-level package directory at 0300: each reported "directory cannot be listed" | **pass** |
+| L2 | The inverted assertion fails on `1d19e5a`'s `license_audit.py` (loaded from git) and passes on `6f9054c`'s, which names the link and its target; the test's other assertion holds on both | **legitimate and stricter** |
+| U1 | 68 meshes (example aircraft + 33 r3 cases at 40/4 and 80/8): SHA-256, triangle counts, components, tags, areas and volumes **identical** to `1d19e5a`. Family seeds 720000–720199 at 40/4 (136 meshes): 126 identical; the 10 that differ are exactly the mirror-flagged wings, and even there the SHA-256 (triangles) is unchanged: only tags, `closed` and the volume differ | **pass** |
+| K1 | §17.5 | consistent with §16.3 |
+| K2 | §17.4 | recommendation |
+| T1 | `git diff 7df7b82 6f9054c -- tests`: the five round-5 markers replaced by comments (test bodies unchanged), the inverted top-level-link assertion (L2), E14 "5" → "6" (both nodes' outputs change for mirror-overlap wings, U1), and the new `tests/test_geometry_round5.py`. Nothing loosened | **pass** |
+| G | §17.8 | §17.8 |
+
+### 17.4 Prefilter and compiled port (P2, K2; recommendations, nothing implemented)
+
+**Where the time goes** (`self_intersections` per stage, min of 7, the wings of each model):
+
+| Case | Triangles | Grid entries | Candidate pairs | Hits | Grid broad phase | Edge tests | Rest (shared-vertex filter, plane-side rejection) |
+|---|---|---|---|---|---|---|---|
+| Example aircraft 40/4 | 5 438 | 25 197 | 46 026 | 0 | 66 % | 8 % | 26 % |
+| Example aircraft 80/8 | 17 254 | 66 184 | 155 603 | 0 | 67 % | 7 % | 26 % |
+| A4 160/16 | 21 828 | 101 259 | 419 344 | 0 | 69 % | 7 % | 24 % |
+
+Almost all candidate pairs are neighbours: triangles of the same or adjacent slabs near the
+LE and the thin TE, whose boxes overlap. A whole-wing skip based on non-adjacent panel boxes
+would remove them only by not testing at all, and P1 shows that this misses real crossings.
+
+**Onset of a single-slab crossing** (one slab, the check bisected to 0.05°, negative twist
+unless stated; ∞ = no crossing below 179.9°):
+
+| Sections | n = 20 | 40 | 80 | 160 | 40, taper 0.3 | 40, sweep 0.5 c | 40, positive twist |
+|---|---|---|---|---|---|---|---|
+| 0006 → 0006 | 20.9° | 38.2° | 68.7° | 94.0° | 38.2° | 38.2° | ∞ |
+| 0012 → 0012 | 40.5° | 69.4° | 98.0° | 98.0° | 69.4° | 69.4° | ∞ |
+| 0018 → 0018 | 58.0° | 92.2° | 101.9° | 101.9° | 92.2° | 92.2° | ∞ |
+| 2412 → 2412 | 40.5° | 69.3° | 98.0° | 98.0° | 69.3° | 69.3° | ∞ |
+| 4415 → 4415 | 49.2° | 81.3° | 99.9° | 99.9° | 81.3° | 81.3° | 179.9° |
+| 9405 → 9405 | 16.8° | 31.0° | 57.3° | 93.2° | 31.0° | 31.0° | 178.0° |
+| plano-convex → plano-convex | 21.7° | 21.8° | 21.8° | 21.8° | 21.8° | 21.8° | ∞ |
+| 9405 → 6440 | 53.5° | 76.3° | 87.8° | 87.8° | 76.3° | 76.3° | 120.3° |
+| 9430 → 0006 | 35.8° | 61.6° | 77.3° | 77.3° | 61.6° | 61.6° | 117.1° |
+| 0006 → 0018 | 39.4° | 65.2° | 94.0° | 94.0° | 65.2° | 65.2° | 150.0° |
+| 0018 → 0006 | 39.4° | 65.2° | 94.0° | 94.0° | 65.2° | 65.2° | 150.0° |
+
+The exact oracle confirms the bisection at n = 40: 0012 → 0012 at 69.40° and 9405 → 6440 at 76.33°: 0 crossing pairs 0.1° below, 4 pairs 0.1° above. Taper and in-plane sweep do not move the onset; resolution moves it by up to 76° (9405: 17° at n = 20, 93° at n = 160); the sign of the twist matters (the quad diagonal direction): with positive twist the same slabs cross up to 147° later or not at all, and the plano-convex section crosses at 21.8° per slab at every resolution.
+
+**Candidate certificates examined (on paper):**
+- *Twist-rate bound* ("twist per slab below θ* ⇒ the panel is embedded"). The onset in the
+  table ranges from 16.8° (9405 at n = 20) to 101.9° and changes with the section pair, the
+  chordwise resolution and the sign of the twist, so θ* would be an empirical number, not a
+  theorem. The 69° quoted in §16.2 for 2412/0012 holds only at n = 40; the plano-convex
+  section crosses at 21.8°. Not sound as a general rule.
+- *Per-slab monotonicity.* Within one untrimmed panel the rings lie in parallel planes, so
+  a slab is embedded iff every intermediate slice polygon (rung and diagonal points, linear
+  in t) is simple. If both chains of both rings were strictly monotone along one direction
+  d, every slice's chains would stay d-monotone (convex combinations of increasing
+  sequences), which would leave only the upper/lower separation to bound. But near the LE
+  the surface tangent turns through 180°, so for any twist the two rings' chains cannot both
+  be monotone along one d there; the certificate fails exactly where the dense candidate
+  pairs are. Trimmed slabs (near joints) are not planar at all.
+- *Similarity bound.* For two similar rings (same airfoil, chord ratio and twist only), the
+  rung points of every slice form a similar copy of the ring (the map (1 − t) + t s e^{iφ}
+  is invertible for |φ| < π), but the diagonal points of the triangulation break the copy,
+  and section blending (2412 → 0012, 9405 → 6440) breaks the similarity itself; a proof
+  would need a bound of the deviation against the local feature size, which vanishes at a
+  sharp TE.
+
+**Recommendation (prefilter):** none. No cheap certificate I found is sound for the
+intra-panel part, which is where the candidate pairs are; any sound one would itself cost
+about as much as the narrow phase it saves. The refusal in §16.2 is justified.
+
+**Compiled port (K2).** A throw-away single-threaded Rust prototype of the same algorithm
+(same cell size, same ε, same predicates in f64; no exact arithmetic, no SIMD, no threads)
+gave **identical counts on all 41 test meshes** (the example aircraft's wings at 40/4 and
+80/8, A4 at 160/16, the P1 slab with 545 hits, 33 r3 cases). Interleaved timing, min of 9,
+4 rounds, Python check / compiled check:
+
+| Meshes | Ratio per round |
+|---|---|
+| Example aircraft, 3 wings, 40/4 | 8.8, 10.8, 11.0, 11.4 |
+| Example aircraft, 80/8 | 8.8, 8.7, 8.8, 8.9 |
+| A4 160/16 | 12.6, 12.1, 11.6, 11.7 |
+| P1 slab (dense crossings) | 20.3, 19.5, 18.2, 18.9 |
+| 33 r3 cases | 11.2, 10.9, 10.7, 10.8 |
+
+With the check at share s of `build_mesh` and a speed-up k, `build_mesh` with/without
+becomes ((1 − s) + s / k) / (1 − s): s = 0.70–0.80 and k = 9–12 give **≈ 1.2–1.45 ×**
+instead of 3.2–5.3 ×; a graph evaluation (s = 0.59–0.69) goes from 2.4–3.2 × to
+**≈ 1.1–1.25 ×** (estimate from the measured shares and ratios; the PyO3 copy of the
+triangle array is not included, O(n) and small next to the grid). Recommendation:
+**port the check to `aeroforge-core` with a PyO3 entry in `aeroforge-py`** (≈ 200 lines,
+no `unsafe`), keep the Python function as the reference, and require identical counts
+on a corpus (the 41 meshes above, the §15/§17 families) in a test. Decisions are
+ε-thresholded f64 comparisons, so a port that changes summation order could differ only
+for pairs within ε of a threshold; the corpus test makes that visible. Multi-threading
+the narrow phase is a further option, not needed for the factor above.
+
+### 17.5 Cost of the whole-wing check (K1; ratios only)
+
+Interleaved, 4 rounds (order reversed every other round), each figure the minimum of 9
+`build_mesh` calls or 5 graph evaluations (`Engine`, `geometry.mesh` + `geometry.properties`,
+fresh store); cache cleared before every timed call. Load average 6–12.
+
+| Case | Check's share of `build_mesh` | `build_mesh` with / without | Evaluation uncached / off | Evaluation cached / off | Cached / uncached | Check's share of an evaluation (cached) |
+|---|---|---|---|---|---|---|
+| Example aircraft, 40/4, body 32/1 | 69–72 % | 3.23–3.58 × | 2.67–2.81 × | 2.42–2.57 × | 0.89–0.93 | 59–61 % |
+| Example aircraft, 80/8, body 64/2 | 80–81 % | 4.89–5.32 × | 3.43–3.56 × | 3.08–3.23 × | 0.89–0.94 | 68–69 % |
+| A4, 160/16 | 66–67 % | 2.91–3.00 × | 2.97–3.10 × | 2.66–2.72 × | 0.87–0.91 | 62–63 % |
+
+§16.3 is reproduced within the §17.1 band (shares within 3 percentage points, ratios within
+0.3 ×). Is 2.4–3.2 × on a graph evaluation acceptable? For a single evaluation it is tens to
+a few hundred milliseconds, so yes. In optimisation or sweep loops geometry is then mostly
+this check, and the compiled port (§17.4) is the proportionate fix; I would not make the
+check optional (shell validity is a precondition of every estimate).
+
+### 17.6 Defects
+
+| ID | Severity | Introduced | Finding | Test (strict xfail) |
+|---|---|---|---|---|
+| R6-G1 | minor (conservative refusal; false warning text) | `6f9054c` (R5-G1 fix) | The mirror-plane criterion flags any starboard vertex below −ε, but §16.2's proof that this means "overlap with positive volume" needs the half to have interior points with y > 0. A half lying in y ≤ ε that only touches the plane is flagged: a symmetric fin with a plano-convex section (flat side y/c = 0), first panel vertical from y = 0 and tip LE at y = cos(π/2) = 6.1e-17 m (accepted by model validation). Exact: V⁺ = 1.0e-17 m³, both halves embedded closed shells; reported "the two halves overlap … by up to 0.1 m", no volume, no estimate. Fix: flag iff min y < −ε **and** max y > ε (then the proof holds for a half with connected interior, which the triangle test guards), and report the overlap depth as min(−min y, max y) | `verify_geometry_r6_mirror.py::test_r6_g1_half_touching_the_plane_from_the_port_side_is_not_an_overlap` |
+| nit | — | `6f9054c` | `mirror_plane_overlap` reports the dip −min y, which overstates the overlap when the half's max y is smaller (e.g. 0.1 m reported for a 1e-12 m overlap) | — |
+| nit | — | `6f9054c` | `self_intersecting` now adds crossing pairs and below-plane vertex counts (two different units in one number); `invalid_shell_reason` shows only the mirror text when both occur | — |
+| nit | — | `6f9054c` | B-rep step face at small scale: below ≈ 10 cm span (A-cases scaled by 0.01) some joints do not sew (2 free edges) and fall back, warned, to the strip; a scale-relative sewing tolerance does not cure it (OCCT's absolute tolerances; building in normalised units is the likely fix) | — (`test_b3_b5_small_scale_falls_back_…` records it) |
+| note | — | — | B2's pre-registered volume rule fails by up to 1.39× although the CAD volume is closer to the documented surface than the mesh; documentation could say that STEP volumes differ from the mesh volume by about its chordwise discretisation error | — |
+
+The remaining §15 nits (grid worst case, total error None with an excluded invalid wing,
+step-face slivers) are unchanged.
+
+### 17.7 Status per component (verifier's view) and merge recommendation
+
+| Component | Status |
+|---|---|
+| Whole-wing self-intersection, non-symmetric wings | **numerically verified** (§15, unchanged; P1 reproduced) |
+| Mirror-plane criterion (R5-G1), symmetric wings | **numerically verified** for detection: 0 misses on 542 judged wing-levels against the exact half-space oracle, vertex set complete, ε conservative by ≈ 18× at spans 1e-3…1e3 m and offsets to 1e5 m. One conservative false flag in a degenerate layout (R6-G1, minor) |
+| Verdict cache | **verified**: complete key, bounded (64), thread-safe, 9 checks per evaluation |
+| Exposed step face, mesh (R4-G2) | numerically verified (§15, unchanged; U1) |
+| CAD step face (R5-G3) | **verified** at scales 1 and 1e3 (B1 within the reported error on every joint, valid closed solids, no crash in 98 isolated runs); warned fallback at mm–cm scale (nit) |
+| CAD refusal (R5-G4), R5-G2 warning | **verified** |
+| Licence walk (R5-L1) | **verified**; the inverted assertion is legitimate and stricter |
+| Outputs | 68 meshes identical to `1d19e5a`; only mirror-flagged wings change |
+| Cost | check 59–69 % of a graph evaluation; prefilter: none recommended; compiled port: recommended (≈ 9–12 × on the check) |
+
+**Merge recommendation.** No major finding. R6-G1 is minor and conservative (no invalid
+shell gets a volume; a degenerate valid one is refused), so #27 can merge with R6-G1's
+strict xfail kept, or with the two-line fix (max y > ε) and its marker removed. Order
+unchanged: #27 merges after #18; its 4 RC1 E6 strict xfails are rewritten when #20 merges
+(they test an inline replica), together with #20's kink-line expectation.
+
+### 17.8 Gate
+
+`bash scripts/check.sh` (full, including slow tests), run through `cpu-slot.sh` on commit
+`dad9dc5` (the report text is the only later change) and waited to completion: **exit 0,
+"All checks passed."**
+
+- **pytest:** 1 370 passed, 8 xfailed, 0 failed (37 min 28 s). The xfails are the three
+  airfoil reference findings (R-1, R-2 ×2), the four RC1 E6 tests (unchanged), and this
+  round's strict xfail R6-G1. No round-5 xfail remains.
+- **Also passing:** cargo fmt, clippy, cargo test, ruff, cargo deny, the Python licence audit
+  (156 packages: 150 pass, 2 accepted-with-conditions, 2 needs-review acknowledged, 2 not
+  installed: unchanged), the notices check and pip-audit (no known vulnerabilities).
