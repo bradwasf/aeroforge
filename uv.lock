@@ -27,6 +27,10 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+aero = [
+    { name = "aerosandbox" },
+    { name = "neuralfoil" },
+]
 ai = [
     { name = "httpx" },
 ]
@@ -74,11 +78,13 @@ oracle = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aerosandbox", marker = "extra == 'aero'", specifier = ">=4.2" },
     { name = "control", marker = "extra == 'control'", specifier = ">=0.10.1" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.166" },
     { name = "httpx", marker = "extra == 'ai'", specifier = ">=0.28" },
     { name = "matplotlib", marker = "extra == 'report'", specifier = ">=3.9" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
+    { name = "neuralfoil", marker = "extra == 'aero'", specifier = ">=0.3" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "pyarrow", marker = "extra == 'io'", specifier = ">=18" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -87,7 +93,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
     { name = "websockets", marker = "extra == 'server'", specifier = ">=13" },
 ]
-provides-extras = ["server", "ai", "mcp", "report", "io", "control"]
+provides-extras = ["server", "ai", "mcp", "report", "io", "aero", "control"]
 
 [package.metadata.requires-dev]
 dev = [

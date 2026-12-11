@@ -291,6 +291,10 @@ JSON_WRITERS = {
     "python/aeroforge/service/report.py",
     "python/aeroforge/service/service.py",
     "python/aeroforge/service/settings.py",
+    # Added when PR #20 (aero adapters) merged (found ahead by V-AVL r7, P34-M).
+    "python/aeroforge/solvers/aero/_asb.py",  # AeroSandbox adapter result tables
+    "python/aeroforge/solvers/aero/database.py",  # aero database files
+    "python/aeroforge/solvers/registry.py",  # solver registry listing
 }
 
 

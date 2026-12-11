@@ -1,0 +1,98 @@
+{
+ "AR0.5 64x64": {
+  "CL": 0.054356346562268024,
+  "flags": [],
+  "error": null,
+  "cond": 7317.097586516349,
+  "n_panels": 8192.0,
+  "lifting_area": 0.5
+ },
+ "AR0.5 48x48": {
+  "CL": 0.054515535921459496,
+  "flags": [],
+  "error": null,
+  "cond": 6646.995854283305,
+  "n_panels": 4608.0,
+  "lifting_area": 0.5
+ },
+ "AR1 96x32": {
+  "CL": 0.10224714881302772,
+  "flags": [],
+  "error": null,
+  "cond": 11690.34178220828,
+  "n_panels": 6144.0,
+  "lifting_area": 1.0
+ },
+ "AR1 48x32": {
+  "CL": 0.10283224729937715,
+  "flags": [],
+  "error": null,
+  "cond": 6252.134660795872,
+  "n_panels": 3072.0,
+  "lifting_area": 1.0
+ },
+ "AR10 10x150": {
+  "CL": 0.34634043269301323,
+  "flags": [],
+  "error": null,
+  "cond": 295.80354548929216,
+  "n_panels": 3000.0,
+  "lifting_area": 10.0
+ },
+ "AR10 10x75": {
+  "CL": 0.346270685926044,
+  "flags": [],
+  "error": null,
+  "cond": 143.4035300510646,
+  "n_panels": 1500.0,
+  "lifting_area": 10.0
+ },
+ "AR10 200x4": {
+  "CL": 0.3376172835127823,
+  "flags": [],
+  "error": null,
+  "cond": 12484.658743896754,
+  "n_panels": 1600.0,
+  "lifting_area": 10.0
+ },
+ "AR10 100x4": {
+  "CL": 0.3381083209125058,
+  "flags": [],
+  "error": null,
+  "cond": 3874.097430976275,
+  "n_panels": 800.0,
+  "lifting_area": 10.0
+ },
+ "AR4 sweep60 64x32": {
+  "CL": 0.16420128660630115,
+  "flags": [],
+  "error": null,
+  "cond": 6103.069366335848,
+  "n_panels": 4096.0,
+  "lifting_area": 4.0
+ },
+ "AR4 sweep60 32x16": {
+  "CL": 0.1652539458902483,
+  "flags": [],
+  "error": null,
+  "cond": 1265.714688655614,
+  "n_panels": 1024.0,
+  "lifting_area": 4.0
+ },
+ "AR2 sweep70 64x32": {
+  "CL": 0.1054715363145418,
+  "flags": [],
+  "error": null,
+  "cond": 10197.202135206826,
+  "n_panels": 4096.0,
+  "lifting_area": 2.0
+ },
+ "AR2 sweep70 32x16": {
+  "CL": 0.10622184354293056,
+  "flags": [],
+  "error": null,
+  "cond": 2159.7113723904913,
+  "n_panels": 1024.0,
+  "lifting_area": 2.0
+ }
+}
